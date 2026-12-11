@@ -30,7 +30,7 @@ type Role = 'keeper' | 'own box' | 'down only' | 'his input'
 const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/hooks/useScrollAnchor.ts: box.scrollTop = to;': { role: 'keeper', why: 'the reading hold itself (write)' },
   'web/src/hooks/scroll-jump.ts: el.scrollIntoView?.(how);': { role: 'keeper', why: 'jumpTo: the jump, after the keeper was told' },
-  'web/src/components/org/threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }': { role: 'keeper', why: 'the Threads view search ending (cleared or closed) puts the list back where it stood as the search began covering it, each card at its old y on screen: the field and the hits stood in for the list meanwhile, so no reading hold has a place to keep' },
+  'web/src/components/org/threads-search-place.ts: if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }': { role: 'keeper', why: 'the Threads view search ending (cleared or closed) puts the list back where it stood as the search began covering it, each card at its old y on screen; it tells the list\'s keeper first (tellKeepers), whose place read inside the open field is no place to keep' },
   'web/src/components/org/useKeepCardPlace.ts: box.scrollTop = to;': { role: 'keeper', why: 'the new screen\'s thread page keeps the card he uses in place when a sub-thread row joins above it while his press stays; the page has no other keeper' },
   'web/src/components/org/leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(); b.scrollTop = to; }': { role: 'keeper', why: 'the close motion\'s own writes; it holds the box (SCROLL_STAY_ATTR) and tells the keeper (SCROLL_REPICK_EVENT, SCROLL_PUTBACK_EVENT)' },
   'web/src/components/org/thread-card-boxes-sight.ts: ground.scrollTop = to;': { role: 'own box', why: 'the compact card\'s block of boxes above a chat: its own window' },
@@ -156,14 +156,29 @@ describe('every scroll write in the Threads list\'s code', () => {
     expect(Object.keys(WRITERS).filter((k) => !seen.has(k))).toEqual([])
   })
 
+  // 2026-12-11: the Threads view search's restore put the list back with the list's keeper never told;
+  // the keeper's next keep pulled every card 81 px to a place it had read inside the open field.
+  it('every write that puts the list in place outside the keeper tells the keeper, or says its box has none', () => {
+    const keeperOwn = new Set(['web/src/hooks/useScrollAnchor.ts', 'web/src/hooks/scroll-jump.ts'])
+    // A box no list keeper (useScrollAnchor) holds: nothing to tell.
+    const NO_KEEPER: Record<string, string> = { 'web/src/components/org/useKeepCardPlace.ts': 'the new screen\'s thread page: no keeper holds that box' }
+    const TELLS = /\btellKeepers\(|\bjumpTo\(|dispatchEvent\(new \w+\(SCROLL_(REPICK|PUTBACK|RELEASED)_EVENT/
+    const files = [...new Set(Object.entries(WRITERS).filter(([, w]) => w.role === 'keeper').map(([site]) => site.split(': ')[0]!))].filter((f) => !keeperOwn.has(f))
+    expect(files.length).toBeGreaterThan(0)
+    const silent = files.filter((f) => !NO_KEEPER[f] && !TELLS.test(disk.read(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')))
+    expect(silent, 'a write of the list\'s place the keeper is not told of: call tellKeepers(box) before it (scroll-jump.ts), or list the box in NO_KEEPER with why').toEqual([])
+    expect(Object.keys(NO_KEEPER).filter((f) => !files.includes(f)), 'a NO_KEEPER entry with no keeper write left').toEqual([])
+  })
+
   it('the focus by id, a group he opens, a card he sent, a conversation opened at his message and the new screen\'s page opened at its header or a request scroll through jumpTo', () => {
     const jumps = writes().filter((w) => w.jump).map((w) => w.site.split(':')[0])
     expect(new Set(jumps)).toEqual(new Set(['web/src/components/org/thread-focus.ts', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/sessions/ThreadsOnlyView.tsx', 'web/src/utils/open-at-newest.ts', 'web/src/components/org/OrgRequestView.tsx']))
   })
 
   it('jumpTo tells the keeper before it scrolls, unless the scroll moves nothing', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'web/src/hooks/scroll-jump.ts'), 'utf8')
-    expect(src.replace(/^\s*\/\/.*$/gm, '')).toMatch(/const told = !jumpStays\(el, how\);\s*const Ev = el\.ownerDocument\?\.defaultView\?\.Event \?\? Event;\s*if \(told\) el\.dispatchEvent\(new Ev\(SCROLL_JUMP_EVENT, \{ bubbles: true \}\)\);\s*el\.scrollIntoView\?\.\(how\);/)
+    const src = fs.readFileSync(path.join(ROOT, 'web/src/hooks/scroll-jump.ts'), 'utf8').replace(/^\s*\/\/.*$/gm, '')
+    expect(src).toMatch(/const told = !jumpStays\(el, how\);\s*if \(told\) tellKeepers\(el\);\s*el\.scrollIntoView\?\.\(how\);/)
+    expect(src).toMatch(/export function tellKeepers\(el: Element\): void \{\s*const Ev = el\.ownerDocument\?\.defaultView\?\.Event \?\? Event;\s*el\.dispatchEvent\(new Ev\(SCROLL_JUMP_EVENT, \{ bubbles: true \}\)\);/)
     const hook = fs.readFileSync(path.join(ROOT, 'web/src/hooks/useScrollAnchor.ts'), 'utf8')
     expect(hook).toMatch(/box\.addEventListener\(SCROLL_JUMP_EVENT, onJump\)/)
   })

@@ -123,6 +123,18 @@ describe('threads view search guard', () => {
     for (const l of scrollWrites) expect(l, 'marked as the page\'s own scroll').toMatch(/markProgrammaticScroll\(\);\s*scroller\.scrollTop\s*=/);
   });
 
+  // 2026-12-11: on Threads only the field's row takes over the view's top padding (81 px), so opening
+  // and closing the field moves the list inside its box with nothing of the list drawn: the list's
+  // keeper, never told, pulled every card 81 px to a place it had read inside the open field.
+  it('tells the list\'s keeper at each change of the box under the list: the field opening, and every restore', () => {
+    const hook = code(readFileSync(join(WEB_SRC, HOOK), 'utf8'));
+    const opening = hook.slice(hook.indexOf('if (at.node === node && at.opening && open)'), hook.indexOf('const due = owed.current'));
+    expect(opening, 'the render that opened the field').toMatch(/movedSince\(scroller, at\.opening\);\s*tellKeepers\(scroller\);/);
+    const place = code(readFileSync(join(WEB_SRC, 'components/org/threads-search-place.ts'), 'utf8'));
+    const restore = place.slice(place.indexOf('export function restorePlace('));
+    expect(restore.slice(0, restore.indexOf('\n}')), 'told first, before anything is read or written').toMatch(/^export function restorePlace\([^)]*\): void \{\s*tellKeepers\(scroller\);/);
+  });
+
   // The new Threads screen (threads_request_view, components/org/OrgRequestView.tsx) builds no search
   // box of its own (2026-12-10): its three entries keep the search above, the screen drawn inside
   // the list (OrgThreads), and a hit opens its thread's page at its request through the page's own jump.

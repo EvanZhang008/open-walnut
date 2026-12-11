@@ -22,6 +22,7 @@
  * screen, so an ending owes the place read as his words came, and the page gives the list back
  * (leaveHitPages) in the same render that ends the search.
  */
+import { tellKeepers } from '@/hooks/scroll-jump';
 import { firstReaching, firstWhole } from '@/hooks/useScrollAnchor';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import type { ThreadsViewSearchKept } from './threads-view-search';
@@ -64,9 +65,12 @@ export function movedSince(scroller: HTMLElement, place: ListPlace): number {
 
 /**
  * Puts the list back at `place`, `shift` px lower than it was read (the field's row gone: minus what
- * opening moved it): its card there on screen (a card gone since: the scroll it had).
+ * opening moved it): its card there on screen (a card gone since: the scroll it had). The list's
+ * keeper is told first, also when nothing needs writing: the box changed under it as the search
+ * ended, so the place it read before is no place to keep (scroll-jump.ts tellKeepers).
  */
 export function restorePlace(scroller: HTMLElement, place: ListPlace, shift = 0): void {
+  tellKeepers(scroller);
   const card = place.key ? cardOf(scroller, place.key) : null;
   const to = card ? scroller.scrollTop + card.getBoundingClientRect().top - (place.y + shift) : place.scrolled;
   if (Math.abs(to - scroller.scrollTop) >= 0.5) { markProgrammaticScroll(); scroller.scrollTop = to; }

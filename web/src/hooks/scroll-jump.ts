@@ -19,11 +19,24 @@ import { SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, stepJump, type JumpHold } from 
  */
 export function jumpTo(el: Element, how: ScrollIntoViewOptions): boolean {
   const told = !jumpStays(el, how);
-  // The event of the element's own window: one made in another realm (a test's DOM, a frame) cannot be dispatched on it.
-  const Ev = el.ownerDocument?.defaultView?.Event ?? Event;
-  if (told) el.dispatchEvent(new Ev(SCROLL_JUMP_EVENT, { bubbles: true }));
+  if (told) tellKeepers(el);
   el.scrollIntoView?.(how);
   return told;
+}
+
+/**
+ * Tells every keeper of `el`'s box, as a jump does, that the list stands where he is owed from here:
+ * each lets go of the place it read before and reads it again at its next keep. For a writer that puts
+ * the list in place itself, and for a change of the box under the list that draws nothing of it (the
+ * Threads view search's row coming or going: on Threads only the row takes over the view's top
+ * padding). Without it the keeper's next keep, whatever starts it, pulls the list back to a place read
+ * before that change (2026-12-11: Threads only after a search hit, every card 81 px up once the field
+ * closed, the view's padding come back after the list's keeper had marked a card inside the open field).
+ */
+export function tellKeepers(el: Element): void {
+  // The event of the element's own window: one made in another realm (a test's DOM, a frame) cannot be dispatched on it.
+  const Ev = el.ownerDocument?.defaultView?.Event ?? Event;
+  el.dispatchEvent(new Ev(SCROLL_JUMP_EVENT, { bubbles: true }));
 }
 
 /** The nearest box above `el` with a vertical range to scroll, or null. */

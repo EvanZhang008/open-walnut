@@ -31,6 +31,7 @@ import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
 import type { ThreadBadge } from './thread-badge';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { tellKeepers } from '@/hooks/scroll-jump';
 import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
 import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
@@ -207,7 +208,8 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
     const scroller = scrollerOf(hostRef.current);
     const at = placeAt.current;
     if (at.node === node && at.opening && open) {
-      if (scroller) at.shift = movedSince(scroller, at.opening);
+      // The field's row came, nothing of the list drawn: its keeper reads its place again from here.
+      if (scroller) { at.shift = movedSince(scroller, at.opening); tellKeepers(scroller); }
       at.opening = null;
     }
     const due = owed.current;
