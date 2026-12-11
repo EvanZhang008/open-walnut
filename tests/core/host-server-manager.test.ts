@@ -1325,6 +1325,25 @@ describe('host server manager: a server that runs already reads as running befor
     expect(m.view('devbox').phase).toBe('running')
   })
 
+  it('a config write\'s soft pass leaves a running server\'s view running all through it', async () => {
+    // 2026-12-11: each config write's pass read every running host as checking until its settings came
+    // back, and the leader's session side closed the host's channel for it (host-judged-session-cluster-e2e S6).
+    seedRecord()
+    const phases: string[] = []
+    const m = createHostServerManager(deps({ changed: (v) => { phases.push(v.phase) } }))
+    const host = fakeHost()
+    host.daemonState = 'running'
+    host.installState = 'ready'
+    await m.connected(host)
+    expect(m.view('devbox').phase).toBe('running')
+    phases.length = 0
+    await m.reconcile('devbox', { soft: true })
+    await m.reconcile('devbox', { soft: true })
+    expect(phases.filter((p) => p !== 'running')).toEqual([])
+    expect(m.view('devbox')).toMatchObject({ phase: 'running' })
+    expect(m.view('devbox').server).toBeTruthy()
+  })
+
   it('a pass begun with no link still says it waits for the host when no link came up meanwhile', async () => {
     seedRecord()
     const m = createHostServerManager(deps())

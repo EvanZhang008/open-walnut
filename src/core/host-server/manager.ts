@@ -828,7 +828,14 @@ export function createHostServerManager(deps: ManagerDeps) {
     // A look the connect made during the pass just before this one (lookEarly) counts for this pass.
     const early = lookedEarly.get(hostKey)
     lookedEarly.delete(hostKey)
-    if (early === undefined || early !== pass - 1) firstLookRan.delete(hostKey)
+    // A soft pass (a config write's) finds the host as the last pass left it: a view running with its server
+    // on a live link stays running through this pass's steps, as this pass's own first look would keep it
+    // (stepPatch); what the steps then read of the server still sets the view. Without it every config write
+    // read each running host as checking for its pass, and the leader's session side, which keeps a host's
+    // channel only while its view runs, closed it and dialed again (2026-12-11, S6 of
+    // host-judged-session-cluster-e2e.test.ts).
+    if (soft && host?.connected && view(hostKey).phase === 'running' && view(hostKey).server) firstLookRan.add(hostKey)
+    else if (early === undefined || early !== pass - 1) firstLookRan.delete(hostKey)
     if (!soft && host?.connected && view(hostKey).phase !== 'running' && readState()[hostKey]?.working) await lookRunning(host)
     // A connect during this pass's earlier steps looks now, while it waits (lookEarly).
     awaitingSettings.add(hostKey)
