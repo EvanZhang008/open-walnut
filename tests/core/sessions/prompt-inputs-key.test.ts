@@ -61,6 +61,7 @@ const STATE_NOT_AN_INPUT: Record<string, string> = {
   '../org/thread-done-kind.js': 'withDoneKinds takes its switch as an argument (settleNow, which the key reads)',
   './instruction-diff.js': 'constant word lists of the parser',
   './prompt-inputs.js': 'the key itself',
+  '../../logging/index.js': 'the logger: it writes lines, never words of a prompt',
 };
 
 describe('promptInputsKey reads what the prompt builder reads', () => {
@@ -122,6 +123,8 @@ describe('one key never stands for two different default instructions', () => {
     { name: 'threads and the reply card', set: async () => { await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_reply_is_card: true } } as Partial<Config>); } },
     // The line's word on its reply: its sentence needs the card rules of one matter, the reply as the card and numbered requests.
     { name: 'the reply card, one matter, requests', set: async () => { await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_reply_is_card: true, threads_one_matter: true, threads_requests: true } } as Partial<Config>); } },
+    // The card read: the card rules leave out what it catches (thread-rules.ts withCardRead).
+    { name: 'the reply card, one matter, the card read', set: async () => { await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_reply_is_card: true, threads_one_matter: true, threads_card_full: true } } as Partial<Config>); } },
     { name: 'the same with the line\'s word on its reply', set: async () => { await updateConfig({ experimental: { task_threads: true, threads_reply_tag: true, threads_reply_is_card: true, threads_one_matter: true, threads_requests: true, threads_reply_said: true } } as Partial<Config>); } },
     { name: 'a reply language', set: async () => { await updateConfig({ session: { reply_language: 'Dutch' } } as Partial<Config>); } },
     { name: 'another reply language', set: async () => { await updateConfig({ session: { reply_language: 'Polish' } } as Partial<Config>); } },

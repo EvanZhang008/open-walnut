@@ -53,6 +53,8 @@ const SWITCHES: Record<string, { setter: string; id: string }> = {
   // Stage 3d: the line's word on its reply is one sentence of the card rules (session-context.ts withSaid).
   replySaidNow: { setter: 'setReplySaid', id: 'threads_reply_said' },
   threadsRequestsNow: { setter: 'setThreadsRequests', id: 'threads_requests' },
+  // The card read: while on, the card rules leave out the sentences it catches (thread-rules.ts withCardRead).
+  cardFullNow: { setter: 'setCardFull', id: 'threads_card_full' },
 };
 
 /** The `...Now` names session-context.ts imports from the org modules, with the module of each. */

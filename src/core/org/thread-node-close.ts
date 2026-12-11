@@ -88,8 +88,9 @@ export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads
  * and the reply as the card), the op form and the kept form.
  */
 export const NODE_CLOSE_SWAPS: ReadonlyArray<readonly [string, string]> = [
-  // The card rules, every form (thread-rules.ts cardRest). 2026-12-11: the card rules were cut to a
-  // third, so this one sentence may say the close in a few more bytes than the clause it extends.
+  // The card rules, every form (thread-rules.ts cardRest). 2026-12-11: the card rules were cut to a little
+  // over half (1,793 bytes to 1,001 with the card read on, 1,142 off), so this one sentence may say the
+  // close in a few more bytes than the clause it extends.
   ['thread_update: split, move or tidy. ',
     'thread_update: split, move, tidy; close one that is over (close_why). '],
   // The op form (thread-rules.ts THREADS_KNOWN_RULE).

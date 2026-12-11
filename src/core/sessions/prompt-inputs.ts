@@ -3,7 +3,8 @@
  * defaultInstructions): the user's profile (USER.md), the Reply language and the other settings
  * read with it, and the experiment switches the prompt reads synchronously: task_threads (every
  * task keeps Threads), threads_modes (Threads only), threads_kept_by_walnut, threads_reply_tag, threads_reply_is_card, threads_card_stream, threads_each_question, ask_threads,
- * threads_close_settled and brief_off (the wording of the Threads and Brief rules). Every switch the prompt builder reads
+ * threads_close_settled, threads_card_full and brief_off (the wording of the Threads and Brief rules), and which tasks
+ * have an open subtask (org/leads-others.ts: who reads the charter's bullets for a leader). Every switch the prompt builder reads
  * synchronously is set here (tests/core/sessions/prompt-switches-guard.test.ts). Each is a cached copy; whoever builds a prompt, compares one against the current
  * instructions or restates them reads them all first, through this one call.
  *
@@ -33,6 +34,8 @@ import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { followUpJoinsNow, setFollowUpJoins, setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
+import { cardFullNow, setCardFull } from '../org/card-full-switch.js'
+import { openParentsGeneration, refreshOpenParents } from '../org/leads-others.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { promptRollback } from './prompt-blocks.js'
 
@@ -75,6 +78,8 @@ async function readSwitches(): Promise<void> {
     setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'))
     // A task's Pure leader switch (org/pure-leader.ts): its block and its hand-on hint.
     setPureLeaderSwitch(experimentalEnabled(flags, 'pure_leader'))
+    // The card read (org/card-full.ts): while on, the card rules leave out what it catches (thread-rules.ts withCardRead).
+    setCardFull(experimentalEnabled(flags, 'threads_card_full'))
   } catch { /* unread: its block is not told gone (block-sources.ts) */ }
 }
 
@@ -84,6 +89,8 @@ export async function refreshPromptInputs(): Promise<void> {
     refreshUserProfile().catch(() => null),
     refreshReplyLanguage().catch(() => null),
     readSwitches(),
+    // Which tasks lead others (org/leads-others.ts): the charter's bullets for a leader follow it.
+    refreshOpenParents(),
   ])
 }
 
@@ -107,7 +114,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
     eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(),
+    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(), cardFullNow(),
   ].map((on) => (on ? 1 : 0)).join('')
-  return `${flags}|${id}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
+  return `${flags}|${id}|${openParentsGeneration()}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

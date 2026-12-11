@@ -9,7 +9,7 @@
  * ask was recorded at all. Nine minutes later the VP undid the step Main had allowed, by the old
  * decision, and redid it a minute after; the user read four messages about one step.
  *
- *   who       the sender is a leader (Main, a VP, or a task with an open subtask) outside the
+ *   who       the sender is a leader (Main, a VP, a Director, a Pure leader, or a task with an open subtask) outside the
  *             worker's leader's own line: never the leader itself, nor one of its own team
  *             (that is the team working), nor the worker's own subtask
  *   leader    the worker's parent task; a top-level team task's is its project's VP (team-asks.ts teamOf)
@@ -27,6 +27,7 @@
 import { createHash } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
+import { leadsOthers, type LeaderTask } from './leads-others.js';
 
 export const DIRECTION_NOTICE_SOURCE = 'direction-notice';
 const GIST_MAX = 200;
@@ -46,10 +47,9 @@ function lineOf(rootId: string, tasks: readonly OrgTask[]): Set<string> {
   return out;
 }
 
-/** A leader: the main agent, a VP, or a task that leads an open subtask. */
-export function isLeader(task: OrgTask, tasks: readonly OrgTask[]): boolean {
-  if (task.org_role === 'main' || task.org_role === 'lead') return true;
-  return tasks.some((t) => t.parent_task_id === task.id && t.phase !== 'COMPLETE');
+/** A leader (leads-others.ts, the one rule): the main agent, a VP, a Director or Pure leader, or a task that leads an open subtask. */
+export function isLeader(task: OrgTask & LeaderTask, tasks: readonly OrgTask[]): boolean {
+  return leadsOthers(task, tasks.some((t) => t.parent_task_id === task.id && t.phase !== 'COMPLETE'));
 }
 
 /**

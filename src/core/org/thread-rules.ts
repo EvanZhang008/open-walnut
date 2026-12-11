@@ -138,29 +138,37 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  *
  * 2026-12-11 (the user: "do not put what is not needed into the context"; it was 3.6 K characters
  * in every Threads-on task's prompt), cut again to what a session needs on every turn. Each sentence
- * that left still lives where the session meets it: a card that points at what it does not write out
- * is caught by the card read (card-full-rules.ts); a line Walnut cannot read comes back by itself
- * (reply-card-stop.ts); when to open a thread is thread_create's own description (ops/org-threads.ts);
- * one place per update and the proof never only in a letter ride human_inbox_send
- * (ops/human-inbox.ts), which also files a Threads task's info letter as its thread's update; what
- * needs him while he is away is the user-away hint's own words (hints/hint-registry.ts).
+ * that left still lives where the session meets it: a line Walnut cannot read comes back by itself
+ * (reply-card-stop.ts); when to open a thread, never as a progress feed, is thread_create's own
+ * description (ops/org-threads.ts); one place per update, a decision as its needs line, and the proof
+ * never only in a letter ride human_inbox_send (ops/human-inbox.ts), which also files a Threads task's
+ * info letter as its thread's update; what needs him while he is away, a decision as action_required,
+ * is the user-away hint's own words (hints/hint-registry.ts). Kept after review: a decision's kind, why
+ * and its 1 to 5 options (else every first decision line is refused at the turn's end) and a thread id
+ * only Walnut gave (its refusal does not hold the turn in one-matter mode). The card-read sentences
+ * (what each thing named is, write to him as "you", point at nothing the card does not write out,
+ * answer once) leave only while the card read catches them (threads_card_full: withCardRead).
  */
 const ONE_TAG_HEAD = (where: string): string => `Your Threads (${where}) are the user's requests to you, one per subject; `
   + 'a note on each of his messages names its thread. ';
-/** The states, the sentence SAID_RULE goes before, and the rest every form of the card rules says alike. */
+/** The states, then the sentence SAID_RULE goes before, and the rest every form of the card rules says alike. */
 const CARD_STATES = 'state: working (you are on it), waiting (others have it), answered (the result he asked for is in) or done (finished). ';
+/** Right after the states, in every card form and nowhere else in any Threads rules (SAID_AT). */
+const CARD_ID = 'Use only a thread id Walnut gave you, never a made-up one. ';
 // Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
 const CARD_SEEN = 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). ';
-const cardRest = (decision: string): string => CARD_SEEN
-  // Its user_kind and why: the store's refusal names them (reply-card-stop.ts CARD_STOP_LINES.needs).
-  + `A decision he must make: state="needs" ask="<what he decides>"${decision} options="Larch; Oak" (your pick first). `
+/** What the card read (card-full.ts) catches while threads_card_full is on: said only while it is off (withCardRead). */
+const CARD_READ_WORDS = 'Write to him as "you", others by their role; point at nothing ("that one", "1, 2, 3") the card does not write out. ';
+const cardRest = (decision: string): string => CARD_ID + CARD_SEEN
+  // Its kind, why and 1 to 5 options are said, not left to the refusal: it holds the turn's end on every first decision line.
+  + `A decision he must make: state="needs" ask="<what he decides>"${decision} options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". `
   + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
   + 'Never tell him what you did to a thread (a split, a merge). '
   + 'Write each line bare. '
   + 'thread_update: split, move or tidy. ';
 const ONE_TAG_CARD = `Answer in the chat and end the reply with one hidden line per thread it speaks for, e.g. ${CARD_TAG_FORM.replace('/>', ' summary="..."/>')}; `
-  + 'summary: his card, read alone (where it stands, latest first, the proof\'s path or URL). '
-  + CARD_STATES + cardRest(' summary="<what it is, your pick and why>"');
+  + 'summary: his card, read alone (where it stands, latest first, what each thing named is, the proof\'s path or URL). '
+  + CARD_READ_WORDS + CARD_STATES + cardRest(' summary="<what it is, your pick and why>"');
 /**
  * With threads_card_stream on too (org/card-stream-switch.ts; 2026-12-04, the user: a tag at the
  * start says which thread the text is in, so the thread page can stream it): each thread's words open
@@ -177,9 +185,9 @@ const EACH_WORDS_STREAM = `Open each thread's words with ${CARD_OPEN_FORM}, end 
  * (lib/thread-latest.ts), not a summary. Never longer in bytes than ONE_TAG_CARD
  * (tests/core/org/thread-one-tag-size.test.ts), and a session that writes the older line is read as before.
  */
-const cardReply = (stream: boolean): string => 'The reply is its thread\'s card, whole, read alone (where it stands, latest first, the proof\'s path or URL). '
+const cardReply = (stream: boolean): string => 'Answer once, in the chat: the reply is its thread\'s card, whole, read alone (where it stands, latest first, what each thing named is, the proof\'s path or URL). '
   + `${stream ? EACH_WORDS_STREAM : EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
-  + CARD_STATES + cardRest('');
+  + CARD_READ_WORDS + CARD_STATES + cardRest('');
 const ONE_TAG_CARD_REPLY = cardReply(false);
 const ONE_TAG_CARD_STREAM = cardReply(true);
 /**
@@ -208,9 +216,31 @@ export const SAID_STATES = {
   from: 'state: working (you are on it), waiting',
   to: 'state: working (on it, no news for him), update (news for him, work goes on), waiting',
 } as const;
-/** The sentence of the card rules SAID_RULE goes before: right after the states, in every form of the card rules. */
-export const SAID_AT = CARD_SEEN;
-/** The end for a task with Threads on: handing an ask on (one place per update and his inbox while he is away ride human_inbox_send and the user-away hint). */
+/**
+ * The sentence of the card rules SAID_RULE goes before: right after the states, once in every form of
+ * the card rules and in no other Threads rules (tests/core/org/thread-one-tag-size.test.ts), so withSaid
+ * never splices the sentence into the tag form (THREADS_TAG_RULE says its seen mark in the same words).
+ */
+export const SAID_AT = CARD_ID;
+/**
+ * The card read (experiment threads_card_full, card-full.ts) reads every card that comes into his sight
+ * and tells the session what it leaves unsaid, so while it is on the card rules leave out the sentences
+ * it catches: `[off, on]`; off, the rules stay as built.
+ */
+export const CARD_READ_SWAPS: ReadonlyArray<readonly [string, string]> = [
+  ['latest first, what each thing named is, the proof', 'latest first, the proof'],
+  [CARD_READ_WORDS, ''],
+  ['Answer once, in the chat: the reply is', 'The reply is'],
+];
+/** `text` with the card-read sentences left out while `on` (session-context.ts reads the switch). Pure. */
+export function withCardRead(text: string, on: boolean): string {
+  if (!on) return text;
+  let out = text;
+  // split/join, never a replacement string: a `$` in a rule's words would be read as a pattern.
+  for (const [was, now] of CARD_READ_SWAPS) out = out.split(was).join(now);
+  return out;
+}
+/** The end for a task with Threads on: handing an ask on (one place per update and his inbox while he is away ride human_inbox_send and the user-away hint, a decision as action_required too). */
 export const ONE_TAG_TASK_LAST = 'Hand his ask to a task with its thread (thread on task_create, task_send or task_start).';
 /** The end for Main and a lead: THREADS_MOVE_RULE in fewer words (thread_move carries it whole). */
 export const ONE_TAG_ORG_LAST = 'A thread goes with its work: hand his ask on with it (task_send, org_send, task_start or task_create '

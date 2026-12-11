@@ -105,7 +105,8 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
   });
 
   it('the rules a node reads say it, in no more bytes than the sentences they replace (the card rules: at most 40 more)', () => {
-    // 2026-12-11: the card rules were cut to half, so their one sentence says the close in a few more bytes.
+    // 2026-12-11: the card rules were cut to a little over half (1,793 bytes to 1,001 with the card read on,
+    // 1,142 off: thread-node-close.ts NODE_CLOSE_SWAPS), so their one sentence says the close in a few more bytes.
     const [card, ...rest] = NODE_CLOSE_SWAPS;
     expect(Buffer.byteLength(card![1])).toBeLessThanOrEqual(Buffer.byteLength(card![0]) + 40);
     for (const [was, now] of rest) expect(Buffer.byteLength(now), was).toBeLessThanOrEqual(Buffer.byteLength(was));

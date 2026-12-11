@@ -62,12 +62,12 @@ import { MISPLACED_MESSAGE_RULE } from './misplaced-message.js'
  */
 /**
  * Each bullet of the charter, and who reads it in a task session's prompt (2026-12-11, the user: "do not put
- * what is not needed into the context"): ALL, every task; LEAD, only a task that leads others (Main, a VP, a
- * task with an open subtask or made a Director: session-context.ts composeInstructions). A plain worker
- * meets the LEAD bullets' worker side elsewhere: it acts on a relayed decision by its work rules and its
- * subtask line (session-context.ts), and passing on the user's words is in the help of every op that
- * carries message text (MESSAGE_TEXT_HINT, DELEGATE_WORDS_SHORT). The Personal AI, its lanes and the
- * walnut-session-messaging skill read the whole charter. tests/core/team-charter-split-guard.test.ts pins
+ * what is not needed into the context"): ALL, every task; LEAD, only a task that leads others (org/leads-others.ts
+ * leadsOthers: Main, a VP, a task with an open subtask, made a Director or a Pure leader) and an ask
+ * (session-context.ts composeInstructions). A plain worker meets the LEAD bullets' worker side elsewhere:
+ * passing on the user's words is in the help of every op that carries message text (MESSAGE_TEXT_HINT,
+ * DELEGATE_WORDS_SHORT). The user's word counts is ALL: a worker is the one a relayed go-ahead reaches
+ * (review 2026-12-11). The Personal AI, its lanes and the walnut-session-messaging skill read the whole charter. tests/core/team-charter-split-guard.test.ts pins
  * which bullets a worker reads, so an edit cannot drop a worker rule by accident.
  */
 const ALL = 'all' as const
@@ -82,7 +82,7 @@ export const CHARTER_BULLETS: ReadonlyArray<readonly ['all' | 'lead', string]> =
   [ALL, `Before you report done or complete a task, re-read its description and every request you hold and check each item; ${NOT_DONE_BY_NAME} A look that turned into work changed the goal: write it in your note's User Request as a pivot. Done means it happened, not that it was handed on: while the user's answer or the step after it is left, the task stays open.`],
   [ALL, SCOPE_KEPT_RULE],
   [ALL, `Only some things are the user's to decide: an outward message or post, spending, credentials, permissions, deleting cloud resources or data, a hard-to-reverse choice no existing rule covers, and a fact only they have. ${USERS_OWN_YES_RULE} Everything else you decide and do, then say what you chose: undoing what an agent broke, choosing between reasonable options and anything reversible are never theirs. Before you ask them, ask yourself: if I am wrong, can I undo it, can I read or try the answer, and did they already agree to it? If yes, decide. What you cannot see, or a collision with another team's work, goes to the task that owns it or to your lead, who decides it and never passes it up.`],
-  [LEAD, `The user's word counts wherever Walnut's record shows they said it (task_history rows with sentBy "person", only their personText, or a thread message they wrote): when a go-ahead is relayed to you with their words quoted, check it there and carry on; never ask them to say it again. Permission prompts, and approval rules that name a step, still apply.`],
+  [ALL, `The user's word counts wherever Walnut's record shows they said it (task_history rows with sentBy "person", only their personText, or a thread message they wrote): when a go-ahead is relayed to you with their words quoted, check it there and carry on; never ask them to say it again. Permission prompts, and approval rules that name a step, still apply.`],
   [LEAD, `A project lead assigns work, coordinates across teams and unblocks; it reads a team's work only when an outcome looks wrong. Main sets direction with the user; it does not review implementation details.`],
   [ALL, `A message costs every reader's context: send one only when the receiver must act on it. An answer someone is waiting for is always sent: a reply to a request, an answer in a board thread, a letter the user asked for. No progress reports, acknowledgements, or relays of what the reader can read itself. Explain a code name before you use it. Write for a reader who has not seen the thread: the conclusion first in plain, full sentences, then the decision needed or the next owner; long evidence goes in a file by its path. Never leave out a failure, a safety limit or a risk to save space.`],
   [LEAD, DELEGATE_WORDS_RULE],

@@ -9,8 +9,9 @@ import { longTextHint } from './ask-clarity.js';
 const flag = experimentCache('threads_card_full');
 /** The experiment, read from the config now. */
 export const cardFullOn = flag.on;
-/** The value last read (a store lock may not await). */
+/** The value last read (a store lock may not await; the prompt builder: sessions/prompt-inputs.ts sets it). */
 export const cardFullNow = flag.now;
+export const setCardFull = flag.set;
 
 const askFlag = experimentCache('threads_ask_is_needs');
 /**

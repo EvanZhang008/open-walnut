@@ -98,7 +98,8 @@
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { askThreadsNow, keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, SAID_AT, SAID_RULE, SAID_STATES, type ReplyRule } from '../org/thread-rules.js'
+import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, SAID_AT, SAID_RULE, SAID_STATES, withCardRead, type ReplyRule } from '../org/thread-rules.js'
+import { cardFullNow } from '../org/card-full-switch.js'
 import { followUpJoinsNow, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
@@ -112,6 +113,8 @@ import { oneMatterNow } from '../org/thread-one-matter.js'
 import { settleNow } from '../org/thread-settle.js'
 import { withDoneKinds } from '../org/thread-done-kind.js'
 import { TEAM_CHARTER, TEAM_CHARTER_WORKER } from '../team-charter.js'
+import { leadsOthersNow } from '../org/leads-others.js'
+import { log } from '../../logging/index.js'
 import { WORK_PLACE_RULE, taskDirLine } from '../work-place.js'
 import { PRIVATE_TASK_RULE } from '../private-tasks/rule.js'
 import { OWN_WAIT_TURN_END } from '../../lib/turn-end-marker.js'
@@ -587,7 +590,7 @@ export function orgRoleParts(task: OrgRoleTask): Array<[PromptBlockId, string]> 
   const lines = (settleNow() ? (only ? R?.onlyKinds ?? TASK_ONLY_LINES_KINDS : R?.kinds ?? TASK_LINES_KINDS) : (only ? R?.only ?? TASK_ONLY_LINES : R?.lines ?? TASK_LINES))[modeNow()]
   if (keepsThreads(task)) {
     const block = replyTagNow() ? lines.tag : threadsKeptNow() ? lines.kept : lines.plain
-    return [['org-role', reversioned(block, withSaid(withNodeCloses(withLayers(block, replyTagNow()))))]]
+    return [['org-role', reversioned(block, withSaid(withNodeCloses(withCardRead(withLayers(block, replyTagNow()), cardFullNow()))))]]
   }
   // Only a task he turned off on purpose hears it; one that never had Threads pays nothing.
   if (task.threads_on === false) return [['org-role', askThreadsNow() ? TASK_THREADS_OFF_ASK_LINE : TASK_THREADS_OFF_LINE]]
@@ -640,7 +643,7 @@ const ORG_MANUALS = (task: OrgRoleTask): string => {
   const lines = (settleNow() ? (stream ? ORG_LINES_KINDS_STREAM : reply ? ORG_LINES_KINDS_REPLY : ORG_LINES_KINDS) : (stream ? ORG_LINES_STREAM : reply ? ORG_LINES_REPLY : ORG_LINES))[modeNow()]
   const off = tag ? lines.tagOff : kept ? lines.keptOff : lines.off
   const on = tag ? lines.tagOn : kept ? lines.keptOn : lines.on
-  return withSaid(withNodeCloses(withLayers((kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine, tag))) + MESSAGE_ABOUT_LINE
+  return withSaid(withNodeCloses(withCardRead(withLayers((kept ? AWAY_INBOX_KEPT_LINE : AWAY_INBOX_LINE) + (briefOffNow() ? BRIEF_OFF_LINE + off : BRIEF_LINE + on) + onlyLine, tag), cardFullNow()))) + MESSAGE_ABOUT_LINE
 }
 
 /**
@@ -675,7 +678,7 @@ export const withSaid = (text: string): string =>
 
 /**
  * A versioned block (a task's Threads: instruction-diff.ts versionedBlock) a switch reworded after it
- * was built (withLayers, withNodeCloses, withSaid) under a version of its own words, so a running
+ * was built (withLayers, withCardRead, withNodeCloses, withSaid) under a version of its own words, so a running
  * session is told the reworded lines: dueChanges skips a block whose version the session holds.
  * `block` as built; the same text when nothing was reworded, or when it is no versioned block.
  */
@@ -734,7 +737,6 @@ export async function composeSessionContext(
 ): Promise<{ composed: PromptComposer; task: import('../types.js').Task | undefined }> {
   let taskLine = ''
   let found: import('../types.js').Task | undefined
-  let leads = false
   if (taskId) {
     try {
       const { getTask } = await import('../task-manager.js')
@@ -795,10 +797,11 @@ export async function composeSessionContext(
       // A leader (see 2c above): the user follows its workers on the Board tab,
       // not in a chat that every worker's stop and every check scrolls past.
       const { getChildTasks } = await import('../task-manager.js')
-      const open = (await getChildTasks(task.id).catch(() => []))
-        .filter((c) => c.phase !== 'COMPLETE').length
-      // It leads others: the charter's bullets for a leader too (team-charter.ts CHARTER_BULLETS).
-      leads = open > 0 || task.director === 'yes'
+      const open = (await getChildTasks(task.id).catch((error) => {
+        // No Board line then; whether it leads others is read from the store's rows (org/leads-others.ts).
+        log.session.warn('session context: could not read the subtasks', { taskId: task.id, error: String(error) })
+        return []
+      })).filter((c) => c.phase !== 'COMPLETE').length
       if (open > 0) {
         taskLine += `Your task leads ${open} open worker task${open === 1 ? '' : 's'} (its subtasks). `
           + 'The user follows that work on your Board (the Board tab beside this chat), not here: '
@@ -818,7 +821,7 @@ export async function composeSessionContext(
   ])
   // The copy composePrompt reads: as on disk now, not as at the last read.
   await refreshPromptInputs()
-  const composed = composeInstructions(found && leads ? { ...found, leads } : found, { taskLine, taskDir, fleet, ownNotes })
+  const composed = composeInstructions(found, { taskLine, taskDir, fleet, ownNotes })
   // The shared Demo only (its own block, last): how its API is reached across a reset.
   composed.add('demo', IS_DEMO ? DEMO_CONTEXT_LINE : '')
   return { composed, task: found }
@@ -826,18 +829,18 @@ export async function composeSessionContext(
 
 /**
  * The task fields the default instructions depend on (role, project, ask, its standing instructions).
- * `leads`: the task leads others (an open subtask, or the user made it a Director), so its prompt
- * carries the charter's bullets for a leader too. Set only at spawn (composeSessionContext); a task
- * row has no such field, so a compare against the current instructions reads the worker's charter,
- * which tells a leader nothing (a plain line its prompt holds beyond them is never told as removed).
+ * `director` and `pure_leader` with which tasks have an open subtask (a prompt input,
+ * org/leads-others.ts) say whether it leads others, so its prompt carries the charter's bullets for a
+ * leader too: read from the row at every build, so the spawn, the instruction notice and the prompt
+ * refresh agree, and a task that becomes a leader is told those bullets once.
  */
 export type InstructionTask = {
   id?: string; org_role?: string; project?: string; org_leads?: readonly string[]; walnut_agent?: boolean;
   org_instructions?: { text: string; at?: string; by?: string; by_name?: string; for_user?: boolean }; org_vp_only?: boolean; org_name?: string;
-  threads_on?: boolean; threads_only?: boolean; pure_leader?: boolean; leads?: boolean;
+  threads_on?: boolean; threads_only?: boolean; pure_leader?: boolean; director?: 'yes' | 'no';
 }
 /** Every field of InstructionTask (a test keeps the list whole): what a memo of a prompt checks has not been edited in place (current-instructions.ts). */
-export const INSTRUCTION_TASK_FIELDS = ['id', 'org_role', 'project', 'org_leads', 'walnut_agent', 'org_instructions', 'org_vp_only', 'org_name', 'threads_on', 'threads_only', 'pure_leader', 'leads'] as const satisfies readonly (keyof InstructionTask)[]
+export const INSTRUCTION_TASK_FIELDS = ['id', 'org_role', 'project', 'org_leads', 'walnut_agent', 'org_instructions', 'org_vp_only', 'org_name', 'threads_on', 'threads_only', 'pure_leader', 'director'] as const satisfies readonly (keyof InstructionTask)[]
 
 /**
  * The core instructions for Main or a lead, after its role line: Walnut's default for the role
@@ -1030,9 +1033,10 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
   c.add('task-dir', state.taskDir)
   c.add('where-work-lives', WORK_PLACE_RULE + '\n\n')
   c.add('fleet', state.fleet)
-  // The team charter (see 8 above): whole for a task that leads others and for an ask (the Personal AI
-  // passes on the user's requests), else a worker's bullets only.
-  c.add('how-we-work', mainAgent || projectLead || ask || task?.leads ? TEAM_CHARTER : TEAM_CHARTER_WORKER)
+  // The team charter (see 8 above): whole for a task that leads others (org/leads-others.ts: Main, a VP,
+  // a Director, a Pure leader, a task with an open subtask) and for an ask (the Personal AI passes on the
+  // user's requests), else a worker's bullets only.
+  c.add('how-we-work', ask || (task && leadsOthersNow(task)) ? TEAM_CHARTER : TEAM_CHARTER_WORKER)
   // Pure leader (org/pure-leader.ts): the user's switch for this task, a versioned block after every
   // rule it lifts in part (the work rules, the charter's ask before splitting), so "the rules above" names
   // them all; a running session hears it turned on, and gone when turned off.

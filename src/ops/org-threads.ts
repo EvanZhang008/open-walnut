@@ -25,14 +25,17 @@ import { OwnRefusalError, badInput, reworded } from './own-refusal.js'
 /**
  * What a thread op says about Threads. The rules for keeping them (what a card holds, when an
  * answer counts as known, what shows to him, one place per update, the proof in place, opening
- * and moving a thread) are NOT repeated in the ops: every task that keeps Threads (Main, a VP, a
+ * and moving a thread) are NOT repeated in every op: every task that keeps Threads (Main, a VP, a
  * lead, a task with Threads on: org/keeps-threads.ts) reads them in its always-loaded prompt
  * (sessions/session-context.ts threadsLine, in the `org-role` block). Until 2026-11-22 every op
  * carried a 5 K copy, so the first thread_update of a process loaded 16 K, about 4.3K tokens
  * (1,718 calls in 7 days). A rule some keeper's prompt lacks rides the op it applies to:
  * THREADS_OPTIONS_RULE and WORD_TO_USER_RULE (no prompt), THREADS_MOVE_RULE (a task with Threads
- * on gets another last line). tests/core/org/thread-rule-places.ts holds each rule to the prompt
- * or the op, and tests/core/org/thread-op-size.test.ts caps each op's loaded definition.
+ * on gets another last line). Since 2026-12-11 the card-line rules of one matter (thread-rules.ts
+ * threadsOneTagRules) leave three more to the op that meets them: when to open a thread, never as a
+ * progress feed (thread_create below), and one place per update with the proof never only in a
+ * letter (human_inbox_send, ops/human-inbox.ts). tests/core/org/thread-rule-places.ts holds each
+ * rule to the prompt or the op, and tests/core/org/thread-op-size.test.ts caps each op's loaded definition.
  */
 const THREADS_ABOUT = 'Threads are the user\'s own requests to Main, a VP, a lead or a task with Threads on, one thread per subject; '
   + 'a message on one is his own words.'
@@ -446,8 +449,8 @@ const CREATE_INPUT = {
 defineOp({
   name: 'thread_create',
   title: 'Open a Thread yourself',
-  description: 'Opens one of your Threads yourself, for something that reached you the user must act on or asked to follow (a mail he must answer, '
-    + 'a team\'s question only he can settle, news he asked to hear about): its first post is yours, shown as opened by you and where from, and his reply is filed under it. '
+  description: 'Opens one of your Threads yourself, only for something that reached you the user must act on or asked to follow (a mail he must answer, '
+    + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: its first post is yours, shown as opened by you and where from, and his reply is filed under it. '
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","text":"<the post>","from":"mail","reply":"<what he decides and what you recommend>",'
     + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.

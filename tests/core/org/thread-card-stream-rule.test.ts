@@ -42,7 +42,7 @@ describe('the opening line in the Threads block', () => {
       expect(text, name).not.toContain('(one thread: the reply, then its line)')
       // His own words: the joining rule, whole.
       expect(text, name).toContain(ONE_MATTER_TAG_RULE)
-      for (const kept of ['The reply is its thread\'s card, whole, read alone', '<walnut-card thread="th-..." state="answered" latest="..."/>', 'Write each line bare.', 'state="done" words="<his words, exactly>"']) expect(text, name).toContain(kept)
+      for (const kept of ['the reply is its thread\'s card, whole, read alone', '<walnut-card thread="th-..." state="answered" latest="..."/>', 'Write each line bare.', 'state="done" words="<his words, exactly>"']) expect(text, name).toContain(kept)
     }
   })
 
