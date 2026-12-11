@@ -279,9 +279,18 @@ export function expiredByAge(v: Held, now: number): boolean {
   return now - v.at > HOLD_MAX_MS && !(v.parts ?? []).some(keptWhole);
 }
 
-/** The newest FOLD_PARTS_MAX of `all`, but every `whole` part kept: `out` is what the cap pushes out, oldest first. */
-function capParts(all: unknown[]): { parts: unknown[]; out: unknown[] } {
-  let over = all.length - FOLD_PARTS_MAX;
+/**
+ * How many parts a folded notice under `key` keeps: FOLD_PARTS_MAX, but a key listed here keeps its
+ * own (12-11, the VP: a leader's batch of his words below goes at 20 messages, org/thread-below-notice.ts).
+ */
+const FOLD_CAPS: ReadonlyMap<string, number> = new Map([[`${QUIET_NOTE_KEY}threads-below`, 20]]);
+export function foldCapOf(key: string): number {
+  return FOLD_CAPS.get(key) ?? FOLD_PARTS_MAX;
+}
+
+/** The newest `cap` of `all`, but every `whole` part kept: `out` is what the cap pushes out, oldest first. */
+function capParts(all: unknown[], cap: number): { parts: unknown[]; out: unknown[] } {
+  let over = all.length - cap;
   if (over <= 0) return { parts: all, out: [] };
   const parts: unknown[] = [];
   const out: unknown[] = [];
@@ -298,7 +307,7 @@ export function slotOf(sid: string): Map<string, Held> {
 }
 
 /**
- * Store a folded notice of `all` parts under `key`, the newest FOLD_PARTS_MAX kept (and every part
+ * Store a folded notice of `all` parts under `key`, the newest foldCapOf(key) kept (and every part
  * that is a task's own note, however many). Returns the parts pushed out (the caller records them
  * dropped). Without a render (two restored halves meeting) the two texts are kept side by side.
  */
@@ -306,7 +315,7 @@ export function setFolded(
   slot: Map<string, Held>, key: string, all: unknown[], droppedBefore: number,
   render: Held['render'], at: number, olderText?: string,
 ): unknown[] {
-  const { parts, out } = capParts(all);
+  const { parts, out } = capParts(all, foldCapOf(key));
   const dropped = droppedBefore + out.length;
   const text = render ? render(parts, dropped) : [olderText, slot.get(key)?.text].filter(Boolean).join('\n\n');
   slot.set(key, { text, at, parts, dropped, ...(render ? { render } : {}) });

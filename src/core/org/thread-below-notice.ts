@@ -5,7 +5,7 @@
  * minutes or x messages, through Walnut's own robust mechanism; 15 minutes and 5 messages for now,
  * adjustable; 12-10, the VP: 60 minutes and 10 messages, as the 15 and 5 woke leaders 27 times in 12 hours,
  * each turn answered only with agent-ack; 12-11, the VP: 4 hours and 20 messages, as 60 and 10 still woke
- * Main 3 times and another leader 16 in a day; the count is capped at what one notice keeps, 12). Held as a quiet notice (sessions/quiet-notes.ts, held-notices-store.ts): on disk,
+ * Main 3 times and another leader 16 in a day; one such notice keeps 20 messages, held-notices-store.ts foldCapOf). Held as a quiet notice (sessions/quiet-notes.ts, held-notices-store.ts): on disk,
  * kept over a restart, retried every lap until it goes; it rides the leader's next message, or goes
  * on its own (a quiet turn, so the leader's board does not move) once its key holds `messages` parts
  * or its oldest waited `minutes` (held-notices-store.ts batchDue). One notice per leader session,
@@ -16,7 +16,7 @@ import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
 import { log } from '../../logging/index.js';
 import type { HeardWords } from './thread-below-heard.js';
 import { holdFoldedNotice, noteKnown } from '../sessions/held-notices.js';
-import { FOLD_PARTS_MAX, QUIET_NOTE_KEY, storeLoading, storeOpened } from '../sessions/held-notices-store.js';
+import { QUIET_NOTE_KEY, foldCapOf, storeLoading, storeOpened } from '../sessions/held-notices-store.js';
 import { QUIET_NOTES_OUTCOME } from '../sessions/quiet-notes.js';
 
 export { threadsBelowOn, threadsBelowNow, setThreadsBelow } from './thread-below-switch.js';
@@ -43,8 +43,8 @@ export interface BelowPart {
 export function belowRuleOf(org: { below_notice_minutes?: unknown; below_notice_messages?: unknown } | undefined): { afterMs: number; count: number } {
   const min = typeof org?.below_notice_minutes === 'number' && Number.isFinite(org.below_notice_minutes) && org.below_notice_minutes >= 0 ? org.below_notice_minutes : BELOW_NOTICE_MINUTES;
   const n = typeof org?.below_notice_messages === 'number' && Number.isInteger(org.below_notice_messages) && org.below_notice_messages >= 1 ? org.below_notice_messages : BELOW_NOTICE_MESSAGES;
-  // A notice keeps at most FOLD_PARTS_MAX messages: a larger count would never be reached.
-  return { afterMs: Math.round(min * 60_000), count: Math.min(n, FOLD_PARTS_MAX) };
+  // A notice keeps at most foldCapOf(BELOW_NOTICE_KEY) messages: a larger count would never be reached.
+  return { afterMs: Math.round(min * 60_000), count: Math.min(n, foldCapOf(BELOW_NOTICE_KEY)) };
 }
 
 /** When he wrote it, with its day (a notice may hold words of another day). */

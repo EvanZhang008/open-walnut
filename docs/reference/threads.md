@@ -310,15 +310,15 @@ and his words on them reach it in batches.
   and the VPs on every reply anywhere, 2026-12-09) as ONE quiet notice
   (`thread-below-notice.ts`, key `quiet-note:threads-below`) quoting his words, its task and thread.
   An agent's words are never told as his (a card reply with `delivery.by`, a post whose caller is a
-  session). It rides the leader's next message, or goes on its own once 12 of his messages wait (20 set, capped at what one
-  notice keeps) or the oldest waited 4 hours, whichever comes first (15 minutes and 5 until 12-10, 60 and 10 until
+  session). It rides the leader's next message, or goes on its own once 20 of his messages wait or
+  the oldest waited 4 hours, whichever comes first (15 minutes and 5 until 12-10, 60 and 10 until
   12-11; each still woke leaders for turns answered only with agent-ack) (`held-notices-store.ts` quietDue, on the cold
   hold's lap), worded and logged by that reason ("held quiet notes delivered on their own: a batch
   fell due", with `why`, `parts` and `bytes`). Kept on disk over a restart and retried until it goes,
   like every held notice. A leader that cannot take a quiet turn (it waits on him, runs a long turn,
-  or is stopped) gets it on its next message; one notice keeps the newest 12 and says how many older
+  or is stopped) gets it on its next message; one notice keeps the newest 20 and says how many older
   ones it dropped. `org.below_notice_minutes` and `org.below_notice_messages` in config.yaml change
-  the rule (the count at most 12).
+  the rule (the count at most 20).
 - **Off**: the leader gets one line per answered thread on its next message, as before.
 
 ## A readable version of his request (`threads_request_readable`, 2026-12-08)

@@ -2,7 +2,7 @@
  * His words on a thread of a task below reach the leader in batches (experiment threads_below,
  * src/core/org/thread-below-notice.ts; held-notices-store.ts quietDueAt; held-notices-sweep.ts
  * deliverDueQuietNotes). Pinned here:
- *  - the rule: 4 hours and 20 messages by default (the count capped at FOLD_PARTS_MAX), config.yaml's org.below_notice_minutes and
+ *  - the rule: 4 hours and 20 messages by default (one such notice keeps 20), config.yaml's org.below_notice_minutes and
  *    org.below_notice_messages when sane, a count never above what one notice keeps;
  *  - one notice per leader session holds every message, quoted, each once (a replay holds nothing);
  *  - an idle leader gets it on its own once its count of messages wait, or once the oldest waited its minutes,
@@ -30,7 +30,7 @@ import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js
 import { COLD_HOLD_MAX_MS, stopColdHold, sweepColdHolds } from '../../../src/core/sessions/cold-hold.js';
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js';
 import { _clearHeldNotices, heldNoteState } from '../../../src/core/sessions/held-notices.js';
-import { _resetHeldStoreForTesting, FOLD_PARTS_MAX, held, quietDueAt } from '../../../src/core/sessions/held-notices-store.js';
+import { _resetHeldStoreForTesting, FOLD_PARTS_MAX, foldCapOf, held, quietDueAt } from '../../../src/core/sessions/held-notices-store.js';
 import { _resetQuietDelivery, startHeldNotices, stopHeldNotices } from '../../../src/core/sessions/held-notices-sweep.js';
 import { BELOW_NOTICE_KEY, BELOW_WORDS_MAX, belowRuleOf, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js';
 import { hisNewWords } from '../../../src/core/org/thread-below-heard.js';
@@ -83,11 +83,14 @@ afterEach(async () => {
 
 describe('the batch rule', () => {
   it('4 hours and 20 messages by default, the count capped by what a notice keeps; the configured values when sane', () => {
-    expect(RULE).toEqual({ afterMs: 240 * MIN, count: Math.min(20, FOLD_PARTS_MAX) });
+    expect(RULE).toEqual({ afterMs: 240 * MIN, count: 20 });
     expect(belowRuleOf({ below_notice_minutes: 2.5, below_notice_messages: 3 })).toEqual({ afterMs: 150_000, count: 3 });
     expect(belowRuleOf({ below_notice_minutes: -1, below_notice_messages: 0 })).toEqual(RULE);
     expect(belowRuleOf({ below_notice_minutes: 'soon', below_notice_messages: 2.5 })).toEqual(RULE);
-    expect(belowRuleOf({ below_notice_messages: 500 }).count).toBe(FOLD_PARTS_MAX);
+    expect(belowRuleOf({ below_notice_messages: 500 }).count).toBe(foldCapOf(BELOW_NOTICE_KEY));
+    // Its own cap, above the one every other folded notice keeps.
+    expect(foldCapOf(BELOW_NOTICE_KEY)).toBe(20);
+    expect(foldCapOf('quiet-note:someone')).toBe(FOLD_PARTS_MAX);
   });
 });
 
