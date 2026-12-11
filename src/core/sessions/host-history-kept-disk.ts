@@ -17,8 +17,10 @@
  * its rows hash to the version it is stamped with (the host's own hash, host-history-delta.ts
  * versionOfRows), so a torn or edited file is dropped, never shown. One file per (host, reader,
  * arguments): a header line, then one row a line, written and read in slices that yield the loop (a
- * value that is not rows is one line, so only small ones are kept). Only the readers a page polls and
- * the byte ranges of older pages are kept (KEPT_ON_DISK): a one-off read is never asked again.
+ * value that is not rows is one line, so only small ones are kept); a changed answer is appended to
+ * its file as a step, not written whole again (host-history-kept-file.ts holds the format). Only the
+ * readers a page polls and the byte ranges of older pages are kept (KEPT_ON_DISK): a one-off read is
+ * never asked again.
  *
  * Writes are coalesced per file (the first soon, then at most every KEPT_DISK_WRITE_EVERY_MS; a copy
  * read back from its file counts as written then). A copy of the version its file already holds is
@@ -32,18 +34,19 @@
  * this folder, and a format it does not know is dropped.
  */
 import crypto from 'node:crypto'
+import { constants as fsConstants } from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { HOST_ANSWERS_CACHE_DIR } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import { noteDiskWrite, noteDiskWriteSkipped } from '../observability/disk-writes.js'
+import { registerMemoryHolder } from '../observability/memory-ledger.js'
 import { pruneCacheDir } from '../cache-dir-prune.js'
 import { ATOMIC_TEMP_RE, writeFileAtomic } from '../config-file-io.js'
-import type { HistoryWire, HistoryWireHead } from './host-history-answer.js'
-import { ONE_OFF_READS, versionHash, versionOf, versionOfRows, versionOfValueJson } from './host-history-delta.js'
+import { ONE_OFF_READS, ROW_HASH_WORDS } from './host-history-delta.js'
+import { decodeKept, encodeKept, type KeptFileRows, type KeptOnDisk } from './host-history-kept-file.js'
 
-/** The file format; a file with any other is dropped. */
-export const KEPT_DISK_FORMAT = 1
+export { KEPT_DISK_FORMAT, type KeptOnDisk } from './host-history-kept-file.js'
 /** An answer of rows larger than this (characters of its JSON) is not written: loading it back would cost more than it saves. */
 export const KEPT_DISK_MAX_CHARS = 8 * 1024 * 1024
 /** A value that is not rows is parsed in one piece: only one this small is written. */
@@ -74,26 +77,21 @@ export const KEPT_DISK_MAX_BYTES = 512 * 1024 * 1024
 /** A file not used for this long goes. */
 export const KEPT_DISK_MAX_AGE_MS = 7 * 24 * 60 * 60_000
 const PRUNE_EVERY_MS = 60 * 60_000
-/** How much JSON is made or read between two turns of the event loop. */
-const SLICE_CHARS = 1024 * 1024
 /** A clock map past this many files forgets the ones it no longer needs. */
 const CLOCKS_MAX = 2_000
+/** The row hashes kept for the files a step may be appended to: at most this many rows in all (8 bytes a row; the tails of the sessions at work are a few hundred rows each). */
+export const KEPT_FILE_ROWS_MAX = 50_000
 
 /** Whether a reader's answers are kept on disk: the ones a page polls, and the byte ranges older pages read again. */
 export function keptOnDisk(member: string): boolean {
   return !ONE_OFF_READS.has(member) || member === 'readSessionHistoryRange'
 }
 
-export interface KeptOnDisk { version: string; chars: number; wire: HistoryWire }
 /** A copy loaded back, with when it was last used (written, or confirmed by the host's `same`). */
 export interface LoadedKept extends KeptOnDisk { usedAt: number }
 
-interface Header { f: number; host: string; key: string; version: string; chars: number; head: HistoryWireHead; value?: unknown; rows?: number }
-
 const fileOf = (host: string, key: string): string =>
   path.join(HOST_ANSWERS_CACHE_DIR, `${crypto.createHash('sha1').update(`${host}\u0000${key}`).digest('hex')}.jsonl`)
-const yieldLoop = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
-
 interface Pending { host: string; key: string; copy: KeptOnDisk; timer: ReturnType<typeof setTimeout>; due: number }
 const pending = new Map<string, Pending>()
 /** When each file was last written or touched. */
@@ -124,15 +122,38 @@ function fileChanged(file: string): void {
   fileGen.set(file, gen)
   if (fileGen.size > CLOCKS_MAX) fileGen.delete(fileGen.keys().next().value!)
 }
+/**
+ * The rows each file holds (their hashes) and the file's size and inode, as this process last
+ * wrote or read it whole: what a step is appended to (host-history-kept-file.ts). None for a file
+ * this process does not know line by line (a value that is not rows, a file with a step cut
+ * short): its next write is whole.
+ */
+const rowsOnDisk = new Map<string, KeptFileRows & { ino: number }>()
+let rowsOnDiskWords = 0
+registerMemoryHolder({ name: 'host-history.kept-file-rows', budgetBytes: KEPT_FILE_ROWS_MAX * ROW_HASH_WORDS * 4, read: () => ({ entries: rowsOnDisk.size, bytes: rowsOnDiskWords * 4 }) })
+function forgetRows(file: string): void {
+  const had = rowsOnDisk.get(file)
+  if (!had) return
+  rowsOnDiskWords -= had.hashes.length
+  rowsOnDisk.delete(file)
+}
 function fileGone(file: string): void {
   versionOnDisk.delete(file)
+  forgetRows(file)
   fileChanged(file)
 }
-function noteVersionOnDisk(file: string, version: string): void {
+function noteVersionOnDisk(file: string, version: string, rows?: KeptFileRows & { ino: number }): void {
   versionOnDisk.delete(file)
   versionOnDisk.set(file, version)
+  forgetRows(file)
+  if (rows && rows.hashes.length <= KEPT_FILE_ROWS_MAX * ROW_HASH_WORDS) {
+    rowsOnDisk.set(file, rows)
+    rowsOnDiskWords += rows.hashes.length
+    // The files written longest ago go first: forgetting one's rows costs one whole write of it.
+    while (rowsOnDiskWords > KEPT_FILE_ROWS_MAX * ROW_HASH_WORDS) forgetRows(rowsOnDisk.keys().next().value!)
+  }
   // The oldest go first: forgetting one costs at most one write of what the file holds.
-  if (versionOnDisk.size > CLOCKS_MAX) versionOnDisk.delete(versionOnDisk.keys().next().value!)
+  if (versionOnDisk.size > CLOCKS_MAX) { const oldest = versionOnDisk.keys().next().value!; versionOnDisk.delete(oldest); forgetRows(oldest) }
 }
 /** Writes in flight, so a load of the same file (and the stop) can wait for them. */
 const writing = new Map<string, Promise<void>>()
@@ -213,18 +234,27 @@ async function loadFile(file: string, host: string, key: string): Promise<Loaded
   await writing.get(file)
   let text: string
   let usedAt: number
+  let bytes: number
+  let ino: number
   try {
-    usedAt = (await fsp.stat(file)).mtimeMs
+    const st = await fsp.stat(file)
+    usedAt = st.mtimeMs
+    bytes = st.size
+    ino = st.ino
     text = await fsp.readFile(file, 'utf8')
   } catch {
     return null
   }
   try {
-    const copy = await decode(text, host, key)
-    if (copy) {
+    const got = await decodeKept(text, host, key)
+    if (got) {
+      const { copy } = got
       // The file holds this copy: its next write is due an interval from now, as after a write
       // (the stop before a restart wrote it, and the first poll after the start changes it).
-      if (fileGen.get(file) === gen) noteVersionOnDisk(file, copy.version)
+      // Its rows are known line by line when every line was used and the file is the one statted
+      // (as many bytes as were read): a step can be appended to it.
+      const whole = got.clean && got.hashes && Buffer.byteLength(text) === bytes
+      if (fileGen.get(file) === gen) noteVersionOnDisk(file, copy.version, whole ? { version: copy.version, hashes: got.hashes!, bytes, ino } : undefined)
       if (!lastWriteAt.has(file)) {
         const now = Date.now()
         loadedAt.set(file, now)
@@ -276,52 +306,42 @@ function forgetClocks(file: string): void {
   fileGone(file)
 }
 
-async function decode(text: string, host: string, key: string): Promise<KeptOnDisk | null> {
-  const lines = text.split('\n')
-  if (lines[lines.length - 1] === '') lines.pop()
-  const header = JSON.parse(lines[0] ?? 'null') as Header | null
-  if (!header || header.f !== KEPT_DISK_FORMAT || header.host !== host || header.key !== key || typeof header.version !== 'string') return null
-  if (header.head.k === 'v') {
-    if (lines.length !== 1) return null
-    const json = JSON.stringify(header.value ?? null)
-    if (versionOfValueJson(json) !== header.version) return null
-    return { version: header.version, chars: header.chars, wire: { k: 'v', value: header.value ?? null } }
+/**
+ * Whether the file is still the one this process knows line by line (`held`): another process of
+ * this Walnut (a start beside a stop) may have written it since.
+ */
+async function stillHeld(file: string, held: KeptFileRows & { ino: number }): Promise<boolean> {
+  try {
+    const st = await fsp.stat(file)
+    return st.size === held.bytes && st.ino === held.ino
+  } catch {
+    return false
   }
-  if (header.rows !== lines.length - 1) return null
-  const rows: unknown[] = new Array(header.rows)
-  let slice = 0
-  for (let i = 1; i < lines.length; i++) {
-    rows[i - 1] = JSON.parse(lines[i]!)
-    slice += lines[i]!.length
-    if (slice >= SLICE_CHARS) { slice = 0; await yieldLoop() }
-  }
-  const head = header.head
-  // The rows must be the ones the host hashed for this version (a file written after a consumer edited
-  // a kept row in place, or cut short, is not), else the host's `same` would serve rows it never sent.
-  if (await versionOfRows(head, rows as never) !== header.version) return null
-  return { version: header.version, chars: header.chars, wire: { ...head, rows } as HistoryWire }
 }
 
-/** The file's text, and whether what it holds is the copy's version (the host's hash of it, as decode checks). */
-async function encode(host: string, key: string, copy: KeptOnDisk): Promise<{ text: string; isVersion: boolean }> {
-  const { wire } = copy
-  if (wire.k === 'v') {
-    const value = wire.value ?? null
-    const text = `${JSON.stringify({ f: KEPT_DISK_FORMAT, host, key, version: copy.version, chars: copy.chars, head: { k: 'v' }, value } satisfies Header)}\n`
-    return { text, isVersion: versionOfValueJson(JSON.stringify(value)) === copy.version }
+/**
+ * Append a step to the file that is there, never to a new one (a file forgotten or pruned since
+ * the check would come back as a step with no header): false when it is gone or the write failed.
+ */
+async function appendStep(file: string, text: string): Promise<boolean> {
+  let handle: fsp.FileHandle | undefined
+  try {
+    handle = await fsp.open(file, fsConstants.O_WRONLY | fsConstants.O_APPEND)
+    await handle.writeFile(text)
+    return true
+  } catch {
+    return false
+  } finally {
+    await handle?.close().catch(() => {})
   }
-  const { rows, ...head } = wire
-  const parts = [JSON.stringify({ f: KEPT_DISK_FORMAT, host, key, version: copy.version, chars: copy.chars, head: head as HistoryWireHead, rows: rows.length } satisfies Header)]
-  const hash = versionHash(JSON.stringify(head))
-  let slice = 0
-  for (const row of rows) {
-    const one = JSON.stringify(row)
-    parts.push(one)
-    hash.update('\n').update(one)
-    slice += one.length
-    if (slice >= SLICE_CHARS) { slice = 0; await yieldLoop() }
-  }
-  return { text: `${parts.join('\n')}\n`, isVersion: versionOf(hash) === copy.version }
+}
+
+/** The whole file, replaced: its rows as this process then knows them (none for a value, or when it cannot be statted). */
+async function writeWhole(file: string, text: string, version: string, hashes: Uint32Array | null): Promise<(KeptFileRows & { ino: number }) | undefined> {
+  await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
+  await writeFileAtomic(file, text, 0o600)
+  const ino = hashes ? (await fsp.stat(file).catch(() => null))?.ino : undefined
+  return hashes && ino !== undefined ? { version, hashes, bytes: Buffer.byteLength(text), ino } : undefined
 }
 
 function flush(file: string): Promise<void> {
@@ -338,13 +358,23 @@ function flush(file: string): Promise<void> {
     try {
       // Encoded now, from the rows the leader keeps: a row a consumer edited in place since makes a
       // file that is not its version, which the load drops (only the saving is lost).
-      const { text, isVersion } = await encode(entry.host, entry.key, entry.copy)
-      await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
-      await writeFileAtomic(file, text, 0o600)
+      const known = rowsOnDisk.get(file)
+      const held = known && await stillHeld(file, known) ? known : undefined
+      let out = await encodeKept(entry.host, entry.key, entry.copy, held)
+      let rows: (KeptFileRows & { ino: number }) | undefined
+      // The change alone, after what the file holds (a crash that cuts it short costs the step:
+      // the load takes the answer above it, and the next write is whole).
+      if (out.append && held && await appendStep(file, out.text)) {
+        rows = { version: entry.copy.version, hashes: out.hashes!, bytes: held.bytes + Buffer.byteLength(out.text), ino: held.ino }
+      } else {
+        // A step that did not reach the file (it is gone, or the write failed part way): the whole answer.
+        if (out.append) out = await encodeKept(entry.host, entry.key, entry.copy)
+        rows = await writeWhole(file, out.text, entry.copy.version, out.hashes)
+      }
       fileChanged(file)
-      if (isVersion) noteVersionOnDisk(file, entry.copy.version)
+      if (out.isVersion) noteVersionOnDisk(file, entry.copy.version, rows)
       else fileGone(file)
-      noteDiskWrite(file, Buffer.byteLength(text))
+      noteDiskWrite(file, Buffer.byteLength(out.text))
     } catch (err) {
       log.session.debug('kept host answer not written to disk', { host: entry.host, error: err instanceof Error ? err.message : String(err) })
     }
@@ -403,6 +433,8 @@ export async function _resetKeptAnswersForTesting(o: { files?: boolean } = {}): 
   loadedAt.clear()
   lastTouchAt.clear()
   versionOnDisk.clear()
+  rowsOnDisk.clear()
+  rowsOnDiskWords = 0
   fileGen.clear()
   lastPruneAt = 0
   if (o.files) { try { await fsp.rm(HOST_ANSWERS_CACHE_DIR, { recursive: true, force: true }) } catch { /* none, or no folder in this test's constants */ } }
