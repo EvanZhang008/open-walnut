@@ -55,6 +55,8 @@ interface Case {
   ownHome?: true
   /** The words may reach no card (a refused merge, two lines of one thread in one message): filed at most once, and when on none, the session's next message says so with this text, once. */
   told?: string
+  /** Interim words of the turn (before the tool calls) that the target's later answer replaces: never in his reply. */
+  interim?: string
 }
 
 const tag = (attrs: string) => `<walnut-card ${attrs}/>`
@@ -131,6 +133,13 @@ const CASES: Case[] = [
   // Reviewer B m3, QA round 4: the target opened, words, the merge line and a waiting line of his thread in one message: one line
   // per thread, both refused, and the session told the words went on no card.
   { name: 'one message: target opened, words, merge, then a waiting line of his thread (QA round 4)', kinds: ['open', 'merge', 'waiting'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}\n${line('waiting', x, h)}`] },
+  // Review answer-once r2, M1: QA round 4 with the turn going on in a later message, and a merge line the reader refuses:
+  // the merge line claims nothing, so the target's open words are told by its pair's fault (card-pairs.ts noClaim).
+  { name: 'two messages: target opened, words, merge, a waiting line of his thread, then more words (QA round 4, split)', kinds: ['open', 'merge', 'waiting', 'none'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}\n${line('waiting', x, h)}`, 'More soon.'] },
+  { name: 'one message: target opened, words, a merge line with an unknown attribute', kinds: ['open', 'merge'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${tag(`thread="${x}" merge="${h}" colour="red"`)}`] },
+  // Review answer-once r2, M2: interim words with the merge line before the tool calls, then the target opened again with its
+  // answer: the interim words are replaced, as without the merge line (card-pairs.ts held).
+  { name: 'two messages: target opened, interim words, merge; then target opened again, words, its answered line', kinds: ['open', 'merge', 'answered'], merges: true, interim: 'Looking into it now.', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\nLooking into it now.\n${line('merge', x, h)}`, `${tag(`open="${h}"`)}\n${w}\n${tag(`thread="${h}" state="answered"`)}`] },
   // A refused merge (no such thread) with words and no line of the target: filed nowhere, and its refusal says so (reply-card-merged.ts mergeWordsLand).
   { name: 'one message: words and a refused merge line', kinds: ['merge'], told: 'filed on no card', msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000001"`)}`] },
 ]
@@ -195,6 +204,7 @@ async function runCase(c: Case, home: string): Promise<void> {
   // A decision's reply is its ask; every other reply holds the words, all of them.
   const needs = c.kinds.includes('needs')
   if (!needs) for (const mark of marks) expect(req!.replies[0].text, `${c.name}: the reply holds the words`).toContain(mark)
+  if (c.interim) expect(req!.replies[0].text, `${c.name}: the interim words were replaced`).not.toContain(c.interim)
   // Anywhere on the node (every thread, every request, merged away or not): each of the turn's words in exactly one reply, never zero,
   // never two; a decision's words at most once (its reply is its ask: reviewer B m2).
   for (const mark of marks) {

@@ -7,7 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { cardOpenLine, cardTagLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
 import { cardStreamParts } from '../../src/lib/card-stream.js'
-import { readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
+import { joinTurnWords, pieceOf, readCardTurn, turnTextOutsidePairs } from '../../src/lib/card-turn.js'
 import { stripInternalLines } from '../../src/lib/internal-lines.js'
 
 const A = 'th-aaaaaaaaaaaa'
@@ -384,6 +384,39 @@ describe('a line of a thread the turn never opened', () => {
     const again = merged(reply(cardOpenLine(A), 'The fence is up.', merge), reply(cardOpenLine(A), 'The gate is hung.', end(A)))
     expect(again.parts).toEqual([[[B, 'The fence is up.']], [[A, 'The gate is hung.']]])
     expect(again.faults).toEqual([])
+  })
+
+  // Review answer-once r2, M1: a merge line the reader refuses claims nothing, so A's words stay open and A's fault
+  // tells them, as without the option, in one message or with the turn going on in a later one.
+  it('a merge line not read as a card (unknown attribute, two lines of one thread) leaves its target\'s words open and told', () => {
+    const merge = `<walnut-card thread="${B}" merge="${A}"/>`
+    const shapes: Array<[string, string[]]> = [
+      ['unknown attribute', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`)]],
+      ['unknown attribute, split', [reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`), 'More.']],
+      ['QA round 4', [reply(cardOpenLine(A), 'The fence is up.', merge, end(B, 'waiting'))]],
+      ['QA round 4, split', [reply(cardOpenLine(A), 'The fence is up.', merge, end(B, 'waiting')), 'More.']],
+    ]
+    for (const [name, msgs] of shapes) {
+      const reads = readCardTurn(msgs, { reply: true, mergeCloses: true })
+      expect(reads.flatMap((r) => (r.faults ?? []).map((f) => f.thread)), name).toEqual([A])
+      expect(reads.flatMap((r) => r.cards.filter((c) => c.merge)), name).toEqual([])
+      expect(reads.flatMap((r) => r.faults ?? []), `${name}: as without the option`).toEqual(turn(...msgs).faults)
+    }
+    // A merge line read as a card after the refused one stands in no open words: it takes none, and A is told.
+    const second = merged(reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}" colour="red"/>`, `<walnut-card thread="${C}" merge="${A}"/>`))
+    expect(second.parts).toEqual([[[C, '']]])
+    expect(second.faults.map((f) => f.thread)).toEqual([A])
+  })
+
+  // Review answer-once r2, M2: words a reopening gives a merge line were the interim words before the tool calls:
+  // held, so the target's later answer replaces them (lib/card-turn.ts pieceOf), as without the option.
+  it('a claim granted by its target\'s reopening holds interim words', () => {
+    const reads = readCardTurn([reply(cardOpenLine(A), 'Looking into it now.', `<walnut-card thread="${B}" merge="${A}"/>`), reply(cardOpenLine(A), 'The fence is up.', end(A))], { reply: true, mergeCloses: true })
+    const m = reads[0]!.cards.find((c) => c.merge)!
+    expect([m.part, m.partHeld]).toEqual(['Looking into it now.', true])
+    expect(joinTurnWords([pieceOf(m), pieceOf(reads[1]!.cards[0]!)]).words).toBe('The fence is up.')
+    // Granted by the turn's end, not a reopening: the merge line's own answer, not held.
+    expect(readCardTurn([reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${A}"/>`)], { reply: true, mergeCloses: true })[0]!.cards[0]!.partHeld).toBeUndefined()
   })
 })
 

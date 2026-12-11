@@ -36,7 +36,7 @@
  */
 import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
-import type { CardTag } from '../../lib/card-tag.js';
+import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-tag.js';
 import { CardLineLacks, closeKey, needsKey, type CardLack } from './reply-card-decision.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
 import { TITLE_KEPT } from './thread-latest-write.js';
@@ -99,7 +99,8 @@ export const refusal = {
     ...(standing ? { standing: true as const } : {}),
   }),
   /** `wordsLost`: its words had no line of the target to go on, so they were filed nowhere (reply-card-merged.ts mergeWordsLand): said in the one tell. */
-  merge: (c: CardTag, err: unknown, wordsLost = false): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: `${errorText(err)}${wordsLost ? `; the words above its merge line were filed on no card: give them on a line of ${c.thread} or ${c.merge}` : ''}` }),
+  /** `words`: where the words above the refused merge line went (reply-card-merged.ts mergeWordsLand): on no card, or on `on`'s own line. */
+  merge: (c: CardTag, err: unknown, words?: 'nowhere' | { on: string }): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: `${errorText(err)}${words === 'nowhere' ? `; the words above its merge line were filed on no card: give them on a line of ${c.thread} or ${c.merge}` : words ? `; the words above its merge line were filed as ${words.on}'s answer, not ${c.thread}'s` : ''}` }),
   /** `standing`: the thread it names is closed by him (thread-under.ts underHisClose): told once, not every turn the line comes again. */
   under: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */
@@ -194,6 +195,19 @@ export const yieldedUnboundedText = (thread: string): string =>
 
 /** The thread a reader's error names, if any. */
 export const threadIn = (error: string): string | undefined => /\bth-[0-9a-f]{6,32}\b/.exec(error)?.[0];
+
+/**
+ * What a turn's reads tell (reply-card.ts applyReplyCards): the last message's lines that could not be read and its
+ * placeholders where a thread id belongs, as the Stop check reads them; and an earlier message's line whose words went
+ * on no card (WORDS_ON_NO_CARD), which no check reads there (review answer-once r2, M1), each once. Pure.
+ */
+export function readRefusals(reads: readonly Pick<CardRead, 'errors' | 'unread' | 'unnamed'>[]): LineRefusal[] {
+  const last = reads[reads.length - 1];
+  if (!last) return [];
+  const of = (r: Pick<CardRead, 'unread'>, e: string): LineRefusal => refusal.unread(e, r.unread.find((u) => u.error === e)?.thread ?? threadIn(e));
+  const lost = reads.slice(0, -1).flatMap((r) => r.errors.filter((e) => e.endsWith(WORDS_ON_NO_CARD) && !last.errors.includes(e)).map((e) => of(r, e)));
+  return [...last.errors.map((e) => of(last, e)), ...[...new Set(last.unnamed)].map(refusal.unnamed), ...lost.filter((x, i) => lost.findIndex((y) => y.key === x.key) === i)];
+}
 
 /** What a line for a closed thread carried is on no card now (three such results were lost in one day). */
 export const lostResultText = (thread: string): string =>

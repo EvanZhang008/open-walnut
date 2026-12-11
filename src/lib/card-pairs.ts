@@ -98,13 +98,15 @@ export interface PairCarry {
   /**
    * Merge lines standing in an open pair of their target (`mergeCloses`): `by`, the merge line's own thread, of
    * message `msg`, span `span`; `into`, the target. Pending until settled: A's own later line voids it; A opened
-   * again or the turn's last message grants it (`granted`: its words are the merge line's part).
+   * again or the turn's last message grants it (`granted`: its words are the merge line's part; `held` when the
+   * reopening granted it: they were the interim words before the tool calls, which the target's later answer
+   * replaces, as on main: review answer-once r2, M2).
    */
   claims?: MergeClaim[];
 }
 
 /** A merge line's claim on its target's open words (PairCarry.claims). */
-export interface MergeClaim { by: string; into: string; msg: number; span: number; granted?: string }
+export interface MergeClaim { by: string; into: string; msg: number; span: number; granted?: string; held?: true }
 
 export const emptyCarry = (): PairCarry => ({ segs: [], current: -1, again: [], unopened: [], justTook: '', malformed: false });
 /**
@@ -143,7 +145,7 @@ export const segText = (seg: { chunks: readonly string[] }): string => seg.chunk
  * `carry`: what the turn's earlier messages left (never changed: a new one is returned); `last`:
  * this is the turn's last message, so a thread's words with no end line are a fault. Pure.
  */
-export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], opening: readonly Opening[], tagOf: (s: CardSpan) => string, carry: PairCarry = emptyCarry(), last = true, mergeCloses = false): Pairs {
+export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], opening: readonly Opening[], tagOf: (s: CardSpan) => string, carry: PairCarry = emptyCarry(), last = true, mergeCloses = false, noClaim: ReadonlySet<number> = new Set()): Pairs {
   const c: PairCarry = { segs: carry.segs.map((x) => ({ ...x, chunks: [...x.chunks] })), current: carry.current, again: [...carry.again], unopened: [...(carry.unopened ?? [])], justTook: carry.justTook ?? '', malformed: !!carry.malformed, ...(carry.broken ? { broken: true } : {}), ...(carry.msg !== undefined ? { msg: carry.msg } : {}), ...(carry.claims?.length ? { claims: carry.claims.map((x) => ({ ...x })) } : {}) };
   const outside: string[] = [];
   const parts: Array<string | undefined> = [];
@@ -152,7 +154,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   const owners = new Array<string | null>(lines.length).fill(null);
   const msg = c.msg ?? 0;
   // A pending claim on `into`'s pair is settled: granted (its words the merge line's part), or void (its own line took them).
-  const settle = (into: string, grant: boolean): void => {
+  const settle = (into: string, grant: boolean, held = false): void => {
     const k = c.claims?.findIndex((x) => x.into === into && x.granted === undefined) ?? -1;
     if (k < 0) return;
     const claim = c.claims![k]!;
@@ -161,6 +163,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     const words = segText(seg) || seg.before || '';
     seg.taken = true;
     claim.granted = words;
+    if (held) claim.held = true;
     if (claim.msg === msg) parts[claim.span] = words;
   };
   // The threads this message opened: a second opening of one of them is a fault; of any other, a start over.
@@ -196,7 +199,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       const prior = c.segs.findIndex((x) => x.thread === o.thread);
       if (prior >= 0 && !openedHere.has(o.thread)) {
         // A merge line's claim on its earlier pair: no line of its own closed that pair, so the merge did (mergeCloses).
-        settle(o.thread, true);
+        settle(o.thread, true, true);
         // Opened in an earlier message of the turn: a new pair here, its words this message's part (card-turn.ts joins them).
         openedHere.add(o.thread);
         // A second opening in its earlier message no longer drops this message's line (review r5, M1).
@@ -250,7 +253,9 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     // there (2026-12-11 QA r13: open the target, words, then only his thread's merge line, as sessions join a
     // follow-up; the words went on no card and his request read "No answer yet").
     // Only a claim, settled later: a line of A that comes after it in the turn closes A's pair instead (B1).
-    const into = mergeCloses && !seg && !wasBroken ? MERGE_INTO.exec(tag)?.[1] : undefined;
+    // A merge line its message does not read as a card (`noClaim`: an unknown attribute, a merge into itself, two lines of
+    // one thread) claims nothing: the target's words stay open, so their fault still tells them (review answer-once r2, M1).
+    const into = mergeCloses && !seg && !wasBroken && !noClaim.has(n) ? MERGE_INTO.exec(tag)?.[1] : undefined;
     const target = into && inside === into ? c.segs.find((x) => x.thread === into && !x.taken) : undefined;
     if (into && target && !c.claims?.some((x) => x.into === into && x.granted === undefined)) {
       (c.claims ??= []).push({ by: named, into, msg, span: n });

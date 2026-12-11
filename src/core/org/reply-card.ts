@@ -33,14 +33,14 @@ import { readCardTags, type CardTag } from '../../lib/card-tag.js';
 import { readCardTurn, turnJoinsRow, turnPairsRow, turnReplyTexts, turnTextOutsidePairs, withTurnParts } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import type { Task } from '../types.js';
-import { applyCloseCard, applyNeedsCard, ASK_UP, cardsNow, cardsNowRead, closeKey, closesNow, lineSlot, mergeDoneAlready, needsKey, notOpenReason, sameAskNewWords, upAlready, turnLinesNow } from './reply-card-decision.js';
+import { applyCloseCard, applyNeedsCard, ASK_UP, cardsNow, cardsNowRead, closeKey, closesNow, lineSlot, needsKey, notOpenReason, sameAskNewWords, upAlready, turnLinesNow } from './reply-card-decision.js';
 import type { StatusReport } from '../user-status.js';
 import {
   applyThreadLines, asksThreads, PROGRESS_MAX, staleAskTitle, wroteSinceAnswer,
   type StatusThreadLine, type ThreadLineState, type ThreadMark,
 } from '../sessions/status-threads.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
-import { latestOver, refusal, refusalsAnswered, resetToldRefusals, tellRefusals, threadIn, unwrittenRefusals, type CardRefusal, type LineRefusal } from './reply-card-told.js';
+import { latestOver, readRefusals, refusal, refusalsAnswered, resetToldRefusals, tellRefusals, unwrittenRefusals, type CardRefusal, type LineRefusal } from './reply-card-told.js';
 import { lineWordsCurrentNow, newWords, unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/status-thread-line.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { replyTagNow } from './reply-card-switch.js';
@@ -236,9 +236,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
     if (read.tagged && !checked) log.task.info('reply card lines: no stop check this turn', { taskId: task.id, sessionId, lines: read.cards.length });
     // Lines that could not be read, and lines with a placeholder where the thread id belongs.
-    const lastRead = read;
-    refuse(...lastRead.errors.map((e) => refusal.unread(e, lastRead.unread.find((u) => u.error === e)?.thread ?? threadIn(e))), ...[...new Set(lastRead.unnamed)].map(refusal.unnamed));
-    if (input.earlierUnread) refuse(refusal.turnUnread(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
+    refuse(...readRefusals(reads), ...(input.earlierUnread ? [refusal.turnUnread(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString())] : []));
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
     const nowFile = await store.readThreads(task.id);
@@ -257,9 +255,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (earlier.length) log.task.info('reply card lines: read from every message of the turn', { taskId: task.id, sessionId, messages: blocks.length + 1, threads: earlier.map((c) => c.thread) });
     const spoken = new Set([...last, ...earlier.map(lineSlot)]);
     cards = [...cardsNow(nowFile, mine.cards, true).filter((c) => !spoken.has(lineSlot(c))), ...earlier, ...said];
-    // A worded merge line done before the turn's end (cardsNowRead leaves it out): its words still land (reply-card-merged.ts mergeWordsLand).
-    const doneWords = reads.flatMap((r) => r.cards.filter((c) => c.merge && mergeDoneAlready(nowFile, c)));
-    if (doneWords.length) cards = await (await import('./reply-card-merged.js')).withDoneMerges(nowFile, cards, doneWords, refuse);
+    // A worded merge line done before the turn's end (cardsNowRead leaves it out): its words still land (reply-card-merged.ts withDoneMerges).
+    cards = (await import('./reply-card-merged.js')).withDoneMerges(nowFile, cards, reads.flatMap((r) => r.cards), refuse);
     // threads_reply_is_card: a card with no words of its own takes the words the turn gave its thread, from the turn's messages its end hook carries (reply-card-earlier.ts).
     if (replyIsCardNow() && !input.wordless && input.replies?.length) cards = (await import('./reply-card-earlier.js')).withEarlierParts(cards, input.replies, nowFile);
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
@@ -284,7 +281,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // It replaces only a mark of the same row: the turn's op and Stop check marks and other replies' marks stay (turn-wrote.ts withMark).
     const endAt = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString();
     const row = cards.length && (await turnThreadsOn()) ? await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }) : undefined;
-    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, lastRead.cards], own, ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
+    if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, reads[reads.length - 1]!.cards], own, ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
     // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts). threads_reply_is_card: the check reads the card he gets, the reply's part (reply-part.ts doneLines).
     if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
@@ -331,8 +328,7 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
     const saidOut: SaidRefusal[] = [...mine.said]; // the places the store refused, the Stop check's writes' first (reply-card-held.ts)
     // The merge lines first, a line's under= that is his follow-up's merge too (reply-card-merged.ts writeMerges).
     const joined = await (await import('./reply-card-merged.js')).writeMerges({ task, sessionId, cards: older.cards, turn: x.turn, applied, closing, refuse });
-    // A thread merged now: its plain state line is written on the target; a merge line's words land where mergeWordsLand says, merged or refused (reply-card-merged.ts).
-    const { cards, all } = closing.size || older.cards.some((c) => c.merge) ? (await import('./reply-card-merged.js')).afterMerges(await store.readThreads(task.id), older.cards, x.cards, closing, refuse) : { cards: older.cards, all: x.cards };
+    const { cards, all } = await (await import('./reply-card-merged.js')).afterMerges(task.id, older.cards, x.cards, closing, refuse); // a thread merged now, a merge line's words (reply-card-merged.ts)
     const saidLines = saidLinesNow(all); // threads_reply_said: each line's word on its reply, for every write its lines make (reply-said.ts)
     // threads_layers: another question of an open thread's matter hangs under it, through thread_update branch_of's own write.
     const unders = cards.filter((y) => y.under && !y.merge && !joined.has(y.thread));

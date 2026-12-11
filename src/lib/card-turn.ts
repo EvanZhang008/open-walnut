@@ -22,7 +22,7 @@ export function readCardTurn(messages: ReadonlyArray<string | undefined>, opts: 
   // A merge line's claim granted in a later message (card-pairs.ts, mergeCloses): its words are its part in its own message.
   for (const x of carry.claims ?? []) {
     const r = x.granted !== undefined ? reads[x.msg] : undefined;
-    if (r) r.cards = r.cards.map((c) => (c.thread === x.by && c.merge === x.into ? { ...c, part: x.granted! } : c));
+    if (r) r.cards = r.cards.map((c) => (c.thread === x.by && c.merge === x.into ? { ...c, part: x.granted!, ...(x.held ? { partHeld: true as const } : {}) } : c));
   }
   return reads;
 }
@@ -142,7 +142,7 @@ export function joinTurnWords(pieces: readonly TurnPiece[], opts: { max?: number
 }
 
 /** A line's piece: its words above it (its part) and whether its state keeps the work open. Pure. */
-export const pieceOf = (c: Pick<CardTag, 'part' | 'state'>): TurnPiece => ({ words: (c.part ?? '').trim(), held: HOLDING_STATES.has(c.state ?? '') });
+export const pieceOf = (c: Pick<CardTag, 'part' | 'state' | 'partHeld'>): TurnPiece => ({ words: (c.part ?? '').trim(), held: HOLDING_STATES.has(c.state ?? '') || !!c.partHeld });
 
 /**
  * Each message's line for `thread` with words, oldest first (a merge line speaks for none). A merge

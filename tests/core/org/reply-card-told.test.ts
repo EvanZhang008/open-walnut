@@ -11,7 +11,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-card-told'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { lostResultText, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedText } from '../../../src/core/org/reply-card-told.js'
+import { lostResultText, readRefusals, refusal, refusalText, resetToldRefusals, tellRefusals, threadIn, yieldedText } from '../../../src/core/org/reply-card-told.js'
+import { readCardTurn } from '../../../src/lib/card-turn.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { CardLineLacks } from '../../../src/core/org/reply-card-decision.js'
 import { clearRiding, pendingRiding, ridingKeys } from '../../../src/core/sessions/status-riding.js'
@@ -34,6 +35,28 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
 })
 afterAll(async () => { clearRiding(); await fs.rm(WALNUT_HOME, { recursive: true, force: true }) })
+
+// Review answer-once r2, M1: the Stop check reads only the turn's last message, so an earlier message's line whose words
+// went on no card is told by the turn's end, once; its other errors stay the Stop check's, as before.
+describe('what a turn\'s reads tell (readRefusals)', () => {
+  const open = `<walnut-card open="${FENCE}"/>`
+  const lines = (...l: string[]) => l.join('\n')
+  it('an earlier message\'s words on no card are told once; its other errors are not', () => {
+    const lost = lines(open, 'The fence is up.', `<walnut-card thread="${FENCE}" state="working"/>`, `<walnut-card thread="${FENCE}" state="answered"/>`)
+    const reads = readCardTurn([lost, lost.replace(FENCE, SHED).replace(FENCE, SHED).replace(FENCE, SHED), 'More.'], { reply: true, mergeCloses: true })
+    const told = readRefusals(reads)
+    expect(told.map((r) => [r.kind, r.thread])).toEqual([['unread', FENCE], ['unread', SHED]])
+    expect(told.every((r) => r.reason.includes('the words above them went on no card'))).toBe(true)
+    // The same lost words in the last message: told once, as the last message's.
+    expect(readRefusals(readCardTurn([lost, lost], { reply: true, mergeCloses: true })).map((r) => r.thread)).toEqual([FENCE])
+    // An earlier message's unknown attribute is the Stop check's to tell, not the turn end's.
+    expect(readRefusals(readCardTurn([lines(`<walnut-card thread="${FENCE}" state="answered" colour="red"/>`), 'More.'], { reply: true }))).toEqual([])
+  })
+  it('a refused merge says where its words went', () => {
+    expect(refusal.merge(card({ merge: SHED }), new Error('his own question'), { on: SHED }).reason).toBe(`his own question; the words above its merge line were filed as ${SHED}'s answer, not ${FENCE}'s`)
+    expect(refusal.merge(card({ merge: SHED }), new Error('his own question'), 'nowhere').reason).toContain('filed on no card')
+  })
+})
 
 describe('a refusal reads as the Stop check says it', () => {
   it('each kind is the Stop check\'s own text, and carries the Stop check\'s key', async () => {

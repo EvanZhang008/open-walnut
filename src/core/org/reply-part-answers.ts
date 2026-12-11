@@ -85,7 +85,7 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
   // A message with no worded line for `t` but a worded merge line whose words land on it (reply-card-merged.ts mergeWordsLand): those words speak for `t`.
   const carried = (b: readonly CardTag[]): CardTag | undefined => {
     const m = b.find((c) => { const land = c.merge ? mergeWordsLand(file, c, []) : null; return !!land && 'to' in land && land.to === t.id; });
-    return m ? { thread: t.id, part: m.part! } : undefined;
+    return m ? { thread: t.id, part: m.part!, ...(m.partHeld ? { partHeld: true as const } : {}) } : undefined;
   };
   // The message whose merge line moved each thread into `t`: before it, that thread's lines spoke for its own messages, not for `t`'s.
   const mergedAt = new Map<string, number>();
