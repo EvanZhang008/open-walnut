@@ -2894,6 +2894,9 @@ export class DaemonConnection {
       onceOutwardDoorsOpened('trigger-arm', pushTriggersToAllHosts)
       return 'stop'
     }
+    // A test stands in for the daemon pool: its triggers are the stand-in's, and no real daemon runs
+    // their checks (trigger-daemon.ts triggerDaemonStandIn). Production never sets it.
+    if ((await import('../core/routines/trigger-daemon.js')).triggerDaemonStandIn()) return 'stop'
     const epoch = this._connectionEpoch
     const recheck = this.triggersRecheck
     this.triggersRecheck = false

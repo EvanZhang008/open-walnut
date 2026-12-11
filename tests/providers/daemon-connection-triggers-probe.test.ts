@@ -11,6 +11,7 @@ import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { MockDaemon } from '../helpers/mock-daemon.js'
 import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { setTriggerPayloadProvider } from '../../src/core/routines/trigger-bridge.js'
+import { setTriggerDaemonLookupForTest } from '../../src/core/routines/trigger-daemon.js'
 
 const TARGET = { hostname: '127.0.0.1', user: undefined, port: undefined }
 const SET = { version: 1 as const, triggers: [{ id: 'mtrigprb-0001', name: 'Watch', everyMs: 300_000, check: { run: 'true' }, note: 'x'.repeat(50_000) }] }
@@ -82,6 +83,22 @@ describe('DaemonConnection trigger push with a probe first', () => {
     expect(pushes()).toHaveLength(4)
     expect(pushes()[3].payload).toMatchObject({ pushHash: 'set-h2' })
     expect(pushes().slice(2).every((c) => c.payload.replayChecks === undefined)).toBe(true)
+  })
+
+  // 2026-12-11 (tests/e2e/trigger-park.test.ts): a test stood in for the daemon pool, yet its server
+  // armed its own in-process Walnut server, which ran each trigger's missing script for real; the
+  // failure notices landed in a turn the test held open. A stand-in now arms no real daemon.
+  it('a test standing in for the daemon pool arms no real daemon with its triggers', async () => {
+    await daemon.start()
+    setTriggerDaemonLookupForTest(() => null)
+    try {
+      const conn = await connect('trig-probe-stand-in')
+      await conn.pushTriggersNow()
+      expect(pushes()).toEqual([])
+      expect(conn.triggersPushed).toBe(false)
+    } finally {
+      setTriggerDaemonLookupForTest(null)
+    }
   })
 
   it('a daemon without triggers-probe-v1 gets the set as before, with no name, on every connection', async () => {

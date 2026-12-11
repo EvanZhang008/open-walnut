@@ -12,8 +12,13 @@
  *                          newer daemon (auto-deploys on the next send).
  *   - not connected      → 503: nothing is wrong with the request; come back.
  *
- * The lookup is a settable seam because a real `triggers-v1` daemon needs a
- * deployed binary, which no test server has. Production never touches it.
+ * The lookup is a settable seam so a test can answer for a daemon without a real
+ * check running. Production never touches it. While a test stands in, no real
+ * daemon is armed with this server's triggers either (triggerDaemonStandIn): a test
+ * server's own Walnut server runs every armed check for real, and a stand-in's
+ * triggers name scripts that are not there (2026-12-11, tests/e2e/trigger-park.test.ts:
+ * each check failed 5 s after it was armed, and its notice landed in a turn the test
+ * held open).
  */
 
 import { SessionControlError } from '../sessions/session-controls.js';
@@ -46,6 +51,11 @@ let lookupOverride: TriggerDaemonLookup | null = null;
  */
 export function setTriggerDaemonLookupForTest(fn: TriggerDaemonLookup | null): void {
   lookupOverride = fn;
+}
+
+/** Whether a test stands in for the daemon pool now (setTriggerDaemonLookupForTest): then no real daemon is armed. */
+export function triggerDaemonStandIn(): boolean {
+  return lookupOverride !== null;
 }
 
 /** A cold local daemon is spawned and dialed on demand; this bounds that wait. */
