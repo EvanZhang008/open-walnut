@@ -48,7 +48,8 @@ final class SessionLongScrollUITests: XCTestCase {
         XCTAssertTrue(list.waitForExistence(timeout: 20), "no timeline on the session page")
         let loadEarlier = element(app, "timeline.loadEarlier")
         let probe = try XCTUnwrap(try await state(stub).firstProbe, "the stub's session has no text row")
-        let first = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", probe)).firstMatch
+        // The row's cell, never its text view: one scrolled above the screen reports no frame.
+        let first = list.cells.containing(NSPredicate(format: "value CONTAINS %@", probe)).firstMatch
         // Up toward the session's first row, which only an older page brings: each drag goes about a
         // screen, and the pages load as the list nears its top (no tap on Load earlier).
         let reached = scrollList(app, first, up: true, tries: 8, searches: 400) { distanceIntoBand($0, listBand(app)) }
