@@ -19,7 +19,7 @@
  */
 import { STATUS_QUESTION, THREAD_LINE_CHANNEL } from '../../lib/internal-lines.js';
 import { CARD_OPEN_FORM, CARD_TAG_FORM } from '../../lib/card-tag.js';
-import { APART_ASKS, APART_EG, JOIN_ASKS, JOIN_EG, UNDER_ASKS, UNDER_EG } from './thread-asks.js';
+import { APART_ASKS, JOIN_ASKS, UNDER_ASKS } from './thread-asks.js';
 
 /**
  * With threads_kept_by_walnut on (threads-kept.ts; 2026-11-22, the user, on a VP that wrote a thread
@@ -98,12 +98,13 @@ export const THREADS_TAG_RULE = 'Walnut keeps your Threads from your chat reply 
  * only a separate piece of work goes under, his follow-ups joining.
  */
 export const oneMatterRule = (join: string, apart = '', under = '', onlyWork = false): string =>
-  `In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (${JOIN_ASKS}) joins it in that reply (${join}). `
-  + (under ? (onlyWork ? `Only ${UNDER_ASKS} goes under it (${under}). ` : `A separate question of it (${UNDER_ASKS}) goes under it (${under}). `) : '')
-  + `A tangent he is only curious about (${APART_ASKS}), even one your answer brought to mind, is `
-  + `its own thread${apart}, with his next asks on it; time decides nothing; never join a thread waiting on his decision. E.g. `
-  + `pruning practice: ${JOIN_EG} and when sap rises stay in it; ${under ? `${UNDER_EG}: under it; ` : ''}${APART_EG}: its own, with asks on `
-  + 'the inventor\'s life; "no, I meant the roots" joins the pruning one';
+  // 2026-12-11 (the user: "do not put what is not needed into the context"): the pruning example left
+  // the always-loaded rule; the Stop hold that fires on a reply that judged nothing (reply-card-stop.ts)
+  // and the turn end's judge (thread-audit-rules.ts) still give it, with the same three classes.
+  `In the reply that answers him, judge where his message belongs: an ask that serves an open thread's work (${JOIN_ASKS}) joins it (${join}); `
+  + (under ? (onlyWork ? `only ${UNDER_ASKS} goes under it (${under}); ` : `a separate question of it (${UNDER_ASKS}) goes under it (${under}); `) : '')
+  + `a tangent he is only curious about (${APART_ASKS}) is its own thread${apart}, with his next asks on it; `
+  + 'time decides nothing; never join a thread waiting on his decision';
 /** How his messages are filed, said once at the head of the rules with threads_one_matter on (`where` he reads them). */
 export const oneMatterHead = (where: string): string =>
   `Your Threads (${where}) are the user's own requests to you, one thread per subject: Walnut files each message of his, says `
@@ -128,44 +129,46 @@ export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into'
  * largest Walnut block, sent on every call). It keeps only what a session must know before it
  * writes and cannot learn from Walnut's answer. What the reader or the store refuses in words that
  * name the fix is said there, not here: one line per thread, at most 6, at the reply's end, a quote
- * as &quot; (lib/card-tag.ts readCardTags), a decision's user_kind and options and a merge's
- * user_words (reply-card-stop.ts CARD_STOP_LINES), a thread_create that waits on him without its
- * kind (user-kind.ts). What the note on his message gives (the thread's id, title="...", the merge
- * line) is not said again. tests/core/org/thread-one-tag-size.test.ts caps its size.
+ * as &quot;, a merge line alone (lib/card-tag.ts readCardTags), a decision's user_kind and options
+ * and a merge's user_words, a line naming no thread Walnut gave (reply-card-stop.ts
+ * CARD_STOP_LINES), a latest line past its width (reply-card-told.ts), a thread_create that waits
+ * on him without its kind (user-kind.ts). What the note on his message gives (the thread's id,
+ * title="...", the merge line) is not said again. tests/core/org/thread-one-tag-size.test.ts caps
+ * its size.
+ *
+ * 2026-12-11 (the user: "do not put what is not needed into the context"; it was 3.6 K characters
+ * in every Threads-on task's prompt), cut again to what a session needs on every turn. Each sentence
+ * that left still lives where the session meets it: a card that points at what it does not write out
+ * is caught by the card read (card-full-rules.ts); a line Walnut cannot read comes back by itself
+ * (reply-card-stop.ts); when to open a thread is thread_create's own description (ops/org-threads.ts);
+ * one place per update and the proof never only in a letter ride human_inbox_send
+ * (ops/human-inbox.ts), which also files a Threads task's info letter as its thread's update; what
+ * needs him while he is away is the user-away hint's own words (hints/hint-registry.ts).
  */
-const ONE_TAG_HEAD = (where: string): string => `Your Threads (${where}) are the user's requests to you, one per subject: `
-  + 'Walnut files each message of his in one, says which in a note on it, and puts your chat reply under it. ';
-const ONE_TAG_CARD = `Answer him in the chat and end the reply with one hidden line per thread it speaks for, e.g. ${CARD_TAG_FORM.replace('/>', ' summary="..."/>')}. `
-  + 'Walnut takes the line off and writes his card from it. A merge line goes alone. '
-  + 'state: working (you are on it), waiting (a team or something outside has it), answered (the result he asked for is in) or done (finished). '
-  + 'Use only a thread id Walnut gave you, never a made-up one. '
-  + 'summary: his card, read alone: where it stands, latest first, what each thing named is, the proof\'s path or URL; under 240 characters, or the whole picture with thread_update. '
-  + 'Write to him as "you", others by their role; point at nothing ("that one", "1, 2, 3") the card does not write out. '
-  + 'Put that proof in your reply too, never only in a letter; name a letter by its id (lt-...). '
-  + 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). '
+const ONE_TAG_HEAD = (where: string): string => `Your Threads (${where}) are the user's requests to you, one per subject; `
+  + 'a note on each of his messages names its thread. ';
+/** The states, the sentence SAID_RULE goes before, and the rest every form of the card rules says alike. */
+const CARD_STATES = 'state: working (you are on it), waiting (others have it), answered (the result he asked for is in) or done (finished). ';
+// Its criteria stay: a seen mark marks his answer known and closes a done card, and no check reads it by default.
+const CARD_SEEN = 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). ';
+const cardRest = (decision: string): string => CARD_SEEN
+  // Its user_kind and why: the store's refusal names them (reply-card-stop.ts CARD_STOP_LINES.needs).
+  + `A decision he must make: state="needs" ask="<what he decides>"${decision} options="Larch; Oak" (your pick first). `
   + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
-  + 'A decision he must make: state="needs" ask="<what he decides>" summary="<what it is, your pick and why, the page\'s path>" '
-  + 'options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>". '
-  + 'Your words say nothing about threads or what you did to one (a split, a merge) unless he asks: his cards show it. '
-  + 'Write each line bare, never in backticks unless it is an example for him. '
-  + 'Walnut sends back, before the turn ends, any line it cannot read or write. '
-  + 'Use thread_update to split or move a thread, for a fuller summary, and for what a "threads to tidy" note names. '
-  + 'Open a thread yourself (thread_create) only for something he must act on or asked to follow, never as a progress feed. ';
+  + 'Never tell him what you did to a thread (a split, a merge). '
+  + 'Write each line bare. '
+  + 'thread_update: split, move or tidy. ';
+const ONE_TAG_CARD = `Answer in the chat and end the reply with one hidden line per thread it speaks for, e.g. ${CARD_TAG_FORM.replace('/>', ' summary="..."/>')}; `
+  + 'summary: his card, read alone (where it stands, latest first, the proof\'s path or URL). '
+  + CARD_STATES + cardRest(' summary="<what it is, your pick and why>"');
 /**
  * With threads_card_stream on too (org/card-stream-switch.ts; 2026-12-04, the user: a tag at the
  * start says which thread the text is in, so the thread page can stream it): each thread's words open
  * with the opening line (lib/card-tag.ts CARD_OPEN_FORM) and end with its line, so the card can show
- * them while they are written and only they are its card (lib/card-pairs.ts). Paid for in the same
- * paragraph, in Walnut's own words (STREAM_PAID), so the block never grows
- * (tests/core/org/thread-card-stream-rule.test.ts).
+ * them while they are written and only they are its card (lib/card-pairs.ts).
  */
 const EACH_WORDS = 'Each thread\'s words, then its line (one thread: the reply, then its line); ';
 const EACH_WORDS_STREAM = `Open each thread's words with ${CARD_OPEN_FORM}, end them with its line; `;
-/** The words the opening line's sentence is paid with: today's, and the shorter ones said with it on. */
-export const STREAM_PAID: ReadonlyArray<readonly [string, string]> = [
-  ['name a letter by its id (lt-...)', 'name a letter by id (lt-...)'],
-  ['Walnut takes the line off and writes his card from it.', 'Walnut takes the line off and writes his card.'],
-];
 /**
  * ONE_TAG_CARD with threads_reply_is_card on (reply-is-card-switch.ts; reply-part.ts writes it): the
  * reply itself is its thread's card, whole, so it is written to be read alone; said one way (review
@@ -174,27 +177,9 @@ export const STREAM_PAID: ReadonlyArray<readonly [string, string]> = [
  * (lib/thread-latest.ts), not a summary. Never longer in bytes than ONE_TAG_CARD
  * (tests/core/org/thread-one-tag-size.test.ts), and a session that writes the older line is read as before.
  */
-const cardReply = (stream: boolean): string => {
-  const text = 'Answer once, in the chat: the reply is its thread\'s card, whole, read alone (where it stands, latest first, what each thing named is, the proof\'s path or URL). '
-    + `${stream ? EACH_WORDS_STREAM : EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
-    + 'Walnut takes the line off and writes his card from it. A merge line goes alone. '
-    + 'state: working (you are on it), waiting (others have it), answered (the result he asked for is in) or done (finished). '
-    + 'Use only a thread id Walnut gave you, never a made-up one. '
-    + 'latest: at most 60 width units (CJK 2): his open question, else the result or what he must decide. '
-    + 'Write to him as "you", others by their role; point at nothing ("that one", "1, 2, 3") the card does not write out. '
-    + 'Proof: never only in a letter; name a letter by its id (lt-...). '
-    + 'seen="yes" only where he reacted to your earlier answer in his own words (a reply about it, an ok or thanks, a follow-up that builds on it; unsure is not seen). '
-    + 'When he asks to close a thread or says it is done: state="done" words="<his words, exactly>". '
-    + 'A decision he must make: state="needs" ask="<what he decides>" '
-    + 'options="Larch; Oak" (1 to 5, your pick first) kind="<its user_kind>" why="<what makes it that kind>", above it what it is and your pick. '
-    + 'Your words say nothing about threads or what you did to one (a split, a merge) unless he asks: his cards show it. '
-    + 'Write each line bare, never in backticks unless it is an example for him. '
-    + 'Walnut sends back, before the turn ends, any line it cannot read or write. '
-    + 'Use thread_update to split or move a thread, and for what a "threads to tidy" note names. '
-    + 'Open a thread yourself (thread_create) only for what he must act on or asked to follow, never as a progress feed. ';
-  // A function, never a replacement string: a `$` in a rule's words would be read as a pattern.
-  return stream ? STREAM_PAID.reduce((t, [from, to]) => t.replace(from, () => to), text) : text;
-};
+const cardReply = (stream: boolean): string => 'The reply is its thread\'s card, whole, read alone (where it stands, latest first, the proof\'s path or URL). '
+  + `${stream ? EACH_WORDS_STREAM : EACH_WORDS}every line carries latest, e.g. ${CARD_TAG_FORM.replace('/>', ' latest="..."/>')}. `
+  + CARD_STATES + cardRest('');
 const ONE_TAG_CARD_REPLY = cardReply(false);
 const ONE_TAG_CARD_STREAM = cardReply(true);
 /**
@@ -223,13 +208,10 @@ export const SAID_STATES = {
   from: 'state: working (you are on it), waiting',
   to: 'state: working (on it, no news for him), update (news for him, work goes on), waiting',
 } as const;
-/** The sentence of the card rules SAID_RULE goes before: right after the states, in both forms of the reply as the card. */
-export const SAID_AT = 'Use only a thread id Walnut gave you, never a made-up one. ';
-/** The end for a task with Threads on: handing an ask on, one place per update, and his inbox while he is away. */
-export const ONE_TAG_TASK_LAST = 'When you hand his ask to a task, name the thread (task_create, task_send or task_start with thread). '
-  + 'One place per update: news on a thread goes to that thread only, never also a letter; a decision on it is its needs line. '
-  + 'While a note says he is away, what needs him and is on no thread goes to his inbox (human_inbox_send, a decision as '
-  + 'action_required); the rest stays in this chat.';
+/** The sentence of the card rules SAID_RULE goes before: right after the states, in every form of the card rules. */
+export const SAID_AT = CARD_SEEN;
+/** The end for a task with Threads on: handing an ask on (one place per update and his inbox while he is away ride human_inbox_send and the user-away hint). */
+export const ONE_TAG_TASK_LAST = 'Hand his ask to a task with its thread (thread on task_create, task_send or task_start).';
 /** The end for Main and a lead: THREADS_MOVE_RULE in fewer words (thread_move carries it whole). */
 export const ONE_TAG_ORG_LAST = 'A thread goes with its work: hand his ask on with it (task_send, org_send, task_start or task_create '
   + 'naming thread) or move it (thread_move), then stop following it.';

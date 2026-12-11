@@ -104,8 +104,11 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     for (const w of on.writes) expect(model.updateThread(answered(), 'th-aaaaaa', w.patch, by, at(70), undefined, { line: true }).thread.closed).toBeUndefined();
   });
 
-  it('the rules a node reads say it, in no more bytes than the sentences they replace', () => {
-    for (const [was, now] of NODE_CLOSE_SWAPS) expect(Buffer.byteLength(now), was).toBeLessThanOrEqual(Buffer.byteLength(was));
+  it('the rules a node reads say it, in no more bytes than the sentences they replace (the card rules: at most 40 more)', () => {
+    // 2026-12-11: the card rules were cut to half, so their one sentence says the close in a few more bytes.
+    const [card, ...rest] = NODE_CLOSE_SWAPS;
+    expect(Buffer.byteLength(card![1])).toBeLessThanOrEqual(Buffer.byteLength(card![0]) + 40);
+    for (const [was, now] of rest) expect(Buffer.byteLength(now), was).toBeLessThanOrEqual(Buffer.byteLength(was));
     const text = NODE_CLOSE_SWAPS.map(([was]) => was).join('|');
     expect(withNodeCloses(text, false)).toBe(text);
     const on = withNodeCloses(text, true);
@@ -116,14 +119,12 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
   });
 
   it('each sentence it replaces is in the rules a node reads today, so no swap is silently lost', () => {
-    const [summaryCard, replyCard, op, kept] = NODE_CLOSE_SWAPS;
-    const card = threadsOneTagRules('beside your chat', '', false);
-    expect(card).toContain(summaryCard![0]);
-    for (const reply of [true, 'stream'] as const) {
+    const [cardRule, op, kept] = NODE_CLOSE_SWAPS;
+    for (const reply of [false, true, 'stream'] as const) {
       const rules = threadsOneTagRules('beside your chat', '', reply);
-      expect(rules).toContain(replyCard![0]);
+      expect(rules.split(cardRule![0]), String(reply)).toHaveLength(2);
       expect(withNodeCloses(rules, true)).toContain('close_why');
-      expect(Buffer.byteLength(withNodeCloses(rules, true))).toBeLessThanOrEqual(Buffer.byteLength(rules));
+      expect(Buffer.byteLength(withNodeCloses(rules, true))).toBeLessThanOrEqual(Buffer.byteLength(rules) + 40);
     }
     expect(THREADS_KNOWN_RULE).toContain(op![0]);
     expect(THREADS_KEPT_RULE).toContain(kept![0]);

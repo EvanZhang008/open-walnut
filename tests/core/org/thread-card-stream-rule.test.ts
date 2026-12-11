@@ -1,13 +1,14 @@
 /**
  * threads_card_stream (org/card-stream-switch.ts; thread-rules.ts ONE_TAG_CARD_STREAM): the
  * always-loaded Threads block tells a session to open each thread's words with the opening line,
- * and is paid for in Walnut's own words of the same paragraph (STREAM_PAID), so it never grows. Off,
- * the block is today's byte for byte. His own words in it (the joining rule and its pruning
- * examples) are kept whole. A running session hears the change. Invented garden data.
+ * within a few bytes of the block it replaces (2026-12-11: the block was cut to half, so the opening
+ * line's words are no longer paid for by shortening others). Off, the block is today's byte for byte.
+ * His own words in it (the joining rule) are kept whole. A running session hears the change. Invented
+ * garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { THREADS_RULE_VARIANTS_REPLY, THREADS_RULE_VARIANTS_STREAM } from '../../../src/core/sessions/session-context.js'
-import { ONE_MATTER_TAG_RULE, STREAM_PAID } from '../../../src/core/org/thread-rules.js'
+import { ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { CARD_OPEN_FORM } from '../../../src/lib/card-tag.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
@@ -28,10 +29,10 @@ const VARIANTS = [
 afterEach(() => { setOneMatter(false); setReplyIsCard(false); setReplyTag(false); setThreadsKept(false); setCardStream(false) })
 
 describe('the opening line in the Threads block', () => {
-  it('on: each variant is no longer than the block it replaces (bytes printed)', () => {
+  it('on: each variant is within 20 bytes of the block it replaces (bytes printed)', () => {
     const rows = VARIANTS.map(([name, of]) => ({ name, before: bytes(of(THREADS_RULE_VARIANTS_REPLY)), after: bytes(of(THREADS_RULE_VARIANTS_STREAM)) }))
     console.log(`threads_card_stream block bytes: ${rows.map((r) => `${r.name} ${r.before} -> ${r.after}`).join('; ')}`)
-    for (const r of rows) expect(r.after, r.name).toBeLessThanOrEqual(r.before)
+    for (const r of rows) expect(r.after, r.name).toBeLessThanOrEqual(r.before + 20)
   })
 
   it('on: it opens each thread\'s words with the opening line, and keeps every rule only this block carries', () => {
@@ -39,11 +40,9 @@ describe('the opening line in the Threads block', () => {
       const text = of(THREADS_RULE_VARIANTS_STREAM)
       expect(text, name).toContain(`Open each thread's words with ${CARD_OPEN_FORM}, end them with its line; every line carries latest`)
       expect(text, name).not.toContain('(one thread: the reply, then its line)')
-      // His own words: the joining rule and its pruning examples, whole.
+      // His own words: the joining rule, whole.
       expect(text, name).toContain(ONE_MATTER_TAG_RULE)
-      for (const kept of ['the reply is its thread\'s card, whole, read alone', '<walnut-card thread="th-..." state="answered" latest="..."/>', 'Open a thread yourself (thread_create)', 'never a made-up one', 'never only in a letter', 'Write each line bare, never in backticks unless it is an example for him.', 'A merge line goes alone.', 'Walnut sends back, before the turn ends, any line it cannot read or write.', 'state="done" words="<his words, exactly>"']) expect(text, name).toContain(kept)
-      // Paid for in Walnut's own words, each shortened once.
-      for (const [from, to] of STREAM_PAID) { expect(text, name).not.toContain(from); expect(text, name).toContain(to) }
+      for (const kept of ['The reply is its thread\'s card, whole, read alone', '<walnut-card thread="th-..." state="answered" latest="..."/>', 'Write each line bare.', 'state="done" words="<his words, exactly>"']) expect(text, name).toContain(kept)
     }
   })
 
@@ -51,10 +50,6 @@ describe('the opening line in the Threads block', () => {
     const text = THREADS_RULE_VARIANTS_STREAM.taskOnly.one.tag
     expect(text).toContain('gives each thread\'s words in its two lines')
     expect(text).not.toContain('then its line, and reads alone')
-  })
-
-  it('each paid sentence is in the block once, so its shorter form replaces exactly it', () => {
-    for (const [from] of STREAM_PAID) expect(THREADS_RULE_VARIANTS_REPLY.task.one.tag.split(from), from).toHaveLength(2)
   })
 
   it('off: no opening line, the block of the reply as the card exactly', () => {
@@ -73,7 +68,7 @@ describe('the opening line in the Threads block', () => {
     const off = keeperPrompts().filter((x) => x.keeps)
     for (const k of off) {
       expect(k.text, k.name).not.toContain(CARD_OPEN_FORM)
-      expect(bytes(on.find((x) => x.name === k.name)!.text), k.name).toBeLessThanOrEqual(bytes(k.text))
+      expect(bytes(on.find((x) => x.name === k.name)!.text), k.name).toBeLessThanOrEqual(bytes(k.text) + 20)
     }
   })
 

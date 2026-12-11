@@ -12,6 +12,7 @@ import { setEachQuestion, mergedState } from '../../../src/core/org/thread-quest
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { ONE_MATTER_TAG_RULE } from '../../../src/core/org/thread-rules.js'
+import { JOIN_ASKS } from '../../../src/core/org/thread-asks.js'
 import { orgRoleLine, THREADS_RULE_VARIANTS } from '../../../src/core/sessions/session-context.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 import { mergeThreads, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -27,7 +28,7 @@ const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'node
 afterEach(() => { setOneMatter(false); setEachQuestion(false); setThreadsKept(false); setReplyTag(false) })
 
 describe('the rule the session reads', () => {
-  it('one generic rule and an example take the place of the each-question rule, in no more bytes where a card line keeps the threads', () => {
+  it('one generic rule takes the place of the each-question rule, in no more bytes where a card line keeps the threads', () => {
     for (const who of ['task', 'org'] as const) {
       const v = THREADS_RULE_VARIANTS[who] as Record<'same' | 'each' | 'one', Record<string, string>>
       const tags = Object.keys(v.one).filter((k) => k.startsWith('tag'))
@@ -40,7 +41,10 @@ describe('the rule the session reads', () => {
     }
     expect(ONE_MATTER_TAG_RULE).toMatch(/time decides nothing/)
     expect(ONE_MATTER_TAG_RULE).toMatch(/never join a thread waiting on his decision/)
-    expect(ONE_MATTER_TAG_RULE).toMatch(/"no, I meant the roots" joins the pruning one/)
+    // 2026-12-11: its pruning example left the always-loaded rule; the Stop hold that fires on a reply that
+    // judged nothing gives it (reply-card-stop.ts), and the rule keeps the three classes in his words.
+    expect(ONE_MATTER_TAG_RULE).not.toMatch(/pruning/)
+    expect(ONE_MATTER_TAG_RULE).toContain(JOIN_ASKS)
     // No words about rules no longer in force (its size: thread-one-tag-size.test.ts).
     for (const who of ['task', 'org'] as const) for (const [k, text] of Object.entries(THREADS_RULE_VARIANTS[who].one)) if (k.startsWith('tag')) expect(text, `${who}.${k}`).not.toMatch(/no longer apply/)
   })

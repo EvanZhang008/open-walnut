@@ -23,7 +23,7 @@ import { ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_JOINS, ONE_MATTER_OP_RULE_UNDER,
 import { joinedWords } from '../../../src/core/org/thread-followup-joins.js'
 
 /** Words only the switch's on text says: each is checked to be in that text, so the list cannot go stale. */
-const ON_ONLY = ['under="th-..." apart=', 'branch_of, separate_reason', `Only ${UNDER_ASKS} goes under`, 'separate piece of work', 'with separate_reason']
+const ON_ONLY = ['under="th-..." apart=', 'branch_of, separate_reason', `only ${UNDER_ASKS} goes under`, 'separate piece of work', 'with separate_reason']
 const ON_TEXT = [ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, joinedWords({ id: 'th-0a0a0a0a0a01', messages: [] }, { id: 'th-0a0a0a0a0a02', title: 'Beech hedge' })].join('\n')
 
 /** Every description an op shows a session: its own and each argument's. */

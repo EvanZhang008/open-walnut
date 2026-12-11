@@ -83,17 +83,15 @@ export function finishedCloseRefusal(file: Pick<ThreadsFile, 'taskId' | 'threads
 
 /**
  * The Threads rules a node reads, with this rule said in place of the sentence it changes, never
- * longer in bytes (tests/core/org/thread-node-close.test.ts): `[old, new]`. One door, thread_update
+ * longer in bytes but in the card rules (tests/core/org/thread-node-close.test.ts): `[old, new]`. One door, thread_update
  * close with close_why, in each form of the rules: the card rules (thread-rules.ts, the summary line
  * and the reply as the card), the op form and the kept form.
  */
 export const NODE_CLOSE_SWAPS: ReadonlyArray<readonly [string, string]> = [
-  // The card rules with a summary line apart (thread-rules.ts ONE_TAG_CARD).
-  ['Use thread_update to split or move a thread, for a fuller summary, and for what a "threads to tidy" note names. ',
-    'thread_update: split, move, a fuller summary, tidy; close one over, nothing of his open (close, close_why). '],
-  // The card rules with the reply as the card (thread-rules.ts cardReply).
-  ['Use thread_update to split or move a thread, and for what a "threads to tidy" note names. ',
-    'thread_update: split, move, tidy; close one over, nothing of his open (close, close_why). '],
+  // The card rules, every form (thread-rules.ts cardRest). 2026-12-11: the card rules were cut to a
+  // third, so this one sentence may say the close in a few more bytes than the clause it extends.
+  ['thread_update: split, move or tidy. ',
+    'thread_update: split, move, tidy; close one that is over (close_why). '],
   // The op form (thread-rules.ts THREADS_KNOWN_RULE).
   ['Silence after your answer is NOT knowing, however clear the answer: the thread stays open in answered with your answer on its card, and you never mark it known or close it then (Walnut refuses). ',
     'Silence is NOT knowing: an answer he asked for and should read stays answered; one finished or no longer valid, nothing for him to decide, no question of his unanswered: close it with close_why. '],

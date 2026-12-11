@@ -1,9 +1,10 @@
 /**
  * What a keeper of Threads reads about parents (experiment threads_layers), only while the switch is
- * on. With threads_one_matter on, ONE rule: the third way is a clause of the one-matter rule and an
- * example of his pruning story (thread-rules.ts ONE_MATTER_*_RULE_UNDER), never a paragraph beside it
- * that names "how a part works" a second time (2026-12-02 review); his joining sentence and his
- * examples are byte for byte the same on and off. In the other modes, one sentence after the rules.
+ * on. With threads_one_matter on, ONE rule: the third way is a clause of the one-matter rule
+ * (thread-rules.ts ONE_MATTER_*_RULE_UNDER), never a paragraph beside it that names "how a part works"
+ * a second time (2026-12-02 review); his joining sentence is byte for byte the same on and off. Its
+ * pruning example left the always-loaded rule on 2026-12-11 (the Stop hold, the judge and the repeat
+ * notice still give it). In the other modes, one sentence after the rules.
  *
  * Bytes, 2026-12-02 (switch on, one-matter on): today's rule plus its 126-byte sentence (128 with the
  * paragraph break) became the rule alone, 123 bytes longer (card lines) or 118 (ops): 5 and 10 fewer.
@@ -33,8 +34,8 @@ import { ownQuestionRefusal, setEachQuestion } from '../../../src/core/org/threa
 afterEach(() => { threadsLayersFlag.forget(); followUpJoinsFlag.forget(); setReplyTag(false); setThreadsKept(false); setOneMatter(false); setEachQuestion(false) })
 
 /** His joining sentence (2026-11-30), as it was sent before threads_layers: never moved by it. */
-const JOINING = 'In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (how a part '
-  + 'works, a why, a number or method for it, an objection to or correction of your answer) joins it in that reply ('
+const JOINING = 'In the reply that answers him, judge where his message belongs: an ask that serves an open thread\'s work (how a part '
+  + 'works, a why, a number or method for it, an objection to or correction of your answer) joins it ('
 /** Today's (trunk) sentence beside the rules, 126 bytes. */
 const TODAY_SENTENCE = 'A thread that asks another question of an open thread\'s matter names it: branch_of "th-..." on thread_create or thread_update.'
 const bytes = (s: string) => Buffer.byteLength(s)
@@ -63,16 +64,15 @@ describe('the third way in a keeper\'s prompt', () => {
     })
   }
 
-  it('his joining sentence and examples are byte for byte the same on and off', () => {
+  it('his joining sentence is byte for byte the same on and off', () => {
     for (const [off, on] of [[ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER], [ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_UNDER]]) {
       expect(off.startsWith(JOINING)).toBe(true)
       expect(on.startsWith(JOINING)).toBe(true)
       expect(off).not.toMatch(/under|branch_of|which saw/)
-      // The on form is the off form with one clause and one example added, nothing else changed.
-      const clause = on.match(/ A separate question of it \([^)]*\) goes under it \([^)]*\)\./)![0]
-      expect(on.replace(clause, '').replace(`${UNDER_EG}: under it; `, '')).toBe(off)
-      for (const his of ['(another thing, a person, a story)', 'the saw\'s angle and when sap rises stay in it', '"who invented grafting": its own', '"no, I meant the roots" joins the pruning one'])
-        expect(on).toContain(his)
+      // The on form is the off form with one clause added, nothing else changed.
+      const clause = on.match(/a separate question of it \([^)]*\) goes under it \([^)]*\); /)![0]
+      expect(on.replace(clause, '')).toBe(off)
+      expect(on).toContain('(another thing, a person, a story)')
     }
   })
 
@@ -110,11 +110,11 @@ describe('his follow-ups join (threads_followup_joins): the under= clause names 
       }
       expect(bytes(joins)).toBeLessThanOrEqual(bytes(under))
       // Only a separate piece of work goes under, and a line says why (apart=) or the op names it (separate_reason).
-      expect(joins).toContain(`Only ${UNDER_ASKS} goes under it`)
+      expect(joins).toContain(`only ${UNDER_ASKS} goes under it`)
       expect(joins).toContain(tag ? 'under="th-..." apart="<why>"' : 'branch_of, separate_reason')
       // Every other word as the layers rule has it.
       const [was, now] = tag ? ['under="th-..."', 'under="th-..." apart="<why>"'] : ['branch_of', 'branch_of, separate_reason']
-      expect(joins).toBe(under.replace(`A separate question of it (${UNDER_ASKS}) goes under it (${was}). `, `Only ${UNDER_ASKS} goes under it (${now}). `))
+      expect(joins).toBe(under.replace(`a separate question of it (${UNDER_ASKS}) goes under it (${was}); `, `only ${UNDER_ASKS} goes under it (${now}); `))
     })
   }
 
@@ -184,9 +184,13 @@ describe('every door names the three ways alike', () => {
     }
   }
 
-  it('each names every class with the same words and the same example', () => {
-    for (const [door, text] of Object.entries(doors()))
-      for (const words of [JOIN_ASKS, UNDER_ASKS, APART_ASKS, JOIN_EG, UNDER_EG, APART_EG]) expect(text, `${door}: ${words}`).toContain(words)
+  it('each names every class with the same words, and every door but the always-loaded rule the same example', () => {
+    for (const [door, text] of Object.entries(doors())) {
+      // 2026-12-11: the always-loaded rule keeps the classes, its example left it (the prompt's size).
+      const rule = door.startsWith('rule ')
+      for (const words of [JOIN_ASKS, UNDER_ASKS, APART_ASKS]) expect(text, `${door}: ${words}`).toContain(words)
+      for (const words of [JOIN_EG, UNDER_EG, APART_EG]) expect(text.includes(words), `${door}: ${words}`).toBe(!rule)
+    }
   })
 
   it('the judge\'s SAME is word for word what it was; BRANCH is carved out of DIFFERENT only', () => {
