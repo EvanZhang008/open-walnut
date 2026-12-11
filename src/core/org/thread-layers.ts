@@ -42,7 +42,7 @@ export { branchViaOf, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchFrom, type
 import { threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-layers-switch.js';
 import { oneMatterOpenNow } from './thread-one-object-switch.js';
 import { sharedObject } from './thread-one-object.js';
-import { openedForLine, settledByWalnut } from './thread-closed-by.js';
+import { settledByWalnut } from './thread-closed-by.js';
 
 export { threadsLayersFlag, threadsLayersNow, threadsLayersOn };
 
@@ -117,7 +117,8 @@ export interface BranchTarget {
 /**
  * The thread's parent as it will be stored, checked against the file: the root of the named thread
  * (one level only), never the thread itself or one of its own branches (no cycle), never a closed
- * thread but one Walnut closed by itself (withBranch opens it again), and a named parent only one this node knows (or with its name given), and with
+ * thread but one Walnut closed by itself (it stays closed: each thread is its own card, with its Parent:
+ * link; thread-closed-by.ts), and a named parent only one this node knows (or with its name given), and with
  * threads_one_matter_open on (its switch as last read) no agent's branch of a thread about the same
  * object. Throws LayerRefusal.
  */
@@ -141,7 +142,7 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
   // The thread it would hang under, named or reached through one of its branches, must be open. A
   // split's source may close with it (nothing left open there): the new thread still came out of it.
   const rootThread = byId.get(id);
-  // One Walnut closed by itself opens again for the branch (withBranch, thread-closed-by.ts).
+  // One Walnut closed by itself takes the branch and stays closed (thread-closed-by.ts): the child is its own card.
   if (rootThread?.closed && target.via !== 'split' && !settledByWalnut(rootThread)) throw new LayerRefusal('thread_closed', 409, `Thread ${id}${id === want ? '' : ` (the parent of ${want})`} is closed: put ${threadId} under an open thread or a named parent.`);
   // threads_one_matter_open: an agent never makes one thread a sub-thread of another about the same object (thread-one-object.ts).
   const child = byId.get(threadId);
@@ -254,10 +255,7 @@ export function withBranch(file: ThreadsFile, threadId: string, branch: ThreadBr
   if (walnutsOwn(branch ?? undefined) && actor.walnut !== WALNUT_PLACES) {
     throw new LayerRefusal('bad_input', 409, `Only Walnut's own reading puts a thread under a parent as Walnut's (via walnut): say it yourself (via said or moved).`);
   }
-  // A parent Walnut closed by itself opens again for the thread put under it (thread-closed-by.ts); a split's source stays as it is.
-  const opens = branch && branch.via !== 'split' ? branch.id : undefined;
   const threads = oneLevel(oneLevel(file.threads).map((t) => {
-    if (t.id === opens) return openedForLine(t, actor.at);
     if (t.id !== threadId) return t;
     const { branchOf: _was, ...rest } = t;
     return branch ? { ...rest, branchOf: branch } : rest;

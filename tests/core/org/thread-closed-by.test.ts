@@ -1,11 +1,13 @@
 /**
- * Who closed a thread (src/core/org/thread-closed-by.ts), the one rule every line door reads, and
- * the two writes that read it outside a line: a branch under a thread Walnut closed by itself opens
- * that thread (thread-layers.ts withBranch), and a parent with an open branch never settles
- * (thread-settle.ts waitsOnHim). Invented garden data.
+ * Who closed a thread (src/core/org/thread-closed-by.ts), the one rule every line door reads: its
+ * window for a session's line, the one reopen write, and the two places a closed parent meets a
+ * branch: a branch under a thread Walnut closed by itself is let through and leaves the parent closed
+ * (thread-layers.ts), and an open branch never keeps a parent from Walnut's close (thread-settle.ts
+ * waitsOnHim). Invented garden data.
  */
 import { describe, it, expect } from 'vitest'
-import { closedBy, CLOSED_BY, openedForLine, settledByWalnut } from '../../../src/core/org/thread-closed-by.js'
+import { closedBy, closedByHim, CLOSED_BY, opensForLine, reopened, REOPEN_WINDOW_MS, settledByWalnut } from '../../../src/core/org/thread-closed-by.js'
+import { ARCHIVE_AFTER_MS } from '../../../src/core/org/thread-groups.js'
 import { settledByWalnut as settleReexport, waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { branchFor, withBranch } from '../../../src/core/org/thread-layers.js'
 import { setThreadsLayers } from '../../../src/core/org/thread-layers-switch.js'
@@ -36,32 +38,48 @@ describe('who closed a thread', () => {
     expect(new Set(CLOSED_BY)).toEqual(new Set(['walnut', 'him', 'session', 'gone']))
   })
 
-  it('thread-settle.ts reads the same rule, and only a thread Walnut closed opens for a line', () => {
+  it('thread-settle.ts reads the same rule; a line opens only what Walnut closed within the day', () => {
     expect(settleReexport).toBe(settledByWalnut)
-    expect(openedForLine(bed('th-b1', WALNUT), '2026-12-11T09:00:00.000Z')).toMatchObject({ id: 'th-b1', updatedAt: '2026-12-11T09:00:00.000Z' })
-    expect(openedForLine(bed('th-b1', WALNUT), AT).closed).toBeUndefined()
-    for (const c of [HIM, SESSION]) expect(openedForLine(bed('th-b2', c), AT).closed).toEqual(c)
+    expect(REOPEN_WINDOW_MS).toBe(ARCHIVE_AFTER_MS)
+    const at = Date.parse(AT)
+    expect(opensForLine(bed('th-b1', WALNUT), at + 60_000)).toBe(true)
+    expect(opensForLine(bed('th-b1', WALNUT), at + REOPEN_WINDOW_MS)).toBe(false)
+    expect(settledByWalnut(bed('th-b1', WALNUT))).toBe(true)
+    for (const c of [HIM, SESSION]) expect(opensForLine(bed('th-b2', c), at + 60_000)).toBe(false)
+    expect(closedByHim(bed('th-b3', HIM))).toBe(true)
+    expect(closedByHim(bed('th-b3', { how: 'acked', at: AT, by: 'task:garden', onHisWord: true }))).toBe(true)
+    for (const c of [WALNUT, SESSION]) expect(closedByHim(bed('th-b3', c))).toBe(false)
   })
 
-  it('a branch under a thread Walnut closed opens it; under one he or a session closed it is refused', () => {
+  it('one reopen write: the close, the done mark and the state mark go, a hidden state comes back answered unless named', () => {
+    const t = bed('th-e1', { ...WALNUT, settled: 'day' }, { doneAt: AT, lineState: AT, state: 'working' })
+    const open = reopened(t, '2026-12-11T09:00:00.000Z')
+    expect(open.closed).toBeUndefined()
+    expect(open.doneAt).toBeUndefined()
+    expect(open.lineState).toBeUndefined()
+    expect(open.state).toBe('answered')
+    expect(open.updatedAt).toBe('2026-12-11T09:00:00.000Z')
+    expect(open.messages).toEqual(t.messages)
+    expect(reopened(t, AT, true).state).toBe('working')
+  })
+
+  it('a branch under a thread Walnut closed is let through and leaves it closed; under one he or a session closed it is refused', () => {
     setThreadsLayers(true)
     const file = (closed: ThreadClosed): ThreadsFile => ({ taskId: 'garden', threads: [bed('th-c1c1c1', closed), bed('th-c2c2c2')] } as ThreadsFile)
     const w = file(WALNUT)
     const laid = withBranch(w, 'th-c2c2c2', branchFor(w, 'th-c2c2c2', { id: 'th-c1c1c1', via: 'said' }, 'task:garden', AT), { by: 'task:garden', at: AT })
-    expect(laid.threads.find((t) => t.id === 'th-c1c1c1')!.closed).toBeUndefined()
+    expect(laid.threads.find((t) => t.id === 'th-c1c1c1')!.closed).toEqual(WALNUT)
     expect(laid.threads.find((t) => t.id === 'th-c2c2c2')!.branchOf?.id).toBe('th-c1c1c1')
     for (const c of [HIM, SESSION]) expect(() => branchFor(file(c), 'th-c2c2c2', { id: 'th-c1c1c1', via: 'said' }, 'task:garden', AT)).toThrow(/is closed/)
-    // A split's source keeps its close: the new thread only came out of it.
-    const split = withBranch(w, 'th-c2c2c2', branchFor(w, 'th-c2c2c2', { id: 'th-c1c1c1', via: 'split' }, 'task:garden', AT), { by: 'task:garden', at: AT })
-    expect(split.threads.find((t) => t.id === 'th-c1c1c1')!.closed).toEqual(WALNUT)
   })
 
-  it('a parent with an open thread under it never settles', () => {
+  it('an open thread under it never keeps a parent from Walnut\'s close', () => {
     const parent = bed('th-d1')
-    const row = bed('th-d2', undefined, { branchOf: { id: 'th-d1', name: 'Bed d1', by: 'task:garden', at: AT, via: 'said' } })
-    const file = { taskId: 'garden', threads: [parent, row] } as ThreadsFile
-    expect(waitsOnHim(parent, file, { now: Date.parse(AT) })).toBe('branch_open')
-    const closedRow = { ...row, closed: SESSION }
-    expect(waitsOnHim(parent, { ...file, threads: [parent, closedRow] }, { now: Date.parse(AT) })).not.toBe('branch_open')
+    const row = bed('th-d2', undefined, {
+      state: 'working', branchOf: { id: 'th-d1', name: 'Bed d1', by: 'task:garden', at: AT, via: 'said' },
+      messages: [{ id: 'tm-d2', at: AT, text: 'And the leeks?', via: 'chat', sid: 's1' }],
+    })
+    const alone = waitsOnHim(parent, { taskId: 'garden', threads: [parent] } as ThreadsFile, { now: Date.parse(AT) })
+    expect(waitsOnHim(parent, { taskId: 'garden', threads: [parent, row] } as ThreadsFile, { now: Date.parse(AT) })).toBe(alone)
   })
 })

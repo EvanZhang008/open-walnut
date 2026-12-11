@@ -69,7 +69,7 @@ import { mergeFullTold } from './card-full-told.js';
 import { laterOnRefusal, withJoinsLater, type DueJoins, type JoinsLater } from './thread-join-due.js';
 import { foldSuperseded, withFoldsKept, type FoldEnd, type Folded } from './thread-decision-fold.js';
 import { lineWordsCurrentNow } from './thread-words-over.js';
-import { settledByWalnut } from './thread-settle.js';
+import { opensForLine } from './thread-closed-by.js';
 import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnWrites } from './turn-wrote.js';
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { identityChange, type IdentityChange } from './thread-identity-change.js';
@@ -1614,10 +1614,10 @@ export async function writeOwnThreads(
 ): Promise<string[]> {
   const at = new Date().toISOString();
   const handsToUser = (p: ThreadPatch) => p.state === 'needs' || !!p.reopen;
-  // threads_line_words_current: a line with news opens again a thread Walnut closed by itself, as a
+  // threads_line_words_current: a line with news opens again a thread Walnut closed by itself within the day (thread-closed-by.ts opensForLine), as a
   // node's thread_update does (threads-model.ts updateThread), read as the thread is under the lock.
   // Any other reopen, and any needs, is still never made here.
-  const reopensSettled = (file: ThreadsFile, id: string, p: ThreadPatch) => lineWordsCurrentNow() && !!p.reopen && p.state !== 'needs' && file.threads.some((t) => t.id === id && settledByWalnut(t));
+  const reopensSettled = (file: ThreadsFile, id: string, p: ThreadPatch) => lineWordsCurrentNow() && !!p.reopen && p.state !== 'needs' && file.threads.some((t) => t.id === id && opensForLine(t, Date.parse(at)));
   let joined: OneReplyMerge[] = [];
   let opened = 0;
   const changed = await mutateThreads(taskId, (cur) => {

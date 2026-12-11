@@ -56,6 +56,7 @@ import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
+import { closedByHim } from './thread-closed-by.js';
 import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { underAlready } from './thread-under.js';
@@ -132,10 +133,12 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     if (!c.state || c.state === 'needs' || c.merge || closesNow(c)) continue;
     const why = notOpenReason(file, c.thread);
     const t = file.threads.find((x) => x.id === c.thread);
-    if (why || !t) { refused.push(refusal.gone(c, why ?? c.thread, !!t?.closed && !t.movedTo)); continue; }
+    // A thread he closed himself is told once, not every turn the line comes again (thread-closed-by.ts closedByHim).
+    if (why || !t) { refused.push(refusal.gone(c, why ?? c.thread, !!t?.closed && !t.movedTo, !!t && closedByHim(t))); continue; }
     if (newer?.has(t.id)) { refused.push(refusal.newer(t.id)); continue; }
-    // One Walnut closed by itself is read as open: its line reopens it when it brings news (status-threads.ts patchForLine).
-    if (!openNotWaiting(settledByWalnut(t) ? { ...t, closed: undefined } : t)) {
+    // One Walnut closed by itself (within the day: notOpenReason) is read as open: its line reopens it when it brings news (status-thread-line.ts lineOutcome).
+    const settled = settledByWalnut(t);
+    if (!openNotWaiting(settled ? { ...t, closed: undefined } : t)) {
       // A line that says its decision is over is named; working or waiting changes nothing he sees (new words: counted, and told with the switch).
       if (endsDecision(c.state)) refused.push(refusal.waits(c.thread));
       else if (newWords(t, c.summary)) {
@@ -149,9 +152,12 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     // threads_reply_is_card: the reply's part is the description, the summary or latest its latest line (reply-part.ts).
     const his = hisInTurn(t, turn, (m) => sawMessage(t, m, saw));
     if (!his) noneOfHis.push(t.id);
-    // One Walnut closed by itself opens again only for words (status-thread-line.ts lineOutcome): a working or
-    // waiting line's part there is its words even when it only says the work waits (bareHold), never stored nowhere.
-    const words = replyIsCardNow() ? partWords(c, his || settledByWalnut(t), max ?? PROGRESS_MAX) : null;
+    // One Walnut closed by itself opens again only for words (status-thread-line.ts lineOutcome). A working or
+    // waiting line whose part only says the work waits (bareHold) never opens it nor replaces the answer he
+    // read: its words are the card's latest line, as on an open card, never stored nowhere (review r1 of 2026-12-11).
+    const read = replyIsCardNow() ? partWords(c, his, max ?? PROGRESS_MAX) : null;
+    const hold = settled && read && !read.part && !read.progress && !read.latest ? replyPartText(c.part) : '';
+    const words = hold ? { ...read, latest: hold } : read;
     // Words above a working or waiting line in the turn that handed his request on are the hand-off's row
     // under his message (reply-part-answers.ts), never the card's description, whatever their length:
     // the line writes its state and the latest line (thread-handed-on.ts handedThisTurn).

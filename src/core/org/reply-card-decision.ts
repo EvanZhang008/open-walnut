@@ -20,7 +20,7 @@ import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { staleAskTitle } from '../sessions/status-threads.js';
 import { lastHisMessage, returnLacks, wroteSinceNeeds, type ReturnLack } from './thread-return.js';
 import { linesNow, patchHandsToUser, THREAD_ASK_MAX, THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
-import { settledByWalnut } from './thread-settle.js';
+import { closedByHim, opensForLine } from './thread-closed-by.js';
 import { noteLineWrote, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { replyPartText } from './reply-part.js';
@@ -78,13 +78,13 @@ export function turnLinesNow(file: ThreadsFile, reads: readonly Pick<CardRead, '
   return reads.map((r) => ({ cards: cardsNow(file, r.cards) }));
 }
 
-/** Why a line names no thread a line can write here, or null. Pure. */
-export function notOpenReason(file: ThreadsFile, id: string): string | null {
+/** Why a line names no thread a line can write here, or null. Pure but for the clock (`now`). */
+export function notOpenReason(file: ThreadsFile, id: string, now: number = Date.now()): string | null {
   const t = file.threads.find((x) => x.id === id);
   if (!t) return `${id} is no thread of this task: a card line names one of your own open threads`;
   if (t.movedTo) return `${id} moved to ${t.movedTo.title} (${t.movedTo.task}) with its work: it is not yours to write`;
-  // One Walnut closed by itself takes a line with news: it opens again (thread-settle.ts settledByWalnut).
-  if (t.closed && !settledByWalnut(t)) return `${id} is closed: a new ask about it is a new thread, which Walnut files and names to you`;
+  // One Walnut closed by itself within the day takes a line with news: it opens again (thread-closed-by.ts opensForLine).
+  if (t.closed && !opensForLine(t, now)) return `${id} is closed${closedByHim(t) ? ' (he closed it himself)' : ''}: a new ask about it is a new thread, which Walnut files and names to you`;
   return null;
 }
 

@@ -23,7 +23,8 @@ import { askQuestionStands, lastUserAt, THREAD_REPLY_MAX, type OrgThread, type T
 import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
 import { hasThreadNews } from '../org/thread-view.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
-import { settledByWalnut, settleNow } from '../org/thread-settle.js';
+import { settleNow } from '../org/thread-settle.js';
+import { opensForLine } from '../org/thread-closed-by.js';
 import { doneHoldsResult, doneKind } from '../org/thread-done-kind.js';
 import { doneReadKind } from '../org/done-has-result.js';
 import { earlierInline, earlierWholeRoom, withEarlierWhole, withoutEarlier } from '../org/thread-one-matter.js';
@@ -175,14 +176,15 @@ export function patchForLine(t: OrgThread, line: StatusThreadLine, taskId?: stri
  * The write one line makes on its thread, or none and why. A thread the node had said done on
  * (`doneAt`, org/thread-done-kind.ts) is the ordinary kind again after any other line: answered,
  * working or waiting, even one that writes nothing else (`line_done: false`). `taskId`: the node,
- * for the Done check's read of the line (org/done-has-result.ts doneReadKind). Pure but for that read.
+ * for the Done check's read of the line (org/done-has-result.ts doneReadKind). Pure but for that read and the clock.
  */
 export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: string, settled = false): LinePlan {
-  // A thread Walnut closed by itself (org/thread-settle.ts) opens again only for a line whose words
-  // the card does not say, and only when they go on it. A done line, no words, or the card's own
-  // words again leave it closed, whatever the state (review r1: he answered "ok thanks", Walnut
-  // settled it, and a bare working line opened it again).
-  if (settledByWalnut(t)) {
+  // A thread Walnut closed by itself within the day (org/thread-closed-by.ts opensForLine) opens again
+  // only for a line whose words the card does not say, and only when they go on it. A done line, no
+  // words, or the card's own words again leave it closed, whatever the state (review r1: he answered
+  // "ok thanks", Walnut settled it, and a bare working line opened it again); a latest line alone
+  // still goes on (withReplyMarks), the card closed. Older: closed, as any other close.
+  if (opensForLine(t, Date.now())) {
     if (line.state === 'done' || !newWords(t, line.progress)) return { patch: null, why: 'same' };
     const { closed: _c, ...open } = t;
     // Its result was settled by his own word: the line's news replaces it (lineSummary keeps none).

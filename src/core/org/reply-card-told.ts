@@ -30,7 +30,9 @@
  * a line that yields to the turn's own thread_update has its own (yieldedText). A state line whose
  * new words wrote nothing (`unwritten`, threads_line_words_current) is told once while its reason
  * stands: the node gives that line every turn, so it is told again only after a line wrote the
- * thread (unwrittenText). Kept in memory.
+ * thread (unwrittenText). A line for a thread he closed himself (`standing`) is told once per thread
+ * and session (SAID_MS): the thread never opens for a session, so a second tell says nothing new
+ * (2026-12-11, thread-closed-by.ts). Kept in memory.
  */
 import { log } from '../../logging/index.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
@@ -68,6 +70,8 @@ export interface LineRefusal {
   unbounded?: true;
   /** One of several refusals of one kind on one thread that each ride on their own (said: continues and replaces). */
   rideApart?: string;
+  /** Its reason stands whatever the turn (a thread he closed himself): told once by its key, not once per turn end (saidKey). */
+  standing?: true;
 }
 
 /** A line that was not written, and why (one line, for the session or the log). */
@@ -88,9 +92,11 @@ export const refusal = {
   /** An opening line or its pair went wrong (lib/card-pairs.ts): its words are on no card. Told as its reason, after the turn only. */
   opening: (error: string, thread?: string): LineRefusal => ({ kind: 'opening', key: `opening:${error}`, reason: error, ...(thread ? { thread } : {}) }),
   unnamed: (value: string): LineRefusal => ({ kind: 'unnamed', key: `unnamed:${value}`, reason: value }),
-  gone: (c: CardTag, why: string, closed: boolean): LineRefusal => ({
+  /** `standing`: the thread is closed by him (thread-closed-by.ts closedByHim), so the line is told once, not every turn it comes again. */
+  gone: (c: CardTag, why: string, closed: boolean, standing = false): LineRefusal => ({
     kind: 'gone', thread: c.thread, key: `gone:${c.thread}`, reason: why,
     ...(closed && (!!c.summary || c.state === 'answered' || c.state === 'done') ? { lostResult: true } : {}),
+    ...(standing ? { standing: true as const } : {}),
   }),
   merge: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: errorText(err) }),
   under: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err) }),
@@ -256,13 +262,13 @@ function saidBefore(sid: string, key: string, now: number): boolean {
  * (threads_line_words_current: the same line comes every turn, and its card is unchanged): by its
  * thread and reason alone, until a line writes that thread (forgetStanding).
  */
-const saidKey = (r: LineRefusal, turnEnd: string) => (r.kind === 'unwritten' ? r.key : `${r.key}@${turnEnd}`);
+const saidKey = (r: LineRefusal, turnEnd: string) => (r.kind === 'unwritten' || r.standing ? r.key : `${r.key}@${turnEnd}`);
 
-/** The threads a turn's lines wrote: what was told of their unwritten words stands no more. */
+/** The threads a turn's lines wrote: what was told of their unwritten words, or of their close (`standing`), stands no more. */
 function forgetStanding(sid: string, threads: readonly string[]): void {
   const cur = said.get(sid);
   if (!cur) return;
-  for (const k of [...cur.keys()]) if (k.startsWith(UNWRITTEN) && threads.some((id) => k.startsWith(`${UNWRITTEN}${id}:`))) cur.delete(k);
+  for (const k of [...cur.keys()]) if ((k.startsWith(UNWRITTEN) && threads.some((id) => k.startsWith(`${UNWRITTEN}${id}:`))) || threads.some((id) => k === `gone:${id}`)) cur.delete(k);
 }
 
 /** The riding item of one thread and reason (and part, for a kind whose refusals of one line ride apart). */

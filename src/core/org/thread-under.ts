@@ -29,7 +29,7 @@ export const underNow = (): boolean => threadsLayersNow();
 
 /**
  * The threads `t` may go under, newest first: open on this node (a closed thread is never offered;
- * a line that names one Walnut closed by itself opens it again: thread-closed-by.ts), not `t`, not moved, merged or folded under a decision, and
+ * a line may still name one Walnut closed by itself, which stays closed: thread-closed-by.ts), not `t`, not moved, merged or folded under a decision, and
  * not one of `t`'s own branches (no cycle). A thread waiting on his decision is one (a merge never
  * goes there: thread-for-now.ts joinCandidates). Pure.
  */

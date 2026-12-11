@@ -106,6 +106,7 @@ export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifie
 // A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
 export { answerShareable, personsReply } from './thread-answer-facts.js';
 import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
+import { closedByHim, opensForLine, reopened, reopenedState } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
@@ -1941,9 +1942,9 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   }
   file = stampLegacyReplyAt(file);
   const cur = find(file, id);
-  // A thread Walnut closed by itself (thread-settle.ts settledByWalnut) opens again for a node's news
-  // on it: a new state or summary. One he closed, or one dropped, keeps its close and the checks below.
-  if (by !== 'human' && !patch.close && !patch.reopen && settledByWalnut(cur) && (patch.state !== undefined || (isStr(patch.reply) && patch.reply !== cur.reply))) patch = { ...patch, reopen: true };
+  // A thread Walnut closed by itself within the day (thread-closed-by.ts opensForLine) opens again for a
+  // node's news on it: a new state or summary. One he closed, or one dropped, keeps its close and the checks below.
+  if (by !== 'human' && !patch.close && !patch.reopen && opensForLine(cur, Date.parse(at)) && (patch.state !== undefined || (isStr(patch.reply) && patch.reply !== cur.reply))) patch = { ...patch, reopen: true };
   // A status line never shows him again what he already has (thread-known.ts lineMay): every line path goes through here.
   if (opts.line && !lineMay(cur, patch)) {
     throw new ThreadError('he_has_it', 409, `Thread ${id}: he acknowledged its result. A status line only closes it (done); something new for him is your thread_update.`);
@@ -1962,6 +1963,16 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // about it is a new thread.
   if (patch.reopen && by !== 'human' && cur.closed?.by === 'human' && cur.closed.how === 'acked' && !cur.closed.reacted) {
     throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: the user acknowledged it himself, so it stays closed. Something new about it is a new thread (thread_create); his own Follow up on it opens it again.`);
+  }
+  // Nor does a node write on a thread he closed himself (thread-closed-by.ts closedByHim): a thread_update
+  // is refused as his card line is (2026-12-11: the line was refused while the op changed his closed card's words).
+  const writesCard = patch.state !== undefined || isStr(patch.reply) || isStr(patch.latest) || patch.ask !== undefined || patch.options !== undefined;
+  if (by !== 'human' && !patch.close && !patch.reopen && writesCard && closedByHim(cur)) {
+    throw new ThreadError('thread_closed', 409, `Thread ${id} is closed: the user closed it himself, so nothing more is written on it. Something new about it is a new thread (thread_create); his own Follow up on it opens it again.`);
+  }
+  // A thread merged into another lives on there: its words would be on no card (thread-closed-by.ts `gone`).
+  if (by !== 'human' && writesCard && cur.mergedInto && !cur.movedTo) {
+    throw new ThreadError('thread_closed', 409, `Thread ${id} was merged into ${cur.mergedInto.id} (${cur.mergedInto.title}): write there.`);
   }
   // Back before him after his words, or a new choice while it waits: it starts from his words (thread-return.ts).
   const handing = patchHandsToUser(cur, patch);
@@ -2019,7 +2030,8 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     throw new ThreadError('reply_pending', 409, `Thread ${id} holds his reply that has not reached you yet: read it whole first with thread_get {"id":"${id}","message":"${unread.id}"} (it also comes to you as his message).`);
   }
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);
-  const next: OrgThread = { ...cur, updatedAt: at, by };
+  // A reopen is the one reopen write (thread-closed-by.ts reopened): its close, done mark and state mark go first; its state is settled below.
+  const next: OrgThread = patch.reopen ? { ...reopened(cur, at, true), by } : { ...cur, updatedAt: at, by };
   if (patch.answer_off !== undefined) {
     const off = takeAnswerOff(patch.reopen ? { ...cur, closed: undefined } : cur, patch.answer_off, by, at);
     if (!Array.isArray(off)) throw new ThreadError(off.code, off.status, off.message);
@@ -2175,7 +2187,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     delete next.snoozed;
   }
   // Reopening preserves read receipts: the view still requires news.
-  if (patch.reopen) { delete next.closed; if (HIDDEN_STATES.has(next.state) && patch.state === undefined) next.state = 'answered'; }
+  if (patch.reopen) next.state = reopenedState(next.state, patch.state !== undefined);
   // Only a system reaction-close may reopen on actual news, never an explicit user close.
   if (!patch.close && next.closed?.reacted && (next.state === 'needs' || hasThreadNews(next))) delete next.closed;
   if (next.closed) delete next.options;

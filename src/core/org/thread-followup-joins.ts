@@ -78,7 +78,8 @@ export function followUpJoinTarget(file: Pick<ThreadsFile, 'threads'>, threadId:
   const t = file.threads.find((x) => x.id === threadId);
   if (!followUpThread(file, t)) return null;
   const want = threadIdNow(file, underId);
-  return joinCandidates(file.threads, t).find((x) => x.id === want) ?? null;
+  // Named by the line: a thread Walnut closed takes his follow-up at any age (thread-closed-by.ts).
+  return joinCandidates(file.threads, t, Date.now(), true).find((x) => x.id === want) ?? null;
 }
 
 /** A separate_reason that names the separate piece of work: the branch stands. The same check as a line's apart= (apartOf), so both doors read one rule. Pure. */

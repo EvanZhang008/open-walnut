@@ -155,8 +155,9 @@ describe('a reaction is durable news provenance, not a state', () => {
     const split = model.splitThreadMessage(r.file, r.thread.id, r.message.id, by, at(4));
     const acked = model.updateThread(split.file, split.from.id, { close: 'acked' }, 'human', at(5));
     expect(acked.thread.closed?.reacted).toBeUndefined();
-    const news = model.updateThread(acked.file, acked.thread.id, { reply: 'Later news.' }, by, at(6));
-    expect(shownToHim(news.thread)).toBe(false);
+    // A node's later news on a thread he closed himself is refused outright (thread-closed-by.ts closedByHim): it never opens, nor changes his card.
+    expect(() => model.updateThread(acked.file, acked.thread.id, { reply: 'Later news.' }, by, at(6))).toThrow(/closed it himself/);
+    expect(shownToHim(acked.thread)).toBe(false);
   });
 
   it('move catch-up carries a reaction even when no message was added', () => {
@@ -170,9 +171,10 @@ describe('a reaction is durable news provenance, not a state', () => {
 
   it('an explicit acknowledgement never opens automatically on later words', () => {
     const closed = model.updateThread(base(), 'th-aaaaaa', { close: 'acked' }, 'human', at(3));
-    const written = model.updateThread(closed.file, closed.thread.id, { reply: 'Later answer.' }, by, at(4));
-    expect(written.thread.closed?.by).toBe('human');
-    expect(shownToHim(written.thread)).toBe(false);
+    // Refused outright (thread-closed-by.ts closedByHim): the card stays closed by him, as he left it.
+    expect(() => model.updateThread(closed.file, closed.thread.id, { reply: 'Later answer.' }, by, at(4))).toThrow(/closed it himself/);
+    expect(closed.thread.closed?.by).toBe('human');
+    expect(shownToHim(closed.thread)).toBe(false);
   });
 
   it('silence never lets an agent hide answers with known or close', () => {
