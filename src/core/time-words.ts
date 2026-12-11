@@ -93,10 +93,33 @@ const plain = (s: string) => s.replace(/[\u202f\u00a0]/g, ' ');
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 const DAY_MS = 86_400_000;
 
+/**
+ * A time's words, written once per instant. Every thread card, task row and hover title writes the
+ * same few times again on every draw, and the engine builds a new formatter for each call (2026-12-11,
+ * his data: 2 minutes of the Org page under live traffic spent 6.9 s in clockTime, fullTime and
+ * dayDate). Keyed by the instant and the local offset at it, so a time zone change writes it again;
+ * bounded (about 100 bytes an entry; a table of thousands of rows writes three each), emptied when
+ * full. tests/web/time-words-written-once.test.ts.
+ */
+const SAID_MAX = 20_000;
+const said = new Map<string, string>();
+function written(kind: string, d: Date, write: () => string): string {
+  const key = `${kind}${d.getTime()}@${d.getTimezoneOffset()}`;
+  let words = said.get(key);
+  if (words === undefined) {
+    if (said.size >= SAID_MAX) said.clear();
+    words = write();
+    said.set(key, words);
+  }
+  return words;
+}
+
 /** "9:40 PM" ("9:40:12 PM" with `seconds`). */
 export function clockTime(value: TimeInput, opts?: Pick<TimeWordsOptions, 'seconds'>): string {
   const d = toDate(value);
-  return d ? plain(d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...(opts?.seconds ? { second: '2-digit' } : {}) })) : '';
+  if (!d) return '';
+  const seconds = !!opts?.seconds;
+  return written(seconds ? 'cs' : 'c', d, () => plain(d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) })));
 }
 
 /** "today", "yesterday", "tomorrow", else "Nov 20" (", 2025" when not this year). */
@@ -108,9 +131,10 @@ export function dayDate(value: TimeInput, opts?: TimeWordsOptions): string {
   if (days === 0) return 'today';
   if (days === -1) return 'yesterday';
   if (days === 1) return 'tomorrow';
-  return d.toLocaleDateString('en-US', {
-    month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
-  });
+  const year = d.getFullYear() !== now.getFullYear();
+  return written(year ? 'dy' : 'd', d, () => d.toLocaleDateString('en-US', {
+    month: 'short', day: 'numeric', ...(year ? { year: 'numeric' } : {}),
+  }));
 }
 
 /** "today 9:40 PM", "Nov 20, 9:40 PM", "Nov 20, 2025, 9:40 PM" (`dated`: "Nov 27, 9:40 PM" even today). */
@@ -127,8 +151,7 @@ export function pointInTime(value: TimeInput, opts?: TimeWordsOptions): string {
 export function fullTime(value: TimeInput): string {
   const d = toDate(value);
   if (!d) return '';
-  const date = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
-  return `${date}, ${clockTime(d)}`;
+  return written('f', d, () => `${d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })}, ${clockTime(d)}`);
 }
 
 /** A time's words at the start of a line or a standalone label: "Today 9:40 PM", not "today 9:40 PM". */

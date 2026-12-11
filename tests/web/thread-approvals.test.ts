@@ -58,6 +58,32 @@ describe('which thread card shows an approval', () => {
   });
 });
 
+describe('every card of a list shares one reading of it', () => {
+  // 2026-12-11, his data: every card of the Org page indexed his whole task list on each draw of the
+  // list, nearly always to place no approval (2 s of 2 minutes under live traffic).
+  const counted = <T extends object>(list: T[]) => {
+    const reads = { n: 0 };
+    const map = list.map.bind(list);
+    Object.defineProperty(list, 'map', { value: (...a: Parameters<typeof map>) => { reads.n++; return map(...a); } });
+    return { list, reads };
+  };
+  it('reads no task when no approval waits', () => {
+    const { list: tasks, reads } = counted([{ id: 't-sub', parent_task_id: 't-lead' }]);
+    const threads = [thread('th-lead', { tasks: ['t-lead'] })];
+    for (let i = 0; i < 40; i++) expect(threadApprovals(threads, [], tasks).size).toBe(0);
+    expect(reads.n).toBe(0);
+  });
+  it('indexes a task list once for every card that asks, and a new list again', () => {
+    const { list: tasks, reads } = counted([{ id: 't-sub', parent_task_id: 't-lead' }]);
+    const threads = [thread('th-vp', { tasks: ['t-vp'] }), thread('th-lead', { tasks: ['t-lead'] })];
+    for (let i = 0; i < 40; i++) expect(ids(threadApprovals(threads, [approval('apr-sub', 't-sub')], tasks))).toEqual({ 'th-lead': ['apr-sub'] });
+    expect(reads.n).toBe(1);
+    // The task moved under the VP's task: a new list is read anew.
+    const moved = [{ id: 't-sub', parent_task_id: 't-vp' }];
+    expect(ids(threadApprovals(threads, [approval('apr-sub', 't-sub')], moved))).toEqual({ 'th-vp': ['apr-sub'] });
+  });
+});
+
 describe('a folded card with an approval comes into sight', () => {
   it('once for each approval: a new one brings it again, one already shown does not', () => {
     const threads = [thread('th-a', { tasks: ['t-a'], state: 'working' }), thread('th-b', { tasks: ['t-b'], state: 'pending' })];

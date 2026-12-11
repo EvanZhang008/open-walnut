@@ -16,14 +16,41 @@ function workOf(t: OrgThread): Set<string> {
   return new Set(ids.filter((id): id is string => !!id));
 }
 
-/** Each approval on at most one open thread: thread id to its approvals, in the order given. Pure. */
+type ParentOf = ReadonlyMap<string, string | undefined>;
+interface OpenWork { t: OrgThread; work: Set<string> }
+
+/**
+ * Each task's parent and each open thread's work, read once per list. Every thread card asks for its
+ * approvals on every draw of the list, with the same task list and the same threads, and nearly
+ * always with no approval at all (2026-12-11, his data: 2 minutes of the Org page under live traffic
+ * spent 2 s here, each card indexing his whole task list to place no approval).
+ */
+const parentsOf = new WeakMap<readonly object[], ParentOf>();
+const openWorkOf = new WeakMap<readonly OrgThread[], readonly OpenWork[]>();
+function parents(tasks: readonly Pick<Task, 'id' | 'parent_task_id'>[]): ParentOf {
+  let parent = parentsOf.get(tasks);
+  if (!parent) parentsOf.set(tasks, (parent = new Map(tasks.map((x) => [x.id, x.parent_task_id]))));
+  return parent;
+}
+function openWork(threads: readonly OrgThread[]): readonly OpenWork[] {
+  let open = openWorkOf.get(threads);
+  if (!open) openWorkOf.set(threads, (open = threads.filter((t) => !t.closed).map((t) => ({ t, work: workOf(t) })).filter((x) => x.work.size > 0)));
+  return open;
+}
+
+/**
+ * Each approval on at most one open thread: thread id to its approvals, in the order given. Pure for
+ * lists never changed in place: `threads` and `tasks` are read by identity, as they stood at their
+ * first call (every caller replaces a list to change it).
+ */
 export function threadApprovals(
   threads: readonly OrgThread[], approvals: readonly Approval[], tasks: readonly Pick<Task, 'id' | 'parent_task_id'>[],
 ): Map<string, Approval[]> {
-  const parent = new Map(tasks.map((x) => [x.id, x.parent_task_id]));
-  const open = threads.filter((t) => !t.closed).map((t) => ({ t, work: workOf(t) })).filter((x) => x.work.size > 0);
   const out = new Map<string, Approval[]>();
+  if (!approvals.length) return out;
+  const open = openWork(threads);
   if (!open.length) return out;
+  const parent = parents(tasks);
   for (const a of approvals) {
     // The asker, then each task above it: the nearest one a thread's work names.
     let id = a.requester.taskId;

@@ -49,7 +49,25 @@ interface RawReq { req?: number; reqNode?: string }
 interface RawSlot extends RawReq { answer?: { text: string; at: string }; answerFiled?: string; reactsTo?: RawReq }
 interface Holder { r: RawReply; rs: RawReply[]; head: RawReq }
 
-const norm = (s: string): string => s.replace(/\s+/g, ' ').trim();
+/**
+ * Words with their spaces folded, folded once per text. Every card asks this of each answer it draws,
+ * against every reply of the thread, on every draw (2026-12-11, his data: 2 minutes of the Org page
+ * under live traffic spent 3.2 s folding the same replies again). Bounded by the length it holds,
+ * the words and their folded copies both.
+ */
+const FOLDED_MAX_CHARS = 2_000_000;
+const folded = new Map<string, string>();
+let foldedChars = 0;
+const norm = (s: string): string => {
+  let n = folded.get(s);
+  if (n === undefined) {
+    n = s.replace(/\s+/g, ' ').trim();
+    if (foldedChars + s.length + n.length > FOLDED_MAX_CHARS) { folded.clear(); foldedChars = 0; }
+    folded.set(s, n);
+    foldedChars += s.length + n.length;
+  }
+  return n;
+};
 
 function rawReplies(x: object | undefined): RawReply[] {
   const v = (x as { replies?: unknown } | undefined)?.replies;
