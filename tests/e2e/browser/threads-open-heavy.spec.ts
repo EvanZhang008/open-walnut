@@ -26,7 +26,9 @@ import { loadHome, REAL_PANEL, seedColumns } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS, HEAVY_PIN_SESSIONS } from './heavy-page-fixture'
 import { longTaskBudget, referenceDrawMs } from './cpu-reference'
 import { pinPageFlags } from './page-flags'
-import { call, removeMade, taskWithThreads } from './threads-view-search-helpers'
+import { TEST_PORT, call, removeMade, taskWithThreads } from './threads-view-search-helpers'
+import { holdServerFlags } from './server-flags'
+import { discoverBrowserFixture } from './codex-test-audit'
 
 test.use({ viewport: { width: 1600, height: 900 } })
 test.describe.configure({ mode: 'serial' })
@@ -142,4 +144,95 @@ for (const every of [false, true]) test(`a task's Threads view opens within the 
   }
   expect(Math.max(...open), `opening the Threads view: the click's work before its first frame, ms (budget ${budget}): ${facts}`).toBeLessThanOrEqual(budget)
   expect(Math.max(...close), `closing it, ms (budget ${budget}): ${facts}`).toBeLessThanOrEqual(budget)
+})
+
+/** Each frame, the rows of the pane's list on screen: whether each is still a stand-in (cards-soon.tsx), and where a card stands. */
+/**
+ * What each painted frame shows in the pane: read after the frame's callbacks (a task after its
+ * animation frame), so a frame whose own step drew the cards counts as drawn. `__clickAt`: the frame
+ * count when a click came.
+ */
+async function watchFrames(page: Page, pane: string): Promise<void> {
+  await page.evaluate((sel) => {
+    const w = window as unknown as { __frames?: Array<{ soonInView: number; tops: Record<string, number> }>; __watching?: boolean; __clickAt?: number }
+    w.__frames = []
+    w.__watching = true
+    w.__clickAt = -1
+    document.addEventListener('click', () => { w.__clickAt = w.__frames!.length }, { capture: true })
+    const after = (cb: () => void) => { const c = new MessageChannel(); c.port1.onmessage = () => cb(); c.port2.postMessage(0) }
+    const look = () => {
+      if (!w.__watching) return
+      const box = document.querySelector(`${sel} .session-threads-body`)
+      const f = { soonInView: 0, tops: {} as Record<string, number> }
+      if (box) {
+        const b = box.getBoundingClientRect()
+        for (const r of Array.from(box.querySelectorAll('[data-testid="org-thread"][data-thread-id]:not([data-copy]), [data-testid="org-thread-soon"]'))) {
+          const rr = r.getBoundingClientRect()
+          if (!(rr.height > 0 && rr.bottom > b.top && rr.top < b.bottom)) continue
+          // A title counts when its top shows or half of it does, the list's own rule (cards-soon.tsx):
+          // the last 8 px of the one above a card at the top of the view (its head gap) show nothing to read.
+          if (r.getAttribute('data-testid') === 'org-thread-soon') { if (rr.top >= b.top - 0.5 || Math.min(rr.bottom, b.bottom) - Math.max(rr.top, b.top) >= rr.height / 2) f.soonInView++ }
+          else f.tops[r.getAttribute('data-thread-id')!] = Math.round(rr.top - b.top)
+        }
+      }
+      w.__frames!.push(f)
+      requestAnimationFrame(loop)
+    }
+    const loop = () => after(look)
+    requestAnimationFrame(loop)
+  }, pane)
+}
+
+test('a link to a card deep in the list, pressed while the cards draw: the cards on screen draw first, and the card stays where the link put it', async ({ page, request, browserName }) => {
+  // The link is a card's Parent line (threads_layers); WebKit is judged with the glass bands off (software blur here).
+  const release = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { threads_layers: true })
+  try {
+    await pinPageFlags(page, { every_experiment: true }, browserName === 'webkit' ? ['chat_glass_edges'] : [])
+    const panel = await openHeavyHome(page)
+    const chip = panel.getByTestId('session-threads-chip')
+    const pane = panel.getByTestId('session-threads-pane')
+    const paneSel = `${REAL_PANEL}[data-session-id="${lead.sid}"] [data-testid="session-threads-pane"]`
+    await expect(chip).toBeVisible({ timeout: 30_000 })
+    await chip.click()
+    // The whole list drawn: more than 31 cards, none still a title.
+    await expect.poll(() => pane.locator('[data-testid="org-thread"]:not([data-copy])').count(), { timeout: 60_000 }).toBeGreaterThan(31)
+    await expect(pane.locator(SOON)).toHaveCount(0, { timeout: 60_000 })
+    const order = await pane.locator('[data-testid="org-thread"]:not([data-copy])').evaluateAll((cs) => cs.map((c) => c.getAttribute('data-thread-id')!))
+    // The second card (drawn in the first frame) names the 31st as its parent.
+    const deep = order[30]!
+    await call(request, 'patch', `/api/v1/tasks/${lead.id}/threads/${order[1]}`, { branch_of: deep })
+    const link = pane.locator(`[data-testid="org-thread"][data-thread-id="${order[1]}"] [data-testid="org-thread-parent-link"]`)
+    await expect(link).toBeVisible({ timeout: 30_000 })
+    await chip.click()
+    await expect(pane).toHaveCount(0)
+    await page.waitForTimeout(800)
+    // Frames are watched from before the reopen: a slow engine draws several steps while a click returns.
+    await watchFrames(page, paneSel)
+    await chip.click()
+    // Pressed in the first frame it shows, while most cards are still their titles (a locator's
+    // click waits for the link to hold still, frames in which the list would fill).
+    await page.evaluate((q) => new Promise<void>((done) => {
+      const look = () => { const el = document.querySelector<HTMLElement>(q); if (el) { el.click(); done() } else requestAnimationFrame(look) }
+      look()
+    }), `${paneSel} [data-testid="org-thread"][data-thread-id="${order[1]}"] [data-testid="org-thread-parent-link"]`)
+    await expect(pane.locator(SOON)).toHaveCount(0, { timeout: 120_000 })
+    await page.waitForTimeout(1_600)
+    const { frames, clickAt } = await page.evaluate(() => { const w = window as unknown as { __frames: Array<{ soonInView: number; tops: Record<string, number> }>; __watching: boolean; __clickAt: number }; w.__watching = false; return { frames: w.__frames, clickAt: w.__clickAt } })
+    // From the frame the card first stood on screen after the press: how many frames showed a title still waiting for its card.
+    const landed = frames.findIndex((f, i) => i >= clickAt && deep in f.tops)
+    const waiting = frames.slice(Math.max(0, landed)).filter((f) => f.soonInView > 0).length
+    // Where the card stood in every frame from then on (null: out of view).
+    const tops = frames.slice(Math.max(0, landed)).map((f) => f.tops[deep] ?? null)
+    const moved = tops.filter((y) => y === null || Math.abs(y - 8) > 2).length
+    const facts = JSON.stringify({ browserName, frames: frames.length, clickAt, landed, waiting, moved, first: tops.slice(0, 6), last: tops.at(-1) })
+    console.log('THREADS LINK ' + facts)
+    expect(landed, `the linked card comes into view: ${facts}`).toBeGreaterThanOrEqual(0)
+    // Before (2026-12-11): the cards in view after it stayed their title 2 to 4 frames while the cards above the view drew first.
+    expect(waiting, `the cards on screen with it draw in the next step: ${facts}`).toBeLessThanOrEqual(1)
+    // From its first frame in view to the end it stands at the top, never pushed down and back (2026-12-11:
+    // a jump that stopped short of the top, then moved once the cards below it drew).
+    expect(moved, `the card stands at the top of the view in every frame: ${facts}`).toBe(0)
+  } finally {
+    await release(request)
+  }
 })
