@@ -10,7 +10,8 @@
  * a reply pending with a 3 s window the same way. Product behavior is right (one wake per owner,
  * replies inside its window join it); the tests read a wall-clock window as a guarantee.
  *
- * The scan, over tests/: a line that sets the window to anything but 0 is listed in WINDOWS with why
+ * The scan, over tests/: a line that sets the window to anything but 0 (an assignment to process.env,
+ * vi.stubEnv, an object key of an env, or the name kept in a constant) is listed in WINDOWS with why
  * it does not hold replies for a later step; a new one fails until it holds the wakes instead or says
  * why. An entry that matches no line fails.
  */
@@ -53,14 +54,32 @@ const WINDOWS: Window[] = [
   },
 ]
 
-const SET_WINDOW = /WALNUT_THREAD_REPLY_GATHER_MS\s*=\s*(['"`]?)([^'"`\s;)]*)\1/
+const NAME = 'WALNUT_THREAD_REPLY_GATHER_MS'
+// Each way a test gives an env var a value, the value's text after it: `process.env.X = v`,
+// `process.env['X'] = v`, `vi.stubEnv('X', v)`, and an object's key `X: v` (Object.assign(process.env,
+// { X: v }), a child process's `env: { ...process.env, X: v }`).
+const SETS = [
+  new RegExp(`(?<![\\w'"\`])${NAME}\\s*=(?!=)\\s*(.*)$`),
+  new RegExp(`\\[\\s*['"\`]${NAME}['"\`]\\s*\\]\\s*=(?!=)\\s*(.*)$`),
+  new RegExp(`stubEnv\\(\\s*['"\`]${NAME}['"\`]\\s*,\\s*(.*)$`),
+  new RegExp(`(?:^|[{,]\\s*)['"\`]?${NAME}['"\`]?\\s*:\\s*(.*)$`),
+]
+/** A value of 0 (the window off), quoted or not. */
+const ZERO = /^(?:(['"`])0\1|0(?![\w.]))/
+/** A read of it by bracket, `process.env['X']`, with no assignment after. */
+const BRACKET_READ = new RegExp(`\\[\\s*['"\`]${NAME}['"\`]\\s*\\](?!\\s*=(?!=))`)
 
-/** Lines of one file that set the gather window to something other than 0, trimmed. */
+/**
+ * Lines of one file that set the gather window to something other than 0, trimmed. A line that names
+ * it in quotes any other way (a constant holding the name, to set it through) counts too: the scan
+ * cannot follow the name from there.
+ */
 export function windowLines(text: string): string[] {
   return text.split('\n').map((l) => l.trim()).filter((l) => {
-    if (l.startsWith('//') || l.startsWith('*')) return false
-    const m = SET_WINDOW.exec(l)
-    return !!m && m[2] !== '0' && !l.includes('===') && !l.includes('!==')
+    if (!l.includes(NAME) || l.startsWith('//') || l.startsWith('*') || l.startsWith('/*')) return false
+    const set = SETS.map((re) => re.exec(l)).find((m) => m !== null)
+    if (set) return !ZERO.test(set[1]!.trim())
+    return new RegExp(`['"\`]${NAME}['"\`]`).test(l) && !BRACKET_READ.test(l)
   })
 }
 
@@ -81,7 +100,24 @@ describe('thread reply tests hold the wakes, not a gather window', () => {
     expect(windowLines("process.env.WALNUT_THREAD_REPLY_GATHER_MS = '0'")).toEqual([])
     expect(windowLines('delete process.env.WALNUT_THREAD_REPLY_GATHER_MS')).toEqual([])
     expect(windowLines("if (process.env.WALNUT_THREAD_REPLY_GATHER_MS === '') return")).toEqual([])
+    expect(windowLines('const prev = process.env.WALNUT_THREAD_REPLY_GATHER_MS')).toEqual([])
     expect(windowLines("// process.env.WALNUT_THREAD_REPLY_GATHER_MS = '800' was the old way")).toEqual([])
+  })
+
+  it('finds a window set through a bracket, stubEnv, Object.assign, a child env or a constant', () => {
+    expect(windowLines("process.env['WALNUT_THREAD_REPLY_GATHER_MS'] = '800'")).toHaveLength(1)
+    expect(windowLines("vi.stubEnv('WALNUT_THREAD_REPLY_GATHER_MS', '800')")).toHaveLength(1)
+    expect(windowLines("Object.assign(process.env, { WALNUT_THREAD_REPLY_GATHER_MS: '800' })")).toHaveLength(1)
+    expect(windowLines("const child = spawn('bun', args, { env: { ...process.env, WALNUT_THREAD_REPLY_GATHER_MS: String(ms) } })")).toHaveLength(1)
+    // An object written over several lines: its key line.
+    expect(windowLines("Object.assign(process.env, {\n  WALNUT_THREAD_REPLY_GATHER_MS: '800',\n})")).toEqual(["WALNUT_THREAD_REPLY_GATHER_MS: '800',"])
+    // The name kept in a constant, to set it through: the scan cannot follow it, so it counts.
+    expect(windowLines("const GATHER = 'WALNUT_THREAD_REPLY_GATHER_MS'")).toHaveLength(1)
+    // The same ways with 0, and a read by bracket, are not windows.
+    expect(windowLines("process.env['WALNUT_THREAD_REPLY_GATHER_MS'] = '0'")).toEqual([])
+    expect(windowLines("vi.stubEnv('WALNUT_THREAD_REPLY_GATHER_MS', '0')")).toEqual([])
+    expect(windowLines("const env = { ...process.env, WALNUT_THREAD_REPLY_GATHER_MS: '0' }")).toEqual([])
+    expect(windowLines("const prev = process.env['WALNUT_THREAD_REPLY_GATHER_MS']")).toEqual([])
   })
 
   it('no test sets a gather window outside the listed ones', () => {

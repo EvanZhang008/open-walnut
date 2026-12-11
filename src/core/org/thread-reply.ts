@@ -107,8 +107,10 @@ export function wakeOwner(owner: string): void {
   scheduleWake(owner);
 }
 
-/** Owners whose wake a test holds (holdReplyWakesForTest), or null. */
-let heldWakes: Set<string> | null = null;
+/** Owners whose wake a test holds (holdReplyWakesForTest), each with whether a reply asked for it, or null. */
+let heldWakes: Map<string, boolean> | null = null;
+/** How many times startThreadReplies().stop ran: a hold's release after a stop starts nothing. */
+let stops = 0;
 /** Owners whose waiting wake a reply started (its gather window counts from that reply). */
 const replyWakes = new Set<string>();
 /** Owner → when its waiting wake fires (epoch ms), for _wakeDueAt. */
@@ -116,20 +118,25 @@ const wakeDue = new Map<string, number>();
 
 /**
  * Tests: hold every owner's wake, the ones already waiting too, until the returned release runs,
- * then start each one held. Replies filed meanwhile all wait on it however long their requests
- * take, so a test of "replies close together go as one message" (or of a reply still pending while
- * it does more) does not depend on its host filing them inside the gather window.
+ * then start each one held as what it was: one a reply asked for gathers from the release, a
+ * re-check stays a re-check (the next reply still starts its own window). Replies filed meanwhile
+ * all wait on it however long their requests take, so a test of "replies close together go as one
+ * message" (or of a reply still pending while it does more) does not depend on its host filing
+ * them inside the gather window.
  */
 export function holdReplyWakesForTest(): () => void {
-  const held = new Set<string>(wakes.keys());
+  const held = new Map<string, boolean>([...wakes.keys()].map((owner) => [owner, replyWakes.has(owner)]));
   for (const timer of wakes.values()) clearTimeout(timer);
   wakes.clear();
   replyWakes.clear();
   wakeDue.clear();
   heldWakes = held;
+  const at = stops;
   return () => {
     if (heldWakes === held) heldWakes = null;
-    for (const owner of held) scheduleWake(owner, { reply: true });
+    // A stop meanwhile ended the hold and the wakes it held (startThreadReplies().stop).
+    if (stops !== at) return;
+    for (const [owner, reply] of held) scheduleWake(owner, { reply });
   };
 }
 
@@ -140,7 +147,7 @@ export function holdReplyWakesForTest(): () => void {
  * the reply before fired just after the first of five quick replies and sent that one alone).
  */
 export function scheduleWake(owner: string, opts: { reply?: boolean } = {}): void {
-  if (heldWakes) { heldWakes.add(owner); return; }
+  if (heldWakes) { heldWakes.set(owner, heldWakes.get(owner) === true || opts.reply === true); return; }
   const waiting = wakes.get(owner);
   if (waiting) {
     if (!opts.reply || replyWakes.has(owner)) return;
@@ -605,6 +612,10 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
       wakes.clear();
       replyWakes.clear();
       wakeDue.clear();
+      // A test's hold ends with the replies it held: one left by a test that threw before its release
+      // would swallow every wake of the process after it.
+      heldWakes = null;
+      stops++;
       void import('../event-bus.js').then(({ bus }) => bus.unsubscribe('org-thread-replies'));
     },
   };

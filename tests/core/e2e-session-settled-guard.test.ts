@@ -13,7 +13,7 @@
  * The scan, over tests/e2e/ (its Playwright specs in browser/ excluded) and tests/helpers/:
  * - a call to a waiter: `vi.waitFor`, `expect.poll`, a function the file defines, or a name it imports
  *   from a relative path (a shared helper), whose arguments read `process_status` and test it for a
- *   turn's end: idle (alone or as /idle|stopped/) or "not running";
+ *   turn's end: idle (alone, in a list, in any regex, or through a constant of the file) or "not running";
  * - a function the file defines that loops or sleeps (its own poll) and tests process_status that way.
  * A wait for 'stopped' alone is a stop's outcome under test, not a turn's end, and is not counted.
  * A site that reads the status on purpose is listed in KEPT with its reason, as its file and the
@@ -49,9 +49,52 @@ const KEPT: Kept[] = [
   { file: 'tests/e2e/session-snapshot-stress.test.ts', line: "return r?.process_status === 'idle' ? r : undefined", why: PROJECTION },
 ]
 
-// A test (not a write) for idle, alone or as /idle|stopped/, or for "not running". A wait for
+// A test (not a write) for idle, alone or among other states, or for "not running": `=== 'idle'`,
+// `.toBe('idle')`, any regex with idle as a word (`/idle|stopped/`, `/^(?:stopped|idle)$/`),
+// `['idle', 'stopped'].includes(...)`, `expect(['idle', ...]).toContain(...)`, `!== 'running'`,
+// `.not.toEqual('running')`, or a constant of the file holding one of those values. A wait for
 // 'stopped' alone is a stop's outcome under test, not a turn's end.
-const SETTLED_VALUE = /[!=]==?\s*['"]idle['"]|['"]idle['"]\s*[!=]==?|\.to(?:Be|Equal)\(\s*['"]idle['"]|\.toMatch\(\s*\/\^?\(?idle\b|(?:not\.toBe\(\s*|!==?\s*)['"]running['"]/
+const IDLE_LIST = String.raw`\[[^\]\n]*['"]idle['"][^\]\n]*\]`
+const IDLE_RE = String.raw`\/(?:[^\/\n\\]|\\.)*\bidle\b(?:[^\/\n\\]|\\.)*\/[a-z]*`
+const IDLE_SET = String.raw`new Set(?:<[^>\n]*>)?\(\s*${IDLE_LIST}\s*\)`
+const SETTLED_FORMS = [
+  String.raw`[!=]==?\s*['"]idle['"]`,
+  String.raw`['"]idle['"]\s*[!=]==?`,
+  String.raw`\.to(?:Be|Equal|StrictEqual)\(\s*['"]idle['"]`,
+  String.raw`\.toMatch\(\s*${IDLE_RE}`,
+  String.raw`${IDLE_RE}\.test\(`,
+  String.raw`${IDLE_LIST}\s*\.(?:includes|indexOf)\(`,
+  String.raw`${IDLE_SET}\.has\(`,
+  String.raw`${IDLE_LIST}\s*\)\s*\.toContain\(`,
+  String.raw`\.toBeOneOf\(\s*${IDLE_LIST}`,
+  String.raw`not\.to(?:Be|Equal|StrictEqual)\(\s*['"]running['"]`,
+  String.raw`!==?\s*['"]running['"]`,
+  String.raw`['"]running['"]\s*!==?`,
+]
+// A constant whose value is one of those (`const DONE = 'idle'`, `const ENDED = ['idle', 'stopped'] as const`),
+// and the helper's own list when a file imports it to test the status by hand.
+const IDLE_CONST = new RegExp(String.raw`\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*(?::[^=\n]+)?=\s*(?:['"]idle['"]|${IDLE_LIST}|${IDLE_RE}|${IDLE_SET})`, 'g')
+const HELPER_LIST = /\bSETTLED_PROCESS_STATUSES(?:\s+as\s+([A-Za-z_$][\w$]*))?/g
+
+/** The test for a turn's end in one file: the forms above, and each constant of the file that holds one. */
+export function settledValue(text: string): RegExp {
+  const names = new Set<string>()
+  for (const m of text.matchAll(IDLE_CONST)) names.add(m[1]!)
+  for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]*)['"]/g)) {
+    for (const h of m[1]!.matchAll(HELPER_LIST)) names.add(h[1] ?? 'SETTLED_PROCESS_STATUSES')
+  }
+  const forms = [...SETTLED_FORMS]
+  for (const n of names) {
+    const name = n.replace(/\$/g, '\\$')
+    forms.push(
+      String.raw`[!=]==?\s*${name}\b`, String.raw`(?<![\w$.])${name}\s*[!=]==?`,
+      String.raw`\.to(?:Be|Equal|StrictEqual|Match|BeOneOf)\(\s*${name}\b`,
+      String.raw`(?<![\w$.])${name}\.(?:includes|indexOf|has|test)\(`,
+      String.raw`(?<![\w$.])${name}\s*\)\s*\.toContain\(`,
+    )
+  }
+  return new RegExp(forms.join('|'))
+}
 const OWN_POLL = /\bwhile\s*\(|\bfor\s*\(\s*;\s*;|\bsetTimeout\(|\bsetInterval\(|\b(?:sleep|delay)\(/
 const HELPER = 'untilSessionSettled'
 
@@ -92,14 +135,15 @@ export function statusOnlyWaits(source: string): Array<{ line: number; text: str
   const text = withoutComments(source)
   const lines = source.split('\n')
   const hits = new Map<number, string>()
+  const settled = settledValue(text)
   const note = (span: string, spanAt: number): void => {
-    if (!SETTLED_VALUE.test(span)) return
+    if (!settled.test(span)) return
     for (const m of span.matchAll(/process_status/g)) {
       const line = text.slice(0, spanAt + m.index!).split('\n').length
       // The line that reads it and tests it, else the first that reads it.
-      if (SETTLED_VALUE.test(lines[line - 1]!) || ![...hits.keys()].some((l) => l >= line - 3 && l <= line)) {
+      if (settled.test(lines[line - 1]!) || ![...hits.keys()].some((l) => l >= line - 3 && l <= line)) {
         hits.set(line, lines[line - 1]!.trim())
-        if (SETTLED_VALUE.test(lines[line - 1]!)) return
+        if (settled.test(lines[line - 1]!)) return
       }
     }
   }
@@ -190,6 +234,27 @@ describe('e2e session waits use untilSessionSettled', () => {
     expect(statusOnlyWaits(imported)).toEqual([{ line: 4, text: "return r?.process_status === 'idle' ? r : undefined" }])
     // A name from a package is not the file's: its call is not read as a wait.
     expect(statusOnlyWaits("import { pollUntil } from 'some-package'\nawait pollUntil(async () => (await getSessionByClaudeId(sid))?.process_status === 'idle')")).toEqual([])
+  })
+
+  it('finds a test for idle written as a list, any regex, a constant, or not equal to running', () => {
+    const wait = (test: string) => `await vi.waitFor(async () => { const r = await getSessionByClaudeId(sid); ${test} })`
+    expect(statusOnlyWaits(wait("expect(['idle', 'stopped'].includes(r!.process_status)).toBe(true)"))).toHaveLength(1)
+    expect(statusOnlyWaits(wait("expect(['stopped', 'idle']).toContain(r?.process_status)"))).toHaveLength(1)
+    expect(statusOnlyWaits(wait('expect(r?.process_status).toMatch(/stopped|idle/)'))).toHaveLength(1)
+    expect(statusOnlyWaits(wait('expect(r?.process_status).toMatch(/^(?:idle|stopped)$/)'))).toHaveLength(1)
+    expect(statusOnlyWaits(wait('expect(r?.process_status).toMatch(/(?:idle)/)'))).toHaveLength(1)
+    expect(statusOnlyWaits(wait('expect(/^(idle|stopped)$/.test(r?.process_status ?? "")).toBe(true)'))).toHaveLength(1)
+    expect(statusOnlyWaits(wait("expect(r?.process_status).not.toEqual('running')"))).toHaveLength(1)
+    expect(statusOnlyWaits(wait("expect('running' !== r?.process_status).toBe(true)"))).toHaveLength(1)
+    // The value kept in a constant of the file, as a string, a list or a Set.
+    expect(statusOnlyWaits(`const DONE = 'idle'\n${wait('expect(r?.process_status).toBe(DONE)')}`)).toHaveLength(1)
+    expect(statusOnlyWaits(`const ENDED: readonly string[] = ['idle', 'stopped'] as const\n${wait('expect(ENDED.includes(r!.process_status)).toBe(true)')}`)).toHaveLength(1)
+    expect(statusOnlyWaits(`const ENDED = new Set(['idle', 'stopped'])\n${wait('expect(ENDED.has(r!.process_status)).toBe(true)')}`)).toHaveLength(1)
+    expect(statusOnlyWaits(`import { SETTLED_PROCESS_STATUSES as ENDED } from '../helpers/session-settled.js'\n${wait('expect(ENDED).toContain(r?.process_status)')}`)).toHaveLength(1)
+    // A constant of another state, and a list without idle, are not a turn's end.
+    expect(statusOnlyWaits(`const GONE = 'stopped'\n${wait('expect(r?.process_status).toBe(GONE)')}`)).toEqual([])
+    expect(statusOnlyWaits(wait("expect(['stopped', 'error'].includes(r!.process_status)).toBe(true)"))).toEqual([])
+    expect(statusOnlyWaits(wait('expect(r?.process_status).toMatch(/stopped|error/)'))).toEqual([])
   })
 
   it('finds a helper of the file that polls the status itself', () => {

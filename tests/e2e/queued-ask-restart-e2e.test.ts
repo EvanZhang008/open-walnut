@@ -34,7 +34,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask } from '../../src/core/task-manager.js'
 import { getQueue, resetCache } from '../../src/core/session-message-queue.js'
-import { updateSessionRecord } from '../../src/core/session-tracker.js'
+import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { getSessionRequest } from '../../src/core/session-requests.js'
 import { remindSilent, SILENT_AFTER_MS, setHostProbeForTests } from '../../src/core/sessions/session-request-notify.js'
 
@@ -149,12 +149,25 @@ describe('an ask queued for a stopped session', () => {
   it('a start refused because the task already runs names the open ask and says not to resend', async () => {
     const target = await startOn('Already working')
     const sent = await ask(target.taskId, 'First ask.')
-    // The mock answers at once; then the session reads live (mid-turn on it), as the 11-08 target was.
+    // The mock answers at once; then the session is live, mid-turn on a turn of its own, as the 11-08
+    // target was: the mock holds this next answer for a minute. (The row used to be written to read
+    // running by hand, and the ask's turn wrote after it: its queue row leaves when the line is
+    // delivered, its idle comes after the answer is in the transcript, and a later write that finds
+    // its CLI gone marks it stopped. On a loaded host one landed over the hand-written running and
+    // the start went through, 202.)
     await vi.waitFor(async () => expect(await answered(target.sid, 'First ask.')).toBe(true), { timeout: 30_000 })
-    // Its words are in the transcript before its turn's end is written: let that land, or it writes
-    // over the running row below and the start goes through (a loaded host: 202).
-    await untilSessionSettled(target.sid)
-    await updateSessionRecord(target.sid, { process_status: 'running' })
+    await untilSessionSettled(target.sid, { also: (r) => !r.pid, what: 'the ask\'s CLI to exit after its answer' })
+    const more = await fetch(`http://127.0.0.1:${port}/api/v1/sessions/${target.sid}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text: 'slow:60000 Keep at the first ask.' }),
+    })
+    expect(more.status).toBe(202)
+    // Its CLI took the line (a resumed CLI's row stays processing until its answer) and the turn runs.
+    await vi.waitFor(async () => {
+      expect((await getQueue(target.sid)).find((m) => m.message.includes('Keep at the first ask.'))?.status).toBe('processing')
+      expect((await getSessionByClaudeId(target.sid))?.process_status).toBe('running')
+    }, { timeout: 30_000 })
     const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${target.taskId}/start`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': asker.sid },
