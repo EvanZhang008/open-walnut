@@ -51,6 +51,7 @@ import { waitsForAnswer } from './thread-answer-facts.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow, turnLinesNow } from './reply-card-decision.js';
+import { mergeWordsLand } from './reply-card-merged.js';
 import { HANDED_TO_MAX, handedAsksOf, handedThisTurn } from './thread-handed-on.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { queueFateOf, queuedThreadIn, type QueuedLines } from './reply-queued.js';
@@ -77,12 +78,13 @@ type PartLine = Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words'>;
  * `blocks`: each message's lines as read, oldest first. Pure.
  */
 function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readonly CardTag[])[], ids: readonly string[]): Map<string, PartLine> | null {
-  const merges = blocks.map((b) => new Set(b.filter((c) => c.merge && threadIdNow(file, c.merge) === t.id).map((c) => c.thread)));
+  // Only a merge that happened (its thread is on `t` now): a refused one moved no message of his (review answer-once r1, A M2).
+  const merges = blocks.map((b) => new Set(b.filter((c) => c.merge && threadIdNow(file, c.merge) === t.id && threadIdNow(file, c.thread) === t.id).map((c) => c.thread)));
   const at = merges.flatMap((m, i) => (m.size ? [i] : []));
   if (!at.length) return null;
-  // A message with no worded line for `t` but a worded merge line into it: those words speak for `t` (reply-card-merged.ts carrierTarget).
+  // A message with no worded line for `t` but a worded merge line whose words land on it (reply-card-merged.ts mergeWordsLand): those words speak for `t`.
   const carried = (b: readonly CardTag[]): CardTag | undefined => {
-    const m = b.find((c) => c.merge && threadIdNow(file, c.merge) === t.id && replyPartText(c.part));
+    const m = b.find((c) => { const land = c.merge ? mergeWordsLand(file, c, []) : null; return !!land && 'to' in land && land.to === t.id; });
     return m ? { thread: t.id, part: m.part! } : undefined;
   };
   // The message whose merge line moved each thread into `t`: before it, that thread's lines spoke for its own messages, not for `t`'s.

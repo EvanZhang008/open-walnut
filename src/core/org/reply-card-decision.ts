@@ -46,13 +46,21 @@ export function cardsNowRead(file: ThreadsFile, cards: readonly CardTag[], perKi
   const open: Array<{ c: CardTag; i: number }> = [];
   cards.forEach((c, i) => {
     const merge = c.merge ? threadIdNow(file, c.merge) : undefined;
-    const done = !!merge && merge === threadIdNow(file, c.thread) && (merge !== c.merge || merge !== c.thread);
-    if (!done) open.push({ c: merge && merge !== c.merge ? { ...c, merge } : c, i });
+    if (!mergeDoneAlready(file, c)) open.push({ c: merge && merge !== c.merge ? { ...c, merge } : c, i });
   });
   const kinds = (perKind ? [open.filter((x) => !x.c.merge), open.filter((x) => x.c.merge)] : [open]).map((k) => linesNow(file, k, (x) => x.c.thread, (x, thread) => ({ c: { ...x.c, thread }, i: x.i }), (x) => (x.c.state === 'needs' ? 1 : 0)));
   // Each kind deduped on its own, the lines kept in the order they were written.
   const lines = kinds.flatMap((k) => k.lines).sort((a, b) => a.i - b.i).map((x) => x.c);
   return { cards: lines, dropped: kinds.flatMap((k) => k.dropped).map((d) => ({ thread: d.line.c.thread, under: d.under })) };
+}
+
+/**
+ * A merge line whose two ends are one thread now (the session's own thread_update this turn, or an earlier turn):
+ * nothing to write; its words still land where reply-card-merged.ts mergeWordsLand says (reply-card.ts). Pure.
+ */
+export function mergeDoneAlready(file: ThreadsFile, c: Pick<CardTag, 'thread' | 'merge'>): boolean {
+  const merge = c.merge ? threadIdNow(file, c.merge) : undefined;
+  return !!merge && merge === threadIdNow(file, c.thread) && (merge !== c.merge || merge !== c.thread);
 }
 
 /**

@@ -11,8 +11,12 @@
  *  - an end line of a thread whose words are not taken yet takes them, wherever it stands after
  *    them: right below (the usual pair), or with the other lines at the end of the reply (open A,
  *    words, open B, words, then A's line and B's line);
- *  - a merge line (`thread="B" merge="A"`) standing right in A's open words takes them as A's own end
- *    line would: B joins A, and the words answer what B brought there (QA r13);
+ *  - with `mergeCloses` (the server's readers: CardReadOptions), a merge line (`thread="B" merge="A"`)
+ *    standing right in A's open words takes them as A's own end line would (B joins A, and the words
+ *    answer what B brought there: QA r13), but only when no later line of A closes that pair in the
+ *    turn, in that message or a later one: then A's own line keeps its words, as without it (review
+ *    answer-once r1, B1). Decided when the pair is settled (A opened again, or the turn's last
+ *    message), so a claim of an earlier message is granted in its own read (`granted`, card-turn.ts);
  *  - every other end line takes no words: text outside every thread's words is no card's.
  * The faults, each putting the words it bounds on no card, told once (CardFault), never the whole
  * reply in their place (2026-12-05 review, M1: another thread's words never land on a card):
@@ -89,7 +93,18 @@ export interface PairCarry {
   malformed: boolean;
   /** The words now are a pair's that is not read (a thread opened again, a malformed opening): no one's, never outside. */
   broken?: boolean;
+  /** The turn's message being read (card-turn.ts readCardTurn sets it), for the merge claims made in it. */
+  msg?: number;
+  /**
+   * Merge lines standing in an open pair of their target (`mergeCloses`): `by`, the merge line's own thread, of
+   * message `msg`, span `span`; `into`, the target. Pending until settled: A's own later line voids it; A opened
+   * again or the turn's last message grants it (`granted`: its words are the merge line's part).
+   */
+  claims?: MergeClaim[];
 }
+
+/** A merge line's claim on its target's open words (PairCarry.claims). */
+export interface MergeClaim { by: string; into: string; msg: number; span: number; granted?: string }
 
 export const emptyCarry = (): PairCarry => ({ segs: [], current: -1, again: [], unopened: [], justTook: '', malformed: false });
 /**
@@ -128,13 +143,26 @@ export const segText = (seg: { chunks: readonly string[] }): string => seg.chunk
  * `carry`: what the turn's earlier messages left (never changed: a new one is returned); `last`:
  * this is the turn's last message, so a thread's words with no end line are a fault. Pure.
  */
-export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], opening: readonly Opening[], tagOf: (s: CardSpan) => string, carry: PairCarry = emptyCarry(), last = true): Pairs {
-  const c: PairCarry = { segs: carry.segs.map((x) => ({ ...x, chunks: [...x.chunks] })), current: carry.current, again: [...carry.again], unopened: [...(carry.unopened ?? [])], justTook: carry.justTook ?? '', malformed: !!carry.malformed, ...(carry.broken ? { broken: true } : {}) };
+export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], opening: readonly Opening[], tagOf: (s: CardSpan) => string, carry: PairCarry = emptyCarry(), last = true, mergeCloses = false): Pairs {
+  const c: PairCarry = { segs: carry.segs.map((x) => ({ ...x, chunks: [...x.chunks] })), current: carry.current, again: [...carry.again], unopened: [...(carry.unopened ?? [])], justTook: carry.justTook ?? '', malformed: !!carry.malformed, ...(carry.broken ? { broken: true } : {}), ...(carry.msg !== undefined ? { msg: carry.msg } : {}), ...(carry.claims?.length ? { claims: carry.claims.map((x) => ({ ...x })) } : {}) };
   const outside: string[] = [];
   const parts: Array<string | undefined> = [];
   const dropped = new Set<number>();
   const faults: CardFault[] = [];
   const owners = new Array<string | null>(lines.length).fill(null);
+  const msg = c.msg ?? 0;
+  // A pending claim on `into`'s pair is settled: granted (its words the merge line's part), or void (its own line took them).
+  const settle = (into: string, grant: boolean): void => {
+    const k = c.claims?.findIndex((x) => x.into === into && x.granted === undefined) ?? -1;
+    if (k < 0) return;
+    const claim = c.claims![k]!;
+    const seg = c.segs.find((x) => x.thread === into);
+    if (!grant || !seg) { c.claims!.splice(k, 1); return; }
+    const words = segText(seg) || seg.before || '';
+    seg.taken = true;
+    claim.granted = words;
+    if (claim.msg === msg) parts[claim.span] = words;
+  };
   // The threads this message opened: a second opening of one of them is a fault; of any other, a start over.
   const openedHere = new Set<string>();
   // The threads whose words an end line of this message took: a second line for one is no start over.
@@ -167,6 +195,8 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       if ('fault' in o) { faults.push(o.fault); c.malformed = true; c.broken = true; return; }
       const prior = c.segs.findIndex((x) => x.thread === o.thread);
       if (prior >= 0 && !openedHere.has(o.thread)) {
+        // A merge line's claim on its earlier pair: no line of its own closed that pair, so the merge did (mergeCloses).
+        settle(o.thread, true);
         // Opened in an earlier message of the turn: a new pair here, its words this message's part (card-turn.ts joins them).
         openedHere.add(o.thread);
         // A second opening in its earlier message no longer drops this message's line (review r5, M1).
@@ -219,13 +249,11 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     // A merge line standing in its target's open words closes that pair: they are the merged thread's answer
     // there (2026-12-11 QA r13: open the target, words, then only his thread's merge line, as sessions join a
     // follow-up; the words went on no card and his request read "No answer yet").
-    const into = !seg && !wasBroken ? MERGE_INTO.exec(tag)?.[1] : undefined;
+    // Only a claim, settled later: a line of A that comes after it in the turn closes A's pair instead (B1).
+    const into = mergeCloses && !seg && !wasBroken ? MERGE_INTO.exec(tag)?.[1] : undefined;
     const target = into && inside === into ? c.segs.find((x) => x.thread === into && !x.taken) : undefined;
-    if (target) {
-      target.taken = true;
-      takenHere.add(target.thread);
-      c.justTook = target.thread;
-      parts[n] = segText(target);
+    if (into && target && !c.claims?.some((x) => x.into === into && x.granted === undefined)) {
+      (c.claims ??= []).push({ by: named, into, msg, span: n });
       return;
     }
     if (!seg) {
@@ -235,6 +263,8 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       else if (unopened && RESULT.test(tag)) c.unopened.push({ thread: named, into: took, inside: false });
       return;
     }
+    // Its own line: a merge line's claim on these words is void (B1).
+    settle(seg.thread, false);
     seg.taken = true;
     takenHere.add(seg.thread);
     c.justTook = seg.thread;
@@ -243,6 +273,8 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   onText(pos, lines.length);
   flush();
   if (last) {
+    // The turn's end: a claim no line of its target voided closes that pair (mergeCloses).
+    for (const x of [...(c.claims ?? [])]) if (x.granted === undefined) settle(x.into, true);
     for (const seg of c.segs) {
       if (!seg.taken) faults.push({ thread: seg.thread, error: `the words after <walnut-card open="${seg.thread}"/> have no end line for ${seg.thread} by the end of the turn: they went on no card` });
     }

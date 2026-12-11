@@ -347,18 +347,43 @@ describe('a line of a thread the turn never opened', () => {
   })
 
   // QA r13: sessions join his follow-up by opening the target and ending with only his thread's merge line.
+  // The server's readers only (mergeCloses: core/org/card-read-now.ts); the live card waits for the phone's port.
+  const merged = (...messages: string[]) => {
+    const reads = readCardTurn(messages, { reply: true, mergeCloses: true })
+    return { parts: reads.map((r) => r.cards.map((c) => [c.thread, c.part])), faults: reads.flatMap((r) => r.faults ?? []) }
+  }
   it('a merge line standing in its target\'s open words closes that pair: the words are the merge line\'s part, nothing told', () => {
     const merge = `<walnut-card thread="${B}" merge="${A}"/>`
-    const one = turn(reply(cardOpenLine(A), 'The fence is up.', merge))
+    const one = merged(reply(cardOpenLine(A), 'The fence is up.', merge))
     expect(one.parts).toEqual([[[B, 'The fence is up.']]])
     expect(one.faults).toEqual([])
-    // Over two messages the same; the live card keeps the words on the target.
-    expect(turn(reply(cardOpenLine(A), 'The fence is up.'), merge).parts[1]).toEqual([[B, 'The fence is up.']])
-    expect(cardStreamParts([reply(cardOpenLine(A), 'The fence is up.', merge)])).toEqual([{ thread: A, words: 'The fence is up.', closed: true }])
+    // Over two messages the same.
+    expect(merged(reply(cardOpenLine(A), 'The fence is up.'), merge).parts[1]).toEqual([[B, 'The fence is up.']])
     // A merge line into another thread than the one open takes nothing: A's words stay open and are told.
-    const other = turn(reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${C}"/>`))
+    const other = merged(reply(cardOpenLine(A), 'The fence is up.', `<walnut-card thread="${B}" merge="${C}"/>`))
     expect(other.parts).toEqual([[[B, '']]])
     expect(other.faults.map((f) => f.thread)).toEqual([A])
+    // Without the option (the live card, the phone): the pair stays open, as before.
+    expect(turn(reply(cardOpenLine(A), 'The fence is up.', merge)).faults.map((f) => f.thread)).toEqual([A])
+    expect(cardStreamParts([reply(cardOpenLine(A), 'The fence is up.', merge)])).toEqual([{ thread: A, words: 'The fence is up.', closed: false }])
+  })
+
+  // Review answer-once r1, B1 (and B's M1): the target's own line after the merge line keeps its words, as before
+  // the merge rule: in the same message or a later one, whatever its state. Only a pair no line of its own closes goes to the merge.
+  it('the target\'s own later line closes its pair, never the merge line before it', () => {
+    const merge = `<walnut-card thread="${B}" merge="${A}"/>`
+    for (const state of ['answered', 'needs', 'done', 'working']) {
+      const own = end(A, state, state === 'needs' ? ' ask="Cover the fence?" options="Cover it (recommended); Leave it" user_kind="user_own" user_kind_why="He picks it himself"' : '')
+      expect(merged(reply(cardOpenLine(A), 'The fence is up.', merge, own)).parts, state).toEqual([[[B, ''], [A, 'The fence is up.']]])
+      expect(merged(reply(cardOpenLine(A), 'The fence is up.', merge), own).parts, `${state}, split`).toEqual([[[B, '']], [[A, 'The fence is up.']]])
+      expect(merged(reply(cardOpenLine(A), 'The fence is up.', merge), own).faults, state).toEqual([])
+      // As without the option.
+      expect(merged(reply(cardOpenLine(A), 'The fence is up.', merge, own)).parts).toEqual(turn(reply(cardOpenLine(A), 'The fence is up.', merge, own)).parts)
+    }
+    // A opened again in a later message: the merge closed the first pair, the new one is A's own.
+    const again = merged(reply(cardOpenLine(A), 'The fence is up.', merge), reply(cardOpenLine(A), 'The gate is hung.', end(A)))
+    expect(again.parts).toEqual([[[B, 'The fence is up.']], [[A, 'The gate is hung.']]])
+    expect(again.faults).toEqual([])
   })
 })
 

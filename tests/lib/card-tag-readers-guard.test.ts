@@ -543,8 +543,11 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
     // By pairs, as the turn's end reads with the reply as the card; since stage 3d with every switched attribute too (card-stream.ts CARD_STREAM_READ).
     expect(read('src/lib/card-stream.ts')).toContain('readCardTurn(msgs, CARD_STREAM_READ)')
-    // Less underApart (threads_followup_joins) until the phone's port of cardStreamParts reads it: cases.json is shared.
-    const { underApart: _awaitsPhonePort, ...shown } = CARD_SHOW_READ
+    // Less underApart (threads_followup_joins) and mergeCloses (a merge line closing its target's pair, card-pairs.ts)
+    // until the phone's port of cardStreamParts reads them: cases.json is shared.
+    const { underApart: _awaitsPhonePort, mergeCloses: _awaitsPhonePortToo, ...shown } = CARD_SHOW_READ
+    expect(CARD_SHOW_READ.mergeCloses).toBe(true)
+    expect(CARD_STREAM_READ.mergeCloses).toBeUndefined()
     expect(CARD_STREAM_READ).toEqual({ ...shown, reply: true })
   })
 

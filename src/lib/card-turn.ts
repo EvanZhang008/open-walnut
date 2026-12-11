@@ -14,11 +14,17 @@ import { emptyCarry, type PairCarry } from './card-pairs.js';
 export function readCardTurn(messages: ReadonlyArray<string | undefined>, opts: Omit<CardReadOptions, 'carry' | 'last'> = {}): CardRead[] {
   if (!opts.reply) return messages.map((m) => readCardTags(m, opts));
   let carry: PairCarry = emptyCarry();
-  return messages.map((m, i) => {
-    const read = readCardTags(m, { ...opts, carry, last: i === messages.length - 1 });
+  const reads = messages.map((m, i) => {
+    const read = readCardTags(m, { ...opts, carry: { ...carry, msg: i }, last: i === messages.length - 1 });
     carry = read.carry ?? carry;
     return read;
   });
+  // A merge line's claim granted in a later message (card-pairs.ts, mergeCloses): its words are its part in its own message.
+  for (const x of carry.claims ?? []) {
+    const r = x.granted !== undefined ? reads[x.msg] : undefined;
+    if (r) r.cards = r.cards.map((c) => (c.thread === x.by && c.merge === x.into ? { ...c, part: x.granted! } : c));
+  }
+  return reads;
 }
 
 /**

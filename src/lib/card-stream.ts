@@ -8,7 +8,7 @@
 import { cardSpans, stripCardTags, type CardReadOptions } from './card-tag.js';
 import { segText } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
-import { joinTurnWords, pieceOf, readCardTurn, turnPiecesOf } from './card-turn.js';
+import { joinTurnWords, readCardTurn, turnPiecesOf } from './card-turn.js';
 
 const HEAD = '<walnut-card';
 
@@ -52,10 +52,7 @@ export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
     // Its words by the turn's rule (card-turn.ts joinTurnWords): every message's line for it so far,
     // then, while its line has not come, the words being written, below a result or in place of
     // holding words; an earlier message's words stay until new ones come.
-    // A merge line that closed this thread's words (card-pairs.ts) holds them as its part: they stay on this card.
-    const pieces = reads.some((r) => r.cards.some((c) => c.merge === seg.thread && c.part))
-      ? reads.flatMap((r) => r.cards.filter((c) => (c.thread === seg.thread && !c.merge) || c.merge === seg.thread).map(pieceOf)).filter((p) => p.words)
-      : turnPiecesOf(reads, seg.thread);
+    const pieces = turnPiecesOf(reads, seg.thread);
     if (!seg.taken) {
       // A pair of it an earlier message left open: holding words, kept until new ones come (card-pairs.ts `before`).
       if (seg.before) pieces.push({ words: seg.before, held: true });

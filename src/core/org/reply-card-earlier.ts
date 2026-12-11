@@ -54,15 +54,23 @@ export function partsFromTurn(cards: readonly CardTag[], messages: readonly stri
   const at = messages.map((m) => wholeText(m) !== '').lastIndexOf(true);
   // threads_card_stream in force (cardStreamNow): a turn with an opening line is never filed whole.
   const lastWhole = at >= 0 && !reads[at].tagged && !(cardStreamNow() && turnOpensCards(reads)) ? wholeText(messages[at]) : '';
-  return cards.map((c) => {
-    if (!wordless(c)) return c;
-    // A merge line takes no thread's words (its thread's state line does: lib/card-turn.ts withTurnParts), only a
-    // message of words with no line at all, which it then files on the merge's target (reply-card-merged.ts carriers).
-    if (c.merge) return lastWhole ? { ...c, part: lastWhole } : c;
+  let wholeTaken = false;
+  const out = cards.map((c) => {
+    if (!wordless(c) || c.merge) return c;
     // The turn's words for its thread, by the turn's one rule (lib/card-turn.ts joinTurnWords).
     const { words, total } = turnWordsOf(byMessage, c.thread, { max: REPLY_PART_MAX });
     if (replyPartText(words)) return { ...c, part: words, ...(total !== undefined ? { turnTotal: total } : {}) };
-    return lastWhole ? { ...c, part: lastWhole } : c;
+    if (!lastWhole) return c;
+    wholeTaken = true;
+    return { ...c, part: lastWhole };
+  });
+  // A merge line takes no thread's words (its thread's state line does: lib/card-turn.ts withTurnParts), only a
+  // message of words with no line at all that no other line took (review answer-once r1, A m2: never on two), which
+  // then lands where reply-card-merged.ts mergeWordsLand says.
+  return out.map((c) => {
+    if (!c.merge || !wordless(c) || !lastWhole || wholeTaken) return c;
+    wholeTaken = true;
+    return { ...c, part: lastWhole };
   });
 }
 

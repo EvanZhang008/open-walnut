@@ -98,7 +98,8 @@ export const refusal = {
     ...(closed && (!!c.summary || c.state === 'answered' || c.state === 'done') ? { lostResult: true } : {}),
     ...(standing ? { standing: true as const } : {}),
   }),
-  merge: (c: CardTag, err: unknown): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: errorText(err) }),
+  /** `wordsLost`: its words had no line of the target to go on, so they were filed nowhere (reply-card-merged.ts mergeWordsLand): said in the one tell. */
+  merge: (c: CardTag, err: unknown, wordsLost = false): LineRefusal => ({ kind: 'merge', thread: c.thread, key: `merge:${c.thread}:${c.merge}`, reason: `${errorText(err)}${wordsLost ? `; the words above its merge line were filed on no card: give them on a line of ${c.thread} or ${c.merge}` : ''}` }),
   /** `standing`: the thread it names is closed by him (thread-under.ts underHisClose): told once, not every turn the line comes again. */
   under: (c: CardTag, err: unknown, standing = false): LineRefusal => ({ kind: 'under', thread: c.thread, key: `under:${c.thread}:${c.under}`, reason: errorText(err), ...(standing ? { standing: true as const } : {}) }),
   /** `standing`: as gone's (a thread he closed himself): told once, not every turn the line comes again. */

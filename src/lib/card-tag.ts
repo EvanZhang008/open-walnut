@@ -128,6 +128,11 @@ export interface CardReadOptions {
   said?: boolean;
   /** threads_followup_joins is on: a line's under may carry apart, why a separate piece of work hangs there (core/org/thread-followup-joins.ts). */
   underApart?: boolean;
+  /**
+   * A merge line standing in its target's open words closes that pair when no later line of the target does
+   * (card-pairs.ts). The server's readers and CARD_SHOW_READ; the live card only with the phone's port of it.
+   */
+  mergeCloses?: boolean;
   /** With `reply`: what the turn's earlier messages left open (card-pairs.ts), and whether this is its last (card-turn.ts readCardTurn). */
   carry?: PairCarry; last?: boolean;
 }
@@ -136,7 +141,7 @@ export interface CardReadOptions {
  * attribute a switch may allow, so a line the server reads is never shown as raw text.
  * A server reader asks the switches instead (core/org/card-read-now.ts cardReadNow).
  */
-export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true, underApart: true };
+export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true, underApart: true, mergeCloses: true };
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
@@ -473,7 +478,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
   if (!spans.length) {
     // A message with no tag still goes on the words a thread opened in an earlier one (card-pairs.ts).
-    const p = opts.reply && opts.carry ? cardPairs(lines, [], [], tagOf, opts.carry, opts.last ?? true) : null;
+    const p = opts.reply && opts.carry ? cardPairs(lines, [], [], tagOf, opts.carry, opts.last ?? true, !!opts.mergeCloses) : null;
     return { text: src, cards: [], errors: [], unread: [], unnamed: [], tagged: false, ...moved, ...(p ? { carry: p.carry, outside: p.outside } : {}), ...(p?.faults.length ? { faults: p.faults } : {}) };
   }
   // Opening lines (threads_card_stream): hidden like every tag, never a card line (card-pairs.ts).
@@ -490,7 +495,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
     if (++others > CARD_TAIL_LINES) break;
   }
   // A reply that opens its threads is read by pairs; one with no opening line exactly as before.
-  const pairs = opts.reply && (opening.some((o) => o !== null) || carryActive(opts.carry)) ? cardPairs(lines, spans, opening, tagOf, opts.carry, opts.last ?? true) : null;
+  const pairs = opts.reply && (opening.some((o) => o !== null) || carryActive(opts.carry)) ? cardPairs(lines, spans, opening, tagOf, opts.carry, opts.last ?? true, !!opts.mergeCloses) : null;
   const parts = pairs ? pairs.parts : opts.reply ? partsOf(lines, spans) : null;
   const errors: string[] = [];
   const unread: CardUnread[] = [];
@@ -518,7 +523,10 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   for (const c of read) times.set(c.thread, (times.get(c.thread) ?? 0) + 1);
   for (const [id, n] of times) {
     if (n < 2) continue;
-    const error = `${n} card lines name ${id}: one line per thread`;
+    // The server's readers (mergeCloses) say when the words above them went with them (review answer-once r1, B m3: QA round 4,
+    // a merge line and a waiting line of his thread: "No answer yet", the tell never said the words were lost).
+    const lost = !!opts.mergeCloses && read.some((c) => c.thread === id && !!c.part?.trim());
+    const error = `${n} card lines name ${id}: one line per thread${lost ? '; the words above them went on no card: give them again above one line' : ''}`;
     errors.push(error);
     unread.push({ thread: id, needs: read.some((c) => c.thread === id && c.state === 'needs'), error });
   }

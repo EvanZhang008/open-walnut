@@ -47,7 +47,15 @@ type Kind = (typeof KINDS)[number]
  * `oneLine`: one message holds two lines naming his thread, so one line per thread (reply-card-decision.ts
  * cardsNowRead, told at the Stop check): the merge may not happen, his words are still filed once.
  */
-interface Case { name: string; kinds: Kind[]; msgs: (x: string, h: string, w: string, w2: string) => string[]; merges?: true; both?: true; oneLine?: true }
+interface Case {
+  name: string; kinds: Kind[]; msgs: (x: string, h: string, w: string, w2: string) => string[]; merges?: true; both?: true; oneLine?: true
+  /** Run before the turn ends, after he asked (the session's own thread_update merging his thread mid-turn). */
+  pre?: (x: string, h: string) => Promise<void>
+  /** The merge target is a fresh thread of its own (a case that closes or holds it), not the home thread. */
+  ownHome?: true
+  /** The words may reach no card (a refused merge, two lines of one thread in one message): filed at most once, and when on none, the session's next message says so with this text, once. */
+  told?: string
+}
 
 const tag = (attrs: string) => `<walnut-card ${attrs}/>`
 const NEEDS = 'ask="Open bin or closed bin for the leaves?" options="Closed bin (recommended); Open bin" user_kind="user_own" user_kind_why="He picks the bin himself"'
@@ -107,7 +115,31 @@ const CASES: Case[] = [
   // One message, the target's own line with words beside the merge's: both are his answer, joined into one.
   ...pairCases('answered on the target, then merge', ['answered', 'merge'], (_x, h) => line('answered', h, h), (x, h) => line('merge', x, h), { split: [false] }),
   ...pairCases('merge, then answered on the target', ['merge', 'answered'], (x, h) => line('merge', x, h), (_x, h) => line('answered', h, h), { split: [false] }),
+  // Review answer-once r1, A B1 and B M1: the target opened, words, the merge line, then the target's own line (in that message
+  // or the next): that line keeps its words, whatever its state (card-pairs.ts: the merge closes the pair only when no line of it does).
+  ...(['answered', 'needs', 'done'] as Kind[]).flatMap((k) => [false, true].map((split): Case => ({
+    name: `${split ? 'two messages' : 'one message'}: target opened, words, merge, then the target's own ${k} line`, kinds: ['open', 'merge', k], merges: true,
+    ...(k === 'answered' ? {} : { ownHome: true as const }),
+    msgs: (x, h, w) => { const head = `${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}`; return split ? [head, line(k, h, h)] : [`${head}\n${line(k, h, h)}`] },
+  }))),
+  // Reviewer B m4 P2: a merge line alone, then a message of words with no line (reply-card-earlier.ts: the merge line takes them).
+  { name: 'two messages: merge alone, then words with no line', kinds: ['merge', 'none'], merges: true, msgs: (x, h, w) => [line('merge', x, h), w] },
+  // Reviewer B M1, the merge done before the turn's end (the session's own thread_update): the line is done already, its words still land.
+  { name: 'merged mid-turn, then target opened, words, merge, the target\'s own answered line', kinds: ['open', 'merge', 'answered'], merges: true, pre: mergeNow, msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}\n${tag(`thread="${h}" state="answered"`)}`] },
+  { name: 'merged mid-turn, then words and the merge line alone', kinds: ['merge'], merges: true, pre: mergeNow, msgs: (x, h, w) => [`${w}\n\n${line('merge', x, h)}`] },
+  { name: 'merged mid-turn, then target opened, words, the merge line alone', kinds: ['open', 'merge'], merges: true, pre: mergeNow, msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}`] },
+  // Reviewer B m3, QA round 4: the target opened, words, the merge line and a waiting line of his thread in one message: one line
+  // per thread, both refused, and the session told the words went on no card.
+  { name: 'one message: target opened, words, merge, then a waiting line of his thread (QA round 4)', kinds: ['open', 'merge', 'waiting'], told: 'went on no card', msgs: (x, h, w) => [`${tag(`open="${h}"`)}\n${w}\n${line('merge', x, h)}\n${line('waiting', x, h)}`] },
+  // A refused merge (no such thread) with words and no line of the target: filed nowhere, and its refusal says so (reply-card-merged.ts mergeWordsLand).
+  { name: 'one message: words and a refused merge line', kinds: ['merge'], told: 'filed on no card', msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000001"`)}`] },
 ]
+
+/** The session merges his thread into the target itself, before the turn's end (thread_update merge_into). */
+async function mergeNow(x: string, h: string): Promise<void> {
+  const store = await import('../../src/core/org/threads-store.js')
+  await store.mergeThread(flow.taskId, x, h, `task:${flow.taskId}` as const)
+}
 
 const BEDS = ['carrot', 'onion', 'leek', 'bean', 'pea', 'chard', 'kale', 'radish', 'beet', 'squash', 'pumpkin', 'melon', 'fennel', 'celery', 'garlic', 'potato', 'turnip', 'parsnip', 'lettuce', 'spinach', 'rocket', 'mint', 'thyme', 'sage', 'dill', 'basil', 'chive', 'sorrel', 'marrow', 'okra']
 let round = 0
@@ -126,10 +158,12 @@ async function runCase(c: Case, home: string): Promise<void> {
   const words = `Sow the ${bed} bed in round ${round} after the last frost, about two weeks in.`
   const more = `Mulch the ${bed} rows in round ${round} once the first shoots are up.`
   const marks = [`${bed} bed in round ${round}`, ...(c.both ? [`${bed} rows in round ${round}`] : [])]
+  if (c.ownHome) home = await freshHome(bed)
   await say(question)
   const rows = await cliTakes()
   const x = filedUnder(rows[0])
   if (c.merges) expect(x, c.name).not.toBe(home)
+  await c.pre?.(x, home)
   const msgs = c.msgs(x, home, words, more)
   if (msgs.length === 1) await questionAfter(await turnEnds(rows, msgs[0]))
   else {
@@ -139,12 +173,13 @@ async function runCase(c: Case, home: string): Promise<void> {
     await questionAfter(await resultEnds(rows, msgs[1]))
   }
   // The answer is in, and the chat's read after the turn has run: never a second copy.
-  await vi.waitFor(async () => {
+  if (!c.told) await vi.waitFor(async () => {
     const [h] = await holder(question)
     const req = h && requestsOf(h.t).find((r) => r.no === (h.m as { req?: number }).req)
     expect(req?.replies.length ?? 0, c.name).toBeGreaterThan(0)
   }, { timeout: 15_000, interval: 250 })
   await new Promise((r) => setTimeout(r, 3000))
+  if (c.told) return toldOnce(c, marks)
   const held = await holder(question)
   expect(held.length, `${c.name}: his message is on one thread`).toBe(1)
   const { t, m } = held[0]
@@ -158,14 +193,42 @@ async function runCase(c: Case, home: string): Promise<void> {
   const shape = JSON.stringify(req?.replies.map((r) => ({ name: r.name, kind: r.kind, from: r.from })))
   expect(req?.replies.length, `${c.name}: one reply on his request, got ${shape}`).toBe(1)
   // A decision's reply is its ask; every other reply holds the words, all of them.
-  if (c.kinds.includes('needs')) return
-  for (const mark of marks) expect(req!.replies[0].text, `${c.name}: the reply holds the words`).toContain(mark)
-  // Anywhere on the node (every thread, every request, merged away or not): each of the turn's words in exactly one reply, never zero, never two.
-  const file = await readThreads(flow.taskId)
+  const needs = c.kinds.includes('needs')
+  if (!needs) for (const mark of marks) expect(req!.replies[0].text, `${c.name}: the reply holds the words`).toContain(mark)
+  // Anywhere on the node (every thread, every request, merged away or not): each of the turn's words in exactly one reply, never zero,
+  // never two; a decision's words at most once (its reply is its ask: reviewer B m2).
   for (const mark of marks) {
-    const where = file.threads.flatMap((y) => requestsOf(y).flatMap((r) => r.replies.filter((p) => p.text.includes(mark)).map((p) => `${y.id}#${r.no}/${p.name}`)))
-    expect(where, `${c.name}: "${mark}" filed once on the node`).toHaveLength(1)
+    const where = await filedOn(mark)
+    if (needs) expect(where.length, `${c.name}: "${mark}" filed at most once on the node`).toBeLessThanOrEqual(1)
+    else expect(where, `${c.name}: "${mark}" filed once on the node`).toHaveLength(1)
   }
+}
+
+/** Every reply on the node holding `mark`, every thread, every request, merged away or not. */
+async function filedOn(mark: string): Promise<string[]> {
+  const file = await readThreads(flow.taskId)
+  return file.threads.flatMap((y) => requestsOf(y).flatMap((r) => r.replies.filter((p) => p.text.includes(mark)).map((p) => `${y.id}#${r.no}/${p.name}`)))
+}
+
+/** A case whose words may reach no card: at most once on the node, and on none only when the session's next message says so, once. */
+async function toldOnce(c: Case, marks: readonly string[]): Promise<void> {
+  const counts = await Promise.all(marks.map(filedOn))
+  for (const [i, where] of counts.entries()) expect(where.length, `${c.name}: "${marks[i]}" filed at most once on the node`).toBeLessThanOrEqual(1)
+  await say(`And the ${c.name.length % 2 ? 'hedges' : 'paths'} next, round ${round}?`)
+  const next = await cliTakes()
+  const told = next.map((r) => r.message).join('\n').split(c.told!).length - 1
+  if (counts.some((w) => w.length === 0)) expect(told, `${c.name}: told once that the words went on no card`).toBe(1)
+  await questionAfter(await turnEnds(next, `Round ${round}: later.`))
+}
+
+/** A fresh thread to merge into, answered once: a case that closes or holds its target leaves the home thread alone. */
+async function freshHome(bed: string): Promise<string> {
+  await say(`How deep should the ${bed} bed be dug, round ${round}?`)
+  const rows = await cliTakes()
+  const h = filedUnder(rows[0])
+  await questionAfter(await turnEnds(rows, `Dig it a spade deep.\n\n<walnut-card thread="${h}" state="answered"/>`))
+  await vi.waitFor(async () => { expect((await holder(`How deep should the ${bed} bed be dug, round ${round}?`))[0]?.m.answer).toBeTruthy() }, { timeout: 10_000, interval: 200 })
+  return h
 }
 
 /** Every case, each failure kept with its name, so one run names every combination that breaks. */

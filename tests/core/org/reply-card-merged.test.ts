@@ -8,7 +8,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import type { CardTag } from '../../../src/lib/card-tag.js'
-import { linesAfterMerges, onTarget, wordsAcrossTree } from '../../../src/core/org/reply-card-merged.js'
+import { linesAfterMerges, mergeWordsLand, onTarget, withDoneMerges, wordsAcrossTree } from '../../../src/core/org/reply-card-merged.js'
 import type { ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const HEAP = 'th-aaaaaaaaaaaa'
@@ -124,9 +124,42 @@ describe('a worded line that stays behind gives its words to the target (2026-12
     expect(linesAfterMerges(after, [answered, { ...mergeLine, part: words }], merged).cards).toEqual([{ thread: HEAP, state: 'answered', latest: 'Every 3 to 4 weeks', part: words, continues: [2] }, { ...mergeLine, part: words }])
   })
 
-  it('a merge line with no words, or of a thread not merged now: nothing added', () => {
+  it('a merge line with no words, or a refused one with no line of the target: nothing added', () => {
     expect(linesAfterMerges(after, [mergeLine], merged).cards).toEqual([mergeLine])
-    expect(linesAfterMerges(after, [said], new Set()).cards).toEqual([said])
+    // Refused: WINTER is still a thread of its own.
+    const apart = { ...after, threads: [thread(HEAP), thread(WINTER), thread(SEEDS)] } as unknown as ThreadsFile
+    expect(linesAfterMerges(apart, [said], new Set()).cards).toEqual([said])
+  })
+})
+
+// Review answer-once r1 (F2): one rule decides where a merge line's words land, merged, done before, refused or across.
+describe('mergeWordsLand: where a merge line\'s words land', () => {
+  const said: CardTag = { thread: WINTER, merge: HEAP, part: words }
+  const apart = { ...after, threads: [thread(HEAP), thread(WINTER), thread(SEEDS)] } as unknown as ThreadsFile
+  it('merged (now or before the turn\'s end): the thread his message is on', () => {
+    expect(mergeWordsLand(after, said, [])).toEqual({ to: HEAP })
+  })
+  it('refused: the target\'s own plain state line, else nowhere (told by the refusal)', () => {
+    expect(mergeWordsLand(apart, said, [{ thread: HEAP, state: 'answered' }])).toEqual({ to: HEAP })
+    expect(mergeWordsLand(apart, said, [{ thread: HEAP, state: 'needs', ask: 'Cover it?', options: ['Yes', 'No'] }])).toEqual({ told: 'nowhere' })
+    expect(mergeWordsLand(apart, said, [])).toEqual({ told: 'nowhere' })
+    expect(linesAfterMerges(apart, [said, { thread: HEAP, state: 'answered' }], new Set()).cards).toEqual([said, { thread: HEAP, state: 'answered', part: words }])
+  })
+  it('across the tree: told; no words or no merge: nothing', () => {
+    const across = { ...after, threads: [thread(HEAP), thread(WINTER, { movedTo: { task: 'task-shed', title: 'Tool shed' } })] } as unknown as ThreadsFile
+    expect(mergeWordsLand(across, said, [])).toEqual({ told: 'across' })
+    expect(mergeWordsLand(after, mergeLine, [])).toBeNull()
+    expect(mergeWordsLand(after, { thread: WINTER, state: 'answered', part: words }, [])).toBeNull()
+  })
+  it('a merge done before the turn\'s end: its words join the target\'s line, or a line of their own (withDoneMerges)', () => {
+    const told: unknown[] = []
+    const own: CardTag = { thread: HEAP, state: 'answered' }
+    expect(withDoneMerges(after, [own], [said], (...r) => told.push(...r))).toEqual([{ ...own, part: words }])
+    expect(withDoneMerges(after, [], [said], (...r) => told.push(...r))).toEqual([{ thread: HEAP, part: words }])
+    // A decision kept on the target: named, told once.
+    const needs: CardTag = { thread: HEAP, state: 'needs', ask: 'Cover it?', options: ['Yes', 'No'] }
+    expect(withDoneMerges(after, [needs], [said], (...r) => told.push(...r))).toEqual([needs])
+    expect(told).toHaveLength(1)
   })
 })
 

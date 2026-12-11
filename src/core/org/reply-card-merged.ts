@@ -84,50 +84,78 @@ export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], 
     else dropped.push({ thread: c.thread, under: to });
   });
   // The words a line that stays behind stands under (a merge, close or decision line), after every state line moved
-  // (carrierTarget). Where no line is kept on the target, a carrier is made, by its index past `out`, so a second one joins it.
-  const carried: CardTag[] = [];
-  const carriedAt: number[] = []; // where each carrier's words stand in `cards`, for the order of a join
-  const slot = (k: number): CardTag => (k < out.length ? out[k]! : carried[k - out.length]!);
-  const put = (k: number, c: CardTag): void => { if (k < out.length) out[k] = c; else carried[k - out.length] = c; };
-  cards.forEach((c, i) => {
-    const to = carrierTarget(after, c, merged);
-    if (!to) return;
+  // (carrierTarget), joined to the line kept on their target, else a line of their own (withCarriers).
+  const carriers = cards.flatMap((c, at) => { const to = carrierTarget(after, c, merged, cards); return to ? [{ c: carrierOf(c, to), at, from: c.thread }] : []; });
+  const joined = withCarriers(out.flatMap((c, at) => (c ? [{ c, at }] : [])), carriers);
+  return { cards: joined.cards, dropped: [...dropped, ...joined.dropped] };
+}
+
+/**
+ * `lines` (each with its place in the turn's lines, `at`) with the words of `carriers` (lines of a target with no
+ * state: carrierOf) joined in: to the line kept for their thread (the first, never a merge line), else as a line of
+ * their own, which a second carrier for that thread joins. A decision or close line kept there holds the reply and
+ * these words cannot join it: `dropped` names them, told once (droppedOnMerge), never lost unsaid. A state line or a
+ * carrier: the same answer, joined by the turn's rule in the order written (lib/card-turn.ts joinTurnWords: added
+ * below a result, in place of holding words), its state, latest and summary kept (2026-12-11 r1); the same words
+ * there already (lines one under another share the words above them) add nothing. The one join of a merge line's
+ * words, wherever mergeWordsLand sends them. Pure.
+ */
+export function withCarriers(lines: ReadonlyArray<{ c: CardTag; at: number }>, carriers: ReadonlyArray<{ c: CardTag; at: number; from: string }>): { cards: CardTag[]; dropped: Array<{ thread: string; under: string }> } {
+  const out = lines.map((x) => ({ ...x }));
+  const kept = new Map<string, number>();
+  out.forEach((x, i) => { if (!x.c.merge && !kept.has(x.c.thread)) kept.set(x.c.thread, i); });
+  const dropped: Array<{ thread: string; under: string }> = [];
+  for (const { c, at, from } of carriers) {
+    const to = c.thread;
     const k = kept.get(to);
-    if (k === undefined) { kept.set(to, out.length + carried.length); carried.push(carrierOf(c, to)); carriedAt.push(i); return; }
-    const into = slot(k);
-    // A decision or close line kept on the target: it holds the reply, and these words cannot join it: told, never lost unsaid.
-    if (!plainStateLine(into) && into.state) { dropped.push({ thread: c.thread, under: to }); return; }
-    // A state line there (the target's own, or the merged thread's moved there) or a carrier: these words are the same
-    // answer, joined by the turn's rule in the order written (lib/card-turn.ts joinTurnWords: added below a result, in
-    // place of holding words), its state, latest and summary kept (2026-12-11 r1: once, never lost beside the target's own words).
-    if (!replyPartText(into.part)) { put(k, into.summary?.trim() ? { ...into, part: c.part! } : withWordsOf(into, carrierOf(c, to))); return; }
-    // The same words already there (lines written one under another share the words above them): nothing to add.
-    if (replyPartText(into.part).includes(replyPartText(c.part))) return;
+    if (k === undefined) { kept.set(to, out.length); out.push({ c, at }); continue; }
+    const into = out[k]!.c;
+    if (!plainStateLine(into) && into.state) { dropped.push({ thread: from, under: to }); continue; }
+    if (!replyPartText(into.part)) { out[k]!.c = into.summary?.trim() ? { ...into, part: c.part! } : withWordsOf(into, c); continue; }
+    if (replyPartText(into.part).includes(replyPartText(c.part))) continue;
     const pieces = [pieceOf(into), pieceOf({ part: c.part })];
-    const first = (k < out.length ? k : carriedAt[k - out.length]!) < i;
-    put(k, { ...into, part: joinTurnWords(first ? pieces : pieces.reverse(), { max: REPLY_PART_MAX }).words });
-  });
-  return { cards: [...out.filter((c): c is CardTag => !!c), ...carried], dropped };
+    out[k]!.c = { ...into, part: joinTurnWords(out[k]!.at < at ? pieces : pieces.reverse(), { max: REPLY_PART_MAX }).words };
+  }
+  return { cards: out.map((x) => x.c), dropped };
 }
 
 /**
  * Where the words of a line that stays behind go once its thread merged now (`merged`): the target as
  * the threads are `after`, when the line has words (its part: the words above it, or for a merge line
- * a message of words with no line, reply-card-earlier.ts). A merge line: the reply answers his question
- * on the thread it merges (thread-question.ts questionAnswered); a close or decision line of that
- * thread: it is refused as gone, never written on the target, but its words are still the reply to
- * his message. Either way they are the answer of his message there, now on the target: one rule for
- * where a worded reply's answer lands, the thread his message is on after the turn's merges
- * (2026-12-11, QA: a reply with words and only a merge line filed its answer nowhere). Pure.
+ * a message of words with no line, reply-card-earlier.ts). A close or decision line of that thread: it
+ * is refused as gone, never written on the target, but its words are still the reply to his message.
+ * A merge line: where mergeWordsLand says. Pure.
  */
-function carrierTarget(after: ThreadsFile, c: CardTag, merged: ReadonlySet<string>): string | undefined {
+function carrierTarget(after: ThreadsFile, c: CardTag, merged: ReadonlySet<string>, lines: readonly CardTag[]): string | undefined {
+  if (c.merge) { const land = mergeWordsLand(after, c, lines); return land && 'to' in land ? land.to : undefined; }
   if (plainStateLine(c) || !merged.has(c.thread) || !replyPartText(c.part)) return undefined;
   const to = threadIdNow(after, c.thread);
   return to !== c.thread ? to : undefined;
 }
 
+/**
+ * Where a merge line's words land at the turn's end: the one rule every reader of them asks (this file's
+ * carriers and writeMerges, reply-part-answers.ts partByMessage, reply-card.ts for a merge done before the turn's
+ * end). `after`: the threads once the turn's merges are written (or, for a merge done before, as they are).
+ *  - its thread is on another thread now (merged by this line, or before the turn's end by the session's own
+ *    thread_update or an earlier turn): there, the thread his message is on (`to`);
+ *  - its thread went to another task's Threads (thread-tree-merge.ts mergeAcrossTree): told once, never filed
+ *    (`across`: wordsAcrossTree);
+ *  - the merge was refused: on the target's own plain state line of the turn's `lines`, if it has one (`to`);
+ *    else filed nowhere, and the merge's refusal says so (`nowhere`: writeMerges), never silent.
+ * Null for a line with no words, or no merge line. 2026-12-11, review answer-once r1 (A M2, B M1). Pure.
+ */
+export function mergeWordsLand(after: ThreadsFile, c: Pick<CardTag, 'thread' | 'merge' | 'part'>, lines: readonly CardTag[]): { to: string } | { told: 'across' | 'nowhere' } | null {
+  if (!c.merge || !replyPartText(c.part)) return null;
+  if (after.threads.find((t) => t.id === c.thread)?.movedTo) return { told: 'across' };
+  const now = threadIdNow(after, c.thread);
+  if (now !== c.thread) return { to: now };
+  const target = threadIdNow(after, c.merge);
+  return lines.some((y) => y.thread === target && plainStateLine(y)) ? { to: target } : { told: 'nowhere' };
+}
+
 /** The merge line's words as a line of the target with no state: its part filed as the answer, nothing else written (cardLines reads no state). Pure. */
-const carrierOf = (c: CardTag, to: string): CardTag => ({ thread: to, part: c.part!, ...(c.turnTotal !== undefined ? { turnTotal: c.turnTotal } : {}) });
+export const carrierOf = (c: CardTag, to: string): CardTag => ({ thread: to, part: c.part!, ...(c.turnTotal !== undefined ? { turnTotal: c.turnTotal } : {}) });
 
 /**
  * A merge line with words whose thread went to another task of the tree (thread-tree-merge.ts mergeAcrossTree,
@@ -139,6 +167,20 @@ const carrierOf = (c: CardTag, to: string): CardTag => ({ thread: to, part: c.pa
 export function wordsAcrossTree(c: CardTag, on: { task: string; title: string }): LineRefusal[] {
   if (!replyPartText(c.part)) return [];
   return [refusal.unread(`${c.thread} was merged into ${c.merge} on ${on.title} (${on.task}), another task's Threads: the words above its merge line were not filed as his answer, as a reply's words are filed only on your own task's threads`, c.thread)];
+}
+
+/**
+ * The turn's lines with the words of its merge lines done before the turn's end (`done`: reply-card-decision.ts
+ * mergeDoneAlready, left out of the lines as nothing to write) joined in where mergeWordsLand says: the thread his
+ * message is on now (review answer-once r1, B M1: the session merged it itself this turn, or an earlier turn did).
+ * After every line, in the order of the turn. Pure but for `refuse`.
+ */
+export function withDoneMerges(file: ThreadsFile, cards: readonly CardTag[], done: readonly CardTag[], refuse: (...rs: LineRefusal[]) => void): CardTag[] {
+  const carriers = done.flatMap((c, i) => { const land = mergeWordsLand(file, c, cards); return land && 'to' in land ? [{ c: carrierOf(c, land.to), at: cards.length + i, from: c.thread }] : []; });
+  if (!carriers.length) return [...cards];
+  const now = withCarriers(cards.map((c, at) => ({ c, at })), carriers);
+  refuse(...now.dropped.map(droppedOnMerge));
+  return now.cards;
 }
 
 /** What a moved line that lost its words to the target's own line is told (review 2026-12-10 r1, M3). */
@@ -180,7 +222,11 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
       // Across the tree: the words above the line are told once, never filed there (wordsAcrossTree).
       if (across) x.refuse(...wordsAcrossTree(c, across.on)); else await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
       merged(c.thread);
-    } catch (err) { x.refuse(refusal.merge(c, err)); }
+    } catch (err) {
+      // Refused: its words go on the target's own line of the turn (linesAfterMerges), else nowhere, and the refusal says so (mergeWordsLand).
+      const land = mergeWordsLand(await (await import('./threads-store.js')).readThreads(task.id), c, x.cards);
+      x.refuse(refusal.merge(c, err, !!land && 'told' in land && land.told === 'nowhere'));
+    }
   }
   return joined;
 }
