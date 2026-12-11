@@ -37,6 +37,7 @@ import { installOverlayExit } from './utils/overlay-exit';
 import { installInlineOverlayFit } from './utils/inline-overlay-fit';
 import { silenceAutomatedAudio } from './utils/automation-silence';
 import { installImageSizeHold } from './utils/image-size-hold';
+import { installMissedPictureWatch } from './utils/missed-pictures';
 import { installVideoControls } from '../../src/lib/video-controls';
 import { installHighlightRules } from './utils/highlight-rules';
 import { installCodeBlockActions } from './utils/code-block-actions';
@@ -270,6 +271,9 @@ function bootApp(): void {
   // A chat image drawn again (a reply's persisted row replacing its stream blocks)
   // keeps its box while it decodes, so nothing around it moves for a frame.
   installImageSizeHold();
+  // A picture of a session on another machine whose request failed (its host was away) is asked
+  // for again when the server says it may load now.
+  installMissedPictureWatch();
   // ::highlight paint rules only for the highlight names registered now (every
   // linked one costs a style per element per recalc). Before mount: the first
   // highlight set already finds its rules.

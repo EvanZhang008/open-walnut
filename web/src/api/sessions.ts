@@ -286,14 +286,14 @@ export const HISTORY_TAIL_LIMIT = 400;
 const inflightHistory = new SharedReads<SessionHistoryResult>({ joinSent: true, keepClaims: true });
 
 // A read asked for because the session moved on (its turn ended, a notice rewrote a
-// row, a picture named in a row came from its host, it erred) never joins a read that started before that event: the older read
+// row, it erred) never joins a read that started before that event: the older read
 // answers with the server's state from before it, and nothing asks again. The turn's
 // end read joined the read its stream end had started a moment earlier, so the final
 // row never reached history (2026-11-02, codex-stream-retry on 8 of 10 CI runs).
 // Each such event starts a new epoch for its session; only reads of one epoch join.
 // The bump runs as a wildcard listener, which the socket calls before every named
 // listener, so every caller reacting to the event already asks in the new epoch.
-const HISTORY_MOVING_EVENTS = new Set(['session:batch-completed', 'session:result', 'session:error', 'session:system-event', 'history:revised']);
+const HISTORY_MOVING_EVENTS = new Set(['session:batch-completed', 'session:result', 'session:error', 'session:system-event']);
 const historyEpochs = new Map<string, number>();
 let historyEpochAll = 0;
 

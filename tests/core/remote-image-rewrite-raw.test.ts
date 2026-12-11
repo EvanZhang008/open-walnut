@@ -23,6 +23,7 @@ import { WALNUT_HOME, REMOTE_IMAGES_DIR } from '../../src/constants.js'
 import { rewriteHistoryRemoteImages } from '../../src/core/session-history.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { sessionMirrorPath } from '../../src/core/remote-image-mirror.js'
+import { _resetPlannedPicturesForTesting } from '../../src/core/planned-pictures.js'
 import { withWholeAssistantRawText } from '../../src/lib/raw-reply.js'
 
 const SID = '11111111-2222-3333-4444-555555555555'
@@ -51,6 +52,7 @@ beforeEach(async () => {
   await fsp.mkdir(REMOTE_IMAGES_DIR, { recursive: true })
   sendMock.mockReset()
   sendMock.mockResolvedValue({ ok: true, data: Buffer.from('png').toString('base64') })
+  _resetPlannedPicturesForTesting()
 })
 afterEach(async () => { await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {}) })
 
@@ -70,10 +72,13 @@ describe('a remote host\'s rows through the image path rewrite', () => {
   })
 
   it('a row whose picture path is rewritten still shows exactly the reply as written in the raw view', async () => {
-    const out = await rewriteHistoryRemoteImages(remoteRows(), 'remotehost', SID, CWD)
-    await settle()
+    const rows = remoteRows()
+    // Only the phone's snapshot read rewrites a path (a browser's row keeps the words written).
+    const out = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD, { snapshotWaitMs: 15_000 })
     const row = out.filter((r) => r.role === 'assistant')[PICTURE_AT]!
     expect(row.text).toContain(sessionMirrorPath(SID, `${CWD}/diagram.png`))
     expect(withWholeAssistantRawText([row])[0]!.rawText).toBe(written(PICTURE_AT))
+    // A browser's read of the same rows: every row as the parse holds it, its tail included.
+    expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).toBe(rows)
   })
 })

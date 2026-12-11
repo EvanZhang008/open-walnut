@@ -14,6 +14,13 @@
  * download-once behavior served the first version forever. A mirror slot whose
  * download is still in flight is waited for, not answered with a 404.
  *
+ * A row of a host session keeps the words its writer wrote (a history read never waits for a
+ * host), and the chat draws its picture by asking here for the path as written, with the
+ * session's host and `session=<its id>`. That request is answered from the slot the row's read
+ * planned (planned-pictures.ts): the file there, the fetch on its way, or a fetch started now
+ * with every host path the read guessed. 404 means no such file; 503 means the host has not
+ * said yet, and the chat asks again when the server says it may (`pictures:may-load`).
+ *
  * Freshness: responses carry `Cache-Control: no-cache` + a strong ETag. The
  * browser revalidates each render and gets a bodyless 304 unless the bytes
  * actually changed — the previous `max-age=3600` made the BROWSER pin stale
@@ -43,6 +50,8 @@ import {
   inOwnPictureStore,
   ownPictureOfSlot,
 } from '../../core/remote-image-mirror.js'
+import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
+import { plannedPictureBytes, plannedPictureFor, plannedPictureInSlot, pictureUndecided, type PlannedPicture } from '../../core/planned-pictures.js'
 
 export const localImageRouter = Router()
 
@@ -92,6 +101,7 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
   try {
     const filePath = req.query.path
     const host = req.query.host
+    const session = req.query.session
     if (!filePath || typeof filePath !== 'string') {
       res.status(400).json({ error: 'Missing or invalid path parameter' })
       return
@@ -151,20 +161,40 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
     const waitedOnPending = !buffer && isMirrorPath(filePath) && hasPendingMirror(filePath)
     if (waitedOnPending) buffer = await awaitPendingMirror(filePath)
 
-    // Remote fallback: serve from the host mirror (revalidated), else download.
-    if (!buffer && !waitedOnPending && remote) {
-      const cachePath = hostCachePath(host, filePath)
+    // A picture a row of a host session names. Asked for as written (the words a browser's row
+    // keeps), it is found by the machine asked (none named: this one, where a fork shows the rows
+    // of an ancestor on a host), the path, and for a bare name the session. Asked for by its slot
+    // (a row the phone's snapshot read, or an older build, named by it) whose file is not here and
+    // not on its way, it is found by the slot.
+    let planned: PlannedPicture | null = null
+    if (!buffer && !waitedOnPending) {
+      planned = isMirrorPath(filePath)
+        ? plannedPictureInSlot(filePath)
+        : plannedPictureFor(remote ? host : '', filePath, typeof session === 'string' ? session : undefined)
+    }
+
+    // First what is on this disk already for exactly this path of the host: the host mirror
+    // (revalidated). Not for a bare name's guess: its file may be at another path of the host
+    // (where a tool wrote it), which only the plan knows.
+    const cachePath = remote && !waitedOnPending ? hostCachePath(host, filePath) : null
+    if (!buffer && cachePath && (!planned || planned.candidates.every((c) => c === filePath))) {
       const hasCache = await fsp.stat(cachePath).then((s) => s.isFile()).catch(() => false)
       if (hasCache && (await readMirrorSidecar(cachePath))) {
         buffer = await revalidateMirror(cachePath)
         if (!buffer) buffer = await fsp.readFile(cachePath).catch(() => null)
       }
-      if (!buffer) buffer = await downloadToMirror(host, filePath, cachePath)
     }
+
+    // The plan's slot: the file there, the fetch on its way, or a fetch started now with every
+    // host path the read guessed.
+    if (!buffer && planned) buffer = await plannedPictureBytes(planned)
+
+    // No plan (the server started since the row was read): the host is asked for the path as written.
+    if (!buffer && !planned && cachePath) buffer = await downloadToMirror(host as string, filePath, cachePath)
 
     // Auto-detect remote session images: /tmp/open-walnut/images/remote/<sessionId>/file.png
     // The path is identical on the remote host (EKS MCP writes there directly).
-    if (!buffer && !waitedOnPending && !remote && filePath.startsWith(REMOTE_IMAGES_DIR + '/')) {
+    if (!buffer && !waitedOnPending && !planned && !remote && filePath.startsWith(REMOTE_IMAGES_DIR + '/')) {
       const relToRemote = filePath.slice(REMOTE_IMAGES_DIR.length + 1)
       const slashIdx = relToRemote.indexOf('/')
       if (slashIdx > 0) {
@@ -177,7 +207,12 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
     }
 
     if (!buffer) {
-      res.status(404).json({ error: 'File not found' })
+      // The host has not said whether it has the file (it was away, the fetch ran out of time):
+      // not "no such file". The chat asks again for such a picture, and gives up on a 404.
+      // (Only a planned picture: a path nobody planned keeps the answer every reader of this
+      // route knows, and its row plans it on the next read.)
+      if (planned && pictureUndecided(planned)) res.status(503).json({ error: 'The host did not answer', code: HOST_RECONNECTING })
+      else res.status(404).json({ error: 'File not found' })
       return
     }
 

@@ -932,9 +932,9 @@ const SLOW_HISTORY_READ_MS = 2_000
 const BACKFILL_AFTER_SLOW_READ_MS = 3_000
 
 /**
- * The rows of a remote session's disk copy as a page shows them: their image paths rewritten to the
- * local mirror, as the full read's rows are (rewriteHistoryRemoteImages is copy on write and memoized
- * by row, so the kept copy stays as written). A disk copy holds the rows as the host sent them.
+ * The rows of a remote session's disk copy as a page shows them: their pictures planned and their
+ * fetches started, as the full read's are (rewriteHistoryRemoteImages; memoized by row), so the
+ * browser's request for a picture finds its file. The rows keep the words written.
  */
 async function diskRowsShown(rows: SessionHistoryMessage[], record: { host?: string | null; cwd?: string } | null | undefined, sessionId: string): Promise<SessionHistoryMessage[]> {
   return record?.host ? rewriteHistoryRemoteImages(rows, record.host, sessionId, record.cwd) : rows
@@ -1792,7 +1792,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           return
         }
         let rows = record.host
-          ? await rewriteHistoryRemoteImages(page.messages, record.host, sessionId, record.cwd, { settled: true })
+          ? await rewriteHistoryRemoteImages(page.messages, record.host, sessionId, record.cwd)
           : page.messages
         let forkBoundary: number | undefined
         if (page.reachedStart && record.forkedFromSessionId) {
@@ -2255,11 +2255,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           // synced mid-flight (inc-1785965937858). Ambiguous/unanswerable → rebuild,
           // which also stops the client from re-asking forever.
           let { revised, ambiguous } = collectRequestedRevisions(deltaSource, reviseIds)
-          // A reached run was read raw; give its rows the same image rewrite. Settled: it reaches
-          // back past the window, and a later delta cannot answer for a row it marked.
+          // A reached run was read raw; give its rows the same image rewrite.
           if (deltaSource !== messages && record?.host && !ambiguous) {
-            slice = await rewriteHistoryRemoteImages(slice, record.host, sessionId, record.cwd, { settled: true })
-            if (revised.length > 0) revised = await rewriteHistoryRemoteImages(revised, record.host, sessionId, record.cwd, { settled: true })
+            slice = await rewriteHistoryRemoteImages(slice, record.host, sessionId, record.cwd)
+            if (revised.length > 0) revised = await rewriteHistoryRemoteImages(revised, record.host, sessionId, record.cwd)
           }
           if (!ambiguous) {
             // The turn this delta brings is the next open's first paint too: keep the view from the

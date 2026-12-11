@@ -91,8 +91,8 @@ export const EventNames = {
   // A session's saved messages (Save for later) changed: browsers re-read them (sessions/saved-messages.ts).
   SAVED_MESSAGES_CHANGED: 'saved-messages:changed',
   SESSION_SYSTEM_EVENT: 'session:system-event',
-  /** Rows of a session's history a client may hold read differently now (a picture named in one came from the host): ask for a delta. history-revised.ts. Not in the 'session:' family: hook dispatch and the host channel listen there. */
-  HISTORY_REVISED: 'history:revised',
+  /** Pictures of a session on another host that did not load in a browser may load now (one came, the host is asked again, its link is back). planned-pictures.ts. Not in the 'session:' family: hook dispatch and the host channel listen there. */
+  PICTURES_MAY_LOAD: 'pictures:may-load',
   SESSION_USER_LINE: 'session:user-line',
   SESSION_BACKGROUND_TASKS: 'session:background-tasks',
   SESSION_USAGE_UPDATE: 'session:usage-update',

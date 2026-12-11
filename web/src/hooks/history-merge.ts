@@ -146,22 +146,9 @@ export function stitchHeldOlder<T extends RowIdentity>(held: readonly T[], incom
     let cut = at;
     // A send taken at the window's first line is named by its take's time there: the same send.
     while (cut > 0 && (headIds.has(held[cut - 1].msgId ?? '') || head.some((m) => isSameSend(m, held[cut - 1])))) cut--;
-    return cut > 0 ? [...held.slice(0, cut).map(settledAboveWindow), ...incoming] : incoming as T[];
+    return cut > 0 ? [...held.slice(0, cut), ...incoming] : incoming as T[];
   }
   return incoming as T[];
-}
-
-/**
- * A held row that stays above a fresh tail is one the server did not send again: it lies before
- * what its read holds, so no delta can answer for it. Kept unsettled, its id was asked about on
- * every delta, each of which the server could only answer with a full read (a row whose picture
- * was still being fetched when the window slid past it, a call that never returned).
- */
-function settledAboveWindow<T extends RowIdentity>(row: T): T {
-  const held = row as T & { unsettled?: boolean; imagesPending?: boolean };
-  if (!held.unsettled && !held.imagesPending) return row;
-  const { unsettled: _unsettled, imagesPending: _pending, ...rest } = held;
-  return rest as unknown as T;
 }
 
 export function mergeHistoryBackfill<T extends RowIdentity>(held: readonly T[], incoming: T[]): T[] {

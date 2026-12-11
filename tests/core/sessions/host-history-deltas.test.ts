@@ -308,14 +308,24 @@ describe('a live session\'s poll moves only what changed', () => {
     const first = await whole()
     const imageRow = first.findIndex((m) => m.text.includes(shot))
     expect(imageRow).toBeGreaterThanOrEqual(0)
-    const shown = await rewriteHistoryRemoteImages(first, HOST, SID, CWD)
+    // (The picture's file is on this disk already: no read here asks the host for it.)
+    const { sessionMirrorPath } = await import('../../../src/core/remote-image-mirror.js')
+    await fsp.mkdir(path.dirname(sessionMirrorPath(SID, shot)), { recursive: true })
+    await fsp.writeFile(sessionMirrorPath(SID, shot), 'png')
+    // A browser's read keeps every row as the host sent it (its picture is drawn from the words
+    // by a request of its own): the same array, nothing to copy.
+    expect(await rewriteHistoryRemoteImages(first, HOST, SID, CWD)).toBe(first)
+    // The phone's snapshot read names a picture by its local copy: that read is the one that
+    // writes a row anew.
+    const snapshot = { snapshotWaitMs: 20 }
+    const shown = await rewriteHistoryRemoteImages(first, HOST, SID, CWD, snapshot)
     expect(shown).not.toBe(first)
     expect(shown[imageRow]!.text).not.toContain(shot)
     // The kept rows are untouched, and the rows with no image are the same objects.
     expect(first[imageRow]!.text).toContain(shot)
     expect(shown[0]).toBe(first[0])
     // A second rewrite of the same rows answers the same copies.
-    expect((await rewriteHistoryRemoteImages(first, HOST, SID, CWD))[imageRow]).toBe(shown[imageRow])
+    expect((await rewriteHistoryRemoteImages(first, HOST, SID, CWD, snapshot))[imageRow]).toBe(shown[imageRow])
     await append(turn(7, 200))
     const warns: string[] = []
     vi.spyOn(log.session, 'warn').mockImplementation(((m: string) => { warns.push(m) }) as never)
@@ -325,8 +335,9 @@ describe('a live session\'s poll moves only what changed', () => {
     expect(second[imageRow]!.text).toContain(shot)
     _resetHistoryCacheForTesting()
     expect(second).toEqual(await local())
-    const shownAgain = await rewriteHistoryRemoteImages(second, HOST, SID, CWD)
+    const shownAgain = await rewriteHistoryRemoteImages(second, HOST, SID, CWD, snapshot)
     expect(shownAgain[imageRow]!.text).toBe(shown[imageRow]!.text)
+    expect(await rewriteHistoryRemoteImages(second, HOST, SID, CWD)).toBe(second)
   })
 
   it('a delta larger than a page answers in pages, whole, as before', async () => {

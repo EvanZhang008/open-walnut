@@ -27,6 +27,7 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 import { findImagePaths, findRemoteImagePaths, findRelativeImageNames } from '../../src/providers/session-io.js'
 import { RemoteSessionManager } from '../../src/providers/remote-session-manager.js'
 import { sessionMirrorPath, clearFailedFetches } from '../../src/core/remote-image-mirror.js'
+import { plannedPictureFor, _resetPlannedPicturesForTesting } from '../../src/core/planned-pictures.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR, REMOTE_IMAGES_DIR } from '../../src/constants.js'
 import type { SshTarget } from '../../src/providers/session-io.js'
 
@@ -59,12 +60,16 @@ function readPaths(conn: ReturnType<typeof makeConn>): string[] {
 /** Let the fire-and-forget downloadRemoteFile() promise settle. */
 const settle = () => new Promise((r) => setTimeout(r, 10))
 
+/** The slot the stream planned for a path of the host: what the browser's request for that path is answered from. */
+const plannedSlot = (remotePath: string): string | undefined => plannedPictureFor('remotehost', remotePath)?.slot
+
 beforeEach(async () => {
   await fsp.rm(tmpBase, { recursive: true, force: true })
   await fsp.mkdir(SESSION_STREAMS_DIR, { recursive: true })
   // The failed-fetch cache is module state shared by every case in this file: a
   // path one test deliberately fails would otherwise be skipped by the next.
   clearFailedFetches()
+  _resetPlannedPicturesForTesting()
 })
 
 afterEach(async () => {
@@ -135,18 +140,18 @@ describe('RemoteSessionManager download (daemon fs.read)', () => {
     expect(fs.existsSync(localDir)).toBe(true)
   })
 
-  it('tolerates a failing download — the path is still rewritten', async () => {
+  it('tolerates a failing download: the words stay as written', async () => {
     const mgr = new RemoteSessionManager('sid-dlfail', 'remotehost', REMOTE_TARGET)
     injectConn(mgr, makeConn(async () => { throw new Error('daemon command timeout: fs.read') }))
 
-    // Rewrite must NOT depend on the download: it happens synchronously so
-    // downstream events never leak a remote path, and /api/local-image
-    // re-fetches on demand if the background read lost the race.
-    const result = mgr.processInbound('See /tmp/broken.png', 'session-fail')
-    expect(result).toContain(sessionMirrorPath('session-fail', '/tmp/broken.png'))
+    // The stream never waits for the download and never names a file that is not here: the
+    // browser draws the path as written by asking the session's host for it (/api/local-image),
+    // and that request waits for this fetch or starts its own.
+    expect(mgr.processInbound('See /tmp/broken.png', 'session-fail')).toBe('See /tmp/broken.png')
 
     await expect(settle()).resolves.toBeUndefined()
     expect(fs.existsSync(sessionMirrorPath('session-fail', '/tmp/broken.png'))).toBe(false)
+    expect(mgr.processInbound('See /tmp/broken.png', 'session-fail')).toBe('See /tmp/broken.png')
   })
 
   it('writes nothing when the daemon replies ok:false', async () => {
@@ -160,18 +165,15 @@ describe('RemoteSessionManager download (daemon fs.read)', () => {
   })
 })
 
-describe('RemoteSessionManager.processInbound (remote → local path rewrite)', () => {
-  it('rewrites remote paths to local paths', () => {
+describe('RemoteSessionManager.processInbound (a host picture is planned and fetched; the text stays as written)', () => {
+  it('keeps a remote path as written and plans its picture', () => {
     const mgr = new RemoteSessionManager('sid-rw', 'remotehost', REMOTE_TARGET)
     injectConn(mgr, makeConn())
 
-    const result = mgr.processInbound(
-      'Screenshot at /tmp/open-walnut-images/abc123/screenshot.png done.',
-      'session-abc',
-    )
-
-    expect(result).toContain(sessionMirrorPath('session-abc', '/tmp/open-walnut-images/abc123/screenshot.png'))
-    expect(result).not.toContain('/tmp/open-walnut-images/')
+    const said = 'Screenshot at /tmp/open-walnut-images/abc123/screenshot.png done.'
+    // A reply reads the same while it streams and once it is history: the words written.
+    expect(mgr.processInbound(said, 'session-abc')).toBe(said)
+    expect(plannedSlot('/tmp/open-walnut-images/abc123/screenshot.png')).toBe(sessionMirrorPath('session-abc', '/tmp/open-walnut-images/abc123/screenshot.png'))
   })
 
   it('caches paths to avoid re-downloading', async () => {
@@ -198,16 +200,14 @@ describe('RemoteSessionManager.processInbound (remote → local path rewrite)', 
     expect(mgr.processInbound(text, 's')).toBe(text)
   })
 
-  it('rewrites multiple paths in one call', () => {
+  it('plans each of several paths in one call', () => {
     const mgr = new RemoteSessionManager('sid-rwmulti', 'remotehost', REMOTE_TARGET)
     injectConn(mgr, makeConn())
 
-    const result = mgr.processInbound('/tmp/a.png and /tmp/b.jpg and /tmp/a.png again', 'session-multi')
-
-    expect(result).not.toContain('/tmp/a.png')
-    expect(result).not.toContain('/tmp/b.jpg')
-    expect(result).toContain(sessionMirrorPath('session-multi', '/tmp/a.png'))
-    expect(result).toContain(sessionMirrorPath('session-multi', '/tmp/b.jpg'))
+    const said = '/tmp/a.png and /tmp/b.jpg and /tmp/a.png again'
+    expect(mgr.processInbound(said, 'session-multi')).toBe(said)
+    expect(plannedSlot('/tmp/a.png')).toBe(sessionMirrorPath('session-multi', '/tmp/a.png'))
+    expect(plannedSlot('/tmp/b.jpg')).toBe(sessionMirrorPath('session-multi', '/tmp/b.jpg'))
     expect(mgr.imageCache.size).toBe(2)
   })
 
@@ -230,13 +230,9 @@ describe('RemoteSessionManager.processInbound (remote → local path rewrite)', 
     const mgr = new RemoteSessionManager('sid-space', 'remotehost', REMOTE_TARGET)
     injectConn(mgr, makeConn())
 
-    const result = mgr.processInbound(
-      'See `/workplace/user/Screenshot 2026-02-17 at 11.12.47 PM.png` for details',
-      'sess-space',
-    )
-
-    expect(result).not.toContain('/workplace/user/Screenshot 2026-02-17 at 11.12.47 PM.png')
-    expect(result).toContain(sessionMirrorPath('sess-space', '/workplace/user/Screenshot 2026-02-17 at 11.12.47 PM.png'))
+    const said = 'See `/home/dev/work/Screenshot 2026-02-17 at 11.12.47 PM.png` for details'
+    expect(mgr.processInbound(said, 'sess-space')).toBe(said)
+    expect(plannedSlot('/home/dev/work/Screenshot 2026-02-17 at 11.12.47 PM.png')).toBe(sessionMirrorPath('sess-space', '/home/dev/work/Screenshot 2026-02-17 at 11.12.47 PM.png'))
     expect(mgr.imageCache.size).toBe(1)
   })
 
@@ -244,10 +240,9 @@ describe('RemoteSessionManager.processInbound (remote → local path rewrite)', 
     const mgr = new RemoteSessionManager('sid-dq', 'remotehost', REMOTE_TARGET)
     injectConn(mgr, makeConn())
 
-    const result = mgr.processInbound('File at "/tmp/open-walnut-images/abc/My Screenshot.png" saved', 'sess-dq')
-
-    expect(result).not.toContain('/tmp/open-walnut-images/abc/My Screenshot.png')
-    expect(result).toContain(sessionMirrorPath('sess-dq', '/tmp/open-walnut-images/abc/My Screenshot.png'))
+    const said = 'File at "/tmp/open-walnut-images/abc/My Screenshot.png" saved'
+    expect(mgr.processInbound(said, 'sess-dq')).toBe(said)
+    expect(plannedSlot('/tmp/open-walnut-images/abc/My Screenshot.png')).toBe(sessionMirrorPath('sess-dq', '/tmp/open-walnut-images/abc/My Screenshot.png'))
   })
 
   it('leaves already-local cache paths alone (no download loop)', async () => {
@@ -590,20 +585,25 @@ describe('processInbound streaming mode (split-path corruption repro)', () => {
     expect(d1 + d2).toContain('/workspace/docs/weekly-trend.png')
   })
 
-  it('still rewrites interior paths in streaming mode', () => {
+  it('still plans interior paths in streaming mode', () => {
     const mgr = new RemoteSessionManager('sid-split2', 'remotehost', REMOTE_TARGET)
     injectConn(mgr, makeConn())
 
     const out = mgr.processInbound('saved /tmp/full-img.png just now', 'sess-int', undefined, { streaming: true })
-    expect(out).toContain(sessionMirrorPath('sess-int', '/tmp/full-img.png'))
+    expect(out).toBe('saved /tmp/full-img.png just now')
+    expect(plannedSlot('/tmp/full-img.png')).toBe(sessionMirrorPath('sess-int', '/tmp/full-img.png'))
   })
 
-  it('non-streaming call (turn-end / history) still rewrites edge paths', () => {
+  it('non-streaming call (turn-end / history) still plans edge paths', () => {
     const mgr = new RemoteSessionManager('sid-split3', 'remotehost', REMOTE_TARGET)
     injectConn(mgr, makeConn())
 
-    const out = mgr.processInbound('saved to /tmp/edge-img.png', 'sess-edge')
-    expect(out).toContain(sessionMirrorPath('sess-edge', '/tmp/edge-img.png'))
+    // A streamed chunk that ends in the path plans nothing (it may be half a path)...
+    mgr.processInbound('saved to /tmp/edge-img.png', 'sess-edge', undefined, { streaming: true })
+    expect(plannedSlot('/tmp/edge-img.png')).toBeUndefined()
+    // ...the whole text does.
+    expect(mgr.processInbound('saved to /tmp/edge-img.png', 'sess-edge')).toBe('saved to /tmp/edge-img.png')
+    expect(plannedSlot('/tmp/edge-img.png')).toBe(sessionMirrorPath('sess-edge', '/tmp/edge-img.png'))
   })
 })
 

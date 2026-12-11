@@ -59,6 +59,11 @@ describe('localImageSrc', () => {
     expect(localImageSrc('/home/me/a.png', { images: true })).toBe('/api/local-image?path=%2Fhome%2Fme%2Fa.png')
     expect(localImageSrc('/home/me/a.png', { images: false, host: 'devbox' })).toBeNull()
   })
+
+  it('says which session asks another machine (a bare name\'s file is found by it); never for this machine', () => {
+    expect(localImageSrc('/home/me/a.png', { images: true, host: 'devbox', session: 'abc-123' })).toBe('/api/local-image?path=%2Fhome%2Fme%2Fa.png&host=devbox&session=abc-123')
+    expect(localImageSrc('/home/me/a.png', { images: true, session: 'abc-123' })).toBe('/api/local-image?path=%2Fhome%2Fme%2Fa.png')
+  })
 })
 
 // ── Ratchet over the session row files ─────────────────────────────────────

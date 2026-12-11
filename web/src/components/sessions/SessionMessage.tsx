@@ -193,9 +193,11 @@ const hideOnImgError = (e: React.SyntheticEvent<HTMLImageElement>) => {
  * for the persisted row and the streaming reply, so the strip is the same
  * before and after the handover (a broken image hides itself in both).
  */
-export function ReplyImageStrip({ paths, cwd, host, inlineImages, onClick }: {
+export function ReplyImageStrip({ paths, cwd, host, sessionId, inlineImages, onClick }: {
   paths: readonly string[];
   cwd?: string;
+  /** The session whose reply it is: a bare name's picture is found by it (RenderContext.session). */
+  sessionId?: string;
   /** The machine the session runs on (absent = this one); see useSessionTextRender. */
   host?: string;
   /** False while that machine is unknown: each path shows as a link, no picture loads. */
@@ -211,7 +213,7 @@ export function ReplyImageStrip({ paths, cwd, host, inlineImages, onClick }: {
     .map((p) => ({ p, abs: resolveImagePath(p, cwd) }))
     .filter((x): x is { p: string; abs: string } => x.abs !== null);
   if (resolved.length === 0) return null;
-  const render = { images: inlineImages, ...(host ? { host } : {}) };
+  const render = { images: inlineImages, ...(host ? { host } : {}), ...(sessionId ? { session: sessionId } : {}) };
   return (
     <div ref={box} className="tool-result-images" onClick={onClick}>
       {resolved.map(({ p, abs }, i) => {
@@ -1079,7 +1081,7 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
     resultTextHtml: string;
   }>(() => {
     if (!open || !result) return { resultImages: null, resultTextHtml: '' };
-    const render = { images: imagesKnown, ...(imageHost ? { host: imageHost } : {}) };
+    const render = { images: imagesKnown, ...(imageHost ? { host: imageHost } : {}), ...(sessionId ? { session: sessionId } : {}) };
     const textOpts = imagesKnown ? DATA_RENDER : { ...DATA_RENDER, inlineImages: false };
 
     // 1. Check for Anthropic content blocks with base64 images (data URIs: no machine to name)
@@ -1106,7 +1108,7 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
     const text = renderMarkdownWithRefs(result, undefined, imageHost, textOpts);
     return { resultImages: images, resultTextHtml: text };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- labelsVersion invalidates ref lookups inside
-  }, [result, open, sessionCwd, labelsVersion, imageHost, imagesKnown]);
+  }, [result, open, sessionCwd, labelsVersion, imageHost, imagesKnown, sessionId]);
 
   // Input image preview: if file_path/path/filename points to an image file, show thumbnail
   const inputImage = useMemo<{ src: string | null; path: string } | null>(() => {
@@ -1117,8 +1119,8 @@ function GenericToolCallInner({ tool, status: statusProp = 'done', result: resul
     if (resultImages && resultImages.length > 0) return null;
     const resolved = resolveImagePath(fp, sessionCwd);
     if (!resolved) return null;
-    return { src: localImageSrc(resolved, { images: imagesKnown, ...(imageHost ? { host: imageHost } : {}) }), path: resolved };
-  }, [safeInput, open, resultImages, sessionCwd, imageHost, imagesKnown]);
+    return { src: localImageSrc(resolved, { images: imagesKnown, ...(imageHost ? { host: imageHost } : {}), ...(sessionId ? { session: sessionId } : {}) }), path: resolved };
+  }, [safeInput, open, resultImages, sessionCwd, imageHost, imagesKnown, sessionId]);
 
   // Unified click handler for entity ref links (.task-link, .session-link, .file-link) inside tool blocks
   // The caller's opener (the panel's hand-off) first, else the writer's; one handler for the whole body.
@@ -1821,7 +1823,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
           flush();
           return out;
         })()}
-        <ReplyImageStrip paths={textImagePaths} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} />
+        <ReplyImageStrip paths={textImagePaths} cwd={sessionCwd} host={imageHost} sessionId={sessionId} inlineImages={imagesKnown} />
         {/* Hover strip: copy / pin / rewind / time. Every message gets one (the
             CSS keeps it invisible until the row is hovered); the live tail's last
             reply keeps its actions on screen, which is what showCopyActions has

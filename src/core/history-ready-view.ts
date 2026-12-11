@@ -79,7 +79,7 @@ export interface ReadyViewConnection {
 
 export interface ReadyViewFetchDeps {
   connectionFor(hostKey: string): ReadyViewConnection | null;
-  /** Remote image paths to local copies (session-history.ts rewriteHistoryRemoteImages). */
+  /** Plans a remote session's pictures and starts their fetches; the rows keep their words (session-history.ts rewriteHistoryRemoteImages). */
   rewriteImages(rows: SessionHistoryMessage[], host: string, sessionId: string, cwd?: string): Promise<SessionHistoryMessage[]>;
   /** Echo-claim binding (echo-claims.ts bindEchoClaims). */
   bindEchoClaims(sessionId: string, rows: SessionHistoryMessage[]): void;

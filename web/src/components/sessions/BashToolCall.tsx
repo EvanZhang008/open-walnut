@@ -104,7 +104,7 @@ export function BashToolCall({ tool, status: statusProp = 'done', result: result
   const { host: imageHost, images: imagesKnown } = useSessionTextRender({ sessionId, sessionHost, sessionCwd });
   const resultImages = useMemo(() => {
     if (!open || !result) return null;
-    const render = { images: imagesKnown, ...(imageHost ? { host: imageHost } : {}) };
+    const render = { images: imagesKnown, ...(imageHost ? { host: imageHost } : {}), ...(sessionId ? { session: sessionId } : {}) };
     const resolved = findImagePaths(result)
       .map((p, i) => {
         const abs = resolveImagePath(p, sessionCwd);
@@ -112,7 +112,7 @@ export function BashToolCall({ tool, status: statusProp = 'done', result: result
       })
       .filter((x): x is NonNullable<typeof x> => x !== null);
     return resolved.length > 0 ? resolved : null;
-  }, [result, open, sessionCwd, imageHost, imagesKnown]);
+  }, [result, open, sessionCwd, imageHost, imagesKnown, sessionId]);
   const onLinkClick = useEntityClickHandler(undefined, onFileOpen ? (p) => onFileOpen(p) : undefined, sessionHost, sessionId);
   // The shared handler marks a link it took (preventDefault); no handler around the card takes it again.
   const handleImageLinkClick = (e: React.MouseEvent) => {

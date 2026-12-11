@@ -1942,7 +1942,7 @@ export function isHistoryStartupWindow(record: SessionRecord, nowMs = Date.now()
 }
 
 
-/** How long the snapshot read gives a session's host to hand over pictures its rows name by a relative name. */
+/** How long the snapshot read gives a session's host to hand over the pictures its rows name. */
 const SNAPSHOT_IMAGE_WAIT_MS = 1_000
 
 /**
@@ -1999,9 +1999,10 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
 
   const { rewriteHistoryRemoteImages } = await import('../session-history.js');
   if (record.host) {
-    // A snapshot read: the phone's app takes no revised row afterwards and shows a picture only
-    // by its path, so a name whose file is still being fetched gets a moment here (the browser's
-    // reads never wait: they are corrected in place, history-revised.ts).
+    // A snapshot read: the phone's app takes no later correction and shows a picture only by a
+    // path of this server, so its rows name a picture by its local copy, and a file still being
+    // fetched gets a moment here (a browser's reads never wait and keep the words written: its
+    // picture requests find the file, planned-pictures.ts).
     messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd, { snapshotWaitMs: SNAPSHOT_IMAGE_WAIT_MS });
   }
 
@@ -2014,7 +2015,8 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
     if (!historyWindowed) {
       try {
         const { readForkPrefix, joinForkPrefix } = await import('./fork-prefix.js');
-        const prefix = await readForkPrefix(record, sessionId);
+        // (The same snapshot read for the ancestors' rows: the phone shows their pictures by this server's paths too.)
+        const prefix = await readForkPrefix(record, sessionId, { snapshotWaitMs: SNAPSHOT_IMAGE_WAIT_MS });
         if (prefix.windowed) historyWindowed = true;
         const joined = joinForkPrefix(prefix.messages, messages);
         messages = joined.messages;

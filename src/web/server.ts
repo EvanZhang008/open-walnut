@@ -939,6 +939,7 @@ let localDaemonLane: { stop(): void } | null = null
 let localDaemonLaneOwner = 0
 /** The Mac telling the companion a delivery path for held phone sends came up (send-path-announce.ts). */
 let unsubscribeSendPathAnnounce: (() => void) | null = null
+let unsubscribePictureAsks: (() => void) | null = null
 let unsubscribeFleetConnectRead: (() => void) | null = null
 /** Daily error-notification reconcile (expiry + settled-receipt prune). */
 let notificationReconcileTimer: ReturnType<typeof setInterval> | null = null
@@ -5661,6 +5662,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     unsubscribeSendPathAnnounce?.()
     const { startSendPathAnnouncements } = await import('../core/send-path-announce.js')
     unsubscribeSendPathAnnounce = startSendPathAnnouncements(addOnDaemonHostConnected)
+    // A host that is back is asked again for the pictures its sessions' rows name (planned-pictures.ts).
+    unsubscribePictureAsks?.()
+    const { askPicturesAgainOnConnect } = await import('../core/planned-pictures.js')
+    unsubscribePictureAsks = askPicturesAgainOnConnect(addOnDaemonHostConnected)
     // A host that connects with nothing fresh on its Overview card is read once (its profile too).
     unsubscribeFleetConnectRead?.()
     const { readHostsOnConnect } = await import('../core/hosts/fleet-refresh.js')
@@ -8630,6 +8635,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   } catch { /* never started */ }
   unsubscribeSendPathAnnounce?.()
   unsubscribeSendPathAnnounce = null
+  unsubscribePictureAsks?.()
+  unsubscribePictureAsks = null
   unsubscribeFleetConnectRead?.()
   unsubscribeFleetConnectRead = null
   if (unsubscribeHostRecovery) {

@@ -7,7 +7,7 @@
  * every single turn on any session that has tool rows (i.e. all of them).
  */
 import { describe, it, expect } from 'vitest';
-import { computeHistoryAnchor, applyRevisedMessages, collectUnsettledIds, moreRevisionsWait, REVISE_IDS_MAX } from '@/hooks/history-anchor';
+import { computeHistoryAnchor, applyRevisedMessages, collectUnsettledIds } from '@/hooks/history-anchor';
 
 const m = (msgId?: string) => ({ msgId });
 
@@ -135,66 +135,5 @@ describe('applyRevisedMessages', () => {
     ]);
     expect(out).not.toBe(base);
     expect(out[0].tools?.[0].result).toBe('done');
-  });
-
-  it('a row held while its picture was still being fetched is replaced by its settled copy, the tool output included', () => {
-    // The server answers a row at once with the words the agent wrote and serves it unsettled
-    // while the picture's file is on its way from the session's host; the settled copy reads
-    // the file's local copy instead (session-history.ts rewriteHistoryRemoteImages).
-    const slot = '/tmp/open-walnut/images/remote/s1/0123456789abcdef-chart.png';
-    const base = [
-      { msgId: 'a1', role: 'assistant', text: 'saved chart.png', unsettled: true },
-      { msgId: 'a2', role: 'assistant', text: '', unsettled: true, tools: [{ toolUseId: 't1', result: 'ls: chart.png' }] },
-    ];
-    const out = applyRevisedMessages(base, [
-      { msgId: 'a1', role: 'assistant', text: `saved ${slot}` },
-      { msgId: 'a2', role: 'assistant', text: '', tools: [{ toolUseId: 't1', result: `ls: ${slot}` }] },
-    ]);
-    expect(out.map((m) => m.text)).toEqual([`saved ${slot}`, '']);
-    expect(out[1].tools?.[0].result).toBe(`ls: ${slot}`);
-    expect(out.every((m) => !m.unsettled)).toBe(true);
-    // The host had no such file: the same words come back settled, and the client stops asking.
-    const same = applyRevisedMessages(base, [{ msgId: 'a1', role: 'assistant', text: 'saved chart.png' }]);
-    expect(same[0].unsettled).toBeUndefined();
-    expect(collectUnsettledIds(same)).toEqual(['a2']);
-  });
-
-  it('a picture that came in a tool output is taken even while the row stays unsettled', () => {
-    // The newest reply stays unsettled for its own reason, and a second picture may still be on
-    // its way: the row's flags do not move, only the output's words do.
-    const slot = '/tmp/open-walnut/images/remote/s1/0123456789abcdef-chart.png';
-    const base = [{ msgId: 'a2', role: 'assistant', text: '', unsettled: true, imagesPending: true, tools: [{ toolUseId: 't1', result: 'chart.png other.png' }] }];
-    const out = applyRevisedMessages(base, [{ msgId: 'a2', role: 'assistant', text: '', unsettled: true, imagesPending: true, tools: [{ toolUseId: 't1', result: `${slot} other.png` }] }]);
-    expect(out[0].tools?.[0].result).toBe(`${slot} other.png`);
-    // The same row again says nothing new.
-    expect(applyRevisedMessages(out, [{ ...out[0] }])).toBe(out);
-    // The last picture settled and the row is unsettled for its own reason only: taken, by the mark.
-    const done = applyRevisedMessages(out, [{ msgId: 'a2', role: 'assistant', text: '', unsettled: true, tools: [{ toolUseId: 't1', result: `${slot} other.png` }] }]);
-    expect(done[0].imagesPending).toBeUndefined();
-  });
-});
-
-describe('moreRevisionsWait', () => {
-  const rows = (unsettled: number, settled = 5) => [
-    ...Array.from({ length: settled }, (_, i) => ({ msgId: `s${i}` })),
-    ...Array.from({ length: unsettled }, (_, i) => ({ msgId: `u${i}`, unsettled: true })),
-  ];
-
-  it('a delta that named as many rows as one may and settled some is followed by another', () => {
-    // 45 rows were read while their pictures were being fetched: three deltas settle them.
-    expect(moreRevisionsWait(rows(45), rows(25), REVISE_IDS_MAX)).toBe(true);
-    expect(moreRevisionsWait(rows(25), rows(5), REVISE_IDS_MAX)).toBe(true);
-    // The last ones were all named: nothing waits behind them.
-    expect(moreRevisionsWait(rows(5), rows(0), 5)).toBe(false);
-  });
-
-  it('ends by itself: no row settled, no row left, or fewer rows asked about than one delta may name', () => {
-    // Rows that never settle (a call that never returned) are asked about once per delta, as before.
-    expect(moreRevisionsWait(rows(30), rows(30), REVISE_IDS_MAX)).toBe(false);
-    expect(moreRevisionsWait(rows(20), rows(0), REVISE_IDS_MAX)).toBe(false);
-    expect(moreRevisionsWait(rows(12), rows(3), 12)).toBe(false);
-    // A row with no id cannot be asked about: it does not count.
-    expect(moreRevisionsWait([...rows(21), { unsettled: true }], [...rows(1), { unsettled: true }], REVISE_IDS_MAX)).toBe(true);
-    expect(moreRevisionsWait([...rows(20), { unsettled: true }], [{ unsettled: true }], REVISE_IDS_MAX)).toBe(false);
   });
 });

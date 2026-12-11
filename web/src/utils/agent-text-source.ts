@@ -74,6 +74,12 @@ export interface RenderContext {
   host?: string;
   /** Whether a bare image path may become a picture: not while its host is still unknown. */
   images: boolean;
+  /**
+   * The session whose text names the picture. A bare name is drawn as a guess under the
+   * session's cwd; the server knows the other places its file may be (where a tool wrote it) by
+   * the session, so a request to another machine says which session asks.
+   */
+  session?: string;
 }
 
 /**
@@ -111,7 +117,9 @@ export function sessionTextSource(
 /** The local-image URL on the render context's machine, or null while it is unknown (show a link). */
 export function localImageSrc(absPath: string, render: RenderContext): string | null {
   if (!render.images) return null;
-  return `/api/local-image?path=${encodeURIComponent(absPath)}${render.host ? `&host=${encodeURIComponent(render.host)}` : ''}`;
+  if (!render.host) return `/api/local-image?path=${encodeURIComponent(absPath)}`;
+  const session = render.session && render.session !== 'external' ? `&session=${encodeURIComponent(render.session)}` : '';
+  return `/api/local-image?path=${encodeURIComponent(absPath)}&host=${encodeURIComponent(render.host)}${session}`;
 }
 
 export interface SessionHostLookup {

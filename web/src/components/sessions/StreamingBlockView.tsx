@@ -69,7 +69,7 @@ function StreamingTextBlock({ content, msgId, sessionCwd, sessionHost, sessionId
           onClick={handleClick}
         />
       )}
-      <ReplyImageStrip paths={imagePaths} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} onClick={handleClick} />
+      <ReplyImageStrip paths={imagePaths} cwd={sessionCwd} host={imageHost} sessionId={sessionId} inlineImages={imagesKnown} onClick={handleClick} />
     </>
   );
 }

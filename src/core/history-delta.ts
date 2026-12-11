@@ -125,8 +125,6 @@ export interface RevisableRow {
   role?: string;
   /** ACP's active text segment may still grow or become a retry notice. */
   unsettled?: boolean;
-  /** A picture named in the row is still being fetched from the session's host (session-history.ts). */
-  imagesPending?: boolean;
   tools?: { toolUseId?: string; name?: string; result?: string; bgTaskFinished?: boolean }[];
 }
 
@@ -135,7 +133,7 @@ const LANE_TOOL_NAMES = new Set(['Task', 'Agent']);
 
 /** True when this row's content can still change after it is served. */
 export function isUnsettledRow(row: RevisableRow): boolean {
-  if (row.unsettled === true || row.imagesPending === true) return true;
+  if (row.unsettled === true) return true;
   if (!row.tools || row.tools.length === 0) return false;
   return row.tools.some(t => {
     if (!t.toolUseId) return false;

@@ -1516,25 +1516,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const d = data as { sessionId?: string; replacesMsgId?: string };
     if (d.sessionId === sessionId && d.replacesMsgId) bumpHistory();
   });
-  // A picture named in a row we hold came from the session's host after the row was read: the
-  // delta names our unsettled rows and brings that row back with its picture, in place. The
-  // open's own first read starts those fetches, so the event often comes while that read is
-  // still on its way: a bump then would abort it and start the open over. It is owed instead,
-  // and paid once the first read is in.
-  const firstCheckPendingRef = useRef(firstCheckPending);
-  firstCheckPendingRef.current = firstCheckPending;
-  const revisedWhileOpening = useRef<string | null>(null);
-  useEvent('history:revised', (data) => {
-    if ((data as { sessionId?: string }).sessionId !== sessionId) return;
-    if (firstCheckPendingRef.current) revisedWhileOpening.current = sessionId;
-    else bumpHistory();
-  });
-  useEffect(() => {
-    if (firstCheckPending || revisedWhileOpening.current === null) return;
-    const owed = revisedWhileOpening.current;
-    revisedWhileOpening.current = null;
-    if (owed === sessionId) bumpHistory();
-  }, [firstCheckPending, sessionId, bumpHistory]);
   useTurnWroteRefresh(sessionId, bumpHistory, linesAsk, instanceUid.current, messagesRef);
 
   // Batch delivery failed (e.g. SSH/daemon down): mark the matching optimistic

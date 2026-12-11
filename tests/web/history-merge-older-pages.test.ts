@@ -60,26 +60,6 @@ describe('stitchHeldOlder', () => {
     expect(ids(out)[309]).toBe('m309');
   });
 
-  it('a row kept above the fresh tail is settled: the server did not send it, so no delta can answer for it', () => {
-    // Kept unsettled, its id was asked about on every delta, and a read whose window starts after
-    // it can only answer such an ask with a full read: one full read per delta, until a reload.
-    const held = [
-      { role: 'assistant', text: 'saved chart.png', timestamp: 't1', msgId: 'old', unsettled: true, imagesPending: true },
-      { role: 'assistant', text: 'in the window', timestamp: 't2', msgId: 'seam', unsettled: true },
-    ];
-    const incoming = [
-      { role: 'assistant', text: 'in the window', timestamp: 't2', msgId: 'seam', unsettled: true },
-      { role: 'assistant', text: 'newest', timestamp: 't3', msgId: 'new' },
-    ];
-    const out = stitchHeldOlder(held, incoming) as Array<{ msgId: string; text: string; unsettled?: boolean; imagesPending?: boolean }>;
-    expect(out.map((m) => m.msgId)).toEqual(['old', 'seam', 'new']);
-    expect(out[0]).toEqual({ role: 'assistant', text: 'saved chart.png', timestamp: 't1', msgId: 'old' });
-    // A row the server sent keeps what the server said of it.
-    expect(out[1].unsettled).toBe(true);
-    // The held array is not edited.
-    expect(held[0].unsettled).toBe(true);
-  });
-
   it('drops what is held when the window slid past it (no shared row, so the gap is unknown)', () => {
     const held = range(0, 100);
     const incoming = range(500, 600);

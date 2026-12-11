@@ -18,6 +18,7 @@
  * screenshot at once. Pinned by tests/web/image-size-hold.test.ts and
  * tests/e2e/browser/stream-final-render-parity.spec.ts.
  */
+import { isProxiedImageSrc, stripImageVersion } from './embedded-image-freshness';
 
 const SELECTOR = 'img.inline-image';
 
@@ -33,6 +34,16 @@ function bounded<K, V>(m: Map<K, V> | Set<K>): void {
   if (m.size > MAX_ENTRIES) m.delete(m.keys().next().value as K);
 }
 
+/**
+ * The picture an <img> shows: its src, less the version a proxied picture was asked again under
+ * (a regenerated file, a picture that came after its first request failed). The row drawn next
+ * names the plain address, and it is the same picture.
+ */
+function pictureOf(img: HTMLImageElement): string | null {
+  const src = img.getAttribute('src');
+  return src && isProxiedImageSrc(src) ? stripImageVersion(src) : src;
+}
+
 function containerWidth(img: HTMLImageElement): number {
   return img.parentElement?.clientWidth ?? 0;
 }
@@ -40,13 +51,13 @@ function containerWidth(img: HTMLImageElement): number {
 /** One src can be drawn in two places of one message at two sizes (the inline
  *  image and the preview strip under the reply), so the box is per place. */
 function keyOf(img: HTMLImageElement): string | null {
-  const src = img.getAttribute('src');
+  const src = pictureOf(img);
   return src ? `${src}|${img.parentElement?.className ?? ''}` : null;
 }
 
 /** A chat image finished loading: remember its src and the box it is drawn at. */
 export function rememberImageBox(img: HTMLImageElement): void {
-  const src = img.getAttribute('src');
+  const src = pictureOf(img);
   const key = keyOf(img);
   if (!src || !key || !img.complete || img.naturalWidth === 0) return;
   loaded.add(src);
@@ -68,7 +79,7 @@ export function rememberImageBox(img: HTMLImageElement): void {
 /** Make a new chat image whose src this page already loaded look as it did. */
 export function holdImageBox(img: HTMLImageElement): boolean {
   if (img.dataset.wnHeld) return false;
-  const src = img.getAttribute('src');
+  const src = pictureOf(img);
   if (!src || !loaded.has(src)) return false;
   if (img.getAttribute('loading') === 'lazy') img.removeAttribute('loading');
   if (img.complete && img.naturalWidth > 0) return false;

@@ -4326,10 +4326,12 @@ an id outside `[A-Za-z0-9_-]`.
   and the fork's latest turns. This supersedes `transcript`'s slim 100-row
   tail for full parity chat rendering; `transcript` remains frozen and
   untouched. Snapshot API: no delta cursors — live rendering rides the SSE
-  stream. Rows whose content can still change carry `unsettled: true`; one
-  of them may also carry `imagesPending: true` (additive, 2026-12): a picture
-  it names by a relative name is still being fetched from the session's host
-  (this read gives that fetch up to a second, then answers). When
+  stream. Rows whose content can still change carry `unsettled: true`. A
+  picture path in a host session's row is the local mirror's path when the
+  file is on the server or on its way there (this read gives the fetch up to
+  a second, then answers); a path the host has no file for, or has not
+  answered for, stays as written (ask `/api/v1/media?path=&session=` for
+  either). When
   the JSONL/journal is unreachable, `200` with `messages: []` +
   `historyUnavailable` (a human-readable reason) rather than an error.
   User rows (additive, 2026-10): `text` is what the person wrote; `hints`

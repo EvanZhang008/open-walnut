@@ -24,8 +24,9 @@ import { OutboundAttachments } from './outbound-attachments.js'
 import { cliStateOf, isConversationActivityLine, type CliTurnState } from './stream-activity.js'
 import {
   writeMirrorSidecar, backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored,
-  fetchRecentlyMissing, noteFetchMissing, noteFetchFound, isNotFoundReply, startMirrorDownload, isThisMachinesPath, ownPictureNamed,
+  fetchRecentlyMissing, noteFetchMissing, noteFetchFound, isNotFoundReply, isThisMachinesPath, ownPictureNamed,
 } from '../core/remote-image-mirror.js'
+import { askHostForPicture, pictureKnownMissing, pictureMayBeAsked, planPicture } from '../core/planned-pictures.js'
 import { log } from '../logging/index.js'
 import type { AttachState } from './session-manager.js'
 import { getDirectDaemonConnection, readDaemonLineFate, DaemonConnection, type DaemonEvent, type DaemonTaskState, type DaemonGetStateResult } from './daemon-connection.js'
@@ -1613,53 +1614,54 @@ export class RemoteSessionManager implements SessionManager {
     })
   }
 
+  /**
+   * The text of a host's session as its stream sends it on: the words as written. A picture it
+   * names is planned and its fetch started (planned-pictures.ts), so the browser's request for
+   * the path as written finds the file here or on its way; the text is not given a mirror slot,
+   * as a row of the history a browser reads is not (session-history.ts, above NamePlan): a reply
+   * reads the same while it streams and once it is history, and a path the host has no file for
+   * is never an address nothing can fill. Only a sent picture of this machine's own store named
+   * by its file name is written as that picture's path.
+   */
   processInbound(text: string, sessionId: string, cwd?: string, opts?: { streaming?: boolean }): string {
     // Local daemon: same filesystem — no path rewriting needed
     if (!this.isRemote) return text
 
     // Streaming deltas are partial text: a path split across two deltas leaves
-    // fragments at the chunk edges that match as complete paths/filenames and
-    // would be rewritten into garbage (observed: "weekly-trend.png" split into
-    // "…week" + "ly-trend.png" → "…week/tmp/…/<sid>/ly-trend.png"). Skip edge
-    // matches; the turn-end full-text and history-replay rewrites (complete
-    // text) cover them.
+    // fragments at the chunk edges that match as complete paths/filenames
+    // (observed: "weekly-trend.png" split into "…week" + "ly-trend.png"). Skip edge
+    // matches; the turn-end full-text and the history's read (complete text) cover them.
     const findOpts = opts?.streaming ? { excludeEdges: true } : undefined
+    /** A picture on its first sight in this stream: planned, and fetched unless it is here or the host just said it has no such file. */
+    const prefetch = (seenAs: string, slot: string, hostPath: string, bare: boolean): void => {
+      if (this._imageCache.has(seenAs)) return
+      this._imageCache.set(seenAs, slot)
+      const picture = planPicture({ host: this.hostKey, sessionId, slot, candidates: [hostPath], askedAs: hostPath, bare })
+      if (fs.existsSync(slot)) {
+        // Pre-sidecar mirror file — record origin so it can be revalidated.
+        backfillMirrorSidecar(slot, this.hostKey, hostPath)
+      } else if (!pictureKnownMissing(picture) && pictureMayBeAsked(picture)) {
+        // Through the picture's plan like every fetch of it (the browsers are told when it came,
+        // or when to ask again), read over this session's own link, fire-and-forget.
+        askHostForPicture(picture, (p) => this.downloadRemoteFile(p, slot)).catch(() => {})
+      }
+    }
 
-    // Download remote images and rewrite paths to local
-    const remotePaths = findImagePaths(text, findOpts)
-    let rewritten = text
-
-    for (const remotePath of remotePaths) {
+    for (const remotePath of findImagePaths(text, findOpts)) {
       // Skip local paths, and anything that already is (or embeds) a mirror slot
       // — see looksAlreadyMirrored; the same guard exists in session-history.ts.
       if (isThisMachinesPath(remotePath)) continue
       if (looksAlreadyMirrored(remotePath)) continue
-
-      let localPath = this._imageCache.get(remotePath)
-      if (!localPath) {
-        // Hash-keyed slot (falls back to a legacy bare-basename mirror only when
-        // its sidecar proves the same origin) — two dirs' same-named chart.png
-        // must not share one slot.
-        localPath = resolveSessionMirrorPath(sessionId, remotePath)
-        this._imageCache.set(remotePath, localPath)
-
-        if (!fs.existsSync(localPath)) {
-          // Download via daemon fs.read (fire-and-forget), published so the <img>
-          // that can arrive before the bytes waits for them (remote-image-mirror.ts).
-          const lp = localPath
-          startMirrorDownload(this.hostKey, lp, () => this.downloadRemoteFile(remotePath, lp)).catch(() => {})
-        } else {
-          // Pre-sidecar mirror file — record origin so it can be revalidated.
-          backfillMirrorSidecar(localPath, this.hostKey, remotePath)
-        }
-      }
-      rewritten = rewritten.split(remotePath).join(localPath)
+      // Hash-keyed slot (falls back to a legacy bare-basename mirror only when
+      // its sidecar proves the same origin) — two dirs' same-named chart.png
+      // must not share one slot.
+      if (!this._imageCache.has(remotePath)) prefetch(remotePath, resolveSessionMirrorPath(sessionId, remotePath), remotePath, false)
     }
 
-    // Handle relative image names
+    let rewritten = text
+    // Relative image names: a guess under the session's cwd.
     if (cwd) {
-      const relNames = findRelativeImageNames(rewritten, findOpts)
-      for (const relName of relNames) {
+      for (const relName of findRelativeImageNames(text, findOpts)) {
         // A relative name can embed a mirror slot; joining it onto cwd invents a
         // path no host has ever had. Same guard as session-history.ts.
         if (looksAlreadyMirrored(relName)) continue
@@ -1673,33 +1675,10 @@ export class RemoteSessionManager implements SessionManager {
           continue
         }
         const cwdPath = `${cwd.replace(/\/$/, '')}/${relName}`
-
         if (this._imageCache.has(cwdPath)) continue
-        // The name is a guess, and the stream cannot wait for the host: it reads as its slot
-        // only when the file is on this disk already; else the words stay as the agent wrote
-        // them and the download is started, so the history's read finds the file (which then
-        // reads as the slot there: session-history.ts). Decided on first sight and kept ('' is
-        // "as written"), so the stream's own text (its deltas, then the whole reply) never
-        // says one file two ways.
-        const seen = this._imageCache.get(`rel:${relName}`)
-        if (seen !== undefined) {
-          if (seen) rewritten = rewritten.replace(nameRe, () => seen)
-          continue
-        }
         // Slot keyed by the cwd-resolved source path — see the absolute-path
         // branch above for why bare basenames collide.
-        const slot = resolveSessionMirrorPath(sessionId, cwdPath)
-        if (fs.existsSync(slot)) {
-          backfillMirrorSidecar(slot, this.hostKey, cwdPath)
-          this._imageCache.set(`rel:${relName}`, slot)
-          rewritten = rewritten.replace(nameRe, () => slot)
-          continue
-        }
-        this._imageCache.set(`rel:${relName}`, '')
-        // (A name the host just said it has no file for is not asked for again.)
-        if (!fetchRecentlyMissing(this.hostKey, cwdPath)) {
-          startMirrorDownload(this.hostKey, slot, () => this.downloadRemoteFile(cwdPath, slot)).catch(() => {})
-        }
+        if (!this._imageCache.has(`rel:${relName}`)) prefetch(`rel:${relName}`, resolveSessionMirrorPath(sessionId, cwdPath), cwdPath, true)
       }
     }
 

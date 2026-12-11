@@ -38,6 +38,20 @@ function fakeImg(opts: { src: string; complete: boolean; natural?: number; rect?
 afterEach(() => _resetImageSizeHold());
 
 describe('image size hold', () => {
+  it('a picture that loaded under a versioned address is the same picture when a row draws its plain address', () => {
+    // A picture whose first request failed is asked for again under `&r=again1`
+    // (utils/missed-pictures.ts); the persisted row then draws the address without it.
+    const plain = '/api/local-image?path=%2Fw%2Fchart.png&host=devbox';
+    rememberImageBox(fakeImg({ src: `${plain}&r=again1`, complete: true, rect: { w: 400, h: 240 }, cw: 800 }));
+    const next = fakeImg({ src: plain, complete: false, cw: 800 });
+    expect(holdImageBox(next)).toBe(true);
+    expect(next.style.width).toBe('400px');
+    expect(next.loadingAttr).toBeNull();
+    // Any other address is itself, version and all.
+    rememberImageBox(fakeImg({ src: '/b.png?r=1', complete: true, rect: { w: 100, h: 50 }, cw: 800 }));
+    expect(holdImageBox(fakeImg({ src: '/b.png', complete: false, cw: 800 }))).toBe(false);
+  });
+
   it('holds a new, loading image at the box its src was drawn at, until it loads', () => {
     rememberImageBox(fakeImg({ src: '/a.png', complete: true, rect: { w: 400, h: 240 }, cw: 800 }));
     const next = fakeImg({ src: '/a.png', complete: false, cw: 800 });

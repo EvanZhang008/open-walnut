@@ -397,14 +397,17 @@ describe('every fire-and-forget remote image read goes through the per-host lane
   it('calls the raw downloaders only from inside startMirrorDownload', async () => {
     const { execFileSync } = await import('node:child_process')
     const root = path.resolve(__dirname, '../..')
-    const out = execFileSync('git', ['grep', '-n', '-E', 'downloadImageViaDaemon\\(|downloadRemoteFile\\(|downloadToMirror\\(|fetchRemoteBytes\\(', '--', 'src'], { cwd: root, encoding: 'utf-8' })
+    const out = execFileSync('git', ['grep', '-n', '--untracked', '-E', 'downloadRemoteFile\\(|downloadToMirror\\(|fetchRemoteBytes\\(', '--', 'src'], { cwd: root, encoding: 'utf-8' })
     const offenders = out.split('\n').filter(Boolean)
-      .filter((line) => !/async function (downloadImageViaDaemon|downloadToMirror|fetchRemoteBytes)\(|private async downloadRemoteFile\(/.test(line))
-      // A read whose caller waits for it (a request path) is bounded by that caller.
+      .filter((line) => !/async function (downloadToMirror|fetchRemoteBytes)\(|private async downloadRemoteFile\(/.test(line))
+      // A read whose caller waits for it is bounded by that caller: a request path, and a planned
+      // picture's guesses, tried one after another inside its startMirrorDownload callback.
       .filter((line) => !/await (downloadToMirror|fetchRemoteBytes)\(/.test(line))
       .filter((line) => !/startMirrorDownload\(/.test(line))
-      // The pass-2 candidate loop runs inside its startMirrorDownload callback.
-      .filter((line) => !/if \(await downloadImageViaDaemon\(host, candidate, name\.slot\)\)/.test(line))
+      // The live stream's read of a planned picture: handed to the plan's one fetch (planned-pictures.ts askHostForPicture).
+      .filter((line) => !/askHostForPicture\(picture, \(p\) => this\.downloadRemoteFile\(p, slot\)\)/.test(line))
     expect(offenders).toEqual([])
+    // The history replay starts no read of its own: every one goes through the picture's plan.
+    expect(fs.readFileSync(path.join(root, 'src/core/session-history.ts'), 'utf-8')).not.toMatch(/downloadToMirror|startMirrorDownload/)
   })
 })
