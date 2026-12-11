@@ -1425,14 +1425,17 @@ about, not the words it mentions: work on a privacy feature or a filter passes.
 ### A task's own MEMORY.md (additive, 2026-10-27): `/tasks/:id/agent-memory`
 
 The working memory Main, a lead or a leader keeps for itself (`src/core/sessions/agent-memory.ts`):
-since 2026-12-11 the overview of its work now (its parts, who owns each, key facts and numbers), not
-progress and not a log. It is not the global `MEMORY.md` and no list, Brief or Board
+since 2026-12-11 the overview of its work now (its parts, who owns each and where it stands, key facts
+and numbers), not a log. It is not the global `MEMORY.md` and no list, Brief or Board
 shows it. Since 2026-11-20 it is a file in Walnut's artifacts folder
 (`artifacts/nodes/<id>/MEMORY.md`), no longer a field of the task: read it here.
 
 - `GET /api/v1/tasks/:id/agent-memory` → `200 { "task_id", "title", "memory": { "text", "at",
-  "refused"?, "by"?, "by_name"?, "by_at"? } | null, "chars", "soft_limit": 4500, "limit": 6000 }`
-  (12000 and 20000 before 2026-12-11; a file written then may be longer than `limit` and still reads).
+  "refused"?, "by"?, "by_name"?, "by_at"?, "moved"? } | null, "chars", "soft_limit": 6000, "limit": 6000,
+  "tighten_at": 4500 }` (`soft_limit` 12000 and `limit` 20000 before 2026-12-11; a file written then may
+  be longer than `limit` and still reads). `soft_limit` is the size a client shows `chars` against, so
+  since 2026-12-11 it equals `limit` (the shipped phone app shows "chars of soft_limit");
+  `tighten_at` (additive) is where Walnut starts asking the agent to rewrite it shorter.
   `by` (`"human"`, `"task:<id>"` or `"agent"`), `by_name` (`"the CEO"`, `"the Growth VP"`,
   `the task "..."`; none for the user) and `by_at` name the latest write by someone other than
   the task's own session; that session's appends keep them, its replacing the whole file clears
@@ -1440,7 +1443,12 @@ shows it. Since 2026-11-20 it is a file in Walnut's artifacts folder
 - `PUT /api/v1/tasks/:id/agent-memory { "content", "mode"?: "append" | "replace" }` (append adds
   one dated entry and is the default) → `200` as GET. Any caller writes it, another task's session
   included (`403 not_your_memory` is retired, 2026-10-27), `409 task_complete` on a completed task, `413 agent_memory_too_long` past
-  `limit` characters (nothing written; an entry added to a file already past it too), `501 not_supported_cloud` on a replica.
+  `limit` characters (nothing written; an entry added to a file already past it too, with `over_before`),
+  `501 not_supported_cloud` on a replica. A `replace` that leaves a file over `limit` shorter than it
+  was lands (an older file comes under step by step). Past `limit`, kept lines (below) over half of it
+  move word for word to `from-the-user.md` in the task's memory folder, the file keeps a line naming
+  it, and the answer carries `moved` (how many lines); `memory.moved` is `{ at, lines }` (additive,
+  2026-12-11).
   Additive, 2026-11-29 (`src/core/sessions/agent-memory-keep.ts`): another writer's append carries
   "(by <writer>)" after its date. A `replace` that leaves out such a line, or one holding the user's
   own words, keeps it at the end under a "## Kept" heading unless `"confirm_drop": true`; a replace

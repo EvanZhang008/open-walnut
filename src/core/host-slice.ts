@@ -325,6 +325,14 @@ async function buildHostSliceNow(hostKey: string | readonly string[], now: numbe
       };
     });
 
+  // The size of each MEMORY.md a picked task keeps (Main, a lead, a leader): the host refuses at once an append the
+  // Mac would refuse for length (offline-host-core.ts memoryTooLong), never "saved" for an entry that cannot land.
+  const keepers = [...picked.values()].filter((t) => t.org_role === 'main' || t.org_role === 'lead' || byParent.has(t.id)).map((t) => t.id);
+  if (keepers.length) {
+    const sizes = await (await import('./artifacts/node-memory.js')).memoryCharsOf(keepers);
+    for (const [id, chars] of sizes) { const row = picked.get(id); if (row && chars > 0) row.memory_chars = chars; }
+  }
+
   const { boards, boardOf } = await teamBoards(sessionTaskIds, (id) => ownedRowKept(BOARDS_KIND, { task_id: id } as Parameters<typeof BOARDS_KIND.key>[0], privacy));
   // What the queue would append to a turn nobody typed; the host appends it to what it delivers itself.
   const config = await (await import('./config-manager.js')).getConfig().catch(() => null);

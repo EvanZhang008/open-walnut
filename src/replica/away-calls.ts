@@ -116,6 +116,17 @@ export function awayCalls(deps: AwayCallsDeps): RequestHandler {
     if (!file && task && task.phase === 'COMPLETE') {
       return refusalAnswer('task_complete', `"${String(task.title ?? task.id)}" is complete: its MEMORY.md is kept as it was. Reopen the task to change it.`)
     }
+    // An entry the Mac would refuse for length is refused here at once, in its words, never "saved" (2026-12-11 review).
+    const copyText = !file && task ? (task as { agent_memory?: { text?: unknown } }).agent_memory?.text : undefined
+    if (typeof copyText === 'string' && copyText.trim()) {
+      const { AgentMemoryTooLongError, fitAgentMemory } = await import('../core/sessions/agent-memory.js')
+      try {
+        fitAgentMemory(copyText, b.content, 'append', new Date().toISOString())
+      } catch (err) {
+        if (err instanceof AgentMemoryTooLongError) return { ...refusalAnswer(err.code, err.message), status: 413 } as PortAnswer
+        throw err
+      }
+    }
     // Not in this copy: an id is taken as it is (the Mac checks it at replay); any other name is
     // held for the op, which resolves it at the Mac, as the daemon holds it.
     const taskId = task ? task.id : TASK_ID_RE.test(ref) ? ref : ''

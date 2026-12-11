@@ -22,7 +22,7 @@ import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM
 import { WORD_TO_USER_RULE } from '../core/org/thread-rules.js'
 import { laneById, normalizeLanes, placeCard } from '../core/boards/board-lanes.js'
 import { agentMemoryWriterNote, type AgentMemory } from '../core/sessions/agent-memory.js'
-import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS } from '../core/sessions/agent-memory-limits.js'
+import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, FROM_THE_USER_FILE, MEMORY_OVER_LIMIT_LINE } from '../core/sessions/agent-memory-limits.js'
 import { USER_SPOKE_TEXT, USER_WORDS_BACK, userSaidLine, type UserSaid } from '../core/sessions/user-spoke.js'
 import { routingView } from '../core/task-deliverable.js'
 import { fullTaskRows, TASK_LIST_BINDING } from './task-routing-rows.js'
@@ -1105,6 +1105,10 @@ const MEMORY_FOLDER_SCOPE = 'Your memory folder holds the rest of a long list Wa
 const AGENT_MEMORY_SCOPE = `Your own MEMORY.md (Main, a lead, a leader) is ${AGENT_MEMORY_IS}: ${AGENT_MEMORY_ELSEWHERE}. `
   + 'Only you read it; it never reaches the user\'s Brief, Board or status. It is NOT Walnut\'s global MEMORY.md / USER.md (memory_read / memory_write).'
 
+/** A MEMORY.md's size as people read it: "4,120 of 6k characters". */
+const memorySize = (chars: number, limit: number | undefined): string =>
+  `${chars.toLocaleString('en-US')} of ${Math.round((limit ?? AGENT_MEMORY_MAX_CHARS) / 1000)}k characters`
+
 defineOp({
   name: 'agent_memory_read',
   title: 'Read a task\'s own MEMORY.md',
@@ -1146,7 +1150,7 @@ defineOp({
     if (!id) throw badInput('No task of your own: pass task.')
     const [body, folder] = await Promise.all([
       call('GET', `/tasks/${encodeURIComponent(id)}/agent-memory`) as Promise<
-        { title?: string; memory?: AgentMemory | null; chars?: number; soft_limit?: number; limit?: number; from_copy?: boolean }>,
+        { title?: string; memory?: AgentMemory | null; chars?: number; soft_limit?: number; limit?: number; tighten_at?: number; from_copy?: boolean }>,
       (call('GET', `/tasks/${encodeURIComponent(id)}/memory-files`) as Promise<{ files?: unknown[]; not_held?: boolean }>).catch(() => ({ files: [] as unknown[], not_held: undefined })),
     ])
     Object.assign(body, { files: folder.files ?? [], ...(folder.not_held ? { files_not_held: true } : {}) })
@@ -1154,19 +1158,23 @@ defineOp({
     // while the Walnut server is away): what it lacks is not known to be empty.
     const copyNote = body.from_copy ? ` Read from this machine's copy of the task${folder.not_held ? '; the notes of its memory folder are not held here (files is empty for that reason)' : ''}.` : ''
     const chars = body.chars ?? 0
+    const limit = body.limit ?? AGENT_MEMORY_MAX_CHARS
+    // Where Walnut asks to tighten: an older server sent it as soft_limit.
+    const tighten = body.tighten_at ?? body.soft_limit ?? Infinity
     // Someone other than the task's own session wrote it last: say who, so its lines are not read as the owner's.
     const writer = agentMemoryWriterNote(body.memory)
+    const over = chars > limit ? ` ${MEMORY_OVER_LIMIT_LINE}` : ''
     const read = withOutcome(
       body,
-      body.memory ? `MEMORY.md of "${body.title}": ${chars} of ${body.soft_limit} characters, written ${body.memory.at}.${writer ? ` ${writer}` : ''}${copyNote}`
+      body.memory ? `MEMORY.md of "${body.title}": ${memorySize(chars, limit)}, written ${body.memory.at}.${over}${writer ? ` ${writer}` : ''}${copyNote}`
         : body.from_copy ? `This machine's copy of "${body.title}" holds no MEMORY.md. That does not say it is empty: the copy can lack a memory the Walnut server holds.`
           : `MEMORY.md of "${body.title}" is empty.`,
       !body.memory && body.from_copy
         ? 'Read it again when the Walnut server answers (walnut_status says when), and never rewrite it from this answer; an append is safe.'
         // A file an older Walnut let grow past today's limit: no entry lands until it is rewritten under it.
-        : chars > (body.limit ?? Infinity)
-          ? `It is over its ${body.limit}-character limit: rewrite it as the overview with agent_memory_write (mode replace), under ${body.limit}; until then every entry is refused. Build the replace from a whole read (every page, or "_full": true).`
-        : chars > (body.soft_limit ?? Infinity)
+        : chars > limit
+          ? `Rewrite it as the overview with agent_memory_write (mode replace), under ${limit}; a replace shorter than now always lands. Build the replace from a whole read (every page, or "_full": true).`
+        : chars > tighten
           ? 'It is over its size: rewrite it shorter with agent_memory_write (mode replace), keeping everything still valid; build the replace from a whole read (every page, or "_full": true).'
           : 'No further action is required.',
     )
@@ -1303,7 +1311,7 @@ defineOp({
     content: z.string().max(40_000).describe('Markdown: the entry to add (append) or the whole file (replace); with file, the whole note ("" removes it)'),
     mode: z.enum(['append', 'replace']).optional().describe('append (default) or replace'),
     task: z.string().min(1).optional().describe('Task id or unique prefix; default: your own task'),
-    file: z.string().min(1).max(66).optional().describe('Instead of MEMORY.md: a note of your own in your memory folder, e.g. "release-steps.md" (written whole; at most 20 notes, 20,000 characters each). Keep MEMORY.md the short index that names it.'),
+    file: z.string().min(1).max(66).optional().describe('Instead of MEMORY.md: a note of your own in your memory folder, e.g. "release-steps.md" (written whole; at most 20 notes, 20,000 characters each). MEMORY.md stays the overview and names it.'),
     confirm_drop: z.boolean().optional().describe('With replace: drop the lines another session or the user wrote (marked "(by ...)"), or holding his words, that the rewrite leaves out; without it they are kept under a Kept heading'),
   },
   handler: async (args, call) => {
@@ -1321,17 +1329,22 @@ defineOp({
         body.removed ? 'No further action is required.' : 'Your prompt lists it from your next session start; name it in your MEMORY.md so you find it after a compaction.')
     }
     const body = await call('PUT', `/tasks/${encodeURIComponent(id)}/agent-memory`, { content: args.content, mode: args.mode ?? 'append', ...(args.confirm_drop === true ? { confirm_drop: true } : {}) }) as
-      { title?: string; chars?: number; soft_limit?: number; dropped?: string[]; kept?: string[] }
+      { title?: string; chars?: number; soft_limit?: number; limit?: number; tighten_at?: number; dropped?: string[]; kept?: string[]; moved?: number }
     const away = awayAnswer(body)
     if (away) return away
-    const over = (body.chars ?? 0) > (body.soft_limit ?? Infinity)
+    const chars = body.chars ?? 0
+    const limit = body.limit ?? AGENT_MEMORY_MAX_CHARS
+    const overLimit = chars > limit
+    const over = chars > (body.tighten_at ?? body.soft_limit ?? Infinity)
     // What a rewrite left out is said back once: a rule it rewrote away is read again (2026-11-29 org reflection).
     const left = body.dropped?.length ? ` It left out: ${body.dropped.map((x) => `"${x}"`).join('; ')}.` : ''
     const kept = body.kept?.length ? ` ${body.kept.length} line${body.kept.length === 1 ? '' : 's'} another session or the user wrote, or holding his words, ${body.kept.length === 1 ? 'was' : 'were'} kept at its end, under a Kept heading (confirm_drop drops one no longer valid).` : ''
+    const moved = body.moved ? ` ${body.moved} kept line${body.moved === 1 ? '' : 's'} it had no room for moved, word for word, to ${FROM_THE_USER_FILE} in its memory folder.` : ''
     return withOutcome(
       body,
-      `MEMORY.md of "${body.title}" ${args.mode === 'replace' ? 'replaced' : 'has a new entry'}: ${body.chars} of ${body.soft_limit} characters.${left}${kept}`,
+      `MEMORY.md of "${body.title}" ${args.mode === 'replace' ? 'replaced' : 'has a new entry'}: ${memorySize(chars, limit)}.${overLimit ? ` ${MEMORY_OVER_LIMIT_LINE}` : ''}${left}${kept}${moved}`,
       left ? 'Put back with append any of what it left out that is still valid (a rule someone gave you, a correction, his words).'
+        : overLimit ? `Rewrite it shorter again (mode replace), toward ${limit}: each replace shorter than now lands.`
         : over ? 'It is over its size: rewrite it shorter (mode replace) soon, keeping everything still valid.' : 'No further action is required.',
     )
   },

@@ -6,8 +6,9 @@
  *
  *   1. Every line starts with the <task-ref/> of the task it is about; one thing per line.
  *   2. Main's lines name two tasks: the task doing the work, then the VP (project lead) over it.
- *   3. Enough detail to act on without the chat, and only what needs the user now (the rest goes
- *      into the writer's own MEMORY.md): said in the prompt; Walnut cannot judge detail.
+ *   3. Enough detail to act on without the chat, and only what needs the user now (a deadline days
+ *      away, a reminder or a thing to raise later goes into the writer's own MEMORY.md, the overview of
+ *      its work; the steps done into its task note): said in the prompt; Walnut cannot judge detail.
  *
  * A Brief whose lines name no task (or, Main's, no VP) is stored with those issues (the page says
  * so), and its writer is answered with them (brief_write) and reads them again in brief_read; a

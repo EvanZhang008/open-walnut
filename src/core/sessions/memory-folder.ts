@@ -15,8 +15,10 @@
  * - Walnut's: `<block>.md`, the rest of an always-loaded block that did not fit its cap
  *   (prompt-blocks.ts). Rewritten at each session start from the current text, only when it
  *   changed, and removed when the block fits again. A node never writes one.
+ * - Walnut's FROM_THE_USER_FILE: kept lines MEMORY.md had no room for (agent-memory.ts moveOverflow),
+ *   only ever appended to (artifacts/node-memory.ts). A node reads it and never writes or removes it.
  * - The node's own notes: any other `<name>.md`, for detail too long for its MEMORY.md
- *   (agent-memory.ts, which stays the short index and is read back after every compaction).
+ *   (agent-memory.ts, the overview of its work, read back whole after every compaction).
  *
  * Why not agentMemoryDir (constants.ts): that is per console AGENT (Personal AI, Mentor, ...), with
  * the global MEMORY.md / USER.md inside; a node is a task, so its folder is keyed like its own
@@ -32,6 +34,7 @@ import { withFileLock } from '../../utils/file-lock.js'
 import { memoryCopyOf, NOTE_NAME_RE, notesDirOf, SHARED_KEY, TASK_ID_RE } from '../artifacts/paths.js'
 import { writeTextFile } from '../../utils/fs.js'
 import { byteLength, promptBlock, walnutFileKey, walnutFolderBlock, type PromptOverflow, type PromptPart } from './prompt-blocks.js'
+import { FROM_THE_USER_FILE } from './agent-memory-limits.js'
 
 export const SHARED_FOLDER = SHARED_KEY
 export const MEMORY_FILE_NAME_RE = NOTE_NAME_RE
@@ -50,6 +53,8 @@ export function memoryFolderOf(taskId?: string | null): string {
 }
 
 const isShared = (dir: string): boolean => dir === notesDirOf(null)
+/** A file Walnut writes: a moved block, or the kept lines moved out of MEMORY.md. */
+const isWalnutFile = (name: string): boolean => !!walnutFolderBlock(name) || name === FROM_THE_USER_FILE
 
 /** What an older release left in the folder this one moved from, taken in first (artifacts/migrate.ts). */
 async function takeLegacy(taskId: string | null | undefined): Promise<void> {
@@ -147,7 +152,7 @@ async function listDir(dir: string, shared: boolean): Promise<MemoryFileInfo[]> 
   const out: MemoryFileInfo[] = []
   for (const name of names.filter((n) => MEMORY_FILE_NAME_RE.test(n)).sort()) {
     const st = await fsp.stat(path.join(dir, name)).catch(() => null)
-    if (st?.isFile()) out.push({ name, bytes: st.size, at: st.mtime.toISOString(), walnut: !!walnutFolderBlock(name), shared })
+    if (st?.isFile()) out.push({ name, bytes: st.size, at: st.mtime.toISOString(), walnut: isWalnutFile(name), shared })
   }
   return out
 }
@@ -243,7 +248,7 @@ async function readFrom(taskId: string | null | undefined, n: string): Promise<M
     const text = await fsp.readFile(file, 'utf-8').catch(() => null)
     if (text === null) continue
     const st = await fsp.stat(file).catch(() => null)
-    return { name: n, text, at: st?.mtime.toISOString() ?? '', walnut: !!walnutFolderBlock(n), shared }
+    return { name: n, text, at: st?.mtime.toISOString() ?? '', walnut: isWalnutFile(n), shared }
   }
   return null
 }
@@ -271,6 +276,9 @@ export function checkOwnNote(taskId: string | null, name: string, content: strin
   const n = checkName(name)
   if (walnutFolderBlock(n)) {
     throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (the rest of a prompt section); pick another name for your note.`)
+  }
+  if (n === FROM_THE_USER_FILE) {
+    throw new MemoryFolderError('walnut_file', 409, `"${n}" is Walnut's own file (kept lines moved out of your MEMORY.md, only ever added to); pick another name for your note.`)
   }
   if (content.length > OWN_NOTE_MAX_CHARS) {
     throw new MemoryFolderError('note_too_long', 413, `This note would be ${content.length} characters, over the ${OWN_NOTE_MAX_CHARS} limit. Nothing was written: split it or write it shorter.`)

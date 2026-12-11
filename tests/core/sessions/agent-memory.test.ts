@@ -34,7 +34,7 @@ import type { OnTurnCompletePayload } from '../../../src/core/session-hooks/type
 import type { Task } from '../../../src/core/types.js'
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryAfterCompaction,
-  agentMemoryPrompt, agentMemoryWriterName, agentMemoryWriterNote, applyAgentMemoryAnswer, keepsAgentMemory, nextAgentMemory,
+  agentMemoryPrompt, agentMemoryWriterName, agentMemoryWriterNote, applyAgentMemoryAnswer, fitAgentMemory, keepsAgentMemory,
   readAgentMemoryField, splitAgentMemory,
 } from '../../../src/core/sessions/agent-memory.js'
 import { taskView } from '../../../src/ops/task-execution.js'
@@ -44,17 +44,19 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 const NOW = '2026-10-27T09:00:00.000Z'
 
 describe('the MEMORY.md rules', () => {
+  const next = (cur: string, content: string, mode: 'append' | 'replace') => fitAgentMemory(cur, content, mode, NOW).text
+
   it('append adds one dated entry; replace sets the whole file', () => {
-    expect(nextAgentMemory('', 'Call the supplier Friday', 'append', NOW)).toBe('- 2026-10-27: Call the supplier Friday')
-    expect(nextAgentMemory('- 2026-10-26: one\n', '- two', 'append', NOW)).toBe('- 2026-10-26: one\n- 2026-10-27: two')
-    expect(nextAgentMemory('old', '  # Mine\n- a  ', 'replace', NOW)).toBe('# Mine\n- a')
+    expect(next('', 'Call the supplier Friday', 'append')).toBe('- 2026-10-27: Call the supplier Friday')
+    expect(next('- 2026-10-26: one\n', '- two', 'append')).toBe('- 2026-10-26: one\n- 2026-10-27: two')
+    expect(next('old', '  # Mine\n- a  ', 'replace')).toBe('# Mine\n- a')
   })
 
   it('refuses a file past the limit whole, never cuts it', () => {
     const big = 'x'.repeat(AGENT_MEMORY_MAX_CHARS - 5)
-    expect(() => nextAgentMemory(big, 'one more entry', 'append', NOW)).toThrow(AgentMemoryTooLongError)
-    expect(() => nextAgentMemory('', 'y'.repeat(AGENT_MEMORY_MAX_CHARS + 1), 'replace', NOW)).toThrow(/Nothing was written/)
-    expect(nextAgentMemory('', 'y'.repeat(AGENT_MEMORY_MAX_CHARS), 'replace', NOW)).toHaveLength(AGENT_MEMORY_MAX_CHARS)
+    expect(() => next(big, 'one more entry', 'append')).toThrow(AgentMemoryTooLongError)
+    expect(() => next('', 'y'.repeat(AGENT_MEMORY_MAX_CHARS + 1), 'replace')).toThrow(/Nothing was written/)
+    expect(next('', 'y'.repeat(AGENT_MEMORY_MAX_CHARS), 'replace')).toHaveLength(AGENT_MEMORY_MAX_CHARS)
   })
 
   // 2026-12-11: the limit is what a compaction reads back (a lead's 17,575-character file came back as its first 6,000).
@@ -70,7 +72,7 @@ describe('the MEMORY.md rules', () => {
 
   it('a file an older Walnut let grow past the limit takes no entry; a rewrite under the limit lands', () => {
     const old = 'o'.repeat(AGENT_MEMORY_MAX_CHARS + 2_000)
-    expect(() => nextAgentMemory(old, 'one more', 'append', NOW)).toThrow(AgentMemoryTooLongError)
+    expect(() => next(old, 'one more', 'append')).toThrow(AgentMemoryTooLongError)
     expect(applyAgentMemoryAnswer({ text: old, at: NOW }, { mode: 'append', content: 'x' }, undefined, NOW))
       .toMatchObject({ outcome: 'refused', memory: { text: old } })
     expect(applyAgentMemoryAnswer({ text: old, at: NOW }, { mode: 'replace', content: '# Overview\n- two parts' }, NOW, NOW))
@@ -317,7 +319,8 @@ describe('the MEMORY.md route and the task lists', () => {
   it('reads it with its size and limits', async () => {
     const res = await request(createApp()).get(`/api/v1/tasks/${lead.id}/agent-memory`)
     expect(res.status).toBe(200)
-    expect(res.body).toMatchObject({ task_id: lead.id, title: 'Garden lead', soft_limit: AGENT_MEMORY_SOFT_CHARS, limit: AGENT_MEMORY_MAX_CHARS })
+    // soft_limit is what a client shows the size against (the shipped phone app): the limit itself; tighten_at the soft point.
+    expect(res.body).toMatchObject({ task_id: lead.id, title: 'Garden lead', soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHARS, tighten_at: AGENT_MEMORY_SOFT_CHARS })
     expect(res.body.chars).toBe(res.body.memory.text.length)
   })
 
@@ -341,7 +344,7 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(read.body).toMatchObject({ chars: old.length, limit: AGENT_MEMORY_MAX_CHARS, memory: { text: old } })
     const entry = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: 'one more' })
     expect(entry.status).toBe(413)
-    expect(entry.body.error?.message ?? entry.body.message).toContain(`over the ${AGENT_MEMORY_MAX_CHARS} limit`)
+    expect(entry.body.error?.message ?? entry.body.message).toContain(`is ${old.length} characters, over its ${AGENT_MEMORY_MAX_CHARS} limit (an older Walnut allowed more), so no entry can be added until it is under`)
     expect((await readNodeMemory(lead.id))!.text).toBe(old)
     const rewrite = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: '# Garden\n- one', mode: 'replace' })
     expect(rewrite.status).toBe(200)

@@ -15,6 +15,7 @@ import { JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
 import { APPLIED_V2_KINDS, MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { writeOpId } from '../../src/lib/op-call-id.js'
 import { AGENT_MEMORY_MAX_CHARS } from '../../src/core/sessions/agent-memory-limits.js'
+import { agentMemoryTooLongMessage } from '../../src/core/sessions/agent-memory.js'
 
 const T0 = Date.parse('2026-11-13T04:00:00Z')
 const WITH_MEMORY = JOURNAL_V2_DRAINS.slice()
@@ -118,6 +119,41 @@ describe('offline agent_memory_write: a Mac that drains agent-memory', () => {
     h.host.configure(jslice({ tasks: [{ id: TASK_A, title: 'Leader work', phase: 'COMPLETE' }, { id: TASK_B, title: 'w', phase: 'IN_PROGRESS', parent_task_id: TASK_A }] }))
     const r = await gatewayCall(h.host, SID_A, 'agent_memory_write', { task: TASK_A, content: 'late' })
     expect(r).toMatchObject({ ok: false, error: { code: 'task_complete' } })
+  })
+})
+
+// 2026-12-11 review: the host answered "saved" for an entry the Mac then refused for length.
+describe('offline agent_memory_write: an entry the copy shows cannot land', () => {
+  const sized = (memory_chars: number) => {
+    const clock = { now: T0 }
+    const h = journalHost(journalTmpDir(), clock, { drains: WITH_MEMORY })
+    h.host.configure(jslice({ tasks: [{ id: TASK_A, title: 'Leader work', phase: 'IN_PROGRESS', org_role: 'lead', memory_chars }, { id: TASK_B, title: 'w', phase: 'IN_PROGRESS', parent_task_id: TASK_A }] }))
+    return h
+  }
+
+  it('a file over the limit takes no entry: refused at once in the Mac\'s words, nothing saved', async () => {
+    const h = sized(19_464)
+    const r = await gatewayCall(h.host, SID_A, 'agent_memory_write', { task: TASK_A, content: 'one more' })
+    expect(r).toMatchObject({ ok: false, error: { code: 'agent_memory_too_long' } })
+    if (!r.ok) expect(r.error.message).toBe(agentMemoryTooLongMessage(0, 0, 19_464))
+    expect(records(h as never)).toEqual([])
+  })
+
+  it('an entry that takes it over: the same, with the size it would reach', async () => {
+    const h = sized(AGENT_MEMORY_MAX_CHARS - 100)
+    const content = 'e'.repeat(200)
+    const r = await gatewayCall(h.host, SID_A, 'agent_memory_write', { task: TASK_A, content })
+    // The Mac's own entry: its line break and its date.
+    const chars = AGENT_MEMORY_MAX_CHARS - 100 + 1 + '- 2026-11-13: '.length + 200
+    if (!r.ok) expect(r.error.message).toBe(agentMemoryTooLongMessage(chars))
+    expect(r.ok).toBe(false)
+    expect(records(h as never)).toEqual([])
+  })
+
+  it('an entry that fits is saved; a copy with no size (an older Mac) saves it as before', async () => {
+    const h = sized(AGENT_MEMORY_MAX_CHARS - 300)
+    expect((await gatewayCall(h.host, SID_A, 'agent_memory_write', { task: TASK_A, content: 'e'.repeat(200) })).ok).toBe(true)
+    expect((await gatewayCall(host().host, SID_A, 'agent_memory_write', { task: TASK_A, content: 'e'.repeat(200) })).ok).toBe(true)
   })
 })
 

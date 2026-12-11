@@ -124,6 +124,12 @@ export interface OfflineSliceTask {
   /** The task's org role when it has one (a lead, Main): a request to it gets a lead's deadline (send-rules.ts replyKindOf). */
   org_role?: string
   /**
+   * Characters of its MEMORY.md text when the copy was built (a task that keeps one: Main, a lead, a
+   * leader). An append the Mac would refuse for length is refused here at once, in the Mac's words;
+   * absent (an older Mac, a task without one): the Mac checks at replay.
+   */
+  memory_chars?: number
+  /**
    * Journal v2 (docs/plan/walnut-replica-servers-impl.md section 7): the other queueable
    * fields when the server ships them, and the server's per-field write time. A field
    * the copy lacks is queued with `base: 'unknown'`.
@@ -2713,6 +2719,29 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return appendAgentMemory(home, { kind: 'session', sid: callerSid }, callerSid, taskId, args.content, opId)
   }
 
+  /**
+   * The Mac's own refusal (sessions/agent-memory.ts agentMemoryTooLongMessage, inlined: the factory references
+   * nothing at module scope; tests/providers/offline-agent-memory.test.ts holds the words equal) for an entry
+   * this host's copy already shows cannot land: the file is over the limit, or the entry takes it over (counted
+   * without a writer's tag, so nothing the Mac would take is refused here). Never "saved" for a refused write.
+   */
+  function memoryTooLong(home: string, taskId: string, content: string): GatewayResult | null {
+    const now = slices.get(home)?.tasks.find((t) => t.id === taskId)?.memory_chars
+    if (typeof now !== 'number' || !Number.isFinite(now) || now <= 0) return null
+    const IS = 'the overview of your work now (its parts, who owns each and where it stands, key facts and numbers), not a log'
+    const ELSEWHERE = 'the steps done go in your task note, a learning with its proof in ORG memory and a rule the user gave in ORG rules (org_rule_write)'
+    const what = 'rewrite the whole file with mode replace as ' + IS + ', under ' + AGENT_MEMORY_MAX + ' characters; ' + ELSEWHERE + '.'
+    if (now > AGENT_MEMORY_MAX) {
+      return fail('agent_memory_too_long', 'This MEMORY.md is ' + now + ' characters, over its ' + AGENT_MEMORY_MAX + ' limit (an older Walnut allowed more), so no entry can be added until it is under. Nothing was written: ' + what + ' A replace that leaves it shorter than now always lands.', { detail: { chars: now, limit: AGENT_MEMORY_MAX } })
+    }
+    // "- YYYY-MM-DD: " and the line break before it, as the Mac adds the entry.
+    const chars = now + 1 + 14 + content.trim().replace(/^-\s*/, '').length
+    if (chars > AGENT_MEMORY_MAX) {
+      return fail('agent_memory_too_long', 'This MEMORY.md would be ' + chars + ' characters, over the ' + AGENT_MEMORY_MAX + ' limit. Nothing was written: ' + what, { detail: { chars, limit: AGENT_MEMORY_MAX } })
+    }
+    return null
+  }
+
   function memoryContentError(content: unknown): GatewayResult | null {
     if (typeof content !== 'string' || !content.trim()) return fail('bad_request', 'content must be a non-empty string')
     if (content.length > AGENT_MEMORY_MAX) return fail('agent_memory_too_long', `the entry is ${content.length} characters, over the ${AGENT_MEMORY_MAX}-character limit of MEMORY.md; nothing was saved`)
@@ -2724,7 +2753,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * (opAgentMemoryWrite) and the follower's (followerCall): the task already decided.
    */
   function appendAgentMemory(home: string, actor: import('./offline-journal-core.js').JournalActor, budgetKey: string, taskId: string, content: unknown, opId?: string): GatewayResult {
-    const bad = memoryContentError(content)
+    const bad = memoryContentError(content) ?? memoryTooLong(home, taskId, content as string)
     if (bad) return bad
     const record: OfflineRecordV2 & Record<string, unknown> = { kind: 'agent-memory', taskId, mode: 'append', content: content as string }
     const saved = append(home, record, false, { actor, ...(opId ? { opId } : {}), coalesce: false, admit: () => admitWrite(budgetKey) ?? roomFor(home) })

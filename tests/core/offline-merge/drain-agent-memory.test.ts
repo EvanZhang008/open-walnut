@@ -248,6 +248,8 @@ describe('refusals the log keeps', () => {
     expect((await readNodeMemory(small))!.text).toBe('# Platform\n- two parts')
     const refused = allEntries().find((e) => (e.record as { taskId?: string } | undefined)?.taskId === small)
     expect(refused).toMatchObject({ kind: 'refused', record: { content: entry } })
-    expect(String(refused?.reason)).toContain(`over its ${AGENT_MEMORY_MAX_CHARS}-character limit: nothing of this write was applied`)
+    // The route's own words, then that nothing made while away was applied.
+    expect(String(refused?.reason)).toContain(`over the ${AGENT_MEMORY_MAX_CHARS} limit. Nothing was written: rewrite the whole file with mode replace`)
+    expect(String(refused?.reason)).toContain('Nothing of this write made while away was applied')
   })
 })

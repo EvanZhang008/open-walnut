@@ -8,26 +8,36 @@ import { describe, expect, it } from 'vitest'
 import '../../src/ops/index.js'
 import { getOp } from '../../src/ops/registry.js'
 import {
-  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS,
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, MEMORY_OVER_LIMIT_LINE,
 } from '../../src/core/sessions/agent-memory-limits.js'
 
 const op = (name: string) => getOp(name)!
 
+/** The route's sizes: since 2026-12-11 soft_limit is the limit (what a client shows the size against), tighten_at the soft point. */
+const SIZES = { soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHARS, tighten_at: AGENT_MEMORY_SOFT_CHARS }
+/** What a server before it answered: the soft point as soft_limit, no tighten_at. */
+const OLD_SIZES = { soft_limit: AGENT_MEMORY_SOFT_CHARS, limit: AGENT_MEMORY_MAX_CHARS }
+
 /** The route's GET answer for a file of `chars` characters. */
-function reader(chars: number) {
+function reader(chars: number, sizes: Record<string, number> = SIZES) {
   return async (method: string, path: string) => {
     if (path.endsWith('/memory-files')) return { files: [] }
     expect(method).toBe('GET')
-    return {
-      task_id: 'lead01', title: 'Garden lead', memory: { text: 'm'.repeat(chars), at: '2026-12-11T00:00:00Z' },
-      chars, soft_limit: AGENT_MEMORY_SOFT_CHARS, limit: AGENT_MEMORY_MAX_CHARS,
-    }
+    return { task_id: 'lead01', title: 'Garden lead', memory: { text: 'm'.repeat(chars), at: '2026-12-11T00:00:00Z' }, chars, ...sizes }
   }
 }
 
-async function readNext(chars: number): Promise<string> {
-  const out = await op('agent_memory_read').handler!({ task: 'lead01' }, reader(chars) as never, undefined as never) as { next?: string }
-  return String(out.next)
+async function read(chars: number, sizes?: Record<string, number>): Promise<{ outcome: string; next: string }> {
+  const out = await op('agent_memory_read').handler!({ task: 'lead01' }, reader(chars, sizes) as never, undefined as never) as { outcome?: string; next?: string }
+  return { outcome: String(out.outcome), next: String(out.next) }
+}
+const readNext = async (chars: number, sizes?: Record<string, number>) => (await read(chars, sizes)).next
+
+/** agent_memory_write's receipt for a route answer `body`. */
+async function write(body: Record<string, unknown>, mode: 'append' | 'replace' = 'replace'): Promise<{ outcome: string; next: string }> {
+  const call = async () => ({ title: 'Garden lead', ...SIZES, ...body })
+  const out = await op('agent_memory_write').handler!({ task: 'lead01', content: 'x', mode }, call as never, undefined as never) as { outcome?: string; next?: string }
+  return { outcome: String(out.outcome), next: String(out.next) }
 }
 
 describe('agent_memory_read and agent_memory_write', () => {
@@ -43,7 +53,23 @@ describe('agent_memory_read and agent_memory_write', () => {
   it('a read under the soft point asks nothing; past it, a rewrite; past the limit, a rewrite under it before any entry', async () => {
     expect(await readNext(100)).toBe('No further action is required.')
     expect(await readNext(AGENT_MEMORY_SOFT_CHARS + 1)).toMatch(/^It is over its size: rewrite it shorter/)
-    const past = await readNext(AGENT_MEMORY_MAX_CHARS + 1)
-    expect(past).toContain(`It is over its ${AGENT_MEMORY_MAX_CHARS}-character limit: rewrite it as the overview with agent_memory_write (mode replace), under ${AGENT_MEMORY_MAX_CHARS}; until then every entry is refused.`)
+    const past = await read(AGENT_MEMORY_MAX_CHARS + 1)
+    expect(past.next).toContain(`Rewrite it as the overview with agent_memory_write (mode replace), under ${AGENT_MEMORY_MAX_CHARS}; a replace shorter than now always lands.`)
+    // An older server's answer reads the same.
+    expect(await readNext(AGENT_MEMORY_SOFT_CHARS + 1, OLD_SIZES)).toMatch(/^It is over its size: rewrite it shorter/)
+  })
+
+  it('show the size as "N of 6k", and one line over the limit', async () => {
+    expect((await read(4_120)).outcome).toContain('4,120 of 6k characters')
+    const past = await read(19_464)
+    expect(past.outcome).toContain('19,464 of 6k characters, written')
+    expect(past.outcome).toContain(MEMORY_OVER_LIMIT_LINE)
+    expect((await read(4_120)).outcome).not.toContain(MEMORY_OVER_LIMIT_LINE)
+    const step = await write({ chars: 9_000, moved: 3 })
+    expect(step.outcome).toContain('replaced: 9,000 of 6k characters.')
+    expect(step.outcome).toContain(MEMORY_OVER_LIMIT_LINE)
+    expect(step.outcome).toContain(`3 kept lines it had no room for moved, word for word, to ${FROM_THE_USER_FILE} in its memory folder.`)
+    expect(step.next).toContain('each replace shorter than now lands')
+    expect((await write({ chars: 2_000 }, 'append')).outcome).toBe('MEMORY.md of "Garden lead" has a new entry: 2,000 of 6k characters.')
   })
 })

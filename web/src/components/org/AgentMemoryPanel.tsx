@@ -7,8 +7,8 @@
  *    ride the agent's session prompt, so it reads an edit with its next message
  *    (src/core/sessions/instruction-notice.ts); nothing is woken for it. Saved unchanged, emptied,
  *    or restored, the role follows the default again.
- *  - Its own MEMORY.md: the working memory the agent writes for itself (artifacts/nodes/<id>/MEMORY.md). Folded
- *    and read-only: the agent owns it.
+ *  - Its own MEMORY.md: the overview of its work the agent writes for itself (artifacts/nodes/<id>/MEMORY.md),
+ *    its size against the limit (a file past it says so in one line). Folded and read-only: the agent owns it.
  *  - Its duties (NodeDuties.tsx): one switch per registry entry, saved at once.
  *  - Main also reads Walnut's memory (MEMORY.md / USER.md), edited on the Memory page, which keeps
  *    the one editor with its write lock.
@@ -60,10 +60,14 @@ function Fold({ summary, testId, children }: { summary: ReactNode; testId: strin
 function OwnMemory({ load }: { load: Load<AgentMemory> }) {
   if (load.state === 'loading') return <LoadingState size="row" title="Reading its memory…" />;
   if (load.state === 'error') return <UnavailableState size="row" title="Could not read its memory" detail={load.message} />;
-  const { memory, chars, soft_limit: soft } = load.value;
+  const { memory, chars, limit } = load.value;
+  const over = chars > limit;
   return (
-    <Fold testId="am-own-memory" summary={<>Its own MEMORY.md <span className="am-count">· {kChars(chars)} of {kChars(soft)}</span></>}>
-      {memory?.refused && (
+    <Fold testId="am-own-memory" summary={<>Its own MEMORY.md <span className="am-count">· {kChars(chars)} of {kChars(limit)}</span></>}>
+      {over && (
+        <p className="am-hint am-error" data-testid="am-own-memory-over">Over the limit: new entries are refused until it is rewritten shorter.</p>
+      )}
+      {memory?.refused && !over && (
         <p className="am-hint am-error">Its last write was refused: {kChars(memory.refused.chars)} characters is over the limit.</p>
       )}
       {memory?.text.trim()

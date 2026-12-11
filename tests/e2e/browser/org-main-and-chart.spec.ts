@@ -16,7 +16,8 @@
  *     failed send says so; a Main waiting on the user's answer is not sent to
  *   - Main's ⋮ "Memory & instructions" (web/src/components/org/AgentMemoryPanel.tsx): its core
  *     instructions open on Walnut's default, save for its next message, and Restore brings the
- *     default back; its own MEMORY.md and Walnut's read folded
+ *     default back; its own MEMORY.md and Walnut's read folded, its size against the limit, and one
+ *     line when a file an older Walnut let grow is over it
  *   - the org chart's CEO form (web/src/components/org/OrgNodeEditor.tsx) opens on the same
  *     default, and saving the default's own words writes nothing
  * The fixture is shared, so this file makes its own projects and removes what it made, Main
@@ -32,6 +33,9 @@ import { expectNotInTasksTable, revealInTasksTable } from './tasks-table-helpers
 import { DEFAULT_ORG_INSTRUCTIONS } from '../../../src/core/org/core-instructions'
 import { expectChatShown } from './org-view-helpers'
 import { moreMenu, moreRow } from './engine-settings-popover-helpers'
+import { fixtureHome } from './engine-settings-helpers'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 
 // Both browser projects load this file in their own worker at about the same moment: the pid
 // keeps their projects apart (a shared one let one worker's lead answer the other's chat).
@@ -310,7 +314,9 @@ test('Main\'s ⋮ opens its memory and instructions: the words save for its next
     await expect(restore).toHaveCount(0)
   }
   const own = panel.getByTestId('am-own-memory')
-  await expect(own.locator('summary')).toHaveText(writes ? `Its own MEMORY.md · ${note.length} of 12k` : /^Its own MEMORY\.md · \S+ of 12k$/)
+  // Its size against the limit (6,000: what a compaction reads back whole).
+  await expect(own.locator('summary')).toHaveText(writes ? `Its own MEMORY.md · ${note.length} of 6k` : /^Its own MEMORY\.md · \S+ of 6k$/)
+  await expect(own.getByTestId('am-own-memory-over')).toHaveCount(0)
   await expect(own.locator('.am-fold-body')).toBeHidden()
   await own.locator('summary').click()
   if (writes) await expect(own.getByTestId('am-own-memory-text')).toHaveText(note)
@@ -380,6 +386,50 @@ test('Main\'s ⋮ opens its memory and instructions: the words save for its next
     await expect(panel).toHaveCount(0)
   }
 })
+
+// 2026-12-11: a MEMORY.md an older Walnut let grow past today's limit reads, and says it is over in one line.
+test('a MEMORY.md over the limit reads with its size against 6k and one line that it is over', async ({ page, request, browserName }) => {
+  test.skip(!writesMain(browserName), 'one Main serves both browser projects: only one writes its memory')
+  const main = (await orgTree(request)).main
+  expect(main, 'Main is made by the send test above').toBeTruthy()
+  const note = `Remember the garden plan. ${STAMP}`
+  expect((await request.put(`/api/v1/tasks/${main!.id}/agent-memory`, { data: { content: note, mode: 'replace' } })).ok()).toBe(true)
+  // No write through Walnut can pass the limit now, so the file is grown by hand, as an older Walnut left it.
+  const file = await memoryFileOf(await fixtureHome(request), main!.id)
+  const before = await fs.readFile(file, 'utf-8')
+  const long = Array.from({ length: 160 }, (_, i) => `- part ${i} of the lagoon plan, owned by the acme team`).join('\n')
+  await fs.writeFile(file, before.replace(note, `${note}\n${long}`))
+  const chars = (await (await request.get(`/api/v1/tasks/${main!.id}/agent-memory`)).json()).chars as number
+  expect(chars).toBeGreaterThan(6_000)
+  try {
+    await openOrgMain(page)
+    await expectChatShown(page)
+    await page.getByTestId('org-detail-chat-tools').locator('.task-kebab-btn').click()
+    await page.locator('.task-kebab-menu').getByTestId('kebab-memory-instructions').click()
+    const panel = page.getByTestId('agent-memory-panel')
+    const own = panel.getByTestId('am-own-memory')
+    await expect(own.locator('summary')).toHaveText(`Its own MEMORY.md · ${(chars / 1000).toFixed(1).replace(/\.0$/, '')}k of 6k`)
+    await own.locator('summary').click()
+    await expect(own.getByTestId('am-own-memory-over')).toHaveText('Over the limit: new entries are refused until it is rewritten shorter.')
+    // Still read whole: nothing is cut on disk or in the view.
+    await expect(own.getByTestId('am-own-memory-text')).toContainText('- part 159 of the lagoon plan')
+    await own.screenshot({ path: test.info().outputPath('memory-over-limit.png') })
+    await panel.getByRole('button', { name: 'Close', exact: true }).first().click()
+    await expect(panel).toHaveCount(0)
+  } finally {
+    // A rewrite shorter than the file lands even while it is over (agent-memory.ts fitAgentMemory).
+    expect((await request.put(`/api/v1/tasks/${main!.id}/agent-memory`, { data: { content: note, mode: 'replace' } })).ok()).toBe(true)
+  }
+})
+
+/** Where the server keeps a task's MEMORY.md (artifacts/node-memory.ts): found under the data home, either layout. */
+async function memoryFileOf(home: string, taskId: string): Promise<string> {
+  const found = (await fs.readdir(path.join(home, 'artifacts'), { recursive: true }))
+    .map((rel) => path.join(home, 'artifacts', String(rel)))
+    .filter((p) => p.endsWith(`${path.sep}${taskId}${path.sep}MEMORY.md`))
+  expect(found, `the MEMORY.md of ${taskId}`).toHaveLength(1)
+  return found[0]!
+}
 
 test('the org chart\'s CEO form opens on Walnut\'s default core instructions; Restore brings them back, and the user\'s own words save', async ({ page, request, browserName }) => {
   test.skip(!writesMain(browserName), 'one Main serves both browser projects: only one writes its instructions')

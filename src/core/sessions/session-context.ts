@@ -220,8 +220,9 @@ export const ORG_FOLLOW_LINE =
 
 export const LEAD_TRACKING_LINE =
   ORG_FOLLOW_LINE
-  + 'Keep your tracking in your task note (Walnut asks for it after each turn): per task, what you asked of it, what '
-  + 'came back, what you watch and why, so you know where each stands without rereading its chat.\n\n'
+  + 'Keep your own tracking in your MEMORY.md, as part of its overview (agent_memory_write; it is read back whole after every '
+  + 'compaction): per task, who owns it, what you asked of it, where it stands and what you watch, a line each, so you know '
+  + 'where each stands without rereading its chat.\n\n'
 
 /**
  * Main and every VP start each conversation where they left off (sessions/own-readback.ts; 2026-11-08,
@@ -432,7 +433,8 @@ export const MESSAGE_ABOUT_LINE =
   + 'you answered and the tasks you sent to. It goes in a chat reply only, never in the self-report or the Brief; an agent-ack turn needs none.\n\n'
 
 /** Where a node keeps what it must remember: the tail of BRIEF_LINE, and all that is left of it with the Brief off. */
-const OWN_MEMORY_RULE = `Your own MEMORY.md, which only you read, is ${AGENT_MEMORY_IS}: ${AGENT_MEMORY_ELSEWHERE}. `
+const OWN_MEMORY_RULE = 'A deadline days away, a reminder or a thing to raise later goes into your own MEMORY.md. '
+  + `It is ${AGENT_MEMORY_IS}, and only you read it: ${AGENT_MEMORY_ELSEWHERE}. `
   + `Walnut asks for it at every turn end and reads it back whole after a compaction (at most ${AGENT_MEMORY_MAX_CHARS.toLocaleString('en-US')} characters); `
   + 'agent_memory_write changes it any time. It is not Walnut\'s global MEMORY.md.\n\n'
 

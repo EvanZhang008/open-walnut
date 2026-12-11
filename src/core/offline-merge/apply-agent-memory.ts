@@ -62,38 +62,37 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
   }
   if (opKey && pre.applied_ops?.includes(opKey)) { ctx.result.skipped++; return; }
   const stamp = await writerStamp(record, taskId);
-  const { AgentMemoryTooLongError, agentMemoryWriterAfter, nextAgentMemory } = await import('../sessions/agent-memory.js');
-  const { keepGuarded, writerTag } = await import('../sessions/agent-memory-keep.js');
+  const { AgentMemoryTooLongError, agentMemoryWriterAfter, fitAgentMemory } = await import('../sessions/agent-memory.js');
+  const { writerTag } = await import('../sessions/agent-memory-keep.js');
   const at = new Date(ctx.at).toISOString();
-  const st: { outcome: 'applied' | 'skipped' | 'complete' | 'conflict' | 'too-long'; mac?: string; chars?: number } = { outcome: 'skipped' };
+  const st: { outcome: 'applied' | 'skipped' | 'complete' | 'conflict' | 'too-long'; mac?: string; refusal?: string } = { outcome: 'skipped' };
   const { appliedOps, changeNodeMemory, withAppliedOp } = await import('../artifacts/node-memory.js');
   // Under the file's lock, the op key written with the text: a redrain after a crash writes nothing twice.
   await changeNodeMemory(taskId, (cur) => {
     if (opKey && appliedOps(cur).includes(opKey)) { st.outcome = 'skipped'; return null; }
     const current = cur?.text ?? '';
     if (mode === 'replace' && (!baseHash || agentMemoryHash(current) !== baseHash)) { st.outcome = 'conflict'; st.mac = current; return null; }
-    let text: string;
+    let f: ReturnType<typeof fitAgentMemory>;
     let left = cur?.dropped;
     try {
-      // Another writer's entry says whose it is, as the route's does (agent-memory-v1.ts).
-      text = nextAgentMemory(current, content, mode, at, stamp ? writerTag(stamp) : undefined);
-      // A rewrite made while away keeps the lines another session or the user wrote, and his words (agent-memory-keep.ts).
-      if (mode === 'replace' && current) {
-        const k = keepGuarded(current, text);
-        if (k.text.length > AGENT_MEMORY_MAX_CHARS) throw new AgentMemoryTooLongError(k.text.length, k.text.length - text.length);
-        text = k.text;
-        if (!stamp) left = k.kept.length || k.dropped.length ? { at, items: k.dropped, kept: k.kept.length } : undefined;
-      }
+      // The route's one rule (agent-memory.ts fitAgentMemory): another writer's entry says whose it is, a rewrite made
+      // while away keeps the lines another session or the user wrote, and his words, and those past their room move out.
+      f = fitAgentMemory(current, content, mode, at, { tag: stamp ? writerTag(stamp) : undefined });
+      if (mode === 'replace' && current && !stamp) left = f.kept.length || f.dropped.length ? { at, items: f.dropped, kept: f.kept.length } : undefined;
     } catch (err) {
-      if (err instanceof AgentMemoryTooLongError) { st.outcome = 'too-long'; st.chars = err.chars; return null; }
+      if (err instanceof AgentMemoryTooLongError) { st.outcome = 'too-long'; st.refusal = err.message; return null; }
       throw err;
     }
     st.outcome = 'applied';
-    return { text, at, ...agentMemoryWriterAfter(cur, mode, stamp, at), ...(left ? { dropped: left } : {}), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}) };
+    return {
+      text: f.text, at, ...agentMemoryWriterAfter(cur, mode, stamp, at), ...(left ? { dropped: left } : {}),
+      ...(f.moved.length ? { move_out: f.moved } : {}), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}),
+    };
   }, { shouldWrite: async () => { const now = await exactTask(taskId); if (now?.phase === 'COMPLETE') { st.outcome = 'complete'; return false } return true } });
   if (st.outcome === 'complete') throw new RefusedWrite(`"${pre.title}" is complete: its MEMORY.md is kept as it was.`);
-  // A host on an older release allowed a longer file: its entry is refused whole here, never cut, and kept in the log.
-  if (st.outcome === 'too-long') throw new RefusedWrite(`This MEMORY.md would be ${st.chars} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit: nothing of this write was applied. Rewrite the file as the overview, under the limit, with agent_memory_write mode replace, then add the entry again if it still belongs there.`);
+  // A host on an older release allowed a longer file: its entry is refused whole here, never cut, and kept in the log,
+  // with the words the route says (agent-memory.ts agentMemoryTooLongMessage).
+  if (st.outcome === 'too-long') throw new RefusedWrite(`${st.refusal ?? `This MEMORY.md is over its ${AGENT_MEMORY_MAX_CHARS}-character limit.`} Nothing of this write made while away was applied; add the entry again once the file is under, if it still belongs there.`);
   if (st.outcome === 'conflict') {
     ctx.conflicts.addDurable([{
       ...entryBase(record), kind: 'task-field', taskId, field: 'agent_memory', base: baseHash ?? 'unknown', mac: st.mac, replica: content,

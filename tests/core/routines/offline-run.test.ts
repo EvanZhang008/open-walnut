@@ -413,20 +413,30 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     expect(ctx).toContain('\u4f60\u597d memory')
   })
 
-  it('an owner copy past its limit is not quoted at all (never a cut copy of its rules): the run is told where to read it whole', async () => {
+  it('owner rules past their limit are not quoted at all (never a cut copy of its rules); a MEMORY.md past its limit goes as its head, saying so', async () => {
+    // A memory an older Walnut let grow: whole lines, so the head ends at a line end inside the limit.
+    const lines = Array.from({ length: 400 }, (_, i) => `- line ${i} ${'m'.repeat(20)}`)
+    const memText = `MEM-HEAD\n${lines.join('\n')}\nMEM-TAIL`
     const owner: OfflineOwner = {
       ...VP,
       org_instructions: { text: `RULE-HEAD ${'r'.repeat(OFFLINE_OWNER_INSTRUCTIONS_MAX)} RULE-TAIL`, at: '2026-11-10T00:00:00.000Z' },
-      memory: { text: `MEM-HEAD ${'m'.repeat(OFFLINE_OWNER_MEMORY_MAX)}`, at: '2026-11-12T00:00:00.000Z' },
+      memory: { text: memText, at: '2026-11-12T00:00:00.000Z' },
     }
+    expect(memText.length).toBeGreaterThan(OFFLINE_OWNER_MEMORY_MAX)
     const spec = await offlineRoutineStartOf(sessionJob(VP_REFLECTION), HOST, deps({ tasks: [owner] }))
     const ctx = spec!.context!
     expect(ctx).not.toContain('RULE-HEAD')
-    expect(ctx).not.toContain('MEM-HEAD')
     expect(ctx).not.toContain('<owner_instructions')
-    expect(ctx).not.toContain('<owner_memory')
     expect(ctx).toMatch(/owner_instructions is \d+ characters, too long to copy here: read them whole with task_get vp-platform before you act/)
-    expect(ctx).toMatch(/owner_memory is \d+ characters, too long to copy here: read it whole with agent_memory_read task=vp-platform before you act/)
+    const quotedMemory = /<owner_memory[^>]*>\n([\s\S]*?)\n<\/owner_memory>/.exec(ctx)?.[1] ?? ''
+    expect(quotedMemory.startsWith('MEM-HEAD\n- line 0 ')).toBe(true)
+    expect(quotedMemory).not.toContain('MEM-TAIL')
+    const head = quotedMemory.split('\n\u2026 (')[0]!
+    expect(head.length).toBeLessThanOrEqual(OFFLINE_OWNER_MEMORY_MAX)
+    // Cut at a line end: its last line is a whole one of the file.
+    expect(memText.startsWith(`${head}\n`)).toBe(true)
+    expect(quotedMemory).toContain('more characters: read it whole with agent_memory_read task=vp-platform)')
+    expect(quotedMemory).toContain(`It is ${memText.length} characters, over its ${OFFLINE_OWNER_MEMORY_MAX}-character limit`)
     expect(ctx.length).toBeLessThanOrEqual(START_CONTEXT_MAX)
     // At the limit exactly: still quoted whole.
     const atLimit = { ...VP, org_instructions: { text: 'i'.repeat(OFFLINE_OWNER_INSTRUCTIONS_MAX), at: 'a' } }
