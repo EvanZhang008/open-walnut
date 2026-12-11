@@ -1675,6 +1675,12 @@ export class RemoteSessionManager implements SessionManager {
         const cwdPath = `${cwd.replace(/\/$/, '')}/${relName}`
 
         if (this._imageCache.has(cwdPath)) continue
+        // The name is a guess (session-history.ts RELATIVE_WAIT_MS). The stream cannot wait for
+        // the host, so it keeps what it already knows: a name the host just said it has no file
+        // for stays as the agent wrote it, and nothing is asked again. Only on first sight: a
+        // name this stream already wrote as its slot keeps it, so the stream's own text (its
+        // deltas, then the whole reply) never says one file two ways.
+        if (!this._imageCache.has(`rel:${relName}`) && fetchRecentlyMissing(this.hostKey, cwdPath)) continue
 
         let localPath = this._imageCache.get(`rel:${relName}`)
         if (!localPath) {

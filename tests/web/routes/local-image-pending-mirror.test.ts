@@ -26,7 +26,7 @@
  *  - a slot already on disk → served straight from disk, no daemon read;
  *  - the phone's /api/v1/media reads the same slots → it waits the same way.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -54,10 +54,10 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
 import { WALNUT_HOME, REMOTE_IMAGES_DIR, IMAGES_DIR } from '../../../src/constants.js'
 import { localImageRouter } from '../../../src/web/routes/local-image.js'
 import { mediaV1Router } from '../../../src/web/routes/media-v1.js'
-import { rewriteHistoryRemoteImages } from '../../../src/core/session-history.js'
+import { rewriteHistoryRemoteImages, _resetRelativeImageWaitsForTesting } from '../../../src/core/session-history.js'
 import type { SessionHistoryMessage } from '../../../src/core/session-history.js'
 import { RemoteSessionManager } from '../../../src/providers/remote-session-manager.js'
-import { clearFailedFetches, sessionMirrorPath, isThisMachinesPath, ownPictureNamed, ownPictureOfSlot, DOWNLOAD_TIMEOUT_MS } from '../../../src/core/remote-image-mirror.js'
+import { clearFailedFetches, fetchRecentlyMissing, sessionMirrorPath, isThisMachinesPath, ownPictureNamed, ownPictureOfSlot, mirrorLaneState, DOWNLOAD_TIMEOUT_MS } from '../../../src/core/remote-image-mirror.js'
 import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { watchTimers } from '../../helpers/wall-clock-cures.js'
 import type { SshTarget } from '../../../src/providers/session-io.js'
@@ -88,6 +88,9 @@ beforeEach(async () => {
   await fsp.rm(REMOTE_IMAGES_DIR, { recursive: true, force: true })
   sendMock.mockReset()
   clearFailedFetches()
+  // A read waits for its relative names' downloads; the fake host answers at once, and a loaded
+  // machine must not turn that into "the host was slow". The tests of a slow host set their own.
+  _resetRelativeImageWaitsForTesting(15_000)
 })
 
 /**
@@ -110,6 +113,19 @@ function slowDaemon(delayMs: number, opts: { uploadedExists?: boolean } = {}) {
         ? { ok: true, exists: true, mtimeMs: 1790705024295, size: PNG.length }
         : { ok: true, exists: false }
     }
+    return { ok: false, error: 'unknown command' }
+  }
+}
+
+/** A host that has exactly `files` (path → bytes): a read of one answers its bytes, of anything else ENOENT, each after `delayMs`. */
+function hostWith(files: Record<string, Buffer>, delayMs = 0) {
+  return async (cmd: string, params: { path: string }) => {
+    const bytes = files[params.path]
+    if (cmd === 'fs.read' && delayMs > 0) await new Promise((r) => setTimeout(r, delayMs))
+    if (cmd === 'fs.read' && bytes) return { ok: true, data: bytes.toString('base64') }
+    if (cmd === 'fs.stat' && bytes) return { ok: true, exists: true, mtimeMs: 1790705024295, size: bytes.length }
+    if (cmd === 'fs.stat') return { ok: true, exists: false }
+    if (cmd === 'fs.read') return { ok: false, error: `ENOENT: no such file or directory, open '${params.path}'` }
     return { ok: false, error: 'unknown command' }
   }
 }
@@ -395,12 +411,13 @@ describe('a picture of this machine named by a remote session\'s row', () => {
       expect(sendMock).not.toHaveBeenCalled()
     })
 
-    it('a name of that shape that is no file here is the host\'s: guessed under its cwd, as before', async () => {
+    it('a name of that shape that is no file here is the host\'s to answer; any other name is never looked for in the store', async () => {
       const other = '1796951018836-0123456789ab.jpg'
-      const [msg] = await rewriteHistoryRemoteImages(toolRow(`saved ${other}`), 'remotehost', SID, CWD)
-      expect(msg.tools![0].result).toBe(`saved ${sessionMirrorPath(SID, `${CWD}/${other}`)}`)
-      await vi.waitFor(() => expect(readsOf(`${CWD}/${other}`)).toBe(1))
-      // Any other name is never looked for in the store: a file there called chart.png is not what `chart.png` means.
+      const row = toolRow(`saved ${other}`)
+      // The host has no such file either: the words stay as written.
+      expect(await rewriteHistoryRemoteImages(row, 'remotehost', SID, CWD)).toBe(row)
+      expect(readsOf(`${CWD}/${other}`)).toBe(1)
+      // A file of the store called chart.png is not what `chart.png` means: it is guessed under the host's cwd.
       await fsp.writeFile(path.join(IMAGES_DIR, 'chart.png'), PNG)
       expect(makeManager().processInbound('see chart.png', SID, CWD)).toBe(`see ${sessionMirrorPath(SID, `${CWD}/chart.png`)}`)
       // Its download is over before the next test counts what the host heard.
@@ -443,5 +460,148 @@ describe('a picture of this machine named by a remote session\'s row', () => {
     expect(isThisMachinesPath(path.join(IMAGES_DIR, 'a-folder.png'))).toBe(false)
     expect(isThisMachinesPath(UPLOADED)).toBe(false)
     expect(isThisMachinesPath(`${IMAGES_DIR}-other/${NAME}`)).toBe(false)
+  })
+})
+
+/**
+ * A relative name is a guess. 2026-12-11: `chart.png` in a listing of some other folder was joined
+ * onto the host's cwd and put in the row as a mirror slot before anyone knew the host had it: the
+ * tool's output read a slot path the agent never wrote, over a picture that could not load. The
+ * history read now gives the host a moment to answer first (session-history.ts RELATIVE_WAIT_MS).
+ */
+describe('a relative image name: the host answers before the row is written', () => {
+  const CWD = '/home/dev/work'
+  const HERE = `${CWD}/chart.png`
+  const slot = sessionMirrorPath(SID, HERE)
+  const reply = (text: string): SessionHistoryMessage[] => [{ role: 'assistant', text, timestamp: 'x' } as SessionHistoryMessage]
+  const listing = (...names: string[]): SessionHistoryMessage[] => [{
+    role: 'assistant', text: '', timestamp: 'x',
+    tools: [{ name: 'Bash', input: { command: 'ls -la shots' }, result: names.map((n) => `-rw-r--r-- 1 dev staff 9 Dec 9 ${n}`).join('\n') }],
+  } as unknown as SessionHistoryMessage]
+  /** Reads a fake host holds back; answering them says "no such file". */
+  const held: Array<() => void> = []
+  const holdingHost = () => (_cmd: string, params: { path: string }) => new Promise((resolve) => {
+    held.push(() => resolve({ ok: false, error: `ENOENT: no such file or directory, open '${params.path}'` }))
+  })
+  /** Every held read is answered and no read of this host runs or waits any more. */
+  const letGo = () => vi.waitFor(() => {
+    for (const answer of held.splice(0)) answer()
+    expect(mirrorLaneState('remotehost')).toEqual({ running: 0, queued: 0 })
+  }, { timeout: 10_000 })
+
+  afterEach(letGo)
+
+  // Each call here starts ONE download. Two at once would not reach the fake host in this file:
+  // the runner hands concurrent dynamic imports of a mocked module different modules (the note
+  // on loadPool in src/core/hosts/remote-read-bound.ts), so the second read meets the real link.
+  it('a name the host has no file for keeps the words the agent wrote, in a reply and in a tool\'s output', async () => {
+    sendMock.mockImplementation(hostWith({}))
+    const rows = [...reply('see `chart.png` here'), ...listing('chart.png')]
+    // Not one row changed: the same array comes back.
+    expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).toBe(rows)
+    // The host was asked (that is how it is known), each guess once.
+    expect(readsOf(HERE)).toBe(1)
+    expect(readsOf('/tmp/chart.png')).toBe(1)
+    // A relative path is one name: all of it stays.
+    const nested = reply('and docs/shot-2.jpg')
+    expect(await rewriteHistoryRemoteImages(nested, 'remotehost', SID, CWD)).toBe(nested)
+    expect(readsOf(`${CWD}/docs/shot-2.jpg`)).toBe(1)
+    // The same reads again ask nothing: the rows are settled.
+    sendMock.mockClear()
+    expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).toBe(rows)
+    expect(await rewriteHistoryRemoteImages(nested, 'remotehost', SID, CWD)).toBe(nested)
+    // Nor do other rows that name the same file: the host's answer is still fresh.
+    const later = reply('again chart.png')
+    expect(await rewriteHistoryRemoteImages(later, 'remotehost', SID, CWD)).toBe(later)
+    expect(sendMock).not.toHaveBeenCalled()
+  })
+
+  it('a file the host has is its slot on the FIRST read, and the picture is served', async () => {
+    sendMock.mockImplementation(hostWith({ [HERE]: PNG }, 100))
+    // The listing's other name is one the host already said it does not have.
+    const other = reply('first shot-2.jpg')
+    expect(await rewriteHistoryRemoteImages(other, 'remotehost', SID, CWD)).toBe(other)
+    const [msg, tool] = await rewriteHistoryRemoteImages([...reply('see `chart.png` now'), ...listing('chart.png', 'shot-2.jpg')], 'remotehost', SID, CWD)
+    expect(msg.text).toBe(`see \`${slot}\` now`)
+    // In the listing only the name that is a file there changed.
+    expect(tool.tools![0].result).toBe(`-rw-r--r-- 1 dev staff 9 Dec 9 ${slot}\n-rw-r--r-- 1 dev staff 9 Dec 9 shot-2.jpg`)
+    const res = await getImage(slot)
+    expect(res.status).toBe(200)
+    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
+    expect(readsOf(HERE)).toBe(1)
+  })
+
+  it('a host slower than the wait: the slot goes in at once, as for an absolute path, and the picture is served when it lands', async () => {
+    _resetRelativeImageWaitsForTesting(30)
+    sendMock.mockImplementation(hostWith({ [HERE]: PNG }, 400))
+    const rows = reply('see chart.png')
+    const [msg] = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)
+    expect(msg.text).toBe(`see ${slot}`)
+    // The <img> waits for the bytes on their way.
+    const res = await getImage(slot)
+    expect(res.status).toBe(200)
+    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
+    // The row keeps its slot from then on, and the host is not asked again.
+    expect((await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD))[0].text).toBe(`see ${slot}`)
+    expect(readsOf(HERE)).toBe(1)
+  })
+
+  it('a slow "no such file": the row reads its slot first, and the agent\'s words again once the host answered; the host is asked once', async () => {
+    _resetRelativeImageWaitsForTesting(30)
+    sendMock.mockImplementation(hostWith({}, 300))
+    const rows = reply('see chart.png')
+    const [first] = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)
+    expect(first.text).toBe(`see ${slot}`)
+    // The same rows, read until the answer is in: no row is changed any more.
+    await vi.waitFor(async () => expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).toBe(rows), { timeout: 12_000, interval: 200 })
+    expect(readsOf(HERE)).toBe(1)
+    expect(readsOf('/tmp/chart.png')).toBe(1)
+  })
+
+  it('a host that answers nothing costs one wait: the next read of other rows arms none', async () => {
+    const WAIT = 77
+    _resetRelativeImageWaitsForTesting(WAIT)
+    sendMock.mockImplementation(holdingHost())
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const waits = () => timers.mock.calls.filter((c) => c[1] === WAIT).length
+    try {
+      const [first] = await rewriteHistoryRemoteImages(reply('see chart.png'), 'remotehost', SID, CWD)
+      expect(first.text).toBe(`see ${slot}`)
+      expect(waits()).toBe(1)
+      await letGo()
+      const [second] = await rewriteHistoryRemoteImages(reply('and other.png'), 'remotehost', SID, CWD)
+      expect(second.text).toBe(`and ${sessionMirrorPath(SID, `${CWD}/other.png`)}`)
+      expect(waits()).toBe(1)
+    } finally {
+      timers.mockRestore()
+    }
+  })
+
+  it('a caller on its own deadline (the first paint\'s preview) does not wait: the slot goes in, and the words come back once the host answered', async () => {
+    sendMock.mockImplementation(hostWith({}, 300))
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const rows = reply('see chart.png')
+    try {
+      const [first] = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD, { noWait: true })
+      expect(first.text).toBe(`see ${slot}`)
+      // The 15 s this file gives a read's wait was never armed.
+      expect(timers.mock.calls.filter((c) => c[1] === 15_000)).toHaveLength(0)
+    } finally {
+      timers.mockRestore()
+    }
+    await vi.waitFor(async () => expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).toBe(rows), { timeout: 12_000, interval: 200 })
+    expect(readsOf(HERE)).toBe(1)
+  })
+
+  it('the live stream cannot wait: it puts the slot in at once, and keeps a name the host just said it has no file for', async () => {
+    sendMock.mockImplementation(hostWith({ [HERE]: PNG }))
+    expect(makeManager().processInbound('see chart.png', SID, CWD)).toBe(`see ${slot}`)
+    await vi.waitFor(() => expect(fs.existsSync(slot)).toBe(true))
+    // A name the host has no file for: unknown the first time it is said, known after.
+    const gone = `${CWD}/missing.png`
+    expect(makeManager().processInbound('and missing.png', SID, CWD)).toBe(`and ${sessionMirrorPath(SID, gone)}`)
+    await vi.waitFor(() => expect(fetchRecentlyMissing('remotehost', gone)).toBe(true))
+    expect(makeManager().processInbound('and missing.png', SID, CWD)).toBe('and missing.png')
+    expect(readsOf(gone)).toBe(1)
   })
 })

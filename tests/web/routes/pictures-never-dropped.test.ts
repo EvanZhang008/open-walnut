@@ -312,6 +312,21 @@ describe('guard: the drop sites stay closed', () => {
       expect(src, file).toMatch(/if \(isThisMachinesPath\(remotePath\)\) continue[\s\S]+?resolveSessionMirrorPath\(sessionId, remotePath\)/);
       expect(src, file).toMatch(/const own = ownPictureNamed\(relName\)\s+if \(own\) \{\s+rewritten = rewritten\.replace\(nameRe, \(\) => own\)\s+continue\s+\}[\s\S]+?resolveSessionMirrorPath\(sessionId, cwdPath/);
     }
+    // A relative name is a guess. The history replay gives the host a moment to answer before
+    // it writes the row, and a name the host has no file for keeps the agent's words; the live
+    // stream, which cannot wait, keeps a name the host just said it does not have. Putting the
+    // slot in unasked made a wrong guess read as a slot path the agent never wrote.
+    const history = code('src/core/session-history.ts');
+    expect(history).toMatch(/await waitForGuesses\(host, started, /);
+    expect(history).toMatch(/return \{ slot: !name\.candidates\.every\(\(c\) => fetchRecentlyMissing\(host, c\)\), soon: false \}/);
+    expect(history).toMatch(/if \(reads\.slot\) text = text\.replace\(name\.nameRe, \(\) => name\.slot\)/);
+    expect(history.match(/\.replace\(nameRe,/g) ?? []).toHaveLength(1); // the store's own picture, by its name
+    expect(history).not.toMatch(/split\(relName\)/);
+    // The first paint's preview has a deadline of its own and gives the host no moment.
+    expect(code('src/web/routes/sessions.ts')).toMatch(/rewriteHistoryRemoteImages\(rows, record\.host!, sessionId, record\.cwd, \{ noWait: true \}\)/);
+    const stream = code('src/providers/remote-session-manager.ts');
+    expect(stream).toMatch(/fetchRecentlyMissing\(this\.hostKey, cwdPath\)\) continue[\s\S]+?resolveSessionMirrorPath\(sessionId, cwdPath\)/);
+    expect(stream.match(/\.replace\(nameRe,/g) ?? []).toHaveLength(2); // the store's own picture, and the guess
     // A slot's path is built in three files and nowhere else: the mirror's own module, and the two
     // routes' host caches, keyed by a path a REQUEST names (never one read out of a row's words).
     const byHand = sourceFiles('src').filter((f) => /path\.join\(REMOTE_IMAGES_DIR\b/.test(code(f)));

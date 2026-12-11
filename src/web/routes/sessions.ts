@@ -1669,7 +1669,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             // to the existing filtered full read instead of exposing an abandoned branch.
             if (await hasInPlaceRewinds(sessionId)) return null
             const rows = await readSessionHistoryTailWindow(sessionId, record.cwd, record.host, HISTORY_OPEN_PREVIEW_BYTES)
-            return rows ? rewriteHistoryRemoteImages(rows, record.host!, sessionId, record.cwd) : null
+            // The preview has its own deadline: a relative name is not waited for here (the read after it is).
+            return rows ? rewriteHistoryRemoteImages(rows, record.host!, sessionId, record.cwd, { noWait: true }) : null
           }, firstPaintWait(HISTORY_OPEN_PREVIEW_MS))
           first = await firstPaintRace(readyP, previewP, (rows) => !!rows && isReadableView(rows))
         } finally {

@@ -31,7 +31,7 @@ import type { PersistedHistoryInc } from './history-disk-cache.js';
 import type { SessionBackgroundTasksPayload, WorkflowPhaseInfo, WorkflowAgentInfo } from './event-types.js';
 import path from 'node:path';
 import { findImagePaths, findRelativeImageNames } from '../providers/session-io.js';
-import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload, isThisMachinesPath, ownPictureNamed } from './remote-image-mirror.js';
+import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload, isThisMachinesPath, ownPictureNamed, fetchRecentlyMissing, hasPendingMirror } from './remote-image-mirror.js';
 import { noteMessageBlockTypes, noteTranscriptLineType } from './transcript-line-types.js';
 import { BudgetLru } from './budget-lru.js';
 import { setParsedWindowsShedding } from './history-window-parsed.js';
@@ -2969,6 +2969,8 @@ export async function rewriteHistoryRemoteImages(
   host: string,
   sessionId: string,
   cwd?: string,
+  /** `noWait`: a caller on a deadline of its own (the first paint's preview) gives the host no moment for relative names. */
+  opts: { noWait?: boolean } = {},
 ): Promise<SessionHistoryMessage[]> {
   // Copy on write: a row whose paths change is answered as a copy, and the array as a new one with
   // the same marks; the rows handed in are never edited. They are the parse cache's rows, or the
@@ -2977,8 +2979,16 @@ export async function rewriteHistoryRemoteImages(
   // Each row's rewrite is memoized by the row (rewrittenImages): every request (cache hits and
   // 400-row deltas included) used to run the image regexes and an existsSync per path over the
   // WHOLE history again.
-  const pending = messages.filter((msg) => rewrittenImages.get(msg)?.signature !== imageRewriteSignature(msg))
-  if (pending.length === 0) return rewrittenRows(messages)
+  const now = Date.now()
+  /** Rows to plan anew, and rows whose plan waits for a download that was still on its way. */
+  const fresh: SessionHistoryMessage[] = []
+  const due: Array<{ msg: SessionHistoryMessage; plan: RowPlan }> = []
+  for (const msg of messages) {
+    const memo = rewrittenImages.get(msg)
+    if (memo?.signature !== imageRewriteSignature(msg)) fresh.push(msg)
+    else if (memo?.retry && now >= memo.retry.at) due.push({ msg, plan: memo.retry.plan })
+  }
+  if (fresh.length === 0 && due.length === 0) return rewrittenRows(messages)
 
   const cache = new Map<string, string>()
   const fs = await import('node:fs')
@@ -2994,7 +3004,7 @@ export async function rewriteHistoryRemoteImages(
     if (arr) { if (!arr.includes(p)) arr.push(p) }
     else filePathHints.set(bn, [p])
   }
-  for (const msg of messages) {
+  if (fresh.length > 0) for (const msg of messages) {
     if (!msg.tools) continue
     const signature = imageRewriteSignature(msg)
     const memo = imageHints.get(msg)
@@ -3003,11 +3013,16 @@ export async function rewriteHistoryRemoteImages(
     for (const p of hints) addHint(p)
   }
 
+  /** The downloads of relative names THIS call started (one it joined was waited for by its starter). */
+  const started: Array<Promise<unknown>> = []
+  let answered = 0
+
   /**
-   * Rewrite image paths in a text string: detect remote paths, map to local,
-   * and fire-and-forget daemon downloads for images not yet on disk.
+   * Plan one text: absolute remote paths become their slots at once (their downloads go
+   * fire-and-forget; the <img> waits for the bytes), and each relative name gets its slot and a
+   * download. What the name reads as is decided after the host had its moment (nameReads).
    */
-  const rewriteText = (text: string): string => {
+  const planText = (text: string): TextPlan => {
     let rewritten = text
 
     // Pass 1: absolute remote paths
@@ -3040,7 +3055,8 @@ export async function rewriteHistoryRemoteImages(
       rewritten = rewritten.split(remotePath).join(localPath)
     }
 
-    // Pass 2: relative image filenames resolved against remote CWD
+    // Pass 2: relative image filenames, guessed under the remote cwd.
+    const names: NamePlan[] = []
     if (cwd) {
       const relNames = findRelativeImageNames(rewritten)
       for (const relName of relNames) {
@@ -3076,31 +3092,71 @@ export async function rewriteHistoryRemoteImages(
           localPath = resolveSessionMirrorPath(sessionId, cwdPath, candidates)
           cache.set(`rel:${relName}`, localPath)
 
-          if (!fs.existsSync(localPath)) {
+          if (fs.existsSync(localPath)) {
+            // Same backfill as the absolute-path branch: best origin guess is
+            // the first candidate (tool-input hints beat cwd/tmp fallbacks).
+            if (candidates[0]) backfillMirrorSidecar(localPath, host, candidates[0])
+          } else if (!candidates.every((c) => fetchRecentlyMissing(host, c))) {
+            // (A name the host said it has under none of its guesses is not asked for again
+            // while that answer is fresh: the mirror's miss record.)
             const lp = localPath
-            startMirrorDownload(host, lp, async () => {
+            const joins = hasPendingMirror(lp)
+            const download = startMirrorDownload(host, lp, async () => {
               for (const candidate of candidates) {
                 if (await downloadImageViaDaemon(host, candidate, lp)) return true
               }
               return false
-            }).catch(() => {})
-          } else {
-            // Same backfill as the absolute-path branch: best origin guess is
-            // the first candidate (tool-input hints beat cwd/tmp fallbacks).
-            if (candidates[0]) backfillMirrorSidecar(localPath, host, candidates[0])
+            }).then(() => { answered++ }, () => { answered++ })
+            if (!joins) started.push(download)
           }
         }
-        rewritten = rewritten.replace(nameRe, () => localPath!)
+        names.push({ nameRe, slot: localPath, candidates })
       }
     }
 
-    return rewritten
+    return { text: rewritten, names }
   }
 
-  for (const msg of pending) {
+  /**
+   * What a relative name reads as, now: its slot when the file is on this disk, or may still be
+   * (a download on its way, a host that could not be asked: the <img> waits for the bytes, as for
+   * an absolute path); the words the agent wrote when the host answered that it has no such file
+   * under any guess. `soon`: a download is still on its way, so the answer may change.
+   */
+  const nameReads = (name: NamePlan): { slot: boolean; soon: boolean } => {
+    if (fs.existsSync(name.slot)) return { slot: true, soon: false }
+    if (hasPendingMirror(name.slot)) return { slot: true, soon: true }
+    return { slot: !name.candidates.every((c) => fetchRecentlyMissing(host, c)), soon: false }
+  }
+  const applyNames = (plan: TextPlan): { text: string; soon: boolean } => {
+    let text = plan.text
+    let soon = false
+    for (const name of plan.names) {
+      const reads = nameReads(name)
+      if (reads.slot) text = text.replace(name.nameRe, () => name.slot)
+      soon ||= reads.soon
+    }
+    return { text, soon }
+  }
+
+  // Plan every fresh row first (this starts each guess's download), give the host its moment
+  // once for all of them, then write the rows.
+  const plans = fresh.map((msg) => ({
+    msg,
+    plan: {
+      text: msg.text ? planText(msg.text) : null,
+      tools: msg.tools?.map((tool) => (tool.result ? planText(tool.result) : null)) ?? null,
+    } satisfies RowPlan,
+  }))
+  if (!opts.noWait) await waitForGuesses(host, started, () => answered)
+
+  for (const { msg, plan } of [...plans, ...due]) {
+    let soon = false
     let row: SessionHistoryMessage = msg
-    if (msg.text) {
-      const next = rewriteText(msg.text)
+    if (msg.text && plan.text) {
+      const applied = applyNames(plan.text)
+      soon ||= applied.soon
+      const next = applied.text
       if (next !== msg.text) {
         // The raw view's tail is what follows the text as parsed: only a row whose text really
         // changes keeps the whole written reply instead (the rest stay a few bytes).
@@ -3109,11 +3165,15 @@ export async function rewriteHistoryRemoteImages(
         if (rawTail !== undefined) row.rawText = msg.text + rawTail
       }
     }
-    if (msg.tools?.some((tool) => tool.result)) {
+    if (msg.tools && plan.tools?.some((p) => p)) {
       let changed = false
-      const tools = msg.tools.map((tool) => {
-        if (!tool.result) return tool
-        const result = rewriteText(tool.result)
+      const toolPlans = plan.tools
+      const tools = msg.tools.map((tool, i) => {
+        const toolPlan = toolPlans[i]
+        if (!tool.result || !toolPlan) return tool
+        const applied = applyNames(toolPlan)
+        soon ||= applied.soon
+        const result = applied.text
         if (result === tool.result) return tool
         changed = true
         return { ...tool, result }
@@ -3121,7 +3181,9 @@ export async function rewriteHistoryRemoteImages(
       if (changed) row = { ...row, tools }
     }
     if (row !== msg && aboutChildRows.has(msg)) aboutChildRows.add(row)
-    rewrittenImages.set(msg, { signature: imageRewriteSignature(msg), row })
+    // A row with a download still on its way keeps its plan and is written again shortly: the
+    // host's answer may turn its slot back into the agent's words. Nothing is planned or asked twice.
+    rewrittenImages.set(msg, { signature: imageRewriteSignature(msg), row, ...(soon ? { retry: { at: Date.now() + RELATIVE_RETRY_MS, plan } } : {}) })
   }
 
   return rewrittenRows(messages)
@@ -3142,8 +3204,61 @@ function rewrittenRows(messages: SessionHistoryMessage[]): SessionHistoryMessage
   return out
 }
 
-/** Each row's image rewrite, by the row as handed in: its content size then, and the row to answer (a copy, or itself). */
-const rewrittenImages = new WeakMap<SessionHistoryMessage, { signature: string; row: SessionHistoryMessage }>()
+/**
+ * Each row's image rewrite, by the row as handed in: its content size then, and the row to answer
+ * (a copy, or itself). `retry`: a relative name of the row had a download still on its way; from
+ * `at` on the row is written again from its kept plan.
+ */
+const rewrittenImages = new WeakMap<SessionHistoryMessage, { signature: string; row: SessionHistoryMessage; retry?: { at: number; plan: RowPlan } }>()
+
+/** One relative name of a text: where it stands, the slot its file goes to, the paths guessed for it. */
+interface NamePlan { nameRe: RegExp; slot: string; candidates: string[] }
+/** A text after its absolute paths were rewritten, with the relative names still as written. */
+interface TextPlan { text: string; names: NamePlan[] }
+/** A row's texts, planned: its own, and each tool's output (null: none, or nothing to plan). */
+interface RowPlan { text: TextPlan | null; tools: Array<TextPlan | null> | null }
+
+/**
+ * A relative name is a GUESS: `chart.png` in a reply or in a tool's output may be a file under
+ * the host's cwd, or a line of a listing of some other folder or machine. The rewrite used to put
+ * the slot in the text at once and ask the host afterwards: a wrong guess left the row reading a
+ * slot path the agent never wrote, over a picture that could not load (2026-12-11).
+ *
+ * Now the read gives the host a moment to answer first: the downloads it started are waited for,
+ * at most `relativeWaitMs` in all (a host on a warm link answers a small read, or "no such file",
+ * in well under that). A file that came reads as its slot; a name the host has no file for keeps
+ * the words the agent wrote. A host that did not answer in time is not waited for: the slot goes
+ * in as before and the <img> waits for the bytes, and the row is written once more when the
+ * answer is in (RELATIVE_RETRY_MS). So a row's words change at most once after it was first read,
+ * and only for a name whose host was slow; the row is never planned or asked for twice.
+ *
+ * A wait that ran out with NO answer at all (the host is away, its link is cold) is not repeated
+ * for that host for HOST_SILENT_MS: a history read pays the moment at most once in that time.
+ */
+export const RELATIVE_WAIT_MS = 1_000
+export const RELATIVE_RETRY_MS = 3_000
+const HOST_SILENT_MS = 30_000
+let relativeWaitMs = RELATIVE_WAIT_MS
+const hostSilentAt = new Map<string, number>()
+
+async function waitForGuesses(host: string, started: Array<Promise<unknown>>, answered: () => number): Promise<void> {
+  if (started.length === 0) return
+  if (Date.now() - (hostSilentAt.get(host) ?? -Infinity) < HOST_SILENT_MS) return
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const all = await Promise.race([
+    Promise.all(started).then(() => true),
+    new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), relativeWaitMs); timer.unref?.() }),
+  ])
+  clearTimeout(timer)
+  if (all || answered() > 0) hostSilentAt.delete(host)
+  else hostSilentAt.set(host, Date.now())
+}
+
+/** Test seam: forget which hosts did not answer, and set how long a read waits for its guesses (default again with no value). */
+export function _resetRelativeImageWaitsForTesting(waitMs: number = RELATIVE_WAIT_MS): void {
+  hostSilentAt.clear()
+  relativeWaitMs = waitMs
+}
 /** Absolute image paths found in a message's tool inputs and results, under the same signature. */
 const imageHints = new WeakMap<SessionHistoryMessage, { signature: string; paths: string[] }>()
 
