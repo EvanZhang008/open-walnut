@@ -266,7 +266,7 @@ case $url in
   *) exit 1 ;;
 esac
 `, { mode: 0o755 })
-    return { ...g, bare, seen, env: { PATH: `${bin}:${process.env.PATH}`, WALNUT_PUSH_GATE_POLL: '0', WALNUT_PUSH_GATE_TIMEOUT: '0', WALNUT_GATE_SWEEP: '0' } }
+    return { ...g, bare, seen, env: { PATH: `${bin}:${process.env.PATH}`, WALNUT_PUSH_GATE_POLL: '0', WALNUT_PUSH_GATE_TIMEOUT: '0', WALNUT_GATE_SWEEP: '0', WALNUT_PUSH_GATE_DISPATCH_AGAIN_SECS: '0' } }
   }
   const st = (context: string, state: string, description = '', target_url = RUN) => ({ context, state, description, created_at: later, target_url })
   const gateRun = (g: { r: string; base: string; env: Record<string, string> }, tip: string, url = URL) =>

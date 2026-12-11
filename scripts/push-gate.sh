@@ -295,8 +295,9 @@ if [ -z "$runner" ]; then
       || refuse "could not push $ref to $plain for the test gate."
     # Once again after a failed call (a timeout may have started the run: the newest one counts).
     # Only GitHub's answer that main's workflow takes no dispatch (an older main) means the branch.
+    # (WALNUT_PUSH_GATE_DISPATCH_AGAIN_SECS: how long before the second call; the tests ask at once.)
     dispatch() { ghcall api "repos/$repo/actions/workflows/push-gate.yml/dispatches" -X POST -f ref=main -f "inputs[sha]=$target" >/dev/null 2>"$errf"; }
-    dispatch || { grep -q "workflow_dispatch" "$errf" || { sleep 5; dispatch; } || true; }
+    dispatch || { grep -q "workflow_dispatch" "$errf" || { sleep "${WALNUT_PUSH_GATE_DISPATCH_AGAIN_SECS:-5}"; dispatch; } || true; }
     if grep -q "workflow_dispatch" "$errf"; then
       git push -q --no-verify "$remote_url" ":$ref" >/dev/null 2>&1 || true
       mode=branch
