@@ -363,7 +363,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const from = useOpenerFrom(t.opener);
   // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
   // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
-  const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow });
+  const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow, sid: liveSid });
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
@@ -388,7 +388,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
         {/* Only a latest line of its own: the description's first sentence would stand right above itself (the folded row keeps it). */}
-        {headLatest ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : fold.turn && <LiveLatestRoom />}
+        {headLatest ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : fold.room && <LiveLatestRoom />}
       </button>
       {/* Its id (developer switch), beside the head, never inside it: the jump is its own control. */}
       <ThreadIdMark id={t.id} node={owner?.id} />

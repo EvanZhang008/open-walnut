@@ -79,13 +79,16 @@ export const NEWS_MAX = 40;
 
 /**
  * Whether a card's answer is on its way (threads_card_stream; 2026-12-11, the user's rule: a card open
- * in his list when the writing starts stays open in place): its session writes its words now (`live`),
- * or a message of his on it waits for its answer, filed before the first words come. A closed card,
- * a letter and an answered message are none. Pure.
+ * in his list when the writing starts stays open in place), on a card not closed: its session writes
+ * its words now (`live`: the card's live words, held ones included, card-stream.ts useLiveFor /
+ * useLiveIdsKey(true)), or the session runs a turn (`running`) while a message of his on the card
+ * waits for its answer: filed before the first words come, it turns the stored card Working. His
+ * message waiting with no turn running is not: his Follow up then keeps its own rule (the "Followed
+ * up" stay, then the card leaves the cards for him; task-threads-groups.spec.ts). Pure.
  */
-export function inTurn(t: { closed?: unknown; messages: ReadonlyArray<{ via?: string; answer?: unknown }> }, live: boolean): boolean {
+export function inTurn(t: { closed?: unknown; messages: ReadonlyArray<{ via?: string; answer?: unknown }> }, live: boolean, running = false): boolean {
   if (t.closed) return false;
-  return live || t.messages.some((m) => m.via !== 'letter' && !m.answer);
+  return live || (running && t.messages.some((m) => m.via !== 'letter' && !m.answer));
 }
 
 /** A short token for one unread thing: FNV-1a over its key, base 36. Pure. */

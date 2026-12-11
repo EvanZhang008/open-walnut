@@ -48,7 +48,7 @@ function LiveWriting({ t, children }: { t: OrgThread; children: ReactNode }) {
 }
 
 /**
- * The room of the head's latest line while the card's answer is on its way (thread-fold.tsx `turn`):
+ * The room of the head's latest line while the card's answer is on its way (thread-fold.tsx `room`):
  * his filed message takes the old line off and the live head draws none (card-live-thread.ts
  * liveHeadOf), so the stored answer's own line grew the card by one line at the swap (2026-12-11:
  * 21 px). One line of the latest line's own class, kept empty, hidden and unread.

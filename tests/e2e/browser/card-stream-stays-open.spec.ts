@@ -10,10 +10,11 @@
  *
  * A mock session's task with Threads, grouped by state as production draws them. One rAF loop from his
  * send to well after the end reads the card (folded or open, its top, its height, the live words'
- * length) and the top of the card below. For both shapes (the node's own thread, and one answered from
+ * length) and the tops of the other cards. For both shapes (the node's own thread, and one answered from
  * his message), in both layouts of a card (its follow-ups as boxes, and its entries):
  *   1. the card is drawn in every frame (never left in a folded group) and is never the folded row;
- *   2. while it streams its top in the list never moves, and the card below never moves up;
+ *   2. while it streams its top in the list never moves, a card below it never moves up and one
+ *      above it never moves;
  *   3. the live words are drawn, and their length never drops;
  *   4. for his card answered once before, in boxes: at the swap its height changes by at most 1 px
  *      (the other shapes' swap is logged; why each still moves is said at the check).
@@ -78,9 +79,9 @@ async function say(name: string, lines: readonly string[], latest: string, delay
 const rowsOf = (mark: string, n: number): string[] =>
   Array.from({ length: n }, (_, i) => `- ${i === 0 ? mark : `Row ${i + 1}`} of the bean bed takes a cane, tied loose, watered at dusk.`)
 
-interface Frame { present: boolean; folded: boolean; top: number | null; height: number | null; live: number; stored: number; below: number | null; belowId: string | null; order: string }
+interface Frame { present: boolean; folded: boolean; top: number | null; height: number | null; live: number; stored: number; others: Record<string, number>; order: string }
 
-/** Every frame from now: card `id` under `root`, the words holding `mark` in it, and the card drawn below it. */
+/** Every frame from now: card `id` under `root`, the words holding `mark` in it, and the tops of the other cards. */
 async function watch(page: Page, root: string, id: string, mark: string): Promise<void> {
   await page.evaluate(([root, id, mark]) => {
     const w = window as unknown as { __frames: Frame[]; __stop?: boolean }
@@ -92,7 +93,6 @@ async function watch(page: Page, root: string, id: string, mark: string): Promis
       const cards = scope ? Array.from(scope.querySelectorAll<HTMLElement>('[data-testid="org-thread"]:not([data-copy])')).filter((c) => c.getClientRects().length > 0) : []
       const at = cards.findIndex((c) => c.getAttribute('data-thread-id') === id)
       const card = at >= 0 ? cards[at]! : null
-      const next = at >= 0 ? cards[at + 1] ?? null : null
       const r = card?.getBoundingClientRect()
       // Tops in the list itself (its root moves with the pane's scroll): only a move in the list counts.
       const base = scope?.querySelector('[data-testid="org-threads"]')?.getBoundingClientRect().top ?? 0
@@ -103,7 +103,7 @@ async function watch(page: Page, root: string, id: string, mark: string): Promis
         top: r ? Math.round(r.top - base) : null, height: r ? Math.round(r.height) : null,
         live: live && (live.textContent ?? '').includes(mark!) ? (live.textContent ?? '').length : 0,
         stored: (stored?.textContent ?? '').length,
-        below: next ? Math.round(next.getBoundingClientRect().top - base) : null, belowId: next?.getAttribute('data-thread-id') ?? null,
+        others: Object.fromEntries(cards.filter((c) => c !== card).map((c) => [c.getAttribute('data-thread-id') ?? '', Math.round(c.getBoundingClientRect().top - base)])),
         order: cards.map((c) => `${c.getAttribute('data-thread-id')}:${c.getAttribute('data-group')}`).join(' '),
       })
       requestAnimationFrame(frame)
@@ -187,12 +187,17 @@ for (const shape of SHAPES) for (const layout of LAYOUTS) {
     const spread = (xs: Array<number | null>) => { const v = xs.filter((x): x is number => x !== null); return v.length ? Math.max(...v) - Math.min(...v) : 0 }
     // While it streams (from the first live words): his send and its filing reshape the card before that.
     const streamed = frames.slice(Math.max(0, firstLive)).filter((f) => f.present)
-    const belowStart = streamed.find((f) => f.below !== null)?.below ?? null
+    // The other cards: one below it never moves up, one above it never moves.
+    const start = streamed[0]
+    const othersMoved = start ? Object.entries(start.others).map(([oid, top0]) => {
+      const tops = streamed.map((f) => f.others[oid]).filter((x): x is number => x !== undefined)
+      return top0 > (start.top ?? 0) ? Math.max(0, ...tops.map((x) => top0 - x)) : spread(tops)
+    }) : []
     const summary = {
       frames: frames.length, folded: frames.filter((f) => f.folded).length, absent: frames.length - present.length,
       topMoved: spread(streamed.map((f) => f.top)), firstLive, lastLive, storedAt,
       liveDrops: liveRun.filter((f, i) => i > 0 && f.live < liveRun[i - 1]!.live).length,
-      belowUp: belowStart === null ? null : Math.max(0, ...streamed.filter((f) => f.below !== null).map((f) => belowStart - f.below!)),
+      othersMoved, others: start ? Object.keys(start.others).length : 0,
       swap: storedAt < 0 || lastLive < 0 ? null : { live: frames[lastLive]!.height, stored: frames[storedAt]!.height },
       orders: [...new Set(frames.map((f) => f.order))],
       heights: [...new Set(present.map((f) => f.height))].slice(0, 40),
@@ -203,7 +208,8 @@ for (const shape of SHAPES) for (const layout of LAYOUTS) {
     expect.soft(firstLive, 'the live words were drawn').toBeGreaterThanOrEqual(0)
     expect.soft(summary.liveDrops, 'the live words only grow').toBe(0)
     expect.soft(summary.topMoved, 'the card\'s top never moves').toBe(0)
-    expect.soft(summary.belowUp, 'the card below never moves up').toBe(0)
+    expect.soft(summary.others, 'another card is drawn beside it').toBeGreaterThan(0)
+    expect.soft(Math.max(0, ...othersMoved), 'a card below never moves up, one above never moves').toBe(0)
     expect.soft(storedAt, 'the stored answer took the live words\' place').toBeGreaterThan(0)
     // The swap's height, for his card answered once before in boxes (production's layout): the 21 px
     // the stored answer's latest line added (card-live-words.tsx LiveLatestRoom). Logged, not yet held:

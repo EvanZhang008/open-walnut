@@ -17,8 +17,9 @@
  *  - with no turn, a word change no longer brings the default back (today's rule);
  *  - a card in a turn leaves the group it was drawn in (his filed follow-up made it Working, a
  *    folded group: it left his sight for the whole write), or one not in a turn is held (keepTurnGroups);
- *  - inTurn misreads a card: live words, or a message of his with no answer, is a turn; a closed card,
- *    a letter or an answered message is not.
+ *  - inTurn misreads a card: its live words, or his message waiting while the session runs a turn, is
+ *    a turn; his message waiting with no turn running (his Follow up keeps its Followed up stay and
+ *    leaves, task-threads-groups.spec.ts), a letter, an answered message or a closed card is not.
  * Mounted for real (linkedom + the web app's own React) over a stub localStorage.
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,7 +39,7 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({
 const { useThreadFold } = await import('../../web/src/components/org/thread-fold')
 const { OPENED } = await import('../../web/src/components/actions/AskFold')
 const { viewKey } = await import('../../web/src/utils/view-memory')
-const { drawnAt, keepTurnGroups, useTurnGroups } = await import('../../web/src/components/org/turn-groups')
+const { drawnAt, keepTurnGroups } = await import('../../web/src/components/org/turn-groups')
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 beforeAll(() => {
@@ -68,12 +69,11 @@ afterEach(async () => {
 const badge = (group: ThreadBadge['group']): ThreadBadge => ({ group, label: group, dot: '' })
 const READ = badge('read')
 const WORKING = badge('working')
-/** The card: in a turn, a message of his on it waits for its answer (its live words are tested through inTurn below). */
-const ASK = { id: 'tm-1', text: 'Is the bean row tied?', at: '2026-12-11T09:00:00.000Z' }
-const card = (turn: boolean) => ({ id: 't1', heldAsk: undefined, ask_id: undefined, messages: turn ? [ASK] : [] }) as unknown as Parameters<typeof useThreadFold>[0]
+/** The card: in a turn its live words are being written (`live`, as OrgThreads hands useLiveFor's read on). */
+const card = { id: 't1', heldAsk: undefined, ask_id: undefined, messages: [] } as unknown as Parameters<typeof useThreadFold>[0]
 type TF = ReturnType<typeof useThreadFold>
 let got: TF
-const Probe = ({ b, turn }: { b: ThreadBadge; turn: boolean }) => { got = useThreadFold(card(turn), b, true); return null }
+const Probe = ({ b, turn }: { b: ThreadBadge; turn: boolean }) => { got = useThreadFold(card, b, true, { live: turn }); return null }
 const at = async (b: ThreadBadge, turn: boolean): Promise<TF> => { await act(async () => { root!.render(h(Probe, { b, turn })) }); return got }
 const run = async (f: () => void) => { await act(async () => { f() }) }
 const OPEN = viewKey('ask-fold', `org-thread${OPENED}`)
@@ -113,15 +113,15 @@ describe('useThreadFold while the card\'s answer is on its way', () => {
 
 describe('inTurn: whether a card\'s answer is on its way', () => {
   const m = (extra: Record<string, unknown> = {}) => ({ id: 'tm-1', text: 'Is the bean row tied?', at: '2026-12-11T09:00:00.000Z', ...extra })
-  it('live words, or a message of his with no answer, is a turn', () => {
+  it('its live words being written, or a message of his waiting while the session runs a turn, is a turn', () => {
     expect(inTurn({ messages: [] }, true)).toBe(true)
-    expect(inTurn({ messages: [m()] }, false)).toBe(true)
+    expect(inTurn({ messages: [m()] }, false, true)).toBe(true)
   })
-  it('a closed card, a letter, or an answered message is not', () => {
-    expect(inTurn({ messages: [] }, false)).toBe(false)
-    expect(inTurn({ closed: { at: '2026-12-11T10:00:00.000Z' }, messages: [m()] }, true)).toBe(false)
-    expect(inTurn({ messages: [m({ via: 'letter' })] }, false)).toBe(false)
-    expect(inTurn({ messages: [m({ answer: { text: 'Tied.', at: '2026-12-11T09:05:00.000Z' } })] }, false)).toBe(false)
+  it('his message waiting with no turn running, a letter, an answered message, or a closed card, is not', () => {
+    expect(inTurn({ messages: [m()] }, false, false)).toBe(false)
+    expect(inTurn({ messages: [m({ via: 'letter' })] }, false, true)).toBe(false)
+    expect(inTurn({ messages: [m({ answer: { text: 'Tied.', at: '2026-12-11T09:05:00.000Z' } })] }, false, true)).toBe(false)
+    expect(inTurn({ closed: { at: '2026-12-11T10:00:00.000Z' }, messages: [m()] }, true, true)).toBe(false)
   })
 })
 
@@ -141,20 +141,3 @@ describe('keepTurnGroups: a card in a turn stays in the group it was drawn in', 
   })
 })
 
-describe('useTurnGroups: the list keeps a card in a turn where it was drawn, over the commits', () => {
-  type G = Parameters<typeof useTurnGroups>[0]
-  const th = (id: string, turn: boolean) => ({ id, messages: turn ? [{ id: `tm-${id}`, text: 'Tied yet?', at: '2026-12-11T09:00:00.000Z' }] : [] })
-  const none = { needs: [], read: [], working: [], waiting: [], known: [], finished: [], done: [], archived: [] }
-  let drawn: G = null
-  const Lists = ({ groups, all }: { groups: G; all: unknown[] }) => { drawn = useTurnGroups(groups, all as never); return null }
-  const show = async (groups: Record<string, unknown[]>, all: unknown[]) => { await act(async () => { root!.render(h(Lists, { groups: { ...none, ...groups } as never, all })) }); return drawn! }
-  it('drawn in For your information, then Working with his follow-up waiting: still in For your information; its answer in: as the store says', async () => {
-    const peas = th('peas', false)
-    await show({ read: [peas, th('beans', false)] }, [peas, th('beans', false)])
-    const inTurnNow = await show({ read: [peas], working: [th('beans', true)] }, [peas, th('beans', true)])
-    expect(inTurnNow.read.map((t) => t.id)).toEqual(['peas', 'beans'])
-    expect(inTurnNow.working).toEqual([])
-    const after = await show({ working: [th('beans', false)], read: [peas] }, [peas, th('beans', false)])
-    expect(after.working.map((t) => t.id)).toEqual(['beans'])
-  })
-})

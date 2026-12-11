@@ -456,10 +456,10 @@ describe('every kind of thread card folds through the one fold', () => {
   // nothing else folds a card by its word.
   it('the one fold asks whether the card\'s answer is on its way (inTurn), and only it reads the default', () => {
     const fold = read(`${ORG}/thread-fold.tsx`)
-    expect(fold).toMatch(/const turn = inTurn\(t, live\)/)
+    expect(fold).toMatch(/const turn = inTurn\(t, live, useSessionStatus\(sid\)\?\.process_status === 'running'\)/)
     expect(fold).toMatch(/turn && byDefault && !was/)
     // A card kind that reads its live words (useLiveFor) hands them to its fold.
-    for (const f of cards.filter((x) => /\buseLiveFor\(/.test(read(x)))) expect(read(f), f).toMatch(/useThreadFold\([^;]*live: !!\w+/)
+    for (const f of cards.filter((x) => /\buseLiveFor\(/.test(read(x)))) expect(read(f), f).toMatch(/useThreadFold\([^;]*live: !!\w+, sid: \w+/)
     expect(web('web/src').filter((f) => /\bcardStartsFolded\(/.test(read(f))).sort()).toEqual([`${ORG}/thread-fold-default.ts`, `${ORG}/thread-fold.tsx`])
     expect(web('web/src').filter((f) => /<ThreadFoldedItem\b/.test(read(f)) && !/useThreadFold\(/.test(read(f)))).toEqual([])
     // Nor does its group hide it: the list's groups keep a card in a turn where it was drawn (turn-groups.ts).

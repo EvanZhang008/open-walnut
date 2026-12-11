@@ -2,8 +2,9 @@
  * A card stays in the group it was drawn in while its answer is on its way (threads_card_stream with
  * threads_fold_by_state; 2026-12-11, the user's rule: a card open in his list when the writing starts
  * stays open in place, and the list never jumps). His follow-up filed turns the stored card Working
- * (threads-model.ts fileMessage), so the groups (thread-groups.ts groupThreads) moved a card he was
- * reading in For your information into Working, a folded group: it left his sight for the whole write
+ * (threads-model.ts fileMessage), so while its words were written (inTurn) the groups
+ * (thread-groups.ts groupThreads) moved a card he was reading in For your information into Working,
+ * a folded group: it left his sight for the whole write
  * (card-stream-stays-open.spec.ts, 392 frames) and came back at its end. The card's own fold asks
  * the same question (thread-fold.tsx useThreadFold, thread-fold-default.ts inTurn).
  *
@@ -15,7 +16,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
-import { useLiveIdsKey } from './card-stream';
+import { useCardStreamSession, useLiveIdsKey } from './card-stream';
+import { useSessionStatus } from '@/hooks/useSessionStatus';
 import { inTurn } from './thread-fold-default';
 
 /** Where a card was drawn: its group and its index there. */
@@ -52,10 +54,11 @@ export function keepTurnGroups<T extends { id: string }>(groups: Groups<T>, was:
 /** The node's groups as the list draws them, each card in a turn kept in the group it was drawn in (keepTurnGroups). */
 export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null): Groups<OrgThread> | null {
   const liveKey = useLiveIdsKey(true);
+  const running = useSessionStatus(useCardStreamSession())?.process_status === 'running';
   const turn = useMemo(() => {
     const live = new Set(liveKey ? liveKey.split(' ') : []);
-    return new Set((all ?? []).filter((t) => inTurn(t, live.has(t.id))).map((t) => t.id));
-  }, [all, liveKey]);
+    return new Set((all ?? []).filter((t) => inTurn(t, live.has(t.id), running)).map((t) => t.id));
+  }, [all, liveKey, running]);
   const [was, setWas] = useState<ReadonlyMap<string, DrawnAt>>(() => new Map());
   const kept = useMemo(() => (groups ? keepTurnGroups(groups, was, turn) : null), [groups, was, turn]);
   // After each commit: where every card not in a turn is drawn; a card in a turn keeps where it was.
