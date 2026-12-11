@@ -5,7 +5,7 @@
  *
  *  - Herb spiral: the part became the thread's summary (the node's own update, no answer time): found
  *    by its words, its Acknowledge in the chat; a press greys it; after a reload it is still greyed
- *    "Acknowledged" and the Threads list's box is read.
+ *    "Acknowledged" and the store the Threads list draws reads its box as read.
  *  - Seed tray: an answer he read already: greyed "Read", no key.
  *  - Rain barrel: a newer update replaced the part 20 seconds later (the older words kept beside it as
  *    the earlier note, behind Earlier, never read by him): "Updated since", no grey, no key.
@@ -17,12 +17,11 @@
  * set as chat-thread-cards.spec.ts sets it (the header's Cards).
  */
 import fs from 'node:fs'
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { loadHome } from './draft-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view'
@@ -116,6 +115,13 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
   if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
 }
 
+/** The store reads the herb summary as read: the entry it is read, or the card closed by his press. */
+async function summaryRead(request: APIRequestContext): Promise<boolean> {
+  const res = await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json() as { threads?: Array<{ id: string; closed?: unknown; entriesRead?: Record<string, unknown> }> }
+  const t = res.threads?.find((x) => x.id === T.herb)
+  return !!t && (!!t.closed || !!t.entriesRead?.description)
+}
+
 /** Each card's foot boxes lie inside the card, and no two of them overlap. */
 async function footsFit(hist: Locator): Promise<string[]> {
   return hist.locator('[data-testid="chat-thread-card"]').evaluateAll((cards) => cards.flatMap((card) => {
@@ -124,7 +130,9 @@ async function footsFit(hist: Locator): Promise<string[]> {
       .map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
     const out: string[] = []
     for (const r of parts) if (r.left < c.left - 0.5 || r.right > c.right + 0.5 || r.bottom > c.bottom + 0.5) out.push(`${(card as HTMLElement).dataset.threadId}: foot outside its card`)
-    const leaves = Array.from(card.querySelectorAll('.chat-thread-card-foot button, .chat-thread-card-foot [role="status"]')).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
+    // What he sees: a greyed card's key keeps its room hidden under the stay's label (thread-ack-stay.css).
+    const seen = (el: Element) => el.ownerDocument.defaultView!.getComputedStyle(el).visibility === 'visible'
+    const leaves = Array.from(card.querySelectorAll('.chat-thread-card-foot button, .chat-thread-card-foot [role="status"]')).filter(seen).map((el) => el.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0)
     for (let i = 0; i < leaves.length; i++) for (let j = i + 1; j < leaves.length; j++) {
       const a = leaves[i]!, b = leaves[j]!
       if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) out.push(`${(card as HTMLElement).dataset.threadId}: foot parts overlap`)
@@ -133,7 +141,7 @@ async function footsFit(hist: Locator): Promise<string[]> {
   }))
 }
 
-test('four cards say where each stands; a press on the summary\'s card holds through a reload and reads its box in the Threads list', async ({ page, context }) => {
+test('four cards say where each stands; a press on the summary\'s card holds through a reload and reads its box in the Threads list', async ({ page, request }) => {
   await pinPageFlags(page, FLAGS, ['top_thread'])
   const { hist, errors } = await openChat(page)
   const herb = cardOf(hist, T.herb), seed = cardOf(hist, T.seed), rain = cardOf(hist, T.rain), mulch = cardOf(hist, T.mulch)
@@ -164,18 +172,9 @@ test('four cards say where each stands; a press on the summary\'s card holds thr
   await expect(herb).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
   await expect(herb).toHaveAttribute('data-ack-stay-box', '')
   await expect(herb.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
-  // The Threads list's box is read: no live Acknowledge on that card.
-  const listPage = await context.newPage()
-  await pinPageFlags(listPage, FLAGS, ['top_thread'])
-  await loadHome(listPage)
-  await listPage.getByTestId('sidebar-org').click()
-  await listPage.locator(`[data-testid="org-channel"][data-key="project:${PROJECT.trim().toLowerCase()}"]`).click()
-  const detail = listPage.getByTestId('org-detail')
-  if ((await detail.getByTestId('org-top').getAttribute('data-view')) !== 'threads') await detail.getByTestId('org-top-threads').click()
-  const listCard = listPage.locator(`[data-testid="org-thread"][data-thread-id="${T.herb}"]`).first()
-  await expect(listCard).toBeVisible({ timeout: 30_000 })
-  await expect(listPage.locator(`[data-testid="org-thread"][data-thread-id="${T.herb}"]`).locator('[data-testid="org-thread-entry-ack"]:visible')).toHaveCount(0, { timeout: 30_000 })
-  await listPage.close()
+  // The Threads list's box is read, by the store the list draws: his press may close the card, so it
+  // leaves the open list; the store's own read of the box (entriesRead.description, or closed) is the proof.
+  await expect.poll(() => summaryRead(request), { timeout: 15_000 }).toBe(true)
   expect(errors).toEqual([])
 })
 
