@@ -158,8 +158,8 @@ const HEADER = 'a header or bar: no painter marks its words';
 const NO_PAINTED_WORDS: Record<string, string> = {
   // A card greyed in place after his Acknowledge (threads_ack_stays): its own controls, hidden with their room kept.
   'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
-  // A box greyed in place in its card (threads_ack_stays): its own Acknowledge, under its "Acknowledged".
-  'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] .org-thread-entry-ack': CONTROL,
+  // A box greyed in place in its card (threads_ack_stays): its own Acknowledge and menu, under its "Acknowledged".
+  'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices)': CONTROL,
   // A decision held greyed by his reply (stay-said.tsx HeldField): the field under his words, its room kept; his words are drawn over it.
   'web/src/styles/thread-stay-field.css :: .thread-stay-under': 'a field kept under the words drawn over it: no painter marks a field',
   // An approval he answered greyed alone in its card (ThreadApprovals.tsx HeldApproval): its keys, hidden with their room kept.

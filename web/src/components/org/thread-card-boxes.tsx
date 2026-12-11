@@ -210,9 +210,9 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
         <span className="org-thread-box-end">
           {/* This box's own Acknowledge that did not go, and why (thread-write-failure.tsx). */}
           {ack && !live && <CardWriteFailure failure={leave.failure} box={ack.id} />}
+          {stay.label}
           {ack && live && <LiveRoom ack>Acknowledge</LiveRoom>}
-          {/* Greyed, "Acknowledged" stands over this Acknowledge alone, ending where it ends: its menu beside it stays drawn, greyed. */}
-          {ack && !live && <span className="org-thread-box-ack">{stay.label}<button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch([ack]), ack.id)}>Acknowledge</button></span>}
+          {ack && !live && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch([ack]), ack.id)}>Acknowledge</button>}
           {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
         </span>
       </div>

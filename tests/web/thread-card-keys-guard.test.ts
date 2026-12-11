@@ -72,8 +72,7 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // enumerated (tests/web/thread-card-box-acks.test.ts runs ackAnswersOn on the id each box sends;
         // a new kind fails there). The button is this one line, sending exactly the box's `ack`, and saying
         // it is that box's control (its failure is drawn there: thread-write-failure-guard.test.ts).
-        // Its "Acknowledged" stands over it while the box is greyed: the two in one wrapper, on the same line.
-        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && (?:!live && )?(<span className="org-thread-box-ack">\{stay\.label\})?<button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(\[ack\]\), ack\.id\)\}/.test(line)) return
+        if (file.endsWith('thread-card-boxes.tsx') && /\{ack && (?:!live && )?<button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(\[ack\]\), ack\.id\)\}/.test(line)) return
         // A card inside a chat reply (threads_chat_cards): the key of the one box the store filed at that reply
         // row's time (chat-thread-card-model.ts partAnswerOf: none while the row is written, on a part still open
         // or on an answer he did not see whole), sending exactly that box's `ack` (onAck returns without one).

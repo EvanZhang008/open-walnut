@@ -53,11 +53,11 @@
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close) {
   visibility: hidden;
 }
-/* A greyed box hides one thing: its own Acknowledge, which "Acknowledged" stands over in that row, at
-   that row's height. Everything else in it (its time, its menu, its choices, its field) is drawn greyed
-   in place and takes no pointer (below; stay-label.tsx quietControls takes it out of the keyboard's
-   way), never hidden with its room left empty (2026-12-11: "why such a large gap?"). */
-[data-ack-stay-box] .org-thread-entry-ack {
+/* A greyed box hides only the keys "Acknowledged" stands over in their row, at that row's height: its own
+   Acknowledge and its menu (at the side rail's narrowest the label needs that whole room:
+   tests/e2e/browser/thread-ack-clear-fit.spec.ts), and the choices of a decision box greyed alone, where
+   its label is drawn. Its time, its words and its field are drawn greyed in place. */
+[data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices) {
   visibility: hidden;
 }
 /* The card stays text he can select, copy and find; what is left to click in it takes no pointer
@@ -70,11 +70,11 @@
 /* "Acknowledged", where his buttons were: the small key's size and shape (buttons.css .btn-sm), on
    the page's own colour, its words in the text colour. It is drawn in the row of the controls it
    stands in for, which keeps its room hidden, and placed there by the layout: at the start of a
-   card's row, over a box's hidden Acknowledge ending where it ends (thread-card-boxes.tsx .org-thread-box-ack). It moves with the row. A card's
+   card's row, at the end of a box's foot over its hidden Acknowledge and menu. It moves with the row. A card's
    row holding "Acknowledge n replies" (or its kept room) is placed by org-threads.css alone: it sticks
    at the list's edge and is the label's containing block already, so the stay never sets its position. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-actions, .ask-card-answer):not(:has(.org-thread-ack-all)):has(> .thread-ack-stay-label),
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-box-end, .org-thread-box-ack, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label) {
   position: relative;
 }
 /* The new Threads screen's held "Acknowledge n replies" row (org-requests.css .org-request-foot.is-stayed)

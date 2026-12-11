@@ -352,21 +352,19 @@ function labelCovers(card: Locator): Promise<string[]> {
 
 /**
  * One box of two greyed: its "Acknowledged" stands over its own Acknowledge in that row (ending where the
- * key ends, inside the key's row), its menu stays drawn beside it, and the card's "Acknowledge n replies",
+ * box's keys ended, inside the key's row), and the card's "Acknowledge n replies",
  * now with one box left, is drawn off in its place, never hidden with its room left (2026-12-11: a 57 px
  * blank above the card's answer row).
  */
 async function oneBoxHeld(card: Locator, box: Locator): Promise<void> {
   const place = await box.evaluate((el) => {
-    const r = (s: string) => { const e = el.querySelector(s); return e ? e.getBoundingClientRect() : null }
-    const shown = (s: string) => { const e = el.querySelector(s); return !!e && getComputedStyle(e).visibility === 'visible' }
-    const key = r('[data-testid="org-thread-entry-ack"]')!
-    const label = r('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]')!
-    return { keyRight: key.right, keyMid: key.top + key.height / 2, labelRight: label.right, labelTop: label.top, labelBottom: label.bottom, menu: shown('[data-testid="org-thread-box-more"]') }
+    const key = el.querySelector('[data-testid="org-thread-entry-ack"]')!.getBoundingClientRect()
+    const end = el.querySelector('.org-thread-box-end')!.getBoundingClientRect()
+    const label = el.querySelector('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]')!.getBoundingClientRect()
+    return { endRight: end.right, keyMid: key.top + key.height / 2, labelRight: label.right, labelTop: label.top, labelBottom: label.bottom }
   })
-  expect(Math.abs(place.labelRight - place.keyRight), '"Acknowledged" ends where his Acknowledge ended').toBeLessThanOrEqual(1)
+  expect(Math.abs(place.labelRight - place.endRight), '"Acknowledged" ends where the box\'s keys ended').toBeLessThanOrEqual(1)
   expect(place.labelTop <= place.keyMid && place.labelBottom >= place.keyMid, '"Acknowledged" is in the row of his Acknowledge').toBe(true)
-  expect(place.menu, 'the box\'s menu stays drawn, greyed').toBe(true)
   const off = card.getByTestId('org-thread-ack-all-off')
   await expect(off, 'the card\'s Acknowledge all is drawn off in its place').toBeVisible()
   await expect(off).toBeDisabled()
