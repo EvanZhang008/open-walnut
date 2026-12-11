@@ -93,6 +93,9 @@ export function createWhisperServerEngine(cfg: WhisperServerConfig): SttEngine {
   // that as a dead daemon and kill it.
   let startingPromise: Promise<number> | null = null;
   const idleTtlMs = cfg.idleTtlMs ?? DEFAULT_IDLE_TTL_MS;
+  // Transcriptions against the daemon now, and when one last used it (releaseIfIdle).
+  let inFlight = 0;
+  let lastUsedAt = Date.now();
 
   function resetIdleTimer() {
     if (idleTimer) clearTimeout(idleTimer);
@@ -284,7 +287,18 @@ export function createWhisperServerEngine(cfg: WhisperServerConfig): SttEngine {
     name: 'whisper-server',
 
     async warmup() {
+      // A use from its start and at its end (releaseIfIdle).
+      lastUsedAt = Date.now();
       await ensureServerRunning();
+      lastUsedAt = Date.now();
+    },
+
+    releaseIfIdle(idleMs: number) {
+      if (!serverProcess || startingPromise || inFlight > 0) return false;
+      if (Date.now() - lastUsedAt < idleMs) return false;
+      log.stt.info(`whisper-server released under memory pressure (idle ${Math.round((Date.now() - lastUsedAt) / 60_000)} min)`);
+      killServer();
+      return true;
     },
 
     shutdown() {
@@ -316,44 +330,56 @@ export function createWhisperServerEngine(cfg: WhisperServerConfig): SttEngine {
     },
 
     async transcribe(req: SttRequest): Promise<SttResult> {
-      const t0 = Date.now();
-      const port = await ensureServerRunning();
-      // Nobody is waiting for a dropped live draft; do not queue it.
-      req.signal?.throwIfAborted();
-
-      // The original bytes, or the repaired WAV when the recording needed it
-      // (wav-repair.ts: a recorder that wrote each 10 ms twice, long silences).
-      const { audio: audioBuffer, format } = await audioForUpload(req.audio, req.format, Number.POSITIVE_INFINITY);
-      const blob = new Blob([new Uint8Array(audioBuffer)], { type: `audio/${format}` });
-
-      const form = new FormData();
-      form.append('file', blob, `audio.${format}`);
-      form.append('response_format', 'json');
-      if (req.language) {
-        form.append('language', req.language);
+      // In flight from the start: a release must not kill the daemon this request is starting.
+      inFlight++;
+      lastUsedAt = Date.now();
+      try {
+        return await transcribeOnce(req);
+      } finally {
+        inFlight--;
+        lastUsedAt = Date.now();
       }
-      // Per-request prompt overrides startup --prompt (vocab from file)
-      const effectivePrompt = req.prompt || cfg.prompt;
-      if (effectivePrompt) {
-        form.append('prompt', effectivePrompt);
-      }
-
-      log.stt.info(`Sending ${(audioBuffer.length / 1024).toFixed(1)}KB ${format} to whisper-server :${port}`);
-
-      const res = await fetch(`http://127.0.0.1:${port}/inference`, {
-        method: 'POST',
-        body: form,
-        ...(req.signal ? { signal: req.signal } : {}),
-      });
-
-      if (!res.ok) {
-        const errBody = await res.text();
-        throw new Error(`whisper-server returned ${res.status}: ${errBody}`);
-      }
-
-      const json = await res.json() as { text?: string };
-      const text = (json.text ?? '').trim();
-      return { text, durationMs: Date.now() - t0 };
     },
   };
+
+  async function transcribeOnce(req: SttRequest): Promise<SttResult> {
+    const t0 = Date.now();
+    const port = await ensureServerRunning();
+    // Nobody is waiting for a dropped live draft; do not queue it.
+    req.signal?.throwIfAborted();
+
+    // The original bytes, or the repaired WAV when the recording needed it
+    // (wav-repair.ts: a recorder that wrote each 10 ms twice, long silences).
+    const { audio: audioBuffer, format } = await audioForUpload(req.audio, req.format, Number.POSITIVE_INFINITY);
+    const blob = new Blob([new Uint8Array(audioBuffer)], { type: `audio/${format}` });
+
+    const form = new FormData();
+    form.append('file', blob, `audio.${format}`);
+    form.append('response_format', 'json');
+    if (req.language) {
+      form.append('language', req.language);
+    }
+    // Per-request prompt overrides startup --prompt (vocab from file)
+    const effectivePrompt = req.prompt || cfg.prompt;
+    if (effectivePrompt) {
+      form.append('prompt', effectivePrompt);
+    }
+
+    log.stt.info(`Sending ${(audioBuffer.length / 1024).toFixed(1)}KB ${format} to whisper-server :${port}`);
+
+    const res = await fetch(`http://127.0.0.1:${port}/inference`, {
+      method: 'POST',
+      body: form,
+      ...(req.signal ? { signal: req.signal } : {}),
+    });
+
+    if (!res.ok) {
+      const errBody = await res.text();
+      throw new Error(`whisper-server returned ${res.status}: ${errBody}`);
+    }
+
+    const json = await res.json() as { text?: string };
+    const text = (json.text ?? '').trim();
+    return { text, durationMs: Date.now() - t0 };
+  }
 }

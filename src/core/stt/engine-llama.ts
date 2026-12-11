@@ -266,6 +266,11 @@ export function createLlamaEngine(cfg: LlamaEngineConfig): SttEngine {
       }).then((res) => res.body?.cancel()).catch(() => {});
     },
 
+    releaseIfIdle() {
+      // Its daemon unloads the model by itself after --sleep-idle-seconds: nothing to give back here.
+      return false;
+    },
+
     shutdown() {
       // Config changed: retire the daemon this server started; an adopted one
       // sleeps on its own idle timer.

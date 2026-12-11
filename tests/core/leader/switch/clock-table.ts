@@ -133,6 +133,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/standby/runner.ts': [['none', 'Batch loop every standby.interval_seconds (default 30 s): site.batch() reads the home and writes the standby copy (a folder or a remote host over the link) plus the home\'s own scratch tmp/standby-staging and tmp/standby-spool (rebuildable);']],
   'src/core/status-consistency.ts': [['stopped', 'stopped by stopServer before the final batch', 'stopStatusCheck(']],
   'src/core/stt/live-transcript.ts': [['none', 'Memory only: sweeps idle live takes every 5 min; the interval is created on the first live take and clears itself when no take is left (live-transcript.ts:101).']],
+  'src/core/stt/pressure-release.ts': [['none', 'Only while the machine sheds memory: every 60 s asks the cached dictation engines to let an idle model go (a signal or HTTP shutdown to the speech daemon); cleared when shedding ends and by the unsubscribe in stopServer. No file write in WALNUT_HOME.']],
   'src/core/stt/setup-stream.ts': [['none', 'Nothing in WALNUT_HOME: onTick is creepingProgress or a read of Hugging Face blob sizes (setup-mlx.ts:549); the timer only yields progress events.']],
   'src/core/stt/take-ahead.ts': [['none', 'Sweep only forgets idle takes: rm of tmp/stt-takes/<id> files (take-ahead.ts:132,140); path is rebuild(tmp.stt-takes).']],
   'src/core/stt/voice-archive-replication.ts': [['stopped', 'stopped by stopServer before the final batch', 'stopVoiceArchiveReplication(']],

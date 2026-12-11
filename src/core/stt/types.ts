@@ -47,4 +47,12 @@ export interface SttEngine {
    * the multi-second cold start. Optional — one-shot engines omit it.
    */
   warmup?(): Promise<void>;
+  /**
+   * Give the model's memory back now when nothing is in flight and the engine was last used at
+   * least `idleMs` ago (machine memory pressure: releaseIdleSttEngines, server.ts). The next
+   * transcription or warmup loads it again. True when a model was let go. An engine whose daemon
+   * unloads its model by itself, or that holds none, answers false. Every engine with a shutdown()
+   * has one (tests/core/stt/release-idle-under-pressure.test.ts).
+   */
+  releaseIfIdle?(idleMs: number): boolean;
 }

@@ -2001,10 +2001,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     const mp = await import('../core/memory-pressure.js')
     if (mp.startMemoryPressureMonitor()) {
       const { setHistoryCacheShedding } = await import('../core/session-history.js')
-      unsubscribeMemoryPressure = mp.onMemoryPressureChange((shedding) => {
+      const offHistory = mp.onMemoryPressureChange((shedding) => {
         const trimmed = setHistoryCacheShedding(shedding)
         if (shedding) log.web.info('memory pressure: parsed history cache trimmed', trimmed)
       })
+      // A dictation model nobody used for a while goes too, looked for every minute while it lasts.
+      const { startSttPressureRelease } = await import('../core/stt/pressure-release.js')
+      const offStt = startSttPressureRelease(mp.onMemoryPressureChange)
+      unsubscribeMemoryPressure = () => { offHistory(); offStt() }
     }
   } catch (err) {
     log.web.warn('memory pressure monitor failed to start', { error: err instanceof Error ? err.message : String(err) })
@@ -4229,7 +4233,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         lastSeenAt: async () => (await userActivityAnywhere(await sessionStoreView())).lastSeenAt,
         prewarm: async () => {
           const config = await getConfig()
-          if (config.stt?.prewarm_on_start) await prewarmSttEngines(config)
+          if (!config.stt?.prewarm_on_start) return
+          // Under memory pressure the model waits for the first recording (POST /api/stt/warmup).
+          // A boot reads the pressure only after its first readings: wait for them before judging.
+          const { memoryPressureShedding, MEMORY_PRESSURE_FIRST_READINGS_MS } = await import('../core/memory-pressure.js')
+          await new Promise((resolve) => setTimeout(resolve, MEMORY_PRESSURE_FIRST_READINGS_MS).unref?.())
+          if (memoryPressureShedding()) {
+            log.web.info('STT prewarm skipped under memory pressure: the first recording loads the model')
+            return
+          }
+          await prewarmSttEngines(config)
         },
       })
     })().catch((err) => {

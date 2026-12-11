@@ -167,6 +167,27 @@ export function getOrCreateSecondaryEngine(config: Config): SttEngine | null {
 }
 
 /**
+ * How long a dictation model must have sat unused before memory pressure takes it: the 10-minute
+ * idle exit every speech model server has by default (tests/core/stt-model-idle-ttl.test.ts),
+ * which a configured longer idle life (stt.mlx_idle_ttl_minutes) does not hold under pressure.
+ */
+export const STT_PRESSURE_IDLE_MS = 10 * 60_000;
+
+/**
+ * Machine memory pressure (pressure-release.ts): every cached engine idle at least `idleMs` gives
+ * its model back; the next recording warms it again (POST /api/stt/warmup). Returns how many let go.
+ */
+export function releaseIdleSttEngines(idleMs: number): number {
+  let released = 0;
+  for (const engine of [cachedEngine, cachedSecondary]) {
+    try { if (engine?.releaseIfIdle?.(idleMs)) released++; } catch (err) {
+      log.stt.warn(`STT release under memory pressure failed for ${engine?.name}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  return released;
+}
+
+/**
  * Load the STT models into memory at server startup (stt.prewarm_on_start)
  * instead of on the first dictation — daemon engines pay a 5-15s model load
  * once per boot, and prewarming moves that wait off the user's first

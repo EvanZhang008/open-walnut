@@ -90,6 +90,8 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
   // generating: it cannot see the closed socket. Until its own deadline the
   // daemon counts as busy, so a missed probe never retires it mid-orphan.
   let abandonedBusyUntil = 0;
+  // The last time a transcription or a warmup used the daemon (releaseIfIdle).
+  let lastUsedAt = Date.now();
   // Import check is ~1s of Python startup — cache SUCCESS only, so isAvailable()
   // stays cheap once probed but `pip install mlx-audio` is picked up without a
   // walnut restart after a failed probe.
@@ -124,12 +126,25 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
     model,
 
     async warmup() {
+      // A use from its start: a release must not take the daemon this warmup is reaching.
+      lastUsedAt = Date.now();
       await ensureServerRunning();
+      lastUsedAt = Date.now();
     },
 
     shutdown() {
       // Config changed (model/TTL/port) — the daemon really is stale, retire it.
       daemon.retire();
+    },
+
+    releaseIfIdle(idleMs: number) {
+      // Nothing to give back, or it is busy: a dictation in flight, one we abandoned, a start.
+      if (daemon.port === null || daemon.starting) return false;
+      if (inFlight > 0 || Date.now() < abandonedBusyUntil) return false;
+      if (Date.now() - lastUsedAt < idleMs) return false;
+      log.stt.info(`mlx daemon released under memory pressure (idle ${Math.round((Date.now() - lastUsedAt) / 60_000)} min); the next dictation loads it again`);
+      daemon.retire();
+      return true;
     },
 
     async isAvailable() {
@@ -164,6 +179,8 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
 
     async transcribe(req: SttRequest): Promise<SttResult> {
       const t0 = Date.now();
+      // Used from now on: a release under pressure leaves the daemon this request is about to reach.
+      lastUsedAt = t0;
       const port = await ensureServerRunning();
       // A live draft the browser already dropped must not take a turn on the
       // model: the daemon serves one generate at a time, so every orphan runs
@@ -171,6 +188,7 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
       req.signal?.throwIfAborted();
       const wavPath = await convertToWav(req.audio, req.format);
       inFlight++; // after convertToWav — a convert throw must not leak the counter
+      lastUsedAt = Date.now();
       try {
         // Timeout scales with audio length (16kHz mono s16le = 32000 bytes/s):
         // transcription runs ~15x realtime on Metal, so 8x realtime + 90s floor
@@ -232,6 +250,7 @@ export function createMlxEngine(cfg: MlxEngineConfig): SttEngine {
         }
       } finally {
         inFlight--;
+        lastUsedAt = Date.now();
         await cleanupTempFile(wavPath);
       }
     },

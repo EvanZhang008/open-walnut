@@ -63,6 +63,10 @@ export interface ShedState {
 type Listener = (shedding: boolean, level: PressureLevel) => void;
 
 const DEFAULT_INTERVAL_MS = 30_000;
+/** How long after the monitor starts its readings can say the machine sheds: the swap-out signal
+ *  is a rate between two readings an interval apart, plus slack. A boot step that must not load a
+ *  model under pressure (the STT prewarm, server.ts) waits this long before it asks. */
+export const MEMORY_PRESSURE_FIRST_READINGS_MS = 2 * DEFAULT_INTERVAL_MS + 5_000;
 const DEFAULT_HOLD_MS = 10 * 60_000;
 
 let timer: ReturnType<typeof setInterval> | null = null;
