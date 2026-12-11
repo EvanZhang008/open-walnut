@@ -3693,8 +3693,14 @@ export interface SessionMcpServer {
 export interface SessionPromptLayers {
   /** The hash of the prompt the spans index (sessions/instruction-diff.ts hash). */
   promptHash: string;
-  /** A layer id (prompt-layers.ts PROMPT_LAYERS, or 'caller'), and its [start, end) in characters. */
+  /** A layer id (prompt-layers.ts PROMPT_LAYERS, or 'caller'), and its [start, end) in characters.
+   *  Empty when the writer kept none (a restart that rebuilt the prompt): the reader matches words. */
   spans: Array<{ layer: string; start: number; end: number }>;
+  /** Which start stored the prompt: its first launch, or a restart that rebuilt it (a restart that
+   *  replays the stored prompt writes nothing). Absent on a record from before Walnut kept it. */
+  by?: 'launch' | 'restart';
+  /** When that start stored it (ISO). */
+  at?: string;
 }
 
 export interface SessionPromptRef {

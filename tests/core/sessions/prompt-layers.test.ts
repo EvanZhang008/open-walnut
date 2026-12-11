@@ -10,7 +10,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-prompt-la
 process.env.WALNUT_FLEET_PROMPT_REFRESH = '0'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  PROMPT_LAYERS, REGISTERED_BLOCK_IDS, joinedLayerSpans, layerOfBlock, promptLayerSpans, promptLayersRecord, splitByMatch, splitByRecord,
+  PROMPT_LAYERS, REGISTERED_BLOCK_IDS, joinedLayerSpans, layerOfBlock, promptLayerSpans, promptLayersRecord, promptStartOf, splitByMatch, splitByRecord,
 } from '../../../src/core/sessions/prompt-layers.js'
 import { joinCallerAndContext } from '../../../src/core/sessions/prompt-blocks.js'
 import { composeInstructions } from '../../../src/core/sessions/session-context.js'
@@ -99,6 +99,20 @@ describe('prompt layers', () => {
     expect(layers[0]!.text).toContain('A plugin\'s own prompt.')
     expect(layers.some((l) => l.id.startsWith('unmatched-'))).toBe(false)
     expect(sum(layers)).toBe(stored.length)
+  })
+
+  it('names which start stored the prompt and when, only while the record is this prompt\'s', () => {
+    const c = worker()
+    const stored = c.text()
+    const at = Date.parse('2026-12-11T10:02:00Z')
+    expect(promptStartOf(stored, promptLayersRecord(stored, promptLayerSpans(c.blocks), 'launch', at))).toEqual({ by: 'launch', at: '2026-12-11T10:02:00.000Z' })
+    // A restart that rebuilt it keeps no spans: its time is named, its parts matched word for word.
+    const restart = promptLayersRecord(stored, undefined, 'restart', at)!
+    expect(promptStartOf(stored, restart)).toEqual({ by: 'restart', at: '2026-12-11T10:02:00.000Z' })
+    expect(splitByRecord(stored, restart)).toBeNull()
+    // Another prompt's record, or a record from before Walnut kept the start: nothing claimed.
+    expect(promptStartOf(`${stored} `, restart)).toBeNull()
+    expect(promptStartOf(stored, { promptHash: restart.promptHash, spans: [] })).toEqual({})
   })
 
   it('reads a prompt with no blocks to match as one unmatched row', () => {

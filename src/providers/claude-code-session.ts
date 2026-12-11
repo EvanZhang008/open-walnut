@@ -36,6 +36,7 @@ import { bashCommandParts, bashRuleCovers, claudeChoiceResponse, cliDenyMessage,
 import { unwritableSettingsFile } from './settings-file-access.js'
 import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
 import { registerSessionServerProbe } from '../core/sessions/session-server-state.js'
+import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mcp-mount.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
 import { noteSessionLiveChanged } from '../core/session-channel/row-hook.js'
@@ -780,11 +781,20 @@ export { shellQuote } from './session-io.js'
 // Exported for testing
 export { outputFileCheckResult, stripCliStartupNoise, isBenignSshStderr }
 
-/** A Walnut mount verdict that started it, or is still starting (recordMountVerdict counts those as working). */
-const MOUNT_STARTED: ReadonlySet<string> = new Set(['connected', 'pending'])
+/** The Walnut mount verdicts (core/sessions/walnut-mcp-mount.ts): one list, read by a session's "What it reads" too. */
+const MOUNT_STARTED = WALNUT_MOUNT_STARTED
+const MOUNT_NOT_HAD = WALNUT_MOUNT_NOT_HAD
 
-/** A Walnut mount verdict (init, reconcileMcpMountStatus) that leaves the process without the tools. */
-const MOUNT_NOT_HAD: ReadonlySet<string> = new Set(['blocked', 'failed', 'needs-auth'])
+/**
+ * What a restart that rebuilt the prompt stores beside it (prompt-layers.ts): which start it was and
+ * when, no layer spans (prompt-refresh.ts builds the text only), so a session's "What it reads" names
+ * the restart's time and matches its parts word for word.
+ */
+async function restartPromptRecord(prompt: string): Promise<{ appliedPromptLayers?: import('../core/types.js').SessionPromptLayers }> {
+  const { promptLayersRecord } = await import('../core/sessions/prompt-layers.js')
+  const layers = promptLayersRecord(prompt, undefined, 'restart')
+  return layers ? { appliedPromptLayers: layers } : {}
+}
 
 /** The post-death drain respawns a session's worker at most this many times per window. */
 const ACP_DRAIN_MAX_DEATHS = 3
@@ -17637,7 +17647,7 @@ export class SessionRunner {
       const fresh = await freshResumePrompt(reads, Date.now(), record.promptCache)
       if (!fresh) return stored
       if (sent.sendsLaunch) {
-        await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh })
+        await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh, ...(await restartPromptRecord(fresh)) })
         log.session.info('resume: runs on the current prompt (the stored one is behind: rebuilding costs less than restating it, or a compaction left a restatement too large)', {
           sessionId, storedLength: stored.length, promptLength: fresh.length,
         })
@@ -17668,7 +17678,7 @@ export class SessionRunner {
       const fresh = await missingResumePrompt(record)
       if (!fresh) return stored
       const { cliSendsLaunch } = await import('../core/sessions/cli-prompt-record.js')
-      if ((await cliSendsLaunch(record)).sendsLaunch) await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh })
+      if ((await cliSendsLaunch(record)).sendsLaunch) await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: fresh, ...(await restartPromptRecord(fresh)) })
       log.session.info('resume: builds the Walnut prompt the session had none of (its own-prompt profile is gone)', {
         sessionId, taskId: record.taskId, promptLength: fresh.length,
       })
@@ -18130,7 +18140,7 @@ export class SessionRunner {
         const sent = now ? await cliSendsLaunch(now, this.findSessionByClaudeId(sessionId)?.promptCache ?? now.promptCache) : { sendsLaunch: true as const }
         if (sent.sendsLaunch) {
           const { updateSessionRecord } = await sessionPort().records.loadTracker()
-          await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: opts.prompt }).catch((err) => {
+          await updateSessionRecord(sessionId, { appliedAppendSystemPrompt: opts.prompt, ...(await restartPromptRecord(opts.prompt)) }).catch((err) => {
             log.session.warn('reinitialize: the new prompt was not stored; respawning on the stored one', { sessionId, error: err instanceof Error ? err.message : String(err) })
             resumePrompt = storedPrompt
           })

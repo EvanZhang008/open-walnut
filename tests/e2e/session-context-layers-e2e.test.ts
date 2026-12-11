@@ -1,9 +1,11 @@
 /**
  * GET /api/context/layers on a real server (src/core/sessions/session-context-layers.ts): a task
  * session's stored start prompt, split by the layer boundaries its spawn recorded (prompt-layers.ts),
- * else by the blocks found word for word; what its next message would carry and what a compaction
- * would add, both previews that record nothing; and its first request's measured size, read from the
- * engine's transcript on this machine. Only the Claude CLI is absent (no session runs: the record and
+ * else by the blocks found word for word, with which start stored it and when; for a VP, what its
+ * startup hook would read back now; what its next message would carry (the tool instructions only
+ * while its process has the tools) and what only a message calls for; what a compaction would add,
+ * only for an engine that runs those hooks; all previews record nothing; and its first request's
+ * measured size, read from the engine's transcript on this machine, or the reason it is not shown. Only the Claude CLI is absent (no session runs: the record and
  * transcript are written as a spawn and a first turn leave them).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -22,6 +24,8 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { buildSessionContext, composeSessionContext } from '../../src/core/sessions/session-context.js'
 import { promptLayersRecord } from '../../src/core/sessions/prompt-layers.js'
 import { canonicalJsonlPath } from '../../src/core/session-file-reader.js'
+import { changeNodeMemory } from '../../src/core/artifacts/node-memory.js'
+import { OWN_READBACK_LINE } from '../../src/core/sessions/session-context.js'
 import { seedFixtureHome } from '../helpers/prompt-size-fixture.js'
 
 const SID = '5a5a5a5a-1111-4222-8333-444455556601'
@@ -31,14 +35,15 @@ let prompt = ''
 
 type Part = { id: string; name: string; chars: number; text: string }
 type Layers = {
-  start: { stored: boolean; promptChars: number; split: string; layers: Part[] }
-  messages: { parts: Part[]; told: Array<{ kind: string; at: string }> }
-  compaction: { lastAt?: string; parts: Part[] }
+  start: { stored: boolean; promptChars: number; split: string; layers: Part[]; by?: string; at?: string; notRecorded?: string; startup?: Part }
+  messages: { parts: Part[]; told: Array<{ kind: string; at: string }>; conditional: string[] }
+  compaction: { lastAt?: string; hooked: boolean; parts: Part[] }
   firstRequest?: { tokens: number; walnutTokens?: number }
+  firstRequestUnread?: string
 }
 
-async function layers(): Promise<Layers> {
-  const res = await fetch(`${base}/api/context/layers?sessionId=${SID}`)
+async function layers(sid = SID): Promise<Layers> {
+  const res = await fetch(`${base}/api/context/layers?sessionId=${sid}`)
   expect(res.status).toBe(200)
   return res.json() as Promise<Layers>
 }
@@ -99,6 +104,64 @@ describe('GET /api/context/layers', () => {
   it('says the first request\'s measured size alone, nothing subtracted', async () => {
     const got = await layers()
     expect(got.firstRequest).toEqual({ tokens: 70_715 })
+    expect(got.firstRequestUnread).toBeUndefined()
+  })
+
+  it('names which start stored the prompt and when, and what only a message calls for', async () => {
+    const got = await layers()
+    expect(got.start.by).toBe('launch')
+    expect(Date.parse(got.start.at ?? '')).toBeGreaterThan(0)
+    expect(got.start.notRecorded).toBeUndefined()
+    // A worker gets no startup readback: that hook is Main's and a VP's.
+    expect(got.start.startup).toBeUndefined()
+    expect(got.messages.conditional.some((c) => c.startsWith('Changed default instructions'))).toBe(true)
+    expect(got.messages.conditional.some((c) => c.startsWith('Question number'))).toBe(true)
+    expect(got.compaction.hooked).toBe(true)
+  })
+
+  it('shows no tool instructions while its process does not have the tools', async () => {
+    await updateSessionRecord(SID, { mcpMountStatus: { walnut: 'blocked' } })
+    expect((await layers()).messages.parts.find((p) => p.id === 'mcp')).toBeUndefined()
+    await updateSessionRecord(SID, { mcpMountStatus: { walnut: 'connected' } })
+    expect((await layers()).messages.parts.find((p) => p.id === 'mcp')).toBeDefined()
+  })
+
+  it('names why the first request is not shown: no transcript, or one with no request in it yet', async () => {
+    const sid = '5a5a5a5a-1111-4222-8333-444455556602'
+    await createSessionRecord(sid, taskId, 'Garden', WALNUT_HOME)
+    await updateSessionRecord(sid, { process_status: 'stopped', appliedAppendSystemPrompt: prompt })
+    expect((await layers(sid)).firstRequestUnread).toBe('missing')
+    const file = canonicalJsonlPath(sid, WALNUT_HOME)
+    await fs.mkdir(path.dirname(file), { recursive: true })
+    await fs.writeFile(file, JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'Sort it.' } }) + '\n')
+    const got = await layers(sid)
+    expect(got.firstRequestUnread).toBe('not-yet')
+    expect(got.firstRequest).toBeUndefined()
+    // Written by no start that recorded it: its time is not claimed.
+    expect(got.start.by).toBeUndefined()
+    expect(got.start.split).toBe('matched')
+  })
+
+  it('a Codex session: its start text is named as not recorded, and no compaction note is previewed', async () => {
+    const sid = '5a5a5a5a-1111-4222-8333-444455556603'
+    await createSessionRecord(sid, taskId, 'Garden', WALNUT_HOME)
+    await updateSessionRecord(sid, { process_status: 'stopped', engine: 'codex' } as never)
+    const got = await layers(sid)
+    expect(got.start.stored).toBe(false)
+    expect(got.start.notRecorded).toMatch(/developer instructions/)
+    expect(got.compaction).toMatchObject({ hooked: false, parts: [] })
+  })
+
+  it('a VP: what its startup hook would read back, through the own readback\'s own code', async () => {
+    const { task } = await addTask({ title: 'Garden VP', project: 'Garden', source: 'local', org_role: 'lead' } as never)
+    await changeNodeMemory(task.id, () => ({ text: '- the greenhouse door sticks in the cold', at: new Date().toISOString() }))
+    const sid = '5a5a5a5a-1111-4222-8333-444455556604'
+    await createSessionRecord(sid, task.id, 'Garden', WALNUT_HOME)
+    await updateSessionRecord(sid, { process_status: 'stopped', appliedAppendSystemPrompt: `Your task is the VP of project Garden.\n${OWN_READBACK_LINE}` })
+    const got = await layers(sid)
+    expect(got.start.startup?.text).toContain('at the start of this new one')
+    expect(got.start.startup?.text).toContain('greenhouse door sticks')
+    expect(got.compaction.parts.find((p) => p.id === 'own-readback')?.text).toContain('after this compaction')
   })
 
   it('without a record of its own, names only what matches word for word; an older wording is its own row', async () => {

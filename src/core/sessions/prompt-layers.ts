@@ -101,10 +101,20 @@ export function joinedLayerSpans(callerPrompt: string | undefined, contextSpans:
   return [{ layer: CALLER_LAYER.id, start: 0, end: shift }, ...contextSpans.map((s) => ({ layer: s.layer, start: s.start + shift, end: s.end + shift }))]
 }
 
-/** The record the spawn stores beside the prompt (SessionRecord.appliedPromptLayers). */
-export function promptLayersRecord(prompt: string, spans: readonly LayerSpan[] | undefined): SessionPromptLayers | undefined {
-  if (!spans?.length) return undefined
-  return { promptHash: textHash(prompt), spans: spans.map((s) => ({ layer: s.layer, start: s.start, end: s.end })) }
+/**
+ * The record a start stores beside the prompt (SessionRecord.appliedPromptLayers): its layer spans
+ * when the writer has them (a first launch builds the prompt here), none for a restart that rebuilt
+ * it through prompt-refresh.ts, and which start it was and when, so the view names its point in time.
+ */
+export function promptLayersRecord(prompt: string, spans: readonly LayerSpan[] | undefined, by: 'launch' | 'restart' = 'launch', now = Date.now()): SessionPromptLayers | undefined {
+  if (!prompt) return undefined
+  return { promptHash: textHash(prompt), spans: (spans ?? []).map((s) => ({ layer: s.layer, start: s.start, end: s.end })), by, at: new Date(now).toISOString() }
+}
+
+/** Which start stored this prompt and when, from the record beside it; null when the record is another prompt's. */
+export function promptStartOf(stored: string, record: SessionPromptLayers | undefined | null): { by?: 'launch' | 'restart'; at?: string } | null {
+  if (!stored || !record || record.promptHash !== textHash(stored)) return null
+  return { ...(record.by ? { by: record.by } : {}), ...(record.at ? { at: record.at } : {}) }
 }
 
 export interface LayerSlice {

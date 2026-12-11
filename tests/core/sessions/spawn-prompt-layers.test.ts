@@ -54,6 +54,9 @@ describe('the spawn records its start prompt\'s layers', () => {
     expect(layers).not.toBeNull()
     expect(layers.map((l) => l.id)).toContain('charter')
     expect(layers.reduce((n, l) => n + l.chars, 0)).toBe(prompt.length)
+    // Which start stored it, and when: its first launch.
+    expect(record.appliedPromptLayers).toMatchObject({ by: 'launch' })
+    expect(Date.parse(record.appliedPromptLayers!.at!)).toBeGreaterThan(0)
     // Boundaries only: nothing of the text is stored twice.
     expect(JSON.stringify(record.appliedPromptLayers).length).toBeLessThan(1_000)
   })
