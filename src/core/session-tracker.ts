@@ -19,7 +19,7 @@ import type {
 } from './types.js';
 import {
   PROMPT_TEXT_REFS_COLUMN, PROMPT_TEXT_CACHE_CHARS, promptTextCacheStats, type StoredPromptState, dbGeneration, getDb, rowToSession, rowToSessionIn, decodeSessionRow, putSessionRow, readSessionPrompts, deleteSessionPrompts, sessionCacheRows, sessionScanStats, sessionWriteHandle,
-  ownRowHostKey, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats,
+  ownRowHostKey, transactionWhenFree, readChannelCursor, writeChannelCursor, takeChangedSessionRows, sessionRowWriteStats, ownSessionIdsInStore,
   PAYLOAD_LANE, PAYLOAD_STOP_REQUEST_STATE, PAYLOAD_TASK_COMPLETE_STOP_STATE,
 } from './session-db.js';
 import { BLANK_CHARS_SQL, promptChangesOf, promptChangesSetting, promptRefOf, promptsOf, promptStubOf, standingRef, type PromptChanges, type SessionPrompts } from './session-prompts.js';
@@ -2438,8 +2438,13 @@ function writeSessionRowSqlite(
 ): void {
   const before = opts && 'before' in opts ? opts.before : storedHistoryFields(db, session.claudeSessionId);
   if (sessionHistoryWriteNeedsCheck(before, session)) assertSessionHistoryWrite(before, session, taskDbHandle());
-  putSessionRow(db, session, changes, opts?.from ? { from: opts.from } : { stored: opts?.stored });
-  noteSessionRowTouched(session.claudeSessionId);
+  const wrote = putSessionRow(db, session, changes, opts?.from ? { from: opts.from } : { stored: opts?.stored });
+  // A row left as it was stored is no write: nothing to patch into the snapshot. A host's rows frame
+  // (applyHostChannelBatch, at every wake of the leader) rewrites every row the host runs, most of
+  // them unchanged, and re-reading each whole after the section cost the frame's size again
+  // (tests/core/session-channel/rows-frame-reads.test.ts). A host that runs its sessions still notes
+  // every write it is handed: its row hook (host-emitter.ts onRow) keeps its own-row lists by them.
+  if (wrote || hasOwnRowListener()) noteSessionRowTouched(session.claudeSessionId);
 }
 
 /** A new record's prompts: the texts it is born with, and no other (a leftover prompt row of its id goes). */
@@ -4194,7 +4199,11 @@ export async function applyHostChannelBatch(batch: HostChannelBatch): Promise<Ho
         // The host's rows here it no longer names: deleted only on the host's word (rows-snapshot.ts).
         const named = new Set(batch.rows.map((r) => r.sid));
         const keep = batch.snapshot.keep;
-        const ids = handle.prepare('SELECT claude_session_id FROM sessions WHERE host = ?').pluck().all(hostId) as string[];
+        // Only the rows the host judges (judgedByHost), found in SQL: a host's legacy rows the leader
+        // judges are most of its rows (5,010 of a host's rows, 824 its own, 2026-12-11), and reading
+        // each whole only to drop it was 4,186 row reads (about 19 MB of row text) per frame, and a
+        // frame comes at every wake of the leader (tests/core/session-channel/rows-frame-reads.test.ts).
+        const ids = ownSessionIdsInStore(hostId, handle);
         const unnamed: SessionRecord[] = [];
         for (const id of ids) {
           if (named.has(id) || keep?.has(id) || leaderDroppedIn(handle, id)) continue;

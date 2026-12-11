@@ -309,11 +309,14 @@ describe('a page read and a turn\'s end give a message up on their own counts', 
     fs.rmSync(file, { force: true })
     mod = await restart()
     for (let i = 0; i < 2; i++) await pagePass(mod)
-    await settled(file)
-    // The build before keeps a count only when `n` and `atMs` are numbers (its loadRowsReach).
-    const kept = JSON.parse(fs.readFileSync(file, 'utf8'))['#tries'] as Record<string, { n?: unknown; atMs?: unknown; p?: unknown }>
-    expect(Object.keys(kept).sort()).toEqual(['tm-hose', 'tm-tulip'])
-    for (const t of Object.values(kept)) expect([typeof t.n, typeof t.atMs, t.p]).toEqual(['number', 'number', 2])
+    // Until the second pass's write is on disk: a fixed wait after the first write lost the race on a
+    // loaded host and read p: 1 (the queued write had not run yet).
+    await vi.waitFor(() => {
+      // The build before keeps a count only when `n` and `atMs` are numbers (its loadRowsReach).
+      const kept = JSON.parse(fs.readFileSync(file, 'utf8'))['#tries'] as Record<string, { n?: unknown; atMs?: unknown; p?: unknown }>
+      expect(Object.keys(kept).sort()).toEqual(['tm-hose', 'tm-tulip'])
+      for (const t of Object.values(kept)) expect([typeof t.n, typeof t.atMs, t.p]).toEqual(['number', 'number', 2])
+    })
   })
 
   it('a turn\'s end while the next turn runs does not count a message whose row may still reach the chat', async () => {

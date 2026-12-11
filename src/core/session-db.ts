@@ -332,15 +332,16 @@ export function sessionIdsInStore(opts: { exceptHost?: string } = {}): string[] 
 }
 
 /**
- * The ids of the rows this host replica runs and judges itself (sessions/session-row-owner.ts
- * rowOwnedHere): host `hostKey`, `judge: 'host'` (kept in the payload).
+ * The ids of the rows host `hostKey` runs and judges itself (sessions/session-row-owner.ts
+ * judgedByHost, rowOwnedHere on that host): host `hostKey`, `judge: 'host'` (kept in the payload),
+ * found in SQL without reading a row whole. `handle`: a transaction's own connection.
  */
-export function ownSessionIdsInStore(hostKey: string): string[] {
-  const handle = getDb();
+export function ownSessionIdsInStore(hostKey: string, handle: DatabaseType | null = getDb()): string[] {
   if (!handle || !hostKey) return [];
-  return handle.prepare(
+  return prepared(handle,
     `SELECT claude_session_id FROM sessions WHERE host = ? AND instr(payload, '"judge"') > 0 AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.judge') END = 'host'`,
-  ).pluck().all(hostKey) as string[];
+    'pluck',
+  ).all(hostKey) as string[];
 }
 
 /**
@@ -1492,12 +1493,13 @@ export function _resetSessionRowWriteStatsForTesting(): void { for (const k of O
  * from, a rename's or a copy's old id). A prompt row is written only when its text differs from the
  * stored one. A persona needs a profile: a record without one has none. A row stored as this write
  * would leave it is not written again, and a stored row that differs is changed where it is, in the
- * columns that differ (columnsThatDiffer): only a row not stored yet is inserted.
+ * columns that differ (columnsThatDiffer): only a row not stored yet is inserted. False: the write
+ * changed nothing (neither the row nor a prompt row).
  */
 export function putSessionRow(
   handle: DatabaseType, session: SessionRecord, changes: PromptChanges = {},
   opts: { from?: string; insert?: boolean; stored?: StoredPromptState } = {},
-): void {
+): boolean {
   const t0 = performance.now();
   // A code or a password never names a session, whoever wrote the title (credential-text.ts). The
   // record itself takes the masked title, so what the writer returns and broadcasts agrees with the row.
@@ -1588,7 +1590,7 @@ export function putSessionRow(
   }
   writeStats.promptRowsWritten += promptRows;
   // A write that changed nothing is not one: counted apart, with none of the payload's bytes.
-  if (same && promptRows === 0) { writeStats.rowsSame += 1; return; }
+  if (same && promptRows === 0) { writeStats.rowsSame += 1; return false; }
   const ms = performance.now() - t0;
   writeStats.writes += 1;
   writeStats.writeMs += ms;
@@ -1596,6 +1598,7 @@ export function putSessionRow(
   if (updated) writeStats.rowsUpdated += 1;
   // The payload's bytes count only when the statement wrote it: an update of other columns leaves it where it is.
   if (!same && (!updated || differ!.includes('payload'))) writeStats.payloadBytesWritten += typeof row.payload === 'string' ? Buffer.byteLength(row.payload, 'utf8') : 0;
+  return true;
 }
 
 /**
