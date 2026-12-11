@@ -29,14 +29,14 @@ const KNOWS = 'knows'
 const LAYER_READ = /under=|branch_of|underNow\(|threadsLayersNow\(|oneLayer\(|branchCandidates\(|\{ branch \}|\.under\b/
 
 const PERFORMERS: Record<string, string> = {
-  'src/core/org/reply-card.ts writeCards mergeAcrossTree': KNOWS,
-  'src/core/org/reply-card.ts writeCards mergeThread': KNOWS,
+  'src/core/org/reply-card-merged.ts writeMerges mergeAcrossTree': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
+  'src/core/org/reply-card-merged.ts writeMerges mergeThread': 'the reply\'s merge lines as the session gave them; a line\'s under= is read before them (thread-followup-joins.ts joinLines, threads_followup_joins), else written by writeCards\' under loop',
   'src/core/org/thread-audit-merge.ts mergePair mergeAcrossTree': KNOWS,
   'src/core/org/thread-audit-merge.ts mergePair mergeThread': KNOWS,
   'src/core/org/thread-audit-merge.ts mergePair mergeThread #2': KNOWS,
   'src/core/org/thread-join-due.ts joinsDue mergeThreads': KNOWS,
-  'src/core/org/thread-for-now.ts judgeEach mergeThread': 'the turn end\'s judge merges only its SAME here; its fourth word BRANCH joins only through thread-followup-joins.ts joinFollowUp (threads_followup_joins on), else never merges',
-  'src/core/org/thread-followup-joins.ts joinFollowUp mergeThread': 'the branch itself made a join (threads_followup_joins): only his message\'s thread, only into a thread his words may join (never one waiting on his decision), a named separate piece of work still branches, and a refused join writes the branch as asked',
+  'src/core/org/thread-for-now.ts judgeEach mergeThread': 'the turn end\'s judge merges only its SAME here; its fourth word BRANCH joins only through thread-followup-joins.ts joinFollowUp (threads_followup_joins on: his follow-up on a thread his words may join), else never merges',
+  'src/core/org/thread-followup-joins.ts joinFollowUp mergeThread': 'a branch read as the merge it means (threads_followup_joins): only his message\'s thread, only into a thread his words may join (never one waiting on his decision); a separate piece of work named (separate_reason, apart=) keeps its branch, and a refused join leaves the branch to be written as asked',
   'src/core/org/reply-card-stop.ts check mergeThreads': 'a dry run of a merge line on a copy: nothing is written; a line\'s under is tried beside it (underRefusal)',
   'src/core/org/thread-audit-merge.ts losesNothing mergeThreads': 'a dry run on a copy of two cards whose pair the thread check already let through (never one layer)',
   'src/core/org/thread-audit-rules.ts mergeTakes mergeThreads': 'a dry run on a copy: whether the call a notice would name goes through; one-layer pairs are left out before it (repeatCandidates)',
@@ -67,6 +67,7 @@ const WORDS: Record<string, string> = {
   'src/core/org/thread-summary-stop.ts answeredBeforeHimReason': KNOWS,
   'src/core/org/threads-held.ts createdAnswer': KNOWS,
   'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE_UNDER': KNOWS,
+  'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE_JOINS': KNOWS,
   'src/core/org/thread-rules.ts KEPT_BODY': RULE_BESIDE,
   'src/core/org/thread-rules.ts ONE_MATTER_OP_RULE': RULE_BESIDE,
   'src/core/org/thread-rules.ts TAG_BODY': RULE_BESIDE,

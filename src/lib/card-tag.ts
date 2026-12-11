@@ -122,6 +122,8 @@ export interface CardReadOptions {
   under?: boolean; reply?: boolean;
   /** threads_reply_said is on: a line may say which requests it continues and which answer it replaces. */
   said?: boolean;
+  /** threads_followup_joins is on: a line's under may carry apart, why a separate piece of work hangs there (core/org/thread-followup-joins.ts). */
+  underApart?: boolean;
   /** With `reply`: what the turn's earlier messages left open (card-pairs.ts), and whether this is its last (card-turn.ts readCardTurn). */
   carry?: PairCarry; last?: boolean;
 }
@@ -130,7 +132,7 @@ export interface CardReadOptions {
  * attribute a switch may allow, so a line the server reads is never shown as raw text.
  * A server reader asks the switches instead (core/org/card-read-now.ts cardReadNow).
  */
-export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true };
+export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true, underApart: true };
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
@@ -318,7 +320,8 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): { card: CardTag
   if (decision !== undefined && !(CARD_DECISIONS as readonly string[]).includes(decision)) return { error: `${thread}: decision is "same" or "new", not "${decision}"` };
   const under = got.get('under');
   if (under !== undefined && (!THREAD_ID.test(under) || under === thread)) return { error: `${thread}: under names another open thread (th-...), not "${under}"` };
-  if (under !== undefined && got.has('apart')) return { error: `${thread}: under (a separate question of that thread) or apart (another matter), not both` };
+  // threads_followup_joins: under with apart is a separate piece of work under that thread (its why); else one or the other.
+  if (under !== undefined && got.has('apart') && !opts.underApart) return { error: `${thread}: under (a separate question of that thread) or apart (another matter), not both` };
   // Choices split on ";" (a full-width one too), the recommended one first. A choice marked the
   // status answer's way, "Oak (recommended)", is that one: the mark comes off its label and it goes
   // first (2026-11-25, a live session: his button read "Raised bed (recommended)", marked twice).

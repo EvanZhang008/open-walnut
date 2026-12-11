@@ -98,8 +98,8 @@
 import { ownReadbackEnabled } from './own-readback-mark.js'
 import { askThreadsNow, keepsThreads, threadsOnlyFor } from '../org/keeps-threads.js'
 import { withNodeCloses } from '../org/thread-node-close.js'
-import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, SAID_AT, SAID_RULE, SAID_STATES, type ReplyRule } from '../org/thread-rules.js'
-import { threadsLayersNow } from '../org/thread-layers-switch.js'
+import { PROOF_IN_PLACE_RULE, THREAD_ONE_PLACE_RULE, THREAD_ONE_PLACE_KEPT_RULE, THREADS_KEPT_RULE, THREADS_KNOWN_RULE, THREADS_OPEN_RULE, THREADS_PENDING_RULE, THREADS_SUMMARY_RULE, THREADS_MOVE_RULE, THREADS_TAG_RULE, THREADS_KEPT_RULE_ONE, ONE_MATTER_OP_RULE, oneMatterHead, threadsOneTagRules, ONE_TAG_ORG_LAST, ONE_TAG_TASK_LAST, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_OP_RULE_JOINS, SAID_AT, SAID_RULE, SAID_STATES, type ReplyRule } from '../org/thread-rules.js'
+import { followUpJoinsNow, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { STATUS_QUESTION } from '../../lib/internal-lines.js'
 import { threadsKeptNow } from '../org/threads-kept.js'
 import { replyTagNow } from '../org/reply-card-switch.js'
@@ -654,7 +654,9 @@ export const THREADS_BRANCH_TAG_LINE = `${THREADS_BRANCH_TAG_RULE}\n\n`
 export const withLayers = (text: string, tag: boolean): string => {
   if (!threadsLayersNow()) return text
   // A function, never a replacement string: a `$` in a rule's words would be read as a pattern (tests/unit/literal-replacement-ratchet.test.ts).
-  const folded = text.replace(ONE_MATTER_TAG_RULE, () => ONE_MATTER_TAG_RULE_UNDER).replace(ONE_MATTER_OP_RULE, () => ONE_MATTER_OP_RULE_UNDER)
+  // threads_followup_joins: his follow-ups join, only a separate piece of work goes under (org/thread-followup-joins.ts).
+  const joins = followUpJoinsNow()
+  const folded = text.replace(ONE_MATTER_TAG_RULE, () => (joins ? ONE_MATTER_TAG_RULE_JOINS : ONE_MATTER_TAG_RULE_UNDER)).replace(ONE_MATTER_OP_RULE, () => (joins ? ONE_MATTER_OP_RULE_JOINS : ONE_MATTER_OP_RULE_UNDER))
   return folded !== text ? folded : text + (tag ? THREADS_BRANCH_TAG_LINE : THREADS_BRANCH_LINE)
 }
 

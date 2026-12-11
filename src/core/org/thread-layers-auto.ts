@@ -188,7 +188,7 @@ export async function fileUnderOpen(taskId: string, threadId: string, opts: { de
 /** Read 1's placement of his message's thread made a join instead (thread-followup-joins.ts): true when joined. Never throws. */
 async function followUpJoined(taskId: string, file: Pick<ThreadsFile, 'threads'>, threadId: string, under: string): Promise<boolean> {
   const fj = await import('./thread-followup-joins.js');
-  if (!fj.followUpJoinTarget(file, threadId, under) || !(await fj.followUpJoinsOn())) return false;
+  if (!(await fj.followUpJoinsOn()) || !fj.followUpJoinTarget(file, threadId, under)) return false;
   try {
     await fj.joinFollowUp({ taskId, threadId, into: under, by: WALNUT_WRITER, door: 'walnut', when: (cur) => mayAutoPlace(cur, cur.threads.find((t) => t.id === threadId)) });
     return true;

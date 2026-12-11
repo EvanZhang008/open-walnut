@@ -9,6 +9,8 @@
  * own id too (review 2026-12-10 r1, M1 and m4).
  */
 import type { CardTag } from '../../lib/card-tag.js';
+import type { Task } from '../types.js';
+import type { ReplyTurn } from './thread-question.js';
 import { replyPartText } from './reply-part.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { threadIdNow, type ThreadsFile } from './threads-model.js';
@@ -94,4 +96,30 @@ export function afterMerges(after: ThreadsFile, cards: readonly CardTag[], all: 
   const now = linesAfterMerges(after, cards, merged);
   refuse(...now.dropped.map(droppedOnMerge));
   return { cards: now.cards, all: linesAfterMerges(after, all, merged).cards };
+}
+
+/**
+ * The turn's merge lines, written before its other lines (reply-card.ts writeCards), each through
+ * merge_into's own write (thread-tree-merge.ts, else threads-store.ts mergeThread) with the turn that
+ * answers him; before them (threads_followup_joins) each line's under= that is the merge of the
+ * thread his message opened this turn (thread-followup-joins.ts joinLines). A thread merged goes into
+ * `applied` and `closing`, a refused merge to `refuse`. Returns the threads joined by their under=,
+ * whose under= is then not written. Moved out of reply-card.ts to keep it under 500 lines.
+ */
+export async function writeMerges(x: { task: Task; sessionId: string; cards: readonly CardTag[]; turn: ReplyTurn; applied: string[]; closing: Set<string>; refuse: (...rs: LineRefusal[]) => void }): Promise<ReadonlySet<string>> {
+  const { task } = x;
+  const by = `task:${task.id}` as const;
+  const merged = (id: string): void => { x.applied.push(id); x.closing.add(id); };
+  const joined = await (await import('./thread-followup-joins.js')).joinLines(task.id, x.cards, x.turn, x.sessionId, merged);
+  for (const c of x.cards.filter((y) => y.merge)) {
+    try {
+      const [{ mergeAcrossTree }, store] = await Promise.all([import('./thread-tree-merge.js'), import('./threads-store.js')]);
+      // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
+      // answers his question on the thread it merges (thread-question.ts questionAnswered).
+      const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
+      if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts }))) await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
+      merged(c.thread);
+    } catch (err) { x.refuse(refusal.merge(c, err)); }
+  }
+  return joined;
 }

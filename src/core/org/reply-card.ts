@@ -319,21 +319,12 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
     noteLinesSpoken(task.id, older.cards.flatMap((c) => (c.merge ? [c.thread, c.merge] : [c.thread])));
     const by = `task:${task.id}` as const;
     const saidOut: SaidRefusal[] = [...mine.said]; // the places the store refused, the Stop check's writes' first (reply-card-held.ts)
-    for (const c of older.cards.filter((y) => y.merge)) {
-      try {
-        const { mergeAcrossTree } = await import('./thread-tree-merge.js');
-        // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
-        // answers his question on the thread it merges (thread-question.ts questionAnswered).
-        const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
-        if (!(await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts }))) await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
-        applied.push(c.thread);
-        closing.add(c.thread);
-      } catch (err) { refuse(refusal.merge(c, err)); }
-    }
+    // The merge lines first, a line's under= that is his follow-up's merge too (reply-card-merged.ts writeMerges).
+    const joined = await (await import('./reply-card-merged.js')).writeMerges({ task, sessionId, cards: older.cards, turn: x.turn, applied, closing, refuse });
     const { cards, all } = closing.size ? (await import('./reply-card-merged.js')).afterMerges(await store.readThreads(task.id), older.cards, x.cards, closing, refuse) : { cards: older.cards, all: x.cards }; // a thread merged now: its plain state line is written on the target (reply-card-merged.ts)
     const saidLines = saidLinesNow(all); // threads_reply_said: each line's word on its reply, for every write its lines make (reply-said.ts)
     // threads_layers: another question of an open thread's matter hangs under it, through thread_update branch_of's own write.
-    const unders = cards.filter((y) => y.under && !y.merge);
+    const unders = cards.filter((y) => y.under && !y.merge && !joined.has(y.thread));
     if (unders.length) {
       const before = await store.readThreads(task.id);
       for (const c of unders) {

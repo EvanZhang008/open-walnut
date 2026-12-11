@@ -14,9 +14,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_UNDER, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE } from '../../../src/core/org/thread-rules.js'
+import { ONE_MATTER_OP_RULE, ONE_MATTER_OP_RULE_JOINS, ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_TAG_RULE, ONE_MATTER_TAG_RULE_JOINS, ONE_MATTER_TAG_RULE_UNDER, THREADS_BRANCH_RULE, THREADS_BRANCH_TAG_RULE } from '../../../src/core/org/thread-rules.js'
 import { THREADS_BRANCH_LINE, THREADS_BRANCH_TAG_LINE } from '../../../src/core/sessions/session-context.js'
-import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
+import { followUpJoinsFlag, threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
@@ -26,7 +26,7 @@ import { findingLine, judgeInput, type AuditFinding, type RepeatCandidate } from
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { keeperPrompts } from './thread-rule-places.js'
 
-afterEach(() => { threadsLayersFlag.forget(); setReplyTag(false); setThreadsKept(false); setOneMatter(false) })
+afterEach(() => { threadsLayersFlag.forget(); followUpJoinsFlag.forget(); setReplyTag(false); setThreadsKept(false); setOneMatter(false) })
 
 /** His joining sentence (2026-11-30), as it was sent before threads_layers: never moved by it. */
 const JOINING = 'In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (how a part '
@@ -82,6 +82,46 @@ describe('the third way in a keeper\'s prompt', () => {
       expect(bytes(k.text) - bytes(off.find((x) => x.name === k.name)!.text), k.name).toBe(bytes(THREADS_BRANCH_TAG_LINE))
     }
     for (const line of [THREADS_BRANCH_LINE, THREADS_BRANCH_TAG_LINE]) expect(bytes(line)).toBeLessThanOrEqual(bytes(TODAY_SENTENCE) + 2)
+  })
+})
+
+describe('his follow-ups join (threads_followup_joins): the under= clause names only a separate piece of work', () => {
+  for (const tag of [false, true]) {
+    it(`on: the reworded rule, fewer bytes than the layers rule, a running session told; off: byte for byte as before (${tag ? 'card lines' : 'ops'})`, () => {
+      setOneMatter(true); setReplyTag(tag); setThreadsKept(tag); threadsLayersFlag.set(true)
+      const [under, joins] = tag ? [ONE_MATTER_TAG_RULE_UNDER, ONE_MATTER_TAG_RULE_JOINS] : [ONE_MATTER_OP_RULE_UNDER, ONE_MATTER_OP_RULE_JOINS]
+      const before = keeperPrompts().filter((k) => k.keeps)
+      followUpJoinsFlag.set(false)
+      expect(keeperPrompts().filter((k) => k.keeps)).toEqual(before)
+      followUpJoinsFlag.set(true)
+      const on = keeperPrompts().filter((k) => k.keeps)
+      for (const k of on) {
+        const was = before.find((x) => x.name === k.name)!.text
+        expect(k.text, k.name).toContain(joins)
+        expect(k.text, k.name).not.toContain(under)
+        expect(bytes(k.text), k.name).toBeLessThanOrEqual(bytes(was))
+        // A versioned block is told again: its version names the reworded words.
+        const v = /\((v[0-9a-f]{8})\)/.exec(was.slice(0, was.indexOf('\n')))?.[1]
+        if (v) expect(k.text, k.name).not.toContain(v)
+      }
+      expect(bytes(joins)).toBeLessThanOrEqual(bytes(under))
+      // Only a separate piece of work goes under, and a line says why (apart=) or the op names it (separate_reason).
+      expect(joins).toContain(`Only ${UNDER_ASKS} goes under it`)
+      expect(joins).toContain(tag ? 'under="th-..." apart="<why>"' : 'branch_of, separate_reason')
+      // Every other word as the layers rule has it.
+      const [was, now] = tag ? ['under="th-..."', 'under="th-..." apart="<why>"'] : ['branch_of', 'branch_of, separate_reason']
+      expect(joins).toBe(under.replace(`A separate question of it (${UNDER_ASKS}) goes under it (${was}). `, `Only ${UNDER_ASKS} goes under it (${now}). `))
+    })
+  }
+
+  it('the Stop hold offers the line that keeps a separate piece of work under, only while it is on', () => {
+    threadsLayersFlag.set(true)
+    const t = (id: string, title: string) => ({ id, title, state: 'answered', createdAt: '2026-12-02T09:00:00.000Z', updatedAt: '2026-12-02T09:00:00.000Z', messages: [] }) as unknown as OrgThread
+    const hold = () => CARD_STOP_LINES.forNow({ thread: t('th-aaaaaaaaaaa1', 'Bean poles'), candidates: [t('th-aaaaaaaaaaa2', 'Runner beans')], under: true })
+    const off = hold()
+    expect(off).not.toContain('apart="<why>"/>. Another')
+    followUpJoinsFlag.set(true)
+    expect(hold()).toBe(off.replace('under="th-..."/>', 'under="th-..." apart="<why>"/>'))
   })
 })
 

@@ -13,9 +13,10 @@
  */
 import type { CardReadOptions } from '../../lib/card-tag.js';
 import { threadsLayersNow } from './thread-layers.js';
+import { followUpJoinsNow } from './thread-layers-switch.js';
 import { replySaidNow } from './reply-said-switch.js';
 
-/** The read options of a server reader now: `under` (threads_layers), `said` (threads_reply_said), and the caller's `reply`. */
+/** The read options of a server reader now: `under` (threads_layers), `said` (threads_reply_said), `underApart` (threads_followup_joins), and the caller's `reply`. */
 export function cardReadNow(reply: boolean): CardReadOptions {
-  return { under: threadsLayersNow(), reply, said: replySaidNow() };
+  return { under: threadsLayersNow(), reply, said: replySaidNow(), ...(followUpJoinsNow() ? { underApart: true } : {}) };
 }

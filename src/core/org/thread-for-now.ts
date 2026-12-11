@@ -43,7 +43,7 @@ import { auditRead, newMarker } from './thread-audit-call.js';
 import { splitBackWords } from './thread-audit-merge.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import type { ReplyTurn } from './thread-question.js';
-import type { OrgThread, ThreadApart, ThreadsFile, ThreadWriter } from './threads-model.js';
+import type { OrgThread, ThreadApart, ThreadsFile } from './threads-model.js';
 import { settledByWalnut } from './thread-settle.js';
 import { ARCHIVE_AFTER_MS } from './thread-groups.js';
 
@@ -241,23 +241,17 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     const clear: string[] = [];
     const apart = new Map<string, ThreadApart>();
     const judged: Judged[] = [];
-    // threads_followup_joins: the branches of his message's thread this turn asked for, joined after the marks are written (thread-followup-joins.ts).
-    const followUps = await import('./thread-followup-joins.js');
-    const joins: Array<{ t: OrgThread; into: string; by: ThreadWriter }> = [];
     // One branch per line, each taking the mark off with its row, handing the thread to the judge, or keeping the mark (keepMark).
     for (const t of marked) {
       const candidates = joinCandidates(file.threads, t).slice(0, JUDGE_CANDIDATES);
       const why = apartIn(now, t.id);
       const placedHere = !t.closed && !t.movedTo && !t.mergedInto;
       const apartFor = (reason: string): ThreadApart => ({ reason: reason.slice(0, 300), at, by: `task:${input.taskId}`, from: candidates.map((c) => c.id) });
-      const hold = followUps.takeHeldJoin(input.taskId, t.id);
       // A judge an earlier end started is still out: that end owns the thread until its verdict is written or dropped.
       if (judgeOut(input.taskId, t.id)) keepMark(input, t.id, 'judging', why ? apartFor(why) : undefined);
       else if (!placedHere) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
       // The session's own word places it, whatever else this end reads of the mark (an earlier turn's, a message still counted as queued).
       else if (why) { clear.push(t.id); apart.set(t.id, apartFor(why)); row(t.id, { by: 'session', how: 'apart', kept: t.id }); }
-      // The session put it under a thread his words may join: it joins it now, with this turn (its line's words written first).
-      else if (hold) joins.push({ t, into: hold.into, by: hold.by });
       else if (!markedInTurn(t, input.after)) { clear.push(t.id); row(t.id, { by: 'none', how: 'stale', kept: t.id }); }
       else if (unreadByTurn(t, input.turn)) keepMark(input, t.id, 'unread');
       else if (!candidates.length) { clear.push(t.id); row(t.id, { by: 'none', how: 'no_candidates', kept: t.id }); }
@@ -266,7 +260,6 @@ export async function settleForNow(input: ForNowTurn): Promise<void> {
     }
     try {
       if (clear.length) await writeMarks(input.taskId, clear, apart);
-      for (const j of joins) await joinHeld(input, j);
     } finally {
       // The judge's reads go on beside the next writes: the card queue never waits for a model.
       if (judged.length) void joinJudged(input, judged);
@@ -322,27 +315,6 @@ async function writeMarks(taskId: string, ids: readonly string[], apart: Readonl
 interface Judged { t: OrgThread; candidates: OrgThread[]; sig: string }
 
 /**
- * A branch of his message's thread held this turn (thread-followup-joins.ts): joined with the turn
- * that answered him. A join the store refuses (a question of his still waiting, a decision since)
- * writes the branch as it was asked, so the session's word stands; a branch refused too leaves it
- * its own thread, its mark gone. Never throws.
- */
-async function joinHeld(input: ForNowTurn, j: { t: OrgThread; into: string; by: ThreadWriter }): Promise<void> {
-  const store = await import('./threads-store.js');
-  try {
-    await (await import('./thread-followup-joins.js')).joinFollowUp({ taskId: input.taskId, threadId: j.t.id, into: j.into, by: j.by, door: 'session', turn: input.turn, sid: input.sessionId, when: (cur) => !!cur.threads.find((x) => x.id === j.t.id)?.forNow });
-  } catch (err) {
-    log.task.info('follow-up joins: the join was refused, the branch is written as asked', { taskId: input.taskId, threadId: j.t.id, into: j.into, error: err instanceof Error ? err.message : String(err) });
-    try {
-      await store.patchThread(input.taskId, j.t.id, { branch_of: j.into }, j.by, undefined, { branchAsAsked: true });
-    } catch (e) {
-      await writeMarks(input.taskId, [j.t.id], new Map()).catch(() => {});
-      log.task.warn('follow-up joins: neither the join nor the branch was written', { taskId: input.taskId, threadId: j.t.id, into: j.into, error: e instanceof Error ? e.message : String(e) });
-    }
-  }
-}
-
-/**
  * C: each judged thread joins on a clear `same`, stays apart on `different`, stays its own
  * otherwise, each written only while the thread is still unplaced and reads as the judge read it
  * (else the verdict is dropped: how "changed"); its mark goes in that same write. One log row each.
@@ -353,7 +325,7 @@ async function joinJudged(input: ForNowTurn, judged: readonly Judged[]): Promise
 }
 
 async function judgeEach(input: ForNowTurn, judged: readonly Judged[]): Promise<void> {
-  const store = await import('./threads-store.js');
+  const [store, followUps] = await Promise.all([import('./threads-store.js'), import('./thread-followup-joins.js')]);
   for (const { t, candidates, sig } of judged) {
     const base = { taskId: input.taskId, provisional: t.id, by: 'walnut' };
     const asRead = (x: OrgThread | undefined) => !!x?.forNow && readSignature(x) === sig;
@@ -362,15 +334,17 @@ async function judgeEach(input: ForNowTurn, judged: readonly Judged[]): Promise<
       const v = await judgeJoin(input.taskId, t, candidates).catch(() => ({ kind: 'failed' as const }));
       // A reason a later end of the session gave while the judge read it: the session's word, written in the verdict's place.
       const handed = judging.get(key)?.apart;
+      // threads_followup_joins: BRANCH, another question of a thread his words may join, is his follow-up on it: it joins it (thread-followup-joins.ts).
+      const followUp = v.kind === 'branch' && !handed && await followUps.followUpJoinsOn() && followUps.followUpJoinTarget(await store.readThreads(input.taskId), t.id, v.of.id) ? v.of : null;
       if (handed) {
         const wrote = await writeMarks(input.taskId, [t.id], new Map([[t.id, handed]]), (x) => !!x.forNow);
         log.task.info('one matter: placed', { ...base, by: 'session', verdict: v.kind, how: wrote.length ? 'apart' : 'changed', kept: t.id });
-      } else if (v.kind === 'same' || (v.kind === 'branch' && (await import('./thread-followup-joins.js')).followUpJoinTarget(await store.readThreads(input.taskId), t.id, v.of.id) && await (await import('./thread-followup-joins.js')).followUpJoinsOn())) {
-        // threads_followup_joins: another question of that thread's matter is his follow-up on it: it joins it too (thread-followup-joins.ts).
-        const into = v.kind === 'same' ? v.into : v.of;
+      } else if (v.kind === 'same' || followUp) {
+        const into = v.kind === 'same' ? v.into : followUp!;
+        const when = (cur: ThreadsFile): boolean => asRead(cur.threads.find((x) => x.id === t.id));
         try {
-          if (v.kind === 'same') await store.mergeThread(input.taskId, t.id, into.id, 'agent', { replyTurn: input.turn, when: (cur) => asRead(cur.threads.find((x) => x.id === t.id)) });
-          else await (await import('./thread-followup-joins.js')).joinFollowUp({ taskId: input.taskId, threadId: t.id, into: into.id, by: 'agent', door: 'judge', turn: input.turn, sid: input.sessionId, when: (cur) => asRead(cur.threads.find((x) => x.id === t.id)) });
+          if (followUp) await followUps.joinFollowUp({ taskId: input.taskId, threadId: t.id, into: into.id, by: 'agent', door: 'judge', turn: input.turn, sid: input.sessionId, when });
+          else await store.mergeThread(input.taskId, t.id, into.id, 'agent', { replyTurn: input.turn, when });
         } catch (err) {
           // Changed since the judge read it (his Follow up, the next turn's line), or refused (a decision): kept, its mark goes.
           const changed = err instanceof store.ThreadChangedError;
@@ -378,7 +352,7 @@ async function judgeEach(input: ForNowTurn, judged: readonly Judged[]): Promise<
           log.task.info('one matter: placed', { ...base, verdict: v.kind, how: changed ? 'changed' : 'refused', kept: t.id, ...(changed ? {} : { error: err instanceof Error ? err.message : String(err) }) });
           continue;
         }
-        // A branch read as a join was told by joinFollowUp itself.
+        // A follow-up's join was told by joinFollowUp itself.
         if (v.kind === 'same') {
           const { rideLine } = await import('../sessions/status-riding.js');
           rideLine(input.sessionId, `thread-for-now:${t.id}`, `Walnut put his message in ${t.id} under ${into.id} ${JSON.stringify(into.title)}, the thread of its subject${v.reason ? ` (${v.reason})` : ''}.${splitBackWords(into.id, t.messages.map((m) => m.id))}`);

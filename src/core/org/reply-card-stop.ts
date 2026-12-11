@@ -65,6 +65,7 @@ import { cardReadNow } from './card-read-now.js';
 import { mergeThreads, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { forNowAtStop, type ForNowHold } from './thread-for-now.js';
 import { candidateWords, underNow, underRefusal } from './thread-under.js';
+import { followUpJoinsNow } from './thread-layers-switch.js';
 import { DONE_SAYS, type DoneKind } from './done-has-result.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { saidRefusedNow, type SaidRefusal } from './thread-requests-said.js';
@@ -161,7 +162,8 @@ export const CARD_STOP_LINES = {
     if (!h.under) return `${head} If he is still on the work of an open thread (${h.candidates.map((c) => `${c.id} ${JSON.stringify(c.title)}`).join('; ')}), join it: ${merge}. If it is another subject, its own line says which: ${apart}.`;
     // threads_layers: the three ways in the always-loaded rule's own words and examples (thread-asks.ts).
     return `${head} Open: ${h.candidates.map(candidateWords).join('; ')}. Serves its work (${JOIN_ASKS}): ${merge}. `
-      + `A separate question of it (${UNDER_ASKS}): ${cardTagLine(h.thread.id).replace(/\/>$/, ' under="th-..."/>')}. `
+      // threads_followup_joins: a bare under= on his message's thread joins it; a separate piece of work says why (thread-followup-joins.ts).
+      + `A separate question of it (${UNDER_ASKS}): ${cardTagLine(h.thread.id).replace(/\/>$/, followUpJoinsNow() ? ' under="th-..." apart="<why>"/>' : ' under="th-..."/>')}. `
       + `Another matter (${APART_ASKS}): ${apart}. E.g. pruning practice: ${JOIN_EG} joins it, ${UNDER_EG} goes under it, ${APART_EG} is its own.`;
   },
   /** A line's under="..." the store would refuse (thread-under.ts underRefusal: the switch, or the layer's own rules). */

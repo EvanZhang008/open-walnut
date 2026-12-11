@@ -817,6 +817,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   // An Undo of a move puts back who hung it there and how (web useThreadLayerMove.ts), never his move.
   const branchWas = branchWasOf(b.branch_was)
   if (branchWas && patch.branch_of !== undefined) patch.branch_was = branchWas
+  // threads_followup_joins: a session's branch_of on the thread his message opened this turn joins that thread, as merge_into would (core/org/thread-followup-joins.ts).
+  const joinFor = patch.branch_of && !branchWas && !mergeInto ? await (await import('../../core/org/thread-followup-joins.js')).branchOfJoin({ taskId: task.id, threadId: id, under: patch.branch_of, by, separate: patch.separate_reason, turn: () => callerTurn(req, task, by) }) : null
+  if (joinFor) { delete patch.branch_of; delete patch.branch_name; delete patch.separate_reason }
   const tasks = ids(b, 'tasks')
   const addTasks = ids(b, 'add_tasks')
   const supersedes = ids(b, 'supersedes')
@@ -889,6 +892,9 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     await noteNodeHandOff(task.id, by, was, patch, thread)
   }
+  const joined = joinFor ? await joinFor.write(() => writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), () => patchThread(task.id, id, { branch_of: joinFor.into }, by, source, { author: true, told }))) : null
+  if (joined) thread = joined.thread
+  const merged = mergeInto || joined?.joined ? id : undefined
   let mergedOn: { task: string; title: string } | undefined
   if (mergeInto) {
     if (!THREAD_ID_RE.test(mergeInto)) throw new RouteError(400, 'bad_request', `Not a thread id: ${mergeInto}`)
@@ -908,7 +914,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (!thread) throw new RouteError(400, 'bad_request', 'Nothing to change: pass title, ask, ask_owner, state, reply, options, tasks, add_tasks, known, ack_answer, ack_answers, ack_replies, close, reopen, snooze, watch, watch_at or merge_into.')
   log.task.info('org thread updated', { taskId: task.id, threadId: id, by, fields: Object.keys(patch), mergeInto, mergedOn: mergedOn?.task })
   // Additive: `merged_on` names the task holding the merged thread when it is not this one.
-  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(mergeInto ? { merged: id } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(mergeInto ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })
+  res.json({ task_id: task.id, thread: await projected(mergedOn?.task ?? task.id, thread), ...(merged ? { merged } : {}), ...(mergedOn ? { merged_on: mergedOn } : {}), ...(merged ? {} : await cardRead(task.id, thread)), ...(titleKeptNote ? { title_kept: titleKeptNote } : {}), ...(heard.skipped?.length ? { skipped: heard.skipped } : {}) })
 }))
 
 orgThreadsV1Router.post('/tasks/:id/threads/:thread/split', route(async (req, res) => {

@@ -30,7 +30,7 @@ import { replySaidNow, setReplySaid } from '../org/reply-said-switch.js'
 import { setThreadsBelow } from '../org/thread-below-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
-import { setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
+import { followUpJoinsNow, setFollowUpJoins, setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
 import { ownReadbackEnabled } from './own-readback-mark.js'
@@ -69,6 +69,8 @@ async function readSwitches(): Promise<void> {
     setOneMatterOpen(experimentalEnabled(flags, 'threads_one_matter_open'))
     // Threads under a parent: its one sentence (thread-rules.ts THREADS_BRANCH_RULE).
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))
+    // His follow-ups join the card they are about: the under= clause of its rule (org/thread-followup-joins.ts).
+    setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'))
     // A node closes its own finished thread with its reason: one sentence of its rules (org/thread-node-close.ts withNodeCloses).
     setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'))
     // A task's Pure leader switch (org/pure-leader.ts): its block and its hand-on hint.
@@ -105,7 +107,7 @@ export function promptInputsKey(): string {
   const flags = [
     threadsForEveryTask(), threadsModesOn(), askThreadsNow(), threadsKeptNow(), replyTagNow(), replyIsCardNow(), briefOffNow(),
     eachQuestionNow(), oneMatterNow(), settleNow(), threadsLayersNow(), currentApprovalsAsk(), currentRealUseWatch(),
-    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(),
+    promptRollback(), ownReadbackEnabled(), cardStreamNow(), replySaidNow(), threadsRequestsNow(), nodeClosesNow(), pureLeaderNow(), followUpJoinsNow(),
   ].map((on) => (on ? 1 : 0)).join('')
   return `${flags}|${id}|${currentReplyLanguage() ?? ''}|${JSON.stringify(currentOutwardLanguage())}`
 }

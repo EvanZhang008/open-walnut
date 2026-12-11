@@ -11,31 +11,33 @@
  *   own, not itself waiting on his decision) that would be put under an open thread his words may
  *   join (thread-for-now.ts joinCandidates: not waiting on his decision, not folded) JOINS that
  *   thread instead: one more request on that card. A branch stays only for (a) a parent waiting on
- *   his decision (a join would read his words as his answer), (b) a session that names the separate
- *   piece of work (thread_update branch_of with separate_reason, 10+ characters), (c) a placement on
- *   a later turn, or by him (moving his existing cards is not a follow-up), (d) a join the store
- *   refuses: then the branch is written as asked, so nothing is lost.
+ *   his decision (a join would read his words as his answer), (b) a separate piece of work the
+ *   session names (thread_update branch_of with separate_reason, or a line's under= with
+ *   apart="<why>", 10+ characters each), (c) a placement on a later turn than the one his message
+ *   opened it in, by him, or by another node (moving his existing cards is not a follow-up), (d) a
+ *   join the store refuses: then the branch is written as asked, so nothing is lost.
  *
- * The three doors, each changed only while the switch is on (off: as before):
- *   1. the session (a card line's under="th-...", thread_update branch_of) in the turn answering his
- *      message: patchThread holds the branch (holdBranchAsJoin) and the turn's end, after the reply's
- *      lines are written, makes the join with that turn (thread-for-now.ts settleForNow), so the
- *      line's words land first and the turn answers his question;
- *   2. the turn end's judge reading BRANCH (another question of a candidate's matter): a join;
- *   3. Walnut's own read of a new thread (thread-layers-auto.ts fileUnderOpen): a join.
+ * Each door reads the branch as the merge it means, where the session's merge goes (so every check a
+ * merge meets holds: the Stop check, the turn end's settle, the judge, a restart), only while the
+ * switch is on (off: as before):
+ *   1. a card line's under="th-..." (reply-card.ts writeCards: joinLines, right before the turn's
+ *      merge lines are written; the line's words then move to the target, reply-card-merged.ts);
+ *   2. thread_update branch_of (the PATCH route, as its merge_into: branchOfJoin);
+ *   3. the turn end's judge reading BRANCH (thread-for-now.ts judgeEach);
+ *   4. Walnut's own read of a new thread (thread-layers-auto.ts fileUnderOpen).
  * The session is told once, on its next message (status-riding.ts rideLine), with the thread_split
  * that undoes it. Each join writes one log row FOLLOW_UP_JOINED_LOG (node, thread, into, door).
  */
 import { log } from '../../logging/index.js';
-import { experimentCache } from '../experimental-cache.js';
-import { threadsLayersOn } from './thread-layers-switch.js';
+import { followUpJoinsFlag, threadsLayersOn } from './thread-layers-switch.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
-import { joinCandidates } from './thread-for-now.js';
+import { apartOf, joinCandidates } from './thread-for-now.js';
 import { splitBackWords } from './thread-audit-merge.js';
 import { threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import type { ReplyTurn } from './thread-question.js';
+import type { CardTag } from '../../lib/card-tag.js';
 
-export const followUpJoinsFlag = experimentCache('threads_followup_joins');
+export { followUpJoinsFlag, followUpJoinsNow } from './thread-layers-switch.js';
 
 /** Both switches: a branch exists only with threads_layers on. */
 export async function followUpJoinsOn(): Promise<boolean> {
@@ -79,52 +81,30 @@ export function followUpJoinTarget(file: Pick<ThreadsFile, 'threads'>, threadId:
 export const namesSeparateWork = (reason: unknown): boolean => typeof reason === 'string' && reason.trim().length >= SEPARATE_WORK_MIN;
 
 /**
- * Door 1's holds, by node and thread: a session's branch of his message's thread in the turn that
- * answers it, joined at that turn's end. In memory: after a restart the mark's end settles the thread
- * as before (its own card), never a lost message.
+ * Doors 1 and 2: the thread a session's branch of `threadId` under `under` joins instead, or null.
+ * Only the node's own session (`by` is `task:<taskId>`), only without a separate piece of work named
+ * (`separate`), only on his message's thread still unplaced from this turn (its mark set after the
+ * last turn's end, `after`; unknown after a restart: any mark). Pure (the switch is the caller's).
  */
-const held = new Map<string, { into: string; by: ThreadWriter }>();
-const heldKey = (taskId: string, id: string): string => `${taskId}\n${id}`;
-
-/**
- * patchThread's brake (threads-store.ts): a session's branch_of on his message's thread, still
- * unplaced in the turn that answers it (`forNow`), onto a thread his words may join, with no
- * separate piece of work named, is held for the turn's end, which joins it. True when held (nothing
- * of the branch is written now; the mark stays for the turn end).
- */
-export async function holdBranchAsJoin(file: Pick<ThreadsFile, 'threads'>, taskId: string, id: string, branchTo: string, by: ThreadWriter, separateReason: unknown): Promise<boolean> {
-  if (by === 'human' || by === 'agent' || namesSeparateWork(separateReason)) return false;
-  if (!file.threads.find((t) => t.id === id)?.forNow) return false;
-  const into = followUpJoinTarget(file, id, branchTo);
-  if (!into || !(await followUpJoinsOn())) return false;
-  held.set(heldKey(taskId, id), { into: into.id, by });
-  log.task.info('follow-up joins: a branch of his message\'s thread is held for the turn end', { taskId, threadId: id, into: into.id, writer: by });
-  return true;
+export function sessionBranchJoins(file: Pick<ThreadsFile, 'threads'>, x: { taskId: string; threadId: string; under: string; by: ThreadWriter; after?: string | undefined; separate: boolean }): OrgThread | null {
+  if (x.separate || x.by !== `task:${x.taskId}`) return null;
+  const mark = file.threads.find((t) => t.id === x.threadId)?.forNow;
+  if (!mark || (x.after && mark <= x.after)) return null;
+  return followUpJoinTarget(file, x.threadId, x.under);
 }
-
-/** The join a branch of this turn asked for, taken (read once). */
-export function takeHeldJoin(taskId: string, id: string): { into: string; by: ThreadWriter } | null {
-  const k = heldKey(taskId, id);
-  const h = held.get(k) ?? null;
-  held.delete(k);
-  return h;
-}
-
-/** Tests: no hold left from another case. */
-export function forgetHeldJoins(): void { held.clear(); }
 
 /** What the session reads on its next message, once. Pure. */
 export function joinedWords(t: Pick<OrgThread, 'id' | 'messages'>, into: Pick<OrgThread, 'id' | 'title'>): string {
   return `Walnut put his message's thread ${t.id} into ${into.id} ${JSON.stringify(into.title)} instead of under it: his follow-up on an open thread's matter is one more request on that card. `
-    + `Only a separate piece of work hangs under it (thread_update branch_of with separate_reason).${splitBackWords(into.id, t.messages.map((m) => m.id))}`;
+    + `Only a separate piece of work hangs under it (branch_of with separate_reason, or under= with apart="<why>" on its line).${splitBackWords(into.id, t.messages.map((m) => m.id))}`;
 }
 
 /**
  * The join itself: one merge, made only while `t` is still his message's thread and `into` one his
- * words may join (checked again under the lock), with the turn that answered him when known; the
- * session told once. Throws what the store refuses (the caller writes the branch then).
+ * words may join (checked again under the lock, with `when`), with the turn that answered him when
+ * known; the session told once. Throws what the store refuses (the caller writes the branch then).
  */
-export async function joinFollowUp(x: { taskId: string; threadId: string; into: string; by: ThreadWriter; door: JoinDoor; turn?: ReplyTurn; sid?: string; when?: (cur: ThreadsFile) => boolean }): Promise<OrgThread> {
+export async function joinFollowUp(x: { taskId: string; threadId: string; into: string; by: ThreadWriter; door: JoinDoor; turn?: ReplyTurn | undefined; sid?: string | undefined; when?: (cur: ThreadsFile) => boolean }): Promise<OrgThread> {
   const store = await import('./threads-store.js');
   let read: { t: OrgThread; into: OrgThread } | null = null;
   const kept = await store.mergeThread(x.taskId, x.threadId, x.into, x.by, {
@@ -145,4 +125,65 @@ export async function joinFollowUp(x: { taskId: string; threadId: string; into: 
   }
   log.task.info(FOLLOW_UP_JOINED_LOG, { taskId: x.taskId, threadId: x.threadId, into: kept.id, door: x.door, writer: x.by });
   return kept;
+}
+
+/**
+ * Door 1 (reply-card.ts writeCards, before the turn's merge lines): each line's under="th-..." that
+ * this rule reads as a join is made one, as the turn's merge, with the turn that answered him. A line
+ * with apart="<why>" (apartOf: a separate piece of work) keeps its branch. Returns the threads joined
+ * (each handed to `onJoined` as it is): their lines then go to the target like a merged thread's
+ * (reply-card-merged.ts), and their under= is not written. A refused join leaves its line as it is, so the branch is written as asked.
+ * Never throws.
+ */
+export async function joinLines(taskId: string, lines: readonly CardTag[], turn: ReplyTurn | undefined, sid: string, onJoined: (id: string) => void): Promise<Set<string>> {
+  const joined = new Set<string>();
+  const unders = lines.filter((c) => c.under && !c.merge);
+  if (!unders.length || !turn) return joined;
+  try {
+    if (!(await followUpJoinsOn())) return joined;
+    const store = await import('./threads-store.js');
+    const file = await store.readThreads(taskId);
+    const by = `task:${taskId}` as const;
+    for (const c of unders) {
+      const ask = { taskId, threadId: c.thread, under: c.under!, by, after: turn.after, separate: !!apartOf(c) };
+      const into = joined.has(c.thread) ? null : sessionBranchJoins(file, ask);
+      if (!into) continue;
+      try {
+        await joinFollowUp({ taskId, threadId: c.thread, into: into.id, by, door: 'session', turn, sid, when: (cur) => sessionBranchJoins(cur, ask)?.id === into.id });
+        joined.add(c.thread);
+        onJoined(c.thread);
+      } catch (err) {
+        log.task.info('follow-up joins: the join was refused, the line\'s under is written as asked', { taskId, threadId: c.thread, into: into.id, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  } catch (err) {
+    log.task.warn('follow-up joins: the lines were not read for joins', { taskId, error: err instanceof Error ? err.message : String(err) });
+  }
+  return joined;
+}
+
+/**
+ * Door 2 (the PATCH route, thread_update branch_of): the join this branch means, or null when it is
+ * written as asked. `write` makes it, as merge_into would, after the rest of the call is written; a
+ * join the store refuses writes the branch as asked (`branch`), so nothing is lost.
+ */
+export async function branchOfJoin(x: { taskId: string; threadId: string; under: string; by: ThreadWriter; separate: unknown; turn: () => Promise<ReplyTurn | undefined> }): Promise<{ into: string; write: (branch: () => Promise<OrgThread>) => Promise<{ thread: OrgThread; joined: boolean }> } | null> {
+  if (x.by !== `task:${x.taskId}` || namesSeparateWork(x.separate) || !(await followUpJoinsOn())) return null;
+  const turn = await x.turn();
+  if (!turn) return null;
+  const store = await import('./threads-store.js');
+  const ask = { taskId: x.taskId, threadId: x.threadId, under: x.under, by: x.by, after: turn.after, separate: false };
+  const into = sessionBranchJoins(await store.readThreads(x.taskId), ask);
+  if (!into) return null;
+  return {
+    into: into.id,
+    write: async (branch) => {
+      try {
+        return { thread: await joinFollowUp({ taskId: x.taskId, threadId: x.threadId, into: into.id, by: x.by, door: 'session', turn, sid: turn.sid, when: (cur) => sessionBranchJoins(cur, ask)?.id === into.id }), joined: true };
+      } catch (err) {
+        log.task.info('follow-up joins: the join was refused, the branch is written as asked', { taskId: x.taskId, threadId: x.threadId, into: into.id, error: err instanceof Error ? err.message : String(err) });
+        return { thread: await branch(), joined: false };
+      }
+    },
+  };
 }

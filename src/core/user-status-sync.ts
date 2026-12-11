@@ -1884,7 +1884,10 @@ async function experimentSwitched(): Promise<boolean> {
   briefOffSeen = briefOff;
   setBriefOff(briefOff);
   // Threads under a parent (org/thread-layers.ts): read by the split and the prompt.
-  (await import('./org/thread-layers-switch.js')).setThreadsLayers(experimentalEnabled(flags, 'threads_layers'));
+  const layers = await import('./org/thread-layers-switch.js');
+  layers.setThreadsLayers(experimentalEnabled(flags, 'threads_layers'));
+  // His follow-ups join the card they are about (org/thread-followup-joins.ts): the prompt's under= clause and the Stop hold.
+  layers.setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'));
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
   return moved || threadsMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved || askThreadsMoved;
 }

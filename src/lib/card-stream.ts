@@ -23,7 +23,7 @@ const HEAD = '<walnut-card';
  */
 // CARD_SHOW_READ's attributes written out, so no spread sets `reply` (tests/core/org/reply-writers-guard.test.ts);
 // tests/lib/card-tag-readers-guard.test.ts pins it equal to CARD_SHOW_READ by pairs.
-export const CARD_STREAM_READ: Readonly<CardReadOptions> = { under: true, said: true, reply: true };
+export const CARD_STREAM_READ: Readonly<CardReadOptions> = { under: true, said: true, reply: true, underApart: true };
 
 /** One thread's words of a turn that may still stream: `closed` once its end line came (threads_card_stream). */
 export interface CardStreamPart { thread: string; words: string; closed: boolean }

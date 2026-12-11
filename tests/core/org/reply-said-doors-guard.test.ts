@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 
 const ORG = path.join(process.cwd(), 'src', 'core', 'org')
-const FILES = ['reply-card.ts', 'reply-card-decision.ts', 'reply-part-answers.ts'] as const
+const FILES = ['reply-card.ts', 'reply-card-merged.ts', 'reply-card-decision.ts', 'reply-part-answers.ts'] as const
 
 /** Store calls that write nothing. */
 const READS = new Set(['readThreads'])

@@ -94,11 +94,12 @@ export const THREADS_TAG_RULE = 'Walnut keeps your Threads from your chat reply 
  * (its merge line, or the op). `under` (threads_layers): how a separate question of the thread hangs
  * under it; given, the rule names the third way in one clause and one example of his pruning story
  * (thread-asks.ts), every other word as it was (tests/core/org/thread-layers-prompt.test.ts pins the
- * joining sentence byte for byte, on and off).
+ * joining sentence byte for byte, on and off). `onlyWork` (threads_followup_joins): the clause says
+ * only a separate piece of work goes under, his follow-ups joining.
  */
-export const oneMatterRule = (join: string, apart = '', under = ''): string =>
+export const oneMatterRule = (join: string, apart = '', under = '', onlyWork = false): string =>
   `In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (${JOIN_ASKS}) joins it in that reply (${join}). `
-  + (under ? `A separate question of it (${UNDER_ASKS}) goes under it (${under}). ` : '')
+  + (under ? (onlyWork ? `Only ${UNDER_ASKS} goes under it (${under}). ` : `A separate question of it (${UNDER_ASKS}) goes under it (${under}). `) : '')
   + `A tangent he is only curious about (${APART_ASKS}), even one your answer brought to mind, is `
   + `its own thread${apart}, with his next asks on it; time decides nothing; never join a thread waiting on his decision. E.g. `
   + `pruning practice: ${JOIN_EG} and when sap rises stay in it; ${under ? `${UNDER_EG}: under it; ` : ''}${APART_EG}: its own, with asks on `
@@ -113,6 +114,13 @@ export const ONE_MATTER_OP_RULE = oneMatterRule('thread_update merge_into');
 /** The same two with threads_layers on: the third way folded in (session-context.ts withLayers swaps them). */
 export const ONE_MATTER_TAG_RULE_UNDER = oneMatterRule('its merge line', ' (its line says why, apart="<why>")', 'under="th-..."');
 export const ONE_MATTER_OP_RULE_UNDER = oneMatterRule('thread_update merge_into', '', 'branch_of');
+/**
+ * The same two with threads_followup_joins on too (thread-followup-joins.ts: the server joins his
+ * follow-up's thread a bare under= or branch_of would hang under a thread he may join): only a
+ * separate piece of work goes under, saying why. Fewer bytes than the two above.
+ */
+export const ONE_MATTER_TAG_RULE_JOINS = oneMatterRule('its merge line', ' (its line says why, apart="<why>")', 'under="th-..." apart="<why>"', true);
+export const ONE_MATTER_OP_RULE_JOINS = oneMatterRule('thread_update merge_into', '', 'branch_of, separate_reason', true);
 
 /**
  * The whole Threads rules of a node that writes card lines with threads_one_matter on (2026-11-30,

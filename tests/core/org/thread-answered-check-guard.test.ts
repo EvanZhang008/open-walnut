@@ -193,7 +193,7 @@ describe('a small model\'s word alone never changes what his card shows', () => 
     // Each caller of mergeAcrossTree (thread-tree-merge.ts) and who decides the merge it writes.
     const CALLERS: Record<string, string> = {
       'src/core/org/thread-audit-merge.ts': 'Walnut\'s own merge, only after the refusals and the second read (mergePair, guarded below)',
-      'src/core/org/reply-card.ts': 'a node\'s own merge line at its turn end',
+      'src/core/org/reply-card-merged.ts': 'a node\'s own merge line at its turn end (writeMerges, called by reply-card.ts writeCards)',
       'src/web/routes/org-threads-v1.ts': 'a node\'s or a person\'s own merge_into on PATCH .../threads/:id',
     }
     const calls = (f: string) => read(f).split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).some((l) => /\bmergeAcrossTree\(/.test(l))

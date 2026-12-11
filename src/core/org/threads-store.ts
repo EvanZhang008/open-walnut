@@ -727,8 +727,6 @@ export interface ThreadDoor {
   /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said), and where its refused places go (WriteOpts.saidOut). */
   said?: readonly SaidLine[];
   saidOut?: SaidRefusal[];
-  /** A branch_of written as asked: the turn end's fallback when the join it held was refused (thread-followup-joins.ts). */
-  branchAsAsked?: boolean;
 }
 
 /**
@@ -954,14 +952,6 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: ackReplies, ...rest } = patch;
   // threads_layers off: no parent is written (stored ones stay as they are).
   if ((branchTo !== undefined || branchWas !== undefined) && !await threadsLayersOn()) throw new ThreadError('bad_input', 409, THREADS_LAYERS_OFF);
-  // threads_followup_joins: a session's branch of his message's thread in the turn answering it is held, and that turn's end joins it (thread-followup-joins.ts); the rest of the patch is written as asked.
-  if (branchTo && !branchWas && !door.branchAsAsked && by !== 'human' && by !== 'agent') {
-    const { holdBranchAsJoin } = await import('./thread-followup-joins.js');
-    if (await holdBranchAsJoin(await readThreads(taskId), taskId, id, branchTo, by, rest.separate_reason)) {
-      const { branch_of: _b, branch_name: _n, ...others } = patch;
-      return Object.keys(others).length ? patchThread(taskId, id, others, by, source, door) : (await readThreads(taskId)).threads.find((t) => t.id === id)!;
-    }
-  }
   const at = new Date().toISOString();
   // The node's decision on a thread he acknowledged (thread-ack.ts nodePlaced): checked before any write.
   const ackMod = place !== undefined || placeWhy !== undefined || (by !== 'human' && rest.close) ? await import('./thread-ack.js') : null;
