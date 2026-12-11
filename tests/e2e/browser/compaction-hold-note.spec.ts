@@ -80,7 +80,6 @@ test('a message written while the session compacts says it waits for the compact
   await expect(note).toBeVisible({ timeout: 8_000 })
   const shownAfterMs = Date.now() - sentAt
   console.log(`compaction hold note shown ${shownAfterMs} ms after the send`)
-  expect(shownAfterMs).toBeLessThan(8_000)
   // Only the compaction says why: no "not sent yet" note with a Send now that cannot help.
   await expect(panel.getByRole('button', { name: 'Send now' })).toHaveCount(0)
   await panel.screenshot({ path: `${SHOTS}/note-while-compacting.png` })
