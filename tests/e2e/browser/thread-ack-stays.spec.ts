@@ -28,7 +28,9 @@
  *    fourth greyed and put back by its Undo; with the switch off no such key; turned on, every greyed
  *    card's label row keeps its height and Undo its left edge; Clear all on the middle card lets the
  *    three go in one close, the cards below end where the list without them puts them, nothing is
- *    written, and the closed fold holds the three; stills at 1280 light and dark;
+ *    written, and the closed fold holds the three; stills at 1280 light and dark; Clear all while his
+ *    Undo on another card is still on its way: that card never plays a leave and is live in place once
+ *    the server answers, the others leave in one close;
  *  - stills: light and dark at 1440x900 and 800x600 (two greyed cards with the ring; the moment after
  *    they left), a greyed card at phone width, and with every group folding at 1440 light and 800 dark.
  * The timer is one timeout to the end each greyed card and head carries (data-ack-until); a spec ends
@@ -87,6 +89,7 @@ const CASES: Case[] = [
   { name: 'box-still-800-dark', width: 800, height: 600, theme: 'dark', flags: BOXED, twoBoxes: true },
   { name: 'clear', width: 1280, height: 900, theme: 'light' },
   { name: 'clear-dark', width: 1280, height: 900, theme: 'dark' },
+  { name: 'clear-out', width: 1280, height: 900, theme: 'light' },
 ]
 const caseOf = (name: string): Case => CASES.find((c) => c.name === name)!
 const TOPICS = ['tomato stakes', 'bean poles', 'compost heap', 'rain barrel', 'seed order', 'shed roof', 'garden gate', 'apple tree']
@@ -862,3 +865,67 @@ for (const name of ['clear', 'clear-dark']) {
     }
   })
 }
+
+// Clear all while a write is out (2026-12-11 review item 1, ack-stay-draw.ts clearPast): his Undo held on its way.
+test('Clear all while his Undo is on its way: that card never plays a leave and is live in place once answered; the others leave in one close', async ({ page, request }) => {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  const release = await holdServerFlags(request, walnutHomeOfRun, { threads_ack_stays: true })
+  try {
+    const c = caseOf('clear-out')
+    const ids = nodes.get(c.name)!.ids
+    const rail = await openLead(page, c)
+    await pins.get(page)!.set({ threads_ack_clear: true })
+    const [a, u, b] = [ids[1]!, ids[2]!, ids[3]!]
+    for (const id of [a, u, b]) await acknowledge(page, id)
+    await expect(rail.locator('[data-ack-stay]')).toHaveCount(3)
+    const undoU = page.locator(cardSel(u)).getByTestId('thread-ack-stay-undo')
+    await expect(undoU).toBeVisible({ timeout: 15_000 })
+    const group = await page.locator(cardSel(u)).evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')!.dataset.group)
+    // His Undo's write held on its way until the test lets it go.
+    let letGo: () => void = () => {}
+    const gate = new Promise<void>((r) => { letGo = r })
+    let held = 0
+    await page.route(`**/threads/${u}**`, async (route) => {
+      if (route.request().method() !== 'PATCH') return route.continue()
+      held++
+      await gate
+      return route.continue()
+    })
+    await undoU.click()
+    await expect.poll(() => held, { timeout: 10_000 }).toBe(1)
+    // Every frame from now: whether the card is drawn, and which cards a copy of the close motion plays.
+    await page.evaluate(([sel]) => {
+      const rec = { missing: 0, copies: [] as string[], most: 0, stop: false }
+      ;(window as unknown as { __out: typeof rec }).__out = rec
+      const tick = () => {
+        if (rec.stop) return
+        if (!document.querySelector(sel!)) rec.missing++
+        const copies = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="thread-leaving"]'))
+        rec.most = Math.max(rec.most, copies.length)
+        for (const cp of copies) for (const el of [cp, ...Array.from(cp.querySelectorAll<HTMLElement>('[data-leaving-id]'))]) if (el.dataset.leavingId && !rec.copies.includes(el.dataset.leavingId)) rec.copies.push(el.dataset.leavingId)
+        requestAnimationFrame(tick)
+      }
+      requestAnimationFrame(tick)
+    }, [cardSel(u)])
+    await page.locator(cardSel(a)).getByTestId('thread-ack-stay-clear').click()
+    for (const id of [a, b]) await expect(page.locator(cardSel(id))).toHaveCount(0)
+    await expect(page.locator(`${cardSel(u)}[data-ack-stay]`), 'its Undo is out: it keeps its grey').toHaveCount(1)
+    const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(u), { timeout: 30_000 })
+    letGo()
+    expect((await answered).status()).toBe(200)
+    await expect(page.locator(`${cardSel(u)}:not([data-ack-stay])`), 'live once the server answered').toHaveCount(1)
+    await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
+    await framesDrawn(page, 6)
+    const rec = await page.evaluate(() => { const r = (window as unknown as { __out: { missing: number; copies: string[]; most: number; stop: boolean } }).__out; r.stop = true; return r })
+    expect(rec.missing, 'the card was drawn in every frame').toBe(0)
+    expect(rec.copies, 'no leave played for it').not.toContain(u)
+    expect(rec.copies.sort(), 'the others left').toEqual([a, b].sort())
+    expect(rec.most, 'in one close').toBe(2)
+    expect(await page.locator(cardSel(u)).evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')!.dataset.group), 'in its place').toBe(group)
+    await expect(page.locator(cardSel(u)).getByTestId('org-thread-ack'), 'its keys take a press again').toBeVisible()
+    expect(errors).toEqual([])
+  } finally {
+    await release(request)
+  }
+})
