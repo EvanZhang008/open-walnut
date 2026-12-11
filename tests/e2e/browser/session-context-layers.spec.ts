@@ -117,14 +117,25 @@ async function lastLineFits(words: Locator): Promise<boolean> {
   })
 }
 
-/** A finger's swipe up over `target` (Chromium's own touch scroll gesture, as a person's). */
+/**
+ * A finger's swipe up from the part of `target` a person sees (inside the dialog, above its pinned
+ * foot), as touch points the browser scrolls by, as a person's finger.
+ */
 async function swipeUp(page: Page, target: Locator, distance: number): Promise<void> {
-  const box = (await target.boundingBox())!
-  const cdp = await page.context().newCDPSession(page)
-  await cdp.send('Input.synthesizeScrollGesture', {
-    x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2),
-    yDistance: -distance, gestureSourceType: 'touch', speed: 1200,
+  const at = await target.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const dlg = el.closest('[role="dialog"]')!.getBoundingClientRect()
+    const foot = el.closest('[role="dialog"]')!.querySelector('.wn-dialog-foot')?.getBoundingClientRect()
+    const top = Math.max(r.top, dlg.top)
+    const bottom = Math.min(r.bottom, foot ? foot.top : dlg.bottom)
+    return { x: r.left + r.width / 2, y: bottom - Math.min(40, (bottom - top) / 2) }
   })
+  const cdp = await page.context().newCDPSession(page)
+  const x = Math.round(at.x)
+  const y0 = Math.round(at.y)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y0 }] })
+  for (let i = 1; i <= 12; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: Math.round(y0 - (distance * i) / 12) }] })
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
   await cdp.detach()
 }
 
@@ -335,8 +346,13 @@ test.describe('phone', () => {
     // The foot is one short line.
     const foot = dialog.getByTestId('scl-first-request')
     await expect(foot).toHaveText('First request: 70,715 tokens, measured.')
-    const lh = await foot.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight))
-    expect((await foot.boundingBox())!.height).toBeLessThan(lh * 1.5)
+    // One line of text (the row itself is a phone's full touch height): its text's line boxes share one top.
+    const lines = await foot.evaluate((el) => {
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      return new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size
+    })
+    expect(lines).toBe(1)
     const charter = dialog.getByTestId('scl-layer-charter')
     await charter.locator('summary').tap()
     const words = charter.getByTestId('scl-text')
