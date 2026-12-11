@@ -356,7 +356,10 @@ export function applyJobResult(
   job.state.lastStatus = result.status;
   job.state.lastDurationMs = Math.max(0, result.endedAt - result.startedAt);
   job.state.lastError = result.error;
-  job.updatedAtMs = result.endedAt;
+  // No updatedAtMs: a run changes no definition. It moved the definitions file (cron-jobs.json,
+  // 1 MB, git-synced) at every run and every fire of every trigger: 4 of its 6 writes in seven
+  // minutes on the live server (2026-12-11). Nothing reads it (the routines copy and the revision
+  // leave it out); its end is the state's lastRunAtMs and lastDurationMs.
 
   // Track consecutive errors for backoff / auto-disable.
   if (result.status === 'error') {

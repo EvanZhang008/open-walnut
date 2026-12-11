@@ -108,7 +108,7 @@ export function applyClockRun(
     job.state.lastError = r.error;
     job.state.consecutiveErrors = r.status === 'error' ? (job.state.consecutiveErrors ?? 0) + 1 : 0;
   }
-  job.updatedAtMs = r.endedAt;
+  // No updatedAtMs: a run changes no definition (timer.ts applyJobResult).
   if (job.schedule.kind !== 'at' || r.tenure === 'unknown') return false;
   if (r.status === 'ok' && job.deleteAfterRun === true) return true;
   job.enabled = false;

@@ -3,6 +3,10 @@
  * (cron-jobs.json, which git-sync commits). A good check once bumped the job's updatedAtMs, so
  * every check of every trigger rewrote the 0.9 MB definitions file: about 690 writes in 10
  * minutes on the Mac (2026-11-22), each one also a git-sync change.
+ *
+ * 2026-12-11: a run still did (a fire, a failed check, a clock's run: applyJobResult and
+ * applyClockRun stamped the run's end on the definition): 4 of the definitions file's 6 writes in
+ * seven minutes on the live server, 1 MB each. A run's end is the state's lastRunAtMs.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import fs from 'node:fs/promises'
@@ -45,8 +49,8 @@ beforeEach(async () => {
 })
 
 describe('a trigger check leaves the definitions file alone', () => {
-  // A failed check is recorded as a failed run (applyJobResult), which still stamps the run's end.
-  it.each(['quiet'] as const)('a %s check writes the runtime state only', async (outcome) => {
+  // A failed check is recorded as a failed run (applyJobResult), and a fire as a run too.
+  it.each(['quiet', 'error', 'fired'] as const)('a %s check writes the runtime state only', async (outcome) => {
     const state = makeState()
     const job = await ops.add(state, {
       name: 'New mail', enabled: true, wakeMode: 'now', schedule: { kind: 'every', everyMs: 5 * MIN },
@@ -55,8 +59,9 @@ describe('a trigger check leaves the definitions file alone', () => {
     } as any)
     const before = await fs.readFile(state.deps.storePath, 'utf-8')
     _resetJsonIoForTesting()
-    for (let i = 0; i < 5; i++) {
-      const applied = await applyTriggerChecked(state, checked(job.id, { outcome }))
+    // Two failed checks: enough of them in a row change the definition for real (the trigger is paused).
+    for (let i = 0; i < (outcome === 'error' ? 2 : 5); i++) {
+      const applied = await applyTriggerChecked(state, checked(job.id, { outcome, ...(outcome === 'error' ? { error: 'exit 2', consecutiveErrors: i + 1 } : {}) }))
       expect(applied.found).toBe(true)
     }
     await flushRoutineChecks(state)
@@ -66,5 +71,20 @@ describe('a trigger check leaves the definitions file alone', () => {
     expect(await fs.readFile(state.deps.storePath, 'utf-8')).toBe(before)
     const [stored] = await ops.list(state, { includeDisabled: true })
     expect(stored!.state.lastCheck?.outcome).toBe(outcome)
+    // The definition's own clock stays at its last edit.
+    expect(stored!.updatedAtMs).toBe(job.updatedAtMs)
+  })
+
+  it('no run stamps the definition: the two places that record one set only the state', async () => {
+    const src = async (rel: string) => fs.readFile(path.join('src/core/cron', rel), 'utf-8')
+    // Every assignment of a job's updatedAtMs in the engine is an edit of its definition (ops.ts) or its creation (jobs.ts).
+    const hits: string[] = []
+    for (const rel of await fs.readdir('src/core/cron')) {
+      if (!rel.endsWith('.ts')) continue
+      const lines = (await src(rel)).split('\n')
+      lines.forEach((l, i) => { if (/\bupdatedAtMs\s*[:=](?!=)/.test(l) && !/^\s*(\/\/|\*)/.test(l) && !/updatedAtMs\??:\s*number/.test(l)) hits.push(`${rel}:${l.trim().slice(0, 60)}`) })
+    }
+    expect(hits.map((h) => h.split(':')[0]).filter((f) => f !== 'ops.ts' && f !== 'jobs.ts')).toEqual([])
+    expect(hits.length).toBeGreaterThan(0)
   })
 })
