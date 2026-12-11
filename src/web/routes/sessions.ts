@@ -1014,6 +1014,19 @@ async function reachDeltaAnchor(
   }
 }
 
+/** The turns the console asks an older page for (web/src/api/sessions.ts fetchSessionHistoryBefore). */
+const OLDER_PAGE_TURNS = 20
+/** One older page is read ahead at most this often (the route's readAhead). */
+const READ_AHEAD_EVERY_MS = 60_000
+const readAheadAt = new Map<string, number>()
+function readAheadDue(key: string, now = Date.now()): boolean {
+  const at = readAheadAt.get(key)
+  if (at !== undefined && now - at < READ_AHEAD_EVERY_MS) return false
+  readAheadAt.delete(key)
+  readAheadAt.set(key, now)
+  if (readAheadAt.size > 500) readAheadAt.delete(readAheadAt.keys().next().value!)
+  return true
+}
 /** What one older page (`?before=`) holds at least: rows, and rows a reader sees as prose. */
 const HISTORY_PAGE_MIN_MESSAGES = 400
 const HISTORY_PAGE_MIN_TEXT = 40
@@ -1549,6 +1562,29 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         turnCount > 0 ? historyTurnWindowLimit(rows, turnCount, mainLineRows(rows, record?.threadAnchors)) : 0)
       return limit > 0 ? rows.slice(-limit) : rows
     }
+    // One older page (`?before=`) is shared by what shapes it: the same page asked twice (a scroll and a
+    // click, or the read ahead of it below) is one read, and a read cut by its ceiling hands its page to
+    // the next ask (boundSharedHostRead). `turns` 0: a page of rows and prose (the phone's).
+    const olderPageKey = (before: string, id: string | undefined, turns: number): string =>
+      `history-before\u0000${sessionId}\u0000${before}\u0000${id ?? ''}\u0000${turns}`
+    // Each call names its page's end, the held row's id (`beforeId`: tests/core/history-page-file-order.test.ts).
+    const olderPageWant = (turns: number) => turns > 0
+      ? { minMessages: 0, minText: turns, isText: isMainTurn }
+      : { minMessages: HISTORY_PAGE_MIN_MESSAGES, minText: HISTORY_PAGE_MIN_TEXT, isText: isProseRow }
+    // The next older page as the console will ask it (before its first stamped row, by that row's id:
+    // web/src/hooks/useSessionHistory.ts), read now in the background on another host: its windows are
+    // kept here by the click, which its host then need not be asked for (host-history-final-range.ts),
+    // and a click while it runs joins it. Each page at most once a READ_AHEAD_EVERY_MS (an open rebuilt
+    // whole asks again).
+    const readAhead = (rows: readonly SessionHistoryMessage[], turns: number): void => {
+      const oldest = rows.find((m) => m.timestamp)
+      if (!record || !isRemoteHost(record.host) || !oldest?.timestamp) return
+      const before = oldest.timestamp
+      const id = oldest.msgId || undefined
+      if (!readAheadDue(`${record.host}\u0000${olderPageKey(before, id, turns)}`)) return
+      void import('../../core/session-history-pages.js').then(({ readSessionHistoryBefore }) => boundSharedHostRead(record.host, olderPageKey(before, id, turns),
+        () => readSessionHistoryBefore(sessionId, record.cwd, record.host, before, { ...olderPageWant(turns), beforeId: id }), ceiling())).catch(() => {})
+    }
     // Taken before any read: a rewind meanwhile makes that read's view one not to keep, and its
     // start time keeps an older host answer that arrives later from replacing it.
     // Local sessions keep one too (2026-11-11): after a restart the parse cache is empty and a
@@ -1745,18 +1781,12 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         return
       }
       try {
-        const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
         // The held first row's id: the page ends at its place in the file, not at its stamp.
         const beforeId = typeof req.query.beforeId === 'string' && req.query.beforeId ? req.query.beforeId : undefined
-        const readPage = () => readSessionHistoryBefore(
-          sessionId, record.cwd, record.host, beforeRaw,
-          turnCount > 0 ? { minMessages: 0, minText: turnCount, isText: isMainTurn, beforeId }
-            : { minMessages: HISTORY_PAGE_MIN_MESSAGES, minText: HISTORY_PAGE_MIN_TEXT, isText: isProseRow, beforeId },
-        )
-        // A page still arriving is answered by the request's ceiling (`loadingOk=1`) and asked again;
-        // the same page asked twice (a scroll and a click) is one read.
-        const pageKey = `history-before\u0000${sessionId}\u0000${beforeRaw}\u0000${beforeId ?? ''}\u0000${turnCount}`
-        const page = await boundSharedHostRead(record.host, pageKey, readPage, ceiling())
+        const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
+        const readPage = () => readSessionHistoryBefore(sessionId, record.cwd, record.host, beforeRaw, { ...olderPageWant(turnCount), beforeId })
+        // A page still arriving is answered by the request's ceiling (`loadingOk=1`) and asked again.
+        const page = await boundSharedHostRead(record.host, olderPageKey(beforeRaw, beforeId, turnCount), readPage, ceiling())
         if (!page) {
           res.json({ messages: [], reachedStart: false, unavailable: 'unreadable' })
           return
@@ -1790,6 +1820,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         // page is never the transcript's end, so nothing in it is served unsettled (settledRows).
         const { settledRows } = await import('../../core/history-parse.js')
         res.json({ messages: settledRows(rows), reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}) })
+        if (!page.reachedStart) readAhead(page.messages, turnCount)
       } catch (err) {
         if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
           res.json({ messages: [], reachedStart: false, loading: { from: err.from } })
@@ -2317,6 +2348,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       ...(adjustedForkBoundary != null ? { forkBoundaryIndex: adjustedForkBoundary } : {}),
       ...(finishedAgentIds ? { finishedAgentIds } : {}),
     })
+    // The console's open of a windowed history: its first "Load earlier" page, read ahead (on another host).
+    if (historyWindowed && turnCount > 0) readAhead(sliced, OLDER_PAGE_TURNS)
   } catch (err) {
     next(err)
   }

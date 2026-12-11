@@ -62,7 +62,12 @@ const diskWaitMs = (): number => Math.max(0, Math.min(DISK_LOAD_MS, (currentRead
 export async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | undefined> {
   if (!keptOnDisk(member)) return undefined
   const withinMs = diskWaitMs()
-  if (withinMs <= 0) return undefined
+  if (withinMs <= 0) {
+    // Said (throttled), as the late load below is: this skip was silent when it cost two whole histories an hour (hosts/read-progress.ts outsideCallerReads).
+    const n = slowLineDue(`diskNoTime\u0000${sid}\u0000${member}`)
+    if (n) (await import('../../logging/index.js')).log.session.info('host history read asked without its copy on disk: its request had no time left to load it', { host, sessionId: sid, member, leftMs: (currentReadAsk()?.answerByAt ?? Infinity) - Date.now(), ...(n > 1 ? { lines: n } : {}) })
+    return undefined
+  }
   let loaded = diskLoads.get(key)?.done
   if (!loaded) {
     const load = { stale: false, done: Promise.resolve() }

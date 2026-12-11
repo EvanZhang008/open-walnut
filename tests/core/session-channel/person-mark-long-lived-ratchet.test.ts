@@ -289,7 +289,7 @@ describe('nothing long-lived carries a person\'s mark', () => {
       ['  private ensureLane(): void {', 'this.ensureLane()'],
     ] as const) {
       expect(dc.indexOf(sig), sig).toBeGreaterThan(-1)
-      expect(at(sig), sig).toContain(`if (inPersonCall()) return outsidePersonCall(() => ${again})`)
+      expect(at(sig), sig).toContain(`if (inCallerContext()) return outsidePersonCall(() => ${again})`)
     }
     expect(dc).toMatch(/this\.reconnectTimer = outsidePersonCall\(\(\) => setTimeout\(/)
   })

@@ -96,3 +96,21 @@ export function runWithReadAsk<T>(ask: ReadAsk, fn: () => T): T {
 export function currentReadAsk(): ReadAsk | undefined {
   return askStore.getStore()
 }
+
+/**
+ * Run `fn`, and every socket, timer and process it makes, as no caller's read. AsyncLocalStorage
+ * hands a read's ReadAsk and ReadProgress to everything made inside it, so a host link dialed by a
+ * request's read carried that request's ask in all its events for the life of the process: a
+ * session's turn end, arriving on it, armed its reads with a ceiling long past. 2026-12-11 on the Mac:
+ * the stream check 15 s after each turn of two sessions on clouddev read their whole history with no
+ * version (8.2 and 11.1 MB crossed), its copy on disk skipped for want of time (host-history-kept.ts).
+ * A link that serves later callers is made outside (session-channel/person-call.ts outsidePersonCall).
+ */
+export function outsideCallerReads<T>(fn: () => T): T {
+  return askStore.exit(() => store.exit(fn))
+}
+
+/** Whether the work running now is inside a caller's read (its ask or its progress). */
+export function inCallerRead(): boolean {
+  return askStore.getStore() !== undefined || store.getStore() !== undefined
+}

@@ -1,0 +1,299 @@
+/**
+ * A range of a host-judged transcript that lies inside the file is answered from the copy this
+ * leader keeps, with no call to the host (src/core/sessions/host-history-final-range.ts), and an
+ * older page planned from a size probe the host answered moments ago asks nothing of its own
+ * (src/core/session-history-pages.ts). 2026-12-11, a 1 GB session behind the user's relay: each older
+ * page asked its host 3 to 5 times, every answer already kept here (`same`), 250 to 450 ms an ask:
+ * 1.2 to 1.5 s a page. After a leader restart a page asked 13 times, ran out of its time budget, and
+ * showed 13 rows where the next try showed 237.
+ *
+ * Both ends are real in one process, joined by a caller that carries each call as JSON (as the wire
+ * does) and records what the host answered.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import fsp from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-history-final-range'))
+vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+const hostRows = new Map<string, Record<string, unknown>>()
+vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  getSessionByClaudeId: async (sid: string) => hostRows.get(sid) ?? null,
+}))
+
+import { CLAUDE_HOME } from '../../../src/constants.js'
+import { encodeProjectPath, readSessionHistoryRange, _resetHistoryCacheForTesting } from '../../../src/core/session-history.js'
+import { readSessionHistoryBefore, _resetHistoryPagesForTests } from '../../../src/core/session-history-pages.js'
+import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller } from '../../../src/core/sessions/host-history-reads.js'
+import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
+import { FINAL_RANGE_RECHECK_MS, RANGE_PROBE_FRESH_MS } from '../../../src/core/sessions/host-history-final-range.js'
+import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
+import { StartBundles } from '../../../src/core/session-channel/host-port.js'
+import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
+import { isHistoryUserTurn } from '../../../src/lib/history-turn-window.js'
+
+const HOST = 'devbox'
+const SID = '60000000-0000-4000-8000-0000000000f7'
+const CWD = '/tmp/host-history-final-range-project'
+const MB = 1024 * 1024
+const WINDOW = 4 * MB
+
+const routes = createHostSessionRoutes({
+  enabled: async () => true, runner: async () => ({}) as never, bundles: new StartBundles(), channel: () => null,
+  emit: () => {}, enqueue: async () => {}, spillDir: path.join(os.tmpdir(), 'host-history-final-range-prompts'),
+  owns: async () => true,
+})
+const sent: Array<{ member: string; args: unknown[]; kind?: string }> = []
+async function wireCaller(_host: string, body: { member: string; args: unknown[] }): Promise<unknown> {
+  const entry: (typeof sent)[number] = { member: body.member, args: body.args }
+  sent.push(entry)
+  const r = await routes.call('POST', '/host-api/sessions/call', JSON.parse(JSON.stringify(body)))
+  const a = JSON.parse(JSON.stringify(r.body)) as { ok: boolean; value?: { k?: string }; error?: string }
+  entry.kind = a.value?.k
+  if (a.ok !== true) throw new Error(`${body.member}: ${a.error ?? 'refused'}`)
+  return a.value
+}
+const reads = () => sent.filter((s) => s.member !== 'readNextPage' && s.member !== 'cancelRead')
+const probes = () => reads().filter((s) => JSON.stringify(s.args) === '[0,0]')
+
+const line = (o: Record<string, unknown>) => JSON.stringify(o)
+const transcriptPath = () => path.join(CLAUDE_HOME as string, 'projects', encodeProjectPath(CWD), `${SID}.jsonl`)
+const PAD = 2000
+function turn(i: number): string[] {
+  const at = new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + i * 2000)
+  return [
+    line({ type: 'user', uuid: `fu${i}`, parentUuid: i ? `fa${i - 1}` : null, timestamp: at.toISOString(), message: { role: 'user', content: `question ${i} ${'q'.repeat(PAD)}` } }),
+    line({ type: 'assistant', uuid: `fa${i}`, parentUuid: `fu${i}`, timestamp: new Date(at.getTime() + 1000).toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: `answer ${i} ${'a'.repeat(PAD)}` }] } }),
+  ]
+}
+const turns = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => turn(from + k)).flat().join('\n') + '\n'
+/** About 10.5 MB: two whole 4 MiB windows and the last one, still being written. */
+const TURNS = 2600
+async function writeTranscript(): Promise<void> {
+  await fsp.mkdir(path.dirname(transcriptPath()), { recursive: true })
+  await fsp.writeFile(transcriptPath(), turns(0, TURNS))
+}
+async function restartLeader(): Promise<void> {
+  setHostHistoryCaller(null)
+  await flushKeptAnswers()
+  await _resetHostHistoryReadsForTesting({ restartOnly: true })
+  _resetHistoryPagesForTests()
+  _resetHistoryCacheForTesting()
+  noteHostReadsHistory(HOST, 'answers')
+  setHostHistoryCaller(wireCaller)
+}
+const probe = () => readSessionHistoryRange(SID, CWD, HOST, 0, 0)
+const range = (start: number, end: number) => readSessionHistoryRange(SID, CWD, HOST, start, end)
+const local = (start: number, end: number) => readSessionHistoryRange(SID, CWD, undefined, start, end)
+const ids = (r: { messages: Array<{ msgId?: string }> } | null) => r?.messages.map((m) => m.msgId)
+
+/** Moves this process's clock on by `ms` (Date.now only: the reads' own timers run as they are). */
+let clockAhead = 0
+const realNow = Date.now.bind(Date)
+
+beforeEach(async () => {
+  await fsp.rm(CLAUDE_HOME as string, { recursive: true, force: true })
+  _resetJudgeOfForTesting()
+  _resetHistoryCacheForTesting()
+  _resetHistoryPagesForTests()
+  await _resetHostHistoryReadsForTesting()
+  sent.length = 0
+  clockAhead = 0
+  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockAhead)
+  hostRows.clear()
+  hostRows.set(SID, { claudeSessionId: SID, cwd: CWD, taskId: 't-1', project: 'Acme', status: 'idle', judge: 'host' })
+  noteHostJudged(SID, HOST)
+  noteHostReadsHistory(HOST, 'answers')
+  setHostHistoryCaller(wireCaller)
+  await writeTranscript()
+})
+afterEach(() => {
+  vi.restoreAllMocks()
+  setHostHistoryCaller(null)
+})
+
+describe('a range inside the file is answered from the copy the leader keeps', () => {
+  it('asked again after a fresh size probe, it makes no call and answers the same rows', async () => {
+    await probe()
+    const first = await range(0, WINDOW)
+    expect(first?.messages.length).toBeGreaterThan(0)
+    sent.length = 0
+    await probe()
+    const again = await range(0, WINDOW)
+    expect(reads().map((s) => s.args)).toEqual([[0, 0]])
+    expect(ids(again)).toEqual(ids(first))
+    expect(ids(again)).toEqual(ids(await local(0, WINDOW)))
+  })
+
+  it('after a leader restart the copy on its disk answers it: only the size probe crosses', async () => {
+    await probe()
+    const first = await range(WINDOW, 2 * WINDOW)
+    await restartLeader()
+    sent.length = 0
+    await probe()
+    const again = await range(WINDOW, 2 * WINDOW)
+    expect(reads().map((s) => s.args)).toEqual([[0, 0]])
+    expect(ids(again)).toEqual(ids(first))
+  })
+
+  it('asks the host when the size probe is older than RANGE_PROBE_FRESH_MS', async () => {
+    await probe()
+    await range(0, WINDOW)
+    clockAhead = RANGE_PROBE_FRESH_MS + 1_000
+    sent.length = 0
+    await range(0, WINDOW)
+    expect(reads().map((s) => s.args)).toEqual([[0, WINDOW]])
+  })
+
+  it('asks the host when no size probe was answered at all', async () => {
+    await range(0, WINDOW)
+    sent.length = 0
+    await range(0, WINDOW)
+    expect(reads().map((s) => s.args)).toEqual([[0, WINDOW]])
+  })
+
+  it('asks the host for a range that reaches the end of the file: those bytes still grow', async () => {
+    await probe()
+    await range(2 * WINDOW, 3 * WINDOW)
+    sent.length = 0
+    await probe()
+    await range(2 * WINDOW, 3 * WINDOW)
+    expect(reads().map((s) => s.args)).toEqual([[0, 0], [2 * WINDOW, 3 * WINDOW]])
+  })
+
+  it('asks the host again for a range its host did not answer final: bytes it depends on were still to come', async () => {
+    // The file ends inside the line that follows the window.
+    const text = turns(0, TURNS)
+    // Cut inside the line after the window's lines (the first starting at or past its end): it decides
+    // whether tool results there belong to the window, and half written it cannot be told yet.
+    const after = text.indexOf('\n', WINDOW - 1) + 1
+    await fsp.writeFile(transcriptPath(), text.slice(0, after + 100))
+    await probe()
+    const first = await range(0, WINDOW)
+    expect(first?.final).toBeUndefined()
+    sent.length = 0
+    await probe()
+    await range(0, WINDOW)
+    expect(reads().map((s) => s.args)).toEqual([[0, 0], [0, WINDOW]])
+    // Once those bytes are written, the host answers it final, and the copy answers from then on.
+    await fsp.writeFile(transcriptPath(), text)
+    await probe()
+    expect((await range(0, WINDOW))?.final).toBe(true)
+    sent.length = 0
+    await probe()
+    await range(0, WINDOW)
+    expect(reads().map((s) => s.args)).toEqual([[0, 0]])
+  })
+
+  it('asks the host once the session was rewound in place (its ranges answer null)', async () => {
+    await probe()
+    await range(0, WINDOW)
+    await probe()
+    hostRows.set(SID, { ...hostRows.get(SID)!, inPlaceRewinds: [{ uuid: 'fu10', lastUuidAtCommit: 'fa20', at: '2026-12-08T10:01:00.000Z' }] })
+    sent.length = 0
+    expect(await range(0, WINDOW)).toBeNull()
+    expect(reads().map((s) => s.args)).toEqual([[0, WINDOW]])
+  })
+
+  it('asks the host when the file was replaced (another incarnation), and answers the new rows', async () => {
+    await probe()
+    await range(0, WINDOW)
+    // The same name, a new file whose first window holds other rows.
+    const next = transcriptPath() + '.next'
+    await fsp.writeFile(next, turns(5000, 5000 + TURNS))
+    await fsp.rename(next, transcriptPath())
+    sent.length = 0
+    await probe()
+    const got = await range(0, WINDOW)
+    expect(reads().map((s) => s.args)).toEqual([[0, 0], [0, WINDOW]])
+    expect(got?.messages[0]?.msgId).toBe('fu5000')
+  })
+
+  it('a copy it serves is asked of the host again in the background, at most every FINAL_RANGE_RECHECK_MS', async () => {
+    await probe()
+    const first = await range(0, WINDOW)
+    clockAhead = FINAL_RANGE_RECHECK_MS + 1_000
+    await probe()
+    sent.length = 0
+    const served = await range(0, WINDOW)
+    expect(ids(served)).toEqual(ids(first))
+    await vi.waitFor(() => expect(reads().map((s) => [s.args, s.kind])).toEqual([[[0, WINDOW], 'same']]))
+    sent.length = 0
+    await range(0, WINDOW)
+    expect(reads()).toEqual([])
+  })
+
+  it('a copy loaded back after a restart is asked again in the background only if the host last confirmed it FINAL_RANGE_RECHECK_MS ago', async () => {
+    await probe()
+    await range(0, WINDOW)
+    await range(WINDOW, 2 * WINDOW)
+    await restartLeader()
+    await probe()
+    sent.length = 0
+    // Confirmed moments ago (its file's time): served, nothing asked.
+    await range(0, WINDOW)
+    expect(reads()).toEqual([])
+    await restartLeader()
+    clockAhead = FINAL_RANGE_RECHECK_MS + 1_000
+    await probe()
+    sent.length = 0
+    await range(WINDOW, 2 * WINDOW)
+    await vi.waitFor(() => expect(reads().map((s) => [s.args, s.kind])).toEqual([[[WINDOW, 2 * WINDOW], 'same']]))
+  })
+})
+
+describe('an older page asks the host only for what it does not already hold', () => {
+  const want = (beforeId: string) => ({ minMessages: 0, minText: 20, isText: isHistoryUserTurn as never, beforeId })
+  /** The console holds the last window's rows from this one on (the open's tail). */
+  const HELD = 2500
+  const heldTs = () => new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + HELD * 2000).toISOString()
+
+  it('the same page asked again makes no call', async () => {
+    await probe()
+    const first = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    expect(first?.messages.length).toBeGreaterThan(0)
+    sent.length = 0
+    const again = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    expect(reads()).toEqual([])
+    expect(ids(again)).toEqual(ids(first))
+  })
+
+  it('after a leader restart the page asks the size probe and the window still being written, and no more', async () => {
+    await probe()
+    const first = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    const next = first!.messages[0]!
+    const second = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!))
+    await restartLeader()
+    sent.length = 0
+    await probe()
+    const page1 = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    const page2 = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!))
+    expect(reads().map((s) => s.args)).toEqual([[0, 0], [2 * WINDOW, 3 * WINDOW]])
+    expect(ids(page1)).toEqual(ids(first))
+    expect(ids(page2)).toEqual(ids(second))
+  })
+
+  it('a row written after the recent probe is still found', async () => {
+    await probe()
+    await fsp.appendFile(transcriptPath(), turns(TURNS, TURNS + 50))
+    const at = new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + (TURNS + 20) * 2000).toISOString()
+    const page = await readSessionHistoryBefore(SID, CWD, HOST, at, want(`fu${TURNS + 20}`))
+    expect(page?.messages.at(-1)?.msgId).toBe(`fa${TURNS + 19}`)
+  })
+
+  it('a caller whose held bytes start past the recent probe asks the probe again', async () => {
+    await probe()
+    const size = (await fsp.stat(transcriptPath())).size
+    await fsp.appendFile(transcriptPath(), turns(TURNS, TURNS + 50))
+    const st = await fsp.stat(transcriptPath())
+    const epoch = `${st.dev}:${st.ino}:${Math.floor(st.birthtimeMs)}`
+    const at = new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + TURNS * 2000).toISOString()
+    const page = await readSessionHistoryBefore(SID, CWD, HOST, at, { minMessages: 0, minText: 20, isText: isHistoryUserTurn as never }, { byte: size, epoch })
+    expect(page?.messages.at(-1)?.msgId).toBe(`fa${TURNS - 1}`)
+    expect(probes().length).toBe(2)
+  })
+})

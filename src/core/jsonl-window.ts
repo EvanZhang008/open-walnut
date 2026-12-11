@@ -178,6 +178,13 @@ function keepWindow(key: string, text: string): void {
 export async function readKeptJsonlLineWindow(
   reader: JsonlRangeReader, path: string, file: string | undefined, start: number, stop: number, limit: number,
 ): Promise<string | null> {
+  return (await readKeptJsonlLineWindowOf(reader, path, file, start, stop, limit))?.text ?? null;
+}
+
+/** readKeptJsonlLineWindow, and whether the window was read complete (a kept one was). */
+export async function readKeptJsonlLineWindowOf(
+  reader: JsonlRangeReader, path: string, file: string | undefined, start: number, stop: number, limit: number,
+): Promise<{ text: string; complete: boolean } | null> {
   const key = file === undefined ? undefined : `${file}\u0000${start}\u0000${stop}`;
   if (key !== undefined) {
     const kept = keptWindows.get(key);
@@ -185,13 +192,13 @@ export async function readKeptJsonlLineWindow(
       if (kept.length > limit) return null;
       keptWindows.delete(key);
       keptWindows.set(key, kept);
-      return kept;
+      return { text: kept, complete: true };
     }
   }
   const got = await readJsonlLineWindow(reader, path, start, stop, limit);
   if (!got) return null;
   if (key !== undefined && got.complete) keepWindow(key, got.text);
-  return got.text;
+  return got;
 }
 
 /** Whether this window's text is kept: read complete, so its bytes no longer change. */

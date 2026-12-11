@@ -16,6 +16,7 @@
  * tests/core/session-channel/person-mark-long-lived-ratchet.test.ts.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
+import { inCallerRead, outsideCallerReads } from '../hosts/read-progress.js'
 
 interface Mark { live: boolean }
 const store = new AsyncLocalStorage<Mark>()
@@ -38,9 +39,17 @@ export function markPersonRequest(res: { once(ev: 'finish' | 'close', fn: () => 
   store.run(mark, next)
 }
 
-/** Run `fn`, and everything it creates, with no person mark (a daemon link's dial). */
+/**
+ * Run `fn`, and everything it creates, with no person mark and as no caller's read (a daemon link's
+ * dial): its events serve every later caller, never the one that made it (hosts/read-progress.ts).
+ */
 export function outsidePersonCall<T>(fn: () => T): T {
-  return store.exit(fn)
+  return store.exit(() => outsideCallerReads(fn))
+}
+
+/** Whether a link made now must be made outside (outsidePersonCall): inside a person's call or a caller's read. */
+export function inCallerContext(): boolean {
+  return inPersonCall() || inCallerRead()
 }
 
 /** Is the work running now a person's own call that is still running? */

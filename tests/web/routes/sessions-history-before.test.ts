@@ -21,19 +21,35 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants());
 
 type Row = { msgId: string; role: string; text: string; timestamp: string; tools?: unknown[] };
-const calls: Array<{ sessionId: string; cwd?: string; host?: string; before: string; want: { minMessages: number; minText: number; isText: (m: Row) => boolean } }> = [];
+type Want = { minMessages: number; minText: number; isText: (m: Row) => boolean; beforeId?: string };
+const calls: Array<{ sessionId: string; cwd?: string; host?: string; before: string; want: Want }> = [];
 let pageAnswer: { messages: Row[]; reachedStart: boolean } | null | Error = { messages: [], reachedStart: true };
+/** Pages before this stamp end only once the test lets them (`letHeldEnd`). */
+let heldBefore: string | null = null;
+/** The page answered for one `before` (else pageAnswer). */
+const pageFor = new Map<string, { messages: Row[]; reachedStart: boolean }>();
+let held: Promise<void> = Promise.resolve();
+let letHeldEnd = () => {};
 
 vi.mock('../../../src/core/session-history-pages.js', () => ({
-  readSessionHistoryBefore: async (
-    sessionId: string, cwd: string | undefined, host: string | undefined, before: string,
-    want: { minMessages: number; minText: number; isText: (m: Row) => boolean },
-  ) => {
+  readSessionHistoryBefore: async (sessionId: string, cwd: string | undefined, host: string | undefined, before: string, want: Want) => {
     calls.push({ sessionId, cwd, host, before, want });
-    if (pageAnswer instanceof Error) throw pageAnswer;
-    return pageAnswer;
+    if (before === heldBefore) await held;
+    const answer = pageFor.get(before) ?? pageAnswer;
+    if (answer instanceof Error) throw answer;
+    return answer;
   },
   olderPageRead: async () => 'windows-only' as const,
+}));
+
+// A connected host that answers pings (a session on another host).
+vi.mock('../../../src/providers/daemon-connection.js', () => ({
+  daemonConnectWouldWait: () => 'connected',
+  probeDaemonLiveness: async () => true,
+  daemonHeardBytes: () => -1,
+  daemonLinkSilent: () => false,
+  daemonRoundTripMs: () => 0,
+  waitDaemonHandover: async () => false,
 }));
 
 vi.mock('../../../src/core/sessions/session-lifecycle.js', async (importOriginal) => {
@@ -51,6 +67,7 @@ import { sessionsRouter } from '../../../src/web/routes/sessions.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
+import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js';
 
 function createApp() {
   const app = express();
@@ -77,6 +94,9 @@ describe('GET /:sessionId/history?before=', () => {
     await fs.mkdir(WALNUT_HOME, { recursive: true });
     calls.length = 0;
     pageAnswer = { messages: [], reachedStart: true };
+    heldBefore = null;
+    pageFor.clear();
+    resetSharedHostReadsForTest();
   });
 
   afterEach(async () => {
@@ -157,6 +177,63 @@ describe('GET /:sessionId/history?before=', () => {
 
     expect(res.status).toBe(502);
     expect(res.body.error).toMatch(/timeout/i);
+  });
+
+  // 2026-12-11, a 1 GB session on a host behind the user's relay: each older page asked that host 3 to 5
+  // times on the click (1.2 to 1.5 s). The next page is read as the page is answered, so its windows
+  // are kept here by the next click (tests/core/sessions/host-history-final-range.test.ts).
+  it('on another host, the next older page is read in the background, as the console will ask it', async () => {
+    const sid = 'before-ahead-001';
+    await createSessionRecord(sid, `task-${sid}`, 'p');
+    await updateSessionRecord(sid, { cwd: '/tmp/marina/pages', host: 'clouddev' } as never);
+    pageAnswer = { messages: [row(1), row(2)], reachedStart: false };
+
+    const res = await request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm9', turns: '20', loadingOk: '1' });
+
+    expect(res.body.messages.map((m: Row) => m.msgId)).toEqual(['m1', 'm2']);
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({ sessionId: sid, host: 'clouddev', before: row(1).timestamp, want: { minMessages: 0, minText: 20, beforeId: 'm1' } });
+  });
+
+  it('a click on the page being read ahead joins that read', async () => {
+    const sid = 'before-ahead-002';
+    await createSessionRecord(sid, `task-${sid}`, 'p');
+    await updateSessionRecord(sid, { host: 'clouddev' } as never);
+    pageAnswer = { messages: [row(1), row(2)], reachedStart: false };
+    pageFor.set(row(1).timestamp, { messages: [row(0)], reachedStart: false });
+    heldBefore = row(1).timestamp;
+    held = new Promise<void>((r) => { letHeldEnd = r; });
+
+    await request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm9', turns: '20', loadingOk: '1' });
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    const click = request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: row(1).timestamp, beforeId: 'm1', turns: '20', loadingOk: '1' }).then((r) => r);
+    await new Promise((r) => setTimeout(r, 50));
+    letHeldEnd();
+    const res = await click;
+
+    expect(res.body.messages.map((m: Row) => m.msgId)).toEqual(['m0']);
+    expect(calls.filter((c) => c.before === row(1).timestamp)).toHaveLength(1);
+  });
+
+  it('no read ahead past the start, nor for a session on this machine', async () => {
+    const remote = 'before-ahead-003';
+    await createSessionRecord(remote, `task-${remote}`, 'p');
+    await updateSessionRecord(remote, { host: 'clouddev' } as never);
+    pageAnswer = { messages: [row(1), row(2)], reachedStart: true };
+    await request(createApp()).get(`/api/sessions/${remote}/history`).query({ before: BEFORE, turns: '20' });
+    const here = 'before-ahead-004';
+    await createSessionRecord(here, `task-${here}`, 'p');
+    pageAnswer = { messages: [row(1), row(2)], reachedStart: false };
+    await request(createApp()).get(`/api/sessions/${here}/history`).query({ before: BEFORE, turns: '20' });
+    // A page that is read ahead, asked after both: its read ahead starts as theirs would have, so once
+    // it is seen, theirs would be too.
+    const marker = 'before-ahead-005';
+    await createSessionRecord(marker, `task-${marker}`, 'p');
+    await updateSessionRecord(marker, { host: 'clouddev' } as never);
+    await request(createApp()).get(`/api/sessions/${marker}/history`).query({ before: BEFORE, turns: '20' });
+    await vi.waitFor(() => expect(calls.filter((c) => c.sessionId === marker)).toHaveLength(2));
+
+    expect(calls.map((c) => c.sessionId)).toEqual([remote, here, marker, marker]);
   });
 
   it('a before that is not a timestamp is a 400 and reads nothing', async () => {

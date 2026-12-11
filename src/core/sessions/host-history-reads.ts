@@ -62,8 +62,9 @@ import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
-import { currentReadAsk } from '../hosts/read-progress.js'
+import { currentReadAsk, outsideCallerReads } from '../hosts/read-progress.js'
 import { _forgetHostReadsInFlightForTesting, sharedHostRead } from './host-history-inflight.js'
+import { _resetFinalRangesForTesting, finalRangeAnswer, noteHostConfirmed } from './host-history-final-range.js'
 import { getConfig } from '../config-manager.js'
 import { experimentalEnabled } from '../experimental.js'
 
@@ -246,8 +247,14 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     if (ms > 0 && await waitBack(host, ms) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
     return await unavailable(sid, host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
-  return sharedHostRead(key, host, () => readOnHost(sid, host, member, extra, key),
+  const read = () => sharedHostRead(key, host, () => readOnHost(sid, host, member, extra, key),
     async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T)
+  // A range inside the file is the same bytes every time: its kept copy answers with no ask (host-history-final-range.ts).
+  if (member === 'readSessionHistoryRange') {
+    const final = await finalRangeAnswer(host, sid, key, extra, () => { void outsideCallerReads(read).catch(() => {}) })
+    if (final !== undefined) return final as T
+  }
+  return read()
 }
 
 
@@ -304,6 +311,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   const ms = Date.now() - startedAt
   if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
+    noteHostConfirmed(key)
     const e = kept.get(key)!
     // The host's word that the copy is still its answer: a copy from disk is as good as one held here now.
     if (e.diskUsedAt !== undefined) delete e.diskUsedAt
@@ -313,6 +321,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`)
   const value = await fromWire(answer.wire)
   keep(key, { sid, member, version: answer.version, value }, answer.chars)
+  noteHostConfirmed(key)
   if (keptOnDisk(member)) saveKeptAnswer(host, key, { version: answer.version, chars: answer.chars, wire: answer.wire })
   // The last whole conversation the host answered: what a later failed read shows after a restart (history-disk-cache.ts).
   if (member === 'readSessionHistory' && answer.wire.k === 'rows' && !answer.wire.meta?.windowed && Array.isArray(value) && value.length > 0) {
@@ -480,6 +489,7 @@ export async function _resetHostHistoryReadsForTesting(o: { restartOnly?: boolea
   await writing
   await _resetKeptHostAnswersForTesting(o)
   _forgetHostReadsInFlightForTesting()
+  _resetFinalRangesForTesting()
   answering.clear()
   reportedSince.clear()
   episodes.clear()

@@ -1,0 +1,126 @@
+/**
+ * A byte range of a host-judged transcript that its host answered `final`, answered from the copy
+ * this leader keeps (in memory or on its disk) with no call to the host: the bytes of a transcript
+ * Claude Code appends to never change below its end, so once every byte the answer depends on is
+ * written the host's answer is the same every time it is asked (session-history.ts HistoryRange:
+ * `fileSize` is the range's end plus one, and `final` says the line across its end, the line after
+ * and a reply's lookahead were all whole).
+ *
+ * Why (2026-12-11, a 1 GB session on a host reached through the user's relay): each older page
+ * (session-history-pages.ts) asked its host 3 to 4 times, a probe of the file's size and a window or
+ * three, and each ask costs a stream open and a request on the link, 250 to 450 ms however small the
+ * answer: 1.2 to 1.8 s a page with every answer already kept here (`same`). After a leader restart the
+ * window index is gone, and finding the page's window took 5 to 14 asks: 3 to 4.3 s, and the page's
+ * time budget ran out with 13 rows where the next try showed 237.
+ *
+ * Served only while the file is the one that answer came from and nothing rewound it in place: the
+ * session's own size probe (the zero-length range, which a session with in-place rewinds answers
+ * null) was answered by the host within RANGE_PROBE_FRESH_MS and names the same file incarnation
+ * (`epoch`). Every older page asks (or reuses) such a probe before its windows. A copy served this way
+ * is asked again in the background at most every FINAL_RANGE_RECHECK_MS, so an answer the host now
+ * makes differently (its parser changed in an update) replaces the kept one for the next read.
+ */
+import type { SessionHistoryMessage } from '../session-history.js'
+import { kept, heldFromDisk, type KeptAnswer } from './host-history-kept.js'
+
+/** How long a size probe the host answered stands for the file it names. */
+export const RANGE_PROBE_FRESH_MS = 60_000
+/** A final range served from its copy is asked of the host again at most this often. */
+export const FINAL_RANGE_RECHECK_MS = 10 * 60_000
+const RECHECKS_MAX = 2_000
+
+const MEMBER = 'readSessionHistoryRange'
+const probeKey = (sid: string): string => `${sid}\u0000${MEMBER}\u0000${JSON.stringify([0, 0])}`
+
+interface RangeValue { fileSize?: unknown; epoch?: unknown; final?: unknown }
+const rangeOf = (v: unknown): RangeValue | null => (v && typeof v === 'object' ? v as RangeValue : null)
+
+/** When the host last answered (or confirmed) each kept answer this run. */
+const confirmedAt = new Map<string, number>()
+/** The host answered `key` (whole, or `same`): its kept copy is current now. */
+export function noteHostConfirmed(key: string, at = Date.now()): void {
+  confirmedAt.delete(key)
+  confirmedAt.set(key, at)
+  if (confirmedAt.size > RECHECKS_MAX * 2) confirmedAt.delete(confirmedAt.keys().next().value!)
+}
+
+/**
+ * The session's size probe as its host answered it within `maxAgeMs` (undefined: none that recent,
+ * or the host answered null). An older page may plan from it instead of asking again.
+ */
+export function recentRangeProbe(sid: string, maxAgeMs = RANGE_PROBE_FRESH_MS): { fileSize: number; epoch?: string } | undefined {
+  const key = probeKey(sid)
+  const at = confirmedAt.get(key)
+  if (at === undefined || Date.now() - at > maxAgeMs) return undefined
+  const v = rangeOf(kept.peek(key)?.value)
+  if (!v || typeof v.fileSize !== 'number') return undefined
+  return { fileSize: v.fileSize, ...(typeof v.epoch === 'string' ? { epoch: v.epoch } : {}) }
+}
+
+/** recentRangeProbe for an older page to plan from: none for a session rewound in place (its ranges answer null). */
+export async function recentPageProbe(sid: string): Promise<{ fileSize: number; epoch?: string } | undefined> {
+  const probe = recentRangeProbe(sid)
+  return probe && !(await rewoundInPlace(sid)) ? probe : undefined
+}
+
+/**
+ * The kept answer of the range [start, end] of `sid` the host answered within `maxAgeMs`, of file
+ * incarnation `epoch`, whether or not the range is final: the rows it held then are still the file's
+ * rows up to where it ended (the file only grows), which is what an older page takes of the window
+ * its held row is in (session-history-pages.ts).
+ */
+export function recentRangeCopy(sid: string, start: number, end: number, epoch: string | undefined, maxAgeMs = RANGE_PROBE_FRESH_MS):
+  { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string } | undefined {
+  if (epoch === undefined) return undefined
+  const key = `${sid}\u0000${MEMBER}\u0000${JSON.stringify([start, end])}`
+  const at = confirmedAt.get(key)
+  if (at === undefined || Date.now() - at > maxAgeMs) return undefined
+  const v = kept.peek(key)?.value as { messages?: unknown; fileSize?: unknown; epoch?: unknown } | undefined
+  if (!v || !Array.isArray(v.messages) || typeof v.fileSize !== 'number' || v.epoch !== epoch) return undefined
+  return v as { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string }
+}
+
+const recheckedAt = new Map<string, number>()
+
+async function rewoundInPlace(sid: string): Promise<boolean> {
+  try {
+    const { getSessionByClaudeId } = await import('../session-tracker.js')
+    return ((await getSessionByClaudeId(sid))?.inPlaceRewinds?.length ?? 0) > 0
+  } catch {
+    return true
+  }
+}
+
+/**
+ * The kept answer of the range `extra` ([start, end]) of `sid` when it is final (see the header),
+ * else undefined: the caller asks the host as before. `recheck` asks the host in the background.
+ */
+export async function finalRangeAnswer(host: string, sid: string, key: string, extra: readonly unknown[], recheck: () => void): Promise<unknown> {
+  const [start, end] = extra
+  if (typeof start !== 'number' || typeof end !== 'number' || !(end > start)) return undefined
+  const probe = recentRangeProbe(sid)
+  if (!probe || probe.epoch === undefined || probe.fileSize <= end) return undefined
+  const entry: KeptAnswer | undefined = kept.peek(key) ?? await heldFromDisk(host, sid, MEMBER, key)
+  const v = rangeOf(entry?.value)
+  // Final as its host read it (session-history.ts HistoryRange; a host before that answers none), of the same file incarnation.
+  if (!entry || !v || v.final !== true || typeof v.fileSize !== 'number' || v.fileSize <= end || v.epoch !== probe.epoch) return undefined
+  // A rewind in place since (this side's record of it): the host answers such a session's ranges null now.
+  if (await rewoundInPlace(sid)) return undefined
+  kept.get(key)
+  // Last asked here, or confirmed by the host this run, or (a copy loaded back after a restart) when
+  // the host last confirmed the copy on disk.
+  const last = recheckedAt.get(key) ?? confirmedAt.get(key) ?? entry.diskUsedAt
+  if (last === undefined || Date.now() - last >= FINAL_RANGE_RECHECK_MS) {
+    recheckedAt.delete(key)
+    recheckedAt.set(key, Date.now())
+    if (recheckedAt.size > RECHECKS_MAX) recheckedAt.delete(recheckedAt.keys().next().value!)
+    recheck()
+  }
+  return entry.value
+}
+
+/** Tests: forget when anything was confirmed or asked again. */
+export function _resetFinalRangesForTesting(): void {
+  confirmedAt.clear()
+  recheckedAt.clear()
+}

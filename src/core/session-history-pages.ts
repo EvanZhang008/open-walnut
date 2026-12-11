@@ -129,14 +129,46 @@ export async function readSessionHistoryBefore(
   budgetMs = PAGE_READ_BUDGET_MS,
 ): Promise<{ messages: SessionHistoryMessage[]; reachedStart: boolean; windowsRead: number } | null> {
   const startedAt = Date.now();
-  const key = `${sessionId}@${host ?? '__local__'}`;
+  // The size probe the host answered moments ago (another page, the open's backfill) plans this page
+  // with no ask of its own (sessions/host-history-final-range.ts). Only for a caller that knows where
+  // its rows are: a page that does not find them below that size asks the probe again.
+  const recent = (held || want.beforeId) && host ? await (await import('./sessions/host-history-final-range.js')).recentPageProbe(sessionId) : undefined;
+  if (recent) {
+    const got = await pageBefore(sessionId, cwd, host, before, want, held, budgetMs, startedAt, recent, true);
+    // Unreadable as planned (a window of another file since): the page asks the probe again too.
+    if (got !== STALE_PROBE && got !== null) return got;
+  }
   // A zero-length read answers the file's size (and whether it is readable).
   const probe = await readSessionHistoryRange(sessionId, cwd, host, 0, 0);
   if (!probe) return null;
+  const got = await pageBefore(sessionId, cwd, host, before, want, held, budgetMs, startedAt, probe, false);
+  return got === STALE_PROBE ? null : got;
+}
+
+/** A page planned from a recent probe found its caller's rows past that probe's end: ask it again. */
+const STALE_PROBE = Symbol('stale probe');
+
+async function pageBefore(
+  sessionId: string,
+  cwd: string | undefined,
+  host: string | undefined,
+  before: string,
+  want: Parameters<typeof readSessionHistoryBefore>[4],
+  held: HistoryWindowStart | undefined,
+  budgetMs: number,
+  startedAt: number,
+  probe: { fileSize: number; epoch?: string },
+  /** `probe` was not asked for this page (recentRangeProbe). */
+  fromRecent: boolean,
+): Promise<{ messages: SessionHistoryMessage[]; reachedStart: boolean; windowsRead: number } | null | typeof STALE_PROBE> {
+  const key = `${sessionId}@${host ?? '__local__'}`;
   const idx = indexFor(key, probe.epoch);
+  const finalRanges = host ? await import('./sessions/host-history-final-range.js') : undefined;
   let last: { n: number; messages: SessionHistoryMessage[] } | null = null;
   const sameFile = held?.epoch === undefined || probe.epoch === undefined || held.epoch === probe.epoch;
   const cutAt = held && sameFile && held.byte > 0 && held.byte < probe.fileSize ? held.byte : undefined;
+  // The caller's window starts past what the recent probe saw (or in another file): ask it again.
+  if (fromRecent && held && (!sameFile || held.byte >= probe.fileSize)) return STALE_PROBE;
   const stopAt = cutAt ?? probe.fileSize;
   let windowsRead = 0;
   const read = async (n: number): Promise<SessionHistoryMessage[] | null> => {
@@ -144,7 +176,10 @@ export async function readSessionHistoryBefore(
     // The window still starts at n * WINDOW_BYTES, so its firstTs keeps its meaning;
     // only its end is cut where the caller's bytes begin.
     const end = cutAt === undefined ? (n + 1) * WINDOW_BYTES : Math.min((n + 1) * WINDOW_BYTES, cutAt);
-    const got = await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
+    // The window the held row is in, as the host answered it moments ago (the window still being
+    // written, which a page asks for its rows before that row only): those rows are what they were.
+    const copy = want.beforeId !== undefined && host ? finalRanges?.recentRangeCopy(sessionId, n * WINDOW_BYTES, end, idx.epoch) : undefined;
+    const got = copy && rowPlace(copy.messages, want.beforeId!, before) >= 0 ? copy : await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
     if (!got || got.epoch !== idx.epoch) return null; // unreadable, or replaced mid-page
     windowsRead++;
     // "No timestamp" says nothing about a window cut short, nor about the last
@@ -194,11 +229,14 @@ export async function readSessionHistoryBefore(
   // the search by stamp lands before that window and the rows between would be lost. Read on
   // toward the newer windows until one holds it (none: the file lost it, the stamp decides).
   if (want.beforeId !== undefined && cutAt === undefined) {
+    let found = false;
     for (let j = lo; j * WINDOW_BYTES < stopAt; j++) {
       const messages = await read(j);
       if (!messages) return null;
-      if (rowPlace(messages, want.beforeId, before) >= 0) { lo = j; break; }
+      if (rowPlace(messages, want.beforeId, before) >= 0) { lo = j; found = true; break; }
     }
+    // Not below the recent probe's end: the row may be in bytes written since.
+    if (!found && fromRecent) return STALE_PROBE;
   }
   let k = lo;
   let collected: SessionHistoryMessage[] = [];

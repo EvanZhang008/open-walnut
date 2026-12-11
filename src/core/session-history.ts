@@ -1561,8 +1561,13 @@ export function readSessionHistoryRange(
  * of a 986 MB session whole over the link about every 30 s (one 838 KB window 58 times in a day),
  * and rewrote their kept copies on its disk, 21 to 67 MB every 10 minutes. Its callers only ask
  * whether the file goes on past the range (session-history-pages.ts), which both answer the same.
+ *
+ * `final`: every byte the answer depends on was written when it was read (its lines, the line after
+ * them, and the lookahead a reply it ends on reads): asked again it answers the same, so a leader
+ * may answer it from its copy (sessions/host-history-final-range.ts). Only this host can tell: a
+ * range's end says nothing of whether the line across it was whole.
  */
-type HistoryRange = { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string };
+type HistoryRange = { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string; final?: true };
 
 /**
  * Who reads older windows (memory-ledger.ts copyCallerCounter, the `rangeReadsBy` note): a window
@@ -1589,10 +1594,13 @@ async function readSessionHistoryRangeHere(
   const statPath = st.path;
   const stop = Math.min(end, st.size);
   if (start >= stop) return { messages: [], fileSize: st.size, epoch: st.epoch };
-  const { readKeptJsonlLineWindow, isKeptJsonlLineWindow } = await import('./jsonl-window.js');
+  const { readKeptJsonlLineWindowOf, isKeptJsonlLineWindow } = await import('./jsonl-window.js');
   const file = st.epoch === undefined ? undefined : `${daemonHost}\u0000${statPath}\u0000${st.epoch}`;
-  const text = await readKeptJsonlLineWindow(reader, statPath, file, start, stop, DaemonFileReader.maxReadBytes());
-  if (text === null) return null;
+  const read = await readKeptJsonlLineWindowOf(reader, statPath, file, start, stop, DaemonFileReader.maxReadBytes());
+  if (read === null) return null;
+  const text = read.text;
+  // Every byte the answer depends on is written: its lines, the line after them, and the lookahead below.
+  let final = stop < st.size && read.complete;
   const stamps = text.match(/"timestamp":"([^"]+)"/g) ?? [];
   // Own copies: a cut of the window shares its storage, and the window index keeps the first
   // timestamp of every window it read (lib/own-string.ts: 298 MB of windows behind 46 of them).
@@ -1604,8 +1612,12 @@ async function readSessionHistoryRangeHere(
   if (stop < st.size) {
     const ahead = await import('./history-window-sent-back.js');
     if (ahead.endsOnReply(text)) {
-      const next = await readKeptJsonlLineWindow(reader, statPath, file, stop, Math.min(stop + ahead.SENT_BACK_LOOKAHEAD_BYTES, st.size), DaemonFileReader.maxReadBytes()).catch(() => null);
+      const aheadStop = Math.min(stop + ahead.SENT_BACK_LOOKAHEAD_BYTES, st.size);
+      const nextRead = await readKeptJsonlLineWindowOf(reader, statPath, file, stop, aheadStop, DaemonFileReader.maxReadBytes()).catch(() => null);
+      const next = nextRead?.text;
       borrowed = next ? ahead.sentBackLookahead(next) : null;
+      // A lookahead cut short by the end of the file may find the note that sends the reply back later.
+      final &&= nextRead?.complete === true && aheadStop === stop + ahead.SENT_BACK_LOOKAHEAD_BYTES;
     }
   }
   let merged = borrowed ? `${text}\n${borrowed.lines}` : text;
@@ -1632,7 +1644,7 @@ async function readSessionHistoryRangeHere(
   markWindowedRead(messages);
   // Inside the file: only that it goes on past the range (HistoryRange), so the answer stays the same as the file grows.
   const fileSize = stop < st.size ? stop + 1 : st.size;
-  return { messages, fileSize, epoch: st.epoch, ...(first ? { firstTimestamp: first } : {}) };
+  return { messages, fileSize, epoch: st.epoch, ...(first ? { firstTimestamp: first } : {}), ...(final ? { final: true as const } : {}) };
 }
 
 /**

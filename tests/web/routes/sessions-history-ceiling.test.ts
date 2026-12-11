@@ -48,17 +48,34 @@ const slowRead = async <T>(v: T): Promise<T> => {
 }
 let reads = 0
 let pageReads = 0
+/** The `before` of each older page read (the route also reads the next page ahead). */
+const pageBefores: string[] = []
+const pageWants: Array<Record<string, unknown>> = []
 let previewReads = 0
 let prefixReads = 0
 /** While set, a fork's ancestors' read ends only once the test lets it (`letPrefixEnd`). */
 let prefixHeld: Promise<void> | null = null
 let letPrefixEnd = () => {}
 const cacheBySid = new Map<string, unknown[]>()
+/** While set, the whole read answers a tail window (`windowed`), as for a transcript past its ceiling. */
+let windowedNext = false
+const windowedRows = new WeakSet<object>()
 vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/session-history.js')>()
   return {
     ...actual,
-    readSessionHistory: async () => { reads++; return slowRead([{ role: 'assistant', text: `fresh #${reads}` }]) },
+    readSessionHistory: async () => {
+      reads++
+      if (!windowedNext) return slowRead([{ role: 'assistant', text: `fresh #${reads}` }])
+      // A transcript past the full read's ceiling: its tail window (as the reader marks it).
+      const rows = [
+        { role: 'user', text: 'tail ask', msgId: 'w1', timestamp: '2026-12-01T10:30:00.000Z' },
+        { role: 'assistant', text: `fresh #${reads}`, msgId: 'w2', timestamp: '2026-12-01T10:31:00.000Z' },
+      ]
+      windowedRows.add(rows)
+      return slowRead(rows)
+    },
+    isWindowedHistory: (m: object) => windowedRows.has(m) || actual.isWindowedHistory(m),
     readSessionHistoryTailWindow: async () => { previewReads++; return slowRead([{ role: 'assistant', text: 'preview' }]) },
     hasInPlaceRewinds: async () => false,
     getCachedSessionHistory: (sessionId: string) => cacheBySid.get(sessionId),
@@ -66,7 +83,7 @@ vi.mock('../../../src/core/session-history.js', async (importOriginal) => {
 })
 vi.mock('../../../src/core/session-history-pages.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/session-history-pages.js')>()),
-  readSessionHistoryBefore: async () => { pageReads++; return slowRead({ messages: [{ role: 'assistant', text: `older #${pageReads}`, timestamp: '2026-12-01T10:00:00.000Z' }], reachedStart: false }) },
+  readSessionHistoryBefore: async (_sid: string, _cwd: unknown, _host: unknown, before: string, want: Record<string, unknown>) => { pageReads++; pageBefores.push(before); pageWants.push({ before, ...want }); return slowRead({ messages: [{ role: 'assistant', text: `older #${pageReads}`, msgId: `o${pageReads}`, timestamp: '2026-12-01T10:00:00.000Z' }], reachedStart: false }) },
 }))
 
 // A fork's ancestors, read from the same slow host.
@@ -105,6 +122,9 @@ beforeEach(async () => {
   readsHeld = null
   reads = 0
   pageReads = 0
+  pageBefores.length = 0
+  pageWants.length = 0
+  windowedNext = false
   previewReads = 0
   prefixReads = 0
   prefixHeld = null
@@ -168,7 +188,25 @@ describe('the history route answers a slow host by its request ceiling', () => {
     expect(next.status).toBe(200)
     expect(next.body.loading).toBeUndefined()
     expect((next.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['older #1'])
-    expect(pageReads).toBe(1)
+    expect(pageBefores.filter((b) => b === '2026-12-01T11:00:00.000Z')).toHaveLength(1)
+  })
+
+  // 2026-12-11: the first "Load earlier" of a 1 GB session on clouddev asked its host 3 to 13 times on
+  // the click. The open reads that page ahead, as the console will ask it (its oldest row, 20 turns).
+  it('a windowed open reads its first older page ahead, as the console will ask it', async () => {
+    readMs = 50
+    windowedNext = true
+    // A session of its own: each page is read ahead at most once a minute, and other tests read sid-slow's.
+    await createSessionRecord('sid-ahead', 'task-ahead', 'proj')
+    await updateSessionRecord('sid-ahead', { host: 'clouddev' } as never)
+    // No ceiling (an older bundle's wait): the open's whole answer, whatever this machine's speed.
+    const res = await timed('/api/sessions/sid-ahead/history?tail=400&turns=20')
+    expect(res.status).toBe(200)
+    expect(res.body.windowed).toBe(true)
+    const oldest = (res.body.messages as Array<{ msgId: string; timestamp: string }>)[0]!
+    await vi.waitFor(() => expect(pageWants).toContainEqual(expect.objectContaining({ before: oldest.timestamp, beforeId: oldest.msgId, minMessages: 0, minText: 20 })))
+    // The backfill's one window is another read (maxWindows 1); the read ahead is the click's own page.
+    expect(pageWants.filter((w) => w.before === oldest.timestamp && w.maxWindows === undefined)).toHaveLength(1)
   })
 
   it('a full read from a bundle without loadingOk keeps the wait it handles', async () => {

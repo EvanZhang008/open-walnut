@@ -134,7 +134,7 @@ import type { SessionRecord } from '../core/types.js'
 import { sessionCronMetadata } from '../core/sessions/session-cron-metadata.js'
 // A leaf (zero imports): the ban of a revoked host, under any name of its machine.
 import { HostRevokedError, revokedAs } from '../core/session-channel/revoked-hosts.js'
-import { inPersonCall, outsidePersonCall } from '../core/session-channel/person-call.js'
+import { inCallerContext, outsidePersonCall } from '../core/session-channel/person-call.js'
 import { notLinuxSentence, classifyHostConnectError, CONNECT_IN_FLIGHT_PHASES, credentialRetryDelayMs, PROXY_LOGIN_EVIDENCE } from '../core/sessions/host-connect-hint.js'
 import { isSshTransportFailure, markedUploadCommand, extractMarkedOutput, runRemoteSh, runSshBounded, shq } from './remote-sh.js'
 import { PACED_STREAM_PURPOSES, rideMaster, UPLOAD_FRAME_MAX_SECS } from './ssh-upload-budget.js'
@@ -3586,9 +3586,9 @@ export class DaemonConnection {
    * Sets up SSH tunnel and WebSocket connection.
    */
   async connect(): Promise<void> {
-    // A link dialed inside a person's request carries no person mark: its events, timers and
-    // reconnects are never that person's call (person-call.ts, R3-S1).
-    if (inPersonCall()) return outsidePersonCall(() => this.connect())
+    // A link dialed inside a person's request or a caller's read carries neither: its events, timers
+    // and reconnects are never that person's call (person-call.ts, R3-S1) nor that read's (read-progress.ts).
+    if (inCallerContext()) return outsidePersonCall(() => this.connect())
     if (this._connected || this._connecting) return
     // A stopping server dials nothing (daemon-dial-gate.ts).
     assertDaemonDialsOpen(this.hostKey)
@@ -5047,7 +5047,7 @@ export class DaemonConnection {
    */
   ensurePortForward(remotePort: number, target = '127.0.0.1', opts: { evictable?: boolean } = {}): Promise<number> {
     // A forward is shared by every later caller of the port: its connections carry no person mark.
-    if (inPersonCall()) return outsidePersonCall(() => this.ensurePortForward(remotePort, target, opts))
+    if (inCallerContext()) return outsidePersonCall(() => this.ensurePortForward(remotePort, target, opts))
     let linkHost: string | null = null
     if (this.noSsh) {
       const host = this.linkForwardHost(remotePort, target)
@@ -5271,7 +5271,7 @@ export class DaemonConnection {
 
   private ensureLane(): void {
     // The lane is a link of its own, kept for every later stream: it carries no person mark.
-    if (inPersonCall()) return outsidePersonCall(() => this.ensureLane())
+    if (inCallerContext()) return outsidePersonCall(() => this.ensureLane())
     if (!this.laneWanted || this.lane || !this._connected || this._destroyed) return
     if (!this.hasCapability('stream-lane-v1')) return
     const testForward = laneForwardForTesting()
@@ -9356,7 +9356,7 @@ export class DaemonConnection {
    * implement `hello`); it only leaves optional capabilities unadvertised.
    */
   async connectDirect(wsUrl: string): Promise<void> {
-    if (inPersonCall()) return outsidePersonCall(() => this.connectDirect(wsUrl))
+    if (inCallerContext()) return outsidePersonCall(() => this.connectDirect(wsUrl))
     if (this._connected) return
     assertDaemonDialsOpen(this.hostKey)
     // One dial per connection (runner gate r3, section 4). The reconnect loop
@@ -10357,7 +10357,7 @@ export class DaemonConnection {
    */
   reconnectNow(): Promise<void> {
     // A Connect now is mostly a person's request: the link it re-dials carries no person mark, as connect()'s.
-    if (inPersonCall()) return outsidePersonCall(() => this.reconnectNow())
+    if (inCallerContext()) return outsidePersonCall(() => this.reconnectNow())
     if (this._reconnectInFlight) return this._reconnectInFlight
     if (this._directDial) return this._directDial
     if (this._connected) return Promise.resolve()

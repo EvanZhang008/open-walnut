@@ -21,6 +21,7 @@ import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { gateSessionCommand } from '../../src/providers/ephemeral-session-gate.js'
 import { asPersonCall, inPersonCall, markPersonRequest } from '../../src/core/session-channel/person-call.js'
 import { HostRevokedError, setRevokedHosts } from '../../src/core/session-channel/revoked-hosts.js'
+import { ReadProgress, currentReadAsk, currentReadProgress, runWithReadAsk, runWithReadProgress } from '../../src/core/hosts/read-progress.js'
 
 const HOST = 'devbox'
 const ALLOW = { sid: 's-1', raw: JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'r1', response: { behavior: 'allow' } } }) }
@@ -99,6 +100,29 @@ describe('a daemon link dialed inside a person\'s request', () => {
         own: 'person', during: ['exec.run: refused', 'sendRaw: refused'], after: ['exec.run: refused', 'sendRaw: refused'],
       })
       expect(got.filter((c) => c === 'exec.run' || c === 'sendRaw')).toEqual(['exec.run'])
+    } finally { conn.disconnect() }
+  })
+
+  // 2026-12-11 on the Mac: a link dialed by a request's read carried that read's ask (its ceiling long
+  // past) in every event after it; the stream check a session's turn end arms on it read the whole
+  // history with no version, its copy on disk skipped for want of time, 8 to 11 MB across each time.
+  it('dialed by a caller\'s read, its events and the timers they arm carry no read\'s ask or progress', async () => {
+    const conn = new DaemonConnection(HOST, null)
+    try {
+      await runWithReadProgress(new ReadProgress(), () => runWithReadAsk({ answerByAt: Date.now() + 1_000, preferCopy: true }, async () => {
+        await conn.connectDirect(url)
+        // The read's own work still runs as that read.
+        expect(currentReadAsk()).toBeDefined()
+      }))
+      const seen = await new Promise<{ event: boolean; timer: boolean }>((resolve) => {
+        const off = conn.onEvent(() => {
+          off()
+          const event = currentReadAsk() !== undefined || currentReadProgress() !== undefined
+          setTimeout(() => resolve({ event, timer: currentReadAsk() !== undefined || currentReadProgress() !== undefined }), 0)
+        })
+        for (const c of clients) c.send(JSON.stringify({ ev: 'session_state', sid: 's-1', state: 'idle' }))
+      })
+      expect(seen).toEqual({ event: false, timer: false })
     } finally { conn.disconnect() }
   })
 
