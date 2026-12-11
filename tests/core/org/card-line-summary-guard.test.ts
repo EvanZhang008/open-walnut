@@ -85,6 +85,7 @@ const RULE: Record<string, string> = {
   'src/core/org/reply-card-decision.ts openNewDecision: reply: card.since ?? \'\'': 'reached only from applyNeedsCard, after its check',
 }
 const EXEMPT: Record<string, string> = {
+  'src/core/sessions/status-thread-line.ts readablePlan: reply: verdict.fill': 'a card with nothing to read (thread-answered-readable.ts): no fuller word of the op stands on it, so an answered or done line\'s own words (through lineWords) become its description',
   'src/core/sessions/status-thread-line.ts linePatch: reply#1': 'he acknowledged its result: a done line closes it under his Acknowledge, nothing he has not read is lost',
   'src/core/sessions/status-thread-line.ts linePatch: reply#2': 'a subject the node opened itself and now calls done is closed: the card leaves his view, the words its last note',
   'src/core/sessions/status-thread-line.ts linePatch: reply#3': 'a done line that moves the card to answered with words that do not fit above the node\'s picture: the words go on alone and the session is told the picture is gone (picture_lost, reply-card-told.ts lostPictureText)',

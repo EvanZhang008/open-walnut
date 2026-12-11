@@ -79,6 +79,7 @@ const DESCRIPTIONS: Record<string, string> = {
   'src/core/sessions/status-thread-line.ts linePatch': 'a status line\'s words: a part as it is, any other through lineWords',
   'src/core/sessions/status-thread-line.ts lineSummary': 'a status line\'s words as the summary (the switch off), or composed above a result',
   'src/core/sessions/status-thread-line.ts composeAbove': 'a status line\'s words composed above the card\'s result (aboveResult, lineSummary: never a part); found by its `{ reply }` shorthand',
+  'src/core/sessions/status-thread-line.ts readablePlan': 'an answered or done line\'s own words on a card with nothing to read (thread-answered-readable.ts): a part as it is, any other through lineWords',
   'src/core/sessions/status-thread-line.ts planThreadWrites': 'a status answer\'s lines after statusLineWords: a part marked as the reply, a close\'s words, any other through lineSummary',
 }
 

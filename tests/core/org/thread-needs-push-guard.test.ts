@@ -37,7 +37,8 @@ describe('a move into needs is seen (enteredNeeds)', () => {
     expect(enteredNeeds(f1, f2)).toEqual([])
     // Answered, working, pending never.
     for (const state of ['answered', 'working', 'pending'] as const) {
-      expect(enteredNeeds(f0, updateThread(f0, id, { state }, NODE, iso(50)).file), state).toEqual([])
+      // (An answered card carries its words: thread-answered-readable.ts.)
+      expect(enteredNeeds(f0, updateThread(f0, id, { state, ...(state === 'answered' ? { reply: 'The plan is bought.' } : {}) }, NODE, iso(50)).file), state).toEqual([])
     }
     // Out and back in: a new entry.
     const out = updateThread(f2, id, { state: 'working' }, NODE, iso(30)).file

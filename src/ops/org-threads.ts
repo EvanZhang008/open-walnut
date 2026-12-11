@@ -454,7 +454,7 @@ defineOp({
   description: 'Opens one of your Threads yourself, for something that reached you the user must act on or asked to follow (a mail he must answer, '
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: its first post is yours, shown as opened by you and where from, and his reply is filed under it. '
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","text":"<the post>","from":"mail","reply":"<what he decides and what you recommend>",'
-    + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered with its reply when it only tells him a result. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
+    + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
   renamedInput: [{ from: 'summary', to: 'reply' }],
   input: CREATE_INPUT,

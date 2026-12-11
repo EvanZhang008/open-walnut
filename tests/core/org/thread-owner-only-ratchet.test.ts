@@ -104,10 +104,10 @@ describe('the pure rules', () => {
     }
     expect(() => updateThread(filed, id, { close: 'acked' }, 'human', AT)).not.toThrow()
     const delivered = { ...filed, threads: filed.threads.map((t) => ({ ...t, messages: t.messages.map((m) => ({ ...m, delivery: { state: 'delivered' as const, at: AT } })) })) }
-    expect(() => updateThread(delivered, id, { state: 'answered' }, 'task:owner-1', AT)).not.toThrow()
+    expect(() => updateThread(delivered, id, { state: 'answered', reply: 'Use the 72-cell trays.' }, 'task:owner-1', AT)).not.toThrow()
     // Off: today's rules, whatever a message carries.
     setThreadsPopUp(false)
-    expect(() => updateThread(filed, id, { state: 'answered' }, 'task:owner-1', AT)).not.toThrow()
+    expect(() => updateThread(filed, id, { state: 'answered', reply: 'Use the 72-cell trays.' }, 'task:owner-1', AT)).not.toThrow()
   })
 
   it('a decision gets an ask id when it enters needs, keeps it while reworded, and a new one when it comes back', () => {

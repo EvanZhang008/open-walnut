@@ -168,7 +168,7 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
     case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
     case 'words_dropped': return `${head}: they only point elsewhere or say his own words back. Say where it stands in the summary itself, readable alone by someone who never saw this chat.`;
     case 'waits_on_him': return `${head}: it waits on his decision, and its card changes only with a needs line (its decision, reworded).`;
-    case 'nothing_to_read': return `${thread}: this line did not mark it answered: it gave no words of its own (none, or only words that point elsewhere), and its card holds nothing for him to read (no summary, no answer under a message of his), so it keeps its state. Give the line again with what he should read, readable on its own, or put that in your chat reply above its card line.`;
+    case 'nothing_to_read': return `${head}: it gave no words of its own (none, or only words that point elsewhere), and its card holds nothing for him to read (no summary, no answer under a message of his), so it was not marked answered and keeps its state. Give the line again with what he should read, readable on its own.`;
     case 'answer_in_reply': return `${thread}: this status line did not mark it answered: his newest message there still waits, and no part of your reply answered it. The answer goes in your chat reply, above this thread's card line.`;
     // A reopen or a needs a line never makes: giving the line again would be dropped the same way.
     case 'store_refused': return store?.code === 'hands_to_user'

@@ -458,6 +458,8 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     if (restated.length) log.session.info('status question: an answer that said its cards again, those words not written', { taskId, restated });
     noteLineAsks(taskId, asked, written);
     if (asked.length) log.session.info('status question: lines that asked the user to decide, not written', { taskId, asked });
+    // A card left with nothing to read (status-thread-line.ts readablePlan) is told whatever the switch says too (unwrittenRefusals).
+    const tells = (!from && outcomes.some((o) => o.why === 'nothing_to_read')) || lineWordsCurrentNow();
     // The status answer's lines that wrote nothing are told to the session that answered, as a
     // reply's are (review r1: they were only logged), once per thread and reason while it stands.
     // A line that yielded to the op of its turn is told whatever the switch says, as a reply's is (org/reply-card-op.ts).
@@ -466,10 +468,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     // An answered or done line that left his newest message with nothing to read (status-thread-line.ts answerInReply): told whatever the switch says too.
     const inReply = from ? [] : outcomes.filter((o) => o.why === 'answer_in_reply').map((o) => o.id);
     if (inReply.length) log.session.info('status question: answered lines for threads whose newest message of his waits, not written', { taskId, sessionId: sid, threads: inReply });
-    // A line refused for leaving its card with nothing to read (status-thread-line.ts readablePlan): told whatever the switch says too (unwrittenRefusals).
-    const empty = from ? [] : outcomes.filter((o) => o.why === 'nothing_to_read').map((o) => o.id);
-    if (empty.length) log.session.info('status question: answered lines with no words for threads with nothing to read, not written', { taskId, sessionId: sid, threads: empty });
-    if (!from && sid && (yielded.length || inReply.length || empty.length || lineWordsCurrentNow())) {
+    if (!from && sid && (yielded.length || inReply.length || tells)) {
       const told = await import('../org/reply-card-told.js');
       const refusals = [...yielded.map((id) => told.refusal.yielded({ thread: id }, !op?.since)), ...inReply.map((id) => told.refusal.unwritten(id, 'answer_in_reply')), ...told.unwrittenRefusals(outcomes)];
       if (refusals.length || (lineWordsCurrentNow() && written.length)) await told.tellRefusals({ taskId, sessionId: sid, refusals, turnEnd: new Date().toISOString(), ...(lineWordsCurrentNow() ? { written: changed } : {}), via: 'status answer' });

@@ -277,16 +277,14 @@ async function openNewDecision(taskId: string, before: OrgThread, card: CardTag,
   const first = await store.openNodeThreadChecks(taskId, input, by, source, { sameSubject: true, author: true });
   if (wroteSinceNeeds(before)) {
     const said = saidLinesNow([card]);
-    // With no `since` words and no answer of its own under his message the old card would read answered
-    // with nothing to read (thread-answered-readable.ts): it is left as it is, and the new decision
-    // opens all the same, stepping it aside (supersedes; review r1 of 2026-12-11, B m5).
-    const answered = await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {})
-      .catch((err: unknown) => { if (err instanceof ThreadError && err.code === 'nothing_to_read') return null; throw err; });
-    if (answered) {
-      noteLineWrote([answered]);
+    // With no `since` words and no answer under his message the old card would read answered with
+    // nothing to read (thread-answered-readable.ts): it stays as it is, and the new decision opens all
+    // the same, stepping it aside (supersedes; review r1 of 2026-12-11, B m5).
+    try {
+      noteLineWrote([await store.patchThread(taskId, before.id, { state: 'answered', reply: card.since ?? '' }, by, source, said ? { said, ...(saidOut ? { saidOut } : {}) } : {})]);
       // threads_card_full: its `since` words are the answered card's summary, read after the turn like a line.
       (await import('./card-full.js')).readThreadLater({ taskId, ...(source?.sid ? { sessionId: source.sid } : {}), before, door: 'decision_since' });
-    }
+    } catch (err) { if (!(err instanceof ThreadError && err.code === 'nothing_to_read')) throw err; }
   }
   // The open reuses those reads, the matter's and the whole card's: the model is asked once for this
   // card (two waits each otherwise, and a second answer that could refuse what the first let through).
