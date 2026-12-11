@@ -381,6 +381,9 @@ export interface SessionHistoryMessage {
    *  on the next delta — otherwise a prefix synced mid-flight stays frozen and that
    *  agent's lane blocks never get absorption proof (inc-1785965937858). */
   unsettled?: boolean;
+  /** Server-stamped, on an unsettled row: a picture it names is still being fetched from the
+   *  session's host; the settled copy reads the picture's local copy instead of the name. */
+  imagesPending?: boolean;
   /** Client only, set by the split (utils/tagged-reply-split.ts fileStrictAnswers):
    *  the thread id of the user row this assistant row is filed under, '' for the
    *  main conversation, when its place in the transcript does not say it. */

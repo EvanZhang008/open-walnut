@@ -43,7 +43,7 @@ export interface HistoryAnchor {
  */
 export function collectUnsettledIds(
   messages: readonly { msgId?: string; unsettled?: boolean }[],
-  max = 20,
+  max = REVISE_IDS_MAX,
 ): string[] {
   const out: string[] = [];
   for (let i = messages.length - 1; i >= 0 && out.length < max; i--) {
@@ -98,6 +98,8 @@ export function applyRevisedMessages<T extends RevisableLike>(
 interface RevisableLike {
   msgId?: string;
   unsettled?: boolean;
+  /** A picture named in the row is still being fetched from the session's host (the server's mark). */
+  imagesPending?: boolean;
   role?: string;
   text?: string;
   thinking?: string;
@@ -118,7 +120,7 @@ function revisionChangesRow(held: RevisableLike, next: RevisableLike): boolean {
   // turn's reply gains the hidden lines of a later message of only card lines.
   if (held.role !== next.role || held.text !== next.text || held.thinking !== next.thinking || held.hidden !== next.hidden
     || held.systemVariant !== next.systemVariant || held.systemDetail !== next.systemDetail) return true;
-  if (!!held.unsettled !== !!next.unsettled) return true;
+  if (!!held.unsettled !== !!next.unsettled || !!held.imagesPending !== !!next.imagesPending) return true;
   const a = held.tools ?? [];
   const b = next.tools ?? [];
   if (a.length !== b.length) return true;
@@ -126,8 +128,33 @@ function revisionChangesRow(held: RevisableLike, next: RevisableLike): boolean {
     if (a[i].toolUseId !== b[i].toolUseId) return true;
     if (!!a[i].bgTaskFinished !== !!b[i].bgTaskFinished) return true;
     if ((a[i].result === undefined) !== (b[i].result === undefined)) return true;
+    // A row held while a picture was being fetched: a name in a tool's output may read as its
+    // local copy now while the row stays unsettled for another reason (the newest reply, a second
+    // picture still on its way). Only such rows pay for comparing the output.
+    if (held.imagesPending && a[i].result !== b[i].result) return true;
   }
   return false;
+}
+
+/** Most ids one delta may name (the server's MAX_REVISION_REQUESTS). */
+export const REVISE_IDS_MAX = 20;
+
+/**
+ * Whether a delta that named as many rows as one may (`asked`) should be followed by another at
+ * once: it settled some of them, so rows past the newest REVISE_IDS_MAX may be waiting behind
+ * (a page of rows whose pictures came after it was read; without this they kept their words until
+ * the next turn's delta, or for good in an idle session). It ends by itself: each round must
+ * leave fewer rows unsettled than the one before.
+ */
+export function moreRevisionsWait(
+  before: readonly { msgId?: string; unsettled?: boolean }[],
+  after: readonly { msgId?: string; unsettled?: boolean }[],
+  asked: number,
+): boolean {
+  if (asked < REVISE_IDS_MAX) return false;
+  const held = (rows: readonly { msgId?: string; unsettled?: boolean }[]) => rows.reduce((n, m) => n + (m.unsettled && m.msgId ? 1 : 0), 0);
+  const left = held(after);
+  return left > 0 && left < held(before);
 }
 
 export function computeHistoryAnchor(messages: readonly { msgId?: string }[]): HistoryAnchor {

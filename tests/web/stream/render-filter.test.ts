@@ -87,6 +87,28 @@ describe('computeHiddenBlocks — absorption proof', () => {
     expect(hidden.has(1)).toBe(false); // live tail stays protected
   });
 
+  it('LIVE TAIL: history reading a picture the stream named as its local copy is still the same words', () => {
+    // The stream leaves `plots/chart.png` as the agent wrote it; history reads it as the copy
+    // fetched from the session's host once the file came. Read as different words, the reply
+    // showed twice (its saved row and its live copy) until the next block.
+    const slot = '/tmp/open-walnut/images/remote/5d61a450-aaaa/0123456789abcdef-chart.png';
+    const live = [text('Saved the plot as plots/chart.png, see `chart.png` (and shot.jpg).', 'm1')];
+    const saved = [msg({ text: `Saved the plot as ${slot}, see \`${slot}\` (and shot.jpg).`, msgId: 'm1' })];
+    const hidden = (blocks: StreamingBlock[], messages: SessionHistoryMessage[]) =>
+      computeHiddenBlocks({ blocks, messages, watermark: 0, isStreaming: true, completedLen: 0 }).has(0);
+    expect(hidden(live, saved)).toBe(true);
+    // Other words are other words: a different picture, or more text than history holds.
+    expect(hidden([text('Saved the plot as plots/other.png, see `chart.png` (and shot.jpg).', 'm1')], saved)).toBe(false);
+    expect(hidden([text('Saved the plot as plots/chart.png, see `chart.png` (and shot.jpg). And more', 'm1')], saved)).toBe(false);
+    // With no local copy in history, nothing is read down to a name: the strict test stands.
+    expect(hidden([text('see plots/chart.png', 'm1')], [msg({ text: 'see chart.png', msgId: 'm1' })])).toBe(false);
+    // A long unbroken token (a pasted blob has slashes too) costs one pass. One pass per slash
+    // (a pattern that looks for a path inside the token) would be 200,000 passes over 400 KB:
+    // minutes, which this test's own time limit does not give it.
+    const blob = 'A/'.repeat(200_000);
+    expect(hidden([text(`${blob} chart.png`, 'm1')], [msg({ text: `${blob} ${slot}`, msgId: 'm1' })])).toBe(true);
+  });
+
   it('LIVE TAIL: a returned call whose saved twin has its result is absorbed; a running one or a result-less twin is not', () => {
     // 2026-11-02: the last call of a stretch showed twice (saved run above a
     // message sent mid-turn, its live copy below) until the next block.

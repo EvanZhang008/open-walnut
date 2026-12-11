@@ -31,7 +31,8 @@ import type { PersistedHistoryInc } from './history-disk-cache.js';
 import type { SessionBackgroundTasksPayload, WorkflowPhaseInfo, WorkflowAgentInfo } from './event-types.js';
 import path from 'node:path';
 import { findImagePaths, findRelativeImageNames } from '../providers/session-io.js';
-import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload, isThisMachinesPath, ownPictureNamed, fetchRecentlyMissing, hasPendingMirror } from './remote-image-mirror.js';
+import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload, isThisMachinesPath, ownPictureNamed, fetchRecentlyMissing, hasPendingMirror, awaitPendingMirror } from './remote-image-mirror.js';
+import { reviseHistoryLater, trackPictureFetch } from './history-revised.js';
 import { noteMessageBlockTypes, noteTranscriptLineType } from './transcript-line-types.js';
 import { BudgetLru } from './budget-lru.js';
 import { setParsedWindowsShedding } from './history-window-parsed.js';
@@ -2976,9 +2977,12 @@ export async function rewriteHistoryRemoteImages(
   host: string,
   sessionId: string,
   cwd?: string,
-  /** `noWait`: a caller on a deadline of its own (the first paint's preview) gives the host no moment for relative names. */
-  opts: { noWait?: boolean } = {},
-): Promise<SessionHistoryMessage[]> {
+  /**
+   * `settled`: rows of a part that is not the transcript's end (an older page, a fork's ancestors, a subagent's view): none is answered `imagesPending`, which a client would ask about on every delta.
+   * `snapshotWaitMs`: only for a reader that takes no corrected row afterwards (the phone's snapshot read): give the fetches this call started that long before the rows are written.
+   */
+  opts: { settled?: boolean; snapshotWaitMs?: number } = {},
+): Promise<AnsweredHistoryRow[]> {
   // Copy on write: a row whose paths change is answered as a copy, and the array as a new one with
   // the same marks; the rows handed in are never edited. They are the parse cache's rows, or the
   // answer a session's host sent, kept by the version the host hashed (host-history-delta.ts): a
@@ -2986,16 +2990,15 @@ export async function rewriteHistoryRemoteImages(
   // Each row's rewrite is memoized by the row (rewrittenImages): every request (cache hits and
   // 400-row deltas included) used to run the image regexes and an existsSync per path over the
   // WHOLE history again.
-  const now = Date.now()
-  /** Rows to plan anew, and rows whose plan waits for a download that was still on its way. */
+  /** Rows to plan anew, and rows whose plan has a download still on its way (written again on every read until it settled). */
   const fresh: SessionHistoryMessage[] = []
-  const due: Array<{ msg: SessionHistoryMessage; plan: RowPlan }> = []
+  const waiting: Array<{ msg: SessionHistoryMessage; plan: RowPlan }> = []
   for (const msg of messages) {
     const memo = rewrittenImages.get(msg)
     if (memo?.signature !== imageRewriteSignature(msg)) fresh.push(msg)
-    else if (memo?.retry && now >= memo.retry.at) due.push({ msg, plan: memo.retry.plan })
+    else if (memo?.pending) waiting.push({ msg, plan: memo.pending })
   }
-  if (fresh.length === 0 && due.length === 0) return rewrittenRows(messages)
+  if (fresh.length === 0 && waiting.length === 0) return rewrittenRows(messages)
 
   const cache = new Map<string, string>()
   const fs = await import('node:fs')
@@ -3020,14 +3023,40 @@ export async function rewriteHistoryRemoteImages(
     for (const p of hints) addHint(p)
   }
 
-  /** The downloads of relative names THIS call started (one it joined was waited for by its starter). */
-  const started: Array<Promise<unknown>> = []
-  let answered = 0
+  /**
+   * Ask the host for a relative name's file: started, or joined when a download of that slot is
+   * on its way. The file coming is news for whoever holds the row as written, and so is the last
+   * fetch settling: they are told to ask for their rows again (history-revised.ts).
+   */
+  const asked: Array<Promise<boolean>> = []
+  const startGuess = (name: NamePlan): void => {
+    name.retry.tries++
+    name.retry.at = Date.now() + relativeRetryMs
+    const fetch = startMirrorDownload(host, name.slot, async () => {
+      for (const candidate of name.candidates) {
+        if (await downloadImageViaDaemon(host, candidate, name.slot)) return true
+      }
+      return false
+    })
+    trackPictureFetch(sessionId, fetch)
+    asked.push(fetch)
+    // The host did not answer and the name is to be asked for again: a read is what asks, so
+    // the browsers that hold the session are told to read it when that time has come.
+    fetch.then((came) => {
+      if (!came && nameUndecided(name) && name.retry.tries < RELATIVE_TRIES) reviseHistoryLater(sessionId, relativeRetryMs)
+    }, () => {})
+  }
+  /** The host has not said whether it has the file: it is not here, and not known to be missing. */
+  const nameUndecided = (name: NamePlan): boolean =>
+    !fs.existsSync(name.slot) && !name.candidates.every((c) => fetchRecentlyMissing(host, c))
+  /** How often and when a slot's file was asked for, shared by every name of this call that reads it. */
+  const retries = new Map<string, NamePlan['retry']>()
 
   /**
    * Plan one text: absolute remote paths become their slots at once (their downloads go
    * fire-and-forget; the <img> waits for the bytes), and each relative name gets its slot and a
-   * download. What the name reads as is decided after the host had its moment (nameReads).
+   * download. What the name reads as is decided when the row is written (nameReads); the read
+   * never waits for the host.
    */
   const planText = (text: string): TextPlan => {
     let rewritten = text
@@ -3092,13 +3121,16 @@ export async function rewriteHistoryRemoteImages(
         if (candidates.some(c => cache.has(c))) continue
 
         let localPath = cache.get(`rel:${relName}`)
-        if (!localPath) {
-          // Slot keyed by the cwd-resolved path (deterministic even though the
-          // download races several candidates); any candidate's sidecar may
-          // claim a legacy bare-basename mirror.
-          localPath = resolveSessionMirrorPath(sessionId, cwdPath, candidates)
-          cache.set(`rel:${relName}`, localPath)
-
+        const first = !localPath
+        // Slot keyed by the cwd-resolved path (deterministic even though the
+        // download races several candidates); any candidate's sidecar may
+        // claim a legacy bare-basename mirror.
+        localPath ??= resolveSessionMirrorPath(sessionId, cwdPath, candidates)
+        cache.set(`rel:${relName}`, localPath)
+        let retry = retries.get(localPath)
+        if (!retry) retries.set(localPath, retry = { tries: 0, at: 0 })
+        const name: NamePlan = { nameRe, slot: localPath, candidates, retry }
+        if (first) {
           if (fs.existsSync(localPath)) {
             // Same backfill as the absolute-path branch: best origin guess is
             // the first candidate (tool-input hints beat cwd/tmp fallbacks).
@@ -3106,18 +3138,10 @@ export async function rewriteHistoryRemoteImages(
           } else if (!candidates.every((c) => fetchRecentlyMissing(host, c))) {
             // (A name the host said it has under none of its guesses is not asked for again
             // while that answer is fresh: the mirror's miss record.)
-            const lp = localPath
-            const joins = hasPendingMirror(lp)
-            const download = startMirrorDownload(host, lp, async () => {
-              for (const candidate of candidates) {
-                if (await downloadImageViaDaemon(host, candidate, lp)) return true
-              }
-              return false
-            }).then(() => { answered++ }, () => { answered++ })
-            if (!joins) started.push(download)
+            startGuess(name)
           }
         }
-        names.push({ nameRe, slot: localPath, candidates })
+        names.push(name)
       }
     }
 
@@ -3125,15 +3149,23 @@ export async function rewriteHistoryRemoteImages(
   }
 
   /**
-   * What a relative name reads as, now: its slot when the file is on this disk, or may still be
-   * (a download on its way, a host that could not be asked: the <img> waits for the bytes, as for
-   * an absolute path); the words the agent wrote when the host answered that it has no such file
-   * under any guess. `soon`: a download is still on its way, so the answer may change.
+   * What a relative name reads as, now: its slot once the file is on this disk, else the words
+   * the agent wrote. `soon`: the answer may still change (a download is on its way, or the host
+   * did not answer and is asked again), so the row is written again on the next read.
    */
   const nameReads = (name: NamePlan): { slot: boolean; soon: boolean } => {
     if (fs.existsSync(name.slot)) return { slot: true, soon: false }
-    if (hasPendingMirror(name.slot)) return { slot: true, soon: true }
-    return { slot: !name.candidates.every((c) => fetchRecentlyMissing(host, c)), soon: false }
+    // (A snapshot reader is never corrected: for it a file still on its way reads as its slot,
+    // and its request for the picture waits for the bytes.)
+    if (hasPendingMirror(name.slot)) return { slot: !!opts.snapshotWaitMs, soon: true }
+    // The host answered that it has no such file under any guess: the words stand.
+    if (name.candidates.every((c) => fetchRecentlyMissing(host, c))) return { slot: false, soon: false }
+    // The host did not answer (its link was down, the read ran out of time). It is asked again
+    // by a later read, a few times, so a row first read while its host was away still gets its
+    // picture; then the words stand.
+    if (name.retry.tries >= RELATIVE_TRIES) return { slot: false, soon: false }
+    if (Date.now() >= name.retry.at) startGuess(name)
+    return { slot: false, soon: true }
   }
   const applyNames = (plan: TextPlan): { text: string; soon: boolean } => {
     let text = plan.text
@@ -3146,8 +3178,7 @@ export async function rewriteHistoryRemoteImages(
     return { text, soon }
   }
 
-  // Plan every fresh row first (this starts each guess's download), give the host its moment
-  // once for all of them, then write the rows.
+  // Plan every fresh row (this starts each guess's download), then write the rows as they read now.
   const plans = fresh.map((msg) => ({
     msg,
     plan: {
@@ -3155,9 +3186,22 @@ export async function rewriteHistoryRemoteImages(
       tools: msg.tools?.map((tool) => (tool.result ? planText(tool.result) : null)) ?? null,
     } satisfies RowPlan,
   }))
-  if (!opts.noWait) await waitForGuesses(host, started, () => answered)
+  // No reader that can be corrected afterwards waits here (a browser asks for the row again and
+  // gets its picture in place). The phone's read is a snapshot its app never revises: it alone
+  // gives the host a moment, as every read did once.
+  if (opts.snapshotWaitMs) {
+    // (Fetches an earlier read started count too: their rows wait in `waiting`.)
+    for (const { plan } of waiting) {
+      for (const text of [plan.text, ...(plan.tools ?? [])]) {
+        for (const name of text?.names ?? []) {
+          if (hasPendingMirror(name.slot)) asked.push(awaitPendingMirror(name.slot).then(Boolean, () => false))
+        }
+      }
+    }
+    if (asked.length > 0) await settledWithin(asked, opts.snapshotWaitMs)
+  }
 
-  for (const { msg, plan } of [...plans, ...due]) {
+  for (const { msg, plan } of [...plans, ...waiting]) {
     let soon = false
     let row: SessionHistoryMessage = msg
     if (msg.text && plan.text) {
@@ -3187,10 +3231,13 @@ export async function rewriteHistoryRemoteImages(
       })
       if (changed) row = { ...row, tools }
     }
+    // A row with a download still on its way keeps its plan and is written again on the next
+    // read; nothing is planned or asked twice. It is answered `imagesPending`, so the client asks
+    // for it again by id (history-delta.ts isUnsettledRow) and gets the picture in place. Not a
+    // user's row (a revision of one is refused) and not one without an id (nothing to ask by).
+    if (soon && !opts.settled && msg.role !== 'user' && msg.msgId) row = { ...row, imagesPending: true } as AnsweredHistoryRow
     if (row !== msg && aboutChildRows.has(msg)) aboutChildRows.add(row)
-    // A row with a download still on its way keeps its plan and is written again shortly: the
-    // host's answer may turn its slot back into the agent's words. Nothing is planned or asked twice.
-    rewrittenImages.set(msg, { signature: imageRewriteSignature(msg), row, ...(soon ? { retry: { at: Date.now() + RELATIVE_RETRY_MS, plan } } : {}) })
+    rewrittenImages.set(msg, { signature: imageRewriteSignature(msg), row, ...(soon ? { pending: plan } : {}) })
   }
 
   return rewrittenRows(messages)
@@ -3212,14 +3259,22 @@ function rewrittenRows(messages: SessionHistoryMessage[]): SessionHistoryMessage
 }
 
 /**
- * Each row's image rewrite, by the row as handed in: its content size then, and the row to answer
- * (a copy, or itself). `retry`: a relative name of the row had a download still on its way; from
- * `at` on the row is written again from its kept plan.
+ * A row as a history read answers it. `imagesPending`: a relative image name of the row has a
+ * fetch still on its way; once the file is on this disk the row reads its local copy instead of
+ * the name. Only ever on the answered copy, never on a row the parse or a cache keeps, so it is
+ * not a field of SessionHistoryMessage; such a row is served `unsettled` (history-delta.ts).
  */
-const rewrittenImages = new WeakMap<SessionHistoryMessage, { signature: string; row: SessionHistoryMessage; retry?: { at: number; plan: RowPlan } }>()
+export type AnsweredHistoryRow = SessionHistoryMessage & { imagesPending?: boolean }
 
-/** One relative name of a text: where it stands, the slot its file goes to, the paths guessed for it. */
-interface NamePlan { nameRe: RegExp; slot: string; candidates: string[] }
+/**
+ * Each row's image rewrite, by the row as handed in: its content size then, and the row to answer
+ * (a copy, or itself). `pending`: a relative name of the row has a download still on its way; the
+ * row is written again from this kept plan on every read until none has.
+ */
+const rewrittenImages = new WeakMap<SessionHistoryMessage, { signature: string; row: SessionHistoryMessage; pending?: RowPlan }>()
+
+/** One relative name of a text: where it stands, the slot its file goes to, the paths guessed for it, how often the host was asked for it and when it may be asked again. */
+interface NamePlan { nameRe: RegExp; slot: string; candidates: string[]; retry: { tries: number; at: number } }
 /** A text after its absolute paths were rewritten, with the relative names still as written. */
 interface TextPlan { text: string; names: NamePlan[] }
 /** A row's texts, planned: its own, and each tool's output (null: none, or nothing to plan). */
@@ -3231,40 +3286,33 @@ interface RowPlan { text: TextPlan | null; tools: Array<TextPlan | null> | null 
  * the slot in the text at once and ask the host afterwards: a wrong guess left the row reading a
  * slot path the agent never wrote, over a picture that could not load (2026-12-11).
  *
- * Now the read gives the host a moment to answer first: the downloads it started are waited for,
- * at most `relativeWaitMs` in all (a host on a warm link answers a small read, or "no such file",
- * in well under that). A file that came reads as its slot; a name the host has no file for keeps
- * the words the agent wrote. A host that did not answer in time is not waited for: the slot goes
- * in as before and the <img> waits for the bytes, and the row is written once more when the
- * answer is in (RELATIVE_RETRY_MS). So a row's words change at most once after it was first read,
- * and only for a name whose host was slow; the row is never planned or asked for twice.
- *
- * A wait that ran out with NO answer at all (the host is away, its link is cold) is not repeated
- * for that host for HOST_SILENT_MS: a history read pays the moment at most once in that time.
+ * A history read never waits for the host (it waited up to a second once; a page is to open in
+ * 0.3 s with its data arriving after). The row is answered at once with the words the agent
+ * wrote, and the download goes on behind it. A file that is on this disk reads as its slot. While
+ * a download is on its way the row is answered `imagesPending`, which the client treats as an
+ * unsettled row: it asks for it again by id on its next delta. When the file comes, the clients
+ * are told (history-revised.ts), ask, and get the row with its picture, replaced in place. A name
+ * the host has no file for leaves the words as written. A host that did not answer is asked again
+ * by later reads, RELATIVE_TRIES times in all and RELATIVE_RETRY_MS apart, the row marked
+ * meanwhile; then the words stand.
  */
-export const RELATIVE_WAIT_MS = 1_000
-export const RELATIVE_RETRY_MS = 3_000
-const HOST_SILENT_MS = 30_000
-let relativeWaitMs = RELATIVE_WAIT_MS
-const hostSilentAt = new Map<string, number>()
+export const RELATIVE_TRIES = 3
+export const RELATIVE_RETRY_MS = 30_000
+let relativeRetryMs = RELATIVE_RETRY_MS
 
-async function waitForGuesses(host: string, started: Array<Promise<unknown>>, answered: () => number): Promise<void> {
-  if (started.length === 0) return
-  if (Date.now() - (hostSilentAt.get(host) ?? -Infinity) < HOST_SILENT_MS) return
+/** Resolves when every fetch settled, or after `ms`, whichever is first. */
+async function settledWithin(fetches: Array<Promise<unknown>>, ms: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined
-  const all = await Promise.race([
-    Promise.all(started).then(() => true),
-    new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), relativeWaitMs); timer.unref?.() }),
+  await Promise.race([
+    Promise.allSettled(fetches),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); timer.unref?.() }),
   ])
   clearTimeout(timer)
-  if (all || answered() > 0) hostSilentAt.delete(host)
-  else hostSilentAt.set(host, Date.now())
 }
 
-/** Test seam: forget which hosts did not answer, and set how long a read waits for its guesses (default again with no value). */
-export function _resetRelativeImageWaitsForTesting(waitMs: number = RELATIVE_WAIT_MS): void {
-  hostSilentAt.clear()
-  relativeWaitMs = waitMs
+/** Test seam: how long a name whose host did not answer waits before it is asked for again (default again with no value). */
+export function _setRelativeImageRetryForTesting(ms: number = RELATIVE_RETRY_MS): void {
+  relativeRetryMs = ms
 }
 /** Absolute image paths found in a message's tool inputs and results, under the same signature. */
 const imageHints = new WeakMap<SessionHistoryMessage, { signature: string; paths: string[] }>()

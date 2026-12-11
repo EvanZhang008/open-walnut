@@ -195,6 +195,18 @@ gate `false`.
   instance drops every prototype method (verified in a scratch repro: spreading
   an instance leaves `find` `undefined`), so the "preserve the rest" idiom
   quietly yields a near-empty object. Another reason to spy rather than rebuild.
+- **Third hazard: several calls that import the mocked module for the first time
+  at once.** When code under test does `await import('<mocked module>')` per
+  call and a test starts two or more such calls in the same tick (a
+  `Promise.all`, a loop that starts downloads), the first call gets the double
+  and the others can get the REAL module. Seen 2026-12-11 in
+  `tests/web/routes/local-image-pending-mirror.test.ts`: of two downloads
+  started together, the second never reached the fake host and failed with
+  `UnknownHostError` out of the real connection pool. Seen before in
+  `src/core/hosts/remote-read-bound.ts` (`loadPool`: one read saw the double's
+  "connected", three saw the real pool's "cold"). Two ways out: the code imports
+  the module once and shares that promise (what `loadPool` does), or the test
+  makes one call first (so the module is loaded) before it starts several.
 
 Module factories are still right for pure-data or leaf modules (`constants.js`
 above). Reserve them for cases with no live object to patch.

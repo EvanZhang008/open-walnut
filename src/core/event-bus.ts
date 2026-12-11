@@ -91,6 +91,8 @@ export const EventNames = {
   // A session's saved messages (Save for later) changed: browsers re-read them (sessions/saved-messages.ts).
   SAVED_MESSAGES_CHANGED: 'saved-messages:changed',
   SESSION_SYSTEM_EVENT: 'session:system-event',
+  /** Rows of a session's history a client may hold read differently now (a picture named in one came from the host): ask for a delta. history-revised.ts. Not in the 'session:' family: hook dispatch and the host channel listen there. */
+  HISTORY_REVISED: 'history:revised',
   SESSION_USER_LINE: 'session:user-line',
   SESSION_BACKGROUND_TASKS: 'session:background-tasks',
   SESSION_USAGE_UPDATE: 'session:usage-update',

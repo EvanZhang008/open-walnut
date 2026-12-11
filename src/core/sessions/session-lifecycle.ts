@@ -1942,6 +1942,9 @@ export function isHistoryStartupWindow(record: SessionRecord, nowMs = Date.now()
 }
 
 
+/** How long the snapshot read gives a session's host to hand over pictures its rows name by a relative name. */
+const SNAPSHOT_IMAGE_WAIT_MS = 1_000
+
 /**
  * Full rich-block history for a session (tool detail/results, subagent-lane
  * markers, fork-ancestor prefix), tail-windowed. This is the mobile parity
@@ -1996,7 +1999,10 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
 
   const { rewriteHistoryRemoteImages } = await import('../session-history.js');
   if (record.host) {
-    messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd);
+    // A snapshot read: the phone's app takes no revised row afterwards and shows a picture only
+    // by its path, so a name whose file is still being fetched gets a moment here (the browser's
+    // reads never wait: they are corrected in place, history-revised.ts).
+    messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd, { snapshotWaitMs: SNAPSHOT_IMAGE_WAIT_MS });
   }
 
   // Fork-aware: the ancestors go above the fork's own rows only when the own read holds the

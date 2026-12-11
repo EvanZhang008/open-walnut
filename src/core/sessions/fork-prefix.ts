@@ -52,7 +52,7 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string): 
     const sourceRecord = here && hereSrc?.messages.length ? here : ancestor
     const src = sourceRecord === here && hereSrc ? hereSrc : await readProviderSessionHistory(ancestor.claudeSessionId, ancestor, ancestor.host)
     const messages = sourceRecord.host
-      ? await rewriteHistoryRemoteImages(src.messages, sourceRecord.host, sourceRecord.claudeSessionId, sourceRecord.cwd)
+      ? await rewriteHistoryRemoteImages(src.messages, sourceRecord.host, sourceRecord.claudeSessionId, sourceRecord.cwd, { settled: true })
       : src.messages
     return { messages, windowed: !!src.windowed, finishedAgentIds: src.finishedAgentIds ?? [] }
   }))

@@ -216,9 +216,32 @@ function tailHasPersistedTwin(block: StreamingBlock, messages: readonly SessionH
     // History joins a message's text parts with '\n' (a space once squashed),
     // so a later part is the whole string or follows a space.
     const theirs = squash((block.type === 'text' ? m.text : m.thinking) ?? '');
-    return theirs === mine || theirs.endsWith(` ${mine}`);
+    if (theirs === mine || theirs.endsWith(` ${mine}`)) return true;
+    // History reads a picture the stream named (`plots/chart.png`) as its local copy once the
+    // file came from the session's host (`…/images/remote/<session>/<16 hex>-chart.png`): the
+    // same words, so the same test with every picture down to its file name on both sides.
+    if (!theirs.includes(MIRRORED_PICTURE_DIR)) return false;
+    const theirNames = pictureNamesOnly(theirs);
+    const myNames = pictureNamesOnly(mine);
+    return theirNames === myNames || theirNames.endsWith(` ${myNames}`);
   }
   return false;
+}
+
+/** The folder a remote session's pictures are copied to on this server (src/constants.ts REMOTE_IMAGES_DIR). */
+const MIRRORED_PICTURE_DIR = '/images/remote/';
+const PICTURE_TOKEN_RE = /\.(?:png|jpe?g|gif|webp)$/i;
+
+/**
+ * `text` with each picture path down to its file name, a local copy's hash prefix off. One pass
+ * over the text's tokens: a pattern that looks for a path inside a long unbroken token (a pasted
+ * blob has slashes too) would try every slash from every start.
+ */
+function pictureNamesOnly(text: string): string {
+  return text.split(/([\s"'`()=:,;\]}]+)/).map((token) => {
+    if (!PICTURE_TOKEN_RE.test(token)) return token;
+    return token.slice(token.lastIndexOf('/') + 1).replace(/^[0-9a-f]{16}-(?=.)/, '');
+  }).join('');
 }
 
 /** Convenience: just the hidden set (production code uses computeRenderFilter

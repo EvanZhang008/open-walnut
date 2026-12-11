@@ -1675,29 +1675,31 @@ export class RemoteSessionManager implements SessionManager {
         const cwdPath = `${cwd.replace(/\/$/, '')}/${relName}`
 
         if (this._imageCache.has(cwdPath)) continue
-        // The name is a guess (session-history.ts RELATIVE_WAIT_MS). The stream cannot wait for
-        // the host, so it keeps what it already knows: a name the host just said it has no file
-        // for stays as the agent wrote it, and nothing is asked again. Only on first sight: a
-        // name this stream already wrote as its slot keeps it, so the stream's own text (its
-        // deltas, then the whole reply) never says one file two ways.
-        if (!this._imageCache.has(`rel:${relName}`) && fetchRecentlyMissing(this.hostKey, cwdPath)) continue
-
-        let localPath = this._imageCache.get(`rel:${relName}`)
-        if (!localPath) {
-          // Slot keyed by the cwd-resolved source path — see the absolute-path
-          // branch above for why bare basenames collide.
-          localPath = resolveSessionMirrorPath(sessionId, cwdPath)
-          this._imageCache.set(`rel:${relName}`, localPath)
-
-          if (!fs.existsSync(localPath)) {
-            const lp = localPath
-            startMirrorDownload(this.hostKey, lp, () => this.downloadRemoteFile(cwdPath, lp)).catch(() => {})
-          } else {
-            backfillMirrorSidecar(localPath, this.hostKey, cwdPath)
-          }
+        // The name is a guess, and the stream cannot wait for the host: it reads as its slot
+        // only when the file is on this disk already; else the words stay as the agent wrote
+        // them and the download is started, so the history's read finds the file (which then
+        // reads as the slot there: session-history.ts). Decided on first sight and kept ('' is
+        // "as written"), so the stream's own text (its deltas, then the whole reply) never
+        // says one file two ways.
+        const seen = this._imageCache.get(`rel:${relName}`)
+        if (seen !== undefined) {
+          if (seen) rewritten = rewritten.replace(nameRe, () => seen)
+          continue
         }
-
-        rewritten = rewritten.replace(nameRe, () => localPath!)
+        // Slot keyed by the cwd-resolved source path — see the absolute-path
+        // branch above for why bare basenames collide.
+        const slot = resolveSessionMirrorPath(sessionId, cwdPath)
+        if (fs.existsSync(slot)) {
+          backfillMirrorSidecar(slot, this.hostKey, cwdPath)
+          this._imageCache.set(`rel:${relName}`, slot)
+          rewritten = rewritten.replace(nameRe, () => slot)
+          continue
+        }
+        this._imageCache.set(`rel:${relName}`, '')
+        // (A name the host just said it has no file for is not asked for again.)
+        if (!fetchRecentlyMissing(this.hostKey, cwdPath)) {
+          startMirrorDownload(this.hostKey, slot, () => this.downloadRemoteFile(cwdPath, slot)).catch(() => {})
+        }
       }
     }
 

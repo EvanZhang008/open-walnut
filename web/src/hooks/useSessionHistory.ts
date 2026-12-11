@@ -14,7 +14,7 @@ import {
   setHistoryCache,
 } from '@/cache/session-cache';
 import { idbGetHistory } from '@/cache/history-idb';
-import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
+import { computeHistoryAnchor, collectUnsettledIds, moreRevisionsWait } from './history-anchor';
 import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, heldForkPrefixIsStale, boundaryAfterFold } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
@@ -492,6 +492,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               return;
             }
             if (plan.kind === 'merged') {
+              const askAgain = moreRevisionsWait(messagesRef.current, plan.messages, reviseIds.length);
               setMessages(plan.messages);
               setHistoryCache(sessionId, {
                 messages: plan.messages,
@@ -501,6 +502,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 initialUserText: initialUserTextRef.current,
                 gaps: liveGaps(plan.messages, gapsRef.current),
               });
+              // More rows were held unsettled than one delta may name: ask about the next ones.
+              if (askAgain) setHeldDeltaRun((n) => n + 1);
             }
             // Advance cursor even on an empty delta (nothing new yet — archive lagging).
             cursorRef.current = plan.cursor;

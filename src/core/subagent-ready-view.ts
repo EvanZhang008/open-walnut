@@ -56,7 +56,7 @@ export type SubagentViewOutcome =
 
 export interface SubagentViewDeps {
   connectionFor(hostKey: string): ReadyViewConnection | null;
-  rewriteImages(rows: SessionHistoryMessage[], host: string, sessionId: string, cwd?: string): Promise<SessionHistoryMessage[]>;
+  rewriteImages(rows: SessionHistoryMessage[], host: string, sessionId: string, cwd?: string, opts?: { settled?: boolean }): Promise<SessionHistoryMessage[]>;
 }
 
 async function defaultDeps(): Promise<SubagentViewDeps> {
@@ -120,7 +120,7 @@ export async function fetchSubagentView(
   const decoded = await decodeReadyRowsCapped(res.rowsGz);
   if ('reason' in decoded) return { kind: 'failed', reason: decoded.reason };
   let messages = decoded.rows;
-  if (record.host) messages = await d.rewriteImages(messages, record.host, record.claudeSessionId, record.cwd).catch(() => messages);
+  if (record.host) messages = await d.rewriteImages(messages, record.host, record.claudeSessionId, record.cwd, { settled: true }).catch(() => messages);
   log.session.debug('subagent view received', { sessionId: record.claudeSessionId, agentId, host: hostKey, rows: messages.length, windowed: res.windowed === true });
   return {
     kind: 'rows',

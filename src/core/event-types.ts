@@ -1618,6 +1618,7 @@ export interface EventPayloadMap {
   'session:message-queued': SessionMessageQueuedEvent;
   'saved-messages:changed': { sessionId: string };
   'session:system-event': SessionSystemEventPayload;
+  'history:revised': { sessionId: string };
   'session:user-line': SessionUserLinePayload;
   'session:background-tasks': SessionBackgroundTasksPayload;
   'session:usage-update': SessionUsageUpdateEvent;

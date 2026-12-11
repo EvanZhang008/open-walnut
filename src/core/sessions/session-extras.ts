@@ -440,7 +440,7 @@ export async function getSubagentHistoryPayload(
     let messages = await readSingleSubagentHistory(sessionId, agentId, record?.cwd, record?.host, isWorkflow);
     // Rewrite remote image paths for remote sessions.
     if (record?.host && messages.length > 0) {
-      messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd);
+      messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd, { settled: true });
     }
     return { messages: withoutAssistantRawText(messages) };
   });

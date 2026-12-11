@@ -1669,8 +1669,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
             // to the existing filtered full read instead of exposing an abandoned branch.
             if (await hasInPlaceRewinds(sessionId)) return null
             const rows = await readSessionHistoryTailWindow(sessionId, record.cwd, record.host, HISTORY_OPEN_PREVIEW_BYTES)
-            // The preview has its own deadline: a relative name is not waited for here (the read after it is).
-            return rows ? rewriteHistoryRemoteImages(rows, record.host!, sessionId, record.cwd, { noWait: true }) : null
+            return rows ? rewriteHistoryRemoteImages(rows, record.host!, sessionId, record.cwd) : null
           }, firstPaintWait(HISTORY_OPEN_PREVIEW_MS))
           first = await firstPaintRace(readyP, previewP, (rows) => !!rows && isReadableView(rows))
         } finally {
@@ -1763,7 +1762,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           return
         }
         let rows = record.host
-          ? await rewriteHistoryRemoteImages(page.messages, record.host, sessionId, record.cwd)
+          ? await rewriteHistoryRemoteImages(page.messages, record.host, sessionId, record.cwd, { settled: true })
           : page.messages
         let forkBoundary: number | undefined
         if (page.reachedStart && record.forkedFromSessionId) {
@@ -2225,10 +2224,11 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
           // synced mid-flight (inc-1785965937858). Ambiguous/unanswerable → rebuild,
           // which also stops the client from re-asking forever.
           let { revised, ambiguous } = collectRequestedRevisions(deltaSource, reviseIds)
-          // A reached run was read raw; give its rows the same image rewrite.
+          // A reached run was read raw; give its rows the same image rewrite. Settled: it reaches
+          // back past the window, and a later delta cannot answer for a row it marked.
           if (deltaSource !== messages && record?.host && !ambiguous) {
-            slice = await rewriteHistoryRemoteImages(slice, record.host, sessionId, record.cwd)
-            if (revised.length > 0) revised = await rewriteHistoryRemoteImages(revised, record.host, sessionId, record.cwd)
+            slice = await rewriteHistoryRemoteImages(slice, record.host, sessionId, record.cwd, { settled: true })
+            if (revised.length > 0) revised = await rewriteHistoryRemoteImages(revised, record.host, sessionId, record.cwd, { settled: true })
           }
           if (!ambiguous) {
             // The turn this delta brings is the next open's first paint too: keep the view from the

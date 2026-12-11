@@ -312,21 +312,56 @@ describe('guard: the drop sites stay closed', () => {
       expect(src, file).toMatch(/if \(isThisMachinesPath\(remotePath\)\) continue[\s\S]+?resolveSessionMirrorPath\(sessionId, remotePath\)/);
       expect(src, file).toMatch(/const own = ownPictureNamed\(relName\)\s+if \(own\) \{\s+rewritten = rewritten\.replace\(nameRe, \(\) => own\)\s+continue\s+\}[\s\S]+?resolveSessionMirrorPath\(sessionId, cwdPath/);
     }
-    // A relative name is a guess. The history replay gives the host a moment to answer before
-    // it writes the row, and a name the host has no file for keeps the agent's words; the live
-    // stream, which cannot wait, keeps a name the host just said it does not have. Putting the
-    // slot in unasked made a wrong guess read as a slot path the agent never wrote.
+    // A relative name is a guess, and no read waits for a host to check it (a wait of up to a
+    // second sat here once, on every history read). The replay answers the row at once: the name
+    // is its slot only when the file is on this disk, else the agent's words. While its download
+    // is on its way the row is marked, which serves it unsettled, so a client asks for it again
+    // by id; the file's coming tells the clients to ask (history-revised.ts), and the answer
+    // replaces the row where it stands. Putting the slot in unasked made a wrong guess read as a
+    // slot path the agent never wrote.
     const history = code('src/core/session-history.ts');
-    expect(history).toMatch(/await waitForGuesses\(host, started, /);
-    expect(history).toMatch(/return \{ slot: !name\.candidates\.every\(\(c\) => fetchRecentlyMissing\(host, c\)\), soon: false \}/);
-    expect(history).toMatch(/if \(reads\.slot\) text = text\.replace\(name\.nameRe, \(\) => name\.slot\)/);
+    const replay = history.slice(history.indexOf('export async function rewriteHistoryRemoteImages('), history.indexOf('function rewrittenRows('));
+    expect(replay.length).toBeGreaterThan(2000);
+    // What the replay awaits: its own module import, (inside a download it does not wait for) the
+    // host's read, and the one bounded wait only a snapshot reader asks for.
+    expect([...new Set(replay.match(/\bawait [\w.]+\(/g))].sort()).toEqual(['await downloadImageViaDaemon(', 'await import(', 'await settledWithin(']);
+    expect(replay).toMatch(/if \(opts\.snapshotWaitMs\) \{[\s\S]+?if \(asked\.length > 0\) await settledWithin\(asked, opts\.snapshotWaitMs\)\s+\}/);
+    expect(replay).not.toMatch(/setTimeout|Promise\.(race|all)/);
+    // That reader is the phone's snapshot read, whose app takes no revised row. No route of the
+    // browser's asks for the wait.
+    const waiters = sourceFiles('src').filter((f) => /\bsnapshotWaitMs:/.test(code(f)));
+    expect(waiters).toEqual([path.normalize('src/core/sessions/session-lifecycle.ts')]);
+    expect(replay).toMatch(/if \(fs\.existsSync\(name\.slot\)\) return \{ slot: true, soon: false \}\s+if \(hasPendingMirror\(name\.slot\)\) return \{ slot: !!opts\.snapshotWaitMs, soon: true \}/);
+    // Every other answer of the rule keeps the agent's words (only the snapshot reader, which is
+    // never corrected, reads a file still on its way as its slot).
+    expect(replay.match(/return \{ slot: true,/g)).toHaveLength(1);
+    expect(replay.match(/return \{ slot: false,/g)).toHaveLength(3);
+    expect(replay).toMatch(/if \(reads\.slot\) text = text\.replace\(name\.nameRe, \(\) => name\.slot\)/);
+    expect(replay).toMatch(/const fetch = startMirrorDownload\(host, name\.slot, [\s\S]+?trackPictureFetch\(sessionId, fetch\)/);
+    // A host that did not answer is asked again by a later read; an idle session has no read of
+    // its own, so the browsers are told to make one when that time has come.
+    expect(replay).toMatch(/if \(!came && nameUndecided\(name\) && name\.retry\.tries < RELATIVE_TRIES\) reviseHistoryLater\(sessionId, relativeRetryMs\)/);
+    expect(replay).toMatch(/if \(soon && !opts\.settled && msg\.role !== 'user' && msg\.msgId\) row = \{ \.\.\.row, imagesPending: true \}/);
     expect(history.match(/\.replace\(nameRe,/g) ?? []).toHaveLength(1); // the store's own picture, by its name
     expect(history).not.toMatch(/split\(relName\)/);
-    // The first paint's preview has a deadline of its own and gives the host no moment.
-    expect(code('src/web/routes/sessions.ts')).toMatch(/rewriteHistoryRemoteImages\(rows, record\.host!, sessionId, record\.cwd, \{ noWait: true \}\)/);
+    expect(code('src/core/history-delta.ts')).toMatch(/if \(row\.unsettled === true \|\| row\.imagesPending === true\) return true/);
+    // A part of a transcript a delta cannot answer for (an older page, a fork's ancestors, a
+    // subagent's view) is read settled: a row marked there would be asked about on every delta.
+    expect(code('src/web/routes/sessions.ts')).toMatch(/rewriteHistoryRemoteImages\(page\.messages, record\.host, sessionId, record\.cwd, \{ settled: true \}\)/);
+    expect(code('src/core/sessions/fork-prefix.ts')).toMatch(/rewriteHistoryRemoteImages\([^\n]+, \{ settled: true \}\)/);
+    expect(code('src/core/sessions/session-extras.ts')).toMatch(/rewriteHistoryRemoteImages\([^\n]+, \{ settled: true \}\)/);
+    expect(code('src/core/subagent-ready-view.ts')).toMatch(/d\.rewriteImages\([^\n]+, \{ settled: true \}\)/);
+    expect((code('src/web/routes/sessions.ts').match(/rewriteHistoryRemoteImages\((?:slice|revised), [^\n]+, \{ settled: true \}\)/g) ?? [])).toHaveLength(2);
+    // Both holders of a session's rows in the browser ask when told, in a read of their own.
+    // (The chat owes the read while its first one is still on its way: a bump then starts the open over.)
+    expect(read('web/src/components/sessions/SessionChatHistory.tsx')).toMatch(/useEvent\('history:revised', \(data\) => \{\s+if \(\(data as \{ sessionId\?: string \}\)\.sessionId !== sessionId\) return;\s+if \(firstCheckPendingRef\.current\) revisedWhileOpening\.current = sessionId;\s+else bumpHistory\(\);/);
+    expect(read('web/src/cache/session-cache.ts')).toMatch(/onSessionEvent\('history:revised', [\s\S]+?deltaRefreshHistory\(sid\)/);
+    expect(read('web/src/api/sessions.ts')).toMatch(/HISTORY_MOVING_EVENTS = new Set\(\[[^\]]*'history:revised'/);
+    // The live stream cannot wait either: the name is its slot only when the file is here, and
+    // what it decided on first sight it keeps.
     const stream = code('src/providers/remote-session-manager.ts');
-    expect(stream).toMatch(/fetchRecentlyMissing\(this\.hostKey, cwdPath\)\) continue[\s\S]+?resolveSessionMirrorPath\(sessionId, cwdPath\)/);
-    expect(stream.match(/\.replace\(nameRe,/g) ?? []).toHaveLength(2); // the store's own picture, and the guess
+    expect(stream).toMatch(/if \(fs\.existsSync\(slot\)\) \{[\s\S]+?rewritten = rewritten\.replace\(nameRe, \(\) => slot\)\s+continue\s+\}\s+this\._imageCache\.set\(`rel:\$\{relName\}`, ''\)/);
+    expect(stream.match(/\.replace\(nameRe,/g) ?? []).toHaveLength(3); // the store's own picture, the file already here, what this stream said before
     // A slot's path is built in three files and nowhere else: the mirror's own module, and the two
     // routes' host caches, keyed by a path a REQUEST names (never one read out of a row's words).
     const byHand = sourceFiles('src').filter((f) => /path\.join\(REMOTE_IMAGES_DIR\b/.test(code(f)));

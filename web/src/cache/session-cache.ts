@@ -667,6 +667,13 @@ function registerGlobalListeners(): void {
     runWhenVisible(`session-cache:delta:${sid}`, () => { void deltaRefreshHistory(sid); });
   });
 
+  // ── history-revised (a row we hold reads differently now: a picture came from the host) ──
+  onSessionEvent('history:revised', (data: unknown) => {
+    const sid = (data as { sessionId?: string })?.sessionId;
+    if (!sid || !trackedSessions.has(sid)) return;
+    runWhenVisible(`session-cache:delta:${sid}`, () => { void deltaRefreshHistory(sid); });
+  });
+
   // ── WS reconnect — refresh all tracked sessions ──
   // Debounced: WS can flap (disconnect→connect within seconds); refreshing up to
   // 20 sessions per flap starves the main thread. Coalesce rapid reconnects.

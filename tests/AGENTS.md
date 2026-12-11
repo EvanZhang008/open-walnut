@@ -26,6 +26,10 @@ per-tier configs, known pre-existing failures, live test pattern, Playwright mod
   features need one zero-mock journey before they count as done.
 - Every test file mocks constants to a unique tmpdir: `vi.mock('../../src/constants.js', () =>
   createMockConstants())` — no shared-state pollution between files.
+- **Never start several calls at once that each `await import()` a `vi.mock`ed module for the
+  first time**: the first gets the double, the others can get the REAL module (a fake host
+  became a real connection attempt). Make one call first, or import once in the code. Details:
+  skill `walnut-testing`, "Stubbing a singleton".
 - **The full suite has a pre-existing red baseline — never judge regressions from the aggregate
   count.** Run the touched file in isolation, then diff against a clean HEAD baseline (cp files
   aside → `git checkout HEAD -- <src>` → rerun → restore; `git stash` is banned). Identical

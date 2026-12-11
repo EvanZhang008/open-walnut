@@ -404,7 +404,7 @@ describe('every fire-and-forget remote image read goes through the per-host lane
       .filter((line) => !/await (downloadToMirror|fetchRemoteBytes)\(/.test(line))
       .filter((line) => !/startMirrorDownload\(/.test(line))
       // The pass-2 candidate loop runs inside its startMirrorDownload callback.
-      .filter((line) => !/if \(await downloadImageViaDaemon\(host, candidate, lp\)\)/.test(line))
+      .filter((line) => !/if \(await downloadImageViaDaemon\(host, candidate, name\.slot\)\)/.test(line))
     expect(offenders).toEqual([])
   })
 })

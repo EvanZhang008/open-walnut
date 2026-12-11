@@ -281,9 +281,10 @@ describe('RemoteSessionManager.processInbound (remote → local path rewrite)', 
 
     // The corruption's signature: the repo prefix survives and the mirror path is
     // glued onto it. `REMOTE_IMAGES_DIR` is absolute, so the corrupted string is the
-    // prefix immediately followed by it.
+    // prefix immediately followed by it. The stream leaves a relative name as written
+    // (the file is not here yet) and asks the host for it, whole.
     expect(out).not.toContain(`repo-part${REMOTE_IMAGES_DIR}`)
-    expect(out).toBe(` M ${sessionMirrorPath('sess-invent', `/workspace/proj/${rel}`)}`)
+    expect(out).toBe(` M ${rel}`)
     // And the read that goes out is for a path that could actually exist.
     expect(readPaths(conn)).toEqual([`/workspace/proj/${rel}`])
   })
