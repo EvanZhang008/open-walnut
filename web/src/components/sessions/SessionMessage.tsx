@@ -71,6 +71,7 @@ import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { MessageAboutContext, rowAbout } from './message-about';
 import { AboutLine, ReplyThreadContext, ReplyThreadLine, useReplyThreadLineOn } from './reply-thread-line';
 import { wroteLinesBeside } from './reply-wrote-lines';
+import { ChatCardPieces, useCardThreadIds, useChatCardPieces } from './chat-cards';
 import { answerTasks, type ReplyThread } from '@open-walnut/reply-thread';
 import { shortenFileAboutLine } from '@/utils/thread-tree';
 import { InjectedBannerRow } from './InjectedBannerRow';
@@ -1612,6 +1613,9 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
   // Drawn in place only where the reply is plain words (the branch below that draws RichMarkdown):
   // blank shown runs are not drawn; the first shown run keeps the reply's scope.
   const plainReply = !isUser && !!bodyText && !searchAnswer && !useSegments;
+  // Thread cards in the chat (experiment threads_chat_cards, chat-cards.tsx): the parts of the reply that answer threads as their cards.
+  const cardPieces = useChatCardPieces(message, written, plainReply && !laterPart);
+  const cardIds = useCardThreadIds(cardPieces);
   const replyParts = useMemo(() => {
     if (!hiddenParts || !plainReply) return null;
     let words = 0;
@@ -1759,6 +1763,8 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
             )}
             {shownUserText && <StableMarkdownBody text={showHintTagsAsTyped(shownUserText)} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} />}
           </>
+        ) : cardPieces ? (
+          <ChatCardPieces pieces={cardPieces} msgId={message.msgId} rowAt={timestamp ?? ''} streaming={message.rawText !== undefined} md={{ cwd: sessionCwd, host: imageHost, inlineImages: imagesKnown }} />
         ) : replyParts ? (
           // Hidden parts in place: the words between them are drawn as the reply's words always
           // are, the first under the reply's own scope, so nothing of it is built again when a
@@ -1769,13 +1775,13 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
         ) : (
           <RichMarkdown text={bodyText} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={message.msgId} />
         ))}
-        {hiddenAfter && <HiddenMarks text={hiddenAfter} />}
+        {hiddenAfter && !cardPieces && <HiddenMarks text={hiddenAfter} />}
         {hiddenText && <HiddenLinesFold text={hiddenText} disclosureId={disclosureIds.hidden(message.msgId)} />}
         {bodyText && (lined && !isUser
           ? (
             <>
-              {lineThread && <ReplyThreadLine thread={lineThread} side="answer" {...(lineTasks?.length ? { tasks: lineTasks } : {})} />}
-              {wroteLines?.map((t, i) => <ReplyThreadLine key={t.id} thread={t} side="answer" {...(!lineThread && i === 0 && lineTasks?.length ? { tasks: lineTasks } : {})} />)}
+              {lineThread && !cardIds?.has(lineThread.id) && <ReplyThreadLine thread={lineThread} side="answer" {...(lineTasks?.length ? { tasks: lineTasks } : {})} />}
+              {wroteLines?.filter((t) => !cardIds?.has(t.id)).map((t, i) => <ReplyThreadLine key={t.id} thread={t} side="answer" {...(!lineThread && i === 0 && lineTasks?.length ? { tasks: lineTasks } : {})} />)}
             </>
           )
           : aboutIds.length > 0 && <AboutLine ids={aboutIds} />)}

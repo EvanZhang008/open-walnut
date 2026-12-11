@@ -107,6 +107,12 @@ export interface Pairs {
   carry: PairCarry;
   /** This message's text outside every thread's words, its tags left out (card-turn.ts turnTextOutsidePairs). */
   outside: string;
+  /**
+   * Whose each line of the message is, by line index: a thread's id (its words), '' (outside every
+   * thread's words) or null (a tag's line, or words of a pair that is not read). The chat draws a
+   * reply's parts where they stand from it (card-chat-pieces.ts), by this one rule.
+   */
+  owners: Array<string | null>;
 }
 
 const bare = (l: string) => l.replace(/\r$/u, '');
@@ -125,6 +131,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   const parts: Array<string | undefined> = [];
   const dropped = new Set<number>();
   const faults: CardFault[] = [];
+  const owners = new Array<string | null>(lines.length).fill(null);
   // The threads this message opened: a second opening of one of them is a fault; of any other, a start over.
   const openedHere = new Set<string>();
   // The threads whose words an end line of this message took: a second line for one is no start over.
@@ -135,6 +142,8 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
   const onText = (from: number, to: number) => {
     if (to <= from) return;
     if (lines.slice(from, to).some((l) => l.trim())) c.justTook = '';
+    const whose = c.current >= 0 ? c.segs[c.current].thread : c.broken ? null : '';
+    owners.fill(whose, from, to);
     if (c.current < 0) { if (!c.broken) outside.push(...lines.slice(from, to).map(bare)); return; }
     (chunk ??= []).push(...lines.slice(from, to).map(bare));
   };
@@ -197,6 +206,7 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
     if (closed && !inside && !wasBroken && !openedHere.has(named) && !takenHere.has(named) && words) {
       // Its pair closed in an earlier message: this line's part is the words above it here (F1; card-turn.ts joins them).
       outside.splice(outAt);
+      owners.fill(named, from, s.start);
       Object.assign(closed, { chunks: [words], taken: true });
       takenHere.add(named);
       c.justTook = named;
@@ -229,5 +239,5 @@ export function cardPairs(lines: readonly string[], spans: readonly CardSpan[], 
       faults.push({ thread: u.thread, error: `${u.thread} has a line but no opening line <walnut-card open="${u.thread}"/> before its words: the words for it ${went}; give its words again between its opening line and its line` });
     }
   }
-  return { parts, dropped, faults, carry: c, outside: outside.join('\n').trim() };
+  return { parts, dropped, faults, carry: c, outside: outside.join('\n').trim(), owners };
 }

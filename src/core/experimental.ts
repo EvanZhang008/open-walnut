@@ -941,6 +941,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'The Memory & instructions panel of the CEO and of each VP gets an ORG rules & memory section: up to 20 rules (what every session under it must do) and 20 memories (what the org learned, with its proof), each 1 to 3 sentences, each saved as you add, edit or delete it. A Director\'s right-click menu on the Org page opens the same lists for its team. The sessions read them whatever this switch says. Off: agents still read and write them (org_rules, org_rule_write); you see them as the org-rules.md note of each node.',
     default: false,
   },
+  {
+    id: 'threads_chat_cards',
+    name: 'Thread cards in the chat',
+    summary: 'In a task\'s chat, the part of a reply that answers a thread is drawn as that thread\'s card.',
+    description: 'In the chat of a task that keeps Threads, the part of an agent\'s reply that answers one thread is drawn as that thread\'s card: its title, its parent and its state on top, the words as the chat draws them, and Acknowledge under them, the same as on the Threads list. Everything else in the reply stays as it is. A Cards | Plain choice in the chat\'s header switches back to the plain reply. Off: the chat draws every reply as before.',
+    default: false,
+  },
 ] as const;
 
 /**

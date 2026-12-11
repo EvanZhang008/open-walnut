@@ -59,6 +59,9 @@ export const TOOL_ITEMS: Record<string, { kind: ToolItemKind; priority: number; 
   // Threads only's search key (threads_search, ThreadsOnlyView): the page is the Threads view, so
   // its search is a tool of the page; it leaves with Threads' priority.
   search: { kind: 'chip', priority: 5, name: 'Search threads' },
+  // The chat's Cards | Plain choice (threads_chat_cards, chat-cards.tsx): a way of reading the chat, it
+  // leaves before the host's own chips (after a pinned fact); in "..." its row switches to the other value.
+  cards: { kind: 'chip', priority: 6.4, name: 'Thread cards' },
   time: { kind: 'info', priority: 7, name: 'Last activity' },
   // Open in new tab is the kebab's Window row only (2026-11-19, the user: "open in new tab can
   // be added into drop down").

@@ -45,6 +45,7 @@ import { showChatRow } from '@/utils/chat-row-jump';
 import { ThreadToastProvider } from './ThreadPanelToast';
 import { ThreadToastBridge } from './ThreadStackFrame';
 import { ThreadModePill } from './ThreadModePill';
+import { ChatCardsChoice } from './chat-cards';
 import { ThreadTreeDrawer } from './ThreadTreeDrawer';
 import { SessionRewindContext, type SessionRewindApi } from '@/contexts/SessionRewindContext';
 import { SessionRewindDialog } from './SessionRewindDialog';
@@ -3587,6 +3588,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
                 )}
               </>
             )}
+            {/* Thread cards in the chat (threads_chat_cards): Cards or Plain, for every chat. */}
+            <ChatCardsChoice hidden={hid('cards')} />
             {/* Threads only: the view's search key (ThreadsOnlyView fills this slot while its list is
                 drawn and the experiment is on), a tool of the page the threads are. */}
             {threadsOnly && !(onlyChatShown && onlyNarrow) && (

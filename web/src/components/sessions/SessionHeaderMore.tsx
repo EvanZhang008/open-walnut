@@ -45,7 +45,8 @@ const nameOf = (row: HTMLElement | null, id: string) => toolItemSpec(id, itemOf(
 function activate(row: HTMLElement | null, id: string) {
   const el = itemOf(row, id);
   if (!el) return;
-  const target = el.matches('button, [role="button"]') ? el : el.querySelector<HTMLElement>('button, [role="button"]') ?? el;
+  // A two-way choice (a segmented control) switches to the value not picked.
+  const target = el.matches('button, [role="button"]') ? el : el.querySelector<HTMLElement>('[role="radio"][aria-checked="false"], button, [role="button"]') ?? el;
   target.click();
 }
 
@@ -256,5 +257,5 @@ function WindowRow({ id, rowRef, onChoose }: { id: string; rowRef: RefObject<HTM
  */
 const HEADER_ITEM_ICONS: Record<string, ReactNode> = {
   plan: PLAN_ICON, fork: FORK_ICON, changed: ICON_FILE, files: ICON_FOLDER_OUTLINE, terminal: ICON_TERMINAL,
-  board: BOARD_ICON, threads: THREADS_ICON, app: APPS_ICON, search: ICON_SEARCH, minimize: ICON_MINIMIZE,
+  board: BOARD_ICON, threads: THREADS_ICON, cards: THREADS_ICON, app: APPS_ICON, search: ICON_SEARCH, minimize: ICON_MINIMIZE,
 };

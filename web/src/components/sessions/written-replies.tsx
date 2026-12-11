@@ -32,6 +32,7 @@ import { useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
 import { log } from '@/utils/log';
 import type { HistoryAside } from '@/types/session';
 import { rowsToRead, type WrittenRow } from './written-replies-model';
+import { useChatCardsOn } from './chat-cards-mode';
 
 /** New rows of one turn arrive in a burst: one read for them. */
 const SETTLE_MS = 250;
@@ -48,6 +49,8 @@ const NO_ASIDES: ReadonlyMap<string, readonly HistoryAside[]> = new Map();
 
 /** A chat's written replies: by message id, which replies a read has answered for, and the replies that streamed here. */
 export interface WrittenReplies {
+  /** Hidden parts are drawn in place (chat_hidden_parts); false: the replies are read for the chat's thread cards alone (threads_chat_cards). */
+  inPlace: boolean;
   byId: ReadonlyMap<string, string>;
   /** The lines no chat draws, by the id of the row they stand beside. */
   asides: ReadonlyMap<string, readonly HistoryAside[]>;
@@ -77,7 +80,7 @@ export function useWrittenReply(msgId: string | undefined): { on: boolean; ready
   const held = useContext(WrittenRepliesContext);
   if (!held) return { on: false, ready: false, written: undefined };
   return {
-    on: true,
+    on: held.inPlace,
     ready: msgId ? held.read.has(msgId) : held.ready,
     written: msgId ? held.byId.get(msgId) ?? held.remembered(msgId) : undefined,
     remember: held.remember,
@@ -86,7 +89,8 @@ export function useWrittenReply(msgId: string | undefined): { on: boolean; ready
 
 /** The lines no chat draws beside the rows of the chat a row is in, and whether the engine's show; null with the experiment off. */
 export function useHiddenAsides(): Pick<WrittenReplies, 'asides' | 'engine' | 'engineName'> | null {
-  return useContext(WrittenRepliesContext);
+  const held = useContext(WrittenRepliesContext);
+  return held?.inPlace ? held : null;
 }
 
 interface Held { sid: string; byId: ReadonlyMap<string, string>; asides: ReadonlyMap<string, readonly HistoryAside[]>; read: ReadonlySet<string>; ready: boolean }
@@ -103,7 +107,10 @@ const NO_ROWS: ReadRows = { written: NONE, asides: new Map() };
  * Null with the experiment off.
  */
 export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true): WrittenReplies | null {
-  const on = useExperimental('chat_hidden_parts');
+  const inPlace = useExperimental('chat_hidden_parts');
+  // The chat's thread cards read the replies as written too (chat-thread-card.tsx), with nothing drawn in place.
+  const cards = useChatCardsOn();
+  const on = inPlace || cards;
   // Read once for the chat, not by every row.
   const engine = useHiddenPartsEngine();
   // Moves when a turn ends, and once more a moment later: the last row's mark carries it.
@@ -191,7 +198,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     work.current = { fails: 0 };
   }, [sessionId, on]);
   const held = state.sid === sessionId ? state : EMPTY;
-  return useMemo(() => (on ? writtenReplies(held, live.current, engine, engineName) : null), [on, held, engine, engineName]);
+  return useMemo(() => (on ? writtenReplies(held, live.current, engine, engineName, inPlace) : null), [on, held, engine, engineName, inPlace]);
 }
 
 /**
@@ -221,8 +228,9 @@ function heldAfter(prev: Held, sessionId: string, marks: ReadonlyMap<string, str
 }
 
 /** The value a chat's rows read: what the reads hold, and the replies that streamed here (one map for the chat's life). */
-function writtenReplies(held: Held, live: Map<string, string>, engine: boolean, engineName: string): WrittenReplies {
+function writtenReplies(held: Held, live: Map<string, string>, engine: boolean, engineName: string, inPlace: boolean): WrittenReplies {
   return {
+    inPlace,
     byId: held.byId,
     asides: held.asides,
     engine,

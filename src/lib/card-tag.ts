@@ -416,16 +416,26 @@ const unclosedError = (startLine: string) => `the card line that starts "${start
  * shares that tag's part. Pure.
  */
 function partsOf(lines: readonly string[], spans: readonly CardSpan[]): string[] {
-  const out: string[] = [];
-  let from = 0;
   let last = '';
-  for (const s of spans) {
-    const text = lines.slice(from, s.start).map(bare).join('\n').trim();
-    if (text) last = text;
-    out.push(last);
+  return partRanges(lines, spans).map((r) => {
+    if (r.own) last = lines.slice(r.from, r.to).map(bare).join('\n').trim();
+    return last;
+  });
+}
+
+/**
+ * Where each tag's own words stand (CardReadOptions `reply`, no opening line): the lines from the
+ * tag before it (or the reply's start) to it. `own` false: only blank lines there, so it shares the
+ * part of the tag before it (partsOf) and has no words of its own (the chat draws no card for it:
+ * card-chat-pieces.ts). Pure.
+ */
+export function partRanges(lines: readonly string[], spans: readonly CardSpan[]): Array<{ from: number; to: number; own: boolean }> {
+  let from = 0;
+  return spans.map((s) => {
+    const r = { from, to: s.start, own: lines.slice(from, s.start).some((l) => l.trim()) };
     from = s.end + 1;
-  }
-  return out;
+    return r;
+  });
 }
 
 /** The lines without the card ones. One blank line stays where a card line left the middle of the text. Pure. */

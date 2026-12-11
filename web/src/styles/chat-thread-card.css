@@ -1,0 +1,38 @@
+/* A thread's part of a reply drawn in the chat as its card (experiment threads_chat_cards,
+   components/sessions/chat-thread-card.tsx): the card of a list's look (standard.md "Cards": the one
+   fill, radius and padding), in the chat's flow at the panel's width. Its head is the Threads card's
+   state and title; its words keep the chat's own size and spacing; its foot is a box's foot. Greyed
+   by his Acknowledge, the stay's own look applies ([data-ack-stay-box], thread-ack-stay.css). */
+.chat-thread-card {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  padding: var(--ask-card-pad);
+  border: 1px solid var(--border);
+  border-radius: var(--ask-card-radius);
+  background: var(--card-bg);
+  min-width: 0;
+}
+.chat-thread-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-width: 0;
+}
+/* The title is the card's (org-threads.css .org-thread-title): its words' size and weight on the line
+   that holds the link, which inherits them (buttons.css .btn-link-inline); it wraps, never cuts. */
+.chat-thread-card-title {
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--font-size-md);
+  line-height: 1.4;
+  overflow-wrap: break-word;
+}
+.chat-thread-card .org-thread-parent-line,
+.chat-thread-card .org-thread-follows { margin: 0; }
+.chat-thread-card-words { min-width: 0; }
+.chat-thread-card-words > :first-child { margin-top: 0; }
+.chat-thread-card-words > :last-child { margin-bottom: 0; }
+.chat-thread-card-foot { justify-content: flex-end; }
