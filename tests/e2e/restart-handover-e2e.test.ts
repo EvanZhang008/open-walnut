@@ -22,7 +22,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { makeMachine } from '../../scripts/leader-switch/world.js'
 import {
-  answered, clientRequest, freePort, loop, pageSocket, ready, request, snapshotTree, startSrv, stopSrv, treeChanges, type Srv,
+  answered, clientRequest, freePort, loop, pageSocket, ready, request, snapshotTree, startSrv, stopSrv, treeChanges, waitUntil, type Srv,
 } from '../helpers/handover-servers.js'
 import { encode, handoverSocketPath, handoverTokenFile, lineReader, type HandoverMessage } from '../../src/web/handover/protocol.js'
 
@@ -76,7 +76,8 @@ describe('a restart by handover, real servers', () => {
       if (answered(r)) titles.push(title)
       return r
     })
-    await new Promise((r) => setTimeout(r, 1_500))
+    // The old one serves the page socket, the probers and the writer before the handover starts.
+    await waitUntil(() => page.opens === 1 && fresh.answers.length >= 5 && reused.answers.length >= 5 && titles.length >= 3, 30_000)
     expect(page.opens).toBe(1)
 
     const handoverAt = Date.now()

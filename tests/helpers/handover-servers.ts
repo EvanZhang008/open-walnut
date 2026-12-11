@@ -47,6 +47,16 @@ export function startSrv(m: Machine, label: string, env: Record<string, string> 
   }
 }
 
+/** Resolves true once `test` holds, false when `ms` ran out first. */
+export async function waitUntil(test: () => boolean, ms: number): Promise<boolean> {
+  const end = Date.now() + ms
+  while (!test()) {
+    if (Date.now() > end) return false
+    await new Promise((r) => setTimeout(r, 20))
+  }
+  return true
+}
+
 /** Resolves once the server printed its ready line; false when it exited first or the time ran out. */
 export async function ready(s: Srv, timeoutMs = 120_000): Promise<boolean> {
   const until = Date.now() + timeoutMs

@@ -34,9 +34,9 @@ async function freePort(): Promise<number> {
   return port
 }
 
-function app(tag: string): http.Server {
+function app(tag: string, onSlow?: () => void): http.Server {
   const s = http.createServer((req, res) => {
-    if (req.url === '/slow') { setTimeout(() => res.end(`${tag} slow`), 300); return }
+    if (req.url === '/slow') { onSlow?.(); setTimeout(() => res.end(`${tag} slow`), 300); return }
     res.end(tag)
   })
   cleanup.push(() => s.closeAllConnections?.())
@@ -57,6 +57,14 @@ function get(port: number, p = '/'): Promise<{ status: number; body: string; ms:
 }
 
 const log = () => {}
+
+async function until(test: () => boolean, what: string, ms = 5_000): Promise<void> {
+  const end = Date.now() + ms
+  while (!test()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
 
 async function oldServer(home: string, port: number, onGo: (req: HandoverRequest, front: PortFront) => void): Promise<{ front: PortFront; door: HandoverDoor }> {
   const front = await bindFront({ port, host: '127.0.0.1', open: true })
@@ -86,7 +94,7 @@ describe('a handover between two servers on one port', () => {
         await new Promise((r) => setTimeout(r, 20))
       }
     })()
-    await new Promise((r) => setTimeout(r, 100))
+    await until(() => results.length >= 3, 'the old one answering the prober')
     const t = await takeOverFromPeer({ home, port, host: '127.0.0.1', log })
     expect(goSeen).toMatchObject({ peerPid: process.pid, bound: true })
     expect(t.coBound).toBe(true)
@@ -199,8 +207,7 @@ describe('the gate', () => {
     expect(front.heldCount()).toBe(0)
     front.attach(app('new'))
     const later = get(port)
-    await new Promise((res) => setTimeout(res, 30))
-    expect(front.heldCount()).toBe(1)
+    await until(() => front.heldCount() === 1, 'the request held at the gate')
     front.open()
     expect((await later).body).toBe('new')
   })
@@ -208,10 +215,11 @@ describe('the gate', () => {
   it('close() on the attached server waits for the connections, as Node\'s does; the cut ends them', async () => {
     const port = await freePort()
     const front = await bindFront({ port, host: '127.0.0.1', open: true })
-    const s = app('x')
+    let inFlight = false
+    const s = app('x', () => { inFlight = true })
     front.attach(s)
     const slow = get(port, '/slow')
-    await new Promise((r) => setTimeout(r, 50))
+    await until(() => inFlight, 'the slow request in flight')
     let closed = false
     s.close(() => { closed = true })
     await expect(get(port)).rejects.toThrow()

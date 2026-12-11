@@ -7,6 +7,8 @@
 export interface FixedSleepAllowed { file: string; sleep: string; reason: string }
 
 export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
+  { file: "tests/web/handover/handover-protocol.test.ts", sleep: "await new Promise((r) => setTimeout(r, 100))", reason: "negative: a new server that said hello and died starts no stop on the old one" },
+  { file: "tests/providers/service-launcher-handover.test.ts", sleep: "await new Promise((r) => setTimeout(r, 1_500))", reason: "negative: after the hand-back the launcher starts no second old version and the old one stays up" },
   { file: "tests/core/acp-completed-task-summary-stop.test.ts", sleep: "await new Promise((r) => setTimeout(r, 50));", reason: "negative: the open task's worker must not be stopped" },
   { file: "tests/core/ai/ai-run.test.ts", sleep: "await new Promise((r) => setTimeout(r, 50))", reason: "negative: no third agent run starts while both slots are held" },
   { file: "tests/core/ai/ai-run.test.ts", sleep: "await new Promise((r) => setTimeout(r, 30))", reason: "lets the waiters reach the slot queue before the abort; the queue is not exposed and the asserts hold either way" },
