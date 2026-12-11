@@ -177,11 +177,16 @@ describe('a node whose threads changed is read by the thread check soon after', 
   it('the changes the answer writes emit are the ones that arm the soon read, under the clock\'s own start and stop', () => {
     const kinds = /const SOON_KINDS: ReadonlySet<string> = new Set\(\[([^\]]*)\]\)/.exec(audit)?.[1] ?? ''
     const store = functionsOf(read(STORE))
-    const emitted: Array<[fn: string, kind: string]> = [['setThreadAnswers', 'answered'], ['writeOwnThreads', 'updated'], ['saidOneReply', 'merged']]
+    const emitted: Array<[fn: string, kind: string]> = [['setThreadAnswers', 'answered'], ['writeOwnThreads', 'updated']]
     for (const [fn, kind] of emitted) {
       expect(code(store.get(fn)!), fn).toMatch(new RegExp(`emit\\(\\{ taskId, kind: '${kind}'`))
       expect(kinds, kind).toContain(`'${kind}'`)
     }
+    // The one-reply merges those writes make are told by the write itself, as a merge (thread-identity-change.ts).
+    const write = code(store.get('mutateThreads')!)
+    expect(write).toContain('identityChange(read, made)')
+    expect(write).toContain('emit({ taskId, ...identity })')
+    expect(kinds, 'merged').toContain(`'merged'`)
     const start = code(fns.get('startThreadAudit')!)
     expect(start).toContain('EventNames.ORG_THREADS_CHANGED')
     expect(start).toContain('auditSoon(d.taskId)')
