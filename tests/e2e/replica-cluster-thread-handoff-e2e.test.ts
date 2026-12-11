@@ -58,11 +58,10 @@ describe.each(DOORS)('a named hand-off between two sessions of one host tags the
     hostCwd = fs.realpathSync(path.join(c.base, 'hh', 'work'))
     const meta = await c.mac('PUT', `/api/v1/projects/${encodeURIComponent('Acme')}/metadata`, { default_host: 'devbox', default_cwd: hostCwd })
     expect(meta.status, JSON.stringify(meta.json)).toBeLessThan(300)
-    // The experiment reaches the follower in its config copy; it says it takes same-host sends at its next report (5 s).
-    if (entry) {
-      await waitFor(() => { try { return fs.readFileSync(path.join(c.replicaData, 'cache', 'replica', 'config.json'), 'utf8').includes('host_call_entry') } catch { return false } }, 120_000, 'the experiment in the follower\'s config copy')
-      await sleep(12_000)
-    }
+    // The experiment, on or off, reaches the follower in its config copy; it says whether it takes
+    // same-host sends at its next report (5 s). Until then it may take them either way.
+    await waitFor(() => { try { return fs.readFileSync(path.join(c.replicaData, 'cache', 'replica', 'config.json'), 'utf8').includes('host_call_entry') } catch { return false } }, 120_000, 'the experiment in the follower\'s config copy')
+    await sleep(12_000)
     Object.assign(a, await startSession('Seed planner', 'hello planner'))
     Object.assign(b, await startSession('Seed sorter', 'hello sorter'))
     await waitFor(() => { const h = (c.stores().sessions as { hashes?: Record<string, string> } | null)?.hashes ?? {}; return h[a.sid] && h[b.sid] ? true : null }, 120_000, 'the copies to hold both sessions')
@@ -84,10 +83,13 @@ describe.each(DOORS)('a named hand-off between two sessions of one host tags the
     const sent = await gatewayCall(c, a.sid, 'task_send', { to: b.task, text: WORK, thread, expect_reply: false })
     expect(sent.ok, JSON.stringify(sent).slice(0, 2000)).toBe(true)
     await waitFor(() => turnsWith(c, b.sid, WORK) > 0, 60_000, 'the hand-off to reach B')
+    await waitFor(async () => (((await threadOnA())?.tasks ?? []) as string[]).includes(b.task) ? true : null, 60_000, 'the Mac to list B on A\'s thread')
+    // The host's own lines say it delivered it itself (the daemon's log is written a moment after the CLI write).
+    const hasAll = () => lines.every((line) => logSince(c, from).some((l) => l.msg === line.msg && l[line.by] === a.sid))
+    await waitFor(() => hasAll() || null, 15_000, `${door}'s delivery lines`).catch(() => undefined)
     const seen = logSince(c, from)
-    for (const line of lines) expect(seen.some((l) => l.msg === line.msg && l[line.by] === a.sid), `${door}: "${line.msg}"`).toBe(true)
+    for (const line of lines) expect(seen.some((l) => l.msg === line.msg && l[line.by] === a.sid), `${door}: "${line.msg}" in ${JSON.stringify(seen.filter((l) => /deliver/.test(String(l.msg))))}`.slice(0, 3000)).toBe(true)
     // Never relayed to the Mac: its route would tag the thread as well and hide a lost door.
     expect(seen.some((l) => /^gateway: relaying/.test(String(l.msg)) && l.callerSid === a.sid), JSON.stringify(seen.map((l) => l.msg))).toBe(false)
-    await waitFor(async () => (((await threadOnA())?.tasks ?? []) as string[]).includes(b.task) ? true : null, 60_000, 'the Mac to list B on A\'s thread')
   }, 300_000)
 })
