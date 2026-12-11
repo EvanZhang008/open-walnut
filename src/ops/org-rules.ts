@@ -1,9 +1,10 @@
 // ORG rules and memory (src/core/org/org-rules.ts): routes in src/web/routes/org-rules-v1.ts.
 import { z } from 'zod';
 import { defineOp } from './registry.js';
+import type { OpCall } from './core.js';
 import { withOutcome } from './outcome.js';
 import { objOf, pick, receiptBase } from './org-answer-shapes.js';
-import { badInput } from './own-refusal.js';
+import { OwnRefusalError, badInput } from './own-refusal.js';
 import { ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_MAX } from '../core/org/org-rules.js';
 
 const LIMITS_WORDS = `At most ${ORG_RULES_MAX} rules and ${ORG_RULES_MAX} memories a node, each 1 to ${ORG_RULE_SENTENCES_MAX} sentences and at most ${ORG_RULE_CHARS_MAX} characters.`;
@@ -11,10 +12,26 @@ const LIMITS_WORDS = `At most ${ORG_RULES_MAX} rules and ${ORG_RULES_MAX} memori
 type LayerBody = Record<string, unknown> & { node?: { id?: string; name?: string; level?: string }; rules?: unknown[]; memory?: unknown[]; over?: number; file?: string };
 
 /** A list as its numbered lines ("1. words (source: x)"): what an agent needs to name an item by n and its words. */
-const lines = (items: unknown): string[] => (Array.isArray(items) ? items : []).map((raw, i) => {
+const lineOf = (raw: unknown): string => {
   const it = objOf(raw);
-  return `${i + 1}. ${String(it.text ?? '')}${it.source ? ` (source: ${String(it.source)})` : ''}`;
-});
+  return `${String(it.text ?? '')}${it.source ? ` (source: ${String(it.source)})` : ''}`;
+};
+const lines = (items: unknown): string[] => (Array.isArray(items) ? items : []).map((raw, i) => `${i + 1}. ${lineOf(raw)}`);
+const spaced = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
+/**
+ * Item n's revision when it is exactly the line `was` (as org_rules showed it, with or without its
+ * "n. "): the server then refuses any other version under its lock. Another line is refused here.
+ */
+async function revOf(call: OpCall, at: string, kind: string, n: number, was: string): Promise<string> {
+  const now = await call('GET', `/org/rules?node=${at}`) as LayerBody;
+  const item = (kind === 'rule' ? now?.rules : now?.memory)?.[n - 1];
+  const rev = objOf(item).rev;
+  if (item === undefined || typeof rev !== 'string' || spaced(was).replace(/^\d+\.\s+/, '') !== spaced(lineOf(item))) {
+    throw new OwnRefusalError('changed', `Item ${n} is no longer the line you gave (was): the list changed since. Read it again with org_rules and use its new number.`, { status: 409 });
+  }
+  return rev;
+}
 const listsOf = (l: Record<string, unknown>) => ({ rules: lines(l.rules), memory: lines(l.memory), ...(l.over ? { over: l.over } : {}) });
 const shortRules = (result: unknown): Record<string, unknown> => {
   const r = objOf(result);
@@ -71,7 +88,7 @@ defineOp({
     n: z.number().int().min(1).optional().describe('The item\'s number in org_rules (edit, delete)'),
     text: z.string().optional().describe('Its words: 1 to 3 sentences (add; edit to reword)'),
     source: z.string().optional().describe('Where it is shown: a path or URL ("" takes it off on edit)'),
-    was: z.string().optional().describe('Edit, delete: item n\'s words as org_rules showed them; refused if the list changed since'),
+    was: z.string().optional().describe('Edit, delete: item n\'s line exactly as org_rules showed it; refused if that item changed since'),
   },
   handler: async ({ node, kind, action, n, text, source, was }, call) => {
     const at = encodeURIComponent(String(node));
@@ -83,9 +100,10 @@ defineOp({
     } else {
       if (!n) throw badInput(`Name the item to ${act}: n, its number in org_rules.`);
       const path = `/org/rules/${at}/${kind}/${n}`;
+      const rev = was !== undefined ? await revOf(call, at, String(kind), Number(n), String(was)) : undefined;
       body = act === 'delete'
-        ? await call('DELETE', `${path}${was !== undefined ? `?was=${encodeURIComponent(String(was))}` : ''}`) as LayerBody
-        : await call('PUT', path, { ...(text !== undefined ? { text } : {}), ...(source !== undefined ? { source } : {}), ...(was !== undefined ? { was } : {}) }) as LayerBody;
+        ? await call('DELETE', `${path}${rev !== undefined ? `?rev=${rev}` : ''}`) as LayerBody
+        : await call('PUT', path, { ...(text !== undefined ? { text } : {}), ...(source !== undefined ? { source } : {}), ...(rev !== undefined ? { rev } : {}) }) as LayerBody;
     }
     const done = act === 'add' ? 'Added' : act === 'edit' ? 'Changed' : 'Deleted';
     return withOutcome(body ?? {}, `${done}. ${count(body ?? {})}.`, 'Running sessions under the node are told with their next message, new ones at their start; nothing else to do.');
@@ -98,6 +116,7 @@ defineOp({
     },
   },
   routes: [
+    { method: 'GET', path: '/org/rules' },
     { method: 'POST', path: '/org/rules/:node' },
     { method: 'PUT', path: '/org/rules/:node/:kind/:n' },
     { method: 'DELETE', path: '/org/rules/:node/:kind/:n' },

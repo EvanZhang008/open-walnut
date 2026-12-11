@@ -6,9 +6,10 @@
  *   - on: the VP's panel shows Rules 0 / 20 and Memory 0 / 20; a fourth sentence turns the counter
  *     red and keeps Add off; a rule of two sentences is added, stamped "you", kept on the server, and
  *     still there after closing, reopening and a reload; Edit rewords it; a memory with its source is
- *     added; Delete takes the rule off
- *   - a Director's right-click "ORG rules & memory…" opens its own lists; words typed and not saved
- *     keep the dialog open on an outside click
+ *     added; an edit of an item an agent changed meanwhile is refused and keeps the words as a new
+ *     item; Delete takes the rule off
+ *   - a Director's right-click "ORG rules & memory…" opens its own lists and takes the keyboard focus;
+ *     words typed and not saved keep the dialog open on an outside click and Escape, and its X asks first
  * The fixture is shared, so this file makes its own VP and tasks and removes them.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -30,7 +31,7 @@ test.setTimeout(180_000)
 test.use({ viewport: { width: 1280, height: 800 } })
 
 const rulesOf = async (request: APIRequestContext, node: string) =>
-  (await (await request.get(`/api/v1/org/rules?node=${encodeURIComponent(node)}`)).json()) as { rules: Array<{ text: string; by?: string }>; memory: Array<{ text: string; source?: string }> }
+  (await (await request.get(`/api/v1/org/rules?node=${encodeURIComponent(node)}`)).json()) as { rules: Array<{ text: string; by?: string; rev: string }>; memory: Array<{ text: string; source?: string; rev: string }> }
 
 async function createTask(request: APIRequestContext, title: string, parent?: string): Promise<string> {
   const res = await request.post('/api/tasks', { data: { title, project: NAME, source: 'local' } })
@@ -103,6 +104,7 @@ test('off: no ORG rules section in the VP\'s panel, and no row in a Director\'s 
   const panel = await openPanel(page)
   await expect(panel.getByTestId('am-duties')).toBeVisible()
   await expect(panel.getByTestId('org-rules')).toHaveCount(0)
+  await panel.screenshot({ path: `${SHOTS}/old-panel.png` })
   await panel.getByRole('button', { name: 'Close' }).first().click()
   const card = await openDirectorCard(page)
   await card.locator(`[data-testid="org-leader"][data-task-id="${directorId}"]`).click({ button: 'right' })
@@ -140,7 +142,6 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
   await rules.getByTestId('or-source').fill('/data/evidence/zone-skew.md')
   await rules.getByTestId('or-save-memory').click()
   await expect(rules.getByTestId('or-item-memory-1')).toContainText('/data/evidence/zone-skew.md')
-  await rules.getByTestId('or-item-rule-1').hover()
   await panel.screenshot({ path: `${SHOTS}/vp-panel.png` })
 
   // Closed, opened again, reloaded: still there.
@@ -151,21 +152,39 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
   panel = await openPanel(page)
   await expect(panel.getByTestId('or-item-rule-1')).toContainText(rule)
 
-  await panel.getByTestId('or-item-rule-1').hover()
   await panel.getByTestId('or-edit-rule-1').click()
+  await panel.screenshot({ path: `${SHOTS}/editing.png` })
   await panel.getByTestId('or-input-rule').fill('Verify every cause in the actual run before you report it.')
   await panel.getByTestId('or-save-rule').click()
   await expect(panel.getByTestId('or-item-rule-1')).toContainText('Verify every cause in the actual run before you report it.')
   await expect.poll(async () => (await rulesOf(request, vpId)).rules[0]?.text).toBe('Verify every cause in the actual run before you report it.')
 
-  // Delete asks once more; Keep leaves it.
-  await panel.getByTestId('or-item-rule-1').hover()
+  // An agent changes the rule while its Edit box is open: the save is refused, nothing is overwritten,
+  // and the typed words stay, offered as a new rule.
+  await panel.getByTestId('or-edit-rule-1').click()
+  await panel.getByTestId('or-input-rule').fill('Words typed over an old version.')
+  const meanwhile = await request.put(`/api/v1/org/rules/${vpId}/rule/1`, { data: { text: 'Changed by an agent meanwhile.', rev: (await rulesOf(request, vpId)).rules[0]!.rev } })
+  expect(meanwhile.ok(), await meanwhile.text()).toBe(true)
+  await panel.getByTestId('or-save-rule').click()
+  await expect(panel.getByTestId('or-error')).toContainText('changed since you opened it')
+  await expect(panel.getByTestId('or-item-rule-1')).toContainText('Changed by an agent meanwhile.')
+  await expect(panel.getByTestId('or-input-rule')).toHaveValue('Words typed over an old version.')
+  await expect(panel.getByTestId('or-save-rule')).toHaveText('Add rule')
+  expect((await rulesOf(request, vpId)).rules.map((r) => r.text)).toEqual(['Changed by an agent meanwhile.'])
+  await panel.getByTestId('or-draft-rule').getByRole('button', { name: 'Cancel' }).click()
+
+  // Delete asks once more in the shared confirm; Keep leaves it.
   await panel.getByTestId('or-delete-rule-1').click()
-  await panel.getByRole('button', { name: 'Keep rule 1' }).click()
+  let ask = page.getByRole('dialog', { name: /Delete rule 1\?/ })
+  await expect(ask).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/delete-confirm.png` })
+  await ask.getByRole('button', { name: 'Keep' }).click()
+  await expect(ask).toHaveCount(0)
+  await expect(panel).toBeVisible()
   await expect(panel.getByTestId('or-n-rule')).toHaveText('1 / 20')
-  await panel.getByTestId('or-item-rule-1').hover()
   await panel.getByTestId('or-delete-rule-1').click()
-  await panel.getByTestId('or-delete-sure-rule-1').click()
+  ask = page.getByRole('dialog', { name: /Delete rule 1\?/ })
+  await ask.getByRole('button', { name: 'Delete' }).click()
   await expect(panel.getByTestId('or-n-rule')).toHaveText('0 / 20')
   await expect.poll(async () => (await rulesOf(request, vpId)).rules.length).toBe(0)
   expect((await rulesOf(request, vpId)).memory).toEqual([expect.objectContaining({ source: '/data/evidence/zone-skew.md' })])
@@ -178,6 +197,11 @@ test('a Director\'s right-click opens its own lists; unsaved words keep the dial
   await page.getByTestId('org-director-menu').getByRole('menuitem', { name: 'ORG rules & memory…' }).click()
   const dialog = page.getByTestId('org-rules-dialog')
   await expect(dialog).toBeVisible()
+  // The keyboard is in it, and Tab stays in it (the chart sheet under it keeps its own trap).
+  const focusIn = () => page.evaluate(() => !!document.activeElement?.closest('[data-testid="org-rules-dialog"]'))
+  await expect.poll(focusIn).toBe(true)
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Tab')
+  expect(await focusIn()).toBe(true)
   await dialog.getByTestId('or-add-rule').click()
   await dialog.getByTestId('or-input-rule').fill('Name the run record you read in each cause.')
   await expect(dialog).toHaveAttribute('data-held', 'true')
@@ -185,11 +209,17 @@ test('a Director\'s right-click opens its own lists; unsaved words keep the dial
   await expect(dialog).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(dialog).toBeVisible()
+  // The X asks before it drops them; Keep leaves the words where they were.
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  const discard = page.getByRole('dialog', { name: /Discard the unsaved words\?/ })
+  await expect(discard).toBeVisible()
+  await discard.getByRole('button', { name: 'Keep' }).click()
+  await expect(dialog.getByTestId('or-input-rule')).toHaveValue('Name the run record you read in each cause.')
   await dialog.getByTestId('or-save-rule').click()
   await expect(dialog.getByTestId('or-item-rule-1')).toContainText('Name the run record you read in each cause.')
   await dialog.screenshot({ path: `${SHOTS}/director-dialog.png` })
   expect((await rulesOf(request, directorId)).rules[0]?.text).toBe('Name the run record you read in each cause.')
-  await dialog.getByRole('button', { name: 'Close' }).last().click()
+  await dialog.getByRole('button', { name: 'Close' }).click()
   await expect(dialog).toHaveCount(0)
   // The chart it was opened from is still there.
   await expect(page.getByTestId('org-chart')).toBeVisible()

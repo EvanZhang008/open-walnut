@@ -6,9 +6,10 @@
  *                                           what that task's sessions read, broadest first; with neither,
  *                                           the calling session's task, else every node that holds any
  *   POST   /org/rules/:node { kind, text, source? }        → the node's lists after it   add one
- *   PUT    /org/rules/:node/:kind/:n { text?, source?, was? } → the same                  edit item n (1-based)
- *   DELETE /org/rules/:node/:kind/:n[?was=]                   → the same                  delete item n
- *                                           `was`: item n's words as the caller saw them: 409 changed when not
+ *   PUT    /org/rules/:node/:kind/:n { text?, source?, rev? } → the same                  edit item n (1-based)
+ *   DELETE /org/rules/:node/:kind/:n[?rev=]                   → the same                  delete item n
+ *                                           `rev`: item n's revision as the caller read it (each item's `rev`):
+ *                                           409 changed when it is another version now
  *
  * `node` is "global" (the CEO), a VP's name or a task id. Every limit (20 a list, 1 to 3 sentences, 400
  * characters) is the store's, so no writer passes it. Writes run on the primary only.
@@ -19,10 +20,10 @@ import { nodeCaller, primaryOnly, sendError } from './org-v1.js'
 import { callerSidOrOutside } from './changed-by.js'
 import { matchIdRef } from '../../lib/id-ref.js'
 import {
-  ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_MAX, readableItems, type OrgRuleKind, type OrgRulesDoc,
+  ORG_RULE_CHARS_MAX, ORG_RULE_SENTENCES_MAX, ORG_RULES_MAX, readableItems, type OrgRuleItem, type OrgRuleKind, type OrgRulesDoc,
 } from '../../core/org/org-rules.js'
 import {
-  OrgRulesError, orgRuleLayersFor, orgRuleNodeOf, orgRulesFileOf, readOrgRules, resolveOrgRuleNode, writeOrgRule,
+  OrgRulesError, orgRuleLayersFor, orgRuleNodeOf, orgRuleRev, orgRulesFileOf, readOrgRules, resolveOrgRuleNode, writeOrgRule,
   type OrgRuleNode, type OrgRuleWrite,
 } from '../../core/org/org-rules-store.js'
 
@@ -46,7 +47,8 @@ function fail(res: Response, next: NextFunction, err: unknown): void {
 /** Every item, the ones a hand edit put past the limit too (so they can be read and deleted by number): `over` counts those. */
 const view = (node: OrgRuleNode, doc: OrgRulesDoc, file: string) => {
   const over = readableItems(doc.rules).over + readableItems(doc.memory).over
-  return { node, file, rules: doc.rules, memory: doc.memory, over }
+  const withRev = (items: OrgRuleItem[]) => items.map((i) => ({ ...i, rev: orgRuleRev(i) }))
+  return { node, file, rules: withRev(doc.rules), memory: withRev(doc.memory), over }
 }
 
 orgRulesV1Router.get('/org/rules', async (req: Request, res: Response, next: NextFunction) => {
@@ -68,7 +70,8 @@ orgRulesV1Router.get('/org/rules', async (req: Request, res: Response, next: Nex
       }
     }
     if (taskId) {
-      const found = matchIdRef(all, taskId)
+      // A task id's start names it from 8 characters, as a node's does (org-rules-store.ts).
+      const found = matchIdRef(all, taskId).filter((t) => t.id === taskId || taskId.length >= 8)
       const task = found.length === 1 ? found[0] : undefined
       if (!task) throw new OrgError('unknown_task', 404, found.length > 1 ? `"${taskId}" names ${found.length} tasks: give the whole id.` : `No task "${taskId}".`)
       const layers = await orgRuleLayersFor(task, all)
@@ -135,12 +138,12 @@ orgRulesV1Router.put('/org/rules/:node/:kind/:n', (req, res, next) => {
     const text = optText(body.text, 'text')
     const source = optText(body.source, 'source')
     if (text === undefined && source === undefined) throw new OrgError('bad_text', 400, 'Give the new words (`text`), a new `source`, or both.')
-    const was = optText(body.was, 'was')
-    return { action: 'edit', kind, n: nOf(req.params.n), ...(text !== undefined ? { text } : {}), ...(source !== undefined ? { source } : {}), ...(was !== undefined ? { was } : {}) }
+    const rev = optText(body.rev, 'rev')
+    return { action: 'edit', kind, n: nOf(req.params.n), ...(text !== undefined ? { text } : {}), ...(source !== undefined ? { source } : {}), ...(rev !== undefined ? { rev } : {}) }
   }, req.params.kind)
 })
 
 orgRulesV1Router.delete('/org/rules/:node/:kind/:n', (req, res, next) => {
-  const was = typeof req.query.was === 'string' ? req.query.was : undefined
-  void write(req, res, next, (kind) => ({ action: 'delete', kind, n: nOf(req.params.n), ...(was !== undefined ? { was } : {}) }), req.params.kind)
+  const rev = typeof req.query.rev === 'string' ? req.query.rev : undefined
+  void write(req, res, next, (kind) => ({ action: 'delete', kind, n: nOf(req.params.n), ...(rev !== undefined ? { rev } : {}) }), req.params.kind)
 })

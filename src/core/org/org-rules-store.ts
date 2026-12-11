@@ -8,6 +8,7 @@
  * the limits at every write: the 21st item, a fourth sentence or a long item is refused with what to do.
  * A file edited by hand past them is read up to the limit, and org_rules says what was left out.
  */
+import { createHash } from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import type { Task } from '../types.js';
@@ -42,10 +43,19 @@ export interface OrgRulesLayer extends OrgRuleNode {
   file: string;
 }
 
-/** A node's two lists; empty when it has none. */
+/** The file's text; '' when there is none. Any other failure throws: an unread file is never an empty one. */
+async function readFileText(file: string): Promise<string> {
+  try {
+    return await fsp.readFile(file, 'utf-8');
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return '';
+    throw err;
+  }
+}
+
+/** A node's two lists; empty when it has none. Throws when the file is there and cannot be read. */
 export async function readOrgRules(nodeId: string): Promise<OrgRulesDoc> {
-  const text = await fsp.readFile(orgRulesFileOf(nodeId), 'utf-8').catch(() => '');
-  return parseOrgRules(text);
+  return parseOrgRules(await readFileText(orgRulesFileOf(nodeId)));
 }
 
 /**
@@ -151,10 +161,17 @@ export async function orgRuleLayersFor(task: Task, all: readonly Task[]): Promis
   return nodes.map((n, i) => ({ ...n, doc: docs[i]!, file: orgRulesFileOf(n.id) })).filter((l) => l.doc.rules.length || l.doc.memory.length);
 }
 
+/**
+ * An item's revision: a short digest of its words and source, so an edit or delete names exactly the
+ * version its caller saw (the Org page sends it), and never puts the words in a URL.
+ */
+export const orgRuleRev = (item: OrgRuleItem): string =>
+  createHash('sha256').update(`${item.text}\n${item.source ?? ''}`).digest('hex').slice(0, 12);
+
 export type OrgRuleWrite =
   | { action: 'add'; kind: OrgRuleKind; text: string; source?: string }
-  | { action: 'edit'; kind: OrgRuleKind; n: number; text?: string; source?: string; was?: string }
-  | { action: 'delete'; kind: OrgRuleKind; n: number; was?: string };
+  | { action: 'edit'; kind: OrgRuleKind; n: number; text?: string; source?: string; rev?: string }
+  | { action: 'delete'; kind: OrgRuleKind; n: number; rev?: string };
 
 
 /**
@@ -166,14 +183,16 @@ export async function writeOrgRule(node: OrgRuleNode, change: OrgRuleWrite, by: 
   if (change.kind !== 'rule' && change.kind !== 'memory') throw new OrgRulesError('bad_kind', 400, '`kind` is "rule" or "memory".');
   const file = orgRulesFileOf(node.id);
   return withFileLock(file, async () => {
-    const doc = parseOrgRules(await fsp.readFile(file, 'utf-8').catch(() => ''));
+    // A read that fails (not a missing file) throws: written over, an unread list would be lost.
+    const doc = parseOrgRules(await readFileText(file));
     const list = orgRuleList(doc, change.kind);
     const index = change.action === 'add' ? undefined : change.n - 1;
     if (index !== undefined && (!Number.isInteger(index) || index < 0 || index >= list.length)) {
       throw new OrgRulesError('bad_index', 400, `${node.name} has ${list.length} ${change.kind === 'rule' ? 'rules' : 'memories'}: n is 1 to ${list.length}.`);
     }
-    // The words the caller saw at n: another writer moved the list since, so n is no longer that item.
-    if (change.action !== 'add' && change.was !== undefined && tidyRuleText(change.was) !== list[index!]!.text) {
+    // The version the caller saw at n (orgRuleRev): any other is refused, checked under the lock so
+    // nothing changes between the check and the write.
+    if (change.action !== 'add' && change.rev !== undefined && change.rev !== orgRuleRev(list[index!]!)) {
       throw new OrgRulesError('changed', 409, `Item ${change.n} is no longer the one you opened: the list changed since. Read it again (org_rules) and use its new number.`);
     }
     if (change.action === 'delete') {

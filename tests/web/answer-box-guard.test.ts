@@ -57,6 +57,7 @@ const BOXES: Record<string, Kind> = {
   'components/common/CollapsibleUrlEditor.tsx': form('a note editor'),
   'components/notes/RawMarkdownView.tsx': form('a raw markdown editor'),
   'components/org/AgentMemoryPanel.tsx': form("an agent's memory editor"),
+  'components/org/NodeOrgRules.tsx': form("a node's ORG rules and memory editor"),
   'components/org/OrgNodeEditor.tsx': form("a VP's instructions editor"),
   'components/repositories/RepoForm.tsx': form("a repository's settings"),
   'components/routines/RoutineComposer.tsx': form("a routine's prompt"),

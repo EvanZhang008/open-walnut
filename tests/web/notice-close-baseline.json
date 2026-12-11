@@ -78,6 +78,7 @@
   "web/src/components/notes/CommandPalette.tsx": 1,
   "web/src/components/notes/LockedNoteKeyRestore.tsx": 4,
   "web/src/components/org/NodeDuties.tsx": 1,
+  "web/src/components/org/NodeOrgRules.tsx": 2,
   "web/src/components/org/OrgAlertSnooze.tsx": 1,
   "web/src/components/org/OrgAvatarDialog.tsx": 1,
   "web/src/components/org/OrgChartSheet.tsx": 2,

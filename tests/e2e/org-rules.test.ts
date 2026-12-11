@@ -4,7 +4,9 @@
  *   - the server holds every limit at the one door: the 21st item, a fourth sentence, a long item, a
  *     duplicate and instruction-override text are refused with what to do, and nothing is written;
  *   - a worker's sessions read the CEO's, its VP's and its Director's, broadest first, in the
- *     `org-rules` hint (a plugin's task none); edit and delete change what they read.
+ *     `org-rules` hint (a plugin's task none); edit and delete change what they read;
+ *   - an edit or delete names the exact version it saw (`rev`; the op's `was` line maps to it): any
+ *     other version, a changed source included, is refused 409 and nothing changes.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -20,6 +22,8 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { orgRulesFileOf } from '../../src/core/org/org-rules-store.js'
 import { orgRulesFor, orgRulesText } from '../../src/core/org/org-rules-hint.js'
 import { ORG_RULES_MAX } from '../../src/core/org/org-rules.js'
+import { executeOp } from '../../src/ops/index.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 
 let base = ''
 let mainId = ''
@@ -110,18 +114,42 @@ describe('ORG rules and memory', () => {
   })
 
   it('edit and delete change what the sessions read', async () => {
-    let res = await send('PUT', `/org/rules/${directorId}/rule/1`, { text: 'Name the run record you read in each cause.' })
+    const revOf = async (node: string, kind: 'rules' | 'memory', n: number): Promise<string> =>
+      (await (await send('GET', `/org/rules?node=${node}`)).json())[kind][n - 1].rev
+    const firstRev = await revOf(directorId, 'rules', 1)
+    expect(firstRev).toMatch(/^[0-9a-f]{12}$/)
+    let res = await send('PUT', `/org/rules/${directorId}/rule/1`, { text: 'Name the run record you read in each cause.', rev: firstRev })
     expect(res.status).toBe(200)
     expect((await res.json()).rules[0].text).toBe('Name the run record you read in each cause.')
     res = await send('PUT', `/org/rules/${directorId}/rule/2`, { text: 'Out of range.' })
     expect(res.status).toBe(400)
     expect((await res.json()).code).toBe('bad_index')
-    // A caller that saw other words at that number is refused, and nothing changes.
-    res = await send('DELETE', `/org/rules/${directorId}/rule/1?was=${encodeURIComponent('Name the run record you read in every cause you report.')}`)
+    // A caller that saw another version at that number is refused, and nothing changes.
+    res = await send('DELETE', `/org/rules/${directorId}/rule/1?rev=${firstRev}`)
     expect(res.status).toBe(409)
     expect((await res.json()).code).toBe('changed')
-    res = await send('DELETE', `/org/rules/${directorId}/rule/1?was=${encodeURIComponent('Name the run record you read in each cause.')}`)
-    expect(res.status).toBe(200)
+    expect((await (await send('GET', `/org/rules?node=${directorId}`)).json()).rules).toHaveLength(1)
+    // A memory whose source changed is another version too, though its words are the same.
+    const memRev = await revOf(leadId, 'memory', 1)
+    expect((await send('PUT', `/org/rules/${leadId}/memory/1`, { source: '/data/evidence/zone-skew-2.md', rev: memRev })).status).toBe(200)
+    res = await send('DELETE', `/org/rules/${leadId}/memory/1?rev=${memRev}`)
+    expect(res.status).toBe(409)
+
+    // The op takes the line as org_rules showed it ("1. words (source: x)") and refuses any other.
+    const op = (args: Record<string, unknown>) => executeOp('org_rule_write', args, { origin: LOCAL_ORIGIN, apiBase: base, callerMode: 'human' })
+    let r = await op({ node: 'Garden VP', kind: 'memory', action: 'delete', n: 1, was: '1. Two causes read from source code were wrong; the run history showed the real one. (source: /data/evidence/zone-skew.md)' })
+    expect(r.ok).toBe(false)
+    expect(JSON.stringify(r)).toContain('changed')
+    r = await op({ node: 'Garden VP', kind: 'memory', action: 'delete', n: 1, was: 'Two causes read from source code were wrong; the run history showed the real...' })
+    expect(r.ok).toBe(false)
+    expect((await (await send('GET', `/org/rules?node=${leadId}`)).json()).memory).toHaveLength(1)
+    r = await op({ node: 'Garden VP', kind: 'memory', action: 'delete', n: 1, was: '1. Two causes read from source code were wrong; the run history showed the real one. (source: /data/evidence/zone-skew-2.md)' })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect((await (await send('GET', `/org/rules?node=${leadId}`)).json()).memory).toEqual([])
+
+    r = await op({ node: directorId, kind: 'rule', action: 'delete', n: 1, was: '1. Name the run record you read in each cause.' })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    res = await send('GET', `/org/rules?node=${directorId}`)
     expect((await res.json()).rules).toEqual([])
     const layers = (await orgRulesFor(await getTask(workerId)))!.layers.map((l) => l.name)
     expect(layers).toEqual(['CEO', 'Garden VP'])

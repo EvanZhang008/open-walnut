@@ -1,20 +1,21 @@
-/* A node's ORG rules and memory (components/org/NodeOrgRules.tsx), in the Memory & instructions panel's look. */
-.or-rules { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; }
-.or-list { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+/* A node's ORG rules and memory (components/org/NodeOrgRules.tsx): flat, in the Memory & instructions panel's own look. */
+.or-rules { display: flex; flex-direction: column; gap: 4px; margin-top: 16px; }
+.or-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
 .or-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.or-list-name { font-size: var(--font-size-md); font-weight: 600; color: var(--fg); }
-.or-items { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.or-list-name { font-size: var(--font-size-md); font-weight: 600; color: var(--fg-secondary); }
+.or-items { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 12px; }
 .or-item { font-size: var(--font-size-md); line-height: 1.5; color: var(--fg); }
 .or-item::marker { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .or-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .or-src { display: block; font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
-.or-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.or-acts { display: inline-flex; gap: 12px; opacity: 0; transition: opacity 120ms ease; }
-.or-item:hover .or-acts, .or-item:focus-within .or-acts { opacity: 1; }
-@media (hover: none) { .or-acts { opacity: 1; } }
+.or-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; margin-top: 4px; }
+.or-who { overflow-wrap: anywhere; min-width: 0; }
+.or-acts { display: inline-flex; gap: 8px; margin-left: auto; }
 .or-add { align-self: flex-start; }
-.or-draft { display: flex; flex-direction: column; gap: 6px; }
+.or-draft { display: flex; flex-direction: column; gap: 8px; }
+.or-draft .app-modal-input { margin: 0; }
+/* The panel's error red is 3.55:1 on its sheet: mixed toward the text colour, as apps-page.css does, for 4.5:1. */
+.or-rules .am-error { color: color-mix(in srgb, var(--error) 80%, var(--fg)); }
 .or-box.app-modal-input { resize: vertical; min-height: 56px; font-family: inherit; font-size: var(--font-size-md); line-height: 1.5; }
-.or-draft-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.or-draft-keys { display: inline-flex; gap: 8px; }
-.or-acts.is-asking { opacity: 1; }
+.or-draft-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.or-draft-keys { display: inline-flex; gap: 8px; margin-left: auto; }

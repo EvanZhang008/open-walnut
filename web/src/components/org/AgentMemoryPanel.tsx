@@ -30,6 +30,7 @@ import { log } from '@/utils/log';
 import { instructionsSource } from './instructions-source';
 import { NodeDuties } from './NodeDuties';
 import { NodeOrgRules } from './NodeOrgRules';
+import { useConfirm } from '@/hooks/useConfirm';
 import { useExperimental } from '@/hooks/useExperimental';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/agent-memory.css';
@@ -121,6 +122,12 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
   const isMain = task.org_role === 'main';
   const rulesOn = useExperimental('org_rules_panel');
   const [rulesHeld, setRulesHeld] = useState(false);
+  const confirm = useConfirm();
+  // The X and Cancel ask before they drop words typed in an ORG rule's box (the instructions' Cancel is the discard itself).
+  const closeAsked = async () => {
+    if (rulesHeld && !(await confirm({ title: 'Discard the unsaved rule?', message: 'The open ORG rule box holds words that are not saved.', confirmLabel: 'Discard', cancelLabel: 'Keep', danger: true }))) return;
+    onClose();
+  };
   const role = isMain ? 'main' : 'lead';
   const fallback = defaultOrgInstructions(role);
   // An empty box is the default. The box opens on what the agent reads now: the user's own words,
@@ -221,7 +228,7 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
       >
         <div className="am-head wn-dialog-head" data-fit-header="">
           <div className="app-modal-title" data-fit-title="">Memory &amp; instructions</div>
-          <button type="button" className="btn btn-icon wn-dialog-close" onClick={onClose} disabled={busy} aria-label="Close">{ICON_CLOSE}</button>
+          <button type="button" className="btn btn-icon wn-dialog-close" onClick={() => void closeAsked()} disabled={busy} aria-label="Close">{ICON_CLOSE}</button>
         </div>
         <div className="am-sub">{name}</div>
 
@@ -266,7 +273,7 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
         {isMain && <WalnutMemory onOpen={openMemory} held={dirty || rulesHeld} />}
 
         <div className="app-modal-actions wn-dialog-foot">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>{dirty || rulesHeld ? 'Cancel' : 'Close'}</button>
+          <button type="button" className="btn btn-ghost" onClick={() => void closeAsked()} disabled={busy}>{dirty || rulesHeld ? 'Cancel' : 'Close'}</button>
           <button aria-busy={busy ? true : undefined} type="button" className="btn btn-primary" onClick={gate.send} disabled={(!dirty && !gate.micBusy && !gate.waiting) || busy || !fresh} data-testid="am-save" {...dictationWaitProps(gate)}>
             {busy ? 'Saving…' : 'Save'}
           </button>

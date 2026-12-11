@@ -121,6 +121,7 @@ const EXACT: Record<string, Exact> = {
   'components/sessions/IdleCompactLine.tsx|input data-testid="idle-compact-percent"': MACHINE,
   'components/sessions/ModelPicker.tsx|input data-testid="acp-model-filter"': MACHINE,
   'components/sessions/SessionUsageDialog.tsx|input id=`${labelId}-limit`': MACHINE,
+  'components/org/NodeOrgRules.tsx|input data-testid="or-source"': PATH,
   'components/sessions/SessionWebView.tsx|input placeholder="localhost:3000 or http://host:8080/"': MACHINE,
   'components/sessions/TriggerPickerPopover.tsx|input id=`tp-${template}-${param.key}`': MACHINE,
   'components/settings/sections/AudioCaptureSection.tsx|input id="audio-add-app"': MACHINE,

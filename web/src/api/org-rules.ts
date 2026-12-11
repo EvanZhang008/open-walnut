@@ -2,10 +2,13 @@
 import type { OrgRuleItem, OrgRuleKind, OrgRuleLevel } from '@open-walnut/org-tree';
 import { apiDelete, apiGet, apiPost, apiPut } from './client';
 
+/** An item as the server reads it: `rev` names this exact version for an edit or delete. */
+export type OrgRuleRow = OrgRuleItem & { rev: string };
+
 export interface OrgRulesView {
   node: { id: string; name: string; level: OrgRuleLevel };
-  rules: OrgRuleItem[];
-  memory: OrgRuleItem[];
+  rules: OrgRuleRow[];
+  memory: OrgRuleRow[];
   /** Items a hand edit put past the limit: not read by any session. */
   over: number;
   file: string;
@@ -19,9 +22,9 @@ export const fetchOrgRules = (node: string): Promise<OrgRulesView> => apiGet<Org
 export const addOrgRule = (node: string, kind: OrgRuleKind, text: string, source?: string): Promise<OrgRulesView> =>
   apiPost<OrgRulesView>(at(node), { kind, text, ...(source ? { source } : {}) }, { quietStatuses: [400, 409] });
 
-/** `was`: the item's words when its box opened; a list changed since is refused (409 changed). */
-export const editOrgRule = (node: string, kind: OrgRuleKind, n: number, change: { text?: string; source?: string }, was: string): Promise<OrgRulesView> =>
-  apiPut<OrgRulesView>(`${at(node)}/${kind}/${n}`, { ...change, was }, { quietStatuses: [400, 409] });
+/** `rev`: the item's version when its box opened; any other version now is refused (409 changed). */
+export const editOrgRule = (node: string, kind: OrgRuleKind, n: number, change: { text?: string; source?: string }, rev: string): Promise<OrgRulesView> =>
+  apiPut<OrgRulesView>(`${at(node)}/${kind}/${n}`, { ...change, rev }, { quietStatuses: [400, 409] });
 
-export const deleteOrgRule = (node: string, kind: OrgRuleKind, n: number, was: string): Promise<OrgRulesView> =>
-  apiDelete<OrgRulesView>(`${at(node)}/${kind}/${n}?was=${encodeURIComponent(was)}`, { quietStatuses: [400, 409] });
+export const deleteOrgRule = (node: string, kind: OrgRuleKind, n: number, rev: string): Promise<OrgRulesView> =>
+  apiDelete<OrgRulesView>(`${at(node)}/${kind}/${n}?rev=${encodeURIComponent(rev)}`, { quietStatuses: [400, 409] });

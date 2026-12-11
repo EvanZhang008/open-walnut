@@ -56,25 +56,32 @@ const SOURCE_RE = /\s*\(source: ([^()]+)\)$/;
 export function parseOrgRules(text: string): OrgRulesDoc {
   const doc: OrgRulesDoc = { rules: [], memory: [] };
   let at: OrgRuleKind | null = null;
+  // How far the section's items are indented (its first bullet's): a bullet as far in is an item, one
+  // further in (a sub-bullet) or a plain indented line (a wrapped one) is more of the item above.
+  let itemIndent: number | null = null;
   for (const raw of text.split('\n')) {
     const head = /^#{2,3}\s+(.+?)\s*$/.exec(raw);
     if (head) {
       const name = head[1]!.toLowerCase();
       at = name.startsWith('rule') ? 'rule' : name.startsWith('memor') ? 'memory' : null;
+      itemIndent = null;
       continue;
     }
-    if (!at) continue;
-    const m = ITEM_RE.exec(raw);
+    if (!at || !raw.trim()) continue;
+    const list = orgRuleList(doc, at);
+    const last = list[list.length - 1];
+    const indent = raw.length - raw.trimStart().length;
+    const bullet = ITEM_RE.exec(raw.trimStart());
+    const m = bullet && (itemIndent === null || indent <= itemIndent) ? bullet : null;
     if (!m) {
       const more = MORE_RE.exec(raw);
-      const list = orgRuleList(doc, at);
-      const last = list[list.length - 1];
-      if (more && last && !last.source && !last.at && !last.by) last.text = `${last.text} ${more[1]!.trim()}`;
+      if (more && last && !last.source && !last.at && !last.by) last.text = tidyRuleText(`${last.text} ${more[1]!}`);
       continue;
     }
-    const item: OrgRuleItem = { text: m[1]!.trim() };
+    if (itemIndent === null) itemIndent = indent;
+    const item: OrgRuleItem = { text: tidyRuleText(m[1]!) };
     const src = SOURCE_RE.exec(item.text);
-    if (src) { item.source = src[1]!.trim(); item.text = item.text.slice(0, src.index).trim(); }
+    if (src) { item.source = tidyRuleText(src[1]!); item.text = tidyRuleText(item.text.slice(0, src.index)); }
     if (m[2]) {
       try {
         const meta = JSON.parse(m[2]) as Record<string, unknown>;
@@ -82,7 +89,7 @@ export function parseOrgRules(text: string): OrgRulesDoc {
         if (typeof meta.by === 'string') item.by = meta.by;
       } catch { /* a hand-edited comment: the item stands without it */ }
     }
-    if (item.text) orgRuleList(doc, at).push(item);
+    if (item.text) list.push(item);
   }
   return doc;
 }
@@ -165,9 +172,11 @@ export function readableItems(list: readonly OrgRuleItem[]): { items: OrgRuleIte
   const kept = list.slice(0, ORG_RULES_MAX);
   let over = list.length - kept.length;
   const items = kept.map((i) => {
-    const long = i.text.length > ORG_RULE_CHARS_MAX || (i.source?.length ?? 0) > ORG_RULE_SOURCE_MAX;
-    if (long) over++;
-    return long ? { ...i, text: `${i.text.slice(0, ORG_RULE_CHARS_MAX)}...`, ...(i.source ? { source: i.source.slice(0, ORG_RULE_SOURCE_MAX) } : {}) } : i;
+    const longText = i.text.length > ORG_RULE_CHARS_MAX;
+    const longSource = (i.source?.length ?? 0) > ORG_RULE_SOURCE_MAX;
+    if (!longText && !longSource) return i;
+    over++;
+    return { ...i, ...(longText ? { text: `${i.text.slice(0, ORG_RULE_CHARS_MAX)}...` } : {}), ...(longSource ? { source: i.source!.slice(0, ORG_RULE_SOURCE_MAX) } : {}) };
   });
   return { items, over };
 }

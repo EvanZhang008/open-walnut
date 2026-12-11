@@ -43,6 +43,11 @@ describe('the file', () => {
     expect(doc.memory).toEqual([{ text: 'Learned', source: 'https://example.com/a' }])
   })
 
+  it('reads an indented list, and a hand-typed double space as one', () => {
+    const doc = parseOrgRules('## Rules\n  - Run  tests first.\n  - Then ship.\n    more words\n')
+    expect(doc.rules.map((r) => r.text)).toEqual(['Run tests first.', 'Then ship. more words'])
+  })
+
   it('joins a wrapped line and a sub-bullet to the item above, never a new item', () => {
     const doc = parseOrgRules('## Rules\n- Never push\n  to main.\n  - Not even on a Friday.\n- Second.\n')
     expect(doc.rules.map((r) => r.text)).toEqual(['Never push to main. Not even on a Friday.', 'Second.'])

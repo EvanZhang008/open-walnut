@@ -25,6 +25,9 @@ export interface OrgRulesState {
 
 export async function orgRulesFor(task: Task | undefined | null): Promise<OrgRulesState | null> {
   if (!task) return null;
+  // A replica has no node's artifacts folder: it knows nothing of the rules, so it says nothing (never "none apply").
+  const { isFollower } = await import('../server-role.js');
+  if (isFollower()) return null;
   // Read on demand: the hint registry loads this file, and the org's modules must not load with it.
   const [{ orgTaskView }, { orgRuleLayersFor }] = await Promise.all([import('./org-store.js'), import('./org-rules-store.js')]);
   const layers = await orgRuleLayersFor(task, await orgTaskView());
@@ -50,7 +53,7 @@ function blocks(s: OrgRulesState): string[] {
   const out: string[] = [HEAD];
   // Every rule first, so the room the memory takes is what is left after them.
   const rules = s.layers.map((l) => (l.rules.length ? list(`${l.name}, rules:`, l.rules) : ''));
-  let used = HEAD.length + rules.reduce((n, b) => n + b.length + 2, 0);
+  let used = HEAD.length + rules.reduce((n, b) => n + (b ? b.length + 2 : 0), 0);
   s.layers.forEach((l, i) => {
     if (rules[i]) out.push(rules[i]!);
     if (l.memory.length) {
@@ -60,7 +63,11 @@ function blocks(s: OrgRulesState): string[] {
       used += shown.length + 2;
       out.push(shown);
     }
-    if (l.over) out.push(`(${l.over} items in ${l.file} are past the limit of ${ORG_RULES_MAX} a list or of an item's length: not in force as written.)`);
+    if (l.over) {
+      const note = `(${l.over} items in ${l.file} are past the limit of ${ORG_RULES_MAX} a list or of an item's length: not in force as written.)`;
+      used += note.length + 2;
+      out.push(note);
+    }
   });
   return out;
 }
