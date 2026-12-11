@@ -194,6 +194,8 @@ export function teardown(): void {
   const ownHome = process.env.OPEN_WALNUT_HOME;
   if (ownHome && processDataHome(ownHome, process.pid, os.tmpdir()) === null) {
     try { fs.rmSync(ownHome, { recursive: true, force: true }); } catch { /* best effort */ }
+    // And the workers' homes there that a signal ended before their exit hook ran.
+    sweepCallerHomes(path.dirname(ownHome));
   }
   // Before the sweep: it removes the dead workers' homes, and their logs with them.
   const unread = unreadHitsOfRun(process.pid);
