@@ -213,9 +213,15 @@ export function placeSystemRow(
 }
 
 /**
- * Why a message waits while its session compacts (src/providers/compaction-line-hold.ts): said
- * under the bubble at once, so a line written into a compacting CLI never reads as sent and
- * ignored. 2026-12-11: four of his lines waited 67 to 165 s behind a 161 s auto-compaction and
- * he asked "isn't the reply immediate?"; the CLI reads a queued line only after the compaction.
+ * The note under a message written while its session compacts (experiment compaction_hold_note,
+ * web SessionChatHistory.tsx): said at once, so a message the CLI holds through a compaction never
+ * reads as sent and ignored. 2026-12-11: four of his lines waited 67 to 165 s behind a 161 s
+ * auto-compaction with nothing under them, and he asked "isn't the reply immediate?". The CLI reads
+ * a queued line only after the compaction, so the wait itself stays.
  */
-export const COMPACTION_HOLD_REASON = 'The session is compacting its context, which usually takes 1 to 3 minutes. It reads this message as soon as that ends.'
+export const COMPACTION_WAIT_NOTE = 'The session is compacting its context, which usually takes 1 to 3 minutes. It reads this message as soon as that ends.'
+
+/** A compaction's progress row is open in the stream (the CLI's `status: compacting`, until its outcome row replaces it). */
+export function compactionInProgress(blocks: ReadonlyArray<{ type?: string; variant?: string; progress?: boolean }>): boolean {
+  return blocks.some((b) => b.type === 'system' && b.variant === 'compact' && b.progress === true)
+}

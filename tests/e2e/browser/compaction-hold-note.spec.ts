@@ -1,6 +1,6 @@
 /**
  * A message written while the session compacts says at once that it waits for the compaction
- * (src/providers/compaction-line-hold.ts, experiment compaction_hold_note). 2026-12-11: four of
+ * (web SessionChatHistory.tsx compactingNow, experiment compaction_hold_note). 2026-12-11: four of
  * his lines waited 67 to 165 s behind a 161 s auto-compaction with nothing under them.
  *
  * Real pipeline: the mock CLI streams an auto-compaction over ~17 s (`compaction-test:15:1000`) and
@@ -47,7 +47,7 @@ async function waitForSessionId(request: APIRequestContext, taskId: string): Pro
 test('a message written while the session compacts says it waits for the compaction, until it ends', async ({ page, request }) => {
   test.setTimeout(120_000)
   await fs.mkdir(SHOTS, { recursive: true })
-  // The session's runner reads the switch: held, so no other worker turns it off meanwhile.
+  // Held, so no other worker turns it off meanwhile.
   const restoreFlags = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { compaction_hold_note: true })
   try {
   const created = await request.post('/api/tasks', { data: { title: 'Compaction hold note', project: 'Walnut' } })
@@ -81,6 +81,8 @@ test('a message written while the session compacts says it waits for the compact
   const shownAfterMs = Date.now() - sentAt
   console.log(`compaction hold note shown ${shownAfterMs} ms after the send`)
   expect(shownAfterMs).toBeLessThan(8_000)
+  // Only the compaction says why: no "not sent yet" note with a Send now that cannot help.
+  await expect(panel.getByRole('button', { name: 'Send now' })).toHaveCount(0)
   await panel.screenshot({ path: `${SHOTS}/note-while-compacting.png` })
 
   // The compaction ends: the note goes, and the message is read.

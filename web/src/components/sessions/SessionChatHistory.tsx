@@ -46,7 +46,7 @@ import { SessionWorkingIndicator } from './SessionWorkingIndicator';
 import { CONTEXT_COMPACTING_TEXT, IDLE_COMPACTING_TEXT, useWalnutCompacting } from './CompactContext';
 import { isIdleCompactLine } from '../../../../src/core/sessions/prompt-cache';
 import { isWalnutCommandNotice } from '../../../../src/core/sessions/walnut-commands';
-import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_HOLD_REASON } from '@open-walnut/compaction-notice';
+import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_WAIT_NOTE, compactionInProgress } from '@open-walnut/compaction-notice';
 import { useForegroundActive } from '@/stores/background-agents-store';
 import { streamAgentSettled, knownAgentFromStream, type LiveLane } from './LaneTimeline';
 import { dedupeOptimisticMessages } from './optimistic-dedup';
@@ -883,6 +883,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Experiment chat_render_window_bound (useWindowEnd.ts): the window has an end, and the reader's
   // place is kept by the message rows on screen (reader-row.ts). Off, today's code paths, untouched.
   const windowBoundOn = useExperimental('chat_render_window_bound');
+  const compactionNoteOn = useExperimental('compaction_hold_note');
   // Where the reader is before a step opens rows above them, for the session it was taken in: the
   // row at the box's top and how far below the top it sits (else, no such row, the distance from
   // the bottom). Kept current by their own scrolling; held until the step's own pass commits, so a
@@ -1510,18 +1511,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   });
 
   useEvent('session:system-event', (data) => {
-    const d = data as { sessionId?: string; replacesMsgId?: string; variant?: string; progress?: boolean };
+    const d = data as { sessionId?: string; replacesMsgId?: string };
     if (d.sessionId === sessionId && d.replacesMsgId) bumpHistory();
-    // The compaction's outcome row: no message waits on it any more (compaction-line-hold.ts).
-    if (d.sessionId === sessionId && d.variant === 'compact' && !d.progress) {
-      setHeldIds((prev) => {
-        const gone = [...prev].filter(([, why]) => why === COMPACTION_HOLD_REASON).map(([id]) => id);
-        if (gone.length === 0) return prev;
-        const next = new Map(prev);
-        for (const id of gone) next.delete(id);
-        return next;
-      });
-    }
   });
   // A picture named in a row we hold came from the session's host after the row was read: the
   // delta names our unsettled rows and brings that row back with its picture, in place. The
@@ -6497,6 +6488,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     return { starts, members };
   })();
 
+  // The session compacts now (Walnut's own compaction, or the CLI's progress row in this turn): a
+  // message not read yet waits for all of it, and says so (COMPACTION_WAIT_NOTE).
+  const compactingNow = compactionNoteOn && (!!walnutCompacting || (isStreaming && compactionInProgress(blocks)));
   // A queued or delivered row, as this tab shows it until history takes it in.
   const renderQueuedRow = (m: OptimisticMessage): React.ReactNode => {
     if (m.status === 'received' && editingId === m.queueId) {
@@ -6533,9 +6527,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {queuedBehind && (
           <QueueNote closeKey={`${m.queueId}|${answeringTitle}`}>Waits for “{answeringTitle}” to finish.</QueueNote>
         )}
-        {/* A line the CLI holds while it compacts was written, so its bubble reads delivered: it says why it waits too. */}
-        {(heldIds.has(m.queueId) || !!m.heldReason) && (m.status === 'pending' || m.status === 'received'
-          || (m.status === 'delivered' && (heldIds.get(m.queueId) ?? m.heldReason) === COMPACTION_HOLD_REASON)) && (() => {
+        {(heldIds.has(m.queueId) || !!m.heldReason) && (m.status === 'pending' || m.status === 'received') && (() => {
           const reason = heldIds.get(m.queueId) ?? m.heldReason ?? HELD_DEFAULT_REASON;
           const retryAt = heldRetryAt.get(m.queueId) ?? (heldIds.has(m.queueId) ? undefined : m.heldRetryAt);
           // A message the host did not take in time: Walnut sends it again by
@@ -6556,9 +6548,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             </QueueNote>
           );
         })()}
+        {compactingNow && !heldIds.has(m.queueId) && !m.heldReason && (m.status === 'pending' || m.status === 'received' || m.status === 'delivered') && (
+          <QueueNote className="session-msg-compaction-note" closeKey={`${m.queueId}|compaction`}>{COMPACTION_WAIT_NOTE}</QueueNote>
+        )}
         {/* A bubble that has waited past the bound with no reason from the server says why
-            in plain words, never a bare QUEUED for minutes (queued-wait.ts). */}
-        {!heldIds.has(m.queueId) && !m.heldReason && !m.changing && (m.status === 'pending' || m.status === 'received') && (
+            in plain words, never a bare QUEUED for minutes (queued-wait.ts). While the session
+            compacts, the compaction note says why instead: Send now cannot help then. */}
+        {!compactingNow && !heldIds.has(m.queueId) && !m.heldReason && !m.changing && (m.status === 'pending' || m.status === 'received') && (
           <QueuedWaitNote
             m={m}
             turnRunning={isStreaming}
@@ -6878,7 +6874,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           ...(walnutCompacting
             ? { text: walnutCompacting === 'context' ? CONTEXT_COMPACTING_TEXT : IDLE_COMPACTING_TEXT }
             // A compaction's progress row is open: the line says the same, not "is working".
-            : blocks.some((b) => b.type === 'system' && b.variant === 'compact' && b.progress === true)
+            : compactionInProgress(blocks)
               ? { text: `${assistantLabel} is compacting the context\u2026` }
               : {}),
           waiting: blocks.some(isPendingPermissionBlock),
