@@ -113,7 +113,7 @@ import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
-import { THREAD_REPLY_MAX } from './thread-answer-max.js';
+import { THREAD_REPLY_MAX, clipTo } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
 
 export { isPlainReaction };
@@ -761,10 +761,8 @@ export function emptyThreads(taskId: string): ThreadsFile {
   return { version: 1, taskId, threads: [] };
 }
 
-function clip(s: string, max: number): string {
-  const t = s.trim();
-  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
-}
+/** The store's one cut (thread-answer-max.ts clipTo): the web finds a part's box by it (isCutShortOf). */
+function clip(s: string, max: number): string { return clipTo(s, max); }
 
 /**
  * Walnut's stand-in title: the first line with words in it, cut to a readable length; a picture

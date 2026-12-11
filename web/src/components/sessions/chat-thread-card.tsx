@@ -13,6 +13,10 @@
  * stay-label.tsx StayLabel), never moved or taken away; his Undo takes that one press back. The
  * title and the Parent link only go somewhere, so they stay live on the greyed card ([data-stay-live]).
  * A press the server did not take comes off, the shared words saying why (thread-write-failure.tsx).
+ * Every card of a finished row says where it stands (2026-12-11: two of four cards had no foot): its
+ * Acknowledge; greyed once read, by his press here, in the Threads list or another way, after a reload
+ * too ("Acknowledged" where his Acknowledge read it, else "Read"); or one quiet line where its box
+ * holds other words now ("Updated since") or never held them ("Not on its card").
  *
  * Nothing in it moves the words: the head reads the thread's store, never the reply's end line, so a
  * reply still written shows the frame from its opening line on and the end line arriving changes
@@ -40,7 +44,7 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
-import { chatPresses, partAnswerOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { NOT_ON_CARD, ON_CARD, READ_WORD, UPDATED_SINCE, chatPresses, partStandingOf, pressKey, type ChatPress, type PartFoot } from './chat-thread-card-model';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -53,6 +57,9 @@ export interface ChatWordsProps { cwd?: string | undefined; host?: string | unde
 /** The card's own frame: its greyed state is read by the stay's styles and its label's quiet scope. */
 export const CHAT_CARD_ROWS = '[data-testid="chat-thread-card"]';
 const UNKNOWN_TITLE = 'A thread';
+
+/** The quiet foot line of a part with nothing to press (chat-thread-card-model.ts PartFoot); null: the foot has its key or its label. */
+const FOOT_NOTE: Record<PartFoot, string | null> = { ack: null, read: null, replaced: UPDATED_SINCE, kept: ON_CARD, updated: UPDATED_SINCE, missing: NOT_ON_CARD };
 
 /** The word for a thread the chat cannot read here: moved to another task, or no longer kept. */
 function elsewhereWord(at: ReplyThread): string | null {
@@ -88,15 +95,20 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const words = useMemo(() => stripTurnMarker(stripQuestionTag(piece.text), streaming), [piece.text, streaming]);
   // The row's entry for this thread, by its id now or as the part named it: when its turn filed the part.
   const turnAt = rowThreads?.find((e) => e.id === at.id || e.id === piece.thread)?.turnAt;
-  const answer = useMemo(
-    () => (t ? partAnswerOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt }, { words, closed: piece.closed }) : null),
+  const standing = useMemo(
+    () => (t ? partStandingOf(t, shared, now, { at: rowAt, streaming: rowStreaming, turnAt }, { words, closed: piece.closed }) : null),
     [t, shared, now, rowAt, rowStreaming, turnAt, words, piece.closed],
   );
+  const answer = standing?.answer ?? null;
   const key = pressKey(piece.thread, rowAt);
   const marks = useSyncExternalStore(chatPresses.subscribe, () => chatPresses.get(key));
   const press = marks?.press;
   const failed = marks?.failed;
-  const greyed = !!press;
+  // Read by the store (his press here or in the Threads list, or read another way): greyed as after his press, after a reload too.
+  const storeRead = standing?.foot === 'read';
+  const greyed = !!press || storeRead;
+  const word = press || standing?.how === 'acknowledged' ? undefined : READ_WORD;
+  const note = !greyed && !failed ? FOOT_NOTE[standing?.foot ?? 'ack'] : null;
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
   const merged = at.id !== piece.thread && !at.gone;
@@ -136,7 +148,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
 
   const elsewhere = elsewhereWord(at);
   return (
-    <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'}
+    <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? ''}
       {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
       <div className="chat-thread-card-head" data-testid="chat-thread-card-head">
         {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}
@@ -155,11 +167,12 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
           <span className="org-thread-box-end">
             {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
             <CardWriteFailure failure={failed} box={failed?.box} />
-            <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
+            <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(word ? { word } : {})} {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
             {(ack || greyed) && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
           </span>
         </div>
       )}
+      {note && <div className="org-thread-entry-meta chat-thread-card-foot" data-testid="chat-thread-card-foot-note">{note}</div>}
     </section>
   );
 }
