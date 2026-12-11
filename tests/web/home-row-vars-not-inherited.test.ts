@@ -1,15 +1,22 @@
 /**
- * The numbers Home's row carries (columnSizing.ts homeRowFloorVars) are registered as not inherited,
- * and MainPage sets them on each box whose rule reads them.
+ * A custom property that changes at runtime on a big box is not inherited, so the change restyles
+ * the box, not every element inside it. Custom properties inherit unless registered
+ * (@property { inherits: false }), and a change of an inherited one restyles the whole subtree:
  *
- * Inherited, every box under the row carried them, so a new column (Cmd+N) changing
- * --home-columns restyled every box of every chat on Home: 57,556 elements and about 600 ms of one
- * Cmd+N's style pass on a heavy Home, where the same change not inherited took 47 ms
- * (2026-12-10, a trace and a style experiment on the heavy Home fixture). Passed down from the row
- * with `--x: inherit` instead, WebKit kept the columns' old --home-columns after a Cmd+N (four
- * columns' floors for five), so each reading box gets them itself. A new number added to
- * homeRowFloorVars fails here until it is registered; a rule reading one on any other box fails,
- * and so does a reading box MainPage stops giving them to, or a script reading one.
+ *  - Home's row numbers (columnSizing.ts homeRowFloorVars, set inline on the row's boxes): a new
+ *    column (Cmd+N) changing --home-columns restyled every box of every chat on Home, 57,556
+ *    elements and about 600 ms of one Cmd+N's style pass on a heavy Home, where the same change not
+ *    inherited took 47 ms (2026-12-10). Passed down from the row with `--x: inherit` instead, WebKit
+ *    kept the columns' old --home-columns after a Cmd+N, so each reading box gets them itself.
+ *  - A session sheet's numbers (fullscreen-tab.css: the class .open-walnut-fullscreen declares
+ *    --fullscreen-*, useSheetInHost writes --sheet-host-*): going full screen or back restyled the
+ *    whole chat once for each layout read the switch makes, about 200 ms a time, four times a
+ *    click (2026-12-10, a trace of fullscreen-enter on the heavy Home fixture).
+ *
+ * So: every custom property a script writes (style.setProperty, a style object's '--x' key) and
+ * every one a full screen sheet's state declares is registered not inherited, or is listed in
+ * WRITTEN_INHERITED with why it may stay inherited (a small box; read by the boxes inside it; set
+ * once). A new one fails here until it is one or the other.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -98,6 +105,99 @@ describe("Home row's numbers", () => {
     for (const f of files.filter((x) => /\.(ts|tsx)$/.test(x) && !x.endsWith(`${path.sep}columnSizing.ts`))) {
       const src = fs.readFileSync(f, 'utf8')
       for (const name of names) expect(src.includes(name), `${path.relative(WEB_SRC, f)} names ${name}`).toBe(false)
+    }
+  })
+})
+
+/** Every `--name` a script writes: a setProperty literal, a '--x' key, or a name in a list a setProperty file holds. */
+function namesWrittenByScripts(): Map<string, string[]> {
+  const out = new Map<string, string[]>()
+  const add = (name: string, file: string) => { const at = out.get(name) ?? []; if (!at.includes(file)) at.push(file); out.set(name, at) }
+  for (const f of files.filter((x) => /\.(ts|tsx)$/.test(x))) {
+    const src = fs.readFileSync(f, 'utf8')
+    const rel = path.relative(WEB_SRC, f)
+    for (const m of src.matchAll(/setProperty\(\s*['"`](--[a-z][\w-]*)['"`]/g)) add(m[1]!, rel)
+    for (const m of src.matchAll(/\[?\s*['"](--[a-z][\w-]*)['"](?:\s+as\s+string)?\s*\]?\s*:/g)) add(m[1]!, rel)
+    // A name kept in a constant or a list and written through a variable (useSheetInHost's VARS),
+    // a name constant (REVIEW_WIDTH_VAR), or a name handed to a hook that writes it (useHeightVar).
+    if (/\.setProperty\(\s*[A-Za-z_]/.test(src)) for (const m of src.matchAll(/['"`](--[a-z][\w-]*)['"`]/g)) add(m[1]!, rel)
+    // A name built from a template (`--plugin-box-${side}`): its known endings.
+    for (const m of src.matchAll(/setProperty\(\s*`(--[a-z][\w-]*)\$\{/g)) add(`${m[1]!}*`, rel)
+    for (const m of src.matchAll(/_VAR\s*=\s*['"`](--[a-z][\w-]*)['"`]/g)) add(m[1]!, rel)
+    for (const m of src.matchAll(/use(?:HeightVar|RoomAbove)\([^)]*?['"`](--[a-z][\w-]*)['"`]/g)) add(m[1]!, rel)
+  }
+  return out
+}
+
+/** Every `--name` a rule of a full screen sheet's own state declares (the class, the sheet's data marks, or the review column's state on the history). */
+function namesSheetStatesDeclare(): Set<string> {
+  const out = new Set<string>()
+  for (const r of rules()) {
+    if (!r.selectors.some((sel) => /\.open-walnut-fullscreen(?![\w-])[^\s>~+]*$|\[data-sheet-[\w-]+\][^\s>~+]*$|\[data-review-sidebar[^\]]*\][^\s>~+]*$/.test(sel.replace(/:has\([^)]*\)/g, '')))) continue
+    for (const m of r.body.matchAll(/(?:^|;|\s)(--[a-z][\w-]*)\s*:/g)) out.add(m[1]!)
+  }
+  return out
+}
+
+const registered = (name: string) => new RegExp(`@property\\s+${esc(name)}\\s*\\{[^}]*inherits:\\s*false`).test(css)
+
+/**
+ * Written at runtime and left inherited, with why (2026-12-10, a read of every write: the box it is
+ * written on, how often it changes, and who reads it). "inside": boxes inside the written one read
+ * it, which a registered property would not reach; such a write on a big box restyles it all.
+ */
+const LEAF = 'a small box (a chip, a dot, a row, a popover, one card)'
+const ONCE = 'set once (at boot or mount) or only on a window resize'
+const WRITTEN_INHERITED: Record<string, string> = {
+  '--ask-card-floor': LEAF, '--drawing-scale': LEAF, '--corner-stack-rail': LEAF, '--corner-stack-lift': LEAF,
+  '--nfc-scrim-left': LEAF, '--layer-release-h': 'one turn row of a chat', '--md-code-why-h': LEAF, '--wrap-shift': LEAF,
+  '--scan-delay': 'a live line and its ::after (a pseudo-element needs it inherited)', '--live-hue': LEAF,
+  '--peek-height': LEAF, '--peek-top': LEAF, '--peek-left': LEAF, '--peek-width': LEAF, '--peek-background': LEAF,
+  '--peek-display': LEAF, '--peek-border': LEAF, '--peek-padding': LEAF, '--peek-text-height': LEAF, '--peek-down-max': LEAF,
+  '--cal-chip-tint': LEAF, '--cal-title-lines': LEAF, '--cal-chip-lines': LEAF, '--timer-from': LEAF,
+  '--rail-pill-from': LEAF, '--status-tone': LEAF, '--i': LEAF, '--menu-max-height': LEAF, '--quote-menu-room': LEAF,
+  '--sps-status-w': LEAF, '--session-server-chip-cut': LEAF, '--thread-hue': LEAF, '--map-depth': LEAF, '--sliver-bar': LEAF,
+  '--depth': LEAF, '--level': LEAF, '--title-band': 'the chat header row', '--title-line': 'the chat header row',
+  '--voice-level': LEAF, '--folder-depth': LEAF, '--board-depth': LEAF, '--composer-popover-room': 'the composer; read by its palette inside',
+  '--draft-v6-rl-rows': ONCE, '--va-cols': ONCE, '--scale-round-x': ONCE, '--scale-round-y': ONCE, '--wn-scrollbar-h': ONCE,
+  '--phone-status-h': ONCE, '--settings-gutter': ONCE, '--cal-hour-px': ONCE, '--cal-slot-px': ONCE,
+  '--fullscreen-left': 'the root: every sheet inside reads it; written only while a sheet shows, and only when the edge moved',
+  '--wn-keyboard-inset': 'the root on a phone (the keyboard): read throughout the page',
+  '--corner-stack-spacer': "inside: read by boxes' ::after, which WebKit gives no non-inherited property",
+  '--session-top-room': 'inside: the top strip of a chat and its cards', '--session-top-extra': 'inside: the top strip of a chat and its cards',
+  '--sp-top-h': 'inside: the history, the thread stack and the scroll track read it',
+  '--sp-header-h': 'inside: the history, the tree bar and the strip read it', '--sp-composer-h': 'inside: the chat body and its history read it',
+  '--hib-doc-frame': "inside: the letter's frame", '--dc-top': 'inside: the comment chips', '--sheet-chat-margin': 'inside: the history; once a drag',
+  '--review-visible-h': 'the review bar slot; read by its bar',
+  '--thread-map-w': 'inside: the thread map', '--thread-map-maxh': 'inside: the thread map body',
+  '--thread-map-overlay-min': 'inside: the thread map overlay', '--thread-map-overlay-max': 'inside: the thread map overlay',
+  '--total-scale-factor': 'inside: the text of a PDF page', '--cols': 'inside: the columns of a picker', '--tree-panes': "inside: the column's body and composer",
+  '--thread-sliver-room': 'inside: the history, outline and map of a chat', '--tp-cols': 'inside: the rows of the tasks table',
+  '--plugin-box-*': "inside: a plugin's dialogs and their ::backdrop read where its box is",
+  '--org-list-w': 'inside: the Org list and side strip (a drag only)', '--org-side-w': 'inside: the Org list and side strip (a drag only)',
+}
+
+describe('custom properties that change at runtime', () => {
+  it('every one a script writes is registered not inherited, or listed with why it may stay inherited', () => {
+    const written = namesWrittenByScripts()
+    expect(written.size).toBeGreaterThan(20)
+    for (const [name, at] of written) {
+      if (registered(name)) continue
+      expect(WRITTEN_INHERITED[name], `${name} is written by ${at.join(', ')} and inherited: every element under the box it is written on restyles when it changes. Register it (@property ${name} { syntax: '*'; inherits: false; }) and set it on each box whose rule reads it, or list it in WRITTEN_INHERITED with why`).toBeDefined()
+    }
+  })
+
+  it("every one a full screen sheet's state declares is registered not inherited", () => {
+    const declared = namesSheetStatesDeclare()
+    for (const name of ['--fullscreen-gutter', '--fullscreen-area', '--fullscreen-side']) expect(declared, `the sheet's rules declare ${name}`).toContain(name)
+    for (const name of declared) expect(registered(name), `${name} is declared by a full screen sheet's state: going full screen restyles the whole chat inside it. Register it in fullscreen-tab.css`).toBe(true)
+  })
+
+  it('the list holds no name a script no longer writes, nor one that is registered', () => {
+    const written = namesWrittenByScripts()
+    for (const name of Object.keys(WRITTEN_INHERITED)) {
+      expect(written.has(name), `${name} is listed but no script writes it: take it off the list`).toBe(true)
+      expect(registered(name), `${name} is registered: take it off the list`).toBe(false)
     }
   })
 })

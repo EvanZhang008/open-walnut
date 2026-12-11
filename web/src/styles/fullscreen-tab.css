@@ -8,6 +8,28 @@
    a sidebar click navigates, and that route change ends their full screen.
    Loaded after globals.css; `html` gives the weight over the centred-sheet
    rules there. */
+/* The sheet's own numbers are not inherited. Inherited (any custom property is, unregistered),
+   every element inside the panel carried them, so going full screen or back, and each write of
+   the sheet's place (useSheetInHost), restyled the whole chat, once for each layout read the
+   switch makes: about 200 ms a time on a heavy page in either engine, four times a click
+   (2026-12-10, a trace of fullscreen-enter on the heavy Home fixture). Registered, only the sheet
+   restyles. Only the sheet's own rules read them (the Files view's and the Scratchpad's full
+   screen declare their own); a script reads them off the sheet (SheetWidthEdges lengthVar). The
+   initial values are the fallbacks their readers gave. Guard:
+   tests/web/home-row-vars-not-inherited.test.ts. */
+@property --fullscreen-gutter { syntax: '<length>'; inherits: false; initial-value: 12px; }
+@property --fullscreen-area { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fullscreen-side { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fullscreen-review-grow { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --sheet-host-top { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --sheet-host-right { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --sheet-host-bottom { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --sheet-host-left { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --sheet-drag-side { syntax: '<length>'; inherits: false; initial-value: 0px; }
+/* The review column's width (useReviewSidebar): written on the sheet and on the history, each of
+   which reads its own. Untyped and with no initial value, so a box without it takes its readers'
+   300px fallback. */
+@property --review-col-w { syntax: '*'; inherits: false; }
 /* Height stays nearly full; each side keeps about a tenth of the page area
    (2026-10-31, the user: "上下大概占满，但是左右各留个百分之十"), but never so
    much that the sheet drops under 960px (the review sidebar's wide box), and a

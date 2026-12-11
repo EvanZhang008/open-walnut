@@ -43,8 +43,15 @@ function keep(key: string, width: number | null): void {
   } catch { /* private browsing: kept for this sheet only */ }
 }
 
-/** A length custom property of the panel, in px (0 when unset): resolved by a probe box. */
+/**
+ * A length custom property of the panel, in px (0 when unset). Registered as a length and not
+ * inherited (fullscreen-tab.css), its computed value is already px: a style read, no layout. An
+ * engine that keeps it a token list (no typed registration) resolves it by a probe box.
+ */
 function lengthVar(panel: HTMLElement, name: string): number {
+  const own = getComputedStyle(panel).getPropertyValue(name).trim();
+  const px = /^(-?[\d.]+)px$/.exec(own);
+  if (px) return Number(px[1]);
   const probe = document.createElement('div');
   probe.style.cssText = `position:absolute;height:0;width:var(${name}, 0px)`;
   panel.appendChild(probe);

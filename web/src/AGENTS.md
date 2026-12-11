@@ -660,8 +660,10 @@ show inline after the open ones, other completed hits that show the query fold i
   measuring), ArrowLeft/ArrowRight step 16px, a double-click resets 300px (so a single click folds
   only after 220ms); `clampReviewWidth` keeps it between 240px and what leaves 520px of text. One
   width for every session, kept with `usePageView('session', 'reviewWidth')`, drawn as
-  `--review-col-w` on the fullscreen sheet (read by `--thread-review-w` and the sheet's
-  `--fullscreen-review-grow`), written to the DOM during a drag, never a render per frame. In a
+  `--review-col-w` (registered, not inherited) on each box that reads it: the fullscreen sheet
+  (its `--fullscreen-review-grow`), the history (its gutter) and the cards' layer (its
+  `--thread-review-w`); the bar's height `--review-visible-h` goes on the bar's slot. Written to
+  the DOM during a drag, never a render per frame; never on a big box an inherited value. In a
   review card the person's words are never the blue bubble (2026-11-10, the user: "too much, put it
   inside the input bar"): `ThreadCardConversation asks="lines"` draws earlier questions as muted
   "You: ..." lines and leaves the newest to the reply box (`ThreadReplyBox asked`, a two-line clamp

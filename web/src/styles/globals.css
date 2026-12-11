@@ -7921,6 +7921,20 @@ body.walnut-dragging {
 @property --home-row-floor { syntax: '*'; inherits: false; }
 @property --home-side-bars { syntax: '*'; inherits: false; }
 @property --home-todo-w { syntax: '*'; inherits: false; }
+/* More numbers a script writes on a big box that only that box's own rule reads, so not inherited:
+   a change restyles the box, never the chat or the list inside it
+   (tests/web/home-row-vars-not-inherited.test.ts). The reading pane's split and the tree's columns
+   (a chat column: useReaderSplit, SessionPanel's chatColStyle; opening a tree pane is a click), a
+   side bar's width and its place (HomeCompanionPanel), the Notes tree's widest (NotesPage), a thread
+   card's tallest (ThreadCommentCard). */
+@property --reader-a { syntax: '*'; inherits: false; }
+@property --reader-b { syntax: '*'; inherits: false; }
+@property --tree-cols { syntax: '*'; inherits: false; }
+@property --tree-sibling-top { syntax: '*'; inherits: false; }
+@property --side-bar-pane-width { syntax: '*'; inherits: false; }
+@property --home-companion-left { syntax: '*'; inherits: false; }
+@property --notes-tree-max { syntax: '*'; inherits: false; }
+@property --thread-card-maxh { syntax: '*'; inherits: false; }
 .main-page-right {
   min-width: min(var(--home-row-floor, 0px), calc(100% - var(--home-todo-w, 0px) - var(--home-side-bars, 0) * var(--home-side-bar-floor)));
 }
@@ -8156,7 +8170,10 @@ body.walnut-dragging {
   overflow: hidden;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.3);
   background: var(--card-bg);
-  animation: fullscreen-enter 0.15s ease-out;
+  /* No enter fade: the sheet is whole in the frame after the click (2026-12-10, the user:
+     "full screen I need instant"). The 0.15 s opacity fade it had also cost WebKit (the Mac app)
+     140 to 190 ms of style each way on a heavy chat, the panel's whole subtree restyled to start
+     and end it, against 5 ms without (a style experiment on the heavy Home fixture). */
 }
 
 /* Dock cards need extra overrides when fullscreen */
@@ -8172,13 +8189,6 @@ body.walnut-dragging {
   width: 96vw;
   height: 96vh;
   max-width: none;
-}
-
-/* Opacity only: a transform here would hand the panel its own composited
-   layer for the duration (see the layer-cost note on .open-walnut-fullscreen). */
-@keyframes fullscreen-enter {
-  from { opacity: 0; }
-  to   { opacity: 1; }
 }
 
 /* --- Plan Card Header: the disclosure (controls/Disclosure.tsx) + the expand button as siblings --- */
@@ -8274,10 +8284,6 @@ body.walnut-dragging {
   border-color: var(--input-focus-edge, var(--border-strong));
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .open-walnut-fullscreen-backdrop,
-  .open-walnut-fullscreen { animation: none; }
-}
 
 
 .session-panel-meta {

@@ -56,9 +56,11 @@ describe('fullscreen split compositor cost', () => {
     expect(body).not.toMatch(/box-shadow:[^;]*vmax/);
   });
 
-  it('enter animation is opacity-only', () => {
-    const body = ruleBody('@keyframes fullscreen-enter {');
-    expect(body).not.toMatch(/transform/);
+  it('no enter animation: the sheet is whole in the frame after the click', () => {
+    // 2026-12-10: its 0.15 s opacity fade restyled the panel's whole chat to start and end it in
+    // WebKit (140 to 190 ms each way on a heavy chat), and held the sheet faint for its length.
+    expect(ruleBody('\n.open-walnut-fullscreen {')).not.toMatch(/\banimation(-name)?:/);
+    expect(CSS_SRC).not.toMatch(/@keyframes fullscreen-enter\b/);
   });
 
   it('consumers that override margin keep the auto centering', () => {

@@ -2,15 +2,17 @@
    A right gutter beside the conversation holds one card per asked passage,
    level with its line. The layer is zero height at the top of the scroll
    content (like the comment card's), so the cards scroll with the text. */
-.session-history[data-review-sidebar] {
-  /* The column's width: the reader's drag on the bar (useReviewSidebar writes
-     --review-col-w on the fullscreen sheet), 300px by default. */
-  --thread-review-w: var(--review-col-w, 300px);
+/* Declared on every history, not only one with the column: declared by its state, the history's
+   whole chat restyled each time the column came or went (going full screen, leaving it). The
+   column's width (--review-col-w: the reader's drag on the bar, 300px by default) is not
+   inherited: useReviewSidebar writes it on each box that reads it (the history for its gutter, the
+   cards' layer for their width), so a new width restyles those boxes, not the chat. */
+.session-history {
   --thread-review-gap: 20px;
   --thread-review-fold-w: 16px;
 }
 .session-history[data-review-sidebar="open"] {
-  padding-right: calc(clamp(24px, 4%, 40px) + var(--thread-review-w) + var(--thread-review-gap));
+  padding-right: calc(clamp(24px, 4%, 40px) + var(--review-col-w, 300px) + var(--thread-review-gap));
 }
 /* Folded: the text takes the room back, the bar keeps a narrow strip. */
 .session-history[data-review-sidebar="collapsed"] {
@@ -106,6 +108,7 @@ html.walnut-col-resizing * { cursor: col-resize !important; user-select: none !i
   font-variant-numeric: tabular-nums;
 }
 .thread-review-layer {
+  --thread-review-w: var(--review-col-w, 300px);
   position: relative;
   align-self: stretch;
   height: 0;

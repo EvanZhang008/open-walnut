@@ -30,13 +30,17 @@ function walk(dir: string, out: string[] = []): string[] {
 const FILES = walk(WEB_SRC);
 const CSS = FILES.filter((f) => f.endsWith('.css')).map((f) => ({ f, text: fs.readFileSync(f, 'utf8') }));
 
-/** The body of the first rule whose selector list is exactly `sel`, '' when there is none. */
+/** The bodies of every rule whose selector list is exactly `sel`, '' when there is none. A selector
+ *  may have a rule in more than one stylesheet (the history's box in globals.css, the review
+ *  column's numbers on it in thread-review.css), and the files are read in the directory's order. */
 function rule(sel: string): string {
+  const bodies: string[] = [];
   for (const { text } of CSS) {
-    const at = text.indexOf(`\n${sel} {`);
-    if (at >= 0) return text.slice(at, text.indexOf('}', at));
+    for (let at = text.indexOf(`\n${sel} {`); at >= 0; at = text.indexOf(`\n${sel} {`, at + 1)) {
+      bodies.push(text.slice(at, text.indexOf('}', at)));
+    }
   }
-  return '';
+  return bodies.join('\n');
 }
 
 /** The scrollers that must stay tiled: their render file, their class in it, their CSS selectors. */

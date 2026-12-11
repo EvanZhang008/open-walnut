@@ -17,6 +17,7 @@ import { usePageView } from '@/utils/view-memory';
 import { useReviewSidebarCollapsed } from './useReviewSidebarCollapsed';
 import { log } from '@/utils/log';
 import { frameLater } from '@/utils/frame-later';
+import { useLeanCallback } from './useLeanCallback';
 
 export interface ReviewSidebarArgs {
   containerRef: RefObject<HTMLElement | null>;
@@ -47,7 +48,7 @@ export interface ReviewSidebar {
  * The card column's width, dragged on its bar (2026-11-10, the user: the line
  * between the text and the cards "can be drag"). One width for every session,
  * kept with the view memory (mirrored to ui-prefs). It is drawn as the CSS
- * variable `--review-col-w` on the fullscreen sheet, read by the history's
+ * variable `--review-col-w` on the fullscreen sheet and on the history, read by the history's
  * gutter, the cards and the sheet's outward growth (fullscreen-tab.css), and
  * written straight to the DOM while a drag runs: no render per frame.
  */
@@ -67,6 +68,13 @@ export interface ReviewResize {
 }
 
 export const REVIEW_WIDTH_VAR = '--review-col-w';
+/** The bar's height: what the history shows inside its padding (on `.thread-review-bar-slot`). */
+const REVIEW_VISIBLE_VAR = '--review-visible-h';
+
+/** A custom property written only when it changes: a write of the same value still restyles in some engines. */
+function setVar(box: HTMLElement, name: string, value: string): void {
+  if (box.style.getPropertyValue(name) !== value) box.style.setProperty(name, value);
+}
 
 const NO_ANCHORS: ReadonlyMap<string, number> = new Map();
 const REVIEW_EMPTY_HOLD_MS = 1200;
@@ -107,12 +115,29 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   const appliedRef = useRef(clampReviewWidth(want));
   const hostRef = useRef<HTMLElement | null>(null);
   const draggingRef = useRef(false);
+  // The bar's visible height and the cards' width, on the bar's slot and the cards' layer only:
+  // small boxes, so a change restyles them and not the chat around them.
+  const visibleRef = useRef<string | null>(null);
+  const paintBoxes = useLeanCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const v = visibleRef.current;
+    if (v) for (const slot of el.querySelectorAll<HTMLElement>('.thread-review-bar-slot')) setVar(slot, REVIEW_VISIBLE_VAR, v);
+    for (const layer of el.querySelectorAll<HTMLElement>('.thread-review-layer')) setVar(layer, REVIEW_WIDTH_VAR, `${appliedRef.current}px`);
+  }, [containerRef]);
   const apply = useCallback((w: number) => {
     appliedRef.current = w;
-    const host = containerRef.current?.closest<HTMLElement>('.open-walnut-fullscreen') ?? null;
+    const el = containerRef.current;
+    const host = el?.closest<HTMLElement>('.open-walnut-fullscreen') ?? null;
     if (hostRef.current && hostRef.current !== host) hostRef.current.style.removeProperty(REVIEW_WIDTH_VAR);
     hostRef.current = host;
-    if (host && host.style.getPropertyValue(REVIEW_WIDTH_VAR) !== `${w}px`) host.style.setProperty(REVIEW_WIDTH_VAR, `${w}px`);
+    // On each box that reads it: the sheet (its outward growth), the history (its gutter) and the
+    // cards' layer (their width). The variable is not inherited (fullscreen-tab.css): inherited,
+    // a new width on the sheet or the history restyled the whole chat (2026-12-11, Chromium on a
+    // heavy chat, going full screen). The history keeps it after the sheet goes.
+    if (host) setVar(host, REVIEW_WIDTH_VAR, `${w}px`);
+    if (el) setVar(el, REVIEW_WIDTH_VAR, `${w}px`);
+    paintBoxes();
   }, [containerRef]);
   const room = useCallback((): number | undefined => {
     const el = containerRef.current;
@@ -148,8 +173,9 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
     return () => mo.disconnect();
   }, [containerRef, conversationMode, hasQuestions]);
   // The box's width, while fullscreen only. Its visible height (inside the
-  // header and composer padding) goes straight to a CSS variable for the bar,
-  // never into state: a column drag must not re-render the timeline per frame.
+  // header and composer padding) goes straight to a CSS variable on the bar's
+  // slot (paintBoxes), never into state: a column drag must not re-render the
+  // timeline per frame.
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!el || !fullscreen) { setWide(false); return; }
@@ -157,12 +183,13 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
       setWide(el.clientWidth >= reviewMinBox(wantRef.current));
       const cs = getComputedStyle(el);
       const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-      el.style.setProperty('--review-visible-h', `${Math.max(120, Math.round(el.clientHeight - pad - 8))}px`);
+      visibleRef.current = `${Math.max(120, Math.round(el.clientHeight - pad - 8))}px`;
+      paintBoxes();
       fitRef.current();
     };
     read();
     // A later resize is drawn on the next frame: the width goes on the full screen sheet, an
-    // ancestor of the observed box.
+    // ancestor of the observed box (and on the history and the cards' layer).
     const later = frameLater(read);
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
     ro?.observe(el);
@@ -172,7 +199,7 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
       hostRef.current?.style.removeProperty(REVIEW_WIDTH_VAR);
       hostRef.current = null;
     };
-  }, [containerRef, fullscreen]);
+  }, [containerRef, fullscreen, paintBoxes]);
   // A width picked here or in another panel: draw it, and see whether the box still fits.
   useLayoutEffect(() => {
     const el = containerRef.current;
@@ -272,5 +299,8 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   }, [available, anchors.size]);
   // Folded, the bar is there only while a card would be: its count is never 0.
   const gutter = reviewGutterOf({ available, collapsed, cards: anchors.size > 0 || (held && !collapsed) ? Math.max(1, anchors.size) : 0 });
+  // The cards' layer comes with the column, the bar's slot once a card is measured (the gutter):
+  // each gets its numbers in the commit that mounts it, so the first frame draws them right.
+  useLayoutEffect(paintBoxes, [available, collapsed, gutter, paintBoxes]);
   return { available, gutter, on: gutter === 'open', collapsed, setCollapsed, layerRef, anchors, onMarks, resize };
 }
