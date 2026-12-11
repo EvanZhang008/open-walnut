@@ -1292,6 +1292,12 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `POST .../threads/open` with state needs stores its ask as the task's report (the report door's
   refusals apply) and answers `201 { task_id, thread, report }`; any other state answers
   `409 threads_off`, and every other route refuses as before. Off, all of them refuse again.
+- A thread is never answered with nothing to read (2026-12-11): `POST .../threads/open` with
+  state answered and no `reply` answers `422 bad_input` naming `reply`, and a `PATCH
+  .../threads/:thread` from a node that would leave a thread answered with no summary and no answer
+  under a message of his answers `409 nothing_to_read` (the thread keeps its state; a card stored
+  answered and empty before is let through as it is). Neither route is called by the web or the
+  phone app; an older session's call gets the refusal with the call that goes through.
 - **`threads_one_matter_open`** (experiment, default off): a session's `POST .../threads/open`
   whose object (its `ref` when a link, letter id or key; a link, letter id or ticket key of its
   title; its first post's only object) an open thread of the node already names, and that thread is

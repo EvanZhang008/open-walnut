@@ -143,6 +143,8 @@ export function withCorrectedCall(op: string, args: Record<string, unknown>, key
   if (code === 'user_kind' && /with user_kind \(one of/.test(msg)) fix = `${op} ${callArgs(given, KIND_FIX)}`
   else if (code === 'needs_options' || (code === 'user_kind' && /Pass options|as options/.test(msg))) fix = `${op} ${callArgs(given, OPTIONS_FIX)}`
   else if (code === 'user_kind' && /has no summary/.test(msg)) fix = `${op} ${callArgs(given, { reply: '<first what he decides and what you recommend, then the key points>' })}`
+  // An answered card with nothing for him to read (core/org/thread-answered-readable.ts): its words go with it.
+  else if ((code === 'bad_input' && /^reply is required with state answered/.test(msg)) || code === 'nothing_to_read') fix = `${op} ${callArgs(given, { reply: '<what he reads on the card: the result, readable on its own>' })}`
   // A claim his words were read against offers no retry with user_words: the refusal says what closes it.
   // threads_node_closes_finished: a finished thread's close needs no reaction of his, only its reason (core/org/thread-node-close.ts).
   else if (code === 'not_reacted' && given.close && msg.includes(FINISHED_DOOR)) fix = `${op} ${callArgs(given, { close_why: '<one line: what finished it, or what changed>' })} if it is over, or ${op} ${callArgs(given, { user_words: '<his words asking to close it>' })}`
@@ -452,7 +454,7 @@ defineOp({
   description: 'Opens one of your Threads yourself, for something that reached you the user must act on or asked to follow (a mail he must answer, '
     + 'a team\'s question only he can settle, news he asked to hear about), never as a progress feed: its first post is yours, shown as opened by you and where from, and his reply is filed under it. '
     + 'It waits on him (needs, the default), so it names user_kind and user_kind_why: {"title":"<a few words>","text":"<the post>","from":"mail","reply":"<what he decides and what you recommend>",'
-    + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered when it only tells him a result. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
+    + `"user_kind":"<kind>","user_kind_why":"<why>","options":[...]}; state answered with its reply when it only tells him a result. ${RULES_IN_PROMPT} ${THREADS_OPTIONS_RULE} ${WORD_TO_USER_RULE}`,
   // 2026-11-23: the card's summary is reply, as thread_update reads it.
   renamedInput: [{ from: 'summary', to: 'reply' }],
   input: CREATE_INPUT,

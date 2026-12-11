@@ -243,10 +243,14 @@ async function otherKinds(request: APIRequestContext): Promise<void> {
     options: [{ id: 'tue', label: 'Tuesday evening', recommended: true }, { id: 'sat', label: 'Saturday morning' }],
   }, caller)).thread.id
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${kinds.needs}`, { reply: 'Pick the day for the mock round; Tuesday leaves two days to review it.', state: 'needs', ...why }, caller)
-  // No summary yet: its opener is words he has not read, under their own fold.
+  // No summary yet: its opener is words he has not read, under their own fold. The shape the cards an
+  // older version opened answered with no summary still have: a node opens it with one now
+  // (core/org/thread-answered-readable.ts), so the summary comes off again by a write of his own, the
+  // one write the rule lets leave a card so.
   kinds.unread = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads/open`, {
-    title: `Graded answer ${STAMP}`, text: 'The rate limiter answer scored 8 of 10: the burst case was missing, the rest was clear and well paced.', reply: 'The rate limiter answer scored 8 of 10: the burst case was missing, the rest was clear and well paced.', state: 'answered', from: 'node',
+    title: `Graded answer ${STAMP}`, text: 'The rate limiter answer scored 8 of 10: the burst case was missing, the rest was clear and well paced.', reply: 'Graded: 8 of 10.', state: 'answered', from: 'node',
   }, caller)).thread.id
+  await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${kinds.unread}`, { reply: '' })
   await setFlags(request, { letters_as_threads: true })
   letterId = (await call<{ id: string }>(request, 'post', '/api/v1/human-inbox', {
     subject: `Book the onsite travel ${STAMP}?`, type: 'action_required', markdown: 'The loop is on the 4th; flights are cheapest booked this week.',

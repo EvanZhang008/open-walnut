@@ -12,11 +12,11 @@
  *   GET   /api/v1/tasks/:id/threads/:thread[?message=tm-…]  { task_id, thread }  (one thread whole, its `shown` as above; the node's own read
  *                                                          marks his replies on their way in it seen, only `message` when the read names one, none with part=answer)
  *   POST  /api/v1/tasks/:id/threads                        { text, images?, imageRefs?, thread?, ask_id?, key? } -> file one of his messages
- *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? }
+ *   PATCH /api/v1/tasks/:id/threads/:thread                { title?, ask?, state?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, ask_owner?, reply?, options?, tasks?, add_tasks?, known?, close?, user_words?, close_why?, reopen?, snooze?, watch?, watch_at?, merge_into?, branch_of?, branch_name? } -> a node's write that would leave it answered with nothing to read: 409 nothing_to_read
  *                                                          (branch_of: the thread or named parent it branched from, "" takes it out: core/org/thread-layers.ts)
  *                                                          (merge_into a thread on a task above or below this one that keeps Threads: this
  *                                                          thread moves there and is merged there, `merged_on` names that task)
- *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself; never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart)
+ *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself; never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts)
  *                                                          (`options`: with needs, the choices he clicks, [{ id?, label, detail?, recommended? }], 1 to 5;
  *                                                          a needs write whose words list A:/B: or 1./2. choices with none answers 409 needs_options)
  *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into?, request? } -> that message becomes its own thread
@@ -73,7 +73,6 @@ import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.
 import { cardMessages, cardView, exchangesOf, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
 import { withResultSince } from '../../core/org/still-waits.js'
 import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
-import { answeredReadable, OPEN_ANSWERED_NEEDS_REPLY } from '../../core/org/thread-answered-readable.js'
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
@@ -725,8 +724,6 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
   }
-  // Never opened answered with nothing to read (thread-answered-readable.ts): whoever calls, a summary goes with it.
-  if ('refuse' in answeredReadable(undefined, { state: input.state ?? 'needs', messages: [], ...(input.reply ? { reply: input.reply } : {}) }, undefined)) throw new ThreadError('bad_input', 422, OPEN_ANSWERED_NEEDS_REPLY)
   // threads_one_matter_open: an agent's open about what an open thread already names is written there (thread-one-object-join.ts).
   const join = await import('../../core/org/thread-one-object-join.js')
   // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).

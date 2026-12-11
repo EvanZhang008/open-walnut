@@ -16,7 +16,7 @@
  * a session's send through the route or the replica's relay comes here; Walnut's own letters, the
  * morning report, a plugin's and a host's journal op never do.
  */
-import { asksHimNow } from '../org/thread-summary-content.js';
+import { asksHimNow, summaryPointsElsewhere } from '../org/thread-summary-content.js';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadState } from '../org/threads-model.js';
@@ -173,6 +173,10 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
         ...(read.card_note ? { card_note: read.card_note } : {}),
       };
     };
+    // A new thread's summary says something on its own, as any summary must (thread-summary-content.ts:
+    // never "see the attached report"): its short line, else its subject; with neither it stays a letter.
+    const summary = [str(input.text), subject].find((x) => x && !summaryPointsElsewhere(x)) ?? '';
+    if (!hit && !summary) { log.notif.info('human-inbox: an update whose summary only points elsewhere stays a letter', { taskId }); return null; }
     let opened: OrgThread;
     try {
       if (hit) {
@@ -187,7 +191,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
       // a summary patch after the open that was refused left the card with its first post only).
       opened = await threads.openNodeThread(taskId, {
         title: subject, text: str(input.markdown) || str(input.text) || subject, from: 'node', state: 'answered',
-        reply: str(input.text) || subject, ...(tasks.length ? { tasks } : {}),
+        reply: summary, ...(tasks.length ? { tasks } : {}),
       }, by, source);
     } catch (err) {
       // A thread write the store refused (the thread gone under it): the letter goes as before.
@@ -195,7 +199,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
       log.notif.warn('human-inbox: update not filed to a thread, sent as a letter', { taskId, error: err.message });
       return null;
     }
-    return done(opened, str(input.text) || subject);
+    return done(opened, summary);
   });
 }
 

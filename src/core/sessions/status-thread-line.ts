@@ -35,7 +35,7 @@ import { descriptionNow, replyIsCardNow } from '../org/reply-is-card-switch.js';
 import { endsMatter, statusLineWords } from '../org/reply-part.js';
 import { asksAnswer, waitsForAnswer } from '../org/thread-answer-facts.js';
 import { cutToWidth } from '../../lib/thread-latest.js';
-import { answeredReadable } from '../org/thread-answered-readable.js';
+import { answeredReadable, readableOn } from '../org/thread-answered-readable.js';
 import type { Described } from '../org/thread-reply-view.js';
 
 // The experiment's switch lives with its mark (the model reads it there); its names stay importable from here.
@@ -84,8 +84,8 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *   answer_in_reply a status answer's answered or done line (threads_reply_is_card) for a thread whose newest
  *                  message of his still waits for its answer, which no part gave (answerInReply): the
  *                  thread keeps its state, and the session is told its answer goes in its reply (status-threads.ts)
- *   nothing_to_read an answered or done line with no words at all (no part, no summary, no latest) for a thread
- *                  whose card holds nothing to read (org/thread-answered-readable.ts): it keeps its state, told
+ *   nothing_to_read an answered or done line with no words of its own (none, or words that point elsewhere) for a
+ *                  card it would leave with nothing to read (readablePlan): it keeps its state, told whatever the switch
  * Told, but written (toldReason): `kept_result` for a write that kept the card's state and left its
  * words off (`room`), and `picture_lost` for a line that moved the card's state with words that do not
  * fit above the node's own picture: its words went on alone, and that picture is no longer on the card.
@@ -95,6 +95,8 @@ export type LineReason = typeof LINE_REASONS[number];
 export type LineUnwrittenReason = Exclude<LineReason, 'written'>;
 /** The reasons a reply's card line is told to its session when it carried new words (with the switch on; reply-card.ts writeCards). */
 export const LINE_TOLD: ReadonlySet<LineReason> = new Set<LineReason>(['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused', 'picture_lost', 'nothing_to_read']);
+/** Of those, the ones told whatever threads_line_words_current says, as answer_in_reply is: a card left with nothing to read. */
+export const LINE_TOLD_ALWAYS: ReadonlySet<LineReason> = new Set<LineReason>(['nothing_to_read']);
 /**
  * The reasons after which the line's thread says what the line said: it was written (picture_lost
  * among them), it held it already (`same`), or the write kept the card's state with the words left
@@ -261,7 +263,8 @@ function linePatch(t: OrgThread, line: StatusThreadLine, taskId?: string, settle
   let state = TARGET[line.state];
   // An answer he has not read yet keeps the thread in his sight (2026-10-31, the user: "I have not
   // even read it and it is put into wait"): it hides only once he has.
-  if (state !== 'answered' && t.state === 'answered' && hasThreadNews(t)) state = 'answered';
+  // Not a card with nothing to read (one an older version left so): an interim line takes it out of his sight (review r1 of 2026-12-11, B M2).
+  if (state !== 'answered' && t.state === 'answered' && hasThreadNews(t) && readableOn(t)) state = 'answered';
   // A thread the task parked itself stays parked (2026-11-22, a task that set pending four times
   // with thread_update: each status answer said "working" because its land was still queued, and
   // the 30-minute overdue clock nagged it five times). Both states are out of his sight, and a line
@@ -369,18 +372,21 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
 }
 
 /**
- * An answered or done line with no words at all (no part, no summary, no latest) that would leave its
- * thread answered with nothing to read (org/thread-answered-readable.ts: no description, no answer
- * under a message of his; 2026-12-11, a subject the node opened itself read so in his For your
- * information). Its words would have become the description; with none it keeps its state and the
- * session is told (nothing_to_read). Checked beside answerInReply, which covers his waiting message. A
- * done line on a subject the task opened itself closes it, and a card already answered and empty
- * stays as it is. Pure.
+ * The rule of org/thread-answered-readable.ts on a line's plan (2026-12-11, a node's own subject read
+ * answered with nothing to read): a card the plan would leave so takes an answered or done line's own
+ * words as its description (a working or waiting line's words are no result, review r1 B M2): its
+ * summary, or a status answer's words, its latest line even when equal to the card's and so left off
+ * the write (A M1), after lineWords (words that only point elsewhere are none, B M1). A line with none
+ * is not written (nothing_to_read, told). A card already answered and empty stays as it is. Pure.
  */
-export function nothingToRead(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest'>): boolean {
-  if (!endsMatter(line.state) || t.closed || t.state === 'needs' || (line.state === 'done' && nodeOpened(t))) return false;
-  if (line.progress?.trim() || line.latest?.trim()) return false;
-  return 'refuse' in answeredReadable(t, { ...t, state: 'answered' }, undefined);
+export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part'>, plan: LinePlan): LinePlan | 'nothing_to_read' {
+  const p = plan.patch;
+  if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
+  const after = { ...t, ...(p?.state ? { state: p.state } : {}) };
+  const words = endsMatter(line.state) ? (line.part ? line.progress : lineWords(t, line.progress?.trim() || line.latest?.trim() || undefined)) : undefined;
+  const verdict = answeredReadable(t, after, words);
+  if ('refuse' in verdict) return 'nothing_to_read';
+  return 'fill' in verdict ? { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' } : plan;
 }
 
 /** Nothing new: the same state and words again never move its clock or its place in the list. */
@@ -463,12 +469,12 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     // One turn writes a thread through one path: the op of the turn this answer is about stands.
     if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
     if (replyIsCard && side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
-    if (nothingToRead(t, line)) { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true }); continue; }
     if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
     const words = line.part ? line.progress : lineWords(t, line.progress);
     const planned: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);
-    const plan = replyIsCard ? withReplyMarks(t, line, planned) : planned;
+    const plan = readablePlan(t, line, replyIsCard ? withReplyMarks(t, line, planned) : planned);
+    if (plan === 'nothing_to_read') { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true }); continue; }
     if (!plan.patch) {
       if (ackHoldsResult(t)) held.push(t.id);
       note(plan.why, plan.room);

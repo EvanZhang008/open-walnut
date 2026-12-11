@@ -43,7 +43,7 @@ import { TITLE_KEPT } from './thread-latest-write.js';
 import { cutToWidth, LATEST_MAX, latestFits, oneLineOf, widthUnits } from '../../lib/thread-latest.js';
 import type { DoneKind } from './done-has-result.js';
 import type { SaidRefusal } from './thread-requests-said.js';
-import { LINE_TOLD, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
+import { LINE_TOLD, LINE_TOLD_ALWAYS, lineWordsCurrentNow, toldReason, type LineOutcome, type LineUnwrittenReason } from '../sessions/status-thread-line.js';
 
 export type RefusalKind = 'unread' | 'opening' | 'unnamed' | 'gone' | 'merge' | 'under' | 'close' | 'needs' | 'returned' | 'waits' | 'yielded' | 'nothing' | 'unwritten' | 'thin' | 'asks' | 'cut' | 'titled' | 'latest' | 'newer' | 'turnunread' | 'said';
 
@@ -168,7 +168,7 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
     case 'acked': return `${head}: he acknowledged its result. A done line closes it; real news for him goes on with thread_update {"id":"${thread}","state":"answered","reply":"..."}.`;
     case 'words_dropped': return `${head}: they only point elsewhere or say his own words back. Say where it stands in the summary itself, readable alone by someone who never saw this chat.`;
     case 'waits_on_him': return `${head}: it waits on his decision, and its card changes only with a needs line (its decision, reworded).`;
-    case 'nothing_to_read': return `${head}: it gave no words, and its card holds nothing for him to read (no summary, no answer under a message of his), so it was not marked answered and keeps its state. Put what he should read in your chat reply above its card line, or give the line with its words.`;
+    case 'nothing_to_read': return `${thread}: this line did not mark it answered: it gave no words of its own (none, or only words that point elsewhere), and its card holds nothing for him to read (no summary, no answer under a message of his), so it keeps its state. Give the line again with what he should read, readable on its own, or put that in your chat reply above its card line.`;
     case 'answer_in_reply': return `${thread}: this status line did not mark it answered: his newest message there still waits, and no part of your reply answered it. The answer goes in your chat reply, above this thread's card line.`;
     // A reopen or a needs a line never makes: giving the line again would be dropped the same way.
     case 'store_refused': return store?.code === 'hands_to_user'
@@ -215,12 +215,14 @@ export const lostResultText = (thread: string): string =>
 
 /**
  * The refusals for a turn's state lines whose new words wrote nothing (sessions/status-thread-line.ts
- * LINE_TOLD), with threads_line_words_current on; none with it off (those lines are only logged). Pure but for the switch.
+ * LINE_TOLD), with threads_line_words_current on; with it off only the ones told whatever it says
+ * (LINE_TOLD_ALWAYS: a line refused for leaving its card with nothing to read, review r1 of
+ * 2026-12-11), the rest only logged. Pure but for the switch.
  */
 export function unwrittenRefusals(outcomes: readonly LineOutcome[]): LineRefusal[] {
-  if (!lineWordsCurrentNow()) return [];
+  const told = lineWordsCurrentNow() ? LINE_TOLD : LINE_TOLD_ALWAYS;
   // A write whose words did not fit is told by its words (toldReason: kept_result, with the room).
-  return outcomes.flatMap((o) => { const why = toldReason(o); return o.news && why !== 'written' && LINE_TOLD.has(why) ? [refusal.unwritten(o.id, why, o.store, o.room)] : []; });
+  return outcomes.flatMap((o) => { const why = toldReason(o); return o.news && why !== 'written' && told.has(why) ? [refusal.unwritten(o.id, why, o.store, o.room)] : []; });
 }
 
 /** A line's own latest="..." over the cap, told once after the turn (a summary standing in as the latest line is cut, never told). Pure. */

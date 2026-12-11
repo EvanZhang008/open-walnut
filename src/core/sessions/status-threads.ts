@@ -466,9 +466,12 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     // An answered or done line that left his newest message with nothing to read (status-thread-line.ts answerInReply): told whatever the switch says too.
     const inReply = from ? [] : outcomes.filter((o) => o.why === 'answer_in_reply').map((o) => o.id);
     if (inReply.length) log.session.info('status question: answered lines for threads whose newest message of his waits, not written', { taskId, sessionId: sid, threads: inReply });
-    if (!from && sid && (yielded.length || inReply.length || lineWordsCurrentNow())) {
+    // A line refused for leaving its card with nothing to read (status-thread-line.ts readablePlan): told whatever the switch says too (unwrittenRefusals).
+    const empty = from ? [] : outcomes.filter((o) => o.why === 'nothing_to_read').map((o) => o.id);
+    if (empty.length) log.session.info('status question: answered lines with no words for threads with nothing to read, not written', { taskId, sessionId: sid, threads: empty });
+    if (!from && sid && (yielded.length || inReply.length || empty.length || lineWordsCurrentNow())) {
       const told = await import('../org/reply-card-told.js');
-      const refusals = [...yielded.map((id) => told.refusal.yielded({ thread: id }, !op?.since)), ...inReply.map((id) => told.refusal.unwritten(id, 'answer_in_reply')), ...(lineWordsCurrentNow() ? told.unwrittenRefusals(outcomes) : [])];
+      const refusals = [...yielded.map((id) => told.refusal.yielded({ thread: id }, !op?.since)), ...inReply.map((id) => told.refusal.unwritten(id, 'answer_in_reply')), ...told.unwrittenRefusals(outcomes)];
       if (refusals.length || (lineWordsCurrentNow() && written.length)) await told.tellRefusals({ taskId, sessionId: sid, refusals, turnEnd: new Date().toISOString(), ...(lineWordsCurrentNow() ? { written: changed } : {}), via: 'status answer' });
     }
     if (sorted?.same.length) await (await import('../org/thread-one-matter-check.js')).tellSameOpened(taskId, sid, sorted.same, (await readThreads(taskId)).threads.filter((t) => changed.includes(t.id)));

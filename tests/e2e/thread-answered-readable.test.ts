@@ -18,6 +18,10 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { answeredEmpty, readableOn } from '../../src/core/org/thread-answered-readable.js'
 import { descriptionOf } from '../../src/core/org/thread-reply-view.js'
 import { flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, cliTakes, turnEnds } from '../helpers/reply-card-flow.js'
+import { executeOp } from '../../src/ops/executor.js'
+import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
+import { log } from '../../src/logging/index.js'
+import '../../src/ops/index.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000a7d4'
 const NOTICE = '[walnut] A teammate task says: the allotment committee met tonight; carry on with your own plan.'
@@ -44,7 +48,14 @@ async function openBySubject(title: string, words: string): Promise<string> {
   return t!.id
 }
 
+/** What the session was told after a turn's end about thread `id` (reply-card-told.ts tellRefusals' row). */
+const toldAbout = (id: string) => vi.mocked(log.task.info).mock.calls.filter(([m]) => m === 'reply card lines: refused')
+  .flatMap(([, d]) => (d as { refused: Array<{ thread?: string; reason: string; told: string }> }).refused).filter((r) => r.thread === id && r.told === 'now')
+const asSession = (name: string, args: Record<string, unknown>) =>
+  executeOp(name, args, { apiBase: `${flow.base}/api/v1`, origin: LOCAL_ORIGIN, callerMode: 'session', callerSid: SID }) as Promise<{ ok: boolean; message?: string; error?: string }>
+
 beforeAll(async () => {
+  vi.spyOn(log.task, 'info')
   await startFlow({ sid: SID, title: 'Allotment helper', project: 'Garden' })
   await setTag(true, SWITCHES)
   await vi.waitFor(() => { expect(replyIsCardNow()).toBe(true) }, { timeout: 5000 })
@@ -74,13 +85,14 @@ describe('the node\'s own subject at a turn end', () => {
     expect(descriptionOf(t!)).toBe('Two 300 l bins ordered')
   }, 90_000)
 
-  it('a card line answered with no words at all: it keeps its state', async () => {
+  it('a card line answered with no words at all: it keeps its state, and the session is told', async () => {
     const id = await openBySubject('Bean poles', 'Counting the hazel poles')
     flow.statusAnswer = status()
     await questionAfter(await noticeTurnEnds(NOTICE, `<walnut-card thread="${id}" state="answered"/>`))
     const t = await byId(id)
     expect(t!.state).toBe('working')
     expect(readableOn(t!)).toBe(false)
+    await vi.waitFor(() => expect(toldAbout(id).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read/), { timeout: 15_000 })
   }, 90_000)
 
   it('the line after another thread\'s pair, with its latest only: answered with those words', async () => {
@@ -94,6 +106,54 @@ describe('the node\'s own subject at a turn end', () => {
     expect(tb!.state).toBe('answered')
     expect(readableOn(tb!)).toBe(true)
   }, 120_000)
+})
+
+describe('the node\'s own subject: words that are no result, and none at all', () => {
+  it('the status answer\'s "answered | words" equal to its latest line: those words become its description', async () => {
+    const id = await openBySubject('Seed potatoes', 'Chitting the first earlies')
+    flow.statusAnswer = (p) => status(`FOR_USER_THREAD: ${refOf(p, 'Seed potatoes')} | working | Planted two rows of earlies`)
+    await questionAfter(await noticeTurnEnds(NOTICE, 'Planting went fine.'))
+    expect((await byId(id))!.latest).toBe('Planted two rows of earlies')
+    flow.statusAnswer = (p) => status(`FOR_USER_THREAD: ${refOf(p, 'Seed potatoes')} | answered | Planted two rows of earlies`)
+    await questionAfter(await noticeTurnEnds(NOTICE, 'The earlies are in.'))
+    const t = await byId(id)
+    expect(t!.state).toBe('answered')
+    expect(descriptionOf(t!)).toBe('Planted two rows of earlies')
+  }, 120_000)
+
+  it('the status answer\'s "answered | See my reply above": no description, it keeps its state, and the session is told', async () => {
+    const id = await openBySubject('Fruit cage', 'Measuring the netting')
+    flow.statusAnswer = (p) => status(`FOR_USER_THREAD: ${refOf(p, 'Fruit cage')} | answered | See my reply above`)
+    await questionAfter(await noticeTurnEnds(NOTICE, 'The fruit cage netting is 4 m by 6 m.'))
+    const t = await byId(id)
+    expect(t!.state).toBe('working')
+    expect(descriptionOf(t!) ?? '').not.toMatch(/reply above/)
+    await vi.waitFor(() => expect(toldAbout(id).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read/), { timeout: 15_000 })
+  }, 90_000)
+
+  it('a bare answered status line with threads_line_words_current off: it keeps its state, and the session is told once', async () => {
+    await setTag(true, { ...SWITCHES, threads_line_words_current: false })
+    try {
+      const id = await openBySubject('Leaf mould', 'Bagging the autumn leaves')
+      for (const reply of ['Bagged the leaves.', 'Stacked the bags.']) {
+        flow.statusAnswer = (p) => status(`FOR_USER_THREAD: ${refOf(p, 'Leaf mould')} | answered`)
+        await questionAfter(await noticeTurnEnds(NOTICE, reply))
+      }
+      expect((await byId(id))!.state).toBe('working')
+      await vi.waitFor(() => expect(toldAbout(id).length).toBe(1), { timeout: 15_000 })
+    } finally { await setTag(true, SWITCHES) }
+  }, 150_000)
+
+  it('thread_update answered with no reply is refused with the call that goes through; with its reply it is answered', async () => {
+    const id = await openBySubject('Cold frame', 'Building the cold frame lid')
+    const bare = await asSession('thread_update', { id, state: 'answered' })
+    expect(bare.ok).toBe(false)
+    expect(String(bare.message ?? bare.error)).toMatch(/nothing for him to read[\s\S]*The call that goes through: thread_update \{[^}]*"reply"/)
+    expect((await byId(id))!.state).toBe('working')
+    const given = await asSession('thread_update', { id, state: 'answered', reply: 'The cold frame lid is glazed and hinged.' })
+    expect(given.ok, given.message).toBe(true)
+    expect(descriptionOf((await byId(id))!)).toBe('The cold frame lid is glazed and hinged.')
+  }, 90_000)
 })
 
 describe('a thread with his request', () => {

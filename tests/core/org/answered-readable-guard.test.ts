@@ -23,7 +23,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-answered-
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/thread-one-matter.js'
-import { planThreadWrites, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
+import { planThreadWrites, setLineWordsCurrent, type StatusThreadLine } from '../../../src/core/sessions/status-thread-line.js'
+import { unwrittenRefusals } from '../../../src/core/org/reply-card-told.js'
 import { answeredEmpty, answeredReadable, readableOn } from '../../../src/core/org/thread-answered-readable.js'
 import { descriptionOf } from '../../../src/core/org/thread-reply-view.js'
 import { emptyThreads, fileMessage, openThread, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -34,15 +35,22 @@ const WORDS = 'Two 300 l compost bins ordered for the north bed'
 const on = (v: boolean) => { setReplyIsCard(v); setReplyTag(v); setOneMatter(v) }
 afterEach(() => on(false))
 
-/** The node's own subject, working (opened as the status answer opens one: answered, then its state). */
-function ownSubject(): ThreadsFile {
+/** The node's own subject, working (opened as the status answer opens one: answered, then its state); `latest`: its latest line. */
+function ownSubject(latest?: string): ThreadsFile {
   const r = openThread(emptyThreads('lead-1'), { title: 'Compost bins', text: 'Comparing two bin sizes', from: 'node', state: 'answered' }, BY, at(0))
-  return updateThread(r.file, r.thread.id, { state: 'working' }, BY, at(1), undefined, { line: true }).file
+  return updateThread(r.file, r.thread.id, { state: 'working', ...(latest ? { latest } : {}) }, BY, at(1), undefined, { line: true }).file
 }
 /** His request, being worked on, nothing answered yet. */
-function hisRequest(): ThreadsFile {
+function hisRequest(latest?: string): ThreadsFile {
   const f = fileMessage(emptyThreads('lead-1'), { text: 'which compost bins should we get?', via: 'chat', at: at(0) }).file
-  return updateThread(f, f.threads[0].id, { title: 'Compost bins', state: 'working' }, BY, at(1)).file
+  return updateThread(f, f.threads[0].id, { title: 'Compost bins', state: 'working', ...(latest ? { latest } : {}) }, BY, at(1)).file
+}
+/** As the 4 production cards stand (written before the rule): answered, its opening line only, no description, no answer. */
+function legacyEmpty(): ThreadsFile {
+  const f = ownSubject()
+  const legacy = { ...f, threads: f.threads.map((t): OrgThread => ({ ...t, state: 'answered', lineState: undefined })) }
+  expect(answeredEmpty(legacy.threads[0])).toBe(true)
+  return legacy
 }
 
 /** The plan's writes applied as the store applies them (threads-store.ts writeOwnThreads: a refused write is left out). */
@@ -56,71 +64,118 @@ function apply(file: ThreadsFile, plan: ReturnType<typeof planThreadWrites>): Th
   return file
 }
 
-type Door = (f: ThreadsFile, id: string, words: string | undefined) => { file: ThreadsFile; why?: string }
+type State = StatusThreadLine['state']
+type Door = (f: ThreadsFile, id: string, state: State, words: string | undefined) => { file: ThreadsFile; why?: string }
+const planned = (f: ThreadsFile, line: StatusThreadLine, side: boolean) => {
+  const plan = planThreadWrites(f, [line], [], {}, side)
+  return { file: apply(f, plan), why: plan.outcomes[0]?.why }
+}
 const DOORS: Record<string, Door> = {
-  'the status answer\'s line': (f, id, words) => {
-    const plan = planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', ...(words ? { progress: words } : {}) }], [], {}, true)
-    return { file: apply(f, plan), why: plan.outcomes[0]?.why }
-  },
-  'a reply\'s card line (latest only, no part)': (f, id, words) => {
-    const line: StatusThreadLine = { id, title: 'Compost bins', state: 'answered', ...(words ? { latest: words } : {}) }
-    const plan = planThreadWrites(f, [line], [], {}, false)
-    return { file: apply(f, plan), why: plan.outcomes[0]?.why }
-  },
-  'thread_update': (f, id, words) => {
-    try { return { file: updateThread(f, id, { state: 'answered', ...(words ? { latest: words } : {}) }, BY, at(5)).file, why: 'written' } } catch (err) {
+  'the status answer\'s line': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { progress: words } : {}) }, true),
+  'a reply\'s card line with summary=': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { progress: words } : {}) }, false),
+  'a reply\'s card line with latest= only': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { latest: words } : {}) }, false),
+  // What thread_update sends: its state and its reply (it has no latest line); the op itself on a real server is the e2e test's.
+  'thread_update': (f, id, state, words) => {
+    if (state === 'done') return { file: f, why: 'no such state' }
+    try { return { file: updateThread(f, id, { state: state === 'waiting' ? 'pending' : state, ...(words ? { reply: words } : {}) }, BY, at(5)).file, why: 'written' } } catch (err) {
       if (!(err instanceof ThreadError)) throw err
       return { file: f, why: err.code }
     }
   },
 }
+const POINTER = 'See my reply above.'
 
 describe('(a) no door leaves a thread answered with nothing to read', () => {
   for (const [door, run] of Object.entries(DOORS)) {
     for (const [kind, make] of [['no request of his', ownSubject], ['his request', hisRequest]] as const) {
-      for (const words of [WORDS, undefined]) {
-        it(`${door}, ${kind}, ${words ? 'with words' : 'no words'}`, () => {
-          on(true)
-          const f = make()
-          const id = f.threads[0].id
-          const { file, why } = run(f, id, words)
-          const t = file.threads.find((x) => x.id === id)!
-          expect(answeredEmpty(t), `${door} left it answered and empty (${why})`).toBe(false)
-          if (!words) {
-            // No words: it keeps its state, and the writer hears why.
-            expect(t.state).toBe('working')
-            expect(['nothing_to_read', 'answer_in_reply']).toContain(why)
-          } else if (kind === 'no request of his') {
-            // Its words are what he reads.
-            expect(t.state).toBe('answered')
-            expect(descriptionOf(t)).toBe(WORDS)
-          }
-        })
+      for (const state of ['answered', 'done'] as const) {
+        for (const [say, words] of [['words', WORDS], ['no words', undefined], ['words that only point elsewhere', POINTER], ['words equal to its latest line', WORDS]] as const) {
+          if (door === 'thread_update' && state === 'done') continue
+          it(`${door}, ${kind}, ${state}, ${say}`, () => {
+            on(true)
+            const f = make(say.startsWith('words equal') ? WORDS : undefined)
+            const id = f.threads[0].id
+            const { file, why } = run(f, id, state, words)
+            const t = file.threads.find((x) => x.id === id)!
+            expect(answeredEmpty(t), `${door} left it answered and empty (${why})`).toBe(false)
+            if (!words || words === POINTER) {
+              // No words of its own: it keeps its state, and the writer hears why (a done line on the
+              // node's own subject closes it, with nothing to read on a closed card's week in Done).
+              if (t.closed) expect([state, kind]).toEqual(['done', 'no request of his'])
+              else expect(t.state).toBe('working')
+              if (!t.closed) expect(['nothing_to_read', 'answer_in_reply', 'words_dropped', 'bad_input']).toContain(why)
+              expect(descriptionOf(t) ?? '').not.toMatch(/reply above/)
+            } else if (kind === 'his request' ? why !== 'answer_in_reply' : state === 'answered') {
+              // Its words are what he reads (a done line on the node's own subject closes it instead; a
+              // status line whose words do not answer his waiting message is answer_in_reply).
+              expect(t.state).toBe('answered')
+              expect(descriptionOf(t)).toBe(WORDS)
+            }
+          })
+        }
       }
     }
   }
 
-  it('a card answered and empty from before the rule stays as it is, and the next words fill it', () => {
+  it('a working or waiting line never fills an empty card, nor keeps it in his sight as a result', () => {
     on(true)
-    const f0 = ownSubject()
-    const id = f0.threads[0].id
-    // As an older version wrote it: answered, no description, no answer.
-    const f = { ...f0, threads: f0.threads.map((t): OrgThread => ({ ...t, state: 'answered', lineState: undefined })) }
-    expect(answeredEmpty(f.threads[0])).toBe(true)
+    for (const state of ['working', 'waiting'] as const) {
+      for (const [door, run] of Object.entries(DOORS)) {
+        const f = legacyEmpty()
+        const id = f.threads[0].id
+        const { file, why } = run(f, id, state, 'Still on it.')
+        const t = file.threads.find((x) => x.id === id)!
+        // Out of his For your information; its words a result nowhere (a card line's summary= is a
+        // working card's own picture, as on any working card).
+        expect(t.state, `${door} ${state} (${why})`).not.toBe('answered')
+        if (!door.includes('summary=') && door !== 'thread_update') expect(descriptionOf(t), `${door} ${state} (${why})`).toBeUndefined()
+      }
+    }
+  })
+
+  it('a card answered and empty from before the rule (its opening line only) stays as it is, and the next answered words fill it', () => {
+    on(true)
+    const f = legacyEmpty()
+    const id = f.threads[0].id
     // A write that moves nothing about it is let through (no migration)...
     expect(updateThread(f, id, { title: 'Compost bins for the north bed' }, BY, at(6)).thread.state).toBe('answered')
     // ...a bare line asks nothing of it...
     expect(planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered' }], [], {}, true).outcomes[0]?.why).not.toBe('nothing_to_read')
-    // ...and a line with words gives it its description.
+    // ...words that only point elsewhere do not fill it...
+    expect(descriptionOf(apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: POINTER }], [], {}, true)).threads[0])).toBeUndefined()
+    // ...and an answered line with words gives it its description.
     const after = apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: WORDS }], [], {}, true))
     expect(descriptionOf(after.threads[0])).toBe(WORDS)
   })
 
-  it('the open route\'s rule: answered needs its reply, needs does not', () => {
+  it('taking a wrong answer off is never refused for leaving the card with nothing to read', () => {
+    on(true)
+    const f0 = hisRequest()
+    const id = f0.threads[0].id
+    // Answered by Walnut's answer under his message alone: the one thing on it to read is that answer.
+    const f = { ...f0, threads: f0.threads.map((t): OrgThread => ({ ...t, state: 'answered', messages: t.messages.map((m) => ({ ...m, answer: { text: 'Get the 300 l ones.', at: at(2) } })) })) }
+    expect(answeredEmpty(f.threads[0])).toBe(false)
+    const off = updateThread(f, id, { answer_off: f.threads[0].messages[0].id }, BY, at(4)).thread
+    expect(off.state).toBe('working')
+    expect(off.messages[0].answer?.text ?? '').toBe('')
+  })
+
+  it('the open rule: answered needs its reply, needs does not', () => {
     expect('refuse' in answeredReadable(undefined, { state: 'answered', messages: [] }, undefined)).toBe(true)
     expect(answeredReadable(undefined, { state: 'answered', messages: [], reply: 'Vents fitted.' }, undefined)).toEqual({ ok: true })
     expect(answeredReadable(undefined, { state: 'needs', messages: [] }, undefined)).toEqual({ ok: true })
     expect(readableOn({ messages: [{ answer: { text: 'Fitted both vents.' } }] })).toBe(true)
+  })
+
+  it('nothing_to_read is told whatever threads_line_words_current says', () => {
+    const outcomes = [{ id: 'th-0a1b2c3d', why: 'nothing_to_read' as const, news: true }, { id: 'th-0a1b2c3e', why: 'words_dropped' as const, news: true }]
+    for (const v of [true, false]) {
+      setLineWordsCurrent(v)
+      const told = unwrittenRefusals(outcomes).map((r) => r.thread)
+      expect(told, `switch ${v}`).toContain('th-0a1b2c3d')
+      expect(told.includes('th-0a1b2c3e'), `switch ${v}`).toBe(v)
+    }
+    setLineWordsCurrent(false)
   })
 })
 
@@ -133,39 +188,75 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-const WRITES = /\bstate:\s*'answered'|\.state\s*=\s*'answered'/g
+// A file that handles threads (review r1 of 2026-12-11, B m2: the scan counted only literal 'answered').
+const THREADISH = /\bOrgThread\b|threads-model\.js|threads-store\.js|\bThreadPatch\b/
+// A write of a state: `state: <value>` in an object, or `.state = <value>`. Every value counts (a
+// literal 'answered', TARGET[...], o.state, a state read from a request body) but a literal of another
+// state, which writes no answered, and a type.
+const WRITES = /(?<![\w.?])state\??:\s*([^,}\n;)]+)|\.state\s*=(?!=)\s*([^;\n]+)/g
+// A literal of another state (or of another kind of state: a delivery, a ledger), alone or as a ternary of two.
+const OTHER = /^\s*(['"])(?!answered\1)[a-z]*\1(\s+as\s+\w+)?\s*$|^[^'"]*\?\s*'(?!answered')[a-z]*'\s*:\s*'(?!answered')[a-z]*'\s*$/
+const TYPE = /^\s*([A-Z]\w*(\s*=|$)|\(|string|OrgThread|Thread[A-Z]\w*|ThreadState|Exclude<|Extract<|typeof|boolean|number|undefined|z\.|readonly|Record<|NonNullable<|LedgerState|DeliveryState|S\b|\w+\[['"]state['"]\]|'[a-z]+'\s*\|)/
+// A file that writes the literal anywhere counts, threads or not: a new door need not import the types.
+const LITERAL = /\bstate:\s*'answered'|\.state\s*=\s*'answered'/
+const writesOf = (f: string) => [...code(f).matchAll(WRITES)].map((m) => (m[1] ?? m[2]).trim()).filter((v) => !OTHER.test(v) && !TYPE.test(v))
 
-/** Every place under src/ that writes state answered, with its count, and how it meets the rule. */
+/** Every file under src/ that handles threads and writes a state that can be answered, with its count, and how it meets the rule. */
 const LISTED: Record<string, [number, string]> = {
-  'src/core/sessions/status-thread-line.ts': [4, 'a line\'s patch: planned past nothingToRead and written by updateThread, which fills or refuses; and nothingToRead\'s own read of the card as the line would leave it'],
-  'src/core/org/threads-model.ts': [2, 'updateThread itself (the rule runs before its return) and mergeThreads, which raises a card only with the joined thread\'s words carried in'],
-  'src/core/org/threads-store.ts': [1, 'a status answer\'s new subject: opened answered and moved to its own state (working or pending) in the same write, never left answered'],
-  'src/core/human-inbox/letter-to-thread.ts': [1, 'opened with its summary (reply) in the same write'],
-  'src/core/org/reply-card-decision.ts': [1, 'patchThread: updateThread\'s rule'],
-  'src/core/org/thread-answered-check.ts': [1, 'updateThread right after the answers it files under his messages'],
+  'src/core/cloud-chat-outbox.ts': [1, 'a cloud chat entry\'s state, not a thread'],
+  'src/core/human-inbox/letter-to-thread.ts': [2, 'opened with its summary in the same write (openNodeThreadChecks\' rule); and the receipt\'s copy of the thread\'s state'],
   'src/core/org/held-thread-model.ts': [1, 'written with its reply'],
-  'src/core/org/thread-decision-fold.ts': [2, 'a folded card back in his sight: it holds the words it had when it was folded'],
+  'src/core/org/line-threads.ts': [1, 'a line as the status answer gives it, written through the line plan (readablePlan)'],
+  'src/core/org/reply-card-decision.ts': [1, 'patchThread: updateThread\'s rule; a nothing_to_read there leaves the old card and the decision opens'],
+  'src/core/org/reply-card.ts': [1, 'a card line, written through the line plan (readablePlan)'],
+  'src/core/org/thread-ack-outcome.ts': [1, 'the user\'s state read from a stored row, never written to a thread'],
   'src/core/org/thread-ack.ts': [1, 'an acknowledged card shown again: it holds the result he acknowledged'],
+  'src/core/org/thread-answered-check.ts': [1, 'updateThread right after the answers it files under his messages'],
+  'src/core/org/thread-audit-merge.ts': [2, 'the state a thread held before the audit merge, put back with the words it had'],
+  'src/core/org/thread-audit-rules.ts': [1, 'a finding\'s copy of the thread, never stored'],
+  'src/core/org/thread-audit-whole.ts': [1, 'a finding\'s copy of the thread, never stored'],
+  'src/core/org/thread-below-list.ts': [1, 'a list row, never stored'],
+  'src/core/org/thread-capture.ts': [5, 'a capture of the threads for a report, never stored'],
+  'src/core/org/thread-closed-by.ts': [2, 'a reopen\'s state from the state it had (its words kept), and a patch with its state left out'],
+  'src/core/org/thread-decision-fold.ts': [2, 'a folded card back in his sight: it holds the words it had when it was folded'],
+  'src/core/org/thread-dup-record.ts': [2, 'a duplicate record\'s copy, never a thread'],
+  'src/core/org/thread-join-check.ts': [1, 'a joined message takes the state of the thread it joins, which holds its own words'],
+  'src/core/org/thread-merged-record.ts': [2, 'a merged thread\'s record, with no messages, never shown as a card'],
+  'src/core/org/thread-one-matter-check.ts': [3, 'the same-matter read\'s input and verdict, never stored'],
+  'src/core/org/thread-one-object-join.ts': [1, 'a join patch: always its words (reply), through updateThread'],
+  'src/core/org/thread-one-reply.ts': [1, 'the thread it joins keeps the state it had, with its own words'],
   'src/core/org/thread-question.ts': [2, 'a merge\'s state: only with an answer the merging reply gives his message'],
-  'src/core/org/thread-one-matter-check.ts': [1, 'the same-matter read\'s input, never stored'],
-  'src/core/cloud-chat-outbox.ts': [1, 'a cloud chat entry, not a thread'],
-  'src/core/peers/envelope-kit.ts': [1, 'a peer envelope\'s state type, not a thread'],
+  'src/core/org/thread-recheck.ts': [1, 'prose in a string, no write'],
+  'src/core/org/thread-related.ts': [1, 'a related row, never stored'],
+  'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
+  'src/core/org/threads-held.ts': [1, 'a held row, never stored'],
+  'src/core/org/threads-model.ts': [10, 'updateThread itself (the rule runs before its return: patch.state, a reopen, a hidden card with new words), the normalizer, openThread (whose callers check: openNodeThreadChecks) and mergeThreads, which raises a card only with the joined words carried in'],
+  'src/core/org/threads-store.ts': [4, 'openNodeThreadChecks (the rule\'s open half) and its model read; a status answer\'s new subject, opened answered and moved to its own state (o.state: working or pending) in the same write'],
+  'src/core/sessions/status-thread-line.ts': [5, 'a line\'s patch (TARGET, the done path), checked by readablePlan, where it fills or refuses; and readablePlan\'s own read of the state the patch leaves'],
+  'src/core/sessions/status-thread-split.ts': [2, 'a status answer line as parsed, written through the line plan'],
+  'src/core/sessions/status-threads.ts': [3, 'the status question\'s rows and words, never stored'],
+  'src/core/user-status-sync.ts': [1, 'a task\'s user state, not a thread'],
+  'src/ops/org-answer-shapes.ts': [1, 'an op answer\'s row, never stored'],
+  'src/ops/org-threads.ts': [1, 'prose in an op description, no write'],
+  'src/web/routes/org-threads-v1.ts': [2, 'the open and PATCH bodies\' state, checked by openNodeThreadChecks and updateThread; and a task\'s report state in an answer'],
 }
 
 describe('(b) every writer of state answered is listed', () => {
-  it('each file under src/ that writes state answered, with its count, is listed with how it meets the rule', () => {
+  it('each file under src/ that handles threads and writes a state that may be answered, with its count, is listed with how it meets the rule', () => {
     const found: Record<string, number> = {}
     for (const f of walk('src')) {
-      const n = [...code(f).matchAll(WRITES)].length
+      if (!THREADISH.test(code(f)) && !LITERAL.test(code(f))) continue
+      const n = writesOf(f).length
       if (n) found[f] = n
     }
     const listed = Object.fromEntries(Object.entries(LISTED).map(([f, [n]]) => [f, n]))
-    expect(found, 'a new writer of state answered: make it meet src/core/org/thread-answered-readable.ts (updateThread does), then list it here').toEqual(listed)
+    expect(found, 'a new writer of a thread state: make it meet src/core/org/thread-answered-readable.ts (updateThread and the open checks do), then list it here').toEqual(listed)
   })
 
-  it('the doors call the rule: updateThread before it returns, the open route before it opens, the line plan before it plans', () => {
-    expect(code('src/core/org/threads-model.ts')).toMatch(/answeredReadable\(cur, next, patch\.latest\)[\s\S]{0,600}return \{ file: replace\(file, next, at\), thread: next \};\n\}/)
-    expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/answeredReadable\(undefined, \{ state: input\.state \?\? 'needs'[\s\S]{0,400}joinOnObject/)
-    expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/nothingToRead\(t, line\)\) \{ outcomes\.push\(\{ id: t\.id, why: 'nothing_to_read', news: true \}\)/)
+  it('the doors call the rule: updateThread before it returns, every open by a node before it opens, the line plan before it plans', () => {
+    expect(code('src/core/org/threads-model.ts')).toMatch(/'refuse' in answeredReadable\(cur, next, undefined\)\) throw new ThreadError\('nothing_to_read'[\s\S]{0,80}\n  return \{ file: replace\(file, next, at\), thread: next \};\n\}/)
+    expect(code('src/core/org/threads-store.ts')).toMatch(/export async function openNodeThreadChecks\([^\n]*\n[\s\S]{0,400}'refuse' in answeredReadable\(undefined, \{ state: input\.state \?\? 'needs'/)
+    expect(code('src/core/org/threads-store.ts')).toMatch(/export async function openNodeThread\([^\n]*\n  const \{[^}]*\} = await openNodeThreadChecks\(/)
+    expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/const plan = readablePlan\(t, line, [^\n]*\n    if \(plan === 'nothing_to_read'\) \{ outcomes\.push\(\{ id: t\.id, why: 'nothing_to_read', news: true \}\)/)
   })
 })

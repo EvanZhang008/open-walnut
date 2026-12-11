@@ -848,6 +848,9 @@ export async function openNodeThread(taskId: string, input: OpenThreadInput, by:
 export async function openNodeThreadChecks(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}) {
   // The needs_options check below reads the switch as it is now (one-card.ts).
   await oneCardOn();
+  // Never opened answered with nothing to read (thread-answered-readable.ts), whoever opens it: its summary goes with it.
+  const { answeredReadable, OPEN_ANSWERED_NEEDS_REPLY } = await import('./thread-answered-readable.js');
+  if ('refuse' in answeredReadable(undefined, { state: input.state ?? 'needs', messages: [], ...(input.reply ? { reply: input.reply } : {}) }, undefined)) throw new ThreadError('bad_input', 422, OPEN_ANSWERED_NEEDS_REPLY);
   const needs = !input.quiet_summary?.trim() && (input.state ?? 'needs') === 'needs';
   // What words alone decide comes before any model read (2026-11-30, real use: a summary a rule
   // refuses in no time was refused only after two reads that took the call past its caller's wait).
