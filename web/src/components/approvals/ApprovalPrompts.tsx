@@ -18,6 +18,7 @@
  * Live through the `approval:changed` event; a reconnect re-reads the list.
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { CORNER_ORDER, CornerSlot, useCornerState } from '@/components/common/corner-stack';
@@ -45,13 +46,20 @@ import { useSnoozedApprovalIds } from './snoozed-approvals';
 import { ICON_CHEVRON_RIGHT, ICON_CLOSE, ICON_MINUS, ICON_PLUS } from '../common/Icons';
 import { log } from '@/utils/log';
 
-export function useNow(ms: number): number {
+/**
+ * The time, read again every `ms` while `on` (off: the last reading, no timer); each second is the
+ * page's one second clock (working-clock.ts).
+ */
+export function useNow(ms = 1000, on = true): number {
+  const second = useSecondNow(on && ms === 1000);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (!on || ms === 1000) return;
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), ms);
     return () => clearInterval(t);
-  }, [ms]);
-  return now;
+  }, [ms, on]);
+  return ms === 1000 ? second : now;
 }
 
 export function timeLeft(expiresAt: string, now: number): string {
@@ -499,7 +507,8 @@ export function ApprovalPrompts() {
     return () => window.removeEventListener(OPEN_APPROVAL_EVENT, onOpen);
   }, []);
 
-  const now = useNow(1000);
+  // No request, no clock: the countdowns move only while one waits.
+  const now = useNow(1000, s.items.size > 0);
   const phone = usePhoneLayout();
   // The corner holds one card, the request that came first (the dialog shows the one it opened):
   // it stays until it is answered, a newer one only adds to its "N waiting".

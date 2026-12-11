@@ -33,7 +33,7 @@ export function usePendingApprovals(): Approval[] {
  * a click opens the dialog on the same request the corner shows, in the order they came.
  */
 export function ApprovalRows({ list, variant }: { list: readonly Approval[]; variant: 'home' | 'org' }) {
-  const now = useNow(1000);
+  const now = useNow(1000, list.length > 0);
   const live = list.filter((a) => Date.parse(a.expiresAt) > now);
   if (live.length === 0) return null;
   const words = live.length === 1 ? '1 approval waiting' : `${live.length} approvals waiting`;

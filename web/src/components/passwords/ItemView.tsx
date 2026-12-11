@@ -3,6 +3,7 @@
  * hidden until Show, the live one-time code, sites, history and who may use it.
  */
 import { useEffect, useState } from 'react'
+import { useSecondNow } from '@/utils/working-clock'
 import { copySecret, vaultApi, type VaultItem } from '@/api/vault'
 import { useConfirm } from '@/hooks/useConfirm'
 import { displayHost } from '../../../../src/core/vault/url-match'
@@ -76,7 +77,6 @@ function Field({ label, value, secret, mono, copyKey, copied, onCopy, extra }: {
 
 function TotpField({ itemId, copied, onCopy }: { itemId: string; copied: string | null; onCopy: (k: string, t: string) => void }) {
   const [code, setCode] = useState<{ code: string; period: number; remaining: number; at: number } | null>(null)
-  const [, tick] = useState(0)
   useEffect(() => {
     let alive = true
     let timer = 0
@@ -89,11 +89,12 @@ function TotpField({ itemId, copied, onCopy }: { itemId: string; copied: string 
       } catch { if (alive) setCode(null) }
     }
     void load()
-    const t = window.setInterval(() => tick((n) => n + 1), 1000)
-    return () => { alive = false; window.clearTimeout(timer); window.clearInterval(t) }
+    return () => { alive = false; window.clearTimeout(timer) }
   }, [itemId])
+  // The seconds left move on the page's one second clock (working-clock.ts).
+  const now = useSecondNow(!!code, undefined, code?.at)
   if (!code) return null
-  const left = Math.max(0, code.remaining - Math.floor((Date.now() - code.at) / 1000))
+  const left = Math.max(0, code.remaining - Math.floor(Math.max(0, now - code.at) / 1000))
   const shown = `${code.code.slice(0, Math.ceil(code.code.length / 2))} ${code.code.slice(Math.ceil(code.code.length / 2))}`
   const frac = left / code.period
   return (

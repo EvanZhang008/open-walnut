@@ -5,6 +5,7 @@
  * no storage, cleared from state as soon as it was used.
  */
 import { useEffect, useRef, useState } from 'react'
+import { useSecondNow } from '@/utils/working-clock'
 import { copySecret, vaultApi, VaultApiError, type RecoveryKit, type VaultStatus } from '@/api/vault'
 import { passwordStrength, type StrengthLevel } from '../../../../src/core/vault/strength'
 import { KeyIcon, LockIcon } from './pw-icons'
@@ -169,12 +170,8 @@ export function SetupFlow({ onKit }: { onKit: (k: KitToShow) => void }) {
 /** A wait the server asked for (too many wrong tries), counted down. */
 function useWait(initialMs: number) {
   const [waitUntil, setWaitUntil] = useState(initialMs > 0 ? Date.now() + initialMs : 0)
-  const [, tick] = useState(0)
-  useEffect(() => {
-    if (!waitUntil) return
-    const t = window.setInterval(() => { if (Date.now() >= waitUntil) setWaitUntil(0); tick((n) => n + 1) }, 1000)
-    return () => window.clearInterval(t)
-  }, [waitUntil])
+  const now = useSecondNow(!!waitUntil, undefined, waitUntil || undefined)
+  useEffect(() => { if (waitUntil && now >= waitUntil) setWaitUntil(0) }, [now, waitUntil])
   const waitS = waitUntil ? Math.max(0, Math.ceil((waitUntil - Date.now()) / 1000)) : 0
   return { waitS, slowFor: (ms: number) => setWaitUntil(Date.now() + ms) }
 }

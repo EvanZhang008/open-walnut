@@ -9,7 +9,8 @@
  *   .hft-details   'Show SSH output' (or 'Show details') -> pre.hft-summary
  *   .hft-when      'Walnut tries again in 3m 12s', only for a real schedule
  */
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
 import { DETAILS_NOT_SSH_KINDS, retryCountdownText } from '@open-walnut/host-problem';
 import { InlineCodeText } from '@/components/common/InlineCodeText';
 import { serverNow } from '@/hooks/useHostStatus';
@@ -47,11 +48,7 @@ export function detailsToggleLabel(kind: string | undefined, expanded: boolean, 
 }
 
 function RetryWhen({ retryAt, lastFrameAt }: { retryAt: number; lastFrameAt?: number }) {
-  const [now, setNow] = useState(() => serverNow());
-  useEffect(() => {
-    const t = setInterval(() => setNow(serverNow()), 1000);
-    return () => clearInterval(t);
-  }, [retryAt]);
+  const now = useSecondNow(true, serverNow, retryAt);
   const text = retryCountdownText(retryAt, now, lastFrameAt);
   if (!text) return null;
   return <div className="hft-when" aria-hidden="true">{text}</div>;

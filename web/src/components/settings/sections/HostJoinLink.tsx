@@ -11,6 +11,7 @@
  * or Try again.
  */
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
 import { Link } from 'react-router-dom';
 import type { NetInvite, NetRelay } from '@/api/hosts-net';
 import { closedLinkNote, joinFix, type JoinFailure } from './join-link-model';
@@ -191,14 +192,8 @@ export function HostJoinClosed({ invite, cancelling, error, onCancel, onDone }: 
 export function HostJoinLink({ invite, companion, relay, making, onNewLink, onDone, onTouched }: Props) {
   useServerPlatform();
   // The countdown ticks here, so only this row re-renders each second.
-  const [now, setNow] = useState(() => Date.now());
   const waiting = invite.state === 'waiting';
-  useEffect(() => {
-    if (!waiting) return;
-    setNow(Date.now());
-    const clock = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(clock);
-  }, [waiting, invite.id]);
+  const now = useSecondNow(waiting, undefined, invite.expiresAt);
   const [picked, setPicked] = usePageView<JoinOs>('settings-remote-hosts', 'joinOs', 'mac', isOs);
   const [notes, setNotes] = usePageView<boolean>('settings-remote-hosts', 'joinNotes', false, isBool);
   const notesId = useId();

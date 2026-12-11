@@ -27,6 +27,7 @@
  * front in Chrome, and the agent keeps it (Take over is the one that makes the agent wait).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { apiGet, apiPost } from '@/api/client';
 import { usePageViewOf } from '@/utils/view-memory';
@@ -100,7 +101,6 @@ export function SessionBrowserCard({ taskId, view, onClose }: {
   const [granting, setGranting] = useState<'opening' | 'opened' | null>(null);
   // Since when the browser has had no picture to give (every answer says, an unchanged one too).
   const [noPicSince, setNoPicSince] = useState<string | undefined>(undefined);
-  const [now, setNow] = useState(() => Date.now());
   // When this card began asking for the tab's pictures (none yet: the wait for the first is late too).
   const [waitFrom, setWaitFrom] = useState<string | undefined>(undefined);
   const [shotEl, setShotEl] = useState<HTMLDivElement | null>(null);
@@ -115,6 +115,8 @@ export function SessionBrowserCard({ taskId, view, onClose }: {
   // The picture belongs to this task, browser and tab: any of them changing starts it afresh.
   const shownKey = followed ? `${taskId}|${tabKey(followed)}` : undefined;
   const watching = !!followed && onScreen && !replaying;
+  // "3 s ago" stays true while the card is on screen.
+  const now = useSecondNow(watching);
 
   // A new tab followed (another browser's, another task's): no picture of the old one under its title.
   const shownTab = useRef<string | undefined>(undefined);
@@ -181,12 +183,6 @@ export function SessionBrowserCard({ taskId, view, onClose }: {
     return () => { alive = false; ctl.abort(); if (timer) window.clearTimeout(timer); };
   }, [watching, followedId, followedDevice, taskId, reread]);
 
-  // "3 s ago" stays true while the card is on screen.
-  useEffect(() => {
-    if (!watching) return undefined;
-    const t = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(t);
-  }, [watching]);
 
   const stop = useCallback(async () => {
     if (followedId === undefined || followedDevice === undefined) return;

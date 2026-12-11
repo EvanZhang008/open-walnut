@@ -7,6 +7,7 @@
  * `{ on: false }` and every row stays as it is.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
 import { fetchLeaderCheck, fetchLeaderHosts, lastLeaderHostsFacts, startLeaderCheck, type LeaderHostsFacts, type ReadinessCheck } from '@/api/leader-hosts';
 import { log } from '@/utils/log';
 import { usePageView } from '@/utils/view-memory';
@@ -117,13 +118,7 @@ export function LeaderHostsProvider({ labels, closeDetails, children }: { labels
   // says moves each second.
   const sw = facts?.switch;
   const down = !!sw && sw.step !== 'done' && sw.step !== 'rolled-back' && (failedSince !== null || !!sw.stoppedAt);
-  const [tick, setTick] = useState(() => Date.now());
-  useEffect(() => {
-    if (!down) return undefined;
-    setTick(Date.now());
-    const t = setInterval(() => setTick(Date.now()), 1_000);
-    return () => clearInterval(t);
-  }, [down]);
+  const tick = useSecondNow(down);
   const now = down ? tick : null;
   useEffect(() => {
     if (gone || (facts && !facts.on)) return undefined;

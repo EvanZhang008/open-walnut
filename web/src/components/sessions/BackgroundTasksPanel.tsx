@@ -24,6 +24,7 @@
  */
 
 import { lazy, memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
 import { useHostDisplayLabel } from '@/hooks/useHostDisplayLabel';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import { createPortal } from 'react-dom';
@@ -238,18 +239,6 @@ function WalnutSubagentChat({ walnutSessionId }: { walnutSessionId: string }) {
  *  The module is in the app already, so the load is one microtask. */
 const SessionPanel = lazy(() => import('./SessionPanel').then((m) => ({ default: m.SessionPanel })));
 
-/** ONE 1s clock per panel for the elapsed counters; armed only while a row runs. */
-function useSecondTick(enabled: boolean): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!enabled) return;
-    setNow(Date.now());
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [enabled]);
-  return now;
-}
-
 /** `Agent · 58s · 64.5k tokens · 16 tool uses · Running a command` for an agent;
  *  `Command · 34s` for a background shell command (the ledger lists those too). */
 function rowMeta(row: Row, now: number): string[] {
@@ -343,7 +332,8 @@ export function BackgroundTasksPanel({
   }, [rows]);
   const present = KINDS.filter(k => groups[k].length > 0);
   const allRunning = rows.filter(r => RUNNING.has(r.status)).length;
-  const now = useSecondTick(rows.some(r => r.task != null && RUNNING.has(r.status)));
+  // The page's one second clock (working-clock.ts) for the elapsed counters; on only while a row runs.
+  const now = useSecondNow(rows.some(r => r.task != null && RUNNING.has(r.status)));
 
   // The tab: the user's choice, else the kind of the row the caller named, else the
   // first kind present (agents before commands). Each tab remembers its own selection.

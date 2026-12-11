@@ -11,7 +11,7 @@
  * the row it replaces: those are the anchors the picker's browser tests use.
  */
 import { ICON_CHECK, ICON_PHASE_TODO } from '@/components/common/Icons';
-import { useEffect, useState } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
 import type { DirListingPending } from '@/api/sessions';
 import { serverNow, useHostStatus } from '@/hooks/useHostStatus';
 import { connectNote, connectProgress, connectSteps, elapsedNow, formatElapsed, hostStatusText, reconnectReasonOf } from '@/utils/host-connect';
@@ -55,11 +55,7 @@ export function HostConnectSteps({ hostKey, label, pending, lastHeadline, compac
   const status = useHostStatus(hostKey);
   // 1s tick: the server stamps an elapsed value at `at` and then goes quiet until
   // the next phase, so without this the row freezes mid-install.
-  const [now, setNow] = useState(() => serverNow());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(serverNow()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useSecondNow(true, serverNow);
 
   const steps = connectSteps(status, pending?.phase);
   const phaseText = status ? hostStatusText(status) : (pending?.label ?? `Connecting to ${label}`);

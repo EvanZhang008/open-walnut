@@ -81,6 +81,19 @@ describe('working-clock', () => {
     expect(told).toEqual({ a: [1, 2, 3, 4, 5], b: [1, 2, 3, 4, 5], c: [1, 2, 3, 4, 5] });
   });
 
+  it('ten lines at two frames a second: every line shows every second, none more than LATE_MS + NEXT_MS late', () => {
+    const late: number[] = [];
+    const told: Record<number, number[]> = {};
+    for (let n = 0; n < 10; n++) {
+      told[n] = [];
+      mod.subscribeWorkingSecond(t0, () => { told[n]!.push(shown(t0)); late.push(Date.now() - (t0 + told[n]!.length * 1000)); });
+    }
+    for (let t = 0; t < 6000; t += 500) { vi.advanceTimersByTime(500); frame(); }
+    for (let n = 0; n < 10; n++) expect(told[n], String(n)).toEqual([1, 2, 3, 4, 5, 6].slice(0, told[n]!.length));
+    for (let n = 0; n < 10; n++) expect(told[n]!.length, String(n)).toBeGreaterThanOrEqual(5);
+    expect(Math.max(...late)).toBeLessThanOrEqual(mod.LATE_MS + mod.NEXT_MS);
+  });
+
   it('a line that left before its turn is not told and costs no frame', () => {
     const told: string[] = [];
     mod.subscribeWorkingSecond(t0, () => told.push('a'));

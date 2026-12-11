@@ -103,7 +103,7 @@ export function useWaitingApprovals(all: readonly OrgThread[] | null, tasks: rea
 /** Mounted only while the card shows one (or holds one he answered): its clock ticks here, never on every card. */
 function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread; list: readonly Approval[]; whole: boolean; boxed: readonly string[]; answered: readonly string[] }) {
   const s = useApprovals();
-  const now = useNow(1000);
+  const now = useNow();
   const shown = list.filter((a) => !!s.done[a.id] || (s.items.has(a.id) && Date.parse(a.expiresAt) > now));
   // Each approval as last drawn live, and their order then: a stay draws these (the card greyed whole:
   // all of them; one approval greyed: that one), so nothing on the card or below it moves meanwhile.

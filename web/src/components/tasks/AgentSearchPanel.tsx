@@ -8,6 +8,7 @@
 
 import { UnavailableState } from '@/components/common/EmptyState';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSecondNow } from '@/utils/working-clock';
 import { peekAgentSearch, type AdoptSearchSessionOptions } from '@/api/agentSearch';
 import { isAgentSearchEligible } from '@/hooks/agentSearchTrigger';
 import { useAgentTaskSearch } from '@/hooks/useAgentTaskSearch';
@@ -20,11 +21,8 @@ import { buildSearchSessionMessage } from './agent-search-session';
 
 /** Elapsed-seconds ticker for the model wait (5-13s is normal). */
 function ElapsedHint() {
-  const [seconds, setSeconds] = useState(0);
-  useEffect(() => {
-    const timer = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  const [start] = useState(() => Date.now());
+  const seconds = Math.floor(Math.max(0, useSecondNow(true, undefined, start) - start) / 1000);
   return <span className="agent-search-elapsed">{seconds > 2 ? `searching… ${seconds}s` : 'searching…'}</span>;
 }
 
