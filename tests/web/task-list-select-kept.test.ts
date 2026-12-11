@@ -120,13 +120,16 @@ describe('every list select names what it reads', () => {
   function files(dir: string): string[] {
     return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(path.join(dir, e.name)) : /\.tsx?$/.test(e.name) ? [path.join(dir, e.name)] : []))
   }
-  /** The text of each `useTaskListSelect(select, deps)` call: its select and its deps. */
+  /** The text of each `useTaskListSelect(select, deps)` call (and `useTaskRowsSelect`, the same for rows): its select and its deps. */
   function calls(src: string): Array<{ select: string; deps: string }> {
+    return [...callsOf(src, 'useTaskListSelect'), ...callsOf(src, 'useTaskRowsSelect')]
+  }
+  function callsOf(src: string, name: string): Array<{ select: string; deps: string }> {
     const out: Array<{ select: string; deps: string }> = []
-    let at = src.indexOf('useTaskListSelect(')
+    let at = src.indexOf(`${name}(`)
     while (at >= 0) {
       let depth = 0
-      let i = at + 'useTaskListSelect'.length
+      let i = at + name.length
       let comma = -1
       for (; i < src.length; i++) {
         const c = src[i]
@@ -135,7 +138,7 @@ describe('every list select names what it reads', () => {
         else if (c === ',' && depth === 1) comma = i
       }
       if (!src.slice(Math.max(0, at - 16), at).includes('function ')) out.push({ select: src.slice(at, comma < 0 ? i : comma), deps: comma < 0 ? '' : src.slice(comma + 1, i).trim() })
-      at = src.indexOf('useTaskListSelect(', i)
+      at = src.indexOf(`${name}(`, i)
     }
     return out
   }

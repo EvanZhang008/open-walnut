@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import type { Task } from '@open-walnut/core';
-import { useTasksContextSafe } from '@/contexts/TasksContext';
+import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { updateTask } from '@/api/tasks';
 import { log } from '@/utils/log';
 import * as ICONS from '../common/Icons';
@@ -84,7 +84,9 @@ type MarkTask = Pick<Task, 'id'> & { watched_at?: string | null; background_at?:
 /** One list mark's state and its toggle: applied through the board's store when it holds the
  *  task, else a plain PATCH held until its echo. */
 function useListMark(task: MarkTask, field: ListMarkField, isOn: (t: MarkTask) => boolean) {
-  const store = useTasksContextSafe();
+  // The store's writes, never its rows: a task row's piece that read the whole list drew again for
+  // every task write anywhere (tests/web/tasks-context-readers-ratchet.test.ts).
+  const store = useTaskStoreActions();
   const key = markKey(field, task.id);
   const pending = useSyncExternalStore(subscribePending, () => pendingWatch.get(key), () => pendingWatch.get(key));
   const base = task[field] ?? null;
@@ -104,7 +106,7 @@ function useListMark(task: MarkTask, field: ListMarkField, isOn: (t: MarkTask) =
   const toggle = () => {
     const value = on ? '' : new Date().toISOString();
     log.info('task-watch', 'list mark toggled', { taskId: task.id, field, on: !on });
-    if (store && store.tasks.some((t) => t.id === task.id)) { store.update(task.id, { [field]: value }); return; }
+    if (store?.has(task.id)) { store.update(task.id, { [field]: value }); return; }
     setPendingWatch(key, { value, settled: false });
     queueWatchWrite(task.id, field, value, store?.showOperationError);
   };
@@ -127,11 +129,11 @@ export function useBackgroundToggle(task: MarkTask) {
 /** Watching's drag (watchReorder): each write goes through the board's store, applied at once, the
  *  same as a watch; a task the store does not hold is a plain PATCH. */
 export function useWatchReorder(): (writes: readonly { id: string; watched_at: string }[]) => void {
-  const store = useTasksContextSafe();
+  const store = useTaskStoreActions();
   return useCallback((writes) => {
     log.info('task-watch', 'watching reordered', { taskIds: writes.map((w) => w.id).join(','), writes: writes.length });
     for (const w of writes) {
-      if (store && store.tasks.some((t) => t.id === w.id)) { store.update(w.id, { watched_at: w.watched_at }); continue; }
+      if (store?.has(w.id)) { store.update(w.id, { watched_at: w.watched_at }); continue; }
       void updateTask(w.id, { watched_at: w.watched_at }).catch((err) => {
         log.warn('task-watch', 'watch order write failed', { taskId: w.id, error: String(err) });
       });

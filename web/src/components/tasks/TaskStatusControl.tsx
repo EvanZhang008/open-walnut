@@ -32,7 +32,7 @@ import { Chip, ChipGroup, DisclosureChevron, MenuCaret } from '@/components/cont
 import { DatePicker } from '../common/DatePicker';
 import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
-import { useTasksContextSafe } from '@/contexts/TasksContext';
+import { useTaskStoreActions } from '@/contexts/TasksContext';
 import { updateTask as apiUpdateTask } from '@/api/tasks';
 import { requestWaitUntil, WAIT_UNTIL_MENU_LABEL, WAIT_UNTIL_TITLE } from '@/utils/wait-until';
 // formatDraftDate (a date with no hour): its day words, read in the local day.
@@ -63,7 +63,9 @@ type SetWaitUntil = (id: string, waitUntil: string) => void;
 
 /** The caller's setter, else the board store's, else a plain PATCH. */
 function useSetPhase(onSetPhase?: SetPhase): SetPhase {
-  const ctx = useTasksContextSafe();
+  // The store's writes, never its rows: a task row's piece that read the whole list drew again for
+  // every task write anywhere (tests/web/tasks-context-readers-ratchet.test.ts).
+  const ctx = useTaskStoreActions();
   return useCallback((id: string, phase: string) => {
     log.info('task-status', 'status set by hand', { taskId: id, phase });
     if (onSetPhase) { onSetPhase(id, phase); return; }
@@ -82,11 +84,11 @@ function useSetPhase(onSetPhase?: SetPhase): SetPhase {
  * only, and the status write just before it may not have landed yet.
  */
 function useSetWaitUntil(onSetWaitUntil?: SetWaitUntil): SetWaitUntil {
-  const ctx = useTasksContextSafe();
+  const ctx = useTaskStoreActions();
   return useCallback((id: string, waitUntil: string) => {
     log.info('task-status', 'wait until set by hand', { taskId: id, waitUntil });
     if (onSetWaitUntil) { onSetWaitUntil(id, waitUntil); return; }
-    if (ctx && ctx.tasks.some((t) => t.id === id)) {
+    if (ctx?.has(id)) {
       ctx.update(id, { phase: 'WAITING', wait_until: waitUntil });
       return;
     }

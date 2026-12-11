@@ -1,4 +1,5 @@
 import type { Task } from '@open-walnut/core';
+import { matchParentRef } from '../../../../src/lib/id-ref';
 import { ParentRefMatcher } from './task-tree-index';
 import { projectDisplayName, projectIdentity } from '../../utils/project-display';
 
@@ -42,6 +43,20 @@ function buildIndex(tasks: readonly Task[]): Map<string, Task[]> {
     index.set(parent.id, children);
   }
   return index;
+}
+
+const BY_ID = new WeakMap<readonly Task[], Map<string, Task>>();
+
+/**
+ * The task `child` names as its leader: the whole id (one lookup, the id map built once per list),
+ * else a prefix of it (legacy data: the store's rule, matchParentRef). Undefined when none is listed.
+ */
+export function parentOf(tasks: readonly Task[], child: { id: string; parent_task_id?: string | null }): Task | undefined {
+  const ref = child.parent_task_id;
+  if (!ref || ref === child.id) return undefined;
+  let byId = BY_ID.get(tasks);
+  if (!byId) BY_ID.set(tasks, (byId = new Map(tasks.map((t) => [t.id, t]))));
+  return byId.get(ref) ?? matchParentRef(tasks, child);
 }
 
 /** The subtasks of `parentId`, in any project, open ones first. */

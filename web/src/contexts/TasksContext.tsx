@@ -1,4 +1,5 @@
-import { createContext, use, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, startTransition, use, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { RouteShownSignalContext } from './RouteShownContext';
 import { useHandedWorkFeed } from '@/components/org/handed-work-feed';
 import { useTasks, type CreateHooks, type FolderMeta } from '@/hooks/useTasks';
 import type { Task } from '@open-walnut/core';
@@ -139,6 +140,8 @@ export interface TaskStoreActions {
   predictStatus: TasksContextValue['predictStatus'];
   /** A worker leaves its leader (null) or joins one; nothing happens when there is no store. */
   reparentTask: TasksContextValue['reparentTask'];
+  /** The store's operation error line; nothing happens when there is no store. */
+  showOperationError: (msg: string) => void;
 }
 
 /** Module level on purpose: its closures hold the rows, never a render (useLeanCallback.ts). */
@@ -155,6 +158,7 @@ function makeTaskRows(tasks: readonly Task[], loading: boolean, error: string | 
       complete: (id, opts) => (rows.store ? rows.store.complete(id, opts) : Promise.resolve(false)),
       predictStatus: (id, make, opts) => (rows.store ? rows.store.predictStatus(id, make, opts) : () => {}),
       reparentTask: (id, parent, opts) => { rows.store?.reparentTask(id, parent, opts); },
+      showOperationError: (msg) => { rows.store?.showOperationError(msg); },
     },
   };
   return rows;
@@ -257,6 +261,99 @@ export function TasksProvider({ children }: { children: ReactNode }) {
   );
 }
 
+/** How many times a held list was let go (TasksHeldWhileAway): changes in the draw that takes the live list again. */
+const HeldReleasesContext = createContext(0);
+
+/** The count of held lists let go above this component: a list change that comes with a new count was held while its page was away. */
+export function useHeldReleases(): number {
+  return useContext(HeldReleasesContext);
+}
+
+/** The list a held surface draws from: the store's list and its state, as its page passes them in. */
+export interface HeldList {
+  tasks: TasksContextValue['tasks'];
+  loading: boolean;
+  loadError: string | null;
+  taskGroups: TasksContextValue['taskGroups'];
+  hiddenGroups: TasksContextValue['hiddenGroups'];
+  folderMeta: TasksContextValue['folderMeta'];
+}
+
+const sameList = (a: HeldList, b: HeldList) => a.tasks === b.tasks && a.loading === b.loading && a.loadError === b.loadError
+  && a.taskGroups === b.taskGroups && a.hiddenGroups === b.hiddenGroups && a.folderMeta === b.folderMeta;
+
+/**
+ * Home's task list (TodoPanel), held while Home is away: App.tsx keeps Home mounted behind every
+ * other route, and RouteShownSignalContext says when it is away. `list` (the page's list props) and
+ * the task context below are held as they stood when the page went away; once the page is on show
+ * and has painted, the live ones follow as a transition, never inside the commit that shows it (the
+ * page switch's budget). Until they do, the list reads as refreshing (useTasksRefreshing). A list
+ * still on its first load is never held.
+ *
+ * 2026-12-11, his data under live traffic: on the Org page every task write drew hidden Home's task
+ * list whole (TodoPanel drew 88 times for 3.6 s, its rows 1.5 s more, in 2 minutes) on a page he
+ * could not see. tests/web/home-away-holds-tasks.test.ts.
+ *
+ * A reader of the whole context below the list still draws for every write, held or not: React 19
+ * schedules each reader of a context whose outer provider changed, past an inner provider of the
+ * same context (react-dom propagateParentContextChanges). So a task row's pieces read their own
+ * rows (useStoreTask, useTaskRowsSelect) and write through useTaskStoreActions
+ * (tests/web/tasks-context-readers-ratchet.test.ts).
+ *
+ * Only the list is held, never the page. Hidden Home's controllers act on the live list while he is
+ * elsewhere, and a held list would make each of them wrong (the sweep of 2026-12-11, before this
+ * stayed this narrow): the ask slot resets a pick it cannot find to Main (AskWalnutSlot.tsx), a task
+ * located on Home opens outside the list (MainPage main:locate-task), the dock skips its focus
+ * (dock:activate-task), a refused completion is never put back (useColumnCompleteClose.ts), the
+ * first draft is decided from an old count, and a Cards board loads the archive (useKanbanBoard.ts).
+ * Widen it only with each of those moved onto the store's rows first.
+ */
+export function TasksHeldWhileAway({ list, children }: { list: HeldList; children: (list: HeldList) => ReactNode }) {
+  const live = useContext(TasksContext);
+  const refreshing = use(TasksRefreshingContext);
+  const releases = useContext(HeldReleasesContext);
+  const signal = useContext(RouteShownSignalContext);
+  const [away, setAway] = useState(() => !!signal && !signal.shown);
+  useLayoutEffect(() => {
+    if (!signal) return;
+    let turn = 0;
+    const moved = (shown: boolean) => {
+      const at = ++turn;
+      if (!shown) { setAway(true); return; }
+      afterPaint(() => { if (at === turn) startTransition(() => setAway(false)); });
+    };
+    // Mounted in the commit that shows the page, its setter ran first: catch up either way (review r1).
+    if (!signal.shown) setAway(true);
+    else moved(true);
+    const unwatch = signal.watch(moved);
+    return () => { turn++; unwatch(); };
+  }, [signal]);
+  // What was drawn last; whether it is older than the live list (held); how many held ones were let go.
+  const [held, setHeld] = useState(() => ({ ctx: live, list, holding: false, released: 0 }));
+  const take = !away || held.list.loading !== list.loading;
+  const changed = held.ctx !== live || !sameList(held.list, list);
+  const stale = !take && changed;
+  // Set while rendering, as React allows: each settles in one more pass of this component alone.
+  if (stale && !held.holding) setHeld((h) => ({ ...h, holding: true }));
+  if (take && changed) setHeld((h) => ({ ctx: live, list, holding: false, released: h.released + Number(h.holding) }));
+  return (
+    <TasksContext.Provider value={take ? live : held.ctx}>
+      <TasksRefreshingContext.Provider value={refreshing || stale}>
+        <HeldReleasesContext.Provider value={releases + held.released}>{children(take ? list : held.list)}</HeldReleasesContext.Provider>
+      </TasksRefreshingContext.Provider>
+    </TasksContext.Provider>
+  );
+}
+
+/** `fn` once the frame being drawn has painted (a timer from the next frame), else after a moment. */
+function afterPaint(fn: () => void): void {
+  let done = false;
+  const once = () => { if (!done) { done = true; fn(); } };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { setTimeout(once, 0); });
+  // A page in a background tab draws no frame: the list still comes.
+  setTimeout(once, 250);
+}
+
 /**
  * Consume shared tasks from TasksContext.
  * Must be used within a TasksProvider (AppShell wraps the entire app).
@@ -312,6 +409,29 @@ export function useTaskListSelect<T>(
   const rows = useContext(TaskRowsContext);
   const kept = useRef<KeptSelect<T> | null>(null);
   const read = () => (rows ? readKept(kept, rows, select, deps) : null);
+  return useSyncExternalStore(rows ? rows.subscribe : NO_SUBSCRIPTION, read, read);
+}
+
+const NO_ROWS: readonly Task[] = [];
+
+/**
+ * Some rows of the list (a leader's open workers), drawing again only when one of them changes: the
+ * same array while its rows are the same objects (a row is replaced on every change). Empty outside
+ * a provider. For a task row's own pieces, which must not read the whole context: every reader of it
+ * draws for every task write anywhere (tests/web/tasks-context-readers-ratchet.test.ts).
+ */
+export function useTaskRowsSelect(select: (tasks: readonly Task[]) => readonly Task[], deps: readonly unknown[]): readonly Task[] {
+  const rows = useContext(TaskRowsContext);
+  const kept = useRef<KeptSelect<readonly Task[]> | null>(null);
+  const shown = useRef<readonly Task[]>(NO_ROWS);
+  const pick = ({ tasks }: { tasks: readonly Task[] }) => {
+    const next = select(tasks);
+    const prev = shown.current;
+    if (next.length === prev.length && next.every((t, i) => t === prev[i])) return prev;
+    shown.current = next.length ? next : NO_ROWS;
+    return shown.current;
+  };
+  const read = () => (rows ? readKept(kept, rows, pick, deps) : NO_ROWS);
   return useSyncExternalStore(rows ? rows.subscribe : NO_SUBSCRIPTION, read, read);
 }
 

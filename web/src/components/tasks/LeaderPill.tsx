@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { binaryPhaseIcon } from '@/components/common/Icons';
-import { useTasksContextSafe } from '@/contexts/TasksContext';
+import { useTaskListSelect, useTaskRowsSelect, useTaskStoreActions } from '@/contexts/TasksContext';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useKeyboardOpenFocus } from '@/hooks/useKeyboardOpenFocus';
@@ -39,7 +39,7 @@ import { leaderWord } from './team-menu-model';
  */
 export function LeaderPill({ task, className }: { task: Task; className?: string }) {
   const openTask = useOpenTask();
-  const store = useTasksContextSafe();
+  const store = useTaskStoreActions();
   const [open, setOpen] = useState(false);
   const [adoptOpen, setAdoptOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -57,8 +57,10 @@ export function LeaderPill({ task, className }: { task: Task; className?: string
     if (restoreFocus) triggerRef.current?.focus();
   }, []);
 
-  const subtasks = store ? openSubtasksOf(store.tasks, task.id) : [];
-  const done = store ? doneSubtaskCount(store.tasks, task.id) : 0;
+  // Its own team only, from the store's rows: a task row's piece never reads the whole list
+  // (a write to any task would draw it again: useTaskRowsSelect).
+  const subtasks = useTaskRowsSelect((tasks) => openSubtasksOf(tasks, task.id), [task.id]);
+  const done = useTaskListSelect(({ tasks }) => doneSubtaskCount(tasks, task.id), [task.id]) ?? 0;
 
   // The last open subtask finished, deleted or re-parented while the flyout is
   // open takes the pill with it.

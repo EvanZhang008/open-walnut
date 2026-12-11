@@ -30,7 +30,7 @@ const SHOWN_ROWS = 100;
  * <body>, root stops pointerdown (task rows are dnd-kit draggables), and a host
  * menu's outside-click closer must exempt `.adopt-worker-flyout`.
  */
-export function AdoptWorkerFlyout({ open, anchorRef, anchorPoint, align, leader, onClose, onPicked }: {
+type AdoptWorkerFlyoutProps = {
   open: boolean;
   anchorRef: RefObject<HTMLElement | null>;
   /** Anchor at a viewport point instead (keep it in state: it is a hook dep). */
@@ -41,7 +41,15 @@ export function AdoptWorkerFlyout({ open, anchorRef, anchorPoint, align, leader,
   onClose: () => void;
   /** A pick landed (before onClose): a host menu closes itself too. */
   onPicked?: (worker: Task) => void;
-}) {
+};
+
+/** Mounted on every leader pill, open or not: the whole list is read only while it is open (a closed
+ *  one read it, and indexed it, on every task write anywhere: tests/web/tasks-context-readers-ratchet.test.ts). */
+export function AdoptWorkerFlyout(props: AdoptWorkerFlyoutProps) {
+  return props.open ? <OpenAdoptWorkerFlyout {...props} /> : null;
+}
+
+function OpenAdoptWorkerFlyout({ open, anchorRef, anchorPoint, align, leader, onClose, onPicked }: AdoptWorkerFlyoutProps) {
   const store = useTasksContextSafe();
   const [filter, setFilter] = useState('');
   const [active, setActive] = useState(0);

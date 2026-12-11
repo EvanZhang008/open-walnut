@@ -1,17 +1,16 @@
 import { resolveTaskToken, subscribeEntityLabels, getEntityLabelsVersion } from '@/stores/entity-label-store';
-import { matchParentRef } from '../../../../src/lib/id-ref';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { binaryPhaseIcon } from '@/components/common/Icons';
-import { useTasksContextSafe } from '@/contexts/TasksContext';
+import { useStoreTask, useTaskListSelect, useTaskRowsSelect, useTaskStoreActions } from '@/contexts/TasksContext';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useKeyboardOpenFocus } from '@/hooks/useKeyboardOpenFocus';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { resolveTaskSessionId, taskCircleClass, taskStatusLabel, taskUserState } from '@/utils/session-status';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
-import { openSubtasksOf, subtaskPlaceLabel } from './subtask-index';
+import { openSubtasksOf, parentOf, subtaskPlaceLabel } from './subtask-index';
 import { leaderWord } from './team-menu-model';
 import { TeamUnlinkButton, keepKeysInList, leaveTitle, releaseTitle } from './TeamUnlinkButton';
 import { log } from '@/utils/log';
@@ -49,7 +48,7 @@ export function subtaskPillTitle(parentTitle: string | undefined): string {
 
 export function SubtaskPill({ task, className }: { task: { id?: string; parent_task_id?: string }; className?: string }) {
   const openTask = useOpenTask();
-  const store = useTasksContextSafe();
+  const store = useTaskStoreActions();
   useSyncExternalStore(subscribeEntityLabels, getEntityLabelsVersion, getEntityLabelsVersion);
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -71,20 +70,22 @@ export function SubtaskPill({ task, className }: { task: { id?: string; parent_t
   useOverlayLayer({ passOutsideClick: true, open, refs: [menuRef, triggerRef], onClose: (reason) => close(reason === 'escape') });
 
   const parentId = task.parent_task_id;
+  // Its own leader and team only, from the store's rows: a task row's piece never reads the whole
+  // list (a write to any task would draw it again: useTaskRowsSelect). parent_task_id may be a short
+  // prefix (legacy data): the store's rule everywhere (parentOf).
+  const parent = useTaskListSelect(({ tasks }) => (parentId ? parentOf(tasks, { id: task.id ?? '', parent_task_id: parentId }) ?? null : null), [parentId, task.id]) ?? null;
+  const resolved = !parent && parentId ? resolveTaskToken(parentId) : undefined;
+  const leaderId = parent?.id ?? resolved?.id ?? parentId ?? '';
+  // The team is read only while the list is open: a board draws this pill on every worker row.
+  const workers = useTaskRowsSelect((tasks) => (open && leaderId ? openSubtasksOf(tasks, leaderId) : []), [open, leaderId]);
+  const self = useStoreTask(open ? task.id : null);
   // The link went while the list was open (released here, or from another window): the pill goes,
   // and its list must not stay open behind it, holding Escape and Tab for a list nobody sees.
   useEffect(() => {
     if (open && !parentId) setOpen(false);
   }, [open, parentId]);
   if (!parentId) return null;
-  // parent_task_id may be a short prefix (legacy data): the store's rule everywhere.
-  const parent = (store ? matchParentRef(store.tasks, { id: task.id ?? '', parent_task_id: parentId }) : undefined) ?? null;
-  const resolved = !parent ? resolveTaskToken(parentId) : undefined;
   const parentTitle = parent ? orgDisplayTitle(parent) : resolved?.label.title;
-  const leaderId = parent?.id ?? resolved?.id ?? parentId;
-  // The team is read only while the list is open: a board draws this pill on every worker row.
-  const workers = open && store ? openSubtasksOf(store.tasks, leaderId) : [];
-  const self = open && task.id ? store?.tasks.find((t) => t.id === task.id) : undefined;
   // A finished worker is not in its leader's open list, but its own pill still lists it.
   const team = self && !workers.some((w) => w.id === self.id) ? [self, ...workers] : workers;
 

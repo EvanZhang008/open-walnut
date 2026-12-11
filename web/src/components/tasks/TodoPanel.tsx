@@ -21,7 +21,7 @@ import type { BatchTaskOutcome } from '@/api/tasks';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useConfirm, usePrompt } from '@/hooks/useConfirm';
 import { useNotifications } from '@/contexts/notifications';
-import { useTasksContextSafe } from '@/contexts/TasksContext';
+import { useHeldReleases, useTaskStoreActions, useTasksContextSafe } from '@/contexts/TasksContext';
 import { useFocusBarContextSafe } from '@/contexts/FocusBarContext';
 import { useTaskUndo } from '@/undo/TaskUndoContext';
 import { useWatchReorder } from './WatchToggle';
@@ -3226,11 +3226,13 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
 
   // Auto-expand parent when a child task is created (via WS event)
   // Persist to localStorage so expansion survives page refresh (fork subtask bug fix)
+  const taskStore = useTaskStoreActions();
   useEvent('task:created', (data) => {
     const { task } = data as { task: { id: string; parent_task_id?: string } };
-    if (!task?.parent_task_id) return;
-    // Resolve full parent ID (parent_task_id may be a prefix)
-    const parentTask = matchParentRef(tasks, task);
+    if (!task?.parent_task_id || task.parent_task_id === task.id) return;
+    // The store's row first: the list drawn here is held while Home is away (TasksHeldWhileAway),
+    // and a parent made meanwhile is not in it. Else resolve the full parent ID (it may be a prefix).
+    const parentTask = taskStore?.get(task.parent_task_id) ?? matchParentRef(tasks, task);
     if (parentTask) {
       setExpandedParents((prev) => {
         if (prev.has(parentTask.id)) return prev;
@@ -5617,14 +5619,24 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     [filtered, sortForProject],
   );
 
+  // A list held while Home was away, let go once it shows (TasksHeldWhileAway): its new order lands
+  // with it, as it would have while away, never 3 s later under the pointer.
+  const heldReleases = useHeldReleases();
+  const releasesRef = useRef(heldReleases);
+  // The release the drawn order took, as `sortedWith` is for the settings: the render that brings
+  // a released list draws its new order, before the effect below takes it (review r1).
+  const [orderedAt, setOrderedAt] = useState(heldReleases);
   useEffect(() => {
     const newOrder = liveOrder;
 
-    // Sort settings changed or structural change (IDs added/removed): flush immediately
+    // Sort settings changed, structural change (IDs added/removed) or a held list let go: flush immediately
     const currIds = new Set(filtered.map((t) => t.id));
     const prevIds = prevFilteredIdsRef.current;
     const structural = currIds.size !== prevIds.size || !filtered.every((t) => prevIds.has(t.id));
-    if (sortSettingsRef.current !== sortSettings || structural) {
+    const released = releasesRef.current !== heldReleases;
+    releasesRef.current = heldReleases;
+    if (released) setOrderedAt(heldReleases);
+    if (sortSettingsRef.current !== sortSettings || structural || released) {
       sortSettingsRef.current = sortSettings;
       if (sortedWithRef.current !== sortSettings) setSortedWith(sortSettings);
       prevFilteredIdsRef.current = currIds;
@@ -5639,7 +5651,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     // Same set of tasks, just reordered (e.g. priority change): debounce 3s
     const timer = setTimeout(() => stableSortUpdate(newOrder), 3000);
     return () => clearTimeout(timer);
-  }, [filtered, liveOrder, sortSettings, manualIds, stableSortUpdate]);
+  }, [filtered, liveOrder, sortSettings, manualIds, stableSortUpdate, heldReleases]);
 
   // --- Combine: latest task data arranged in deferred sort order ---
   // This ensures badges/fields update INSTANTLY while position delays.
@@ -5650,7 +5662,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     // Emit tasks in deferred sort order (stale position), using fresh task objects, or in the live
     // order for a change the list takes at once: new sort settings, a task that arrived or left,
     // a manual reorder (see orderToDraw).
-    const order = orderToDraw(sortOrder, liveOrder, { settingsChanged: sortedWith !== sortSettings, manual: manualIds });
+    const order = orderToDraw(sortOrder, liveOrder, { settingsChanged: sortedWith !== sortSettings || orderedAt !== heldReleases, manual: manualIds });
     for (const id of order) {
       const task = taskById.get(id);
       if (task) { result.push(task); emitted.add(id); }
@@ -5660,7 +5672,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
       if (!emitted.has(task.id)) result.push(task);
     }
     return result;
-  }, [filtered, sortOrder, liveOrder, sortedWith, sortSettings, manualIds]);
+  }, [filtered, sortOrder, liveOrder, sortedWith, sortSettings, manualIds, orderedAt, heldReleases]);
   const sorted = usePhoneHomeList(sortedLive, tasks);
 
   // Projects created THIS session via the bottom "New Project" row. They have

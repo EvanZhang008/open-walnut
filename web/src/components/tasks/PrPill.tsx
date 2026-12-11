@@ -16,7 +16,6 @@
  */
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_CHECK, ICON_CROSS, ICON_NOT_STARTED } from '@/components/common/Icons';
-import { useTasksContextSafe } from '@/contexts/TasksContext';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
@@ -29,7 +28,7 @@ import { completeTask } from '@/api/tasks';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useKeyboardOpenFocus } from '@/hooks/useKeyboardOpenFocus';
-import { useStoreTask } from '@/contexts/TasksContext';
+import { useStoreTask, useTaskStoreActions } from '@/contexts/TasksContext';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { timeAgo } from '@/utils/time';
 import { log } from '@/utils/log';
@@ -355,7 +354,7 @@ function Switch({ label, hint, checked, onChange, testId }: {
 }
 
 export function PrPill({ task: given, className, compact = false }: { task: Task; className?: string; compact?: boolean }) {
-  const store = useTasksContextSafe();
+  const store = useTaskStoreActions();
   const live = useStoreTask(given.id);
   const task = live ?? given;
   const urls = watchablePrUrls(task.tags);
@@ -463,7 +462,7 @@ export function PrPill({ task: given, className, compact = false }: { task: Task
     try {
       // Through the store when it holds the row: the board, Home and every count see it closed
       // on the click; the plain call is for a row the store does not hold (a pop-out).
-      if (store?.tasks.some((t) => t.id === given.id)) {
+      if (store?.has(given.id)) {
         if (!(await store.complete(given.id))) throw new Error('the server refused');
       } else await completeTask(given.id);
     } catch (err) {
