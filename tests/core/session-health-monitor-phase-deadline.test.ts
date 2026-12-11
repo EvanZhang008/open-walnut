@@ -50,6 +50,8 @@ import { bus } from '../../src/core/event-bus.js'
 import { log } from '../../src/logging/index.js'
 import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js'
 import type { TickContext } from '../../src/core/periodic-task.js'
+import { armAwake, type AwakeMark } from '../../src/lib/awake-deadline.js'
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 
 const SOURCE = path.resolve(__dirname, '../../src/core/session-health-monitor.ts')
 
@@ -70,7 +72,7 @@ function checkInnerBody(src: string): string {
 
 type MonitorInternals = {
   phase<T>(name: string, ctx: TickContext, skipped: T, run: () => Promise<T>): Promise<T>
-  phasesInFlight: Map<string, number>
+  phasesInFlight: Map<string, AwakeMark>
   phaseStuckWarnedAt: Map<string, number>
   checkInner(ctx: TickContext): Promise<void>
 }
@@ -96,9 +98,35 @@ describe('health monitor: every awaited phase has a deadline (ratchet)', () => {
 })
 
 describe('health monitor: phase()', () => {
+  // How long an overrun phase has run is awake time (the sleep ledger's monotonic clock): here
+  // it follows the fake timers, and `slept` is wall time the machine spent asleep.
+  let slept = 0
+  beforeEach(() => {
+    slept = 0
+    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() - slept })
+  })
   afterEach(() => {
+    __resetSleepLedgerForTest(null)
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('a phase the machine slept through is not given up on: only its awake time counts', async () => {
+    vi.useFakeTimers()
+    vi.spyOn(log.session, 'warn').mockImplementation(() => {})
+    const error = vi.spyOn(log.session, 'error').mockImplementation(() => {})
+    const m = new SessionHealthMonitor() as unknown as MonitorInternals
+    const never = () => new Promise<string>(() => {})
+    const p = m.phase('idleTimeout', ctxAt(() => 0), 'skipped', never)
+    await vi.advanceTimersByTimeAsync(36_000)
+    expect(await p).toBe('skipped')
+    // 30 minutes asleep (the wall clock jumps, the monotonic clock does not).
+    slept += 30 * 60_000
+    vi.setSystemTime(Date.now() + 30 * 60_000)
+    const fresh = vi.fn(async () => 'ran')
+    expect(await m.phase('idleTimeout', ctxAt(() => 0), 'skipped', fresh)).toBe('skipped')
+    expect(fresh).not.toHaveBeenCalled()
+    expect(error).not.toHaveBeenCalled()
   })
 
   it('returns the phase result when it settles in time, and rethrows its error', async () => {
@@ -233,7 +261,7 @@ describe('health monitor: a tick with an overrun phase in flight', () => {
 
     const monitor = new SessionHealthMonitor()
     const m = monitor as unknown as MonitorInternals & Record<string, unknown>
-    m.phasesInFlight.set('reconcileStuck', Date.now())
+    m.phasesInFlight.set('reconcileStuck', armAwake())
     const pull = vi.spyOn(m as never, 'checkSnapshotPull' as never).mockImplementation((async () => {}) as never)
     const reconcile = vi.spyOn(m as never, 'reconcileStuckRunningSessions' as never)
     const hung = vi.spyOn(m as never, 'checkHungSessions' as never)
@@ -261,7 +289,7 @@ describe('health monitor: a tick with an overrun phase in flight', () => {
     await updateSessionRecord(sid, { process_status: 'running' })
     const monitor = new SessionHealthMonitor()
     const m = monitor as unknown as MonitorInternals & Record<string, unknown>
-    m.phasesInFlight.set('pendingBgTasks', Date.now())
+    m.phasesInFlight.set('pendingBgTasks', armAwake())
     vi.spyOn(m as never, 'checkSnapshotPull' as never).mockImplementation((async () => {}) as never)
     const bg = vi.spyOn(m as never, 'reconcilePendingBackgroundTasks' as never)
     const phases = vi.spyOn(m as never, 'reconcileTaskPhases' as never)

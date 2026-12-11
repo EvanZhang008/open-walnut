@@ -11,6 +11,12 @@
  *   3. markCriticalSection — stalls detected while the tick runs are
  *      attributed to the task by name instead of guessed.
  *   4. ±10% jitter — ticks from multiple periodic tasks don't phase-lock.
+ *   5. Awake time — how long a tick has run (its budget, a skipped tick's
+ *      "still running") counts the time this machine was awake, never the time it
+ *      slept (lib/awake-deadline.ts). 2026-12-11, the health.errors{category=api}
+ *      alarm: a usage-collect tick read as stuck for 1,997 s, of which about
+ *      1,924 s were the Mac asleep between dark wakes. Pinned by
+ *      tests/core/periodic-running-time-awake.test.ts.
  *
  * Interval can be adjusted at runtime via the returned handle (adaptive
  * slow-down when there is nothing to do).
@@ -18,6 +24,16 @@
 
 import { log } from '../logging/index.js'
 import { markCriticalSection } from './event-loop-monitor.js'
+import { armAwake, awakeSinceMs, type AwakeMark } from '../lib/awake-deadline.js'
+import { sleepLedgerNow } from '../lib/sleep-ledger.js'
+
+/** Past this much awake time a tick still running is an error. */
+const STUCK_AWAKE_MS = 5 * 60_000
+/**
+ * Past this much wall time it is one as well, however little of it was awake: a laptop that
+ * mostly sleeps must still hear of a tick that never ends.
+ */
+export const STUCK_WALL_CEILING_MS = 6 * 60 * 60_000
 
 export interface PeriodicHandle {
   stop(): void
@@ -30,7 +46,7 @@ export interface PeriodicHandle {
 export interface TickContext {
   /** True once the tick has consumed its budget — abandon remaining phases. */
   overBudget(): boolean
-  /** ms elapsed since the tick started. */
+  /** ms this machine was awake since the tick started (sleep is not counted). */
   elapsedMs(): number
 }
 
@@ -80,29 +96,32 @@ export function runPeriodic(
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
   let running = false
-  let runningSince = 0
+  let runningMark: AwakeMark | null = null
 
   const tick = async (): Promise<void> => {
     if (stopped) return
     if (running) {
-      const stuckForMs = Date.now() - runningSince
-      const logFn = stuckForMs > 5 * 60_000 ? log.web.error : log.web.warn
-      logFn(`periodic ${name}: tick skipped — previous still running`, { stuckForMs })
+      // Awake time only: a tick the machine slept through is not stuck (see 5. above).
+      const stuckForMs = runningMark ? awakeSinceMs(runningMark) : 0
+      const wallMs = runningMark ? sleepLedgerNow() - runningMark.wall : 0
+      const logFn = stuckForMs > STUCK_AWAKE_MS || wallMs > STUCK_WALL_CEILING_MS ? log.web.error : log.web.warn
+      logFn(`periodic ${name}: tick skipped — previous still running`, { stuckForMs, wallMs })
       schedule()
       return
     }
     running = true
-    runningSince = Date.now()
-    const t0 = runningSince
+    const mark = armAwake()
+    runningMark = mark
     let warned = false
     const ctx: TickContext = {
-      elapsedMs: () => Date.now() - t0,
+      elapsedMs: () => awakeSinceMs(mark),
       overBudget: () => {
-        const over = Date.now() - t0 > budgetMs
+        const elapsedMs = awakeSinceMs(mark)
+        const over = elapsedMs > budgetMs
         if (over && !warned) {
           warned = true
           log.web.warn(`periodic ${name}: tick budget exceeded — abandoning remaining phases`, {
-            budgetMs, elapsedMs: Date.now() - t0,
+            budgetMs, elapsedMs,
           })
         }
         return over
@@ -118,6 +137,7 @@ export function runPeriodic(
     } finally {
       endSection()
       running = false
+      runningMark = null
       schedule()
     }
   }

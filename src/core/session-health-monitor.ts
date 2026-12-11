@@ -18,7 +18,9 @@ import fsp from 'node:fs/promises'
 import { log } from '../logging/index.js'
 import { isSessionProcessAlive, isLocalJsonlFresh } from '../utils/session-liveness.js'
 import { bus, EventNames } from './event-bus.js'
-import { runPeriodic, slowTickVerdict, slowTickWarnMs, type PeriodicHandle, type TickContext } from './periodic-task.js'
+import { runPeriodic, slowTickVerdict, slowTickWarnMs, STUCK_WALL_CEILING_MS, type PeriodicHandle, type TickContext } from './periodic-task.js'
+import { armAwake, awakeSinceMs, type AwakeMark } from '../lib/awake-deadline.js'
+import { sleepLedgerNow } from '../lib/sleep-ledger.js'
 import { currentRemoteWaitMeter, openRemoteWaitLane, withRemoteWaitMeter, type RemoteWaitHost } from './remote-wait.js'
 import type { ProcessStatus, SessionRecord, Task, TaskPhase } from './types.js'
 import type { SessionWillReapEvent } from './event-types.js'
@@ -75,6 +77,10 @@ const PHASE_STUCK_WARN_MS = 5 * 60_000
 /** Past this, an overrun phase is given up on: a promise that never settles must not
  *  switch the monitor off until the next restart. */
 const PHASE_ABANDON_MS = 15 * 60_000
+/** A promise in flight this long on the wall clock is given up on too, however little of it was awake. */
+function overWallCeiling(mark: AwakeMark): boolean {
+  return sleepLedgerNow() - mark.wall > STUCK_WALL_CEILING_MS
+}
 /** Phases that read each other's results (the ids each one already handled). While
  *  one of them overruns, none of them runs: an empty skip set from an abandoned
  *  idle reap would let the liveness loop overwrite the 'stopped' it is writing. */
@@ -320,12 +326,13 @@ export async function probeWithTimeout<T>(
 export class SessionHealthMonitor {
   private handle: PeriodicHandle | null = null
   private tickCount = 0
-  /** Phases that overran their deadline and still run (name → start ms): a later
-   *  tick skips them, so an abandoned phase never runs twice at once. */
-  private phasesInFlight = new Map<string, number>()
-  /** Sessions whose background-task reconcile outlived its probe ceiling and still runs (id → start ms). */
-  private readonly pendingBgInFlight = new Map<string, number>()
-  /** When each in-flight phase last warned that it is still running. */
+  /** Phases that overran their deadline and still run (name → where it started): a later
+   *  tick skips them, so an abandoned phase never runs twice at once. How long one has run
+   *  is awake time (awakeSinceMs): a phase the Mac slept through is not stuck. */
+  private phasesInFlight = new Map<string, AwakeMark>()
+  /** Sessions whose background-task reconcile outlived its probe ceiling and still runs (id → where it started). */
+  private readonly pendingBgInFlight = new Map<string, AwakeMark>()
+  /** When each in-flight phase last warned that it is still running (awake ms since it started). */
   private phaseStuckWarnedAt = new Map<string, number>()
   private emptyTicks = 0
   /**
@@ -391,15 +398,15 @@ export class SessionHealthMonitor {
   private async phase<T>(name: string, ctx: TickContext, skipped: T, run: () => Promise<T>): Promise<T> {
     const since = this.phasesInFlight.get(name)
     if (since !== undefined) {
-      const runningForMs = Date.now() - since
-      if (runningForMs > PHASE_ABANDON_MS) {
+      const runningForMs = awakeSinceMs(since)
+      if (runningForMs > PHASE_ABANDON_MS || overWallCeiling(since)) {
         log.session.error('health monitor: overrun phase given up on, it runs again', { phase: name, runningForMs })
         this.phasesInFlight.delete(name)
         this.phaseStuckWarnedAt.delete(name)
       } else {
-        const warnedAt = this.phaseStuckWarnedAt.get(name) ?? since
-        if (Date.now() - warnedAt >= PHASE_STUCK_WARN_MS) {
-          this.phaseStuckWarnedAt.set(name, Date.now())
+        const warnedAt = this.phaseStuckWarnedAt.get(name) ?? 0
+        if (runningForMs - warnedAt >= PHASE_STUCK_WARN_MS) {
+          this.phaseStuckWarnedAt.set(name, runningForMs)
           log.session.warn('health monitor: overrun phase still running, skipped again', { phase: name, runningForMs })
         } else {
           log.session.debug('health monitor: phase skipped, its last run still going', { phase: name, runningForMs })
@@ -408,7 +415,7 @@ export class SessionHealthMonitor {
       }
     }
     const deadlineMs = Math.max(PHASE_MIN_MS, HEALTH_CHECK_BUDGET_MS - ctx.elapsedMs()) + PHASE_GRACE_MS
-    const startedAt = Date.now()
+    const startedAt = armAwake()
     // A phase the tick stops waiting for stops counting as the tick's remote wait (remote-wait.ts).
     const lane = openRemoteWaitLane()
     const work = lane ? lane.run(run) : run()
@@ -427,9 +434,9 @@ export class SessionHealthMonitor {
     this.phasesInFlight.set(name, startedAt)
     log.session.warn('health monitor: phase overran its deadline, the tick moves on', { phase: name, deadlineMs })
     work.then(
-      () => log.session.info('health monitor: overrun phase finished', { phase: name, tookMs: Date.now() - startedAt }),
+      () => log.session.info('health monitor: overrun phase finished', { phase: name, tookMs: awakeSinceMs(startedAt) }),
       (err) => log.session.warn('health monitor: overrun phase failed', {
-        phase: name, tookMs: Date.now() - startedAt, error: err instanceof Error ? err.message : String(err),
+        phase: name, tookMs: awakeSinceMs(startedAt), error: err instanceof Error ? err.message : String(err),
       }),
     ).finally(() => {
       // Only the run that set the entry clears it (a given-up run may settle after a new one began).
@@ -1005,11 +1012,11 @@ export class SessionHealthMonitor {
       const sid = session.claudeSessionId
       const since = this.pendingBgInFlight.get(sid)
       if (since !== undefined) {
-        if (Date.now() - since < PHASE_ABANDON_MS) return
+        if (awakeSinceMs(since) < PHASE_ABANDON_MS && !overWallCeiling(since)) return
         // A promise that never settles must not keep its session out for good (as phase() does).
-        log.session.warn('health monitor: a background-task reconcile never ended; it is asked again', { sessionId: sid, runningForMs: Date.now() - since })
+        log.session.warn('health monitor: a background-task reconcile never ended; it is asked again', { sessionId: sid, runningForMs: awakeSinceMs(since) })
       }
-      const startedAt = Date.now()
+      const startedAt = armAwake()
       this.pendingBgInFlight.set(sid, startedAt)
       await probeWithTimeout(() => {
         const work = Promise.resolve().then(() => runner!.reconcilePendingBackgroundTasks(sid))
