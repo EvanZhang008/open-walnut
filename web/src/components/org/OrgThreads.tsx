@@ -135,7 +135,7 @@ import { useOpenerFrom } from './thread-opener-from';
 import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
 import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
-import { liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
+import { liveHeadOf, liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
 import { LiveRoom } from './card-live-words';
 import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
@@ -277,11 +277,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const deciding = known && inAcknowledged(t);
   const ackSays = !asked && !t.owner && !replyAfterAck ? ackCardLine(t) : null;
   const back = backFromKnown(t);
-  // Its word and dot are its group's (core/org/thread-groups.ts), the one it is drawn in (thread-badge.ts).
-  const badge = threadBadge(t, listed, now, useAtWork(), backingNode(owner), shared);
+  // Its word and dot are its group's (core/org/thread-groups.ts, thread-badge.ts); while a reply is written, the live state's (liveHeadOf).
+  const head = liveHeadOf(t, live), badge = threadBadge(head, listed, now, useAtWork(), backingNode(owner), shared);
   const origin = threadOrigin(t, name);
-  // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place.
-  // In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
+  // In a bound room a click on its title reads it whole elsewhere (onReadWhole); in a list, it unfolds in place. In Watching, one line that opens the card in place, so a few watched threads never push Needs you down.
   const [copyOpen, setCopyOpen] = useState(false);
   const folded = !!copy && !copyOpen;
   const toggleOpen = () => { setOpenAt(null); setOpen(!open); };
@@ -296,7 +295,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // (thread-reply-entries.tsx); its own Acknowledge: one rule with the results group's guard (thread-card-ack.ts).
   const ackGates = { replyCard, asked: !!asked, held: !!held, known, needs, choice, letter: !!letter };
   const { entries, holding } = useMemo(() => { const d = cardDrawn(rowCard, ackGates); return { entries: liveRows(d.entries), holding: liveRows(d.holding) }; }, [rowCard, replyCard, asked, held, known]); // eslint-disable-line react-hooks/exhaustive-deps -- the gates it reads
-  const headLatest = replyCard ? openCardLatest(t, desc) : null;
+  const headLatest = replyCard ? openCardLatest(head, desc) : null;
   const drawn = entries.length > 0 || holding.length > 0;
   const ackPatch: OrgThreadPatch | null = cardAckPatch(card, ackGates);
   // The card's own Acknowledge is drawn (the actions row below): an entry's key is then the quiet one.
@@ -367,7 +366,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
-    <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : t.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)}>
+    <li ref={copy?.setNodeRef} style={copy?.style} className={`org-thread${closed ? ' is-closed' : ''}${open ? ' is-open' : ''}${snoozed ? ' is-snoozed' : ''}${watched ? ' is-watched' : ''}${copy?.dragging ? ' is-dragging' : ''}${focused ? ' is-focused' : ''}${known ? ' is-known' : ''}${close ? ' has-close' : ''}${boxed ? ' is-boxed' : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={closed ? 'closed' : head.state} data-group={badge.group} data-acked-at-work={known ? 'true' : undefined} data-back-from-known={back ? 'true' : undefined} data-snoozed={snoozed ? 'true' : undefined} data-watched={watched ? 'true' : undefined} data-copy={copy ? 'watching' : undefined} data-folded={folded ? 'true' : undefined} data-asked-in={asked ? t.askedIn!.task : undefined} data-held-ask={held ? held.id : undefined} {...ackStayAttrs(use(AckStayContext), t.id)}>
       {copy && <WatchGrip title={t.title} copy={copy} />}
       {close && <NoticeClose onClose={close} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" />}
       <button type="button" className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head" onClick={onHead}>

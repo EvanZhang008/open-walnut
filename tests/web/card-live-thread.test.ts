@@ -13,7 +13,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { partWords, REPLY_PART_MAX } from '../../src/core/org/reply-part'
 import { cardDrawn, boxesAckAll } from '../../web/src/components/org/thread-card-ack'
-import { liveBoxes, liveRow, liveRows, liveRowsThread, liveWordsOf } from '../../web/src/components/org/card-live-thread'
+import { liveBoxes, liveHeadOf, liveRow, liveRows, liveRowsThread, liveWordsOf } from '../../web/src/components/org/card-live-thread'
+import { fileMessage } from '../../src/core/org/threads-model'
+import { openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
+import { threadBadge } from '../../web/src/components/org/thread-badge'
 import { replyEarlierOf } from '../../src/core/org/reply-earlier'
 import { earlierNoteOf } from '../../src/core/org/thread-reply-view'
 import { boxesOfCard } from '../../web/src/components/org/thread-card-boxes-model'
@@ -156,5 +159,31 @@ describe('a stored description he has not read stays readable while the next rep
     const r = liveRowsThread(t as never, { at: LIVE_AT }).t
     expect(earlierNoteOf(r)).toBeUndefined()
     expect(cardView(r as never, new Set(), { reply: true }).summary.earlier).toBeUndefined()
+  })
+})
+
+describe('the head while a reply is written is the live state\'s, whichever feed came first (2026-12-11, card-stream-onscreen.spec.ts)', () => {
+  // As the card draws its head (OrgThreads.tsx): its latest line, its state (data-state) and its word.
+  const head = (t: T, live: object | null) => {
+    const h = liveHeadOf(t as never, live) as unknown as T
+    const card = cardView(t as never, new Set(), { reply: true })
+    return `${openCardLatest(h, card.summary.whole ? card.summary : null)?.text ?? '-'}|${h.state}|${threadBadge(h as never, true, NOW).label}`
+  }
+  const LIVE = { writing: true, at: LIVE_AT }
+  // His card after an answer of the node's, its own latest line.
+  const answered: T = { id: 'th-0a1b2c3d4e31', title: 'Lettuce bed', state: 'answered', createdAt: at(40), updatedAt: at(30), latest: 'Bed dug', latest_at: at(30),
+    messages: [msg('tm-0000000000q1', 40, 'Is the bed dug?', { text: 'The lettuce bed was dug last week.', minAgo: 30 })] } as never
+  // The same card with his follow-up filed by the store's own rule (the node's move).
+  const followed = fileMessage({ version: 1, threads: [answered] } as never, { text: 'Plant the rows?', via: 'follow-up', threadId: answered.id, at: at(1) } as never).thread as unknown as T
+
+  it('the row without his follow-up and the row with it draw one head while the words are written', () => {
+    expect(followed.state).toBe('working')
+    expect(head(answered, LIVE)).toBe(head(followed, LIVE))
+    expect(head(answered, LIVE)).toBe(head({ ...followed, latest: undefined, latest_at: undefined } as T, LIVE))
+    expect(head(answered, LIVE).split('|').slice(0, 2)).toEqual(['-', 'working'])
+  })
+  it('with nothing written, each row draws its own head, as stored', () => {
+    expect(head(answered, null).split('|').slice(0, 2)).toEqual(['Bed dug', 'answered'])
+    expect(liveHeadOf(answered as never, null)).toBe(answered)
   })
 })

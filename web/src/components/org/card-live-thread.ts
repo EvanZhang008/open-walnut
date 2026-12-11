@@ -87,6 +87,20 @@ export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued'
   return t.messages.filter((m) => ids.has(m.id));
 }
 
+/**
+ * Thread `t` as the card's head reads it (its state word and dot, `data-state`, its latest line)
+ * while a reply is written (`live`): worked on, with no latest line of its own, from the first live
+ * frame until the stored card takes over, as the stored card reads once his follow-up is filed (the
+ * node's move, threads-model.ts fileMessage). So the head is one whether the page holds the row with
+ * his follow-up before the first words or after them (2026-12-11: the words drew first, then the
+ * row moved the head from "answered" to "working"). `t` itself when nothing is written. Pure.
+ */
+export function liveHeadOf<T extends Pick<OrgThread, 'state' | 'latest' | 'latest_at'>>(t: T, live: object | null): T {
+  if (!live) return t;
+  const { latest: _l, latest_at: _a, ...rest } = t;
+  return { ...rest, state: 'working' } as T;
+}
+
 /** The thread the card's row models are built from while a reply is written. */
 export interface LiveRowsThread { t: OrgThread }
 
