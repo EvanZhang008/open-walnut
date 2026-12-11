@@ -150,7 +150,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'org-thread-ack': card('the boxed card\'s own Acknowledge in its foot (CardBoxFootAck), or its room while a reply is written: by the card\'s answers and the stream'),
     'div.org-thread-box-handed': card('who has a question handed on, under its answer'),
     DecisionRow: card('the decision\'s one box (thread-decision-box.tsx), among the boxes by when it was asked: drawn while the card waits on his decision, by its state, never by an acknowledge (it has none)'),
-    'org-thread-entry-ack': card('a box\'s own Acknowledge: his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),
+    'span.org-thread-box-ack': card('a box\'s own Acknowledge (with its "Acknowledged" over it while the box is greyed): his own box leaves whole with its close; the other boxes keep theirs, so it is drawn or taken away by an acknowledge only in his answer\'s card, held there'),
     BoxField: card('a box\'s own Follow up field (threads_box_input): drawn with its box, never by an acknowledge; a greyed box keeps its room and hides it in place'),
     CardBoxMenu: card('a box\'s "...": by the chat beside and what splits out, never by an acknowledge (its menu is a portal, not a row)'),
     'org-thread-boxes': card('the stack: none only with no box at all, which his acknowledge never makes (the box he acknowledges goes behind Earlier)'),
