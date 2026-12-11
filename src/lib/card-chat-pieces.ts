@@ -5,15 +5,22 @@
  * each thread's part as one card piece, the card tags themselves never drawn.
  *
  * What a part is comes from the store's own readers, never a second parser, so the chat and the
- * stored card never disagree: cardSpans says which lines a tag holds; a reply that opens a thread
- * (`<walnut-card open="th-..."/>`) is read by pairs (card-pairs.ts cardPairs `owners`: whose each line
- * is); one with no opening line gives each end line the words above it back to the tag before
- * (card-tag.ts partRanges, the rule partsOf reads). A thread is drawn as a card only where the store
- * reads its line (readCardTags, as the live card reads it: CARD_STREAM_READ) and the part has words,
- * or, while the words are still written, from its opening line on (`closed` false): so the frame is
- * there before the first word, and its end line arriving changes nothing above the words. A line that
- * only merges a thread or moves its state with no words of its own is no card (the chat keeps its
- * thread line under the reply). Pure, shared with the web client.
+ * stored card agree on whose words are whose: cardSpans says which lines a tag holds; a reply that
+ * opens a thread (`<walnut-card open="th-..."/>`) is read by pairs (card-pairs.ts cardPairs `owners`:
+ * whose each line is); one with no opening line gives each end line the words above it back to the tag
+ * before (card-tag.ts partRanges, the rule partsOf reads).
+ *
+ * The chat draws what was written: a part is a card when its own end line reads as a card line read
+ * ALONE (readCardTags of that one tag, as the live card reads: CARD_STREAM_READ) and the part has words.
+ * The whole reply's read decides nothing here (2026-12-11, a real reply of 6 parts and 2 more lines drew
+ * no card at all): its brakes on writes (CARD_MAX lines, one line per thread) are no drawing rules, so a
+ * reply of nine parts draws nine cards, and a thread opened twice draws two. An opened part may end with
+ * its own thread's merge line (the usual answer to a message that belongs to an open thread): it is a
+ * card, as it was while written. A line that only merges a thread or moves its state with no words of
+ * its own is no card (the chat keeps its thread line under the reply), and a line the reader refuses
+ * alone leaves its words plain. While the words are still written a card is there from its opening
+ * line on (`closed` false): the frame is there before the first word, and its end line arriving
+ * changes nothing above the words. Pure, shared with the web client.
  */
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardSpan, type CardTag } from './card-tag.js';
 import { cardPairs, emptyCarry, openingOf } from './card-pairs.js';
@@ -27,7 +34,7 @@ export type ChatPiece =
     kind: 'card'; thread: string; text: string;
     /** Its end line came (false: an opening whose words are still written, or end in a later message). */
     closed: boolean;
-    /** The end line as read, when it came. */
+    /** The end line as read alone, when it came. */
     tag?: CardTag;
   };
 
@@ -40,6 +47,9 @@ const blankTrimmed = (lines: readonly string[]): string => {
   while (e > s && !lines[e - 1].trim()) e--;
   return lines.slice(s, e).join('\n').replace(/\s+$/u, '');
 };
+
+/** One part drawn as a card: its thread, and its end line as read alone once it came. */
+interface CardPart { thread: string; tag?: CardTag }
 
 /**
  * The reply cut into what the chat draws, in order; null when it holds no thread's part (draw it as
@@ -57,37 +67,82 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
   if (!spans.length) return null;
   const tagOf = (s: CardSpan) => lines.slice(s.start, s.end + 1).map(bare).join('\n');
   const opening = spans.map((s) => (s.closed ? openingOf(tagOf(s)) : null));
-  const whole = lines.join('\n');
-  // The lines the store reads, one per thread, with their parts: a card only for one of these.
-  const read = readCardTags(whole, CARD_STREAM_READ);
-  const stored = new Map(read.cards.filter((c) => !c.merge && c.part?.trim()).map((c) => [c.thread, c] as const));
+  // Each end line read alone: the card it gives, and the thread it names even when refused.
+  const alone = spans.map((s, n) => (s.closed && opening[n] === null ? readCardTags(tagOf(s), CARD_STREAM_READ) : null));
+  const lineOf = (n: number): CardTag | undefined => {
+    const c = alone[n]?.cards[0];
+    if (!c) return undefined;
+    const { part: _none, ...line } = c;
+    return line;
+  };
+  const namedBy = (n: number) => alone[n]?.cards[0]?.thread ?? alone[n]?.unread[0]?.thread;
+  // Whose each line is: a key of `parts` (a card), '' (words) or null (a tag's line).
   const owner = new Array<string | null>(lines.length).fill('');
   for (const s of spans) owner.fill(null, s.start, s.end + 1);
+  const parts = new Map<string, CardPart>();
+  // An opening's frame: the key of the part its words make.
+  const frameOf = new Map<number, string>();
+  const gapAfter = (n: number) => ({ from: spans[n].end + 1, to: spans[n + 1]?.start ?? lines.length });
   const pairs = opening.some((o) => o !== null) ? cardPairs(lines, spans, opening, tagOf, emptyCarry(), !streaming) : null;
-  // A thread whose words are still open at the end: a card from its opening on (its line may come later).
-  const writing = new Set(pairs?.carry.segs.filter((x) => !x.taken).map((x) => x.thread) ?? []);
   if (pairs) {
-    pairs.owners.forEach((o, i) => { if (owner[i] !== null) owner[i] = o && (stored.has(o) || writing.has(o)) ? o : ''; });
+    // A thread whose words are still open at the end: a card from its opening on (its line may come later).
+    const writing = new Set(pairs.carry.segs.filter((x) => !x.taken).map((x) => x.thread));
+    const used = new Set<number>();
+    /** The first end line after span `n` naming `thread` that no part took yet (`pool` says which lines may). */
+    const takerOf = (thread: string, n: number, pool: (m: number) => boolean) => {
+      for (let m = n + 1; m < spans.length; m++) if (alone[m] && !used.has(m) && pool(m) && namedBy(m) === thread) return m;
+      return -1;
+    };
+    // The pairs' own words (owners say they are the thread's): the end line cardPairs gave them to takes them.
+    // A thread opened again in this reply, whose words cardPairs reads as no card's: the next unused line naming it.
+    const firsts: number[] = [];
+    const agains: number[] = [];
+    const seen = new Set<string>();
+    opening.forEach((o, n) => {
+      if (!o || !('thread' in o)) return;
+      (seen.has(o.thread) ? agains : firsts).push(n);
+      seen.add(o.thread);
+    });
+    const place = (n: number, pool: (m: number) => boolean, again: boolean) => {
+      const thread = (opening[n] as { thread: string }).thread;
+      const { from, to } = gapAfter(n);
+      // The words cardPairs gave the thread (or, opened again, gave no one); none: they are words.
+      if (from < to && pairs.owners[from] !== (again ? null : thread)) return;
+      const m = takerOf(thread, n, pool);
+      let part: CardPart | undefined;
+      if (m >= 0) {
+        used.add(m);
+        const tag = lineOf(m);
+        if (tag) part = { thread, tag };
+      } else if (!again && writing.has(thread)) part = { thread };
+      if (!part) return;
+      const key = `${n}`;
+      parts.set(key, part);
+      frameOf.set(n, key);
+      owner.fill(key, from, to);
+    };
+    for (const n of firsts) place(n, (m) => !pairs.dropped.has(m), false);
+    for (const n of agains) place(n, () => true, true);
   } else {
     const ranges = partRanges(lines, spans);
-    spans.forEach((s, n) => {
-      const c = s.closed ? readCardTags(tagOf(s), CARD_STREAM_READ).cards[0] : undefined;
+    spans.forEach((_s, n) => {
+      const c = lineOf(n);
       const r = ranges[n];
-      if (c && r.own && stored.get(c.thread)) owner.fill(c.thread, r.from, r.to);
+      // No opening: a merge line is no card (its words are the reply's, the merge its thread line's).
+      if (!c || c.merge || !r.own) return;
+      const key = `${n}`;
+      parts.set(key, { thread: c.thread, tag: c });
+      owner.fill(key, r.from, r.to);
     });
   }
   const out: Array<{ owner: string; lines: string[] }> = [];
   const startsAt = new Map(spans.map((s, n) => [s.start, n] as const));
-  let drawnCard = false;
   for (let i = 0; i < lines.length; i++) {
     const n = startsAt.get(i);
     if (n !== undefined) {
-      const o = opening[n];
       // An opening begins its card's frame here, before any of its words.
-      if (o && 'thread' in o && (stored.has(o.thread) || writing.has(o.thread))) {
-        const last = out[out.length - 1];
-        if (!last || last.owner !== o.thread) out.push({ owner: o.thread, lines: [] });
-      }
+      const key = frameOf.get(n);
+      if (key !== undefined && out[out.length - 1]?.owner !== key) out.push({ owner: key, lines: [] });
       i = spans[n].end;
       continue;
     }
@@ -97,9 +152,11 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
     else out.push({ owner: who, lines: [bare(lines[i])] });
   }
   const pieces: ChatPiece[] = [];
+  let drawnCard = false;
   for (const p of out) {
     const text = blankTrimmed(p.lines);
-    if (!p.owner) {
+    const part = p.owner ? parts.get(p.owner) : undefined;
+    if (!part) {
       if (!text) continue;
       const prev = pieces[pieces.length - 1];
       // Words on both sides of a line that drew nothing (a merge line, a state move) stay one run.
@@ -107,11 +164,10 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
       else pieces.push({ kind: 'words', text });
       continue;
     }
-    const tag = stored.get(p.owner);
-    const closed = !writing.has(p.owner) && !!tag;
+    const closed = !!part.tag;
     if (!text && closed) continue;
     drawnCard = true;
-    pieces.push({ kind: 'card', thread: p.owner, text, closed, ...(tag ? { tag } : {}) });
+    pieces.push({ kind: 'card', thread: part.thread, text, closed, ...(part.tag ? { tag: part.tag } : {}) });
   }
   return drawnCard ? pieces : null;
 }

@@ -102,3 +102,57 @@ describe('chatCardPieces', () => {
     expect(chatCardPieces('Just words.')).toBeNull();
   });
 });
+
+// 2026-12-11, a real reply of 6 parts and 2 more lines drew no card at all: the chat read its cards
+// off the whole reply, whose store brakes (CARD_MAX lines, one line per thread) are rules for writes.
+describe('chatCardPieces draws what was written, whatever the whole reply\'s read refuses', () => {
+  const ids = Array.from({ length: 9 }, (_, n) => `th-${n}${n}aabbccddee`);
+  const wordsOf = (n: number) => `Bed ${n + 1}: water the seedlings.\nCheck the soil in row ${n + 1}.`;
+  const opened = (threads: readonly string[]) => threads.flatMap((t, n) => [cardOpenLine(t), wordsOf(n), end(t), '']);
+  const cards = (pieces: ChatPiece[] | null) => (pieces ?? []).filter((p) => p.kind === 'card');
+
+  it('six parts, a merge line and a wordless state line for ended threads: six cards with their words, nothing more', () => {
+    const six = ids.slice(0, 6);
+    const raw = ['Here is where each bed stands.', '', ...opened(six),
+      `<${CARD_TAG_NAME} thread="${six[0]}" merge="${six[1]}"/>`,
+      `<${CARD_TAG_NAME} thread="${six[2]}" state="answered" under="${six[3]}"/>`].join('\n');
+    // The cause: the whole reply's read refuses every card of it.
+    expect(readCardTags(raw, CARD_STREAM_READ).cards).toEqual([]);
+    const pieces = chatCardPieces(raw);
+    expect(kinds(pieces)).toEqual(['words', ...six.map((t) => `card:${t}`)]);
+    cards(pieces).forEach((p, n) => {
+      expect(p).toMatchObject({ thread: six[n], text: wordsOf(n), closed: true, tag: { thread: six[n], state: 'answered' } });
+    });
+  });
+
+  it('two parts with words for one thread: two cards, each with its own words', () => {
+    const plain = ['The hedge is trimmed.', end(A), '', 'The path is swept.', end(A, 'done')].join('\n');
+    expect(cards(chatCardPieces(plain)).map((p) => [p.thread, p.text, p.kind === 'card' && p.tag?.state])).toEqual([[A, 'The hedge is trimmed.', 'answered'], [A, 'The path is swept.', 'done']]);
+    const twice = [cardOpenLine(A), 'Rake the leaves.', end(A), '', cardOpenLine(A), 'Compost them.', end(A, 'done')].join('\n');
+    expect(cards(chatCardPieces(twice)).map((p) => [p.thread, p.text, p.kind === 'card' && p.tag?.state])).toEqual([[A, 'Rake the leaves.', 'answered'], [A, 'Compost them.', 'done']]);
+  });
+
+  it('nine parts: nine cards, opened or not', () => {
+    expect(cards(chatCardPieces(opened(ids).join('\n'))).map((p) => p.text)).toEqual(ids.map((_t, n) => wordsOf(n)));
+    const plain = ids.flatMap((t, n) => [wordsOf(n), end(t)]).join('\n');
+    expect(cards(chatCardPieces(plain)).map((p) => p.kind === 'card' && p.thread)).toEqual(ids);
+  });
+
+  it('a line with an attribute the reader does not know: its part is words, the others are cards', () => {
+    const odd = `<${CARD_TAG_NAME} thread="${A}" state="answered" colour="green"/>`;
+    for (const raw of [
+      [cardOpenLine(A), 'Weed the onions.', odd, '', cardOpenLine(B), 'Stake the peas.', end(B)].join('\n'),
+      ['Weed the onions.', odd, '', 'Stake the peas.', end(B)].join('\n'),
+    ]) {
+      const pieces = chatCardPieces(raw);
+      expect(pieces).toEqual([{ kind: 'words', text: 'Weed the onions.' }, expect.objectContaining({ kind: 'card', thread: B, text: 'Stake the peas.', closed: true })]);
+    }
+  });
+
+  it('an opened part that ends with its own thread\'s merge line is a card, before and after its line', () => {
+    const merge = `<${CARD_TAG_NAME} thread="${A}" merge="${B}"/>`;
+    const before = [cardOpenLine(A), 'Prune the roses in March.'].join('\n');
+    expect(chatCardPieces(before, true)).toEqual([{ kind: 'card', thread: A, text: 'Prune the roses in March.', closed: false }]);
+    expect(chatCardPieces(`${before}\n${merge}`)).toMatchObject([{ kind: 'card', thread: A, text: 'Prune the roses in March.', closed: true, tag: { thread: A, merge: B } }]);
+  });
+});

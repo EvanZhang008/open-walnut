@@ -1,0 +1,140 @@
+/**
+ * The class of 2026-12-11 (src/lib/card-chat-pieces.ts): the chat drew a reply's cards from ONE read of
+ * the whole reply, so every refusal that read gives for the reply as a whole (more than CARD_MAX lines,
+ * a thread named twice, a line further up) took cards away from parts whose own line reads fine alone,
+ * and a part ending in its thread's merge line was a card while written and plain words once ended.
+ *
+ * Two guards, each enumerated from the reader's source, so a new member fails here until it has a case:
+ *  - every place readCardTags refuses (pushes to `errors`, or sets `cards`) has a reply built to trip it,
+ *    and the chat still draws the cards of the parts that read alone;
+ *  - every attribute an end line may carry (CARD_ATTRIBUTES) and every state (CARD_STATES) has an end
+ *    line, and an opened part ending with it is the same card while written and once ended.
+ */
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { chatCardPieces, type ChatPiece } from '../../src/lib/card-chat-pieces.js';
+import { CARD_ATTRIBUTES, CARD_MAX, CARD_STATES, CARD_TAG_NAME, CARD_TAIL_LINES, SAID_STATE, cardOpenLine, readCardTags, type CardReadOptions } from '../../src/lib/card-tag.js';
+import { CARD_STREAM_READ } from '../../src/lib/card-stream.js';
+
+const A = 'th-a1b2c3d4e5f6';
+const B = 'th-0f1e2d3c4b5a';
+const C = 'th-c0ffee123456';
+const tag = (attrs: string) => `<${CARD_TAG_NAME} ${attrs}/>`;
+const end = (id: string, state = 'answered') => tag(`thread="${id}" state="${state}"`);
+const cardThreads = (pieces: ChatPiece[] | null) => (pieces ?? []).flatMap((p) => (p.kind === 'card' ? [p.thread] : []));
+
+/** readCardTags' own refusal statements, in source order (comment lines left out). */
+function readerRefusals(): string[] {
+  const src = fs.readFileSync(path.resolve(__dirname, '../../src/lib/card-tag.ts'), 'utf8');
+  const start = src.indexOf('export function readCardTags(');
+  const body = src.slice(start, src.indexOf('\n}\n', start));
+  return body.split('\n').map((l) => l.trim())
+    .filter((l) => !/^(?:\/\/|\/?\*)/.test(l))
+    .filter((l) => /\berrors\.push\(|\bcards = |\bnotRead\(/.test(l) && !/const notRead = /.test(l));
+}
+
+const filler = Array.from({ length: CARD_TAIL_LINES + 1 }, (_v, n) => `Row ${n + 1} is mulched.`);
+const unclosedLine = `<${CARD_TAG_NAME} thread="${B}" state="answered"`;
+
+interface Trip { why: string; raw: string; opts: Readonly<CardReadOptions>; error: RegExp; threads: string[] }
+const PER_LINE_UNCLOSED: Trip = {
+  why: 'a tag that never closes', opts: CARD_STREAM_READ, error: /no closing/,
+  raw: ['The hedge is trimmed.', end(A), 'The pond is clean.', unclosedLine, 'The gate is oiled.', end(C)].join('\n'), threads: [A, C],
+};
+const PER_LINE_UNREAD: Trip = {
+  why: 'an attribute the reader does not know', opts: CARD_STREAM_READ, error: /no attribute/,
+  raw: ['The hedge is trimmed.', end(A), 'The pond is clean.', tag(`thread="${B}" state="answered" colour="green"`), 'The gate is oiled.', end(C)].join('\n'), threads: [A, C],
+};
+const NAMED_TWICE: Trip = {
+  why: 'one thread named by two lines', opts: CARD_STREAM_READ, error: /one line per thread/,
+  raw: ['The hedge is trimmed.', end(A), 'The path is swept.', end(A, 'done'), 'The gate is oiled.', end(C)].join('\n'), threads: [A, A, C],
+};
+const many = Array.from({ length: CARD_MAX + 1 }, (_v, n) => `th-${n}${n}aabbccddee`);
+const OVER_CAP: Trip = {
+  why: `more than ${CARD_MAX} lines`, opts: CARD_STREAM_READ, error: /at most/,
+  raw: many.flatMap((t, n) => [cardOpenLine(t), `Bed ${n + 1} is sown.`, end(t)]).join('\n'), threads: many,
+};
+// Without `reply` only the last lines count; the chat reads with it, so these trip only a read without it.
+const MISPLACED_UNCLOSED: Trip = {
+  why: 'a tag further up that never closes', opts: {}, error: /no closing/,
+  raw: ['The hedge is trimmed.', unclosedLine, ...filler, end(C)].join('\n'), threads: [C],
+};
+const MISPLACED: Trip = {
+  why: 'a line further up', opts: {}, error: /not among the reply's last lines/,
+  raw: ['The hedge is trimmed.', end(A), ...filler, end(C)].join('\n'), threads: [A, C],
+};
+
+/** Each refusal statement of the reader, in its source order, with a reply that trips it. */
+const REFUSALS: Array<{ at: string; trips: Trip[] }> = [
+  { at: 'errors.push(error);', trips: [PER_LINE_UNCLOSED, PER_LINE_UNREAD] }, // notRead's own push
+  { at: 'notRead(lines[s.start], unclosedError(lines[s.start]), true); continue;', trips: [PER_LINE_UNCLOSED] },
+  { at: 'notRead(raw, r.error);', trips: [PER_LINE_UNREAD] },
+  { at: 'errors.push(error);', trips: [NAMED_TWICE] }, // a thread named twice
+  { at: 'let cards = read.filter(', trips: [NAMED_TWICE] },
+  { at: 'errors.push(`a reply holds at most', trips: [OVER_CAP] },
+  { at: 'cards = [];', trips: [OVER_CAP] },
+  { at: 'notRead(lines[s.start], unclosedError(lines[s.start]), true); return;', trips: [MISPLACED_UNCLOSED] },
+  { at: 'errors.push(`the card line for', trips: [MISPLACED] },
+];
+
+describe('every refusal of the whole reply\'s read leaves the chat\'s cards of the parts that read alone', () => {
+  it('each refusal statement in readCardTags has its case, in source order', () => {
+    const found = readerRefusals();
+    expect(found.length, found.join('\n')).toBe(REFUSALS.length);
+    found.forEach((line, n) => expect(line, `refusal ${n + 1}: list a case for it in REFUSALS`).toContain(REFUSALS[n]!.at));
+  });
+
+  for (const { at, trips } of REFUSALS) {
+    for (const t of trips) {
+      it(`${at} (${t.why}): the reply trips it, and the chat still draws ${t.threads.length} cards`, () => {
+        expect(readCardTags(t.raw, t.opts).errors.some((e) => t.error.test(e))).toBe(true);
+        expect(cardThreads(chatCardPieces(t.raw))).toEqual(t.threads);
+      });
+    }
+  }
+});
+
+type Attr = (typeof CARD_ATTRIBUTES)[number];
+/** An end line carrying each attribute, as a session writes it. */
+const END_LINES: Record<Attr, string> = {
+  thread: end(A),
+  state: end(A, 'working'),
+  title: tag(`thread="${A}" state="answered" title="Herb bed"`),
+  summary: tag(`thread="${A}" state="answered" summary="Basil is in."`),
+  merge: tag(`thread="${A}" merge="${B}"`),
+  seen: tag(`thread="${A}" state="answered" seen="yes"`),
+  ask: tag(`thread="${A}" state="needs" ask="Which bed gets the mint?"`),
+  options: tag(`thread="${A}" state="needs" ask="Which bed?" options="North (recommended);South"`),
+  kind: tag(`thread="${A}" state="needs" ask="Which bed?" kind="choice"`),
+  why: tag(`thread="${A}" state="needs" ask="Which bed?" kind="choice" why="Only you know the shade"`),
+  since: tag(`thread="${A}" state="needs" ask="Which bed?" since="I measured both"`),
+  decision: tag(`thread="${A}" state="needs" ask="Which bed?" decision="same"`),
+  words: tag(`thread="${A}" state="done" words="close the bed thread"`),
+  apart: tag(`thread="${A}" state="answered" apart="the shed is another matter"`),
+  under: tag(`thread="${A}" state="answered" under="${B}"`),
+  latest: tag(`thread="${A}" state="answered" latest="Seeds are in"`),
+  continues: tag(`thread="${A}" state="answered" continues="#3"`),
+  replaces: tag(`thread="${A}" state="answered" replaces="#3"`),
+};
+const STATE_LINES = [...CARD_STATES.filter((s) => s !== 'needs').map((s) => end(A, s)), end(A, SAID_STATE), END_LINES.ask];
+
+describe('a card drawn while its words are written is the same card once its end line comes', () => {
+  it('every attribute an end line may carry has an end line here, and the reader takes each alone', () => {
+    expect(Object.keys(END_LINES).sort()).toEqual([...CARD_ATTRIBUTES].sort());
+    for (const [attr, line] of Object.entries(END_LINES)) expect(readCardTags(line, CARD_STREAM_READ).cards, attr).toHaveLength(1);
+  });
+
+  const words = 'Prune the roses in March.';
+  const before = [cardOpenLine(A), words].join('\n');
+  for (const line of [...Object.values(END_LINES), ...STATE_LINES]) {
+    it(`ending with ${line}`, () => {
+      expect(chatCardPieces(before, true)).toEqual([{ kind: 'card', thread: A, text: words, closed: false }]);
+      // The end line as read alone, less the part a read of one line gives it ('').
+      const { part: _none, ...tagAlone } = readCardTags(line, CARD_STREAM_READ).cards[0]!;
+      for (const streaming of [true, false]) {
+        expect(chatCardPieces(`${before}\n${line}`, streaming)).toEqual([{ kind: 'card', thread: A, text: words, closed: true, tag: tagAlone }]);
+      }
+    });
+  }
+});
