@@ -102,7 +102,7 @@ import { daemonBusyRefusal, execRunsHold } from './exec-runs-hold.js'
 import { daemonBusyWhy } from './daemon-busy-words.js'
 import { busyRetryLeftMs, busyRetryWhy, endBusyRefusals, noteBusyRefusal } from './daemon-busy-retry.js'
 import { behindClockRunning, daemonUpdateOverdue, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
-import { noteUpdateLate, updateServerName } from './daemon-update-server.js'
+import { noteUpdateLate, updateServerNames } from './daemon-update-server.js'
 import { setDaemonFileFence } from './daemon-file-fence.js'
 import { ensureDaemonGz } from './daemon-gz-cache.js'
 import { parseSlotAnswer, parseSlotDetail, parseSeedAnswer, seedFromSlotScript, slotCheckScript, slotDeltaInstallScript, slotDeltaPath, slotInstallScript, slotNeedKb, type SlotFit } from './daemon-file-slot.js'
@@ -2012,15 +2012,22 @@ export class DaemonConnection {
   get liveInstanceId(): string | null {
     return this._connected && this._helloConfirmed ? this._daemonInstanceId : null
   }
+
+  /** Every name of this host's Walnut server for its update clocks, its one name first (daemon-update-server.ts), as the last decision read them. */
+  private _updateNames: string[] | null = null
+  private get updateNames(): string[] { return this._updateNames ?? updateServerNames(this.hostKey, this.daemonNamesKnownNow()) }
+  /** The one name this host's Walnut server's update clocks go by, from every host name of it. */
+  private get updateServer(): string { return this.updateNames[0] }
+  /** The busy clock's options for this decision: `behindMs` only for another daemon version, the only update that becomes overdue. */
+  private busyOpts(): { overdue: boolean; behindMs?: number; names: readonly string[] } {
+    return { overdue: this.forceable(), ...(this._behindForces ? { behindMs: this._behindMs } : {}), names: this.updateNames }
+  }
   /**
    * This name and every pooled name whose link was last up on the same daemon process, read now
    * with no I/O (sameDaemonHosts asks profiles and records). By the last id each link had, live or
    * not: when a daemon is replaced every link to it drops, and the one that drops second must still
    * find the name that replaced it.
    */
-  /** The one name this host's Walnut server's update clocks go by, from every host name of it (daemon-update-server.ts). */
-  private get updateServer(): string { return updateServerName(this.hostKey, this.daemonNamesKnownNow()) }
-
   private daemonNamesKnownNow(): string[] {
     const names = [this.hostKey]
     const id = this._daemonInstanceId
@@ -6541,6 +6548,8 @@ export class DaemonConnection {
     // daemon). Version skew between the ephemeral's binary and production's is
     // expected and must not trigger a restart of the shared singleton.
     if (this.isReadOnlyRemote) return false
+    // The server's names for its update clocks, read once for this decision (daemon-update-server.ts).
+    this._updateNames = updateServerNames(this.hostKey, this.daemonNamesKnownNow())
     this._sharedReplacing = false
     this._overdueMs = 0
     this._overBusyAsked = false
@@ -6578,6 +6587,7 @@ export class DaemonConnection {
       // an update left on the host when its answer came late is read and removed.
       if (!updateStillDue(key, remoteVersion, fileGap)) {
         this.clearUpgradeRecheck(); endBusyRefusals(this.updateServer)
+        this._behindMs = 0; this._behindForces = false
         endUpdateWait(this.hostKey)
         if (this._unreadUpdate !== null) void this.readBackUnreadUpdate()
       }
@@ -6606,7 +6616,10 @@ export class DaemonConnection {
       // would force a swap over a busy host's work every 3 h. A request still goes over (over_busy below).
       // The clock runs while any build is due, so a file build's wait counts toward the daemon version after it;
       // one clock for every host name of the server (daemon-update-server.ts).
-      this.noteOverdue(key, remoteVersion, daemonUpdateOverdue(this.updateServer, behindClockRunning(remoteVersion, this._helloFileBuild), !!remoteVersion && remoteVersion !== expected, Date.now(), drift))
+      // Only with the walnut file the host runs known (its hello names it) is a file build's wait counted.
+      this._behindForces = !!remoteVersion && remoteVersion !== expected
+      this.noteOverdue(key, remoteVersion, daemonUpdateOverdue(this.updateServer, behindClockRunning(remoteVersion, this._helloFileBuild), this._behindForces, Date.now(),
+        { due: !!this._helloFileBuild && drift, names: this.updateNames }))
       // Asked with over_busy (host_daemon_update): this build goes over the host's work, as an overdue one does.
       this._overBusyAsked = drift && this._gap.overBusy(key)
       if (this._overBusyAsked) log.session.info('DaemonConnection: daemon update asked over busy; it goes over the work in progress there', { host: this.hostKey, expected, remoteVersion: remoteVersion || '(missing)' })
@@ -6634,10 +6647,13 @@ export class DaemonConnection {
           // Before the claim: a wait that tries nothing holds no other name of the daemon.
           if (!isAsked && this.busyClockHolds(key, remoteVersion)) return false
           if (await this.claimOrHold(key, remoteVersion, held)) return false
+          // Asked again with the claim held: another name's try may have been refused as busy while this one claimed.
+          if (!isAsked && this.busyClockHolds(key, remoteVersion)) { held.claim?.release('busy'); return false }
           const updated = await this.updateManagedDaemon(takeover, expected, gate, remoteVersion, isAsked, file.due ? file : null)
-          // Nothing changed on the host and this name asks again. Refused BY the host ('held': busy, deferred,
-          // another runner there): the other names keep off, within their turn, rather than paying an upload for
-          // the same refusal. Failed on this name's own way there ('own-path': its SSH login or upload, its file,
+          // Nothing changed on the host and this name asks again. Refused BY the host as busy ('busy'): on the
+          // server's one busy clock, which holds every name, so the claim is freed. Otherwise ('held': deferred,
+          // another runner there, a probation): the other names keep off, within their turn, rather than paying an
+          // upload for the same refusal. Failed on this name's own way there ('own-path': its SSH login or upload, its file,
           // its cooldown): the claim is freed, so another name of the daemon goes now (daemon-update-claim.ts).
           if (updated === 'held' || updated === 'busy' || updated === 'own-path') { held.claim?.release(updated); return false }
           if (updated) { this.noteDaemonReplaced(); held.claim?.release(true); return true }
@@ -6982,13 +6998,15 @@ export class DaemonConnection {
 
   /** How long the host has run another build (noteOverdue), for the busy clock's waits. */
   private _behindMs = 0
+  /** The last decision found another daemon version there (only that update becomes overdue). */
+  private _behindForces = false
 
   /**
    * The last try was refused as busy (daemon-busy-retry.ts): no try before its wait ends, a new
    * server's first included. True: postponed until then.
    */
   private busyClockHolds(expected: string, remoteVersion: string): boolean {
-    const left = busyRetryLeftMs(this.updateServer, remoteVersion, { overdue: this.forceable(), behindMs: this._behindMs })
+    const left = busyRetryLeftMs(this.updateServer, remoteVersion, this.busyOpts())
     if (left <= 0) return false
     this.postponeUpgrade(busyRetryWhy(left), expected, remoteVersion, { delayMs: left })
     return true
@@ -7056,7 +7074,7 @@ export class DaemonConnection {
     holdLog(this._postponeNews, expected, reason, 'DaemonConnection: daemon update postponed; checking again', fields)
     // Behind past the bound for a late update: one warn line now and then names why, and when it goes over the work.
     // The gap's own wait (opts.until) is the designed rate, said by its own line, never late.
-    if (opts.until === undefined) noteUpdateLate(this.updateServer, { host: this.hostKey, behindMs: this._behindMs, forces: !!remoteVersion && !onDaemonVersion(remoteVersion, this.getExpectedDaemonVersion()), overdue: this._overdueMs > 0, reason, expected, running: remoteVersion })
+    if (opts.until === undefined) noteUpdateLate(this.updateServer, { host: this.hostKey, behindMs: this._behindMs, forces: this._behindForces, overdue: this._overdueMs > 0, reason, expected, running: remoteVersion })
     if (this.upgradeRecheckTimer) clearTimeout(this.upgradeRecheckTimer)
     this.upgradeRecheckTimer = setTimeout(() => {
       this.upgradeRecheckTimer = null
@@ -7133,7 +7151,7 @@ export class DaemonConnection {
     const waitMs = await networkSettleHoldMs({
       host: this.hostKey, expected, running,
       asked: !!asked || this._gap.asked(expected),
-      overdue: behind && daemonUpdateOverdue(this.updateServer, behindClockRunning(running, this._helloFileBuild), true).overdue,
+      overdue: behind && daemonUpdateOverdue(this.updateServer, behindClockRunning(running, this._helloFileBuild), true, Date.now(), { names: this.updateNames }).overdue,
       needs: !!this._gap.needs(running),
       modeDue: async () => (await this.serviceModeNow()).due,
     })
@@ -7580,7 +7598,7 @@ export class DaemonConnection {
         // restart not confirmed), within a few minutes.
         // On the server's one clock: every host name of it waits it out, and the claim is freed ('busy').
         this.postponeUpgrade(daemonBusyWhy(error, { host: this.hostKey, forced: this.forceable() }), key, remoteVersion,
-          { delayMs: noteBusyRefusal(this.updateServer, remoteVersion, { overdue: this.forceable(), behindMs: this._behindMs }) })
+          { delayMs: noteBusyRefusal(this.updateServer, remoteVersion, this.busyOpts()) })
         return 'busy'
       }
       // The server stopped waiting (NetUpdateUnansweredError): the record stays on the host, and

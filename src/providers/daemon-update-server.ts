@@ -33,13 +33,22 @@ import { DAEMON_UPDATE_BEHIND_MAX_MS } from './daemon-update-behind.js'
  * machine. This Mac's own key is left out: its server is updated by local-daemon.ts on its own clocks.
  */
 export function updateServerName(host: string, live: readonly string[] = []): string {
-  if (host === LOCAL_HOST_ALIAS) return host
-  let first = host
-  for (const name of [...live, ...daemonTwinsOfNow(host)]) {
-    if (name !== LOCAL_HOST_ALIAS && name < first) first = name
-  }
-  return first
+  return updateServerNames(host, live)[0]
 }
+
+/**
+ * Every name of `host`'s Walnut server, its one name (updateServerName) first, then the others in sort
+ * order. The clocks read the others' rows too (acp-upgrade-hold.ts carryHoldClock): a clock kept under
+ * another name while the names were not all known (a leader just started and the twins not read yet,
+ * one link down) goes on under the one name, so the answer may change without a clock starting over.
+ */
+export function updateServerNames(host: string, live: readonly string[] = []): string[] {
+  if (host === LOCAL_HOST_ALIAS) return [host]
+  const names = new Set([host])
+  for (const name of [...live, ...daemonTwinsOfNow(host)]) if (name !== LOCAL_HOST_ALIAS) names.add(name)
+  return [...names].sort()
+}
+
 
 /** Behind this long, a postponement is late: said at warn (noteUpdateLate). */
 export const UPDATE_LATE_MS = 60 * 60_000
@@ -66,7 +75,7 @@ export interface LateUpdate {
 /** One warn line for an update put off past UPDATE_LATE_MS, at most every UPDATE_LATE_EVERY_MS per server. True when said. */
 export function noteUpdateLate(server: string, u: LateUpdate, now: number = Date.now()): boolean {
   if (u.behindMs < UPDATE_LATE_MS) {
-    if (u.behindMs === 0) lateSaid.delete(server)
+    lateSaid.delete(server)
     return false
   }
   const last = lateSaid.get(server)

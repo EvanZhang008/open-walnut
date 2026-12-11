@@ -19,7 +19,7 @@
  * open (each run's log says why), as a plain daemon restart always did. Session commands and file
  * writes in flight finish first, and the CLI sessions keep running across the swap.
  */
-import { dropHoldClocks, upgradeHoldClock } from './acp-upgrade-hold.js'
+import { carryHoldClock, dropHoldClocks, upgradeHoldClock } from './acp-upgrade-hold.js'
 
 export const DAEMON_UPDATE_BEHIND_MAX_MS = 3 * 60 * 60_000
 
@@ -43,28 +43,36 @@ export const OVERDUE_GATE_WAIT_MS = 30_000
  * build: an update that landed (even on a build that is already old again, after a deploy) starts it
  * over, so a daemon just replaced is never overdue.
  *
- * `due` (default `behind`): any update is due, a walnut file build alone included. The clock runs
+ * `opts.due` (default `behind`): any update is due, a walnut file build alone included. The clock runs
  * while one is due, so the time a host spent behind on a file build counts toward the bound of the
  * daemon version that follows; only `behind` is ever overdue (a file build alone never forces a swap:
  * one-service-file-build.ts). 2026-12-10: clouddev was behind on file builds from 20:01Z, every plain
  * try refused as busy; the first new daemon version came at 22:50Z and its clock started there, so the
  * update went over the work at 02:21Z instead of about 23:01Z.
+ * `opts.names`: every name of the server (daemon-update-server.ts updateServerNames): a clock kept under
+ * another of them, or under the key's older shape (the daemon version alone), goes on where it was.
  * `behindMs`: how long it has been behind on this build (0 when it is not).
  */
-export function daemonUpdateOverdue(server: string, running: string, behind: boolean, now: number = Date.now(), due: boolean = behind): { overdue: boolean; behindMs: number } {
+export function daemonUpdateOverdue(server: string, running: string, behind: boolean, now: number = Date.now(), opts: { due?: boolean; names?: readonly string[] } = {}): { overdue: boolean; behindMs: number } {
   // A version that could not be read (or no daemon at all) says nothing: the clock is left as it is.
   if (!running) return { overdue: false, behindMs: 0 }
+  const due = behind || (opts.due ?? false)
   const key = `behind:${server}:${running}`
+  if (due) {
+    const version = running.split(FILE_MARK)[0]
+    carryHoldClock(key, [server, ...(opts.names ?? [])].flatMap((n) => [`behind:${n}:${running}`, `behind:${n}:${version}`]), now, DAEMON_UPDATE_BEHIND_STALE_MS)
+  }
   dropHoldClocks(`behind:${server}:`, key)
-  const { holds, heldMs } = upgradeHoldClock(key, behind || due, DAEMON_UPDATE_BEHIND_MAX_MS, now, DAEMON_UPDATE_BEHIND_STALE_MS)
+  const { holds, heldMs } = upgradeHoldClock(key, due, DAEMON_UPDATE_BEHIND_MAX_MS, now, DAEMON_UPDATE_BEHIND_STALE_MS)
   return { overdue: behind && !holds, behindMs: heldMs }
 }
 
 /** What the host runs, in the overdue clock's terms: its daemon version, and the walnut file it runs where its hello names one. */
 export function behindClockRunning(version: string | null | undefined, hostFileBuild: string | null | undefined): string {
   if (!version) return ''
-  return hostFileBuild ? `${version}+file:${hostFileBuild}` : version
+  return hostFileBuild ? `${version}${FILE_MARK}${hostFileBuild}` : version
 }
+const FILE_MARK = '+file:'
 
 /** The daemon capability that takes `force` on service.update (both twins advertise it; informational for servers). */
 export const SERVICE_UPDATE_FORCE_CAP = 'service-update-force-v1'
@@ -146,7 +154,8 @@ export const DAEMON_UPDATE_HOLDS: readonly DaemonUpdateHold[] = [
   { file: NU, method: 'attempt', near: 'peerUpdatingWhy(peer)', kind: 'bounded', bound: 'UPDATE_CLAIM_TURN_MS', boundFile: 'src/providers/daemon-update-claim.ts', why: 'another host name of this Walnut server (sameDaemonHosts) holds its update: two updaters on one Walnut server fail on each other\'s lock and each pays an upload (2026-11-23); only an update under way holds for sure (at most UPDATE_CLAIM_MAX_MS); a refused try of the other name holds this one within UPDATE_CLAIM_TURN_MS in a row and never once it is overdue, then this name takes its turn (2026-11-24: clouddev deferred to newdev for hours while every try of newdev was refused)' },
   { file: NU, method: 'attempt', near: 'peerUpdatingWhy(claim.heldBy)', kind: 'bounded', bound: 'UPDATE_CLAIM_TURN_MS', boundFile: 'src/providers/daemon-update-claim.ts', why: 'the same, asked again right before the upload: the lookups before it took time' },
   { file: NU, method: 'attempt', near: 'this.launched.unread', kind: 'bounded', bound: 'UPDATE_RUNNER_MAX_MS', boundFile: 'src/providers/daemon-update-readback.ts', why: 'the record of an earlier update says its runner may still work on the host; it reads as finished once its runner time is over' },
-  { file: NU, method: 'attempt', near: 'busyRetryWhy(', kind: 'bounded', bound: 'DAEMON_BUSY_RETRY_MAX_MS', boundFile: BR, why: 'the last try was refused as busy: no automatic try (a new server\'s first included) before the busy clock\'s wait ends; a request asks now' },
+  { file: NU, method: 'attempt', near: 'busyRetryWhy(busyLeft)', kind: 'bounded', bound: 'DAEMON_BUSY_RETRY_MAX_MS', boundFile: BR, why: 'the last try of any name of this Walnut server was refused as busy (its one busy clock): no automatic try (a new server\'s first included) before the busy clock\'s wait ends; a request asks now' },
+  { file: NU, method: 'attempt', near: 'busyRetryWhy(busyNow)', kind: 'bounded', bound: 'DAEMON_BUSY_RETRY_MAX_MS', boundFile: BR, why: 'the same, asked again once this name holds the claim: another name\'s try may have been refused as busy meanwhile' },
   { file: NU, method: 'attempt', near: 'NETWORK_SETTLE_WHY', kind: 'bounded', bound: 'SETTLE_HOLD_MAX_MS', boundFile: 'src/providers/daemon-update-settle.ts', why: 'this machine woke or changed network less than the window ago: an automatic upload then took the links a person waits on (2026-12-09); each wait ends the window after the last signal, network changes that keep coming hold one build at most SETTLE_HOLD_MAX_MS, and what the update gap lets go at once (asked, overdue, a capability needed, a due mode switch) goes past it' },
   { file: DC, method: 'networkSettleHolds', near: 'NETWORK_SETTLE_WHY', kind: 'bounded', bound: 'SETTLE_HOLD_MAX_MS', boundFile: 'src/providers/daemon-update-settle.ts', why: 'the same on the SSH path, asked once before the decision reads or sends anything; a host already on the build is never held' },
   { file: NU, method: 'attempt', near: 'postpone(held)', kind: 'hold', proof: { test: 'tests/providers/daemon-net-update.test.ts', name: 'overdue (behind past the bound), host_exec runs no longer hold it' }, why: 'writes in flight or host_exec runs on a host network machine' },

@@ -21,7 +21,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { claimDaemonUpdate, daemonUpdateHeldBy, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
 import { behindClockRunning, DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
 import { BUSY_RETRY_OVERDUE_MAX_MS, busyRetryLeftMs, noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
-import { noteUpdateLate, resetUpdateLateForTest, UPDATE_LATE_EVERY_MS, UPDATE_LATE_MS, updateServerName } from '../../src/providers/daemon-update-server.js'
+import { noteUpdateLate, resetUpdateLateForTest, UPDATE_LATE_EVERY_MS, UPDATE_LATE_MS, updateServerName, updateServerNames } from '../../src/providers/daemon-update-server.js'
 import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import { __setDaemonTwinsForTest } from '../../src/core/hosts/daemon-twins.js'
 import { log } from '../../src/logging/index.js'
@@ -92,8 +92,10 @@ describe('one Walnut server under two host names', () => {
       const fileDue = now >= o.fileFrom
       if (!versionDue && !fileDue) return
       const server = updateServerName(name, live(name))
-      const behind = daemonUpdateOverdue(server, behindClockRunning(host.version, host.file), versionDue, now, versionDue || fileDue)
-      if (busyRetryLeftMs(server, host.version, { overdue: behind.overdue, behindMs: behind.behindMs }, now) > 0) return
+      const behind = daemonUpdateOverdue(server, behindClockRunning(host.version, host.file), versionDue, now, { due: fileDue })
+      // As both paths pass it: how long it has been behind only for an update that can become overdue.
+      const busy = { overdue: behind.overdue, ...(versionDue ? { behindMs: behind.behindMs } : {}) }
+      if (busyRetryLeftMs(server, host.version, busy, now) > 0) return
       if (await daemonUpdateHeldBy(name, async () => names, now, { overdue: behind.overdue })) return
       const claim = await claimDaemonUpdate(name, async () => names, now, { overdue: behind.overdue })
       if ('heldBy' in claim) return
@@ -103,7 +105,7 @@ describe('one Walnut server under two host names', () => {
         return
       }
       refused += 1
-      noteBusyRefusal(server, host.version, { behindMs: behind.behindMs }, now)
+      noteBusyRefusal(server, host.version, busy, now)
       claim.release('busy')
     }
     for (let minute = 0; minute < o.minutes && landedAt === null; minute++) {
@@ -137,19 +139,36 @@ describe('one Walnut server under two host names', () => {
     expect(both.refused).toBeLessThanOrEqual(one.refused + 1)
   })
 
-  it('a walnut file build alone is never forced over the work, however long it waits', async () => {
+  it('a walnut file build alone is never forced over the work, however long it waits, and is not asked every minute past the bound', async () => {
     const fileFrom = Date.UTC(2026, 11, 10, 20, 1)
     const r = await replay(['clouddev', 'newdev'], { fileFrom, versionFrom: null, minutes: 6 * 60 })
     expect(r.landedAt).toBeNull()
+    // The busy clock's steps for 6 h: about 34 tries. A wait cut to a minute once the clock passed 3 h would be about 200.
+    expect(r.refused).toBeLessThanOrEqual(40)
+  })
+
+  it('a clock kept under another name of the server, or under the older key shape, goes on where it was', () => {
+    const t0 = Date.UTC(2026, 11, 10, 20, 1)
+    // A leader just started: the twins not read yet, newdev alone kept its clocks under its own name.
+    daemonUpdateOverdue('newdev', behindClockRunning('v1', 'f-old'), true, t0)
+    noteBusyRefusal('newdev', 'v1', {}, t0)
+    // Then both names known: the server's one name is clouddev.
+    const names = updateServerNames('newdev', ['clouddev'])
+    expect(names).toEqual(['clouddev', 'newdev'])
+    expect(daemonUpdateOverdue(names[0], behindClockRunning('v1', 'f-old'), true, t0 + 30 * MIN, { names }).behindMs).toBe(30 * MIN)
+    expect(busyRetryLeftMs(names[0], 'v1', { names }, t0 + 30_000)).toBeGreaterThan(0)
+    // A row written before the walnut file joined the key (the daemon version alone) carries over too.
+    daemonUpdateOverdue('box', 'v1', true, t0)
+    expect(daemonUpdateOverdue('box', behindClockRunning('v1', 'f-old'), true, t0 + 10 * MIN, { names: ['box'] }).behindMs).toBe(10 * MIN)
   })
 
   it('an update of the walnut file alone that landed starts the clock over', () => {
     const t0 = Date.UTC(2026, 11, 10, 20, 1)
     // Checked every 15 minutes, as a host behind is (a row unseen for DAEMON_UPDATE_BEHIND_STALE_MS starts over).
-    for (let t = t0; t < t0 + 2 * 60 * MIN; t += 15 * MIN) daemonUpdateOverdue('clouddev', behindClockRunning('v1', 'f-old'), false, t, true)
-    expect(daemonUpdateOverdue('clouddev', behindClockRunning('v1', 'f-old'), false, t0 + 2 * 60 * MIN, true).behindMs).toBe(2 * 60 * MIN)
+    for (let t = t0; t < t0 + 2 * 60 * MIN; t += 15 * MIN) daemonUpdateOverdue('clouddev', behindClockRunning('v1', 'f-old'), false, t, { due: true })
+    expect(daemonUpdateOverdue('clouddev', behindClockRunning('v1', 'f-old'), false, t0 + 2 * 60 * MIN, { due: true }).behindMs).toBe(2 * 60 * MIN)
     // The file update landed (f-mid), and a deploy made another file due before any check saw it current.
-    expect(daemonUpdateOverdue('clouddev', behindClockRunning('v1', 'f-mid'), true, t0 + 2 * 60 * MIN + MIN, true)).toEqual({ overdue: false, behindMs: 0 })
+    expect(daemonUpdateOverdue('clouddev', behindClockRunning('v1', 'f-mid'), true, t0 + 2 * 60 * MIN + MIN, { due: true })).toEqual({ overdue: false, behindMs: 0 })
   })
 
   it('a late update says why in one warn line per window, and when it goes over the work', () => {

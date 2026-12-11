@@ -20,7 +20,7 @@
  * (daemon-update-behind.ts) the wait is at most BUSY_RETRY_OVERDUE_MAX_MS: the forced swap should
  * not be refused, and if it is, it is asked again within minutes.
  */
-import { dropHoldClocks, readHoldClock, upgradeHoldClock } from './acp-upgrade-hold.js'
+import { carryHoldClock, dropHoldClocks, readHoldClock, upgradeHoldClock } from './acp-upgrade-hold.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS } from './daemon-update-behind.js'
 
 /** [refusals lasted less than this, wait this long before the next try]; past the last row, DAEMON_BUSY_RETRY_MAX_MS. */
@@ -41,9 +41,17 @@ export const BUSY_RETRY_STALE_MS = 45 * 60_000
 
 /**
  * `overdue`: the update is past its bound (daemon-update-behind.ts). `behindMs`: how long the host has
- * been behind, so a wait does not end past the moment the update becomes overdue.
+ * been behind, so a wait does not end past the moment the update becomes overdue: only for an update that can
+ * become overdue (another daemon version), or a walnut file build behind past the bound is asked every minute.
+ * `names`: every name of the Walnut server (daemon-update-server.ts updateServerNames): a row kept under another
+ * of them goes on where it was.
  */
-export interface BusyRetryOpts { overdue?: boolean; behindMs?: number }
+export interface BusyRetryOpts { overdue?: boolean; behindMs?: number; names?: readonly string[] }
+
+/** A row kept under another name of the server goes on under `host` (acp-upgrade-hold.ts carryHoldClock). */
+function carry(host: string, running: string, opts: BusyRetryOpts, now: number): void {
+  if (opts.names?.length) carryHoldClock(keyOf(host, running), opts.names.map((n) => keyOf(n, running)), now, BUSY_RETRY_STALE_MS)
+}
 
 const PREFIX = 'busy:'
 // The host name encoded: a name with a ':' in it never reads as another name's prefix.
@@ -65,6 +73,7 @@ export function busyRetryWaitMs(heldMs: number, opts: BusyRetryOpts = {}): numbe
  */
 export function noteBusyRefusal(host: string, running: string, opts: BusyRetryOpts = {}, now: number = Date.now()): number {
   const key = keyOf(host, running)
+  carry(host, running, opts, now)
   dropHoldClocks(hostPrefix(host), key)
   const { heldMs } = upgradeHoldClock(key, true, Number.POSITIVE_INFINITY, now, BUSY_RETRY_STALE_MS)
   return busyRetryWaitMs(heldMs, opts)
@@ -73,6 +82,7 @@ export function noteBusyRefusal(host: string, running: string, opts: BusyRetryOp
 /** How long before a try of the update of `host` (a server's updateServerName) may start (0: now); the clock is left as it is. */
 export function busyRetryLeftMs(host: string, running: string, opts: BusyRetryOpts = {}, now: number = Date.now()): number {
   const key = keyOf(host, running)
+  carry(host, running, opts, now)
   dropHoldClocks(hostPrefix(host), key)
   const row = readHoldClock(key, now, BUSY_RETRY_STALE_MS)
   if (!row) return 0

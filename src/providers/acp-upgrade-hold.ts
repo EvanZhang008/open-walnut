@@ -170,3 +170,24 @@ export function moveHoldClock(from: string, to: string): void {
   delete s[from]
   void persist()
 }
+
+/**
+ * `to` has no fresh clock: carry over the fresh one of `from` that started first, its times kept (a
+ * stale row at `to` gives way). One clock kept under another key before (a Walnut server's other host
+ * name, an older key's shape) goes on where it was instead of starting over.
+ */
+export function carryHoldClock(to: string, from: readonly string[], now: number, staleMs: number): void {
+  if (readHoldClock(to, now, staleMs)) return
+  let best: string | null = null
+  let since = Number.POSITIVE_INFINITY
+  for (const key of from) {
+    if (key === to) continue
+    const row = readHoldClock(key, now, staleMs)
+    if (row && row.since < since) { since = row.since; best = key }
+  }
+  if (!best) return
+  const s = load()
+  s[to] = s[best]
+  delete s[best]
+  void persist()
+}

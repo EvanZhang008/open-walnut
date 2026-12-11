@@ -39,7 +39,7 @@ import { busyRetryLeftMs, busyRetryWhy, noteBusyRefusal } from './daemon-busy-re
 import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { ACP_BUSY_FILE, acpTurnsHold, acpTurnsReason } from './acp-upgrade-hold.js'
 import { behindClockRunning, daemonUpdateOverdue, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
-import { noteUpdateLate, updateServerName } from './daemon-update-server.js'
+import { noteUpdateLate, updateServerNames } from './daemon-update-server.js'
 import { DAEMON_UPDATE_GAP_RECHECK_MS, daemonUpdateGapHold, daemonUpdateMinGapMs, hostUpdateGap, type UpdateAsk } from './daemon-update-gap.js'
 import { daemonBusyWhy } from './daemon-busy-words.js'
 import { OVER_BUSY_NEXT_TRY } from './daemon-over-busy.js'
@@ -221,7 +221,10 @@ export class NetDaemonUpdater {
   /** The overdue clock as the last check read it (daemon-update-behind.ts): a late postponement names it (noteUpdateLate). */
   private behindNow: { overdue: boolean; behindMs: number; forces: boolean } = { overdue: false, behindMs: 0, forces: false }
   /** The one name this Walnut server's update clocks go by, from every host name of it (daemon-update-server.ts). */
-  private get server(): string { return updateServerName(this.d.conn.host, this.d.sameDaemonNow?.() ?? []) }
+  private get server(): string { return this.names[0] }
+  /** Every name of this Walnut server, its one name first, as the last check read them (updateServerNames). */
+  private namesRead: string[] | null = null
+  private get names(): string[] { return this.namesRead ?? updateServerNames(this.d.conn.host, this.d.sameDaemonNow?.() ?? []) }
   /** The host's update gap state (daemon-update-gap.ts), its one place: since when a build has been held, whether it holds it now, the ask. */
   private get gap() { return hostUpdateGap(this.d.conn.host) }
   private stopped = false
@@ -477,9 +480,14 @@ export class NetDaemonUpdater {
     // would force a swap over a busy host's work every 3 h. A request still goes over (gap.overBusy).
     // The clock runs while any build is due, so a file build's wait counts toward the daemon version after it;
     // one clock for every host name of the server (daemon-update-server.ts).
+    this.namesRead = updateServerNames(c.host, this.d.sameDaemonNow?.() ?? [])
     const otherVersion = !!expectedNow && !!c.daemonVersion && c.daemonVersion !== expectedNow
-    const behind = daemonUpdateOverdue(this.server, behindClockRunning(c.daemonVersion, c.helloFileBuild), otherVersion, (this.d.now ?? Date.now)(), otherVersion || file.due.due)
+    // Only with the walnut file the host runs known (its hello names it) is a file build's wait counted.
+    const behind = daemonUpdateOverdue(this.server, behindClockRunning(c.daemonVersion, c.helloFileBuild), otherVersion, (this.d.now ?? Date.now)(),
+      { due: !!c.helloFileBuild && file.due.due, names: this.names })
     this.behindNow = { ...behind, forces: otherVersion }
+    // The busy clock's options: `behindMs` only for another daemon version, the only update that becomes overdue.
+    const busyOpts = (over: boolean) => ({ overdue: over, ...(otherVersion ? { behindMs: behind.behindMs } : {}), names: this.names })
     const facts = await this.facts(trigger, mode.due, behind.overdue, file)
     if (this.notServing === undefined) this.notServing = await readBuildBackoff(`net:${c.host}`)
     if (trigger === 'auto' && file.key && buildBackedOff(this.notServing, file.key, (this.d.now ?? Date.now)())) {
@@ -522,7 +530,7 @@ export class NetDaemonUpdater {
     // The last try of any name of this server was refused as busy (daemon-busy-retry.ts, the server's one clock):
     // none before its wait ends, a new server's first included; said before the peer check, so the reason is the
     // server's, never the other name's. Someone's own request (host_daemon_update) asks now.
-    const busyLeft = trigger === 'auto' ? busyRetryLeftMs(this.server, c.daemonVersion ?? '', { overdue: goesOver, behindMs: behind.behindMs }, (this.d.now ?? Date.now)()) : 0
+    const busyLeft = trigger === 'auto' ? busyRetryLeftMs(this.server, c.daemonVersion ?? '', busyOpts(goesOver), (this.d.now ?? Date.now)()) : 0
     if (busyLeft > 0) return this.postpone(busyRetryWhy(busyLeft), busyLeft)
     // Another host name of this daemon is updating it (daemon-update-claim.ts): nothing goes up from here. Asked
     // over the work, a refused try of that name no longer holds this one (ClaimAsk.overBusy).
@@ -606,6 +614,9 @@ export class NetDaemonUpdater {
     // Every end is classified in tests/providers/daemon-update-held-ratchet.test.ts.
     let claimKept: ClaimEnd = false
     try {
+      // Asked again with the claim held: another name's try may have been refused as busy while this one claimed.
+      const busyNow = trigger === 'auto' ? busyRetryLeftMs(this.server, c.daemonVersion ?? '', busyOpts(goesOver), (this.d.now ?? Date.now)()) : 0
+      if (busyNow > 0) { claimKept = 'busy'; return this.postpone(busyRetryWhy(busyNow), busyNow) }
       log.session.info('DaemonConnection: updating a host network machine\'s daemon over its link', {
         host: c.host, from, expected, scope: scope.scope, target: decision.target, source: 'file' in src ? 'daemon binary' : `walnut file ${src.id}`, trigger,
         ...(asked ? { mode: asked } : {}), ...(file.due.due ? { fileBuild: { running: file.due.host, to: file.due.leader } } : {}),
@@ -667,7 +678,7 @@ export class NetDaemonUpdater {
         claimKept = 'busy'
         this.lastAttempt = null
         this.launched.outcome(key, null)
-        const wait = noteBusyRefusal(this.server, from ?? '', { overdue: goesOver, behindMs: behind.behindMs }, (this.d.now ?? Date.now)())
+        const wait = noteBusyRefusal(this.server, from ?? '', busyOpts(goesOver), (this.d.now ?? Date.now)())
         return this.postpone(daemonBusyWhy(err, { host: c.host, forced: goesOver }),
           goesOver ? wait : Math.max(this.d.cooldownMs, wait))
       }

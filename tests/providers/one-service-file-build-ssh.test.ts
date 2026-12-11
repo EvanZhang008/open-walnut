@@ -132,7 +132,7 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
       const now = Date.now()
       // Checked all along for longer than the bound, as every round of a host on another walnut file is.
       // On the clock the decision reads (daemon-update-behind.ts behindClockRunning): it runs while the file build is due.
-      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('fb-overdue', behindClockRunning(EXPECTED, OTHER), false, t, true)
+      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('fb-overdue', behindClockRunning(EXPECTED, OTHER), false, t, { due: true })
       const { c, managed } = serviceHost('fb-overdue', OTHER, '00:30')
       vi.spyOn(priv(c), 'postponeUpgrade').mockImplementation(() => {})
       await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)

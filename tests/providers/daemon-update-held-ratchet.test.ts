@@ -81,6 +81,8 @@ const SITES: Site[] = [
       'deferredAt >= 0': 'held',
       // Host: the daemon refused, busy (the server's busy clock holds every name).
       'daemonBusyRefusal(err)': 'busy',
+      // Host: another name's try was refused as busy while this one claimed (the same clock).
+      'busyNow > 0': 'busy',
       // Own path: this link cut the upload.
       'stageCutByLink(err': 'own-path',
       // Own path: the walnut file did not reach the host over this link.

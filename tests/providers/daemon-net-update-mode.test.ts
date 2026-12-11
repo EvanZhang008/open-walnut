@@ -27,6 +27,8 @@ import { _resetFileBuildSentForTest, _setLeaderFileBuildForTest, fileBuildDue, f
 import { MAX_AUTO_FAILURES } from '../../src/providers/daemon-update-gap.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
 import { setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { behindClockRunning } from '../../src/providers/daemon-update-behind.js'
+import { noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
 
 const OLD = 'walnut-daemon-0ld000000000'
 const NEW = 'walnut-daemon-new000000000'
@@ -408,6 +410,31 @@ describe('NetDaemonUpdater with a one-service host\'s walnut file due', () => {
       expect(update).not.toHaveBeenCalled()
       u.stop()
     } finally {
+      setAcpUpgradeHoldFileForTest(null)
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  // 2026-12-10 review: the overdue clock runs while a walnut file build is due, and the busy clock's wait used to be cut
+  // so it never ends past the moment the update turns overdue: past 3 h behind on a file build (never overdue), every
+  // busy wait was a minute. The busy wait reads how long it has been behind only for another daemon version.
+  it('behind on a walnut file build past the 3 h bound, a busy host is still asked on the busy clock\'s own steps', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'net-fb-busy-'))
+    setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
+    try {
+      const now = Date.now()
+      for (let t = now - 4 * 60 * 60_000; t < now; t += 15 * 60_000) daemonUpdateOverdue('olddev', behindClockRunning(NEW, FB_OTHER), false, t, { due: true })
+      // Refused as busy for 70 minutes, the last a minute ago: the next wait is the longest step (15 min).
+      for (let t = now - 70 * 60_000; t < now; t += 5 * 60_000) noteBusyRefusal('olddev', NEW, {}, t)
+      noteBusyRefusal('olddev', NEW, {}, now - 60_000)
+      const { u, update } = updater({ mode: mode({ due: false, serve: ON }), fileBuild: fileBuild(() => FB_OTHER) }, link({ fileBuildGap: gap, helloFileBuild: FB_OTHER }))
+      u.schedule(0)
+      await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
+      expect(u.state.message).toContain('refused the last try as busy')
+      expect(update).not.toHaveBeenCalled()
+      u.stop()
+    } finally {
+      resetBusyRetryForTest()
       setAcpUpgradeHoldFileForTest(null)
       fs.rmSync(dir, { recursive: true, force: true })
     }
