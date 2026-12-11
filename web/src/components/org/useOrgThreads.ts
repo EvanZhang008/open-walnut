@@ -15,7 +15,7 @@ import { sharedAnswers } from '@open-walnut/thread-view';
 import { log } from '@/utils/log';
 import { afterPaint } from '@/utils/after-paint';
 import { sameJson } from '@/utils/same-json';
-import { serverNow } from '@/hooks/useHostStatus';
+import { pageNow, isAfter } from './page-clock';
 import { LEFT_HOLD_MS, drawLeft, leftHolds, leftMark, overtaken, patchLeaves, type LeaveHow, type LeftMark } from './thread-left';
 import { heardOn, keptOpen, nextSnoozeEnd, optimistic, withQueued, type HeardBox } from './thread-drawn-now';
 import { leftByHimAt } from './leave-motion-parts';
@@ -67,8 +67,8 @@ interface NodeThreads {
   failures: Map<string, LeftFailure>;
   /** The timers that end each mark at LEFT_HOLD_MS. */
   leftTimers: Map<string, ReturnType<typeof setTimeout>>;
-  /** When the read drawn now started, and the one on its way, on the server's clock (ISO, '' none): live words wait for one begun after them (card-live-hold.ts). */
-  readAt: string; flightAt: string;
+  /** When the read drawn now left the page, and the one on its way, on the page clock (page-clock.ts; null none): live words wait for one sent after they came (card-live-hold.ts). */
+  readSeen: number | null; flightSeen: number | null;
 }
 /** How long after a write's answer the server's derived status for an EARLIER write may still land. */
 const SETTLE_MS = 3_000;
@@ -81,7 +81,7 @@ const subscribeLeft = (fn: () => void) => { leftListeners.add(fn); return () => 
 const notifyLeft = () => { for (const fn of [...leftListeners]) fn(); };
 function nodeOf(taskId: string): NodeThreads {
   let n = nodes.get(taskId);
-  if (!n) { n = { read: null, pending: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readAt: '', flightAt: '' }; nodes.set(taskId, n); }
+  if (!n) { n = { read: null, pending: new Map(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
   return n;
 }
 /**
@@ -221,7 +221,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
   // Out until its answer is drawn (threads-work.ts: a close's fade waits for it).
   const landed = threadsWorkBegin();
   const catchUp = [...whys].some((w) => CATCH_UP_READS.has(w));
-  const startedAt = new Date(serverNow()).toISOString();
+  const startedAt = pageNow();
   const p: Promise<boolean | 'stale'> = fetchOrgThreads(taskId).then((next) => {
     // A later read of this node wins: an answer that comes back late is dropped.
     if (mine !== node.seq) return 'stale';
@@ -236,7 +236,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     // when the list object is new (the snooze effect below), whatever the server's answer.
     if (!dropped && !node.failed && !whys.has('snooze-ended') && sameJson(node.read, read)) return true;
     node.read = read;
-    node.failed = false; node.readAt = startedAt;
+    node.failed = false; node.readSeen = startedAt;
     if (catchUp) node.catchUp++;
     redraw(taskId);
     return true;
@@ -255,7 +255,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     if (next && nodes.get(taskId) === node) void startRead(taskId, node, next.whys).then(next.resolve);
     else next?.resolve('stale');
   });
-  node.inFlight = p; node.flightAt = startedAt;
+  node.inFlight = p; node.flightSeen = startedAt;
   for (const why of whys) {
     if (!SHARED_READS.has(why)) continue;
     const joinable = { why, p };
@@ -278,12 +278,12 @@ function ownerReadSoon(taskId: string): void {
   }, wait);
 }
 
-/** When the read of a node drawn now started ('' none), and whether the last read failed, as one key (card-live-hold.ts); null: no such node. */
-export const threadsReadKey = (taskId: string | undefined): string | null => { const n = taskId ? nodes.get(taskId) : undefined; return n ? `${n.failed ? 1 : 0}${n.readAt}` : null; };
-/** One read of node `taskId` that starts after `since` (server clock ISO), unless one is drawn, on its way or asked already: an ask joins the read after the one on its way. */
-export function readThreadsAfter(taskId: string, since: string): void {
+/** When the read of a node drawn now left the page (page clock, '' none), and whether the last read failed, as one key (card-live-hold.ts); null: no such node. */
+export const threadsReadKey = (taskId: string | undefined): string | null => { const n = taskId ? nodes.get(taskId) : undefined; return n ? `${n.failed ? 1 : 0}${n.readSeen ?? ''}` : null; };
+/** One read of node `taskId` sent after `since` (page clock), unless one is drawn, on its way or asked already: an ask joins the read after the one on its way. */
+export function readThreadsAfter(taskId: string, since: number): void {
   const n = nodes.get(taskId);
-  if (n && !n.trailing && n.readAt < since && !(n.inFlight && n.flightAt >= since)) void readNode(taskId, 'live-words');
+  if (n && !n.trailing && !isAfter(n.readSeen, since) && !(n.inFlight && isAfter(n.flightSeen, since))) void readNode(taskId, 'live-words');
 }
 export { subscribe as subscribeOrgThreads };
 

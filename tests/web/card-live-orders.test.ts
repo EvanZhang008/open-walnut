@@ -25,10 +25,11 @@ const at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 const SID = 'sess-orders-1'
 type T = ViewThread<ViewMessage> & { state: string; latest?: string; latest_at?: string; queued?: Record<string, string[]> }
 const GATES = { replyCard: true, asked: false, held: false, known: false }
-const LIVE = { writing: true, at: at(4) }
-/** When a read began: before the live words (the thread's own first read, or one on its way when they came), or after them. */
-const READ_BEFORE = at(5)
-const READ_AFTER = at(3.5)
+/** The words came to the page at page-clock 4_000 (page-clock.ts); `at` is the same moment on the server clock estimate. */
+const LIVE = { writing: true, at: at(4), seen: 4_000 }
+/** When a read left the page (page clock): before the live words came (the thread's own first read, or one on its way when they came), or after them. */
+const READ_BEFORE = 3_000
+const READ_AFTER = 4_500
 
 type Feed = 'L' | 'R' | 'Q'
 /** Every order of the feeds. */
@@ -94,7 +95,7 @@ describe('every arrival order of the live words, his message\'s row and the queu
       const held = (feeds: ReadonlySet<Feed>, late: boolean) => {
         let t = feeds.has('R') ? withR : race.base
         if (feeds.has('Q')) t = race.Q(t)
-        return picture(t, feeds.has('L') ? LIVE : null, { at: feeds.has('R') && late ? READ_AFTER : READ_BEFORE, failed: false })
+        return picture(t, feeds.has('L') ? LIVE : null, { seen: feeds.has('R') && late ? READ_AFTER : READ_BEFORE, failed: false })
       }
       const all = new Set<Feed>(['L', 'R', 'Q'])
       const final = held(all, false)

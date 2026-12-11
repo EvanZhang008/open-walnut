@@ -42,6 +42,7 @@ import { neverReadBlocks } from '@/stream/render-filter';
 import { replyHoldScript } from '@/api/reply-language';
 import { useExperimentalFlags } from '@/hooks/useExperimental';
 import { serverNow } from '@/hooks/useHostStatus';
+import { pageNow } from './page-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { cardsReadOf, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
@@ -79,15 +80,17 @@ export class LiveStore {
   heldKey = (): string => this.held;
   /**
    * Put the turn's cards: each unchanged card keeps its object, so its readers do not redraw. A card
-   * keeps the time its words were first put (`at`, read by the card as the answer's time: card-live-thread.ts).
+   * keeps the time its words were first put (`at`, read by the card as the answer's time: card-live-thread.ts),
+   * and that moment on the page's own clock (`seen`, ordered against a threads read's start: card-live-hold.ts).
+   * Called from the stream's timer, never at render.
    */
-  put(next: LiveCards, now = serverNow()): void {
+  put(next: LiveCards, now = serverNow(), seen = pageNow()): void {
     const merged = new Map<string, LiveCard>();
     let changed = next.size !== this.cards.size;
     for (const [k, v] of next) {
       const was = this.cards.get(k);
       const keep = was && was.words === v.words && was.writing === v.writing;
-      merged.set(k, keep ? was : { ...v, at: was?.at ?? new Date(now).toISOString() });
+      merged.set(k, keep ? was : { ...v, at: was?.at ?? new Date(now).toISOString(), seen: was?.seen ?? seen });
       if (!keep) changed = true;
     }
     if (!changed) return;
@@ -115,8 +118,8 @@ export function useLiveWords(t: Pick<OrgThread, 'id' | 'was'>): LiveCard | undef
 /** The session whose stream the live words come from (their paths open on its machine). */
 export const useCardStreamSession = (): string | undefined => useContext(CardStreamContext).sid;
 
-/** A thread's live state as the card reads it: still being written, and since when (LiveStore.put). */
-export interface LiveFor { writing: boolean; at: string }
+/** A thread's live state as the card reads it: still being written, and since when (LiveStore.put): `at` on the server clock estimate, `seen` on the page clock. */
+export interface LiveFor { writing: boolean; at: string; seen: number }
 
 /**
  * Whether thread `t` shows live words now, and whether they are still being written: the card's
@@ -126,11 +129,11 @@ export interface LiveFor { writing: boolean; at: string }
  */
 export function useLiveFor(t: OrgThread): LiveFor | null {
   const { store, sid } = useContext(CardStreamContext);
-  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? `${store!.turn} ${c.writing ? 1 : 0} ${c.at ?? ''}` : ''; });
+  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? `${store!.turn} ${c.writing ? 1 : 0} ${c.seen ?? ''} ${c.at ?? ''}` : ''; });
   const live = useMemo((): LiveFor | null => {
     if (!slice) return null;
-    const [, writing, at] = slice.split(' ');
-    return { writing: writing === '1', at: at ?? '' };
+    const [, writing, seen, at] = slice.split(' ');
+    return { writing: writing === '1', at: at ?? '', seen: seen ? Number(seen) : Number.NaN };
   }, [slice]);
   if (!live || !store) return null;
   const read = cardsReadOf(t, sid);
