@@ -98,7 +98,7 @@
 .tp-rail-item.active { background: var(--bg-hover); font-weight: 600; }
 
 .tp-ri-icon { width: 16px; flex: none; text-align: center; color: var(--fg-muted); font-size: var(--font-size-sm); }
-.tp-rail-item.active .tp-ri-icon { color: var(--accent); }
+.tp-rail-item.active .tp-ri-icon { color: var(--accent-text); }
 /* A project's name wraps whole (`wn-title`, TasksPageRail.tsx). */
 .tp-ri-name { flex: 1; }
 .tp-ri-fav { color: #ffcc00; font-size: var(--font-size-xs); flex: none; }

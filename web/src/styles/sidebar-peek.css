@@ -28,7 +28,7 @@
   -webkit-user-select: none;
 }
 .rail-item-pill.is-active {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 .rail-item-pill-body {

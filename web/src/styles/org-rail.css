@@ -130,7 +130,7 @@ html .org-rail.open-walnut-fullscreen .org-brief-body { max-height: none; overfl
 }
 .org-task-item:hover .org-watch-toggle, .org-ask:hover .org-watch-toggle, .org-watch-toggle:focus-visible, .org-watch-toggle.is-on { opacity: 1; }
 .org-watch-toggle:hover { background: var(--bg-secondary); color: var(--fg); }
-.org-watch-toggle.is-on { color: var(--accent); }
+.org-watch-toggle.is-on { color: var(--accent-text); }
 .org-ask-tools .org-watch-toggle { width: 20px; height: 18px; padding: 0; }
 /* Touch screens have no hover: the eye is always there. */
 @media (hover: none) { .org-watch-toggle { opacity: 1; } }

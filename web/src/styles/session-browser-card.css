@@ -211,7 +211,7 @@
 .session-browser-replay-row:hover { background: var(--bg-hover); }
 .session-browser-replay-row.is-on { background: var(--accent-subtle); }
 .session-browser-replay-row.is-on .session-browser-replay-row-label,
-.session-browser-replay-row.is-on .session-browser-replay-icon { color: var(--accent); }
+.session-browser-replay-row.is-on .session-browser-replay-icon { color: var(--accent-text); }
 .session-browser-replay-row.is-failed .session-browser-replay-icon { color: var(--warning); }
 .session-browser-replay-row.is-failed .session-browser-replay-row-detail { color: var(--error); }
 .session-browser-replay-n { font-size: var(--font-size-xs); color: var(--fg-muted); text-align: right; font-variant-numeric: tabular-nums; }

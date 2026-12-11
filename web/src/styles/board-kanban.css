@@ -246,7 +246,7 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer;
 }
 .kanban-card-project:hover { background: var(--bg-hover); color: var(--fg); }
-.kanban-card-project.is-active { border-color: var(--accent); color: var(--accent); }
+.kanban-card-project.is-active { border-color: var(--accent); color: var(--accent-text); }
 .kanban-card-project:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* The status line: its dot, its tone; red may take 2 lines (word boundaries), the rest 1. */

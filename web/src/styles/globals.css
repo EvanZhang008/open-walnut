@@ -6246,7 +6246,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
 }
 .chat-plus-btn:hover:not(:disabled),
 .chat-plus-btn.active:not(:disabled) {
-  color: var(--accent);
+  color: var(--accent-text);
   background: var(--accent-subtle);
 }
 .chat-plus-btn:disabled {
@@ -7225,7 +7225,7 @@ html .mic-retry-header.wn-menu-heading {
 }
 .stt-model-tab:hover { color: var(--fg); }
 .stt-model-tab-active {
-  color: var(--accent);
+  color: var(--accent-text);
   border-bottom-color: var(--accent);
   font-weight: 500;
 }
@@ -8721,7 +8721,7 @@ body.walnut-dragging {
 }
 
 .filter-toolbar-toggle.has-active {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .filter-toolbar-actions {
@@ -11394,7 +11394,7 @@ body.walnut-dragging {
 }
 
 .todo-panel-toggle-completed.active {
-  color: var(--accent);
+  color: var(--accent-text);
   border-color: var(--accent);
   background: var(--accent-subtle);
 }
@@ -12176,7 +12176,7 @@ body.walnut-dragging {
 
 .sort-toggle-btn.active {
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Compact spacing for stacked filter bars */
@@ -16550,7 +16550,7 @@ td.usage-share-col {
 
 .session-file-explorer-node.selected {
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .sfe-arrow {
@@ -17669,7 +17669,7 @@ a.tag-chip:hover .tag-chip-value,
 .qp-option-selected {
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 12%, var(--bg));
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 500;
 }
 
@@ -18901,7 +18901,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 
 .notes-tree-item.selected {
   background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Drag-to-move (#5): dim the dragged node; highlight the folder/root drop target. */
@@ -19903,7 +19903,7 @@ a.file-link:hover {
 }
 /* The file the lookup came FROM — colored so "where am I" reads instantly. */
 .ref-panel-file-current {
-  color: var(--accent);
+  color: var(--accent-text);
   background: color-mix(in srgb, var(--accent) 8%, transparent);
   border-radius: var(--radius-xs);
 }
@@ -21993,7 +21993,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .session-diff-tree-dir:hover,
 .session-diff-tree-file:hover { background: var(--bg-tertiary); }
 .session-diff-tree-file.is-selected { background: color-mix(in srgb, var(--accent) 18%, transparent); }
-.session-diff-tree-file.is-selected .session-diff-tree-name { color: var(--accent); font-weight: 600; }
+.session-diff-tree-file.is-selected .session-diff-tree-name { color: var(--accent-text); font-weight: 600; }
 
 /* Names in the changed-files tree wrap, never cut (.wn-title on the element, text-fit.css); each
    keeps its words' width, so the marks after it (old name, AI mark, context tag) follow it. */
@@ -22205,7 +22205,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .session-diff-rendered-row.is-active { background: var(--accent-subtle); }
 .session-diff-rendered-row.is-active > .session-diff-rendered-lineno {
   opacity: 1;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 /* While dragging the number column, suppress native text selection in the body
    so the drag reads as a range pick, not a text highlight. */
@@ -24022,7 +24022,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 }
 
 .cal-rail-toggle.active {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* --- permission banner ----------------------------------------------------- */
@@ -25064,7 +25064,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 /* The current calendar is shown by colour, never a checkmark. */
 .cal-cal-option[aria-selected='true'] {
   background: color-mix(in srgb, var(--accent) 12%, var(--bg-elevated));
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -26097,7 +26097,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
 .nfc-answer-opt.nfc-picked {
   border-color: var(--accent);
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 

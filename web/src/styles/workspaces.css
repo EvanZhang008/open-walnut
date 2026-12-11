@@ -33,7 +33,7 @@
   padding: 1px 3px 1px 8px;
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   border-radius: 999px;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-size-xs);
   line-height: 1.5;
   white-space: nowrap;

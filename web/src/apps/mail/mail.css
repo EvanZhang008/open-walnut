@@ -314,7 +314,7 @@
 
 .mail-mailbox.active {
   background: var(--accent-subtle);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -1004,7 +1004,7 @@
    looking clicked, the louder of which carried no `aria-current`. A rail and the accent, no fill. */
 .mail-mailbox.child.current {
   font-weight: 600;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* Six pixels of `--warning` before the badge: this row's list still reads, but one of the accounts in
