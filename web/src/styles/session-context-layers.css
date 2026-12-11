@@ -1,11 +1,10 @@
-/* "What it reads" (components/context/SessionContextLayers.tsx): the dialog is Memory & instructions' (agent-memory.css). */
-.scl-group { margin-top: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
-.scl-group-head {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
-  padding: 8px 14px; border-bottom: 1px solid var(--border);
-}
-.scl-group .context-section-content { display: flex; flex-direction: column; gap: 6px; }
-.scl-text { max-height: 320px; }
-.scl-parts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: var(--font-size-sm); color: var(--fg); }
-.scl-parts > li { display: flex; justify-content: space-between; gap: 8px; }
-.scl-not-walnut { margin-top: 12px; }
+/* "What it reads" (components/context/SessionContextLayers.tsx): Memory & instructions' dialog and its
+   folds (agent-memory.css). The dialog keeps one height whatever opens in it: a long part scrolls in its
+   own box, the head with its X and the pinned foot stay. A group is its heading and its rows, no frame. */
+.app-modal.am-modal.scl-modal { height: min(720px, calc(100vh - 64px)); display: flex; flex-direction: column; }
+.app-modal.am-modal.scl-modal > * { flex-shrink: 0; }
+.app-modal.am-modal.scl-modal > .scl-foot { margin-top: auto; display: block; }
+.scl-group { margin-top: 16px; display: flex; flex-direction: column; gap: 4px; }
+.scl-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.scl-list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
+.scl-list > .am-fold { margin-top: 0; }

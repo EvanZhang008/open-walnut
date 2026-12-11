@@ -54,26 +54,22 @@ export async function fetchAgentContext(
 
 /** One layer of a task session's stored start prompt (src/core/sessions/prompt-layers.ts names them). */
 export interface SessionPromptLayer {
+  /** The layer's id; a run that matches no part of today's is `unmatched-<n>`, one row each. */
   id: string;
   name: string;
   /** Who writes it and where it is changed. */
   source: string;
   chars: number;
   text: string;
-  blocks: string[];
-  /** The session holds an older wording of part of it. */
-  changed?: true;
 }
 
-/** A part sent beside the prompt (a hint, a hook, the tool instructions), as it reads now. */
-export interface SessionSentPart {
+/** A part beside the prompt (the tool instructions, a hint, a compaction hook's text), as Walnut would send it now. */
+export interface SessionContextPart {
   id: string;
   name: string;
   source: string;
-  when: string;
   chars: number;
   text: string;
-  toldAt?: string;
 }
 
 /** GET /api/context/layers (src/core/sessions/session-context-layers.ts). */
@@ -81,13 +77,14 @@ export interface SessionContextLayers {
   sessionId: string;
   taskId?: string;
   engine: string;
-  stored: boolean;
-  promptChars: number;
-  layers: SessionPromptLayer[];
-  unsplit?: true;
-  sent: SessionSentPart[];
-  compaction: { lastAt?: string; parts: Array<{ id: string; name: string; chars: number }> };
-  firstRequest?: { tokens: number; walnutTokens: number };
+  /** At its start: a record. */
+  start: { stored: boolean; promptChars: number; split: 'recorded' | 'matched' | 'whole'; layers: SessionPromptLayer[] };
+  /** With its messages: a preview of now, and when each hint was last told. */
+  messages: { parts: SessionContextPart[]; told: Array<{ kind: string; name: string; at: string }> };
+  /** After a compaction: a preview of now. */
+  compaction: { lastAt?: string; parts: SessionContextPart[] };
+  /** Its first request's input tokens, measured. */
+  firstRequest?: { tokens: number };
   firstRequestWhy?: string;
 }
 

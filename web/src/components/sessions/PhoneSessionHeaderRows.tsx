@@ -13,8 +13,10 @@ import { useBackgroundRunning } from '@/hooks/useBackgroundRunning';
 import { useSessionServers } from '@/hooks/useSessionServers';
 import { serversSummary, serversUnavailableNote } from './session-server-label';
 import { openBackgroundPanel } from '@/stores/background-panel-store';
+import { openSessionContextLayers } from '@/components/context/SessionContextLayers';
+import { useExperimental } from '@/hooks/useExperimental';
 import type { ReactNode } from 'react';
-import { ICON_CLOSE, ICON_FILE, ICON_FOLDER_OUTLINE, ICON_TERMINAL } from '../common/Icons';
+import { ICON_CLOSE, ICON_FILE, ICON_FOLDER_OUTLINE, ICON_INFO, ICON_TERMINAL } from '../common/Icons';
 import { BACKGROUND_TASKS_ICON, BOARD_ICON, PLAN_ICON, SessionMenuRow, THREADS_ICON, WEB_ICON } from './SessionMenuRow';
 
 export interface PhoneSessionHeaderRowsProps {
@@ -46,6 +48,8 @@ export function PhoneSessionHeaderRows(p: PhoneSessionHeaderRowsProps) {
   const servers = useSessionServers(p.sessionId, { enabled: true, fast: true });
   // The list cannot be read (the host is away, its daemon too old): the row says so instead.
   const summary = serversSummary(servers.servers) ?? serversUnavailableNote(servers.state);
+  // What Walnut gives the session, part by part (experiment session_context_layers), as on the desktop menu.
+  const layersOn = useExperimental('session_context_layers');
   return (
     <div className="phone-session-rows" data-testid="phone-session-rows">
       <Row icon={ICON_FILE} label="Changed" active={p.activeView === 'changed'} onClick={view('changed')} testId="phone-row-changed" />
@@ -75,6 +79,7 @@ export function PhoneSessionHeaderRows(p: PhoneSessionHeaderRowsProps) {
           onClick={() => { p.close(); openBackgroundPanel(p.sessionId); }} testId="phone-row-background" />
       )}
       {p.plan && <Row icon={PLAN_ICON} label="Plan" onClick={() => { p.close(); p.onPlan(); }} testId="phone-row-plan" />}
+      {layersOn && <Row icon={ICON_INFO} label="What it reads" onClick={() => { p.close(); openSessionContextLayers(p.sessionId); }} testId="phone-row-context-layers" />}
       {p.onCloseSession && <Row icon={ICON_CLOSE} label="Close session" onClick={() => { p.close(); p.onCloseSession?.(); }} testId="phone-row-close" />}
       <div className="task-kebab-divider" />
     </div>

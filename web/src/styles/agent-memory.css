@@ -54,6 +54,17 @@
   font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 1.5;
   color: var(--fg); background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px;
 }
+/* A text to read in a box of its own (MemoryFold.tsx ReadingArea): at most 12 whole lines tall with no
+   bottom inset, so its edge never slices a line in half and its last line reads whole at the end; the
+   side with more to scroll fades, as under the panel's pinned head and footer. */
+.am-read { position: relative; }
+.am-read > .am-read-text { max-height: calc(12 * 1.5em + 8px); padding-bottom: 0; overscroll-behavior: contain; }
+.am-read::before, .am-read::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 24px; pointer-events: none; z-index: 1; display: none;
+}
+.am-read::before { top: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: linear-gradient(to bottom, var(--bg-secondary), transparent); }
+.am-read::after { bottom: 0; border-radius: 0 0 var(--radius-sm) var(--radius-sm); background: linear-gradient(to top, var(--bg-secondary), transparent); }
+.am-read[data-more-above]::before, .am-read[data-more-below]::after { display: block; }
 .am-doc { display: flex; flex-direction: column; gap: 4px; }
 .am-doc-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); }
 /* Edit in Memory and Restore Walnut's default are the family's small link key (buttons.css);
