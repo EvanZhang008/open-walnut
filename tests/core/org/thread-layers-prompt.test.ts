@@ -25,8 +25,12 @@ import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { findingLine, judgeInput, type AuditFinding, type RepeatCandidate } from '../../../src/core/org/thread-audit-rules.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { keeperPrompts } from './thread-rule-places.js'
+import { createdAnswer } from '../../../src/core/org/threads-held.js'
+import { threadHintText } from '../../../src/core/org/thread-capture.js'
+import { answeredBeforeHimReason } from '../../../src/core/org/thread-summary-stop.js'
+import { ownQuestionRefusal, setEachQuestion } from '../../../src/core/org/thread-question.js'
 
-afterEach(() => { threadsLayersFlag.forget(); followUpJoinsFlag.forget(); setReplyTag(false); setThreadsKept(false); setOneMatter(false) })
+afterEach(() => { threadsLayersFlag.forget(); followUpJoinsFlag.forget(); setReplyTag(false); setThreadsKept(false); setOneMatter(false); setEachQuestion(false) })
 
 /** His joining sentence (2026-11-30), as it was sent before threads_layers: never moved by it. */
 const JOINING = 'In the reply that answers a message, judge if he is still on the work of an open thread: an ask that serves it (how a part '
@@ -122,6 +126,44 @@ describe('his follow-ups join (threads_followup_joins): the under= clause names 
     expect(off).not.toContain('apart="<why>"/>. Another')
     followUpJoinsFlag.set(true)
     expect(hold()).toBe(off.replace('under="th-..."/>', 'under="th-..." apart="<why>"/>'))
+  })
+})
+
+describe('his follow-ups join (threads_followup_joins): the per-turn hints name separate_reason with a branch_of', () => {
+  const at = '2026-12-02T09:00:00.000Z'
+  const card = (id: string, title: string, more: Partial<OrgThread> = {}) => ({ id, title, state: 'answered', createdAt: at, updatedAt: at, messages: [], ...more }) as unknown as OrgThread
+  const bean = card('th-bbbbbbbbbbb1', 'Bean poles')
+  const his = card('th-bbbbbbbbbbb2', 'Pole height', { state: 'working', messages: [{ id: 'tm-bbbbbbbbbbb3', text: 'How tall should the bean poles be?', via: 'chat', at }] } as Partial<OrgThread>)
+  /** Each of the four hints as a session reads it now (review r3, M2: they still taught a bare branch_of). */
+  const hints = () => ({
+    created: createdAnswer(his.id, [{ id: bean.id, title: bean.title, state: 'answered', updatedAt: at }], false)!.same_matter,
+    capture: threadHintText({ threadId: his.id, title: his.title, created: true, followUp: false, duplicate: false, open: [{ id: bean.id, title: bean.title, state: 'answered' }], closed: [] }),
+    stop: answeredBeforeHimReason([bean], { at, thread: card('th-bbbbbbbbbbb4', 'Bean mulch', { messages: [{ id: 'tm-bbbbbbbbbbb5', text: 'Mulch the beans too.', via: 'chat', at }] } as Partial<OrgThread>) }),
+    question: ownQuestionRefusal(his, bean, 'task:garden-beans') ?? '',
+  })
+  /** Main's words of each (trunk, before threads_followup_joins), byte for byte. */
+  const MAIN = {
+    created: `If it is a separate question of one: thread_update {"id":"${his.id}","branch_of":"<that id>"}.`,
+    capture: 'a separate question of one: branch_of',
+    stop: 'A separate question of an open thread: branch_of on his message\'s thread. ',
+    question: ` A separate question of ${bean.id} may hang under it now: branch_of "${bean.id}".`,
+  }
+  const ON = {
+    created: `If it is a separate piece of work of one: thread_update {"id":"${his.id}","branch_of":"<that id>","separate_reason":"<why>"}.`,
+    capture: 'a separate piece of work of one: branch_of with separate_reason',
+    stop: 'A separate piece of work of an open thread: branch_of with separate_reason on his message\'s thread. ',
+    question: ` A separate piece of work of ${bean.id} may hang under it now: branch_of "${bean.id}" with separate_reason.`,
+  }
+  it('off: each says main\'s words; on: each names separate_reason, every other word as off', () => {
+    threadsLayersFlag.set(true); setEachQuestion(true)
+    const off = hints()
+    for (const k of Object.keys(MAIN) as Array<keyof typeof MAIN>) expect(off[k], k).toContain(MAIN[k])
+    followUpJoinsFlag.set(true)
+    const on = hints()
+    for (const k of Object.keys(ON) as Array<keyof typeof ON>) {
+      expect(on[k], k).toContain('separate_reason')
+      expect(on[k], k).toBe(off[k].replace(MAIN[k], ON[k]))
+    }
   })
 })
 

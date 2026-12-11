@@ -29,7 +29,7 @@ import { letterThreadId } from './letter-thread-model.js';
 import { cardAnswerThread } from './card-answer-thread.js';
 import { threadsSwitchedText, threadsSwitchIn, type ThreadsWordSwitch } from './threads-word-switch.js';
 import { lookupsSettled, relatedForNewThread, relatedThreadsText, threadsRelatedOn, type RelatedThread } from './thread-related.js';
-import { threadsLayersNow } from './thread-layers-switch.js';
+import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-out.js';
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
@@ -429,7 +429,7 @@ export function threadHintText(s: ThreadHintState): string {
     if (s.card) text += s.open.length ? ` Open: ${open}.` : '';
     else if (s.question && !oneMatterNow()) text += (s.open.length ? ` Open: ${open}.` : '') + ` His own question: its own thread${kept ? '' : ', a short title that says what it asks (thread_update)'}.`;
     else text += s.open.length
-      ? ` Open: ${open}. ${threadsLayersNow() ? 'Serves its work: thread_update merge_into; a separate question of one: branch_of' : 'Same subject as one: thread_update merge_into'}${kept ? '' : '; else give it a short title'}.`
+      ? ` Open: ${open}. ${threadsLayersNow() ? `Serves its work: thread_update merge_into; ${followUpJoinsNow() ? 'a separate piece of work of one: branch_of with separate_reason' : 'a separate question of one: branch_of'}` : 'Same subject as one: thread_update merge_into'}${kept ? '' : '; else give it a short title'}.`
       : kept ? '' : ' Give it a short title (thread_update).';
     // His question opened its own thread while another waits on him: his words may answer that one too,
     // and nothing else moves it (a question typed in the chat is never read as an answer by itself).

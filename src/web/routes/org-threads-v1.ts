@@ -819,7 +819,6 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   if (branchWas && patch.branch_of !== undefined) patch.branch_was = branchWas
   // threads_followup_joins: a session's branch_of on the thread his message opened this turn joins that thread, as merge_into would (core/org/thread-followup-joins.ts).
   const joinFor = patch.branch_of && !branchWas && !mergeInto ? await (await import('../../core/org/thread-followup-joins.js')).branchOfJoin({ taskId: task.id, threadId: id, under: patch.branch_of, by, separate: patch.separate_reason, turn: () => callerTurn(req, task, by) }) : null
-  if (joinFor) { delete patch.branch_of; delete patch.branch_name; delete patch.separate_reason }
   const tasks = ids(b, 'tasks')
   const addTasks = ids(b, 'add_tasks')
   const supersedes = ids(b, 'supersedes')
@@ -853,6 +852,8 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
   else if (watch !== undefined) throw new RouteError(400, 'bad_request', 'watch must be true or false.')
   if (typeof b.watch_at === 'string') patch.watch_at = b.watch_at
   else if (b.watch_at !== undefined) throw new RouteError(400, 'bad_request', 'watch_at must be an ISO datetime.')
+  // The join's branch leaves the patch, kept for a refused join's fallback write (thread-followup-joins.ts takeJoinedBranch).
+  const joinBranch = joinFor ? (await import('../../core/org/thread-followup-joins.js')).takeJoinedBranch(patch) : null
   // With a merge, user_words are his words asking to combine the threads (mergeThreads), no change of this thread.
   const combineWords = mergeInto ? patch.user_words : undefined
   if (mergeInto) delete patch.user_words
@@ -892,7 +893,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', route(async (req, res) =>
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     await noteNodeHandOff(task.id, by, was, patch, thread)
   }
-  const joined = joinFor ? await joinFor.write(() => writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), () => patchThread(task.id, id, { branch_of: joinFor.into }, by, source, { author: true, told }))) : null
+  const joined = joinFor ? await joinFor.write(() => writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), () => patchThread(task.id, id, joinBranch!, by, source, { author: true, told }))) : null
   if (joined) thread = joined.thread
   const merged = mergeInto || joined?.joined ? id : undefined
   let mergedOn: { task: string; title: string } | undefined

@@ -129,7 +129,11 @@ export function joinedWords(t: Pick<OrgThread, 'id' | 'messages'>, into: Pick<Or
 export async function joinFollowUp(x: { taskId: string; threadId: string; into: string; by: ThreadWriter; door: JoinDoor; turn?: ReplyTurn | undefined; sid?: string | undefined; when?: (cur: ThreadsFile) => boolean }): Promise<OrgThread> {
   const store = await import('./threads-store.js');
   let read: { t: OrgThread; into: OrgThread } | null = null;
+  // carry: an answer or summary already written on his message's thread (thread_update reply beside
+  // branch_of, or the line the judge read as BRANCH) goes onto the kept card as its earlier note
+  // (thread-merge-carry.ts), whatever threads_merge_lossless says (review r3, M1: it was left on the closed record).
   const kept = await store.mergeThread(x.taskId, x.threadId, x.into, x.by, {
+    carry: true,
     ...(x.turn ? { replyTurn: x.turn } : {}),
     when: (cur) => {
       const into = followUpJoinTarget(cur, x.threadId, x.into);
@@ -166,7 +170,9 @@ export async function joinLines(taskId: string, lines: readonly CardTag[], turn:
   try {
     if (!(await followUpJoinsOn())) return joined;
     const store = await import('./threads-store.js');
-    const file = await store.readThreads(taskId);
+    // Each line is read against the file as the earlier lines' joins left it (review r3, m2: `A under=P`
+    // then `B under=A` in one reply: B joins A's home, P, never refused for a stale A).
+    let file = await store.readThreads(taskId);
     const by = `task:${taskId}` as const;
     const movedWords = new Set<string>(); // targets a joined line with words already went to
     for (const c of unders) {
@@ -185,6 +191,7 @@ export async function joinLines(taskId: string, lines: readonly CardTag[], turn:
         joined.add(c.thread);
         if (worded(c)) movedWords.add(into.id);
         onJoined(c.thread);
+        file = await store.readThreads(taskId);
       } catch (err) {
         log.task.info('follow-up joins: the join was refused, the line\'s under is written as asked', { taskId, threadId: c.thread, into: into.id, error: err instanceof Error ? err.message : String(err) });
       }
@@ -193,6 +200,19 @@ export async function joinLines(taskId: string, lines: readonly CardTag[], turn:
     log.task.warn('follow-up joins: the lines were not read for joins', { taskId, error: err instanceof Error ? err.message : String(err) });
   }
   return joined;
+}
+
+/**
+ * Door 2: a thread_update's patch split for its join. The branch (branch_of and its branch_name) is
+ * taken out, kept for the fallback write a refused join makes. separate_reason stays with the rest of
+ * the call, where the needs checks read it (review r3, m1: a needs call with one was refused); alone it
+ * changes nothing and goes. Mutates `patch`. Pure.
+ */
+export function takeJoinedBranch(patch: { branch_of?: string; branch_name?: string; separate_reason?: string }): { branch_of: string; branch_name?: string } {
+  const branch = { branch_of: patch.branch_of!, ...(patch.branch_name !== undefined ? { branch_name: patch.branch_name } : {}) };
+  delete patch.branch_of; delete patch.branch_name;
+  if (patch.separate_reason !== undefined && Object.keys(patch).length === 1) delete patch.separate_reason;
+  return branch;
 }
 
 /**

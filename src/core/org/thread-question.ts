@@ -21,7 +21,7 @@
 import { experimentCache } from '../experimental-cache.js';
 import { parseCardAnswer } from '../user-status.js';
 import type { OrgThread, ThreadMessage, ThreadState, ThreadWriter } from './threads-model.js';
-import { threadsLayersNow } from './thread-layers-switch.js';
+import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { heldOpen, waitsForAnswer } from './thread-answer-facts.js';
 
 const flag = experimentCache('threads_each_question');
@@ -231,7 +231,8 @@ export function ownQuestionRefusal(
   if (into.messages.some((m) => wordsKey(m.text) === said)) return null;
   return `Thread ${from.id} is his own question and still waits for its answer, so it stays its own thread and does not go into ${into.id}: ${OWN_QUESTION_DO}. `
     + 'Once it is answered it may join a thread on the same matter; before that only when he asked you to combine them: send merge_into with user_words quoting his words.'
-    + (threadsLayersNow() ? ` A separate question of ${into.id} may hang under it now: branch_of "${into.id}".` : '');
+    // threads_followup_joins: a bare branch_of joins it, so the separate piece of work is named (thread-followup-joins.ts).
+    + (followUpJoinsNow() ? ` A separate piece of work of ${into.id} may hang under it now: branch_of "${into.id}" with separate_reason.` : threadsLayersNow() ? ` A separate question of ${into.id} may hang under it now: branch_of "${into.id}".` : '');
 }
 
 /**

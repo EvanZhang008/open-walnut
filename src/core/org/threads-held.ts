@@ -19,7 +19,7 @@
 import type { Task } from '../types.js';
 import { registerMemoryHolder, stringCharsOf } from '../observability/memory-ledger.js';
 import type { OrgThread, ThreadState, ThreadWriter } from './threads-model.js';
-import { threadsLayersNow } from './thread-layers-switch.js';
+import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { nodeClosesNow } from './thread-node-close.js';
 import { staleLine, stalePileOf, type StalePile } from './thread-tidy-stale.js';
 
@@ -240,7 +240,9 @@ export function createdAnswer(newId: string, rows: readonly HeldRow[], line: boo
   if (all.length > out.length) out.push(`and ${all.length - out.length} more: thread_list`);
   const join = line ? `end your reply with <walnut-card thread="${newId}" merge="<that id>"/> alone` : `thread_update {"id":"${newId}","merge_into":"<that id>"}`;
   // threads_layers: another question of one's matter hangs under it, never merged (thread-under.ts; a branch is node-local).
-  if (threadsLayersNow()) return { open_threads: out, same_matter: `If the new thread serves the work of one of your open threads, join them: ${join}. If it is a separate question of one: thread_update {"id":"${newId}","branch_of":"<that id>"}.` };
+  // threads_followup_joins: a bare branch_of of his message's thread joins it, so only a separate piece of work named goes under (thread-followup-joins.ts).
+  const under = followUpJoinsNow() ? `a separate piece of work of one: thread_update {"id":"${newId}","branch_of":"<that id>","separate_reason":"<why>"}` : `a separate question of one: thread_update {"id":"${newId}","branch_of":"<that id>"}`;
+  if (threadsLayersNow()) return { open_threads: out, same_matter: `If the new thread serves the work of one of your open threads, join them: ${join}. If it is ${under}.` };
   return { open_threads: out, same_matter: `If the new thread is the same matter as one of these open threads, join them: ${join}.` };
 }
 

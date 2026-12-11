@@ -9,6 +9,7 @@
  *   2. under= with apart="<why>" (a separate piece of work) keeps its branch;
  *   3. thread_update branch_of goes the way merge_into goes: joined at once, and the Stop check does
  *      not ask again to place the placed thread;
+ *      With its answer in the same call, the answer goes onto the card with the join (carry);
  *   4. branch_of with separate_reason keeps the branch, and branch_of "" takes it out with nothing
  *      joined later;
  *   5. switch off: under= hangs it under, as before.
@@ -117,6 +118,16 @@ describe('his follow-up on the carrot bed joins its card', () => {
     expect(stop.decision, stop.reason).toBeUndefined()
     await turnEnds(rows, reply)
     expect(joinedRows(id)).toEqual([expect.objectContaining({ into: bed, door: 'session' })])
+  }, 90_000)
+
+  it('3b. thread_update with its answer and branch_of: the answer goes onto the carrot bed card with the join', async () => {
+    const { rows, id } = await asks('Do carrots need a lot of water in that bed?')
+    const r = await nodeUpdate(id, { reply: 'Water deeply once a week; shallow watering splits the roots.', branch_of: bed })
+    expect(r.status, JSON.stringify(r.json)).toBe(200)
+    expect(r.json.merged).toBe(id)
+    expect((await thread(id)).mergedInto?.id).toBe(bed)
+    expect((await thread(bed)).reply ?? '').toContain('Water deeply once a week')
+    await turnEnds(rows, `Once a week is enough.\n\n${line(bed)}`)
   }, 90_000)
 
   it('4. branch_of with separate_reason keeps the branch; branch_of "" takes it out, and nothing joins it later', async () => {

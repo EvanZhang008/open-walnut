@@ -35,7 +35,7 @@ import type { OrgThread } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
 import { isQuestionThread } from './thread-question.js';
 import { checkedFor, markChecked } from './thread-checks.js';
-import { threadsLayersNow } from './thread-layers-switch.js';
+import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 
 export const MAX_SUMMARY_NUDGES = 2;
 const nudged = new Map<string, number>();
@@ -92,7 +92,8 @@ export function answeredBeforeHimReason(threads: readonly OrgThread[], his: { at
     // threads_each_question: a thread his question opened is never merged (thread-question.ts).
     + (isQuestionThread(his.thread) ? 'Same subject: his question stays its own thread, answered there. ' : 'Same subject: merge his message into it (thread_update merge_into). ')
     // threads_layers: another question of its matter hangs under it (thread-under.ts).
-    + (threadsLayersNow() ? 'A separate question of an open thread: branch_of on his message\'s thread. ' : '')
+    // threads_followup_joins: a bare branch_of joins it, so the separate piece of work is named (thread-followup-joins.ts).
+    + (followUpJoinsNow() ? 'A separate piece of work of an open thread: branch_of with separate_reason on his message\'s thread. ' : threadsLayersNow() ? 'A separate question of an open thread: branch_of on his message\'s thread. ' : '')
     + 'He read it and its work is done: close it (close: acked). '
     + 'He read it and it goes on: mark it known (known: "all") with a summary of where it stands now. Still waiting on him: keep only the one question left. '
     + 'His words did not touch it: leave it as it is.';
