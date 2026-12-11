@@ -218,6 +218,7 @@ import { writeBackDoorFiles } from './daemon-lost-files.js'
 import { createDaemonCommandDrain } from './daemon-command-drain.js'
 import { passesUpdatePause } from './daemon-repeatable-commands.js'
 import { busyOpenWords } from './daemon-busy-words.js'
+import { handoverRelayHold, relayStopAnswersAsRead, type OpenGatewayRelay } from './daemon-relay-hold.js'
 import { createDemoDaemonQuiesce } from './demo-daemon-quiesce-core.js'
 import { prepareDaemonServiceHandover, consumeDaemonServiceHandover } from './daemon-service-handover.js'
 import { RESTART_MARK_NAME, restartMarkText } from './daemon-restart-mark.js'
@@ -2207,7 +2208,12 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
   // restart does. Session commands and file writes are drained either way; live CLI sessions
   // are handed over.
   const force = updating && cmd.force === true
-  const relays = [sttRelayPending, launchRelayPending, controlRelayPending, messageRelayPending, gatewayRelayPending, gatewayWaiting].reduce((n, pending) => n + pending.size, 0)
+  // The relays a stop would not answer safely (daemon-relay-hold.ts): a read the CLI sends again, a
+  // call still waiting for a server and one whose caller left do not hold a plain handover.
+  const relayHold = handoverRelayHold(openGatewayRelays(), {
+    stt: sttRelayPending.size, launch: launchRelayPending.size, control: controlRelayPending.size, message: messageRelayPending.size,
+  }, Date.now())
+  const relays = relayHold.count
   const relaying = relays > 0
   const busyWith = [
     acp.workers.size ? `${acp.workers.size} ACP worker(s)` : '',
@@ -2219,7 +2225,7 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
   // A surviving ACP worker (acp-survive-v1) outlives this daemon: only one on pipes holds the swap.
   // Each refusal says what it counted open (busyOpenWords): the asker's answer names it (daemonBusyWhy).
   if (!force && (acp.holdingWorkers() || relaying)) {
-    return sendError(ws, id, 'service.handover: active ACP workers or relay requests must finish first' + busyOpenWords([[acp.holdingWorkers(), 'ACP worker'], [relays, 'relay request']]))
+    return sendError(ws, id, 'service.handover: active ACP workers or relay requests must finish first' + busyOpenWords([[acp.holdingWorkers(), 'ACP worker'], [relays, 'relay request', relayHold.names]]))
   }
   // A host_exec run shares this daemon's pipes and ends with it (each ends by its own deadline).
   if (!force && execHolds()) return sendError(ws, id, 'service.handover: running host_exec jobs must finish first' + busyOpenWords([[hostExec.holding(), 'host_exec run'], [hostExec.scripts?.() ?? 0, 'plugin script']]))
@@ -2410,6 +2416,13 @@ const gatewayRelayPending = new Map<number, {
 
 /** A gateway caller's answer function, and whether its socket closed (startGatewayListener). */
 const gatewayCallerLeft = new WeakMap<(resp: GatewayResponse) => void, () => boolean>()
+
+/** The gateway's relays as the handover check reads them (daemon-relay-hold.ts). */
+function* openGatewayRelays(): Generator<OpenGatewayRelay> {
+  for (const [relayId, entry] of gatewayRelayPending) {
+    yield { relayId, call: entry.call, callerLeft: gatewayCallerLeft.get(entry.respond)?.() === true }
+  }
+}
 
 function gatewayError(code: GatewayErrorCode, message: string, detail?: unknown): GatewayResponse {
   return { ok: false, error: detail === undefined ? { code, message } : { code, message, detail } }
@@ -4880,8 +4893,8 @@ function releaseGatewayRelays(): void {
   for (const [relayId, entry] of [...gatewayRelayPending]) {
     gatewayRelayPending.delete(relayId)
     clearTimeout(entry.timer)
-    const read = !!entry.call && (entry.call.readable || !!entry.call.readOnly)
-    entry.respond(read
+    // The same predicate the handover check reads (daemon-relay-hold.ts): a read does not hold it because of this answer.
+    entry.respond(relayStopAnswersAsRead(entry.call)
       ? gatewayError('hub_unreachable', 'the Walnut server on this host is restarting; this read was not answered, try again', { stopping: true })
       : gatewayError('hub_timeout', 'the Walnut server on this host restarted while the leader had this call: it may have run, so check before running it again'))
   }

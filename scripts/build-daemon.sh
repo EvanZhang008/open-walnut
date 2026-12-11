@@ -94,6 +94,7 @@ SOURCES=(
   src/providers/fold-checkpoint-core.ts
   src/providers/daemon-capabilities.ts
   src/providers/gateway-core.ts
+  src/providers/daemon-relay-hold.ts
   src/providers/wn-cli.ts
   src/providers/screen-gate.ts
   src/providers/gateway-request.ts

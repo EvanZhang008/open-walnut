@@ -95,6 +95,8 @@ export const DAEMON_SOURCE_FILES = [
   // happens, this entry and scripts/build-daemon.sh must move in ONE commit or
   // the two hashes disagree and the version guard can never converge.)
   'src/providers/gateway-core.ts',
+  // Which open relays hold a plain handover, and the words naming them (cmdServiceHandover).
+  'src/providers/daemon-relay-hold.ts',
   'src/providers/wn-cli.ts',
   // The screen gate its `screen-gate` verb runs and the pass its `approve --screen-pass` writes (bundled into the CLI above).
   'src/providers/screen-gate.ts',

@@ -14,11 +14,13 @@ export const DAEMON_BUSY_WORDS = /must finish first|has active operations; retry
 /**
  * What a busy refusal names as open, as the daemon counted it when it refused: ` (open: 2 ACP
  * workers, 14 relay requests)` after the busy words (empty when it counted nothing). Each name is
- * a regular noun, said in the plural past one. A daemon before this says the busy words alone;
+ * a regular noun, said in the plural past one, and may name what it counted in brackets after it
+ * (`1 relay request [host_exec_read 6 s]`). A daemon before this says the busy words alone;
  * every reader treats the two the same.
  */
-export function busyOpenWords(counts: ReadonlyArray<readonly [number, string]>): string {
-  const open = counts.filter(([n]) => n > 0).map(([n, what]) => `${n} ${what}${n === 1 ? '' : 's'}`)
+export function busyOpenWords(counts: ReadonlyArray<readonly [number, string] | readonly [number, string, string]>): string {
+  // A third element names what is open (daemon-relay-hold.ts: ` [task_send 12 s]`), right after its count.
+  const open = counts.filter(([n]) => n > 0).map(([n, what, names]) => `${n} ${what}${n === 1 ? '' : 's'}${names ?? ''}`)
   return open.length ? ` (open: ${open.join(', ')})` : ''
 }
 

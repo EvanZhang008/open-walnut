@@ -1,0 +1,87 @@
+/**
+ * Which open relays hold a plain handover of the daemon (src/providers/daemon-relay-hold.ts), and
+ * the guard that keeps the handover check and the stop's own answers on that one rule.
+ *
+ * 2026-12-11: a session's back-to-back reads through clouddev's daemon (host_exec_read, about 10 s
+ * each at the server) kept one relay open at nearly every handover ask, and every plain handover was
+ * refused for over half an hour, naming only "1 relay request".
+ */
+import { describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { gatewayRelayHolds, handoverRelayHold, relayStopAnswersAsRead, RELAY_NAMES_MAX, type OpenGatewayRelay } from '../../src/providers/daemon-relay-hold.js'
+import { busyOpenWords, daemonBusyWhy } from '../../src/providers/daemon-busy-words.js'
+
+const NOW = 1_800_000_000_000
+const NONE = { stt: 0, launch: 0, control: 0, message: 0 }
+
+function relay(relayId: number, op: string, o: { readable?: boolean; readOnly?: boolean; callerLeft?: boolean; ageMs?: number } = {}): OpenGatewayRelay {
+  return {
+    relayId,
+    callerLeft: !!o.callerLeft,
+    call: {
+      capability: 'tools.call', payload: { name: op }, readable: !!o.readable, ...(o.readOnly !== undefined ? { readOnly: o.readOnly } : {}),
+      armedAt: { wall: NOW - (o.ageMs ?? 0) }, sentAt: NOW - (o.ageMs ?? 0),
+    },
+  }
+}
+
+describe('daemon-relay-hold', () => {
+  it('a read the stop answers `stopping` (the server named it read-only, or this host\'s copy answers it) holds no handover', () => {
+    expect(gatewayRelayHolds(relay(1, 'host_exec_read', { readOnly: true }))).toBe(false)
+    expect(gatewayRelayHolds(relay(2, 'task_get', { readable: true }))).toBe(false)
+    expect(relayStopAnswersAsRead(relay(1, 'host_exec_read', { readOnly: true }).call)).toBe(true)
+  })
+
+  it('a relay whose caller left holds none: nobody reads its answer', () => {
+    expect(gatewayRelayHolds(relay(3, 'task_send', { callerLeft: true }))).toBe(false)
+  })
+
+  it('a call that may change something, a relay to the companion and the bridge\'s relays still hold it', () => {
+    expect(gatewayRelayHolds(relay(4, 'task_send'))).toBe(true)
+    expect(gatewayRelayHolds({ relayId: 5, callerLeft: false })).toBe(true)
+    expect(relayStopAnswersAsRead(undefined)).toBe(false)
+    expect(handoverRelayHold([], { stt: 1, launch: 0, control: 1, message: 1 }, NOW)).toEqual({ count: 3, names: ' [stt, session control, session message]' })
+  })
+
+  it('replays 2026-12-11: back-to-back reads with one open at every ask leave nothing that holds', () => {
+    // One read open (its age anywhere in its 10 s), plus one that just ended and whose caller left.
+    for (let ageMs = 0; ageMs <= 10_000; ageMs += 2_500) {
+      const open = [relay(2414, 'host_exec_read', { readOnly: true, ageMs }), relay(2413, 'board_get', { callerLeft: true, ageMs: 7_500 })]
+      expect(handoverRelayHold(open, NONE, NOW)).toEqual({ count: 0, names: '' })
+    }
+  })
+
+  it('the refusal names each relay that holds it, its op and age, at most a few and the rest counted', () => {
+    const held = handoverRelayHold([relay(7, 'task_send', { ageMs: 12_400 }), relay(8, 'host_exec_read', { readOnly: true })], NONE, NOW)
+    expect(held).toEqual({ count: 1, names: ' [task_send 12 s]' })
+    const words = busyOpenWords([[0, 'ACP worker'], [held.count, 'relay request', held.names]])
+    expect(words).toBe(' (open: 1 relay request [task_send 12 s])')
+    // The asker's answer keeps the whole group (no parentheses inside it).
+    expect(daemonBusyWhy(new Error('service.handover: active ACP workers or relay requests must finish first' + words), { host: 'devbox', forced: true }))
+      .toBe('the host\'s Walnut server is busy (open there: 1 relay request [task_send 12 s])')
+    const many = handoverRelayHold(Array.from({ length: RELAY_NAMES_MAX + 2 }, (_, i) => relay(10 + i, 'task_send')), NONE, NOW)
+    expect(many.count).toBe(RELAY_NAMES_MAX + 2)
+    expect(many.names).toMatch(/, 2 more\]$/)
+  })
+})
+
+describe('the handover check and the stop read one rule (guard)', () => {
+  const src = fs.readFileSync(path.resolve(__dirname, '../../src/providers/daemon-standalone.ts'), 'utf8')
+  const body = (head: string): string => {
+    const at = src.indexOf(head)
+    expect(at, `${head} not found in daemon-standalone.ts`).toBeGreaterThan(-1)
+    return src.slice(at, src.indexOf('\n}\n', at))
+  }
+
+  it('cmdServiceHandover counts relays only through handoverRelayHold, never by the size of a pending set', () => {
+    const handover = body('async function cmdServiceHandover(')
+    expect(handover).toContain('handoverRelayHold(openGatewayRelays()')
+    // A raw count of the gateway's relays or waiting calls would hold the handover on a read again.
+    expect(handover).not.toMatch(/gatewayRelayPending|gatewayWaiting/)
+  })
+
+  it('the stop answers a relay as a read by the same predicate the handover check skips', () => {
+    expect(body('function releaseGatewayRelays(')).toContain('relayStopAnswersAsRead(entry.call)')
+  })
+})
