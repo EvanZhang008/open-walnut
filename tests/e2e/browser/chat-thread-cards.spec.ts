@@ -17,6 +17,11 @@
  *
  * The chat's rows and stream are mocked (mock-session-harness.ts) over a real lead task whose threads
  * file is written before its first read, so the threads, the Acknowledge and its Undo are the server's.
+ * As on a real session, the turn's end files the reply's part 1.3 s after the reply row's own time
+ * (FILED_AT, with its turn mark on the row), and the mocked row carries what the history read serves
+ * for it: its `wrote` entries with that time (ReplyThread.filedAt, core/org/reply-thread-index.ts;
+ * its unit test is tests/core/org/reply-thread-filed-at.test.ts). With the row's time alone the card
+ * found no answer and showed no Acknowledge (2026-12-11, 10 cards of 10 on a real session).
  * The server holds threads_layers (its readers serve a thread's parent only with it on) and
  * threads_ack_stays (it files the record a press's Undo names only with it on); every other switch is
  * pinned on the page.
@@ -44,6 +49,8 @@ const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'thr
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
 const REPLY_AT = at(20)
+/** The turn's end, when its card lines file the part: a moment after the reply row, as a real turn ends. */
+const FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
 const ASK = `CC_ASK where do the tomatoes go, and how is the compost? ${STAMP}`
 const PART_A = 'CC_TOMATO The seedlings go in the south bed, two feet apart.\n\n- water them each morning\n- stake them in June'
 const MID = 'CC_MID Between the two, the hose needs a new washer.'
@@ -53,8 +60,13 @@ const END_B = `<walnut-card thread="${T.compost}" state="working" latest="Turnin
 const WRITTEN = [cardOpenLine(T.tomato), PART_A, END_A, '', MID, '', cardOpenLine(T.compost), PART_B, END_B].join('\n')
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cc-u1' },
-  { role: 'assistant', text: `${PART_A}\n\n${MID}\n\n${PART_B}`, hidden: [cardOpenLine(T.tomato), END_A, cardOpenLine(T.compost), END_B].join('\n'), timestamp: REPLY_AT, msgId: 'cc-1' },
+  {
+    role: 'assistant', text: `${PART_A}\n\n${MID}\n\n${PART_B}`, hidden: [cardOpenLine(T.tomato), END_A, cardOpenLine(T.compost), END_B].join('\n'), timestamp: REPLY_AT, msgId: 'cc-1',
+    // What the history read serves the row: the threads its turn wrote, filed at the turn's end.
+    wrote: [{ id: T.tomato, title: `Tomato seedlings ${STAMP}`, filedAt: FILED_AT }, { id: T.compost, title: `Compost heap ${STAMP}`, filedAt: FILED_AT }],
+  },
 ]
+const TURN_MARK = { sid: MOCK_SESSION_ID, at: FILED_AT, row: 'cc-1' }
 
 test.describe.configure({ mode: 'serial' })
 test.setTimeout(240_000)
@@ -70,11 +82,12 @@ test.beforeAll(async ({ request }) => {
   const threads = [
     { id: T.parent, title: `Spring planting ${STAMP}`, titled: true, state: 'working', createdAt: at(60), updatedAt: at(60), messages: [{ id: 'tm-00000000cc11', at: at(60), text: 'Plan the spring planting.', via: 'chat' }] },
     {
-      id: T.tomato, title: `Tomato seedlings ${STAMP}`, titled: true, state: 'answered', createdAt: at(21), updatedAt: REPLY_AT,
+      id: T.tomato, title: `Tomato seedlings ${STAMP}`, titled: true, state: 'answered', createdAt: at(21), updatedAt: FILED_AT,
       branchOf: { id: T.parent, by: 'node', at: at(21), via: 'said' },
-      messages: [{ id: 'tm-00000000cc21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: REPLY_AT, text: PART_A, part: true, sid: MOCK_SESSION_ID } }],
+      messages: [{ id: 'tm-00000000cc21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, answer: { at: FILED_AT, text: PART_A, part: true, sid: MOCK_SESSION_ID } }],
+      turnWrites: [TURN_MARK],
     },
-    { id: T.compost, title: `Compost heap ${STAMP}`, titled: true, state: 'working', createdAt: at(21), updatedAt: REPLY_AT, messages: [{ id: 'tm-00000000cc31', at: at(21), text: 'How is the compost?', via: 'chat', sid: MOCK_SESSION_ID }] },
+    { id: T.compost, title: `Compost heap ${STAMP}`, titled: true, state: 'working', createdAt: at(21), updatedAt: FILED_AT, messages: [{ id: 'tm-00000000cc31', at: at(21), text: 'How is the compost?', via: 'chat', sid: MOCK_SESSION_ID }], turnWrites: [TURN_MARK] },
   ]
   fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
   fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))

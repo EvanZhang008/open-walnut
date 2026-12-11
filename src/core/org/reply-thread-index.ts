@@ -250,7 +250,9 @@ async function resolveReplyThreads<R extends ReplyRow>(rows: readonly R[], ctx: 
 async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string; sid: string; fromStart?: true }): Promise<void> {
   const own = await indexOf(ctx.chat);
   const firstMs = Date.parse(out[0]?.timestamp ?? '');
-  const marks: Array<PlacedMark<string>> = [];
+  // Each mark's value is its index here: the thread it lists, and its time and row for `filedAt`.
+  const marks: Array<PlacedMark<number>> = [];
+  const meta: Array<{ id: string; atMs: number; named: boolean }> = [];
   const lines = new Map<string, ReplyThread>();
   const marksOf = (e: Entry) => (e.writes ?? []).filter((w) => w.sid === ctx.sid);
   for (const entry of own.byId.values()) {
@@ -265,13 +267,43 @@ async function withTurnThreads<R extends ReplyRow>(out: R[], ctx: { chat: string
     if (!writes.length) continue;
     const line = lineOf(at, ctx.chat);
     lines.set(line.id, line);
-    for (const w of writes) marks.push({ atMs: w.atMs, value: line.id, op: w.op, row: w.row, call: w.call });
+    for (const w of writes) {
+      marks.push({ atMs: w.atMs, value: meta.length, op: w.op, row: w.row, call: w.call });
+      meta.push({ id: line.id, atMs: w.atMs, named: !!w.row });
+    }
   }
-  for (const [i, ids] of turnReplyRows(out, marks, { fromStart: !!ctx.fromStart })) {
+  for (const [i, placed] of turnReplyRows(out, marks, { fromStart: !!ctx.fromStart })) {
     const row = out[i]!;
-    const wrote = ids.filter((id) => id !== row.thread?.id).map((id) => lines.get(id)!);
-    if (wrote.length) out[i] = { ...row, wrote };
+    const filed = filedTimes(placed.map((k) => meta[k]!));
+    // `filedAt` only where it is not the row's own time (an answer filed from the row is found by that).
+    const rowMs = Date.parse(row.timestamp);
+    const filedAt = (id: string): string | undefined => {
+      const ms = filed.get(id);
+      return ms !== undefined && Number.isFinite(ms) && ms !== rowMs ? new Date(ms).toISOString() : undefined;
+    };
+    const entry = (base: ReplyThread): ReplyThread => {
+      const iso = filedAt(base.id);
+      return iso ? { ...base, filedAt: iso } : base;
+    };
+    const wrote = [...filed.keys()].filter((id) => id !== row.thread?.id).map((id) => entry(lines.get(id)!));
+    // The row's own thread keeps its line as read (resolveReplyThreads), with the time its turn filed it at.
+    const thread = row.thread && filedAt(row.thread.id) ? entry(row.thread) : undefined;
+    if (wrote.length || thread) out[i] = { ...row, ...(wrote.length ? { wrote } : {}), ...(thread ? { thread } : {}) };
   }
+}
+
+/**
+ * The time each thread's turn write placed on one row was filed at, threads in the order their marks
+ * came: the mark that names the row (the turn's end, whose card lines file a reply's part as the answer
+ * then: reply-card.ts) over one placed by its op call or its time, else the latest. Pure.
+ */
+function filedTimes(marks: ReadonlyArray<{ id: string; atMs: number; named: boolean }>): Map<string, number> {
+  const best = new Map<string, { atMs: number; named: boolean }>();
+  for (const m of marks) {
+    const was = best.get(m.id);
+    if (!was || (m.named && !was.named) || (m.named === was.named && m.atMs > was.atMs)) best.set(m.id, m);
+  }
+  return new Map([...best].map(([id, m]) => [id, m.atMs]));
 }
 
 /** `work` within `ms`, else `fallback` (logged): a slow store never holds the rows past their deadline. */

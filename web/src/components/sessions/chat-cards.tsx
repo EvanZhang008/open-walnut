@@ -12,6 +12,7 @@ import { useContext, useEffect, useMemo } from 'react';
 import { chatCardPieces, type ChatPiece } from '../../../../src/lib/card-chat-pieces';
 import { SegmentedControl } from '@/components/controls';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
+import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { SessionHistoryMessage } from '@/types/session';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -51,8 +52,10 @@ export function useCardThreadIds(pieces: ChatPiece[] | null): ReadonlySet<string
 }
 
 /** The reply's pieces in order: words as the reply's words, parts as their cards. */
-export function ChatCardPieces({ pieces, msgId, rowAt, streaming, md }: {
+export function ChatCardPieces({ pieces, msgId, rowAt, rowThreads, streaming, md }: {
   pieces: readonly ChatPiece[]; msgId: string | undefined; rowAt: string; streaming: boolean; md: ChatWordsProps;
+  /** The row's thread entries as served (`thread`, then `wrote`): each card finds its answer's time there. */
+  rowThreads?: readonly ReplyThread[] | undefined;
 }) {
   const last = pieces.length - 1;
   return (
@@ -60,7 +63,7 @@ export function ChatCardPieces({ pieces, msgId, rowAt, streaming, md }: {
       {pieces.map((p, i) => {
         // The first piece keeps the reply's own scope, so nothing of it is built again when a card arrives below it.
         const scope = i === 0 ? msgId : `${msgId ?? ''}:p${i}`;
-        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === last} md={md} />;
+        if (p.kind === 'card') return <ChatThreadCard key={`c${i}:${p.thread}`} piece={p} rowAt={rowAt} rowThreads={rowThreads} rowStreaming={streaming} scope={scope ?? `p${i}`} streaming={streaming && i === last} md={md} />;
         const text = stripTurnMarker(stripQuestionTag(p.text), streaming && i === last);
         return text ? <RichMarkdown key={`w${i}`} text={text} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} /> : null;
       })}

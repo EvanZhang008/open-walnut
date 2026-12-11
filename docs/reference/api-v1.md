@@ -4340,7 +4340,10 @@ an id outside `[A-Za-z0-9_-]`.
   the line in streamed text it shows before the row arrives.
   User and assistant rows (additive, 2026-11-20, experiment `reply_thread_line`):
   `thread` (optional), the same object as on the transcript's rows; the web
-  console reads it on `GET /api/sessions/:id/history` too.
+  console reads it on `GET /api/sessions/:id/history` too, where an answer row's
+  `thread` and `wrote` entries may also carry `filedAt` (additive, 2026-12-11: the
+  time its turn's write on that thread was filed, when not the row's own); a
+  client that does not read it ignores it.
 - `GET /api/v1/sessions/:id/chat-earlier` (additive, 2026-10) → `200 {
   "agentId", "conversationId", "messages": [rows] }` for a chat's lane
   session: what the chat said before this session started (the chat history
