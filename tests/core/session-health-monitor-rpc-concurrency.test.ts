@@ -168,7 +168,7 @@ describe('task phase reconcile asks liveness a few sessions at a time', () => {
  * (run them with mapLimit and DAEMON_RPC_CONCURRENCY instead).
  */
 const SERIAL_RPC_LOOPS_ALLOWED: Record<string, string> = {
-  enforceLiveLimit: 'probes at most the few sessions the live limit would stop this tick',
+  enforceLiveLimitOn: 'probes at most the few sessions the live limit would stop this tick, on one machine',
   checkHungSessions: 'probes only a running session already past the hung-warning threshold, after free in-memory gates',
   checkIdleTimeout: 'probes only a session already past its idle timeout',
   recoverInfraFailedSessions: 'probes only sessions in a connection-lost error',

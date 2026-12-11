@@ -32,6 +32,8 @@ const exemptions = {
 interface FakeManager {
   lastEventAt: number; kill: ReturnType<typeof vi.fn>; isAlive: () => Promise<boolean>
   stopForIdle: ReturnType<typeof vi.fn>
+  /** A host session's manager asks its host whether a turn is open (RemoteSessionManager). */
+  quietForRespawn?: () => Promise<boolean>
 }
 
 /** The daemon's reply to a stop of a process it cannot prove is the session's (daemon-session-stop.ts). */
@@ -120,6 +122,8 @@ async function seedIdleSession(sid: string, idleMs: number, outcome: Outcome, pi
       if (outcome === 'refused') onRefusal?.(reply ?? { ok: true, stopped: false, reason: 'protected', detail: 'turn-active' });
       return outcome;
     }),
+    // The host says no turn is open: the idle stop is the owner's to refuse, which is what these cases test.
+    ...(host ? { quietForRespawn: async () => true } : {}),
   };
   managers.set(sid, mgr);
   seeded.push(sid);

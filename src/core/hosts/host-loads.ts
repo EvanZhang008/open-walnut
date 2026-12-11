@@ -163,6 +163,11 @@ export const CLOUD_BOX_MOVE_NOTE = 'The cloud box: a small machine that costs mo
 export interface LiveCount { live: number; pinned: number; limit: number }
 
 const cache = new Map<string, { at: number; load: HostLoad }>();
+/** A host's last numbers this server holds, however old (the live limit sizes a host by its memory,
+ *  which does not change between asks); null when it never answered. Asks nothing. */
+export function cachedHostLoad(host: string): HostLoad | null {
+  return cache.get(host)?.load ?? null;
+}
 /** A host that did not answer is not asked again for as long (each start would wait 4 s for it). */
 const failed = new Map<string, { at: number; error: string }>();
 
@@ -437,6 +442,9 @@ export async function hostLoads(opts: { hosts?: string[]; cloudBox?: boolean } =
     const got = await loads.get(host)!;
     const label = host === LOCAL ? thisMachine() : hostDisplayName(host, config.hosts?.[host]?.label);
     const slots = hostSlots(key, got.load, config.session_limits, (k) => activeSessionLimitFor(k, undefined), host === LOCAL && !prober ? localSizedSlotsPin() : undefined);
+    // This machine only: a host's live limit is the health monitor's (it stops the quiet ones there);
+    // placement keeps judging a host by its slots, so a host full of idle sessions never sends new
+    // starts back to this machine (2026-12-11 review: clouddev at 93 live would have read busy).
     const live = host === LOCAL ? await localLiveCount(config, runner, holders.get(host) ?? []) : undefined;
     const view = judgeHost(host, label, got.load, running, slots, caps, got.error, live);
     // The weight: the room score scaled by how much the user prefers this host.

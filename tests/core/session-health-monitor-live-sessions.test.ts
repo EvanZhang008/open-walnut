@@ -33,7 +33,20 @@ vi.mock('../../src/core/memory-pressure.js', async (orig) => ({
 interface FakeManager {
   lastEventAt: number; kill: ReturnType<typeof vi.fn>; isAlive: () => Promise<boolean>
   cliState?: 'running' | 'idle' | 'requires_action' | null
+  attachedAt?: number
+  quietForRespawn?: () => Promise<boolean>
 }
+
+/** Host sessions whose host says a turn is open (RemoteSessionManager.quietForRespawn false). */
+const hostBusy = new Set<string>()
+
+/** The memory each host's server reported (hosts/host-loads.ts cachedHostLoad). */
+const hostMemory = new Map<string, number>();
+vi.mock('../../src/core/hosts/host-loads.js', async (orig) => ({
+  ...(await orig<typeof import('../../src/core/hosts/host-loads.js')>()),
+  cachedHostLoad: (host: string) => (hostMemory.has(host) ? { memTotalBytes: hostMemory.get(host)! } : null),
+  hostLoads: async () => [],
+}));
 const managers = new Map<string, FakeManager>();
 
 /** Tasks the monitor reads (id → org role). */
@@ -112,6 +125,7 @@ async function seed(sid: string, quietMs: number, opts: {
   taskId?: string; orgRole?: string; host?: string; status?: 'idle' | 'running'; chatInputAgoMs?: number;
 } = {}): Promise<FakeManager> {
   const mgr: FakeManager = { lastEventAt: Date.now() - quietMs, kill: vi.fn(), isAlive: async () => true, cliState: 'idle' };
+  if (opts.host) mgr.quietForRespawn = async () => !hostBusy.has(sid);
   managers.set(sid, mgr);
   seeded.push(sid);
   const taskId = opts.taskId ?? `task-${sid}`;
@@ -147,6 +161,8 @@ beforeEach(async () => {
   tasks.clear();
   for (const s of Object.values(exemptions)) s.clear();
   reconcileHangs.clear();
+  hostMemory.clear();
+  hostBusy.clear();
   sessionConfig = {};
   shedding = false;
   seeded = [];
@@ -196,16 +212,15 @@ describe('idle exit on this machine', () => {
     expect([stopped(off), stopped(plain)]).toEqual([false, true]);
   });
 
-  it('spares own work after the turn, a /loop, a prompt, a team, a turn in flight and a remote session', async () => {
+  it('spares own work after the turn, a /loop, a prompt, a team and a turn in flight', async () => {
     sessionConfig = { local_idle_exit_minutes: 15, local_live_limit: 0 };
     const own = await seed('spare-own', 20 * MIN); exemptions.outlivingWork.add('spare-own');
     const loop = await seed('spare-loop', 20 * MIN); exemptions.cronArmed.add('spare-loop');
     const prompt = await seed('spare-prompt', 20 * MIN); exemptions.pendingPermission.add('spare-prompt');
     const team = await seed('spare-team', 20 * MIN); exemptions.teamActive.add('spare-team');
     const turn = await seed('spare-turn', 20 * MIN, { status: 'running' }); turn.cliState = 'running';
-    const remote = await seed('spare-remote', 20 * MIN, { host: 'devbox' });
     await new SessionHealthMonitor().check();
-    for (const m of [own, loop, prompt, team, turn, remote]) expect(stopped(m)).toBe(false);
+    for (const m of [own, loop, prompt, team, turn]) expect(stopped(m)).toBe(false);
   });
 
   it('Main, a VP and a chat the user is in keep the plain timeout, under memory pressure too', async () => {
@@ -279,7 +294,7 @@ describe('live limit on this machine', () => {
     }
   });
 
-  it('no limit (0) and under the limit stop nothing; remote sessions do not count', async () => {
+  it('no limit (0) and under the limit stop nothing; a host session counts against its host, not this machine', async () => {
     sessionConfig = { local_idle_exit_minutes: 0, local_live_limit: 0 };
     const a = await seed('nolim-a', 20 * MIN);
     const b = await seed('nolim-b', 20 * MIN);
@@ -356,3 +371,70 @@ describe('live limit on this machine', () => {
   });
 });
 
+
+/**
+ * Every host (2026-12-11, the Walnut VP: clouddev held 93 live CLIs, 78 idle, 62 of them quiet more
+ * than 2 hours, while 0 of the Mac's 86 idle stops of 12-10 were on a host).
+ */
+describe('idle exit and live limit on a host', () => {
+  it('a host session whose turn is over exits after the quiet minutes, as one here does; a turn in flight stays', async () => {
+    sessionConfig = { local_idle_exit_minutes: 15, local_live_limit: 0 };
+    const old = await seed('host-old', 16 * MIN, { host: 'devbox' });
+    const young = await seed('host-young', 10 * MIN, { host: 'devbox' });
+    const turn = await seed('host-turn', 20 * MIN, { host: 'devbox', status: 'running' }); turn.cliState = 'running';
+    const vp = await seed('host-vp', 40 * MIN, { host: 'devbox', orgRole: 'lead' });
+    await new SessionHealthMonitor().check();
+    expect([stopped(old), stopped(young), stopped(turn), stopped(vp)]).toEqual([true, false, false, false]);
+    expect((await getSessionByClaudeId('host-old'))?.status_reason).toBe('idle_timeout');
+  });
+
+  it('a host session its host calls busy is never stopped, nor one whose host cannot say', async () => {
+    sessionConfig = { local_idle_exit_minutes: 15, local_live_limit: 0 };
+    // The record says idle and nothing came since the attach, but the host started a turn itself.
+    const busy = await seed('host-busy', 30 * MIN, { host: 'devbox' }); busy.cliState = null; hostBusy.add('host-busy');
+    const mute = await seed('host-mute', 30 * MIN, { host: 'devbox' }); delete mute.quietForRespawn;
+    const quiet = await seed('host-quiet', 30 * MIN, { host: 'devbox' }); quiet.cliState = null;
+    await new SessionHealthMonitor().check();
+    expect([stopped(busy), stopped(mute), stopped(quiet)]).toEqual([false, false, true]);
+  });
+
+  it('memory pressure here does not shorten a host session\'s exit', async () => {
+    sessionConfig = { local_idle_exit_minutes: 30, local_live_limit: 0 };
+    shedding = true;
+    const here = await seed('press-here', 20 * MIN);
+    const there = await seed('press-there', 20 * MIN, { host: 'devbox' });
+    await new SessionHealthMonitor().check();
+    expect([stopped(here), stopped(there)]).toEqual([true, false]);
+  });
+
+  it('a host session quiet since this server attached it counts from the attach, after the grace; never at 0', async () => {
+    sessionConfig = { local_idle_exit_minutes: 15, local_live_limit: 0 };
+    const long = await seed('attach-long', 0, { host: 'devbox' });
+    long.lastEventAt = 0; long.attachedAt = Date.now() - 20 * MIN;
+    const fresh = await seed('attach-fresh', 0, { host: 'devbox' });
+    fresh.lastEventAt = 0; fresh.attachedAt = Date.now() - 60_000;
+    const none = await seed('attach-none', 0, { host: 'devbox' });
+    none.lastEventAt = 0;
+    await new SessionHealthMonitor().check();
+    expect([stopped(long), stopped(fresh), stopped(none)]).toEqual([true, false, false]);
+  });
+
+  it('past a host\'s limit (by the memory its server reports) its longest-quiet sessions exit; this machine\'s are not counted with it', async () => {
+    // A test server is isolated: a set live limit turns the limits on (this machine's 10 is its own).
+    sessionConfig = { local_idle_exit_minutes: 0, local_live_limit: 10 };
+    // 4 GB of memory: the floor of 4 live sessions.
+    hostMemory.set('devbox', 4 * 1024 ** 3);
+    const quiet = await Promise.all([40, 30, 20, 10, 9].map((m, i) => seed(`hl-${i}`, m * MIN, { host: 'devbox' })));
+    const here = await Promise.all([50, 45].map((m, i) => seed(`hl-here-${i}`, m * MIN)));
+    await twoTicks();
+    expect(quiet.map(stopped)).toEqual([true, false, false, false, false]);
+    for (const m of here) expect(stopped(m)).toBe(false);
+  });
+
+  it('a host whose memory is not known has no limit this tick', async () => {
+    sessionConfig = { local_idle_exit_minutes: 0, local_live_limit: 10 };
+    const all = await Promise.all([40, 30, 20, 10, 9].map((m, i) => seed(`hu-${i}`, m * MIN, { host: 'devbox' })));
+    await twoTicks();
+    for (const m of all) expect(stopped(m)).toBe(false);
+  });
+});

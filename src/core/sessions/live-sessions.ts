@@ -4,7 +4,8 @@
  * about 50 live CLIs of 0.3 to 1.1 GB each; swap 16 of 17.4 GB, 64 MB free; "MEMORY TIGHT" about
  * 180 times a day). A session whose turn is over holds its whole process for nothing: the next
  * message resumes the same conversation from its transcript (`--resume`), and triggers and waits
- * wake it through Walnut as before. So, for sessions on THIS machine (the server's own host):
+ * wake it through Walnut as before. So, for sessions on THIS machine (the server's own host), and
+ * since 2026-12-11 on every host it runs sessions on (below):
  *
  *  1. Idle exit: a session whose turn ended and that has been quiet for `local_idle_exit_minutes`
  *     (default 30; the maintainer's Mac sets 15) exits. Never one whose own work runs on after its
@@ -22,6 +23,13 @@
  * The stop itself is the idle reap's (session-health-monitor.ts reapIdleSession): through the
  * daemon that owns the process, never a signal from here.
  *
+ * Every host (2026-12-11, the Walnut VP: clouddev had 93 live CLIs, 78 of them idle, 62 quiet
+ * more than 2 hours, about 23 GB of CLIs and 19 GB of their MCP servers): the idle exit and the
+ * live limit hold for a host's sessions too, the limit sized by that host's memory as its own
+ * Walnut server reports it (hosts/host-loads.ts), 64 at most. Memory pressure shortens the exit
+ * only on this machine (the pressure read is this machine's). A host session's quiet clock starts
+ * when this server attached it, never earlier: its transcript lives on the host.
+ *
  * Why these defaults for any install: a cold resume costs a few seconds once; an idle CLI costs
  * 0.3 to 1.1 GB for as long as it lives. 30 minutes keeps a session alive across a short break in
  * a conversation, and half the old 60. A process per 2.4 GB leaves room for the OS, the browser
@@ -31,6 +39,7 @@ import os from 'node:os';
 import type { SessionRecord, Task } from '../types.js';
 import { IS_EPHEMERAL, WALNUT_HOME } from '../../constants.js';
 import { semanticLaneDecision } from '../search/semantic-default.js';
+import { execHostOf } from './session-row-owner.js';
 
 export const DEFAULT_IDLE_EXIT_MINUTES = 30;
 /** A just-ended turn keeps its process this long before the live limit may stop it: the status
@@ -88,6 +97,24 @@ export function localLiveLimit(cfg: LiveSessionConfig | undefined, memTotalBytes
   if (isolated) return 0;
   if (cfg?.idle_timeout_minutes === 0) return 0;
   return memoryLiveLimit(memTotalBytes);
+}
+
+/** The live limit of another host, by the memory its server reports (0: not known, no limit
+ *  this tick). The setting 0 and idle_timeout_minutes 0 turn it off as they do here; a number in
+ *  local_live_limit is this machine's alone (on an isolated server, a set one turns host limits on). */
+export function hostLiveLimit(cfg: LiveSessionConfig | undefined, memTotalBytes: number | null | undefined, isolated = isolatedServer()): number {
+  if (setting(cfg?.local_live_limit) === 0) return 0;
+  if (isolated && setting(cfg?.local_live_limit) === null) return 0;
+  if (cfg?.idle_timeout_minutes === 0) return 0;
+  if (!memTotalBytes || !(memTotalBytes > 0)) return 0;
+  return memoryLiveLimit(memTotalBytes);
+}
+
+/** A record of another host whose CLI process is alive there, as the record says. */
+export function isHostLiveProcess(s: Pick<SessionRecord, 'host' | 'judge' | 'archived' | 'process_status' | 'provider'>): boolean {
+  if (!execHostOf(s) || s.archived) return false;
+  if (s.process_status !== 'running' && s.process_status !== 'idle') return false;
+  return s.provider !== 'sdk' && s.provider !== 'embedded';
 }
 
 /** A record of this machine whose CLI process is alive (as the record says; the health monitor

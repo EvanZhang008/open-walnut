@@ -39,7 +39,7 @@ import { mapLimit } from '../utils/map-limit.js'
 import { readLoopCpuUs } from './stall-recorder-hold.js'
 import os from 'node:os'
 import {
-  localIdleExitMs, localLiveLimit, isLocalLiveProcess, mustStay, exitsLast, userHereIn, userHereWindowMs, evictionOrder,
+  localIdleExitMs, localLiveLimit, hostLiveLimit, isLocalLiveProcess, isHostLiveProcess, mustStay, exitsLast, userHereIn, userHereWindowMs, evictionOrder,
   EVICT_MIN_QUIET_MS,
   type EvictionCandidate, type LiveRunnerView,
 } from './sessions/live-sessions.js'
@@ -202,6 +202,24 @@ const TRANSCRIPT_MISS_TTL_MS = 30 * 60 * 1000
  *  the transcript: a long tool still beats its 30 s progress heartbeat into the
  *  stream (never the transcript), so four missed beats mean nothing is running. */
 export const TRANSCRIPT_SEED_GRACE_MS = 2 * 60 * 1000
+/** A host whose size this server does not know is asked at most this often (enforceLiveLimit). */
+const HOST_SIZE_ASK_MS = 10 * 60 * 1000
+const nowMs = () => Date.now()
+
+/**
+ * A host session is stopped only when its host's own server says the CLI is between turns with
+ * nothing on its way (RemoteSessionManager.quietForRespawn). An older server, no link, a slow
+ * answer or no manager: not quiet, never stopped on this server's guess.
+ */
+async function hostSaysQuiet(mgr: unknown): Promise<boolean> {
+  const ask = (mgr as { quietForRespawn?: () => Promise<boolean> } | null | undefined)?.quietForRespawn
+  if (typeof ask !== 'function') return false
+  try {
+    return await Promise.race([ask.call(mgr), new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), 6_000).unref?.() })])
+  } catch {
+    return false
+  }
+}
 /**
  * How far ahead of an idle reap `session:will-reap` fires.
  *
@@ -326,6 +344,8 @@ export class SessionHealthMonitor {
   private idleStopDeclined = new IdleStopDeclined()
   /** Sessions the live limit announced it will stop: sid → the quiet clock it was announced on, and when. */
   private liveLimitWarned = new Map<string, { base: number; at: number }>()
+  /** When the live limit last asked a host for its size (enforceLiveLimit). */
+  private hostSizeAskedAt = new Map<string, number>()
   /** Transcript activity of local sessions the server has heard nothing from
    *  since it started: { at: read time, ms: newest entry or null }. */
   private transcriptActivity = new Map<string, { at: number; ms: number | null }>()
@@ -1239,9 +1259,10 @@ export class SessionHealthMonitor {
       // exits after its quiet minutes, sooner under memory pressure. Main, the VPs and a chat the
       // user is in now keep the plain timeout (2026-11-11, the Operations VP; the pressure rule had
       // reaped both VPs at 15 minutes).
-      if (!isRemote && !cronArmed && !outlivingWork && turnOver) {
+      // On every host (live-sessions.ts); memory pressure shortens it only here, whose pressure it is.
+      if (!cronArmed && !outlivingWork && turnOver) {
         let shortMs = idleExitMs ?? Number.POSITIVE_INFINITY
-        if (memoryPressureShedding()) shortMs = Math.min(shortMs, PRESSURE_IDLE_TIMEOUT_MS)
+        if (!isRemote && memoryPressureShedding()) shortMs = Math.min(shortMs, PRESSURE_IDLE_TIMEOUT_MS)
         if (shortMs < idleTimeoutMs) {
           // A task this tick could not read counts as an org node: never stopped early on a guess.
           const orgNode = session.taskId ? (taskMap.has(session.taskId) ? exitsLast(taskMap.get(session.taskId)) : true) : false
@@ -1288,10 +1309,12 @@ export class SessionHealthMonitor {
       if (mgr) {
         lastActiveMs = mgr.lastEventAt
         if (lastActiveMs === 0) {
-          // Nothing said since this server attached (it restarted): the CLI's
-          // own transcript says when the session last did anything.
-          if (isRemote || now - (mgr.attachedAt ?? 0) < TRANSCRIPT_SEED_GRACE_MS) continue
-          const seeded = await this.transcriptActivityMs(session, now)
+          // Nothing said since this server attached (it restarted): the CLI's own transcript says
+          // when the session last did anything; a host session's lives on its host, so its quiet
+          // counts from the attach. Until 2026-12-11 a host session was skipped here, and as the Mac's
+          // server restarts every 30 to 60 minutes, none ever reached its timeout (0 of 86 idle
+          // stops on 12-10 were on clouddev, where 62 sessions had been quiet over 2 hours).
+          const seeded = await this.quietSince(session, mgr, now)
           if (seeded == null) continue
           lastActiveMs = seeded
         }
@@ -1406,6 +1429,10 @@ export class SessionHealthMonitor {
       // until the backoff ends or the session runs another process.
       if (this.idleStopDeclined.holds(session.claudeSessionId, session.pid, now)) continue
 
+      // A host session: its own host says whether a turn is open. This server's view of it can be
+      // a record read after an attach (a turn the host started itself, a long silent step).
+      if (isRemote && !await hostSaysQuiet(mgr)) continue
+
       const idleMinutes = Math.round(idleDurationMs / 60_000)
       log.session.info('health monitor: idle timeout — killing session', {
         sessionId: session.claudeSessionId,
@@ -1483,11 +1510,55 @@ export class SessionHealthMonitor {
       const { getConfig } = await import('./config-manager.js')
       cfg = (await getConfig()).session
     } catch { /* defaults */ }
-    const limit = localLiveLimit(cfg)
     const hereMs = userHereWindowMs(cfg)
-    const live = limit > 0 ? sessions.filter((s) => isLocalLiveProcess(s) && !alreadyStopped.has(s.claudeSessionId)) : []
-    if (live.length <= limit) { this.liveLimitWarned.clear(); return stopped }
+    // This machine's live processes, then each host's (live-sessions.ts): one limit each.
+    const groups = new Map<string, SessionRecord[]>([['', []]])
+    for (const s of sessions) {
+      if (alreadyStopped.has(s.claudeSessionId)) continue
+      const host = isLocalLiveProcess(s) ? '' : isHostLiveProcess(s) ? execHostOf(s) : undefined
+      if (host === undefined) continue
+      const list = groups.get(host)
+      if (list) list.push(s); else groups.set(host, [s])
+    }
+    // Announcements of sessions no longer live anywhere (stopped, archived) are void.
+    const liveIds = new Set([...groups.values()].flat().map((s) => s.claudeSessionId))
+    for (const sid of [...this.liveLimitWarned.keys()]) if (!liveIds.has(sid)) this.liveLimitWarned.delete(sid)
+    let loads: typeof import('./hosts/host-loads.js') | null = null
+    for (const [host, live] of groups) {
+      if (ctx?.overBudget()) break
+      if (host && !loads) loads = await import('./hosts/host-loads.js')
+      const memTotal = host ? loads!.cachedHostLoad(host)?.memTotalBytes : undefined
+      // A host whose numbers this server never got (after a restart, before any placement asked):
+      // asked in the background, so the next tick knows its size; no limit this tick.
+      if (host && memTotal === undefined && nowMs() - (this.hostSizeAskedAt.get(host) ?? 0) >= HOST_SIZE_ASK_MS) {
+        this.hostSizeAskedAt.set(host, nowMs())
+        void loads!.hostLoads({ hosts: [host] }).catch(() => undefined)
+      }
+      const limit = host ? hostLiveLimit(cfg, memTotal) : localLiveLimit(cfg)
+      const over = limit > 0 && live.length > limit
+      if (!over) {
+        // Under its limit: its sessions' announcements are void.
+        for (const s of live) this.liveLimitWarned.delete(s.claudeSessionId)
+        continue
+      }
+      for (const id of await this.enforceLiveLimitOn(host, live, limit, hereMs, updateSessionRecord, taskMap, cachedIsAlive, ctx)) stopped.add(id)
+    }
+    return stopped
+  }
 
+  /** The live limit on one machine ('' this one, else a host's alias): `live` is over `limit`. */
+  private async enforceLiveLimitOn(
+    host: string,
+    live: SessionRecord[],
+    limit: number,
+    hereMs: number,
+    updateSessionRecord: (id: string, update: Record<string, unknown>) => Promise<SessionRecord>,
+    taskMap: Map<string, Task>,
+    cachedIsAlive: (s: SessionRecord) => Promise<boolean>,
+    ctx?: TickContext,
+  ): Promise<Set<string>> {
+    const stopped = new Set<string>()
+    const where = host ? `on ${host}` : 'on this machine'
     const { getRegisteredSessionManager } = await import('../providers/session-manager.js')
     let runner: (LiveRunnerView & { isBackgroundWorkActive?(id: string): boolean | Promise<boolean> }) | undefined
     try {
@@ -1531,12 +1602,13 @@ export class SessionHealthMonitor {
       // A background workflow keeps its turn open with no output (see checkIdleTimeout).
       probes++
       if (await probeWithTimeout(() => runner.isBackgroundWorkActive?.(c.claudeSessionId) ?? false, true, 'isBackgroundWorkActive', c.claudeSessionId, cliHostOf(hit.session))) continue
+      if (host && !await hostSaysQuiet(hit.mgr)) continue
       victims.push({ ...hit, quietMs: c.quietMs })
     }
     // Announce first, stop on a later tick: only a session announced at least one tick ago on the
     // same quiet clock is stopped now; the rest are announced and wait.
     const chosen = new Set(victims.map((v) => v.session.claudeSessionId))
-    for (const sid of [...this.liveLimitWarned.keys()]) if (!chosen.has(sid)) this.liveLimitWarned.delete(sid)
+    for (const s of live) if (!chosen.has(s.claudeSessionId)) this.liveLimitWarned.delete(s.claudeSessionId)
     const due: typeof victims = []
     for (const v of victims) {
       const sid = v.session.claudeSessionId
@@ -1549,7 +1621,7 @@ export class SessionHealthMonitor {
     }
     if (victims.length > 0) {
       log.session.info('health monitor: live session limit', {
-        live: live.length, limit, over, candidates: candidates.length, announced: victims.length - due.length, stopping: due.length,
+        host: host || undefined, live: live.length, limit, over, candidates: candidates.length, announced: victims.length - due.length, stopping: due.length,
       })
     }
     if (due.length === 0) return stopped
@@ -1565,11 +1637,11 @@ export class SessionHealthMonitor {
       this.liveLimitWarned.delete(sid)
       const quietMinutes = Math.round(v.quietMs / 60_000)
       log.session.info('health monitor: live session limit — stopping a quiet session', {
-        sessionId: sid, taskId: v.session.taskId, pid: v.session.pid, quietMinutes, live: live.length, limit,
+        sessionId: sid, taskId: v.session.taskId, pid: v.session.pid, host: host || undefined, quietMinutes, live: live.length, limit,
       })
       this.transcriptActivity.delete(sid)
       const killed = await this.reapIdleSession(v.session, v.mgr, quietMinutes, updateSessionRecord, tools,
-        `Stopped after ${quietMinutes} quiet min to free memory: ${live.length} sessions were live on this machine (limit ${limit}). The next message resumes it.`,
+        `Stopped after ${quietMinutes} quiet min to free memory: ${live.length} sessions were live ${where} (limit ${limit}). The next message resumes it.`,
       ).catch((err: unknown) => {
         log.session.warn('health monitor: live-limit stop failed', { error: err instanceof Error ? err.message : String(err) })
         return null
@@ -1580,10 +1652,13 @@ export class SessionHealthMonitor {
   }
 
   /** When a live session last did anything: its manager's clock, else (some minutes after this
-   *  server attached it) its transcript's newest entry; null when unknown. */
+   *  server attached it) its transcript's newest entry, or for a host session (its transcript is on
+   *  the host) the attach itself; null when unknown. */
   private async quietSince(session: SessionRecord, mgr: { lastEventAt: number; attachedAt?: number }, now: number): Promise<number | null> {
     if (mgr.lastEventAt > 0) return mgr.lastEventAt
     if (now - (mgr.attachedAt ?? 0) < TRANSCRIPT_SEED_GRACE_MS) return null
+    // A host session with no attach time has no clock at all: never judged quiet.
+    if (execHostOf(session)) return mgr.attachedAt && mgr.attachedAt > 0 ? mgr.attachedAt : null
     return this.transcriptActivityMs(session, now)
   }
 
