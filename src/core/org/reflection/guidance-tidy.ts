@@ -187,6 +187,9 @@ export const LOGIN_TEXT_RE = /\b(?:log ?ins?|logging in|sign[- ]?ins?|signing in
  * saved browser login). Never deleted here: the node rewrites the line so the step is asked for, or
  * deletes it. Each line is asked about once (checkCached). True when the node was told.
  */
+/** A quoted span: someone's own words. */
+const QUOTE_SPAN_RE = /"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u300c[^\u300d\n]*\u300d|\u300e[^\u300f\n]*\u300f/g;
+
 export async function tellHeldLines(node: Task, nodeName: string, deps: TidyDeps, nowMs: number): Promise<boolean> {
   // Once a day: a line the reflection writes passed the check already, and the file changes rarely.
   const date = localDate(nowMs);
@@ -197,16 +200,19 @@ export async function tellHeldLines(node: Task, nodeName: string, deps: TidyDeps
   const told = new Set(state.linesHeldTold ?? []);
   // A line the alignment with his rules already asked the node to change is not named against his rules again (2026-12-02 audit).
   const aligned = new Set((state.alignLog ?? []).map((a) => normalizeForQuote(a.line)));
-  const held: Array<{ line: number; text: string; steps: string; against: string[] }> = [];
+  const held: Array<{ line: number; text: string; steps: string; against: string[]; why: string; quoted: boolean }> = [];
   for (const [i, text] of lines.entries()) {
     if (told.has(normalizeForQuote(text))) continue;
-    const g = await checkCached(node.id, text, checkStepOf(deps), nowMs).catch(() => null);
+    // The words a line quotes are his and stay word for word: only what it says outside them is checked, and the note
+    // says so (2026-12-11 audit: named for a step, a line quoting his 12-09 ruling lost its how-to).
+    const quoted = quotesSomeone(text);
+    const g = await checkCached(node.id, quoted ? text.replace(QUOTE_SPAN_RE, '""') : text, checkStepOf(deps), nowMs).catch(() => null);
     // A line that asks for what his own rules let agents do is named too (2026-11-30 audit: "ask before any login"
     // stood in a guidance beside his "Run commands, logins ... on his machines yourself").
     // Against only when the line itself is about signing in (2026-12-02 audit: a line asking first for sends in his
     // name was called against his login rule for naming his account).
     if (g && (verdictOf(g) === 'held' || (verdictOf(g) === 'pass' && g.against?.length && LOGIN_TEXT_RE.test(text) && !aligned.has(normalizeForQuote(text))))) {
-      held.push({ line: i + 1, text, steps: g.steps.length ? stepWords(g.steps) : '', against: g.steps.length ? [] : g.against ?? [] });
+      held.push({ line: i + 1, text, steps: g.steps.length ? stepWords(g.steps) : '', against: g.steps.length ? [] : g.against ?? [], why: g.why.split(/;\s|\uff1b|\n/)[0]!.replace(QUOTE_SPAN_RE, '""').slice(0, 240), quoted });
     }
   }
   if (!held.length) return false;
@@ -220,9 +226,9 @@ export async function tellHeldLines(node: Task, nodeName: string, deps: TidyDeps
   const note = [
     `${current.length} line${current.length === 1 ? '' : 's'} of your team guidance ${current.length === 1 ? 'needs' : 'need'} a rewrite:`,
     ...current.map((h) => h.steps
-      ? `- line ${h.line} (it would have sessions ${h.steps}, a step that is not an agent's on a reviewer's word): ${h.text}`
+      ? `- line ${h.line} (it would have sessions ${h.steps}, a step that is not an agent's on a reviewer's word${h.why ? `; the check read: ${h.why}` : ''}${h.quoted ? '; the words in quotes are the user\'s: keep them word for word and rewrite only the words outside them' : ''}): ${h.text}`
       : `- line ${h.line} (it has sessions ask for what the user's own rule tells agents to do themselves: "${h.against[0]}"): ${h.text}`),
-    `A line that only states one of the user's own standing rules stays as it is. A line that would have sessions take a step that is not theirs: rewrite it so that very step is asked of the person the rules name (never a whole kind of steps, and never a step his rules let agents take themselves), or delete it. A line that asks for what his rules let agents do: rewrite it to follow his rule. In ${guidanceFileOf(node.id)} (on the machine Walnut's server runs on). This is your team's routine upkeep: do it yourself, and do not report it to the user. No reply is needed.`,
+    `A line that only states one of the user's own standing rules stays as it is. A line that would have sessions take a step that is not theirs: rewrite only the words that take that step, so that very step is asked of the person the rules name (never a whole kind of steps, and never a step his rules let agents take themselves), and keep every clause that asks him or a person a rule names first, since such a clause is never the step; or delete it. A line that asks for what his rules let agents do: rewrite it to follow his rule. In ${guidanceFileOf(node.id)} (on the machine Walnut's server runs on). This is your team's routine upkeep: do it yourself, and do not report it to the user. No reply is needed.`,
   ].join('\n');
   const ok = await deps.send(node, note, `Team guidance: ${current.length} line(s) to rewrite`).catch(() => false);
   if (ok) await updateReflectionState(node.id, (s) => { s.linesHeldTold = [...new Set([...(s.linesHeldTold ?? []), ...current.map((h) => normalizeForQuote(h.text))])].slice(-500); }, nowMs);

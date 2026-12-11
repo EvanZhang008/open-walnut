@@ -32,6 +32,8 @@ describe('a rule sentence that also keeps something with him', () => {
     expect(ruleScope(TEAM.toLowerCase(), RULES, 'in_his_name')).toEqual({
       rule: 'A CR automation opens (bots, cron jobs, schedulers, chat requests or routers) is ours to publish: add reviewers, set auto-merge, ping the people it needs (10-03).',
       keeps: ['ORCHARD'],
+      // The kind the free sentence names (its bracketed list): a text it settles names one (2026-12-11 audit).
+      kind: ['automation', 'bots', 'cron jobs', 'schedulers', 'chat requests', 'routers'],
     })
     expect(settle(TEAM).steps).toEqual([])
     expect(GATE_VERSION).toBeGreaterThanOrEqual(10)

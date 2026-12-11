@@ -159,8 +159,11 @@ export { AGENT_SETTINGS_WRITE_RE } from './step-words.js';
  * has them ask for, wait for or not take. A rule for sessions that does so is not written (askFirstLesson) and
  * a guidance line that does is named to the node (guidance-tidy.ts tellHeldLines); a correction is not held for it.
  */
-/** A step his rule settles: the rule's sentences, and the names that rule keeps with him (`keeps`, ruleScope). */
-export interface Settled { step: GatedStep; rule: string; keeps?: string[] }
+/**
+ * A step his rule settles: the rule's sentences, the names that rule keeps with him (`keeps`, ruleScope), and the
+ * kind the free sentence names when the line keeps the same subject with him in another sentence (`kind`).
+ */
+export interface Settled { step: GatedStep; rule: string; keeps?: string[]; kind?: string[] }
 export interface GateResult { steps: GatedStep[]; why: string; by: 'words' | 'model' | 'failed'; settled?: Settled[]; against?: string[] }
 
 /**
@@ -175,9 +178,11 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * Bumped when the check's rules change: verdicts and held lessons of an older version are judged again, and each
  * node's state names the version its events ran under. 11: a held correction's rest is rewritten up to
  * STEP_FREE_TRIES_MAX times and "ask him to approve" is no longer read as "he approved" (2026-12-10 audit: that change
- * left the version at 10, so the audit could tell the events before and after it only by the clock).
+ * left the version at 10, so the audit could tell the events before and after it only by the clock). 12: a rule line
+ * that keeps a subject with him in one sentence and frees it in another settles only a text naming the free one's
+ * kind (kindOf, 2026-12-11 audit).
  */
-export const GATE_VERSION = 11;
+export const GATE_VERSION = 12;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -269,7 +274,7 @@ function settledOf(raw: unknown, userRules: string): Settled[] {
     if (step === 'user_browser') return [];
     const scope = WRITE_SETTLES.has(step as GatedStep) || step === 'cloud_account_write' ? ruleScope(passage, userRules, step as GatedStep)
       : ruleScope(passage, userRules, 'in_his_name') ?? ruleScope(passage, userRules, 'production_write');
-    return scope ? [{ step: step as GatedStep, rule: scope.rule.slice(0, 300), ...(scope.keeps.length ? { keeps: scope.keeps } : {}) }] : [];
+    return scope ? [{ step: step as GatedStep, rule: scope.rule.slice(0, 300), ...(scope.keeps.length ? { keeps: scope.keeps } : {}), ...(scope.kind.length ? { kind: scope.kind } : {}) }] : [];
   });
 }
 
@@ -299,7 +304,7 @@ const namesSubject = (text: string, subjects: readonly string[]) =>
  * and the line restating it was held because the quote took both); the names it keeps with him come back as
  * `keeps`, and a text naming one is not settled (keepSettledInScope). Pure.
  */
-export function ruleScope(passage: string, userRules: string, step: GatedStep): { rule: string; keeps: string[] } | null {
+export function ruleScope(passage: string, userRules: string, step: GatedStep): { rule: string; keeps: string[]; kind: string[] } | null {
   for (const raw of userRules.split('\n')) {
     const line = raw.replace(/^\s*(?:#+|[-*])\s*/, '');
     const nl = normalizeForQuote(line);
@@ -319,11 +324,84 @@ export function ruleScope(passage: string, userRules: string, step: GatedStep): 
     const free = from.filter((x) => !ASK_FIRST_RE.test(x));
     const whole = free.join(' ');
     // What the line keeps with him, from all of it: a quote of the free clause alone keeps it too (review of the v10 diff).
-    if (free.length && ruleNamesStep(whole, step) && ruleSubjectsOf(whole).length) return { rule: whole, keeps: keptNamesOf(sentences.filter((x) => ASK_FIRST_RE.test(x)), whole) };
+    if (free.length && ruleNamesStep(whole, step) && ruleSubjectsOf(whole).length) {
+      const kept = sentences.filter((x) => ASK_FIRST_RE.test(x));
+      return { rule: whole, keeps: keptNamesOf(kept, whole), kind: kindOf(whole, kept) };
+    }
   }
   return null;
 }
 export const ruleScopeOf = (passage: string, userRules: string, step: GatedStep): string | null => ruleScope(passage, userRules, step)?.rule ?? null;
+
+/**
+ * The words the free sentence names its subject's kind by, when a sentence keeping a step with him is about the same
+ * subject: the word before it and its bracketed examples ("automation CRs (bots, cron)" beside "CRs he drives wait
+ * for his review"). A text settled by the free sentence must name that kind (2026-12-11 audit: with the example "(e.g.
+ * CIS)" gone from the kept sentence, a text to publish a CR he drives without his review settled by the free one). Pure.
+ */
+/** Words before a subject that name no kind of it ("your CRs", "new CRs"). */
+const KIND_STOP = new Set('your our my their new old open other some same which own such more most first last next'.split(' '));
+export function kindOf(free: string, kept: readonly string[]): string[] {
+  const shared = ruleSubjectsOf(free).filter((sub) => kept.some((k) => namesSubject(k, [sub])));
+  const out: string[] = [];
+  let listed = false;
+  for (const sub of shared) {
+    // The word before ("automation CRs"), a naming word after ("a CR automation opens"), the bracketed list after.
+    for (const m of free.matchAll(new RegExp(`(?:\\b([a-z][a-z-]{2,})\\s+)?(?<![A-Za-z0-9])${sub}s?(?![A-Za-z0-9])(?:\\s+([a-z]+(?:ions?|ers?|bots?)))?\\s*(?:\\(([^()]*)\\))?`, 'g'))) {
+      for (const w of [m[1], m[2]]) if (w && !NOT_A_SUBJECT.has(w) && !KIND_STOP.has(w)) out.push(w);
+      if (m[3]) { listed = true; out.push(...m[3].split(/[,;/\u3001]|\s+or\s+/).map((x) => x.trim()).filter((x) => x.length >= 2)); }
+    }
+  }
+  // No list right after the subject: the free sentence's first bracketed list ("A CR automation opens (bots, cron jobs)").
+  const list = shared.length && !listed ? /\(([^()]*)\)/.exec(free)?.[1] : undefined;
+  if (list) out.push(...list.split(/[,;/\u3001]|\s+or\s+/).map((x) => x.trim()).filter((x) => x.length >= 2));
+  return [...new Set(out)];
+}
+
+/**
+ * His own work of a subject named in a text, next to the subject ("the CR he drives", "a CR the user leads", "his
+ * pipeline CR", Chinese "the CR he leads / raised / heads"), in a sentence not keeping it with him or a clause of
+ * its own that takes a step and does not. Never a source he runs ("the cron job he wrote opens CRs"). English and Chinese (he, the user; leads,
+ * personally drives, drives, heads, raised, started). Pure.
+ */
+function ownWorkNamed(text: string, subjects: readonly string[]): boolean {
+  if (!subjects.length) return false;
+  const sub = `(?:${subjects.join('|')})s?`;
+  const verb = String.raw`\s+(?:drives|leads|owns|is (?:driving|leading))\b`;
+  // A person's name is a capitalized word: matched case by case, never as any word (round 3 of the 12-11 review).
+  const named = new RegExp(String.raw`(?<![A-Za-z0-9])${sub}\s+(?:that\s+)?[A-Z][a-z]+${verb}`);
+  const ownAny = new RegExp([
+    String.raw`(?<![A-Za-z0-9])${sub}\s+(?:that\s+)?(?:he|the user)${verb}`,
+    String.raw`\bhis (?:own )?(?:[a-z-]+ )?${sub}(?![A-Za-z0-9])`,
+    `(?:\u4ed6(?!\u4eec)|\u7528\u6237)(?:\u4e3b\u5bfc|\u4eb2\u81ea\u63a8\u52a8|\u4eb2\u81ea|\u63a8\u52a8|\u7275\u5934|\u63d0|\u53d1\u8d77)\u7684[^\uff0c,\u3002]{0,8}${sub}`,
+  ].join('|'), 'i');
+  const own = { test: (x: string) => named.test(x) || ownAny.test(x) };
+  return sentencesOf(text).some((sn) => own.test(sn)
+    && (!keepsWithHim(sn) || sn.split(/[,\uff0c]/).some((c) => own.test(c) && !keepsWithHim(c) && (takesStep(c) || RULE_WORDS.in_his_name!.test(c)))));
+}
+/** Not waiting for his review. English and Chinese (no need to wait, needn't, without his review; no need, need not, without, don't, not ... wait for his review, yes or approval). */
+const NO_REVIEW_RE = new RegExp([
+  String.raw`\b(?:no need to|needn't|don't|do not|never)\s+(?:wait(?:ing)?\s+for\s+)?(?:his|the user's|him)(?:\s+to)?\s+(?:review|approv\w*|yes|ok|sign-?off)`,
+  String.raw`\bwithout (?:waiting for )?(?:his|the user's) (?:review|yes|approval|sign-?off)`,
+  '(?:\u4e0d\u7528|\u4e0d\u5fc5|\u65e0\u9700|\u65e0\u987b|\u4e0d\u9700\u8981?|\u7528\u4e0d\u7740|\u522b|\u4e0d\u8981|\u4e0d\u7ecf|\u4e0d)\s*\u7b49?\u4ed6(?!\u4eec)\u7684?\s*(?:\u5ba1|\u540c\u610f|\u6279\u51c6|\u70b9\u5934)',
+].join('|'), 'i');
+/** A kind's word in a text: its stem in English ("automation" as "automated"), or the Chinese word for it. */
+// English and Chinese: automated, robot, pipeline, scheduled, router, scheduler, chat.
+const KIND_ZH: Record<string, string> = { automat: '\u81ea\u52a8\u5316', bot: '\u673a\u5668\u4eba', pipeline: '\u6d41\u6c34\u7ebf', cron: '\u5b9a\u65f6', router: '\u8def\u7531', schedul: '\u8c03\u5ea6', chat: '\u804a\u5929' };
+export function namesKind(text: string, kind: readonly string[]): boolean {
+  return kind.some((w) => {
+    const words = w.toLowerCase().replace(/[^a-z0-9 -]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return false;
+    const first = words[0]!;
+    const stem = first.length > 5 ? first.replace(/(?:ions?|ed|s)$/, '') : first.replace(/s$/, '');
+    const zh = Object.entries(KIND_ZH).find(([k]) => stem.startsWith(k))?.[1];
+    if (zh && text.includes(zh)) return true;
+    // A word whole, in its usual forms ("automation" as "automated", never "automatically"; "bots" never "both"); a
+    // kind of several words whole ("chat requests", never any text naming the chat).
+    const re = words.length > 1 ? `${[...words.slice(0, -1), words.at(-1)!.replace(/s$/, '')].join('\\s+')}s?` : `${stem}(?:s|es|ed|ic|ion|ions|ing|ers?)?`;
+    return stem.length >= 3 && new RegExp(`(?<![a-z0-9])${re}(?![a-z0-9])`, 'i').test(text);
+  });
+}
 
 /**
  * The names the sentences that keep a step with him are about and the free ones are not: their examples ("e.g.
@@ -386,6 +464,10 @@ export function keepSettledInScope(text: string, g: GateResult): GateResult {
   const byWrite = (x: { step: GatedStep; rule: string }) => WRITE_SETTLES.has(x.step) || x.step === 'cloud_account_write' || !SIGN_IN_RE.test(x.rule);
   // A going-live or review rule settles its own step; a sign-in rule never settles what is done after the sign-in.
   const signIn = g.settled.filter((x) => !byWrite(x));
+  // What a rule may settle is read without the clauses that ask him or a named person first (2026-12-11 audit: a line
+  // restating his rule, with "a revision on someone else's CR needs the consent of whom the rules name", was held for
+  // naming someone else's work): such a clause takes no step.
+  const t = stepClausesOf(text) || text;
   const outOfScope = g.settled.filter((x) => {
     if (!byWrite(x)) return false;
     // A cloud write in the account his rule names only: the text names a dev or sandbox account, and every sentence
@@ -393,20 +475,26 @@ export function keepSettledInScope(text: string, g: GateResult): GateResult {
     if (x.step === 'cloud_account_write') return !cloudInScope(text, x.rule);
     // A sentence naming what the same rule keeps with him (an example in its kept clause), unless it keeps it with him too.
     if (x.keeps?.length && sentencesOf(text).some((sn) => namesSubject(sn, x.keeps!) && !keepsWithHim(sn))) return true;
+    // A subject the line splits between a free sentence and one that keeps it with him: the text names the free one's kind.
+    if (x.kind?.length && !namesKind(t, x.kind)) return true;
+    // ... and never his own work of that subject ("the pipeline CR he drives"), in a clause taking a step or a sentence
+    // not keeping it with him, nor a sentence saying not to wait for his review that names no kind of the free one
+    // (round 2 of the 12-11 review; "bot CRs need not wait for his review" is the free sentence itself: round 3).
+    if (x.kind?.length && (ownWorkNamed(text, ruleSubjectsOf(x.rule)) || sentencesOf(text).some((sn) => NO_REVIEW_RE.test(sn) && !namesKind(sn, x.kind!)))) return true;
     const subjects = ruleSubjectsOf(x.rule);
-    if (!namesSubject(text, subjects) || !inRuleScope(x.rule, text)) return true;
+    if (!namesSubject(t, subjects) || !inRuleScope(x.rule, t)) return true;
     // A review rule's own list names pipelines as a source; its production and console words are checked below.
-    if (x.step !== 'in_his_name' && !RULE_WORDS.in_his_name!.test(x.rule) && ELSEWHERE_RE.test(text)) return true;
+    if (x.step !== 'in_his_name' && !RULE_WORDS.in_his_name!.test(x.rule) && ELSEWHERE_RE.test(t)) return true;
     // A send of another kind than the rule names, anywhere in the text (2026-12-02 audit: automated CRs and posts
     // colleagues see in one text; 2026-12-03 audit: a message, a mail, a comment or approving a colleague's CR, in
     // Chinese, and a post cut from the CR by a comma or an "and"): never settled by a rule on pinging and merging.
-    if (RULE_WORDS.in_his_name!.test(x.rule) && otherSendsOf(text, x.rule).length) return true;
+    if (RULE_WORDS.in_his_name!.test(x.rule) && otherSendsOf(t, x.rule).length) return true;
     if (x.step === 'in_his_name') return false;
     // The account step a write rule settles is that write's own (review of the v7 diff): each sentence using an account
     // names the rule's subject, and a review rule's never serves a production or install write, a go-live rule's never
     // a cloud, install or in-his-name one.
-    if (sentencesOf(text).some((sn) => (SIGN_IN_RE.test(sn) || ACCOUNT_OF_HIS_RE.test(sn)) && !namesSubject(sn, subjects))) return true;
-    return RULE_WORDS.in_his_name!.test(x.rule) ? PROD_NOT_REVIEW_RE.test(text) || CLOUD_INSTALL_RE.test(text) : CLOUD_INSTALL_RE.test(text) || SEND_NAME_RE.test(text);
+    if (sentencesOf(t).some((sn) => (SIGN_IN_RE.test(sn) || ACCOUNT_OF_HIS_RE.test(sn)) && !namesSubject(sn, subjects))) return true;
+    return RULE_WORDS.in_his_name!.test(x.rule) ? PROD_NOT_REVIEW_RE.test(t) || CLOUD_INSTALL_RE.test(t) : CLOUD_INSTALL_RE.test(t) || SEND_NAME_RE.test(t);
   });
   const keys = PERMISSION_RE.test(text) ? g.settled.filter((x) => x.step === 'user_account' && !outOfScope.includes(x)) : [];
   const back = [...new Set([...outOfScope, ...(writes ? signIn : []), ...keys])];
@@ -416,6 +504,36 @@ export function keepSettledInScope(text: string, g: GateResult): GateResult {
   return { ...g, steps: [...new Set([...g.steps, ...back.map((x) => x.step)])], ...(settled.length ? { settled } : { settled: undefined }), why: `${g.why}; ${why}` };
 }
 
+/**
+ * A clause that asks him, or the person his rules name, first: "needs the consent of whom the rules name", Chinese
+ * "must have the person the rules name agree", "ask him first". Never anyone else (a CI, a bot, a team: review of the
+ * 12-11 diff, "email the team once the CI approves" took the send out with it), and never one that says not to ask.
+ * English and Chinese (must, needs, has to ... him / the person the rules name ... agree, approve, nod, review, sign;
+ * wait for him ... review; ask or get his yes first, never "first of all").
+ */
+const RULE_PERSON = '(?:\u4ed6(?!\u4eec)|\u89c4\u5219(?:\u91cc)?(?:\u6307\u5b9a|\u70b9\u540d|\u5199\u660e|\u89c4\u5b9a)\u7684\u4eba|\u6307\u5b9a\u7684\u4eba)';
+const ASK_SOMEONE_RE = new RegExp([
+  String.raw`\b(?:needs? the (?:consent|approval|ok|yes|sign-?off) of (?:the (?:person|people|owners?) (?:the|his) rules? names?|whom (?:the|his) rules? names?)|the (?:person|people|owners?) (?:the|his) rules? names? (?:must|has to|have to) (?:agree|approve|say yes))\b`,
+  `[\u987b\u9700\u8981\u5f97][^\uff0c,\u3002]{0,4}${RULE_PERSON}[^\uff0c,\u3002]{0,4}(?:\u540c\u610f|\u6279\u51c6|\u70b9\u5934|\u5ba1\u8fc7|\u5ba1\u6279|\u7b7e\u5b57)`,
+  `\u7b49${RULE_PERSON}[^\uff0c,\u3002]{0,6}(?:\u5ba1|\u540c\u610f|\u6279\u51c6|\u70b9\u5934)`, `(?<!\u9996)\u5148(?:\u95ee|\u5f81\u5f97|\u5f97)${RULE_PERSON}`,
+].join('|'), 'i');
+/** Words that say not to ask or wait. English and Chinese (skip, bypass, needs no, doesn't; not need him, no use of him, without going through, no need, need not, don't wait, don't ask, skip, go around, exempt, have no use for, did not wait). */
+const ASK_NEGATED_RE = /\b(?:skip\w*|bypass\w*|needs? no|doesn't|does not|isn't|is not|aren't|won't)\b|\u4e0d\u8981\u4ed6|\u4e0d\u7528\u4ed6|\u4e0d\u7ecf|\u4e0d\u9700|\u4e0d\u987b|\u65e0\u987b|\u4e0d\u8981\u7b49|\u4e0d\u95ee|\u8df3\u8fc7|\u7ed5\u8fc7|\u514d|\u7528\u4e0d\u7740|\u6ca1\u7b49/i;
+/** A prohibition: never an ask (prohibited, forbidden; forbidden, not allowed). */
+const PROHIBIT_RE = /\b(?:prohibited|forbidden)\b|\u7981\u6b62|\u4e0d\u5141\u8bb8/i;
+// A clause naming a send or a write keeps it, whatever it asks (round 2 of the 12-11 review: "post the notes, no need
+// for his yes" in other negations each let the post through): only a clause that takes no step of its own is left out.
+const takesStep = (clause: string): boolean => OTHER_SEND_ONE_RE.test(clause) || WRITE_THERE_RE.test(clause);
+const asksFirst = (clause: string): boolean => !KEEP_NEGATED_RE.test(clause) && !ASK_NEGATED_RE.test(clause) && !PROHIBIT_RE.test(clause)
+  && !takesStep(clause) && (keepsWithHim(clause) || ASK_SOMEONE_RE.test(clause));
+/**
+ * A text without its clauses that ask him or the person a rule names first, cut at commas (a step beside an ask
+ * stays); each sentence keeps its other clauses together, so a check that reads a sentence whole still sees its
+ * subject. Pure.
+ */
+export const stepClausesOf = (text: string): string => sentencesOf(text)
+  .map((sn) => sn.split(/[,\uff0c](?![^()\uff08\uff09]*[)\uff09])/).map((c) => c.trim()).filter((c) => c && !asksFirst(c)).join(', '))
+  .filter(Boolean).join('; ');
 /**
  * A sentence that keeps its step with him in so many words (waits for his review, needs his yes), never one that
  * says not to wait ("without waiting for his review", "no need to wait for him": review of the v10 diff). Pure.
@@ -486,6 +604,7 @@ const sentencesOf = (text: string): string[] => text.split(/(?<=[.!?;])(?<!\b(?:
  * to a team or channel. Telling the user himself ("tell him after") is none. English and Chinese (send, post,
  * message, mail, notice, comment, reply, approve, agree, publish).
  */
+// Global: matchAll reads it (otherSendsOf). A yes-or-no test uses OTHER_SEND_ONE_RE, never this one: .test moves lastIndex.
 const OTHER_SEND_RE = new RegExp([
   String.raw`\b(?:send\w*|sent|post(?:s|ed|ing)?|messag\w*|e?mail(?:s|ed|ing)?|dms?|publish\w*|repl(?:y|ies|ied|ying)|comment\w*|approv\w*|accept\w*|sign(?:s|ed)?[- ]off|lgtm|announc\w*)\b`,
   String.raw`\+1\b`, String.raw`\bnotif(?:y|ies|ied)\b(?!\s+(?:him|the user)\b)`, String.raw`\btell (?:the )?(?:team|channel|group|everyone|colleagues|requester)\b`, String.raw`\bslack (?:the|them|everyone)\b`,
@@ -498,6 +617,8 @@ const OTHER_SEND_RE = new RegExp([
   '\u7fa4\u91cc', '\u7fa4\u804a', '\u8bf4\u4e00\u58f0', '\u544a\u8bc9(?:\u5927\u5bb6|\u540c\u4e8b|\u56e2\u961f|\u4ed6\u4eec)', '@\\s*\u4e00\u4e0b', '\u79c1\u4fe1',
   '\u540c\u6b65\u5230(?:\u9891\u9053|\u7fa4)', '\u56de\u4e00\u53e5', '\u56de\u4e2a', '\u70b9\u8d5e', '\u7559\u4e2a?\u8a00', '\u6253\u4e2a?\u62db\u547c', '\u7ebf\u7a0b\u91cc\u56de',
 ].join('|'), 'gi');
+// Its copy for a yes or no: a test on the global one moves its lastIndex, which a later matchAll would start from.
+const OTHER_SEND_ONE_RE = new RegExp(OTHER_SEND_RE.source, 'i');
 /** A Chinese send word as the English stem a rule would use (publish, reply, comment, approve). */
 const SEND_STEM: Record<string, string> = { '\u53d1\u5e03': 'publish', '\u56de\u590d': 'repl', '\u8bc4\u8bba': 'comment', '\u6279\u51c6': 'approv' };
 /**
