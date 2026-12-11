@@ -248,12 +248,15 @@ l_can_handback() {
 }
 l_handback() {
   l_log "the new version $1 before the old one let go: the old version (pid $c_prev) serves on"
-  [ -n "$s_req" ] && l_result "$s_req" failed "$s_cur" "the new version $1 before the old one let go; the old version kept serving"
+  hk_req=$s_req; hk_exe=$s_cur
   s_cur=$h_cur; s_good=$h_good; s_build=$h_build; s_gbuild=$h_gbuild; s_phase=$h_phase; s_since=$h_since; s_crash=$h_crash; s_req=; l_write
   c_pid=$c_prev; c_own=$c_prev_own; c_exe=$s_cur; c_at=$c_prev_at; c_code=; c_adopt=0; c_prev=; c_prev_q=0
   printf '%s\n%s\n%s\n' "$c_pid" "$c_exe" "$(l_start_of "$c_pid")" > "$L/service.pid.tmp" && mv -f "$L/service.pid.tmp" "$L/service.pid"
   [ -f "$L/handover.ready" ] && mv -f "$L/handover.ready" "$L/ready"
   rm -f "$L/handover.prev"; fails=0
+  # The answer goes last: whoever reads it finds the state, pid and ready marks already back.
+  [ -n "$hk_req" ] && l_result "$hk_req" failed "$hk_exe" "the new version $1 before the old one let go; the old version kept serving"
+  return 0
 }
 # The old version of a handover: reaped once it ended, KILLed (its process group) K_STOP s after it let go.
 l_watch_prev() {
