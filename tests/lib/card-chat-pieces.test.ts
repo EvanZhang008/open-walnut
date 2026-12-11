@@ -138,15 +138,19 @@ describe('chatCardPieces draws what was written, whatever the whole reply\'s rea
     expect(cards(chatCardPieces(plain)).map((p) => p.kind === 'card' && p.thread)).toEqual(ids);
   });
 
-  it('a line with an attribute the reader does not know: its part is words, the others are cards', () => {
+  it('a line with an attribute the reader does not know: an opened part stays its card with no line, an unopened one stays words', () => {
     const odd = `<${CARD_TAG_NAME} thread="${A}" state="answered" colour="green"/>`;
-    for (const raw of [
-      [cardOpenLine(A), 'Weed the onions.', odd, '', cardOpenLine(B), 'Stake the peas.', end(B)].join('\n'),
-      ['Weed the onions.', odd, '', 'Stake the peas.', end(B)].join('\n'),
-    ]) {
-      const pieces = chatCardPieces(raw);
-      expect(pieces).toEqual([{ kind: 'words', text: 'Weed the onions.' }, expect.objectContaining({ kind: 'card', thread: B, text: 'Stake the peas.', closed: true })]);
-    }
+    const peas = expect.objectContaining({ kind: 'card', thread: B, text: 'Stake the peas.', closed: true });
+    // Opened: the card it was while written, before and after the refused line; it carries no tag.
+    const before = [cardOpenLine(A), 'Weed the onions.'].join('\n');
+    expect(chatCardPieces(before, true)).toEqual([{ kind: 'card', thread: A, text: 'Weed the onions.', closed: false }]);
+    expect(chatCardPieces(`${before}\n${odd}`, true)).toEqual([{ kind: 'card', thread: A, text: 'Weed the onions.', closed: true }]);
+    expect(chatCardPieces([before, odd, '', cardOpenLine(B), 'Stake the peas.', end(B)].join('\n')))
+      .toEqual([{ kind: 'card', thread: A, text: 'Weed the onions.', closed: true }, peas]);
+    // No opening: the words were plain while written and stay plain.
+    const plain = ['Weed the onions.', odd, '', 'Stake the peas.', end(B)].join('\n');
+    expect(chatCardPieces('Weed the onions.', true)).toBeNull();
+    expect(chatCardPieces(plain)).toEqual([{ kind: 'words', text: 'Weed the onions.' }, peas]);
   });
 
   it('an opened part that ends with its own thread\'s merge line is a card, before and after its line', () => {

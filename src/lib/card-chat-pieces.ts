@@ -17,10 +17,13 @@
  * reply of nine parts draws nine cards, and a thread opened twice draws two. An opened part may end with
  * its own thread's merge line (the usual answer to a message that belongs to an open thread): it is a
  * card, as it was while written. A line that only merges a thread or moves its state with no words of
- * its own is no card (the chat keeps its thread line under the reply), and a line the reader refuses
- * alone leaves its words plain. While the words are still written a card is there from its opening
- * line on (`closed` false): the frame is there before the first word, and its end line arriving
- * changes nothing above the words. Pure, shared with the web client.
+ * its own is no card (the chat keeps its thread line under the reply). While the words are still
+ * written a card is there from its opening line on (`closed` false): the frame is there before the
+ * first word, and its end line arriving changes nothing above the words, whatever that line reads as:
+ * an opened part whose end line the reader refuses alone (an attribute it does not know) stays its
+ * thread's card, with no line of its own (2026-12-11, the user, paraphrased: a card turned into plain
+ * text all of a sudden). With no opening a refused line names no part, so its words stay words, as
+ * they were while written. Pure, shared with the web client.
  */
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardSpan, type CardTag } from './card-tag.js';
 import { cardPairs, emptyCarry, openingOf } from './card-pairs.js';
@@ -34,7 +37,7 @@ export type ChatPiece =
     kind: 'card'; thread: string; text: string;
     /** Its end line came (false: an opening whose words are still written, or end in a later message). */
     closed: boolean;
-    /** The end line as read alone, when it came. */
+    /** The end line as read alone, when it came and reads (a refused one closes the card with no tag). */
     tag?: CardTag;
   };
 
@@ -48,8 +51,8 @@ const blankTrimmed = (lines: readonly string[]): string => {
   return lines.slice(s, e).join('\n').replace(/\s+$/u, '');
 };
 
-/** One part drawn as a card: its thread, and its end line as read alone once it came. */
-interface CardPart { thread: string; tag?: CardTag }
+/** One part drawn as a card: its thread, whether its end line came, and that line as read alone when it reads. */
+interface CardPart { thread: string; ended: boolean; tag?: CardTag }
 
 /**
  * The reply cut into what the chat draws, in order; null when it holds no thread's part (draw it as
@@ -113,8 +116,9 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
       if (m >= 0) {
         used.add(m);
         const tag = lineOf(m);
-        if (tag) part = { thread, tag };
-      } else if (!again && writing.has(thread)) part = { thread };
+        // A refused line still ends the part: the card it was while written stays, with no line of its own.
+        part = { thread, ended: true, ...(tag ? { tag } : {}) };
+      } else if (!again && writing.has(thread)) part = { thread, ended: false };
       if (!part) return;
       const key = `${n}`;
       parts.set(key, part);
@@ -131,7 +135,7 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
       // No opening: a merge line is no card (its words are the reply's, the merge its thread line's).
       if (!c || c.merge || !r.own) return;
       const key = `${n}`;
-      parts.set(key, { thread: c.thread, tag: c });
+      parts.set(key, { thread: c.thread, ended: true, tag: c });
       owner.fill(key, r.from, r.to);
     });
   }
@@ -164,7 +168,7 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
       else pieces.push({ kind: 'words', text });
       continue;
     }
-    const closed = !!part.tag;
+    const closed = part.ended;
     if (!text && closed) continue;
     drawnCard = true;
     pieces.push({ kind: 'card', thread: part.thread, text, closed, ...(part.tag ? { tag: part.tag } : {}) });

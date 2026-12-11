@@ -119,6 +119,30 @@ const END_LINES: Record<Attr, string> = {
 };
 const STATE_LINES = [...CARD_STATES.filter((s) => s !== 'needs').map((s) => end(A, s)), end(A, SAID_STATE), END_LINES.ask];
 
+/** End lines the reader refuses when read alone: each still ends an opened part's card. */
+const REFUSED_ALONE: ReadonlyArray<{ why: string; line: string }> = [
+  { why: 'an attribute the reader does not know', line: tag(`thread="${A}" state="answered" colour="green"`) },
+  { why: 'a state the reader does not know', line: tag(`thread="${A}" state="blooming"`) },
+  { why: 'under and apart together', line: tag(`thread="${A}" state="answered" under="${B}" apart="the shed is another matter"`) },
+];
+
+describe('an opened part stays its thread\'s card when the reader refuses its end line', () => {
+  const words = 'Prune the roses in March.';
+  const before = [cardOpenLine(A), words].join('\n');
+  for (const { why, line } of REFUSED_ALONE) {
+    it(`${why}: the card it was while written, closed, with no line of its own`, () => {
+      expect(readCardTags(line, CARD_STREAM_READ).cards, 'the reader refuses it alone').toEqual([]);
+      expect(chatCardPieces(before, true)).toEqual([{ kind: 'card', thread: A, text: words, closed: false }]);
+      for (const streaming of [true, false]) {
+        expect(chatCardPieces(`${before}\n${line}`, streaming)).toEqual([{ kind: 'card', thread: A, text: words, closed: true }]);
+        // A part opened after it still draws.
+        expect(chatCardPieces([before, line, '', cardOpenLine(C), 'The gate is oiled.', end(C)].join('\n'), streaming))
+          .toEqual([{ kind: 'card', thread: A, text: words, closed: true }, expect.objectContaining({ kind: 'card', thread: C, text: 'The gate is oiled.', closed: true })]);
+      }
+    });
+  }
+});
+
 describe('a card drawn while its words are written is the same card once its end line comes', () => {
   it('every attribute an end line may carry has an end line here, and the reader takes each alone', () => {
     expect(Object.keys(END_LINES).sort()).toEqual([...CARD_ATTRIBUTES].sort());
