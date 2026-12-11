@@ -3456,7 +3456,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (quiet) {
       return {
         ...head,
-        outcome: `Queued on this host: the Walnut server is away. When it is back, this note waits to ride its target's next message, or goes on its own within 15 minutes: it asks for no reply, so it starts no turn at once. ${offlineNote(home)} Do NOT resend.`,
+        outcome: `Queued on this host: the Walnut server is away. When it is back, this note waits to ride its target's next message, or goes on its own within 15 minutes (a task that waits on the user or is snoozed: only in a turn that moves nothing on its board): it asks for no reply, so it starts no turn at once. ${offlineNote(home)} Do NOT resend.`,
         next: 'Nothing to wait for: no reply comes back.',
       }
     }

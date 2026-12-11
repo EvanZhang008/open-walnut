@@ -7,7 +7,7 @@
  *    a row that moves is `queued` at its new session, a delivered row records nothing more;
  *  - an agent's row parked for a session left alone (archived, its task complete) is retired after
  *    RETIRE_AFTER_MS, recorded `dropped`; a person's words and a hold's own clock stay;
- *  - Walnut's own notices held for a completed task's session drop after the cold hold's max;
+ *  - Walnut's own notices held for a completed task's session drop after 60 minutes (RIDER_DROP_AFTER_MS);
  *  - a trail written before reads `removed` once its row or note is gone (settleGone).
  * Real queue file, real bus, real session and task stores in a test home.
  */
@@ -35,7 +35,7 @@ import { _clearHeldNotices } from '../../../src/core/sessions/held-notices.js'
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js'
 import { _resetHeldStoreForTesting, held } from '../../../src/core/sessions/held-notices-store.js'
 import { FIRST_LAP_MS, startHeldNotices, stopHeldNotices, sweepHeldNotices } from '../../../src/core/sessions/held-notices-sweep.js'
-import { COLD_HOLD_MAX_MS } from '../../../src/core/sessions/cold-hold.js'
+import { RIDER_DROP_AFTER_MS } from '../../../src/core/sessions/hold-limits.js'
 
 const SID = 'eeeeeeee-1111-4222-8333-555555555555'
 const settle = () => new Promise((r) => setTimeout(r, 80))
@@ -191,19 +191,19 @@ describe('an agent\'s row parked for a session left alone is retired', () => {
 })
 
 describe('Walnut\'s own notices held for a completed task\'s session', () => {
-  it('drop after the cold hold\'s max, recorded; an open task keeps them', async () => {
+  it('drop after 60 minutes (RIDER_DROP_AFTER_MS, not the 15-minute hold), recorded; an open task keeps them', async () => {
     const { task } = await addTask({ title: 'Overlay family', project: 'Acme' })
     await createSessionRecord(SID, task.id, 'Acme', '/tmp', { initialProcessStatus: 'stopped' })
     // As title-topic-notice.ts holds it: Walnut's own wake=false notice, which only rides.
     const at = Date.now()
     await holdQuietNote(SID, { key: 'Walnut (title-topic)', label: 'Walnut' }, { at, text: 'Walnut added the topic "Resizable Dialogs" to your title.', mid: 'qm-title-topic-1', by: 'walnut', task: task.id })
     expect(held.get(SID)?.size).toBe(1)
-    await sweepHeldNotices(at + COLD_HOLD_MAX_MS + 1000)
+    await sweepHeldNotices(at + RIDER_DROP_AFTER_MS + 1000)
     expect(held.get(SID)?.size).toBe(1)
     await updateTask(task.id, { phase: 'COMPLETE' } as never)
-    await sweepHeldNotices(at + COLD_HOLD_MAX_MS - 60_000)
+    await sweepHeldNotices(at + RIDER_DROP_AFTER_MS - 60_000)
     expect(held.get(SID)?.size).toBe(1)
-    await sweepHeldNotices(at + COLD_HOLD_MAX_MS + 1000)
+    await sweepHeldNotices(at + RIDER_DROP_AFTER_MS + 1000)
     expect(held.get(SID)).toBeUndefined()
     await settle()
     expect((await trail('qm-title-topic-1'))?.state).toBe('dropped')
@@ -214,7 +214,7 @@ describe('the held notices\' first lap comes soon after boot', () => {
   it('a server restarted every few minutes still sweeps (FIRST_LAP_MS, not a whole SWEEP_MS)', async () => {
     const { task } = await addTask({ title: 'Finished overlay work', project: 'Acme' })
     await createSessionRecord(SID, task.id, 'Acme', '/tmp', { initialProcessStatus: 'stopped' })
-    await holdQuietNote(SID, { key: 'Walnut (title-topic)', label: 'Walnut' }, { at: Date.now() - COLD_HOLD_MAX_MS - 60_000, text: 'A topic was added to your title.', mid: 'qm-title-topic-2', by: 'walnut', task: task.id })
+    await holdQuietNote(SID, { key: 'Walnut (title-topic)', label: 'Walnut' }, { at: Date.now() - RIDER_DROP_AFTER_MS - 60_000, text: 'A topic was added to your title.', mid: 'qm-title-topic-2', by: 'walnut', task: task.id })
     await updateTask(task.id, { phase: 'COMPLETE' } as never)
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] })
     try {

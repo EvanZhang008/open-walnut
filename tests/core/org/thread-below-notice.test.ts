@@ -20,6 +20,12 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
   return { ...actual, ...createMockConstants('walnut-below-notice') };
 });
 
+// The leader's task is there (a session whose task is gone is never woken for a note: held-notices-sweep.ts).
+vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/core/task-manager.js')>();
+  return { ...actual, getTask: async (id: string) => (id === 't-lead' ? { id, phase: 'IN_PROGRESS' } : actual.getTask(id)) };
+});
+
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { sessionRunner } from '../../../src/providers/claude-code-session.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';

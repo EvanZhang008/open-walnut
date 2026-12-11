@@ -42,7 +42,10 @@ vi.mock('../../../src/constants.js', async (importOriginal) => {
   return { ...actual, ...createMockConstants('walnut-quiet-due') };
 });
 
-/** Tasks the test sets (phase, org role); any other task id reads as the real store has it (none: not found). */
+/**
+ * Tasks the test sets (phase, org role); any other id starting "t-" is a task IN_PROGRESS, and the
+ * rest read as the real store has them (none: not found, a task that is gone).
+ */
 const phases = new Map<string, string>();
 const roles = new Map<string, string>();
 /** Tasks snoozed until a date (their start_date, src/core/snooze.ts). */
@@ -51,7 +54,7 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/task-manager.js')>();
   return {
     ...actual,
-    getTask: async (id: string) => (phases.has(id) || roles.has(id) || snoozed.has(id)
+    getTask: async (id: string) => (phases.has(id) || roles.has(id) || snoozed.has(id) || id.startsWith('t-')
       ? {
         id, phase: phases.get(id) ?? 'IN_PROGRESS',
         // The derived status a NEED_ACTION task carries (user-status.ts).
@@ -89,6 +92,7 @@ import { KEPT_QUIET_ROW_PREFIX, QUIET_ROW_PREFIX, endQuietTurn, isQuietRowId, is
 import { holdBelowNotice } from '../../../src/core/org/thread-below-notice.js';
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js';
 import { COLD_HOLD_MAX_MS, stopColdHold, sweepColdHolds } from '../../../src/core/sessions/cold-hold.js';
+import { TELL_AFTER_BASE_MS as TELL } from '../../../src/core/sessions/hold-limits.js';
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js';
 import { readDeliveryLines } from '../../../src/core/sessions/delivery-ledger.js';
 import path from 'node:path';
@@ -320,12 +324,12 @@ describe('held notes that asked for no reply, past the max hold', () => {
     await taskNote('qm-r', t0, 'FYI.');
     await batchNote('tm-r', t0);
     running.add(TARGET);
-    await sweepColdHolds(t0 + 2 * COLD_HOLD_MAX_MS);
+    await sweepColdHolds(t0 + 2 * TELL);
     expect(sends).toEqual([]);
     expect(await heldNoteState('qm-r')).toMatchObject({ state: 'waiting', why: expect.stringContaining('running a turn') });
-    // A turn ends by itself: its sender is not told it waits, unless it runs for three max holds.
+    // A turn ends by itself: its sender is not told it waits, unless it runs for three tell bases (3 h, not 45 min).
     expect(await queuedTells()).toEqual([]);
-    await sweepColdHolds(t0 + 3 * COLD_HOLD_MAX_MS + MIN);
+    await sweepColdHolds(t0 + 3 * TELL + MIN);
     expect((await heldTells(SENDER))[0].text).toContain(`not delivered yet: ${QUIET_WAITS.running.cause}.`);
 
     running.delete(TARGET);
@@ -423,11 +427,14 @@ describe('held notes that asked for no reply, past the max hold', () => {
     snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
     const t0 = Date.now() - 2 * MIN;
     await taskNote('qm-st', t0, 'FYI: the cache was rebuilt.');
-    // Not before the max hold.
-    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS - MIN);
+    // Not before 60 minutes (TELL_AFTER_BASE_MS), whatever the 15-minute max hold.
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + MIN);
+    await sweepColdHolds(t0 + TELL - MIN);
     expect(await queuedTells()).toEqual([]);
 
-    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + MIN);
+    // A first look (the last lap's retry clock is 10 minutes): told once it waited 60 minutes.
+    _resetQuietDelivery();
+    await sweepColdHolds(t0 + TELL + MIN);
     expect(sends).toEqual([]);
     const tells = await heldTells(SENDER);
     expect(tells).toHaveLength(1);
@@ -441,13 +448,13 @@ describe('held notes that asked for no reply, past the max hold', () => {
 
     // Another lap, and a restart: never told twice.
     _resetQuietDelivery();
-    await sweepColdHolds(t0 + 3 * COLD_HOLD_MAX_MS);
+    await sweepColdHolds(t0 + 3 * TELL);
     expect(await queuedTells()).toEqual([]);
     await stopHeldNotices();
     await _resetHeldStoreForTesting({ keepFile: true });
     _resetQuietDelivery();
     await startHeldNotices();
-    await sweepColdHolds(t0 + 4 * COLD_HOLD_MAX_MS);
+    await sweepColdHolds(t0 + 4 * TELL);
     expect(await queuedTells()).toEqual([]);
     expect(await heldTells(SENDER)).toHaveLength(1);
     expect(await toldInLedger('qm-st')).toHaveLength(1);
@@ -468,23 +475,23 @@ describe('held notes that asked for no reply, past the max hold', () => {
     await updateSessionRecord(SENDER, { archived: true });
     // Sent a max hold ago, so the lap's clock is the flush's (the tell is tried at the real time).
     const now = Date.now();
-    await taskNote('qm-un', now - COLD_HOLD_MAX_MS - MIN, 'FYI: untold.');
+    await taskNote('qm-un', now - TELL - MIN, 'FYI: untold.');
     await sweepColdHolds(now);
     expect(await heldTells(SENDER)).toEqual([]);
     expect(await heldNoteState('qm-un')).toMatchObject({ state: 'waiting', sender_told: expect.stringContaining('not told yet') });
 
     // The sender's session is back: not retried within a max hold, then told.
     await updateSessionRecord(SENDER, { archived: false });
-    await sweepColdHolds(now + 10 * MIN);
+    await sweepColdHolds(now + 20 * MIN);
     expect(await queuedTells()).toEqual([]);
-    await sweepColdHolds(now + COLD_HOLD_MAX_MS + 5 * MIN);
+    await sweepColdHolds(now + TELL + 5 * MIN);
     expect(await heldTells(SENDER)).toHaveLength(1);
 
     // Its tell is dropped (the sender's task completed): not told again, said so.
     phases.set('t-vp', 'COMPLETE');
     alive.add(SENDER);
     const tellAt = Date.now();
-    await sweepColdHolds(tellAt + COLD_HOLD_MAX_MS + MIN);
+    await sweepColdHolds(tellAt + TELL + MIN);
     expect(heldNoticeKeys(SENDER)).toEqual([]);
     expect(await heldNoteState('qm-un')).toMatchObject({ state: 'waiting', sender_told: expect.stringContaining('not told yet') });
   });
@@ -546,12 +553,12 @@ describe('held notes that asked for no reply, past the max hold', () => {
     alive.add(SENDER);
     phases.set('t-vp', 'COMPLETE');
     const now = Date.now();
-    await taskNote('qm-cs', now - COLD_HOLD_MAX_MS - MIN, 'FYI.');
+    await taskNote('qm-cs', now - TELL - MIN, 'FYI.');
     await sweepColdHolds(now);
     expect(await heldTells(SENDER)).toEqual([]);
     expect(await heldNoteState('qm-cs')).toMatchObject({ state: 'waiting', sender_told: expect.stringMatching(/^not told \(.*its task is complete/) });
     _resetQuietDelivery();
-    await sweepColdHolds(now + 2 * COLD_HOLD_MAX_MS);
+    await sweepColdHolds(now + 2 * TELL);
     expect(await queuedTells()).toEqual([]);
   });
 
@@ -578,15 +585,15 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(await heldNoteState('qm-fl')).toMatchObject({ state: 'waiting', why: waitWhy('failing') });
     await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + 11 * MIN);
     expect(await queuedTells()).toEqual([]);
-    // The next try (a retry is QUIET_RETRY_MS later), past a max hold of failures: told.
-    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + 22 * MIN);
+    // Past 60 minutes of failures (TELL_AFTER_BASE_MS): told.
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + TELL + MIN);
     const tells = await heldTells(SENDER);
     expect(tells).toHaveLength(1);
     expect(tells[0].text).toContain(`not delivered yet: ${QUIET_WAITS.failing.cause}.`);
     expect(sends).toEqual([]);
 
     failHeldSends = 0;
-    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + 33 * MIN);
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + TELL + 12 * MIN);
     expect(sends).toEqual([{ sessionId: TARGET, source: HELD_NOTES_SOURCE }]);
     expect((await heldNoteState('qm-fl')).state).toBe('delivered');
     expect(heldNoticeKeys(SENDER)).toEqual([]);
@@ -601,10 +608,10 @@ describe('held notes that asked for no reply, past the max hold', () => {
     await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
     // A restart forgets when it first failed: each lap after one reads as a first failure.
     _resetQuietDelivery();
-    await sweepColdHolds(t0 + 2 * COLD_HOLD_MAX_MS - MIN);
+    await sweepColdHolds(t0 + 2 * TELL - MIN);
     expect(await queuedTells()).toEqual([]);
     _resetQuietDelivery();
-    await sweepColdHolds(t0 + 2 * COLD_HOLD_MAX_MS + MIN);
+    await sweepColdHolds(t0 + 2 * TELL + MIN);
     expect((await heldTells(SENDER))[0].text).toContain(`not delivered yet: ${QUIET_WAITS.failing.cause}.`);
   });
 
@@ -614,10 +621,10 @@ describe('held notes that asked for no reply, past the max hold', () => {
     const t0 = Date.now() - 2 * MIN;
     await scriptNote('qm-sc', t0);
     await taskNote('qm-late', t0 + 30 * MIN, 'FYI: later.');
-    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + MIN);
+    await sweepColdHolds(t0 + TELL + MIN);
     expect(await queuedTells()).toEqual([]);
     _resetQuietDelivery();
-    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + 31 * MIN);
+    await sweepColdHolds(t0 + TELL + 31 * MIN);
     expect((await heldTells(SENDER)).flatMap((p) => p.told.map((t) => t.mid))).toEqual(['qm-late']);
   });
 
@@ -783,7 +790,7 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect((await heldNoteState('qm-q')).state).toBe('delivered');
   });
 
-  it('no quiet turn can carry it and the task waits on the user: a batched notice alone waits, due notes go as a normal message with it', async () => {
+  it('no quiet turn can carry it and the task waits on the user: due notes and a batch wait for its next message; its sender is told once, at 60 minutes', async () => {
     await target('idle');
     await updateSessionRecord(TARGET, { pendingPermission: { requestId: 'perm-1', toolName: 'Bash' } });
     const t0 = Date.now() - 2 * MIN;
@@ -792,18 +799,89 @@ describe('held notes that asked for no reply, past the max hold', () => {
     phases.set('t-target', 'NEED_ACTION');
     await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
     expect(sends).toEqual([]);
-    // The batch waits for the user; the note held with it waits by its own rule, as for an idle target.
+    // The batch waits for the user; the note not due yet waits by its rule, as for an idle target.
     expect(await heldNoteState('tm-n@' + TARGET)).toMatchObject({ state: 'waiting', why: NEED_ACTION_WAIT_WHY });
     expect(await heldNoteState('qm-n')).toMatchObject({ state: 'waiting', why: IDLE_WAIT_WHY });
 
-    // The note falls due: it goes all the same, a normal message, and takes the batch with it (2026-12-11).
+    // The note falls due: a normal turn would flip the task on his board, so it waits too.
     await sweepColdHolds(t0 + 5 * MIN + COLD_HOLD_MAX_MS);
+    expect(sends).toEqual([]);
+    expect(await getQueue(TARGET)).toEqual([]);
+    expect(await heldNoteState('qm-n')).toMatchObject({ state: 'waiting', why: NEED_ACTION_WAIT_WHY });
+    expect(await queuedTells()).toEqual([]);
+    _resetQuietDelivery();
+    await sweepColdHolds(t0 + 5 * MIN + TELL + MIN);
+    expect((await heldTells(SENDER))[0].text).toContain(`not delivered yet: ${QUIET_WAITS.needAction.cause}.`);
+    expect(sends).toEqual([]);
+
+    // Its next message carries them.
+    const row = await sendMessageToSession(TARGET, 'here is the answer', { source: 'ui' });
+    expect(row.message).toContain('FYI: merged.');
+    expect(row.message).toContain('His words tm-n.');
+  });
+
+  it('an idle task that waits on the user with a quiet turn open gets its due notes at 15 minutes, quietly', async () => {
+    await target('idle');
+    phases.set('t-target', 'NEED_ACTION');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-nq', t0, 'FYI: the build is green.');
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS - 1);
+    expect(sends).toEqual([]);
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
     expect(sends).toEqual([{ sessionId: TARGET, source: HELD_NOTES_SOURCE }]);
     const [row] = await getQueue(TARGET);
-    expect(isQuietRowId(row.id)).toBe(false);
-    expect(row.message).toContain('His words tm-n.');
-    expect(await heldNoteState('qm-n')).toMatchObject({ state: 'delivered', row: row.id });
-    expect(await heldNoteState('tm-n@' + TARGET)).toMatchObject({ state: 'delivered', row: row.id });
+    expect(isQuietRowId(row.id)).toBe(true);
+    expect(isQuietTurn(TARGET)).toBe(true);
+    expect(await heldNoteState('qm-nq')).toMatchObject({ state: 'delivered', row: row.id });
+  });
+
+  it('a stopped task that waits on the user is never started for due notes: no row, no send; its phase and status stay', async () => {
+    await target('stopped');
+    phases.set('t-target', 'NEED_ACTION');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-ns', t0, 'FYI: stopped and waiting on him.');
+    for (const at of [t0 + COLD_HOLD_MAX_MS, t0 + TELL + MIN, t0 + 6 * TELL]) {
+      _resetQuietDelivery();
+      await sweepColdHolds(at);
+    }
+    expect(sends).toEqual([]);
+    expect(await getQueue(TARGET)).toEqual([]);
+    expect(await heldNoteState('qm-ns')).toMatchObject({ state: 'waiting', why: NEED_ACTION_WAIT_WHY });
+    const { getTask } = await import('../../../src/core/task-manager.js');
+    expect(await getTask('t-target')).toMatchObject({ phase: 'NEED_ACTION', user_status: { state: 'needs' } });
+    expect(phases.get('t-target')).toBe('NEED_ACTION');
+    // Its next run carries it.
+    const row = await sendMessageToSession(TARGET, 'pick it up', { source: 'ui' });
+    expect(row.message).toContain('FYI: stopped and waiting on him.');
+  });
+
+  it('a snoozed idle task with a quiet turn open gets its due notes quietly', async () => {
+    await target('idle');
+    snoozed.set('t-target', new Date(Date.now() + 5 * 24 * 60 * MIN).toISOString().slice(0, 10));
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-sq', t0, 'FYI: snoozed but quiet.');
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    expect(sends).toEqual([{ sessionId: TARGET, source: HELD_NOTES_SOURCE }]);
+    expect(isQuietRowId((await getQueue(TARGET))[0].id)).toBe(true);
+  });
+
+  it('a session whose task is gone is never started nor woken for a note; its next message carries it', async () => {
+    await target('stopped', TARGET, 'gone-task');
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-gone', t0, 'FYI: nobody owns this.');
+    for (const at of [t0 + COLD_HOLD_MAX_MS, t0 + 3 * TELL]) {
+      _resetQuietDelivery();
+      await sweepColdHolds(at);
+    }
+    expect(sends).toEqual([]);
+    expect(await heldNoteState('qm-gone')).toMatchObject({ state: 'waiting', why: waitWhy('taskGone') });
+    alive.add(TARGET);
+    await updateSessionRecord(TARGET, { process_status: 'idle' });
+    _resetQuietDelivery();
+    await sweepColdHolds(t0 + 4 * TELL);
+    expect(sends).toEqual([]);
+    const row = await sendMessageToSession(TARGET, 'next', { source: 'ui' });
+    expect(row.message).toContain('FYI: nobody owns this.');
   });
 
   it('no quiet turn can carry it and the task is snoozed: due notes and the batch wait for the snooze, then go as a normal message', async () => {

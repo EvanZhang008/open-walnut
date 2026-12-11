@@ -11,8 +11,12 @@
  *  - a quiet note a session or a script sent (QUIET) never goes before its rule (under 15 minutes
  *    and under 10 held for the target, every sender together) and always goes once it is due (15
  *    minutes, or the 10th), in ONE message with everything held for the target: to an idle target
- *    (with a quiet turn open to it or not), a stopped one (that message starts it) and one whose task
- *    waits on the user; never to a snoozed one before its snooze ends (no quiet turn open to it);
+ *    (with a quiet turn open to it or not) and a stopped one (that message starts it); a task that
+ *    waits on the user or is snoozed gets it only in a quiet turn (a normal turn would flip it on his
+ *    board), else it waits for that session's next message (WAITS), as does a session whose task is
+ *    gone, never started; the senders' tells keep their 60-minute base (TELL_AFTER_BASE_MS);
+ *  - every send Walnut's own code makes with wake=false is marked Walnut's own (no caller, a source
+ *    that is no person's, no callerLabel), so it never becomes a note that goes alone;
  *  - every other held part (RIDERS: Walnut's own notices, a sender's tells, a subtask's completion, a
  *    request's notices, a status notice, a topic's posts) never goes on its own, however old (1 h,
  *    6 h, 3 days), for any target, nor wakes its sender: it rides the next message;
@@ -40,7 +44,8 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../../src/core/task-manager.js')>();
   return {
     ...actual,
-    getTask: async (id: string) => (phases.has(id) || snoozed.has(id)
+    // Any "t-" id is a task that exists; any other is gone.
+    getTask: async (id: string) => (phases.has(id) || snoozed.has(id) || id.startsWith('t-')
       ? {
         id, phase: phases.get(id) ?? 'IN_PROGRESS', ...(phases.get(id) === 'NEED_ACTION' ? { user_status: { state: 'needs' } } : {}),
         ...(snoozed.has(id) ? { start_date: snoozed.get(id) } : {}),
@@ -61,7 +66,7 @@ import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js';
 import { holdRidingNotice } from '../../../src/core/sessions/wake-policy.js';
 import { _clearHeldNotices, heldNoticeKeys, holdFoldedNotice, holdNotice } from '../../../src/core/sessions/held-notices.js';
 import { QUIET_NOTE_KEY, _resetHeldStoreForTesting, batchDue, goesAlone, held } from '../../../src/core/sessions/held-notices-store.js';
-import { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS, QUIET_NOTE_BATCH } from '../../../src/core/sessions/hold-limits.js';
+import { COLD_HOLD_MAX_COUNT, COLD_HOLD_MAX_MS, QUIET_NOTE_BATCH, RIDER_DROP_AFTER_MS, TELL_AFTER_BASE_MS } from '../../../src/core/sessions/hold-limits.js';
 import { DROP_TELL_KEY, _resetQuietDelivery, deliverDueQuietNotes, flushDropTells, startHeldNotices, stopHeldNotices } from '../../../src/core/sessions/held-notices-sweep.js';
 import { BELOW_NOTICE_KEY, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js';
 
@@ -199,16 +204,32 @@ const TARGETS: Record<string, () => Promise<void>> = {
     alive.add(TARGET);
     phases.set('t-target', 'NEED_ACTION');
   },
+  'snoozed, a quiet turn open to it': async () => {
+    await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
+    alive.add(TARGET);
+    snoozed.set('t-target', snoozeDay());
+  },
+};
+
+/** Targets a due quiet note never goes to on its own: no quiet turn for a task held for the user, or a task that is gone. */
+const WAITS: Record<string, () => Promise<void>> = {
   'NEED_ACTION, no quiet turn': async () => {
     await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
     await updateSessionRecord(TARGET, { pendingPermission: { requestId: 'perm-2', toolName: 'Bash' } });
     alive.add(TARGET);
     phases.set('t-target', 'NEED_ACTION');
   },
-};
-
-/** Snoozed targets no quiet turn can reach: a quiet note waits for the snooze to end. */
-const SNOOZED: Record<string, () => Promise<void>> = {
+  'NEED_ACTION, stopped': async () => {
+    await createSessionRecord(TARGET, 't-target', 'Acme', '/tmp', { initialProcessStatus: 'stopped' });
+    phases.set('t-target', 'NEED_ACTION');
+  },
+  'its task gone, idle': async () => {
+    await createSessionRecord(TARGET, 'gone-task', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
+    alive.add(TARGET);
+  },
+  'its task gone, stopped': async () => {
+    await createSessionRecord(TARGET, 'gone-task', 'Acme', '/tmp', { initialProcessStatus: 'stopped' });
+  },
   'snoozed, idle, no quiet turn': async () => {
     await TARGETS['idle, no quiet turn (a prompt open)']!();
     snoozed.set('t-target', snoozeDay());
@@ -276,9 +297,9 @@ function sentOnce(): void {
 }
 
 describe('a rider never goes on its own, for any target', () => {
-  const cases = RIDERS.flatMap((kind) => [...Object.keys(TARGETS), ...Object.keys(SNOOZED)].map((t) => [kind, t] as const));
+  const cases = RIDERS.flatMap((kind) => [...Object.keys(TARGETS), ...Object.keys(WAITS)].map((t) => [kind, t] as const));
   it.each(cases)('%s, for a target %s: no send at 1 h, 6 h or 3 days; its next message carries it', async (kind, targetKind) => {
-    await (TARGETS[targetKind] ?? SNOOZED[targetKind])!();
+    await (TARGETS[targetKind] ?? WAITS[targetKind])!();
     const t0 = Date.now();
     await KINDS[kind]!.hold(TARGET, t0);
     for (const [key, v] of held.get(TARGET) ?? []) {
@@ -307,6 +328,9 @@ describe('a quiet note goes by its rule: never before 15 minutes or the 10th, al
   it('the rule is one named pair, the cold hold\'s numbers: 15 minutes or 10 notes', () => {
     expect(QUIET_NOTE_BATCH).toEqual({ afterMs: COLD_HOLD_MAX_MS, count: COLD_HOLD_MAX_COUNT });
     expect(QUIET_NOTE_BATCH).toEqual({ afterMs: 15 * MIN, count: 10 });
+    // What a wait sets off keeps its old base: only when things go moved to 15 minutes.
+    expect(TELL_AFTER_BASE_MS).toBe(HOUR);
+    expect(RIDER_DROP_AFTER_MS).toBe(HOUR);
   });
 
   const cases = QUIET.flatMap((kind) => Object.keys(TARGETS).map((t) => [kind, t] as const));
@@ -375,20 +399,56 @@ describe('a quiet note goes by its rule: never before 15 minutes or the 10th, al
     expect(row!.message).toContain('FYI from the VP.');
   });
 
-  const snoozedCases = QUIET.flatMap((kind) => Object.keys(SNOOZED).map((t) => [kind, t] as const));
-  it.each(snoozedCases)('%s, for a target %s: no send at 15 minutes, 1 h, 6 h or 3 days; it goes once the snooze ends', async (kind, targetKind) => {
-    await SNOOZED[targetKind]!();
+  const waitCases = QUIET.flatMap((kind) => Object.keys(WAITS).map((t) => [kind, t] as const));
+  it.each(waitCases)('%s, for a target %s: no send at 15 minutes, 1 h, 6 h or 3 days; its next message carries it', async (kind, targetKind) => {
+    await WAITS[targetKind]!();
     const t0 = Date.now() - MIN;
     await KINDS[kind]!.hold(TARGET, t0);
     for (const at of [t0 + QUIET_NOTE_BATCH.afterMs, ...Object.values(AGES).map((ms) => t0 + ms)]) {
       await lap(at);
-      expect(sends, `${kind}, ${targetKind}: snoozed`).toEqual([]);
+      expect(sends, `${kind}, ${targetKind}: waits`).toEqual([]);
       expect(await getQueue(TARGET)).toEqual([]);
     }
-    snoozed.delete('t-target');
-    await lap(t0 + 3 * 24 * HOUR + MIN);
-    sentOnce();
-    expect((await getQueue(TARGET))[0]!.message).toContain(KINDS[kind]!.words);
+    if (phases.has('t-target')) expect(phases.get('t-target')).toBe('NEED_ACTION');
+    const row = await sendMessageToSession(TARGET, 'next step', { source: 'ui' });
+    expect(row.message).toContain(KINDS[kind]!.words);
+  });
+});
+
+describe('Walnut\'s own wake=false sends are marked its own, so none becomes a note that goes alone', () => {
+  it('every performSessionSend in src with wake: false and no caller names a source that is no person\'s, and no callerLabel', async () => {
+    const { isPersonSource } = await import('../../../src/core/sessions/send-sent-by.js');
+    const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true }).flatMap((d) => {
+      const rel = `${dir}/${d.name}`;
+      return d.isDirectory() ? walk(rel) : rel.endsWith('.ts') ? [rel] : [];
+    });
+    /** The argument text of each call, by balanced parentheses. */
+    const callsIn = (src: string): string[] => {
+      const out: string[] = [];
+      for (const m of src.matchAll(/\bperformSessionSend\(/g)) {
+        let depth = 1;
+        let i = m.index! + m[0].length;
+        for (; i < src.length && depth > 0; i++) { if (src[i] === '(') depth++; else if (src[i] === ')') depth--; }
+        out.push(src.slice(m.index! + m[0].length, i - 1));
+      }
+      return out;
+    };
+    const found: string[] = [];
+    for (const rel of walk('src')) {
+      const src = read(rel);
+      for (const args of callsIn(src)) {
+        if (!/\bwake: false\b/.test(args) || /\bcallerSid\b/.test(args)) continue;
+        found.push(rel);
+        expect(args, `${rel}: an internal wake=false send names no callerLabel (it would read as a script's note, which goes alone)`).not.toMatch(/\bcallerLabel\b|\bcallerJob\b/);
+        const lit = args.match(/\bsource: '([^']+)'/)?.[1];
+        const ident = args.match(/\bsource: ([A-Z][A-Z0-9_]*)\b/)?.[1];
+        const value = lit ?? (ident ? src.match(new RegExp(`\\b${ident} = '([^']+)'`))?.[1] : undefined);
+        expect(value, `${rel}: an internal wake=false send names its source as a string or a const of this file, so it reads as Walnut's own`).toBeTruthy();
+        expect(isPersonSource(value), `${rel}: source '${value}' is a person's: the note would not be Walnut's own`).toBe(false);
+      }
+    }
+    // Today's: the follow-up answer's two notes and the title-topic notice.
+    expect(found.sort()).toEqual(['src/core/org/follow-up-answer.ts', 'src/core/org/follow-up-answer.ts', 'src/core/sessions/title-topic-notice.ts']);
   });
 });
 

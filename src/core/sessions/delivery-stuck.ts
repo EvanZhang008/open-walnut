@@ -22,7 +22,7 @@ export { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE };
 /**
  * Past this a waiting message is stuck: Walnut's own notices age out at HOLD_MAX_MS (3 days, swept
  * every 10 minutes), so anything still held an hour after is a wait nobody ends by itself. A queue
- * row waits minutes (a cold hold at most 60): one this old is stuck the same.
+ * row waits minutes (a cold hold at most 15): one this old is stuck the same.
  */
 export const STUCK_AFTER_MS = HOLD_MAX_MS + 60 * 60_000;
 

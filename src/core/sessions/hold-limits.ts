@@ -33,3 +33,15 @@ export const QUIET_NOTE_BATCH: Readonly<{ afterMs: number; count: number }> = Ob
   afterMs: COLD_HOLD_MAX_MS,
   count: COLD_HOLD_MAX_COUNT,
 });
+
+/**
+ * COLD_HOLD_MAX_MS decides only when a held thing goes. What a wait sets off besides (2026-12-11
+ * review: the 60 to 15 change must not shorten them) keeps the old 60-minute base:
+ *  - TELL_AFTER_BASE_MS: a note's sender is told it is not delivered yet once it waited its reason's
+ *    `tellAfter` times this (held-notices-sweep.ts QUIET_WAITS, waitOn, park, the failing look), a
+ *    tell no live session took is tried again this long after, and the tell names it;
+ *  - RIDER_DROP_AFTER_MS: Walnut's own notices held for a session whose task is complete are dropped
+ *    once they waited this long (held-notices-sweep.ts dropRidersOfComplete).
+ */
+export const TELL_AFTER_BASE_MS = 60 * 60_000;
+export const RIDER_DROP_AFTER_MS = 60 * 60_000;

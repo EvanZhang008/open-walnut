@@ -1153,7 +1153,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
       const kb = (n: number) => Math.ceil(n / 1024);
       throw new SendError('queue_full',
         `session ${shortId(targetSid)} already holds ${kb(full.heldBytes)} KB of unread wake=false notes, and this one (${kb(full.bytes)} KB) would take it past ${kb(full.maxBytes)} KB; `
-        + 'nothing was held. Send it with wake=true (it starts a turn and is read now), or wait until the target reads what it holds.',
+        + 'nothing was held. Send it with wake=true (it starts a turn and is read now), or wait: what it holds goes with its next message, or on its own within about 15 minutes.',
         429, { heldBytes: full.heldBytes, bytes: full.bytes, maxBytes: full.maxBytes });
     }
     // The delivery ledger names it by its message id (sessions/delivery-ledger.ts); a replay held nothing more.
@@ -1165,7 +1165,7 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
         ...(input.source ? { source: input.source } : {}), ...(input.title ? { title: input.title } : {}),
       })).catch(() => {});
     }
-    log.session.info('session_send held: the note asks nothing, it rides the next message', {
+    log.session.info('session_send held: the note asks nothing; it rides the next message or goes by the 15 minutes / 10 notes rule', {
     targetSessionId: targetSid, taskId: heldTaskId, callerKind: caller.kind, wake: input.wake, messageId: noteId, duplicate,
   });
     return {

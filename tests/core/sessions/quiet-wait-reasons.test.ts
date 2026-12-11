@@ -34,8 +34,10 @@ const CLASS: Record<string, { tellsAfter: number } | { clears: string } | { noOn
   stopped: { tellsAfter: 1 },
   orgOff: { tellsAfter: 1 },
   router: { tellsAfter: 1 },
-  // Only a due batch waits for this (no sender); quiet notes that fell due go to such a task all the same.
-  needAction: { noOneToTell: 'only a batch waits for it; the notes held with it go by their own rule' },
+  // Due notes wait for a quiet turn or the next message of a task that waits on the user: their senders are told.
+  needAction: { tellsAfter: 1 },
+  // A session whose task is gone is never started for a note: it rides that session's next message.
+  taskGone: { tellsAfter: 1 },
   // A snooze holds the due notes too, until it ends: their senders are told.
   snoozed: { tellsAfter: 1 },
 };

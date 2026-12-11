@@ -175,7 +175,7 @@ export function renderTell(list: readonly ToldItem[], holdMinutes: number): stri
   if (waiting.length) {
     const one = waiting.length === 1;
     out.push(notice('waiting', [
-      `${one ? 'A note' : `${waiting.length} notes`} you sent with wake=false waited past the ${holdMinutes}-minute max hold without reaching ${one ? 'its target' : 'their targets'}:`,
+      `${one ? 'A note' : `${waiting.length} notes`} you sent with wake=false waited over ${holdMinutes} minutes without reaching ${one ? 'its target' : 'their targets'}:`,
       ...waiting.map(line),
     ]));
   }

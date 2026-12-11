@@ -20,7 +20,9 @@
  * and lap as a cold session's held queue rows; 2026-12-11, the user, after eight such notes to an
  * idle task waited up to 21 hours). From 2026-12-08 (the CEO node: seven turns in one night, each
  * such a note sent alone past a one-hour hold) to 12-11 it never went alone. Walnut's own notices
- * (`by: 'walnut'`) never go alone. One that cannot go when due (a turn runs, a snooze) tells its
+ * (`by: 'walnut'`) never go alone. A task that waits on the user or is snoozed takes them only in a
+ * quiet turn (a normal one would move it on his board). One that cannot go when due (a turn runs, a
+ * task that waits on the user with no quiet turn open, a snooze) tells its
  * sender it is not delivered yet; when its target's task is complete, it is recorded not delivered
  * and its sender told (2026-11-23, the Reflection audit: a note to a task that completed without
  * ever reading it) (held-notices-sweep.ts deliverDueQuietNotes).

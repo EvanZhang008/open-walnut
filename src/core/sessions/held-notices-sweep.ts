@@ -24,8 +24,11 @@
  * target's next message, and goes on its own once the oldest held for that target waited 15 minutes
  * or 10 wait, whichever comes first (hold-limits.ts QUIET_NOTE_BATCH, every sender together; the
  * user's words of 2026-12-11, after eight such notes to an idle task waited up to 21 hours): all of
- * them and everything else held for it in ONE message, to an idle target, a stopped one (that message
- * starts it) and one whose task waits on the user; a snoozed task keeps them until its snooze ends.
+ * them and everything else held for it in ONE message, to an idle target or a stopped one (that
+ * message starts it). A task that waits on the user or is snoozed takes them only in a quiet turn (it
+ * moves no phase and marks nothing unread), else they wait for its next message; a session whose task
+ * is gone is never started for them. What a wait sets off (a sender's tell, a drop for a completed
+ * task) keeps its 60-minute base (hold-limits.ts TELL_AFTER_BASE_MS, RIDER_DROP_AFTER_MS).
  * From 2026-12-08 (the CEO node: seven agent-ack turns in one night, each a note sent alone past its
  * one-hour max hold) to 12-11 no note ever went alone. A batched notice (org/thread-below-notice.ts)
  * goes alone by its own rule; Walnut's own notices and a sender's tell never do: they ride.
@@ -39,7 +42,7 @@
 import { log } from '../../logging/index.js';
 import {
   DROP_TELL_KEY, TELL_KEEP_MS, batchDue, closeStore, expiredByAge, held, keptWhole, metaOf, oldestQuietAt, oldestWatchedAt, openStore, persist, pruneFates, quietDueAt,
-  quietWatched, setQuietWaitWhy, settleTells, storeLoading, storeOpened, taken, waitingNote, type BatchDueWhy, type DropTell, type Held, type TellKind,
+  quietWatched, setQuietWaitWhy, settleTells, storeLoading, storeOpened, taken, waitingNote, type BatchDueWhy, type BatchPick, type DropTell, type Held, type TellKind,
 } from './held-notices-store.js';
 import {
   DROP_WHY, TELL_OUTCOME, dropParts, holdFoldedNotice, moveHeldNotices, nextStillWaitingTellAt, pendingHeldNotices, putBack, renderTell, takeDropTells,
@@ -47,6 +50,7 @@ import {
 } from './held-notices.js';
 import { randomUUID } from 'node:crypto';
 import { isAcpEngine } from '../agents/engine-registry.js';
+import { COLD_HOLD_MAX_MS, RIDER_DROP_AFTER_MS, TELL_AFTER_BASE_MS } from './hold-limits.js';
 import type { SessionRecord } from '../types.js';
 
 const SWEEP_MS = 10 * 60_000;
@@ -195,17 +199,16 @@ export async function sweepHeldNotices(now = Date.now()): Promise<{ dropped: num
 /**
  * Walnut's own notices (those the quiet lap does not watch: a title-topic or status notice, a subtask's
  * completion its reply told, a request's reminder; quietWatched is false) held for a session whose task is
- * complete, once they waited the cold hold's max: dropped, recorded so (DROP_WHY.complete), as the
+ * complete, once they waited RIDER_DROP_AFTER_MS (60 minutes): dropped, recorded so (DROP_WHY.complete), as the
  * quiet notes of such a target are (lookAtQuiet). Before, they waited out the 3-day age limit
  * (2026-11-25 audit: a title-topic notice held 13.6 hours for a completed task, neither carried nor
  * dropped). A task reopened before then gets them on its next message. Returns how many went.
  */
 async function dropRidersOfComplete(sid: string, now: number): Promise<number> {
-  const { COLD_HOLD_MAX_MS } = await import('./cold-hold.js');
   const due = (slot: Map<string, Held> | undefined) => [...(slot ?? [])]
     // A topic's folded posts are left to the gone-session path, which returns them to the topic unread.
     // A task's own words (keptWhole) wait for their target's next message, as the age limit leaves them.
-    .filter(([key, v]) => now - v.at >= COLD_HOLD_MAX_MS && !(v.parts ?? []).some((p) => quietWatched(key, p) || !!metaOf(p).topic || keptWhole(p)));
+    .filter(([key, v]) => now - v.at >= RIDER_DROP_AFTER_MS && !(v.parts ?? []).some((p) => quietWatched(key, p) || !!metaOf(p).topic || keptWhole(p)));
   if (due(held.get(sid)).length === 0) return 0;
   try {
     const { getSessionByClaudeId } = await import('../session-tracker.js');
@@ -307,7 +310,7 @@ export async function flushDropTells(now = Date.now()): Promise<number> {
       untold.push(t);
     }
   }
-  const minutes = bySession.size ? Math.round((await import('./cold-hold.js')).COLD_HOLD_MAX_MS / 60_000) : 0;
+  const minutes = Math.round(TELL_AFTER_BASE_MS / 60_000);
   for (const [sid, all] of bySession) {
     // Read again after the awaits: a note delivered or dropped meanwhile is not told "not delivered yet".
     const list = all.filter((t) => !stale(t));
@@ -357,7 +360,7 @@ interface QuietWait {
   /** What becomes of them meanwhile (op_result's held_note says `cause: then`). */
   then: string;
   /**
-   * After how many max holds (COLD_HOLD_MAX_MS) of a note's wait its sender is told it is not
+   * After how many TELL_AFTER_BASE_MS (60 minutes, hold-limits.ts) of a note's wait its sender is told it is not
    * delivered yet (tellStillWaiting), or null: the wait clears by itself soon.
    */
   tellAfter: number | null;
@@ -409,13 +412,19 @@ export const QUIET_WAITS = {
   /** A router's session takes only a person's words (router/delivery-scope.ts). */
   router: { cause: 'its target takes only a person\'s words', then: 'it rides the next one', tellAfter: 1 },
   /**
-   * A batched notice is due, the task waits on the user and no quiet turn can carry it: a normal turn
-   * would move it on his board. Only the batch waits for this (it has no sender to tell); quiet notes
-   * that fell due go all the same (2026-12-11), and take the batch with them.
+   * Due notes or a batch, the task waits on the user and no quiet turn can carry them (a stopped
+   * session never can): a normal turn would move it on his board (phase.ts sessionTurnStartPhase:
+   * NEED_ACTION to IN_PROGRESS and back, with an unread mark and a push), only for an FYI. They wait
+   * for its next message, or a quiet turn once one can carry them; a note's sender is told once.
    */
   needAction: {
     cause: 'its task waits on the user and its session cannot take a quiet turn now, and a normal turn would move the task on the user\'s board',
-    then: 'it rides that session\'s next message, or goes with the notes held for it once they are due', tellAfter: null,
+    then: 'it rides that session\'s next message, or goes in a quiet turn once one can carry it', tellAfter: 1,
+  },
+  /** The session's task is gone from the task store: Walnut starts or wakes nothing for it; the notes ride its next message. */
+  taskGone: {
+    cause: 'its target\'s task is not in the task list, and Walnut starts no session for a task that is not there',
+    then: 'it rides that session\'s next message', tellAfter: 1,
   },
   /** Reading its stores or storing a batch's message failed: tried again every lap, its senders told once a max hold of failures went by. */
   failing: {
@@ -423,7 +432,8 @@ export const QUIET_WAITS = {
   },
   /**
    * Notes or a batch are due, the task is snoozed (src/core/snooze.ts) and no quiet turn can carry
-   * them: everything waits for the snooze to end. A note's sender is told after a max hold of it.
+   * them (a stopped session never can): everything waits for the snooze to end, or its next message.
+   * A note's sender is told once.
    */
   snoozed: {
     cause: 'its task is snoozed and its session cannot take a quiet turn now, and a normal turn would put it back on the user\'s board before the snooze ends',
@@ -498,8 +508,8 @@ function heldSig(sid: string): string {
   return JSON.stringify([...(held.get(sid) ?? [])].map(([key, v]) => [key, v.at, v.parts?.length ?? 0]));
 }
 
-function park(sid: string, now: number, maxHoldMs: number): void {
-  const tell = nextStillWaitingTellAt(sid, (QUIET_WAITS.idle as QuietWait).tellAfter! * maxHoldMs, maxHoldMs);
+function park(sid: string, now: number, tellBaseMs: number): void {
+  const tell = nextStillWaitingTellAt(sid, (QUIET_WAITS.idle as QuietWait).tellAfter! * tellBaseMs, tellBaseMs);
   quietRetryAt.set(sid, Math.max(now + 1, Math.min(tell ?? Infinity, now + IDLE_RECHECK_MS)));
   parked.set(sid, heldSig(sid));
 }
@@ -572,6 +582,8 @@ async function quietVerdict(sid: string): Promise<QuietVerdict> {
   const { turnRunning } = await import('./cold-hold.js');
   if (await turnRunning(sid, rec.process_status)) return { act: 'wait', wait: 'running', target };
   if (task?.phase === 'COMPLETE') return { act: 'complete' };
+  // Its task is gone (the record names one the store does not have): never started, nor woken, for a note.
+  if (rec.taskId && !task) return { act: 'wait', wait: 'taskGone', target };
   const { isOrgEnabled, isOrgNode } = await import('../org/org-enabled.js');
   if (isOrgNode(task) && !(await isOrgEnabled())) return { act: 'wait', wait: 'orgOff', target };
   if (rec.profile?.areaId && rec.profile.areaRole === 'router') return { act: 'wait', wait: 'router', target };
@@ -592,7 +604,7 @@ async function quietVerdict(sid: string): Promise<QuietVerdict> {
  * (a failure younger than a max hold). True when a note was marked told (the file is written).
  */
 function waitOn(
-  sid: string, kind: QuietWaitKind, target: string, now: number, maxHoldMs: number,
+  sid: string, kind: QuietWaitKind, target: string, now: number, tellBaseMs: number,
   opts: { mayTell?: boolean; batch?: QuietWaitKind | null } = {},
 ): boolean {
   const batch = opts.batch === undefined ? kind : opts.batch;
@@ -600,7 +612,7 @@ function waitOn(
   const mayTell = opts.mayTell ?? true;
   const { cause, tellAfter } = QUIET_WAITS[kind] as QuietWait;
   if (tellAfter === null || !mayTell) return false;
-  return tellStillWaiting(sid, cause, now - tellAfter * maxHoldMs, target, now, now - maxHoldMs) > 0;
+  return tellStillWaiting(sid, cause, now - tellAfter * tellBaseMs, target, now, now - tellBaseMs) > 0;
 }
 
 /**
@@ -653,13 +665,14 @@ async function listenQuietEnds(): Promise<void> {
  * past its quiet turn a normal row), else as a normal message. A failed send puts them back.
  * 'none': a message carried the batch already.
  */
-async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, now: number): Promise<'sent' | 'none'> {
+async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, now: number, pick: BatchPick = 'any'): Promise<'sent' | 'none'> {
   const [{ sendMessageToSession }, { buildWalnutNote }, qt] = await Promise.all([
     import('../session-message-queue.js'), import('../peers/walnut-message-tag.js'), import('./quiet-turn.js'),
   ]);
   if (quiet) await listenQuietEnds();
-  // Read again after the awaits, before the take empties the hold: why the batch goes now.
-  const due = batchDue(sid);
+  // Read again after the awaits, before the take empties the hold: why it goes now. `pick`: what
+  // must have fallen due for this send (a stopped session is started for its quiet notes only).
+  const due = batchDue(sid, pick);
   if (!due || due.at > now) return 'none';
   const notes = await pendingHeldNotices(sid);
   if (!notes) return 'none';
@@ -693,7 +706,7 @@ async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, now
  * known. Throws when a store cannot be read or the message cannot be stored (the caller retries it).
  */
 async function lookAtQuiet(
-  sid: string, now: number, maxHoldMs: number, named: (target: string) => void,
+  sid: string, now: number, tellBaseMs: number, named: (target: string) => void,
 ): Promise<{ changed: boolean; sent: boolean; quiet?: boolean }> {
   const v = await quietVerdict(sid);
   if (v.act === 'leave') {
@@ -703,7 +716,7 @@ async function lookAtQuiet(
   }
   if (v.act === 'wait') {
     named(v.target);
-    const changed = waitOn(sid, v.wait, v.target, now, maxHoldMs);
+    const changed = waitOn(sid, v.wait, v.target, now, tellBaseMs);
     warnLongWait(sid, v.wait, v.target, now);
     if (!(QUIET_WAITS[v.wait] as QuietWait).soon) retryLater(sid, now);
     return { changed, sent: false };
@@ -731,33 +744,33 @@ async function lookAtQuiet(
   const notesDue = isDue(batchDue(sid, 'notes'));
   if (v.stopped) {
     // A stopped session is started only for quiet notes that fell due (never for a batched notice
-    // alone), by a normal message; a snooze keeps them until it ends.
-    const holdFor: QuietWaitKind | undefined = !notesDue ? 'stopped' : v.heldForUser === 'snoozed' ? 'snoozed' : undefined;
+    // alone), by a normal message; never for a task that waits on the user or is snoozed (a normal
+    // turn would move it on his board: phase.ts sessionTurnStartPhase): those wait for its next message.
+    const holdFor: QuietWaitKind | undefined = !notesDue ? 'stopped' : v.heldForUser;
     if (holdFor) {
-      const changed = waitOn(sid, holdFor, v.target, now, maxHoldMs);
+      const changed = waitOn(sid, holdFor, v.target, now, tellBaseMs);
       warnLongWait(sid, holdFor, v.target, now);
       retryLater(sid, now);
       return { changed, sent: false };
     }
     setQuietWaitWhy(sid, null);
-    return { changed: false, sent: await deliverQuiet(sid, v.rec, false, now) === 'sent', quiet: false };
+    return { changed: false, sent: await deliverQuiet(sid, v.rec, false, now, 'notes') === 'sent', quiet: false };
   }
   // No warning for an idle wait: nothing is wrong, the notes go by their rule (tellStillWaiting logs each tell).
   if (!isDue(batch)) {
-    const changed = waitOn(sid, 'idle', v.target, now, maxHoldMs, { batch: null });
+    const changed = waitOn(sid, 'idle', v.target, now, tellBaseMs, { batch: null });
     longWaitMark.delete(sid);
-    if (batch) retryLater(sid, now); else park(sid, now, maxHoldMs);
+    if (batch) retryLater(sid, now); else park(sid, now, tellBaseMs);
     return { changed, sent: false };
   }
   const quiet = await quietCarries(v.rec, sid);
-  // A normal turn may not carry it: a snoozed task holds everything until its snooze ends; a task
-  // that waits on the user holds a batched notice, but not quiet notes that fell due (2026-12-11).
-  // What waits says why, and the notes' senders hear it.
-  const holdFor: QuietWaitKind | undefined = quiet ? undefined : v.heldForUser === 'snoozed' || (v.heldForUser === 'needAction' && !notesDue) ? v.heldForUser : undefined;
+  // A task that waits on the user or is snoozed takes what is due only in a quiet turn (it moves no
+  // phase and marks nothing unread); else everything waits for its next message (or the snooze's
+  // end), and the notes' senders hear why once due. Notes not due yet wait by their rule.
+  const holdFor: QuietWaitKind | undefined = quiet ? undefined : v.heldForUser;
   if (holdFor) {
-    // The notes wait for it too once due (a snooze); before, they wait by their rule, as for an idle target.
     const notesWait: QuietWaitKind = notesDue ? holdFor : 'idle';
-    const changed = waitOn(sid, notesWait, v.target, now, maxHoldMs, { batch: holdFor });
+    const changed = waitOn(sid, notesWait, v.target, now, tellBaseMs, { batch: holdFor });
     if (notesDue) warnLongWait(sid, holdFor, v.target, now);
     retryLater(sid, now);
     return { changed, sent: false };
@@ -779,14 +792,15 @@ async function lookAtQuiet(
  *    sendMessageToSession: queued, stored, retried like any), under HELD_NOTES_SOURCE (no person's
  *    input): it wakes once. As a quiet turn when one can carry it (quiet-turn.ts: the task's phase,
  *    unread mark and board do not move; its line is never dropped, and goes as a normal one if its
- *    quiet turn ends first); else as a normal message, but for a snoozed task, which keeps everything
- *    until its snooze ends, and a task that waits on the user (NEED_ACTION), which keeps a batched
- *    notice that is due alone (due quiet notes go to it all the same);
+ *    quiet turn ends first); else as a normal message, but for a task that waits on the user
+ *    (NEED_ACTION) or is snoozed, which keeps everything for its next message (a normal turn would
+ *    move it on his board);
  *  - can take a message and nothing is due: not woken (IDLE_WAIT_WHY), no warning; with nothing held
  *    that goes by a rule, parked once its senders are told (park: looked at again when something
  *    changes, or IDLE_RECHECK_MS);
- *  - is stopped (no live process): its quiet notes due, ONE normal message starts it with all of them
- *    (not while snoozed); a batched notice alone does not start it (STOPPED_WAIT_WHY);
+ *  - is stopped (no live process): its quiet notes due, ONE normal message starts it with all of them,
+ *    never for a task that waits on the user or is snoozed, nor a task that is gone (QUIET_WAITS.taskGone);
+ *    a batched notice alone does not start it (STOPPED_WAIT_WHY);
  *  - runs a turn: not woken; the notes ride that turn's next message, or go the first lap after it;
  *  - its task is COMPLETE: not woken; its notes are recorded not delivered (DROP_WHY.complete) and
  *    each sending session is told (dropParts, the drop-tell path);
@@ -804,7 +818,6 @@ export async function deliverDueQuietNotes(now = Date.now()): Promise<number> {
   if (!storeOpened()) return 0;
   const loading = storeLoading();
   if (loading) await loading;
-  const { COLD_HOLD_MAX_MS } = await import('./cold-hold.js');
   let changed = false;
   let sent = 0;
   // Due targets, oldest first.
@@ -821,7 +834,8 @@ export async function deliverDueQuietNotes(now = Date.now()): Promise<number> {
     if (sent >= QUIET_DELIVERIES_PER_LAP) break;
     let target = targetName(sid, undefined, undefined);
     try {
-      const out = await lookAtQuiet(sid, now, COLD_HOLD_MAX_MS, (t) => { target = t; });
+      // The tells' clock is TELL_AFTER_BASE_MS; when things go is COLD_HOLD_MAX_MS (quietDueAt, QUIET_NOTE_BATCH).
+      const out = await lookAtQuiet(sid, now, TELL_AFTER_BASE_MS, (t) => { target = t; });
       failingSince.delete(sid);
       if (out.changed) changed = true;
       if (out.sent) sent++;
@@ -831,7 +845,7 @@ export async function deliverDueQuietNotes(now = Date.now()): Promise<number> {
       const since = failingSince.get(sid) ?? now;
       failingSince.set(sid, since);
       // `failingSince` is in memory: the note's own age (on disk) is the backstop across restarts.
-      if (waitOn(sid, 'failing', target, now, COLD_HOLD_MAX_MS, { mayTell: now - since >= COLD_HOLD_MAX_MS || now - oldest >= 2 * COLD_HOLD_MAX_MS })) changed = true;
+      if (waitOn(sid, 'failing', target, now, TELL_AFTER_BASE_MS, { mayTell: now - since >= TELL_AFTER_BASE_MS || now - oldest >= 2 * TELL_AFTER_BASE_MS })) changed = true;
       log.session.warn('held quiet notes: a look or a delivery failed; tried again later', { sessionId: sid, failingForMs: now - since, error: err instanceof Error ? err.message : String(err) });
     }
   }

@@ -212,7 +212,7 @@ export type BatchDueWhy = 'batch-count' | 'batch-time';
 
 /**
  * What batchDue looks at: every part that goes alone (default), only the quiet notes (`notes`: their
- * rule is the one that starts a stopped session or overrides a task's wait on the user), or only
+ * rule is the one that starts a stopped session), or only
  * the batched notices (`batch`).
  */
 export type BatchPick = 'any' | 'notes' | 'batch';
