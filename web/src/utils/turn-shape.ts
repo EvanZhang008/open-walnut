@@ -33,6 +33,7 @@
  * last words filed under its own question.
  */
 import { lastWordRow, readTurnMarker, spanEndsInAnswer, turnStartsOf, type MarkerTurnMessage } from './turn-end-marker';
+import { cliAddedOf } from '@open-walnut/walnut-added';
 
 export type TurnKind = 'hidden' | 'answered' | 'open';
 
@@ -136,6 +137,18 @@ export function shapeTurns(messages: readonly MarkerTurnMessage[], opts: TurnSha
 /** A turn and the index of its first row (its sent row, else the first it holds). */
 type RunShape = TurnShape & { lead: number };
 
+/** A row the turn rule counts, though the CLI put it in. */
+const STEP_ROW = { role: 'user' } as const;
+/**
+ * How the turn rule reads a row here (turn-end-marker.ts lastWordRow's view): a loaded skill's text
+ * (walnut-added.ts cliAddedOf, kind `skill`) counts as a row of the turn, every other row as it is.
+ */
+function stepRow(m: MarkerTurnMessage): Pick<MarkerTurnMessage, 'role' | 'systemVariant' | 'tools' | 'injected'> {
+  if (m.role !== 'user' || !m.injected) return m;
+  const added = cliAddedOf(m.text ?? '');
+  return added && added !== 'message' && added.kind === 'skill' ? STEP_ROW : m;
+}
+
 function shapeRun(
   messages: readonly MarkerTurnMessage[],
   opts: TurnShapeOptions,
@@ -166,8 +179,11 @@ function shapeRun(
   // line the CLI put in (a Stop hook's sent-back note) is no word of the turn. A second copy here read
   // that note as one, so a peer's note after a turn Walnut sent back joined it, and the first reply
   // folded away with its thread lines (2026-12-10).
-  const lastRowOf = (lo: number, to: number): number => lastWordRow(messages, lo - 1, to);
-  const endsInAnswer = (seg: Seg): boolean => spanEndsInAnswer(messages, firstOf(seg) - 1, seg.to);
+  // A loaded skill's text is no such note: the session reads it and goes on, and nothing folded an
+  // answer to it away, so the words before it are a step, never the answer (stepRow; 2026-12-11: a
+  // running turn's words, the skill it loaded and its calls stopped folding together).
+  const lastRowOf = (lo: number, to: number): number => lastWordRow(messages, lo - 1, to, stepRow);
+  const endsInAnswer = (seg: Seg): boolean => spanEndsInAnswer(messages, firstOf(seg) - 1, seg.to, stepRow);
 
   // Chains of segments: a delivery mid-work joins the turn it interrupted.
   const chains: Seg[] = [];

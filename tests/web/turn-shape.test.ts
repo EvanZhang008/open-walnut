@@ -86,6 +86,28 @@ describe('a turn Walnut sent back (2026-12-10)', () => {
   })
 })
 
+describe('a line the CLI put in after the turn\'s words (2026-12-11)', () => {
+  const stopNote: Row = { role: 'user', text: 'Stop hook feedback:\nWalnut: your reply holds no card line for a thread.', injected: true }
+  const skill: Row = { role: 'user', text: 'Base directory for this skill: /home/sample/.claude/skills/sample-plan\n\n# sample-plan\n\nSteps to follow.', injected: true }
+  const quiet = (rows: Row[]) => shapeTurns(rows, { isSent: (m) => !m.injected, isPerson: () => true, isCleanNoAction: () => false, streaming: false })
+    .map((t) => [t.kind, t.start, t.end, t.answer])
+
+  it('a loaded skill\'s text is a step: the words before it are no answer, read while the stream is quiet', () => {
+    // History of a running turn before its first streamed block: the chat shapes it as not streaming.
+    expect(quiet([person('Check the beds.'), said('First I load the plan.'), skill])).toEqual([['open', 0, 3, -1]])
+  })
+
+  it('a note sent after it joins that turn, as a delivery mid-work does', () => {
+    const rows = [person('Check the beds.'), said('First I load the plan.'), skill, notice(), said('Beds checked.')]
+    expect(shapeTurns(rows, { isSent: (m) => !m.injected, isPerson: (m) => !m.text.startsWith('NOTICE'), isCleanNoAction: () => false, streaming: false })
+      .map((t) => [t.kind, t.start, t.end, t.answer])).toEqual([['answered', 0, 5, 4]])
+  })
+
+  it('a Stop check\'s sent-back note is passed over: the reply before it stays the answer', () => {
+    expect(quiet([person('Check the beds.'), said('Beds checked.'), stopNote])).toEqual([['answered', 0, 3, 1]])
+  })
+})
+
 describe('shapeTurns per question (pageOf)', () => {
   // Rows of a session with questions: each row's page is the question it is filed under.
   const paged = (rows: Array<[Row, string]>, streaming = false) => {
