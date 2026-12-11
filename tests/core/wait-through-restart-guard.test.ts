@@ -154,4 +154,18 @@ describe('every command that waits on a person waits through a restart', () => {
   it('no copy of the helper: only it says "lost Walnut for a moment"', () => {
     expect(grepFiles('lost Walnut for a moment')).toEqual(['src/lib/wait-through-restart.ts'])
   })
+
+  // 2026-12-11: the Mac's CLI and a host's each read an op's failure their own way, and the host's
+  // took the follower's "the leader is away" (needs_leader) for the person's refusal.
+  it('one reading of an op failure: every command that feeds a CLI loop its calls reads a failure with opFailure', () => {
+    // The loops' own modules, and what only calls a command's function with no `call` of its own.
+    const LOOPS = ['src/core/approvals/cli-core.ts', 'src/core/browser-control/browser-cli.ts', 'src/core/vault/pass-cli.ts']
+    const feeders = grepFiles('\\b(runApprove|runPass|runBrowser)\\(').filter((f) => !LOOPS.includes(f) && /\bcall:/.test(read(f)))
+    expect(feeders).toEqual(['src/commands/approve.ts', 'src/commands/browser.ts', 'src/commands/pass.ts', 'src/providers/wn-cli.ts'])
+    for (const f of feeders) expect(read(f), `${f}: reads an op's failure with opFailure (src/lib/wait-through-restart.ts)`).toMatch(/\bopFailure\(/)
+    // Nobody else turns a "Walnut API error (<code>)" into a definite refusal for a loop.
+    const own = grepFiles('NO_ANSWER_NOW_CODES').filter((f) => /status: 400, code/.test(read(f)) && /Walnut API error/.test(read(f)))
+    expect(own).toEqual(['src/lib/wait-through-restart.ts'])
+    for (const f of feeders) expect(read(f), `${f}: no list of its own of the codes that pass`).not.toMatch(/'leader_only'/)
+  })
 })

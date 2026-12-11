@@ -43,7 +43,7 @@ export const PASS_USAGE = [
 const REFUSED = new Set(['denied', 'agent_never', 'agents_off', 'agent_paused'])
 const exitFor = (code: string | undefined) => (code && REFUSED.has(code) ? PASS_EXIT.denied : PASS_EXIT.error)
 
-export interface OpResult { ok: boolean; result?: unknown; message?: string; status?: number; code?: string }
+export interface OpResult { ok: boolean; result?: unknown; message?: string; status?: number; code?: string; /** Walnut could not answer now (wait-through-restart.ts opFailure): no refusal. */ noAnswerNow?: string }
 export type PassCall = (name: string, args: Record<string, unknown>) => Promise<OpResult>
 
 export interface PassIo {
@@ -219,14 +219,22 @@ async function useItem(io: PassIo, args: { item: string; fields: string[]; purpo
     return { exit: PASS_EXIT.error }
   }
   io.say(`Waiting for approval to use ${b.item?.title ?? args.item}: answer it on your Mac or phone.`)
+  // Whether the ask was really withdrawn: with Walnut away the cancel does not arrive.
+  const withdraw = async (): Promise<boolean> => (await io.call('password_cancel', { id: b.requestId, token: b.waitToken }).catch(() => undefined))?.ok === true
+  const STILL_SHOWN = 'The ask could not be withdrawn (Walnut did not answer): it may still show on your devices, and nothing waits on it.'
   // Walnut away for a moment (a deploy restarts it): the same ask is waited on again; the
   // approval's own expiry ends the wait.
   const away = waitThroughRestart({ who: 'walnut pass', say: io.say, sleep, stop: stop.wake })
+  const now = io.now ?? Date.now
+  // Since when Walnut says it cannot answer (the leader away): waited ASK_AGAIN_MS, like the ask,
+  // never for as long as the leader stays away (a wait has no clock of its own here).
+  let cannotAnswerSince: number | null = null
   while (!stop.interrupted) {
     const r = await Promise.race([io.call('password_wait', { id: b.requestId, token: b.waitToken, wait_ms: 12_000 }), stop.wake])
     if (r === null || stop.interrupted) break
     if (r.ok) {
       away.answered()
+      cannotAnswerSince = null
       const w = (r.result ?? {}) as { status?: string; answeredBy?: string }
       if (w.status === 'released') {
         io.say(`Approved${w.answeredBy ? ` on ${w.answeredBy}` : ''}.`)
@@ -242,10 +250,19 @@ async function useItem(io: PassIo, args: { item: string; fields: string[]; purpo
       io.say(`walnut pass: ${errLine(r)}`)
       return { exit: exitFor(r.code) }
     }
+    if (r.noAnswerNow) {
+      cannotAnswerSince ??= now()
+      if (now() - cannotAnswerSince >= ASK_AGAIN_MS) {
+        const gone = await withdraw()
+        io.say(`walnut pass: Walnut cannot answer now (${errLine(r)}): stopped waiting, nothing was released. ${gone ? 'The ask was withdrawn.' : STILL_SHOWN} Run this command again later.`)
+        return { exit: PASS_EXIT.timeout }
+      }
+    }
+    // A failure with no code (a dropped link, this host's server restarting) neither counts nor
+    // starts the time again: only an answer does.
     await away.lost(errLine(r))
   }
-  await io.call('password_cancel', { id: b.requestId, token: b.waitToken }).catch(() => undefined)
-  io.say('Stopped: the ask was withdrawn.')
+  io.say(await withdraw() ? 'Stopped: the ask was withdrawn.' : `Stopped. ${STILL_SHOWN}`)
   return { exit: PASS_EXIT.interrupted }
 }
 

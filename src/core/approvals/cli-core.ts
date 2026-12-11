@@ -48,6 +48,8 @@ export interface OpCallResult {
   /** HTTP status when the server answered with an error; absent for a link failure. */
   status?: number
   code?: string
+  /** The code of a failure that says Walnut could not answer now (the leader away): no refusal (wait-through-restart.ts opFailure). */
+  noAnswerNow?: string
 }
 
 export type OpCall = (name: string, args: Record<string, unknown>) => Promise<OpCallResult>
@@ -549,7 +551,10 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
     return APPROVE_EXIT.pending
   }
   if (!created.ok || !asked || !tok) {
-    io.say(`walnut approve: could not ask for approval: ${created.message ?? 'no answer from Walnut'}`)
+    // Walnut could not answer for the whole of the ask's time (the leader away): nobody was asked,
+    // so nobody refused. Said as that, never as "not approved", which reads as the person's no.
+    if (!created.ok && created.noAnswerNow) io.say(`walnut approve: not asked: Walnut cannot take the ask now (${created.message ?? created.noAnswerNow}). Nobody approved or denied it: run this command again later.`)
+    else io.say(`walnut approve: could not ask for approval: ${created.message ?? 'no answer from Walnut'}`)
     return APPROVE_EXIT.error
   }
   const id = asked.id

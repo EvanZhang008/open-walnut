@@ -21,6 +21,41 @@ export function definiteRefusal(r: PollAnswer): boolean {
   return !r.ok && r.status !== undefined && r.status >= 400 && r.status < 500
 }
 
+/**
+ * The codes of an op failure that say Walnut could not answer NOW, never that it refused: the
+ * leader is away and this host's own server cannot answer for it (`needs_leader`, the follower's
+ * away answer, final or not), the op is the leader's alone (`leader_only`), the vault is not on
+ * this machine (`vault_not_here`), a fault (`internal`). A loop waits these out like a lost link
+ * (2026-12-11: the leader went silent while a push's ask waited; the host's own server answered
+ * the wait `needs_leader`, the CLI read that as a refusal, withdrew nothing it could reach and
+ * said "not approved", and the ask on the leader had nobody waiting on it).
+ */
+export const NO_ANSWER_NOW_CODES: readonly string[] = ['needs_leader', 'leader_only', 'vault_not_here', 'internal']
+
+/** Was `r` a "could not answer now" (noAnswerNow below marks it), so the leader is away, not unwilling? */
+export interface OpFailure { ok: false; message: string; status?: number; code?: string; noAnswerNow?: string }
+
+/**
+ * An op's failure as the CLI loops read it, the one place that decides (the Mac's CLI through
+ * executeOp and a host's through its gateway both come here): "Walnut API error (approval_used): …"
+ * is a definite refusal with its code (status 400); a NO_ANSWER_NOW code, or no code at all, is
+ * the link, which the loops wait out.
+ *
+ * `gatewayCode`: the code a host's gateway answered with. This host's own server refuses for want
+ * of a leader with the code alone, its words carrying no "Walnut API error (...)" (a task kept local
+ * on the leader, a server still starting): the code says it as well as the words do.
+ * `definite`: NO_ANSWER_NOW codes that are final where the caller runs, never waited out (the
+ * vault on a server that is not the leader's: no wait brings it).
+ */
+export function opFailure(message: string, opts: { gatewayCode?: string; definite?: readonly string[] } = {}): OpFailure {
+  const code = /Walnut API error \(([a-z][a-z0-9_]*)\)/.exec(message)?.[1]
+  const final = (c: string) => !NO_ANSWER_NOW_CODES.includes(c) || !!opts.definite?.includes(c)
+  if (code) return final(code) ? { ok: false, message, status: 400, code } : { ok: false, message, noAnswerNow: code }
+  const gateway = opts.gatewayCode
+  if (gateway && NO_ANSWER_NOW_CODES.includes(gateway) && !final(gateway)) return { ok: false, message, noAnswerNow: gateway }
+  return { ok: false, message }
+}
+
 export interface WaitThroughRestart {
   /** A poll got no answer (Walnut away): said once per outage, then a pause before the next call. */
   lost(message: string | undefined): Promise<void>

@@ -33,7 +33,7 @@ import {
   type GatewayLine,
 } from './gateway-request.js'
 import { withFileLock } from '../utils/file-lock.js'
-import { waitThroughRestart } from '../lib/wait-through-restart.js'
+import { opFailure, waitThroughRestart } from '../lib/wait-through-restart.js'
 import { createHostCallClient } from './host-call-client-core.js'
 import { pinOwnSet } from './own-walnut-first.js'
 import { GATEWAY_INLINE_ARGS_MAX_BYTES, classifyArgsSource, parseToolArgs, strippedShellText, strippedShellTextMessage, trailingArgsMessage } from './tool-args-source.js'
@@ -1579,7 +1579,7 @@ export function testRunArg(env: NodeJS.ProcessEnv = process.env): { testRun?: st
  * its code; anything else is the link, which the loops wait out.
  */
 function gatewayOpCall(socketPath: string, sid: string) {
-  return async (name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; message?: string; status?: number; code?: string; unreachable?: boolean }> => {
+  return async (name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; message?: string; status?: number; code?: string; unreachable?: boolean; noAnswerNow?: string }> => {
     // A new id per call, never per arguments: the loops poll waits that are writes
     // (approval_wait, password_wait), and each poll must run. The id lets the daemon's own
     // resend of this one call run it at most once (src/lib/op-call-id.ts).
@@ -1599,10 +1599,11 @@ function gatewayOpCall(socketPath: string, sid: string) {
     const transient = resp.error.code === 'hub_timeout' || resp.error.code === 'hub_unreachable' || resp.error.code === 'throttled'
     // hub_unreachable: no server took it, nothing was sent; a timeout may have run it.
     if (transient) return { ok: false, message: resp.error.message, ...(resp.error.code === 'hub_unreachable' ? { unreachable: true } : {}) }
-    const api = /Walnut API error \(([a-z][a-z0-9_]*)\)/.exec(resp.error.message)
-    if (api && api[1] !== 'leader_only' && api[1] !== 'vault_not_here') return { ok: false, message: resp.error.message, status: 400, code: api[1] }
-    if (resp.error.code === 'bad_request') return { ok: false, message: resp.error.message, status: 400, code: 'bad_request' }
-    return { ok: false, message: resp.error.message }
+    // A refusal the Mac gave keeps its code; the leader away (this host's own server answers
+    // needs_leader for it) is the link, like no answer at all (opFailure, the one reading).
+    const failure = opFailure(resp.error.message, { gatewayCode: resp.error.code })
+    if (failure.status === undefined && !failure.noAnswerNow && resp.error.code === 'bad_request') return { ok: false, message: resp.error.message, status: 400, code: 'bad_request' }
+    return failure
   }
 }
 

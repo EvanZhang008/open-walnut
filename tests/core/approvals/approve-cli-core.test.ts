@@ -200,7 +200,7 @@ describe('a lost link and Ctrl-C', () => {
 
   it('a server fault is the link, not a refusal: the CLI keeps waiting', async () => {
     const { opFailure } = await import('../../../src/commands/approve.js')
-    expect(opFailure('Walnut API error (internal): boom')).toEqual({ ok: false, message: 'Walnut API error (internal): boom' })
+    expect(opFailure('Walnut API error (internal): boom')).toEqual({ ok: false, message: 'Walnut API error (internal): boom', noAnswerNow: 'internal' })
     expect(opFailure('Walnut API error (leader_only): away').code).toBeUndefined()
     expect(opFailure('Walnut API error (approval_used): used')).toMatchObject({ status: 400, code: 'approval_used' })
   })

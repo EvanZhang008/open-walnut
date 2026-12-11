@@ -31,6 +31,7 @@ import { ANSWER_TAKE_MS, askExpiredWords, askOpenWords } from '../../../src/core
 import { askerNoticeFor } from '../../../src/core/approvals/tell-asker.js'
 import { TOKEN_MAX_AGE_MS } from '../../../src/core/approvals/cli-token.js'
 import { APPROVE_EXIT, runApprove } from '../../../src/core/approvals/cli-core.js'
+import { NO_ANSWER_NOW_CODES, definiteRefusal, opFailure } from '../../../src/lib/wait-through-restart.js'
 import type { OpCallResult } from '../../../src/core/approvals/cli-core.js'
 import { TAKE_MS, _resetOutwardAsksForTesting, answerOutward, askOutward, type Hold } from '../../../src/core/browser-control/outward-asks.js'
 import { _resetFreshSignInForTesting, askFreshSignIn } from '../../../src/core/browser-control/fresh-sign-in.js'
@@ -213,6 +214,36 @@ describe('the store: an ask of a task or a session has no clock of its own', () 
   })
 })
 
+describe('an op failure as every CLI loop reads it', () => {
+  it('no code that says "Walnut cannot answer now" is a refusal; a refusal keeps its code', () => {
+    for (const code of NO_ANSWER_NOW_CODES) {
+      const f = opFailure(`Walnut API error (${code}): not now`)
+      expect(f, code).toEqual({ ok: false, message: `Walnut API error (${code}): not now`, noAnswerNow: code })
+      expect(definiteRefusal(f), code).toBe(false)
+    }
+    expect(NO_ANSWER_NOW_CODES).toContain('needs_leader')
+    expect(opFailure('Walnut API error (approval_used): used')).toEqual({ ok: false, message: 'Walnut API error (approval_used): used', status: 400, code: 'approval_used' })
+    expect(opFailure('socket hang up')).toEqual({ ok: false, message: 'socket hang up' })
+  })
+
+  it('a host\'s gateway code says it as well as the words: its own server refuses for want of a leader with the code alone', () => {
+    expect(opFailure('that task is kept local on your Mac', { gatewayCode: 'needs_leader' })).toEqual({ ok: false, message: 'that task is kept local on your Mac', noAnswerNow: 'needs_leader' })
+    // A refusal the leader gave stands whatever the gateway's code; a gateway code that is no "not now" changes nothing.
+    expect(opFailure('Walnut API error (approval_used): used', { gatewayCode: 'needs_leader' })).toMatchObject({ status: 400, code: 'approval_used' })
+    expect(opFailure('socket hang up', { gatewayCode: 'hub_timeout' })).toEqual({ ok: false, message: 'socket hang up' })
+    // The refusals a host's own server gives for want of a leader carry that code (the words are theirs).
+    for (const f of ['src/replica/kept-local-calls.ts', 'src/replica/local-calls.ts']) expect(fs.readFileSync(f, 'utf8'), f).toMatch(/errorCode: 'needs_leader'/)
+    expect(fs.readFileSync('src/providers/wn-cli.ts', 'utf8')).toContain('opFailure(resp.error.message, { gatewayCode: resp.error.code })')
+  })
+
+  it('a code that is final where the caller runs ends the wait at once (the vault on a server that is not the leader\'s)', async () => {
+    const { opFailure: onServer } = await import('../../../src/commands/approve.js')
+    expect(onServer('Walnut API error (vault_not_here): Passwords are kept on the Mac')).toMatchObject({ status: 400, code: 'vault_not_here' })
+    expect(onServer('Walnut API error (needs_leader): not now')).toMatchObject({ noAnswerNow: 'needs_leader' })
+    expect(onServer('Walnut API error (needs_leader): not now').status).toBeUndefined()
+  })
+})
+
 describe('walnut approve: a run that stops waiting leaves the ask open, and the same command run again picks it up', () => {
   const pending = (id: string) => ({ id, status: 'pending', what: 'Publish', mode: 'tap', createdAt: new Date(t).toISOString(), expiresAt: new Date(t + OPEN_MS).toISOString(), untilBack: true })
   const setup = () => {
@@ -225,6 +256,55 @@ describe('walnut approve: a run that stops waiting leaves the ask open, and the 
   }
   const args = { what: 'Publish', timeoutMs: 60_000, json: false, askerSession: 's-bill' }
   const answered = (ms: number, decision = 'approve') => ({ decision, mode: 'tap', at: new Date(ms).toISOString(), device: { name: 'Phone', kind: 'iphone' } })
+
+  // 2026-12-11: the leader went silent while a push's ask waited on it. The host's own server
+  // answered the wait needs_leader, the CLI read it as a refusal and said "not approved".
+  const AWAY = 'Walnut API error (needs_leader): This needs your Mac, which is not answering right now.'
+  // As a host's gateway answers it: the code beside the words, which carry no "Walnut API error (...)"
+  // (replica/kept-local-calls.ts refusal, errorCode needs_leader).
+  const KEPT_LOCAL = { code: 'needs_leader', message: 'that task is kept local on your Mac, so this host keeps no copy of it and your Mac answers this call. Nothing was done or saved; run it again once your Mac is back.' }
+
+  it('the leader away while the ask waits: the ask is neither refused nor withdrawn, it stays open, and the rerun takes the yes', async () => {
+    const { dir, says, names, io, done } = setup()
+    let state: 'away' | 'approved' = 'away'
+    const call = async (name: string): Promise<OpCallResult> => {
+      names.push(name)
+      if (name === 'approval_request') return { ok: true, result: { approval: pending('apr-away1'), waitToken: 'tok' } }
+      if (state === 'away') return opFailure(AWAY)
+      return { ok: true, result: { approval: { ...pending('apr-away1'), status: 'approved', answer: answered(t) }, used: true } }
+    }
+    expect(await runApprove(args, { ...io, call })).toBe(APPROVE_EXIT.pending)
+    expect(names).not.toContain('approval_cancel')
+    expect(names.filter((n) => n === 'approval_wait').length).toBeGreaterThan(1)
+    expect(says.join('\n')).not.toMatch(/not approved/)
+    expect(says.at(-1)).toMatch(/stays open until the person answers/)
+    expect(fs.existsSync(path.join(dir, 'apr-away1.json'))).toBe(true)
+    // The leader is back and the person said yes: the same command picks that ask up, asking nothing again.
+    state = 'approved'
+    names.length = 0
+    expect(await runApprove(args, { ...io, call })).toBe(APPROVE_EXIT.approved)
+    expect(names).not.toContain('approval_request')
+    done()
+  })
+
+  it('the leader away before the ask could be made: asked again as the same call for its time, then "not asked", never "not approved"', async () => {
+    for (const refusal of [opFailure(AWAY), opFailure(KEPT_LOCAL.message, { gatewayCode: KEPT_LOCAL.code })]) {
+      const { says, names, io, done } = setup()
+      const ids = new Set<unknown>()
+      const call = async (name: string, a: Record<string, unknown>): Promise<OpCallResult> => {
+        names.push(name)
+        ids.add(a._call_id)
+        return refusal
+      }
+      expect(await runApprove(args, { ...io, call })).toBe(APPROVE_EXIT.error)
+      expect(names.length).toBeGreaterThan(1)
+      expect(new Set(names)).toEqual(new Set(['approval_request']))
+      expect(ids.size, 'every copy is the one call').toBe(1)
+      expect(says.at(-1)).toMatch(/not asked: Walnut cannot take the ask now[^]*Nobody approved or denied it: run this command again later/)
+      expect(says.join('\n')).not.toMatch(/not approved/)
+      done()
+    }
+  })
 
   it('an earlier run\'s ask approved long ago (the server says stale), or whose yes another run took, is asked anew; an old no stays a no', async () => {
     for (const how of ['stale', 'taken', 'old-no'] as const) {

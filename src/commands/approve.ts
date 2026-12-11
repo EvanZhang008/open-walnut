@@ -8,16 +8,16 @@
 import fs from 'node:fs'
 import { executeOp } from '../ops/index.js'
 import { LOCAL_ORIGIN } from '../lib/caller-origin.js'
-import { APPROVE_EXIT, APPROVE_USAGE, onProcessInterrupt, parseApproveArgv, runApprove, type OpCallResult } from '../core/approvals/cli-core.js'
+import { APPROVE_EXIT, APPROVE_USAGE, onProcessInterrupt, parseApproveArgv, runApprove } from '../core/approvals/cli-core.js'
+import { opFailure as readOpFailure, type OpFailure } from '../lib/wait-through-restart.js'
 
-/** Codes that say the server could not answer now (the Mac away, a fault): the CLI tries again. */
-const PASSING = new Set(['leader_only', 'internal'])
-
-/** "Walnut API error (approval_used): …" -> a definite refusal with its code; anything else is the link. */
-export function opFailure(message: string): OpCallResult {
-  const m = /^Walnut API error \(([a-z][a-z0-9_]*)\)/.exec(message)
-  if (m && !PASSING.has(m[1])) return { ok: false, message, status: 400, code: m[1] }
-  return { ok: false, message }
+/**
+ * One reading of an op's failure for every CLI loop, here and on a host (lib/wait-through-restart.ts).
+ * This CLI runs on a Walnut server: where that server is not the leader's, the vault is not here
+ * for good (v1-forward/policy.ts never forwards it), so that code ends a wait at once, as before.
+ */
+export function opFailure(message: string): OpFailure {
+  return readOpFailure(message, { definite: ['vault_not_here'] })
 }
 
 export async function readDetail(from: string | undefined): Promise<string | undefined> {

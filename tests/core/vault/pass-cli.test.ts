@@ -4,6 +4,7 @@
  * the command prints, across chunk boundaries and in a real child process. Fake values only.
  */
 import { describe, it, expect } from 'vitest'
+import { opFailure } from '../../../src/lib/wait-through-restart.js'
 import { PassThrough } from 'node:stream'
 import { createMasker, MASK, parseEnvSpec, parsePassArgv, runPass, spawnMasked, PASS_EXIT, type OpResult, type PassIo } from '../../../src/core/vault/pass-cli.js'
 
@@ -102,6 +103,54 @@ describe('pass runs', () => {
     if (!p.ok) throw new Error(p.error)
     expect(await runPass(p, t.io)).toBe(PASS_EXIT.interrupted)
     expect(t.calls.at(-1)).toMatchObject({ name: 'password_cancel', args: { id: 'apr-2', token: 'tok' } })
+  })
+
+  // 2026-12-11: a host's own server answers needs_leader while the leader is away. That is no
+  // refusal, and no reason to wait for as long as the leader stays away either.
+  it('the leader away during the wait: waited for the ask\'s own time, then "nothing was released", saying truly whether the ask was withdrawn', async () => {
+    const away = opFailure('Walnut API error (needs_leader): This needs your Mac, which is not answering right now.')
+    expect(away.noAnswerNow).toBe('needs_leader')
+    const p = parsePassArgv(['get', 'GitHub', '--purpose', 'push the fix'])
+    if (!p.ok) throw new Error(p.error)
+    for (const cancel of [{ ok: true, result: { ok: true } } as OpResult, away]) {
+      let clock = 0
+      const t = io({
+        password_use: [{ ok: true, result: { status: 'pending', requestId: 'apr-4', waitToken: 'tok', item: { title: 'GitHub' } } }],
+        password_wait: Array.from({ length: 200 }, () => away),
+        password_cancel: [cancel],
+      }, { now: () => (clock += 20_000) })
+      expect(await runPass(p, t.io)).toBe(PASS_EXIT.timeout)
+      const waits = t.calls.filter((c) => c.name === 'password_wait').length
+      expect(waits).toBeGreaterThan(1)
+      expect(waits).toBeLessThan(200)
+      expect(t.said.at(-1)).toMatch(/Walnut cannot answer now[^]*nothing was released[^]*Run this command again later/)
+      expect(t.said.at(-1)).toMatch(cancel.ok ? /The ask was withdrawn\./ : /could not be withdrawn[^]*may still show on your devices/)
+      expect(t.said.join('\n')).not.toMatch(/The person said no|denied/i)
+    }
+  })
+
+  it('an answer in between starts that time again; Ctrl-C with Walnut away does not say the ask was withdrawn', async () => {
+    const away = opFailure('Walnut API error (needs_leader): not now')
+    const p = parsePassArgv(['get', 'GitHub', '--purpose', 'push the fix'])
+    if (!p.ok) throw new Error(p.error)
+    let clock = 0
+    const pending: OpResult = { ok: true, result: { status: 'pending' } }
+    const t = io({
+      password_use: [{ ok: true, result: { status: 'pending', requestId: 'apr-5', waitToken: 'tok', item: { title: 'GitHub' } } }],
+      // 100 s away, an answer, 100 s away, then the yes: never 180 s on end.
+      password_wait: [away, away, pending, away, away, { ok: true, result: { status: 'released', item: { id: 'i1', title: 'GitHub' }, values: { password: 'kT7-fake-Pass' }, via: 'tap' } }],
+    }, { now: () => (clock += 25_000) })
+    expect(await runPass(p, t.io)).toBe(PASS_EXIT.ok)
+
+    let interrupt: () => void = () => undefined
+    const c = io({
+      password_use: [{ ok: true, result: { status: 'pending', requestId: 'apr-6', waitToken: 'tok', item: { title: 'GitHub' } } }],
+      password_wait: [() => { interrupt(); return away }],
+      password_cancel: [away],
+    }, { onInterrupt: (fn) => { interrupt = fn; return () => undefined } })
+    expect(await runPass(p, c.io)).toBe(PASS_EXIT.interrupted)
+    expect(c.said.at(-1)).toMatch(/could not be withdrawn/)
+    expect(c.said.join('\n')).not.toMatch(/the ask was withdrawn/)
   })
 
   it('Ctrl-C while the ask is on its way, and its answer comes after all: that ask is withdrawn', async () => {
