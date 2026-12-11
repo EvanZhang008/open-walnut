@@ -10,6 +10,12 @@
  */
 import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, cardsIn, entryLeftByHimAt, type Removed } from './leave-motion-parts';
 
+/**
+ * His Clear all on a greyed card or box (threads_ack_clear, stay-label.tsx StayLabel `clear`): how many
+ * cards of the list it lets go (`n`, for its name), and the list's own release, run now.
+ */
+export interface StayClear { n: number; run: () => void }
+
 /** A release is told this long before React takes its cards out (ms). */
 const RELEASE_MS = 2_000;
 

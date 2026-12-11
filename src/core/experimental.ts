@@ -558,6 +558,13 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_ack_clear',
+    name: 'Clear all greyed cards by hand',
+    description: 'With "An acknowledged card stays in place for a few minutes" on, every greyed card and every greyed box gets a "Clear all" key beside its Undo. It lets every greyed card and box of that list go now, in the same one motion as when the wait runs out, instead of waiting the five minutes. Nothing is sent to Walnut (each one was saved when you pressed it), and no other list changes. Off: greyed cards leave only when the wait runs out.',
+    summary: 'A "Clear all" key on each greyed card lets every greyed card of that list go now.',
+    default: false,
+  },
+  {
     id: 'ack_means_known',
     name: 'Acknowledge means you know',
     description: 'Acknowledging a card that already holds the result closes it, as before. Acknowledging a thread whose work is still open (a task it went to not done, your reply still on its way, its letter still waiting) no longer closes it: it moves to a Known group that says what it waits on. When that work ends it comes back to To read only if there is something new for you; otherwise it closes (Walnut closes it 10 minutes later if its agent has not). Neither buzzes your phone.',

@@ -35,13 +35,13 @@
 }
 /* One grey for every word in it (a link, a chip, the state), and every box in it on the ground. */
 .org-thread[data-ack-stay],
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-undo),
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key),
 [data-ack-stay-box],
-[data-ack-stay-box] *:not(.thread-ack-stay-undo) {
+[data-ack-stay-box] *:not(.thread-ack-stay-key) {
   color: var(--ack-stay-words) !important;
 }
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-undo),
-[data-ack-stay-box] *:not(.thread-ack-stay-undo) {
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key),
+[data-ack-stay-box] *:not(.thread-ack-stay-key) {
   background-color: transparent !important;
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
@@ -59,7 +59,7 @@
 }
 /* The card stays text he can select, copy and find; what is left to click in it takes no pointer
    (stay-label.tsx quietControls takes it out of the keyboard's way). */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-undo), summary, input, select, textarea, [role="button"]) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-key), summary, input, select, textarea, [role="button"]) {
   pointer-events: none;
   cursor: default;
 }
@@ -98,7 +98,7 @@
 }
 .thread-ack-stay-label.is-start { left: 0; top: 0; transform: none; }
 .thread-ack-stay-label.is-end { right: 0; }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label *:not(.thread-ack-stay-undo) { color: inherit !important; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label *:not(.thread-ack-stay-key) { color: inherit !important; }
 
 /* With his Undo (stay-label.tsx StayLabel): the label is a slot placed as the label is, holding the
    word's own pill where it stood and, on the side away from the row's edge, one grey round key
@@ -117,7 +117,7 @@
 /* The key is the family's own small key (buttons.css .btn .btn-sm), untouched: the stay's grey rules
    above leave it out by name, and here it only takes the pointer back from the label that holds it
    (the new Threads screen's held "Acknowledge n replies" row too: its receipt's Undo). */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label .thread-ack-stay-undo { pointer-events: auto; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label .thread-ack-stay-key { pointer-events: auto; }
 /* A card its node closed (node-close-stay.ts): who closed it, why and where it went, over the hidden
    row of its controls, up to three lines (that row's room), so the card keeps its height; Reopen beside it. */
 .org-thread[data-ack-stay] .thread-ack-stay-label.is-went { min-width: 0; max-width: 100%; white-space: normal; border-radius: var(--radius-md); padding-block: 4px; }

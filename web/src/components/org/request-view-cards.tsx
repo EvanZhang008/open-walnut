@@ -177,7 +177,7 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary, pin }: Ca
         </div>
       )}
       <div className="ask-card-answer org-request-keys">
-        <Stayed word={said} {...(undo ? { undo } : {})} />
+        <Stayed word={said} clear={acts.clear} {...(undo ? { undo } : {})} />
         {replyAck && <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="org-request-ack" onClick={() => { acts.focusOn(e.key, c.name); void ackPress(acts, leave, e, reads, patch!); }}>Acknowledge</button>}
         {/* Reply stays on a greyed card too (the design's rule 12): the one key there besides its Undo. */}
         {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={field === 'reply'} onClick={() => toggle('reply')}>Reply</button>}
@@ -293,7 +293,7 @@ export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: 
       {all && <div className="ask-card-answer org-request-foot"><button type="button" className={`btn${asking ? '' : ' btn-primary'}`} data-testid="org-request-ack-all" onClick={() => { setFootPressed(all.names); acts.focusOn(e.key, ''); void ackPress(acts, leave, e, all.names, all.patch); }}>{ackRepliesLabel(all.n)}</button></div>}
       {held && (
         <div className="ask-card-answer org-request-foot is-stayed" data-testid="org-request-foot-held">
-          {footPressed && <StayLabel on scope=".org-request-foot" place="end" word={`${held.n} replies acknowledged`} {...(allUndo ? { undo: allUndo } : {})} />}
+          {footPressed && <StayLabel on scope=".org-request-foot" place="end" word={`${held.n} replies acknowledged`} clear={acts.clear} {...(allUndo ? { undo: allUndo } : {})} />}
           <button type="button" className="btn" tabIndex={-1} aria-hidden="true">{ackRepliesLabel(held.n)}</button>
         </div>
       )}

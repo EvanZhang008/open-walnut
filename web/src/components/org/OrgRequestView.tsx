@@ -35,6 +35,7 @@ import { ThreadTools } from './thread-card-answer';
 import { SnoozedUntil } from './OrgThreadSnooze';
 import { focusOnwardFrom } from './useAckStay';
 import { useRequestStay, type FiledRecord, type RequestStay } from './useRequestStay';
+import type { StayClear } from './ack-stay-release';
 import { entriesOf, groupCounts, oldCardsAfter, pageThread, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
 import { DisclosureButton, SegmentedControl } from '@/components/controls';
 import { Counts, MovedOutLine, NamedParentPage, RequestParentLine, RequestTree, SubThreads } from './request-view-tree';
@@ -109,6 +110,7 @@ function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups,
     state, onFollowUp, canSend: !!onFollowUp, entries: entriesFor, node, chatSid: owner ? resolveTaskSessionId(owner) : null,
     press: (e, names, word) => stay.press(groups, e.key, names, word, now),
     undoOf: (e, names) => undoOfPress(state, e, names, stay),
+    clear: stay.clear && clearPast(stay.clear, rootRef),
     filed: (e, names, record) => stay.file(e.key, names, record),
     open: (id, no) => go(id, no),
     focusOn: (key, cardName) => {
@@ -116,6 +118,18 @@ function requestActs({ state, onFollowUp, entriesFor, node, owner, stay, groups,
       const request = root?.querySelector<HTMLElement>(`[data-testid=org-request][data-key="${CSS.escape(key)}"]`);
       const card = cardName ? request?.querySelector<HTMLElement>(`[data-name="${CSS.escape(cardName)}"]`) : request;
       if (card) focusOnwardFrom(card, card, ONWARD);
+    },
+  };
+}
+
+/** His Clear all, pressed on a greyed card: the focus goes on to the next key he can press first (the key leaves with the grey). */
+function clearPast(clear: StayClear, rootRef: RefObject<HTMLDivElement | null>): StayClear {
+  return {
+    n: clear.n,
+    run: () => {
+      const card = document.activeElement?.closest<HTMLElement>(ONWARD.cards);
+      if (card && rootRef.current?.contains(card)) focusOnwardFrom(card, card, ONWARD);
+      clear.run();
     },
   };
 }

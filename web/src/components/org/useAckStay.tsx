@@ -26,8 +26,8 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
-import { dropStay, drawStays, releaseBoxes, releaseIds, settleStays } from './ack-stay-draw';
-import { noteReleased } from './ack-stay-release';
+import { dropStay, drawStays, greyedCount, releaseAll, settleStays } from './ack-stay-draw';
+import { noteReleased, type StayClear } from './ack-stay-release';
 import { nodeClosesBetween, stayNodeClosed } from './node-close-stay';
 import { undoGone } from './thread-write-failure';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
@@ -59,6 +59,12 @@ export const AckUndoContext = createContext<((threadId: string, ackId?: string) 
 /** Reopen of a card its node closed while it stays greyed (node-close-stay.ts), in a list that greys (none outside one). */
 export const AckReopenContext = createContext<((threadId: string) => void) | null>(null);
 
+/** His Clear all of the list's greyed cards and boxes (threads_ack_clear); none outside a list, with the switch off, or with nothing greyed. */
+export const AckClearContext = createContext<StayClear | null>(null);
+
+/** The Clear all a greyed card's or box's label offers in the list it is drawn in (stay-label.tsx StayLabel `clear`). */
+export const useStayClear = (): StayClear | null => useContext(AckClearContext);
+
 export { LATE_MS, armDeadline } from './stay-clock';
 
 export interface AckStayList {
@@ -89,6 +95,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const approvalAlone = !!opts?.approvalAlone;
   const seen = opts?.seen;
   const on = useExperimental('threads_ack_stays');
+  const clearOn = useExperimental('threads_ack_clear');
   const [held, setHeld] = useState<{ key: string; m: AckStays }>({ key, m: NO_STAYS });
   if (held.key !== key) setHeld({ key, m: NO_STAYS });
   const base = on && held.key === key ? held.m : NO_STAYS;
@@ -121,16 +128,23 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, []);
   // Read in a render that the greyed set changed (a press, an Undo), so the header and the boxes agree.
   const drawnOf = useLeanCallback((threadId: string): readonly DrawnAck[] | undefined => drawnAcks.current.get(threadId), []);
+  // The list's one release (ack-stay-draw.ts releaseAll): at its timer's end (`deadline`, kept only
+  // while no press restarted it) and by his Clear all (null). Told first, so the close motion plays
+  // their leaving as one (ack-stay-release.ts); seen late, they are simply gone, never a motion half run.
+  const letGo = useLeanCallback((deadline: number | null, late: boolean): void => {
+    const all = releaseAll(latest.current);
+    if (!late) noteReleased(all.ids, all.boxes);
+    setHeld((h) => (deadline === null || h.m.deadline === deadline ? { key: h.key, m: all.next } : h));
+  }, []);
   useEffect(() => {
     if (m.deadline === null) return;
     const deadline = m.deadline;
-    return armDeadline(deadline, (late) => {
-      // Told first, so the close motion plays their leaving as one (ack-stay-release.ts); seen late,
-      // they are simply gone, never a motion half run.
-      if (!late) noteReleased(releaseIds(latest.current), releaseBoxes(latest.current));
-      setHeld((h) => (h.m.deadline === deadline ? { key: h.key, m: NO_STAYS } : h));
-    });
+    return armDeadline(deadline, (late) => letGo(deadline, late));
   }, [m.deadline]);
+  // His Clear all: the focus goes on past the greyed cards first (the key he pressed leaves with them).
+  const clearNow = useLeanCallback((): void => { focusPastStays(); letGo(null, false); }, []);
+  const clearCount = on && clearOn ? greyedCount(m) : 0;
+  const clear = useMemo(() => clearOf(clearCount, clearNow), [clearCount, clearNow]);
 
   const update = useLeanCallback(async (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts): Promise<boolean> => {
     const rows = drawStays(given.threads, latest.current) ?? [];
@@ -309,7 +323,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [given.update]);
 
   const state = useMemo<OrgThreadsState>(() => (on ? { ...given, threads: drawStays(given.threads, m), update, heard, hold, ...(every ? { approved, approvalsLive } : {}), ...(given.leave ? { leave } : {}) } : given), [on, given, m, update, heard, hold, leave, every, approved, approvalsLive]);
-  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckReopenContext.Provider value={reopen}>{tree}</AckReopenContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
+  const provide = (tree: ReactNode): ReactNode => (on ? <AckStayContext.Provider value={m}><AckStayDrawnContext.Provider value={noteDrawn}><AckStayDrawnOfContext.Provider value={drawnOf}><AckUndoContext.Provider value={undoKey}><AckReopenContext.Provider value={reopen}><AckClearContext.Provider value={clear}>{tree}</AckClearContext.Provider></AckReopenContext.Provider></AckUndoContext.Provider></AckStayDrawnOfContext.Provider></AckStayDrawnContext.Provider></AckStayContext.Provider> : tree);
   return { state, provide, greyed: m };
 }
 
@@ -332,6 +346,9 @@ export function pressRecordOf(filed: FiledPress | undefined, boxes: readonly str
   return boxes?.length && none ? localPress(boxes, now) : filed;
 }
 
+/** The Clear all a list offers: none with nothing greyed (built at module level: it keeps no render alive, useLeanCallback.ts). */
+const clearOf = (n: number, run: () => void): StayClear | null => (n > 0 ? { n, run } : null);
+
 /** His acts on a card's decision that hold it greyed for the stay (stayChose). */
 const holdsChoice = (how: LeaveHow): boolean => how === 'choice' || how === 'reply' || how === 'answer';
 
@@ -346,7 +363,14 @@ function focusOnward(threadId: string, rows: string): void {
   const pressed = document.activeElement?.closest<HTMLElement>(rows);
   const card = pressed?.closest<HTMLElement>(CARD_ROWS);
   if (!pressed || !card || card.dataset.threadId !== threadId) return;
-  focusOnwardFrom(pressed, card, { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]' });
+  focusOnwardFrom(pressed, card, LIST_ONWARD);
+}
+
+/** His Clear all, pressed on a greyed card: the focus goes to the head of the next card left live in the list (focusOnwardFrom). */
+function focusPastStays(): void {
+  if (typeof document === 'undefined') return;
+  const card = document.activeElement?.closest<HTMLElement>(CARD_ROWS);
+  if (card) focusOnwardFrom(card, card, LIST_ONWARD);
 }
 
 /** Where focusOnwardFrom looks: the keys inside a card, the list around it, its cards and the head each card is entered by. */
@@ -453,3 +477,6 @@ const APPROVAL_ROWS = '.approval-thread-box';
 
 /** A box's own Acknowledge. */
 const BOX_KEYS = '[data-testid="org-thread-entry-ack"]';
+
+/** Where the focus goes on in a Threads list (focusOnwardFrom). */
+const LIST_ONWARD: FocusOnward = { keys: BOX_KEYS, list: '[data-testid=org-threads]', cards: CARD_ROWS, head: '[data-testid=org-thread-head]' };

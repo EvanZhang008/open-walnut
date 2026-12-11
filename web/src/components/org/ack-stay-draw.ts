@@ -145,3 +145,20 @@ export const releaseIds = (m: AckStays): string[] => [...m.stays].filter(([, s])
 
 /** The boxes that leave then, of cards that stay: `[thread id, ack id]`. Pure. */
 export const releaseBoxes = (m: AckStays): Array<[string, string]> => [...m.stays].filter(([, s]) => !s.whole).flatMap(([id, s]) => [...s.boxes].map((b) => [id, b] as [string, string]));
+
+/**
+ * The one release of a list, at its timer's end or by his Clear all (threads_ack_clear): every greyed
+ * card and box of `m` lets go together (`ids`, `boxes`: what the close motion is told, ack-stay-release.ts),
+ * a card that holds only its place too, and the list then holds none (`next`). Another list's stays are
+ * another model, untouched. Pure.
+ */
+export function releaseAll(m: AckStays): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
+  return { ids: releaseIds(m), boxes: releaseBoxes(m), next: NO_STAYS };
+}
+
+/**
+ * How many cards of `m` stand greyed, whole or in a box: what his Clear all names. A card that only
+ * holds its place (news or his Undo ended its grey: placeOf) is drawn live and is not counted, though
+ * it lets go with the rest. Pure.
+ */
+export const greyedCount = (m: AckStays): number => [...m.stays.values()].filter((s) => !placeOnly(s)).length;

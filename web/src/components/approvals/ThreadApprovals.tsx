@@ -11,7 +11,7 @@
  * else the answer is only written, as before.
  */
 import { useContext, useEffect, useMemo, useRef } from 'react';
-import { AckStayContext } from '@/components/org/useAckStay';
+import { AckStayContext, useStayClear } from '@/components/org/useAckStay';
 import { StayLabel } from '@/components/org/stay-label';
 import { approvalsAnswered, approvalsGreyed, cardGreyed, choseWordOf } from '@/components/org/ack-stay';
 import { APPROVED_WORD, DENIED_WORD } from '@/components/org/stay-words';
@@ -154,6 +154,7 @@ function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread;
  */
 function HeldApproval({ t, d, own, errors }: { t: OrgThread; d: Drawn; own: boolean; errors: ApprovalsState['errors'] }) {
   const m = useContext(AckStayContext);
+  const clear = useStayClear();
   const scope = `[data-approval-held="${d.a.id}"]`;
   // Its words as at his press, its failure as it is now (an "Approve, and stop asking me" whose switch
   // could not be turned off says so here: 2026-12-10 review M-B), never a failure from before his press.
@@ -162,7 +163,7 @@ function HeldApproval({ t, d, own, errors }: { t: OrgThread; d: Drawn; own: bool
   const word = m.stays.get(t.id)?.answered?.get(d.a.id) ?? APPROVED_WORD;
   return (
     <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id} data-ack-stay-box="" data-ack-until={String(m.deadline)}>
-      <ApprovalStayLabelContext.Provider value={<StayLabel on scope={scope} place="end" word={word} />}>{body}</ApprovalStayLabelContext.Provider>
+      <ApprovalStayLabelContext.Provider value={<StayLabel on scope={scope} place="end" word={word} clear={clear} />}>{body}</ApprovalStayLabelContext.Provider>
     </div>
   );
 }

@@ -16,9 +16,11 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useExperimental } from '@/hooks/useExperimental';
 import type { RequestStatus } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS } from './ack-stay';
 import { armDeadline } from './stay-clock';
+import type { StayClear } from './ack-stay-release';
 import { REQUEST_GROUPS, rowOrder, type PagePress, type RequestGroups } from './request-view-model';
 
 /** What the Undo of one press the server has answered takes back: his Acknowledge (the server's record or the page's own), or his Snooze. */
@@ -69,6 +71,8 @@ export interface RequestStay {
   file: (key: string, names: readonly string[], record: StayRecord | undefined) => void;
   /** What the Undo of his press on these replies takes back, while it stays greyed. */
   record: (key: string, names: readonly string[]) => StayRecord | undefined;
+  /** His Clear all (threads_ack_clear): the stay ends now, as at its end, how many cards it lets go; none with nothing greyed or the switch off. */
+  clear: StayClear | null;
 }
 
 const NONE: ReadonlySet<string> = new Set();
@@ -77,6 +81,9 @@ export function useRequestStay(): RequestStay {
   const [s, setS] = useState<StayState | null>(null);
   // One timeout to the stay's end, read again when the page is shown again (stay-clock.ts).
   useEffect(() => (s ? armDeadline(s.deadline, () => setS(null)) : undefined), [s?.deadline]);
+  // His Clear all ends it the same way, at once: nothing is written (each press was), nothing moves.
+  const clearOn = useExperimental('threads_ack_clear');
+  const end = useLeanCallback(() => setS(null), []);
   const press = useLeanCallback((groups: RequestGroups, key: string, names: readonly string[], word: string, drawnAt: number) => {
     const now = Date.now();
     setS((cur) => {
@@ -118,12 +125,14 @@ export function useRequestStay(): RequestStay {
     if (record) records.set(recordKey(key, names), record); else records.delete(recordKey(key, names));
     return { ...cur, records };
   }), []);
-  return useMemo<RequestStay>(() => stayOf(s, press, release, file), [s, press, release, file]);
+  return useMemo<RequestStay>(() => stayOf(s, press, release, file, clearOn ? end : null), [s, press, release, file, clearOn, end]);
 }
 
 /** The stay as the page reads it: built here, at module level, so its readers keep no render alive (useLeanCallback.ts). */
-function stayOf(s: StayState | null, press: RequestStay['press'], release: RequestStay['release'], file: RequestStay['file']): RequestStay {
+function stayOf(s: StayState | null, press: RequestStay['press'], release: RequestStay['release'], file: RequestStay['file'], end: (() => void) | null): RequestStay {
+  const n = s ? [...s.kept.values()].reduce((sum, names) => sum + names.size, 0) : 0;
   return {
+    clear: end && n > 0 ? { n, run: end } : null,
     placed: s?.placed,
     order: s?.order,
     kept: (key) => { const m = s?.kept.get(key); return m ? new Set(m.keys()) : NONE; },

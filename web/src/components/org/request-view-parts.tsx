@@ -13,6 +13,7 @@ import { StayLabel } from './stay-label';
 import { ACK_WORD, SNOOZED_WORD } from './stay-words';
 import { ackSeenOf, namesOf, pagePressOf, patchBoxes, type LegacyEntry, type ReplyCard, type RequestEntry } from './request-view-model';
 import type { FiledRecord, RequestStay, StayRecord } from './useRequestStay';
+import type { StayClear } from './ack-stay-release';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { BRANCH_OUT } from '../../../../src/core/org/box-ref';
 import type { ParentLine } from '@open-walnut/thread-groups';
@@ -34,6 +35,8 @@ export interface RequestActs {
   chatSid: string | null;
   /** The entries the server's card holds now (what an Acknowledge may name), or undefined with threads_reply_is_card off. */
   entries: (t: OrgThread) => readonly LegacyEntry[] | undefined;
+  /** His Clear all of the page's greyed cards (threads_ack_clear: the stay ends now, as at its end); none with nothing greyed or the switch off. */
+  clear: StayClear | null;
   /** He acted on these replies of this request: greyed now (useRequestStay.ts); the undo takes it off. */
   press: (e: RequestEntry, names: readonly string[], word: string) => () => void;
   /** His Undo of the press that greyed these replies (an Acknowledge, his Snooze), by the record the page kept of it (useRequestStay.ts `file`); none otherwise. */
@@ -175,7 +178,7 @@ export function cardData(c: ReplyCard, word: string | undefined, until: number |
 }
 
 /** What a greyed card says where its keys were, with its Undo when the press can be taken back: the one label of a greyed card (stay-label.tsx StayLabel). */
-export const Stayed = ({ word, undo }: { word: string | undefined; undo?: () => void }) => <StayLabel on={!!word} scope=".org-request-card" place="start" {...(word ? { word } : {})} {...(undo ? { undo } : {})} />;
+export const Stayed = ({ word, undo, clear }: { word: string | undefined; undo?: () => void; clear: StayClear | null }) => <StayLabel on={!!word} scope=".org-request-card" place="start" clear={clear} {...(word ? { word } : {})} {...(undo ? { undo } : {})} />;
 
 export function sourceOf(r: ThreadReply) {
   return threadAnswerSource({ text: r.text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) });

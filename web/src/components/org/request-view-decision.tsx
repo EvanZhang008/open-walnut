@@ -114,12 +114,12 @@ export function DecisionCard({ e, c, now, stay, acts, owner, pin }: CardProps & 
               {/* The receipt over the field's kept room: what he did, its Undo, and Change answer. */}
               {word && (
                 <div className="org-request-stayed-slot">
-                  <Stayed word={word} {...(undo ? { undo } : {})} />
+                  <Stayed word={word} clear={acts.clear} {...(undo ? { undo } : {})} />
                   {changeable && change}
                 </div>
               )}
             </div>
-          ) : <Stayed word={word} {...(undo ? { undo } : {})} />}
+          ) : <Stayed word={word} clear={acts.clear} {...(undo ? { undo } : {})} />}
           {!pressedWord && changeable && change}
         </>}
         tools={<ThreadTools t={e.t} snoozed={false} state={acts.state} watched={watchedNow(e.t)} onSnoozed={(_until, write) => snoozePress(acts, choice.leave, e, [c.name], write)} />} />
