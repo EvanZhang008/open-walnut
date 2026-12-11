@@ -16,6 +16,7 @@
  * the arm is for. A card says it is armed (`data-prompt-keys="armed"`), so anything
  * that presses keys at it waits for that, not for a guessed delay.
  */
+import { insideAwayHome } from '@/utils/home-away';
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { isImeKey, keyTargetPanel } from '@/hooks/usePanelKeyRouter';
@@ -49,7 +50,7 @@ export function promptCardArmed(since: number | null, at: number): boolean {
  * 200 ms after it could first be seen.
  */
 function shownNow(el: HTMLElement): boolean {
-  if (!el.isConnected) return false;
+  if (!el.isConnected || insideAwayHome(el)) return false;
   const r = el.getBoundingClientRect();
   if (r.width === 0 && r.height === 0) return false;
   const check = (el as HTMLElement & { checkVisibility?: (o?: Record<string, boolean>) => boolean }).checkVisibility;

@@ -60,9 +60,58 @@ export const FAST_CORE_REFERENCE_MS = 165
  * A long task budget (the length of one main-thread task) as it holds on this machine: the budget
  * as written, grown by how much slower than a fast desktop core this machine draws the reference,
  * never below what is written. A task that grew by half its budget still fails anywhere.
+ * `fastCoreMs`: what the reference used takes on that core (FAST_CORE_ISOLATED_MS for the isolated one).
  */
-export function longTaskBudget(asWrittenMs: number, referenceMs: number): number {
-  return Math.max(asWrittenMs, Math.round(asWrittenMs * referenceMs / FAST_CORE_REFERENCE_MS))
+export function longTaskBudget(asWrittenMs: number, referenceMs: number, fastCoreMs = FAST_CORE_REFERENCE_MS): number {
+  return Math.max(asWrittenMs, Math.round(asWrittenMs * referenceMs / fastCoreMs))
+}
+
+/**
+ * Wall ms of the reference draw's rows (referenceDrawMs's 3,000, built, laid out and taken away),
+ * the median of `runs`, on the wall clock (WebKit has no CPU clock). Drawn in a shadow root with
+ * its own font: no rule of the app's style sheets matches its rows, so no change to the app makes
+ * it slower or faster (a slower app must not raise its own budget). `inPage`: the same draw in the
+ * page's own styles, as referenceDrawMs draws it, to compare the two (FAST_CORE_ISOLATED_MS).
+ */
+export async function isolatedReferenceWallMs(page: Page, runs = 3, inPage = false): Promise<number> {
+  const out: number[] = []
+  for (let i = 0; i < runs; i++) {
+    out.push(await page.evaluate((shadow) => {
+      // The page's own pending style and layout first, outside the timing.
+      void document.body.getBoundingClientRect()
+      const t0 = performance.now()
+      const host = document.createElement('div')
+      host.style.cssText = 'position:fixed;left:0;top:0;width:600px;visibility:hidden;pointer-events:none;font:14px/20px sans-serif'
+      const rows = Array.from({ length: 3_000 }, (_, n) =>
+        `<div class="ref-row"><b>Sender ${n}</b> <span>Subject line number ${n} of the reference draw</span><p>A preview of the message body, ${n}</p></div>`).join('')
+      if (shadow) host.attachShadow({ mode: 'open' }).innerHTML = rows
+      else host.innerHTML = rows
+      document.body.append(host)
+      void host.getBoundingClientRect().height
+      host.remove()
+      return performance.now() - t0
+    }, !inPage))
+  }
+  return Math.round(out.sort((a, b) => a - b)[Math.floor(runs / 2)]!)
+}
+
+/**
+ * What the isolated draw (isolatedReferenceWallMs) takes on a fast desktop core, per engine: the
+ * shared reference's FAST_CORE_REFERENCE_MS times the part of the in-page draw the isolated one is.
+ * In the page every rule of the app is tried on each row; apart, none is, and how much that weighs
+ * differs by engine: 0.30 to 0.33 of it in Chromium (median 0.32), 0.52 to 0.63 in WebKit (median
+ * 0.57), on the heavy Home of page-switch-budget.spec.ts, its build and the one before, both engines
+ * (2026-12-11, a dev host at load 90 to 160).
+ *
+ * Derived, not measured on a fast core: FAST_CORE_REFERENCE_MS was taken (not timed) for Chromium's
+ * in-page draw on its CPU clock, and WebKit is assumed to draw the in-page reference in the same time
+ * there. A rough check on the user's Mac: Home to Org took 382 to 913 ms there (the app's own
+ * measure of then, on his data) on the build before, which drew it here in 7 to 11 isolated
+ * references, so 35 to 130 ms each. To be replaced by the isolated draw timed on that Mac, per engine.
+ */
+export const FAST_CORE_ISOLATED_MS: Readonly<Record<string, number>> = {
+  chromium: Math.round(FAST_CORE_REFERENCE_MS * 0.32),
+  webkit: Math.round(FAST_CORE_REFERENCE_MS * 0.57),
 }
 
 /** The page's main-thread CPU so far, in ms (CDP Performance TaskDuration); Chromium only. */

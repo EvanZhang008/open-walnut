@@ -82,17 +82,13 @@ html .main-content-row .open-walnut-fullscreen[data-sheet-in-host] {
 html .open-walnut-fullscreen-backdrop {
   left: var(--fullscreen-left, 0px);
 }
-/* A sheet whose page is not on show (useFullscreen keepAcrossRoutes). Inside Home hidden the kept
-   way (experiment stable_chat_scrollers) the wrapper's opacity and inert hide it already, and
-   visibility here would take its scroll boxes down (utils/home-away.ts). */
-html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *),
-html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *) * {
+/* A sheet whose page is not on show (useFullscreen keepAcrossRoutes). Inside Home (each one today)
+   Home's own hide moves it out of the window (its transform holds a fixed sheet too), and visibility here
+   would take its scroll boxes down in the Mac app (utils/home-away.ts); `.main-page-wrapper` never
+   changes, so a switch restyles nothing for this rule. */
+html .open-walnut-fullscreen-away:not(.main-page-wrapper *),
+html .open-walnut-fullscreen-away:not(.main-page-wrapper *) * {
   visibility: hidden !important;
-}
-/* Kept that way, the sheet (fixed, so the wrapper's zero height does not clip it) keeps no area to
-   paint: nothing is drawn for it while it is away. */
-html .main-page-wrapper-kept-scrollers .open-walnut-fullscreen-away {
-  clip-path: inset(50%) !important;
 }
 /* The Files view's own full screen is the same sheet: the same area, gutters,
    corners and shadow, over the same backdrop (a click on it leaves full screen),

@@ -7,7 +7,7 @@
 /* Full-bleed: zero the container's padding instead of a -24px margin hack —
    the mobile breakpoint changes the padding (16px / 52px top), so a fixed
    negative margin would over-pull there. */
-.app-content-area:has(> .tasks-page) {
+.app-content-area:has(> .tasks-page, > .app-routed-page > .tasks-page) {
   padding: 0;
   /* Its rail and table scroll, not the area: no gutter kept for a scrollbar it never shows. */
   scrollbar-gutter: auto;

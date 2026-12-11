@@ -10,7 +10,7 @@
  */
 
 /* The ground fills the whole content area, its 24 px frame included, not only the column. */
-.app-content-area:has(> .card-page) {
+.app-content-area:has(> .card-page, > .app-routed-page > .card-page) {
   background: var(--page-ground);
 }
 

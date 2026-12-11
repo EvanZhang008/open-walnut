@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 import {
   chooseDisplayOption,
   closeDisplayMenu,
@@ -12,6 +12,22 @@ import {
   openFilterPage,
   closeFilterMenu,
 } from './filter-bar-helpers'
+
+/**
+ * Every element `target` matches is off show: no part of it in the window (so nothing of it a
+ * press reaches), or no box at all, or visibility: hidden; none matched passes too. Use it for an
+ * element of Home while another page shows: hidden Home is moved out of the window at its own size
+ * (web/src/utils/home-away.ts), so Playwright's toBeHidden, which asks for no box or visibility:
+ * hidden, reads its elements as visible. Waiting for Home back, ask toBeInViewport, not toBeVisible.
+ */
+export async function expectNotShown(target: Locator, message?: string, timeout = 10_000): Promise<void> {
+  await expect.poll(() => target.evaluateAll((els) => els.every((el) => {
+    if (getComputedStyle(el).visibility === 'hidden') return true
+    const r = el.getBoundingClientRect()
+    if (r.width === 0 && r.height === 0) return true
+    return r.right <= 0 || r.bottom <= 0 || r.left >= innerWidth || r.top >= innerHeight
+  })), { message: message ?? `${target} is off show`, timeout }).toBe(true)
+}
 
 export const homeToolbar = (page: Page) => page.locator('#home-task-navigation .todo-panel-toolbar')
 export const homeNavigation = (page: Page) => page.locator('#home-task-navigation')

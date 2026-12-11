@@ -9,6 +9,7 @@
  * drag puts back the width it had before the drag and keeps full screen.
  * tests/e2e/browser/sheet-width-edges.spec.ts drags it.
  */
+import { insideAwayHome } from '@/utils/home-away';
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { useDragGesture } from '@/hooks/useDragGesture';
@@ -124,7 +125,7 @@ function rangeOf(panel: HTMLElement): Range {
   const box = panel.getBoundingClientRect();
   return {
     left: Math.round(box.left), right: Math.round(box.right), top: Math.round(box.top), height: Math.round(box.height),
-    hidden: panel.classList.contains('open-walnut-fullscreen-away') || getComputedStyle(panel).visibility === 'hidden' || box.width === 0,
+    hidden: panel.classList.contains('open-walnut-fullscreen-away') || insideAwayHome(panel) || getComputedStyle(panel).visibility === 'hidden' || box.width === 0,
     now: Math.min(max, Math.round(widthOf(panel))),
     min: Math.min(SHEET_MIN_WIDTH, max),
     max,

@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { isolateUiPrefs } from './todo-panel-helpers';
+import { expectNotShown } from './home-navigation-helpers';
 import { discoverBrowserFixture } from './codex-test-audit';
 import { kanbanApi, startSession } from './board-kanban-fixture';
 
@@ -141,10 +142,10 @@ test('three cards at a time; a tier tap, Undo, a snooze, done, skip and keys eac
   // On another page the board's keys are off: a digit there moves nothing.
   const still = await cards.nth(0).getAttribute('data-sort-card');
   await page.getByTestId('sidebar-org').click();
-  await expect(page.getByTestId('home-board')).toBeHidden();
+  await expectNotShown(page.getByTestId('home-board'));
   await page.keyboard.press('1');
   await page.getByTestId('sidebar-core-app-home').click();
-  await expect(page.getByTestId('quick-sort')).toBeVisible();
+  await expect(page.getByTestId('quick-sort')).toBeInViewport();
   expect(tierOf(await read(request, still!))).toBe('unpinned');
 });
 

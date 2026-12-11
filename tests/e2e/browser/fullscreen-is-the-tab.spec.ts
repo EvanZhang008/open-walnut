@@ -11,6 +11,7 @@
  */
 import { devices, test, expect } from '@playwright/test'
 import { enterFilesFullscreen, expectOnTop, openSessionPanel, prepareHome } from './fullscreen-yield-helpers'
+import { expectNotShown } from './home-navigation-helpers'
 
 if (process.env.PW_WEBKIT) test.use({ browserName: 'webkit', userAgent: devices['Desktop Safari'].userAgent })
 test.beforeEach(async ({ page }) => { await prepareHome(page) })
@@ -42,11 +43,11 @@ test('the sidebar stays usable in full screen, and the tab is still full screen 
   const orgPage = page.getByTestId('org-page')
   await expect(orgPage).toBeVisible()
   await expect(page.locator('.open-walnut-fullscreen-backdrop')).toHaveCount(0)
-  await expect(panel).toBeHidden()
-  // Hidden outright while away, descendants too (a fixed sheet is not clipped
-  // by the hidden home page, and a child could set its own visibility).
+  // Off show outright while away, descendants too: a fixed sheet goes with hidden Home's transform
+  // (web/src/utils/home-away.ts), and nothing a child sets of its own brings it back.
   await expect(panel).toHaveClass(/open-walnut-fullscreen-away/)
-  expect(await panel.evaluate((el) => Array.from(el.querySelectorAll('*')).every((c) => getComputedStyle(c).visibility === 'hidden'))).toBe(true)
+  await expectNotShown(panel)
+  await expectNotShown(panel.locator('*'), 'every part of the sheet is off show')
   await expectOnTop(orgPage)
   await expect.poll(() => page.evaluate(() => document.body.style.overflow)).not.toBe('hidden')
   // Esc on another page is not taken by the hidden sheet.

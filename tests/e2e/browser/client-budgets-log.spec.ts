@@ -103,7 +103,7 @@ test('typing, Cmd+N, a chat opening, a send and a page switch reach the server l
   // Leaving the page: pagehide sends the window by beacon.
   await page.goto('about:blank')
 
-  const budget = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 1000, click: 100, clickSettled: 300 }
+  const budget = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 300, click: 100, clickSettled: 300 }
   // Usually one line (the beacon at pagehide); on a slow runner the minute's flush can fall inside
   // the steps and split the window in two. Either way every budget is on a line.
   const seen = () => Object.keys(budget).filter((name) => budgetLines(walnutHome, tab).some((l) => l[name] !== undefined))

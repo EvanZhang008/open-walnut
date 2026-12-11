@@ -214,17 +214,20 @@ describe('chat open measurement', () => {
     }));
   });
 
-  it('the page hides a mounted chat with visibility, which the measurement reads', () => {
+  it('the page hides a mounted chat in a way the measurement reads', () => {
     // Each member of the class (a chat kept mounted but not drawn) must hide it in a way
-    // chatHiddenByPage() sees: visibility, or hidden Home's class (the kept way, with opacity).
+    // chatHiddenByPage() sees. Hidden Home is moved out of the window, with no inherited property
+    // (utils/home-away.ts), so the measurement asks for its wrapper by name.
     const rule = (file: string, selector: string) => {
-      const css = fs.readFileSync(file, 'utf8');
-      const at = css.indexOf(selector);
-      expect(at, `${selector} in ${file}`).toBeGreaterThan(-1);
-      return css.slice(at, css.indexOf('}', at));
-    };
+    const css = fs.readFileSync(file, 'utf8');
+    const at = css.indexOf(selector);
+    expect(at, `${selector} in ${file}`).toBeGreaterThan(-1);
+    return css.slice(at, css.indexOf('}', at));
+  };
     // The full-screen peek tab that also hid a mounted chat is gone (2026-11-13, every task link opens on Home).
-    expect(rule('web/src/styles/globals.css', '.main-page-wrapper-hidden {')).toMatch(/visibility:\s*hidden/);
+    expect(rule('web/src/styles/globals.css', '.main-page-wrapper-hidden {')).toMatch(/transform:\s*translate\(-\d+px,\s*-\d+px\)/);
+    const src = fs.readFileSync('web/src/utils/session-open-latency.ts', 'utf8');
+    expect(src.slice(src.indexOf('function hiddenByStyle'))).toMatch(/^function hiddenByStyle[^{]*\{[^}]*?if \(insideAwayHome\(el\)\) return true;/);
   });
 
   it('intersection changes reveal an existing body without a DOM mutation and retain the original total', () => {

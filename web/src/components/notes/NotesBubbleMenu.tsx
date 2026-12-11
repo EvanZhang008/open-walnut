@@ -7,6 +7,7 @@
  * surfaces. Hidden inside tables/code blocks (table ops are out of R1 scope).
  */
 
+import { insideAwayHome } from '@/utils/home-away';
 import { ICON_LINK } from '@/components/common/Icons';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 // BubbleMenu lives under the `/menus` subpath in @tiptap/react 3.x (not the root export).
@@ -102,7 +103,7 @@ export function NotesBubbleMenu({ editor, onAsk, onAskHere, onComment }: NotesBu
       if (clip.x) { left = Math.max(left, box.left); right = Math.min(right, box.right); }
     }
     clipRef.current = { left, right };
-    passageVisibleRef.current = getComputedStyle(editor.view.dom).visibility === 'visible'
+    passageVisibleRef.current = !insideAwayHome(editor.view.dom) && getComputedStyle(editor.view.dom).visibility === 'visible'
       && rect.bottom > top && rect.top < bottom && rect.right > left && rect.left < right;
     setAnchor({ x: (rect.left + rect.right) / 2, y: rect.top, bottom: rect.bottom });
   }, [editor]);

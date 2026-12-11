@@ -81,6 +81,14 @@ describe('the registry paints no words hidden by visibility', () => {
     expect(held('thread-mark-neutral')!.labels()).toEqual(['asked heading']);
   });
 
+  it('words in hidden Home are left out though their visibility reads visible (it is moved out of the window, utils/home-away.ts)', () => {
+    class InHiddenHome extends El { closest(sel: string) { return sel === '.main-page-wrapper-hidden' ? this : null; } }
+    const page = new El();
+    const h = new FakeHighlight(rangeIn(page, 'page'), rangeIn(new InHiddenHome(), 'home'));
+    reg.set('thread-mark-neutral', h);
+    expect(held('thread-mark-neutral')!.labels()).toEqual(['page']);
+  });
+
   it('nothing hidden: the painter\'s own Highlight is registered as it is', () => {
     const h = new FakeHighlight(rangeIn(new El(), 'a'));
     expect(visibleHighlight(h)).toBe(h);
@@ -134,8 +142,7 @@ function hidingSites(): string[] {
 
 /** A surface that hides words a painter marks, and the file that re-checks the registry when it turns. */
 const REFRESHES: Record<string, string> = {
-  'web/src/styles/globals.css :: .main-page-wrapper-hidden': 'web/src/App.tsx',
-  'web/src/styles/fullscreen-tab.css :: html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *), html .open-walnut-fullscreen-away:not(.main-page-wrapper-kept-scrollers *) *': 'web/src/hooks/useFullscreen.tsx',
+  'web/src/styles/fullscreen-tab.css :: html .open-walnut-fullscreen-away:not(.main-page-wrapper *), html .open-walnut-fullscreen-away:not(.main-page-wrapper *) *': 'web/src/hooks/useFullscreen.tsx',
   // The sheet under a sheet: the Files view's full screen turns it here; the threads sheet in SideQuestionDrawer.
   'web/src/styles/fullscreen-tab.css :: html .open-walnut-fullscreen:has(.file-content-view.fv-fullscreen, .side-question-popover.open-walnut-fullscreen)': 'web/src/components/common/FileContentView.tsx',
   'web/src/styles/globals.css :: .session-panel-input:has(.side-question-popover.open-walnut-fullscreen)': 'web/src/components/sessions/SideQuestionDrawer.tsx',

@@ -118,6 +118,107 @@ describe('createClientBudgets', () => {
     expect(h.notes.at(-1)).toEqual({ message: 'newTask over budget', data: { ms: 204, budget: 150 } });
   });
 
+  it('a page switch that filled late says from, to and each stage, and waits for the page to fill', () => {
+    const h = harness();
+    let present = false;
+    let filled = false;
+    // Clicked at 1,000, the route committed at 1,180 (the transition render), its box at once.
+    h.setTime(1_180);
+    present = true;
+    h.b.until('pageSwitch', 1_000, () => present, { data: { from: 'home', to: 'org' }, committed: 1_180, filled: () => filled });
+    h.frame(1_200); // the box's frame drawn at 1,204: the measure is 204 ms
+    h.frame(1_216);
+    h.frame(1_400); // a long frame while the chats mount
+    filled = true;
+    h.frame(1_416); // filled, drawn at 1,420
+    expect(h.stats()?.pageSwitch).toMatchObject({ n: 1, max: 204 });
+    // Shown in time, filled late: a line of its own kind.
+    expect(h.notes).toEqual([{ message: 'pageSwitch filled late', data: {
+      ms: 204, budget: 300, from: 'home', to: 'org',
+      steps: { commit: 180, present: 0, paint: 24 }, filled: 420, longestFrame: 184,
+    } }]);
+  });
+
+  it('a page switch complete as it showed is filled in that frame; the first frame after the paint counts', () => {
+    const h = harness();
+    // Clicked at 1,000, committed at 1,300, complete at once: filled is the shown time.
+    h.setTime(1_300);
+    h.b.until('pageSwitch', 1_000, () => true, { data: { from: 'home', to: 'notes' }, committed: 1_300, filled: () => true });
+    h.frame(1_310);
+    expect(h.notes).toEqual([{ message: 'pageSwitch over budget', data: {
+      ms: 314, budget: 300, from: 'home', to: 'notes',
+      steps: { commit: 300, present: 0, paint: 14 }, filled: 314, longestFrame: 0,
+    } }]);
+    // Shown at once, then a long first frame before it fills: that frame is the longest.
+    h.notes.length = 0;
+    let filled = false;
+    h.setTime(2_000);
+    h.b.until('pageSwitch', 2_000, () => true, { data: { from: 'notes', to: 'org' }, committed: 2_000, filled: () => filled });
+    h.frame(2_010);
+    h.frame(2_900);
+    filled = true;
+    h.frame(2_916);
+    expect(h.notes[0]).toMatchObject({ message: 'pageSwitch filled late', data: { ms: 14, filled: 920, longestFrame: 890 } });
+  });
+
+  it('a page switch stopped before it drew: carried on, nothing; left, a wait over budget is its time', () => {
+    const h = harness();
+    // A route that only redirects: the next switch carries it on.
+    h.setTime(1_100);
+    const first = h.b.until('pageSwitch', 1_000, () => false, { data: { from: 'home', to: 'cron' }, committed: 1_100, filled: () => true });
+    h.frame(1_116);
+    expect(first.waiting()).toBe(true);
+    first.stop(false);
+    expect(first.waiting()).toBe(false);
+    h.frame(1_132);
+    expect(h.stats()?.pageSwitch).toBeUndefined();
+    expect(h.notes).toEqual([]);
+    // Org still loading 700 ms after the click when he clicked Home: that wait is its time.
+    h.setTime(2_100);
+    const left = h.b.until('pageSwitch', 2_000, () => false, { data: { from: 'home', to: 'org' }, committed: 2_100, filled: () => true });
+    h.frame(2_200);
+    h.setTime(2_700);
+    left.stop(true);
+    expect(h.stats()?.pageSwitch).toMatchObject({ n: 1, max: 700 });
+    expect(h.notes).toEqual([{ message: 'pageSwitch left before shown', data: { waitedMs: 700, budget: 300, from: 'home', to: 'org' } }]);
+    // Left 200 ms after its click: nothing kept, nothing said.
+    h.notes.length = 0;
+    h.setTime(3_100);
+    const quick = h.b.until('pageSwitch', 3_000, () => false, { data: { from: 'home', to: 'notes' }, committed: 3_100, filled: () => true });
+    h.setTime(3_200);
+    quick.stop(true);
+    expect(h.notes).toEqual([]);
+  });
+
+  it('a page switch stopped after it drew keeps its time; a late one says it was left before it filled', () => {
+    const h = harness();
+    h.setTime(2_400);
+    const late = h.b.until('pageSwitch', 2_000, () => true, { data: { from: 'home', to: 'org' }, committed: 2_400, filled: () => false });
+    h.frame(2_410);
+    expect(late.waiting()).toBe(false);
+    late.stop(true);
+    expect(h.stats()?.pageSwitch).toMatchObject({ n: 1, max: 414 });
+    expect(h.notes).toEqual([{ message: 'pageSwitch over budget', data: expect.objectContaining({ ms: 414, filled: null, left: true }) }]);
+    // One shown in time says nothing.
+    h.notes.length = 0;
+    h.setTime(3_000);
+    const quick = h.b.until('pageSwitch', 3_000, () => true, { data: { from: 'org', to: 'home' }, committed: 3_000, filled: () => false });
+    h.frame(3_010);
+    quick.stop(true);
+    expect(h.notes).toEqual([]);
+  });
+
+  it('a page switch drawn late and hidden before it filled keeps its time and says so', () => {
+    const h = harness();
+    h.setTime(1_500);
+    h.b.until('pageSwitch', 1_000, () => true, { data: { from: 'home', to: 'tasks' }, committed: 1_500, filled: () => false });
+    h.frame(1_510);
+    h.hide(true);
+    h.frame(1_530);
+    expect(h.stats()?.pageSwitch).toMatchObject({ n: 1, max: 514 });
+    expect(h.notes).toEqual([{ message: 'pageSwitch over budget', data: expect.objectContaining({ ms: 514, filled: null, hidden: true }) }]);
+  });
+
   it('drops a measure the page was hidden during', () => {
     const h = harness();
     const m = h.b.start('send', 1_000);

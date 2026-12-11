@@ -10,9 +10,9 @@ import { useEffect, useRef } from 'react';
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-/** The panel's Tab stops in DOM order, visible ones only. */
-export function tabStops(root: HTMLElement): HTMLElement[] {
-  return Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE))
+/** The panel's Tab stops in DOM order, visible ones only (`selector`: what counts as one). */
+export function tabStops(root: ParentNode, selector = FOCUSABLE): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(selector))
     .filter((el) => el.getClientRects().length > 0 && !el.closest('[inert], [aria-hidden="true"]'));
 }
 

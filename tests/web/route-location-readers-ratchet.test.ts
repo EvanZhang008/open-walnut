@@ -16,6 +16,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+import { reached } from './web-import-graph'
 
 const WEB = path.resolve('web/src')
 
@@ -70,32 +71,6 @@ describe('router location readers', () => {
  *  under Home every one of them may read the location, whatever name it is imported by. */
 const ROUTER_VALUE = /import\s+(?!type\b)[^;]*?from\s+['"]react-router(?:-dom)?['"]/
 const importsRouter = (rel: string) => ROUTER_VALUE.test(fs.readFileSync(path.join(WEB, rel), 'utf-8'))
-// `import type` is left out: it is erased when the page is built, so the file it names is never loaded by it.
-const IMPORT = /(?:(?:import|export)\s(?!type\s)[^'"]*?from\s+|import\(\s*)['"]([^'"]+)['"]/g
-function resolveImport(from: string, spec: string): string | null {
-  const base = spec.startsWith('@/') ? spec.slice(2) : spec.startsWith('.') ? path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)) : null
-  if (base === null) return null
-  for (const c of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, `${base}/index.tsx`]) if (fs.existsSync(path.join(WEB, c))) return c
-  return null
-}
-/** Every file under web/src a file reaches by its imports (static and lazy), at any depth, itself
- *  included; the walk goes no further into the files `stop` names. */
-function reached(start: string, stop: ReadonlySet<string>): string[] {
-  const seen = new Set<string>()
-  const todo = [start]
-  while (todo.length) {
-    const rel = todo.pop()!
-    if (seen.has(rel)) continue
-    seen.add(rel)
-    if (stop.has(rel)) continue
-    for (const m of fs.readFileSync(path.join(WEB, rel), 'utf-8').matchAll(IMPORT)) {
-      const next = resolveImport(rel, m[1]!)
-      if (next && !seen.has(next)) todo.push(next)
-    }
-  }
-  return [...seen]
-}
-
 /** Files under the chat history that take a value from the router, and why each may. */
 const CHAT_HISTORY_ROUTER: Record<string, string> = {
   'hooks/useStableNavigate.ts': 'reads only the router\'s navigator, one value for the app\'s life',

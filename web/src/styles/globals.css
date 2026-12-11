@@ -7628,10 +7628,11 @@ img[data-lightbox-src],
 
 /* ===== Always-mounted MainPage wrapper ===== */
 /* MainPage stays mounted at all times to preserve React state.
-   When navigating to other pages, this class hides it.
-   Uses visibility:hidden instead of display:none to keep the component
-   mounted with its scroll positions and state; off WebKit, content-visibility
-   (below) skips its layout and paint while it is away. */
+   When navigating to other pages, this class hides it, keeping it laid out with
+   its scroll positions and state. Nothing here is inherited (no visibility,
+   pointer-events, inert or opacity): turning one restyles every one of Home's
+   elements, most of a page switch, and visibility takes down the Mac app's node
+   of each of its scroll boxes (web/src/utils/home-away.ts). */
 .main-page-wrapper {
   flex: 1;
   min-height: 0;
@@ -7639,30 +7640,31 @@ img[data-lightbox-src],
   flex-direction: column;
 }
 
-/* flex: 0 0 0px + min-height: 0 are both needed because the parent
-   .main-page-wrapper has flex: 1, which in a flex column overrides
-   height: 0 alone — the item would still grow to fill available space.
-   Explicitly zeroing the flex basis and min-height collapses it. */
+/* It takes no room in the page area. useHiddenHome holds the size it had on show (its width and
+   height inline, and as much width and height taken back beside and below it), so nothing in it
+   changes size and none of it is laid out again, going or coming back; before Home has shown, it is
+   0 high. flex: none because the wrapper's flex: 1 would grow it, and a basis of 0 would ignore the
+   held height. */
 .main-page-wrapper-hidden {
-  visibility: hidden !important;
-  height: 0 !important;
+  height: 0;
   min-height: 0 !important;
-  flex: 0 0 0px !important;
+  flex: none !important;
   overflow: hidden !important;
-  pointer-events: none !important;
+  /* Every box in it, fixed ones too, moved far out of the window at its own size: nothing of it is
+     painted, hit or seen, an IntersectionObserver of the window sees each box leave (a thread card's
+     answer counts as read only on screen: thread-seen-write.ts), and every box still measures what
+     it is (a chat keeps its reader's place by its rows' places; drawn at no size, each measured 0).
+     Up and left, never right or down, so it adds nothing a page can scroll to. */
+  transform: translate(-100000px, -100000px) !important;
 }
-/* Experiment stable_chat_scrollers: hidden Home stays visible to the engine and see-through, and
-   App.tsx makes it inert. WebKit takes a scroll box's scrolling node down while it is visibility:
-   hidden, and keeps one the reader scrolled by wheel for good, with its layers (utils/home-away.ts).
-   Opacity also covers its fixed sheets, which the zero height does not clip. */
-.main-page-wrapper-hidden.main-page-wrapper-kept-scrollers {
-  visibility: visible !important;
-  opacity: 0 !important;
+
+/* Every other page's box (App.tsx): always there beside Home, so Home's siblings never change. The
+   page area's rules that ask for a page as their child (`:has(> .tasks-page, > .app-routed-page >
+   .tasks-page)`) keep the bare form for the pop-out window, whose page has no such box
+   (popout/PopoutAppView.tsx). */
+.app-routed-page {
+  display: contents;
 }
-/* The top layer ignores an ancestor's opacity: a popover or modal open in Home (a row's hover peek)
-   is taken out while Home is away. One rule each: an engine without one selector keeps the other. */
-.main-page-wrapper-kept-scrollers :popover-open { display: none !important; }
-.main-page-wrapper-kept-scrollers dialog:modal { display: none !important; }
 
 
 /* ===== Main Page Layout (Chat + Todo) ===== */
@@ -23981,7 +23983,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 /* Its rail and grid take the notice stack's room themselves (.cal-rail, .cal-grid-scroll): the
    page area keeps its plain padding, so the calendar does not shrink while a notice shows, and the
    room is not taken twice. */
-.app-content-area:has(> .cal-page) { padding-bottom: 24px; }
+.app-content-area:has(> .cal-page, > .app-routed-page > .cal-page) { padding-bottom: 24px; }
 
 /* --- toolbar -------------------------------------------------------------- */
 /* The header rule (components/common/HeaderFit.tsx): when the date and the right-hand controls
@@ -27890,12 +27892,13 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
    divider that stops short (refines .memory-split-view above). The phone keeps its own padding
    and height (phone-layout.css). */
 @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
-  .app-content-area:has(> .memory-split-view) {
+  .app-content-area:has(> .memory-split-view, > .app-routed-page > .memory-split-view) {
     padding: 0;
     overflow: hidden;
     scrollbar-gutter: auto;
   }
-  .app-content-area > .memory-split-view {
+  .app-content-area > .memory-split-view,
+  .app-content-area > .app-routed-page > .memory-split-view {
     flex: 1;
     min-height: 0;
     height: 100%;

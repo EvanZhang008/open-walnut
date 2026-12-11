@@ -146,7 +146,7 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   const isFullscreen = tab ? ownsTab : ownFlag;
   const { pathname } = useLocation();
   const away = isFullscreen && keepAcrossRoutes && !shown;
-  // An away sheet is portalled out of Home and hidden by visibility: its chat's marks must not paint on the page.
+  // An away sheet is hidden (in Home by Home's own hide, elsewhere by visibility): its chat's marks must not paint on the page.
   useHidesHighlights(away);
   const phone = usePhoneLayout();
   const phoneSurface = options.phoneLayer === true && phone;
@@ -257,9 +257,9 @@ export function useFullscreen(options: UseFullscreenOptions = {}) {
   ) : null;
   const FullscreenBackdrop: ReactNode = backdrop && !inPluginBox ? createPortal(backdrop, document.body) : backdrop;
 
-  // Away, the sheet is hidden outright (fullscreen-tab.css): it is position:fixed,
-  // so the hidden home page's overflow does not clip it, and a descendant that
-  // sets its own `visibility: visible` would otherwise paint over the other page.
+  // Away, the sheet is hidden outright: in hidden Home by Home's own hide, whose
+  // transform also holds a position:fixed sheet (utils/home-away.ts), elsewhere
+  // by fullscreen-tab.css.
   const fullscreenClass = shownFullscreen ? (away ? ' open-walnut-fullscreen open-walnut-fullscreen-away' : ' open-walnut-fullscreen') : '';
 
   // Shown full screen on this page, in the page itself: not hidden away on another page, and not

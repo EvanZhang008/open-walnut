@@ -83,12 +83,43 @@ export interface ClientBudgets {
    * `mark(step)` notes when a step of it ended: a measure over its budget logs them.
    */
   start(name: BudgetName, startedAt?: number): BudgetMeasure;
-  /** A measure from `startedAt` that ends at the first frame `ready()` holds on, drawn; never ready in time is dropped. */
-  until(name: BudgetName, startedAt: number, ready: () => boolean): void;
+  /**
+   * A measure from `startedAt` that ends at the first frame `ready()` holds on, drawn; never ready in
+   * time is dropped. `stages` says where the time went when it runs over (see UntilStages).
+   */
+  until(name: BudgetName, startedAt: number, ready: () => boolean, stages?: UntilStages): UntilMeasure;
   /** Sends the window and starts the next one, if it holds anything; `beacon` when the page is going away. */
   flush(how: 'live' | 'beacon'): void;
   /** The page went hidden (visibilitychange): measures running through it are dropped. */
   noteHidden(): void;
+}
+
+/**
+ * What a measure that waits for its moment (`until`) reports when it runs over its budget, beside
+ * the total: `data` as it is (a page switch's from and to), `committed`, when the change it waits on
+ * was put on the page (performance.now()), and `filled`, what shows it complete: the measure is the
+ * moment `ready()` drew (kept then), and the note waits for the frame `filled()` drew too (the same
+ * frame when it was complete as it showed), with the longest frame from its first one (a switch
+ * whose page came at once and then held the main thread says so). A measure whose ready or filled time is
+ * over the budget writes one note. Its `steps` are each stage's own time and add up to `ms`: to the
+ * commit, from the commit to the root in the document, and that frame's draw (`paint`).
+ */
+export interface UntilStages {
+  data?: Record<string, unknown>;
+  committed?: number;
+  filled?: () => boolean;
+}
+
+/** A measure that waits for its moment, from the outside. */
+export interface UntilMeasure {
+  /** Still waiting for its moment (not drawn, not given up, the page not hidden since its start). */
+  waiting(): boolean;
+  /**
+   * Ends it now. Drawn: its time stays, and its note over budget is written now. Still waiting and
+   * `left` (the person went on before it drew): a wait already over budget is kept as its time and
+   * noted (`left before shown`); a shorter one, or one not left (carried on elsewhere), is dropped.
+   */
+  stop(left?: boolean): void;
 }
 
 export interface BudgetMeasure {
@@ -142,18 +173,92 @@ export function createClientBudgets(overrides: Partial<ClientBudgetDeps> = {}): 
         done() { if (!ended) { ended = true; finish(name, t0, steps); } },
       };
     },
-    until(name, startedAt, ready) {
+    until(name, startedAt, ready, stages) {
       const t0 = startOf(startedAt);
+      let cancelled = false;
+      /** Given up (never ready in time). */
+      let over = false;
+      let shownMs: number | null = null;
+      let noted = false;
+      const live = () => !cancelled && !hiddenSince(t0);
+      // Each look that waits runs in a frame's callbacks; the longest gap between two is the longest
+      // frame the page drew in the meantime (or the longest it held the main thread).
+      let lastFrame = -1;
+      let longestFrame = 0;
+      const frameAt = (at: number) => { if (lastFrame >= 0) longestFrame = Math.max(longestFrame, at - lastFrame); lastFrame = at; };
+      // A frame drawn: inside a frame's callbacks, the task after it; else the next frame's.
+      const drawn = (inFrame: boolean, then: (at: number) => void) => {
+        if (inFrame) deps.task(() => then(deps.now()));
+        else deps.raf(() => { frameAt(deps.now()); deps.task(() => then(deps.now())); });
+      };
+      let presentAt = t0;
+      // `filledMs`: when it filled, null when it never did in time (or was cut short), undefined when
+      // nobody asked. `cut`: it was left, or the page hidden, before it filled.
+      const note = (filledMs: number | null | undefined, cut?: 'left' | 'hidden') => {
+        if (noted || shownMs === null || !stages) return;
+        noted = true;
+        const ms = Math.round(shownMs);
+        const budget = CLIENT_BUDGETS[name];
+        const late = ms > budget;
+        // Cut short before it filled: a line only if it showed late.
+        if (!late && (cut || filledMs === undefined || (filledMs !== null && filledMs <= budget))) return;
+        const committed = stages.committed;
+        const commit = committed !== undefined && committed >= t0 && committed <= presentAt ? Math.round(committed - t0) : null;
+        const present = Math.round(presentAt - t0) - (commit ?? 0);
+        deps.note(late ? `${name} over budget` : `${name} filled late`, {
+          ms, budget, ...stages.data,
+          steps: { ...(commit !== null ? { commit } : {}), present, paint: ms - (commit ?? 0) - present },
+          ...(filledMs !== undefined ? { filled: filledMs === null ? null : Math.round(filledMs), longestFrame: Math.round(longestFrame) } : {}),
+          ...(cut ? { [cut]: true } : {}),
+        });
+      };
+      // Hidden after it drew: its time is kept, and its note says so.
+      const goneHidden = () => { if (!cancelled && hiddenSince(t0)) note(null, 'hidden'); };
+      const lookFill = (filled: () => boolean, inFrame: boolean) => {
+        if (!live()) { goneHidden(); return; }
+        if (inFrame) frameAt(deps.now());
+        // Never filled in time: the shown time alone, and the note says so.
+        if (deps.now() - t0 > READY_GIVE_UP_MS) { note(null); return; }
+        if (!filled()) { deps.raf(() => lookFill(filled, true)); return; }
+        drawn(inFrame, (at) => { if (live()) note(at - t0); else goneHidden(); });
+      };
       const look = (inFrame: boolean) => {
-        if (hiddenSince(t0)) return;
-        if (deps.now() - t0 > READY_GIVE_UP_MS) { deps.note(`${name} never ready`, { waitedMs: Math.round(deps.now() - t0), active: describeActive() }); return; }
+        if (!live()) return;
+        if (inFrame) frameAt(deps.now());
+        if (deps.now() - t0 > READY_GIVE_UP_MS) { over = true; deps.note(`${name} never ready`, { waitedMs: Math.round(deps.now() - t0), active: describeActive(), ...stages?.data }); return; }
         if (!ready()) { deps.raf(() => look(true)); return; }
+        presentAt = deps.now();
+        // Complete as it showed: filled in the same frame.
+        const filledThen = stages?.filled?.() ?? false;
         // Ready inside a frame's callbacks: this frame draws it, so the task after it ends the
         // measure (another frame would add one to the number). Ready at once: the next frame's.
-        if (inFrame) deps.task(() => { if (!hiddenSince(t0)) end(name, deps.now() - t0); });
-        else finish(name, t0);
+        drawn(inFrame, (at) => {
+          if (!live()) return;
+          shownMs = at - t0;
+          if (!stages) { end(name, shownMs); return; }
+          api.record(name, shownMs);
+          if (!stages.filled) note(undefined);
+          else if (filledThen) note(shownMs);
+          else deps.raf(() => lookFill(stages.filled!, true));
+        });
       };
       look(false);
+      const waiting = () => !cancelled && shownMs === null && !over && !hiddenSince(t0);
+      return {
+        waiting,
+        stop(left = false) {
+          if (cancelled) return;
+          if (shownMs !== null) { if (!hiddenSince(t0)) note(null, 'left'); }
+          else if (left && waiting()) {
+            const waited = deps.now() - t0;
+            if (waited > CLIENT_BUDGETS[name]) {
+              api.record(name, waited);
+              deps.note(`${name} left before shown`, { waitedMs: Math.round(waited), budget: CLIENT_BUDGETS[name], ...stages?.data });
+            }
+          }
+          cancelled = true;
+        },
+      };
     },
     flush(how) {
       const report = win.take(deps.now());

@@ -704,18 +704,29 @@ export async function presetPanelMode(page: Page, label: '1' | '2' | '3' | '4' |
 }
 
 /**
- * This page reads the panel count as `label`: its config reads are answered with it, and the
- * fixture's shared value is never written, so no panel count lock is needed (presetPanelMode writes
- * it). For a spec that needs more columns than the fixture's count and is not about the setting.
+ * This page's config reads are answered with `ui` and `experimental` merged in; the fixture's shared
+ * config is never written. One route for both: a second /api/config route registered later answers
+ * first, and this one's answer would never reach the page.
  */
-export async function answerPanelCount(page: Page, label: '1' | '2' | '3' | '4' | '5'): Promise<void> {
+export async function answerConfig(page: Page, patch: { ui?: Record<string, unknown>; experimental?: Record<string, boolean> }): Promise<void> {
   await page.route(/\/api\/config(\?|$)/, async (route) => {
     if (route.request().method() !== 'GET') return route.continue()
     const res = await route.fetch()
-    const body = await res.json() as { config?: { ui?: Record<string, unknown> } }
-    if (body.config) body.config.ui = { ...body.config.ui, session_panels: label }
+    const body = await res.json() as { config?: { ui?: Record<string, unknown>; experimental?: Record<string, boolean> } }
+    if (body.config && patch.ui) body.config.ui = { ...body.config.ui, ...patch.ui }
+    if (body.config && patch.experimental) body.config.experimental = { ...body.config.experimental, ...patch.experimental }
     await route.fulfill({ response: res, json: body })
   })
+}
+
+/**
+ * This page reads the panel count as `label`: its config reads are answered with it, and the
+ * fixture's shared value is never written, so no panel count lock is needed (presetPanelMode writes
+ * it). For a spec that needs more columns than the fixture's count and is not about the setting.
+ * `experimental` goes in the same answer (answerConfig).
+ */
+export async function answerPanelCount(page: Page, label: '1' | '2' | '3' | '4' | '5', experimental?: Record<string, boolean>): Promise<void> {
+  await answerConfig(page, { ui: { session_panels: label }, ...(experimental ? { experimental } : {}) })
 }
 
 /** Tasks whose title contains `needle` — the parallel-safe existence probe (the

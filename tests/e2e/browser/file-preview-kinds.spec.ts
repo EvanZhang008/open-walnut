@@ -20,6 +20,7 @@
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { goToSessionFolder } from './todo-panel-helpers'
+import { expectNotShown } from './home-navigation-helpers'
 
 const SESSION_ID = 'pw-vscode-session'
 const TASK_ID = 'pw-task-vscode'
@@ -368,7 +369,7 @@ test('"Open in Notes" (⋯ menu) navigates to the note on /notes', async ({ page
   // Since 2026-10-27 the split view is full screen of the HOME tab and stays so
   // while away (useFullscreen keepAcrossRoutes), hidden with the home page.
   await expect(page.locator('.open-walnut-fullscreen-backdrop')).toHaveCount(0)
-  await expect(page.locator('.open-walnut-fullscreen')).toBeHidden()
+  await expectNotShown(page.locator('.open-walnut-fullscreen'))
   // Not merely absent from the DOM — the page underneath must actually be usable.
   const notesTree = page.locator('.notes-tree-panel, .notes-layout, .notes-page').first()
   await expect(notesTree).toBeVisible({ timeout: 15_000 })
@@ -394,7 +395,7 @@ test('any route change out of a fullscreen split view drops the backdrop', async
   await page.evaluate(() => { window.history.pushState({}, '', '/calendar'); window.dispatchEvent(new PopStateEvent('popstate')) })
   await expect.poll(() => page.url()).toContain('/calendar')
   await expect(page.locator('.open-walnut-fullscreen-backdrop')).toHaveCount(0)
-  await expect(explorer).toBeHidden()
+  await expectNotShown(explorer)
 
   // Away, the body scroll lock is released so the other page scrolls.
   await expect.poll(() => page.evaluate(() => document.body.style.overflow)).not.toBe('hidden')
@@ -402,7 +403,7 @@ test('any route change out of a fullscreen split view drops the backdrop', async
   // Full screen of the tab: coming back, the split view is full screen again.
   await page.goBack()
   await expect.poll(() => page.url()).toBe(homeUrl)
-  await expect(explorer).toBeVisible()
+  await expect(explorer).toBeInViewport()
   await expect(page.locator('.open-walnut-fullscreen-backdrop')).toHaveCount(1)
 })
 

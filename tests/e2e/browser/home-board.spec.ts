@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { isolateUiPrefs } from './todo-panel-helpers';
 import { keepTaskFramesTo } from './task-list-stub';
+import { expectNotShown } from './home-navigation-helpers';
 
 const project = `Board acceptance ${Date.now().toString(36)}`;
 const made: string[] = [];
@@ -95,23 +96,23 @@ test('pin columns, project sections, deep family, retained view and popup margin
   await page.keyboard.press('Space');
   await expect(board.locator('.home-board-drag-preview')).toBeVisible();
   await page.getByTestId('sidebar-org').click();
-  await expect(board).toBeHidden();
+  await expectNotShown(board);
   expect(await page.evaluate(() => {
     const key = new KeyboardEvent('keydown', { key: 'ArrowRight', code: 'ArrowRight', bubbles: true, cancelable: true });
     document.dispatchEvent(key);
     return key.defaultPrevented;
   })).toBe(false);
   await page.getByTestId('sidebar-core-app-home').click();
-  await expect(board).toBeVisible();
+  await expect(board).toBeInViewport();
   await expect(board.locator('.home-board-drag-preview')).toHaveCount(0);
   await expect(column(page, 'focus').locator(`[data-board-task="${ids.leader}"]`)).toBeVisible();
   await page.getByRole('button', { name: 'Move Board leader to pin tier', exact: true }).click();
   await page.getByTestId('sidebar-org').click();
-  await expect(board).toBeHidden();
+  await expectNotShown(board);
   await expect(page.getByRole('listbox', { name: 'Move to pin tier' })).toHaveCount(0);
   await expect(page.locator('.open-walnut-fullscreen-backdrop')).toHaveCount(0);
   await page.getByTestId('sidebar-core-app-home').click();
-  await expect(board).toBeVisible();
+  await expect(board).toBeInViewport();
   await page.getByRole('textbox', { name: 'Search board tasks' }).focus();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('textbox', { name: 'Search board tasks' })).toHaveValue('');

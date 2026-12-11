@@ -394,3 +394,48 @@ test('menu Escape, outside click and reload leave add actions and draft usable',
   await addButton(reloaded).click();
   await expect(addRow(reloaded, 'output')).toContainText('Rich');
 });
+
+// Home is not measured again on a return when nothing changed while it was away (the row's
+// observer stays on, a change while away is owed): a column narrowed, or a window widened, while
+// another page shows still gives the row the shape of its room when Home comes back (2026-12-11).
+test('a row whose room changed while another page showed fits that room when Home shows again', async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockControlsSession(page, CTRL_SESSION);
+  await mockControlsSession(page, CTRL_FILLER);
+  const panel = await openControlsSession(page, { narrow: true });
+  const model = controlOf(panel, 'model').locator('button');
+  const pct = model.locator('.session-detail-context-pct');
+  await expect(pct).toContainText('45%');
+  // The column width that leaves the row room for the name only, found on Home.
+  await clampColumn(page, COLUMN_NAME_ONLY);
+  await expect(pct).toHaveCount(0);
+  const tight = await page.evaluate(() => Number(/width: (\d+)px/.exec(document.getElementById('pw-column-clamp')?.textContent ?? '')?.[1]));
+  expect(tight).toBeGreaterThan(0);
+  await clampColumn(page, null);
+  await expect(pct).toContainText('45%');
+  const settings = page.getByTestId('sidebar-core-app-settings');
+  const home = page.locator('.sidebar-home-group a[href="/"]');
+  for (let i = 0; i < 2; i++) {
+    await settings.click();
+    await expect(page.locator('.main-page-wrapper-hidden')).toHaveCount(1);
+    await clampColumn(page, tight, { exact: true });
+    await home.click();
+    await expect(pct).toHaveCount(0);
+    await expect(model.locator('.composer-model-pill-short')).toHaveText('Fable');
+    await expectSingleRow(panel);
+    await settings.click();
+    await expect(page.locator('.main-page-wrapper-hidden')).toHaveCount(1);
+    await clampColumn(page, null, { exact: true });
+    await home.click();
+    await expect(pct).toContainText('45%');
+    await expectSingleRow(panel);
+  }
+  // The window widened while away: the full pill when Home is back.
+  await settings.click();
+  await expect(page.locator('.main-page-wrapper-hidden')).toHaveCount(1);
+  await page.setViewportSize({ width: 2200, height: 800 });
+  await home.click();
+  await expect(model.locator('.composer-model-pill-short')).toHaveCount(0);
+  await expect(model).toHaveText(/^Fable 5\.1 45% · High$/);
+  await expect(barOf(panel)).not.toHaveClass(/is-condensed/);
+});

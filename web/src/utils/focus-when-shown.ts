@@ -1,14 +1,17 @@
 import { useEffect, useRef } from 'react';
+import { insideAwayHome } from './home-away';
 
 /**
- * Focus a box once it can take focus. A box in a hidden page (Home stays mounted, hidden, while
- * another route shows: App.tsx `visible`) or a collapsed column silently swallows focus(), so the
- * caret stayed on <body> and what the person typed next went nowhere (2026-11-03: New task from a
- * mail opened its draft while Home was still hidden, and the caret was not in the prompt). Tries
- * every frame until the box is shown and focused, for at most `maxMs` of wall time (frames are slow
- * on a loaded machine, so a frame count is no budget); at the end it focuses the box anyway, as
- * before this waited. The first try is at once, so a box already on screen has the caret in the
- * frame it first paints. Returns the cancel.
+ * Focus a box once it can take focus. A box in a collapsed column silently swallows focus(), and
+ * one in hidden Home (mounted, out of the window, while another route shows: utils/home-away.ts)
+ * must not take it, so the caret stayed on <body> and what the person typed next went nowhere
+ * (2026-11-03: New task from a mail opened its draft while Home was still hidden, and the caret was
+ * not in the prompt). Tries every frame until the box is shown and focused, for at most `maxMs` of
+ * wall time (frames are slow on a loaded machine, so a frame count is no budget); at the end it
+ * focuses the box anyway, as before this waited, unless it is still in hidden Home: a focus there
+ * would scroll the page on screen and be handed back by Home's guard (useHiddenHome). The first try
+ * is at once, so a box already on screen has the caret in the frame it first paints. Returns the
+ * cancel.
  *
  * The person's own next press ends the request, whether it is still retrying or only waiting for
  * its one look on the next frame: from then on focus is theirs to place (`onPressed` hears it). A
@@ -44,7 +47,7 @@ export function focusWhenShown(
   const attempt = (first = false) => {
     const el = get();
     const last = Date.now() >= until;
-    if (el && (el.offsetParent !== null || last)) {
+    if (el && !insideAwayHome(el) && (el.offsetParent !== null || last)) {
       el.focus();
       if (document.activeElement === el || last) {
         onFocused?.(el);

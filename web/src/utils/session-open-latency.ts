@@ -204,14 +204,14 @@ export function sessionOpenStageRecorder(sessionId: string): (stage: OpenHistory
   };
 }
 
-/** Mounted but not drawn: Home behind another page (`.main-page-wrapper-hidden` hides the
- *  whole panel and, off WebKit, skips its layout), a chat under a peek tab (task-board.css hides the chat
- *  column's children, so the panel itself still shows). Its boxes may keep a geometry, so only
+/** Mounted but not drawn: Home behind another page (`.main-page-wrapper-hidden` moves the
+ *  whole panel out of the window, so only its class tells: utils/home-away.ts), a chat under a peek tab
+ *  (task-board.css hides the chat column's children, so the panel itself still shows). Its boxes may keep a geometry, so only
  *  the style tells (2026-11-14: a Home column mounted on /org read as a visible 30 s timeout;
  *  its 9 rows had been adopted at 102 ms). Opacity is left out on purpose: a fade-in starts
  *  at 0 and must not exclude a real open from the budget. */
 function hiddenByStyle(el: HTMLElement): boolean {
-  // Hidden Home kept see-through (stable_chat_scrollers) is visible by style: its class says it.
+  // Hidden Home is visible by style (moved out of the window): its class says it.
   if (insideAwayHome(el)) return true;
   const check = (el as HTMLElement & { checkVisibility?: (o?: { visibilityProperty?: boolean }) => boolean }).checkVisibility;
   if (typeof check === 'function') return !check.call(el, { visibilityProperty: true });

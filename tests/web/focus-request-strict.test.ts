@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { StrictMode, act, createElement, useEffect, useRef } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
-import { useFocusRequest } from '../../web/src/utils/focus-when-shown'
+import { focusWhenShown, useFocusRequest } from '../../web/src/utils/focus-when-shown'
 
 const dom = parseHTML('<!DOCTYPE html><html><head></head><body><button id="row">row</button><div id="app"></div></body></html>')
 const g = globalThis as unknown as Record<string, unknown>
@@ -63,5 +63,48 @@ describe('useFocusRequest', () => {
     flushFrames()
     expect(dom.document.activeElement).toBe(row)
     await act(async () => { root.unmount() })
+  })
+})
+
+/**
+ * Hidden Home is moved out of the window, not hidden (utils/home-away.ts), so a box in it takes focus().
+ * A request for one waits until Home shows: a focus there scrolled the page on screen and was handed
+ * back by Home's guard every frame (2026-12-11 review).
+ */
+describe('focusWhenShown and hidden Home', () => {
+  it('waits while the box is in hidden Home, and focuses it once Home shows', () => {
+    const wrapper = dom.document.createElement('div')
+    wrapper.className = 'main-page-wrapper main-page-wrapper-hidden'
+    const box = dom.document.createElement('textarea')
+    wrapper.append(box)
+    dom.document.body.append(wrapper)
+    try {
+      row.focus()
+      const stop = focusWhenShown(() => box as unknown as HTMLTextAreaElement)
+      flushFrames()
+      expect(dom.document.activeElement, 'Home is away: the caret stays where it was').toBe(row)
+      wrapper.className = 'main-page-wrapper'
+      flushFrames()
+      expect(dom.document.activeElement, 'Home shows: the box takes it').toBe(box)
+      stop()
+    } finally {
+      wrapper.remove()
+    }
+  })
+
+  it('never forces the focus into hidden Home when its time runs out', () => {
+    const wrapper = dom.document.createElement('div')
+    wrapper.className = 'main-page-wrapper main-page-wrapper-hidden'
+    const box = dom.document.createElement('textarea')
+    wrapper.append(box)
+    dom.document.body.append(wrapper)
+    try {
+      row.focus()
+      focusWhenShown(() => box as unknown as HTMLTextAreaElement, undefined, 0)
+      flushFrames()
+      expect(dom.document.activeElement).toBe(row)
+    } finally {
+      wrapper.remove()
+    }
   })
 })

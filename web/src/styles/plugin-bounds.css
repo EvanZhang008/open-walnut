@@ -19,7 +19,7 @@
 
 /* A page scrolls with the content area: cut there, so a wide page still scrolls sideways and a
    scrolled one cannot reach above the area. */
-.app-content-area:has(> .plugin-native-page) {
+.app-content-area:has(> .plugin-native-page, > .app-routed-page > .plugin-native-page) {
   isolation: isolate;
   clip-path: inset(0);
 }

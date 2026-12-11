@@ -83,7 +83,7 @@ describe('every plugin App and page renders in a bounded box', () => {
     expect(rule('.plugin-bounds')).toMatch(/isolation:\s*isolate/)
     expect(rule('.plugin-native-app.plugin-bounds')).toMatch(/clip-path:\s*inset\(0\)/)
     // A page is cut where it scrolls, so a wide one still scrolls sideways.
-    expect(rule('.app-content-area:has(> .plugin-native-page)')).toMatch(/clip-path:\s*inset\(0\)/)
+    expect(rule('.app-content-area:has(> .plugin-native-page, > .app-routed-page > .plugin-native-page)')).toMatch(/clip-path:\s*inset\(0\)/)
     // Containment would make the box the frame of Walnut's own fixed menus inside an App.
     expect(css).not.toMatch(/^\s*contain:/m)
     // A backdrop covers the box alone, and has no size where the box's insets do not reach it.

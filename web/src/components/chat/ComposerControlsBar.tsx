@@ -211,7 +211,9 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
   // On a phone the model pill's percentage gives way before Note and btw fold (foldDirectButtons).
   const phone = usePhoneLayout();
   const shownRef = useRef(routeShown);
-  shownRef.current = routeShown;
+  // Set in the commit, before the effects below read it, never in the render: a page switch renders
+  // as a transition, and one taken back before it came never commits.
+  useLayoutEffect(() => { shownRef.current = routeShown; }, [routeShown]);
   const present = useMemo(() => controls.filter((c) => !!c.node), [controls]);
   // The row's measure reads each inline control's id and priority. The panel builds `controls`
   // anew on every draw, so the list is kept while those hold: a draw of the panel that changed
@@ -432,7 +434,18 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
   // No deps: one identity, so measureNow keeps its own (a new one re-runs the mount effect); it runs
   // the latest committed draw's state.
   }, []);
+  // While its page is away (Home behind another page) the row is watched but not measured: a change
+  // of its items, or a notice of its room, is owed, and measured in the commit that shows it again
+  // (a frame queued just before the page went away is owed too). A row that did not change is not
+  // measured on the way back: hidden Home keeps its size (useHiddenHome), and its observer stays on
+  // while it is away: each of Home's chats measured its row twice on every return (in the commit,
+  // then for a new observer's first notice), four chats 0.8 s in WebKit on a dev host (2026-12-11,
+  // page-switch-budget.spec.ts). A window resized while away gives no notice until Home shows at
+  // the new size, so that one is measured the frame after, as a live resize is.
+  const owed = useRef(false);
   const measureNow = useLeanCallback(() => {
+    if (!shownRef.current) { owed.current = true; return; }
+    owed.current = false;
     const held = measure();
     // After the measure: its reads put back every inline style they set.
     measuredAs.current = barAsDrawn(barRef.current);
@@ -442,19 +455,25 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
     if (held && measuredAs.current !== null) keep(measuredAs.current);
   }, [measure]);
   useLayoutEffect(() => {
-    if (!routeShown) return;
     // A row drawn again as it was left (kept-fit.ts) is not measured here, inside the commit:
-    // its observer's first delivery says whether its width held.
+    // its observer's first delivery says whether its width held. A row mounted while its page is
+    // away is owed its measure (measureNow).
     if (!keeper.takeKeptStart()) measureNow();
     const bar = barRef.current;
     if (!bar || typeof ResizeObserver === 'undefined') return;
     // Measured on the next frame, never inside the observer's callback: condensing the
     // row there resizes what it watches and leaves its notifications undelivered.
     let frame = 0;
-    const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measureNow); };
+    const schedule = () => {
+      if (!shownRef.current) { owed.current = true; return; }
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measureNow);
+    };
     // A kept row's first delivery (after the frame's layout): at the width it was kept at, it stands.
-    // The frame's layout is done here, so the read costs nothing.
+    // The frame's layout is done here, so the read costs nothing. Away, nothing of hidden Home is
+    // read: the notice is owed to the return, which measures, so the kept start is over.
     const ro = new ResizeObserver(() => {
+      if (!shownRef.current) { owed.current = true; keeper.dropKeptStart(); return; }
       if (keeper.standsAt(() => bar.parentElement?.getBoundingClientRect().width)) return;
       schedule();
     });
@@ -478,14 +497,16 @@ function ComposerControlsBarBody({ controls, className, handleRef, sessionId }: 
     }
     return () => { ro.disconnect(); mo?.disconnect(); cancelAnimationFrame(frame); };
     // `ids` covers "a control appeared or disappeared"; `measure` covers the row's own state.
-  }, [measure, measureNow, ids, routeShown]);
-  // Every commit: a bar whose content changed (a pill's label, a control's state) is measured before
-  // the paint, as every draw was before; an unchanged one is not.
+  }, [measure, measureNow, ids]);
+  // Every commit: a bar owed a measure (on its page's return), or whose content changed (a pill's
+  // label, a control's state), is measured before the paint, as every draw was before; an unchanged
+  // one is not. Owed is read every commit, not only when the page's state moves: a hide that never
+  // committed (Org clicked, then Home before it came) leaves it owed with the page still shown.
   // A row that stands as its last measure left it is kept for the next time it is drawn.
   useLayoutEffect(() => {
     if (!routeShown || !barRef.current) return;
     const drawn = barAsDrawn(barRef.current);
-    if (drawn !== measuredAs.current) { measureNow(); return; }
+    if (owed.current || drawn !== measuredAs.current) { measureNow(); return; }
     if (drawn !== null) keep(drawn);
   });
 

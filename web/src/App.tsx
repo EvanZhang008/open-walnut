@@ -52,20 +52,19 @@ import { RouteShownContext, RouteShownSignalContext, RouteShownSignalSetter, use
 import { usePageSwitchLatency } from './utils/page-switch-latency';
 import { HeldRouteLocation } from './contexts/HeldRouteLocation';
 import { useExperimental } from './hooks/useExperimental';
-import { homeAwayClass } from './utils/home-away';
+import { HOME_AWAY_CLASS } from './utils/home-away';
 import { censusWanted, startScrollerCensus } from './utils/scroller-census';
-import { isMacDesktopWebKit } from './utils/webkit-engine';
-import { hidePeek } from './utils/truncation-peek';
 import { askThreadsView } from './components/sessions/session-threads-model';
+import { HiddenHomeKeeper } from './hooks/useHiddenHome';
 
 ensureCoreAppsRegistered();
 
 const StableMainPage = memo(MainPage);
-/** Hidden Home is never skipped with content-visibility (2026-12-10): in Chromium a page opened
- *  while Home was skipped could stay without layout boxes for seconds (a new note's editor had no
- *  box, so it never took the caret: quick-question-names.spec.ts), and WebKit, the Mac app's
- *  engine, still reported size changes of skipped content. Its readers read nothing while it is
- *  away instead (RouteShownContext.ts). */
+/** Hidden Home changes no inherited property, so a switch restyles none of it (utils/home-away.ts).
+ *  It is never skipped with content-visibility (2026-12-10): in Chromium a page opened while Home was
+ *  skipped could stay without layout boxes for seconds (a new note's editor had no box, so it never
+ *  took the caret: quick-question-names.spec.ts), and in WebKit, the Mac app's engine, turning it
+ *  costs a whole-page style recalc. Its readers read nothing while it is away (RouteShownContext.ts). */
 
 function SessionsRedirect() {
   const [searchParams] = useSearchParams();
@@ -182,21 +181,17 @@ export function App() {
   // the previous render"). tests/web/hook-order-ratchet.test.ts pins this.
   const navigateRef = useRef<NavigateFunction>(navigate);
   navigateRef.current = navigate;
-  // Experiment stable_chat_scrollers: in Mac desktop WebKit (the Mac app; the one engine that keeps
-  // a scroll box's node after it goes) hidden Home keeps its scroll boxes (homeAwayClass), and the
-  // scroller census (diagnostic) runs in the Mac app's main window.
+  // Experiment stable_chat_scrollers: the scroller census (diagnostic) runs in the Mac app's main
+  // window. Hidden Home keeps its scroll boxes for everyone: its hide sets no visibility
+  // (utils/home-away.ts).
   const keepScrollers = useExperimental('stable_chat_scrollers');
-  const keepHomeScrollers = keepScrollers && isMacDesktopWebKit();
   const mainWindow = !isPopoutPath(location.pathname) && location.pathname !== '/quickbar';
   useEffect(() => (mainWindow && censusWanted(keepScrollers) ? startScrollerCensus() : undefined), [keepScrollers, mainWindow]);
-  // A hover peek open in Home is in the top layer, which Home's opacity does not reach: it ends
-  // when Home goes away (globals.css also takes it out while it is away).
-  const homeNow = isHomePath(location.pathname);
-  useEffect(() => { if (!homeNow && keepHomeScrollers) hidePeek(); }, [homeNow, keepHomeScrollers]);
-  // Home stays mounted under visibility: hidden off its route; its chats' marks must not paint on this page.
+  // Home stays mounted, out of the window, off its route; its chats' marks must not paint on this page.
   useHidesHighlights(!isHomePath(location.pathname));
   // Home's shown or away, read without a render (RouteShownContext.ts); moved by its setter below.
   const homeShown = useRouteShownSignal(isHomePath(location.pathname));
+  const homeRef = useRef<HTMLDivElement>(null);
 
   // The Mac app's floating quick bar panel (desktop/QuickBarPanel.swift): the bar alone, no app around it.
   if (location.pathname === '/quickbar') return <QuickBarPanelPage />;
@@ -221,7 +216,8 @@ export function App() {
       <FirstRunHost />
       <TopicDialogsHost />
       <DialogResizeEdges />
-      <div className={isHome ? 'main-page-wrapper' : homeAwayClass(keepHomeScrollers)} inert={!isHome && keepHomeScrollers ? true : undefined}>
+      <div ref={homeRef} className={isHome ? 'main-page-wrapper' : `main-page-wrapper ${HOME_AWAY_CLASS}`} aria-hidden={isHome ? undefined : true}>
+        <HiddenHomeKeeper home={homeRef} hidden={!isHome} />
         <RouteShownSignalSetter signal={homeShown} shown={isHome} />
         <RouteShownContext.Provider value={isHome}>
           <RouteShownSignalContext.Provider value={homeShown}>
@@ -231,6 +227,10 @@ export function App() {
           </RouteShownSignalContext.Provider>
         </RouteShownContext.Provider>
       </div>
+      {/* Every other page, in one box that is always there (display: contents, so the page is laid
+          out as a child of the page area). Home's siblings never change: in WebKit a page leaving
+          beside Home restyled all of Home (it became the area's last child), 1.1 s on a dev host. */}
+      <div className="app-routed-page">
       <Routes>
         <Route path="/" element={null} />
         {apps.all.filter((app) => app.kind === 'core' && !app.persistent && app.component).map((app) => (
@@ -284,6 +284,7 @@ export function App() {
         })}
         <Route path="*" element={pluginRuntime.ready ? <Navigate to="/" replace /> : <LoadingState size="pane" title="Loading plugins…" />} />
       </Routes>
+      </div>
     </AppShell>
   );
 }

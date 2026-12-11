@@ -210,7 +210,7 @@ export function describeUnsavedWork(items: UnsavedItem[]): Array<{ kind: Unsaved
 
 /**
  * On screen for the user. Laid out is not enough: Home behind an app page keeps
- * its boxes (visibility:hidden, height 0), so a composer there has client rects
+ * its boxes (drawn at no size, utils/home-away.ts), so a composer there has client rects
  * and "Go there" used to scroll it inside the hidden page and stay put (2026-10-25).
  */
 function visible(el: Element | null): el is HTMLElement {

@@ -168,7 +168,7 @@ describe('page grounds: card pages are grey with white cards, working pages whit
 
   it('the card page keeps one ground and one card, from one set of tokens', () => {
     const css = code(read('web/src/styles/card-page.css'));
-    expect(css).toMatch(/\.app-content-area:has\(> \.card-page\)\s*\{[^}]*background:\s*var\(--page-ground\)/);
+    expect(css).toMatch(/\.app-content-area:has\(> \.card-page, > \.app-routed-page > \.card-page\)\s*\{[^}]*background:\s*var\(--page-ground\)/);
     expect(css).toMatch(/\.card-page\s*\{[^}]*--fg-muted:\s*var\(--page-muted\)/);
     const globals = code(read('web/src/styles/globals.css'));
     expect(globals).toMatch(/\.page-card\s*\{[^}]*background:\s*var\(--page-card-bg\);[^}]*border:\s*1px solid var\(--page-card-border\);[^}]*border-radius:\s*var\(--radius-lg\)/);
@@ -178,5 +178,46 @@ describe('page grounds: card pages are grey with white cards, working pages whit
       expect(shell).toMatch(new RegExp(`--${token}:\\s*var\\(--${from}\\)`));
       expect(shell.match(new RegExp(`--${token}:`, 'g'))?.length, `--${token} is set once, from --${from}`).toBe(1);
     }
+  });
+});
+
+// In the main window every routed page sits in App.tsx's `.app-routed-page` box (display: contents,
+// so Home's siblings never change on a switch); in the pop-out window the page is the area's own
+// child (popout/PopoutAppView.tsx). A rule of the page area that asks for a page as its child names
+// both forms, or it holds in one window only.
+describe('the page area finds its page in both windows', () => {
+  const cssFiles = (dir: string, out: string[] = []): string[] => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) cssFiles(p, out);
+      else if (e.name.endsWith('.css')) out.push(p);
+    }
+    return out;
+  };
+
+  it('every `.app-content-area > X` or `:has(> X)` has its `> .app-routed-page > X` twin in the same rule', () => {
+    const missing: string[] = [];
+    const own = (page: string) => page !== '.app-routed-page' && page !== '.main-page-wrapper';
+    for (const file of cssFiles(path.join(ROOT, 'web/src'))) {
+      const css = fs.readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      const rel = path.relative(ROOT, file);
+      for (const rule of css.matchAll(/([^{}]+)\{/g)) {
+        const selector = rule[1]!.replace(/\s+/g, ' ').trim();
+        if (!selector.includes('.app-content-area')) continue;
+        // In a `:has(...)` list: each `> X` beside its `> .app-routed-page > X`.
+        for (const has of selector.matchAll(/\.app-content-area:has\(([^)]*)\)/g)) {
+          const items = has[1]!.split(',').map((i) => i.trim());
+          for (const item of items) {
+            const page = /^> (\.[\w-]+)$/.exec(item)?.[1];
+            if (page && own(page) && !items.includes(`> .app-routed-page > ${page}`)) missing.push(`${rel}: ${has[0]}`);
+          }
+        }
+        // A direct child: its twin in the same selector list.
+        for (const child of selector.matchAll(/\.app-content-area > (\.[\w-]+)/g)) {
+          if (own(child[1]!) && !selector.includes(`.app-content-area > .app-routed-page > ${child[1]}`)) missing.push(`${rel}: ${selector}`);
+        }
+      }
+    }
+    expect(missing, 'name the page inside `.app-routed-page` too (App.tsx)').toEqual([]);
   });
 });

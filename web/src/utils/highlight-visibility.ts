@@ -3,8 +3,9 @@
  * `visibility: hidden` onto the next words it does render: measured 2026-11-03 in
  * WebKit 26, a question mark on a heading of a Home chat painted its green fill
  * and underline on the title of whatever page was open, because Home stays
- * mounted under `.main-page-wrapper-hidden` (visibility: hidden, height 0) off its
- * route. The user saw page and plugin titles "highlighted and underlined".
+ * mounted under `.main-page-wrapper-hidden` off its route (then visibility: hidden, height 0;
+ * now moved out of the window, with no inherited property: utils/home-away.ts; still left out here).
+ * The user saw page and plugin titles "highlighted and underlined".
  * Chromium paints nothing there. `display: none` and `content-visibility: auto`
  * do not paint across.
  *
@@ -39,11 +40,11 @@ export function hiddenByVisibility(el: Element | null, seen?: Map<Element, boole
   const known = seen?.get(el);
   if (known !== undefined) return known;
   const check = (el as Element & { checkVisibility?: CheckVisibility }).checkVisibility;
-  // Hidden Home kept see-through (stable_chat_scrollers, utils/home-away.ts) reads visible by style:
-  // its words stay out of the registry as before, by its class.
-  const hidden = typeof check === 'function'
+  // Hidden Home reads visible by style (moved out of the window, utils/home-away.ts): its words stay out of
+  // the registry as before, by its class.
+  const hidden = insideAwayHome(el) || (typeof check === 'function'
     && check.call(el)
-    && (insideAwayHome(el) || !check.call(el, { visibilityProperty: true }));
+    && !check.call(el, { visibilityProperty: true }));
   seen?.set(el, hidden);
   return hidden;
 }

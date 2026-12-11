@@ -78,6 +78,9 @@ export interface KeptFitHandle<Shape> {
   /** For the first observer delivery after a kept start: whether the fit stands at the width
    *  `readWidth` reads (only read then). Every other delivery: false, the row measures. */
   standsAt(readWidth: () => number | undefined): boolean;
+  /** Ends a kept start without reading the row: its first delivery came while its page was away,
+   *  where nothing is read, so the row is measured on the way back; a later delivery measures. */
+  dropKeptStart(): void;
   /** Keeps the fit `make` builds (copies), once per change of `state` (what decides the fit: its
    *  markup, its state, its width) or of the key. */
   keep(state: string, make: () => KeptFit<Shape>): void;
@@ -112,6 +115,7 @@ export function useKeptFit<Shape>(key: string): KeptFitHandle<Shape> {
         pending = false;
         return fitted !== undefined && fitsWidth({ shape: null, drawnAs: '', width: fitted }, readWidth());
       },
+      dropKeptStart: () => { pending = false; },
       keep: (state, make) => {
         const at = `${keyRef.current}\u0001${state}`;
         if (last === at) return;

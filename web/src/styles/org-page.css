@@ -1,6 +1,6 @@
 /* The Org page (pages/OrgPage.tsx): the channel list and the selected node. */
 
-.app-content-area:has(> .org-page) {
+.app-content-area:has(> .org-page, > .app-routed-page > .org-page) {
   padding: 0;
   overflow: hidden;
   scrollbar-gutter: auto;
