@@ -68,9 +68,11 @@ export const LOG_PATTERNS: Record<string, RegExp> = {
   connectionLost: /connection lost, scheduling reconnect/,
   bulkTimeout: /bulk command timeout/,
   commandTimeout: /daemon command timeout/,
+  probeClosing: /no answer to a liveness probe[^\n]*"closing":true/,
+  netHold: /a silent host network link held or closed/,
 }
 /** Kinds whose lines are kept whole (a few each): what was sent before a loss, what timed out. */
-const SAMPLE_KINDS = new Set(['connectionLost', 'noAnswerFromFollower', 'pongStale', 'commandTimeout', 'netReconnected'])
+const SAMPLE_KINDS = new Set(['connectionLost', 'noAnswerFromFollower', 'pongStale', 'commandTimeout', 'netReconnected', 'probeClosing', 'netHold'])
 const samples: Record<string, string[]> = {}
 const NET_PATTERNS: Record<string, RegExp> = {
   relayDialNoAnswer: /dial through the relay did not answer/,
@@ -264,6 +266,14 @@ async function historyRead(sessionId: string): Promise<Probe> {
   } catch (e) { return { kind: 'historyRead', t, ms: Math.round(performance.now() - s), ok: false, error: short(e) } }
 }
 
+/** A session on the host whose first reply came, for the event's history reads (null: none started). */
+async function readerSession(): Promise<string | null> {
+  const { probe, sessionId } = await sessionStart()
+  record(probe)
+  if (sessionId) record(await replyArrived(sessionId, 60_000))
+  return sessionId
+}
+
 async function sessionsRound(n: number): Promise<void> {
   for (let i = 0; i < n; i++) {
     const { probe, sessionId } = await sessionStart()
@@ -288,9 +298,12 @@ async function steady(): Promise<void> {
 }
 
 async function event(): Promise<void> {
+  // NETSIM_EVENT_READS=1: a session page open through the event, its history read every 2 s too (each
+  // read asks the link whether it answers: the probe that closed a link in a shuttle's outages, 2026-12-11).
+  const readSid = process.env.NETSIM_EVENT_READS === '1' ? await readerSession() : null
   const until = Date.now() + DURATION_S * 1000
-  const inflight = { hostExec: 0, linkFloor: 0 }
-  const tick = (kind: 'hostExec' | 'linkFloor', fn: () => Promise<Probe>) => {
+  const inflight = { hostExec: 0, linkFloor: 0, historyRead: 0 }
+  const tick = (kind: 'hostExec' | 'linkFloor' | 'historyRead', fn: () => Promise<Probe>) => {
     if (inflight[kind] >= 4) { record({ kind, t: rel(), ms: 0, ok: false, error: 'skipped: 4 still running' }); return }
     inflight[kind]++
     void fn().then(record).finally(() => { inflight[kind]-- })
@@ -298,10 +311,11 @@ async function event(): Promise<void> {
   while (Date.now() < until) {
     tick('hostExec', hostExec)
     tick('linkFloor', linkFloor)
+    if (readSid) tick('historyRead', () => historyRead(readSid))
     await Bun.sleep(2000)
   }
   const end = Date.now() + EXEC_TIMEOUT_MS + 5000
-  while ((inflight.hostExec || inflight.linkFloor) && Date.now() < end) await Bun.sleep(250)
+  while ((inflight.hostExec || inflight.linkFloor || inflight.historyRead) && Date.now() < end) await Bun.sleep(250)
   await sessionsRound(1)
 }
 

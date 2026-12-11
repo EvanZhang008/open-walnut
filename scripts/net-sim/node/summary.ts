@@ -36,7 +36,7 @@ function stats(all: Probe[]) {
 
 const results: Result[] = fs.readdirSync(dir).filter((f) => /^[a-z-]+\.json$/.test(f) && f !== 'summary.json')
   .map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8')) as Result)
-const order = ['clean', 'public-wifi', 'lossy', 'thin-uplink', 'choked-uplink', 'blackout', 'network-change', 'sleep-wake']
+const order = ['clean', 'public-wifi', 'lossy', 'thin-uplink', 'choked-uplink', 'blackout', 'network-change', 'sleep-wake', 'shuttle', 'shuttle-outage']
 results.sort((a, b) => order.indexOf(a.profile) - order.indexOf(b.profile))
 const cleanP50 = (() => {
   const c = results.find((r) => r.profile === 'clean')

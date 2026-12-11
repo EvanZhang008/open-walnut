@@ -8,7 +8,7 @@
 # netem keeps packets in order when a rate is set, so every jittery profile sets one: real
 # Wi-Fi delays bunch up, it rarely reorders.
 
-PROFILES_ORDER=(clean public-wifi lossy thin-uplink choked-uplink blackout network-change sleep-wake)
+PROFILES_ORDER=(clean public-wifi lossy thin-uplink choked-uplink blackout network-change sleep-wake shuttle-outage)
 
 # name -> "up netem args|down netem args" (empty: no shaping)
 profile_args() {
@@ -21,16 +21,21 @@ profile_args() {
     thin-uplink) echo "delay 30ms 10ms rate 1mbit limit 400|delay 30ms 10ms rate 20mbit" ;;
     # An uplink below what a busy leader sends by itself (a crowded hotspot under loss): 256 kbit/s.
     choked-uplink) echo "delay 60ms 20ms loss 1% rate 256kbit limit 300|delay 60ms 20ms loss 1% rate 20mbit" ;;
+    # Measured on a commuter shuttle's Wi-Fi (2026-12-11): the Mac's relayed link to a dev box
+    # answered pings in 1.1 to 1.45 s (Walnut's liveness lines), IPv4 only.
+    shuttle) echo "delay 550ms 100ms distribution normal rate 20mbit|delay 550ms 100ms distribution normal rate 20mbit" ;;
     down) echo "loss 100%|loss 100%" ;;
     *) return 1 ;;
   esac
 }
 
-is_event_profile() { case "$1" in blackout|network-change|sleep-wake) return 0 ;; *) return 1 ;; esac; }
+is_event_profile() { case "$1" in blackout|network-change|sleep-wake|shuttle-outage) return 0 ;; *) return 1 ;; esac; }
 # The shaping an event profile runs on outside its event.
-steady_base() { case "$1" in blackout|network-change|sleep-wake) echo clean ;; *) echo "$1" ;; esac; }
-event_duration() { case "$1" in blackout) echo 150 ;; network-change) echo 120 ;; sleep-wake) echo 180 ;; esac; }
+steady_base() { case "$1" in blackout|network-change|sleep-wake) echo clean ;; shuttle-outage) echo shuttle ;; *) echo "$1" ;; esac; }
+event_duration() { case "$1" in blackout) echo 150 ;; network-change) echo 120 ;; sleep-wake) echo 180 ;; shuttle-outage) echo 120 ;; esac; }
 BLACKOUT_S="${NETSIM_BLACKOUT_S:-45}"
+# The shuttle's outages that day: 24 of 2 s or more in 17 minutes, the two that cost a reconnect 19 and 20 s.
+OUTAGE_S="${NETSIM_OUTAGE_S:-20}"
 SLEEP_S="${NETSIM_SLEEP_S:-60}"
 EVENT_AT_S="${NETSIM_EVENT_AT_S:-20}"
 
@@ -85,6 +90,11 @@ run_event() {
       apply_profile down; event_mark cut
       sleep "$BLACKOUT_S"
       apply_profile clean; event_mark mend ;;
+    shuttle-outage)
+      # Every packet lost both ways for less than QUIC's 30 s idle bound: walnut-net's connection rides it out.
+      apply_profile down; event_mark cut
+      sleep "$OUTAGE_S"
+      apply_profile shuttle; event_mark mend ;;
     network-change)
       event_mark cut; move_leader; apply_profile clean; event_mark mend ;;
     sleep-wake)

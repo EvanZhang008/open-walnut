@@ -64,7 +64,7 @@ NETSIM_RESULTS=$NETSIM_DIR/results-busy netsim.sh sweep
 Knobs: `NETSIM_RUNS` (steady probe sets, default 30), `NETSIM_PROBE_GAP_MS` (one set every 2000 ms, so a
 run spans a minute and meets a busy leader's bursts), `NETSIM_SEED_TASKS` (0), `NETSIM_SEED_BOARD_KB`
 (40), `NETSIM_CHURN_S` (10; 0: no edits), `NETSIM_BLACKOUT_S` (45), `NETSIM_SLEEP_S`
-(60), `NETSIM_EVENT_AT_S` (20), `NETSIM_IN_PROCESS_DAEMON` (the leader's daemon in its server's
+(60), `NETSIM_EVENT_AT_S` (20), `NETSIM_OUTAGE_S` (20, `shuttle-outage`), `NETSIM_EVENT_READS` (1 in `NETSIM_ENV_LEADER`: an event run also reads a session's history every 2 s, as an open session page does), `NETSIM_IN_PROCESS_DAEMON` (the leader's daemon in its server's
 process, the default, or `0`), `NETSIM_ENV_LEADER` / `NETSIM_ENV_FOLLOWER` (more `export`
 lines for a machine, e.g. `"WALNUT_X=1"`), `NETSIM_PREFIX` (names, default `nsim`).
 
@@ -78,6 +78,7 @@ lines for a machine, e.g. `"WALNUT_X=1"`), `NETSIM_PREFIX` (names, default `nsim
 | `thin-uplink` | 30 ms, 1 Mbit/s, 400-packet queue | 30 ms, 20 Mbit | |
 | `choked-uplink` | 60 ms, 1% loss, 256 kbit/s, 300-packet queue | 60 ms, 1% loss, 20 Mbit | |
 | `blackout` | clean | clean | at 20 s, 100% loss both ways for 45 s |
+| `shuttle-outage` | 550 ms +-100 ms, 20 Mbit (`shuttle`) | same | at 20 s, 100% loss both ways for 20 s (`NETSIM_OUTAGE_S`) |
 | `network-change` | clean | clean | at 20 s the leader leaves its network and comes back at another address (the relay keeps its own) |
 | `sleep-wake` | clean | clean | at 20 s the leader is frozen (`docker pause`) 60 s and wakes at another address |
 
