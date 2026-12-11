@@ -34,7 +34,7 @@ import { describe, it, expect } from 'vitest'
 import path from 'node:path'
 import fs from 'node:fs'
 import os from 'node:os'
-import { DATA_HOME_SUFFIX, LEGACY_SHARED_TEST_HOME, RUNTIME_DIR_PREFIX, pointsAtProductionRuntime } from './runtime-dir-choice.js'
+import { harnessDataHome, pointsAtProductionRuntime, processDataHome } from './runtime-dir-choice.js'
 
 /** Either production dir: /tmp/open-walnut, and the daemon's `<home>/.cache/open-walnut`. */
 function isUnderProduction(p: string): boolean {
@@ -81,13 +81,16 @@ describe('test runtime-dir isolation', () => {
 // Each worker (so each test file) must run in a home of its own, and the stores that keep update
 // state must land in it.
 describe('test data-home isolation', () => {
-  const own = () => path.join(os.tmpdir(), `${RUNTIME_DIR_PREFIX}${process.pid}${DATA_HOME_SUFFIX}`)
+  // In $TMPDIR, or in a subdir of the home the caller chose (OPEN_WALNUT_HOME=/x bun run test).
+  const own = () => harnessDataHome(process.pid, path.dirname(process.env.OPEN_WALNUT_HOME ?? ''))
 
   it('OPEN_WALNUT_HOME and the WALNUT_HOME derived from it are this worker\'s own', async () => {
-    expect(process.env.OPEN_WALNUT_HOME, 'set by tests/setup/runtime-dir-isolation.ts').toBe(own())
+    const home = process.env.OPEN_WALNUT_HOME
+    expect(home, 'set by tests/setup/data-home-isolation.ts').toBeTruthy()
+    expect(home).toBe(own())
+    expect(processDataHome(home, process.pid, os.tmpdir()), 'the rule calls it this worker\'s own').toBeNull()
     const { WALNUT_HOME } = await import('../../src/constants.js')
-    expect(WALNUT_HOME).toBe(own())
-    expect(path.basename(WALNUT_HOME)).not.toBe(LEGACY_SHARED_TEST_HOME)
+    expect(WALNUT_HOME).toBe(home)
   })
 
   it('the update stores keep their state in it, so no later run or file reads it', async () => {
@@ -104,6 +107,17 @@ describe('test data-home isolation', () => {
     } finally {
       fs.rmSync(file, { force: true })
       hold.setAcpUpgradeHoldFileForTest(null)
+    }
+  })
+
+  it('every config with the global setup gives each worker a home of its own', () => {
+    const repoRoot = path.resolve(import.meta.dirname, '..', '..')
+    for (const rel of fs.readdirSync(repoRoot).filter((f) => /^vitest(\..+)?\.config\.ts$/.test(f))) {
+      const src = fs.readFileSync(path.join(repoRoot, rel), 'utf-8')
+      // A config without setupFiles of its own takes the base config's (mergeConfig).
+      if (!/globalSetup:/.test(src) || !/setupFiles:/.test(src)) continue
+      const files = src.match(/setupFiles:\s*\[([^\]]*)\]/)?.[1] ?? ''
+      expect(/tests\/setup\/(data-home|runtime-dir)-isolation\.ts/.test(files), `${rel} must load tests/setup/data-home-isolation.ts (or runtime-dir-isolation.ts, which imports it)`).toBe(true)
     }
   })
 })

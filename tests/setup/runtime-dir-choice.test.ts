@@ -93,24 +93,30 @@ describe('what dead workers leave in a caller\'s dir', () => {
 describe('the data home a test process runs in', () => {
   const PROD = ['/Users/someone/.open-walnut']
 
-  it('nothing, the production home, the legacy shared home, or another process\'s harness home becomes one of its own', () => {
+  it('nothing, the production home or the legacy shared home becomes one of its own in the temp dir', () => {
     const own = `${TMP}/${RUNTIME_DIR_PREFIX}101-home`
     expect(harnessDataHome(101, TMP)).toBe(own)
-    for (const inherited of [
-      undefined, '', PROD[0], `${PROD[0]}/sub`,
-      `${TMP}/${LEGACY_SHARED_TEST_HOME}`, `/tmp/${LEGACY_SHARED_TEST_HOME}/`,
-      `${TMP}/${RUNTIME_DIR_PREFIX}7-home`, `/elsewhere/${RUNTIME_DIR_PREFIX}7-home`,
-    ]) {
+    for (const inherited of [undefined, '', PROD[0], `${PROD[0]}/sub`, `${TMP}/${LEGACY_SHARED_TEST_HOME}`, `/tmp/${LEGACY_SHARED_TEST_HOME}/`]) {
       expect(processDataHome(inherited, 101, TMP, PROD), String(inherited)).toBe(own)
     }
   })
 
-  it('its own home, or one the caller chose, stays', () => {
+  it('another process\'s harness home becomes one of its own beside it', () => {
+    expect(processDataHome(`${TMP}/${RUNTIME_DIR_PREFIX}7-home`, 101, TMP, PROD)).toBe(`${TMP}/${RUNTIME_DIR_PREFIX}101-home`)
+    expect(processDataHome(`/runner/home/${RUNTIME_DIR_PREFIX}7-home`, 101, TMP, PROD)).toBe(`/runner/home/${RUNTIME_DIR_PREFIX}101-home`)
+  })
+
+  it('a home the caller chose holds one subdir per process, never is the home itself', () => {
+    for (const chosen of ['/runner/_temp/walnut-home', '/srv/replica/data', `${TMP}/open-walnut-test-12345`, `${TMP}/${RUNTIME_DIR_PREFIX}7`]) {
+      expect(processDataHome(chosen, 101, TMP, PROD), chosen).toBe(`${chosen}/${RUNTIME_DIR_PREFIX}101-home`)
+      expect(processDataHome(`${chosen}/`, 102, TMP, PROD), chosen).toBe(`${chosen}/${RUNTIME_DIR_PREFIX}102-home`)
+    }
+  })
+
+  it('its own home stays, in the temp dir or a caller\'s', () => {
     expect(processDataHome(`${TMP}/${RUNTIME_DIR_PREFIX}101-home`, 101, TMP, PROD)).toBeNull()
     expect(processDataHome(`${TMP}/${RUNTIME_DIR_PREFIX}101-home/`, 101, TMP, PROD)).toBeNull()
-    for (const chosen of ['/runner/_temp/walnut-home', `${TMP}/open-walnut-test-12345`, `${TMP}/${RUNTIME_DIR_PREFIX}7`]) {
-      expect(processDataHome(chosen, 101, TMP, PROD), chosen).toBeNull()
-    }
+    expect(processDataHome(`/runner/_temp/walnut-home/${RUNTIME_DIR_PREFIX}101-home`, 101, TMP, PROD)).toBeNull()
   })
 
   it('tells the harness homes from a caller\'s', () => {

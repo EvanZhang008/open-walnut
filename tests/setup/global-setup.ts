@@ -30,7 +30,7 @@ import { assertTestRuntime } from './runtime-deps';
 import { assertNoMachineHold } from '../../src/lib/machine-hold';
 import { VITEST_PROJECT_TMP_RULE, sweepStaleTmpDirs } from './stale-tmp';
 // Shared with runtime-dir-isolation.ts (workers): one name, one sweep rule.
-import { RUNTIME_DIR_PREFIX, harnessDataHome, isCallerChosenRuntime, pointsAtProductionRuntime, processDataHome } from './runtime-dir-choice';
+import { RUNTIME_DIR_PREFIX, isCallerChosenRuntime, pointsAtProductionRuntime, processDataHome } from './runtime-dir-choice';
 import { stripGitRedirectEnv } from './git-env-isolation';
 import { EXEC_GUARD_HOME_PREFIX, formatHit, unattributedHitsSince, unreadHitsOfRun, type ExecGuardHit } from './exec-guard-core';
 
@@ -68,18 +68,28 @@ export async function setup(): Promise<void> {
   isolateTaskDirRoot();
   sweepRuntimeDirs();
 
-  // A home the caller chose is kept; otherwise this run gets one of its own, named for the
-  // runner's pid (runtime-dir-choice.ts processDataHome). It used to be one fixed dir every run
-  // on the machine shared, so the state a data home keeps across restarts (update hold clocks,
-  // update records) leaked from one run into the next (2026-12-11). Workers each move to a home
-  // of their own again (runtime-dir-isolation.ts); this one is for the runner, what it spawns,
-  // and configs without that setupFile.
+  // This run gets a data home of its own, named for the runner's pid: in $TMPDIR, or in a
+  // subdir of the home the caller chose (runtime-dir-choice.ts processDataHome). It used to be
+  // one fixed dir every run on the machine shared, so the state a data home keeps across
+  // restarts (update hold clocks, update records) leaked from one run into the next
+  // (2026-12-11). Workers each move to a home of their own again (data-home-isolation.ts); this
+  // one is for the runner and what it spawns.
   const testHome = processDataHome(current, process.pid, os.tmpdir());
   if (testHome) {
+    // Emptied first: a killed runner with this pid may have left one.
+    fs.rmSync(testHome, { recursive: true, force: true });
     fs.mkdirSync(testHome, { recursive: true });
     process.env.OPEN_WALNUT_HOME = testHome;
+    sweepCallerHomes(path.dirname(testHome));
   }
   process.env.NODE_ENV = 'test';
+}
+
+/** Homes dead workers left in a home the caller chose ($TMPDIR's are in sweepRuntimeDirs). */
+function sweepCallerHomes(root: string): void {
+  if (path.resolve(root) === path.resolve(os.tmpdir())) return;
+  const removed = sweepStaleTmpDirs([{ prefix: RUNTIME_DIR_PREFIX, pidFrom: 'name' }], root);
+  if (removed.length > 0) console.log(`[runtime-dir] reclaimed ${removed.length} data home(s) left by dead test processes in ${root}`);
 }
 
 /**
@@ -99,6 +109,8 @@ function isolateRuntimeDir(): void {
   if (!pointsAtProductionRuntime(current)) return;
 
   const testRuntime = path.join(os.tmpdir(), `${RUNTIME_DIR_PREFIX}${process.pid}`);
+  // Emptied first: a killed runner with this pid may have left its port file there.
+  for (const dir of [testRuntime, `${testRuntime}-streams`]) fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(testRuntime, { recursive: true });
   process.env.WALNUT_DAEMON_DIR = testRuntime;
 }
@@ -178,8 +190,9 @@ export function teardown(): void {
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
     }
   }
-  const ownHome = harnessDataHome(process.pid, os.tmpdir());
-  if (process.env.OPEN_WALNUT_HOME === ownHome) {
+  // The run's own data home (in $TMPDIR or the caller's dir): null means it is already this pid's.
+  const ownHome = process.env.OPEN_WALNUT_HOME;
+  if (ownHome && processDataHome(ownHome, process.pid, os.tmpdir()) === null) {
     try { fs.rmSync(ownHome, { recursive: true, force: true }); } catch { /* best effort */ }
   }
   // Before the sweep: it removes the dead workers' homes, and their logs with them.

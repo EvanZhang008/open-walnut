@@ -59,10 +59,12 @@ import './live-tier-only.js'
 import './prod-server-guard.js'
 // Sessions on a daemon the test did not start run the mock CLI, never `claude`.
 import './claude-stand-in.js'
+// The data home: one per worker as well (see the file).
+import './data-home-isolation.js'
 import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs'
-import { RUNTIME_DIR_PREFIX, processDataHome, workerRuntimeDir } from './runtime-dir-choice.js'
+import { RUNTIME_DIR_PREFIX, workerRuntimeDir } from './runtime-dir-choice.js'
 
 // A worker INHERITS the runner's dir: global-setup.ts's (named for the RUNNER's
 // pid) or one the caller chose. Kept as is, every worker would share it, the
@@ -73,6 +75,9 @@ const ours = `${RUNTIME_DIR_PREFIX}${process.pid}`
 const testRuntime = workerRuntimeDir(current, process.pid, os.tmpdir())
 
 if (testRuntime) {
+  // Emptied first, its -streams sibling too: a worker killed by a signal skips the exit hook
+  // below, so an earlier process with this pid may have left its port file and streams there.
+  for (const dir of [testRuntime, `${testRuntime}-streams`]) fs.rmSync(dir, { recursive: true, force: true })
   fs.mkdirSync(testRuntime, { recursive: true })
   process.env.WALNUT_DAEMON_DIR = testRuntime
   // The dir is this worker's alone (pid-named), so it goes when the worker goes.
@@ -84,22 +89,6 @@ if (testRuntime) {
     for (const dir of [testRuntime, `${testRuntime}-streams`]) {
       try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
     }
-  })
-}
-
-// The data home (OPEN_WALNUT_HOME) too: one per worker, so one per test file, never the
-// runner's, which every file of the run would share (runtime-dir-choice.ts processDataHome).
-// The home keeps state across server restarts on purpose (the update hold clocks, update
-// records), and a shared one let a file read the clocks an earlier file or run left
-// (2026-12-11: daemon-net-update.test.ts failed 19 tests on a second run). Set before any test
-// module imports constants.ts, which freezes WALNUT_HOME from it. A home the caller chose stays.
-const dataHome = processDataHome(process.env.OPEN_WALNUT_HOME, process.pid, os.tmpdir())
-if (dataHome) {
-  fs.mkdirSync(dataHome, { recursive: true })
-  process.env.OPEN_WALNUT_HOME = dataHome
-  // Gone with the worker, as its runtime dir is; global-setup's sweep reclaims the rest by dead pid.
-  process.on('exit', () => {
-    try { fs.rmSync(dataHome, { recursive: true, force: true }) } catch { /* best effort */ }
   })
 }
 
