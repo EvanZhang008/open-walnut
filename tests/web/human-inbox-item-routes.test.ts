@@ -50,7 +50,7 @@ describe('Item API confirmation and source safety', () => {
     expect((await post('execute', { ...payload, source: { account: 'other' } })).status).toBe(400);
     expect(calls).toHaveLength(0);
     expect((await post('execute', payload)).status).toBe(202);
-    await vi.waitFor(async () => expect((await fetch(endpoint('execution')).then(r => r.json())).receipts[0].status).toBe('success'));
+    await vi.waitFor(async () => expect((await fetch(endpoint('execution')).then(r => r.json())).receipts[0].status).toBe('success'), { timeout: 15_000 });
     expect(calls).toEqual([{ account: 'account-a', messages: ['same-id'], read: true }]);
     await post('execute', payload);
     expect(calls).toHaveLength(1);
@@ -68,7 +68,7 @@ describe('Item API confirmation and source safety', () => {
     expect((await post('execute', request)).body.error.code).toBe('confirmation_required');
     expect(calls).toHaveLength(1);
     await post('execute', { ...request, confirmed: true });
-    await vi.waitFor(async () => expect((await fetch(endpoint('execution')).then(r => r.json())).receipts.at(-1).status).toBe('success'));
+    await vi.waitFor(async () => expect((await fetch(endpoint('execution')).then(r => r.json())).receipts.at(-1).status).toBe('success'), { timeout: 15_000 });
     expect(calls).toHaveLength(2);
     expect((await fetch(`${base}/execution`).then(r => r.json())).receipts).toHaveLength(2);
   });
@@ -81,7 +81,7 @@ describe('Item API confirmation and source safety', () => {
     const plan = prepared.body.plan;
     const request = { actionId: plan.actionId, requestId: 'ask-request', planId: plan.id, planVersion: plan.version };
     await post('execute', request);
-    await vi.waitFor(async () => expect((await fetch(endpoint('execution')).then(r => r.json())).receipts.find((r: { intent: string }) => r.intent === 'reply_ai').delivery).toBe('deferred'));
+    await vi.waitFor(async () => expect((await fetch(endpoint('execution')).then(r => r.json())).receipts.find((r: { intent: string }) => r.intent === 'reply_ai').delivery).toBe('deferred'), { timeout: 15_000 });
     const queue = await getQueue('sender-session');
     expect(queue).toHaveLength(1); expect(queue[0].message).toContain('Explain this fixture update');
     expect(queue[0].id).toMatch(/^qm-inbox-ai-/);

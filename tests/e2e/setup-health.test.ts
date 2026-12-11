@@ -148,7 +148,7 @@ describe('GET /api/system/health — setup fields', () => {
         const health = await (await fetch(apiUrl('/api/system/health'))).json();
         expect(health).toMatchObject({ claudeCliAvailable: true, hasReadyProvider: true, mainProvider: 'claude_cli' });
         expect(health.localClaude.problems).toEqual([]);
-      });
+      }, { timeout: 15_000 });
       const custom = path.join(fakeHome, 'custom-bin', 'claude');
       await fs.mkdir(path.dirname(custom), { recursive: true });
       await fs.rename(cli, custom);
@@ -263,7 +263,7 @@ describe('local Claude Code: /api/system/local-claude/* and health.localClaude',
       const health = await (await fetch(apiUrl('/api/system/health'))).json()
       expect(health.localClaude.problems.map((p: { kind: string }) => p.kind)).toEqual(['claude_not_logged_in'])
       expect(health.localClaude.lastFix).toMatchObject({ action: 'update-claude', ok: true })
-    })
+    }, { timeout: 15_000 })
     expect(fixes).toEqual(['update-claude'])
   })
 

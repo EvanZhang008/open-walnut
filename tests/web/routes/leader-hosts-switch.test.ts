@@ -189,9 +189,10 @@ describe('/api/leader-hosts/switch', () => {
   it('a job that refused before it wrote a record: the window shows its refusal as it wrote it, never an earlier one', async () => {
     h.jobEnds = 'leader switch: checking\nrefused: the standby copy is 9 min behind\n'
     expect((await request(app()).post('/api/leader-hosts/switch').send({ host: 'cloud-box' })).status).toBe(202)
-    // Its refusal is read once, at its exit.
+    // Its refusal is read once, at its exit. The read gives its plan part 3 s (PLAN_DEADLINE_MS), and the
+    // first one loads the plugin and session layers, seconds on a busy machine: the wait names its time.
     await vi.waitFor(async () => expect((await request(app()).get('/api/leader-hosts')).body.switch)
-      .toMatchObject({ step: 'rolled-back', running: false, refused: 'the standby copy is 9 min behind' }))
+      .toMatchObject({ step: 'rolled-back', running: false, refused: 'the standby copy is 9 min behind' }), { timeout: 20_000 })
     // It ended: a new start goes again.
     h.jobEnds = null
     expect((await request(app()).post('/api/leader-hosts/switch').send({ host: 'cloud-box' })).status).toBe(202)
