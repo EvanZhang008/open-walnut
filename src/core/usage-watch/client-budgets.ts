@@ -7,6 +7,8 @@
  *   chatOpen  a chat opens with its history painted      under 1 s
  *   send      a send is acknowledged on screen          under 200 ms
  *   pageSwitch a move to another page (Home, Org) shows it under 1 s
+ *   click     any click shows its first frame             under 100 ms (added 2026-12-10)
+ *   clickSettled any click's work is done (no long frame)  under 300 ms
  *
  * One table both sides read. The page measures each at its real start and end and aggregates a
  * window of them (web/src/utils/client-budgets.ts); the server reads its report
@@ -16,7 +18,7 @@
  */
 import { bucketOf } from './agg.js'
 
-export const CLIENT_BUDGETS = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 1000 } as const
+export const CLIENT_BUDGETS = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 1000, click: 100, clickSettled: 300 } as const
 export type BudgetName = keyof typeof CLIENT_BUDGETS
 export const BUDGET_NAMES = Object.keys(CLIENT_BUDGETS) as BudgetName[]
 

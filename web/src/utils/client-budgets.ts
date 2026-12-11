@@ -12,6 +12,8 @@
  *   chatOpen  session-open-latency.ts: the click (beginSessionOpen) to the history's first
  *             painted rows, its own measure
  *   send      hooks/useSessionSend.ts: Enter or the send click to the server's answer shown
+ *   click, clickSettled  click-latency.ts: every click to its first frame drawn, and to the end of
+ *             the work it started (no long frame for a short quiet window)
  *
  * "Drawn" is a requestAnimationFrame and then a task: the frame's callbacks run before its style,
  * layout and paint, and a task posted from one runs after them. The same in WebKit (the Mac app)

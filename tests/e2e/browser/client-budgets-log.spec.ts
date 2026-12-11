@@ -1,9 +1,9 @@
 /**
- * The four speed budgets reach the server log from real use (web/src/utils/client-budgets.ts):
+ * The speed budgets reach the server log from real use (web/src/utils/client-budgets.ts):
  * typing in a chat's composer, Cmd+N, opening a chat from its task row and sending a message,
  * then leaving the page (pagehide sends the window by beacon). The fixture server's log must then
  * hold this tab's `client budgets` line (two when the minute's flush fell inside the steps) with
- * all four budgets, each with its numbers. The real-use hours take the same window: the
+ * every budget (the clicks among the steps give the click budgets theirs), each with its numbers. The real-use hours take the same window: the
  * usage_watch report lists them under `budgets`; the Real Use page's read does not, yet.
  * The times themselves are judged elsewhere (app-responsiveness-budget.spec.ts): here only that
  * each one is measured at its entry point and reported.
@@ -103,7 +103,7 @@ test('typing, Cmd+N, a chat opening, a send and a page switch reach the server l
   // Leaving the page: pagehide sends the window by beacon.
   await page.goto('about:blank')
 
-  const budget = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 1000 }
+  const budget = { key: 50, newTask: 150, chatOpen: 1000, send: 200, pageSwitch: 1000, click: 100, clickSettled: 300 }
   // Usually one line (the beacon at pagehide); on a slow runner the minute's flush can fall inside
   // the steps and split the window in two. Either way every budget is on a line.
   const seen = () => Object.keys(budget).filter((name) => budgetLines(walnutHome, tab).some((l) => l[name] !== undefined))

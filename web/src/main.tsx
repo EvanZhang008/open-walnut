@@ -15,6 +15,7 @@ import { ConfirmProvider } from './hooks/useConfirm';
 import { initAppInfo } from './utils/app-info';
 import { browserLogIdentity, initBrowserLogger, sendBrowserReport } from './utils/browser-logger';
 import { initClientBudgets } from './utils/client-budgets';
+import { initClickLatency } from './utils/click-latency';
 import { initLongTaskMonitor } from './utils/longtask-monitor';
 import { initInputLatencyMonitor } from './utils/input-latency-monitor';
 import { initTypingIntegrity } from './utils/typing-integrity';
@@ -224,6 +225,8 @@ function bootApp(): void {
   // The speed budgets (key, Cmd+N, chat open, send), one report a minute and at pagehide, into
   // the server log's `client budgets` line (utils/client-budgets.ts).
   initClientBudgets((budgets, how) => sendBrowserReport({ entries: [], budgets: { ...budgets, ...browserLogIdentity() } }, how));
+  // Every click: to its first frame drawn (`click`) and to its work done (`clickSettled`), named.
+  initClickLatency();
   // Where a typed key went when it did not reach its box (prevented, dropped, overwritten,
   // or typed after the box lost the caret), with the code that did it.
   // First, so a key it moves into a replaced composer reaches the typing record as that box's key.

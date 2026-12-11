@@ -24,6 +24,9 @@ const WIRING: Record<(typeof BUDGET_NAMES)[number], { file: string; has: RegExp[
   // Enter or the click to the server's answer: started in the handler, ended after the RPC answered.
   // The last click or key before the address moved to another page, until that page's content is drawn.
   pageSwitch: { file: 'utils/page-switch-latency.ts', has: [/clientBudgets\(\)\.until\('pageSwitch', startedAt, readyFor\(page\)\)/, /addEventListener\('pointerdown', note, true\)/] },
+  // Every trusted click, from its own time: its first frame drawn, then its work settled.
+  click: { file: 'utils/click-latency.ts', has: [/document\.addEventListener\('click', \(e\) => c\.onClick\(e\), true\)/, /m\.paintMs = painted - m\.t0;\n\s*deps\.record\('click', m\.paintMs\)/, /const t0 = inputPressedAt\(e, now\)/] },
+  clickSettled: { file: 'utils/click-latency.ts', has: [/deps\.record\('clickSettled', settledMs\)/] },
   send: { file: 'hooks/useSessionSend.ts', has: [/clientBudgets\(\)\.start\('send', eventStart\(\)\)/, /await sendSessionMessage\([^\n]*\n\s*acked\?\.mark\('rpc'\);\n\s*(\/\/[^\n]*\n\s*)?acked\?\.done\(\)/] },
 };
 
@@ -47,6 +50,7 @@ describe('the speed budgets are wired', () => {
   });
 
   it('the page reports them: boot starts the reporter with the logger as its sender', () => {
+    expect(read('main.tsx')).toMatch(/initClickLatency\(\);/);
     expect(read('main.tsx')).toMatch(/initClientBudgets\(\(budgets, how\) => sendBrowserReport\(\{ entries: \[\], budgets: \{ \.\.\.budgets, \.\.\.browserLogIdentity\(\) \} \}, how\)\)/);
     const reporter = read('utils/client-budgets.ts');
     expect(reporter).toMatch(/setInterval\(\(\) => b\.flush\('live'\), FLUSH_MS\)/);

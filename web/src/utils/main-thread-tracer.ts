@@ -92,7 +92,8 @@ export async function tracePhaseAsync<T>(name: string, fn: () => Promise<T>): Pr
   }
 }
 
-function describePhases(blockStart: number): { active: string[]; recent: string[] } {
+/** The traced phases still running, and the ones that ended since `blockStart`. */
+export function describePhases(blockStart: number): { active: string[]; recent: string[] } {
   const activeNames = active.map(
     (p) => `${p.name}(+${Math.round(performance.now() - p.startedAt)}ms)`,
   );

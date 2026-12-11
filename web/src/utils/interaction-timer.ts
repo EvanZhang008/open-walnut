@@ -41,6 +41,7 @@
  */
 import { startPhase, endPhase } from './main-thread-tracer';
 import { slowCallbacksSince } from './trace-dispatchers';
+import { nameClick } from './click-latency';
 
 /** Above this the user notices; log it as a warning. */
 const FELT_MS = 250;
@@ -114,6 +115,8 @@ export function traceInteraction(
   const deps = { ...defaults(), ...overrides };
   const called = deps.now();
   const t0 = startedAt !== undefined && Number.isFinite(startedAt) && startedAt <= called ? startedAt : called;
+  // The click this action answers (click-latency.ts) is logged under this name too.
+  nameClick(name);
   if (called - windowStart > 60_000) { windowStart = called; countThisWindow = 0; }
   if (countThisWindow >= MAX_PER_MIN) return;
   countThisWindow++;
