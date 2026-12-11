@@ -26,6 +26,15 @@ chmod -R a+rX "$work"
 # Pull an image the runner lacks, three tries: Docker Hub answers a pull with a 500 now
 # and then (2026-10-29: two rows failed on one, before the file ever ran), and `docker
 # run` gives up on the first. BINARY_MATRIX_PULL_DELAY is the first wait, in seconds.
+# When Docker Hub keeps failing, the image is pulled once from each mirror of Docker Hub
+# that holds it and tagged with its own name, so the row runs the same image: an official
+# one (no owner in its name) from two mirrors of the library, one with an owner
+# (opensuse/leap) from the one that mirrors every repository. Each such pull has five
+# minutes. 2026-12-11, Release run 48864341759: registry-1.docker.io answered 500 and then
+# timed out for every try of ubuntu:20.04 and fedora:latest.
+# BINARY_MATRIX_MIRRORS and BINARY_MATRIX_OWNER_MIRRORS: tests name their own.
+MIRRORS="${BINARY_MATRIX_MIRRORS:-mirror.gcr.io/library public.ecr.aws/docker/library}"
+OWNER_MIRRORS="${BINARY_MATRIX_OWNER_MIRRORS:-mirror.gcr.io}"
 pull_image() {
   docker image inspect "$1" >/dev/null 2>&1 && return 0
   delay="${BINARY_MATRIX_PULL_DELAY:-10}"
@@ -35,6 +44,15 @@ pull_image() {
     printf 'pull of %s failed (try %s of 3); again in %ss\n' "$1" "$try" "$delay" >&2
     sleep "$delay"
     delay=$((delay * 3))
+  done
+  case "$1" in *@*) return 1 ;; */*) mirrors="$OWNER_MIRRORS" ;; *) mirrors="$MIRRORS" ;; esac
+  bound=; command -v timeout >/dev/null 2>&1 && bound="timeout 300"
+  for mirror in $mirrors; do
+    printf 'pull of %s failed on Docker Hub; trying %s/%s\n' "$1" "$mirror" "$1" >&2
+    if $bound docker pull -q "$mirror/$1" >/dev/null && docker tag "$mirror/$1" "$1"; then
+      printf 'pulled %s from %s\n' "$1" "$mirror" >&2
+      return 0
+    fi
   done
   return 1
 }
