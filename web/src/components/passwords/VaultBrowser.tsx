@@ -9,6 +9,7 @@ import { vaultApi, VaultApiError, isLockedError, type SecurityReport, type Vault
 import { usePageView } from '@/utils/view-memory'
 import { SegmentedControl } from '@/components/controls'
 import '@/styles/header-fit.css'
+import '@/styles/pick-and-nav.css'
 import { log } from '@/utils/log'
 import { EmptyState, LoadingState } from '@/components/common/EmptyState'
 import type { VaultItemType } from '../../../../src/core/vault/types'
@@ -62,7 +63,7 @@ function GeneratorToolButton() {
   const trigger = useRef<HTMLButtonElement>(null)
   return (
     <>
-      <button ref={trigger} type="button" className="pw-side-item" aria-haspopup="dialog" aria-expanded={generatorPopoverOpen} onClick={() => setGeneratorPopoverOpen((o) => !o)}>
+      <button ref={trigger} type="button" className="pw-side-item wn-nav-item" aria-haspopup="dialog" aria-expanded={generatorPopoverOpen} onClick={() => setGeneratorPopoverOpen((o) => !o)}>
         <span className="pw-side-icon"><DiceIcon /></span><span className="pw-side-label">Generator</span>
       </button>
       <PasswordsPopover label="Password generator" open={generatorPopoverOpen} onClose={() => setGeneratorPopoverOpen(false)} triggerRef={trigger} minHeight={260} align="left">
@@ -220,7 +221,7 @@ export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLock
         <div className="pw-side-brand"><KeyIcon size={18} /> Passwords</div>
         <nav className="pw-side-nav" aria-label="Sections">
           {SECTIONS.map((s) => (
-            <button key={s.id} type="button" className={`pw-side-item${section === s.id ? ' on' : ''}`} aria-current={section === s.id ? 'page' : undefined} onClick={() => pickSection(s.id)} data-testid={`pw-section-${s.id}`}>
+            <button key={s.id} type="button" className="pw-side-item wn-nav-item" aria-current={section === s.id ? 'page' : undefined} onClick={() => pickSection(s.id)} data-testid={`pw-section-${s.id}`}>
               <span className="pw-side-icon">{SECTION_ICON[s.id]}</span>
               <span className="pw-side-label">{s.label}</span>
               {!isViewSection(s.id) && <span className="pw-side-count">{counts[s.id] || ''}</span>}
@@ -241,8 +242,8 @@ export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLock
             </div>
           )}
           <GeneratorToolButton />
-          <button type="button" className="pw-side-item" onClick={() => setImportDialogOpen(true)}><span className="pw-side-icon"><ImportIcon /></span><span className="pw-side-label">Import…</span></button>
-          <button type="button" className="pw-side-item" onClick={lock} data-testid="pw-lock"><span className="pw-side-icon"><LockIcon size={16} /></span><span className="pw-side-label">Lock</span></button>
+          <button type="button" className="pw-side-item wn-nav-item" onClick={() => setImportDialogOpen(true)}><span className="pw-side-icon"><ImportIcon /></span><span className="pw-side-label">Import…</span></button>
+          <button type="button" className="pw-side-item wn-nav-item" onClick={lock} data-testid="pw-lock"><span className="pw-side-icon"><LockIcon size={16} /></span><span className="pw-side-label">Lock</span></button>
         </div>
       </aside>
 
