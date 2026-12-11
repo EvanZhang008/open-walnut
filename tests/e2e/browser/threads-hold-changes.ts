@@ -58,8 +58,8 @@ export const longReply = (k: number, lines = 4) => Array.from({ length: lines },
 
 /** The node opens a thread for him: answered (Done), needs (Needs you) or working. */
 export async function nodeThread(request: APIRequestContext, node: Node, state: 'answered' | 'needs' | 'working' = 'answered', title = `Row ${++n} ${STAMP}`): Promise<string> {
-  const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${node.task}/threads/open`, { title, text: state === 'needs' ? `${title}: ${NET_ASK}` : `${title}: where it stands.`, from: 'node', state: state === 'working' ? 'answered' : state, ...(state === 'needs' ? { ...WHY, ...SEPARATE } : {}) }, node.sid)
   const reply = state === 'needs' ? NET_ASK : longReply(n, state === 'answered' ? 4 : 1)
+  const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${node.task}/threads/open`, { title, text: state === 'needs' ? `${title}: ${NET_ASK}` : `${title}: where it stands.`, from: 'node', state: state === 'working' ? 'answered' : state, ...(state === 'needs' ? { ...WHY, ...SEPARATE } : { reply }) }, node.sid)
   await call(request, 'patch', `/api/v1/tasks/${node.task}/threads/${thread.id}`, { reply, state, ...(state === 'needs' ? { ...WHY, ...SEPARATE } : {}) }, node.sid)
   return thread.id
 }

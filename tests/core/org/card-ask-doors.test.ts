@@ -20,7 +20,6 @@ const NEEDS = 'a decision line (state needs): his Needs you already, never told'
 /** Each write that can put a session's summary in his sight, and how the ask rule meets it. Keys as card-doors-scan.ts writes them. */
 const DOORS: Array<[string, string]> = [
   ['core/human-inbox/letter-to-thread.ts: openNodeThread({ title: subject, text: str(input.markdown) || str(input.tex)', ASKED],
-  ['core/human-inbox/letter-to-thread.ts: patchThread({ reply })', ASKED],
   ['core/human-inbox/letter-to-thread.ts: patchThread({ reply, ...(hit.state === \'needs\' ? { decision: \'same\' as c)', ASKED],
   ['core/org/reply-card-decision.ts: openNodeThread(input)', NEEDS],
   ['core/org/reply-card-decision.ts: openNodeThreadChecks(input)', NEEDS],

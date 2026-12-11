@@ -83,7 +83,7 @@ test.beforeAll(async ({ request }) => {
   // A dozen subjects: results to read (Done), work in hand (Working), work a team has (Waiting).
   const states = ['answered', 'answered', 'answered', 'answered', 'working', 'working', 'working', 'working', 'pending', 'pending', 'pending', 'working'] as const
   for (const [i, state] of states.entries()) {
-    const { thread } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: `Orchard row ${i + 1} ${STAMP}`, text: `Row ${i + 1}: the trees are pruned and the ties hold.`, from: 'node', state: 'answered' }, ids.sid)
+    const { thread } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: `Orchard row ${i + 1} ${STAMP}`, text: `Row ${i + 1}: the trees are pruned and the ties hold.`, reply: `Row ${i + 1}: the trees are pruned and the ties hold.`, from: 'node', state: 'answered' }, ids.sid)
     // A result to read carries its summary, as one does after the node's first line on it.
     const patch = state === 'answered' ? { reply: `Row ${i + 1}: pruned, and the ties hold until spring.` } : { state }
     await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${thread.id}`, patch, ids.sid)

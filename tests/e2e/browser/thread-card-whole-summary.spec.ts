@@ -66,7 +66,7 @@ async function experimental(request: APIRequestContext, key: string, on: boolean
 
 async function openThread(request: APIRequestContext, taskId: string, row: Row, state: 'needs' | 'answered'): Promise<void> {
   const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${taskId}/threads/open`, {
-    title: row.title, text: row.title, state, from: 'node', ...WHY,
+    title: row.title, text: row.title, state, from: 'node', ...WHY, ...(state === 'answered' ? { reply: row.reply } : {}),
   })
   const res = await request.patch(`/api/v1/tasks/${taskId}/threads/${opened.thread.id}`, { data: { reply: row.reply, state, ...WHY } })
   expect(res.ok(), await res.text()).toBe(true)

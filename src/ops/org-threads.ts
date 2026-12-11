@@ -433,7 +433,7 @@ defineOp({
 const CREATE_INPUT = {
   title: THREAD_TITLE.describe('A few words, in the language you write to the user'),
   text: z.string().min(1).max(16000).describe('The first post: what reached you and what he needs to know or decide, Markdown'),
-  reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and what you recommend, then the key points and evidence paths. Without it the card shows the post\'s first line, and a needs thread with a longer post is refused'),
+  reply: z.string().max(2000).optional().describe('The card\'s summary: first what he decides and your pick, then the key points and evidence paths. Required with answered; a needs card without it shows the post\'s first line (a long post is refused)'),
   from: z.enum(['mail', 'task', 'letter', 'trigger', 'node']).describe('Where it came from: mail, task (a team\'s work), letter (your letter to him), trigger, node (your own finding)'),
   ref: z.string().max(120).optional().describe('What it points at: a task id, a letter id (lt-...), a mail subject'),
   state: z.enum(['needs', 'answered']).optional().describe('Default needs (it waits on him)'),

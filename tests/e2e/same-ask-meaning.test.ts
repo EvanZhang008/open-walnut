@@ -74,7 +74,7 @@ const setSwitch = async (on: boolean) => expect((await call('PUT', '/api/config'
 
 /** A card of the lead's, opened answered (nothing handed to him yet). */
 async function answeredCard(title: string, text: string): Promise<string> {
-  const res = await call('POST', `/api/v1/tasks/${leadId}/threads/open`, { title, text, from: 'task', state: 'answered' }, leadSid)
+  const res = await call('POST', `/api/v1/tasks/${leadId}/threads/open`, { title, text, reply: text, from: 'task', state: 'answered' }, leadSid)
   expect(res.status, await res.clone().text()).toBe(201)
   return ((await res.json()) as { thread: { id: string } }).thread.id
 }

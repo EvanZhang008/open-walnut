@@ -252,7 +252,7 @@ describe('switch on: one request, one id', () => {
 
   it('the task opening a thread on the same subject opens it, its answer lists the one it holds, and a status line names that one', async () => {
     // 2026-11-29: no open is refused for its words; the node judges from the list (threads-held.ts).
-    const r = await api<{ thread: { id: string }; open_threads?: string[] }>('POST', `/tasks/${fence.taskId}/threads/open`, { title: 'Mend the orchard fence before frost', text: 'Mending the north side.', from: 'node', state: 'answered' }, fence.sid)
+    const r = await api<{ thread: { id: string }; open_threads?: string[] }>('POST', `/tasks/${fence.taskId}/threads/open`, { title: 'Mend the orchard fence before frost', text: 'Mending the north side.', reply: 'Mending the north side.', from: 'node', state: 'answered' }, fence.sid)
     expect(r.status).toBe(201)
     expect(r.json.open_threads?.some((l) => l.startsWith(`${filed.id} [`))).toBe(true)
     // The node may join them (his ask goes under its post: thread_update on the held one); the test takes its copy away to keep the held one's id.

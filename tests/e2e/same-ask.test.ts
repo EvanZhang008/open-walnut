@@ -153,7 +153,7 @@ describe('a parent and its subtask ask the same decision', () => {
     expect(thread.status).toBe(409)
     expect(JSON.stringify(await thread.json())).toContain('same_ask')
     // Opened answered (nothing handed to him), then moved to needs: refused the same way.
-    const opened = await call('POST', `/api/v1/tasks/${vpId}/threads/open`, { title: ASK_LEAD, text: 'The alpha stages need accounts', from: 'task', state: 'answered' }, VP_SID)
+    const opened = await call('POST', `/api/v1/tasks/${vpId}/threads/open`, { title: ASK_LEAD, text: 'The alpha stages need accounts', reply: 'The alpha stages need accounts', from: 'task', state: 'answered' }, VP_SID)
     expect(opened.status).toBe(201)
     const tid = ((await opened.json()) as { thread: { id: string } }).thread.id
     const moved = await call('PATCH', `/api/v1/tasks/${vpId}/threads/${tid}`, { state: 'needs', reply: 'The alpha stages need accounts; each costs $20 a month.', user_kind: 'spending', user_kind_why: 'It creates paid accounts' }, VP_SID)

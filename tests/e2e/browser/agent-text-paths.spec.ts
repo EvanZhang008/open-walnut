@@ -144,7 +144,7 @@ test.beforeAll(async ({ request }) => {
   letter = (await envelope.json()).id;
   letters.push(letter);
   const opened = await request.post(`/api/v1/tasks/${owner}/threads/open`, { data: {
-    title: 'Clickable agent output', from: 'node', state: 'answered',
+    title: 'Clickable agent output', from: 'node', state: 'answered', reply: `Design: ${picture}\n\nFile: ${document}:2-3\n\nVideo: ${movie}\n\nMissing: ${missing}\n\n[Website](https://example.com/design) <task-ref id="${workerId}" label="Worker"/> ${letter}`,
     text: `Answer image: ${picture}\n\nFile: ${document}:2-3\n\n${'Long answer. '.repeat(140)}\n\nAt the end: ${document}:4`,
   } });
   expect(opened.ok(), await opened.text()).toBeTruthy();

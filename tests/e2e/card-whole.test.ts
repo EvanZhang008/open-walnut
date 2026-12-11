@@ -138,7 +138,7 @@ describe('a thread handed to him', () => {
   })
 
   it('moved to needs, and reworded while it waits: the same', async () => {
-    const card = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Seedling care', text: `Three questions on the seedlings came in:\n${QUESTIONS}`, from: 'task', state: 'answered' }, lead.sid)
+    const card = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'Seedling care', text: `Three questions on the seedlings came in:\n${QUESTIONS}`, reply: `Three questions on the seedlings came in:\n${QUESTIONS}`, from: 'task', state: 'answered' }, lead.sid)
     expect(card.status, card.text).toBe(201)
     const tid = card.json.thread.id as string
     refusedNotWhole(await call('PATCH', `/api/v1/tasks/${lead.id}/threads/${tid}`, { state: 'needs', reply: POINTING, ...KIND, ...SEPARATE }, lead.sid), /into the summary \(reply\)/)
@@ -160,7 +160,7 @@ describe('a thread handed to him', () => {
     setAuditReadOverride('whole', async (input) => { reads.push(cardOf(input)); return `MISSING: the page it names, try ${reads.length}` })
     const message = (r: { json: any }) => String(r.json.error?.message ?? r.json.error ?? r.json.message ?? '')
     const words = (what: string, i: number) => `${BACKGROUND} ${what} I recommend yes: the bulbs are ready. Wording ${i}.`
-    const card = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'North bed tulips', text: 'A note on the north bed arrived.', from: 'task', state: 'answered' }, lead.sid)
+    const card = await call('POST', `/api/v1/tasks/${lead.id}/threads/open`, { title: 'North bed tulips', text: 'A note on the north bed arrived.', reply: 'A note on the north bed arrived.', from: 'task', state: 'answered' }, lead.sid)
     expect(card.status, card.text).toBe(201)
     const tid = card.json.thread.id as string
     const hand = (i: number) => call('PATCH', `/api/v1/tasks/${lead.id}/threads/${tid}`, { state: 'needs', reply: words('Should the tulips go in the north bed this week?', i), ...KIND, ...SEPARATE }, lead.sid)
@@ -358,9 +358,12 @@ describe('a decision line when the turn ends, with a slow model', () => {
   }
   async function turn(title: string, answer: string) {
     resetHeldCards(); resetCardNudges()
-    const up = await call('POST', `/api/v1/tasks/${vp.id}/threads/open`, { title, text: `${title}: three questions came in.`, from: 'task', state: 'answered' }, vp.sid)
+    const up = await call('POST', `/api/v1/tasks/${vp.id}/threads/open`, { title, text: `${title}: three questions came in.`, reply: `${title}: three questions came in.`, from: 'task', state: 'answered' }, vp.sid)
     expect(up.status, up.text).toBe(201)
     const tid = up.json.thread.id as string
+    // Its summary off again (an answered card opens with one): the decision line below has no earlier result to keep under it.
+    const off = await call('PATCH', `/api/v1/tasks/${vp.id}/threads/${tid}`, { state: 'working', reply: '' }, vp.sid)
+    expect(off.status, off.text).toBe(200)
     const line = `<walnut-card thread="${tid}" state="needs" ask="Which part of the ${title.toLowerCase()} should I start with?" summary="${POINTING}" options="Start with the first question; Hold the planting a week" ${LINE_KIND}/>`
     slow(answer)
     reads0 = reads.length

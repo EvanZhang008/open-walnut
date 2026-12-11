@@ -73,6 +73,7 @@ import { answerReplacedInRequests } from '../../core/org/thread-answer-replaced.
 import { cardMessages, cardView, exchangesOf, holdReplaced, inViewMemo, listedForHim, newViewMemo, sharedAnswers, shownToHim, viewMemo } from '../../core/org/thread-view.js'
 import { withResultSince } from '../../core/org/still-waits.js'
 import { drawnSummary, mayHaveHost, summaryHost, type Described } from '../../core/org/thread-reply-view.js'
+import { answeredReadable, OPEN_ANSWERED_NEEDS_REPLY } from '../../core/org/thread-answered-readable.js'
 import { replyIsCardNow } from '../../core/org/reply-is-card-switch.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { threadGroupFields } from '../../core/org/thread-group-fields.js'
@@ -724,6 +725,8 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     ...(ids(b, 'supersedes') ? { supersedes: ids(b, 'supersedes') } : {}),
     ...(str(b, 'separate_reason') ? { separate_reason: str(b, 'separate_reason') } : {}),
   }
+  // Never opened answered with nothing to read (thread-answered-readable.ts): whoever calls, a summary goes with it.
+  if ('refuse' in answeredReadable(undefined, { state: input.state ?? 'needs', messages: [], ...(input.reply ? { reply: input.reply } : {}) }, undefined)) throw new ThreadError('bad_input', 422, OPEN_ANSWERED_NEEDS_REPLY)
   // threads_one_matter_open: an agent's open about what an open thread already names is written there (thread-one-object-join.ts).
   const join = await import('../../core/org/thread-one-object-join.js')
   // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).

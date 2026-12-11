@@ -43,7 +43,7 @@ async function call<T>(request: APIRequestContext, method: 'post' | 'put' | 'pat
 
 async function doneThread(request: APIRequestContext, k: number): Promise<string> {
   const title = `Shelf ${k} is sorted ${STAMP}`
-  const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title, text: `${title}: done.`, from: 'node', state: 'answered' }, ids.leadSid)
+  const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title, text: `${title}: done.`, reply: `${title}: done.`, from: 'node', state: 'answered' }, ids.leadSid)
   await call(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${thread.id}`, { reply: `Shelf ${k}: the jars are labelled and the top row is dusted.`, state: 'answered' }, ids.leadSid)
   return thread.id
 }

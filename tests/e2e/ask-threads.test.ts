@@ -236,7 +236,7 @@ describe('a task with Threads off opens a thread itself', () => {
   it('state needs: stored as its own report ask, and its thread opened; any other state 409', async () => {
     const sid = 'ask-thread-off-3'
     const id = await taskWithSession('Pumpkin patch', sid, { threads_on: false })
-    const other = await post(`/tasks/${id}/threads/open`, 'POST', { title: 'Pumpkins are in', text: 'All planted.', from: 'node', state: 'answered' }, sid)
+    const other = await post(`/tasks/${id}/threads/open`, 'POST', { title: 'Pumpkins are in', text: 'All planted.', reply: 'All planted.', from: 'node', state: 'answered' }, sid)
     expect(other.status).toBe(409)
     expect(other.body.error?.message ?? JSON.stringify(other.body)).toMatch(/only for a decision the user must make/)
     // No state at all is no question of his either: only an explicit needs becomes its report ask.

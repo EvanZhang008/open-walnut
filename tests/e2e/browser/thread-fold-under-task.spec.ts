@@ -55,7 +55,7 @@ test.beforeAll(async ({ request }) => {
   const PICKS = [{ id: 'a', label: 'Design 9 (recommended)', recommended: true }, { id: 'b', label: 'Design 3' }]
   // His own request to the lead, handed to the task.
   ids.his = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, {
-    title: HIS_REQUEST, text: 'The designs are being made by the task.', state: 'answered', from: 'node', tasks: [ids.owner],
+    title: HIS_REQUEST, text: 'The designs are being made by the task.', reply: 'The designs are being made by the task.', state: 'answered', from: 'node', tasks: [ids.owner],
   }, ids.leadSid)).thread.id
   // The task's own card asks him to pick one of the designs.
   ids.ask = (await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.owner}/threads/open`, {

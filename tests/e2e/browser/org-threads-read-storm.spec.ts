@@ -56,7 +56,7 @@ test.beforeAll(async ({ request }) => {
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (ids.leadSid = (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
-  const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: `The fence ${STAMP}`, text: 'The fence needs a second coat.', from: 'node', state: 'answered' }, ids.leadSid)
+  const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: `The fence ${STAMP}`, text: 'The fence needs a second coat.', reply: 'The fence needs a second coat.', from: 'node', state: 'answered' }, ids.leadSid)
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${opened.thread.id}`, { state: 'working', add_tasks: [ids.worker] }, ids.leadSid)
 })
 

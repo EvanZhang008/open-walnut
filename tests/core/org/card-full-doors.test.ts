@@ -19,7 +19,6 @@ describe('every write that can put a session\'s summary in his sight is read', (
     const NEEDS = 'a decision line (needs): read as a card that asks him, at the doors of card-whole.ts'
     const DOORS: Array<[string, string]> = [
       ['core/human-inbox/letter-to-thread.ts: openNodeThread({ title: subject, text: str(input.markdown) || str(input.tex)', READ_HERE],
-      ['core/human-inbox/letter-to-thread.ts: patchThread({ reply })', READ_HERE],
       ['core/human-inbox/letter-to-thread.ts: patchThread({ reply, ...(hit.state === \'needs\' ? { decision: \'same\' as c)', READ_HERE],
       ['core/org/reply-card-decision.ts: openNodeThread(input)', NEEDS],
       ['core/org/reply-card-decision.ts: openNodeThreadChecks(input)', NEEDS],

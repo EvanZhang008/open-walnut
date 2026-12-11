@@ -58,7 +58,7 @@ let related = ''
 const ids: Record<'needs' | 'done' | 'short', string> = { needs: '', done: '', short: '' }
 
 async function openThread(request: APIRequestContext, title: string, reply: string, state: 'needs' | 'answered', extra: Record<string, unknown> = {}): Promise<string> {
-  const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${lead}/threads/open`, { title, text: title, state, from: 'node', ...WHY })
+  const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${lead}/threads/open`, { title, text: title, state, from: 'node', ...WHY, ...(state === 'answered' ? { reply } : {}) })
   const res = await request.patch(`/api/v1/tasks/${lead}/threads/${opened.thread.id}`, { data: { reply, state, ...WHY, ...extra } })
   expect(res.ok(), await res.text()).toBe(true)
   return opened.thread.id

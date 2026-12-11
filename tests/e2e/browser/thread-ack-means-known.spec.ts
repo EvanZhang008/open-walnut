@@ -71,7 +71,7 @@ async function removeTask(request: APIRequestContext, id: string): Promise<void>
 /** The lead opens a thread it answered, handed to `task` (as its thread_create and thread_update do), left in `state`. */
 async function leadThread(request: APIRequestContext, title: string, task: string, state: 'answered' | 'working'): Promise<string> {
   const opened = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`, {
-    title, text: `${title}: handed to the team, I will tell you how it went.`, state: 'answered', from: 'node', tasks: [task],
+    title, text: `${title}: handed to the team, I will tell you how it went.`, reply: `${title}: handed to the team, I will tell you how it went.`, state: 'answered', from: 'node', tasks: [task],
   }, ids.leadSid)
   const res = await request.patch(`/api/v1/tasks/${ids.lead}/threads/${opened.thread.id}`, {
     data: { reply: `${title}: the team is on it.`, state, add_tasks: [task] }, headers: { 'x-walnut-caller-sid': ids.leadSid },

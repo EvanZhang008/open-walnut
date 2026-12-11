@@ -47,7 +47,7 @@ import type { CardTag } from '../../../src/lib/card-tag.js'
 afterEach(() => setLineWordsCurrent(false))
 
 const WRITTEN: readonly LineReason[] = ['written']
-const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused']
+const TOLD: readonly LineReason[] = ['kept_result', 'acked', 'words_dropped', 'waits_on_him', 'store_refused', 'nothing_to_read']
 /** Written, and told too: a line that moved its card's state with words that do not fit above the node's own picture (toldReason). */
 const WRITTEN_TOLD: readonly LineReason[] = ['picture_lost']
 /** Told by a refusal of their own (refusal.yielded, refusal.unwritten answer_in_reply), not as unwritten words: status-threads.ts applyThreadLines, whatever the switch says. */

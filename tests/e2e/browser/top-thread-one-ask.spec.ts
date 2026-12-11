@@ -245,7 +245,7 @@ async function otherKinds(request: APIRequestContext): Promise<void> {
   await call(request, 'patch', `/api/v1/tasks/${taskId}/threads/${kinds.needs}`, { reply: 'Pick the day for the mock round; Tuesday leaves two days to review it.', state: 'needs', ...why }, caller)
   // No summary yet: its opener is words he has not read, under their own fold.
   kinds.unread = (await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${taskId}/threads/open`, {
-    title: `Graded answer ${STAMP}`, text: 'The rate limiter answer scored 8 of 10: the burst case was missing, the rest was clear and well paced.', state: 'answered', from: 'node',
+    title: `Graded answer ${STAMP}`, text: 'The rate limiter answer scored 8 of 10: the burst case was missing, the rest was clear and well paced.', reply: 'The rate limiter answer scored 8 of 10: the burst case was missing, the rest was clear and well paced.', state: 'answered', from: 'node',
   }, caller)).thread.id
   await setFlags(request, { letters_as_threads: true })
   letterId = (await call<{ id: string }>(request, 'post', '/api/v1/human-inbox', {

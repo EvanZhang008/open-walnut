@@ -182,9 +182,12 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
         // An update asks nothing new: a card waiting on him keeps its decision (thread-return.ts).
         return done(await threads.patchThread(taskId, hit.id, { reply, ...(hit.state === 'needs' ? { decision: 'same' as const } : {}), ...(tasks.length ? { add_tasks: tasks } : {}) }, by, source), reply);
       }
+      // The new thread holds the whole update as its first post; its summary is the short line, given
+      // with the open: an answered card never stands with nothing to read (thread-answered-readable.ts;
+      // a summary patch after the open that was refused left the card with its first post only).
       opened = await threads.openNodeThread(taskId, {
         title: subject, text: str(input.markdown) || str(input.text) || subject, from: 'node', state: 'answered',
-        ...(tasks.length ? { tasks } : {}),
+        reply: str(input.text) || subject, ...(tasks.length ? { tasks } : {}),
       }, by, source);
     } catch (err) {
       // A thread write the store refused (the thread gone under it): the letter goes as before.
@@ -192,13 +195,7 @@ export async function fileLetterAsThreadUpdate(input: SendInput, callerSid: stri
       log.notif.warn('human-inbox: update not filed to a thread, sent as a letter', { taskId, error: err.message });
       return null;
     }
-    // The new thread holds the whole update as its first post; its summary is the short line.
-    const reply = str(input.text) || subject;
-    const summarized = await threads.patchThread(taskId, opened.id, { reply }, by, source).catch((err: unknown) => {
-      log.notif.warn('human-inbox: a filed update\'s thread kept no summary', { taskId, threadId: opened.id, error: err instanceof Error ? err.message : String(err) });
-      return opened;
-    });
-    return done(summarized, reply);
+    return done(opened, str(input.text) || subject);
   });
 }
 

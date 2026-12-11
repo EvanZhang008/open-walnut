@@ -55,7 +55,7 @@ async function post<T>(request: APIRequestContext, url: string, data: unknown, h
  *  with no Acknowledge, since 2026-11-20). */
 async function openThread(request: APIRequestContext, title: string): Promise<string> {
   const { thread } = await post<{ thread: { id: string } }>(request, `/api/v1/tasks/${ids.lead}/threads/open`,
-    { title, text: `${title}: the answer is in.`, from: 'node', state: 'answered' }, { 'x-walnut-caller-sid': ids.leadSid })
+    { title, text: `${title}: the answer is in.`, reply: `${title}: the answer is in.`, from: 'node', state: 'answered' }, { 'x-walnut-caller-sid': ids.leadSid })
   return thread.id
 }
 

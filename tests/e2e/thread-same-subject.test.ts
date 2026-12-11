@@ -44,7 +44,7 @@ const judged: string[] = []
 
 const open = (body: Record<string, unknown>) => fetch(`${base}/api/v1/tasks/${leadId}/threads/open`, {
   method: 'POST', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': LEAD_SID },
-  body: JSON.stringify({ text: 'What reached me.', from: 'node', state: 'answered', ...body }),
+  body: JSON.stringify({ text: 'What reached me.', from: 'node', state: 'answered', ...((body.state ?? 'answered') === 'answered' ? { reply: 'What reached me.' } : {}), ...body }),
 })
 /** The check's notes queued for the lead, one entry per note. */
 const auditNotes = async (): Promise<string[]> => (await getQueue(LEAD_SID))
@@ -100,7 +100,7 @@ describe('a thread that repeats an open one, word for word', () => {
   })
 
   it('the op answers the same list after its receipt', async () => {
-    const op = await executeOp('thread_create', { title: 'Orchard ladder inspection', text: 'The ladders are due.', from: 'node', state: 'answered' }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: LEAD_SID })
+    const op = await executeOp('thread_create', { title: 'Orchard ladder inspection', text: 'The ladders are due.', reply: 'The ladders are due.', from: 'node', state: 'answered' }, { apiBase: base, origin: '__local__', callerMode: 'session', callerSid: LEAD_SID })
     expect(op.ok, JSON.stringify(op)).toBe(true)
     const text = JSON.stringify(op)
     expect(text).toContain('open_threads')

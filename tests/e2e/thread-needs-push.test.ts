@@ -129,7 +129,7 @@ describe('a thread that waits on him', () => {
   it('a thread the node opens answered never buzzes; one it opens waiting on him does', async () => {
     const lead = await newLead();
     await away(lead);
-    const answered = await run(lead, 'thread_create', { title: 'A mail answered', text: 'The organizer confirmed the date', from: 'mail', state: 'answered' });
+    const answered = await run(lead, 'thread_create', { title: 'A mail answered', text: 'The organizer confirmed the date', reply: 'The organizer confirmed the date', from: 'mail', state: 'answered' });
     const waiting = await run(lead, 'thread_create', { title: 'Answer the organizer', text: 'A mail from the meetup organizer asks which date we pick', from: 'mail', ...KIND });
     const waitingId = waiting.thread?.id ?? waiting.id;
     expect(await pushLine(waitingId)).toMatchObject({ sent: 1 });

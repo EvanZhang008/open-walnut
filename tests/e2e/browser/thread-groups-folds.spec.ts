@@ -64,7 +64,7 @@ async function removeTask(request: APIRequestContext, id: string): Promise<void>
 
 /** The lead opens a thread for him (answered, its result on the card), then moves it to `state` as the node. */
 async function nodeThread(request: APIRequestContext, title: string, state?: 'working' | 'pending'): Promise<string> {
-  const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title, text: `${title}: here is where it stands.`, from: 'node', state: 'answered' }, ids.leadSid)
+  const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title, text: `${title}: here is where it stands.`, reply: `${title}: here is where it stands.`, from: 'node', state: 'answered' }, ids.leadSid)
   if (state) await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${opened.thread.id}`, { state }, ids.leadSid)
   return opened.thread.id
 }
@@ -373,7 +373,7 @@ test('with many long Done cards, the folded heads come after them and show only 
   // Done long enough to fill several screens: twelve cards, each a long summary.
   const long = Array.from({ length: 8 }, (_, i) => `Line ${i + 1}: the rows were checked one by one, the broken stakes replaced, the ties loosened where the bark had grown over them.`).join('\n\n')
   for (let i = 1; i <= 12; i++) {
-    const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: `Bed ${i} is weeded ${STAMP}`, text: long, from: 'node', state: 'answered' }, ids.leadSid)
+    const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: `Bed ${i} is weeded ${STAMP}`, text: long, reply: long, from: 'node', state: 'answered' }, ids.leadSid)
     expect(opened.thread.id).toBeTruthy()
   }
   await isolateUiPrefs(page)

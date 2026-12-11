@@ -364,7 +364,7 @@ test('Threads only: Pending triage stands after Needs you and before In progress
   const sid = { 'x-walnut-caller-sid': sessionId }
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is its own subject.' }
   const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Plant the pears or the plums? ${stamp}`, text: 'Both fit the bed; the pears fruit a year later.', state: 'needs', from: 'node', ...why }, sid)).thread.id
-  const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order the netting ${stamp}`, text: 'Comparing two sellers now.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
+  const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order the netting ${stamp}`, text: 'Comparing two sellers now.', reply: 'Comparing two sellers now.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${working}`, { state: 'working' }, sid)
   const view = panel.getByTestId('threads-only-view')
   await expect(view).toBeVisible({ timeout: 15_000 })
@@ -427,7 +427,7 @@ test('Threads only with every group folding: Pending triage last, a send opens i
   const sid = { 'x-walnut-caller-sid': sessionId }
   const why = { user_kind: 'user_own', user_kind_why: 'The spec plays a decision only the user makes.', separate_reason: 'Each card here is its own subject.' }
   const needs = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Basil or mint by the door? ${stamp}`, text: 'Both like the sun there.', state: 'needs', from: 'node', ...why }, sid)).thread.id
-  const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order thyme plugs ${stamp}`, text: 'Comparing two nurseries.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
+  const working = (await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${taskId}/threads/open`, { title: `Order thyme plugs ${stamp}`, text: 'Comparing two nurseries.', reply: 'Comparing two nurseries.', state: 'answered', from: 'node', separate_reason: why.separate_reason }, sid)).thread.id
   await api('PATCH', `/api/v1/tasks/${taskId}/threads/${working}`, { state: 'working' }, sid)
   const view = panel.getByTestId('threads-only-view')
   await expect(view.locator(`.org-thread[data-thread-id="${needs}"]`)).toBeVisible({ timeout: 15_000 })
@@ -485,7 +485,7 @@ test('a lead: Threads only and Off from its chat on the Org page', async ({ page
   await api('POST', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: leadId })
   let leadSid = ''
   await expect.poll(async () => (leadSid = ((await api<{ task: { session_id?: string } }>('GET', `/api/tasks/${leadId}`)).task.session_id ?? '')), { timeout: 90_000 }).not.toBe('')
-  const opened = await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${leadId}/threads/open`, { title: `Mulch order ${stamp}`, text: 'Two bags of bark mulch for the new beds.', from: 'node', state: 'answered' }, { 'x-walnut-caller-sid': leadSid })
+  const opened = await api<{ thread: { id: string } }>('POST', `/api/v1/tasks/${leadId}/threads/open`, { title: `Mulch order ${stamp}`, text: 'Two bags of bark mulch for the new beds.', reply: 'Two bags of bark mulch for the new beds.', from: 'node', state: 'answered' }, { 'x-walnut-caller-sid': leadSid })
 
   await api('PUT', '/api/config', { experimental: { threads_modes: true, top_thread: true } })
   await isolateUiPrefs(page)

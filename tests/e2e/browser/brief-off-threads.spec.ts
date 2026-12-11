@@ -86,9 +86,9 @@ test.beforeAll(async ({ request }) => {
   await flag(request, true)
   // The lead keeps a thread of its own in progress, and its Board asks him a choice about a worker.
   // A node opens a thread only as something for him; it then takes the work on (working). Another stays to read.
-  const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: WORKING_TITLE, text: 'Two bags of bark mulch for the new beds.', from: 'node', state: 'answered' }, ids.leadSid)
+  const opened = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: WORKING_TITLE, text: 'Two bags of bark mulch for the new beds.', reply: 'Two bags of bark mulch for the new beds.', from: 'node', state: 'answered' }, ids.leadSid)
   await send(request, 'patch', `/api/v1/tasks/${ids.lead}/threads/${opened.thread.id}`, { state: 'working' }, ids.leadSid)
-  await send(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: READ_TITLE, text: 'The hose is fixed; the leak was at the tap.', from: 'node', state: 'answered' }, ids.leadSid)
+  await send(request, 'post', `/api/v1/tasks/${ids.lead}/threads/open`, { title: READ_TITLE, text: 'The hose is fixed; the leak was at the tap.', reply: 'The hose is fixed; the leak was at the tap.', from: 'node', state: 'answered' }, ids.leadSid)
   await send(request, 'put', `/api/v1/tasks/${ids.lead}/board`, {
     html: `<html><body><h1>Garden</h1><walnut-choice id="plant-when" title="${CHOICE_TITLE}" options="now:This week,later:Next week" recommended="later" task="${ids.worker}"></walnut-choice></body></html>`,
   })

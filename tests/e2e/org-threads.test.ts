@@ -392,7 +392,7 @@ describe('a question for the user names which of their kinds it is', () => {
     expect(refused.status).toBe(409)
     expect(JSON.stringify(await refused.json())).toContain('user_kind')
     // Opened as answered: nothing is handed to him.
-    const answered = await open({ state: 'answered' })
+    const answered = await open({ state: 'answered', reply: 'A test overwrote the build; it is back as it was.' })
     expect(answered.status).toBe(201)
     const id = ((await answered.json()) as { thread: OrgThread }).thread.id
     // Moved to needs by the lead: asked; with a kind: allowed; again while waiting: not asked.

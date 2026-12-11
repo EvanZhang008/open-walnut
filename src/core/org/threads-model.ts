@@ -112,6 +112,7 @@ import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type Bra
 import { isEngineErrorText } from '../sessions/engine-error-row.js';
 import { applyLatest, noteTitleTaken, onlyLatestMoved, titleKept } from './thread-latest-write.js';
 import { asideStale, carriedNote, descriptionOf, replyKeyOf } from './thread-reply-view.js';
+import { answeredReadable, nothingToReadText } from './thread-answered-readable.js';
 import { replyEarlierOf, replyWithEarlier } from './reply-earlier.js';
 import { THREAD_REPLY_MAX, clipTo as clip } from './thread-answer-max.js';
 import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from './thread-node-close.js';
@@ -693,7 +694,7 @@ export interface ThreadsFile {
   threads: OrgThread[];
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'reply_pending' | 'needs_options' | 'returned_ask' | 'other_open_asks' | 'same_subject' | 'he_has_it' | 'own_question' | 'not_on_card' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   constructor(public code: ThreadErrorCode, public status: number, message: string) {
@@ -2204,6 +2205,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // change time, no overdue clock reset; 2026-11-09, ask-decision.ts).
   // Nor its latest line alone (thread-latest-write.ts): his list does not re-sort for it.
   if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next)) { next.updatedAt = cur.updatedAt; next.by = cur.by; }
+  // Never answered with nothing to read (thread-answered-readable.ts): the write's own words (its
+  // latest line) become the description, or a write with none keeps the thread as it was.
+  const readable = answeredReadable(cur, next, patch.latest);
+  if ('fill' in readable && !(isStr(patch.reply) && patch.reply.trim())) return updateThread(file, id, { ...patch, reply: readable.fill }, by, at, source, opts);
+  if ('refuse' in readable && by !== 'human') throw new ThreadError('nothing_to_read', 409, nothingToReadText(id));
   return { file: replace(file, next, at), thread: next };
 }
 

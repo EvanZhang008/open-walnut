@@ -1,0 +1,55 @@
+/**
+ * A thread never reaches him answered with nothing to read. 2026-12-11, production: a subject a node
+ * opened itself (no message of his, no request) went to For your information with no description and
+ * no answer: its status line's words went to the latest line only, and nothing asked for a description
+ * on a thread with no message of his (the only check, answerInReply, looks at his newest message).
+ * Three older cards were opened answered by the open door with no summary at all.
+ *
+ * The one rule every door that leaves a thread answered goes through (threads-model.ts updateThread:
+ * the status question's line, a reply's card line, the live card's closing line, thread_update, the
+ * letter turned into a thread; the open route, org-threads-v1.ts; the line plan, status-thread-line.ts):
+ *  - a card that holds something to read (readableOn: its description, or an answer under a message
+ *    of his) is let through;
+ *  - else the words of the write that makes it answered become its description (`fill`);
+ *  - a write with no words at all that would leave it answered with nothing to read is refused
+ *    (`refuse`): the thread keeps its state, and its writer is told.
+ * A card that was answered and empty already (written before this rule) stays as it is until words
+ * come: a write that leaves it so is let through (no migration).
+ * Guard: tests/core/org/answered-readable-guard.test.ts. Pure.
+ */
+import { descriptionOf, type Described } from './thread-reply-view.js';
+
+/** What a thread carries that a reader of its card reads. */
+export type ReadableThread = Described & { state: string; closed?: unknown; messages: ReadonlyArray<{ answer?: { text?: string } }> };
+
+/** Its card holds something to read: a description, or an answer under a message of his. Pure. */
+export function readableOn(t: Pick<ReadableThread, keyof Described | 'messages'>): boolean {
+  if (descriptionOf(t)?.trim()) return true;
+  return t.messages.some((m) => !!m.answer?.text?.trim());
+}
+
+/** It reads answered with nothing to read. Pure. */
+export const answeredEmpty = (t: ReadableThread): boolean => t.state === 'answered' && !t.closed && !readableOn(t);
+
+/** What the rule says of one write. */
+export type ReadableVerdict = { ok: true } | { fill: string } | { refuse: true };
+const OK: ReadableVerdict = { ok: true };
+
+/**
+ * The rule for one write: `before` the thread as it was (none for an open), `after` as the write
+ * leaves it, `words` the write's own words for it (a line's latest, none for a bare state). Pure.
+ */
+export function answeredReadable(before: ReadableThread | undefined, after: ReadableThread, words: string | undefined): ReadableVerdict {
+  if (!answeredEmpty(after)) return OK;
+  const w = words?.trim();
+  if (w) return { fill: w };
+  // An empty answered card from before this rule stays as it is (no migration).
+  return before && answeredEmpty(before) ? OK : { refuse: true };
+}
+
+/** What a writer is told when its write would leave the thread answered with nothing to read. */
+export const nothingToReadText = (id: string): string =>
+  `Thread ${id} would read answered with nothing for him to read (no summary, and no answer under a message of his), so it keeps its state. Give its words: in your chat reply above its card line, or thread_update {"id":"${id}","state":"answered","reply":"<what he reads on the card>"}.`;
+
+/** The open door's refusal of an answered thread with no summary (POST threads/open, thread_create). */
+export const OPEN_ANSWERED_NEEDS_REPLY = 'reply is required with state answered: it is what he reads on an answered card (text is only what reached you). Give reply, or open it as needs.';
