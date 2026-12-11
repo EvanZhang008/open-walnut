@@ -9,6 +9,10 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { sessionComposer } from './session-composer'
+import { holdServerFlags } from './server-flags'
+import { discoverBrowserFixture } from './codex-test-audit'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 
 const SHOTS = process.env.COMPACTION_HOLD_SHOTS ?? 'test-results/compaction-hold-note'
 const NOTE = 'The session is compacting its context'
@@ -43,8 +47,9 @@ async function waitForSessionId(request: APIRequestContext, taskId: string): Pro
 test('a message written while the session compacts says it waits for the compaction, until it ends', async ({ page, request }) => {
   test.setTimeout(120_000)
   await fs.mkdir(SHOTS, { recursive: true })
-  const cfg = await request.put('/api/config', { data: { experimental: { compaction_hold_note: true } } })
-  expect(cfg.ok()).toBe(true)
+  // The session's runner reads the switch: held, so no other worker turns it off meanwhile.
+  const restoreFlags = await holdServerFlags(request, (await discoverBrowserFixture(TEST_PORT)).walnutHome, { compaction_hold_note: true })
+  try {
   const created = await request.post('/api/tasks', { data: { title: 'Compaction hold note', project: 'Walnut' } })
   expect(created.ok()).toBe(true)
   const taskId = ((await created.json()) as { task: { id: string } }).task.id
@@ -82,4 +87,5 @@ test('a message written while the session compacts says it waits for the compact
   await expect(panel.locator('.session-history')).toContainText('Context compacted', { timeout: 40_000 })
   await expect(note).toHaveCount(0, { timeout: 10_000 })
   await panel.screenshot({ path: `${SHOTS}/after-compaction.png` })
+  } finally { await restoreFlags(request) }
 })
