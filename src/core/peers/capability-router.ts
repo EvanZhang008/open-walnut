@@ -521,8 +521,8 @@ async function answerToolsCall(
   // Every other call through here (a session, a person's terminal or a script on that host) reads it framed.
   const answerReader = payload.triggerCaller || meta.pluginJob ? 'program' as const : undefined;
   // Asked for whole (`_full`, taken out of the arguments by executeOp): read before the call.
-  const { FULL_ARG } = await import('../../ops/answer.js');
-  const askedWhole = typeof args === 'object' && args !== null && (args as Record<string, unknown>)[FULL_ARG] === true;
+  const { FULL_ALIAS, asksWhole } = await import('../../ops/answer.js');
+  const askedWhole = asksWhole(args, Object.hasOwn(op.input, FULL_ALIAS));
   // The op itself answers this call whole (answer.whole_for: a hook's output, a single-use read): it
   // has no cap to be over, and its size still counts as what the session read.
   const { answersWhole } = await import('../../ops/answer.js');

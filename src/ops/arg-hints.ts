@@ -483,11 +483,21 @@ function keyNote(shape: Shape, path: PropertyKey[], key: string, op: string | un
  * `wait_for: "exit"` and task_list `fields: ["id", "title"]` were refused with the types alone.
  */
 export function keyMeaningHint(root: Shape, data: unknown, path: PropertyKey[], code: string): string {
+  // An item of a list (`parts.0`) is told what its list is: the list's key carries the description
+  // (2026-12-10: board_get parts ["page"], then ["meta"], each refused with the options alone).
+  if (path.length && typeof path[path.length - 1] === 'number') {
+    const at = path.map((p) => typeof p).lastIndexOf('string')
+    return at < 0 || (code !== 'invalid_type' && code !== 'invalid_value') ? '' : keyMeaningHint(root, data, path.slice(0, at + 1), 'invalid_type')
+  }
   const key = path[path.length - 1]
   if (typeof key !== 'string') return ''
   const value = valueAt(data, path)
-  // A choice given a short form of exactly one option (`updated` for `updated_desc`) is told which.
-  if (code === 'invalid_value' && typeof value === 'string') return shortFormHint(root, path, value)
+  // A choice given a short form of exactly one option (`updated` for `updated_desc`) is told which;
+  // any other wrong choice is told what the key is, beside the options zod lists.
+  if (code === 'invalid_value' && typeof value === 'string') {
+    const short = shortFormHint(root, path, value)
+    if (short) return short
+  }
   if (code !== 'invalid_type' && code !== 'invalid_value') return ''
   const shape = shapeAt(root, path.slice(0, -1))
   if (!shape || !Object.prototype.hasOwnProperty.call(shape, key)) return ''

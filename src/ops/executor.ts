@@ -68,7 +68,7 @@ import { isCallId, takeCallIdArg, writeOpId } from '../lib/op-call-id.js'
 import { runOnce } from './op-calls.js'
 import { heldAwayResult, isBareAwayQueued } from './outcome.js'
 import { agentReadsFramed, frameOpAnswer } from './outside-answer.js'
-import { FULL_ARG, agentAnswer, answerFit, answersWhole, cutTextRefusal, takeFullArg, type AnswerFit, type AnswerSurface } from './answer.js'
+import { FULL_ALIAS, FULL_ARG, agentAnswer, answerFit, answersWhole, cutTextRefusal, takeFullArg, type AnswerFit, type AnswerSurface } from './answer.js'
 import { COLLECTION_MAX, oversizedCollection } from '../lib/zod-rules.js'
 import { capOverCounts, countCapNote } from './count-cap.js'
 import { TASK_DIR_VAR, opTmpPathNote } from '../lib/tmp-draft-path.js'
@@ -588,6 +588,8 @@ export function parseOpArgs(
     // wrong type is the whole story there (2026-11-23, thread_create supersedes).
     const wrongType = new Set(parsed.error.issues.filter((i) => i.code === 'invalid_type').map((i) => i.path.join('.')))
     const told = parsed.error.issues.filter((i) => !((i.code === 'too_big' || i.code === 'too_small') && wrongType.has(i.path.join('.'))))
+    // A list's description is told once, at its first wrong item (`parts: ["page", "meta"]`).
+    const listsTold = new Set<string>()
     const issues = told.map((i) => {
       // A "did you mean" never stands alone: the keys the object takes follow it, so a wrong guess costs no round trip.
       const hint = i.code === 'unrecognized_keys'
@@ -596,7 +598,10 @@ export function parseOpArgs(
           + declaredKeysNote(op.input, i.path, i.path.length ? `${op.name} ${i.path.join('.')}` : op.name)
         : i.code === 'invalid_type' ? invalidTypeHint(op.input, input, i.path, i.expected) || keyMeaningHint(op.input, input, i.path, i.code)
         : keyMeaningHint(op.input, input, i.path, i.code)
-      return `${i.path.join('.') || '(root)'}: ${i.message}${hint}`
+      const item = typeof i.path[i.path.length - 1] === 'number' ? i.path.filter((p) => typeof p !== 'number').join('.') : null
+      const saidBefore = item !== null && listsTold.has(item)
+      if (item !== null) listsTold.add(item)
+      return `${i.path.join('.') || '(root)'}: ${i.message}${saidBefore ? '' : hint}`
     }).join('; ')
     return { ok: false, message: `Invalid arguments for ${op.name}: ${issues}`, invalidArgs: true }
   }
@@ -644,14 +649,21 @@ export async function executeOp(
   }
   // An agent caller lifts its answer's cap for one call with `_full` (answer.ts): never one of the op's own arguments.
   let full = false
-  if (isPlainObject(given) && Object.hasOwn(given, FULL_ARG)) {
+  // Its alias `full` too, on an op with no `full` of its own (answer.ts FULL_ALIAS): the answer's note says so.
+  let fullMoved = false
+  const declaresFull = Object.hasOwn(op.input, FULL_ALIAS)
+  if (isPlainObject(given) && (Object.hasOwn(given, FULL_ARG) || (!declaresFull && Object.hasOwn(given, FULL_ALIAS)))) {
     if (given === rawArgs) given = { ...rawArgs }
-    const taken = takeFullArg(given)
+    const taken = takeFullArg(given, declaresFull)
     if (taken.bad) return { ok: false, message: `Invalid arguments for ${op.name}: ${taken.bad}`, invalidArgs: true }
     full = taken.full
+    fullMoved = taken.moved === true
   }
-  const parsed = parseOpArgs(op, given)
-  if (!parsed.ok) return parsed
+  const parsedArgs = parseOpArgs(op, given)
+  const fullNote: [string, string][] = fullMoved ? [[FULL_ALIAS, FULL_ARG]] : []
+  // A refusal of the rest still says `full` was read as `_full`, or the next call writes `full` again.
+  if (!parsedArgs.ok) return fullMoved ? { ...parsedArgs, message: `${parsedArgs.message} (${renameNote(op.name, fullNote)})` } : parsedArgs
+  const parsed = fullMoved ? { ...parsedArgs, renamed: [...fullNote, ...(parsedArgs.renamed ?? [])] } : parsedArgs
   const args = parsed.args
   // A shortened read written back would delete the rest of what it was cut from (answer.ts).
   const cutText = cutTextRefusal(op, args)

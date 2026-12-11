@@ -123,15 +123,34 @@ export const ANSWER_CEILING_CHARS: number = ANSWER_SURFACES.mcp.max
 
 /** The argument that lifts the policy for one call. Never one of an op's own arguments. */
 export const FULL_ARG = '_full'
+/**
+ * What an agent writes for `_full` when it leaves out the `_` (2026-12-10: board_get {"full":true}
+ * refused): read as `_full` on an op with no `full` of its own. Every reader of `_full` asks here
+ * (takeFullArg, asksWhole), so the executor, the gateway's count and the close checker agree.
+ */
+export const FULL_ALIAS = 'full'
 
-/** Take `_full` out of the arguments; true when the caller asked for the whole answer. */
-export function takeFullArg(args: Record<string, unknown>): { full: boolean; bad?: string } {
-  if (!Object.hasOwn(args, FULL_ARG)) return { full: false }
-  const given = args[FULL_ARG]
-  delete args[FULL_ARG]
+/** Whether a call's raw arguments ask for the whole answer, `_full` or its alias (`declaresFull`: the op has its own `full`). */
+export function asksWhole(args: unknown, declaresFull: boolean): boolean {
+  if (typeof args !== 'object' || args === null || Array.isArray(args)) return false
+  const a = args as Record<string, unknown>
+  return Object.hasOwn(a, FULL_ARG) ? a[FULL_ARG] === true : !declaresFull && a[FULL_ALIAS] === true
+}
+
+/**
+ * Take `_full` out of the arguments (or its alias `full`, on an op with no `full` of its own: `moved`
+ * says so, for the answer's note); true when the caller asked for the whole answer.
+ */
+export function takeFullArg(args: Record<string, unknown>, declaresFull = false): { full: boolean; bad?: string; moved?: true } {
+  const alias = !declaresFull && !Object.hasOwn(args, FULL_ARG) && Object.hasOwn(args, FULL_ALIAS)
+  const key = alias ? FULL_ALIAS : FULL_ARG
+  if (!Object.hasOwn(args, key)) return { full: false }
+  const given = args[key]
+  delete args[key]
+  const moved = alias ? { moved: true as const } : {}
   // 2026-11-27: `"_full":"true"`, the text where the JSON true goes.
-  if (typeof given !== 'boolean') return { full: false, bad: `${FULL_ARG}: expected true or false${typeof given === 'string' ? ` (the JSON value, not the text "${given.slice(0, 10)}")` : ''}` }
-  return { full: given }
+  if (typeof given !== 'boolean') return { full: false, ...moved, bad: `${key}: expected true or false${typeof given === 'string' ? ` (the JSON value, not the text "${given.slice(0, 10)}")` : ''}${alias ? `; ${FULL_ALIAS} is read as ${FULL_ARG}, the whole answer` : ''}` }
+  return { full: given, ...moved }
 }
 
 /**

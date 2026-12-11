@@ -61,8 +61,9 @@ export const CLOSE_OP_INPUTS: Readonly<Record<CloseOp, CloseInput>> = {
   api: { keys: ['method', 'path', 'body'] },
 }
 
-/** Keys the executor takes out of a call before it reads it (executeOp: a caller's call id, a whole answer's mark). */
-export const CALL_META_KEYS: readonly string[] = [CALL_ID_ARG, '_full']
+/** Keys the executor takes out of a call before it reads it (executeOp: a caller's call id, a whole answer's mark and its alias; no op checked here has a `full` of its own). */
+// Written out, not imported from answer.ts: this module runs in the Walnut server's process manager bundle; tests/ops/close-call.test.ts pins them to FULL_ARG and FULL_ALIAS.
+export const CALL_META_KEYS: readonly string[] = [CALL_ID_ARG, '_full', 'full']
 
 /** The single op a close runs as: the call itself, or one row of a bulk call. */
 export type CloseRowOp = 'task_complete' | 'task_update' | 'api'

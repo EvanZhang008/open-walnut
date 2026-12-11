@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { getOp } from '../../src/ops/index.js'
 import { CALL_ID_ARG } from '../../src/lib/op-call-id.js'
-import { FULL_ARG } from '../../src/ops/answer.js'
+import { FULL_ALIAS, FULL_ARG } from '../../src/ops/answer.js'
 import { CALL_META_KEYS, CLOSE_OPS, CLOSE_OP_INPUTS, bulkWithout, closesOfCall, readAsExecutor } from '../../src/ops/close-call.js'
 import { closeSamples, executorCloses, spellingsOf, taskIdNames } from '../helpers/close-call-samples.js'
 
@@ -53,12 +53,12 @@ describe('close-call.ts holds each close op as the registry declares it', () => 
   })
 
   it('the keys taken out before a call is read are the ones executeOp takes out', () => {
-    expect(CALL_META_KEYS).toEqual([CALL_ID_ARG, FULL_ARG])
+    expect(CALL_META_KEYS).toEqual([CALL_ID_ARG, FULL_ARG, FULL_ALIAS])
     const src = fs.readFileSync(path.resolve(__dirname, '../../src/ops/executor.ts'), 'utf8')
     const body = src.slice(src.indexOf('export async function executeOp('))
     const before = body.slice(0, body.indexOf('parseOpArgs(op, given)'))
     const taken = [...before.matchAll(/Object\.hasOwn\(\w+, ([^)]+)\)/g)].map((m) => m[1]!)
-    expect(taken, 'executeOp takes another key out of a call before it reads it: add it to CALL_META_KEYS').toEqual(["'_call_id'", 'FULL_ARG'])
+    expect([...new Set(taken)].sort(), 'executeOp takes another key out of a call before it reads it: add it to CALL_META_KEYS').toEqual(["'_call_id'", 'FULL_ALIAS', 'FULL_ARG'])
   })
 })
 
