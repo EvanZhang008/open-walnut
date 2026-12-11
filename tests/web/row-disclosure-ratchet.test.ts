@@ -8,7 +8,7 @@
  * shut when a mid-turn message was saved).
  *
  * The class: open state held in a row component alone. This walks every
- * component a row can draw (the import closure of the row renderers) and fails on
+ * component a row can draw (the import closure of the row renderers, type-only imports aside) and fails on
  * an open/expanded/collapsed/show state from `useState`, or an uncontrolled
  * `<details>`, unless it is listed below with why it is not a row's disclosure.
  */
@@ -70,7 +70,8 @@ function rowComponentFiles(): string[] {
     if (seen.has(f)) continue
     seen.add(f)
     const src = readFileSync(f, 'utf8')
-    for (const m of src.matchAll(/(?:import|export)\s[^'"]*?from\s+['"]([^'"]+)['"]/g)) {
+    // `import type` draws nothing: a row that only names a component's type cannot show its disclosure.
+    for (const m of src.matchAll(/(?:import|export)\s(?!type\s)[^'"]*?from\s+['"]([^'"]+)['"]/g)) {
       const r = resolveImport(f, m[1])
       if (r && r.includes('/components/')) stack.push(r)
     }
