@@ -50,7 +50,7 @@
  *              the bottom, Reopen on each
  */
 import { countRender } from '@/utils/render-count';
-import { Children, use, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, memo, use, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
@@ -72,7 +72,8 @@ import type { OrgThreadsState } from './useOrgThreads';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import { SnoozedUntil } from './OrgThreadSnooze';
 import { threadBadge } from './thread-badge';
-import { AtWorkProvider, useAtWork, useWorkingTasksOf } from './at-work-hooks';
+import { AtWorkProvider, useAtWork, useWorkingTasks } from './at-work-hooks';
+import { useThreadTasks } from './thread-tasks';
 import { ORIGIN_ALL, fromOrigin, pickBrings, threadOrigin } from './thread-origin';
 import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { ThreadState } from './ThreadState';
@@ -562,13 +563,20 @@ export function ThreadItem({ t, all, shared, tasks, state, onFollowUp, name, now
  * The node's Threads: with threads_request_view on, the new screen (requests by status, replies as
  * named cards: OrgRequestView.tsx); off, the cards as before.
  */
-export function OrgThreads(props: Props) {
+/**
+ * Drawn again only when what it is given or the tasks its threads read change: it reads those
+ * tasks itself (thread-tasks.ts), so a task write elsewhere, or a draw of the chat around it, no
+ * longer draws the whole list and every card.
+ */
+export const OrgThreads = memo(function OrgThreads(given: Omit<Props, 'tasks'>) {
   const requestView = useExperimental('threads_request_view');
-  const { state } = props;
+  const { state } = given;
+  const tasks = useThreadTasks(state.threads);
+  const props: Props = { ...given, tasks };
   // Watching on the new screen: the same group as the cards', each row the thread's header (request-view-watching.tsx).
   const watching = (onOpen: (id: string) => void) => <RequestWatching state={state} onOpen={onOpen} />;
   return requestView ? <RequestViewEntry {...props} watching={watching} /> : <OrgThreadsCards {...props} />;
-}
+});
 
 /**
  * The new screen, with the threads whose old card has actions its cards lack (a thread popped up from
@@ -625,7 +633,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const { shown, openFold, openList } = folds;
   const doneKinds = useDoneKindSwitches();
   // The tasks he reads as Working now: a thread of one of them is drawn In progress, not Waiting (threads_working_by_task).
-  const working = useWorkingTasksOf(tasks);
+  // From the whole store, not the list's tasks: the node itself backs its own threads and is in no thread's words.
+  const working = useWorkingTasks();
   // The node that may back its own threads: not an org lead, which only its tasks back (thread-at-work.ts backingNode).
   const backing = backingNode(owner);
   const all = state.threads;

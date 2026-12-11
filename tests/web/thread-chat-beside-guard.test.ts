@@ -22,7 +22,8 @@ const walk = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { w
 const code = (f: string) => read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\{\/\*[\s\S]*?\*\/\}/g, '').split('\n').map((l) => l.replace(/^\s*\/\/.*$/, '')).join('\n')
 
 const CARD_KINDS = [`${ORG}/OrgThreads.tsx`, `${ORG}/PoppedThreadCard.tsx`]
-const exportsOf = (src: string) => [...src.matchAll(/export function (\w+)/g)].map((m) => m[1]!)
+// A component exported as a function, or memo'd (`export const X = memo(function X(`).
+const exportsOf = (src: string) => [...src.matchAll(/export (?:function (\w+)|const (\w+) = memo\()/g)].map((m) => (m[1] ?? m[2])!)
 
 /** Surfaces that draw thread cards with no chat of their session on screen: why. */
 const NO_CHAT: Record<string, string> = {

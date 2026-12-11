@@ -38,7 +38,7 @@ const LISTS: Record<string, string> = {
 /** Files that build a thread's card (by ThreadItem or the list's `card`). */
 const BUILDERS = ['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/OrgThreadsByState.tsx', 'web/src/components/org/OrgThreadsFlat.tsx', 'web/src/components/org/OrgThreadsWatching.tsx', 'web/src/components/org/TopThread.tsx', 'web/src/components/org/ThreadAskCard.tsx']
 /** Where the card component of OrgThreads.tsx ends and the list component starts. */
-const LIST_COMPONENT = 'export function OrgThreads('
+const LIST_COMPONENT = 'export const OrgThreads = memo(function OrgThreads('
 /** The names of the nested display, gone from the web source. */
 const NESTED = ['org-thread-parent"', 'org-thread-branch', 'org-thread-under', 'ThreadParentCard', 'ThreadBranchRow', 'drawEntries', 'layerLists', 'layerFlatLists', 'layerThreadGroups', 'plainLists', 'useLayerLists', 'LayerDragArea', 'LayerGrip', 'jumpToParent', 'LayerNote']
 /** Who reads a thread's parent in the web. */
@@ -101,12 +101,12 @@ describe('no list draws a thread inside another thread\'s card', () => {
   })
 
   it('the check catches a list in a card and a card built in a card', () => {
-    const code = `function ThreadCard() { return <ul className="org-thread-list">{x}</ul> }\nexport function OrgThreads() {}`
+    const code = `function ThreadCard() { return <ul className="org-thread-list">{x}</ul> }\nexport const OrgThreads = memo(function OrgThreads() {}`
     expect(listsInCards(code, LIST_COMPONENT)).toEqual(['line 1'])
-    expect(listsInCards('export function OrgThreads() { return <ul className="org-thread-list"/> }', LIST_COMPONENT)).toEqual([])
-    expect(cardsInCards('function ThreadCard() { return <li>{card(t)}</li> }\nexport function OrgThreads() {}', LIST_COMPONENT)).toEqual(['line 1'])
-    expect(cardsInCards('function ThreadCard() { return <ThreadItem t={t} /> }\nexport function OrgThreads() {}', LIST_COMPONENT)).toEqual(['line 1'])
-    expect(cardsInCards('export function OrgThreads() { return <ThreadItem t={t} /> }', LIST_COMPONENT)).toEqual([])
+    expect(listsInCards('export const OrgThreads = memo(function OrgThreads() { return <ul className="org-thread-list"/> }', LIST_COMPONENT)).toEqual([])
+    expect(cardsInCards('function ThreadCard() { return <li>{card(t)}</li> }\nexport const OrgThreads = memo(function OrgThreads() {}', LIST_COMPONENT)).toEqual(['line 1'])
+    expect(cardsInCards('function ThreadCard() { return <ThreadItem t={t} /> }\nexport const OrgThreads = memo(function OrgThreads() {}', LIST_COMPONENT)).toEqual(['line 1'])
+    expect(cardsInCards('export const OrgThreads = memo(function OrgThreads() { return <ThreadItem t={t} /> }', LIST_COMPONENT)).toEqual([])
   })
 
   it('every server answer of a node\'s thread cards carries the parent', () => {

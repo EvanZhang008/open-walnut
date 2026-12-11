@@ -3,7 +3,7 @@
  * and re-read on reconnect. Writes made here show at once and are undone when the server refuses.
  */
 import './reads-nothing-switch';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 import { fetchOrgThreads, patchOrgThread, splitOrgThread, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -512,5 +512,6 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   }, [taskId]);
 
   const catchUp = useThreadsCatchUp(enabled ? taskId : undefined);
-  return { threads, error, update, split, heard, leave, failureOf, isLeft, subscribeLeft, catchUp };
+  // Kept while nothing in it changed: the Threads list is drawn again only when it does (OrgThreads is memo).
+  return useMemo(() => ({ threads, error, update, split, heard, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, split, heard, leave, failureOf, isLeft, subscribeLeft, catchUp]);
 }

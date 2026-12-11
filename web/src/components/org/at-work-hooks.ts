@@ -18,14 +18,7 @@ function useLookup(key: string | null, on: boolean): WorkingTasks | undefined {
 
 const keyOf = (tasks: Iterable<Task>): string => [...workingTaskIds(tasks)].sort().join(',');
 
-/** The tasks he reads as Working now, from the tasks a list already holds. */
-export function useWorkingTasksOf(tasks: readonly Task[]): WorkingTasks | undefined {
-  const on = useExperimental('threads_working_by_task');
-  const key = useMemo(() => (on ? keyOf(tasks) : null), [on, tasks]);
-  return useLookup(key, on);
-}
-
-/** The same from the task store, for a view that holds no list of tasks (the top of a chat). `skip`: a lookup is given above, so the tasks are not scanned. */
+/** The tasks he reads as Working now, from the task store (the top of a chat, the Threads list): a new answer only when the set changes. `skip`: a lookup is given above, so the tasks are not scanned. */
 export function useWorkingTasks(skip = false): WorkingTasks | undefined {
   const on = useExperimental('threads_working_by_task');
   const key = useTaskListSelect(({ tasks }) => (on && !skip ? keyOf(tasks) : null), [on, skip]);

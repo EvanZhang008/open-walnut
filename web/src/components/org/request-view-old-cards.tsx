@@ -17,7 +17,7 @@ import type { Task } from '@open-walnut/core';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { useWaitingApprovals } from '@/components/approvals/ThreadApprovals';
-import { AtWorkProvider, useWorkingTasksOf } from './at-work-hooks';
+import { AtWorkProvider, useWorkingTasks } from './at-work-hooks';
 import { useAckStay, type AckStayList } from './useAckStay';
 import { ThreadLayersContext, useThreadLayersValue } from './thread-layers-context';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -61,7 +61,8 @@ export function RequestOldCards({ old, given, tasks, now, card }: {
   const { threads, stay: { state, provide } } = old;
   const all = given.threads ?? [];
   const shared = useMemo(() => sharedAnswers(all), [all]);
-  const working = useWorkingTasksOf(tasks);
+  // From the whole store: the node backs its own threads and is in none of their words (thread-tasks.ts).
+  const working = useWorkingTasks();
   const layers = useThreadLayersValue(given.threads, state);
   if (!threads.length) return null;
   return provide(

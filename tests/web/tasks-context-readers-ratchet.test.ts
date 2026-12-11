@@ -29,7 +29,7 @@ const READERS = new Set([
   // The agents' names of the thread search hits (threads_search), one lookup for every row.
   'components/tasks/ThreadSearchRows.tsx',
   'components/sessions/AppTaskbar.tsx', 'components/sessions/DraftSessionPanel.tsx', 'components/sessions/EditableSessionTitle.tsx',
-  'components/sessions/SessionThreadsPane.tsx', 'components/sessions/ThreadsOnlyView.tsx', 'components/sessions/TaskQuickActions.tsx',
+  'components/sessions/TaskQuickActions.tsx',
   'components/settings/sections/TriageRoutingRules.tsx',
   'components/tasks/AdoptWorkerFlyout.tsx', 'components/tasks/AgentSearchResultRows.tsx', 'components/tasks/BulkTaskSettings.tsx',
   'components/tasks/HomeBoardSheet.tsx', 'components/tasks/LeaderPill.tsx', 'components/tasks/PhoneTaskDetailHead.tsx',

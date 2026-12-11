@@ -505,7 +505,7 @@ export function OrgTaskRail({ row, rows, tasks, tabs, alerts, approvals, flipped
         <ThreadsSearchHost search={search}>
           <div className="org-rail-body">
             <SessionCardStream sessionId={streamSession}>
-              <OrgThreads name={title} owner={contact} state={threads} tasks={tasks} onFollowUp={onThreadFollowUp} place="org-rail" />
+              <OrgThreads name={title} owner={contact} state={threads} onFollowUp={onThreadFollowUp} place="org-rail" />
             </SessionCardStream>
           </div>
         </ThreadsSearchHost>

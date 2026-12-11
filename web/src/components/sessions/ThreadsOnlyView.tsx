@@ -24,11 +24,10 @@
  * key on the session header's tool row, or on a phone in the top bar before its menu (`searchKeySlot`,
  * the panel's slot for it), the field above the list, the hits over it, the box under it untouched.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import { threadFollowUp } from '@/components/org/thread-follow-up-send';
-import { useTasksContext } from '@/contexts/TasksContext';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { useMinuteNow } from '@/utils/minute-clock';
@@ -97,7 +96,6 @@ export function ThreadsOnlyView(props: ThreadsOnlyProps) {
 }
 
 function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, searchKeySlot }: ThreadsOnlyProps) {
-  const { tasks } = useTasksContext();
   // Read here, not by the panel: a read of the threads draws this view, never the whole panel and its chat.
   const threads = useOrgThreads(task.id, true);
   // Search inside these threads (threads_search): its key on the header's tool row, its field above the list.
@@ -128,7 +126,8 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
   // filed them. Then the thread takes its place there (a new subject, waiting for the agent to place
   // it: thread-triage.ts), or the thread it joined lights up where it is.
   const sends = useOnlySends();
-  const mine = sends.filter((s) => s.sessionId === sessionId);
+  // Kept while the sends are the same: the Pending cards drawn from it go to the Threads list, which is memo.
+  const mine = useMemo(() => sends.filter((s) => s.sessionId === sessionId), [sends, sessionId]);
   const flown = useRef(new Set<number>());
   useLayoutEffect(() => {
     const root = rootRef.current;
@@ -158,7 +157,7 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
       else markLanded(cardOf(root, t.id) ?? root?.querySelector('[data-group="triage"] [data-testid="org-thread-group-head"]') ?? null);
     }
   }, [all, mine]);
-  const pending = mine.length ? mine.slice().reverse().map((s) => <PendingCard key={s.id} id={s.id} text={s.text} />) : undefined;
+  const pending = useMemo(() => (mine.length ? mine.slice().reverse().map((s) => <PendingCard key={s.id} id={s.id} text={s.text} />) : undefined), [mine]);
 
   // A thread merged into another (the target lists it in `was`): a copy of its old card flies into that one.
   const rects = useRef(new Map<string, { rect: DOMRect; title: string }>());
@@ -211,7 +210,7 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
     };
   }, [sessionId]);
 
-  const followUp = threadFollowUp(send, sessionId);
+  const followUp = useMemo(() => threadFollowUp(send, sessionId), [send, sessionId]);
 
   if (chatShown && narrow) {
     return (
@@ -226,7 +225,7 @@ function ThreadsOnlyList({ task, sessionId, chatShown, onShowChat, onNarrow, sea
     <ThreadsSearchHost search={search}>
       <div ref={rootRef} className={`threads-only-view${narrow ? ' is-narrow' : ''}`} data-testid="threads-only-view">
         {/* Its chat is on screen only while the menu's Show chat lays it beside (thread-chat-beside.ts). */}
-        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} tasks={tasks} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
+        <ChatBeside.Provider value={chatShown}><OrgThreads name={task.title} owner={task} state={threads} onFollowUp={followUp} now={now} place="threads-only" pending={pending} foldMemory={foldMemory} /></ChatBeside.Provider>
       </div>
     </ThreadsSearchHost>
   </>);

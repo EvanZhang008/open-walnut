@@ -304,3 +304,45 @@ test('a send from the chat of an Org node draws each big component a few times a
   expect(taskWrote.SessionPanelBody ?? 0, JSON.stringify(taskWrote)).toBeLessThanOrEqual(1)
   expect(taskWrote.SessionChatHistory ?? 0, JSON.stringify(taskWrote)).toBe(0)
 })
+
+/**
+ * A write of a task no thread names draws no Threads list; one of a task a thread names does.
+ * Before (2026-12-10, the Mac app): the list took the whole task list, so every task write anywhere
+ * (an agent's status line) drew it and all its cards, 260 to 360 ms a time in WebKit, in 54 of the
+ * 253 main-thread blocks of two hours (thread-tasks.ts).
+ */
+test('a task write the Threads do not name draws no Threads list', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'the draw counters: Chromium only')
+  const tasks = orgTasks()
+  await serveProductionBundle(page)
+  await isolateUiPrefs(page)
+  await instrument(page)
+  await answerTaskList(page, () => tasks)
+  // The dozen threads, one of them handed to a task below (org-work-7).
+  await page.route(`**/api/v1/tasks/${MAIN_TASK}/threads*`, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const list = threadsList(0, 3)
+    list[0] = { ...list[0], tasks: ['org-work-7'] }
+    await route.fulfill({ json: { threads: list } })
+  })
+  await page.goto('/org')
+  await page.getByTestId('org-channel-main').click()
+  await expect(page.getByTestId('org-chat').locator('.markdown-body').first()).toBeVisible({ timeout: 60_000 })
+  await expect(page.getByTestId('org-top')).toHaveAttribute('data-view', 'threads', { timeout: 30_000 })
+  await expect(page.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
+  const write = async (id: string): Promise<Record<string, number>> => {
+    await quiet(page)
+    await page.evaluate(() => { (window as any).__walnutRenderCounts = {} })
+    const task = tasks.find((t) => t.id === id)!
+    await page.evaluate((t) => (window as any).__emit('task:updated', { task: { ...t, updated_at: new Date().toISOString(), user_status: { state: 'working', now: `Reading file ${Date.now()}`, at: new Date().toISOString() } } }), task)
+    await page.waitForTimeout(1_000)
+    await quiet(page)
+    return page.evaluate(() => ({ ...(window as any).__walnutRenderCounts }))
+  }
+  const unnamed = [await write('org-work-5'), await write('org-work-10'), await write('org-work-14')]
+  const named = await write('org-work-7')
+  console.log('THREADS TASK WRITES ' + JSON.stringify({ unnamed, named }))
+  // The control: the counters see the list draw for a write of a task its thread names.
+  expect(named.OrgThreads ?? 0, `a write of the task a thread was handed to draws the list: ${JSON.stringify(named)}`).toBeGreaterThanOrEqual(1)
+  for (const c of unnamed) expect(c.OrgThreads ?? 0, `a write of a task no thread names: ${JSON.stringify(unnamed)}`).toBe(0)
+})

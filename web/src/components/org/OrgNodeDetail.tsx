@@ -371,7 +371,8 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
     return { ...base, shown: shown!, needs: needs! };
   }, [threads.threads, row.threads, head]);
   const threadsCount = threadsCounted?.shown ?? 0;
-  const followUp = sessionId ? threadFollowUp(send, sessionId) : null;
+  // Kept: a new one each draw would draw the node's Threads list (memo) again every time.
+  const followUp = useMemo(() => (sessionId ? threadFollowUp(send, sessionId) : null), [send, sessionId]);
   /** The chat's thread lines (reply-thread-line.tsx) open this node's own Threads in the side bar. */
   const showOwnThreads = useLeanCallback(() => { setRailHidden(false); setTopPick('threads'); }, [setRailHidden, setTopPick]);
   // Whose chat this is, never the threads (they ride ReplyThreadsContext): the chat draws when they move only where a thread's title is printed.
