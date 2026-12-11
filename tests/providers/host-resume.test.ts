@@ -50,6 +50,7 @@ import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '
 import { enqueueMessage, getQueue } from '../../src/core/session-message-queue.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { WALNUT_HOME } from '../../src/constants.js'
+import { log } from '../../src/logging/index.js'
 
 /** The hand waits on the work before it (the folder made ready on its host first: session-folder-prep.ts), longer under load. */
 const HAND = { timeout: 5_000 }
@@ -255,15 +256,19 @@ describe('a send to a legacy session at rest on a host that judges', () => {
     process.env.WALNUT_HOST_START_LOST_MS = '150'
     const h = await legacyAtRest()
     const { sent } = fakeSide({ lost: true })
-    kick()
-    await vi.waitFor(() => expect(sent.filter((s) => s.op === 'start')).toHaveLength(1), HAND)
-    await settle(20)
-    noteHostStartBorn(SID)
-    await vi.waitFor(() => expect(sent.filter((s) => s.op === 'send')).toHaveLength(1))
-    expect(sent.find((s) => s.op === 'send')!.body.queued).toEqual([{ id: 'qm-rest-1', message: 'hello again', sentBy: 'person' }])
-    await settle(300)
-    expect(h.resumes).toEqual([])
-    expect((await getSessionByClaudeId(SID))?.judge).toBe('host')
+    const warn = vi.spyOn(log.session, 'warn')
+    try {
+      kick()
+      await vi.waitFor(() => expect(sent.filter((s) => s.op === 'start')).toHaveLength(1), HAND)
+      // The born row comes once the lost answer was taken in (its lost check armed: host-resume.ts).
+      await vi.waitFor(() => expect(warn.mock.calls.some((c) => String(c[0]).startsWith('host resume: no answer from the host'))).toBe(true))
+      noteHostStartBorn(SID)
+      await vi.waitFor(() => expect(sent.filter((s) => s.op === 'send')).toHaveLength(1))
+      expect(sent.find((s) => s.op === 'send')!.body.queued).toEqual([{ id: 'qm-rest-1', message: 'hello again', sentBy: 'person' }])
+      await settle(300)
+      expect(h.resumes).toEqual([])
+      expect((await getSessionByClaudeId(SID))?.judge).toBe('host')
+    } finally { warn.mockRestore() }
   })
 })
 

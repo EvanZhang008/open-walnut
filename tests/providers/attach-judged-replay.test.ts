@@ -244,6 +244,7 @@ describe.each(PHASES)('attaching a session this host judges (its task copy at %s
     const session = await attach(sid, 6101, watermark, phase)
     expect(lastAttach(sid), 'the attach reads from the judged position').toBe(watermark)
     await vi.waitFor(() => expect(results).toEqual(['echo: ROUND two']), { timeout: 5_000 })
+    await vi.waitFor(() => expect((session as unknown as { _consumedOffset: number })._consumedOffset).toBeGreaterThan(watermark))
     await settle(300)
     expect(results, 'the turn judged before the restart is a replay').toEqual(['echo: ROUND two'])
     expect((session as unknown as { _consumedOffset: number })._consumedOffset).toBeGreaterThan(watermark)

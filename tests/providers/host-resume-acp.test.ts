@@ -239,6 +239,7 @@ describe('a send to a legacy ACP session at rest', () => {
     kick()
     kick()
     await vi.waitFor(() => expect(sent.filter((s) => s.op === 'start')).toHaveLength(1), HAND)
+    await vi.waitFor(() => expect(acpMap(h).size).toBe(0))
     await settle(300)
     expect(sent.filter((s) => s.op === 'start')).toHaveLength(1)
     expect(acpMap(h).size).toBe(0)
