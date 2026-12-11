@@ -19,7 +19,8 @@ import {
   RESTART_MARK_FRESH_SECS, RESTART_MARK_NAME, RESTART_POLL_MS, RESTART_RIDE_MAX_MS, restartMarkFresh, restartMarkText,
 } from '../../src/providers/daemon-restart-mark.js'
 import { RESTART_WAIT_LINE, daemonRestartingAt, requestRidingRestart, stoppingAnswer } from '../../src/providers/wn-cli.js'
-import type { GatewayRequest, GatewayResponse } from '../../src/providers/gateway-core.js'
+import { GATEWAY_MIN_RELAY_MS, type GatewayRequest, type GatewayResponse } from '../../src/providers/gateway-core.js'
+import { gatewayListLine, toolsCallLineWithin, type GatewayLine } from '../../src/providers/gateway-request.js'
 
 const NOW = 1_800_000_000_000
 const REQ: GatewayRequest = { v: 1, op: 'tools.call', sid: 'external', args: { name: 'host_list', args: {} } }
@@ -152,6 +153,58 @@ describe('requestRidingRestart: a call waits for the next daemon while the mark 
     const s = scripted([errno('ECONNREFUSED')])
     const { d, slept } = deps()
     await expect(requestRidingRestart('/x/s', { req: REQ, timeoutMs: 1000 }, { ...d, request: s.request })).rejects.toMatchObject({ code: 'ECONNREFUSED' })
+    expect(slept.reduce((a, b) => a + b, 0)).toBe(RESTART_RIDE_MAX_MS)
+  })
+
+  // 2026-12-11: a lost call's follow read (lost-call-follow.ts) asks for what is left of the call's
+  // wait, a few seconds, and rode a fresh mark for its whole 45 s: the CLI answered long after the
+  // call's own wait was over. Every tools call line carries its own time, so the ride keeps to it.
+  it.each([
+    ['waits for a server', 12_000],
+    ['waits for none (less left than the shortest wait)', GATEWAY_MIN_RELAY_MS - 3_000],
+  ])('a tools call that %s rides a restart only within its own time, and each resend holds only what is left', async (_kind, leftMs) => {
+    const line = toolsCallLineWithin('external', { name: 'op_result', args: { call_id: 'c1' } }, leftMs)
+    const { d, slept, told } = deps()
+    const sent: Array<{ at: number; line: GatewayLine }> = []
+    const err = await requestRidingRestart('/x/s', line, {
+      ...d, request: async (_p, l) => { sent.push({ at: d.now() - NOW, line: l }); throw errno('ENOENT') },
+    }).catch((e: unknown) => e)
+    expect(err).toMatchObject({ code: 'ENOENT' })
+    // It did ride (the mark is fresh throughout), and gave up inside its own time, not at the ride's bound.
+    expect(told).toEqual([RESTART_WAIT_LINE])
+    const spent = slept.reduce((a, b) => a + b, 0)
+    expect(spent).toBeLessThan(leftMs)
+    expect(spent).toBeGreaterThanOrEqual(leftMs - 2 * RESTART_POLL_MS)
+    // No try, the first or a resend, may hold the call past its own end.
+    const own = (l: GatewayLine) => (Number(l.req.waitMs) > 0 ? Number(l.req.waitMs) : l.timeoutMs)
+    expect(sent.length).toBeGreaterThan(2)
+    for (const s of sent) expect(s.at + own(s.line), JSON.stringify(s)).toBeLessThanOrEqual(leftMs)
+    expect(own(sent.at(-1)!.line)).toBeLessThan(own(sent[0].line))
+  })
+
+  it('a tools call whose next daemon answers inside its own time gets that answer, asked for what is left', async () => {
+    const line = toolsCallLineWithin('external', { name: 'op_result', args: { call_id: 'c1' } }, 20_000)
+    const s = scripted([errno('ENOENT'), errno('ENOENT'), OK])
+    const waits: number[] = []
+    const { d } = deps()
+    await expect(requestRidingRestart('/x/s', line, { ...d, request: async (_p, l) => { waits.push(Number(l.req.waitMs)); return s.request() } })).resolves.toEqual(OK)
+    expect(waits).toEqual([20_000, 20_000 - RESTART_POLL_MS, 20_000 - 2 * RESTART_POLL_MS])
+  })
+
+  it('a pause that runs past the call\'s own end (a busy machine) answers as the last try did, with no try left over', async () => {
+    const line = toolsCallLineWithin('external', { name: 'op_result', args: { call_id: 'c1' } }, 5_000)
+    const s = scripted([errno('ENOENT'), OK])
+    const { d } = deps()
+    let t = NOW
+    const late = { ...d, now: () => t, sleep: async (ms: number) => { t += ms * 20 } }
+    await expect(requestRidingRestart('/x/s', line, { ...late, request: s.request })).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(s.calls).toBe(1)
+  })
+
+  it('a line with no time of its own (a list of ops) keeps the ride\'s own bound', async () => {
+    const s = scripted([errno('ECONNREFUSED')])
+    const { d, slept } = deps()
+    await expect(requestRidingRestart('/x/s', gatewayListLine('tools.list', 'external', {}, 1_000), { ...d, request: s.request })).rejects.toMatchObject({ code: 'ECONNREFUSED' })
     expect(slept.reduce((a, b) => a + b, 0)).toBe(RESTART_RIDE_MAX_MS)
   })
 

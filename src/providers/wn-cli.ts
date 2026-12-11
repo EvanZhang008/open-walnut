@@ -688,6 +688,9 @@ export interface RideRestartDeps {
  * This host's one Walnut service starting (serviceStartingAnswer) is ridden the same way, with or
  * without a mark, within the call's own time (its wait, the line's socket time less the answer
  * slack): sent again with what is left of it (gatewayLineAgain), so a session never sees it.
+ *
+ * A tools call's restart ride keeps to that time too (callDeadline): a follow read of a lost call
+ * asks for a few seconds, and rode a fresh mark's 45 s past them (2026-12-11).
  */
 export async function requestRidingRestart(
   socketPath: string,
@@ -702,6 +705,7 @@ export async function requestRidingRestart(
   const platform = deps.platform ?? process.platform
   const until = now() + RESTART_RIDE_MAX_MS
   const callEnd = now() + Math.max(0, line.timeoutMs - GATEWAY_ANSWER_SLACK_MS)
+  const ownEnd = callDeadline(line, now())
   let told = false
   let sent = line
   for (;;) {
@@ -719,14 +723,31 @@ export async function requestRidingRestart(
       }
     }
     const again = (resp ? stoppingAnswer(resp) : noListener(failure) || unreadReset(failure, platform))
-      && now() < until && restarting(socketPath) && !deps.signal?.aborted
+      && now() < until && now() + RESTART_POLL_MS < ownEnd && restarting(socketPath) && !deps.signal?.aborted
     if (!again) {
       if (resp) return resp
       throw failure
     }
     if (!told) { told = true; tell(RESTART_WAIT_LINE) }
     await sleep(RESTART_POLL_MS)
+    if (ownEnd !== Infinity) {
+      // A pause that ran past its end (a busy machine) answers as the last try did.
+      if (now() >= ownEnd) { if (resp) return resp; throw failure }
+      // Sent again with what is left of its own time, so the next daemon holds it no longer either.
+      sent = gatewayLineAgain(line, ownEnd - now())
+    }
   }
+}
+
+/**
+ * When a call's own time ends, for a call started at `at`: a tools call that waits for a server
+ * has its wait (the socket's time less the answer slack), one that waits for none its socket's time
+ * (a caller's hard budget, gateway-request.ts toolsCallLine). Any other line has none of its own.
+ */
+function callDeadline(line: GatewayLine, at: number): number {
+  const waitMs = line.req.waitMs
+  if (line.req.op !== 'tools.call' || typeof waitMs !== 'number') return Infinity
+  return at + (waitMs > 0 ? Math.max(0, line.timeoutMs - GATEWAY_ANSWER_SLACK_MS) : line.timeoutMs)
 }
 
 /** How long the installed CLI waits on the hub catalog before listing core ops alone. */
