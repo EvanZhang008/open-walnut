@@ -50,7 +50,7 @@ function sourceFiles(): { file: string; text: string }[] {
 }
 
 const parsed = new Map<string, ts.SourceFile>();
-/** One parse of a source file, shared by the tests (a scanned snippet is parsed fresh). */
+/** One parse of a source file, shared by the tests (kept by path and text, so a changed text is parsed again). */
 function parse(file: string, text: string): ts.SourceFile {
   const kept = parsed.get(file);
   if (kept && kept.text === text) return kept;

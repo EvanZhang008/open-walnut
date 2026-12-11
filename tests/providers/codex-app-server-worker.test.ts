@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { loadScaled } from '../helpers/load-timeout-scale.js'
 import { AcpWorker } from '../../src/providers/acp-worker/worker.js'
 import { readJournal } from '../../src/providers/acp-worker/journal.js'
 import type { JournalRecord, WorkerStateSnapshot } from '../../src/providers/acp-worker/protocol.js'
@@ -59,7 +60,7 @@ async function startWorker(extra: Record<string, string> = {}): Promise<AcpWorke
  * The interrupt bound (10 s in use) for a case that waits it out on a Codex that never ends its turn:
  * what follows the bound is the same, only sooner.
  */
-const SHORT_INTERRUPT = { WALNUT_CODEX_INTERRUPT_TIMEOUT_MS: '2000' }
+const SHORT_INTERRUPT = { WALNUT_CODEX_INTERRUPT_TIMEOUT_MS: String(loadScaled(2000)) }
 
 async function startSession(extra: Record<string, string> = {}): Promise<{ w: AcpWorker; threadId: string }> {
   const w = await startWorker(extra)

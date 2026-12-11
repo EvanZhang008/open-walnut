@@ -70,7 +70,9 @@ function oversizedBody(args: Record<string, unknown>, surface: AnswerSurface = L
   const body: Record<string, unknown> = { tab: 3, url: 'https://shop.example.test/cart', image: JPEG_URL }
   for (const k of [...fieldsTheOpReads(), 'text', 'snapshot', 'body', 'items', 'result', 'value', 'page_text']) {
     if (k === 'tab' || k === 'url' || k === 'image') continue
-    body[k] = LISTS.has(k) ? Array.from({ length: 400 }, (_, i) => ({ ref: `e${i}`, name: huge.slice(0, 100), text: huge.slice(0, 100) })) : huge
+    // One list keeps rows of 2,000 characters, which the coarse cut leaves and the finer passes cut inside the list.
+    const row = k === 'items' ? 2_000 : 100
+    body[k] = LISTS.has(k) ? Array.from({ length: 400 }, (_, i) => ({ ref: `e${i}`, name: huge.slice(0, row), text: huge.slice(0, row) })) : huge
   }
   body.page_text = { text: huge, scope: 'main content' }
   body.result = { rows: Array.from({ length: 2_000 }, (_, i) => ({ i, text: huge.slice(0, 50) })) }
@@ -103,7 +105,7 @@ describe('guard: no browser action answers an agent more than its harness keeps'
         if (k === 'tab' || k === 'url') continue
         expect(JSON.stringify(v).length, `${k} on ${surface}`).toBeGreaterThan(2 * keeps)
       }
-      expect(JSON.stringify(body).length, surface).toBeGreaterThan(50 * keeps)
+      expect(JSON.stringify(body).length, surface).toBeGreaterThan(100 * keeps)
     }
     expect(JPEG_URL.length).toBeGreaterThan(2 * ANSWER_SURFACES[LARGEST].keeps)
   })

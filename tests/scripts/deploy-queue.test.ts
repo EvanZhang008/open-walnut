@@ -98,7 +98,9 @@ function call(f: Fixture, env: Record<string, string> = {}, args: string[] = [])
       // The build starts only once the gap is over unless a test says otherwise (WALNUT_DEPLOY_PREBUILD_SECS).
       WALNUT_DEPLOY_MIN_GAP_SECS: String(GAP), WALNUT_DEPLOY_PREBUILD_SECS: '0', WALNUT_DEPLOY_LOAD_TEST: '0', WALNUT_DEPLOY_GAP_POLL_SECS: '1', WALNUT_DEPLOY_MEM_TEST: 'ok', WALNUT_DEPLOY_FREE_GB_TEST: '999', WALNUT_DEPLOY_IN_USE_TEST: 'idle', WALNUT_DEPLOY_WAKE_TEST: '0', STUB_DEPLOYS: f.deploys, STUB_CONFIG: f.config, STUB_FAIL: f.fail,
       // The running moves that hold a deploy: the test's own folder, never production's.
-      WALNUT_DEPLOY_MOVES_DIR_TEST: path.join(f.root, 'home', 'local', 'running-switches'), ...env,
+      WALNUT_DEPLOY_MOVES_DIR_TEST: path.join(f.root, 'home', 'local', 'running-switches'),
+      // Its dependency copies too: cases run at once, and the user's own cache is never touched.
+      WALNUT_DEPLOY_DEPS_DIR: path.join(f.root, 'deploy-deps'), ...env,
     },
   })
   let stdout = ''
