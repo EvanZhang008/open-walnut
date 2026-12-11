@@ -234,7 +234,12 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     // list: no surface of the node draws again (2026-12-11, his data: 23 nodes read on one reconnect).
     // Not a snooze's end: the lists regroup by the clock and the next snooze's timer is set only
     // when the list object is new (the snooze effect below), whatever the server's answer.
-    if (!dropped && !node.failed && !whys.has('snooze-ended') && sameJson(node.read, read)) return true;
+    if (!dropped && !node.failed && !whys.has('snooze-ended') && sameJson(node.read, read)) {
+      // Its start is still stamped: live words held for a read begun after them (card-live-hold.ts) are
+      // released by this one too. Only the readers of that stamp draw; the lists keep `drawn`.
+      if (node.readSeen !== startedAt) { node.readSeen = startedAt; for (const fn of [...listeners]) fn(); }
+      return true;
+    }
     node.read = read;
     node.failed = false; node.readSeen = startedAt;
     if (catchUp) node.catchUp++;
