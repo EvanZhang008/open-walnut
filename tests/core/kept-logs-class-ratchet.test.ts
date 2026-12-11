@@ -10,7 +10,8 @@
  * and `${LOG_DIR}/<name>` in src/, and the server's dated log. What it cannot see: a path built from
  * LOG_DIR held in another variable first, a name computed at run time, and the places beside LOG_DIR
  * (the production server's exit trace /tmp/open-walnut-exit.log, a daemon's own logs when its dir is
- * /tmp/open-walnut): those are the same class and wait with NOT_YET_KEPT's members.
+ * /tmp/open-walnut): those are the same class and wait with NOT_YET_KEPT's members. The server's dated
+ * log is written in the kept folder and linked under LOG_DIR (LINKS_TO_KEPT).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -35,11 +36,15 @@ const SCRATCH: Record<string, string> = {
  * as the phone logs, to move into KEPT_LOG_KINDS; the list only shrinks.
  */
 const NOT_YET_KEPT: Record<string, string> = {
-  'open-walnut-<date>.log': 'the server\'s own daily log (logger.ts); every tool and agent reads it at this path',
   'exit.log': 'the exit trace of an isolated or replica server',
   incidents: 'incident bundles, which copy the logs around an incident',
   'incidents.json': 'the incident list the bell and /api/incidents read',
   'client-evidence': 'the browser\'s divergence evidence for an incident',
+}
+
+/** Names under LOG_DIR that are links into the kept log dir: readers keep their path, the file outlives a reboot. */
+const LINKS_TO_KEPT: Record<string, string> = {
+  'open-walnut-<date>.log': 'the server\'s own daily log: written in SERVER_LOG_DIR (logger.ts writePath), linked here',
 }
 
 const KEPT = new Set<string>(Object.values(KEPT_LOG_KINDS))
@@ -72,7 +77,7 @@ function logDirMembers(): Map<string, string[]> {
 describe('what the server keeps in its LOG dir may be lost at a reboot', () => {
   it('every name under LOG_DIR is classified', () => {
     const members = logDirMembers()
-    const unclassified = [...members.keys()].filter((n) => !(n in SCRATCH) && !(n in NOT_YET_KEPT))
+    const unclassified = [...members.keys()].filter((n) => !(n in SCRATCH) && !(n in NOT_YET_KEPT) && !(n in LINKS_TO_KEPT))
     expect(unclassified, 'a log someone reads later goes in KEPT_LOG_KINDS (src/lib/kept-log-dir.ts); scratch goes in SCRATCH with why a reboot may take it').toEqual([])
   })
 
@@ -91,12 +96,20 @@ describe('what the server keeps in its LOG dir may be lost at a reboot', () => {
 
   it('the not-yet-kept list only shrinks', () => {
     // Lower this number when a member moves to KEPT_LOG_KINDS; never raise it.
-    expect(Object.keys(NOT_YET_KEPT).length).toBeLessThanOrEqual(5)
+    expect(Object.keys(NOT_YET_KEPT).length).toBeLessThanOrEqual(4)
+  })
+
+  it('the server log is written in the kept folder, never straight into LOG_DIR', () => {
+    const logger = fs.readFileSync(path.join(SRC, 'logging', 'logger.ts'), 'utf8')
+    expect(logger).toMatch(/await appendLogBatch\(/)
+    expect(logger).toMatch(/appendFileSync\(writePathSync\(\)/)
+    expect(logger).toMatch(/symlink\(path\.join\(kept, name\), scratch\)/)
+    expect(logger).not.toMatch(/appendFile(Sync)?\(logFilePath\(\)/)
   })
 
   it('has no stale entry', () => {
     const members = logDirMembers()
-    const stale = [...Object.keys(SCRATCH), ...Object.keys(NOT_YET_KEPT)].filter((n) => !members.has(n))
+    const stale = [...Object.keys(SCRATCH), ...Object.keys(NOT_YET_KEPT), ...Object.keys(LINKS_TO_KEPT)].filter((n) => !members.has(n))
     expect(stale).toEqual([])
   })
 })

@@ -329,6 +329,8 @@ export const LOG_DIR = localLogDirChoice().dir;
 export const KEPT_LOG_DIR = chooseKeptLogDir(process.env, localLogDirChoice());
 /** The phone app's uploaded logs, `<device>-<day>.log`. Before 2026-12-11 they were in LOG_DIR/ios-client. */
 export const PHONE_LOG_DIR = path.join(KEPT_LOG_DIR, KEPT_LOG_KINDS.phone);
+/** The server's own dated logs; LOG_DIR/open-walnut-<date>.log links to each. LOG_DIR itself when isolated. */
+export const SERVER_LOG_DIR = path.resolve(KEPT_LOG_DIR) === path.resolve(LOG_DIR) ? LOG_DIR : path.join(KEPT_LOG_DIR, 'server');
 export const SESSION_STREAMS_DIR = path.join(LOG_DIR, 'streams');
 /**
  * Per-session dtach unix sockets for the embedded terminal (one per terminal:

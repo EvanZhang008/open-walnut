@@ -23,9 +23,10 @@
  */
 import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { KEPT_LOG_DIR, LOG_DIR } from '../../constants.js'
+import { KEPT_LOG_DIR, LOG_DIR, LOG_PREFIX, SERVER_LOG_DIR } from '../../constants.js'
 import { KEPT_LOG_KINDS } from '../../lib/kept-log-dir.js'
 import { log } from '../../logging/index.js'
+import { todayFileName } from '../../logging/logger.js'
 
 /** A phone problem is often looked at weeks later. The companion's phone wrote about 1.2 MB on 2026-12-10. */
 export const KEPT_LOG_MAX_AGE_DAYS = 30
@@ -207,6 +208,57 @@ export async function pruneKeptFolder(
   return { removed, keptBytes: total }
 }
 
+/**
+ * The server's dated logs: each day file a release before this one wrote in LOG_DIR moves into the
+ * kept folder (today's stays: that release's logger, or this one's, may still append to it), and
+ * every kept day file gets its link in LOG_DIR again (a reboot took them), so readers that glob
+ * LOG_DIR/open-walnut-*.log see every kept day. Answers how many files moved.
+ */
+let serverMove: Promise<number> = Promise.resolve(0)
+
+/** keepServerLogs for the server: never two at once (the boot's move may still run at the first upkeep). */
+function keepServerLogsInTurn(): Promise<number> {
+  serverMove = serverMove.catch(() => 0).then(() => keepServerLogs())
+  return serverMove
+}
+
+export async function keepServerLogs(
+  logDir: string = LOG_DIR, keptDir: string = SERVER_LOG_DIR, prefix: string = LOG_PREFIX, today: string = todayFileName(),
+): Promise<number> {
+  if (path.resolve(logDir) === path.resolve(keptDir)) return 0
+  const dated = new RegExp(`^${prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\d{4}-\\d{2}-\\d{2}(\\.from-tmp-\\d+-\\d+)?\\.log$`)
+  const scratch = await fsp.lstat(logDir).catch(() => null)
+  const uid = myUid()
+  if (!scratch?.isDirectory() || (uid !== null && scratch.uid !== uid)) return 0
+  await fsp.mkdir(keptDir, { recursive: true, mode: 0o700 })
+  let moved = 0
+  for (const e of await fsp.readdir(logDir, { withFileTypes: true })) {
+    if (!e.isFile() || !dated.test(e.name) || e.name === today) continue
+    try {
+      await moveOne(path.join(logDir, e.name), keptDir, e.name)
+      moved++
+    } catch (err) {
+      // One file that cannot move (not ours to read) never keeps the others or their links back.
+      log.web.warn('kept logs: a server day log did not move', { file: path.join(logDir, e.name), error: String(err) })
+    }
+  }
+  for (const name of await fsp.readdir(keptDir)) {
+    if (!dated.test(name)) continue
+    const link = path.join(logDir, name)
+    if (await fsp.lstat(link).catch(() => null)) continue
+    const target = path.join(keptDir, name)
+    try {
+      await fsp.symlink(target, link)
+      // The link carries its file's time: a reader sorting LOG_DIR by time without following links
+      // (GNU ls -t) still sees the days in order.
+      const st = await fsp.stat(target)
+      await fsp.lutimes(link, st.atime, st.mtime)
+    } catch { /* made by another process, or the file just went */ }
+  }
+  if (moved > 0) log.web.info('kept logs: moved the server\'s older day logs into the kept folder', { from: logDir, to: keptDir, files: moved })
+  return moved
+}
+
 let upkeepTimer: ReturnType<typeof setTimeout> | null = null
 
 /** One round: the move again for every kind (a fresh look, never the boot's answer), then the prune. */
@@ -219,6 +271,9 @@ export async function keptLogsUpkeepOnce(): Promise<void> {
     const { removed, keptBytes } = await pruneKeptFolder(dir)
     if (removed.length > 0) log.web.info('kept logs: pruned', { dir, removed: removed.length, keptBytes })
   }
+  // The logger bounds the server's logs by age itself (logger.ts pruneOldLogs, 3 days: at every
+  // server start, every day on a replica, and at every `walnut` CLI run, which is how a Mac prunes).
+  await keepServerLogsInTurn()
 }
 
 /** The move now, then the upkeep round a minute after the start and every 6 h. Idempotent. */
@@ -235,4 +290,5 @@ export function startKeptLogsUpkeep(): void {
   run(FIRST_UPKEEP_MS)
   // The move itself runs now, before the phone's next upload lands.
   for (const kind of Object.values(KEPT_LOG_KINDS)) void keptLogFolder(kind)
+  void keepServerLogsInTurn().catch((err) => log.web.warn('kept logs: server logs not moved, the upkeep tries again', { error: String(err) }))
 }

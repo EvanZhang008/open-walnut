@@ -72,7 +72,7 @@ JSON_LOG="$LOG_DIR/open-walnut-$(date +%Y-%m-%d).log"
 
 # Fall back to most recent dated log if today's doesn't exist yet.
 if [[ ! -f "$JSON_LOG" ]]; then
-  JSON_LOG="$(ls -t "$LOG_DIR"/open-walnut-*.log 2>/dev/null | head -1 || true)"
+  JSON_LOG="$(ls -tL "$LOG_DIR"/open-walnut-*.log 2>/dev/null | head -1 || true)"
 fi
 
 die() { echo "error: $*" >&2; exit 1; }
@@ -81,7 +81,7 @@ need_log() { [[ -f "$JSON_LOG" ]] || die "no JSON log found in $LOG_DIR"; }
 # Timestamps are UTC but the filename uses the LOCAL date, so a session active
 # across UTC-midnight has rows split over two files. Commands that stitch a
 # whole session timeline scan the two most-recent dated logs, oldest-first.
-recent_logs() { ls -t "$LOG_DIR"/open-walnut-*.log 2>/dev/null | head -2 | tail -r 2>/dev/null || ls -t "$LOG_DIR"/open-walnut-*.log 2>/dev/null | head -2; }
+recent_logs() { ls -tL "$LOG_DIR"/open-walnut-*.log 2>/dev/null | head -2 | tail -r 2>/dev/null || ls -tL "$LOG_DIR"/open-walnut-*.log 2>/dev/null | head -2; }
 
 # Pretty-print selected fields from matching JSON lines: HH:MM:SS LVL [sub] message  {extras}
 fmt() {

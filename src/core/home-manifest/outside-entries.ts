@@ -17,7 +17,7 @@ export const OUTSIDE_ENTRIES: readonly OutsideEntry[] = [
   outside('machine', 'xdg-state', 'state.tasks', 'open-walnut/tasks', 'dir', 'Task working folders of sessions that ran on this machine: on purpose, they belong to the host a session runs on, and a leader switch does not move sessions'),
   outside('machine', 'xdg-state', 'state.leader-instance', 'open-walnut/leader-instance', 'dir', 'The instance lock of a switchable leader: one leader server per machine id holds the write permission; beside it a handed-over home\'s standby pid file and the last readiness check\'s verdict for a stopped switch\'s resume (`readiness-<hash>.json`)'),
   outside('machine', 'xdg-state', 'state.leader-witness', 'open-walnut/leader-witness', 'dir', 'The records this machine keeps as a witness of another machine\'s write permission (one per Walnut), each with its witness key: a witness that lost its record never starts over, so it never travels with a copy', { sensitive: true }),
-  outside('machine', 'xdg-state', 'state.logs', 'open-walnut/logs', 'dir', 'Logs that must outlive a reboot (lib/kept-log-dir.ts), one folder per kind: `ios-client/` the phone app\'s uploaded logs; each bounded to 30 days and 1 GB'),
+  outside('machine', 'xdg-state', 'state.logs', 'open-walnut/logs', 'dir', 'Logs that must outlive a reboot (lib/kept-log-dir.ts), one folder per kind: `ios-client/` the phone app\'s uploaded logs, bounded to 30 days and 1 GB; `server/` the server\'s dated logs, 3 days, linked from the log dir'),
   outside('machine', 'xdg-state', 'state.approvals', 'open-walnut/approvals', 'dir', 'Wait tokens of approval asks made from this machine\'s shell', { sensitive: true }),
   outside('machine', 'xdg-state', 'state.net', 'open-walnut/net', 'dir', 'This machine\'s host network identity (always under ~/.local/state)', { sensitive: true }),
   outside('machine', 'xdg-state', 'state.console', 'open-walnut/console', 'dir', 'The console of this machine after it handed the leader over (always under ~/.local/state): the address its leader served, the switch and the console device\'s token, written at the handover; and which replica holds that address now', { sensitive: true }),
@@ -49,7 +49,7 @@ export const OUTSIDE_ENTRIES: readonly OutsideEntry[] = [
   outside('rebuildable', 'daemon-dir', 'daemon-dir.external-scan-verdicts', 'external-scan-verdicts.json', 'file', 'What the outside-session scan found in each engine transcript; lost, it reads their heads once'),
   // The server's scratch dir (LOG_DIR: /tmp/open-walnut), where the system's temp cleanup removing old files is wanted.
   outside('machine', 'log-dir', 'log-dir', '', 'dir', 'The server\'s scratch: logs, pasted pictures, incident bundles, terminal sockets'),
-  outside('rebuildable', 'log-dir', 'log-dir.logs', '', 'file', 'Server and browser logs', { match: /^open-walnut-[^/]+\.log$/ }),
+  outside('rebuildable', 'log-dir', 'log-dir.logs', '', 'file', 'Server and browser logs: links to the kept files in $XDG_STATE_HOME/open-walnut/logs/server (an older release wrote the files here)', { match: /^open-walnut-[^/]+\.log$/ }),
   outside('machine', 'log-dir', 'log-dir.streams', 'streams', 'dir', 'Live session output streams'),
   outside('machine', 'log-dir', 'log-dir.term', 'term', 'dir', 'Terminal sockets'),
   outside('machine', 'log-dir', 'log-dir.images', 'images', 'dir', 'Images pasted or attached in sessions on this machine'),

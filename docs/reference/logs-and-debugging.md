@@ -12,7 +12,7 @@ Use the structured logger (`log.info('subsystem', 'message', { sessionId, taskId
 
 | What | Where |
 |---|---|
-| Server structured JSON (+ forwarded browser console) | `/tmp/open-walnut/open-walnut-<date>.log`: filter browser lines with `jq 'select(.subsystem=="browser")'` or `open-walnut logs -s browser` |
+| Server structured JSON (+ forwarded browser console) | `/tmp/open-walnut/open-walnut-<date>.log`, a link to the file in `~/.local/state/open-walnut/logs/server/` (kept across reboots, 3 days): filter browser lines with `jq 'select(.subsystem=="browser")'` or `open-walnut logs -s browser` |
 | Every HTTP request (method/path/status/ms/reqId) | same file, `subsystem=web` (request-logger middleware) |
 | Uncaught JS exceptions / unhandled rejections / React render crashes | forwarded as `subsystem=browser` `[uncaught]` / `[unhandledrejection]` / `[react]` / `[error-boundary]` entries. Delivery: WS RPC when connected; REST `POST /api/browser-logs` fallback when WS is down (e.g. crash before mount) |
 | Daemon logs | `~/.cache/open-walnut/daemon-d-*.log` (the daemon's own dir; `/tmp/open-walnut` on an install whose daemon still runs from there). `scripts/walnut-logs.sh daemon <sid>` reads both |

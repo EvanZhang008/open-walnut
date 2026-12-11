@@ -1,5 +1,6 @@
 /**
- * File transport — writes JSON-lines to /tmp/open-walnut/walnut-YYYY-MM-DD.log.
+ * File transport — writes JSON-lines to /tmp/open-walnut/open-walnut-YYYY-MM-DD.log, a link into the
+ * kept log dir (~/.local/state/open-walnut/logs/server) where the file is, so a reboot keeps it.
  *
  * initFileLogger()  : ensures the log directory exists & prunes files > 3 days old
  *                     (on a replica, the companion or a host replica, again every day:
@@ -11,6 +12,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import * as constants from '../constants.js';
 import { LOG_DIR, LOG_PREFIX } from '../constants.js';
 import type { LogLevel } from './levels.js';
 import { redactSensitiveText } from './redact.js';
@@ -53,7 +55,7 @@ function ensureLogDir(): void {
   }
 }
 
-function todayFileName(): string {
+export function todayFileName(): string {
   const d = new Date();
   const yyyy = d.getFullYear();
   const mm = String(d.getMonth() + 1).padStart(2, '0');
@@ -61,31 +63,93 @@ function todayFileName(): string {
   return `${LOG_PREFIX}${yyyy}-${mm}-${dd}.log`;
 }
 
+/**
+ * Where readers find today's log: LOG_DIR/<prefix><date>.log, as always. Since 2026-12-11 that is a
+ * link into the kept log dir (src/lib/kept-log-dir.ts) where the file itself is written, so a
+ * reboot that empties /tmp keeps it; every reader that names the old path follows the link.
+ */
 export function logFilePath(): string {
   return path.join(LOG_DIR, todayFileName());
 }
 
-/** Remove log files older than `maxAgeDays`. */
-function pruneOldLogs(maxAgeDays: number): void {
-  let entries: string[];
+/** The kept folder of the server's logs, or null when they stay in LOG_DIR (an isolated server, a test). */
+function keptServerDir(): string | null {
+  let dir: string;
+  try { dir = constants.SERVER_LOG_DIR; } catch { return null; } // a test's constants mock without it
+  return dir && path.resolve(dir) !== path.resolve(LOG_DIR) ? dir : null;
+}
+
+
+/**
+ * The path this flush appends to: always today's LOG_DIR path, so every writer and every reader
+ * meet in one file. When nothing is there yet it is made a link to the kept file first (the kernel
+ * follows it on every append); a real file there (an older release wrote it earlier today) stays
+ * the day's file until its day ends, then the kept logs upkeep moves it.
+ */
+async function writePath(): Promise<string> {
+  const name = todayFileName();
+  const scratch = path.join(LOG_DIR, name);
+  const kept = keptServerDir();
+  if (!kept) return scratch;
+  if (await fsp.lstat(scratch).catch(() => null)) return scratch;
+  // A new day, or the link is gone (LOG_DIR emptied while this process ran).
   try {
-    entries = fs.readdirSync(LOG_DIR);
-  } catch {
-    return; // dir doesn't exist yet — nothing to prune
+    await fsp.mkdir(kept, { recursive: true, mode: 0o700 });
+    await fsp.mkdir(LOG_DIR, { recursive: true, mode: 0o700 });
+    await fsp.symlink(path.join(kept, name), scratch);
+  } catch { /* another process made it, or the kept folder cannot be made: the append makes a real file */ }
+  return scratch;
+}
+
+/** writePath for the exit handlers, which cannot wait. */
+function writePathSync(): string {
+  const name = todayFileName();
+  const scratch = path.join(LOG_DIR, name);
+  const kept = keptServerDir();
+  if (!kept) return scratch;
+  try {
+    if (fs.lstatSync(scratch, { throwIfNoEntry: false })) return scratch;
+    fs.mkdirSync(kept, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(LOG_DIR, { recursive: true, mode: 0o700 });
+    fs.symlinkSync(path.join(kept, name), scratch);
+  } catch { /* as in writePath */ }
+  return scratch;
+}
+
+/** A link whose kept file was removed (by hand, or its folder): make the folder again for the append. */
+async function appendLogBatch(text: string): Promise<void> {
+  const file = await writePath();
+  try {
+    await fsp.appendFile(file, text, 'utf-8');
+  } catch (err) {
+    const kept = keptServerDir();
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT' || !kept) throw err;
+    await fsp.mkdir(kept, { recursive: true, mode: 0o700 });
+    await fsp.appendFile(file, text, 'utf-8');
   }
+}
 
+/** Remove log files older than `maxAgeDays`, in LOG_DIR (links too: theirs when the file is gone) and the kept folder. */
+function pruneOldLogs(maxAgeDays: number): void {
   const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
-
-  for (const name of entries) {
-    if (!name.startsWith(LOG_PREFIX) || !name.endsWith('.log')) continue;
-    const full = path.join(LOG_DIR, name);
+  const kept = keptServerDir();
+  for (const dir of kept ? [LOG_DIR, kept] : [LOG_DIR]) {
+    let entries: string[];
     try {
-      const stat = fs.statSync(full);
-      if (stat.mtimeMs < cutoff) {
-        fs.unlinkSync(full);
-      }
+      entries = fs.readdirSync(dir);
     } catch {
-      // Ignore per-file errors (race condition, permissions, etc.)
+      continue; // dir doesn't exist yet — nothing to prune
+    }
+    for (const name of entries) {
+      if (!name.startsWith(LOG_PREFIX) || !name.endsWith('.log')) continue;
+      const full = path.join(dir, name);
+      try {
+        // A link whose file is gone (pruned in the kept folder) has no time: it goes too.
+        const stat = fs.statSync(full, { throwIfNoEntry: false });
+        if (!stat || stat.mtimeMs < cutoff) fs.unlinkSync(full);
+      } catch {
+        // Ignore per-file errors (race condition, permissions, etc.)
+      }
     }
   }
 }
@@ -122,7 +186,7 @@ export async function flushLogBuffer(): Promise<void> {
 
   try {
     ensureLogDir();
-    await fsp.appendFile(logFilePath(), batch.join(''), 'utf-8');
+    await appendLogBatch(batch.join(''));
   } catch {
     // Best-effort — never throw from the logger.
     // Batch is intentionally dropped on failure to avoid infinite retry loops.
@@ -160,7 +224,7 @@ function flushLogBufferSync(): void {
   buffer = [];
   try {
     ensureLogDir();
-    fs.appendFileSync(logFilePath(), batch.join(''), 'utf-8');
+    fs.appendFileSync(writePathSync(), batch.join(''), 'utf-8');
   } catch {
     // Best-effort
   }
