@@ -22,19 +22,33 @@ import path from 'node:path'
 
 const ROOT = path.resolve(__dirname, '../../..')
 
-function walk(dir: string, out: string[] = []): string[] {
+function walkTree(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {
     const rel = `${dir}/${e.name}`
-    if (e.isDirectory()) { if (e.name !== 'node_modules') walk(rel, out) } else if (/\.tsx?$/.test(e.name)) out.push(rel)
+    if (e.isDirectory()) { if (e.name !== 'node_modules') walkTree(rel, out) } else if (/\.tsx?$/.test(e.name)) out.push(rel)
   }
   return out
 }
 
+// The tree and each file's code are read once for this file's tests (2026-12-11: every caller list
+// walked and re-read all of src/ and web/src/, about 2,000 files, 30 to 47 s in one synchronous stretch).
+const walked = new Map<string, string[]>()
+const walk = (dir: string): string[] => {
+  if (!walked.has(dir)) walked.set(dir, walkTree(dir))
+  return [...walked.get(dir)!]
+}
+
 /** Comments, imports and re-exports out, line breaks kept, so a line number still names its function. */
-const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+const codeOf = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ''))
   .replace(/^\s*\/\/.*$/gm, '')
   .replace(/^(?:import|export)\b[^;]*?\bfrom\s*'[^']*';?/gms, (c) => c.replace(/[^\n]/g, ''))
+const codes = new Map<string, string>()
+const code = (f: string): string => {
+  let c = codes.get(f)
+  if (c === undefined) codes.set(f, (c = codeOf(f)))
+  return c
+}
 
 /** `file > function` of every use of `name` (a call, or passed by name) outside its own definition. */
 function callers(name: string): string[] {

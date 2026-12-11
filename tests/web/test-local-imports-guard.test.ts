@@ -53,8 +53,26 @@ const ALIASES: Array<[string, string]> = (() => {
   return out.sort((a, b) => b[0].length - a[0].length)
 })()
 
+/**
+ * Each (directory, specifier) resolved once, and each file's exports read once: the tree does not
+ * change during the scan. 2026-12-11: without them the scan resolved and re-read every import of
+ * 9,500 files, about 38 s of its 54 s, all of it one synchronous stretch at collection.
+ */
+const resolved = new Map<string, string | null>()
+const exportsRead = new Map<string, Set<string> | null>()
+const exportsOfFile = (file: string): Set<string> | null => {
+  if (!exportsRead.has(file)) exportsRead.set(file, exportsOf(file))
+  return exportsRead.get(file)!
+}
+
 /** The repo file a specifier names, or null for one outside TypeScript (a .mjs, .json, a package). */
 function resolve(from: string, spec: string): string | null {
+  const key = `${path.dirname(from)}\0${spec}`
+  if (!resolved.has(key)) resolved.set(key, resolveUncached(from, spec))
+  return resolved.get(key)!
+}
+
+function resolveUncached(from: string, spec: string): string | null {
   let base: string
   if (spec.startsWith('.')) base = path.resolve(path.dirname(from), spec)
   else {
@@ -108,9 +126,18 @@ function exportsOf(file: string, seen = new Set<string>()): Set<string> | null {
   return out
 }
 
-function brokenImports(): string[] {
+/**
+ * The scan reads about 9,500 files and parses each: one synchronous stretch of 30 s and more on a
+ * busy host, which held this test worker's event loop past what vitest's RPC allows (it times out
+ * at 60 s). It gives the loop a turn every SCAN_TURN_FILES files.
+ */
+const SCAN_TURN_FILES = 100
+
+async function brokenImports(): Promise<string[]> {
   const broken: string[] = []
+  let read = 0
   for (const file of files(DIR)) {
+    if (++read % SCAN_TURN_FILES === 0) await new Promise<void>((resolve) => { setImmediate(resolve) })
     for (const st of parse(file).statements) {
       // A type-only import or re-export is erased before the file runs: it cannot fail at load.
       const names: string[] = []
@@ -127,7 +154,7 @@ function brokenImports(): string[] {
       if (!names.length) continue
       const target = resolve(file, spec)
       if (!target) continue
-      const exported = exportsOf(target)
+      const exported = exportsOfFile(target)
       if (!exported) continue
       for (const n of names) if (!exported.has(n)) broken.push(`${path.relative(ROOT, file)} imports ${n} from ${spec}`)
     }
@@ -135,8 +162,9 @@ function brokenImports(): string[] {
   return broken
 }
 
+const broken = await brokenImports()
+
 describe('test files import only what their helpers export', () => {
-  const broken = brokenImports()
 
   it('finds the imports it reads', () => {
     // A parser that read nothing would pass everything.

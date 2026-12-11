@@ -12,50 +12,38 @@
  *
  * With the TypeScript checker over web/src (web/tsconfig.json), every
  * `{...expr}` attribute whose type has a `key` property declared in Walnut's own
- * code (not React's optional prop-type key) is flagged.
+ * code (not React's optional prop-type key) is flagged (tests/helpers/jsx-spread-key-scan.ts).
+ * The scan runs in a worker thread under bun: it is one synchronous call of about
+ * 50 s, which held this test worker's event loop past what vitest's RPC allows.
  */
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';
-import ts from 'typescript';
+import { Worker } from 'node:worker_threads';
+import { spreadsCarryingKey, type SpreadScan } from '../helpers/jsx-spread-key-scan.js';
 
 const repoRoot = path.resolve(__dirname, '../..');
-const webRoot = path.join(repoRoot, 'web');
 
-function spreadsCarryingKey(): string[] {
-  const configPath = path.join(webRoot, 'tsconfig.json');
-  const config = ts.readConfigFile(configPath, ts.sys.readFile);
-  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, webRoot);
-  const program = ts.createProgram({ rootNames: parsed.fileNames, options: { ...parsed.options, noEmit: true } });
-  const checker = program.getTypeChecker();
-  const found: string[] = [];
-  // React's own prop types declare an optional `key` (Attributes), which React takes
-  // out before a component sees its props: a spread of props is fine. A key that
-  // Walnut's own code declares is a value someone put there.
-  const ownKey = (t: ts.Type): boolean => {
-    const key = t.getProperty('key');
-    return !!key?.declarations?.some((d) => !d.getSourceFile().fileName.includes(`${path.sep}node_modules${path.sep}`));
-  };
-  for (const sf of program.getSourceFiles()) {
-    if (!sf.fileName.startsWith(path.join(webRoot, 'src') + path.sep) || !sf.fileName.endsWith('.tsx')) continue;
-    const visit = (node: ts.Node): void => {
-      if (ts.isJsxSpreadAttribute(node)) {
-        const type = checker.getTypeAtLocation(node.expression);
-        // A union counts when any member carries a key.
-        const members = type.isUnion() ? type.types : [type];
-        if (members.some(ownKey)) {
-          const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
-          found.push(`${path.relative(repoRoot, sf.fileName)}:${line + 1} ${node.getText(sf)}`);
-        }
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
+/** The scan, in a worker thread where the runtime runs a .ts module as one (bun), else here. */
+async function scan(): Promise<SpreadScan> {
+  if (!(globalThis as { Bun?: unknown }).Bun) return spreadsCarryingKey(repoRoot);
+  const worker = new Worker(path.join(repoRoot, 'tests/helpers/jsx-spread-key-scan.ts'), { workerData: { jsxSpreadScan: true, repoRoot } });
+  try {
+    return await new Promise<SpreadScan>((resolve, reject) => {
+      worker.once('message', (result: SpreadScan) => resolve(result));
+      worker.once('error', reject);
+      worker.once('exit', (code) => reject(new Error(`the scan's worker exited with ${code} before it answered`)));
+    });
+  } finally {
+    void worker.terminate();
   }
-  return found;
 }
 
 describe('JSX spreads', () => {
-  it('never spread a value that carries a React key', () => {
-    expect(spreadsCarryingKey()).toEqual([]);
+  it('never spread a value that carries a React key', async () => {
+    const { found, files, spreads } = await scan();
+    // It read web/src and met spreads: an empty answer is a finding, not a scan that read nothing.
+    expect(files).toBeGreaterThan(100);
+    expect(spreads).toBeGreaterThan(0);
+    expect(found).toEqual([]);
   }, 120_000);
 });
