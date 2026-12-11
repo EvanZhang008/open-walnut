@@ -812,6 +812,12 @@ function withoutData(payload: Record<string, unknown>): Record<string, unknown> 
   return head
 }
 
+/** A sliced part's bytes as its caller gave them: a Buffer or bytes, or base64 text. */
+function partDataBytes(data: unknown): number {
+  if (typeof data === 'string') return Buffer.byteLength(data)
+  return data instanceof Uint8Array ? data.byteLength : 0
+}
+
 /** A whole upload's bytes on the wire, about: a replica batch's names and bodies in UTF-8 (no JSON of half a MB built twice). */
 function wholeUploadBytes(params: Record<string, unknown>): number {
   if (!Array.isArray(params.files)) return jsonBytes(params)
@@ -3866,15 +3872,20 @@ export class DaemonConnection {
     // a run of bytes at an offset in slices, a replica batch whole once its bytes are let through.
     const paced = DaemonConnection.BULK_UPLOADS.has(cmd) ? this.holdLinkPace() : null
     if (paced) {
+      const shape = LINK_PART_SHAPES[cmd]
+      let bytes = 0
       try {
+        // Its bytes on the wire: base64 text as it is, a Buffer as the instance it goes to takes it.
+        bytes = shape ? Math.ceil(partDataBytes(traced.data) * (typeof traced.data === 'string' ? 1 : partWireFactor(current(), traced)))
+          : wholeUploadBytes(traced)
+        this.pacedBytes += bytes
         const once = (p: Record<string, unknown>) => this.sendResending(cmd, p, timeoutMs, current)
-        const shape = LINK_PART_SHAPES[cmd]
-        if (!shape) return await sendWholePaced(traced, once, paced.pace, wholeUploadBytes(traced)) as DaemonCommandResult
+        if (!shape) return await sendWholePaced(traced, once, paced.pace, bytes) as DaemonCommandResult
         // Each slice counts what it costs on the wire to the instance it goes to (a swap may change it);
         // a command that reads only text costs its base64.
         return await sendWritePartPaced(traced, once, paced.pace,
           () => (shape.text ? 4 / 3 : partWireFactor(current(), traced)), shape) as DaemonCommandResult
-      } finally { paced.release() }
+      } finally { this.pacedBytes -= bytes; paced.release() }
     }
     return this.sendResending(cmd, traced, timeoutMs, current)
   }
@@ -4188,6 +4199,12 @@ export class DaemonConnection {
 
   /** Bytes put on the session link's path, per second, for the last few seconds (sentOnLinkWithin). */
   private sentPerSecond: Array<[number, number]> = []
+  /**
+   * Bytes on the wire of the uploads on this link's pace now (link-upload-pace.ts), not yet answered:
+   * busySending counts them. Kept on the instance that took the upload: after a swap the new one
+   * counts only its own window and backlog, as before the pace.
+   */
+  private pacedBytes = 0
   /** Bytes handed to each socket of the session link's path that no answer has confirmed yet (link-backlog.ts). */
   private readonly backlogs = new SocketBacklogs<WebSocket>()
   /** Unconfirmed bytes on the session link's path: its main socket and a bulk socket that shares it. */
@@ -4229,13 +4246,17 @@ export class DaemonConnection {
     // What was sent lately, and (while it heard lately) what is still unconfirmed however long ago
     // it was sent: a backlog drains behind the ping whatever the window (link-backlog.ts).
     // Bytes sent lately are often the same bytes as the unconfirmed ones: the larger of the two counts.
-    let sent = Math.max(this.sentOnLinkWithin(lookback), heardLately ? this.unconfirmedOnLink() : 0)
+    // A paced upload spreads its bytes to what the path takes, so a window of its bytes undercounts
+    // it (2026-12-10: a 3 MB part at the pace's first slices read as an idle path and closed a quiet
+    // link beside it): its bytes count whole until it is answered, while its link hears. Its slices in
+    // flight are unconfirmed bytes too, so again the larger of the two counts.
+    let sent = Math.max(this.sentOnLinkWithin(lookback), heardLately ? this.unconfirmedOnLink() : 0, heardLately ? this.pacedBytes : 0)
     if (this.isNetHost && heardLately) {
       for (const other of connectionPool.values()) {
         if (other === this || !other._connected || !other.isNetHost) continue
         // Another link's backlog only while that link hears too: a dead one's bytes take no room on the path.
         const otherHeard = Date.now() - other.lastHeardAt() < DaemonConnection.CROSS_LINK_BUSY_MAX_MS
-        sent += Math.max(other.sentOnLinkWithin(lookback), otherHeard ? other.unconfirmedOnLink() : 0)
+        sent += Math.max(other.sentOnLinkWithin(lookback), otherHeard ? other.unconfirmedOnLink() : 0, otherHeard ? other.pacedBytes : 0)
       }
     }
     return sent >= DaemonConnection.PROBE_SENDING_BYTES

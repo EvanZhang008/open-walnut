@@ -10,13 +10,13 @@
  *
  * MACHINE SAFETY: no network, no process; files only under a temp dir.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
 import { spawn } from 'node:child_process'
-import { DaemonConnection } from '../../src/providers/daemon-connection.js'
+import { DaemonConnection, setPooledConnectionForTest } from '../../src/providers/daemon-connection.js'
 import { createTransferCore, type TransferCoreDeps } from '../../src/providers/transfer-core.js'
 import { LINK_PART_SHAPES, LINK_SLICE_MAX_BYTES, LINK_SLICE_MIN_BYTES, linkSliceBytes, sendWholePaced, sendWritePartPaced, type LinkPace } from '../../src/providers/link-upload-pace.js'
 import type { UploadPacer } from '../../src/lib/upload-pacer.js'
@@ -338,6 +338,61 @@ describe('DaemonConnection paces a host network machine\'s file parts, and only 
     await done
     expect(frames.length).toBeGreaterThan(0)
     expect(frames.every((f) => f.cmd === cmd)).toBe(true)
+  })
+
+  it('a paced upload\'s bytes count whole until it is answered, for its own link and each host network link that hears (busySending)', async () => {
+    // The pace spreads a part's bytes to what the path takes, so its bytes of a short window undercount
+    // it: 2026-12-10, a 3 MB part at its first slices read as an idle path and a quiet link beside it closed.
+    const g = heldPace(64 * 1024)
+    const { conn: up } = connection('net', () => g.pace)
+    const { conn: beside } = connection('net', null)
+    const heard = (c: DaemonConnection, at: number) => vi.spyOn(c, 'lastHeardAt').mockReturnValue(at)
+    for (const c of [up, beside]) { (c as unknown as Record<string, unknown>)._connected = true; heard(c, Date.now()) }
+    setPooledConnectionForTest('netbox-up', up)
+    setPooledConnectionForTest('netbox-beside', beside)
+    const part = (n: number) => ({ path: '/tmp/x', offset: 0, data: crypto.randomBytes(n), final: true, size: n })
+    try {
+      expect(beside.isBusySending()).toBe(false)
+      // A small part waiting for the pace is below the bar, as its bytes sent at once would be.
+      const small = up.send('fs.writePart', part(2_000))
+      await flush()
+      expect(beside.isBusySending()).toBe(false)
+      const big = up.send('fs.writePart', part(DaemonConnection.PROBE_SENDING_BYTES + 1_000))
+      await flush()
+      expect(up.isBusySending()).toBe(true)
+      expect(beside.isBusySending()).toBe(true)
+      // A link silent past the bound is not held up by another's upload, nor is an uploading one silent that long.
+      heard(beside, Date.now() - DaemonConnection.CROSS_LINK_BUSY_MAX_MS - 1_000)
+      expect(beside.isBusySending()).toBe(false)
+      heard(beside, Date.now())
+      heard(up, Date.now() - DaemonConnection.CROSS_LINK_BUSY_MAX_MS - 1_000)
+      expect(up.isBusySending()).toBe(false)
+      expect(beside.isBusySending()).toBe(false)
+      heard(up, Date.now())
+      g.allow(1 << 30)
+      await Promise.all([small, big])
+      expect(beside.isBusySending()).toBe(false)
+      // Its slices in flight are unconfirmed bytes as well: counted once, the larger of the two
+      // (150 KB is 200 KB of base64 here, in flight and on the pace: under the bar, not twice it).
+      const g2 = heldPace(64 * 1024)
+      ;(up as unknown as Record<string, unknown>).uploadYieldFactory = () => g2.pace
+      const backlog = vi.spyOn(up as unknown as { unconfirmedOnLink(): number }, 'unconfirmedOnLink').mockReturnValue(200_000)
+      const mid = up.send('fs.writePart', part(150_000))
+      await flush()
+      expect((up as unknown as { pacedBytes: number }).pacedBytes).toBe(200_000)
+      expect(up.isBusySending()).toBe(false)
+      g2.allow(1 << 30)
+      await mid
+      backlog.mockRestore()
+      // An upload that fails gives its bytes back too.
+      ;(up as unknown as Record<string, unknown>).sendResending = async () => { throw new Error('the link dropped') }
+      await expect(up.send('fs.writePart', part(DaemonConnection.PROBE_SENDING_BYTES + 1_000))).rejects.toThrow('the link dropped')
+      expect(up.isBusySending()).toBe(false)
+      expect(beside.isBusySending()).toBe(false)
+    } finally {
+      setPooledConnectionForTest('netbox-up', null)
+      setPooledConnectionForTest('netbox-beside', null)
+    }
   })
 
   it('every bulk upload the connection names is sliced, or is a replica batch paced whole', () => {
