@@ -31,8 +31,10 @@
 import type { Task } from '../types.js';
 import { cutEnd } from '../text-cut.js';
 import { orgDisplayTitle } from '../org/org-tree.js';
-import { guardOf, keepGuarded, KEPT_HEADING, writerName } from './agent-memory-keep.js';
-import { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE } from './agent-memory-limits.js';
+import { codeLines, guardOf, keepGuarded, KEPT_HEADING, writerName } from './agent-memory-keep.js';
+import {
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE,
+} from './agent-memory-limits.js';
 
 /** Who made a write: the user, another task, or a caller Walnut cannot name. */
 export type AgentMemoryWriter = 'human' | 'agent' | `task:${string}`;
@@ -40,7 +42,10 @@ export type AgentMemoryWriter = 'human' | 'agent' | `task:${string}`;
 export interface AgentMemory {
   text: string;
   at: string;
-  /** A turn-end answer that was not written because it was over the limit: the next ask says so. */
+  /**
+   * A turn-end answer that was not written because it was over the limit: the next ask says so. `chars`
+   * is the size it would have had, `kept` what the lines Walnut keeps hold of it (the rest its own text).
+   */
   refused?: { at: string; chars: number; kept?: number };
   /**
    * The latest write by someone other than the task's own session, and when (2026-10-27: a
@@ -103,22 +108,28 @@ export function keepsAgentMemory(task: Pick<Task, 'org_role'>, hasOpenSubtasks: 
 }
 
 /**
- * The words a refusal says, the Mac's and a host's alike (offline-host-core.ts inlines them; a test holds
- * them equal). `overBefore`: the file was already over the limit, so no entry can be added at all.
+ * The words a refusal says, the Mac's and a host's alike (agent-memory-room.ts, which a host's offline copy
+ * runs too): the writer's own characters, what the kept lines hold and the room left. `before`: the file's
+ * size now (an older Walnut's file can be over the limit).
  */
-export function agentMemoryTooLongMessage(chars: number, kept = 0, overBefore = 0): string {
-  const what = `rewrite the whole file with mode replace as ${AGENT_MEMORY_IS}, under ${AGENT_MEMORY_MAX_CHARS} characters; ${AGENT_MEMORY_ELSEWHERE}.`;
-  if (overBefore) {
-    return `This MEMORY.md is ${overBefore} characters, over its ${AGENT_MEMORY_MAX_CHARS} limit (an older Walnut allowed more), so no entry can be added until it is under. Nothing was written: ${what} A replace that leaves it shorter than now always lands.`;
-  }
-  return `This MEMORY.md would be ${chars} characters, over the ${AGENT_MEMORY_MAX_CHARS} limit.${kept ? ` ${kept} of them are lines another session or the user wrote, or holding his words, that the rewrite left out and Walnut keeps: keep them in your text, shorter elsewhere, or drop one no longer valid with confirm_drop.` : ''} Nothing was written: ${what}`;
+export function agentMemoryTooLongMessage(own: number, kept = 0, before = 0): string {
+  return ROOM.tooLong(own, kept, before);
 }
 
 export class AgentMemoryTooLongError extends Error {
   readonly code = 'agent_memory_too_long';
-  /** `kept`: characters of guarded lines the rewrite left out and Walnut put back (agent-memory-keep.ts). */
-  constructor(readonly chars: number, readonly kept = 0, readonly overBefore = 0) {
-    super(agentMemoryTooLongMessage(chars, kept, overBefore));
+  /** The size the write would have left, once kept lines past their room moved out. */
+  readonly chars: number;
+  /** What the lines Walnut keeps would hold of it (at most half the limit): what is left in the file, not every kept line. */
+  readonly kept: number;
+  /** The file's size when it was already over the limit (an older Walnut's), else 0. */
+  readonly overBefore: number;
+  /** `own`: the writer's own characters; `kept`: every kept line's (agent-memory-room.ts). */
+  constructor(readonly own: number, keptAll = 0, before = 0) {
+    super(agentMemoryTooLongMessage(own, keptAll, before));
+    this.chars = ROOM.sizeAfter(own, keptAll);
+    this.kept = ROOM.keptHeld(keptAll);
+    this.overBefore = before > AGENT_MEMORY_MAX_CHARS ? before : 0;
   }
 }
 
@@ -130,17 +141,31 @@ export function agentMemoryEntry(content: string, nowIso: string, tag?: string):
 /** The line MEMORY.md keeps once kept lines moved out (moveOverflow): neither a kept line itself nor ever moved. */
 export const MOVED_POINTER = `- Walnut moved kept lines this file had no room for, word for word, to ${FROM_THE_USER_FILE} in your memory folder (agent_memory_read {"file":"${FROM_THE_USER_FILE}"}).`;
 /** Kept lines always have this much room; past it they move out when the file is over the limit. */
-const KEPT_ROOM = Math.floor(AGENT_MEMORY_MAX_CHARS / 2);
+const KEPT_ROOM = ROOM.KEPT_ROOM;
 
-/** A line Walnut keeps (agent-memory-keep.ts guardOf); a heading (the Kept heading names the user) is none. */
-const isKeptLine = (line: string): boolean => line !== MOVED_POINTER && !/^\s*#/.test(line) && !!guardOf(line);
+/**
+ * For each line, whether Walnut keeps it (agent-memory-keep.ts guardOf). None is a heading (the Kept
+ * heading names the user), a line of a code fence or a table row (keepGuarded weighs no code either):
+ * moved out, it would break what it is part of, so it counts as the writer's own.
+ */
+function keptMask(lines: readonly string[]): boolean[] {
+  const code = codeLines(lines);
+  return lines.map((l, i) => l !== MOVED_POINTER && !code[i] && !/^\s*(?:#|\|)/.test(l) && !!guardOf(l));
+}
 
 /** Characters of the file that are not kept lines (nor the pointer): the writer's own share. Its last `pinned` lines count as its own. */
 export function ownChars(text: string, pinned = 0): number {
   const lines = text.split('\n');
+  const kept = keptMask(lines);
   let other = 0;
-  lines.forEach((l, i) => { if (i < lines.length - pinned && (l === MOVED_POINTER || isKeptLine(l))) other += l.length + 1; });
+  lines.forEach((l, i) => { if (i < lines.length - pinned && (l === MOVED_POINTER || kept[i])) other += l.length + 1; });
   return Math.max(0, text.length - other);
+}
+
+/** A text's sizes as the room rule reads them (agent-memory-room.ts): the writer's own and the kept lines'. */
+export function agentMemorySizes(text: string, pinned = 0): { chars: number; own: number; kept: number } {
+  const own = ownChars(text, pinned);
+  return { chars: text.length, own, kept: text.length - own };
 }
 
 /**
@@ -154,11 +179,13 @@ export function ownChars(text: string, pinned = 0): number {
  */
 export function moveOverflow(text: string, pinned = 0): { text: string; moved: string[] } {
   const lines = text.split('\n');
-  const kept = lines.map((l, i) => (i < lines.length - pinned && isKeptLine(l) ? i : -1)).filter((i) => i >= 0);
-  const keptChars = kept.reduce((n, i) => n + lines[i]!.length + 1, 0);
-  if (text.length <= AGENT_MEMORY_MAX_CHARS || keptChars <= KEPT_ROOM) return { text, moved: [] };
+  const mask = keptMask(lines);
+  const kept = lines.map((_, i) => (i < lines.length - pinned && mask[i] ? i : -1)).filter((i) => i >= 0);
+  const own = ownChars(text, pinned);
+  // The kept side as the room rule counts it, the pointer included (agent-memory-room.ts): a file it says fits comes under.
+  if (text.length <= AGENT_MEMORY_MAX_CHARS || text.length - own <= KEPT_ROOM) return { text, moved: [] };
   const pointer = MOVED_POINTER.length + 1;
-  const room = Math.max(KEPT_ROOM, AGENT_MEMORY_MAX_CHARS - ownChars(text, pinned)) - pointer;
+  const room = Math.max(KEPT_ROOM, AGENT_MEMORY_MAX_CHARS - own) - pointer;
   const out = new Set<number>();
   let used = 0;
   for (const i of kept) {
@@ -179,9 +206,10 @@ export interface AgentMemoryFit { text: string; kept: string[]; dropped: string[
 /**
  * The one rule every writer of the file follows (the route, the turn-end answer, a replay of a write
  * made while away). `append` adds a dated entry; `replace` sets the whole text, and the kept lines it
- * left out go back (keepGuarded, unless `confirmDrop`). Past the limit, kept lines past their room
- * move out (moveOverflow). Still past it, a replace lands when it leaves the file shorter than it
- * was (an older Walnut's long file comes under step by step); anything else is refused whole.
+ * left out go back (keepGuarded, unless `confirmDrop`). It lands when the writer's own text fits its
+ * room (agent-memory-room.ts fits, the rule a host's offline copy decides by too), kept lines past
+ * their room moving out (moveOverflow); a replace also lands when it leaves the file shorter than it
+ * was (an older Walnut's long file comes under step by step). Anything else is refused whole.
  */
 export function fitAgentMemory(
   current: string, content: string, mode: 'replace' | 'append', nowIso: string, opts: { tag?: string; confirmDrop?: boolean } = {},
@@ -197,10 +225,13 @@ export function fitAgentMemory(
     text = before.includes(MOVED_POINTER) && !k.text.includes(MOVED_POINTER) ? `${k.text.trimEnd()}\n${MOVED_POINTER}` : k.text;
     kept = k.kept; dropped = k.dropped;
   }
-  const m = moveOverflow(text, mode === 'append' ? entry.split('\n').length : 0);
-  if (m.text.length > AGENT_MEMORY_MAX_CHARS && !(mode === 'replace' && m.text.length < before.length)) {
-    const keptChars = kept.reduce((n, l) => n + l.length + 1, 0);
-    throw new AgentMemoryTooLongError(m.text.length, keptChars, mode === 'append' && before.length > AGENT_MEMORY_MAX_CHARS ? before.length : 0);
+  const pinned = mode === 'append' ? entry.split('\n').length : 0;
+  const size = agentMemorySizes(text, pinned);
+  const m = moveOverflow(text, pinned);
+  const shorter = mode === 'replace' && m.text.length < before.length;
+  // The length check stays beside the rule: a write never leaves a file over the limit unless it is shorter.
+  if (!shorter && (!ROOM.fits(size.own, size.kept) || m.text.length > AGENT_MEMORY_MAX_CHARS)) {
+    throw new AgentMemoryTooLongError(size.own, size.kept, before.length);
   }
   return { text: m.text, kept, dropped, moved: m.moved };
 }
@@ -268,14 +299,13 @@ export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: st
   const text = memory?.text.trim() ?? '';
   const size = text.length;
   const writer = agentMemoryWriterNote(memory);
-  // Refused because the file itself is over the limit: overNote says what to do, not "shorter" again.
+  // The sizes the refusal had: its own text, what the kept lines held, the room (agent-memory-room.ts).
   const refused = memory?.refused
-    ? size > AGENT_MEMORY_MAX_CHARS
-      ? '\nYour last answer was NOT written: while the file is over the limit, only a replace that leaves it shorter lands.'
-      : `\nYour last answer (${memory.refused.chars} characters${memory.refused.kept ? `, ${memory.refused.kept} of them lines another session or the user wrote, or holding his words, that it left out and Walnut keeps` : ''}) was NOT written: it is over the ${AGENT_MEMORY_MAX_CHARS}-character limit. Give it again, shorter.`
+    ? `\nYour last answer (${memory.refused.chars} characters) was NOT written: ${ROOM.sizeWords(memory.refused.chars - (memory.refused.kept ?? 0), memory.refused.kept ?? 0)}.`
+      + (size > AGENT_MEMORY_MAX_CHARS ? ' A replace that leaves the file shorter than now always lands.' : '')
     : '';
-  // Said the turn after a write moved kept lines out (the file names where in its own line from then on).
-  const moved = memory?.moved && memory.moved.at === memory.at ? `\n${movedNote(memory.moved)}` : '';
+  // Said the turn after a write moved kept lines out (the file names where in its own line from then on), with where a rule among them goes.
+  const moved = memory?.moved && memory.moved.at === memory.at ? `\n${movedNote(memory.moved)} A standing rule among them belongs in ORG rules (org_rule_write).` : '';
   const left = droppedNote(memory?.dropped);
   // Said only to a file that holds such lines: the ask is read at every turn end.
   const guards = text.split('\n').some((l) => guardOf(l))
@@ -291,16 +321,17 @@ AGENT_MEMORY:`;
 
 /**
  * What the ask says of a file past its soft point or past the limit (one an older Walnut let grow): '' under both.
- * A file over the limit only by the lines Walnut keeps (its own text within its half) is not asked to shrink:
+ * A file over the limit only by the lines Walnut keeps (its own text fits its room) is not asked to shrink:
  * no answer of the agent's could bring it under, and asking every turn end was the loop (2026-12-11 review).
+ * Both name the sizes (agent-memory-room.ts sizeWords), as every screen that says the file is over does.
  */
 function overNote(text: string): string {
-  const size = text.length;
-  if (size > AGENT_MEMORY_MAX_CHARS && ownChars(text) <= KEPT_ROOM) {
-    return `\nIt is over the ${AGENT_MEMORY_MAX_CHARS}-character limit only by the lines Walnut keeps (another's, the user's words): you are not asked to shorten it. Your next entry moves those it has no room for, word for word, to ${FROM_THE_USER_FILE}.`;
+  const { chars: size, own, kept } = agentMemorySizes(text);
+  if (size > AGENT_MEMORY_MAX_CHARS && ROOM.fits(own, kept)) {
+    return `\nIt is over the ${AGENT_MEMORY_MAX_CHARS}-character limit only by the lines Walnut keeps: ${ROOM.sizeWords(own, kept)}. You are not asked to shorten it; your next entry moves those it has no room for, word for word, to ${FROM_THE_USER_FILE}.`;
   }
   if (size > AGENT_MEMORY_MAX_CHARS) {
-    return `\nIt is over the ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more), so no entry can be added: answer with replace and the whole file rewritten as the overview, under ${AGENT_MEMORY_MAX_CHARS}. A replace shorter than now always lands, so a step toward it counts.`;
+    return `\nIt is over the ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more), so no entry can be added: ${ROOM.sizeWords(own, kept)}. Answer with replace and the whole file rewritten as the overview; a replace shorter than now always lands, so a step toward it counts.`;
   }
   return size > AGENT_MEMORY_SOFT_CHARS
     ? `\nIt is over ${AGENT_MEMORY_SOFT_CHARS} characters: answer with replace and the whole file rewritten shorter, keeping what is still true (merge entries, drop what is done, move progress out).`
@@ -337,10 +368,25 @@ export function agentMemoryHead(text: string): { head: string; more: number } {
   return { head: text.slice(0, cut), more: text.length - cut };
 }
 
-/** The line that follows the head of a file over the limit. */
-export function overLimitLine(chars: number): string {
-  return `It is ${chars} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit: rewrite it now with agent_memory_write mode replace, `
-    + `under ${AGENT_MEMORY_MAX_CHARS} (${AGENT_MEMORY_ELSEWHERE}); until then every entry added to it is refused.`;
+/**
+ * The line the compaction readback adds to a file over the limit, picked by the writer's own size as the
+ * ask's overNote picks it: a file over only by the lines Walnut keeps still takes entries, so it is never
+ * told that every entry is refused.
+ */
+export function overLimitLine(text: string): string {
+  const { chars, own, kept } = agentMemorySizes(text);
+  if (ROOM.fits(own, kept)) {
+    return `It is ${chars} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit only by the lines Walnut keeps: ${ROOM.sizeWords(own, kept)}. `
+      + `Your next entry moves those it has no room for, word for word, to ${FROM_THE_USER_FILE}.`;
+  }
+  return `It is ${chars} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit: ${ROOM.sizeWords(own, kept)}. Rewrite it now with agent_memory_write mode replace `
+    + `(${AGENT_MEMORY_ELSEWHERE}); until then every entry added to it is refused.`;
+}
+
+/** The one line people and the ops read where a file over the limit shows its size (agent-memory-room.ts overShort). */
+export function overLimitShort(text: string): string {
+  const { own, kept } = agentMemorySizes(text);
+  return ROOM.overShort(own, kept);
 }
 
 /**
@@ -353,7 +399,7 @@ export function agentMemoryAfterCompaction(task: Pick<Task, 'title'>, memory: Ag
   if (!text) return '';
   const { head, more } = agentMemoryHead(text);
   const shown = more
-    ? `${head}\n… (${more} more characters; agent_memory_read reads the whole file)\n${overLimitLine(text.length)}`
+    ? `${head}\n… (${more} more characters; agent_memory_read reads the whole file)\n${overLimitLine(text)}`
     : text;
   const writer = agentMemoryWriterNote(memory);
   const moved = memory?.moved ? `\n${movedNote(memory.moved)}` : '';

@@ -11,6 +11,18 @@ import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-agent-memory-overflow'))
+// A crash between the moved lines' append and MEMORY.md's own write: the next write of a MEMORY.md fails once.
+const crash = vi.hoisted(() => ({ next: false }))
+vi.mock('../../../src/utils/fs.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/utils/fs.js')>()
+  return {
+    ...real,
+    writeTextFile: ((file: string, ...rest: unknown[]) => {
+      if (crash.next && file.endsWith('MEMORY.md')) { crash.next = false; return Promise.reject(new Error('the box went down')) }
+      return (real.writeTextFile as (...a: unknown[]) => unknown)(file, ...rest)
+    }) as typeof real.writeTextFile,
+  }
+})
 
 import express from 'express'
 import request from 'supertest'
@@ -72,13 +84,17 @@ describe('a file whose kept lines alone pass the limit', () => {
     try { fitAgentMemory(shape, 'one more', 'append', NOW) } catch (e) { err = e }
     expect(err).toBeInstanceOf(AgentMemoryTooLongError)
     expect((err as AgentMemoryTooLongError).overBefore).toBe(19_464)
-    expect((err as Error).message).toContain(`is 19464 characters, over its ${AGENT_MEMORY_MAX_CHARS} limit (an older Walnut allowed more), so no entry can be added until it is under`)
+    // Its own characters, what the kept lines hold (half the limit, the rest would move out) and the room left.
+    const own = ownChars(shape) + 1 + '- 2026-12-11: one more'.length
+    expect((err as AgentMemoryTooLongError).kept).toBe(HALF)
+    expect((err as Error).message).toContain(`would be ${own + HALF} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more): your own text has ${own} characters, the lines Walnut keeps (another's, the user's words) take ${HALF}; keep your own under ${HALF}.`)
     expect((err as Error).message).toContain('A replace that leaves it shorter than now always lands.')
-    // The turn-end answer refused the same way: the next ask says what lands, not "give it again, shorter".
+    // The turn-end answer refused the same way: the next ask names the same sizes, and that a shorter replace lands.
     const refused = applyAgentMemoryAnswer({ text: shape, at: NOW }, { mode: 'append', content: 'one more' }, undefined, NOW)
     expect(refused.outcome).toBe('refused')
+    expect(refused.memory!.refused).toMatchObject({ chars: own + HALF, kept: HALF })
     const ask = agentMemoryPrompt(refused.memory!, 'Garden lead')
-    expect(ask).toContain('Your last answer was NOT written: while the file is over the limit, only a replace that leaves it shorter lands.')
+    expect(ask).toContain(`Your last answer (${own + HALF} characters) was NOT written: your own text has ${own} characters, the lines Walnut keeps (another's, the user's words) take ${HALF}; keep your own under ${HALF}. A replace that leaves the file shorter than now always lands.`)
     expect(ask).not.toContain('Give it again, shorter')
   })
 
@@ -99,7 +115,7 @@ describe('a file whose kept lines alone pass the limit', () => {
     expect(same.text.length).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS)
     expect([...keptLines(same.text), ...same.moved]).toEqual(kept)
     // Its own text is still long, so the next ask asks to shrink it.
-    expect(agentMemoryPrompt({ text: same.text, at: NOW }, 'Garden lead')).toContain('so no entry can be added: answer with replace')
+    expect(agentMemoryPrompt({ text: same.text, at: NOW }, 'Garden lead')).toMatch(/so no entry can be added: your own text has \d+ characters, the lines Walnut keeps \(another's, the user's words\) take \d+; keep your own under \d+\. Answer with replace/)
     // Writing the same again moves nothing more and is not shorter: refused, the file kept.
     expect(() => fitAgentMemory(same.text, same.text, 'replace', NOW)).toThrow(AgentMemoryTooLongError)
     // A step shorter, still over: lands.
@@ -120,13 +136,29 @@ describe('a file whose kept lines alone pass the limit', () => {
     expect(file.length).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS)
     expect(ownChars(file)).toBeLessThanOrEqual(HALF)
     const ask = agentMemoryPrompt({ text: file, at: NOW }, 'Garden lead')
-    expect(ask).toContain('only by the lines Walnut keeps')
-    expect(ask).toContain('you are not asked to shorten it')
-    expect(ask).not.toContain('answer with replace and the whole file rewritten')
+    expect(ask).toContain(`only by the lines Walnut keeps: your own text has ${ownChars(file)} characters`)
+    expect(ask).toContain('You are not asked to shorten it')
+    expect(ask).not.toMatch(/answer with replace and the whole file rewritten/i)
+    // The readback after a compaction picks the same words: never that every entry is refused.
+    const back = agentMemoryAfterCompaction({ title: 'Garden lead' }, { text: file, at: NOW })
+    expect(back).toContain('only by the lines Walnut keeps')
+    expect(back).not.toContain('every entry added to it is refused')
     const f = fitAgentMemory(file, 'the lagoon review is done', 'append', NOW)
     expect(f.text.length).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
     expect(f.text).toContain('- 2026-12-11: the lagoon review is done')
     expect([...keptLines(f.text), ...f.moved]).toEqual(kept)
+  })
+
+  it('a line in a code fence or a table row is never a kept line: it counts as the writer\'s own and never moves', () => {
+    const fenced = ['```', '- 2026-11-02 (by the Garden VP): a sample entry inside a fence', '```'].join('\n')
+    const table = '| part | note |\n|---|---|\n| lagoon | the user said: "keep it" |'
+    expect(ownChars(fenced)).toBe(fenced.length)
+    expect(ownChars(table)).toBe(table.length)
+    const file = [fenced, table, ...kept].join('\n')
+    const f = fitAgentMemory(file, file, 'replace', NOW)
+    expect(f.moved.length).toBeGreaterThan(0)
+    expect(f.text.startsWith(`${fenced}\n${table}\n`)).toBe(true)
+    expect(f.moved.some((l) => fenced.includes(l) || table.includes(l))).toBe(false)
   })
 
   it('kept lines within half the limit never move: a long own text is the writer\'s to shorten', () => {
@@ -188,6 +220,39 @@ describe('the move, on disk', () => {
     expect(after.startsWith(moved)).toBe(true)
     expect((await readNodeMemory(lead.id))!.moved!.lines).toBe(put.body.moved + again.body.moved)
     expect((await readNodeMemory(lead.id))!.text.split('\n').filter((l) => l === MOVED_POINTER)).toHaveLength(1)
+  })
+
+  it('a write retried after a crash between the move and MEMORY.md\'s write adds the moved lines once', async () => {
+    const { text: shape, kept } = realShape()
+    const other = (await addTask({ title: 'Lagoon lead', project: 'Garden' })).task
+    await changeNodeMemory(other.id, () => ({ text: shape, at: NOW }))
+    const movedFile = path.join(notesDirOf(other.id), FROM_THE_USER_FILE)
+    const put = () => request(app()).put(`/api/v1/tasks/${other.id}/agent-memory`).send({ mode: 'replace', content: '# Lagoon\n- two parts, both with the acme team' })
+    crash.next = true
+    expect((await put()).status).toBe(500)
+    // The lines are in their file, and MEMORY.md is as it was.
+    const afterCrash = await fs.readFile(movedFile, 'utf-8')
+    expect((await readNodeMemory(other.id))!.text).toBe(shape)
+    const retried = await put()
+    expect(retried.status).toBe(200)
+    expect(await fs.readFile(movedFile, 'utf-8')).toBe(afterCrash)
+    const movedLines = kept.slice(kept.length - retried.body.moved)
+    expect(afterCrash.split(movedLines[0]!)).toHaveLength(2)
+    // The answer carries the file's own count of moved lines, as a read now does.
+    expect(retried.body.memory.moved).toEqual((await readNodeMemory(other.id))!.moved)
+
+    // An offline replay names its move by its op key: the same key twice is one block.
+    const third = (await addTask({ title: 'Reef lead', project: 'Garden' })).task
+    await changeNodeMemory(third.id, () => ({ text: shape, at: NOW }))
+    const replay = () => changeNodeMemory(third.id, (cur) => {
+      const f = fitAgentMemory(cur!.text, '# Reef\n- one part', 'replace', NOW)
+      return { text: f.text, at: NOW, move_out: f.moved, move_id: 'devbox|op-1|1' }
+    })
+    crash.next = true
+    await expect(replay()).rejects.toThrow('the box went down')
+    await replay()
+    const reef = await fs.readFile(path.join(notesDirOf(third.id), FROM_THE_USER_FILE), 'utf-8')
+    expect(reef.match(/^## Moved .* \(move devbox_op-1_1\)$/gm)).toHaveLength(1)
   })
 
   it('a node never writes or removes the moved lines\' file', () => {

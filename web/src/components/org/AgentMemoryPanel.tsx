@@ -8,7 +8,8 @@
  *    (src/core/sessions/instruction-notice.ts); nothing is woken for it. Saved unchanged, emptied,
  *    or restored, the role follows the default again.
  *  - Its own MEMORY.md: the overview of its work the agent writes for itself (artifacts/nodes/<id>/MEMORY.md),
- *    its size against the limit (a file past it says so in one line). Folded and read-only: the agent owns it.
+ *    its size against the limit (a file past it says so in one line, the words the agent's own tools say:
+ *    agent-memory-room.ts overShort). Folded and read-only: the agent owns it.
  *  - Its duties (NodeDuties.tsx): one switch per registry entry, saved at once.
  *  - Main also reads Walnut's memory (MEMORY.md / USER.md), edited on the Memory page, which keeps
  *    the one editor with its write lock.
@@ -17,6 +18,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import type { Task } from '@open-walnut/core';
+import { createAgentMemoryRoom } from '@open-walnut/agent-memory-room';
 import { ORG_INSTRUCTIONS_MAX, defaultOrgInstructions, isDefaultOrgInstructions, orgDisplayTitle, orgInstructionsShown } from '@open-walnut/org-tree';
 import { editOrgNode } from '@/api/org';
 import { fetchTask } from '@/api/tasks';
@@ -43,6 +45,8 @@ export function hasMemoryAndInstructions(task: Pick<Task, 'org_role'> | null | u
   return task?.org_role === 'main' || task?.org_role === 'lead';
 }
 
+const ROOM = createAgentMemoryRoom();
+
 const kChars = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, '')}k` : String(n));
 
 type Load<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; message: string };
@@ -60,12 +64,13 @@ function Fold({ summary, testId, children }: { summary: ReactNode; testId: strin
 function OwnMemory({ load }: { load: Load<AgentMemory> }) {
   if (load.state === 'loading') return <LoadingState size="row" title="Reading its memory…" />;
   if (load.state === 'error') return <UnavailableState size="row" title="Could not read its memory" detail={load.message} />;
-  const { memory, chars, limit } = load.value;
+  const { memory, chars, limit, own_chars: own = chars, kept_chars: kept = 0 } = load.value;
   const over = chars > limit;
   return (
     <Fold testId="am-own-memory" summary={<>Its own MEMORY.md <span className="am-count">· {kChars(chars)} of {kChars(limit)}</span></>}>
       {over && (
-        <p className="am-hint am-error" data-testid="am-own-memory-over">Over the limit: new entries are refused until it is rewritten shorter.</p>
+        // Over only by the lines Walnut keeps, entries still land: said quietly, not as an error.
+        <p className={ROOM.fits(own, kept) ? 'am-hint' : 'am-hint am-error'} data-testid="am-own-memory-over">{ROOM.overShort(own, kept)}</p>
       )}
       {memory?.refused && !over && (
         <p className="am-hint am-error">Its last write was refused: {kChars(memory.refused.chars)} characters is over the limit.</p>

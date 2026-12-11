@@ -13,8 +13,10 @@
  *
  * A change that carries `move_out` (sessions/agent-memory.ts moveOverflow: kept lines the file has no
  * room for) appends those lines to FROM_THE_USER_FILE in the task's memory folder first, under this
- * file's lock, and only then writes the file without them: a crash between the two leaves the lines
- * in both places, never in neither. An older release reading the file ignores the `moved_*` fields.
+ * file's lock and the folder's, and only then writes the file without them: a crash between the two
+ * leaves the lines in both places, never in neither. The block carries the move's id (`move_id`, the
+ * offline op key, else a digest of the lines), and a retry whose id is the file's last block appends
+ * nothing: the lines are there once. An older release reading the file ignores the `moved_*` fields.
  */
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
@@ -34,6 +36,8 @@ export interface StoredMemory extends AgentMemory {
   ops?: string[];
   /** Kept lines this change moves out to FROM_THE_USER_FILE (never stored here: changeNodeMemory writes them there). */
   move_out?: string[];
+  /** The move's id (an offline op key); absent, a digest of the lines. Never stored here. */
+  move_id?: string;
 }
 
 /** What the file holds: nothing, the read copy the release before wrote (no fields), or a memory. */
@@ -120,30 +124,47 @@ export async function readMemoryFileAt(file: string): Promise<MemoryFileRead> {
 
 const publicOf = (m: StoredMemory | undefined): AgentMemory | undefined => {
   if (!m || !m.text.trim()) return undefined;
-  const { ops: _ops, move_out: _out, ...rest } = m;
+  const { ops: _ops, move_out: _out, move_id: _id, ...rest } = m;
   return rest;
 };
 
+const MOVED_BLOCK_RE = /^## Moved \S+ \(move ([^)\s]+)\)$/gm;
+
 /**
  * Kept lines MEMORY.md had no room for, appended word for word and in order to FROM_THE_USER_FILE
- * (made with its heading the first time). Only appended: nothing in it is ever rewritten or cut.
+ * (made with its heading the first time), under the folder's lock its other writers take
+ * (memory-folder.ts writeOwnNote). Only appended: nothing in it is ever rewritten or cut. A block whose
+ * move id is already the file's last is not appended again (a write retried after a crash between
+ * this append and MEMORY.md's): false then.
  */
-async function appendMovedLines(taskId: string, lines: readonly string[], at: string): Promise<void> {
+async function appendMovedLines(taskId: string, lines: readonly string[], at: string, id: string): Promise<boolean> {
   const file = path.join(notesDirOf(taskId), FROM_THE_USER_FILE);
   await fsp.mkdir(path.dirname(file), { recursive: true });
-  const fresh = await fsp.stat(file).then(() => false, () => true);
-  const head = fresh
-    ? '# Kept lines moved from MEMORY.md\n\n(Walnut keeps this file: lines another session or the user wrote, or holding the user\'s '
-      + 'words, that MEMORY.md had no room for, word for word and in order. Walnut only adds to it.)\n'
-    : '';
-  const fh = await fsp.open(file, 'a');
-  try {
-    await fh.write(`${head}\n## Moved ${at}\n${lines.join('\n')}\n`);
-    await fh.sync();
-  } finally {
-    await fh.close();
-  }
+  const { notesLockOf } = await import('./migrate.js');
+  return withFileLock(notesLockOf(taskId), async () => {
+    const was = await fsp.readFile(file, 'utf-8').catch((err: NodeJS.ErrnoException) => {
+      if (err?.code === 'ENOENT') return null;
+      throw err;
+    });
+    const last = was === null ? undefined : [...was.matchAll(MOVED_BLOCK_RE)].pop()?.[1];
+    if (last === id) return false;
+    const head = was === null
+      ? '# Kept lines moved from MEMORY.md\n\n(Walnut keeps this file: lines another session or the user wrote, or holding the user\'s '
+        + 'words, that MEMORY.md had no room for, word for word and in order. Walnut only adds to it.)\n'
+      : '';
+    const fh = await fsp.open(file, 'a');
+    try {
+      await fh.write(`${head}\n## Moved ${at} (move ${id})\n${lines.join('\n')}\n`);
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
+    return true;
+  });
 }
+
+/** A move's id when its writer names none: the moved lines' digest, the same on a retry of the same write. */
+const moveIdOf = (lines: readonly string[]): string => crypto.createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 16);
 
 /** The change a writer asks: the new memory, or null for none. Its `ops` are kept when it names none. */
 export type MemoryChange = (current: StoredMemory | undefined) => StoredMemory | null;
@@ -168,10 +189,11 @@ export async function changeNodeMemory(taskId: string, change: MemoryChange, opt
     let asked: StoredMemory | null = change1;
     if (change1) {
       // Lines it moves out are in their file before the file is written without them (never in neither).
-      const { move_out: out, ...rest } = change1;
+      const { move_out: out, move_id: moveId, ...rest } = change1;
       if (out?.length) {
-        await appendMovedLines(taskId, out, rest.at);
-        log.task.info('agent memory: kept lines it had no room for moved to the memory folder', { taskId, lines: out.length, file: FROM_THE_USER_FILE, chars: rest.text.length });
+        const id = (moveId ?? moveIdOf(out)).replace(/[^A-Za-z0-9_.:-]/g, '_');
+        const added = await appendMovedLines(taskId, out, rest.at, id);
+        log.task.info('agent memory: kept lines it had no room for moved to the memory folder', { taskId, lines: out.length, file: FROM_THE_USER_FILE, chars: rest.text.length, moveId: id, ...(added ? {} : { alreadyThere: true }) });
       }
       const moved = out?.length ? { at: rest.at, lines: (current?.moved?.lines ?? 0) + out.length } : rest.moved ?? current?.moved;
       asked = { ...rest, ...(moved ? { moved } : {}) };
@@ -307,26 +329,30 @@ export async function replicaRows<T extends { id: string }>(tasks: readonly T[])
   return out;
 }
 
-/** What each MEMORY.md held when last read, by file: read again only when its time or size moved. */
-const charsSeen = new Map<string, { mtimeMs: number; size: number; chars: number }>();
+/** The sizes each MEMORY.md had when last read, by file: read again only when its time or size moved. */
+const sizesSeen = new Map<string, { mtimeMs: number; size: number; sizes: MemorySizes }>();
+
+/** A MEMORY.md's size, and its writer's own and kept lines' shares (sessions/agent-memory-room.ts). */
+export type MemorySizes = { chars: number; own: number; kept: number };
 
 /**
- * The length of each task's MEMORY.md text, for a host's copy (host-slice.ts): a task without one, or one
+ * The sizes of each task's MEMORY.md text, for a host's copy (host-slice.ts): a task without one, or one
  * that cannot be read now, is left out (the Mac checks at replay). A file is read only when it changed.
  */
-export async function memoryCharsOf(ids: readonly string[]): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+export async function memorySizesOf(ids: readonly string[]): Promise<Map<string, MemorySizes>> {
+  const out = new Map<string, MemorySizes>();
+  const { agentMemorySizes } = await import('../sessions/agent-memory.js');
   await Promise.all(ids.map(async (id) => {
     if (!TASK_ID_RE.test(id)) return;
     const file = memoryCopyOf(id);
     try {
       const { mtimeMs, size } = await fsp.stat(file);
-      const hit = charsSeen.get(file);
-      if (hit && hit.mtimeMs === mtimeMs && hit.size === size) { out.set(id, hit.chars); return; }
+      const hit = sizesSeen.get(file);
+      if (hit && hit.mtimeMs === mtimeMs && hit.size === size) { out.set(id, hit.sizes); return; }
       const read = await readMemoryFileAt(file);
-      const chars = read.format === 'none' ? 0 : read.memory.text.trim().length;
-      charsSeen.set(file, { mtimeMs, size, chars });
-      out.set(id, chars);
+      const sizes = agentMemorySizes(read.format === 'none' ? '' : read.memory.text.trim());
+      sizesSeen.set(file, { mtimeMs, size, sizes });
+      out.set(id, sizes);
     } catch { /* none, or not readable now */ }
   }));
   return out;

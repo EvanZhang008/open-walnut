@@ -2,7 +2,7 @@
  * A task's own MEMORY.md (src/core/sessions/agent-memory.ts): the overview of its work Main, a lead
  * or a leader keeps for itself, refused whole past AGENT_MEMORY_MAX_CHARS (agent-memory-limits.ts).
  *
- *   GET  /api/v1/tasks/:id/agent-memory   { task_id, title, memory: {text, at} | null, chars, soft_limit, limit, tighten_at }
+ *   GET  /api/v1/tasks/:id/agent-memory   { task_id, title, memory: {text, at} | null, chars, own_chars, kept_chars, soft_limit, limit, tighten_at }
  *   PUT  /api/v1/tasks/:id/agent-memory   { content, mode?: 'append' (default) | 'replace', confirm_drop?: true }
  *        answers { ..., dropped?: [sentences a replace left out], kept?: [lines it left out that were kept],
  *        moved?: n }: a replace keeps a line another session or the user wrote, or one holding his words, under
@@ -11,7 +11,9 @@
  *        "(by <writer>)" after its date.
  *   `soft_limit` is the size a client shows `chars` against: since 2026-12-11 the limit itself (the shipped
  *   phone app shows "chars of soft_limit" and reads it against 6,000 with no change); `tighten_at` is where
- *   Walnut starts asking the agent to rewrite it shorter.
+ *   Walnut starts asking the agent to rewrite it shorter. `own_chars` and `kept_chars` split `chars` into the
+ *   writer's own text and the lines Walnut keeps (agent-memory-room.ts): a file over the limit only by kept
+ *   lines still takes entries, and every screen that says it is over picks its words by them.
  *
  * Its memory folder (src/core/sessions/memory-folder.ts): the rest of the prompt blocks a cap
  * moved there, and the task's own longer notes. `:id` may be `_shared` for what every node shares.
@@ -32,7 +34,7 @@
 import { Router, type Request, type Response } from 'express'
 import { isFollower, role } from '../../core/server-role.js'
 import {
-  AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryWriterAfter, agentMemoryWriterName,
+  AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemorySizes, agentMemoryWriterAfter, agentMemoryWriterName,
   fitAgentMemory, type AgentMemoryWriterStamp,
 } from '../../core/sessions/agent-memory.js'
 import type { StoredMemory } from '../../core/artifacts/node-memory.js'
@@ -52,12 +54,21 @@ export const agentMemoryV1Router = Router()
 /** The sizes every answer carries (see the header for what `soft_limit` means now). */
 const SIZES = { soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHARS, tighten_at: AGENT_MEMORY_SOFT_CHARS }
 
+/** A text's size, split into its writer's own and the kept lines'. */
+const sizesOf = (text: string | undefined) => {
+  const { chars, own, kept } = agentMemorySizes(text ?? '')
+  return { chars, own_chars: own, kept_chars: kept }
+}
+
 function route(fn: (req: Request, res: Response) => Promise<void>) {
   return (req: Request, res: Response) => {
     fn(req, res).catch((err: unknown) => {
       if (err instanceof RouteError) return sendError(res, err.status, err.code, err.message, err.extra)
       if (err instanceof AgentMemoryTooLongError) {
-        return sendError(res, 413, err.code, err.message, { chars: err.chars, limit: AGENT_MEMORY_MAX_CHARS, ...(err.overBefore ? { over_before: err.overBefore } : {}) })
+        return sendError(res, 413, err.code, err.message, {
+          chars: err.chars, own_chars: err.own, kept_chars: err.kept, own_room: AGENT_MEMORY_MAX_CHARS - err.kept, limit: AGENT_MEMORY_MAX_CHARS,
+          ...(err.overBefore ? { over_before: err.overBefore } : {}),
+        })
       }
       if (err instanceof MemoryFolderError) return sendError(res, err.status, err.code, err.message)
       if (sendOwnAnswer(req, res, err)) return
@@ -71,7 +82,7 @@ agentMemoryV1Router.get('/tasks/:id/agent-memory', route(async (req, res) => {
   const memory = (await readNodeMemory(task.id)) ?? null
   res.json({
     task_id: task.id, title: task.title, memory,
-    chars: memory?.text.length ?? 0, ...SIZES,
+    ...sizesOf(memory?.text), ...SIZES,
     // A follower answers from its copy of the task, which can lack a memory the leader holds
     // (2026-12-09: a copy with none answered "is empty" for a memory of 12,000 characters).
     ...(isFollower() ? { from_copy: true } : {}),
@@ -103,7 +114,7 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
   let moved = 0
   let complete = false
   // Read-modify-write under the file's lock: an append racing a turn-end answer keeps both.
-  await changeNodeMemory(task.id, (current) => {
+  const after = await changeNodeMemory(task.id, (current) => {
     // Lines another session or the user wrote, and his own words, stay unless the writer confirms dropping them;
     // what else left is said back (2026-11-29 org reflection, agent-memory-keep.ts). Those past their room move out.
     const f = fitAgentMemory(current?.text ?? '', b.content as string, mode, now, { tag: stamp ? writerTag(stamp) : undefined, confirmDrop: b.confirm_drop === true })
@@ -121,10 +132,11 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
   if (sid && !own) {
     log.task.info('agent memory written by another task\'s session', { taskId: task.id, mode, callerSid: sid, callerTaskId, chars: written.text.length })
   }
-  const { move_out: _out, ...memory } = written
+  // As a read now would answer it: `moved` is the file's own count, which the write adds to (node-memory.ts).
+  const { move_out: _out, move_id: _id, ...memory } = written
   res.json({
-    task_id: task.id, title: task.title, memory,
-    chars: written.text.length, ...SIZES,
+    task_id: task.id, title: task.title, memory: { ...memory, ...(after?.moved ? { moved: after.moved } : {}) },
+    ...sizesOf(written.text), ...SIZES,
     ...(dropped.length ? { dropped } : {}), ...(kept.length ? { kept } : {}), ...(moved ? { moved } : {}),
   })
 }))

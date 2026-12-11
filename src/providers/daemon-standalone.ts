@@ -95,6 +95,7 @@ import { createClockHostStart } from './clock-host-start-core.js'
 import { createReplicaLogs } from './replica-logs-core.js'
 import { createOpenItemsText } from '../core/sessions/open-items-text.js'
 import { createLetterCheck } from '../core/human-inbox/letter-check.js'
+import { createAgentMemoryRoom } from '../core/sessions/agent-memory-room.js'
 import { createTriggerLabel } from '../core/routines/trigger-label.js'
 import { createTriggerWatches } from '../core/routines/trigger-watches.js'
 import { createEnvelopeKit } from '../core/peers/envelope-kit.js'
@@ -2689,6 +2690,8 @@ const hostJournal = createHostJournal({
     search: createOfflineSearch({ clean: withoutCredentials }),
     // A session's letter to the user is saved here while its Walnut is away (a Mac that drains `letter`).
     letters: createLetterCheck(),
+    // How much a MEMORY.md holds: an entry is decided here by the Mac's own rule (agent-memory-room.ts).
+    memoryRoom: createAgentMemoryRoom(),
     // A trigger created here gets the label the server would give it.
     labels: createTriggerLabel(),
     // How a trigger's `watches` reads, the server's own rule.

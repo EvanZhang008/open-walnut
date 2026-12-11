@@ -413,7 +413,7 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     expect(ctx).toContain('\u4f60\u597d memory')
   })
 
-  it('owner rules past their limit are not quoted at all (never a cut copy of its rules); a MEMORY.md past its limit goes as its head, saying so', async () => {
+  it('owner rules past their limit are not quoted at all (never a cut copy of its rules); a MEMORY.md past its limit goes as its head, with a neutral line', async () => {
     // A memory an older Walnut let grow: whole lines, so the head ends at a line end inside the limit.
     const lines = Array.from({ length: 400 }, (_, i) => `- line ${i} ${'m'.repeat(20)}`)
     const memText = `MEM-HEAD\n${lines.join('\n')}\nMEM-TAIL`
@@ -435,8 +435,9 @@ describe('offlineRoutineStartOf: the spec a host starts a detached run from', ()
     expect(head.length).toBeLessThanOrEqual(OFFLINE_OWNER_MEMORY_MAX)
     // Cut at a line end: its last line is a whole one of the file.
     expect(memText.startsWith(`${head}\n`)).toBe(true)
-    expect(quotedMemory).toContain('more characters: read it whole with agent_memory_read task=vp-platform)')
-    expect(quotedMemory).toContain(`It is ${memText.length} characters, over its ${OFFLINE_OWNER_MEMORY_MAX}-character limit`)
+    // A neutral line: only its head is here and where the rest is; never an order to rewrite the owner's file.
+    expect(quotedMemory).toContain('more characters) It is over its limit; only its head is here; read it whole with agent_memory_read task=vp-platform.')
+    expect(quotedMemory).not.toMatch(/rewrite|refused/i)
     expect(ctx.length).toBeLessThanOrEqual(START_CONTEXT_MAX)
     // At the limit exactly: still quoted whole.
     const atLimit = { ...VP, org_instructions: { text: 'i'.repeat(OFFLINE_OWNER_INSTRUCTIONS_MAX), at: 'a' } }

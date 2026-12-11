@@ -66,8 +66,13 @@ describe('the MEMORY.md rules', () => {
     const whole = 'w'.repeat(AGENT_MEMORY_MAX_CHARS)
     expect(agentMemoryAfterCompaction({ title: 'x' }, { text: whole, at: NOW }).endsWith(`\n${whole}`)).toBe(true)
     const err = new AgentMemoryTooLongError(AGENT_MEMORY_MAX_CHARS + 1)
-    expect(err.message).toContain(`over the ${AGENT_MEMORY_MAX_CHARS} limit`)
-    expect(err.message).toContain(`rewrite the whole file with mode replace as ${AGENT_MEMORY_IS}, under ${AGENT_MEMORY_MAX_CHARS} characters; ${AGENT_MEMORY_ELSEWHERE}.`)
+    expect(err.message).toContain(`over its ${AGENT_MEMORY_MAX_CHARS}-character limit: your own text has ${AGENT_MEMORY_MAX_CHARS + 1} characters; keep your own under ${AGENT_MEMORY_MAX_CHARS}.`)
+    expect(err.message).toContain(`rewrite the whole file with mode replace as ${AGENT_MEMORY_IS}; ${AGENT_MEMORY_ELSEWHERE}.`)
+    // With kept lines, the refusal names what they hold of the file (at most half), not every kept line.
+    const kept = new AgentMemoryTooLongError(3_500, 4_000)
+    expect(kept.kept).toBe(AGENT_MEMORY_MAX_CHARS / 2)
+    expect(kept.chars).toBe(3_500 + AGENT_MEMORY_MAX_CHARS / 2)
+    expect(kept.message).toContain(`your own text has 3500 characters, the lines Walnut keeps (another's, the user's words) take ${AGENT_MEMORY_MAX_CHARS / 2}; keep your own under ${AGENT_MEMORY_MAX_CHARS / 2}`)
   })
 
   it('a file an older Walnut let grow past the limit takes no entry; a rewrite under the limit lands', () => {
@@ -150,9 +155,9 @@ describe('the MEMORY.md rules', () => {
     expect(over).not.toContain('no entry can be added')
     // Past the limit (a file an older Walnut let grow): only a rewrite under it lands.
     const past = agentMemoryPrompt({ text: 'z'.repeat(AGENT_MEMORY_MAX_CHARS + 1), at: NOW }, 'x')
-    expect(past).toContain(`It is over the ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more), so no entry can be added: answer with replace`)
-    const refused = agentMemoryPrompt({ text: '- a', at: NOW, refused: { at: NOW, chars: 20_500 } }, 'x')
-    expect(refused).toContain('Your last answer (20500 characters) was NOT written')
+    expect(past).toContain(`It is over the ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more), so no entry can be added: your own text has ${AGENT_MEMORY_MAX_CHARS + 1} characters; keep your own under ${AGENT_MEMORY_MAX_CHARS}. Answer with replace`)
+    const refused = agentMemoryPrompt({ text: '- a', at: NOW, refused: { at: NOW, chars: 6_500, kept: 1_000 } }, 'x')
+    expect(refused).toContain('Your last answer (6500 characters) was NOT written: your own text has 5500 characters, the lines Walnut keeps (another\'s, the user\'s words) take 1000; keep your own under 5000.')
     expect(over).toContain(`past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all`)
   })
 
@@ -168,7 +173,7 @@ describe('the MEMORY.md rules', () => {
     expect(shown.length).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
     expect(lines.startsWith(`${shown}\n`)).toBe(true)
     expect(long).toContain(`… (${lines.length - shown.length} more characters; agent_memory_read reads the whole file)`)
-    expect(long).toContain(`It is ${lines.length} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit: rewrite it now with agent_memory_write mode replace, under ${AGENT_MEMORY_MAX_CHARS} (${AGENT_MEMORY_ELSEWHERE}); until then every entry added to it is refused.`)
+    expect(long).toContain(`It is ${lines.length} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit: your own text has ${lines.length} characters; keep your own under ${AGENT_MEMORY_MAX_CHARS}. Rewrite it now with agent_memory_write mode replace (${AGENT_MEMORY_ELSEWHERE}); until then every entry added to it is refused.`)
     expect(agentMemoryAfterCompaction({ title: 'x' }, { text: '  ', at: NOW })).toBe('')
   })
 })
@@ -344,7 +349,11 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(read.body).toMatchObject({ chars: old.length, limit: AGENT_MEMORY_MAX_CHARS, memory: { text: old } })
     const entry = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: 'one more' })
     expect(entry.status).toBe(413)
-    expect(entry.body.error?.message ?? entry.body.message).toContain(`is ${old.length} characters, over its ${AGENT_MEMORY_MAX_CHARS} limit (an older Walnut allowed more), so no entry can be added until it is under`)
+    // Its own text (no line Walnut keeps) is far past its room: named in characters, with the room.
+    // A person's entry (no caller session) carries its writer's tag.
+    const own = old.length + 1 + '- YYYY-MM-DD (by the user): one more'.length
+    expect(entry.body.error?.message ?? entry.body.message).toContain(`would be ${own} characters, over its ${AGENT_MEMORY_MAX_CHARS}-character limit (an older Walnut allowed more): your own text has ${own} characters; keep your own under ${AGENT_MEMORY_MAX_CHARS}.`)
+    expect(entry.body).toMatchObject({ own_chars: own, kept_chars: 0, own_room: AGENT_MEMORY_MAX_CHARS })
     expect((await readNodeMemory(lead.id))!.text).toBe(old)
     const rewrite = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: '# Garden\n- one', mode: 'replace' })
     expect(rewrite.status).toBe(200)

@@ -61,14 +61,23 @@ function pairsOf(t: readonly string[]): Set<string> {
   return out;
 }
 
+/** For each line, whether it is a code fence or inside one: none of them is weighed or kept (agent-memory.ts moveOverflow too). */
+export function codeLines(lines: readonly string[]): boolean[] {
+  let code = false;
+  return lines.map((raw) => {
+    if (/^(```|~~~)/.test(raw.trim())) { code = !code; return true; }
+    return code;
+  });
+}
+
 /** The file's lines worth weighing (no headings, table rules or code), each with its sentences. */
 function linesOf(text: string): Array<{ line: string; sentences: string[] }> {
   const out: Array<{ line: string; sentences: string[] }> = [];
-  let code = false;
-  for (const raw of text.split('\n')) {
+  const lines = text.split('\n');
+  const code = codeLines(lines);
+  for (const [i, raw] of lines.entries()) {
     const t = raw.trim();
-    if (/^(```|~~~)/.test(t)) { code = !code; continue; }
-    if (code || !t || /^#+\s/.test(t) || t === KEPT_HEADING || /^\|?[\s:|-]+\|?$/.test(t)) continue;
+    if (code[i] || !t || /^#+\s/.test(t) || t === KEPT_HEADING || /^\|?[\s:|-]+\|?$/.test(t)) continue;
     // A sentence (or a clause after ";") ends at its mark and a space, or after Chinese end marks; a piece of
     // fewer than three tokens ("e.g.") is left out.
     const sentences = t.split(/(?<=[.!?;])\s+(?=\S)|(?<=[\u3002\uff01\uff1f\uff1b])/)

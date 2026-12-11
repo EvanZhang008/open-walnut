@@ -15,7 +15,7 @@ import { JOURNAL_V2_DRAINS } from '../../src/providers/offline-journal-core.js'
 import { APPLIED_V2_KINDS, MAC_DRAINS } from '../../src/core/offline-merge/apply-v2.js'
 import { writeOpId } from '../../src/lib/op-call-id.js'
 import { AGENT_MEMORY_MAX_CHARS } from '../../src/core/sessions/agent-memory-limits.js'
-import { agentMemoryTooLongMessage } from '../../src/core/sessions/agent-memory.js'
+import { AgentMemoryTooLongError, agentMemorySizes, fitAgentMemory } from '../../src/core/sessions/agent-memory.js'
 
 const T0 = Date.parse('2026-11-13T04:00:00Z')
 const WITH_MEMORY = JOURNAL_V2_DRAINS.slice()
@@ -122,37 +122,104 @@ describe('offline agent_memory_write: a Mac that drains agent-memory', () => {
   })
 })
 
-// 2026-12-11 review: the host answered "saved" for an entry the Mac then refused for length.
-describe('offline agent_memory_write: an entry the copy shows cannot land', () => {
-  const sized = (memory_chars: number) => {
+// 2026-12-11 reviews: the host answered "saved" for an entry the Mac then refused for length, then compared the raw
+// size to the limit, refusing an entry the Mac takes (a file over only by kept lines). One rule decides both
+// (agent-memory-room.ts): the host by the copy's sizes and the entries still queued, the Mac by the file at replay.
+describe('offline agent_memory_write: the host decides an entry as the Mac does', () => {
+  const NOW = new Date(T0).toISOString()
+  /** Kept lines first (another writer's entries, as the Mac tags them), then the writer's own: about `kept` and `own` characters. */
+  function fileOf(own: number, kept: number): string {
+    const lines: string[] = []
+    let k = 0
+    for (let i = 0; k < kept - 80; i++) { const l = `- 2026-11-${String(1 + (i % 28)).padStart(2, '0')} (by the Garden VP): part ${i} of the lagoon work is owned by acme`; lines.push(l); k += l.length + 1 }
+    let o = 0
+    for (let i = 0; o < own - 60; i++) { const l = `- part ${i}: the lagoon build stands at review, owned by acme`; lines.push(l); o += l.length + 1 }
+    return lines.join('\n')
+  }
+  /** The Mac at replay: each entry added to the file as it stands then, by the task's own session (no tag). */
+  function mac(text: string, entries: string[]): Array<{ ok: true } | { ok: false; message: string }> {
+    let cur = text
+    return entries.map((e) => {
+      try { cur = fitAgentMemory(cur, e, 'append', NOW).text; return { ok: true as const } } catch (err) {
+        if (!(err instanceof AgentMemoryTooLongError)) throw err
+        return { ok: false as const, message: err.message }
+      }
+    })
+  }
+  /** The host with a copy of the file's sizes, the same entries from the task's own session (SID_A is TASK_A's). */
+  async function hostSays(text: string, entries: string[], sizes = true) {
     const clock = { now: T0 }
     const h = journalHost(journalTmpDir(), clock, { drains: WITH_MEMORY })
-    h.host.configure(jslice({ tasks: [{ id: TASK_A, title: 'Leader work', phase: 'IN_PROGRESS', org_role: 'lead', memory_chars }, { id: TASK_B, title: 'w', phase: 'IN_PROGRESS', parent_task_id: TASK_A }] }))
-    return h
+    const m = agentMemorySizes(text)
+    const row = { id: TASK_A, title: 'Leader work', phase: 'IN_PROGRESS', org_role: 'lead', memory_chars: m.chars, ...(sizes ? { memory_own: m.own, memory_kept: m.kept } : {}) }
+    h.host.configure(jslice({ tasks: [row, { id: TASK_B, title: 'w', phase: 'IN_PROGRESS', parent_task_id: TASK_A }] }))
+    const out: Array<{ ok: true } | { ok: false; message: string }> = []
+    for (const content of entries) {
+      const r = await gatewayCall(h.host, SID_A, 'agent_memory_write', { task: TASK_A, content })
+      if (r.ok) out.push({ ok: true })
+      else { expect(r.error.code).toBe('agent_memory_too_long'); out.push({ ok: false, message: r.error.message }) }
+    }
+    return { out, records: records(h as never) }
   }
 
-  it('a file over the limit takes no entry: refused at once in the Mac\'s words, nothing saved', async () => {
-    const h = sized(19_464)
-    const r = await gatewayCall(h.host, SID_A, 'agent_memory_write', { task: TASK_A, content: 'one more' })
-    expect(r).toMatchObject({ ok: false, error: { code: 'agent_memory_too_long' } })
-    if (!r.ok) expect(r.error.message).toBe(agentMemoryTooLongMessage(0, 0, 19_464))
-    expect(records(h as never)).toEqual([])
+  it('a 5,900 file with 3,500 kept plus a 300 entry: lands on both', async () => {
+    const text = fileOf(2_400, 3_500)
+    expect(Math.abs(text.length - 5_900)).toBeLessThan(150)
+    expect(agentMemorySizes(text).kept).toBeGreaterThan(3_400)
+    const entry = ['e'.repeat(300)]
+    expect(mac(text, entry)).toEqual([{ ok: true }])
+    const h = await hostSays(text, entry)
+    expect(h.out).toEqual([{ ok: true }])
+    expect(h.records).toHaveLength(1)
   })
 
-  it('an entry that takes it over: the same, with the size it would reach', async () => {
-    const h = sized(AGENT_MEMORY_MAX_CHARS - 100)
-    const content = 'e'.repeat(200)
-    const r = await gatewayCall(h.host, SID_A, 'agent_memory_write', { task: TASK_A, content })
-    // The Mac's own entry: its line break and its date.
-    const chars = AGENT_MEMORY_MAX_CHARS - 100 + 1 + '- 2026-11-13: '.length + 200
-    if (!r.ok) expect(r.error.message).toBe(agentMemoryTooLongMessage(chars))
-    expect(r.ok).toBe(false)
-    expect(records(h as never)).toEqual([])
+  it('an over-limit file whose own text fits its half: an entry lands on both', async () => {
+    const text = fileOf(2_500, 6_500)
+    expect(text.length).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS)
+    const entry = ['the lagoon review is done']
+    expect(mac(text, entry)).toEqual([{ ok: true }])
+    expect((await hostSays(text, entry)).out).toEqual([{ ok: true }])
   })
 
-  it('an entry that fits is saved; a copy with no size (an older Mac) saves it as before', async () => {
-    const h = sized(AGENT_MEMORY_MAX_CHARS - 300)
-    expect((await gatewayCall(h.host, SID_A, 'agent_memory_write', { task: TASK_A, content: 'e'.repeat(200) })).ok).toBe(true)
+  it('three small entries that together pass its room: the third is refused on both, in the same words', async () => {
+    const text = fileOf(5_000, 500)
+    const room = AGENT_MEMORY_MAX_CHARS - agentMemorySizes(text).kept
+    // Each fits alone; the three together take its own text past the room.
+    const each = Math.ceil((room - agentMemorySizes(text).own) / 2.5) - 15
+    const entries = ['a', 'b', 'c'].map((c) => c.repeat(each))
+    const onMac = mac(text, entries)
+    expect(onMac.map((r) => r.ok)).toEqual([true, true, false])
+    const h = await hostSays(text, entries)
+    expect(h.out).toEqual(onMac)
+    expect(h.records).toHaveLength(2)
+    expect((onMac[2] as { message: string }).message).toMatch(/your own text has \d+ characters, the lines Walnut keeps \(another's, the user's words\) take \d+; keep your own under \d+/)
+  })
+
+  it('the real shape (19,464, its own text far past its room): refused on both, in the same words, nothing saved', async () => {
+    const text = fileOf(13_279, 6_185)
+    const onMac = mac(text, ['one more'])
+    expect(onMac[0]!.ok).toBe(false)
+    const h = await hostSays(text, ['one more'])
+    expect(h.out).toEqual(onMac)
+    expect(h.records).toEqual([])
+    expect((onMac[0] as { message: string }).message).toContain('(an older Walnut allowed more)')
+  })
+
+  it('a retry of a call already queued is not counted twice', async () => {
+    const clock = { now: T0 }
+    const h = journalHost(journalTmpDir(), clock, { drains: WITH_MEMORY })
+    const text = fileOf(5_000, 500)
+    const m = agentMemorySizes(text)
+    h.host.configure(jslice({ tasks: [{ id: TASK_A, title: 'Leader work', phase: 'IN_PROGRESS', org_role: 'lead', memory_chars: m.chars, memory_own: m.own, memory_kept: m.kept }] }))
+    const content = 'r'.repeat(AGENT_MEMORY_MAX_CHARS - m.kept - m.own - 30)
+    const call = () => h.host.handle(JHOME, SID_A, 'tools.call', { name: 'agent_memory_write', args: { task: TASK_A, content }, callId: 'oc-retry0001aa' })
+    expect((await call()).ok).toBe(true)
+    expect(await call()).toMatchObject({ ok: true, result: { duplicate: true } })
+  })
+
+  it('a copy with no sizes (an older Mac, or none sent): saved as before, the Mac checks at replay', async () => {
+    const text = fileOf(13_279, 6_185)
+    expect((await hostSays(text, ['one more'], false)).out).toEqual([{ ok: true }])
     expect((await gatewayCall(host().host, SID_A, 'agent_memory_write', { task: TASK_A, content: 'e'.repeat(200) })).ok).toBe(true)
   })
 })

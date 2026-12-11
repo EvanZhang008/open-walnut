@@ -16,8 +16,9 @@
  * not written and a result past the limit is not written at all; both are refusals the batch logs.
  * The writer is recorded as online: the task's own session writes unstamped, another task's session
  * as that task, a person's device as the user. One write of the file (artifacts/node-memory.ts) under
- * its lock, with the record's op key, so a redrain after a crash writes nothing twice (a key an older
- * release kept on the row counts too).
+ * its lock, with the record's op key: a redrain after the file was written skips the record (a key an
+ * older release kept on the row counts too). Kept lines the write moves out go to their file first,
+ * in a block named by the same op key, so a redrain after a crash between the two appends them once.
  */
 
 import crypto from 'node:crypto';
@@ -67,7 +68,8 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
   const at = new Date(ctx.at).toISOString();
   const st: { outcome: 'applied' | 'skipped' | 'complete' | 'conflict' | 'too-long'; mac?: string; refusal?: string } = { outcome: 'skipped' };
   const { appliedOps, changeNodeMemory, withAppliedOp } = await import('../artifacts/node-memory.js');
-  // Under the file's lock, the op key written with the text: a redrain after a crash writes nothing twice.
+  // Under the file's lock, the op key written with the text and named by the block of lines it moves out: a redrain
+  // after a crash skips a written record, and adds the moved lines only when they are not already the last block.
   await changeNodeMemory(taskId, (cur) => {
     if (opKey && appliedOps(cur).includes(opKey)) { st.outcome = 'skipped'; return null; }
     const current = cur?.text ?? '';
@@ -86,7 +88,7 @@ export async function applyAgentMemoryWrite(ctx: V2Context, record: V2Record, ta
     st.outcome = 'applied';
     return {
       text: f.text, at, ...agentMemoryWriterAfter(cur, mode, stamp, at), ...(left ? { dropped: left } : {}),
-      ...(f.moved.length ? { move_out: f.moved } : {}), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}),
+      ...(f.moved.length ? { move_out: f.moved, ...(opKey ? { move_id: opKey } : {}) } : {}), ...(opKey ? { ops: withAppliedOp(cur?.ops, opKey) } : {}),
     };
   }, { shouldWrite: async () => { const now = await exactTask(taskId); if (now?.phase === 'COMPLETE') { st.outcome = 'complete'; return false } return true } });
   if (st.outcome === 'complete') throw new RefusedWrite(`"${pre.title}" is complete: its MEMORY.md is kept as it was.`);

@@ -46,6 +46,7 @@ export default defineConfig({
       // The message-hint wire format: the client reads and strips the very blocks the server writes.
       '@open-walnut/hint-format': path.resolve(__dirname, '../src/core/hints/hint-format.ts'),
       '@open-walnut/keeps-threads': path.resolve(__dirname, '../src/core/org/keeps-threads.ts'),
+      '@open-walnut/agent-memory-room': path.resolve(__dirname, '../src/core/sessions/agent-memory-room.ts'),
       '@open-walnut/budget-engines': path.resolve(__dirname, '../src/core/usage/budget-engines.ts'),
       '@open-walnut/model-line': path.resolve(__dirname, '../src/core/usage/model-line.ts'),
       // One rule for counting a turn into the session's average speed: the server folds each final

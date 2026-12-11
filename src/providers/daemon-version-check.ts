@@ -566,6 +566,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/core/sessions/open-items-text.ts',
   // A letter from a session, checked on the host while the Mac is away: same rule.
   'src/core/human-inbox/letter-check.ts',
+  // How much a MEMORY.md holds, decided on the host while the Mac is away by the Mac's rule.
+  'src/core/sessions/agent-memory-room.ts',
   'src/core/routines/trigger-label.ts',
   // How a trigger watches field reads, shared with the server (offline-host-core.ts imports it).
   'src/core/routines/trigger-watches.ts',

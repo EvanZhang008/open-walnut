@@ -46,7 +46,7 @@ import { listEntityRefs } from '../../utils/entity-refs.js';
 import type { CronJob } from '../cron/types.js';
 import { isUnder, namedPaths, namesTooManyPaths } from '../hosts/named-paths.js';
 import { MAC_TAG, macToolsMustLeave, needsMacTools } from '../hosts/mac-tools-place.js';
-import { AGENT_MEMORY_MAX_CHARS, agentMemoryHead, overLimitLine } from '../sessions/agent-memory.js';
+import { AGENT_MEMORY_MAX_CHARS, agentMemoryHead } from '../sessions/agent-memory.js';
 import { routinePlacementOf, walnutHomeOn } from './run-placement.js';
 import { pickDeliverySession, type DeliverySessionCandidate } from './session-target.js';
 import { promptOf } from './trigger-push.js';
@@ -89,7 +89,7 @@ export type OfflinePortability =
 export const OFFLINE_OWNER_INSTRUCTIONS_MAX = 8_000;
 /**
  * Longest copy of the owner's memory a run carries: a whole MEMORY.md fits. One an older Walnut let grow
- * past it goes as its head, cut at a line end, with a line saying it is over the limit (memoryQuoted).
+ * past it goes as its head, cut at a line end, with a neutral line saying only its head is here (memoryQuoted).
  */
 export const OFFLINE_OWNER_MEMORY_MAX = AGENT_MEMORY_MAX_CHARS;
 
@@ -282,15 +282,16 @@ function inTag(tag: string, text: string, at: string | undefined): string {
 
 /**
  * The owner's MEMORY.md in its tag: whole, or for one an older Walnut let grow past the limit its head
- * (agent-memory.ts agentMemoryHead, the compaction readback's own cut) with a line that it is over the
- * limit and where to read the rest. Its overview is what the run most needs, so a long one is never left out.
+ * (agent-memory.ts agentMemoryHead, the compaction readback's own cut) with a neutral line that only its
+ * head is here and where to read the rest. Its overview is what the run most needs, so a long one is never
+ * left out. The file is the owner's to rewrite, never the run's: the line orders nothing (2026-12-11 review).
  */
 function memoryQuoted(copy: { text: string; at?: string } | undefined, readWhole: string): string {
   const text = copy?.text?.trim();
   if (!text) return '';
   const { head, more } = agentMemoryHead(text);
   if (!more) return inTag('owner_memory', text, copy?.at);
-  return inTag('owner_memory', `${head}\n… (${more} more characters: ${readWhole})\n${overLimitLine(text.length)}`, copy?.at);
+  return inTag('owner_memory', `${head}\n… (${more} more characters) It is over its limit; only its head is here; ${readWhole}.`, copy?.at);
 }
 
 function ownerName(owner: OfflineOwner): string {

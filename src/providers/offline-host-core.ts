@@ -38,6 +38,7 @@ import type { HostReplica } from './host-replica-core.js'
 import type { OfflineSearch } from './offline-search-core.js'
 import type { OpenAsk, OpenItemsInput, OpenItemsText, OpenWait } from '../core/sessions/open-items-text.js'
 import type { LetterCheck } from '../core/human-inbox/letter-check.js'
+import { createAgentMemoryRoom, type AgentMemoryRoom } from '../core/sessions/agent-memory-room.js'
 import { createTriggerLabel, type TriggerLabels } from '../core/routines/trigger-label.js'
 import { createTriggerWatches, type TriggerWatches } from '../core/routines/trigger-watches.js'
 import { pickHostTriggerTarget, type HostTriggerSession, type HostTriggerTarget } from '../core/routines/host-trigger-target.js'
@@ -125,10 +126,13 @@ export interface OfflineSliceTask {
   org_role?: string
   /**
    * Characters of its MEMORY.md text when the copy was built (a task that keeps one: Main, a lead, a
-   * leader). An append the Mac would refuse for length is refused here at once, in the Mac's words;
-   * absent (an older Mac, a task without one): the Mac checks at replay.
+   * leader), and of them its writer's own text and the lines Walnut keeps (sessions/agent-memory-room.ts).
+   * An append the Mac would refuse for length is refused here at once, by the Mac's rule and in its
+   * words; without own and kept (an older Mac, a task without one): the Mac checks at replay.
    */
   memory_chars?: number
+  memory_own?: number
+  memory_kept?: number
   /**
    * Journal v2 (docs/plan/walnut-replica-servers-impl.md section 7): the other queueable
    * fields when the server ships them, and the server's per-field write time. A field
@@ -463,6 +467,8 @@ export interface OfflineHostDeps {
   triggers?: OfflineTriggerTable
   /** The letter store's rules (letter-check.ts); absent: a letter to the user needs the server. */
   letters?: LetterCheck
+  /** How much a MEMORY.md holds (agent-memory-room.ts), the Mac's own rule; absent: the Mac checks an entry's length at replay. */
+  memoryRoom?: AgentMemoryRoom
   /** A trigger's short label (trigger-label.ts); absent: a trigger created here is named by its description's start. */
   labels?: TriggerLabels
   /** How a trigger's `watches` reads (trigger-watches.ts): the source twin passes its inlined copy. */
@@ -2720,26 +2726,36 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   }
 
   /**
-   * The Mac's own refusal (sessions/agent-memory.ts agentMemoryTooLongMessage, inlined: the factory references
-   * nothing at module scope; tests/providers/offline-agent-memory.test.ts holds the words equal) for an entry
-   * this host's copy already shows cannot land: the file is over the limit, or the entry takes it over (counted
-   * without a writer's tag, so nothing the Mac would take is refused here). Never "saved" for a refused write.
+   * The Mac's own refusal, by the Mac's own rule (deps.memoryRoom, agent-memory-room.ts: the writer's own text
+   * must fit the room the kept lines leave), for an entry this host's copy already shows cannot land. The copy's
+   * sizes and every entry still queued here for the task count: an entry of the task's own session adds to its own
+   * text, another writer's (the Mac tags it "(by ...)") to the kept lines; this one counts as its own, as it does
+   * at the Mac while it lands. Counted without a writer's tag, so nothing the Mac would take is refused here.
+   * A copy without the sizes (an older Mac): null, the Mac checks at replay and logs a refusal, nothing lost.
+   * `opId`: a retry of a call already queued is not counted twice (the journal answers it as a duplicate).
    */
-  function memoryTooLong(home: string, taskId: string, content: string): GatewayResult | null {
-    const now = slices.get(home)?.tasks.find((t) => t.id === taskId)?.memory_chars
-    if (typeof now !== 'number' || !Number.isFinite(now) || now <= 0) return null
-    const IS = 'the overview of your work now (its parts, who owns each and where it stands, key facts and numbers), not a log'
-    const ELSEWHERE = 'the steps done go in your task note, a learning with its proof in ORG memory and a rule the user gave in ORG rules (org_rule_write)'
-    const what = 'rewrite the whole file with mode replace as ' + IS + ', under ' + AGENT_MEMORY_MAX + ' characters; ' + ELSEWHERE + '.'
-    if (now > AGENT_MEMORY_MAX) {
-      return fail('agent_memory_too_long', 'This MEMORY.md is ' + now + ' characters, over its ' + AGENT_MEMORY_MAX + ' limit (an older Walnut allowed more), so no entry can be added until it is under. Nothing was written: ' + what + ' A replace that leaves it shorter than now always lands.', { detail: { chars: now, limit: AGENT_MEMORY_MAX } })
+  function memoryTooLong(home: string, taskId: string, content: string, opId?: string): GatewayResult | null {
+    const room = deps.memoryRoom
+    const row = slices.get(home)?.tasks.find((t) => t.id === taskId)
+    const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+    if (!room || !row || !num(row.memory_own) || !num(row.memory_kept)) return null
+    let chars = num(row.memory_chars) ? row.memory_chars : row.memory_own + row.memory_kept
+    let own = row.memory_own
+    let kept = row.memory_kept
+    for (const r of recordsOf(home)) {
+      const q = r as unknown as { kind?: string; taskId?: unknown; content?: unknown; dropped?: true; opId?: string; saveOpIds?: string[]; actor?: import('./offline-journal-core.js').JournalActor }
+      if (q.kind !== 'agent-memory' || q.taskId !== taskId || q.dropped || typeof q.content !== 'string') continue
+      if (opId && (q.opId === opId || q.saveOpIds?.includes(opId))) continue
+      const add = room.entryChars(q.content, chars === 0)
+      chars += add
+      const mine = q.actor?.kind === 'session' && sessionOf(home, q.actor.sid)?.taskId === taskId
+      if (mine) own += add
+      else kept += add
     }
-    // "- YYYY-MM-DD: " and the line break before it, as the Mac adds the entry.
-    const chars = now + 1 + 14 + content.trim().replace(/^-\s*/, '').length
-    if (chars > AGENT_MEMORY_MAX) {
-      return fail('agent_memory_too_long', 'This MEMORY.md would be ' + chars + ' characters, over the ' + AGENT_MEMORY_MAX + ' limit. Nothing was written: ' + what, { detail: { chars, limit: AGENT_MEMORY_MAX } })
-    }
-    return null
+    const before = chars
+    own += room.entryChars(content, chars === 0)
+    if (room.fits(own, kept)) return null
+    return fail('agent_memory_too_long', room.tooLong(own, kept, before), { detail: { chars: room.sizeAfter(own, kept), own, kept: room.keptHeld(kept), own_room: room.ownRoom(kept), limit: room.MAX } })
   }
 
   function memoryContentError(content: unknown): GatewayResult | null {
@@ -2753,7 +2769,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * (opAgentMemoryWrite) and the follower's (followerCall): the task already decided.
    */
   function appendAgentMemory(home: string, actor: import('./offline-journal-core.js').JournalActor, budgetKey: string, taskId: string, content: unknown, opId?: string): GatewayResult {
-    const bad = memoryContentError(content) ?? memoryTooLong(home, taskId, content as string)
+    const bad = memoryContentError(content) ?? memoryTooLong(home, taskId, content as string, opId)
     if (bad) return bad
     const record: OfflineRecordV2 & Record<string, unknown> = { kind: 'agent-memory', taskId, mode: 'append', content: content as string }
     const saved = append(home, record, false, { actor, ...(opId ? { opId } : {}), coalesce: false, admit: () => admitWrite(budgetKey) ?? roomFor(home) })
@@ -4739,6 +4755,7 @@ export function createOfflineHost(deps: OfflineHostDeps) {
   return createOfflineHostCore({
     ...deps,
     labels: deps.labels ?? createTriggerLabel(),
+    memoryRoom: deps.memoryRoom ?? createAgentMemoryRoom(),
     watches: deps.watches ?? createTriggerWatches(),
     triggerTarget: deps.triggerTarget ?? pickHostTriggerTarget,
     journal: deps.journal ?? createOfflineJournal({

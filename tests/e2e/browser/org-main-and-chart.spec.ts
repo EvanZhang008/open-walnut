@@ -416,9 +416,28 @@ test('a MEMORY.md over the limit reads with its size against 6k and one line tha
     await own.screenshot({ path: test.info().outputPath('memory-over-limit.png') })
     await panel.getByRole('button', { name: 'Close', exact: true }).first().click()
     await expect(panel).toHaveCount(0)
+
+    // Over only by the lines Walnut keeps (another writer's entries), its own text within its room: entries still
+    // land, so the line says so, quietly, never that every entry is refused (agent-memory-room.ts overShort).
+    const keptLong = Array.from({ length: 80 }, (_, i) => `- 2026-11-${String(1 + (i % 28)).padStart(2, '0')} (by the Garden VP): part ${i} of the lagoon plan is owned by acme`).join('\n')
+    const ownShort = Array.from({ length: 20 }, (_, i) => `- part ${i}: owned by the acme team`).join('\n')
+    await fs.writeFile(file, before.replace(note, `${note}\n${ownShort}\n${keptLong}`))
+    const sized = await (await request.get(`/api/v1/tasks/${main!.id}/agent-memory`)).json() as { chars: number; own_chars: number; kept_chars: number }
+    expect(sized.chars).toBeGreaterThan(6_000)
+    expect(sized.own_chars).toBeLessThan(3_000)
+    await page.getByTestId('org-detail-chat-tools').locator('.task-kebab-btn').click()
+    await page.locator('.task-kebab-menu').getByTestId('kebab-memory-instructions').click()
+    await own.locator('summary').click()
+    const keptOver = own.getByTestId('am-own-memory-over')
+    await expect(keptOver).toHaveText('Over the limit only by the lines Walnut keeps: new entries still land, and those it has no room for move to from-the-user.md.')
+    await expect(keptOver).not.toHaveClass(/am-error/)
+    await own.screenshot({ path: test.info().outputPath('memory-over-by-kept-lines.png') })
+    await panel.getByRole('button', { name: 'Close', exact: true }).first().click()
+    await expect(panel).toHaveCount(0)
   } finally {
-    // A rewrite shorter than the file lands even while it is over (agent-memory.ts fitAgentMemory).
-    expect((await request.put(`/api/v1/tasks/${main!.id}/agent-memory`, { data: { content: note, mode: 'replace' } })).ok()).toBe(true)
+    // A rewrite shorter than the file lands even while it is over (agent-memory.ts fitAgentMemory); confirm_drop lets
+    // the kept lines go, so nothing moves to the memory folder.
+    expect((await request.put(`/api/v1/tasks/${main!.id}/agent-memory`, { data: { content: note, mode: 'replace', confirm_drop: true } })).ok()).toBe(true)
   }
 })
 

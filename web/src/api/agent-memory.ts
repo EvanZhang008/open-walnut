@@ -7,6 +7,9 @@ export interface AgentMemory {
   /** null: it has written none (and a task outside the org never has one). */
   memory: { text: string; at: string; refused?: { at: string; chars: number } } | null;
   chars: number;
+  /** `chars` split into the agent's own text and the lines Walnut keeps (absent from an older server). */
+  own_chars?: number;
+  kept_chars?: number;
   /** The size a client shows `chars` against: the limit itself since 2026-12-11. */
   soft_limit: number;
   /** A write past it is refused. */

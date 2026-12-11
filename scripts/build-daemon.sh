@@ -406,6 +406,7 @@ SOURCES=(
   src/providers/clock-host-start-core.ts
   src/core/sessions/open-items-text.ts
   src/core/human-inbox/letter-check.ts
+  src/core/sessions/agent-memory-room.ts
   src/core/routines/trigger-label.ts
   src/core/routines/trigger-watches.ts
   src/core/routines/host-trigger-target.ts

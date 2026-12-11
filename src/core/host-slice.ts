@@ -325,12 +325,16 @@ async function buildHostSliceNow(hostKey: string | readonly string[], now: numbe
       };
     });
 
-  // The size of each MEMORY.md a picked task keeps (Main, a lead, a leader): the host refuses at once an append the
-  // Mac would refuse for length (offline-host-core.ts memoryTooLong), never "saved" for an entry that cannot land.
+  // The sizes of each MEMORY.md a picked task keeps (Main, a lead, a leader): its whole, its writer's own text and its kept
+  // lines (sessions/agent-memory-room.ts). The host decides an append by the Mac's own rule (offline-host-core.ts
+  // memoryTooLong): never "saved" for an entry that cannot land, never refused for one that can.
   const keepers = [...picked.values()].filter((t) => t.org_role === 'main' || t.org_role === 'lead' || byParent.has(t.id)).map((t) => t.id);
   if (keepers.length) {
-    const sizes = await (await import('./artifacts/node-memory.js')).memoryCharsOf(keepers);
-    for (const [id, chars] of sizes) { const row = picked.get(id); if (row && chars > 0) row.memory_chars = chars; }
+    const sizes = await (await import('./artifacts/node-memory.js')).memorySizesOf(keepers);
+    for (const [id, m] of sizes) {
+      const row = picked.get(id);
+      if (row && m.chars > 0) Object.assign(row, { memory_chars: m.chars, memory_own: m.own, memory_kept: m.kept });
+    }
   }
 
   const { boards, boardOf } = await teamBoards(sessionTaskIds, (id) => ownedRowKept(BOARDS_KIND, { task_id: id } as Parameters<typeof BOARDS_KIND.key>[0], privacy));

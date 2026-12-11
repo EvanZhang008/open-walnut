@@ -8,8 +8,12 @@ import { describe, expect, it } from 'vitest'
 import '../../src/ops/index.js'
 import { getOp } from '../../src/ops/registry.js'
 import {
-  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, MEMORY_OVER_LIMIT_LINE,
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE,
 } from '../../src/core/sessions/agent-memory-limits.js'
+
+/** The two over-limit lines (agent-memory-room.ts overShort), picked by the writer's own size; the web panel says the same. */
+const OVER_OWN = AGENT_MEMORY_ROOM.overShort(AGENT_MEMORY_MAX_CHARS + 1, 0)
+const OVER_KEPT = AGENT_MEMORY_ROOM.overShort(2_000, 7_000)
 
 const op = (name: string) => getOp(name)!
 
@@ -19,7 +23,7 @@ const SIZES = { soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHAR
 const OLD_SIZES = { soft_limit: AGENT_MEMORY_SOFT_CHARS, limit: AGENT_MEMORY_MAX_CHARS }
 
 /** The route's GET answer for a file of `chars` characters. */
-function reader(chars: number, sizes: Record<string, number> = SIZES) {
+function reader(chars: number, sizes: Record<string, number | undefined> = SIZES) {
   return async (method: string, path: string) => {
     if (path.endsWith('/memory-files')) return { files: [] }
     expect(method).toBe('GET')
@@ -27,7 +31,7 @@ function reader(chars: number, sizes: Record<string, number> = SIZES) {
   }
 }
 
-async function read(chars: number, sizes?: Record<string, number>): Promise<{ outcome: string; next: string }> {
+async function read(chars: number, sizes?: Record<string, number | undefined>): Promise<{ outcome: string; next: string }> {
   const out = await op('agent_memory_read').handler!({ task: 'lead01' }, reader(chars, sizes) as never, undefined as never) as { outcome?: string; next?: string }
   return { outcome: String(out.outcome), next: String(out.next) }
 }
@@ -59,15 +63,26 @@ describe('agent_memory_read and agent_memory_write', () => {
     expect(await readNext(AGENT_MEMORY_SOFT_CHARS + 1, OLD_SIZES)).toMatch(/^It is over its size: rewrite it shorter/)
   })
 
-  it('show the size as "N of 6k", and one line over the limit', async () => {
+  it('show the size as "N of 6k", and one line over the limit, picked by its own size', async () => {
+    expect(OVER_OWN).toBe('Over the limit: new entries are refused until it is rewritten shorter.')
+    expect(OVER_KEPT).toBe(`Over the limit only by the lines Walnut keeps: new entries still land, and those it has no room for move to ${FROM_THE_USER_FILE}.`)
     expect((await read(4_120)).outcome).toContain('4,120 of 6k characters')
     const past = await read(19_464)
     expect(past.outcome).toContain('19,464 of 6k characters, written')
-    expect(past.outcome).toContain(MEMORY_OVER_LIMIT_LINE)
-    expect((await read(4_120)).outcome).not.toContain(MEMORY_OVER_LIMIT_LINE)
+    // An older server sends no split: its own text is all of it.
+    expect(past.outcome).toContain(OVER_OWN)
+    expect((await read(4_120)).outcome).not.toContain(OVER_OWN)
+    // Over only by kept lines: entries still land, nothing to rewrite, never "refused".
+    const byKept = await read(9_000, { ...SIZES, own_chars: 2_000, kept_chars: 7_000 } as never)
+    expect(byKept.outcome).toContain(OVER_KEPT)
+    expect(byKept.outcome).not.toContain('refused')
+    expect(byKept.next).toBe('No further action is required.')
+    const keptStep = await write({ chars: 9_000, own_chars: 2_000, kept_chars: 7_000 }, 'append')
+    expect(keptStep.outcome).toContain(OVER_KEPT)
+    expect(keptStep.next).toBe('No further action is required.')
     const step = await write({ chars: 9_000, moved: 3 })
     expect(step.outcome).toContain('replaced: 9,000 of 6k characters.')
-    expect(step.outcome).toContain(MEMORY_OVER_LIMIT_LINE)
+    expect(step.outcome).toContain(OVER_OWN)
     expect(step.outcome).toContain(`3 kept lines it had no room for moved, word for word, to ${FROM_THE_USER_FILE} in its memory folder.`)
     expect(step.next).toContain('each replace shorter than now lands')
     expect((await write({ chars: 2_000 }, 'append')).outcome).toBe('MEMORY.md of "Garden lead" has a new entry: 2,000 of 6k characters.')

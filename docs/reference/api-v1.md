@@ -1431,11 +1431,15 @@ shows it. Since 2026-11-20 it is a file in Walnut's artifacts folder
 (`artifacts/nodes/<id>/MEMORY.md`), no longer a field of the task: read it here.
 
 - `GET /api/v1/tasks/:id/agent-memory` → `200 { "task_id", "title", "memory": { "text", "at",
-  "refused"?, "by"?, "by_name"?, "by_at"?, "moved"? } | null, "chars", "soft_limit": 6000, "limit": 6000,
-  "tighten_at": 4500 }` (`soft_limit` 12000 and `limit` 20000 before 2026-12-11; a file written then may
+  "refused"?, "by"?, "by_name"?, "by_at"?, "moved"? } | null, "chars", "own_chars", "kept_chars", "soft_limit": 6000,
+  "limit": 6000, "tighten_at": 4500 }` (`soft_limit` 12000 and `limit` 20000 before 2026-12-11; a file written then may
   be longer than `limit` and still reads). `soft_limit` is the size a client shows `chars` against, so
   since 2026-12-11 it equals `limit` (the shipped phone app shows "chars of soft_limit");
-  `tighten_at` (additive) is where Walnut starts asking the agent to rewrite it shorter.
+  `tighten_at` (additive) is where Walnut starts asking the agent to rewrite it shorter. `own_chars` and
+  `kept_chars` (additive, 2026-12-11) split `chars` into the agent's own text and the lines Walnut keeps
+  (below, and the line naming moved ones): a write lands when `own_chars` fits the limit less what the kept
+  lines hold (at most half of it; `src/core/sessions/agent-memory-room.ts`), so a file over `limit` only by
+  kept lines still takes entries.
   `by` (`"human"`, `"task:<id>"` or `"agent"`), `by_name` (`"the CEO"`, `"the Growth VP"`,
   `the task "..."`; none for the user) and `by_at` name the latest write by someone other than
   the task's own session; that session's appends keep them, its replacing the whole file clears
@@ -1443,7 +1447,8 @@ shows it. Since 2026-11-20 it is a file in Walnut's artifacts folder
 - `PUT /api/v1/tasks/:id/agent-memory { "content", "mode"?: "append" | "replace" }` (append adds
   one dated entry and is the default) → `200` as GET. Any caller writes it, another task's session
   included (`403 not_your_memory` is retired, 2026-10-27), `409 task_complete` on a completed task, `413 agent_memory_too_long` past
-  `limit` characters (nothing written; an entry added to a file already past it too, with `over_before`),
+  `limit` characters (nothing written; the answer carries `chars`, `own_chars`, `kept_chars` and `own_room`,
+  and `over_before` for a file already past it),
   `501 not_supported_cloud` on a replica. A `replace` that leaves a file over `limit` shorter than it
   was lands (an older file comes under step by step). Past `limit`, kept lines (below) over half of it
   move word for word to `from-the-user.md` in the task's memory folder, the file keeps a line naming

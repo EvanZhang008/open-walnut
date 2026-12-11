@@ -69,6 +69,8 @@ const CORE_HELPERS = new Set([
   'src/core/org/message-about.ts',
   'src/core/history-parser-version.ts',
   'src/core/session-effort.ts',
+  // How much a MEMORY.md holds (numbers in, a yes or no and its words out): the offline host's journal answers by it.
+  'src/core/sessions/agent-memory-room.ts',
   'src/core/sessions/cli-error-reply.ts',
   'src/core/sessions/legacy-hint-lines.ts',
   'src/core/sessions/open-items-text.ts',
