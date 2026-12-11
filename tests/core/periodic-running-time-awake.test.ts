@@ -56,7 +56,7 @@ describe('runPeriodic counts awake time', () => {
     expect(skipped(error)).toEqual([])
     const w = skipped(warn)
     expect(w.length).toBeGreaterThan(0)
-    expect(w[0][1].stuckForMs).toBeLessThan(3 * 60_000)
+    expect(w[0][1].stuckForMs).toBeLessThan(3 * 60_000) // wall-clock-ok: fake timers drive both clocks, nothing real is timed
     expect(w[0][1].wallMs).toBeGreaterThan(30 * 60_000)
     release()
     handle.stop()
@@ -116,7 +116,7 @@ describe('runPeriodic counts awake time', () => {
     handle.stop()
     expect(seen.length).toBe(1)
     expect(seen[0].over).toBe(false)
-    expect(seen[0].elapsed).toBeLessThan(1_000)
+    expect(seen[0].elapsed).toBeLessThan(1_000) // wall-clock-ok: fake timers drive both clocks, nothing real is timed
   })
 })
 
