@@ -3,10 +3,11 @@
  * a session's task (org-rules-store.ts orgRuleNodesFor), at its start, after a compaction, and when
  * they change. A session with none above it hears nothing; one told some hears when the last is gone.
  *
- * Its size: every rule is said in full (the user set the limit, ORG_RULES_MAX of 1 to
- * ORG_RULE_SENTENCES_MAX sentences a node, and a session must follow each one); memory is said while
- * the whole text stays within ORG_RULES_HINT_ROOM, broadest layer first, and a layer that no longer fits
- * is named by its count and file. An item longer than the write's limit (a hand edit) is cut
+ * Its size: the whole text stays within ORG_RULES_HINT_ROOM (2026-12-11, the user: "没必要的不要放
+ * context 要小心"; a deep chain of full Directors reached about 42 KB uncapped). Rules come first,
+ * broadest layer first, each layer's rules said whole or, past the room, named by count and file; the
+ * memory takes what is left the same way. The room holds one node's full list of rules, so the CEO's
+ * are always said. An item longer than the write's limit (a hand edit) is cut
  * (org-rules.ts readableItems). The identity a session record keeps is a short digest, never the text.
  */
 import { createHash } from 'node:crypto';
@@ -15,8 +16,8 @@ import { screenDocumentForPrompt } from '../memory-safety.js';
 import { ORG_RULES_MAX, readableItems, type OrgRuleItem } from './org-rules.js';
 import type { OrgRulesLayer } from './org-rules-store.js';
 
-/** Characters the memory may fill, the rules and heads included: every rule is said whatever this says. */
-export const ORG_RULES_HINT_ROOM = 6000;
+/** Characters the whole text may fill: one node's 20 rules at their longest, with room to spare. */
+export const ORG_RULES_HINT_ROOM = 9000;
 
 export interface OrgRulesState {
   /** Empty: none apply now (a session told some earlier hears they are gone). */
@@ -50,19 +51,24 @@ export const ORG_RULES_GONE_TEXT = 'ORG rules and memory: none are in force for 
  */
 function blocks(s: OrgRulesState): string[] {
   const list = (head: string, items: OrgRuleItem[]) => [head, ...items.map((i, n) => `${n + 1}. ${itemText(i)}`)].join('\n\n');
+  let used = HEAD.length;
+  // A layer's list said whole while it fits the room, else named by its count and file.
+  const fit = (l: OrgRulesState['layers'][number], kind: 'rules' | 'memory'): string => {
+    const items = l[kind];
+    if (!items.length) return '';
+    const whole = list(`${l.name}, ${kind}:`, items);
+    const shown = used + whole.length + 2 <= ORG_RULES_HINT_ROOM ? whole
+      : `${l.name}, ${kind}: ${items.length} items, not shown here for room; read them with org_rules (${l.file}).`;
+    used += shown.length + 2;
+    return shown;
+  };
+  // Every layer's rules first, broadest first, so the memory takes only what is left after them.
+  const rules = s.layers.map((l) => fit(l, 'rules'));
   const out: string[] = [HEAD];
-  // Every rule first, so the room the memory takes is what is left after them.
-  const rules = s.layers.map((l) => (l.rules.length ? list(`${l.name}, rules:`, l.rules) : ''));
-  let used = HEAD.length + rules.reduce((n, b) => n + (b ? b.length + 2 : 0), 0);
   s.layers.forEach((l, i) => {
     if (rules[i]) out.push(rules[i]!);
-    if (l.memory.length) {
-      const whole = list(`${l.name}, memory:`, l.memory);
-      const short = `${l.name}, memory: ${l.memory.length} items, not shown here for room; read them in ${l.file}.`;
-      const shown = used + whole.length + 2 <= ORG_RULES_HINT_ROOM ? whole : short;
-      used += shown.length + 2;
-      out.push(shown);
-    }
+    const memory = fit(l, 'memory');
+    if (memory) out.push(memory);
     if (l.over) {
       const note = `(${l.over} items in ${l.file} are past the limit of ${ORG_RULES_MAX} a list or of an item's length: not in force as written.)`;
       used += note.length + 2;

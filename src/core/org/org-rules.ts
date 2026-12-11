@@ -146,6 +146,8 @@ export function orgRuleProblem(doc: OrgRulesDoc, kind: OrgRuleKind, text: string
   if (t.length > ORG_RULE_CHARS_MAX) return { code: 'too_long', message: `A ${noun(kind)} is at most ${ORG_RULE_CHARS_MAX} characters; this one is ${t.length}. Say it shorter.` };
   const n = sentenceCount(t);
   if (n > ORG_RULE_SENTENCES_MAX) return { code: 'too_many_sentences', message: `A ${noun(kind)} is 1 to ${ORG_RULE_SENTENCES_MAX} sentences; this one is ${n}. Say it in ${ORG_RULE_SENTENCES_MAX} or fewer.` };
+  // A rule says what to do; a memory keeps its proof. A rule's source would only make every session read more.
+  if (kind === 'rule' && source !== undefined && tidyRuleText(source)) return { code: 'bad_source', message: 'A rule has no source: give the proof with a memory instead.' };
   if (source !== undefined) {
     const s = tidyRuleText(source);
     if (s.length > ORG_RULE_SOURCE_MAX) return { code: 'source_too_long', message: `A source is at most ${ORG_RULE_SOURCE_MAX} characters: a path or a URL.` };

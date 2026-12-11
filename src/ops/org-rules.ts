@@ -87,7 +87,7 @@ defineOp({
     action: z.enum(['add', 'edit', 'delete']).optional().describe('Default add'),
     n: z.number().int().min(1).optional().describe('The item\'s number in org_rules (edit, delete)'),
     text: z.string().optional().describe('Its words: 1 to 3 sentences (add; edit to reword)'),
-    source: z.string().optional().describe('Where it is shown: a path or URL ("" takes it off on edit)'),
+    source: z.string().optional().describe('A memory\'s proof: a path or URL ("" takes it off on edit); a rule has none'),
     was: z.string().optional().describe('Edit, delete: item n\'s line exactly as org_rules showed it; refused if that item changed since'),
   },
   handler: async ({ node, kind, action, n, text, source, was }, call) => {
