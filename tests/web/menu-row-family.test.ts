@@ -38,7 +38,7 @@ const NOT_A_ONE_LINE_ROW: Record<string, string> = {
   'tp-row-title': "a table row's title, not a menu row",
   'session-taskbar-open': "a key inside the taskbar's More row (.session-taskbar-more-row is the row)",
   'session-taskbar-close': "a key inside the taskbar's More row (.session-taskbar-more-row is the row)",
-  'wn-context-menu-pill': 'a pill in a run of pills, the button family',
+  'wn-context-menu-pill': 'a pill in a run of pills: the shared Chip',
   'tag-pills-menu-row': 'a run of tag pills, the chip family',
   'badge': 'a badge that opens a menu, not a row in one',
 };

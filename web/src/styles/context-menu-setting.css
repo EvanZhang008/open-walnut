@@ -67,7 +67,7 @@
 .wn-context-menu-pills-label {
   flex: 0 0 auto;
   min-width: 52px;
-  padding-top: 3px;
+  padding-top: 4px; /* a 16 px line centred on the first line of 24 px chips */
   color: var(--fg-secondary);
   font-size: var(--font-size-sm);
   white-space: nowrap;
@@ -80,39 +80,11 @@
   min-width: 0;
 }
 
-.wn-context-menu-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  background: none;
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.wn-context-menu-pill:hover {
-  background: var(--accent-subtle);
-}
-
-.wn-context-menu-pill.active {
-  border-color: currentColor;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  font-weight: 600;
-}
-
-/* The keyboard highlight, same ring as an ordinary item (see .wn-context-menu-item.focused). */
+/* A pill is the shared Chip (.wn-chip, choice-controls.css), as the task menu's Pin to row: one
+   look for every pill, its colour on the icon only. Only the keyboard highlight is the menu's own,
+   the same ring as an ordinary item (see .wn-context-menu-item.focused). */
 .wn-context-menu-pill.focused {
   box-shadow: 0 0 0 2px var(--accent);
-}
-
-.wn-context-menu-pill:disabled {
-  color: var(--btn-off-text) !important;
-  cursor: default;
-  background: none;
 }
 
 .wn-context-menu-pill-icon {

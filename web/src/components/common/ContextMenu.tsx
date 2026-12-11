@@ -50,7 +50,7 @@ import {
   type PressSelection,
 } from '@/utils/context-menu';
 import { rowAnchorOf, scrollMovedRow, type RowAnchor } from '@/utils/cursor-menu-scroll';
-import { MenuCaret } from '@/components/controls';
+import { Chip, MenuCaret } from '@/components/controls';
 
 export { normalizeContextMenuItems };
 export type { ContextMenuItem };
@@ -573,15 +573,15 @@ export function ContextMenu({
                     {rows.slice(index, end + 1).map((pill, offset) => {
                       const at = index + offset;
                       return (
-                        <button
+                        // The shared Chip, as the task menu's Pin to row: one look for every pill,
+                        // its colour on the icon only (an off pill's icon reads in the off colour).
+                        <Chip
                           key={pill.key ?? `pill-${at}`}
                           id={itemId(at)}
-                          type="button"
                           role="menuitemradio"
-                          aria-checked={!!pill.checked}
+                          pressed={!!pill.checked}
                           tabIndex={-1}
-                          className={`wn-context-menu-pill${pill.checked ? ' active' : ''}${focusIndex === at ? ' focused' : ''}`}
-                          style={pill.pill?.color ? { color: pill.pill.color } : undefined}
+                          className={`wn-context-menu-pill${focusIndex === at ? ' focused' : ''}`}
                           disabled={pill.disabled}
                           title={pill.title}
                           data-menu-key={pill.key}
@@ -591,10 +591,18 @@ export function ContextMenu({
                             pill.onSelect?.();
                             if (!pill.keepOpen) onClose();
                           }}
+                          leading={pill.icon && (
+                            <span
+                              className="wn-context-menu-pill-icon"
+                              style={pill.pill?.color && !pill.disabled ? { color: pill.pill.color } : undefined}
+                              aria-hidden="true"
+                            >
+                              {pill.icon}
+                            </span>
+                          )}
                         >
-                          {pill.icon && <span className="wn-context-menu-pill-icon" aria-hidden="true">{pill.icon}</span>}
                           {pill.label}
-                        </button>
+                        </Chip>
                       );
                     })}
                   </span>
