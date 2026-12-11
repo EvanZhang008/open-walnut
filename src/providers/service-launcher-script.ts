@@ -191,6 +191,12 @@ l_bad() { # exe: refused when it failed here in the last day
 }
 
 c_pid=; c_last=; c_own=0; c_at=0; c_adopt=0; c_exe=; c_code=; fails=0; next_start=0
+# A handover (request mode=handover): the old version runs on beside the new one until it let go and ended
+# (c_prev; its pid in handover.prev for the deploy's listener checks). h_*: the state to go back to when the
+# new version ends before the old one let go. c_prev_q: when the old one was seen letting go (its leaving mark,
+# or the new one committed): it is KILLed K_STOP s later if it still runs.
+c_prev=; c_prev_own=0; c_prev_at=0; c_prev_q=0
+h_cur=; h_good=; h_build=; h_gbuild=; h_phase=; h_since=0; h_crash=0
 # w_p: when the launcher last looked at the clock. l_follow runs at the top of a tick, right before
 # each verdict on elapsed time (the trial deadline, the heartbeat, a request's age) and right before
 # the tick's sleep, so every stretch of a tick is measured on its own and a machine that slept in
@@ -227,10 +233,43 @@ l_spawn() {
   # putback: the version a put-back started (until it is ready or the next switch), told to its start so a run script can
   # check first that the older version can read the data the newer one wrote (devprod-launcher.sh).
   lp_back=; [ "$(cat "$L/putback" 2>/dev/null)" = "$1" ] && lp_back=1
-  ( unset L_LOCKED; [ -n "$lp_back" ] && { WALNUT_LAUNCHER_PUTBACK=1; export WALNUT_LAUNCHER_PUTBACK; }; exec "$1" $ARGS ) 9>&- </dev/null >>"$STATE/daemon-service.out.log" 2>>"$STATE/daemon-service.err.log" &
+  # $2: a handover's old service pid: the new version starts beside it and takes over from it (src/web/handover/).
+  lp_from=${"$"}{2:-}
+  ( unset L_LOCKED WALNUT_HANDOVER_FROM; [ -n "$lp_back" ] && { WALNUT_LAUNCHER_PUTBACK=1; export WALNUT_LAUNCHER_PUTBACK; }
+    [ -n "$lp_from" ] && { WALNUT_HANDOVER_FROM=$lp_from; export WALNUT_HANDOVER_FROM; }; exec "$1" $ARGS ) 9>&- </dev/null >>"$STATE/daemon-service.out.log" 2>>"$STATE/daemon-service.err.log" &
   c_pid=$!; c_own=1; c_at=$(l_now); c_exe=$1; c_code=; c_adopt=1
   printf '%s\n%s\n%s\n' "$c_pid" "$1" "$(l_start_of "$c_pid")" > "$L/service.pid.tmp" && mv -f "$L/service.pid.tmp" "$L/service.pid"
-  l_log "started $1 (pid $c_pid, phase $s_phase)"
+  l_log "started $1 (pid $c_pid, phase $s_phase${"$"}{lp_from:+, taking over from pid $lp_from})"
+}
+# The handover's new version ended (or was not ready) while the old one had not let go: it serves on.
+l_can_handback() {
+  # h_cur: this launcher started the handover (one that came up since knows no state to go back to).
+  [ -n "$c_prev" ] && [ -n "$h_cur" ] && [ "$s_phase" = trial ] && l_alive "$c_prev" && [ "$(l_get "$L/leaving" pid)" != "$c_prev" ]
+}
+l_handback() {
+  l_log "the new version $1 before the old one let go: the old version (pid $c_prev) serves on"
+  [ -n "$s_req" ] && l_result "$s_req" failed "$s_cur" "the new version $1 before the old one let go; the old version kept serving"
+  s_cur=$h_cur; s_good=$h_good; s_build=$h_build; s_gbuild=$h_gbuild; s_phase=$h_phase; s_since=$h_since; s_crash=$h_crash; s_req=; l_write
+  c_pid=$c_prev; c_own=$c_prev_own; c_exe=$s_cur; c_at=$c_prev_at; c_code=; c_adopt=0; c_prev=; c_prev_q=0
+  printf '%s\n%s\n%s\n' "$c_pid" "$c_exe" "$(l_start_of "$c_pid")" > "$L/service.pid.tmp" && mv -f "$L/service.pid.tmp" "$L/service.pid"
+  [ -f "$L/handover.ready" ] && mv -f "$L/handover.ready" "$L/ready"
+  rm -f "$L/handover.prev"; fails=0
+}
+# The old version of a handover: reaped once it ended, KILLed (its process group) K_STOP s after it let go.
+l_watch_prev() {
+  [ -n "$c_prev" ] || return 0
+  if ! l_alive "$c_prev"; then
+    [ "$c_prev_own" = 1 ] && wait "$c_prev" 2>/dev/null
+    l_log "the previous version (pid $c_prev) ended after the handover"
+    c_prev=; c_prev_q=0; rm -f "$L/handover.prev" "$L/handover.ready"; return 0
+  fi
+  if [ "$c_prev_q" = 0 ] && { [ "$(l_get "$L/leaving" pid)" = "$c_prev" ] || [ "$s_phase" != trial ]; }; then c_prev_q=$w_n; fi
+  if [ "$c_prev_q" -gt 0 ] && [ $((w_n - c_prev_q)) -gt "$K_STOP" ]; then
+    lw_g=$(ps -o pgid= -p "$c_prev" 2>/dev/null | tr -d ' ')
+    l_log "the previous version (pid $c_prev) still runs $K_STOP s after it let go: KILL"
+    if [ "$lw_g" = "$c_prev" ] && [ "$c_prev" -gt 1 ]; then kill -KILL -"$c_prev" 2>/dev/null; else kill -KILL "$c_prev" 2>/dev/null; fi
+    c_prev_q=$w_n
+  fi
 }
 l_reap() {
   if [ "$c_own" = 1 ]; then wait "$c_pid" 2>/dev/null; c_code=$?; else c_code=unknown; fi
@@ -267,6 +306,7 @@ l_bounded() {
 # fault (a switch cut off by a power loss), so it is not refused for a day.
 l_rollback() {
   lr_bad=$s_cur; lr_why=$1; lr_keep=${"$"}{2:-}
+  if l_can_handback; then l_stop "$K_STOP"; l_handback "$lr_why"; return 0; fi
   if [ -z "$s_good" ] || [ "$s_good" = "$lr_bad" ]; then
     l_log "$lr_why; there is no earlier good version to go back to, so $lr_bad is started again"
     [ -n "$s_req" ] && l_result "$s_req" failed "$lr_bad" "$lr_why"
@@ -317,7 +357,7 @@ l_request() {
   l_follow
   lq_id=$(l_get "$L/request" id); lq_exe=$(l_get "$L/request" exe); lq_op=$(l_get "$L/request" op)
   lq_b=$(l_get "$L/request" build); lq_p=$(l_get "$L/request" prepared); lq_at=$(l_get "$L/request" at)
-  lq_t=$(l_get "$L/request" tries); l_num "$lq_t" || lq_t=0
+  lq_t=$(l_get "$L/request" tries); l_num "$lq_t" || lq_t=0; lq_mode=$(l_get "$L/request" mode)
   [ "$lq_id" = "$s_req" ] && [ "$s_phase" = trial ] && { rm -f "$L/request"; return 0; }
   if [ "$lq_op" = rollback ]; then
     lq_why=$(l_get "$L/request" reason)
@@ -338,13 +378,26 @@ l_request() {
     l_num "$lq_at" && [ "$(l_awake_since "$lq_at")" -le ${REQUEST_WAIT_SECONDS} ] && return 1
     l_log "dropped a switch to $lq_exe that never got ready to start"; rm -f "$L/request"; return 0
   fi
-  l_log "switching from $s_cur to $lq_exe"
+  # A handover: the running version said it can (its ready mark: handover=1) and the deploy asked for it.
+  lq_ho=
+  if [ "$lq_mode" = handover ] && [ -z "$c_prev" ] && [ -n "$c_pid" ] && l_alive "$c_pid" \
+    && [ "$(l_get "$L/ready" pid)" = "$c_pid" ] && [ "$(l_get "$L/ready" handover)" = 1 ]; then lq_ho=1; fi
+  l_log "switching from $s_cur to $lq_exe${"$"}{lq_ho:+ by a handover}"
+  h_cur=$s_cur; h_good=$s_good; h_build=$s_build; h_gbuild=$s_gbuild; h_phase=$s_phase; h_since=$s_since; h_crash=$s_crash
   # A failed switch puts back the last version that came through its whole probation: one still in its
   # probation is not proven yet, so a second update within it falls back to the proven one before it.
   [ "$s_phase" = committed ] && { s_good=$s_cur; s_gbuild=$s_build; }
   rm -f "$L/putback"
   s_cur=$lq_exe; s_build=$lq_b; s_phase=trial; s_since=$(l_now); s_crash=0; s_req=$lq_id; s_tries=$lq_t; l_write
   rm -f "$L/request"
+  if [ -n "$lq_ho" ]; then
+    # The old one serves on until the new one is bound beside it and asks it to let go.
+    c_prev=$c_pid; c_prev_own=$c_own; c_prev_at=$c_at; c_prev_q=0
+    cp -f "$L/ready" "$L/handover.ready" 2>/dev/null
+    printf '%s\n' "$c_prev" > "$L/handover.prev.tmp" && mv -f "$L/handover.prev.tmp" "$L/handover.prev"
+    fails=0; l_spawn "$s_cur" "$c_prev"; s_since=$(l_now); l_write
+    return 0
+  fi
   l_stop "$K_STOP"
   # The trial's clock starts with the new version, not with the old one's stop.
   fails=0; l_spawn "$s_cur"; s_since=$(l_now); l_write
@@ -368,14 +421,18 @@ l_selfcheck() {
   # Its script and its state are both gone (a test's temp dir removed under it): nothing keeps this
   # launcher's work any more, so it ends its service and itself instead of ticking on forever.
   if [ ! -e "$SELF" ] && [ ! -d "$L" ]; then l_stop "$K_STOP"; exit 0; fi
-  [ "$s_phase" = trial ] && return 0; [ -f "$L/request" ] && return 0
+  [ "$s_phase" = trial ] && return 0; [ -f "$L/request" ] && return 0; [ -n "$c_prev" ] && return 0
   lc_sum=$(cksum < "$SELF" 2>/dev/null); [ -n "$lc_sum" ] && [ "$lc_sum" != "$l_sum" ] || return 0
   if [ "$(sed -n 3p "$SELF")" = '${LAUNCHER_MARK}' ]; then l_log "the launcher script changed: running the new one"
   else l_log "the script is no launcher any more: stopping the service and running it"; l_stop "$K_STOP"; unset L_LOCKED; exec 9>&-; fi
   exec /bin/sh "$SELF"
 }
 l_term() {
-  l_log "stopping (signal): the service first"; l_stop "$K_STOP"
+  l_log "stopping (signal): the service first"
+  # A handover's old version too (TERMed beside the new one, both waited for).
+  [ -n "$c_prev" ] && l_alive "$c_prev" && kill -TERM "$c_prev" 2>/dev/null
+  l_stop "$K_STOP"
+  if [ -n "$c_prev" ]; then lt_c=$c_pid; c_pid=$c_prev; lt_o=$c_own; c_own=$c_prev_own; c_prev=; l_stop "$K_STOP"; c_pid=$lt_c; c_own=$lt_o; fi
   if [ "$s_phase" = trial ] && [ -n "$s_req" ] && [ $((s_tries + 1)) -ge ${SWITCH_TRIES} ]; then
     # Cut off again and again: whatever stops the launcher comes with this version.
     l_rollback "the switch to $s_cur was cut off by a stop ${SWITCH_TRIES} times"
@@ -403,6 +460,12 @@ if [ -f "$L/service.pid" ]; then
     l_log "watching the service already running (pid $c_pid, $c_exe)"
   else rm -f "$L/service.pid"; fi
 fi
+# A handover's old version still ending when this launcher came up: watched until it ends (not its child).
+if [ -f "$L/handover.prev" ]; then
+  read -r hp_p < "$L/handover.prev"
+  if l_alive "$hp_p" && [ "$hp_p" != "$c_pid" ]; then c_prev=$hp_p; c_prev_own=0; c_prev_at=$(l_now); c_prev_q=$(l_now); l_log "watching the previous version of a handover (pid $c_prev) until it ends"
+  else rm -f "$L/handover.prev" "$L/handover.ready"; fi
+fi
 if [ "$s_phase" = trial ]; then
   r_p=$(l_get "$L/ready" pid)
   if [ -n "$c_pid" ] && [ "$c_exe" = "$s_cur" ] && [ "$r_p" = "$c_pid" ]; then
@@ -425,13 +488,18 @@ while :; do
   if [ -f "$L/request" ]; then l_request || l_hold=1; fi
   if [ -n "$c_pid" ] && ! l_alive "$c_pid"; then
     l_reap
-    [ "$l_hold" = 1 ] || l_selfcheck
-    # An exit while a switch is being prepared is that switch's (the old service's update exit).
-    [ "$l_hold" = 1 ] || l_exited "$c_code"
+    if l_can_handback; then l_handback "exited with $c_code"
+    else
+      [ "$l_hold" = 1 ] || l_selfcheck
+      # An exit while a switch is being prepared is that switch's (the old service's update exit).
+      [ "$l_hold" = 1 ] || l_exited "$c_code"
+    fi
   fi
   l_follow
+  l_watch_prev
   if [ -z "$c_pid" ]; then
-    [ "$l_hold" = 0 ] && [ "$w_n" -ge "$next_start" ] && l_runnable && l_spawn "$s_cur"
+    # Never beside a handover's old version still ending: it may hold the lock and the port a moment more.
+    [ "$l_hold" = 0 ] && [ -z "$c_prev" ] && [ "$w_n" -ge "$next_start" ] && l_runnable && l_spawn "$s_cur"
   else
     if [ "$s_phase" = trial ]; then
       if [ "$(l_get "$L/ready" pid)" = "$c_pid" ]; then

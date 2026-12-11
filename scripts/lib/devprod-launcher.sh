@@ -109,6 +109,34 @@ svc_service_pid() {
   return 0
 }
 
+# A handover's old service, still ending beside the new one (the launcher's handover.prev), or nothing.
+svc_prev_pid() {
+  local p
+  p="$(sed -n 1p "$SVC_L/handover.prev" 2>/dev/null | tr -d '[:space:]' || true)"
+  [[ "$p" =~ ^[0-9]+$ ]] && (( p > 1 )) && kill -0 "$p" 2>/dev/null && printf '%s' "$p"
+  return 0
+}
+
+# Is <pid>, listening on :PORT, the launcher's (its service's process group, or a handover's old one)?
+svc_launcher_listener() {
+  local g svc prev
+  g="$(ps -o pgid= -p "$1" 2>/dev/null | tr -d '[:space:]' || true)"
+  svc="$(svc_service_pid)"; prev="$(svc_prev_pid)"
+  [[ -n "$g" ]] && { [[ -n "$svc" && "$g" == "$svc" ]] || [[ -n "$prev" && "$g" == "$prev" ]]; }
+}
+
+# A handover (src/web/handover/) instead of the stop-then-start switch: the running server says it can
+# (its ready mark: handover=1) and the experiment restart_handover is on in its config. WALNUT_DEVPROD_HANDOVER=0 never.
+svc_handover_wanted() {
+  [[ "${WALNUT_DEVPROD_HANDOVER:-}" != "0" ]] || return 1
+  local svc cfg
+  svc="$(svc_service_pid)"
+  [[ -n "$svc" && "$(svc_get "$SVC_L/ready" pid)" == "$svc" && "$(svc_get "$SVC_L/ready" handover)" == 1 ]] || return 1
+  cfg="$(curl --connect-timeout 1 --max-time 5 -sf "http://localhost:$PORT/api/config" 2>/dev/null || true)"
+  [[ -n "$cfg" ]] || return 1
+  printf '%s' "$cfg" | "$JS_BIN" -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{let on=false;try{on=JSON.parse(s).experimentalEffective?.restart_handover===true}catch{}process.exit(on?0:1)})' 2>/dev/null
+}
+
 # The versions the launcher may run now: current, good, and the one a request names (their run files).
 svc_named() {
   [[ -n "$SVC_L" ]] || return 0
@@ -288,6 +316,8 @@ svc_stop_foreign_listener() {
   for l in $(listener_pids); do
     g="$(ps -o pgid= -p "$l" 2>/dev/null | tr -d '[:space:]' || true)"
     [[ -n "$svc" && "$g" == "$svc" ]] && continue
+    # A handover's old server, still ending beside the new one, is the launcher's too.
+    svc_launcher_listener "$l" && continue
     # No own group (no perl): the launcher's server is still told by the version it runs.
     cmd="$(ps -o command= -p "$l" 2>/dev/null || true)"
     svc_keeps_stage "$(svc_stage_of_cmd "$cmd")" && continue
@@ -314,12 +344,13 @@ svc_uninstall() {
 
 svc_now() { perl -MTime::HiRes=time -e 'printf "%.2f", time' 2>/dev/null || date +%s; }
 
-# Ask the launcher: `svc_request switch <exe> <build>` or `svc_request rollback <exe> <reason>`. Sets svc_id.
+# Ask the launcher: `svc_request switch <exe> <build> [handover]` or `svc_request rollback <exe> <reason>`. Sets svc_id.
 svc_request() {
-  local op="$1" exe="$2" extra="$3" tmp="$SVC_L/request.tmp.$$"
+  local op="$1" exe="$2" extra="$3" mode="${4:-}" tmp="$SVC_L/request.tmp.$$"
   svc_id="d$(date +%s)$$"
   if [[ "$op" == switch ]]; then
     printf 'id=%s\nop=switch\nexe=%s\nbuild=%s\nprepared=1\nat=%s\n' "$svc_id" "$exe" "$extra" "$(date +%s)" > "$tmp"
+    [[ -n "$mode" ]] && printf 'mode=%s\n' "$mode" >> "$tmp"
   else
     printf 'id=%s\nop=rollback\nexe=%s\nreason=%s\nprepared=1\nat=%s\n' "$svc_id" "$exe" "${extra//$'\n'/ }" "$(date +%s)" > "$tmp"
   fi
@@ -330,9 +361,12 @@ svc_request() {
 # refused, failed, interrupted, current; "timeout"; "gone" when the launcher is not running) and
 # svc_reason. While it waits it reads :PORT, so svc_dark says how long it answered nothing.
 svc_wait_result() {
-  local secs="$1" deadline r_id dark_from="" t
+  local secs="$1" deadline r_id dark_from="" t t0 took
   deadline=$(( SECONDS + secs ))
-  svc_outcome=""; svc_reason=""; svc_dark=""
+  svc_outcome=""; svc_reason=""; svc_dark=""; svc_slowest=""
+  # A handover holds requests at the new server's gate instead of refusing them: a read waits up to 20 s
+  # and its time is kept (svc_slowest); a refused or failed one still counts as dark.
+  local read_max=1; [[ "${svc_mode:-}" == handover ]] && read_max=20
   while (( SECONDS < deadline )); do
     r_id="$(svc_get "$SVC_L/result" id)"
     if [[ -z "$svc_outcome" && "$r_id" == "$svc_id" ]]; then
@@ -340,7 +374,10 @@ svc_wait_result() {
       # Answered: the version it serves now (the new one, or the good one put back) gets 2 minutes to answer.
       (( deadline > SECONDS + 120 )) && deadline=$(( SECONDS + 120 ))
     fi
-    if curl --connect-timeout 1 --max-time 1 -sf "http://localhost:$PORT/api/config" >/dev/null 2>&1; then
+    t0="$(svc_now)"
+    if curl --connect-timeout 1 --max-time "$read_max" -sf "http://localhost:$PORT/api/config" >/dev/null 2>&1; then
+      took="$(awk -v a="$t0" -v b="$(svc_now)" 'BEGIN { printf "%.1f", b - a }')"
+      if [[ -z "$svc_slowest" ]] || awk -v a="$took" -v b="$svc_slowest" 'BEGIN { exit !(a > b) }'; then svc_slowest="$took"; fi
       if [[ -n "$dark_from" && -z "$svc_dark" ]]; then
         t="$(svc_now)"; svc_dark="$(awk -v a="$dark_from" -v b="$t" 'BEGIN { printf "%.1f", b - a }')"
       fi
@@ -371,13 +408,14 @@ svc_check_served() {
   if [[ -n "$want" && -n "$served" && "$want" != "$served"* ]]; then
     echo ":$PORT reports commit $served, not this deploy's ${want:0:12}: another server answers." >&2; return 1
   fi
-  l="$(listener_pids | sed -n 1p)"; svc="$(svc_service_pid)"
-  if [[ -n "$l" && -n "$svc" ]]; then
-    g="$(ps -o pgid= -p "$l" 2>/dev/null | tr -d '[:space:]' || true)"
-    if [[ "$g" != "$svc" ]] && ! ps -o command= -p "$l" 2>/dev/null | grep -qF "$STAGE_DIR/"; then
+  svc="$(svc_service_pid)"
+  # Every listener (a handover's old server may still be ending beside the new one).
+  for l in $(listener_pids); do
+    [[ -n "$svc" ]] || break
+    if ! svc_launcher_listener "$l" && ! ps -o command= -p "$l" 2>/dev/null | grep -qF "$STAGE_DIR/"; then
       echo ":$PORT is served by PID $l, which the launcher did not start (its service is $svc)." >&2; return 1
     fi
-  fi
+  done
   local index_html
   index_html="$(curl --connect-timeout 1 --max-time 5 -sf "http://localhost:$PORT/" 2>/dev/null || true)"
   case "$index_html" in
@@ -434,12 +472,15 @@ svc_report_putback() {
 svc_switch() {
   local run="$svc_run" build
   build="$(svc_build_commit)"; build="${build:0:12}"
+  svc_mode=""
+  svc_handover_wanted && svc_mode=handover
   STAGE_IN_USE=1
   STOP_STARTED=1
-  echo "Asking the service launcher to switch to $run (a trial until the new server says it is ready)."
-  planned_stop svc_request switch "$run" "${build:-unknown}"
+  echo "Asking the service launcher to switch to $run (${svc_mode:+by a handover, }a trial until the new server says it is ready)."
+  planned_stop svc_request switch "$run" "${build:-unknown}" "$svc_mode"
   svc_wait_result $(( 60 * 2 + 900 + 30 ))
-  echo "Switch: :$PORT answered nothing for ${svc_dark:-under 0.2} s."
+  echo "Switch: :$PORT answered nothing for ${svc_dark:-under 0.2} s${svc_mode:+; its slowest answer took ${svc_slowest:-?} s}."
+  svc_mode=""
   if [[ "$svc_outcome" != committed ]]; then
     echo "The service launcher did not take the new version ($svc_outcome${svc_reason:+: $svc_reason}); it puts the good one back." >&2
     if [[ "$svc_outcome" == timeout ]]; then planned_stop svc_request rollback "$run" "the deploy gave up waiting for it"; svc_wait_result 120; fi
