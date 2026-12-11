@@ -36,6 +36,7 @@ import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.
 import { openNodeThread, readThreads } from '../../src/core/org/threads-store.js'
 import { getQueue, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
+import { holdReplyWakesForTest } from '../../src/core/org/thread-reply.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
@@ -78,13 +79,13 @@ async function longTurn(node: Node, ms: number): Promise<void> {
 }
 
 /**
- * He answers `card` (a thread of the owner) on the lead's Threads, and his words wait in the reply's
- * gather window (thread-reply.ts), the one wait his card reply still has: since 2026-12-03 it goes
- * into the owner's running turn at once, as his chat does, never parked for the turn's end. `change`
- * runs inside that window.
+ * He answers `card` (a thread of the owner) on the lead's Threads, and his words wait on the reply's
+ * wake (thread-reply.ts), the one wait his card reply still has: since 2026-12-03 it goes into the
+ * owner's running turn at once, as his chat does, never parked for the turn's end. The wake is held
+ * while `change` runs, then let go: a gather window held it only while this host was quick.
  */
 async function replyHeld(card: string, words: string, change: () => Promise<void>): Promise<{ message: string }> {
-  process.env.WALNUT_THREAD_REPLY_GATHER_MS = '4000'
+  const release = holdReplyWakesForTest()
   let message = ''
   try {
     const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: words, thread: card })
@@ -94,7 +95,7 @@ async function replyHeld(card: string, words: string, change: () => Promise<void
     expect(linesTo(trays.sid).some((l) => l.includes(words))).toBe(false)
     await change()
   } finally {
-    process.env.WALNUT_THREAD_REPLY_GATHER_MS = '0'
+    release()
   }
   return { message }
 }

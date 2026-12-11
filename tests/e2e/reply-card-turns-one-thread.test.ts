@@ -76,9 +76,8 @@ async function idleSession(title: string): Promise<{ taskId: string; sid: string
 
 /** The turn is over: the session idle and its queue empty (the next question goes after it, never during it). */
 async function turnOver(sid: string): Promise<void> {
-  await untilSessionSettled(sid, { timeout: 30_000, interval: 100 })
-  // Nothing parked either: every question this test asks is answered.
-  expect(await getQueue(sid)).toEqual([])
+  // Its queue empty, parked rows included: every question this test asks is answered.
+  await untilSessionSettled(sid, { timeout: 30_000, interval: 100, queueEmpty: true })
 }
 
 const QUESTIONS = [

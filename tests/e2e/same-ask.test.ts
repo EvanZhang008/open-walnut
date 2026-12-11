@@ -295,9 +295,8 @@ describe('teammates beside each other, and an ask answered above (2026-11-04, af
     expect((await getTask(second.id)).user_status).toMatchObject({ state: 'waiting', sameAsk: { id: first.id, answered: true } })
     // Its next turn (the answer went in) ends repeating the ask: it stays off the user's list. The
     // answer's delivery runs one mock turn: let it end first, or it marks the session running again.
-    await untilSessionSettled(first.sid, { timeout: 15_000 })
-    // Nothing parked either: the first ask's turn took every row.
-    expect(await getQueue(first.sid)).toHaveLength(0)
+    // Its queue empty, parked rows included: the first ask's turn took every row.
+    await untilSessionSettled(first.sid, { timeout: 15_000, queueEmpty: true })
     await updateSessionRecord(first.sid, { process_status: 'idle' } as never)
     await report(first.id, ASK_R, 'user_own')
     await settle()

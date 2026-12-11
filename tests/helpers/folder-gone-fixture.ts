@@ -4,14 +4,14 @@
  * transcript Claude Code would keep for it, and the lines that reached its CLI since a mark.
  * Both files mock constants and run a real server against a MockDaemon.
  */
-import { expect, vi } from 'vitest'
+import { untilSessionSettled } from './session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { MockDaemon } from './mock-daemon.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { addTask } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { updateSessionRecord } from '../../src/core/session-tracker.js'
 import { encodeProjectPath } from '../../src/core/session-file-reader.js'
 import { localClaudeProjectsDir } from '../../src/core/claude-config-dir.js'
 
@@ -22,9 +22,7 @@ export function folderGoneFixture(daemon: () => MockDaemon) {
   async function startIn(title: string, cwd: string, existingTaskId?: string): Promise<{ taskId: string; sid: string }> {
     const taskId = existingTaskId ?? (await addTask({ title, project: 'Test' })).task.id
     const sid = (await sessionRunner.startSession({ taskId, cwd, message: 'Ready', project: 'Test', preassignedSessionId: randomUUID() })).claudeSessionId
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-    }, { timeout: 20_000 })
+    await untilSessionSettled(sid)
     daemon().simulateDeath(sid, 0)
     await updateSessionRecord(sid, { process_status: 'stopped' })
     return { taskId, sid }

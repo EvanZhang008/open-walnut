@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import fsSync from 'node:fs'
 import path from 'node:path'
@@ -122,7 +123,7 @@ async function waitForStreamedText(sid: string, atLeast: number): Promise<void> 
 
 /** After a process-level stop the next message still gets answered (cold --resume). */
 async function expectFollowUpAnswered(ws: WebSocket, sid: string, text: string): Promise<void> {
-  await waitUntil(async () => (await getSessionByClaudeId(sid))?.process_status !== 'running', 10000, 'record left running')
+  await untilSessionSettled(sid, { timeout: 10000, what: 'record left running' })
   const answer = waitForWsEvent(ws, 'session:result', (d) => d.sessionId === sid && String(d.result ?? '').includes(text), 20000)
   expect((await sendWsRpc(ws, 'session:send', { sessionId: sid, message: `snapshot-clean-turn:${text}` })).ok).toBe(true)
   expect((await answer).data!.isError).toBe(false)
@@ -227,7 +228,7 @@ describe('turn stop keeps the CLI process alive', () => {
       const aborted = (await result).data!
       expect(aborted.interrupted).toBe(true)
       expect(aborted.isError).toBe(false)
-      await waitUntil(async () => (await getSessionByClaudeId(sid))?.process_status === 'idle', 5000, 'idle record')
+      await untilSessionSettled(sid, { timeout: 5000, statuses: ['idle'], what: 'idle record' })
       await delay(300)
       statuses.stop()
       // No error status ever reached the UI, and the process was never stopped.
@@ -279,7 +280,7 @@ describe('turn stop keeps the CLI process alive', () => {
       })
       expect(res.ok).toBe(true)
       const sid = (await first).data!.sessionId as string
-      await waitUntil(async () => (await getSessionByClaudeId(sid))?.process_status === 'idle', 5000, 'idle after first turn')
+      await untilSessionSettled(sid, { timeout: 5000, statuses: ['idle'], what: 'idle after first turn' })
 
       const results = collectWsEvents(ws, 'session:result', sid)
       const stopRes = await sendWsRpc(ws, 'session:interrupt', { sessionId: sid })
@@ -310,7 +311,7 @@ describe('turn stop keeps the CLI process alive', () => {
         const aborted = waitForWsEvent(ws, 'session:result', (d) => d.sessionId === sid && d.interrupted === true, 10000)
         expect((await sendWsRpc(ws, 'session:interrupt', { sessionId: sid })).ok).toBe(true)
         await aborted
-        await waitUntil(async () => (await getSessionByClaudeId(sid))?.process_status === 'idle', 5000, `idle after stop ${round}`)
+        await untilSessionSettled(sid, { timeout: 5000, statuses: ['idle'], what: `idle after stop ${round}` })
         // Start the next long turn on the same process (last round: a clean one).
         const message = round < 3 ? 'snapshot-long-turn:60000:text' : 'snapshot-clean-turn:round three done'
         const finalAnswer = round === 3

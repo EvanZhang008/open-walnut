@@ -17,6 +17,7 @@
  * unconfigured-adapter error path.
  */
 import { describe, it, expect, beforeAll, afterAll, vi, onTestFinished } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
@@ -787,7 +788,7 @@ rl.on('line', line => {
       }
       expect((await response).status).toBe(500)
       await waitFor(() => textFor(sessionId).includes('you said: queued during failed ACP restart'), 20_000, 'normal recovery after failed restart')
-      await waitForAsync(async () => (await getSessionsForTask(taskId)).find((record) => record.claudeSessionId === sessionId)?.process_status === 'idle', 10_000, 'recovered session idle')
+      await untilSessionSettled(sessionId, { timeout: 10_000, statuses: ['idle'], what: 'recovered session idle' })
       expect(promptFacts(session.runtimeId).filter((fact) => fact.event.text === 'queued during failed ACP restart')).toHaveLength(1)
       expect(sessionRunner.findSessionByClaudeId(sessionId)).toBeUndefined()
     } finally {
@@ -808,7 +809,7 @@ rl.on('line', line => {
       expect(eventsFor(sessionId, EventNames.SESSION_BATCH_COMPLETED).length).toBeGreaterThan(priorBatches)
       await sendMessageToSession(sessionId, 'after rejected restart', { source: 'ui', taskId })
       await waitFor(() => textFor(sessionId).includes('steered:after rejected restart'), 20_000, 'delivery into the surviving live turn')
-      await waitForAsync(async () => (await getSessionsForTask(taskId)).find((record) => record.claudeSessionId === sessionId)?.process_status === 'idle', 10_000, 'live turn and recovery idle')
+      await untilSessionSettled(sessionId, { timeout: 10_000, statuses: ['idle'], what: 'live turn and recovery idle' })
       expect(journalRecords(session.runtimeId).filter((row) => row.kind === 'meta' && (row.event as { type?: string; text?: string }).type === 'steer-accepted' && (row.event as { text?: string }).text === 'after rejected restart')).toHaveLength(1)
     } finally {
       spy.mockRestore()
@@ -818,11 +819,7 @@ rl.on('line', line => {
   it('re-attaches from the record after the runner loses its in-memory session (server-restart equivalent)', async () => {
     // Simulate a web-server restart: the runner's in-memory ACP map is empty,
     // but the record (engine + acpRuntimeId + providerSessionId) survives.
-    const recordBefore = await waitForAsync(async () => {
-      const record = (await getSessionsForTask(taskId))
-        .find((candidate) => candidate.claudeSessionId === sessionId)
-      return record?.process_status === 'idle' ? record : false
-    }, 15_000, 'interrupt replacement committed idle')
+    const recordBefore = await untilSessionSettled(sessionId, { timeout: 15_000, statuses: ['idle'], what: 'interrupt replacement committed idle' })
     const statusCountBefore = eventsFor(sessionId, EventNames.SESSION_STATUS_CHANGED).length
     const journalPath = path.join(streamsDir, findRuntimeId() + '.acp.jsonl')
     const loadedBefore = fs.readFileSync(journalPath, 'utf-8').match(/"session-loaded"/g)?.length ?? 0
@@ -834,14 +831,9 @@ rl.on('line', line => {
 
     await sendMessageToSession(sessionId, 'post-restart message', { source: 'ui', taskId })
     await waitFor(() => textFor(sessionId).includes('you said: post-restart message'), 20_000, 'post-restart reply')
-    const recordAfter = await waitForAsync(async () => {
-      const record = (await getSessionsForTask(taskId))
-        .find((candidate) => candidate.claudeSessionId === sessionId)
-      return record?.process_status === 'idle'
-        && record.statusRevision === recordBefore.statusRevision! + 2
-        ? record
-        : false
-    }, 20_000, 'post-restart committed idle revision')
+    const recordAfter = await untilSessionSettled(sessionId, {
+      timeout: 20_000, statuses: ['idle'], also: (record) => record.statusRevision === recordBefore.statusRevision! + 2, what: 'post-restart committed idle revision',
+    })
     const statusEvents = eventsFor(sessionId, EventNames.SESSION_STATUS_CHANGED)
       .slice(statusCountBefore)
     expect(statusEvents.map((event) => event.data.process_status)).toEqual([
@@ -1227,7 +1219,7 @@ describe.runIf(HAVE_BIN)('ACP engine conformance through the real server', () =>
       expect(records.filter((row) => row.event?.type === 'prompt-accepted')).toHaveLength(promptsBefore)
       await sendMessageToSession(sessionId, `after restart ${engine}`, { source: 'ui', taskId })
       await waitFor(() => textFor(sessionId).includes(`you said: after restart ${engine}`), 20_000, 'post-restart reply')
-      await waitForAsync(async () => (await getSessionsForTask(taskId)).find((row) => row.claudeSessionId === sessionId)?.process_status === 'idle', 10_000, 'post-restart idle')
+      await untilSessionSettled(sessionId, { timeout: 10_000, statuses: ['idle'], what: 'post-restart idle' })
       expect(eventsFor(sessionId, EventNames.SESSION_ERROR)).toHaveLength(0)
     }, 40_000)
 

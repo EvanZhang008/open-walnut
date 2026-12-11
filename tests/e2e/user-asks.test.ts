@@ -29,7 +29,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { getQueue, sendMessageToSession } from '../../src/core/session-message-queue.js'
+import { sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { prepareHintedSend } from '../../src/core/hints/hint-send.js'
 import { buildLetterDeliveryText } from '../../src/core/human-inbox/letter-ops.js'
 import { teamSnapshotText } from '../../src/core/org/team-note.js'
@@ -64,9 +64,8 @@ const ago = (mins: number) => new Date(Date.now() - mins * 60_000).toISOString()
 /** The mock CLI runs each queued message, and its turn-end status question moves the phase about
  *  STATUS_SETTLE_MS later: wait until both settled, then set the phase. */
 async function settledAs(phase: string): Promise<void> {
-  await untilSessionSettled(WORKER_SID, { timeout: 15_000, interval: 200 })
-  // Nothing parked either: every message the test typed ran.
-  expect(await getQueue(WORKER_SID)).toHaveLength(0)
+  // Its queue empty, parked rows included: every message the test typed ran.
+  await untilSessionSettled(WORKER_SID, { timeout: 15_000, interval: 200, queueEmpty: true })
   await new Promise((r) => setTimeout(r, STATUS_SETTLE_MS + 2_000))
   await updateTaskRaw(workerId, { phase: phase as never }, { leaveHeld: true })
 }

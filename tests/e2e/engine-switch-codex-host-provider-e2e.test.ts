@@ -25,6 +25,7 @@
  * (WALNUT_HOST_RUNS_SESSIONS=0), the path an older host's service relies on.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import os from 'node:os'
@@ -168,7 +169,7 @@ describe('switching a Claude Code task on another host to Codex, with no provide
     bus.emit(EventNames.SESSION_START, { taskId, message: 'remember the codeword marina-quince-9', cwd: scratch, host: HOST }, ['session-runner'], { source: 'web-ui' })
     const sid = await waitFor(async () => (await getSessionsForTask(taskId))[0]?.claudeSessionId, 'the Claude Code session')
     await waitFor(() => results(sid) > 0, 'the first turn')
-    await waitFor(async () => (await getSessionByClaudeId(sid))?.process_status !== 'running' || undefined, 'the session idle')
+    await untilSessionSettled(sid, { timeout: 30_000, what: 'the session idle' })
     expect(await activeSession(taskId)).toMatchObject({ id: sid, engine: 'claude', host: HOST })
     const statusBefore = (await getSessionByClaudeId(sid))?.process_status
     const rowsBefore = (await getSessionsForTask(taskId)).map((r) => r.claudeSessionId).sort()
@@ -222,7 +223,7 @@ describe('switching a Claude Code task on another host to Codex, with no provide
     // 3. The host gets its own provider, saved the way the Settings page saves it.
     const put = await api('PUT', '/api/config', { hosts: { [HOST]: { hostname: 'devbox.invalid', enabled: true, engines: { codex: { provider: HOST_OWN } } } } })
     expect(put.status, JSON.stringify(put.json)).toBeLessThan(300)
-    await waitFor(async () => (await getSessionByClaudeId(sid))?.process_status !== 'running' || undefined, 'the session idle again')
+    await untilSessionSettled(sid, { timeout: 30_000, what: 'the session idle again' })
 
     const done = await switchToCodex(taskId, 'which codeword did I give you?')
     expect(done.status, JSON.stringify(done.json)).toBe(200)

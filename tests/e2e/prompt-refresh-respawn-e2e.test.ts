@@ -10,6 +10,7 @@
  * session already on its current prompt is left alone.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
@@ -125,7 +126,7 @@ describe('a session whose stored prompt is far behind', () => {
     const respawn = starts(w.sid).at(-1)!
     expect((respawn.payload.args as string[])).toContain('--resume')
     expect(promptOf(respawn)).toBe(rec!.appliedAppendSystemPrompt)
-    await until('idle again', () => getSessionByClaudeId(w.sid), (r) => r?.process_status === 'idle')
+    await untilSessionSettled(w.sid, { timeout: 30_000, statuses: ['idle'], what: 'idle again' })
     expect((await task(w.taskId)).phase).toBe(before.phase)
 
     // The next message rides the new process with no restatement of the instructions.
@@ -163,7 +164,7 @@ describe('a session whose stored prompt is far behind', () => {
     const started = await req('POST', `/api/v1/tasks/${id}/start`, { message: 'big-context-turn:60000:1h' })
     expect(started.status, JSON.stringify(started.json)).toBeLessThan(300)
     const sid = (await until('session', async () => (await task(id)).session_id, (s) => !!s)) as string
-    const first = await until('first turn ended', () => getSessionByClaudeId(sid), (r) => r?.process_status === 'idle' && !!r.appliedAppendSystemPrompt && !!r.promptCache?.expiresAt)
+    const first = await untilSessionSettled(sid, { timeout: 30_000, statuses: ['idle'], also: (r) => !!r.appliedAppendSystemPrompt && !!r.promptCache?.expiresAt, what: 'first turn ended' })
     const current = first!.appliedAppendSystemPrompt!
     const old = aged(current)
     expect(Buffer.byteLength(current) - Buffer.byteLength(old)).toBeGreaterThan(8_192)
@@ -196,7 +197,7 @@ describe('a session whose stored prompt is far behind', () => {
     expect(rec!.promptRefresh, JSON.stringify(rec!.promptRefresh)).toMatchObject({ outcome: 'respawned', compactUuid: rec!.lastCompactUuid })
     expect(rec!.promptRefresh!.rewriteTokens).toBeGreaterThan(100_000)
     await until('respawn start sent', async () => starts(w.sid).length, (n) => n > startsBefore)
-    await until('idle again', () => getSessionByClaudeId(w.sid), (r) => r?.process_status === 'idle')
+    await untilSessionSettled(w.sid, { timeout: 30_000, statuses: ['idle'], what: 'idle again' })
     const now = (await getSessionByClaudeId(w.sid))!
     expect(Buffer.byteLength(now.appliedAppendSystemPrompt!)).toBeGreaterThan(Buffer.byteLength(old) + 8_192)
     const respawn = starts(w.sid).at(-1)!

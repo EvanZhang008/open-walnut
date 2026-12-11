@@ -10,6 +10,7 @@
  * ACP agent. No Google account, key or network.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 // The words a Mac server writes ("this Mac"), on any machine the test runs on (src/core/own-machine.ts).
 vi.hoisted(() => { process.env.WALNUT_LEADER_PLATFORM = 'darwin' })
 import fs from 'node:fs'
@@ -93,7 +94,7 @@ async function claudeTaskWithOneTurn(title: string, words: string): Promise<{ ta
   bus.emit(EventNames.SESSION_START, { taskId: task.id, message: words, cwd: scratch }, ['session-runner'], { source: 'web-ui' })
   const sid = await waitFor(async () => (await getSessionsForTask(task.id))[0]?.claudeSessionId, `${title} session`)
   await waitFor(() => captured.some((e) => e.name === EventNames.SESSION_RESULT && e.data.sessionId === sid), `${title} first turn`)
-  await waitFor(async () => (await getSessionByClaudeId(sid))?.process_status !== 'running' || undefined, `${title} idle`)
+  await untilSessionSettled(sid, { timeout: 30_000, what: `${title} idle` })
   return { taskId: task.id, sid }
 }
 

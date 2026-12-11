@@ -151,6 +151,9 @@ describe('an ask queued for a stopped session', () => {
     const sent = await ask(target.taskId, 'First ask.')
     // The mock answers at once; then the session reads live (mid-turn on it), as the 11-08 target was.
     await vi.waitFor(async () => expect(await answered(target.sid, 'First ask.')).toBe(true), { timeout: 30_000 })
+    // Its words are in the transcript before its turn's end is written: let that land, or it writes
+    // over the running row below and the start goes through (a loaded host: 202).
+    await untilSessionSettled(target.sid)
     await updateSessionRecord(target.sid, { process_status: 'running' })
     const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${target.taskId}/start`, {
       method: 'POST',

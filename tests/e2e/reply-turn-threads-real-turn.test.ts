@@ -21,6 +21,7 @@
  * Only the Claude CLI is mocked (the mock daemon spawns tests/providers/mock-claude.mjs).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -35,7 +36,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { executeOp } from '../../src/ops/index.js'
 import { addTask, getTask } from '../../src/core/task-manager.js'
-import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
+import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { ReplyThread } from '../../src/core/org/reply-thread.js'
@@ -119,7 +120,7 @@ async function peerNote(text: string): Promise<void> {
 
 /** The lead's session is not working (its turn ended: idle, or its CLI exited). */
 async function turnEnded(): Promise<void> {
-  await until('the turn ended', () => getSessionByClaudeId(sid), (r) => !!r && r.process_status !== 'running', 60_000)
+  await untilSessionSettled(sid, { timeout: 60_000, what: 'the turn ended' })
 }
 
 let holds = 0

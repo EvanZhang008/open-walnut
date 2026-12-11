@@ -95,7 +95,7 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
   });
   if (!res.duplicate) {
     pendingOwners.add(res.node);
-    scheduleWake(res.node);
+    scheduleWake(res.node, { reply: true });
   }
   log.task.info('org thread reply filed on its owner', { viewer: input.viewer, owner: res.node, threadId: res.thread.id, messageId: res.message.id, stale, duplicate: res.duplicate });
   return res;
@@ -107,12 +107,52 @@ export function wakeOwner(owner: string): void {
   scheduleWake(owner);
 }
 
-/** At most one wake waits per owner: later replies join it. */
-export function scheduleWake(owner: string): void {
-  if (wakes.has(owner)) return;
-  const timer = setTimeout(() => { wakes.delete(owner); void flushOwner(owner); }, gatherMs());
+/** Owners whose wake a test holds (holdReplyWakesForTest), or null. */
+let heldWakes: Set<string> | null = null;
+/** Owners whose waiting wake a reply started (its gather window counts from that reply). */
+const replyWakes = new Set<string>();
+/** Owner → when its waiting wake fires (epoch ms), for _wakeDueAt. */
+const wakeDue = new Map<string, number>();
+
+/**
+ * Tests: hold every owner's wake, the ones already waiting too, until the returned release runs,
+ * then start each one held. Replies filed meanwhile all wait on it however long their requests
+ * take, so a test of "replies close together go as one message" (or of a reply still pending while
+ * it does more) does not depend on its host filing them inside the gather window.
+ */
+export function holdReplyWakesForTest(): () => void {
+  const held = new Set<string>(wakes.keys());
+  for (const timer of wakes.values()) clearTimeout(timer);
+  wakes.clear();
+  replyWakes.clear();
+  wakeDue.clear();
+  heldWakes = held;
+  return () => {
+    if (heldWakes === held) heldWakes = null;
+    for (const owner of held) scheduleWake(owner, { reply: true });
+  };
+}
+
+/**
+ * At most one wake waits per owner: later replies join it. A reply that finds only a wake no
+ * reply started (a re-check after a send, a session start, the sweep) starts the window again from
+ * itself: a burst of his replies gathers from its first one (2026-12-11: a re-check wake left from
+ * the reply before fired just after the first of five quick replies and sent that one alone).
+ */
+export function scheduleWake(owner: string, opts: { reply?: boolean } = {}): void {
+  if (heldWakes) { heldWakes.add(owner); return; }
+  const waiting = wakes.get(owner);
+  if (waiting) {
+    if (!opts.reply || replyWakes.has(owner)) return;
+    clearTimeout(waiting);
+  }
+  const ms = gatherMs();
+  const timer = setTimeout(() => { wakes.delete(owner); replyWakes.delete(owner); wakeDue.delete(owner); void flushOwner(owner); }, ms);
   timer.unref?.();
   wakes.set(owner, timer);
+  wakeDue.set(owner, Date.now() + ms);
+  if (opts.reply) replyWakes.add(owner);
+  else replyWakes.delete(owner);
 }
 
 async function flushOwner(owner: string): Promise<void> {
@@ -563,6 +603,8 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
       clearInterval(every);
       for (const t of wakes.values()) clearTimeout(t);
       wakes.clear();
+      replyWakes.clear();
+      wakeDue.clear();
       void import('../event-bus.js').then(({ bus }) => bus.unsubscribe('org-thread-replies'));
     },
   };
@@ -570,3 +612,5 @@ export function startThreadReplies(opts: { firstMs?: number } = {}): { stop: () 
 
 /** Test seam: the wakes waiting now. */
 export function _pendingWakes(): string[] { return [...wakes.keys()]; }
+/** Tests: when `owner`'s waiting wake fires (epoch ms), or undefined. */
+export function _wakeDueAt(owner: string): number | undefined { return wakeDue.get(owner); }

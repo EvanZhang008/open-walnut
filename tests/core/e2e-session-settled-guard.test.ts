@@ -5,15 +5,19 @@
  * The bug (2026-12-11, tests/e2e/plugin-job-send-sender-e2e.test.ts): a test sent a message to an
  * idle session and waited for `process_status` to match /idle|stopped/. The send had only queued the
  * message, the row still read `idle` from the turn before, so the wait returned at once and the next
- * test's task_start hit the session while its new turn was starting (409 session_exists). About 30
- * files waited the same way; they failed only on a loaded host. A session is settled once its row
- * reads idle or stopped AND its queue holds no row it still has to answer: the helper checks both.
+ * test's task_start hit the session while its new turn was starting (409 session_exists). About 50
+ * waits did the same, through vi.waitFor or a file's own until/waitFor/waitUntil; they failed only
+ * on a loaded host. A session is settled once its row reads idle or stopped AND its queue holds no
+ * row it still has to answer: the helper checks both.
  *
- * The scan: every `vi.waitFor(` and `expect.poll(` call in a file under tests/e2e/ (the Playwright
- * specs in tests/e2e/browser/ excluded: they use neither) whose body reads `process_status` and
- * tests it for a settled value: idle (alone or as /idle|stopped/) or "not running". A site that checks the status alone
- * on purpose is listed in KEPT below with its reason, as its file and the exact trimmed line that reads
- * process_status; an entry that matches no site fails, so the list only shrinks.
+ * The scan, over tests/e2e/ (its Playwright specs in browser/ excluded) and tests/helpers/:
+ * - a call to a waiter: `vi.waitFor`, `expect.poll`, a function the file defines, or a name it imports
+ *   from a relative path (a shared helper), whose arguments read `process_status` and test it for a
+ *   turn's end: idle (alone or as /idle|stopped/) or "not running";
+ * - a function the file defines that loops or sleeps (its own poll) and tests process_status that way.
+ * A wait for 'stopped' alone is a stop's outcome under test, not a turn's end, and is not counted.
+ * A site that reads the status on purpose is listed in KEPT with its reason, as its file and the
+ * exact trimmed line that reads process_status; an entry that matches no site fails.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -21,62 +25,129 @@ import path from 'node:path'
 
 interface Kept { file: string; line: string; why: string }
 
+const REMOTE = 'reads another server\'s copy of the row (over HTTP or a host\'s process), which the helper, reading this process\'s row and queue, cannot'
+const PROJECTION = 'the wait is the subject under test: the record converging to idle from the host\'s snapshot (shadow or enforce), checked against the daemon\'s fold'
 const KEPT: Kept[] = [
   {
     file: 'tests/e2e/session-folder-gone-e2e.test.ts',
     line: "await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).not.toBe('running'), { timeout: 10_000 })",
     why: 'the message is parked on purpose (its folder is gone) and the check is the status itself: the record must stop claiming to run although nothing was delivered',
   },
+  {
+    file: 'tests/e2e/trigger-host-resume-server-e2e.test.ts',
+    line: "return r && (r.process_status === 'idle' || r.process_status === 'running') ? r : null",
+    why: 'waits for the row to read live again (idle or running) after a server restart, not for a turn to end',
+  },
+  { file: 'tests/e2e/cloud-host-hop-e2e.test.ts', line: "&& (await macRecord(SID_A)).process_status === 'idle'", why: `${REMOTE}; it checks its own queue row there too` },
+  { file: 'tests/e2e/host-judged-session-commands-e2e.test.ts', line: "await waitFor(async () => (await macRow(s))?.process_status === 'idle', 60_000, 'the Mac to read it idle').catch((err) => { throw new Error(say(String(err))) })", why: REMOTE },
+  { file: 'tests/e2e/host-judged-every-connection-e2e.test.ts', line: "await waitFor(async () => (await hostRow(sid))?.process_status !== 'running', 60_000, 'the interrupted turn to end on the host').catch(fail)", why: REMOTE },
+  { file: 'tests/e2e/session-snapshot-live.test.ts', line: "return r?.process_status === 'idle' ? r : undefined", why: PROJECTION },
+  { file: 'tests/e2e/session-snapshot-live.test.ts', line: "if (r?.process_status !== 'idle') return undefined", why: PROJECTION },
+  { file: 'tests/e2e/session-snapshot-live.test.ts', line: "if (r?.process_status !== 'running') return undefined", why: 'waits for the second turn to run (it keeps waiting while the row is not running), not for one to end' },
+  { file: 'tests/e2e/session-snapshot-live.test.ts', line: "if (current.process_status === 'idle' && current.status_reason === 'snapshot_projection') return current", why: `${PROJECTION}; it pulls a snapshot on every look` },
+  { file: 'tests/e2e/session-snapshot-stress.test.ts', line: "return recs.every((r) => r?.process_status === 'idle') ? true : undefined", why: PROJECTION },
+  { file: 'tests/e2e/session-snapshot-stress.test.ts', line: "return r?.process_status === 'idle' ? r : undefined", why: PROJECTION },
 ]
 
-const WAIT_CALL = /\b(?:vi\.waitFor|expect\.poll)\(/g
-// Idle (alone or in /idle|stopped/) or "not running". A wait for 'stopped' alone is a stop's outcome under test, not a turn's end.
-const SETTLED_VALUE = /\/\^?\(?idle\b|['"]idle['"]|(?:not\.toBe\(\s*|!==?\s*)['"]running['"]/
+// A test (not a write) for idle, alone or as /idle|stopped/, or for "not running". A wait for
+// 'stopped' alone is a stop's outcome under test, not a turn's end.
+const SETTLED_VALUE = /[!=]==?\s*['"]idle['"]|['"]idle['"]\s*[!=]==?|\.to(?:Be|Equal)\(\s*['"]idle['"]|\.toMatch\(\s*\/\^?\(?idle\b|(?:not\.toBe\(\s*|!==?\s*)['"]running['"]/
+const OWN_POLL = /\bwhile\s*\(|\bfor\s*\(\s*;\s*;|\bsetTimeout\(|\bsetInterval\(|\b(?:sleep|delay)\(/
+const HELPER = 'untilSessionSettled'
 
-/** The text of the call opening at `open` (the index just past its `(`), up to the end of the line it closes on. */
-function callSpan(text: string, start: number, open: number): string {
+/** The text with its comments blanked (lines kept), so a comment quoting the old way is not a site. */
+function withoutComments(text: string): string {
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, (c) => c.replace(/[^\n]/g, ' '))
+    .replace(/^[ \t]*\/\/.*$/gm, (c) => ' '.repeat(c.length))
+}
+
+/** The index just past the bracket that closes the one opening before `from`, or -1. */
+function closeOf(text: string, from: number, open: string, close: string): number {
   let depth = 1
-  let i = open
-  while (depth > 0 && i < text.length && i - start < 4000) {
-    if (text[i] === '(') depth++
-    else if (text[i] === ')') depth--
-    i++
+  for (let i = from; i < text.length && i - from < 6000; i++) {
+    if (text[i] === open) depth++
+    else if (text[i] === close && --depth === 0) return i + 1
   }
-  const eol = text.indexOf('\n', i)
-  return text.slice(start, eol === -1 ? text.length : eol)
+  return -1
 }
 
-/** Each wait in one file's text that settles on process_status alone: the trimmed line that reads it. */
-export function statusOnlyWaits(text: string): Array<{ line: number; text: string }> {
-  const out: Array<{ line: number; text: string }> = []
-  for (const m of text.matchAll(WAIT_CALL)) {
-    const span = callSpan(text, m.index!, m.index! + m[0].length)
-    const at = span.indexOf('process_status')
-    if (at === -1 || !SETTLED_VALUE.test(span)) continue
-    const offset = m.index! + at
-    const lineStart = text.lastIndexOf('\n', offset) + 1
-    const lineEnd = text.indexOf('\n', offset)
-    out.push({ line: text.slice(0, offset).split('\n').length, text: text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd).trim() })
+/** The names a file defines as functions, and those it imports from a relative path. */
+export function waiterNames(text: string): Set<string> {
+  const names = new Set<string>()
+  for (const m of text.matchAll(/\bfunction\s+([A-Za-z_$][\w$]*)\s*[<(]/g)) names.add(m[1]!)
+  for (const m of text.matchAll(/\b(?:const|let)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|[A-Za-z_$][\w$]*\s*=>)/g)) names.add(m[1]!)
+  for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"](\.[^'"]*)['"]/g)) {
+    for (const part of m[1]!.split(',')) {
+      const name = part.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!.trim()
+      if (name) names.add(name)
+    }
   }
-  return out
+  names.delete(HELPER)
+  return names
 }
 
-function e2eFiles(repo: string): string[] {
+/** Each wait in one file's text that settles on process_status alone: the line that reads it, trimmed. */
+export function statusOnlyWaits(source: string): Array<{ line: number; text: string }> {
+  const text = withoutComments(source)
+  const lines = source.split('\n')
+  const hits = new Map<number, string>()
+  const note = (span: string, spanAt: number): void => {
+    if (!SETTLED_VALUE.test(span)) return
+    for (const m of span.matchAll(/process_status/g)) {
+      const line = text.slice(0, spanAt + m.index!).split('\n').length
+      // The line that reads it and tests it, else the first that reads it.
+      if (SETTLED_VALUE.test(lines[line - 1]!) || ![...hits.keys()].some((l) => l >= line - 3 && l <= line)) {
+        hits.set(line, lines[line - 1]!.trim())
+        if (SETTLED_VALUE.test(lines[line - 1]!)) return
+      }
+    }
+  }
+  const names = waiterNames(text)
+  const call = /(?<![\w$.])(vi\.waitFor|expect\.poll|[A-Za-z_$][\w$]*)\s*(?:<[^()]*>)?\(/g
+  for (const m of text.matchAll(call)) {
+    const name = m[1]!
+    if (name !== 'vi.waitFor' && name !== 'expect.poll' && !names.has(name)) continue
+    // A definition `function name(` is not a call.
+    if (/\bfunction\s*$/.test(text.slice(Math.max(0, m.index! - 12), m.index!))) continue
+    const open = m.index! + m[0].length
+    const end = closeOf(text, open, '(', ')')
+    if (end === -1) continue
+    // expect.poll(fn).toBe(x): the value it waits for follows the call.
+    const eol = text.indexOf('\n', end)
+    const tail = name === 'expect.poll' ? text.slice(end, eol === -1 ? text.length : eol) : ''
+    const span = text.slice(open, end) + tail
+    if (span.includes('process_status')) note(span, open)
+  }
+  // A function of the file's own that polls: its body loops or sleeps and tests the status.
+  const named = /\bfunction\s+[A-Za-z_$][\w$]*\s*(?:<[^()]*>)?\([^)]*\)[^{;]*\{|\b(?:const|let)\s+[A-Za-z_$][\w$]*\s*=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*(?::[^=;]+)?=>\s*\{/g
+  for (const m of text.matchAll(named)) {
+    const open = m.index! + m[0].length
+    const end = closeOf(text, open, '{', '}')
+    if (end === -1) continue
+    const body = text.slice(open, end)
+    if (body.includes('process_status') && OWN_POLL.test(body) && !body.includes(`${HELPER}(`)) note(body, open)
+  }
+  return [...hits].sort((a, b) => a[0] - b[0]).map(([line, t]) => ({ line, text: t }))
+}
+
+function scannedFiles(repo: string): string[] {
   const out: string[] = []
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name)
       const rel = path.relative(repo, full).split(path.sep).join('/')
-      if (entry.isDirectory()) { if (rel !== 'tests/e2e/browser') walk(full); continue }
-      if (/\.(?:ts|mts|js|mjs)$/.test(entry.name)) out.push(rel)
+      if (entry.isDirectory()) { if (rel !== 'tests/e2e/browser' && entry.name !== 'node_modules') walk(full); continue }
+      if (/\.(?:ts|mts|js|mjs)$/.test(entry.name) && rel !== 'tests/helpers/session-settled.ts') out.push(rel)
     }
   }
   walk(path.join(repo, 'tests/e2e'))
+  walk(path.join(repo, 'tests/helpers'))
   return out.sort()
 }
 
 describe('e2e session waits use untilSessionSettled', () => {
-  it('finds a wait written the old way', () => {
+  it('finds a wait written the old way through vi.waitFor or expect.poll', () => {
     const oneLine = "  await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/), { timeout: 20_000 })"
     expect(statusOnlyWaits(oneLine)).toEqual([{ line: 1, text: oneLine.trim() }])
     const multiLine = [
@@ -93,23 +164,73 @@ describe('e2e session waits use untilSessionSettled', () => {
     expect(statusOnlyWaits("await expect.poll(async () => (await getQueue(sid)).length === 0 && (await getSessionByClaudeId(sid))?.process_status !== 'running').toBe(true)")).toHaveLength(1)
   })
 
-  it('leaves the helper and waits for other states alone', () => {
+  it('finds a wait through a helper the file defines or imports from a relative path', () => {
+    const until = [
+      'async function until<T>(what: string, probe: () => Promise<T>, ok: (v: T) => boolean, timeoutMs = 30_000): Promise<T> {',
+      '  const deadline = Date.now() + timeoutMs',
+      '  let v = await probe()',
+      '  while (!ok(v) && Date.now() < deadline) { await new Promise((r) => setTimeout(r, 100)); v = await probe() }',
+      '  return v',
+      '}',
+      "  await until('idle again', () => getSessionByClaudeId(sid), (r) => r?.process_status === 'idle')",
+    ].join('\n')
+    expect(statusOnlyWaits(until)).toEqual([{ line: 7, text: "await until('idle again', () => getSessionByClaudeId(sid), (r) => r?.process_status === 'idle')" }])
+    const arrow = [
+      'const waitUntil = async (pred: () => Promise<boolean>, ms: number) => { /* polls */ }',
+      "await waitUntil(async () => (await getSessionByClaudeId(sid))?.process_status !== 'running', 10000)",
+    ].join('\n')
+    expect(statusOnlyWaits(arrow)).toHaveLength(1)
+    const imported = [
+      "import { waitFor as eventually } from '../helpers/wait.js'",
+      'await eventually(async () => {',
+      '  const r = await getSessionByClaudeId(sid)',
+      "  return r?.process_status === 'idle' ? r : undefined",
+      '}, 15_000)',
+    ].join('\n')
+    expect(statusOnlyWaits(imported)).toEqual([{ line: 4, text: "return r?.process_status === 'idle' ? r : undefined" }])
+    // A name from a package is not the file's: its call is not read as a wait.
+    expect(statusOnlyWaits("import { pollUntil } from 'some-package'\nawait pollUntil(async () => (await getSessionByClaudeId(sid))?.process_status === 'idle')")).toEqual([])
+  })
+
+  it('finds a helper of the file that polls the status itself', () => {
+    const loop = [
+      'async function waitIdle(sid: string): Promise<void> {',
+      '  for (;;) {',
+      "    if ((await getSessionByClaudeId(sid))?.process_status === 'idle') return",
+      '    await new Promise((r) => setTimeout(r, 50))',
+      '  }',
+      '}',
+    ].join('\n')
+    expect(statusOnlyWaits(loop)).toEqual([{ line: 3, text: "if ((await getSessionByClaudeId(sid))?.process_status === 'idle') return" }])
+  })
+
+  it('leaves the helper, plain assertions, comments and waits for other states alone', () => {
     expect(statusOnlyWaits('  await untilSessionSettled(sid, { timeout: 30_000 })')).toEqual([])
     expect(statusOnlyWaits("await vi.waitFor(async () => { expect((await getSessionByClaudeId(sid))?.process_status).toBe('running') }, { timeout: 5000 })")).toEqual([])
     expect(statusOnlyWaits("await expect.poll(async () => (await getSessionsForTask(id))[0]?.process_status, { timeout: 30_000 }).toBe('error')")).toEqual([])
+    expect(statusOnlyWaits("await vi.waitFor(async () => expect((await getQueue(sid)).map((m) => m.status)).toEqual(['idle']))")).toEqual([])
     // A stop's outcome under test, not a turn's end.
     expect(statusOnlyWaits("await vi.waitFor(async () => { expect((await getSessionByClaudeId(sid))?.process_status).toBe('stopped') }, { timeout: 5000 })")).toEqual([])
-    expect(statusOnlyWaits("await vi.waitFor(async () => expect((await getQueue(sid)).map((m) => m.status)).toEqual(['idle']))")).toEqual([])
+    // A plain assertion on a row a helper of the file reads: no wait.
+    expect(statusOnlyWaits("async function macRow(sid: string) { return {} }\nexpect((await macRow(sid))?.process_status).toBe('idle')")).toEqual([])
+    // A comment that quotes the old way.
+    expect(statusOnlyWaits("/**\n * `vi.waitFor(() => expect(row.process_status).toMatch(/idle|stopped/))` was the old way\n */\n// await vi.waitFor(() => expect(r.process_status).toBe('idle'))")).toEqual([])
+    // A wait for the turn to run, not to end.
+    expect(statusOnlyWaits("await vi.waitFor(async () => expect((await getSessionByClaudeId(sid))?.process_status === 'running').toBe(true))")).toEqual([])
+    // A write of the status, in a test body that also sleeps.
+    expect(statusOnlyWaits("it('x', async () => {\n  await updateSessionRecord(sid, { process_status: 'idle' })\n  await new Promise((r) => setTimeout(r, 10))\n})")).toEqual([])
+    // A function that only reads the status, with no poll of its own.
+    expect(statusOnlyWaits("function isIdle(r: { process_status: string }) { return r.process_status === 'idle' }")).toEqual([])
   })
 
   it('no e2e file waits on process_status alone, outside the kept sites', () => {
     const repo = path.resolve(__dirname, '../..')
     const found: string[] = []
     const seen = new Set<Kept>()
-    for (const file of e2eFiles(repo)) {
+    for (const file of scannedFiles(repo)) {
       for (const site of statusOnlyWaits(fs.readFileSync(path.join(repo, file), 'utf8'))) {
-        const kept = KEPT.find((k) => k.file === file && k.line === site.text)
-        if (kept) seen.add(kept)
+        const kept = KEPT.filter((k) => k.file === file && k.line === site.text)
+        if (kept.length > 0) kept.forEach((k) => seen.add(k))
         else found.push(`${file}:${site.line}: ${site.text}`)
       }
     }

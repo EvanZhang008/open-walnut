@@ -11,6 +11,7 @@
  * hears it once on its next message; the refusal raised no error card.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
@@ -109,7 +110,7 @@ describe('a session the model\'s safeguards refuse', () => {
     const patched = await req('PATCH', `/api/tasks/${w.taskId}`, { parent_task_id: lead.taskId })
     expect(patched.status, JSON.stringify(patched.json)).toBeLessThan(300)
     await until('worker answered', async () => results.get(w.sid) ?? [], (l) => l.some((r) => !r.isError))
-    await until('idle after it', () => getSessionByClaudeId(w.sid), (r) => r?.process_status !== 'running')
+    await untilSessionSettled(w.sid, { timeout: 30_000, what: 'idle after it' })
 
     // The mock refuses this line and every one after it until the model is Opus: one refusal, and nobody writes again.
     await sendMessageToSession(w.sid, 'safeguard-refuse-unless:opus please finish the flag registry', { source: 'ui', taskId: w.taskId })
@@ -122,7 +123,7 @@ describe('a session the model\'s safeguards refuse', () => {
 
     // The new model answered the note: a clean turn, the task handed back and still holding its session.
     await until('a clean answer', async () => results.get(w.sid) ?? [], (l) => l.length >= 3 && !l[l.length - 1]!.isError)
-    const rec = await until('switched record', () => getSessionByClaudeId(w.sid), (r) => (r?.safeguardSwitch?.switches?.length ?? 0) === 1 && r?.process_status !== 'running')
+    const rec = await untilSessionSettled(w.sid, { timeout: 30_000, also: (r) => (r.safeguardSwitch?.switches?.length ?? 0) === 1, what: 'switched record' })
     expect(rec!.cliModel).toBeTruthy()
     expect(rec!.cliModel).not.toContain('mock-model')
     expect(rec!.safeguardSwitch).toMatchObject({ streak: 0 })
@@ -153,7 +154,7 @@ describe('a session the model\'s safeguards refuse', () => {
       expect(started.status, JSON.stringify(started.json)).toBe(200)
       const w = { sid: started.json.sessionId as string, taskId: started.json.taskId as string }
       await until('answered', async () => results.get(w.sid) ?? [], (l) => l.some((r) => !r.isError))
-      await until('idle after it', () => getSessionByClaudeId(w.sid), (r) => r?.process_status !== 'running')
+      await untilSessionSettled(w.sid, { timeout: 30_000, what: 'idle after it' })
       // Refused on its own model, then on Opus, Fable and Sonnet (the env list); a GPT model answers.
       await sendMessageToSession(w.sid, 'safeguard-refuse-unless:gpt rename it and fork', { source: 'ui', taskId: w.taskId })
       // The switch list is written after the model is applied: wait for both.

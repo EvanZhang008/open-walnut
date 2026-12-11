@@ -20,6 +20,7 @@
  * code path against the mock daemon + mock CLI.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
@@ -326,9 +327,8 @@ describe('the turn that parks it', () => {
       await until('the held turn to run', () => task(taskId), (t) => t.phase === 'IN_PROGRESS')
       expect((await createTrigger(sid)).json.wait.parked).toBe(true)
       // The agent returns at 2s and its summary ends the turn 4s later.
-      const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
       await new Promise((resolve) => setTimeout(resolve, 6_500))
-      await until('the held turn to end', () => getSessionByClaudeId(sid), (s) => s?.process_status === 'idle')
+      await untilSessionSettled(sid, { timeout: 15_000, statuses: ['idle'], what: 'the held turn to end' })
       const after = await task(taskId)
       expect(after.phase).toBe('WAITING')
       expect(after.unread).toBeFalsy()

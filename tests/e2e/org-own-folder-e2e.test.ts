@@ -15,6 +15,7 @@
  * Walnut's session is never moved; a history in two places is never merged, the node is told once.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import { existsSync, realpathSync } from 'node:fs'
 import path from 'node:path'
@@ -76,7 +77,7 @@ async function startLead(id: string, body: Record<string, unknown> = {}): Promis
   const started = await req('POST', `/api/v1/tasks/${id}/start`, { message: 'big-context-turn:60000:1h', ...body })
   expect(started.status, JSON.stringify(started.json)).toBeLessThan(300)
   const sid = await until('session', async () => (await getTask(id)).session_id, (s) => !!s)
-  await until('first turn ended', () => getSessionByClaudeId(sid!), (r) => r?.process_status === 'idle' && !!r.appliedAppendSystemPrompt)
+  await untilSessionSettled(sid!, { timeout: 30_000, statuses: ['idle'], also: (r) => !!r.appliedAppendSystemPrompt, what: 'first turn ended' })
   return sid!
 }
 
@@ -178,7 +179,7 @@ describe('a VP or lead runs in its own folder', () => {
     expect(existsSync(to), to).toBe(true)
     expect(existsSync(from)).toBe(false)
     expect(existsSync(path.join(path.dirname(to), sid, 'subagents', 'agent-1.jsonl'))).toBe(true)
-    await until('idle again', () => getSessionByClaudeId(sid), (r) => r?.process_status === 'idle')
+    await untilSessionSettled(sid, { timeout: 30_000, statuses: ['idle'], what: 'idle again' })
 
     // The next message says so, once.
     const sendsBefore = sentTexts(sid).length
@@ -264,7 +265,7 @@ describe('a VP or lead runs in its own folder', () => {
     await fs.mkdir(path.dirname(copy), { recursive: true })
     await fs.writeFile(copy, '{"type":"user","note":"an older copy"}\n')
     await compactAndDecide(id, sid)
-    const rec = (await until('left with its conflict', () => getSessionByClaudeId(sid), (r) => r?.process_status === 'idle' && !!r.ownFolderMove))!
+    const rec = await untilSessionSettled(sid, { timeout: 30_000, statuses: ['idle'], also: (r) => !!r.ownFolderMove, what: 'left with its conflict' })
     expect(rec.cwd).toBe(repo)
     expect(rec.ownFolderMove).toMatchObject({ from: repo, why: 'history-conflict' })
     expect(new Set(rec.ownFolderMove!.files)).toEqual(new Set([from, copy]))
@@ -277,12 +278,12 @@ describe('a VP or lead runs in its own folder', () => {
     expect(texts.at(-1)).toContain('outcome="folder-not-moved"')
     expect(texts.at(-1)).toContain(from)
     expect(texts.at(-1)).toContain(copy)
-    await until('told', () => getSessionByClaudeId(sid), (r) => r?.ownFolderMove?.told === true && r.process_status === 'idle')
+    await untilSessionSettled(sid, { timeout: 30_000, statuses: ['idle'], also: (r) => r.ownFolderMove?.told === true, what: 'told' })
     const sendsAfter = sentTexts(sid).length
     await sendMessageToSession(sid, 'big-context-turn:30000:1h', { source: 'ui', taskId: id })
     const again = await until('second line sent', async () => sentTexts(sid), (t) => t.length > sendsAfter)
     expect(again.at(-1)).not.toContain('folder-not-moved')
-    await until('idle', () => getSessionByClaudeId(sid), (r) => r?.process_status === 'idle')
+    await untilSessionSettled(sid, { timeout: 30_000, statuses: ['idle'], what: 'idle' })
 
     const startsNow = starts(sid).length
     const next = await compactAndDecide(id, sid)
@@ -299,7 +300,7 @@ describe('a VP or lead runs in its own folder', () => {
       // Respawned for the folder (the check asks the host three times), in the same folder.
       expect(decided!.promptRefresh!.outcome).toBe('respawned')
       expect(starts(sid).length).toBeGreaterThan(startsBefore)
-      const rec = (await until('respawned in place', () => getSessionByClaudeId(sid), (r) => r?.process_status === 'idle'))!
+      const rec = await untilSessionSettled(sid, { timeout: 30_000, statuses: ['idle'], what: 'respawned in place' })
       expect(rec.cwd).toBe(repo)
       expect(rec.folderMoved).toBeUndefined()
       // Asked again an hour later at the soonest.
@@ -316,7 +317,7 @@ describe('a VP or lead runs in its own folder', () => {
     daemon.journaledHomes.set(sid, '/home/someone-else/.open-walnut')
     try {
       await compactAndDecide(id, sid)
-      const rec = (await until('respawned in place', () => getSessionByClaudeId(sid), (r) => r?.process_status === 'idle' && !!r.ownFolderMove))!
+      const rec = await untilSessionSettled(sid, { timeout: 30_000, statuses: ['idle'], also: (r) => !!r.ownFolderMove, what: 'respawned in place' })
       expect(rec.cwd).toBe(repo)
       expect(rec.ownFolderMove).toMatchObject({ from: repo, why: 'other-walnut' })
       expect(starts(sid).at(-1)!.payload.cwd).toBe(repo)

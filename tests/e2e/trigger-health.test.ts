@@ -10,6 +10,7 @@
  * no bell and no letter is asserted in their stores.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
@@ -372,10 +373,7 @@ describe('output the daemon repaired', () => {
     expect(notices(id, 'check_repaired')).toHaveLength(1)
     // The mock CLI ends after its turn; a day later the session is live again.
     const { updateSessionRecord } = await import('../../src/core/session-tracker.js')
-    await waitFor(async () => {
-      const { getSessionByClaudeId } = await import('../../src/core/session-tracker.js')
-      return (await getSessionByClaudeId('th-session-live'))?.process_status
-    }, (st) => st !== 'running')
+    await untilSessionSettled('th-session-live', { timeout: 10_000 })
     await updateSessionRecord('th-session-live', { process_status: 'idle' })
     await checked(id, t0 + 25 * 60 * MIN, 'quiet', { reason: 'all-seen', warnings })
     await waitFor(() => notices(id, 'check_repaired'), (n) => n.length >= 2)

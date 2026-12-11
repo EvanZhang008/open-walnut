@@ -10,6 +10,7 @@
  * Compact and resend (the Retry route), which works past the cap.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Server as HttpServer } from 'node:http'
@@ -115,7 +116,7 @@ describe('a session that reached its context limit', () => {
     const resend = await until('resend note', async () => sentTexts(w.sid).filter((s) => s.includes('Prompt is too long')), (l) => l.length === 1, 20_000)
     expect(resend[0]).toContain('hi, where does the review stand?')
     expect(resend[0]).toContain('from the user')
-    const rec = await until('recovered', () => getSessionByClaudeId(w.sid), (r) => r?.contextRecovery?.state === 'done' && r.process_status !== 'running')
+    const rec = await untilSessionSettled(w.sid, { timeout: 30_000, also: (r) => r.contextRecovery?.state === 'done', what: 'recovered' })
     expect(rec!.contextRecovery).toMatchObject({ state: 'done', resent: 1 })
     expect(rec!.contextRecovery!.attempts).toHaveLength(1)
     expect(rec!.process_status).toBe('idle')
@@ -134,13 +135,13 @@ describe('a session that reached its context limit', () => {
       const before = await resultCount(w.sid)
       await sendMessageToSession(w.sid, 'big-context-turn:178000:1h', { source: 'ui', taskId: w.taskId })
       await until('the filling turn ended', () => filledSince(w.sid, before), (ok) => ok)
-      await until('idle', () => getSessionByClaudeId(w.sid), (r) => r?.process_status === 'idle')
+      await untilSessionSettled(w.sid, { timeout: 30_000, statuses: ['idle'], what: 'idle' })
     }
-    await until('settled', () => getSessionByClaudeId(w.sid), (r) => r?.process_status === 'idle')
+    await untilSessionSettled(w.sid, { timeout: 30_000, statuses: ['idle'], what: 'settled' })
     await fill()
     await sendMessageToSession(w.sid, 'second ask', { source: 'ui', taskId: w.taskId })
     await until('second /compact', async () => compacts(w.sid), (n) => n === 2, 20_000)
-    await until('second recovery', () => getSessionByClaudeId(w.sid), (r) => r?.contextRecovery?.state === 'done' && r.contextRecovery.attempts.length === 2 && r.process_status === 'idle', 20_000)
+    await untilSessionSettled(w.sid, { timeout: 20_000, statuses: ['idle'], also: (r) => r.contextRecovery?.state === 'done' && r.contextRecovery.attempts.length === 2, what: 'second recovery' })
 
     // Third overflow in the hour: the cap holds it for a person.
     await fill()
@@ -159,7 +160,7 @@ describe('a session that reached its context limit', () => {
     expect(retried.status, JSON.stringify(retried.json)).toBe(200)
     expect(retried.json.status).toBe('compacting')
     await until('third /compact', async () => compacts(w.sid), (n) => n === 3, 20_000)
-    const done = await until('manual recovery', () => getSessionByClaudeId(w.sid), (r) => r?.contextRecovery?.state === 'done' && r.process_status === 'idle', 20_000)
+    const done = await untilSessionSettled(w.sid, { timeout: 20_000, statuses: ['idle'], also: (r) => r.contextRecovery?.state === 'done', what: 'manual recovery' })
     expect(done!.contextRecovery!.resent).toBe(1)
     // The card retires itself once the session works again.
     await until('error card retired', () => sessionCards(w.sid), (l) => l.length > 0 && l.every((n) => n.resolved === 'recovered'))

@@ -13,6 +13,7 @@
  * person's phase picker sends, trigger_create), and the turn-end phase.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -101,7 +102,7 @@ const results = new Map<string, number>()
 /** A turn is over: its result event went out, and the record settled. */
 async function turnOver(sid: string, resultsBefore: number): Promise<void> {
   await until('result event', async () => results.get(sid) ?? 0, (n) => n > resultsBefore, 30_000)
-  await until('turn end', async () => (await getSessionByClaudeId(sid))?.process_status, (s) => s === 'idle' || s === 'stopped')
+  await untilSessionSettled(sid, { timeout: 15_000, what: 'turn end' })
   // The phase write is the result subscriber's next await; a worker's lands well inside this.
   await new Promise((r) => setTimeout(r, 1000))
 }

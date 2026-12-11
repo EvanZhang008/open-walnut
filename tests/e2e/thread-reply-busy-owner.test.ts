@@ -38,6 +38,7 @@ import { openNodeThread, readThreads } from '../../src/core/org/threads-store.js
 import { getQueue, sendMessageToSession } from '../../src/core/session-message-queue.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
 import { oneCardNow } from '../../src/core/org/one-card.js'
+import { holdReplyWakesForTest } from '../../src/core/org/thread-reply.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
 let server: Server
@@ -184,8 +185,9 @@ describe('his reply to a busy owner', () => {
   // 2026-12-01 review: his reply still waiting to be sent when its thread closed was dropped, never sent.
   it('his reply waiting to go when its thread closes still goes to the task', async () => {
     const t = await ask(trays.taskId, 'Paint the trays green or leave them bare?')
-    // The wake waits a few seconds, so the thread closes while his reply is still pending.
-    process.env.WALNUT_THREAD_REPLY_GATHER_MS = '3000'
+    // His reply's wake is held, so the thread closes while it is still pending (a gather window
+    // of a few seconds held it only while this host was quick).
+    const release = holdReplyWakesForTest()
     let message: string
     try {
       const r = await api<{ message: { id: string } }>('POST', `/tasks/${plan.taskId}/threads`, { text: 'Leave them bare', thread: t.id })
@@ -194,7 +196,7 @@ describe('his reply to a busy owner', () => {
       expect((await api('PATCH', `/tasks/${trays.taskId}/threads/${t.id}`, { close: 'dropped' })).status).toBe(200)
       expect((await deliveryOf(trays.taskId, message))?.state).toBe('pending')
     } finally {
-      process.env.WALNUT_THREAD_REPLY_GATHER_MS = '0'
+      release()
     }
     expect((await readThreads(trays.taskId)).threads.find((x) => x.id === t.id)?.closed).toBeTruthy()
     await vi.waitFor(async () => expect(['claimed', 'delivered']).toContain((await deliveryOf(trays.taskId, message))?.state), { timeout: 20_000, interval: 100 })

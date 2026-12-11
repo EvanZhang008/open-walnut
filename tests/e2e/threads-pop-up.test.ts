@@ -38,6 +38,7 @@ import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { openNodeThread, patchThread, readThreads, threadTaskIds } from '../../src/core/org/threads-store.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
+import { holdReplyWakesForTest } from '../../src/core/org/thread-reply.js'
 import { ridingKeys, ridingLine } from '../../src/core/sessions/status-riding.js'
 import { ANSWERED_KEY } from '../../src/core/org/thread-answered-notes.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
@@ -215,10 +216,17 @@ describe('threads pop up', () => {
     const replies: Array<[string, string, Record<string, unknown>]> = [
       [vp.taskId, a.id, {}], [main.taskId, b.id, {}], [plan.taskId, a.id, {}], [vp.taskId, b.id, { ask_id: 'ak-0000000000' }], [main.taskId, a.id, {}],
     ]
-    for (const [node, thread, extra] of replies) {
-      const r = await api<{ message: ThreadMessage }>('POST', `/tasks/${node}/threads`, { text: `Reply ${sent.length + 1} about the trays`, thread, ...extra })
-      expect(r.status).toBe(200)
-      sent.push(r.json.message.id)
+    // The owner's wake is held while the five go in: they are one message however long this host
+    // takes to file them (a loaded one took longer than the gather window, and the last went alone).
+    const release = holdReplyWakesForTest()
+    try {
+      for (const [node, thread, extra] of replies) {
+        const r = await api<{ message: ThreadMessage }>('POST', `/tasks/${node}/threads`, { text: `Reply ${sent.length + 1} about the trays`, thread, ...extra })
+        expect(r.status).toBe(200)
+        sent.push(r.json.message.id)
+      }
+    } finally {
+      release()
     }
     await vi.waitFor(async () => {
       const ms = await Promise.all(sent.map((id) => messageOf(trays.taskId, id)))

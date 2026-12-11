@@ -27,6 +27,7 @@
  * node script under the MockDaemon, no ssh host is configured.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { WebSocket } from 'ws'
@@ -182,10 +183,7 @@ describe('Claude Code missing, then installed: Retry runs the first message', ()
       // The turn ran in the same session, the task linked to it, the line out of the queue.
       expect((await getTask(taskId)).session_id).toBe(sessionId)
       await until('the queue to empty', async () => (await getQueue(sessionId)).length === 0 || undefined)
-      const after = await until('the record to settle', async () => {
-        const r = await getSessionByClaudeId(sessionId)
-        return r && r.process_status !== 'error' && r.process_status !== 'running' ? r : undefined
-      })
+      const after = await untilSessionSettled(sessionId, { timeout: 45_000, what: 'the record to settle' })
       expect(after.taskId).toBe(taskId)
     } finally { ws.close() }
   }, 120_000)
