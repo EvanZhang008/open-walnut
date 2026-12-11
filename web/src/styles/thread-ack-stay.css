@@ -175,8 +175,7 @@
 .org-thread[data-ack-stay]:has(.org-thread-box-end > .thread-ack-stay-label) .ask-card-answer > .ask-card-tools { visibility: visible; }
 /* The stay's part in a card's own tools row (stay-label.tsx CardStayTools: Clear all on a card greyed whole
    by its only box's Acknowledge): at the row's start, in the row's flow and one key tall, so the row keeps
-   its height and nothing in it is covered; its key looks as every Undo and Clear all of a stay does, not as
-   the row's quiet tools. */
+   its height and nothing in it is covered; its keys are the row's own tool keys (actions/ask-card.css
+   .ask-card-tools .btn), one look with Snooze beside them. */
 .ask-card-tools:has(> .thread-ack-stay-label.is-tools) { flex: 1 1 auto; min-width: 0; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-tools > .thread-ack-stay-label.is-tools { position: static; transform: none; order: -1; margin-right: auto; }
-.ask-card-tools > .thread-ack-stay-label.is-tools .btn.thread-ack-stay-key { gap: 4px; padding: 2px 10px; font-size: var(--font-size-sm); line-height: 16px; background: var(--btn-fill); color: var(--fg); }
