@@ -44,6 +44,7 @@ import { MoveHostMenuItems } from '@/components/transfer/MoveHostMenuItems';
 import { TransferMenuItem } from '@/components/transfer/TransferMenuItem';
 import { WorkspaceMenuSection } from '@/components/workspaces/WorkspaceMenuSection';
 import { hasMemoryAndInstructions } from '@/components/org/AgentMemoryPanel';
+import { useExperimental } from '@/hooks/useExperimental';
 import { useTaskListSelect } from '@/contexts/TasksContext';
 import { directorEntry } from './team-menu-model';
 import { projectGroupKey } from '@/utils/project-display';
@@ -126,7 +127,9 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
   const act = (fn: () => void) => () => { fn(); close(); };
   // Whether it is a Director now: a kept answer from the list, not a read of the whole store.
   const rulesFor = !!p.onOpenOrgRules;
-  const isDirector = useTaskListSelect(({ tasks }) => (rulesFor ? !!directorEntry(tasks, task)?.isDirector : false), [rulesFor, task]);
+  // A Director's own MEMORY.md opens in Memory & instructions too, behind session_context_layers.
+  const directorMemory = useExperimental('session_context_layers') && !!p.onOpenMemory && !hasMemoryAndInstructions(task);
+  const isDirector = useTaskListSelect(({ tasks }) => (rulesFor || directorMemory ? !!directorEntry(tasks, task)?.isDirector : false), [rulesFor, directorMemory, task]);
 
   return (
     <>
@@ -144,7 +147,7 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
           {p.detail.open ? 'Close task details' : 'Task details'}
         </Item>
       )}
-      {p.onOpenMemory && hasMemoryAndInstructions(task) && (
+      {p.onOpenMemory && (hasMemoryAndInstructions(task) || (directorMemory && isDirector)) && (
         <Item icon={ICONS.ICON_NOTE} onClick={act(p.onOpenMemory)} testId="kebab-memory-instructions">Memory &amp; instructions</Item>
       )}
       {p.onOpenOrgRules && isDirector && (

@@ -23,6 +23,7 @@ import { PLUGIN_STORE_PATH, peekPendingInstall, subscribeOpenLinks, subscribeOpe
 import { StaleBuildPill } from '@/components/common/StaleBuildPill';
 import { AnywhereFileViewer } from '@/components/common/AnywhereFileViewer';
 import { SessionRawViewHost } from '@/components/sessions/SessionRawView';
+import { SessionContextLayersHost } from '@/components/context/SessionContextLayers';
 import { LinkCaptureHost } from '@/plugins/LinkCaptureHost';
 import { PluginDialogHost } from '@/plugins/PluginDialogHost';
 import { PasswordsUnlockHost } from '@/plugins/PasswordsUnlockHost';
@@ -66,5 +67,5 @@ function PopoutApp() {
   useHidesHighlights(true);
   // The hosts App mounts for a pop-out, all of them: a plugin's dialog opened here (a
   // walnut.ui.openDialog from its events) had nowhere to draw (tests/web/popout-light-entry-guard.test.ts).
-  return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><AnywhereFileViewer /><ThreadLinksSwitch /><PopoutRoot /><DialogResizeEdges /></>;
+  return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><SessionContextLayersHost /><AnywhereFileViewer /><ThreadLinksSwitch /><PopoutRoot /><DialogResizeEdges /></>;
 }

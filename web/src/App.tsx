@@ -32,6 +32,7 @@ import { LinkCaptureHost } from './plugins/LinkCaptureHost';
 import { PluginDialogHost } from './plugins/PluginDialogHost';
 import { PasswordsUnlockHost } from './plugins/PasswordsUnlockHost';
 import { SessionRawViewHost } from './components/sessions/SessionRawView';
+import { SessionContextLayersHost } from './components/context/SessionContextLayers';
 import { TopicDialogsHost } from './components/topics/TopicDialogsHost';
 import { MainPage } from './pages/MainPage';
 import { AgentsPage } from './pages/AgentsPage';
@@ -200,7 +201,7 @@ export function App() {
 
   // The Mac app's floating quick bar panel (desktop/QuickBarPanel.swift): the bar alone, no app around it.
   if (location.pathname === '/quickbar') return <QuickBarPanelPage />;
-  if (isPopoutPath(location.pathname)) return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><AnywhereFileViewer /><ThreadLinksSwitch /><PopoutRoot /><DialogResizeEdges /></>;
+  if (isPopoutPath(location.pathname)) return <><StaleBuildPill /><LinkCaptureHost /><PluginDialogHost /><PasswordsUnlockHost /><SessionRawViewHost /><SessionContextLayersHost /><AnywhereFileViewer /><ThreadLinksSwitch /><PopoutRoot /><DialogResizeEdges /></>;
 
   const isHome = isHomePath(location.pathname);
 
@@ -212,6 +213,7 @@ export function App() {
       <PluginDialogHost />
       <PasswordsUnlockHost />
       <SessionRawViewHost />
+      <SessionContextLayersHost />
       <AnywhereFileViewer />
       <ThreadLinkOpener />
       <PageFind />

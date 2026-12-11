@@ -33,6 +33,32 @@ export const contextInspectorRouter = Router()
  */
 const NO_PROFILE_NOTE = 'No launch profile was recorded for this session, so Walnut cannot show the prompt it was launched with. Sessions started before Walnut recorded launch profiles, and sessions started outside Walnut, have none. A new session records one at spawn.'
 
+/**
+ * GET /api/context/layers?sessionId=: what a task session reads, part by part
+ * (core/sessions/session-context-layers.ts): its stored start prompt split into named layers
+ * (prompt-layers.ts), the parts sent beside it, what a compaction sends again, and its first
+ * request's size. Read-only; every slow read inside has its own deadline.
+ */
+contextInspectorRouter.get('/layers', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const sessionId = typeof req.query.sessionId === 'string' ? req.query.sessionId.slice(0, 200) : ''
+    if (!sessionId) {
+      res.status(400).json({ error: 'sessionId is required' })
+      return
+    }
+    const { getSessionByClaudeId } = await import('../../core/session-tracker.js')
+    const record = await getSessionByClaudeId(sessionId)
+    if (!record) {
+      res.status(404).json({ error: `Session '${sessionId}' not found` })
+      return
+    }
+    const { readSessionContextLayers } = await import('../../core/sessions/session-context-layers.js')
+    res.json(await readSessionContextLayers(record))
+  } catch (err) {
+    next(err)
+  }
+})
+
 // GET /api/context?agentId=general
 contextInspectorRouter.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {

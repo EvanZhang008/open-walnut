@@ -1009,6 +1009,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'session_context_layers',
+    name: 'See what a task session reads',
+    summary: 'A session\'s menu shows each part of what it reads, with its size and its words.',
+    description: 'A task session\'s menu gets "What it reads": one row per part Walnut gave it when it started (its opening and settings, where work lives, how we work, your USER.md, and any core instructions), the parts sent with its first message and after each compaction (ORG rules and memory, team guidance, its own MEMORY.md), what a compaction sends again, and how much of its first request Walnut did not write (the engine\'s own prompt and tools, the skill list, the repository\'s instruction files). A click on a row shows its words. A Director\'s menu also gets Memory & instructions, to read its own MEMORY.md. Off: neither shows; the sessions read the same either way.',
+    default: false,
+  },
+  {
     id: 'threads_chat_cards',
     name: 'Thread cards in the chat',
     summary: 'In a task\'s chat, the part of a reply that answers a thread is drawn as that thread\'s card.',

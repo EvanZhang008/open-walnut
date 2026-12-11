@@ -52,22 +52,22 @@ const kChars = (n: number): string => (n >= 1000 ? `${(n / 1000).toFixed(1).repl
 type Load<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; message: string };
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-function Fold({ summary, testId, children }: { summary: ReactNode; testId: string; children: ReactNode }) {
+function Fold({ summary, testId, open, children }: { summary: ReactNode; testId: string; open?: boolean; children: ReactNode }) {
   return (
-    <details className="am-fold" data-testid={testId}>
+    <details className="am-fold" data-testid={testId} open={open}>
       <summary>{summary}</summary>
       <div className="am-fold-body">{children}</div>
     </details>
   );
 }
 
-function OwnMemory({ load }: { load: Load<AgentMemory> }) {
+function OwnMemory({ load, open }: { load: Load<AgentMemory>; open?: boolean }) {
   if (load.state === 'loading') return <LoadingState size="row" title="Reading its memory…" />;
   if (load.state === 'error') return <UnavailableState size="row" title="Could not read its memory" detail={load.message} />;
   const { memory, chars, limit, own_chars: own = chars, kept_chars: kept = 0 } = load.value;
   const over = chars > limit;
   return (
-    <Fold testId="am-own-memory" summary={<>Its own MEMORY.md <span className="am-count">· {kChars(chars)} of {kChars(limit)}</span></>}>
+    <Fold testId="am-own-memory" open={open} summary={<>Its own MEMORY.md <span className="am-count">· {kChars(chars)} of {kChars(limit)}</span></>}>
       {over && (
         // Over only by the lines Walnut keeps, entries still land: said quietly, not as an error.
         <p className={ROOM.fits(own, kept) ? 'am-hint' : 'am-hint am-error'} data-testid="am-own-memory-over">{ROOM.overShort(own, kept)}</p>
@@ -127,7 +127,60 @@ function WalnutMemory({ onOpen, held }: { onOpen: (path: string) => void; held: 
   );
 }
 
+/**
+ * A Director's panel (experiment session_context_layers): it has no core instructions or duties of its
+ * own, so the panel is its own MEMORY.md, open, and its ORG rules and memory while that switch is on.
+ */
+function DirectorMemoryPanel({ task, onClose }: { task: Task; onClose: () => void }) {
+  const rulesOn = useExperimental('org_rules_panel');
+  const [rulesHeld, setRulesHeld] = useState(false);
+  const [own, setOwn] = useState<Load<AgentMemory>>({ state: 'loading' });
+  const confirm = useConfirm();
+  const name = orgDisplayTitle(task);
+  const [scrollBox, edges] = useScrollEdges();
+  useModalOverlay(() => { if (!rulesHeld) onClose(); });
+  useEffect(() => {
+    let live = true;
+    fetchAgentMemory(task.id)
+      .then((value) => { if (live) setOwn({ state: 'ready', value }); })
+      .catch((err) => { if (live) setOwn({ state: 'error', message: errText(err) }); });
+    return () => { live = false; };
+  }, [task.id]);
+  const closeAsked = async () => {
+    if (rulesHeld && !(await confirm({ title: 'Discard the unsaved words?', message: 'The open ORG rules box holds words that are not saved.', confirmLabel: 'Discard', cancelLabel: 'Keep', danger: true, focusCancel: true }))) return;
+    onClose();
+  };
+  return createPortal(
+    <div className="app-modal-overlay wn-scrim" onMouseDown={() => { if (!rulesHeld) onClose(); }}
+      onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={keepKeysInside}>
+      <div className="app-modal am-modal wn-dialog" role="dialog" aria-modal="true" aria-label={`Memory: ${name}`}
+        data-testid="agent-memory-panel" data-director="true" ref={scrollBox}
+        data-more-above={edges.above || undefined} data-more-below={edges.below || undefined} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="am-head wn-dialog-head" data-fit-header="" data-testid="am-head">
+          <div className="am-head-text">
+            <div className="app-modal-title" data-fit-title="">Memory &amp; instructions</div>
+            <div className="am-sub">{name} · Director</div>
+          </div>
+          <button type="button" className="btn btn-icon wn-dialog-close" onClick={() => void closeAsked()} aria-label="Close">{ICON_CLOSE}</button>
+        </div>
+        <p className="am-hint">A Director has no core instructions of its own. Its MEMORY.md below is what it keeps for itself; its session reads it again after each compaction.</p>
+        {rulesOn && <NodeOrgRules nodeId={task.id} onDirty={setRulesHeld} />}
+        <OwnMemory load={own} open />
+        <div className="app-modal-actions wn-dialog-foot">
+          <button type="button" className="btn btn-ghost" onClick={() => void closeAsked()}>{rulesHeld ? 'Cancel' : 'Close'}</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => void }) {
+  if (!hasMemoryAndInstructions(task)) return <DirectorMemoryPanel task={task} onClose={onClose} />;
+  return <OrgAgentMemoryPanel task={task} onClose={onClose} />;
+}
+
+function OrgAgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => void }) {
   const navigate = useNavigate();
   const isMain = task.org_role === 'main';
   const rulesOn = useExperimental('org_rules_panel');

@@ -25,6 +25,8 @@ import { serversSummary, serversUnavailableNote } from './session-server-label';
 import '@/styles/session-servers.css';
 import { openBackgroundPanel } from '@/stores/background-panel-store';
 import { openSessionRawView } from './SessionRawView';
+import { openSessionContextLayers } from '@/components/context/SessionContextLayers';
+import { useExperimental } from '@/hooks/useExperimental';
 import { backgroundRunningLabel } from './background-ledger';
 import { KebabGroup } from './KebabGroup';
 import { SegmentedControl, segmentIndexForKey } from '@/components/controls';
@@ -403,6 +405,7 @@ export function SessionKebabSection({
   const metaRows = sessionKebabMetaRows({ cwd, cwdGone, startedAt, lastActiveAt, host, hostname });
   const cdPrefix = cwd ? `cd ${shellWord(cwd)} && ` : '';
   const cwdLabel = cwd ? (cwd.split('/').filter(Boolean).pop() || 'CWD') : null;
+  const layersOn = useExperimental('session_context_layers');
 
   return (
     <div className="task-kebab-section">
@@ -431,6 +434,19 @@ export function SessionKebabSection({
           ))}
         </div>
       </KebabGroup>
+      {/* What Walnut gives the session, part by part (experiment session_context_layers). */}
+      {layersOn && (
+        <button
+          type="button"
+          className="task-kebab-item"
+          data-testid="session-kebab-context-layers"
+          onClick={(e) => { e.stopPropagation(); onAfterAction?.(); openSessionContextLayers(sessionId); }}
+          title="Each part Walnut gives this session (its start prompt, what is sent beside it and after a compaction), with its size and words"
+        >
+          <span className="task-kebab-icon" aria-hidden="true">{ICON_INFO}</span>
+          <span>What it reads</span>
+        </button>
+      )}
       <div className="task-kebab-divider" />
 
       {/* Copy & open: take the session somewhere else (an editor, a terminal, the

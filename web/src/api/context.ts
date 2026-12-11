@@ -51,3 +51,47 @@ export async function fetchAgentContext(
   if (sessionId) params.sessionId = sessionId;
   return apiGet<ContextInspectorResponse>('/api/context', params);
 }
+
+/** One layer of a task session's stored start prompt (src/core/sessions/prompt-layers.ts names them). */
+export interface SessionPromptLayer {
+  id: string;
+  name: string;
+  /** Who writes it and where it is changed. */
+  source: string;
+  chars: number;
+  text: string;
+  blocks: string[];
+  /** The session holds an older wording of part of it. */
+  changed?: true;
+}
+
+/** A part sent beside the prompt (a hint, a hook, the tool instructions), as it reads now. */
+export interface SessionSentPart {
+  id: string;
+  name: string;
+  source: string;
+  when: string;
+  chars: number;
+  text: string;
+  toldAt?: string;
+}
+
+/** GET /api/context/layers (src/core/sessions/session-context-layers.ts). */
+export interface SessionContextLayers {
+  sessionId: string;
+  taskId?: string;
+  engine: string;
+  stored: boolean;
+  promptChars: number;
+  layers: SessionPromptLayer[];
+  unsplit?: true;
+  sent: SessionSentPart[];
+  compaction: { lastAt?: string; parts: Array<{ id: string; name: string; chars: number }> };
+  firstRequest?: { tokens: number; walnutTokens: number };
+  firstRequestWhy?: string;
+}
+
+/** What a task session reads, part by part. */
+export async function fetchSessionContextLayers(sessionId: string): Promise<SessionContextLayers> {
+  return apiGet<SessionContextLayers>('/api/context/layers', { sessionId });
+}
