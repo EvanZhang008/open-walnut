@@ -70,7 +70,11 @@ const WRITERS: Record<string, string> = {
   'web/src/components/org/OrgRequestView.tsx': 'web/src/components/org/request-view-cards.tsx',
   // The new Threads screen's Branch out of a request (the split door's `request`): a refused one is said under the thread's header (ThreadWriteFailure, request-view-cards.tsx).
   'web/src/components/org/request-view-tree-acts.ts': 'web/src/components/org/request-view-cards.tsx',
+  // A thread's card in a task's chat (threads_chat_cards): its Acknowledge and Undo; a refused or skipped one is said beside the key.
+  'web/src/components/sessions/chat-thread-card.tsx': 'web/src/components/sessions/chat-thread-card.tsx',
 }
+/** Where card writes are sent from: the Org surfaces, and the chat's thread cards. */
+const CARD_DIRS = [ORG, 'web/src/components/sessions']
 const WRITE = /\b(?:state\.(?:update|split)|leave\.patch|given\.update)\(/
 
 /** The arguments of each `leave.patch(` call inside the elements carrying `testid` (balanced parentheses). */
@@ -108,7 +112,7 @@ describe('every thread card write says its failure on the card', () => {
   })
 
   it('every file sending a card write is classed, and the file it names draws the line', () => {
-    const writers = files(ORG).filter((f) => WRITE.test(code(f)))
+    const writers = CARD_DIRS.flatMap(files).filter((f) => WRITE.test(code(f)))
     expect(writers.sort()).toEqual(Object.keys(WRITERS).sort())
     for (const home of new Set(Object.values(WRITERS))) {
       const src = code(home)

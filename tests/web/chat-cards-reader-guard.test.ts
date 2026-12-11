@@ -27,6 +27,14 @@ describe('the chat\'s thread cards read a reply with the shared readers only', (
     expect(own).toEqual([])
   })
 
+  // 2026-12-11 review: a pattern built from the shared name (new RegExp(`<${CARD_TAG_NAME}`)) holds no literal.
+  it('no file under web/src builds a card pattern from the shared tag constants either', () => {
+    const names = [...read('src/lib/card-tag.ts').matchAll(/^export const (CARD_TAG\w*)\s*=/gm)].map((m) => m[1]!)
+    expect(names).toContain('CARD_TAG_NAME')
+    const built = WEB.filter((f) => codeOf(f).some((l) => names.some((n) => new RegExp(`\\b${n}\\b`).test(l))))
+    expect(built).toEqual([])
+  })
+
   it('the splitter goes through the store\'s readers: the span rule, the pairs, the parts, the reader', () => {
     const src = codeOf('src/lib/card-chat-pieces.ts').join('\n')
     for (const reader of ['cardSpans(', 'cardPairs(', 'partRanges(', 'readCardTags(', 'openingsAlone(']) expect(src, reader).toContain(reader)

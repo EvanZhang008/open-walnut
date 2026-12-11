@@ -5,8 +5,11 @@
  *
  *  1. Cards (the default once the experiment is on): two cards and the words between them, in order;
  *     each head shows the thread's title, its parent when it has one, and its state; no card tag shows.
- *  2. Acknowledge on the card in the chat greys it there (Acknowledged, Undo) and the store reads the
- *     same answer as read, as the Threads list shows; Undo puts it back in both.
+ *  2. Acknowledge on the card in the chat (the list's filled primary key) greys it there (Acknowledged,
+ *     Undo) and the store reads the same answer as read, as the Threads list shows; the title and the
+ *     Parent link stay live on the greyed card (the title opens the thread); Undo puts it back in both.
+ *  6. A press the server refuses is never shown as taken: the grey comes off (or stays, for a refused
+ *     Undo) and the shared write-failure line says so beside the key.
  *  3. Plain: today's reply, no card; the choice survives a reload.
  *  4. While a reply streams the card is there from its opening line, and its end line arriving moves
  *     nothing above the words.
@@ -19,7 +22,7 @@
  * pinned on the page.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
@@ -153,8 +156,10 @@ test('cards: two parts, the words between, heads with title, parent and state; A
   await expect(tomato.getByTestId('chat-thread-card-words')).toContainText('two feet apart')
   // The part's words are the chat's markdown (its list drawn).
   await expect(tomato.locator('li')).toHaveCount(2)
-  // Only the answered part carries an Acknowledge.
+  // Only the answered part carries an Acknowledge: the Threads list's filled primary key.
   await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
+  await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass(/\bbtn-primary\b/)
+  await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass(/\bbtn-sm\b/)
   await expect(cardOf(hist, T.compost).getByTestId('chat-thread-card-ack')).toHaveCount(0)
   // The control sits in the chat's header, Cards picked.
   await expect(panel.getByTestId('chat-cards-cards')).toHaveAttribute('aria-checked', 'true')
@@ -251,4 +256,48 @@ test('streaming: the card is there from its opening line, and its end line moves
   expect(now2).toBe(was)
   await expect(live).not.toContainText('<walnut-card')
   expect(errors).toEqual([])
+})
+
+test('a press the server refuses: the grey comes off with the shared line beside the key; a refused Undo keeps the grey and says so; the title stays live', async ({ page }) => {
+  await pinPageFlags(page, FLAGS, ['top_thread'])
+  const { hist } = await openChat(page)
+  const tomato = cardOf(hist, T.tomato)
+  const ack = tomato.getByTestId('chat-thread-card-ack')
+  await expect(ack).toBeVisible({ timeout: 30_000 })
+  const failed = tomato.getByTestId('org-thread-write-failed')
+  const writes = (u: URL) => u.pathname.includes(`/threads/${T.tomato}`)
+  const refuse = (route: Route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'The potting shed is locked.' }) }) : route.fallback())
+  await page.route(writes, refuse)
+  await ack.click()
+  await expect(failed).toBeVisible({ timeout: 30_000 })
+  await expect(failed).toHaveAttribute('data-how', 'ack')
+  await expect(failed).not.toContainText('potting shed')
+  await expect(tomato).not.toHaveAttribute('data-ack-stay-box', '')
+  await expect(ack).toBeVisible()
+  const row = reply(hist, 'CC_MID')
+  await shot(page, row, 'refused-light')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot(page, row, 'refused-dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  // Taken this time: the line goes with his new press.
+  await page.unroute(writes, refuse)
+  await ack.click()
+  await expect(tomato).toHaveAttribute('data-ack-stay-box', '')
+  await expect(failed).toHaveCount(0)
+  const undo = tomato.getByTestId('thread-ack-stay-undo')
+  await expect(undo).toBeVisible({ timeout: 15_000 })
+  // A refused Undo: the press is still taken (greyed), the line says the Undo did not go.
+  await page.route(writes, refuse)
+  await undo.click()
+  await expect(failed).toBeVisible({ timeout: 30_000 })
+  await expect(failed).toHaveAttribute('data-how', 'undo')
+  await expect(tomato).toHaveAttribute('data-ack-stay-box', '')
+  await page.unroute(writes, refuse)
+  // The title and the Parent link only go somewhere: live on the greyed card, and the title opens the
+  // thread in the chat's own Threads (the lead's side bar here), its card brought into view and marked.
+  // Last: the Threads opening beside the chat moves the chat's rows (Undo is checked in the first test).
+  for (const id of ['chat-thread-card-title', 'org-thread-parent-link']) await expect(tomato.getByTestId(id)).not.toHaveAttribute('aria-disabled', 'true')
+  await tomato.getByTestId('chat-thread-card-title').click()
+  await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${T.tomato}"][data-focused="true"]`).first()).toBeVisible({ timeout: 15_000 })
+  await expect(tomato).toHaveAttribute('data-ack-stay-box', '')
 })

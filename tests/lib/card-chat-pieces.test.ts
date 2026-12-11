@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { chatCardPieces, type ChatPiece } from '../../src/lib/card-chat-pieces.js';
-import { cardOpenLine, readCardTags } from '../../src/lib/card-tag.js';
+import { CARD_TAG_NAME, cardOpenLine, readCardTags } from '../../src/lib/card-tag.js';
+import { stripTurnMarker } from '../../src/lib/turn-end-marker.js';
 import { CARD_STREAM_READ } from '../../src/lib/card-stream.js';
 
 const A = 'th-a1b2c3d4e5f6';
@@ -75,6 +76,22 @@ describe('chatCardPieces', () => {
     expect(half).toEqual([{ kind: 'card', thread: A, text: 'Mulch the roses.', closed: false }]);
     const done = chatCardPieces([cardOpenLine(A), 'Mulch the roses.', end(A)].join('\n'), true);
     expect(done).toMatchObject([{ kind: 'card', thread: A, text: 'Mulch the roses.', closed: true }]);
+  });
+
+  // 2026-12-11 review: `<walnut-card thread` with no `="` yet is no span to cardSpans; the drawn words
+  // (the last piece through stripTurnMarker while streaming, as the card and the chat draw it) hold it back.
+  it('while streaming: a closing marker that has only begun (`<walnut-card thread`) never shows as text', () => {
+    for (const lines of [
+      [cardOpenLine(A), 'Mulch the roses.', `<${CARD_TAG_NAME} thread`],
+      ['Prune the apple tree.', '', cardOpenLine(A), 'Mulch the roses.', `<${CARD_TAG_NAME}`],
+    ]) {
+      const pieces = chatCardPieces(lines.join('\n'), true);
+      expect(pieces, lines.join(' / ')).not.toBeNull();
+      const last = pieces!.length - 1;
+      const drawn = pieces!.map((p, i) => stripTurnMarker(p.text, i === last));
+      expect(drawn.join('\n')).not.toContain(`<${CARD_TAG_NAME}`);
+      expect(drawn.join('\n')).toContain('Mulch the roses.');
+    }
   });
 
   it('a half-written opening is no frame yet', () => {
