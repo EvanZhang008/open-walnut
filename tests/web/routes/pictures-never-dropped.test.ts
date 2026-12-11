@@ -287,4 +287,36 @@ describe('guard: the drop sites stay closed', () => {
     expect(proxy).toMatch(/return shipForHostSession\(this\.host, message, \{ sessionId: this\.sid, taskId: this\.taskId \}, row\?\.host\)/);
     expect(proxy).not.toMatch(/this\.call\('prepareOutbound'/);
   });
+
+  it('every rewrite that gives a path or a name of a host session a mirror slot first asks if it is this machine\'s', () => {
+    // A mirror slot is filled by asking the session's host. A picture a person sent is in this
+    // machine's store and on no host: given a slot, it is a 404 and a broken image, and the row
+    // reads a slot path (2026-12-11, twice: by its store path, then by its bare name in a listing).
+    // A new place that mints slots turns this red: it takes both rules (remote-image-mirror.ts
+    // isThisMachinesPath for a path, ownPictureNamed for a name) and joins this list.
+    const mints: Record<string, number> = {
+      'src/core/session-history.ts': 2,
+      'src/providers/remote-session-manager.ts': 2,
+    };
+    const code = (f: string) => read(f).replace(/^\s*(\/\/|\*).*$/gm, '');
+    const MINT = /\b(?:resolveSessionMirrorPath|sessionMirrorPath)\(/g;
+    const home = path.normalize('src/core/remote-image-mirror.ts');
+    const found = Object.fromEntries(sourceFiles('src')
+      .filter((f) => f !== home)
+      .map((f) => [f, (code(f).match(MINT) ?? []).length] as const)
+      .filter(([, n]) => n > 0));
+    expect(found).toEqual(Object.fromEntries(Object.entries(mints).map(([f, n]) => [path.normalize(f), n])));
+    for (const file of Object.keys(mints)) {
+      const src = code(file);
+      // A path: skipped before its slot. A name: read as the store's picture before its slot.
+      expect(src, file).toMatch(/if \(isThisMachinesPath\(remotePath\)\) continue[\s\S]+?resolveSessionMirrorPath\(sessionId, remotePath\)/);
+      expect(src, file).toMatch(/const own = ownPictureNamed\(relName\)\s+if \(own\) \{\s+rewritten = rewritten\.replace\(nameRe, \(\) => own\)\s+continue\s+\}[\s\S]+?resolveSessionMirrorPath\(sessionId, cwdPath/);
+    }
+    // A slot's path is built in three files and nowhere else: the mirror's own module, and the two
+    // routes' host caches, keyed by a path a REQUEST names (never one read out of a row's words).
+    const byHand = sourceFiles('src').filter((f) => /path\.join\(REMOTE_IMAGES_DIR\b/.test(code(f)));
+    expect(byHand.sort()).toEqual(['src/core/remote-image-mirror.ts', 'src/web/routes/local-image.ts', 'src/web/routes/media-v1.ts'].map((f) => path.normalize(f)).sort());
+    // Both routes answer an unfilled slot of a picture of this machine with the picture itself.
+    for (const route of ['src/web/routes/local-image.ts', 'src/web/routes/media-v1.ts']) expect(code(route), route).toMatch(/ownPictureOfSlot\(filePath\)/);
+  });
 });

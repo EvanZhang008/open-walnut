@@ -31,7 +31,7 @@ import type { PersistedHistoryInc } from './history-disk-cache.js';
 import type { SessionBackgroundTasksPayload, WorkflowPhaseInfo, WorkflowAgentInfo } from './event-types.js';
 import path from 'node:path';
 import { findImagePaths, findRelativeImageNames } from '../providers/session-io.js';
-import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload, isThisMachinesPath } from './remote-image-mirror.js';
+import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, startMirrorDownload, isThisMachinesPath, ownPictureNamed } from './remote-image-mirror.js';
 import { noteMessageBlockTypes, noteTranscriptLineType } from './transcript-line-types.js';
 import { BudgetLru } from './budget-lru.js';
 import { setParsedWindowsShedding } from './history-window-parsed.js';
@@ -3049,6 +3049,15 @@ export async function rewriteHistoryRemoteImages(
         // relative-name regex, and joining it onto cwd invents a path that has
         // never existed on any host.
         if (looksAlreadyMirrored(relName)) continue
+        const escaped = relName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const nameRe = new RegExp(`(?<=^|[\\s"'\`=:(])${escaped}(?=[\\s"'\`),;\\]}]|$)`, 'g')
+        // A sent picture of this machine's own store, by its name: it is that picture, not a
+        // file under the host's cwd. No slot, nothing asked of the host (ownPictureNamed).
+        const own = ownPictureNamed(relName)
+        if (own) {
+          rewritten = rewritten.replace(nameRe, () => own)
+          continue
+        }
         const basename = path.basename(relName)
         const hintPaths = filePathHints.get(basename) ?? []
         const cwdPath = `${cwd.replace(/\/$/, '')}/${relName}`
@@ -3081,8 +3090,6 @@ export async function rewriteHistoryRemoteImages(
             if (candidates[0]) backfillMirrorSidecar(localPath, host, candidates[0])
           }
         }
-        const escaped = relName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        const nameRe = new RegExp(`(?<=^|[\\s"'\`=:(])${escaped}(?=[\\s"'\`),;\\]}]|$)`, 'g')
         rewritten = rewritten.replace(nameRe, () => localPath!)
       }
     }

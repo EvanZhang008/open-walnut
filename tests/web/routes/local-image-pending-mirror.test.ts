@@ -57,7 +57,7 @@ import { mediaV1Router } from '../../../src/web/routes/media-v1.js'
 import { rewriteHistoryRemoteImages } from '../../../src/core/session-history.js'
 import type { SessionHistoryMessage } from '../../../src/core/session-history.js'
 import { RemoteSessionManager } from '../../../src/providers/remote-session-manager.js'
-import { clearFailedFetches, sessionMirrorPath, isThisMachinesPath, ownPictureOfSlot, DOWNLOAD_TIMEOUT_MS } from '../../../src/core/remote-image-mirror.js'
+import { clearFailedFetches, sessionMirrorPath, isThisMachinesPath, ownPictureNamed, ownPictureOfSlot, DOWNLOAD_TIMEOUT_MS } from '../../../src/core/remote-image-mirror.js'
 import { withImagePaths } from '../../../src/core/sessions/cloud-images.js'
 import { watchTimers } from '../../helpers/wall-clock-cures.js'
 import type { SshTarget } from '../../../src/providers/session-io.js'
@@ -350,6 +350,88 @@ describe('a picture of this machine named by a remote session\'s row', () => {
     const [msg] = await rewriteHistoryRemoteImages(row(onHost), 'remotehost', SID)
     expect(msg.text).toContain(sessionMirrorPath(SID, onHost))
     await vi.waitFor(() => expect(readsOf(onHost)).toBe(1))
+  })
+
+  /**
+   * 2026-12-11, the same session: its agent copied two sent pictures on this machine and listed
+   * the folder. The listing's bare names were joined onto the host's cwd, given mirror slots and
+   * asked of the host (404); the tool's output read a slot path where it had printed a name.
+   */
+  describe('named by its bare name or a relative path (a listing, a copy elsewhere)', () => {
+    const CWD = '/home/dev/work'
+    const LISTING = `-rw-------@  1 dev  staff  214494 Dec  9 22:34 ${NAME}\n  pixelWidth: 1293`
+    const listed = (): string => `-rw-------@  1 dev  staff  214494 Dec  9 22:34 ${here()}\n  pixelWidth: 1293`
+    /** Every way a row's words name the picture without its store path: `write(what the row says)`. */
+    const WAYS: Array<[string, (p: string) => string, string?]> = [
+      ['a listing line', (p) => `total 1\n-rw-r--r-- 1 dev staff 9 Dec 9 ${p}`],
+      ['backticks', (p) => `copied to \`${p}\` just now`],
+      ['quotes', (p) => `{"file":"${p}"}`],
+      ['after a colon', (p) => `file:${p}`],
+      // The whole relative path is the name: all of it becomes the store's path.
+      ['a relative path', (p) => `saved ${p}`, `scratch/rawline-1210/${NAME}`],
+    ]
+    const toolRow = (result: string): SessionHistoryMessage[] => [{
+      role: 'assistant', text: '', timestamp: '2026-12-10T06:34:21.000Z',
+      tools: [{ name: 'Bash', input: { command: `ls -la scratch` }, result }],
+    } as unknown as SessionHistoryMessage]
+
+    it('history reads a tool\'s listing as the picture here: no slot, nothing asked of the host', async () => {
+      const [msg] = await rewriteHistoryRemoteImages(toolRow(LISTING), 'remotehost', SID, CWD)
+      expect(msg.tools![0].result).toBe(listed())
+      expect((await getImage(here())).status).toBe(200)
+      expect(sendMock).not.toHaveBeenCalled()
+    })
+
+    it('every way of naming it, in a reply and in a tool\'s output, in history and in the live stream', async () => {
+      for (const [way, write, said = NAME] of WAYS) {
+        const [reply] = await rewriteHistoryRemoteImages([{ role: 'assistant', text: write(said), timestamp: 'x' } as SessionHistoryMessage], 'remotehost', SID, CWD)
+        expect(reply.text, way).toBe(write(here()))
+        const [tool] = await rewriteHistoryRemoteImages(toolRow(write(said)), 'remotehost', SID, CWD)
+        expect(tool.tools![0].result, way).toBe(write(here()))
+        expect(makeManager().processInbound(write(said), SID, CWD), way).toBe(write(here()))
+      }
+      // No slot was minted anywhere, so no download could start; a request goes by, and the host heard nothing.
+      expect((await getImage(here())).status).toBe(200)
+      expect(sendMock).not.toHaveBeenCalled()
+    })
+
+    it('a name of that shape that is no file here is the host\'s: guessed under its cwd, as before', async () => {
+      const other = '1796951018836-0123456789ab.jpg'
+      const [msg] = await rewriteHistoryRemoteImages(toolRow(`saved ${other}`), 'remotehost', SID, CWD)
+      expect(msg.tools![0].result).toBe(`saved ${sessionMirrorPath(SID, `${CWD}/${other}`)}`)
+      await vi.waitFor(() => expect(readsOf(`${CWD}/${other}`)).toBe(1))
+      // Any other name is never looked for in the store: a file there called chart.png is not what `chart.png` means.
+      await fsp.writeFile(path.join(IMAGES_DIR, 'chart.png'), PNG)
+      expect(makeManager().processInbound('see chart.png', SID, CWD)).toBe(`see ${sessionMirrorPath(SID, `${CWD}/chart.png`)}`)
+      // Its download is over before the next test counts what the host heard.
+      await vi.waitFor(() => expect(readsOf(`${CWD}/chart.png`)).toBe(1))
+    })
+
+    it('a slot minted from another path of it (the cwd guess, the host\'s copy once gone) serves the picture', async () => {
+      for (const from of [`${CWD}/${NAME}`, `/tmp/open-walnut-images/${NAME}`]) {
+        const slot = sessionMirrorPath(SID, from)
+        for (const host of ['', '&host=remotehost']) {
+          const res = await fetch(`${baseUrl}/api/local-image?path=${encodeURIComponent(slot)}${host}`)
+          expect(res.status, from + host).toBe(200)
+          expect(Buffer.from(await res.arrayBuffer()).equals(PNG), from + host).toBe(true)
+        }
+        // The phone's route answers the same slot the same way.
+        const phone = await fetch(`${baseUrl}/api/v1/media?path=${encodeURIComponent(slot)}&session=${SID}`)
+        expect(phone.status, from).toBe(200)
+        expect(Buffer.from(await phone.arrayBuffer()).equals(PNG), from).toBe(true)
+      }
+      expect(sendMock).not.toHaveBeenCalled()
+    })
+
+    it('ownPictureNamed: only the name of a sent picture, and only when that file is here', async () => {
+      await fsp.writeFile(path.join(IMAGES_DIR, 'chart.png'), PNG)
+      expect(ownPictureNamed(NAME)).toBe(here())
+      expect(ownPictureNamed(`scratch/rawline-1210/${NAME}`)).toBe(here())
+      expect(ownPictureNamed('1796951018836-0123456789ab.jpg')).toBeNull()
+      expect(ownPictureNamed('chart.png')).toBeNull()
+      expect(ownPictureNamed(`x${NAME}`)).toBeNull()
+      expect(ownPictureNamed(NAME.replace('.jpg', '.svg'))).toBeNull()
+    })
   })
 
   it('isThisMachinesPath: the home folder, a mirror slot, a file in the images folder; nothing else', async () => {

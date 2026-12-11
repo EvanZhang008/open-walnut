@@ -121,6 +121,13 @@ mediaV1Router.get('/media', async (req: Request, res: Response, next: NextFuncti
     //     step 2: it would ask the host for this LOCAL path. A replica mirrors nothing.
     let waitedOnPending = false
     if (!buffer && !isFollower()) {
+      const { isMirrorPath, ownPictureOfSlot } = await import('../../core/remote-image-mirror.js')
+      // An unfilled slot that stands for a picture of this server's own store serves that
+      // picture, as local-image.ts does: no host has it (remote-image-mirror.ts ownPictureOfSlot).
+      const own = isMirrorPath(filePath) ? ownPictureOfSlot(filePath) : null
+      if (own) buffer = await fsp.stat(own).then((st) => (st.isFile() && st.size <= MAX_FILE_SIZE ? fsp.readFile(own) : null)).catch(() => null)
+    }
+    if (!buffer && !isFollower()) {
       const { isMirrorPath, hasPendingMirror, awaitPendingMirror } = await import('../../core/remote-image-mirror.js')
       waitedOnPending = isMirrorPath(filePath) && hasPendingMirror(filePath)
       if (waitedOnPending) buffer = await awaitPendingMirror(filePath)

@@ -137,11 +137,36 @@ export function inOwnPictureStore(p: string): boolean {
 }
 
 /**
- * The file of this machine's own picture store that `slot` was minted for, or null. Until
- * 2026-12-11 a rewrite gave such a file a mirror slot (see isThisMachinesPath), and rows rewritten
- * then are still around (a history view kept on disk, a page that is open): the slot was never
- * filled, since no host has the file, but the picture is here. Exact: the slot of the candidate
- * path is computed again and must be this one.
+ * The name the picture store gives a picture a person sent (web/routes/images.ts saveImageToDisk):
+ * `<ms it was saved>-<first 12 hex of its content hash>.<ext>`. No other file gets that name, on
+ * any machine, unless it is the same picture saved in the same millisecond.
+ */
+const SENT_PICTURE_NAME_RE = /^\d{13}-[0-9a-f]{12}\.(?:png|jpe?g|gif|webp)$/
+
+/**
+ * The picture of this machine's own store that a bare file name or a relative path stands for, or
+ * null: its last part has the name of a sent picture (SENT_PICTURE_NAME_RE) and that file is here.
+ * The rewrites read such a name as that picture, never as a file under the host's working
+ * directory. 2026-12-11: an agent on a host copied two sent pictures on this machine and listed
+ * the folder; the listing's bare names were joined onto the host's cwd, given mirror slots and
+ * asked of the host, which had no such files (404), though both pictures sat in the store here.
+ */
+export function ownPictureNamed(name: string): string | null {
+  const base = path.basename(name)
+  if (!SENT_PICTURE_NAME_RE.test(base)) return null
+  const own = path.join(IMAGES_DIR, base)
+  // One stat, only for a name of that shape.
+  try { return fs.statSync(own).isFile() ? own : null } catch { return null }
+}
+
+/**
+ * The file of this machine's own picture store that `slot` stands for, or null. Until
+ * 2026-12-11 a rewrite gave such a file a mirror slot (see isThisMachinesPath, ownPictureNamed),
+ * and rows rewritten then are still around (a history view kept on disk, a page that is open): the
+ * slot was never filled, since no host has the file, but the picture is here. Two ways in: the
+ * slot is exactly the one of the store's path (computed again), or it carries the name of a sent
+ * picture that is in the store (a slot minted from another path of the same picture: a relative
+ * name, the host's copy of it once that copy is gone).
  */
 export function ownPictureOfSlot(slot: string): string | null {
   const parts = path.relative(REMOTE_IMAGES_DIR, slot).split(path.sep)
@@ -149,7 +174,7 @@ export function ownPictureOfSlot(slot: string): string | null {
   const named = /^[0-9a-f]{16}-(.+)$/.exec(parts[1])
   if (!named) return null
   const own = path.join(IMAGES_DIR, named[1])
-  return sessionMirrorPath(parts[0], own) === slot ? own : null
+  return sessionMirrorPath(parts[0], own) === slot ? own : ownPictureNamed(named[1])
 }
 
 /** True when a path lives inside the remote-images mirror tree. */

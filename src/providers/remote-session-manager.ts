@@ -24,7 +24,7 @@ import { OutboundAttachments } from './outbound-attachments.js'
 import { cliStateOf, isConversationActivityLine, type CliTurnState } from './stream-activity.js'
 import {
   writeMirrorSidecar, backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored,
-  fetchRecentlyMissing, noteFetchMissing, noteFetchFound, isNotFoundReply, startMirrorDownload, isThisMachinesPath,
+  fetchRecentlyMissing, noteFetchMissing, noteFetchFound, isNotFoundReply, startMirrorDownload, isThisMachinesPath, ownPictureNamed,
 } from '../core/remote-image-mirror.js'
 import { log } from '../logging/index.js'
 import type { AttachState } from './session-manager.js'
@@ -1663,6 +1663,15 @@ export class RemoteSessionManager implements SessionManager {
         // A relative name can embed a mirror slot; joining it onto cwd invents a
         // path no host has ever had. Same guard as session-history.ts.
         if (looksAlreadyMirrored(relName)) continue
+        const escaped = relName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const nameRe = new RegExp(`(?<=^|[\\s"'\`=:(])${escaped}(?=[\\s"'\`),;\\]}]|$)`, 'g')
+        // A sent picture of this machine's own store, by its name: that picture, not a file
+        // under the host's cwd. Same rule as session-history.ts (ownPictureNamed).
+        const own = ownPictureNamed(relName)
+        if (own) {
+          rewritten = rewritten.replace(nameRe, () => own)
+          continue
+        }
         const cwdPath = `${cwd.replace(/\/$/, '')}/${relName}`
 
         if (this._imageCache.has(cwdPath)) continue
@@ -1682,8 +1691,6 @@ export class RemoteSessionManager implements SessionManager {
           }
         }
 
-        const escaped = relName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-        const nameRe = new RegExp(`(?<=^|[\\s"'\`=:(])${escaped}(?=[\\s"'\`),;\\]}]|$)`, 'g')
         rewritten = rewritten.replace(nameRe, () => localPath!)
       }
     }
