@@ -36,7 +36,7 @@ import { heldIdentity, threadsHeldDelta, threadsHeldText, type ThreadsHeldState 
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { orgHandOnHint } from '../org/core-instructions.js';
 import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
-import { orgRulesChangeText, orgRulesIdentity, orgRulesText, type OrgRulesState } from '../org/org-rules-hint.js';
+import { orgRulesIdentity, orgRulesText, type OrgRulesState } from '../org/org-rules-hint.js';
 
 export const HINT_TRIGGERS: readonly MessageHintTrigger[] = [
   'every_turn', 'every_n_turns', 'session_start', 'after_compaction', 'on_change', 'on_request',
@@ -278,13 +278,13 @@ const BUILT_IN: readonly HintSpec[] = [
   {
     kind: 'org-rules',
     label: 'ORG rules and memory',
-    description: 'The rules and memory the user set on the CEO, the VP and the Directors above this task (at most 20 of each a node, each 1 to 3 sentences), broadest first. At session start, after a compaction, and when they change (then only what changed); nothing when there are none.',
+    description: 'The rules and memory the user set on the CEO, the VP and the Directors above this task (at most 20 of each a node, each 1 to 3 sentences), broadest first: every rule in full, memory while it fits. At session start, after a compaction, and when they change; nothing when there are none.',
     allowed: SCHEDULED,
     // 2026-12-11, the user: each org level keeps at most 20 rules of 1 to 3 sentences, read by the sessions under it.
     defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'on_change'], placement: 'after' },
     identity: (i) => (i.orgRules ? orgRulesIdentity(i.orgRules) : null),
-    render: (i, reasons) => (!i.orgRules ? null
-      : { text: i.toldHash !== undefined && [...reasons].every((r) => r === 'on_change') ? orgRulesChangeText(i.orgRules, i.toldHash) : orgRulesText(i.orgRules) }),
+    // A change says the whole again: they change seldom, and a session's record keeps only their digest.
+    render: (i) => { const text = i.orgRules ? orgRulesText(i.orgRules, i.toldHash) : null; return text ? { text } : null; },
   },
 ];
 

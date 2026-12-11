@@ -21,7 +21,7 @@ describe('the send step clock inside the hints', () => {
     const prepared = await prepareHintedSend('s1', { claudeSessionId: 's1', taskId: 't1' } as never, 'hello', {
       config: { session: {} } as never, sentBy: 'agent', clock,
     })
-    expect(marks).toEqual(['hints.config', 'hints.task', 'hints.away', 'hints.focus', 'hints.brief', 'hints.tidy', 'hints.held', 'hints.guidance', 'hints.thread', 'hints.userAsk'])
+    expect(marks).toEqual(['hints.config', 'hints.task', 'hints.away', 'hints.focus', 'hints.brief', 'hints.tidy', 'hints.held', 'hints.guidance', 'hints.orgRules', 'hints.thread', 'hints.userAsk'])
     marks.length = 0
     await prepared.commit().catch(() => {})
     expect(marks[0]).toBe('commit.thread')

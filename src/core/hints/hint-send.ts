@@ -265,6 +265,7 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
     const threadsHeld = await threadsHeldOf(task, hints);
     clock?.mark('hints.held');
     const teamGuidance = await teamGuidanceOf(task, hints);
+    clock?.mark('hints.guidance');
     const orgRules = await orgRulesOf(task, hints);
     return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, orgRules, ...(task ? { task } : {}) };
   } catch {
@@ -473,8 +474,8 @@ export async function prepareHintedSend(
     const hints = effectiveHints(config);
     opts.clock?.mark('hints.config')
     const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, task } = await targetFor(sessionId, record, hints, opts.clock);
-    // What is left after the last of targetFor's own marks: the team guidance read.
-    opts.clock?.mark('hints.guidance')
+    // What is left after the last of targetFor's own marks: the ORG rules read.
+    opts.clock?.mark('hints.orgRules')
     // A message composed upstream (the companion's voice hint) keeps those blocks.
     const upstream = opts.upstreamBlocks?.length ? splitHinted(message, opts.upstreamBlocks) : null;
     const words = upstream ? upstream.text : message;

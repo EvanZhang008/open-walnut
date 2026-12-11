@@ -51,6 +51,12 @@ test.beforeAll(async ({ request }) => {
 })
 
 test.afterAll(async ({ request }) => {
+  // What each node's file keeps goes first (the folders outlive the tasks, and a deleted task is no node).
+  for (const node of [vpId, directorId]) {
+    for (const kind of ['rule', 'memory']) {
+      for (let n = 0; n < 5; n++) if (!(await request.delete(`/api/v1/org/rules/${node}/${kind}/1`)).ok()) break
+    }
+  }
   for (const id of [...[...made].reverse(), vpId]) {
     for (let i = 0; i < 10; i++) {
       const res = await request.delete(`/api/tasks/${id}?force=true`)
@@ -69,6 +75,17 @@ async function openOrg(page: Page, on: boolean) {
   await expect(page.getByTestId('org-page')).toBeVisible()
 }
 
+/** The VP's card on the Org chart, its Directors' fold open. */
+async function openDirectorCard(page: Page) {
+  await page.getByTestId('org-open-chart').click()
+  const card = page.locator(`[data-testid="org-chart-vp"][data-project="${NAME}"]`)
+  await expect(card).toBeVisible()
+  const toggle = card.getByTestId('org-leaders-toggle')
+  if ((await toggle.getAttribute('data-open')) !== 'true') await toggle.click()
+  await expect(toggle).toHaveAttribute('data-open', 'true')
+  return card
+}
+
 async function openPanel(page: Page) {
   await page.getByTestId('org-search').fill(STAMP)
   const channel = page.getByTestId('org-channel').filter({ hasText: STAMP }).first()
@@ -81,11 +98,16 @@ async function openPanel(page: Page) {
   return panel
 }
 
-test('off: no ORG rules section in the VP\'s panel', async ({ page }) => {
+test('off: no ORG rules section in the VP\'s panel, and no row in a Director\'s menu', async ({ page }) => {
   await openOrg(page, false)
   const panel = await openPanel(page)
   await expect(panel.getByTestId('am-duties')).toBeVisible()
   await expect(panel.getByTestId('org-rules')).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Close' }).first().click()
+  const card = await openDirectorCard(page)
+  await card.locator(`[data-testid="org-leader"][data-task-id="${directorId}"]`).click({ button: 'right' })
+  await expect(page.getByTestId('org-director-menu').getByRole('menuitem')).toHaveText(['Open chat', 'Open task', 'Remove from Directors'])
+  await page.keyboard.press('Escape')
 })
 
 test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and deleted; a memory keeps its source', async ({ page, request }) => {
@@ -136,8 +158,14 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
   await expect(panel.getByTestId('or-item-rule-1')).toContainText('Verify every cause in the actual run before you report it.')
   await expect.poll(async () => (await rulesOf(request, vpId)).rules[0]?.text).toBe('Verify every cause in the actual run before you report it.')
 
+  // Delete asks once more; Keep leaves it.
   await panel.getByTestId('or-item-rule-1').hover()
   await panel.getByTestId('or-delete-rule-1').click()
+  await panel.getByRole('button', { name: 'Keep rule 1' }).click()
+  await expect(panel.getByTestId('or-n-rule')).toHaveText('1 / 20')
+  await panel.getByTestId('or-item-rule-1').hover()
+  await panel.getByTestId('or-delete-rule-1').click()
+  await panel.getByTestId('or-delete-sure-rule-1').click()
   await expect(panel.getByTestId('or-n-rule')).toHaveText('0 / 20')
   await expect.poll(async () => (await rulesOf(request, vpId)).rules.length).toBe(0)
   expect((await rulesOf(request, vpId)).memory).toEqual([expect.objectContaining({ source: '/data/evidence/zone-skew.md' })])
@@ -145,11 +173,7 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
 
 test('a Director\'s right-click opens its own lists; unsaved words keep the dialog open', async ({ page, request }) => {
   await openOrg(page, true)
-  await page.getByTestId('org-open-chart').click()
-  const card = page.locator(`[data-testid="org-chart-vp"][data-project="${NAME}"]`)
-  await expect(card).toBeVisible()
-  const toggle = card.getByTestId('org-leaders-toggle')
-  if ((await toggle.getAttribute('data-open')) !== 'true') await toggle.click()
+  const card = await openDirectorCard(page)
   await card.locator(`[data-testid="org-leader"][data-task-id="${directorId}"]`).click({ button: 'right' })
   await page.getByTestId('org-director-menu').getByRole('menuitem', { name: 'ORG rules & memory…' }).click()
   const dialog = page.getByTestId('org-rules-dialog')
@@ -159,10 +183,14 @@ test('a Director\'s right-click opens its own lists; unsaved words keep the dial
   await expect(dialog).toHaveAttribute('data-held', 'true')
   await page.mouse.click(10, 10)
   await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
   await dialog.getByTestId('or-save-rule').click()
   await expect(dialog.getByTestId('or-item-rule-1')).toContainText('Name the run record you read in each cause.')
   await dialog.screenshot({ path: `${SHOTS}/director-dialog.png` })
   expect((await rulesOf(request, directorId)).rules[0]?.text).toBe('Name the run record you read in each cause.')
   await dialog.getByRole('button', { name: 'Close' }).last().click()
   await expect(dialog).toHaveCount(0)
+  // The chart it was opened from is still there.
+  await expect(page.getByTestId('org-chart')).toBeVisible()
 })

@@ -10,6 +10,21 @@ const LIMITS_WORDS = `At most ${ORG_RULES_MAX} rules and ${ORG_RULES_MAX} memori
 
 type LayerBody = Record<string, unknown> & { node?: { id?: string; name?: string; level?: string }; rules?: unknown[]; memory?: unknown[]; over?: number; file?: string };
 
+/** A list as its numbered lines ("1. words (source: x)"): what an agent needs to name an item by n and its words. */
+const lines = (items: unknown): string[] => (Array.isArray(items) ? items : []).map((raw, i) => {
+  const it = objOf(raw);
+  return `${i + 1}. ${String(it.text ?? '')}${it.source ? ` (source: ${String(it.source)})` : ''}`;
+});
+const listsOf = (l: Record<string, unknown>) => ({ rules: lines(l.rules), memory: lines(l.memory), ...(l.over ? { over: l.over } : {}) });
+const shortRules = (result: unknown): Record<string, unknown> => {
+  const r = objOf(result);
+  const layer = (l: Record<string, unknown>) => ({ ...(l.node ? { node: pick(l.node, ['id', 'name', 'level']) } : {}), ...listsOf(l), ...(l.file ? { file: l.file } : {}) });
+  return {
+    ...receiptBase(r),
+    ...(Array.isArray(r.layers) ? { layers: r.layers.map((l) => layer(objOf(l))) } : layer(r)),
+  };
+};
+
 const count = (l: LayerBody): string => `${l.node?.name ?? 'a node'}: ${l.rules?.length ?? 0} rules, ${l.memory?.length ?? 0} memories`;
 
 defineOp({
@@ -27,14 +42,15 @@ defineOp({
     task: z.string().min(1).optional().describe('A task id: the lists its sessions read'),
   },
   handler: async ({ node, task }, call) => {
-    const q = node ? `?node=${encodeURIComponent(String(node))}` : task ? `?task=${encodeURIComponent(String(task))}` : '';
-    const body = await call('GET', `/org/rules${q}`) as LayerBody & { layers?: LayerBody[] };
+    const q = node ? `node=${encodeURIComponent(String(node))}` : task ? `task=${encodeURIComponent(String(task))}` : '';
+    const body = await call('GET', `/org/rules?${q}`) as LayerBody & { layers?: LayerBody[] };
     if (node) return withOutcome(body ?? {}, `${count(body)}.`, 'Change one with org_rule_write (n is its number here).');
     const layers = body?.layers ?? [];
     return withOutcome(body ?? {}, layers.length ? `${layers.map(count).join('; ')}.` : 'No ORG rules or memory apply here.',
       'Read one node with node; change one with org_rule_write.');
   },
-  answer: { kind: 'content', shape: ({ result }) => result },
+  // The items as numbered lines, their words and source only: who wrote one and when stays in the UI.
+  answer: { kind: 'content', shape: ({ result }) => shortRules(result) },
   routes: [{ method: 'GET', path: '/org/rules' }],
   tags: { readonly: true, remote: 'allow' },
 });
@@ -55,8 +71,9 @@ defineOp({
     n: z.number().int().min(1).optional().describe('The item\'s number in org_rules (edit, delete)'),
     text: z.string().optional().describe('Its words: 1 to 3 sentences (add; edit to reword)'),
     source: z.string().optional().describe('Where it is shown: a path or URL ("" takes it off on edit)'),
+    was: z.string().optional().describe('Edit, delete: item n\'s words as org_rules showed them; refused if the list changed since'),
   },
-  handler: async ({ node, kind, action, n, text, source }, call) => {
+  handler: async ({ node, kind, action, n, text, source, was }, call) => {
     const at = encodeURIComponent(String(node));
     const act = action ?? 'add';
     let body: LayerBody;
@@ -67,17 +84,17 @@ defineOp({
       if (!n) throw badInput(`Name the item to ${act}: n, its number in org_rules.`);
       const path = `/org/rules/${at}/${kind}/${n}`;
       body = act === 'delete'
-        ? await call('DELETE', path) as LayerBody
-        : await call('PUT', path, { ...(text !== undefined ? { text } : {}), ...(source !== undefined ? { source } : {}) }) as LayerBody;
+        ? await call('DELETE', `${path}${was !== undefined ? `?was=${encodeURIComponent(String(was))}` : ''}`) as LayerBody
+        : await call('PUT', path, { ...(text !== undefined ? { text } : {}), ...(source !== undefined ? { source } : {}), ...(was !== undefined ? { was } : {}) }) as LayerBody;
     }
     const done = act === 'add' ? 'Added' : act === 'edit' ? 'Changed' : 'Deleted';
-    return withOutcome(body ?? {}, `${done}. ${count(body ?? {})}.`, 'Sessions under the node read it from their next start or compaction; nothing else to do.');
+    return withOutcome(body ?? {}, `${done}. ${count(body ?? {})}.`, 'Running sessions under the node are told with their next message, new ones at their start; nothing else to do.');
   },
   answer: {
     kind: 'receipt',
     shape: ({ result }) => {
       const r = objOf(result);
-      return { ...receiptBase(r), ...(r.node ? { node: pick(r.node, ['id', 'name', 'level']) } : {}), rules: r.rules ?? [], memory: r.memory ?? [] };
+      return { ...receiptBase(r), ...(r.node ? { node: pick(r.node, ['id', 'name', 'level']) } : {}), ...listsOf(r) };
     },
   },
   routes: [

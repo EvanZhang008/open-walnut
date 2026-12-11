@@ -46,8 +46,10 @@ export interface OrgRulesDoc {
 const HEADS: Record<OrgRuleKind, string> = { rule: 'Rules', memory: 'Memory' };
 export const orgRuleList = (doc: OrgRulesDoc, kind: OrgRuleKind): OrgRuleItem[] => (kind === 'rule' ? doc.rules : doc.memory);
 
-// "- text", "1. text"; an optional "  <!-- {json} -->" after it.
-const ITEM_RE = /^\s*(?:[-*]|\d+[.)])\s+(.+?)\s*(?:<!--\s*(\{.*\})\s*-->)?\s*$/;
+// "- text", "1. text" at the line's start; an optional "  <!-- {json} -->" after it.
+const ITEM_RE = /^(?:[-*]|\d+[.)])\s+(.+?)\s*(?:<!--\s*(\{.*\})\s*-->)?\s*$/;
+// An indented line under an item (a wrapped line, a sub-bullet) is more of that item's words.
+const MORE_RE = /^\s+(?:[-*]\s+|\d+[.)]\s+)?(.+?)\s*$/;
 const SOURCE_RE = /\s*\(source: ([^()]+)\)$/;
 
 /** The two lists of an org-rules.md. Walnut writes the whole file: anything outside its two lists is not kept by a write. */
@@ -63,7 +65,13 @@ export function parseOrgRules(text: string): OrgRulesDoc {
     }
     if (!at) continue;
     const m = ITEM_RE.exec(raw);
-    if (!m) continue;
+    if (!m) {
+      const more = MORE_RE.exec(raw);
+      const list = orgRuleList(doc, at);
+      const last = list[list.length - 1];
+      if (more && last && !last.source && !last.at && !last.by) last.text = `${last.text} ${more[1]!.trim()}`;
+      continue;
+    }
     const item: OrgRuleItem = { text: m[1]!.trim() };
     const src = SOURCE_RE.exec(item.text);
     if (src) { item.source = src[1]!.trim(); item.text = item.text.slice(0, src.index).trim(); }
@@ -94,12 +102,14 @@ export function renderOrgRules(nodeName: string, doc: OrgRulesDoc): string {
   return `${out.join('\n')}\n`;
 }
 
-// A period that ends no sentence: "e.g.", "i.e.", "etc.", "vs.", one capital ("U.S."); a number ("1.5") has no space after it.
-const NOT_AN_END = /(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|a\.m|p\.m|mr|ms|mrs|dr)|(?:^|[\s(.])[A-Za-z])\.$/i;
+// A period that ends no sentence: "e.g.", "i.e.", "vs.", initials ("U.S.", "a.m."); a number ("1.5") or a
+// path ("x.md") has no space after its dot. A single letter ("plan B.") and "etc." do end one.
+const NOT_AN_END = /(?:\b(?:e\.g|i\.e|vs|cf|approx|incl|mr|ms|mrs|dr)\.|(?:^|[\s(])(?:[A-Za-z]\.){2,})["'”’)\]]*$/i;
 
-/** How many sentences a text holds: an end mark (. ! ? and their CJK forms) closes one; a tail without one counts too. */
+/** How many sentences a text holds: an end mark (. ! ? and their CJK forms), closing quotes or brackets after
+ *  it, closes one; a tail without one counts too. */
 export function sentenceCount(text: string): number {
-  const pieces = text.trim().split(/(?<=[.!?])\s+|(?<=[。！？])/);
+  const pieces = text.trim().split(/(?<=[.!?]["'”’)\]]*)\s+|(?<=[。！？．])/);
   let n = 0;
   let open = false;
   for (const p of pieces) {
@@ -135,6 +145,8 @@ export function orgRuleProblem(doc: OrgRulesDoc, kind: OrgRuleKind, text: string
     // The file keeps it as "(source: ...)": a bracket would end it early.
     if (/[()]/.test(s)) return { code: 'bad_source', message: 'A source is a path or a URL without brackets.' };
   }
+  // The file keeps a source as a trailing "(source: ...)": in the words it would be read back as one.
+  if (/\(source:/i.test(t)) return { code: 'bad_source', message: 'Give the source in its own field (source), not in the words.' };
   const list = orgRuleList(doc, kind);
   const key = keyOf(t);
   const same = list.findIndex((i, j) => j !== index && keyOf(i.text) === key);
@@ -145,9 +157,19 @@ export function orgRuleProblem(doc: OrgRulesDoc, kind: OrgRuleKind, text: string
   return null;
 }
 
-/** The items a session reads: the first ORG_RULES_MAX of a list (a hand-edited file may hold more). */
+/**
+ * The items a session reads: the first ORG_RULES_MAX of a list, each within its lengths (a hand-edited file
+ * may hold more, or longer ones: those count in `over`, and a long one is cut).
+ */
 export function readableItems(list: readonly OrgRuleItem[]): { items: OrgRuleItem[]; over: number } {
-  return { items: list.slice(0, ORG_RULES_MAX), over: Math.max(0, list.length - ORG_RULES_MAX) };
+  const kept = list.slice(0, ORG_RULES_MAX);
+  let over = list.length - kept.length;
+  const items = kept.map((i) => {
+    const long = i.text.length > ORG_RULE_CHARS_MAX || (i.source?.length ?? 0) > ORG_RULE_SOURCE_MAX;
+    if (long) over++;
+    return long ? { ...i, text: `${i.text.slice(0, ORG_RULE_CHARS_MAX)}...`, ...(i.source ? { source: i.source.slice(0, ORG_RULE_SOURCE_MAX) } : {}) } : i;
+  });
+  return { items, over };
 }
 
 export const orgRulesEmpty = (doc: OrgRulesDoc): boolean => !doc.rules.length && !doc.memory.length;

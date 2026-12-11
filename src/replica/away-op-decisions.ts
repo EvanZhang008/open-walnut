@@ -174,7 +174,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   org_duty_set: macWrite('A node\'s duty'),
   org_report: held(`An org report sent or scheduled: ${OWN_HELD}; a report built only to read, or scheduled at a clock time of the leader's ("08:00"), is not held and needs the leader; a relative time is made the call's`, HELD),
   org_pin: macWrite('An org pin'),
-  org_rules: read(),
+  org_rules: leader('ORG rules live in the leader\'s artifacts folder, which no replica copies: an empty answer here would look real (org_rules_need_leader)'),
   org_rule_write: { ...macWrite('An ORG rule or memory'), cannotHold: 'leader_state' },
   thread_list: read(),
   thread_get: read(),

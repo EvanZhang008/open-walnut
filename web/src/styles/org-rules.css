@@ -17,3 +17,4 @@
 .or-box.app-modal-input { resize: vertical; min-height: 56px; font-family: inherit; font-size: var(--font-size-md); line-height: 1.5; }
 .or-draft-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .or-draft-keys { display: inline-flex; gap: 8px; }
+.or-acts.is-asking { opacity: 1; }

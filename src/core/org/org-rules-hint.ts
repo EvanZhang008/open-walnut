@@ -1,17 +1,25 @@
 /**
  * The `org-rules` message hint (hints/hint-registry.ts): the ORG rules and memory of every node above
  * a session's task (org-rules-store.ts orgRuleNodesFor), at its start, after a compaction, and when
- * they change (then only what changed). A session with none above it hears nothing.
+ * they change. A session with none above it hears nothing; one told some hears when the last is gone.
  *
- * Never cut: each list holds at most ORG_RULES_MAX items of at most ORG_RULE_CHARS_MAX characters, the
- * server's limit at every write (org-rules.ts), so the text is bounded by the layers a task has.
+ * Its size: every rule is said in full (the user set the limit, ORG_RULES_MAX of 1 to
+ * ORG_RULE_SENTENCES_MAX sentences a node, and a session must follow each one); memory is said while
+ * the whole text stays within ORG_RULES_HINT_ROOM, broadest layer first, and a layer that no longer fits
+ * is named by its count and file. An item longer than the write's limit (a hand edit) is cut
+ * (org-rules.ts readableItems). The identity a session record keeps is a short digest, never the text.
  */
+import { createHash } from 'node:crypto';
 import type { Task } from '../types.js';
 import { screenDocumentForPrompt } from '../memory-safety.js';
-import { ORG_RULES_MAX, readableItems, type OrgRuleItem, type OrgRuleKind } from './org-rules.js';
+import { ORG_RULES_MAX, readableItems, type OrgRuleItem } from './org-rules.js';
 import type { OrgRulesLayer } from './org-rules-store.js';
 
+/** Characters the memory may fill, the rules and heads included: every rule is said whatever this says. */
+export const ORG_RULES_HINT_ROOM = 6000;
+
 export interface OrgRulesState {
+  /** Empty: none apply now (a session told some earlier hears they are gone). */
   layers: Array<{ name: string; file: string; rules: OrgRuleItem[]; memory: OrgRuleItem[]; over: number }>;
 }
 
@@ -20,7 +28,7 @@ export async function orgRulesFor(task: Task | undefined | null): Promise<OrgRul
   // Read on demand: the hint registry loads this file, and the org's modules must not load with it.
   const [{ orgTaskView }, { orgRuleLayersFor }] = await Promise.all([import('./org-store.js'), import('./org-rules-store.js')]);
   const layers = await orgRuleLayersFor(task, await orgTaskView());
-  return layers.length ? { layers: layers.map(stateLayer) } : null;
+  return { layers: layers.map(stateLayer) };
 }
 
 function stateLayer(l: OrgRulesLayer): OrgRulesState['layers'][number] {
@@ -31,47 +39,41 @@ function stateLayer(l: OrgRulesLayer): OrgRulesState['layers'][number] {
 
 const itemText = (i: OrgRuleItem): string => `${i.text}${i.source ? ` (source: ${i.source})` : ''}`;
 const HEAD = 'ORG rules and memory, set for the org above this task, broadest first. Follow every rule; the user\'s own newer words win. Memory is what the org learned: use it before you repeat a mistake.';
-const listHead = (name: string, kind: OrgRuleKind): string => `${name}, ${kind === 'rule' ? 'rules' : 'memory'}:`;
+export const ORG_RULES_GONE_TEXT = 'ORG rules and memory: none are in force for this task any more; drop the ones you were told.';
 
-/** One row per item, as the identity and the change text compare them. */
-function rows(s: OrgRulesState): Array<{ layer: string; kind: OrgRuleKind; row: string }> {
-  return s.layers.flatMap((l) => (['rule', 'memory'] as const).flatMap((kind) =>
-    (kind === 'rule' ? l.rules : l.memory).map((i) => ({ layer: l.name, kind, row: `${listHead(l.name, kind)} ${itemText(i)}` }))));
-}
-
-export function orgRulesIdentity(s: OrgRulesState): string {
-  return rows(s).map((r) => r.row).join('\n');
-}
-
-export function orgRulesText(s: OrgRulesState): string {
-  const out = [HEAD];
-  for (const l of s.layers) {
-    for (const kind of ['rule', 'memory'] as const) {
-      const items = kind === 'rule' ? l.rules : l.memory;
-      if (!items.length) continue;
-      out.push(listHead(l.name, kind), ...items.map((i, n) => `${n + 1}. ${itemText(i)}`));
+/**
+ * The text's blocks, one per list, each item apart by a blank line: the injection screen replaces a
+ * flagged block alone (memory-safety.ts splits on blank lines), so one bad item never hides the rest.
+ */
+function blocks(s: OrgRulesState): string[] {
+  const list = (head: string, items: OrgRuleItem[]) => [head, ...items.map((i, n) => `${n + 1}. ${itemText(i)}`)].join('\n\n');
+  const out: string[] = [HEAD];
+  // Every rule first, so the room the memory takes is what is left after them.
+  const rules = s.layers.map((l) => (l.rules.length ? list(`${l.name}, rules:`, l.rules) : ''));
+  let used = HEAD.length + rules.reduce((n, b) => n + b.length + 2, 0);
+  s.layers.forEach((l, i) => {
+    if (rules[i]) out.push(rules[i]!);
+    if (l.memory.length) {
+      const whole = list(`${l.name}, memory:`, l.memory);
+      const short = `${l.name}, memory: ${l.memory.length} items, not shown here for room; read them in ${l.file}.`;
+      const shown = used + whole.length + 2 <= ORG_RULES_HINT_ROOM ? whole : short;
+      used += shown.length + 2;
+      out.push(shown);
     }
-    if (l.over) out.push(`(${l.over} more in ${l.file} are past the limit of ${ORG_RULES_MAX} a list and not in force.)`);
-  }
-  // The file can be edited by hand: screened as the team guidance is.
-  return screenDocumentForPrompt(out.join('\n'), 'ORG rules');
+    if (l.over) out.push(`(${l.over} items in ${l.file} are past the limit of ${ORG_RULES_MAX} a list or of an item's length: not in force as written.)`);
+  });
+  return out;
 }
 
-/** A row that left is named by its start: the session holds its whole text. */
-const GONE_SHOWN = 80;
+/** What changes the text: a digest, so a session's record never holds the rules themselves ('' for none). */
+export function orgRulesIdentity(s: OrgRulesState): string {
+  if (!s.layers.length) return '';
+  return createHash('sha256').update(blocks(s).join('\n\n')).digest('hex').slice(0, 16);
+}
 
-/** What a session already told `told` (an earlier identity) reads when they change: only the rows new or gone. */
-export function orgRulesChangeText(s: OrgRulesState, told: string): string {
-  const whole = orgRulesText(s);
-  const had = new Set(told.split('\n').filter(Boolean));
-  const now = rows(s);
-  const added = now.filter((r) => !had.has(r.row));
-  const nowSet = new Set(now.map((r) => r.row));
-  const gone = [...had].filter((r) => !nowSet.has(r));
-  if (!added.length && !gone.length) return whole;
-  const out = ['ORG rules and memory changed. Only what changed is below; every other item you hold stays in force.'];
-  if (added.length) out.push('New or reworded:', ...added.map((r) => `- ${r.row}`));
-  if (gone.length) out.push('No longer in force (a reworded one is above), by its start:', ...gone.map((r) => `- ${r.length > GONE_SHOWN ? `${r.slice(0, GONE_SHOWN)}...` : r}`));
-  const text = screenDocumentForPrompt(out.join('\n'), 'ORG rules');
-  return text.length < whole.length * 0.7 ? text : whole;
+/** The whole text, or null when none apply and the session was told none (`told` is its last identity). */
+export function orgRulesText(s: OrgRulesState, told?: string): string | null {
+  if (!s.layers.length) return told ? ORG_RULES_GONE_TEXT : null;
+  // The file can be edited by hand: screened as the team guidance is, block by block.
+  return screenDocumentForPrompt(blocks(s).join('\n\n'), 'ORG rules');
 }

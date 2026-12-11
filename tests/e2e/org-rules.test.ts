@@ -116,7 +116,11 @@ describe('ORG rules and memory', () => {
     res = await send('PUT', `/org/rules/${directorId}/rule/2`, { text: 'Out of range.' })
     expect(res.status).toBe(400)
     expect((await res.json()).code).toBe('bad_index')
-    res = await send('DELETE', `/org/rules/${directorId}/rule/1`)
+    // A caller that saw other words at that number is refused, and nothing changes.
+    res = await send('DELETE', `/org/rules/${directorId}/rule/1?was=${encodeURIComponent('Name the run record you read in every cause you report.')}`)
+    expect(res.status).toBe(409)
+    expect((await res.json()).code).toBe('changed')
+    res = await send('DELETE', `/org/rules/${directorId}/rule/1?was=${encodeURIComponent('Name the run record you read in each cause.')}`)
     expect(res.status).toBe(200)
     expect((await res.json()).rules).toEqual([])
     const layers = (await orgRulesFor(await getTask(workerId)))!.layers.map((l) => l.name)

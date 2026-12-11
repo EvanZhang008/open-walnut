@@ -1,12 +1,9 @@
 /** ORG rules and memory of one node (src/web/routes/org-rules-v1.ts). */
+import type { OrgRuleItem, OrgRuleKind, OrgRuleLevel } from '@open-walnut/org-tree';
 import { apiDelete, apiGet, apiPost, apiPut } from './client';
 
-export type OrgRuleKind = 'rule' | 'memory';
-
-export interface OrgRuleItem { text: string; source?: string; at?: string; by?: string }
-
 export interface OrgRulesView {
-  node: { id: string; name: string; level: 'ceo' | 'vp' | 'director' };
+  node: { id: string; name: string; level: OrgRuleLevel };
   rules: OrgRuleItem[];
   memory: OrgRuleItem[];
   /** Items a hand edit put past the limit: not read by any session. */
@@ -20,10 +17,11 @@ const at = (node: string) => `/api/v1/org/rules/${encodeURIComponent(node)}`;
 export const fetchOrgRules = (node: string): Promise<OrgRulesView> => apiGet<OrgRulesView>('/api/v1/org/rules', { node });
 
 export const addOrgRule = (node: string, kind: OrgRuleKind, text: string, source?: string): Promise<OrgRulesView> =>
-  apiPost<OrgRulesView>(at(node), { kind, text, ...(source ? { source } : {}) }, { quietStatuses: [400] });
+  apiPost<OrgRulesView>(at(node), { kind, text, ...(source ? { source } : {}) }, { quietStatuses: [400, 409] });
 
-export const editOrgRule = (node: string, kind: OrgRuleKind, n: number, change: { text?: string; source?: string }): Promise<OrgRulesView> =>
-  apiPut<OrgRulesView>(`${at(node)}/${kind}/${n}`, change, { quietStatuses: [400] });
+/** `was`: the item's words when its box opened; a list changed since is refused (409 changed). */
+export const editOrgRule = (node: string, kind: OrgRuleKind, n: number, change: { text?: string; source?: string }, was: string): Promise<OrgRulesView> =>
+  apiPut<OrgRulesView>(`${at(node)}/${kind}/${n}`, { ...change, was }, { quietStatuses: [400, 409] });
 
-export const deleteOrgRule = (node: string, kind: OrgRuleKind, n: number): Promise<OrgRulesView> =>
-  apiDelete<OrgRulesView>(`${at(node)}/${kind}/${n}`, { quietStatuses: [400] });
+export const deleteOrgRule = (node: string, kind: OrgRuleKind, n: number, was: string): Promise<OrgRulesView> =>
+  apiDelete<OrgRulesView>(`${at(node)}/${kind}/${n}?was=${encodeURIComponent(was)}`, { quietStatuses: [400, 409] });
