@@ -158,10 +158,12 @@ describe('an agent\'s row parked for a session left alone is retired', () => {
     await sweepDeliveryRetries(later + 1000)
     expect((await getQueue(SID)).length).toBe(4)
     await updateTask(task.id, { phase: 'COMPLETE' } as never)
+    // The hour runs from its park or its task's completion, whichever is later (read after the write).
+    const done = Date.now() + RETIRE_AFTER_MS
     // Not old enough yet.
-    await sweepDeliveryRetries(later - 60_000)
+    await sweepDeliveryRetries(done - 60_000)
     expect((await getQueue(SID)).length).toBe(4)
-    await sweepDeliveryRetries(later + 1000)
+    await sweepDeliveryRetries(done + 1000)
     const left = (await getQueue(SID)).map((m) => m.id).sort()
     expect(left).toEqual([person.id, cold.id].sort())
     await settle()

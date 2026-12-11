@@ -115,7 +115,7 @@ describe('stuck messages', () => {
       queues: {
         [TARGET]: [
           { id: 'qm-q-old', sessionId: TARGET, message: 'x', status: 'pending', enqueuedAt: old },
-          { id: 'qm-p-old', sessionId: TARGET, message: 'y', status: 'parked', enqueuedAt: old, parkedAt: old, parkedReason: 'cwd missing' },
+          { id: 'qm-p-old', sessionId: TARGET, message: 'y', status: 'parked', enqueuedAt: old, parkedAt: old, parkedReason: 'cwd missing', sentBy: 'agent' },
           { id: 'qm-q-new', sessionId: TARGET, message: 'z', status: 'pending', enqueuedAt: new Date(now).toISOString() },
         ],
       },

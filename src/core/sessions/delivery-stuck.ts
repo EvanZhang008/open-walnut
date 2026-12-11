@@ -16,6 +16,8 @@ import { log } from '../../logging/index.js';
 import { reportGauge } from '../health-monitor/gauges.js';
 import { HOLD_MAX_MS, QUIET_NOTE_KEY, held, metaOf, persist, setFolded, storeLoading, storeOpened, type Held } from './held-notices-store.js';
 import { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE } from './delivery-stuck-names.js';
+import type { QueuedMessage } from '../session-queue-store.js';
+import type { PersonWaitRule } from './delivery-retry.js';
 
 export { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE };
 
@@ -34,6 +36,8 @@ export interface StuckMessage {
   state: 'held' | 'queued' | 'parked';
   waitingMin: number;
   title?: string;
+  /** Not counted: why it waits for a person (stuckAndSpared's `spared` only). */
+  spared?: string;
 }
 
 /** Held for their target's next message (held-notices-store.ts), one row per note. */
@@ -55,19 +59,54 @@ function stuckHeld(now: number): StuckMessage[] {
   return out;
 }
 
-/** In a session's queue (session-queue-store.ts): pending, being sent or parked. */
-async function stuckQueued(now: number): Promise<StuckMessage[]> {
-  const { readQueueFileFresh } = await import('../session-queue-store.js');
+/**
+ * Why a parked row that waits for a person (delivery-retry.ts waitsForAPerson) is not stuck, or null
+ * when it is:
+ *  - a person's own (`sentBy: person`): his, in his chat with Retry and Discard;
+ *  - one a person's Stop set aside (setAsideByStop): he decided it waits for his Retry;
+ *  - a row of nobody known (no `sentBy`: written before it was kept, or a start's first line) in a
+ *    session left alone (archived, its task complete): nothing waits on it, and Walnut never drops
+ *    words it cannot tell are an agent's. In a session still in use it is counted, so it is seen;
+ *  - an agent's parked (or left alone) under RETIRE_AFTER_MS ago: the sweep retires it within the
+ *    hour; one still here after that is stuck.
+ */
+function spareReason(r: QueuedMessage, rule: PersonWaitRule, retireAfterMs: number, now: number): string | null {
+  if (!rule.waits(r, now)) return null;
+  if (r.sentBy === 'person') return 'a person\'s own words, set aside for their Retry or Discard';
+  if (rule.byStop(r)) return 'set aside by a person\'s Stop, for their Retry';
+  if (r.sentBy === undefined) return rule.alone ? `sender not recorded, and ${rule.alone.why}` : null;
+  const at = Math.max(Date.parse(r.parkedAt ?? r.enqueuedAt), rule.alone?.since ?? 0);
+  return Number.isFinite(at) && now - at < retireAfterMs ? 'an agent\'s, retired within the hour' : null;
+}
+
+/**
+ * In a session's queue (session-queue-store.ts): pending, being sent or parked, less the parked rows
+ * that wait for a person and are spared (spareReason), which come back in `spared`. An agent's row a
+ * failure set aside is retired at 3 days (delivery-retry.ts SET_ASIDE_RETIRE_MS), before this limit.
+ * 2026-12-11: nine set-aside rows (five in finished or archived sessions, the oldest from August)
+ * kept this alarm ringing.
+ */
+async function stuckQueued(now: number): Promise<{ stuck: StuckMessage[]; spared: StuckMessage[] }> {
+  const [{ readQueueFileFresh }, { personWaitRule, RETIRE_AFTER_MS }] = await Promise.all([import('../session-queue-store.js'), import('./delivery-retry.js')]);
   const store = await readQueueFileFresh({ readErrors: 'throw' });
-  const out: StuckMessage[] = [];
+  const stuck: StuckMessage[] = [];
+  const spared: StuckMessage[] = [];
   for (const [sid, rows] of Object.entries(store.queues)) {
+    let rule: PersonWaitRule | null | undefined;
     for (const r of rows ?? []) {
       const at = Date.parse(r.enqueuedAt);
       if (!Number.isFinite(at) || now - at < STUCK_AFTER_MS) continue;
-      out.push({ id: r.id, sessionId: sid, state: r.status === 'parked' ? 'parked' : 'queued', waitingMin: Math.round((now - at) / 60_000) });
+      const row: StuckMessage = { id: r.id, sessionId: sid, state: r.status === 'parked' ? 'parked' : 'queued', waitingMin: Math.round((now - at) / 60_000) };
+      if (r.status === 'parked') {
+        // Read once per session, and only for a parked row. Unreadable: counted.
+        if (rule === undefined) rule = await personWaitRule(sid).catch(() => null);
+        const spare = rule ? spareReason(r, rule, RETIRE_AFTER_MS, now) : null;
+        if (spare) { spared.push({ ...row, spared: spare }); continue; }
+      }
+      stuck.push(row);
     }
   }
-  return out;
+  return { stuck, spared };
 }
 
 /** Each waiting state of the delivery ledger, and where its stuck messages are counted. */
@@ -75,12 +114,21 @@ export const STUCK_SOURCES: Record<'held' | 'queued' | 'parked', 'held-notices' 
   held: 'held-notices', queued: 'queue', parked: 'queue',
 };
 
-/** Every message stuck now, oldest first. Throws when the queue file cannot be read. */
-export async function stuckMessages(now = Date.now()): Promise<StuckMessage[]> {
+/**
+ * Every message stuck now, oldest first, and the ones as old that wait for a person and are spared
+ * (each with why). Throws when the queue file cannot be read.
+ */
+export async function stuckAndSpared(now = Date.now()): Promise<{ stuck: StuckMessage[]; spared: StuckMessage[] }> {
   const loading = storeLoading();
   if (loading) await loading;
-  const all = [...(storeOpened() ? stuckHeld(now) : []), ...(await stuckQueued(now))];
-  return all.sort((a, b) => b.waitingMin - a.waitingMin);
+  const queue = await stuckQueued(now);
+  const oldest = (a: StuckMessage, b: StuckMessage) => b.waitingMin - a.waitingMin;
+  return { stuck: [...(storeOpened() ? stuckHeld(now) : []), ...queue.stuck].sort(oldest), spared: queue.spared.sort(oldest) };
+}
+
+/** Every message stuck now, oldest first. Throws when the queue file cannot be read. */
+export async function stuckMessages(now = Date.now()): Promise<StuckMessage[]> {
+  return (await stuckAndSpared(now)).stuck;
 }
 
 const warned = new Set<string>();

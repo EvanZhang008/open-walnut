@@ -39,6 +39,7 @@ import { leaveParked } from '../queue-held-spans.js';
 import { _resetFolderLooksForTesting, endFolderWaits, FOLDER_WAIT_ENDED, FOLDER_WAIT_MAX_AGE_MS, folderIsBackFor, waitsForFolder } from './folder-wait.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage } from '../session-queue-store.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { HOLD_MAX_MS } from './held-notices-store.js';
 
 /** The wait before each automatic try, by how many came before it; then RETRY_EVERY_MS for good. */
 export const RETRY_BACKOFF_MS = [60_000, 2 * 60_000, 5 * 60_000, 10 * 60_000, 30 * 60_000] as const;
@@ -191,6 +192,11 @@ async function leftAloneWhy(sessionId: string): Promise<{ why: string; since: nu
 export const RETIRE_AFTER_MS = 60 * 60_000;
 const OWN_CLOCK_REASONS = HOLD_REASONS;
 
+/** An agent's parked row that no hold keeps on its own clock: the only kind Walnut ever retires. */
+function isAgentPark(row: Pick<QueuedMessage, 'status' | 'sentBy' | 'parkedReason'>): boolean {
+  return row.status === 'parked' && row.sentBy === 'agent' && !OWN_CLOCK_REASONS.has(row.parkedReason ?? '');
+}
+
 /**
  * Is this row one a session left alone retires: an agent's park, not on a hold's own clock, parked
  * and left alone (`since`: its task's completion) for RETIRE_AFTER_MS, so a task reopened soon after
@@ -199,36 +205,117 @@ const OWN_CLOCK_REASONS = HOLD_REASONS;
 export function retiresWhenLeftAlone(
   row: Pick<QueuedMessage, 'status' | 'sentBy' | 'parkedReason' | 'parkedAt' | 'enqueuedAt'>, now: number, since: number | null = null,
 ): boolean {
-  if (row.status !== 'parked' || row.sentBy !== 'agent' || OWN_CLOCK_REASONS.has(row.parkedReason ?? '')) return false;
+  if (!isAgentPark(row)) return false;
   const at = Math.max(Date.parse(row.parkedAt ?? row.enqueuedAt), since ?? 0);
   return Number.isFinite(at) && now - at >= RETIRE_AFTER_MS;
 }
 
-/** Retire the rows of a session left alone that retiresWhenLeftAlone names; returns their ids. */
-async function retireLeftAlone(sessionId: string, rows: QueuedMessage[], now: number): Promise<string[]> {
-  const due = rows.filter((r) => retiresWhenLeftAlone(r, now));
-  if (due.length === 0) return [];
+/**
+ * A parked row no clock of Walnut's moves on: it waits for a person's Retry or Discard in its chat.
+ * A Stop set it aside, its failure needs a person (NEEDS_A_PERSON_CODES), Claude Code read it and
+ * stopped (NOT_LOST_REASON_PREFIXES), its folder wait lapsed, or its session is left alone (`alone`).
+ * Not a row on a hold's own clock, one this clock tries again, nor one waiting for its folder or for
+ * its agent (agent-wait-resend.ts sends that one the moment the host can).
+ */
+export function waitsForAPerson(
+  row: Pick<QueuedMessage, 'status' | 'parkedReason' | 'parkedCode' | 'stopFence' | 'folderWait' | 'enqueuedAt' | 'waitsFor'>,
+  fence: string | null, codeOf: (reason: string) => string | undefined, alone: boolean, now: number,
+): boolean {
+  if (row.status !== 'parked' || OWN_CLOCK_REASONS.has(row.parkedReason ?? '')) return false;
+  if (alone) return true;
+  if (waitsForFolder(row, fence, now)) return false;
+  if (row.waitsFor && (row.stopFence ?? null) === fence) return false;
+  return !retriesBySelf(row, fence, codeOf);
+}
+
+/**
+ * Set aside by a person's Stop: parked by it, or parked before a Stop that came after (its fence is
+ * not the session's current one). The person decided it waits for his Retry, so it is never retired.
+ */
+export function setAsideByStop(row: Pick<QueuedMessage, 'parkedReason' | 'stopFence'>, fence: string | null): boolean {
+  return row.parkedReason === STOP_PARKED_REASON || (row.stopFence ?? null) !== fence;
+}
+
+/** One session's rules for its parked rows, read once. Null when a Stop is not settled yet: nothing is judged. */
+export interface PersonWaitRule {
+  /** Archived, or its task complete (and since when), or null. */
+  alone: { why: string; since: number | null } | null;
+  /** waitsForAPerson for this session. */
+  waits: (row: Parameters<typeof waitsForAPerson>[0], now: number) => boolean;
+  /** setAsideByStop for this session (false in a session left alone: every park there is retired or spared alike). */
+  byStop: (row: Pick<QueuedMessage, 'parkedReason' | 'stopFence'>) => boolean;
+}
+
+export async function personWaitRule(sessionId: string): Promise<PersonWaitRule | null> {
   const alone = await leftAloneWhy(sessionId);
-  if (!alone) return [];
-  const { why, since } = alone;
+  const codeOf = await reasonCode();
+  // A session left alone reads no fence: every park of it waits for a person.
+  if (alone) return { alone, waits: (row, now) => waitsForAPerson(row, null, codeOf, true, now), byStop: () => false };
+  const { sessionStops } = await import('./session-stop.js');
+  let fence: string | null;
+  try { fence = (await sessionStops.fence(sessionId)) ?? null; } catch { return null; }
+  return { alone, waits: (row, now) => waitsForAPerson(row, fence, codeOf, false, now), byStop: (row) => setAsideByStop(row, fence) };
+}
+
+/**
+ * An agent's row set aside by a failure only a person fixes (waitsForAPerson, and no Stop decided
+ * it: a gone folder, a gone session record, a line Claude Code read and stopped), in a session still
+ * in use, is retired once the message is as old as Walnut's own held notices live
+ * (SET_ASIDE_RETIRE_MS, 3 days), and at least RETIRE_AFTER_MS after its park. No person retries an
+ * agent's note days later: before this such rows waited for good (2026-12-11, delivery.stuck: four
+ * agent notes to two open tasks whose folders were gone had waited 18 and 21 days). Its sender was
+ * told when it was parked (undelivered-tell.ts), and its request settles in the same write
+ * (setFate); a server restarted since may not tell the `dropped` step again (that teller reads back
+ * two days). A person's own words stay, and so does a row a Stop set aside: each waits in its chat
+ * with Retry and Discard (delivery-stuck.ts lists them as spared).
+ */
+export const SET_ASIDE_RETIRE_MS = HOLD_MAX_MS;
+
+/** Is this an agent's park old enough to retire if nobody's clock moves it (the cheap first look)? */
+export function setAsideAged(
+  row: Pick<QueuedMessage, 'status' | 'sentBy' | 'parkedReason' | 'parkedAt' | 'enqueuedAt'>, now: number,
+): boolean {
+  if (!isAgentPark(row) || row.parkedReason === STOP_PARKED_REASON) return false;
+  const queued = Date.parse(row.enqueuedAt);
+  const parked = Date.parse(row.parkedAt ?? row.enqueuedAt);
+  return Number.isFinite(queued) && Number.isFinite(parked) && now - queued >= SET_ASIDE_RETIRE_MS && now - parked >= RETIRE_AFTER_MS;
+}
+
+/**
+ * Retire the agent rows nothing will deliver: those of a session left alone (retiresWhenLeftAlone)
+ * and, in a session still in use, those set aside for a person past SET_ASIDE_RETIRE_MS. Each goes
+ * out of the queue, recorded `dropped` with why in the delivery ledger. Returns their ids.
+ */
+async function retireRows(sessionId: string, rows: QueuedMessage[], now: number): Promise<string[]> {
+  const aged = rows.some((r) => setAsideAged(r, now));
+  if (!aged && !rows.some((r) => retiresWhenLeftAlone(r, now))) return [];
+  const alone = await leftAloneWhy(sessionId);
+  // A session still in use reads its full rule only when a row is old enough to judge.
+  const rule = alone || !aged ? null : await personWaitRule(sessionId);
+  if (!alone && !rule) return [];
+  const due = (m: QueuedMessage) => (alone ? retiresWhenLeftAlone(m, now, alone.since) : setAsideAged(m, now) && !rule!.byStop(m) && rule!.waits(m, now));
+  const why = alone
+    ? `${alone.why}, so nothing waits on it`
+    : `no clock of Walnut's sends it and nobody retried it in ${Math.round(SET_ASIDE_RETIRE_MS / 86_400_000)} days`;
+  const ids = new Set(rows.filter(due).map((r) => r.id));
+  if (ids.size === 0) return [];
   const { noteQueueExit } = await import('../session-queue-exits.js');
   const { fateOf, setFate } = await import('../relay-fates.js');
-  const ids = new Set(due.map((r) => r.id));
   const gone = await mutateStore((s) => {
     const queue = s.queues[sessionId];
     if (!queue) return [];
     // Read again under the lock: only a row still parked by an agent and still due goes.
-    const out = queue.filter((m) => ids.has(m.id) && retiresWhenLeftAlone(m, now, since)).map((m) => m.id);
+    const out = queue.filter((m) => ids.has(m.id) && due(m)).map((m) => m.id);
     if (out.length === 0) return out;
     for (const m of queue) {
-      if (out.includes(m.id)) noteQueueExit(m.id, 'dropped', { why: `not delivered: ${why}, so nothing waits on it (it was parked: ${m.parkedReason ?? 'no reason kept'})` });
+      if (out.includes(m.id)) noteQueueExit(m.id, 'dropped', { why: `not delivered: ${why} (it was parked: ${m.parkedReason ?? 'no reason kept'})` });
     }
     s.queues[sessionId] = queue.filter((m) => !out.includes(m.id));
     if (s.queues[sessionId].length === 0) delete s.queues[sessionId];
     for (const id of out) if (fateOf(s, id)) setFate(s, id, 'removed');
     return out;
   });
-  if (gone.length > 0) log.session.info('parked messages retired: their session is left alone', { sessionId, why, messageIds: gone });
+  if (gone.length > 0) log.session.info('parked messages retired: nothing delivers them', { sessionId, why, messageIds: gone });
   return gone;
 }
 
@@ -325,10 +412,8 @@ export function sweepDeliveryRetries(now = Date.now()): Promise<string[]> {
       if (judgedHere && !judgedHere(sid)) continue;
       let rows = queued;
       try {
-        if (rows.some((r) => retiresWhenLeftAlone(r, now))) {
-          const retired = new Set(await retireLeftAlone(sid, rows, now));
-          if (retired.size > 0) rows = rows.filter((r) => !retired.has(r.id));
-        }
+        const retired = new Set(await retireRows(sid, rows, now));
+        if (retired.size > 0) rows = rows.filter((r) => !retired.has(r.id));
         const back = rows.some((r) => r.status === 'parked') ? await retrySession(sid, rows, now) : [];
         if (back === null) continue;
         out.push(...back);

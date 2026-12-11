@@ -67,6 +67,22 @@ deliveryRouter.get('/', async (req: Request, res: Response, next: NextFunction) 
 })
 
 /**
+ * GET /api/delivery/stuck: every message the `delivery.stuck` alarm counts now (sessions/delivery-stuck.ts
+ * stuckMessages), oldest first, whatever its age, and in `spared` the rows as old that wait for a
+ * person and are not counted, each with why. The ledger list above reads only its kept days, so a
+ * row stuck longer than those (2026-12-11: one from August) was counted by the alarm and listed nowhere.
+ */
+deliveryRouter.get('/stuck', async (_req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { stuckAndSpared } = await import('../../core/sessions/delivery-stuck.js')
+    const { stuck, spared } = await stuckAndSpared()
+    res.json({ count: stuck.length, messages: stuck, spared })
+  } catch (err) {
+    next(err)
+  }
+})
+
+/**
  * POST /api/delivery/:id/settle {action: "deliver" | "close", why}: settle a note still held for its
  * target's next message (sessions/delivery-stuck.ts settleHeldNote), what the `delivery.stuck`
  * alarm's fix task does with each stuck note. `deliver` sends what is held for that session now
