@@ -870,14 +870,15 @@ echo "$bundle" > "$here/.walnut-web-swap-bundle"
     const { f, webCommit } = webFixture()
     fs.writeFileSync(`${f.fail}.web-refused`, '')
     stampNow(f)
+    // Read before the deploy: the stub's own success writes the file again, a second or so after its stop.
+    const last = stamp(f)
     const web = webCommit('panel')
     const r = await call(f).done
     expect(r.code, r.stderr + r.stdout).toBe(0)
     const seen = deploys(f)
     expect(seen.map((x) => `${x.kind} ${x.sha}`)).toEqual([`web ${web}`, `start ${web}`, `stop ${web}`, `end ${web}`])
     // The restart kept the gap after the last one.
-    const stamp = Number(fs.readFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), 'utf8'))
-    expect(seen.find((x) => x.kind === 'stop')!.at).toBeGreaterThanOrEqual(stamp)
+    expect(seen.find((x) => x.kind === 'stop')!.at).toBeGreaterThanOrEqual(last + GAP)
     await runnerGone(f)
     expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/could not be swapped under the running server \(Web swap refused: the stub says no\)/)
     // Web and server code in one commit: a restart, no swap.
