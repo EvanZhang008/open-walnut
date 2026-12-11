@@ -114,7 +114,8 @@ export function DecisionCard({ e, c, now, stay, acts, owner, pin }: CardProps & 
               {/* The receipt over the field's kept room: what he did, its Undo, and Change answer. */}
               {word && (
                 <div className="org-request-stayed-slot">
-                  <Stayed word={word} clear={acts.clear} {...(undo ? { undo } : {})} />
+                  {/* No Clear all beside a live Change answer: at the rail's width it pushed Change answer out (tests/web/ack-clear-guard.test.ts EXEMPT). */}
+                  <Stayed word={word} clear={changeable ? null : acts.clear} {...(undo ? { undo } : {})} />
                   {changeable && change}
                 </div>
               )}

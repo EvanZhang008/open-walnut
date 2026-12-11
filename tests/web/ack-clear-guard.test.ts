@@ -4,8 +4,7 @@
  * threads_ack_clear), read from the source of the web with its comments left out:
  *  - every `<StayLabel` tag, and every tag of a component that hands its own `clear` prop on to one
  *    (request-view-parts.tsx Stayed, found here, not listed), passes `clear=` with its list's Clear
- *    all, never a bare null or undefined, unless EXEMPT says why that label stands where no list
- *    with a timer is;
+ *    all, never one that can be null or undefined, unless EXEMPT says why that label goes without;
  *  - every list that greys (`useAckStay(`) provides it through the one provider (useAckStay.tsx
  *    AckClearContext), and every screen with its own stay (`useRequestStay(`) hands its `clear` on.
  * A new greyed surface that draws the label without it fails here.
@@ -28,8 +27,11 @@ const FILES = walk('web/src')
 const CODE = new Map<string, string>()
 const codeOf = (f: string): string => { let c = CODE.get(f); if (c === undefined) { c = blankComments(fs.readFileSync(f, 'utf8')); CODE.set(f, c) } return c }
 
-/** A label drawn where no list with a timer is: file and tag name, with why. None today. */
-const EXEMPT: Record<string, string> = {}
+/** A label that may go without Clear all (its `clear` names null or undefined), by file and tag name, with why. */
+const EXEMPT: Record<string, string> = {
+  'web/src/components/org/request-view-decision.tsx Stayed': 'a decision of the new Threads screen he answered, while its Change answer stays live beside the receipt: at the rail\'s width Clear all pushed Change answer out of the card (2026-12-11 still)',
+  'web/src/components/org/request-view-cards.tsx Stayed': 'a reply card of the new Threads screen whose Reply key stays live in its greyed row: at the rail\'s width the row has no room for Clear all beside Reply (it covered Reply, 2026-12-11 still); the screen\'s decision cards and its "n replies acknowledged" foot offer it',
+}
 
 /** The components that draw the stay's label: StayLabel, and each one passing its own `clear` prop on to it. */
 function labelTags(): string[] {
@@ -54,20 +56,22 @@ describe('every place that draws the stay label offers Clear all', () => {
   it('every tag passes its list\'s clear, or is listed with why not', () => {
     let seen = 0
     const missing: string[] = []
+    const used = new Set<string>()
     for (const f of FILES) {
       const code = codeOf(f)
       for (const name of tags) {
         for (const tag of openingTags(code, name)) {
           seen++
           const given = /\bclear=\{([^}]*)\}/.exec(tag)?.[1]?.trim()
-          if (given && given !== 'null' && given !== 'undefined') continue
-          if (EXEMPT[`${f} ${name}`]) continue
+          if (given && !/\b(?:null|undefined)\b/.test(given)) continue
+          if (given && EXEMPT[`${f} ${name}`]) { used.add(`${f} ${name}`); continue }
           missing.push(`${f}: <${name} ...> draws the stay label with no Clear all: pass clear={useStayClear()} (a list) or the screen's stay's clear, or list it in EXEMPT with why`)
         }
       }
     }
     expect(seen, 'the labels were found').toBeGreaterThanOrEqual(8)
     expect(missing).toEqual([])
+    expect(Object.keys(EXEMPT).filter((k) => !used.has(k)), 'an exemption no label needs any more: take it out').toEqual([])
   })
 
   it('every list that greys provides it, through the one provider', () => {

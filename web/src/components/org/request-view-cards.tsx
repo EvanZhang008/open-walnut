@@ -177,7 +177,8 @@ function ReplyCardView({ e, c, now, stay, acts, owner, leave, primary, pin }: Ca
         </div>
       )}
       <div className="ask-card-answer org-request-keys">
-        <Stayed word={said} clear={acts.clear} {...(undo ? { undo } : {})} />
+        {/* No Clear all where Reply stays live in the row: at the rail's width it covered Reply (tests/web/ack-clear-guard.test.ts EXEMPT). */}
+        <Stayed word={said} clear={acts.canSend ? null : acts.clear} {...(undo ? { undo } : {})} />
         {replyAck && <button type="button" className={`btn${primary ? ' btn-primary' : ''}`} data-testid="org-request-ack" onClick={() => { acts.focusOn(e.key, c.name); void ackPress(acts, leave, e, reads, patch!); }}>Acknowledge</button>}
         {/* Reply stays on a greyed card too (the design's rule 12): the one key there besides its Undo. */}
         {acts.canSend && <button type="button" className="btn" data-testid="org-request-reply-key" data-stay-live="" aria-expanded={field === 'reply'} onClick={() => toggle('reply')}>Reply</button>}
