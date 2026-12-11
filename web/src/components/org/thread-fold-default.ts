@@ -86,9 +86,10 @@ export const NEWS_MAX = 40;
  * message waiting with no turn running is not: his Follow up then keeps its own rule (the "Followed
  * up" stay, then the card leaves the cards for him; task-threads-groups.spec.ts). Pure.
  */
-export function inTurn(t: { closed?: unknown; messages: ReadonlyArray<{ via?: string; answer?: unknown }> }, live: boolean, running = false): boolean {
+export function inTurn(t: { closed?: unknown; state?: string; messages: ReadonlyArray<{ via?: string; answer?: unknown }> }, live: boolean, running = false): boolean {
   if (t.closed) return false;
-  return live || (running && t.messages.some((m) => m.via !== 'letter' && !m.answer));
+  // Working: his message filed turned it so (a card whose summary answered him keeps its own state).
+  return live || (running && t.state === 'working' && t.messages.some((m) => m.via !== 'letter' && !m.answer));
 }
 
 /** A short token for one unread thing: FNV-1a over its key, base 36. Pure. */

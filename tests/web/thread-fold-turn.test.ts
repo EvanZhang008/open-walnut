@@ -112,15 +112,18 @@ describe('useThreadFold while the card\'s answer is on its way', () => {
 })
 
 describe('inTurn: whether a card\'s answer is on its way', () => {
+  const W = 'working'
   const m = (extra: Record<string, unknown> = {}) => ({ id: 'tm-1', text: 'Is the bean row tied?', at: '2026-12-11T09:00:00.000Z', ...extra })
   it('its live words being written, or a message of his waiting while the session runs a turn, is a turn', () => {
     expect(inTurn({ messages: [] }, true)).toBe(true)
-    expect(inTurn({ messages: [m()] }, false, true)).toBe(true)
+    expect(inTurn({ state: W, messages: [m()] }, false, true)).toBe(true)
+    // A card his message is on but whose summary answered him (answered) is not in the turn.
+    expect(inTurn({ state: 'answered', messages: [m()] }, false, true)).toBe(false)
   })
   it('his message waiting with no turn running, a letter, an answered message, or a closed card, is not', () => {
-    expect(inTurn({ messages: [m()] }, false, false)).toBe(false)
-    expect(inTurn({ messages: [m({ via: 'letter' })] }, false, true)).toBe(false)
-    expect(inTurn({ messages: [m({ answer: { text: 'Tied.', at: '2026-12-11T09:05:00.000Z' } })] }, false, true)).toBe(false)
+    expect(inTurn({ state: W, messages: [m()] }, false, false)).toBe(false)
+    expect(inTurn({ state: W, messages: [m({ via: 'letter' })] }, false, true)).toBe(false)
+    expect(inTurn({ state: W, messages: [m({ answer: { text: 'Tied.', at: '2026-12-11T09:05:00.000Z' } })] }, false, true)).toBe(false)
     expect(inTurn({ closed: { at: '2026-12-11T10:00:00.000Z' }, messages: [m()] }, true, true)).toBe(false)
   })
 })
