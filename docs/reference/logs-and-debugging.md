@@ -205,8 +205,18 @@ the SSD and feeds the file system's event log. 2026-12-09: the live server wrote
 - **Which files**: every `memory sample` log line (one per 10 minutes) has `diskTop`: what the shared
   write helpers and each database's WAL wrote since the line before (`all=`), what the helpers left
   out because the file already held the text (`same=`), and the kinds of file that took the most
-  (`projections/tasks.json=75.8MB/57`). Files written another way (a download, a copy, a log) are in
-  the process's total only (`src/core/observability/disk-writes.ts`).
+  (`projections/tasks.json=75.8MB/57`). Its `kernel=` is what the kernel counted for the process over
+  about the same ten minutes (read once a minute; left out until the second reading, the first being
+  the start's): `kernel` well above `all` is writes nothing names yet. Files written another
+  way (a download, a copy, a log) are in the process's total only (`src/core/observability/disk-writes.ts`).
+- **A burst names itself**: a minute over 200 MB logs one warn `disk: this process wrote a burst to
+  disk this minute` (at most one per 10 minutes) with what the helpers named in that minute and the
+  files held open for writing that grew in 2 s (`grewWhileOpen`, `src/core/observability/disk-burst.ts`).
+- **SQLite on Apple silicon**: a checkpoint's 4 KB page written into the database file costs a whole
+  16 KB memory page (sequential WAL appends cost what they write). The checkpointer counts a copy by
+  the distinct 16 KB groups it writes, and there checkpoints a file at most once per 15 minutes unless
+  its WAL holds 4 times its threshold, so a page changed many times is copied once
+  (`src/core/sqlite-wal-checkpoint.ts`).
 - **A start costs about 0.9 GiB on a new build** (the host servers' packages for every platform, the
   process manager's binary, the plugin bundles), so the number of deploys in a day is part of its total.
 - **The rule for a writer**: write a file through `writeJsonFile`, `writeTextFile` or `updateJsonFile`

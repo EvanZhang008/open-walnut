@@ -22,7 +22,8 @@ import { signatureKey } from './signature.js'
 import { USAGE_COUNTERS } from '../usage-watch/counters.js'
 import type { MinuteRow } from './types.js'
 import { STALL_MACHINE_METRIC, STALL_OWN_METRIC } from '../stall-cause.js'
-import { processDiskBytesWrittenSinceLast } from '../observability/disk-writes.js'
+import { lastDiskReadingWasFirst, processDiskBytesWrittenSinceLast } from '../observability/disk-writes.js'
+import { noteDiskMinute } from '../observability/disk-burst.js'
 
 const GiB = 1024 ** 3
 
@@ -201,7 +202,13 @@ export class MinuteCollector {
     } catch { /* none */ }
     try {
       const bytes = await (r.diskWrittenSinceLast ?? processDiskBytesWrittenSinceLast)()
-      if (bytes !== null) out[DISK_WRITTEN_METRIC] = round(bytes / (1024 * 1024))
+      if (bytes !== null) {
+        out[DISK_WRITTEN_METRIC] = round(bytes / (1024 * 1024))
+        // A burst says what it wrote while it can still be seen (disk-burst.ts); never waited for here.
+        // Only for this process's own count: a reader handed in (a test's) is no minute of this process.
+        // The first reading is the process's whole life (its start's writes), not a minute.
+        if (!r.diskWrittenSinceLast && !lastDiskReadingWasFirst()) void noteDiskMinute(bytes).catch(() => {})
+      }
     } catch { /* none */ }
     try {
       out['process.rss_mb'] = Math.round((r.rssBytes ?? (() => process.memoryUsage.rss()))() / (1024 * 1024))

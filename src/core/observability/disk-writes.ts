@@ -13,7 +13,8 @@
  *    health monitor keeps its growth per minute and alarms on a day's total (alarms.ts
  *    `disk.written`).
  *  - noteDiskWrite(): each write the shared helpers make (utils/fs.ts writeTextFile, and
- *    each database's WAL from the checkpointer's rounds), summed per kind of file. The
+ *    each database's WAL frames and checkpoint copies from the checkpointer, a copy at its
+ *    memory-page cost: sqlite-wal-checkpoint.ts walCopyGroups), summed per kind of file. The
  *    memory ledger's sample line carries the top ones as `diskTop`, so a day over its
  *    budget names its files in the log.
  */
@@ -70,13 +71,30 @@ export async function processDiskBytesWrittenSinceLast(): Promise<number | null>
   // A count that fell is not this process's earlier one: what it reads is what was written.
   const delta = bytes >= lastTaken ? bytes - lastTaken : bytes;
   lastTaken = bytes;
+  readings += 1;
+  // The first reading is the process's whole life so far (its start's writes): no ten minutes' worth.
+  if (readings > 1) kernelTaken += delta;
   return delta;
+}
+
+/** Readings processDiskBytesWrittenSinceLast took. */
+let readings = 0;
+/** What it counted after its first reading, summed: the sample line's `kernel=`. */
+let kernelTaken = 0;
+let kernelMarked = 0;
+
+/** The last processDiskBytesWrittenSinceLast was its first in this process: it counted the process's whole life, not a minute. */
+export function lastDiskReadingWasFirst(): boolean {
+  return readings === 1;
 }
 
 /** Tests only: read with this instead (null: none; undefined: the platform's own). */
 export function _setDiskWrittenReaderForTesting(fn: Reader | null | undefined): void {
   reader = fn;
   lastTaken = 0;
+  readings = 0;
+  kernelTaken = 0;
+  kernelMarked = 0;
 }
 
 // ── Which files ───────────────────────────────────────────────────────────
@@ -144,17 +162,30 @@ export function diskWritesSince(since: ReadonlyMap<string, Tally> = new Map()): 
   return rows.sort((a, b) => b.bytes - a.bytes);
 }
 
+/** A copy of the totals per kind since the process started: a mark to read `diskWritesSince` from later. */
+export function diskWritesTotals(): Map<string, Tally> {
+  return new Map([...totals].map(([k, t]) => [k, { ...t }]));
+}
+
 const MB = 1024 * 1024;
 const mb = (bytes: number) => Math.round((bytes / MB) * 10) / 10;
 
-/** The sample line's `diskTop`: what the helpers wrote since the last sample line (`all`), what they left out because the file already held it (`same`), and the top kinds. */
+/**
+ * The sample line's `diskTop`: what the kernel counted for the process since about the last sample
+ * line (`kernel`, from the health monitor's minute readings, so up to a minute apart from the rest;
+ * left out until a second reading), what the helpers
+ * and the WAL checkpointer named of it (`all`), what the helpers left out because the file already
+ * held it (`same`), and the top kinds. `kernel` well above `all` is writes nothing names yet.
+ */
 export function diskTopNote(limit = 8): string {
   const rows = diskWritesSince(marked);
-  marked = new Map([...totals].map(([k, t]) => [k, { ...t }]));
+  marked = diskWritesTotals();
   const all = rows.reduce((n, r) => n + r.bytes, 0);
   const same = { bytes: skipped.bytes - skippedMarked.bytes, writes: skipped.writes - skippedMarked.writes };
   skippedMarked = { ...skipped };
-  return `all=${mb(all)}MB same=${mb(same.bytes)}MB/${same.writes} ${rows.slice(0, limit).map((r) => `${r.kind}=${mb(r.bytes)}MB/${r.writes}`).join(' ')}`.trim();
+  const kernel = kernelTaken - kernelMarked;
+  kernelMarked = kernelTaken;
+  return `${readings > 1 ? `kernel=${mb(kernel)}MB ` : ''}all=${mb(all)}MB same=${mb(same.bytes)}MB/${same.writes} ${rows.slice(0, limit).map((r) => `${r.kind}=${mb(r.bytes)}MB/${r.writes}`).join(' ')}`.trim();
 }
 
 registerSampleNote('diskTop', () => diskTopNote());
@@ -162,8 +193,8 @@ registerSampleNote('diskTop', () => diskTopNote());
 registerMemoryHolder({
   name: 'disk-writes.kinds',
   budgetBytes: 1 * MB,
-  // A kind is a short path and two numbers, kept twice (the totals and the last sample's copy).
-  read: () => ({ entries: totals.size, bytes: (totals.size + marked.size) * 160 }),
+  // A kind is a short path and two numbers, kept three times: the totals, the last sample's copy and disk-burst.ts's minute mark.
+  read: () => ({ entries: totals.size, bytes: (totals.size * 2 + marked.size) * 160 }),
 });
 
 /** Tests only. */
@@ -172,4 +203,7 @@ export function _resetDiskWritesForTesting(): void {
   marked = new Map();
   skipped.bytes = 0; skipped.writes = 0;
   skippedMarked = { bytes: 0, writes: 0 };
+  readings = 0;
+  kernelTaken = 0;
+  kernelMarked = 0;
 }

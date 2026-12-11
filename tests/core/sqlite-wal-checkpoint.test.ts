@@ -11,7 +11,7 @@ import path from 'node:path'
 import Database, { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, type Database as Db } from '../../src/lib/sqlite.js'
 import { shmLockHolder, lockProbeAvailable } from '../helpers/sqlite-lock-probe.js'
 import { _resetDiskWritesForTesting, diskWritesSince } from '../../src/core/observability/disk-writes.js'
-import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, startWalCheckpointer, stopWalCheckpointer, walCheckpointsRunning, walCheckpointStats, walFramesPending, walShmReadersHeld } from '../../src/core/sqlite-wal-checkpoint.js'
+import { checkpointRound, checkpointOffThread, FAILS_BEFORE_FALLBACK, HARD_CAP_FACTOR, startWalCheckpointer, stopWalCheckpointer, VM_PAGE_BYTES, walCheckpointsRunning, walCheckpointStats, walCopyGroups, walFramesPending, walShmReadersHeld } from '../../src/core/sqlite-wal-checkpoint.js'
 
 const dirs: string[] = []
 const open: Db[] = []
@@ -187,6 +187,94 @@ describe('WAL checkpoints off the event loop', () => {
     // Nothing written since: nothing noted.
     await checkpointRound()
     expect(mine()!.bytes).toBe(after)
+  })
+
+  // 2026-12-11: one checkpoint per 1000 frames copied the sessions database's hot pages again every
+  // few minutes (3880 frames in 15 minutes over 199 distinct 16 KB groups), and on Apple silicon each
+  // 4 KB page copied costs a 16 KB memory page. Spaced, a page changed many times is copied once.
+  it('a WAL past its threshold waits out the gap after a full checkpoint; one at its hard cap does not', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000, gapMs: 3_600_000 })
+    write(db, 200)
+    // The first checkpoint of a file in a process does not wait.
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+    expect(await walFramesPending(file)).toBe(0)
+    // Past the threshold again, inside the gap: left alone, round after round.
+    write(db, 200)
+    expect(await walFramesPending(file)).toBeGreaterThan(100)
+    for (let i = 0; i < 3; i++) { await checkpointRound(); expect(walCheckpointsRunning()).toBe(0) }
+    expect(walCheckpointStats().runs).toBe(before + 1)
+    // At the hard cap the gap gives way, so the WAL never grows without end.
+    write(db, 100 * HARD_CAP_FACTOR)
+    expect(await walFramesPending(file)).toBeGreaterThanOrEqual(100 * HARD_CAP_FACTOR)
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 2)
+    expect(await walFramesPending(file)).toBe(0)
+  })
+
+  it('the gap counts from the last full checkpoint: once it is up, the next round checkpoints', async () => {
+    const { db, file } = openLikeTheStores(100)
+    startWalCheckpointer({ everyMs: 3_600_000, gapMs: 50 })
+    write(db, 200)
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+    write(db, 200)
+    await expect.poll(async () => { await checkpointRound(); return walCheckpointStats().runs }, { timeout: 20_000 }).toBe(before + 2)
+    expect(await walFramesPending(file)).toBe(0)
+  })
+
+  it('a checkpoint\'s copy is counted by the distinct memory pages it writes, never by its frames', async () => {
+    // One row changed in 300 commits: 300 frames or more, all of them a few pages of the file.
+    _resetDiskWritesForTesting()
+    const { db, file } = openLikeTheStores(100)
+    db.prepare('INSERT INTO t (id, body) VALUES (1, ?)').run('a')
+    startWalCheckpointer({ everyMs: 3_600_000 })
+    await checkpointRound()
+    const framesAtFirst = (await walFramesPending(file))!
+    const upd = db.prepare('UPDATE t SET body = ? WHERE id = 1')
+    for (let i = 0; i < 300; i++) upd.run(`b${i}`)
+    const frames = (await walFramesPending(file))!
+    expect(frames).toBeGreaterThanOrEqual(300)
+    const pageSize = Number(db.pragma('page_size', { simple: true }))
+    const groups = await walCopyGroups(file, 0, frames, pageSize)
+    expect(groups).toBeGreaterThan(0)
+    expect(groups).toBeLessThanOrEqual(3)
+    const mine = () => diskWritesSince().find((r) => r.kind.endsWith('store.sqlite'))?.bytes ?? 0
+    const walOnly = mine()
+    const before = walCheckpointStats().runs
+    await checkpointRound()
+    await expect.poll(() => walCheckpointStats().runs, { timeout: 20_000 }).toBe(before + 1)
+    // The round notes the WAL's new frames 1:1, and the copy its groups at a memory page each:
+    // a few memory pages, where counting its 300 frames would be over a megabyte.
+    expect(await walFramesPending(file)).toBe(0)
+    const walPart = (frames - framesAtFirst) * (pageSize + 24)
+    const copy = mine() - walOnly - walPart
+    expect(copy).toBeGreaterThan(0)
+    expect(copy).toBeLessThanOrEqual((groups as number) * VM_PAGE_BYTES)
+    expect(copy % VM_PAGE_BYTES).toBe(0)
+  })
+
+  it('the page numbers are read across the wal-index\'s blocks (4062 frames in the first, 4096 after)', async () => {
+    const { db, file } = openLikeTheStores(100_000)
+    db.prepare('INSERT INTO t (id, body) VALUES (1, ?)').run('a')
+    const upd = db.prepare('UPDATE t SET body = ? WHERE id = 1')
+    for (let i = 0; i < 4500; i++) upd.run(`b${i}`)
+    // A fresh run of rows after it: new pages, one after another.
+    write(db, 64)
+    const frames = (await walFramesPending(file))!
+    expect(frames).toBeGreaterThan(4062 + 64)
+    const pageSize = Number(db.pragma('page_size', { simple: true }))
+    const perGroup = Math.max(1, VM_PAGE_BYTES / pageSize)
+    // The 4500 commits of one row: its few pages, in the first block and the second alike.
+    expect(await walCopyGroups(file, 0, 4500, pageSize)).toBeLessThanOrEqual(3)
+    expect(await walCopyGroups(file, 4062, 4500, pageSize)).toBeLessThanOrEqual(3)
+    // The new rows' pages lie together: about one group per memory page of them.
+    const fresh = (await walCopyGroups(file, frames - 64, frames, pageSize))!
+    expect(fresh).toBeGreaterThanOrEqual(Math.floor(40 / perGroup))
+    expect(fresh).toBeLessThanOrEqual(Math.ceil(64 / perGroup) + 4)
   })
 
   it('a round leaves a WAL under its threshold alone', async () => {

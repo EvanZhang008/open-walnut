@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   _resetDiskWritesForTesting, _setDiskWrittenReaderForTesting, diskTopNote, diskWriteKind, diskWritesSince,
-  noteDiskWrite, noteDiskWriteSkipped, processDiskBytesWritten, processDiskBytesWrittenSinceLast,
+  lastDiskReadingWasFirst, noteDiskWrite, noteDiskWriteSkipped, processDiskBytesWritten, processDiskBytesWrittenSinceLast,
 } from '../../../src/core/observability/disk-writes.js';
 
 beforeEach(() => _resetDiskWritesForTesting());
@@ -78,6 +78,29 @@ describe('which files', () => {
     noteDiskWrite('/h/a/b/sessions.sqlite', 1.5 * MB);
     expect(diskTopNote()).toBe('all=1.5MB same=0MB/0 b/sessions.sqlite=1.5MB/1');
     expect(diskTopNote()).toBe('all=0MB same=0MB/0');
+  });
+
+  it('the note says what the kernel counted beside what was named, so writes nothing names show', async () => {
+    // 2026-12-11: diskTop named 7.5 GB of the 21 GB the kernel counted in 13 hours, and no line said so.
+    const MB = 1024 * 1024;
+    let total = 0;
+    _setDiskWrittenReaderForTesting(() => total);
+    noteDiskWrite('/h/x/cron-state.json', 2 * MB);
+    // Before the health monitor's readings there is no kernel count to give.
+    expect(diskTopNote()).toBe('all=2MB same=0MB/0 x/cron-state.json=2MB/1');
+    // The first reading is the process's whole life (its start): a baseline, never ten minutes' worth.
+    total = 900 * MB;
+    await processDiskBytesWrittenSinceLast();
+    expect(lastDiskReadingWasFirst()).toBe(true);
+    expect(diskTopNote()).toBe('all=0MB same=0MB/0');
+    total = 910 * MB;
+    await processDiskBytesWrittenSinceLast();
+    expect(lastDiskReadingWasFirst()).toBe(false);
+    noteDiskWrite('/h/x/cron-state.json', 3 * MB);
+    expect(diskTopNote()).toBe('kernel=10MB all=3MB same=0MB/0 x/cron-state.json=3MB/1');
+    total = 914 * MB;
+    await processDiskBytesWrittenSinceLast();
+    expect(diskTopNote()).toBe('kernel=4MB all=0MB same=0MB/0');
   });
 
   it('the kinds kept are bounded: the rest count as one', () => {

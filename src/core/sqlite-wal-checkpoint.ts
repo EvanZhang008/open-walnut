@@ -15,6 +15,16 @@
  * automatic one is: it never waits for a reader or a writer), on a connection of a worker thread.
  * One run per file at a time. A file whose checkpoint failed FAILS_BEFORE_FALLBACK times in a row
  * goes back to SQLite's own checkpoint, so a broken worker never lets a WAL grow without end.
+ *
+ * Spaced (2026-12-11, Apple silicon only): a file is checkpointed again only CHECKPOINT_GAP_MS after
+ * its last full checkpoint, unless its WAL holds HARD_CAP_FACTOR times its threshold. A checkpoint copies each page
+ * once however often it changed since the last one, and on Apple silicon each 4 KB page it writes
+ * into the database file costs the disk a whole 16 KB memory page (measured: a random 4 KB pwrite
+ * then fsync is 16,384 bytes in the kernel's count). At one checkpoint per 1000 frames the sessions
+ * database copied its hot pages again every few minutes: 3880 frames in 15 minutes touched 199
+ * distinct 16 KB groups. The copy's cost is noted for the disk-write ledger by those groups
+ * (`walCopyGroups`), read from the wal-index's page numbers in the -shm before the run; a copy
+ * another connection made (SQLite's own at a close, a TRUNCATE) at a page a frame.
  */
 import fs from 'node:fs'
 import os from 'node:os'
@@ -26,6 +36,16 @@ import { setWalCheckpointsOffLoop, walCheckpointsOnLoopFor, walConnectionsNow, s
 import { noteDiskWrite } from './observability/disk-writes.js'
 
 export const CHECK_EVERY_MS = 10_000
+/** What one page written into a file costs the disk: the memory page (16 KB on Apple silicon). */
+export const VM_PAGE_BYTES = process.platform === 'darwin' && process.arch === 'arm64' ? 16_384 : 4096
+/**
+ * The least time between two full checkpoints of one file, unless its WAL reaches the hard cap.
+ * Only where a page written costs more than itself (Apple silicon): elsewhere the copies are what
+ * they write, and a bigger backlog would only move work to the stop's checkpoint on the loop.
+ */
+export const CHECKPOINT_GAP_MS = VM_PAGE_BYTES > 4096 ? 15 * 60_000 : 0
+/** A WAL holding this many times its threshold's pages is checkpointed whatever the gap. */
+export const HARD_CAP_FACTOR = 4
 /** A checkpoint this slow is logged: the time it would have held the loop. */
 export const SLOW_CHECKPOINT_MS = 1_000
 export const FAILS_BEFORE_FALLBACK = 3
@@ -79,10 +99,19 @@ export function checkpointOffThread(file: string, deadlineMs = CHECKPOINT_DEADLI
   })
 }
 
-interface FileState { running: boolean; fails: number; pageSize: number | null }
+interface FileState {
+  running: boolean
+  fails: number
+  pageSize: number | null
+  /** When its last checkpoint that left no frame behind began (0: none in this process). */
+  fullAt: number
+  /** Frames this module's runs copied that the next round's backfill reading will show. */
+  ownCopied: number
+}
 const files = new Map<string, FileState>()
 const stats = { rounds: 0, runs: 0, failures: 0, maxMs: 0, fellBack: 0 }
 let timer: ReturnType<typeof setInterval> | null = null
+let gapMs = CHECKPOINT_GAP_MS
 
 /** Checkpoints running on a worker now. */
 export function walCheckpointsRunning(): number {
@@ -96,7 +125,7 @@ export function walCheckpointStats(): Readonly<typeof stats> { return { ...stats
 
 function stateOf(file: string): FileState {
   let s = files.get(file)
-  if (!s) { s = { running: false, fails: 0, pageSize: null }; files.set(file, s) }
+  if (!s) { s = { running: false, fails: 0, pageSize: null, fullAt: 0, ownCopied: 0 }; files.set(file, s) }
   return s
 }
 
@@ -163,9 +192,56 @@ function noteWalWrites(file: string, now: WalCounters): void {
   walSeen.set(file, now)
   if (!was) return
   const frames = now.mx >= was.mx ? now.mx - was.mx : now.mx
+  // This module's runs note their own copies at their disk cost (walCopyGroups); a copy another
+  // connection made since is noted here, at a page a frame (a page changed twice is copied once).
+  const s = stateOf(file)
+  // A WAL started again: the copies a run noted were of its frames before, none of these.
+  if (now.mx < was.mx) s.ownCopied = 0
   const copied = now.backfilled >= was.backfilled ? now.backfilled - was.backfilled : now.backfilled
-  noteDiskWrite(file, frames * (now.pageSize + WAL_FRAME_HEADER) + copied * now.pageSize)
+  const others = Math.max(0, copied - s.ownCopied)
+  s.ownCopied = Math.max(0, s.ownCopied - copied)
+  noteDiskWrite(file, frames * (now.pageSize + WAL_FRAME_HEADER) + others * now.pageSize)
 }
+
+/** The wal-index (-shm): 32 KB blocks; the first's 136-byte header leaves room for 4062 page numbers, the others hold 4096. */
+const WALINDEX_BLOCK = 32_768
+const WALINDEX_HEADER = 136
+const WALINDEX_FIRST = 4062
+const WALINDEX_PER_BLOCK = 4096
+
+/**
+ * The cost to the disk of copying `file`'s WAL frames `from` to `to` (0-based, end excluded) into
+ * the database file: one memory page (VM_PAGE_BYTES) per distinct group of pages they name, or a
+ * database page each when pages are bigger. The page numbers are the wal-index's own (the -shm,
+ * native byte order, sqlite.org/walformat.html), read through its kept handle: 4 bytes a frame.
+ * Null when they cannot be read.
+ */
+export async function walCopyGroups(file: string, from: number, to: number, pageSize: number): Promise<number | null> {
+  if (to <= from) return 0
+  const perGroup = Math.max(1, Math.floor(VM_PAGE_BYTES / pageSize))
+  const groups = new Set<number>()
+  const le = os.endianness() === 'LE'
+  // Frame i (0-based) is the wal-index's frame i + 1: block 0 for the first 4062, then 4096 a block.
+  let i = from
+  while (i < to) {
+    const block = i < WALINDEX_FIRST ? 0 : 1 + Math.floor((i - WALINDEX_FIRST) / WALINDEX_PER_BLOCK)
+    const first = block === 0 ? 0 : WALINDEX_FIRST + (block - 1) * WALINDEX_PER_BLOCK
+    const room = (block === 0 ? WALINDEX_FIRST : WALINDEX_PER_BLOCK) - (i - first)
+    const n = Math.min(room, to - i)
+    const at = block * WALINDEX_BLOCK + (block === 0 ? WALINDEX_HEADER : 0) + (i - first) * 4
+    const buf = await readHeld(`${file}-shm`, n * 4, at).catch(() => null)
+    if (!buf || buf.length < n * 4) return null
+    for (let k = 0; k < n; k++) {
+      const page = le ? buf.readUInt32LE(k * 4) : buf.readUInt32BE(k * 4)
+      if (page > 0) groups.add(Math.floor((page - 1) / perGroup))
+    }
+    i += n
+  }
+  return groups.size
+}
+
+/** What one copied group costs the disk: a memory page, or the database page when that is bigger. */
+const groupBytes = (pageSize: number) => Math.max(pageSize, VM_PAGE_BYTES)
 
 async function walBytes(file: string): Promise<number> {
   try { return (await fs.promises.stat(`${file}-wal`)).size } catch { return 0 }
@@ -192,13 +268,22 @@ async function oneRound(): Promise<void> {
     if (counters) noteWalWrites(file, counters)
     if (s.running) continue
     const frames = counters && counters.mx >= counters.backfilled ? counters.mx - counters.backfilled : null
+    // Pages not yet in the database file; the -wal's size stands in when the -shm cannot be read.
+    let pending: number
     if (frames === null) {
       if (s.pageSize === null) {
         try { s.pageSize = Number(conns[0].pragma('page_size', { simple: true })) || 4096 } catch { s.pageSize = 4096 }
       }
-      if ((await walBytes(file)) < pages * s.pageSize) continue
-    } else if (frames < pages) continue
+      pending = Math.floor((await walBytes(file)) / s.pageSize)
+    } else pending = frames
+    if (pending < pages) continue
+    // Spaced: a WAL under its hard cap waits out the gap after its last full checkpoint.
+    if (s.fullAt > 0 && Date.now() - s.fullAt < gapMs && pending < pages * HARD_CAP_FACTOR) continue
     s.running = true
+    const startedAt = Date.now()
+    // What a full copy of the frames not yet in the database file writes, read before the run.
+    const groups = counters && frames !== null && frames > 0
+      ? await walCopyGroups(file, counters.backfilled, counters.mx, counters.pageSize) : null
     const failed = (message: string | undefined) => {
       stats.failures += 1
       s.fails += 1
@@ -217,6 +302,16 @@ async function oneRound(): Promise<void> {
       stats.runs += 1
       if (r.ok && r.busy === 0) {
         s.fails = 0
+        // Every frame copied: the gap starts. A run a reader cut short is tried again next round.
+        if (typeof r.log === 'number' && typeof r.checkpointed === 'number' && r.checkpointed >= r.log) s.fullAt = startedAt
+        // A run that copied only part of the frames (a reader held the rest) is noted at that share.
+        if (counters && frames) {
+          const copied = Math.max(0, typeof r.checkpointed === 'number' ? r.checkpointed - counters.backfilled : frames)
+          s.ownCopied += copied
+          const share = Math.min(1, copied / frames)
+          // Pages unreadable: each copied frame at a page, as before.
+          noteDiskWrite(file, groups !== null ? Math.round(groups * share) * groupBytes(counters.pageSize) : copied * counters.pageSize)
+        }
         stats.maxMs = Math.max(stats.maxMs, r.ms ?? 0)
         if ((r.ms ?? 0) >= SLOW_CHECKPOINT_MS) log.web.info('sqlite: a WAL checkpoint ran long, off the loop', { file, ms: Math.round(r.ms ?? 0), frames: r.log, checkpointed: r.checkpointed })
         return
@@ -229,8 +324,9 @@ async function oneRound(): Promise<void> {
 }
 
 /** Every WAL connection of the process checkpoints off the loop from now on, and the rounds start. */
-export function startWalCheckpointer(opts: { everyMs?: number } = {}): void {
+export function startWalCheckpointer(opts: { everyMs?: number; gapMs?: number } = {}): void {
   if (timer) return
+  gapMs = opts.gapMs ?? CHECKPOINT_GAP_MS
   setWalCheckpointsOffLoop(true)
   timer = setInterval(() => { void checkpointRound().catch((err) => log.web.warn('sqlite: a WAL checkpoint pass threw', { error: String(err) })) }, opts.everyMs ?? CHECK_EVERY_MS)
   timer.unref?.()
