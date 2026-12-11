@@ -38,7 +38,9 @@ beforeAll(async () => {
   // After the document exists: the markdown sanitizer binds to it at import.
   SM = await import('../../web/src/components/sessions/SessionMessage')
   ;({ MemoryRouter } = await import('../../web/node_modules/react-router-dom'))
-})
+  // The first import transforms the session timeline's whole module tree: under a land's guard run
+  // (hundreds of files at once) that took over the default 15 s hook limit (2026-12-11).
+}, 60_000)
 
 const WEB = join(__dirname, '../../web/src')
 const ROOTS = [
