@@ -8547,8 +8547,15 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // Before the first await: every awaited step below runs through shutdownStep (shutdown-steps.ts),
   // named for the bail and bounded to fit inside the caller's bail when it has one.
   beginShutdownSteps({ bailMs: opts.bailMs })
-  // A handover (web/handover/quiesce.ts): first of all, every new connection and socket goes to the
-  // new server's gate. The rest of the stop is the restart's, and `released` follows it (commands/web.ts).
+  // A planned restart (a deploy, an update): each host's daemon hears it and answers before anything of this
+  // stop may close a link, and holds its sessions' calls that need this server for the next run
+  // (core/leader/stop-notice.ts). The first awaited step, on purpose: the in-process daemon's stop below ends
+  // the host network program that carries the `transport: net` host links, and a notice sent unawaited beside
+  // it lost that race at most deploys (2026-12-06). A standby that handed its home over returned above.
+  await shutdownStep('leader stop notice', () => noticeHostsOfThisRestart(opts.reason), { budgetMs: 1_500 })
+  // A handover (web/handover/quiesce.ts): right after the notice (its hosts hold their calls; nothing here
+  // closes a daemon link), every new connection and socket goes to the new server's gate. The rest of the
+  // stop is the restart's, and `released` follows it (commands/web.ts).
   if (handover.handoverStopPending()) {
     await shutdownStep('handover quiesce', () => handover.quiesceIfHandover({
       http: httpServer,
@@ -8557,12 +8564,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
       log: (level, msg, data) => log.web[level](msg, data),
     }), { budgetMs: 1_500 })
   }
-  // A planned restart (a deploy, an update): each host's daemon hears it and answers before anything of this
-  // stop may close a link, and holds its sessions' calls that need this server for the next run
-  // (core/leader/stop-notice.ts). The first awaited step, on purpose: the in-process daemon's stop below ends
-  // the host network program that carries the `transport: net` host links, and a notice sent unawaited beside
-  // it lost that race at most deploys (2026-12-06). A standby that handed its home over returned above.
-  await shutdownStep('leader stop notice', () => noticeHostsOfThisRestart(opts.reason), { budgetMs: 1_500 })
   // A daemon run in this process (experiment in_process_daemon) stops as a daemon program does on
   // SIGTERM: drained, its registry saved, its dir's lock released. The production dir's sessions keep
   // running for the next start; an isolated dir's agents end with it. Its drain starts now and runs
@@ -9189,6 +9190,6 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     // it is not. After a switch's final batch the step's budget is what the widened bail leaves (extendShutdownBail above).
     await shutdownStep('leader permit release', () => permitReleased, { budgetMs: 3_500, afterClose: true })
     // The handover door closes (a handover's open connection stays for its `released`), the front goes.
-    await handover.endHandoverStop()
+    await shutdownStep('handover door', () => handover.endHandoverStop(), { budgetMs: 500, afterClose: true })
   }
 }

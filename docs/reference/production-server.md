@@ -372,6 +372,14 @@ it as current); one that dies after is a put-back as before. An old server that 
 new one that binds once it let go; one with no door makes the new one fail at once, and the deploy
 stops and starts as before. `WALNUT_DEVPROD_HANDOVER=0` never asks for a handover.
 
+Which listener takes a new connection while both are bound (measured 2026-12-11, Bun 1.4.4): on macOS
+the newest one on `127.0.0.1`, so new connections wait at the new server's gate; the OLDEST one on
+a wildcard bind (the default, all interfaces), so the old server keeps serving them until it closes
+its listener; Linux spreads them over both. A connection still queued on the old listener at its close
+is reset by the kernel (Linux without `tcp_migrate_req`, and macOS on a wildcard bind): 1 to 4 in about
+20,000 connections at about 7,000 a second. The web client asks a read again on a dropped connection
+(`background-retry.ts`); a write without its own retry would see the error. The e2e above counts them.
+
 ## Launch dev:prod from a non-niced shell
 
 **⚠️ Launch dev:prod from a non-niced shell.** A server started from a niced parent (e.g. a
