@@ -15,7 +15,7 @@ import { log } from '../../logging/index.js';
 import { parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import { senderTitleOf } from '../peers/sender-name.js';
 import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartWhy, heldStillRides } from './held-notices.js';
-import { DROP_TELL_KEY, QUIET_NOTE_KEY, held, metaOf, storeLoading, type Held } from './held-notices-store.js';
+import { DROP_TELL_KEY, QUIET_NOTE_KEY, held, metaOf, storeLoading, storeOpened, storeUnread, type Held } from './held-notices-store.js';
 
 export interface HeldNoteView {
   /** The store key it waits under (one per sender or kind). */
@@ -122,10 +122,27 @@ function wordsOf(part: unknown): string {
   return '';
 }
 
-/** Every held item for `sessionId`, oldest first. */
+/**
+ * The held store cannot answer for this session now: this process never opened it (it is not the
+ * server that keeps it), or its file was there and could not be read, so what it held is not in
+ * memory. Never answered as an empty list, which would read as "nothing waits".
+ */
+export class HeldNotesUnavailable extends Error {
+  readonly code = 'held_notes_unavailable';
+  constructor(readonly why: 'store_not_open' | 'store_unread') {
+    super(why === 'store_unread'
+      ? 'Walnut could not read the notes that wait for this session from its store; what it holds waits there.'
+      : 'This Walnut server does not keep the notes that wait for sessions.');
+    this.name = 'HeldNotesUnavailable';
+  }
+}
+
+/** Every held item for `sessionId`, oldest first; throws HeldNotesUnavailable when the store cannot answer. */
 export async function listHeldNotes(sessionId: string, now = Date.now()): Promise<HeldNoteView[]> {
   const loading = storeLoading();
   if (loading) await loading;
+  if (!storeOpened()) throw new HeldNotesUnavailable('store_not_open');
+  if (storeUnread()) throw new HeldNotesUnavailable('store_unread');
   const slot = held.get(sessionId);
   if (!slot) return [];
   const senders: SenderCache = new Map();

@@ -13,7 +13,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { sessionPanel } from './threads-helpers'
-import { isolateUiPrefs, selectSection } from './todo-panel-helpers'
+import { isolateUiPrefs, presetPanelView, selectSection } from './todo-panel-helpers'
 
 const SHOTS = process.env.HELD_NOTES_SHOTS ?? 'test-results/held-notes-design'
 const SENDER = { 'x-walnut-caller-kind': 'automation', 'x-walnut-sender': 'CRON - Monitor Slack', 'x-walnut-caller-host': 'dev-desktop' }
@@ -45,6 +45,17 @@ async function taskWithSession(request: APIRequestContext, title: string, messag
 
 const LONG_TITLE = 'Alex: the capacity review moved to Thursday 10am in the big room; bring the fleet numbers for the last two weeks and the plan for the 12/15 cut'
 const LONG_SENDER = 'CRON - Monitor Slack channels for the weekly capacity digest and the on-call handover'
+/** A sending task whose title is longer than a narrow pane's sender line. */
+const LONG_TASK = 'Lead: weekly capacity review for the build fleet, the on-call handover and the 12/15 cut plan'
+
+/** A wake=false note from a task's own session: its sender is that task's title. */
+async function holdTaskNote(request: APIRequestContext, fromSid: string, taskId: string, title: string): Promise<void> {
+  const r = await request.post('/api/v1/messages', {
+    headers: { 'x-walnut-caller-sid': fromSid },
+    data: { to: taskId, title, text: `${title}.`, wake: false, expect_reply: false },
+  })
+  expect(r.ok(), await r.text()).toBe(true)
+}
 
 async function holdNote(request: APIRequestContext, taskId: string, title: string, sender = SENDER['x-walnut-sender']): Promise<void> {
   const r = await request.post('/api/v1/messages', {
@@ -82,6 +93,9 @@ async function sharesLeftEdge(panel: Locator): Promise<void> {
   }
 }
 
+// Both describes set the same server-wide flag: never at once.
+test.describe.configure({ mode: 'serial' })
+
 test.describe('held notes in the session chat', () => {
   test.describe.configure({ mode: 'serial' })
   test.setTimeout(240_000)
@@ -93,6 +107,7 @@ test.describe('held notes in the session chat', () => {
     const oneTitle = 'Capacity review notes'
     const main = await taskWithSession(request, mainTitle, 'Track the plan to cut the fleet use by 12/15 and keep the list of open items.')
     const one = await taskWithSession(request, oneTitle, 'Keep the capacity review notes up to date.')
+    const lead = await taskWithSession(request, LONG_TASK, 'Lead the weekly capacity review.')
     // Two wait before the chat opens; the third comes while it is open.
     for (const t of NOTES.slice(0, 2)) await holdNote(request, main.taskId, t)
     await holdNote(request, one.taskId, NOTES[2])
@@ -110,10 +125,10 @@ test.describe('held notes in the session chat', () => {
     const panel = await openTask(page, main.taskId, mainTitle, main.sessionId)
     const line = panel.getByTestId('held-notes-line')
     const toggle = panel.getByTestId('held-notes-toggle')
-    await expect(toggle).toHaveText('2 notes wait for this session\'s next message', { timeout: 20_000 })
+    await expect(toggle).toHaveText('2 held notes', { timeout: 20_000 })
     // A note held while the chat is open shows with no reload (session:held-notes-changed).
     await holdNote(request, main.taskId, NOTES[2])
-    await expect(toggle).toHaveText('3 notes wait for this session\'s next message', { timeout: 20_000 })
+    await expect(toggle).toHaveText('3 held notes', { timeout: 20_000 })
     expect((await (await request.get(`/api/sessions/${main.sessionId}/held-notes`)).json()).count).toBe(3)
     await expect(panel.getByTestId('held-notes-list')).toHaveCount(0)
     await line.scrollIntoViewIfNeeded()
@@ -135,7 +150,7 @@ test.describe('held notes in the session chat', () => {
     await expect(panel.getByTestId('held-notes-list')).toHaveCount(0)
 
     const onePanel = await openTask(page, one.taskId, oneTitle, one.sessionId)
-    await expect(onePanel.getByTestId('held-notes-toggle')).toHaveText('1 note waits for this session\'s next message', { timeout: 20_000 })
+    await expect(onePanel.getByTestId('held-notes-toggle')).toHaveText('1 held note', { timeout: 20_000 })
     await page.mouse.move(0, 0)
     await shot(page, 'c-one')
     await onePanel.getByTestId('held-notes-toggle').click()
@@ -146,11 +161,17 @@ test.describe('held notes in the session chat', () => {
     const paneWidth = (await onePanel.boundingBox())?.width ?? 0
     expect(paneWidth).toBeLessThan(520)
     await holdNote(request, one.taskId, LONG_TITLE, LONG_SENDER)
-    await expect(onePanel.locator('.held-notes-item')).toHaveCount(2, { timeout: 20_000 })
+    await holdTaskNote(request, lead.sessionId, one.taskId, 'Please add the fleet numbers to the capacity review before Thursday')
+    await expect(onePanel.locator('.held-notes-item')).toHaveCount(3, { timeout: 20_000 })
     const long = onePanel.locator('.held-notes-item').nth(1)
     await expect(long.locator('.held-notes-title')).toHaveText(LONG_TITLE)
     expect(await long.locator('.held-notes-title').evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height > 20)).toBe(true)
     await expect(long.locator('.held-notes-meta time')).toBeVisible()
+    // The task sender's long title cuts as metadata, its whole title on hover; the time stays whole.
+    const fromTask = onePanel.locator('.held-notes-item').nth(2).locator('.held-notes-meta .wn-meta')
+    await expect(fromTask).toHaveAttribute('title', LONG_TASK)
+    expect(await fromTask.evaluate((el) => el.scrollWidth > el.clientWidth + 1)).toBe(true)
+    await expect(onePanel.locator('.held-notes-item').nth(2).locator('.held-notes-meta time')).toBeVisible()
     await sharesLeftEdge(onePanel)
     await page.mouse.move(0, 0)
     await shot(onePanel, 'd-narrow')
@@ -163,5 +184,64 @@ test.describe('held notes in the session chat', () => {
     await expect(onePanel.getByTestId('held-notes-line')).toHaveCount(0, { timeout: 60_000 })
     expect((await (await request.get(`/api/sessions/${one.sessionId}/held-notes`)).json()).count).toBe(0)
     expect(errors).toEqual([])
+  })
+})
+
+test.describe('held notes in the session chat on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
+  test.setTimeout(240_000)
+  test.afterEach(async ({ request }) => { await request.put('/api/config', { data: { experimental: { held_notes_visible: false } } }) })
+
+  test('the fold and its x have their own finger targets at 390 px', async ({ page, request, baseURL }) => {
+    await request.put('/api/config', { data: { experimental: { held_notes_visible: true } } })
+    const title = TASK_TITLE
+    // A project of this run's own: a retry's task never answers for this one's row.
+    const project = `Held notes ${Date.now().toString(36)}`
+    const made = await request.post('/api/tasks', { data: { title, source: 'local', project } })
+    const taskId = (await made.json()).task.id as string
+    const launched = await (await request.post('/api/v1/sessions', { data: { cwd: '/tmp', message: 'Track the plan to cut the fleet use by 12/15.', taskId } })).json()
+    const sessionId = launched.sessionId as string
+    await expect.poll(async () => {
+      const r = await (await request.get(`/api/sessions/${sessionId}`)).json().catch(() => ({})) as { session?: { work_status?: string; process_status?: string } }
+      return r.session?.work_status ?? r.session?.process_status ?? ''
+    }, { timeout: 60_000 }).not.toMatch(/^(|in_progress|starting|running)$/)
+    for (const t of NOTES) await holdNote(request, taskId, t)
+
+    await isolateUiPrefs(page)
+    await presetPanelView(page, { section: 'all', project: '' })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
+    await page.getByRole('link', { name: 'Open Walnut' }).click()
+    await page.waitForLoadState('load')
+    await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 60_000 })
+    // A task whose session waits for him sits in the phone's Needs you: a thumb taps its row.
+    const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const row = page.getByRole('region', { name: /Needs you/ }).getByRole('button', { name: new RegExp(`^${esc(title)}.*${esc(project)}`) }).first()
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    await row.tap()
+    const layer = page.locator(`.session-panel.is-phone-layer[data-session-id="${sessionId}"]`)
+    const toggle = layer.getByTestId('held-notes-toggle')
+    await expect(toggle).toHaveText('3 held notes', { timeout: 30_000 })
+    await toggle.scrollIntoViewIfNeeded()
+
+    // A finger's 44 px on the fold, and no pixel of it is the x's: each edge hits its own key.
+    const t = (await toggle.boundingBox())!
+    const x = (await layer.getByTestId('held-notes-close').boundingBox())!
+    expect(t.height).toBeGreaterThanOrEqual(44)
+    const hit = (px: number, py: number) => page.evaluate(([hx, hy]) => {
+      const el = document.elementFromPoint(hx!, hy!)
+      return el?.closest('[data-testid="held-notes-toggle"]') ? 'fold' : el?.closest('[data-testid="held-notes-close"]') ? 'close' : 'other'
+    }, [px, py])
+    const midY = t.y + t.height / 2
+    expect(await hit(t.x + 1, midY)).toBe('fold')
+    expect(await hit(t.x + t.width - 1, midY)).toBe('fold')
+    expect(await hit(x.x + 1, x.y + x.height / 2)).toBe('close')
+    expect(await hit(x.x + x.width - 1, x.y + x.height / 2)).toBe('close')
+    expect(x.x - (t.x + t.width), 'room between the fold and the x').toBeGreaterThanOrEqual(10)
+
+    await toggle.tap()
+    await expect(layer.locator('.held-notes-item')).toHaveCount(3)
+    await sharesLeftEdge(layer)
+    await shot(page, 'e-phone')
   })
 })

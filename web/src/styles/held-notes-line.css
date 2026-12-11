@@ -11,7 +11,9 @@
 .held-notes-head {
   display: flex;
   align-items: center;
-  gap: 4px;
+  /* Wider than the × key's finger ring reaches past it on a phone (notice-close.css: 10 px each
+     side), so the fold and the × never share a pixel of touch (the Sol review, round 2). */
+  gap: 12px;
   min-width: 0;
 }
 .held-notes-unavailable { color: var(--fg-muted); font-size: var(--font-size-sm); }

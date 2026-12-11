@@ -9,7 +9,8 @@
  *   sender's tell, and the plain keys (a subtask's completion, a request past its deadline);
  * - what the next take would drop is not listed: past its age limit, or its requests all answered;
  * - `why` only when it says more than "rides the next message";
- * - nothing held: an empty list; on a replica: needs_leader, never an empty list;
+ * - nothing held: an empty list; on a replica: needs_leader; a store this process never opened, or
+ *   whose file could not be read: held_notes_unavailable; never an empty list for those;
  * - every change of what a session holds tells browsers once (session:held-notes-changed);
  * - the class: every hold call's key in src/ is of a kind HELD_KINDS knows, so a new kind fails here.
  */
@@ -35,7 +36,8 @@ vi.mock('../../../src/core/session-requests.js', async (orig) => ({
 
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js'
 import { _clearHeldNotices, HOLD_MAX_MS, holdFoldedNotice, holdNotice, pendingHeldNotices } from '../../../src/core/sessions/held-notices.js'
-import { DROP_TELL_KEY, QUIET_NOTE_KEY } from '../../../src/core/sessions/held-notices-store.js'
+import { DROP_TELL_KEY, QUIET_NOTE_KEY, _resetHeldStoreForTesting, openStore } from '../../../src/core/sessions/held-notices-store.js'
+import { WALNUT_HOME } from '../../../src/constants.js'
 import { RIDING_NOTICES_KEY, holdRidingNotice } from '../../../src/core/sessions/wake-policy.js'
 import { BELOW_NOTICE_KEY, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js'
 import { buildWalnutMessage, buildWalnutNote } from '../../../src/core/peers/walnut-message-tag.js'
@@ -58,7 +60,7 @@ function app() {
   return a
 }
 
-beforeEach(() => { _clearHeldNotices() })
+beforeEach(async () => { _clearHeldNotices(); await openStore() })
 afterEach(() => { vi.unstubAllEnvs(); _resetServerRoleForTesting() })
 
 describe('GET /api/sessions/:id/held-notes', () => {
@@ -125,6 +127,27 @@ describe('GET /api/sessions/:id/held-notes', () => {
   it('a key of no known kind still lists, as Walnut\'s', async () => {
     await holdNotice(SID, 'brand-new-kind:1', notice('Something new waits.'), { now: T0 })
     expect((await listHeldNotes(SID, T0)).map((n) => [n.title, n.from])).toEqual([['Something new waits.', 'Walnut']])
+  })
+
+  it('a store never opened, or whose file could not be read, is unavailable, never an empty list', async () => {
+    _clearHeldNotices()
+    await holdNotice(SID, 'subtask-completed:a', notice('A.'))
+    const closed = await request(app()).get(`/api/sessions/${SID}/held-notes`)
+    expect(closed.status).toBe(503)
+    expect(closed.body.error).toMatchObject({ code: 'held_notes_unavailable', why: 'store_not_open' })
+
+    await _resetHeldStoreForTesting()
+    // A file that is there and cannot be read (a directory in its place reads as EISDIR).
+    fs.mkdirSync(path.join(WALNUT_HOME, 'cache', 'held-notices.json'), { recursive: true })
+    try {
+      await openStore()
+      const unread = await request(app()).get(`/api/sessions/${SID}/held-notes`)
+      expect(unread.status).toBe(503)
+      expect(unread.body.error).toMatchObject({ code: 'held_notes_unavailable', why: 'store_unread' })
+    } finally {
+      fs.rmSync(path.join(WALNUT_HOME, 'cache', 'held-notices.json'), { recursive: true, force: true })
+      _clearHeldNotices()
+    }
   })
 
   it('on a replica it needs the leader, never an empty list', async () => {

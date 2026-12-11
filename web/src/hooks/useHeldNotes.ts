@@ -10,8 +10,9 @@
  * one asked for that store: a store a session switch dropped never takes a late answer.
  *
  * A list that cannot be read is never shown as "nothing waits" nor as the last answer: a replica's
- * needs_leader (the held notes live on the leader only) reads `unavailable: 'leader'`, any other
- * failed read `unavailable: 'failed'`, with no notes, until a read answers again.
+ * needs_leader (the held notes live on the leader only) reads `unavailable: 'leader'`, a server
+ * whose store cannot answer (held_notes_unavailable) `'unread'`, any other failed read `'failed'`
+ * (the line offers Retry), with no notes, until a read answers again.
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
@@ -25,7 +26,8 @@ export const COALESCE_MS = 250;
 /** What the chat shows: the notes, or why they cannot be read now (then no notes). */
 export interface HeldNotesView {
   notes: readonly HeldNote[];
-  unavailable: null | 'leader' | 'failed';
+  /** leader: a replica (they live on the leader); unread: the server's store could not answer; failed: this read failed. */
+  unavailable: null | 'leader' | 'unread' | 'failed';
 }
 
 interface Entry {
@@ -60,10 +62,11 @@ async function read(sessionId: string, e: Entry): Promise<void> {
     try {
       next = { notes: await fetcher(sessionId), unavailable: null };
     } catch (err) {
-      const leader = err instanceof ApiError && ((err.body as { error?: { code?: unknown } } | undefined)?.error?.code === 'needs_leader'
-        || (err.body as { code?: unknown } | undefined)?.code === 'needs_leader');
-      log.warn('held-notes', 'held notes read failed', { sessionId, leader, error: err instanceof Error ? err.message : String(err) });
-      next = { notes: EMPTY.notes, unavailable: leader ? 'leader' : 'failed' };
+      const body = err instanceof ApiError ? err.body as { error?: { code?: unknown }; code?: unknown } | undefined : undefined;
+      const code = body?.error?.code ?? body?.code;
+      const unavailable = code === 'needs_leader' ? 'leader' : code === 'held_notes_unavailable' ? 'unread' : 'failed';
+      log.warn('held-notes', 'held notes read failed', { sessionId, unavailable, error: err instanceof Error ? err.message : String(err) });
+      next = { notes: EMPTY.notes, unavailable };
     }
     if (entries.get(sessionId) === e && mine > e.taken) {
       e.taken = mine;

@@ -271,6 +271,8 @@ const tellsOut = new Set<DropTell>();
 let opened = false;
 /** False for a boot that could not read the file: it never writes it (openStore). */
 let writable = true;
+/** The file was there but could not be read or taken in: what it held is not in memory (storeUnread). */
+let readFailed = false;
 let loading: Promise<void> | null = null;
 let loaded = false;
 /** Bumped by a test reset: a write or load of an older generation does nothing. */
@@ -607,6 +609,7 @@ export function openStore(): Promise<void> {
       } catch (err) {
         if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
           writable = false;
+          readFailed = true;
           log.session.warn('held notices: the file could not be read; this boot keeps them in memory only', { error: err instanceof Error ? err.message : String(err) });
         }
       }
@@ -632,6 +635,7 @@ export function openStore(): Promise<void> {
     } catch (err) {
       log.session.warn('held notices: the file could not be taken in; what it held waits there', { error: err instanceof Error ? err.message : String(err) });
       writable = false;
+      readFailed = true;
     } finally {
       if (gen === generation) loaded = true;
     }
@@ -642,6 +646,14 @@ export function openStore(): Promise<void> {
 /** Whether this process opened the file (the server): only it delivers what waited too long. */
 export function storeOpened(): boolean {
   return opened;
+}
+
+/**
+ * The file was there and this boot could not read it (or take it in): what it held waits in the
+ * file, not in memory, so a list of what is held here is not the whole truth (held-notes-list.ts).
+ */
+export function storeUnread(): boolean {
+  return readFailed;
 }
 
 /** Null when reads may go on now (loaded, or never opened); else the load to wait for. */
@@ -775,6 +787,7 @@ export function clearNow(removeFile = true): void {
   changeTimer = null;
   opened = false;
   writable = true;
+  readFailed = false;
   loaded = false;
   loading = null;
   queuedWrite = null;

@@ -119,6 +119,7 @@ describe('useHeldNotes', () => {
     const answers: Array<() => Promise<HeldNote[]>> = [
       async () => [note('one')],
       async () => { throw new ApiError(503, 'needs', { error: { code: 'needs_leader', why: 'held_notes_need_leader' } }) },
+      async () => { throw new ApiError(503, 'store', { error: { code: 'held_notes_unavailable', why: 'store_unread' } }) },
       async () => { throw new Error('socket closed') },
       async () => [],
     ]
@@ -126,7 +127,7 @@ describe('useHeldNotes', () => {
     await render({ sid: 's1', tag: 'a' })
     await settle()
     expect(seen.a).toEqual(['one'])
-    for (const want of [['unavailable:leader'], ['unavailable:failed'], []]) {
+    for (const want of [['unavailable:leader'], ['unavailable:unread'], ['unavailable:failed'], []]) {
       await fire(HELD_NOTES_EVENT, { sessionId: 's1' })
       await settle(COALESCE_MS)
       expect(seen.a).toEqual(want)
