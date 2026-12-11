@@ -1146,8 +1146,13 @@ defineOp({
       ? args.task.trim()
       : ((await call('GET', '/me')) as { task?: { id?: string } } | undefined)?.task?.id
     if (typeof args.file === 'string' && args.file.trim()) {
-      // A taskless session reads the shared folder: what its prompt moved is there.
-      const body = await call('GET', `/tasks/${encodeURIComponent(id || '_shared')}/memory-files/${encodeURIComponent(args.file.trim())}`) as
+      // A taskless session reads the shared folder: what its prompt moved is there. Walnut's appended files are cut
+      // to a range by the server (its `part`), so the offset and limit go there; any other file is paged here.
+      const range = [
+        ...(typeof args.offset === 'number' ? [`offset=${Math.max(0, Math.floor(args.offset))}`] : []),
+        ...(typeof args.limit === 'number' ? [`limit=${Math.max(1, Math.floor(args.limit))}`] : []),
+      ].join('&')
+      const body = await call('GET', `/tasks/${encodeURIComponent(id || '_shared')}/memory-files/${encodeURIComponent(args.file.trim())}${range ? `?${range}` : ''}`) as
         { name?: string; walnut?: boolean; shared?: boolean; at?: string; replaces?: string }
       const newer = body.replaces ? ` The file your prompt names (${body.replaces}) is an older version of it, replaced since your session started: this is the current one.` : ''
       const read = withOutcome(body, `${body.name}${body.walnut ? ', Walnut\'s own file' : ', your note'}${body.shared ? ' (shared)' : ''}, written ${body.at}.${newer}`,
@@ -1199,10 +1204,16 @@ defineOp({
  */
 function agentMemoryPage(result: unknown, args: Record<string, unknown>, fit: AnswerFit | undefined): unknown {
   const file = typeof args.file === 'string' && args.file.trim() ? args.file.trim() : undefined
+  // The server already answered the range asked of an appended file (memory-folder.ts appendedPart): paged from
+  // its own start, and a next page's offset is the file's (the part's start added, Walnut's line before it taken off).
+  const part = (result as { part?: { offset?: unknown; lead?: unknown } } | null)?.part
+  const served = !!file && typeof part?.offset === 'number' ? { at: part.offset, lead: typeof part.lead === 'number' ? part.lead : 0 } : undefined
+  const pageArgs = served === undefined ? args : (({ offset: _o, limit: _l, ...rest }) => rest)(args)
   const again = (more: Record<string, unknown>) => `agent_memory_read ${JSON.stringify({
     ...(typeof args.task === 'string' ? { task: args.task } : {}), ...(file ? { file } : {}), ...more,
+    ...(served && typeof more.offset === 'number' ? { offset: served.at + Math.max(0, more.offset - served.lead) } : {}),
   })}`
-  return pagedResult(result, file ? 'text' : 'memory.text', args, again, {
+  return pagedResult(result, file ? 'text' : 'memory.text', pageArgs, again, {
     fit,
     changeWith: file ? 'agent_memory_write with file and the whole text' : 'agent_memory_write (mode append), or a mode replace built from a whole read',
   })

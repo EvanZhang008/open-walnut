@@ -32,8 +32,11 @@ import { notesDirOf } from '../../../src/core/artifacts/paths.js'
 import { guardOf, KEPT_HEADING } from '../../../src/core/sessions/agent-memory-keep.js'
 import {
   AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, FROM_THE_USER_FILE, MOVED_POINTER, agentMemoryAfterCompaction, agentMemoryPrompt,
-  applyAgentMemoryAnswer, fitAgentMemory, ownChars,
+  agentMemorySizes, applyAgentMemoryAnswer, fitAgentMemory, ownChars,
 } from '../../../src/core/sessions/agent-memory.js'
+
+/** A text's size as the limit reads it: Walnut's own pointer lines count in none. */
+const sized = (text: string): number => agentMemorySizes(text).chars
 import { checkOwnNote, MemoryFolderError } from '../../../src/core/sessions/memory-folder.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { agentMemoryV1Router } from '../../../src/web/routes/agent-memory-v1.js'
@@ -101,7 +104,7 @@ describe('a file whose kept lines alone pass the limit', () => {
   it('a rewrite to the overview lands under the limit, and every kept line is in the file or moved, word for word and in order', () => {
     const overview = linesOf(1_800, (i) => `- part ${i}: owned by the acme team, stands at review`).join('\n')
     const f = fitAgentMemory(shape, overview, 'replace', NOW)
-    expect(f.text.length).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
+    expect(sized(f.text)).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
     expect(f.text).toContain(KEPT_HEADING)
     expect(f.text.split('\n').filter((l) => l === MOVED_POINTER)).toHaveLength(1)
     expect(f.moved.length).toBeGreaterThan(0)
@@ -126,7 +129,7 @@ describe('a file whose kept lines alone pass the limit', () => {
   it('the turn-end answer lands too, carrying the lines to move', () => {
     const out = applyAgentMemoryAnswer({ text: shape, at: NOW }, { mode: 'replace', content: '# Garden\n- two parts, both with the acme team' }, NOW, NOW)
     expect(out.outcome).toBe('written')
-    expect(out.memory!.text.length).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
+    expect(sized(out.memory!.text)).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
     expect([...keptLines(out.memory!.text), ...out.memory!.move_out!]).toEqual(kept)
   })
 
@@ -144,7 +147,7 @@ describe('a file whose kept lines alone pass the limit', () => {
     expect(back).toContain('only by the lines Walnut keeps')
     expect(back).not.toContain('every entry added to it is refused')
     const f = fitAgentMemory(file, 'the lagoon review is done', 'append', NOW)
-    expect(f.text.length).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
+    expect(sized(f.text)).toBeLessThanOrEqual(AGENT_MEMORY_MAX_CHARS)
     expect(f.text).toContain('- 2026-12-11: the lagoon review is done')
     expect([...keptLines(f.text), ...f.moved]).toEqual(kept)
   })

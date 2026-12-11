@@ -45,3 +45,22 @@ export const FROM_THE_USER_FILE = AGENT_MEMORY_ROOM.FILE;
  * reads it back whole, and it is not counted in MEMORY.md's size.
  */
 export const LEFT_OUT_FILE = 'left-out.md';
+
+/** The line MEMORY.md keeps once kept lines moved out (agent-memory.ts moveOverflow): neither a kept line itself nor ever moved. */
+export const MOVED_POINTER = `- Walnut moved kept lines this file had no room for, word for word, to ${FROM_THE_USER_FILE} in your memory folder (agent_memory_read {"file":"${FROM_THE_USER_FILE}"}).`;
+/** The line MEMORY.md keeps once a rewrite left lines out (agent-memory.ts fitAgentMemory): like MOVED_POINTER, never left out. */
+export const LEFT_OUT_POINTER = `- Walnut keeps every line your rewrites left out, word for word, in ${LEFT_OUT_FILE} in your memory folder (agent_memory_read {"file":"${LEFT_OUT_FILE}"}).`;
+
+/**
+ * One of Walnut's own lines in MEMORY.md (the two pointers): no sentence of the writer's, never moved or left
+ * out, and counted in no size the writer is judged by (not its own text, not the kept lines, not whether a
+ * replace leaves the file shorter). 2026-12-11 review: counted, the left-out pointer refused a 5,921-character
+ * file rewritten at the same size, refused a 7,023 one rewritten to 6,907, and moved kept lines out to fit itself.
+ */
+export const isWalnutMemoryLine = (line: string): boolean => {
+  const t = line.trim();
+  return t === MOVED_POINTER || t === LEFT_OUT_POINTER;
+};
+
+/** A MEMORY.md text without Walnut's own lines: what every size of it is measured on. */
+export const withoutWalnutLines = (text: string): string => text.split('\n').filter((l) => !isWalnutMemoryLine(l)).join('\n');

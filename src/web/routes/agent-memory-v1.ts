@@ -19,7 +19,10 @@
  * Its memory folder (src/core/sessions/memory-folder.ts): the rest of the prompt blocks a cap
  * moved there, and the task's own longer notes. `:id` may be `_shared` for what every node shares.
  *   GET  /api/v1/tasks/:id/memory-files         { task_id, files: [{name, bytes, at, walnut, shared}] }
- *   GET  /api/v1/tasks/:id/memory-files/:name   { name, text, at, walnut, shared }
+ *   GET  /api/v1/tasks/:id/memory-files/:name   { name, text, at, walnut, shared, part? }
+ *        One of Walnut's appended files (from-the-user.md, left-out.md and their dated earlier parts) answers its
+ *        last 12,000 characters, or `?offset=<n>&limit=<n>` that range, never the whole file: `part` is
+ *        { offset, end, total } and a line in `text` says what is above and below (memory-folder.ts appendedPart).
  *   PUT  /api/v1/tasks/:id/memory-files/:name   { content } (a note of the task's own; "" removes it)
  *
  * Anyone may read it (the agent, a view that shows it folded). Its own session writes it, and so
@@ -36,7 +39,7 @@ import { Router, type Request, type Response } from 'express'
 import { isFollower, role } from '../../core/server-role.js'
 import {
   AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemorySizes, agentMemoryWriterAfter, agentMemoryWriterName,
-  droppedRecord, fitAgentMemory, type AgentMemoryWriterStamp,
+  droppedRecord, fitAgentMemory, hasDroppedRecord, type AgentMemoryWriterStamp,
 } from '../../core/sessions/agent-memory.js'
 import type { StoredMemory } from '../../core/artifacts/node-memory.js'
 import { resolveCaller } from '../../core/sessions/session-send-core.js'
@@ -125,7 +128,8 @@ agentMemoryV1Router.put('/tasks/:id/agent-memory', route(async (req, res) => {
     // The owner's next ask says what its own rewrite left out; any other write leaves that note where it was.
     // An entry the owner put back since is not asked for again (2026-11-29 review: it was appended twice).
     const pending = current?.dropped && !stamp ? { ...current.dropped, items: stillLeft(current.dropped.items, text) } : current?.dropped
-    const left = stamp || mode === 'append' ? (pending && (pending.items.length || pending.kept) ? pending : undefined)
+    // A record holding only `left` (lines kept in left-out.md) still waits for its note (hasDroppedRecord).
+    const left = stamp || mode === 'append' ? (hasDroppedRecord(pending) ? pending : undefined)
       : droppedRecord(f, now)
     written = {
       text, at: now, ...agentMemoryWriterAfter(current, mode, stamp, now), ...(left ? { dropped: left } : {}),
@@ -169,9 +173,18 @@ async function sessionHostOf(taskId: string, callerSid: string | undefined): Pro
   return newest?.host ?? undefined
 }
 
+/** A non-negative whole number from the query, or undefined. */
+const queryInt = (v: unknown): number | undefined => {
+  const n = typeof v === 'string' && /^\d{1,9}$/.test(v) ? Number(v) : NaN
+  return Number.isFinite(n) ? n : undefined
+}
+
 agentMemoryV1Router.get('/tasks/:id/memory-files/:name', route(async (req, res) => {
   const { id } = await folderTask(param(req.params.id))
+  const offset = queryInt(req.query.offset)
+  const limit = queryInt(req.query.limit)
   res.json(await readMemoryFile(id, param(req.params.name), {
+    range: { ...(offset !== undefined ? { offset } : {}), ...(limit ? { limit } : {}) },
     // A pointer the notice or the compaction hook told before the session's next start wrote its file.
     // Composed from the inputs a spawn reads (its host's directory and fleet, its own notes), so a
     // moved block of the task's state is written again as its session would see it.

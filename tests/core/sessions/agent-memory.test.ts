@@ -26,7 +26,7 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
 import express from 'express'
 import request from 'supertest'
 import { changeNodeMemory, readNodeMemory } from '../../../src/core/artifacts/node-memory.js'
-import { notesDirOf } from '../../../src/core/artifacts/paths.js'
+import { memoryCopyOf, notesDirOf } from '../../../src/core/artifacts/paths.js'
 import { KEPT_HEADING } from '../../../src/core/sessions/agent-memory-keep.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
@@ -36,7 +36,7 @@ import type { OnTurnCompletePayload } from '../../../src/core/session-hooks/type
 import type { Task } from '../../../src/core/types.js'
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, AgentMemoryTooLongError, agentMemoryAfterCompaction,
-  agentMemoryPrompt, agentMemoryWriterName, agentMemoryWriterNote, applyAgentMemoryAnswer, fitAgentMemory, keepsAgentMemory,
+  agentMemoryPrompt, agentMemorySizes, agentMemoryWriterName, agentMemoryWriterNote, applyAgentMemoryAnswer, fitAgentMemory, keepsAgentMemory,
   LEFT_OUT_FILE, LEFT_OUT_POINTER, readAgentMemoryField, splitAgentMemory,
 } from '../../../src/core/sessions/agent-memory.js'
 import { taskView } from '../../../src/ops/task-execution.js'
@@ -46,6 +46,14 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 const NOW = '2026-10-27T09:00:00.000Z'
 /** A replace that left lines out: they went to left-out.md, and the file names it in its last line (agent-memory.ts). */
 const withPointer = (text: string): string => `${text}\n${LEFT_OUT_POINTER}`
+/**
+ * A test's fresh MEMORY.md: the file removed first, so the write takes no line of the one before off disk (a write
+ * with no place for a line keeps it in left-out.md and names it, node-memory.ts changeNodeMemory).
+ */
+const freshMemory = async (id: string, text: string): Promise<void> => {
+  await fs.rm(memoryCopyOf(id), { force: true })
+  await changeNodeMemory(id, () => ({ text, at: NOW }))
+}
 
 describe('the MEMORY.md rules', () => {
   const next = (cur: string, content: string, mode: 'append' | 'replace') => fitAgentMemory(cur, content, mode, NOW).text
@@ -127,9 +135,8 @@ describe('the MEMORY.md rules', () => {
     expect(applyAgentMemoryAnswer(cur, { mode: 'append', content: 'b' }, undefined, NOW).memory?.text).toBe('- a\n- 2026-10-27: b')
     expect(applyAgentMemoryAnswer(undefined, { mode: 'replace', content: 'first' }, undefined, NOW).memory?.text).toBe('first')
     const refused = applyAgentMemoryAnswer(cur, { mode: 'replace', content: 'r'.repeat(AGENT_MEMORY_MAX_CHARS + 1) }, cur.at, NOW)
-    // The size it would have had holds the line naming left-out.md, which takes its room with the kept lines.
-    const pointer = LEFT_OUT_POINTER.length + 1
-    expect(refused).toEqual({ memory: { ...cur, refused: { at: NOW, chars: AGENT_MEMORY_MAX_CHARS + 1 + pointer, kept: pointer } }, outcome: 'refused' })
+    // The size it would have had is the writer's own: the line naming left-out.md counts in no size.
+    expect(refused).toEqual({ memory: { ...cur, refused: { at: NOW, chars: AGENT_MEMORY_MAX_CHARS + 1 } }, outcome: 'refused' })
     // A later good write drops the refusal.
     expect(applyAgentMemoryAnswer(refused.memory!, { mode: 'append', content: 'c' }, cur.at, NOW).memory).not.toHaveProperty('refused')
     // The answer is the task's own write: an entry keeps the record of another's write (its time
@@ -273,8 +280,8 @@ describe('MEMORY.md in the turn-end self-report', () => {
     await runTriage(payload(LEAD_SID, await getTask(lead.id)))
     const after = (await readNodeMemory(lead.id))!
     expect(after.text).toBe(before.text)
-    // With the line naming left-out.md, which the rewrite would have left (it leaves the file's lines out).
-    const chars = AGENT_MEMORY_MAX_CHARS + 10 + LEFT_OUT_POINTER.length + 1
+    // The writer's own size: the line naming left-out.md, which the rewrite would have added, counts in none.
+    const chars = AGENT_MEMORY_MAX_CHARS + 10
     expect(after.refused?.chars).toBe(chars)
     __resetTriageRateLimiter()
     const fake = fakeSession(LEAD_SID, REPORT('unchanged', 'unchanged'))
@@ -338,7 +345,7 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(res.status).toBe(200)
     // soft_limit is what a client shows the size against (the shipped phone app): the limit itself; tighten_at the soft point.
     expect(res.body).toMatchObject({ task_id: lead.id, title: 'Garden lead', soft_limit: AGENT_MEMORY_MAX_CHARS, limit: AGENT_MEMORY_MAX_CHARS, tighten_at: AGENT_MEMORY_SOFT_CHARS })
-    expect(res.body.chars).toBe(res.body.memory.text.length)
+    expect(res.body.chars).toBe(agentMemorySizes(res.body.memory.text).chars)
   })
 
   it('a person writes it; past the limit is 413 and nothing changes', async () => {
@@ -356,7 +363,7 @@ describe('the MEMORY.md route and the task lists', () => {
     const app = createApp()
     const old = `# Garden\n${'- an entry kept from the old limit\n'.repeat(400)}`.trimEnd()
     expect(old.length).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS)
-    await changeNodeMemory(lead.id, () => ({ text: old, at: NOW }))
+    await freshMemory(lead.id, old)
     const read = await request(app).get(`/api/v1/tasks/${lead.id}/agent-memory`)
     expect(read.body).toMatchObject({ chars: old.length, limit: AGENT_MEMORY_MAX_CHARS, memory: { text: old } })
     const entry = await request(app).put(`/api/v1/tasks/${lead.id}/agent-memory`).send({ content: 'one more' })
@@ -387,7 +394,7 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(text.startsWith('# Garden\n- one\n')).toBe(true)
     expect(text).toMatch(/: first(\n|$)/)
     expect(text).toMatch(/: second(\n|$)/)
-    await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
+    await freshMemory(lead.id, '# Garden\n- one')
   })
 
   // 2026-10-27, the user: "all human action can be done by agent also". A person writes any
@@ -430,7 +437,7 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(byPerson).not.toHaveProperty('by_name')
     expect(agentMemoryWriterNote(byPerson)).toBe(`Last written by the user at ${byPerson.at}.`)
     info.mockRestore()
-    await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
+    await freshMemory(lead.id, '# Garden\n- one')
   })
 
   // 2026-10-27 review: the owner appends at every turn end, so an append must not erase the
@@ -469,7 +476,7 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(left?.items.join('\n')).toContain('Order the blue paint')
     expect(agentMemoryAfterCompaction({ title: 'Garden lead' }, mine)).not.toContain('Last written by')
     expect(agentMemoryPrompt(mine, 'Garden lead')).not.toContain('Last written by')
-    await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
+    await freshMemory(lead.id, '# Garden\n- one')
   })
 
   // 2026-11-29, the org reflection: compacting MEMORY.md dropped rules other agents had given the VP, silently.
@@ -506,7 +513,7 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(ok.body.dropped.join('\n')).toContain('never water the roses at noon')
     expect(ok.body.dropped.join('\n')).toContain('One audit is one message')
     expect(ok.body).not.toHaveProperty('kept')
-    await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
+    await freshMemory(lead.id, '# Garden\n- one')
   })
 
   it('a turn-end rewrite keeps the guarded lines it dropped, and the next ask names what else it left out, once', async () => {
@@ -532,7 +539,7 @@ describe('the MEMORY.md route and the task lists', () => {
     expect(ask).toMatch(/The \d+ lines? it left out (is|are) kept word for word in left-out\.md \(agent_memory_read \{"file":"left-out\.md"\}\); a standing rule among them belongs in ORG rules/)
     // Said once: the "unchanged" answer lets it go.
     expect((await readNodeMemory(lead.id))!).not.toHaveProperty('dropped')
-    await changeNodeMemory(lead.id, () => ({ text: '# Garden\n- one', at: NOW }))
+    await freshMemory(lead.id, '# Garden\n- one')
   })
 
   it('names a writer as the user reads it, whitespace collapsed, at most 60 characters', () => {

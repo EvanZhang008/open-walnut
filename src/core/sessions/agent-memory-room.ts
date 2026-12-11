@@ -8,7 +8,7 @@
  * there and taken at the Mac).
  *
  * The rule: a file has the writer's own text (`own`) and the lines Walnut keeps (`kept`: another
- * writer's entries, the user's words, agent-memory-keep.ts, and the pointer to those moved out). Kept
+ * writer's entries, the user's words, agent-memory-keep.ts). Walnut's own pointer lines count in neither. Kept
  * lines hold at most half the limit in the file; past it they move, word for word, to FROM_THE_USER_FILE.
  * So the writer's own text has the limit less what the kept lines hold, and a write lands when its own
  * text fits that room. A replace that leaves the file shorter than it was lands too (agent-memory.ts).

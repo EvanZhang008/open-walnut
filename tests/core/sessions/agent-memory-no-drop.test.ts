@@ -20,11 +20,12 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-agent-mem
 import express from 'express'
 import request from 'supertest'
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { changeNodeMemory, readNodeMemory } from '../../../src/core/artifacts/node-memory.js'
+import { changeNodeMemory, memoryMaskedStore, readNodeMemory } from '../../../src/core/artifacts/node-memory.js'
 import { notesDirOf } from '../../../src/core/artifacts/paths.js'
 import * as limits from '../../../src/core/sessions/agent-memory-limits.js'
 import {
-  AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, FROM_THE_USER_FILE, MOVED_POINTER, applyAgentMemoryAnswer, fitAgentMemory,
+  AGENT_MEMORY_MAX_CHARS, AgentMemoryTooLongError, FROM_THE_USER_FILE, LEFT_OUT_POINTER, MOVED_POINTER, agentMemorySizes, applyAgentMemoryAnswer,
+  droppedNote, fitAgentMemory,
 } from '../../../src/core/sessions/agent-memory.js'
 import { addTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { agentMemoryV1Router } from '../../../src/web/routes/agent-memory-v1.js'
@@ -132,8 +133,9 @@ describe('the rule (fitAgentMemory): every line of the file is kept, moved or le
       }
       const leftOut = (f as { leftOut?: string[] }).leftOut ?? []
       reached.landed++
-      // The limit holds beside it: a write leaves the file over the limit only when it leaves it shorter.
-      if (f.text.length > AGENT_MEMORY_MAX_CHARS) expect(f.text.length, `seed ${seed}: over the limit`).toBeLessThan(before.trim().length)
+      // The limit holds beside it: a write leaves the file over the limit only when it leaves it shorter (Walnut's own lines count in neither).
+      const size = (t: string) => agentMemorySizes(t.trim()).chars
+      if (size(f.text) > AGENT_MEMORY_MAX_CHARS) expect(size(f.text), `seed ${seed}: over the limit`).toBeLessThan(size(before))
       if (leftOut.length) reached.leftOut++
       if (f.moved.length) reached.moved++
       expect(lost(before, f.text, f.moved.join('\n'), leftOut.join('\n')), `seed ${seed} (${mode}${confirmDrop ? ', confirm_drop' : ''})`).toEqual([])
@@ -156,6 +158,62 @@ describe('the rule (fitAgentMemory): every line of the file is kept, moved or le
       }
     })
   }
+})
+
+/** The review's real shapes (2026-12-11): rule lines of the writer's own, and kept lines another lead wrote. */
+const own = (n: number, tag = 'x'): string[] => {
+  const out: string[] = []
+  for (let i = 0; out.join('\n').length < n; i++) out.push(`- Rule ${tag}${i}: always check the lagoon build before review.`)
+  return out
+}
+const keptLines = (n: number): string[] => {
+  const out: string[] = []
+  for (let i = 0; out.join('\n').length < n; i++) out.push(`- 2026-11-0${1 + (i % 9)} (by the Garden VP): part ${i} is owned by acme team.`)
+  return out
+}
+
+describe('Walnut\'s own pointer lines count in no size the writer is judged by', () => {
+  it('a file of its own text only, rewritten at the same size, lands (the pointer it gains is not its own)', () => {
+    const o = own(5_900)
+    const before = o.join('\n')
+    expect(before.length).toBeGreaterThan(5_900)
+    const f = fitAgentMemory(before, o.map((l, i) => (i % 5 ? l : l.replace('always', 'never'))).join('\n'), 'replace', NOW)
+    expect(f.text).toContain(LEFT_OUT_POINTER)
+    expect(f.leftOut.length).toBeGreaterThan(0)
+    // Sized as its own words alone: the pointer line is in none of the numbers.
+    const words = f.text.split('\n').filter((l) => l !== LEFT_OUT_POINTER).join('\n')
+    expect(agentMemorySizes(f.text)).toEqual({ own: words.length, kept: 0, chars: words.length })
+    // Rewritten again at the same size, with the pointer there: lands too.
+    const again = f.text.split('\n').map((l, i) => (i === 0 ? `${l}!` : l)).join('\n')
+    expect(() => fitAgentMemory(f.text, again.replace('!', ''), 'replace', NOW)).not.toThrow()
+  })
+
+  it('an older file over the limit, rewritten shorter, lands though the pointer it gains is longer than the cut', () => {
+    const o = own(7_000)
+    const before = o.join('\n')
+    const content = o.slice(0, -2).join('\n')
+    expect(before.length - content.length).toBeLessThan(LEFT_OUT_POINTER.length)
+    const f = fitAgentMemory(before, content, 'replace', NOW)
+    expect(f.text).toBe(`${content}\n${LEFT_OUT_POINTER}`)
+    expect(f.leftOut).toEqual(o.slice(-2))
+  })
+
+  it('a file with kept lines near half its room moves none of them out to fit the pointer', () => {
+    const o = own(2_900)
+    const k = keptLines(2_950)
+    const before = [...o, ...k].join('\n')
+    expect(before.length).toBeLessThan(AGENT_MEMORY_MAX_CHARS)
+    const content = [...o.map((l, i) => (i % 3 ? l : `${l} (merged)`)).slice(0, o.length - 3), ...k].join('\n')
+    const f = fitAgentMemory(before, content, 'replace', NOW)
+    expect(f.moved).toEqual([])
+    expect(f.text).toContain(LEFT_OUT_POINTER)
+    for (const l of k) expect(f.text.split('\n')).toContain(l)
+  })
+
+  it('the sizes leave both pointers out, wherever they stand', () => {
+    const text = ['- one', MOVED_POINTER, '- two', LEFT_OUT_POINTER].join('\n')
+    expect(agentMemorySizes(text)).toEqual({ chars: '- one\n- two'.length, own: '- one\n- two'.length, kept: 0 })
+  })
 })
 
 const app = () => {
@@ -224,5 +282,43 @@ describe('the write (changeNodeMemory): every line is on disk after it', () => {
         expect(lost(shape.text, ...(await disk(t.id))), `${shape.name}${confirmDrop ? ', confirm_drop' : ''}`).toEqual([])
       }
     }
+  })
+
+  it('a writer that builds its own text and skips fitAgentMemory still loses no line: the write itself keeps them', async () => {
+    const t = (await addTask({ title: 'Lagoon lead', project: 'Garden' })).task
+    const before = ['# Lagoon', '- Ask before the lagoon build.', '- Never skip the reef audit.', MOVED_POINTER].join('\n')
+    await changeNodeMemory(t.id, () => ({ text: before, at: NOW }))
+    // No move_out, no left_out: a caller of its own, as a new write path could be.
+    await changeNodeMemory(t.id, (cur) => ({ ...cur!, text: '# Lagoon\n- one overview line.', at: NOW }))
+    const [text, , left] = await disk(t.id)
+    expect(lost(before, text, left)).toEqual([])
+    expect(left).toContain('- Ask before the lagoon build.\n- Never skip the reef audit.')
+    // The file names where they went, and keeps Walnut's own line naming the moved ones (no line of the writer's).
+    expect(text).toContain(LEFT_OUT_POINTER)
+    expect(text).toContain(MOVED_POINTER)
+    expect(left).not.toContain(MOVED_POINTER)
+  })
+
+  it('the masked store\'s rewrite keeps nothing of the old text in left-out.md (a masked line never lands unmasked)', async () => {
+    const t = (await addTask({ title: 'Marina lead', project: 'Garden' })).task
+    await changeNodeMemory(t.id, () => ({ text: '- the marina key is alpha-tide\n- the plan', at: NOW }))
+    expect(await memoryMaskedStore.write(t.id, 'text', '- the marina key is alpha-tide\n- the plan', '- the marina key is hidden\n- the plan')).toBe(true)
+    const [text, , left] = await disk(t.id)
+    expect(text).toBe('- the marina key is hidden\n- the plan')
+    expect(left).toBe('')
+  })
+
+  it('a record holding only lines kept in left-out.md is said at the next ask, even after another write', async () => {
+    const t = (await addTask({ title: 'Orchard lead', project: 'Garden' })).task
+    await updateTaskRaw(t.id, { org_role: 'lead', phase: 'IN_PROGRESS' } as never)
+    await changeNodeMemory(t.id, () => ({ text: '## Orchard\n- one line', at: NOW }))
+    // The owner's turn-end rewrite drops only a heading, no sentence: the record has only `left`.
+    await changeNodeMemory(t.id, (cur) => applyAgentMemoryAnswer(cur, { mode: 'replace', content: '- one line' }, cur?.at, NOW).memory)
+    expect((await readNodeMemory(t.id))!.dropped).toEqual({ at: NOW, items: [], kept: 0, left: 1 })
+    // A person's append before the next ask keeps the record (it was wiped).
+    expect((await request(app()).put(`/api/v1/tasks/${t.id}/agent-memory`).send({ mode: 'append', content: 'two' })).status).toBe(200)
+    const d = (await readNodeMemory(t.id))!.dropped
+    expect(d).toMatchObject({ left: 1 })
+    expect(droppedNote(d)).toContain('kept word for word in left-out.md')
   })
 })

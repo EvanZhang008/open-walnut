@@ -39,6 +39,7 @@ import { orgDisplayTitle } from '../org/org-tree.js';
 import { codeLines, guardOf, keepGuarded, KEPT_HEADING, writerName } from './agent-memory-keep.js';
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM as ROOM, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE,
+  LEFT_OUT_POINTER, MOVED_POINTER, isWalnutMemoryLine as isPointer, withoutWalnutLines,
 } from './agent-memory-limits.js';
 
 /** Who made a write: the user, another task, or a caller Walnut cannot name. */
@@ -108,7 +109,9 @@ export function agentMemoryWriterNote(memory: Pick<AgentMemory, 'at' | 'by' | 'b
   return `Last written by ${writerName(memory.by, memory.by_name)} at ${memory.by_at ?? memory.at}.`;
 }
 
-export { AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE } from './agent-memory-limits.js';
+export {
+  AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_SOFT_CHARS, FROM_THE_USER_FILE, LEFT_OUT_FILE, LEFT_OUT_POINTER, MOVED_POINTER,
+} from './agent-memory-limits.js';
 
 /** Main, every lead, and every task leading open subtasks keeps one; a plain worker uses its task note. */
 export function keepsAgentMemory(task: Pick<Task, 'org_role'>, hasOpenSubtasks: boolean): boolean {
@@ -146,12 +149,6 @@ export function agentMemoryEntry(content: string, nowIso: string, tag?: string):
   return `- ${nowIso.slice(0, 10)}${tag ? ` ${tag}` : ''}: ${content.trim().replace(/^-\s*/, '')}`;
 }
 
-/** The line MEMORY.md keeps once kept lines moved out (moveOverflow): neither a kept line itself nor ever moved. */
-export const MOVED_POINTER = `- Walnut moved kept lines this file had no room for, word for word, to ${FROM_THE_USER_FILE} in your memory folder (agent_memory_read {"file":"${FROM_THE_USER_FILE}"}).`;
-/** The line MEMORY.md keeps once a rewrite left lines out (fitAgentMemory): like MOVED_POINTER, counted with the kept lines and never left out. */
-export const LEFT_OUT_POINTER = `- Walnut keeps every line your rewrites left out, word for word, in ${LEFT_OUT_FILE} in your memory folder (agent_memory_read {"file":"${LEFT_OUT_FILE}"}).`;
-/** One of Walnut's own lines in the file: neither the writer's text nor a kept line, never moved or left out. */
-const isPointer = (line: string): boolean => line === MOVED_POINTER || line === LEFT_OUT_POINTER;
 /** Kept lines always have this much room; past it they move out when the file is over the limit. */
 const KEPT_ROOM = ROOM.KEPT_ROOM;
 
@@ -165,7 +162,7 @@ function keptMask(lines: readonly string[]): boolean[] {
   return lines.map((l, i) => !isPointer(l) && !code[i] && !/^\s*(?:#|\|)/.test(l) && !!guardOf(l));
 }
 
-/** Characters of the file that are not kept lines (nor the pointer): the writer's own share. Its last `pinned` lines count as its own. */
+/** Characters of the file that are not kept lines (nor a pointer): the writer's own share. Its last `pinned` lines count as its own. */
 export function ownChars(text: string, pinned = 0): number {
   const lines = text.split('\n');
   const kept = keptMask(lines);
@@ -174,10 +171,15 @@ export function ownChars(text: string, pinned = 0): number {
   return Math.max(0, text.length - other);
 }
 
-/** A text's sizes as the room rule reads them (agent-memory-room.ts): the writer's own and the kept lines'. */
+/**
+ * A text's sizes as the room rule reads them (agent-memory-room.ts): the writer's own and the kept lines', and
+ * `chars` their sum. Walnut's own lines (the pointers, agent-memory-limits.ts isWalnutMemoryLine) count in none:
+ * every check and every screen that compares the file with the limit reads these.
+ */
 export function agentMemorySizes(text: string, pinned = 0): { chars: number; own: number; kept: number } {
-  const own = ownChars(text, pinned);
-  return { chars: text.length, own, kept: text.length - own };
+  const bare = withoutWalnutLines(text);
+  const own = ownChars(bare, pinned);
+  return { chars: bare.length, own, kept: bare.length - own };
 }
 
 /**
@@ -193,12 +195,11 @@ export function moveOverflow(text: string, pinned = 0): { text: string; moved: s
   const lines = text.split('\n');
   const mask = keptMask(lines);
   const kept = lines.map((_, i) => (i < lines.length - pinned && mask[i] ? i : -1)).filter((i) => i >= 0);
-  const own = ownChars(text, pinned);
-  // The kept side as the room rule counts it, the pointer included (agent-memory-room.ts): a file it says fits comes under.
-  if (text.length <= AGENT_MEMORY_MAX_CHARS || text.length - own <= KEPT_ROOM) return { text, moved: [] };
-  // Both of Walnut's lines take room beside the kept lines that stay: the one this move adds, and LEFT_OUT_POINTER when there.
-  const pointer = MOVED_POINTER.length + 1 + (lines.includes(LEFT_OUT_POINTER) ? LEFT_OUT_POINTER.length + 1 : 0);
-  const room = Math.max(KEPT_ROOM, AGENT_MEMORY_MAX_CHARS - own) - pointer;
+  // The sizes as the room rule counts them (agent-memory-room.ts), Walnut's own lines in none: a file it says fits comes under.
+  const { chars, own, kept: keptChars } = agentMemorySizes(text, pinned);
+  if (chars <= AGENT_MEMORY_MAX_CHARS || keptChars <= KEPT_ROOM) return { text, moved: [] };
+  // The pointer this move adds takes no room: no kept line moves out to fit it.
+  const room = Math.max(KEPT_ROOM, AGENT_MEMORY_MAX_CHARS - own);
   const out = new Set<number>();
   let used = 0;
   for (const i of kept) {
@@ -250,24 +251,36 @@ export function fitAgentMemory(
     // in other words, confirm_drop's guarded lines, a heading, code): none leaves disk. Moved lines come out of the
     // new text, so what it holds now is what stays or moves.
     const now = lineSet(text);
-    leftOut = before.split('\n').filter((l) => l.trim() && !now.has(l.trim()) && l.trim() !== LEFT_OUT_POINTER);
+    leftOut = before.split('\n').filter((l) => l.trim() && !now.has(l.trim()) && !isPointer(l));
     if ((leftOut.length || had.has(LEFT_OUT_POINTER)) && !now.has(LEFT_OUT_POINTER)) text = `${text.trimEnd()}\n${LEFT_OUT_POINTER}`;
   }
   const pinned = mode === 'append' ? entry.split('\n').length : 0;
   const size = agentMemorySizes(text, pinned);
   const m = moveOverflow(text, pinned);
-  const shorter = mode === 'replace' && m.text.length < before.length;
+  // Sizes without Walnut's own lines (agentMemorySizes): a pointer this write adds never makes it longer or refused.
+  const after = agentMemorySizes(m.text).chars;
+  const was = agentMemorySizes(before).chars;
+  const shorter = mode === 'replace' && after < was;
   // The length check stays beside the rule: a write never leaves a file over the limit unless it is shorter.
-  if (!shorter && (!ROOM.fits(size.own, size.kept) || m.text.length > AGENT_MEMORY_MAX_CHARS)) {
-    throw new AgentMemoryTooLongError(size.own, size.kept, before.length);
+  if (!shorter && (!ROOM.fits(size.own, size.kept) || after > AGENT_MEMORY_MAX_CHARS)) {
+    throw new AgentMemoryTooLongError(size.own, size.kept, was);
   }
   return { text: m.text, kept, dropped, moved: m.moved, leftOut };
 }
 
+/**
+ * Whether a left-out record still has something to say: sentences, kept lines or lines kept in LEFT_OUT_FILE.
+ * The one test of it (droppedRecord, droppedNote, a write that carries the record on): a record holding only
+ * `left` was wiped by the next write before its note reached the agent (2026-12-11 review).
+ */
+export function hasDroppedRecord(d: AgentMemory['dropped'] | undefined): d is NonNullable<AgentMemory['dropped']> {
+  return !!d && (d.items.length > 0 || d.kept > 0 || (d.left ?? 0) > 0);
+}
+
 /** The left-out record a replace leaves for the next ask (AgentMemory.dropped), or undefined when it left nothing out. */
 export function droppedRecord(f: AgentMemoryFit, nowIso: string): AgentMemory['dropped'] {
-  if (!f.kept.length && !f.dropped.length && !f.leftOut.length) return undefined;
-  return { at: nowIso, items: f.dropped, kept: f.kept.length, ...(f.leftOut.length ? { left: f.leftOut.length } : {}) };
+  const d = { at: nowIso, items: f.dropped, kept: f.kept.length, ...(f.leftOut.length ? { left: f.leftOut.length } : {}) };
+  return hasDroppedRecord(d) ? d : undefined;
 }
 
 // The field's label at a line start, bold or not ("AGENT_MEMORY:", "**AGENT_MEMORY:**", "**AGENT_MEMORY**:"),
@@ -334,7 +347,8 @@ export function applyAgentMemoryAnswer(
 /** The turn-end ask's MEMORY.md section: the file as it stands, and the rule for what goes in. Always the LAST field. */
 export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: string): string {
   const text = memory?.text.trim() ?? '';
-  const size = text.length;
+  // Measured as the limit is (agentMemorySizes: Walnut's own lines count in no size).
+  const size = agentMemorySizes(text).chars;
   const writer = agentMemoryWriterNote(memory);
   // The sizes the refusal had: its own text, what the kept lines held, the room (agent-memory-room.ts).
   const refused = memory?.refused
@@ -378,7 +392,7 @@ function overNote(text: string): string {
 
 /** What the last rewrite left out, said once: '' when nothing. */
 export function droppedNote(d: AgentMemory['dropped']): string {
-  if (!d || (!d.items.length && !d.kept && !d.left)) return '';
+  if (!hasDroppedRecord(d)) return '';
   const items = d.items.length
     ? `\nYour last rewrite (${d.at}) left out these sentences. Any still valid (a rule someone gave you, a correction, his words) goes back now, with append:\n${d.items.map((x) => `- ${x}`).join('\n')}`
     : '';
@@ -404,8 +418,10 @@ const movedNote = (m: NonNullable<AgentMemory['moved']>): string =>
  * run's copy (routines/offline-run.ts) both send this. Pure.
  */
 export function agentMemoryHead(text: string): { head: string; more: number } {
-  if (text.length <= AGENT_MEMORY_MAX_CHARS) return { head: text, more: 0 };
-  const room = cutEnd(text, AGENT_MEMORY_MAX_CHARS);
+  // Walnut's own lines take no room of the limit (agentMemorySizes): a file at the limit with its pointers comes back whole.
+  const max = AGENT_MEMORY_MAX_CHARS + (text.length - withoutWalnutLines(text).length);
+  if (text.length <= max) return { head: text, more: 0 };
+  const room = cutEnd(text, max);
   const nl = text.lastIndexOf('\n', room);
   const cut = nl > room / 2 ? nl : room;
   return { head: text.slice(0, cut), more: text.length - cut };
