@@ -9,7 +9,9 @@
  *   keep-old: the new one ends before the old one let go: the old one serves on, as current;
  *   put-back: the new one ends after the old one let go: the good version starts again;
  *   no handover=1: the switch stops the old one first, as before;
- *   an old one that let go and lingers is KILLed.
+ *   an old one that let go and lingers is KILLed;
+ *   a new one that ends right after go, the old one still stopping: no hand-back, the good version again;
+ *   a second switch while the handover's old one still ends waits for it, never starts beside it.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -40,7 +42,8 @@ function kv(file: string): Record<string, string> {
  * A stub server. As an old one (no WALNUT_HANDOVER_FROM): ready with handover=1 unless its mode says
  * `plain`; once `$d/go.<pid>` appears it writes its leaving mark and exits 0 (`linger`: it stays, TERM
  * ignored). As a new one, by its mode: `good` asks the old one to let go, waits for it to end, then is
- * ready; `early` exits 1 before asking; `late` asks, waits for the old one to end, then exits 1.
+ * ready; `early` exits 1 before asking; `late` asks, waits for the old one to end, then exits 1;
+ * `goexit` asks and exits 1 once the old one wrote its leaving mark (it is still stopping).
  */
 function stub(name: string, mode = 'good'): string {
   const exe = path.join(dir, name)
@@ -56,6 +59,7 @@ function stub(name: string, mode = 'good'): string {
     'if [ -n "$from" ]; then',
     '  [ "$m" = early ] && { /bin/sleep 0.3; exit 1; }',
     '  : > "$d/go.$from"',
+    '  [ "$m" = goexit ] && { while [ ! -f "$d/left.$from" ]; do /bin/sleep 0.05; done; exit 1; }',
     '  while kill -0 "$from" 2>/dev/null && [ -d "$d" ]; do case $(ps -o stat= -p "$from" 2>/dev/null) in *Z*) break;; esac; beat; /bin/sleep 0.1; done',
     '  [ "$m" = late ] && exit 1',
     'fi',
@@ -64,8 +68,8 @@ function stub(name: string, mode = 'good'): string {
     'while [ -d "$d" ]; do',
     '  beat',
     '  if [ -f "$d/go.$$" ] && [ ! -f "$d/left.$$" ]; then',
-    '    : > "$d/left.$$"; printf "pid=%s\\nreason=handover\\n" $$ > "$WALNUT_LAUNCHER_DIR/leaving"',
-    '    [ "$m" = linger ] || { echo "$n $$ let-go" >> "$d/events"; /bin/sleep 0.3; exit 0; }',
+    '    printf "pid=%s\\nreason=handover\\n" $$ > "$WALNUT_LAUNCHER_DIR/leaving"; : > "$d/left.$$"',
+    '    [ "$m" = linger ] || { echo "$n $$ let-go" >> "$d/events"; /bin/sleep 1; exit 0; }',
     '  fi',
     '  /bin/sleep 0.2',
     'done',
@@ -222,4 +226,33 @@ describe.each(SHELLS)('the service launcher\'s handover under %s', (_label, bin)
     expect(log()).toMatch(/still runs 3 s after it let go: KILL/)
     await until(() => result().id === id && result().outcome === 'committed', 'commit')
   }, 60_000)
+
+  it('a new version that ends right after go, the old one still stopping: no hand-back; the good version starts again once it ended', async () => {
+    const v1 = stub('v1'); const v2 = stub('v2', 'goexit')
+    launch(writeLauncher(v1))
+    await until(() => kv(path.join(L, 'ready')).handover === '1', 'v1 ready')
+    const old = live('v1')[0]!
+    const id = request(v2)
+    await until(() => result().id === id, 'an answer')
+    expect(result().outcome).toBe('rolledback')
+    expect(result().reason ?? '').not.toMatch(/kept serving/)
+    expect(log()).not.toMatch(/serves on/)
+    await until(() => live('v1').some((r) => r.pid !== old.pid), 'v1 started again')
+    // Never beside the old one: it had ended before the good version started again.
+    expect(alive(old.pid)).toBe(false)
+    expect(launcherState()).toMatchObject({ current: v1, phase: 'committed' })
+  }, 60_000)
+
+  it('a second switch while the handover\'s old version still ends waits for it, and is never started beside it', async () => {
+    const v1 = stub('v1', 'linger'); const v2 = stub('v2'); const v3 = stub('v3')
+    launch(writeLauncher(v1))
+    await until(() => kv(path.join(L, 'ready')).handover === '1', 'v1 ready')
+    const old = live('v1')[0]!
+    request(v2)
+    await until(() => runs('v2').length === 1 && fs.existsSync(path.join(dir, `left.${old.pid}`)), 'the handover under way, the old one let go')
+    const id3 = request(v3, 'plain')
+    await until(() => runs('v3').length === 1, 'v3 started')
+    expect(alive(old.pid)).toBe(false)
+    await until(() => result().id === id3 && result().outcome === 'committed', 'v3 committed')
+  }, 90_000)
 })

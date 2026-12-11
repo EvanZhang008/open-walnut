@@ -333,7 +333,9 @@ l_rollback() {
 # The service exited (or was ended for a stalled heartbeat) without being asked to.
 l_exited() {
   le_up=$(( $(l_now) - c_at )); le_why="exited with $1 after $le_up s"
-  le_left=$(l_get "$L/leaving" pid); le_for=$(l_get "$L/leaving" reason); rm -f "$L/leaving"
+  le_left=$(l_get "$L/leaving" pid); le_for=$(l_get "$L/leaving" reason)
+  # A handover's old version wrote it and is still ending: kept, so the rollback never hands a stopping one back.
+  if [ -z "$c_prev" ] || [ "$le_left" != "$c_prev" ]; then rm -f "$L/leaving"; fi
   if [ -n "$le_left" ] && [ "$le_left" = "$c_last" ]; then
     # It said it was leaving on purpose (it prepared for an update an older Walnut runs): no crash, no wait.
     l_log "$c_exe left on purpose (${"$"}{le_for:-planned}) after $le_up s"
@@ -373,6 +375,9 @@ l_request() {
   if l_num "$lq_at" && [ "$(l_awake_since "$lq_at")" -gt ${REQUEST_MAX_AGE_SECONDS} ]; then
     rm -f "$L/request"; l_result "$lq_id" failed "$lq_exe" "the switch was asked over an hour ago"; return 0
   fi
+  # A handover still on trial (its old version ends beside the new one): this switch waits for it to settle.
+  # The request stays and is read again next tick, and nothing is held meanwhile.
+  [ -n "$c_prev" ] && return 0
   if [ "$lq_p" != 1 ]; then
     # Written before the running service prepared for its update: wait for prepared=1 (or its removal).
     l_num "$lq_at" && [ "$(l_awake_since "$lq_at")" -le ${REQUEST_WAIT_SECONDS} ] && return 1
