@@ -78,7 +78,8 @@ async function oldGlue(home: string, events: string[]): Promise<void> {
   expect(await glue.listenThroughFront({ server: app, port, host: '127.0.0.1', wanted: true, log })).toBe(true)
   glue.onHandoverRequest(() => { events.push('stop'); return true })
   expect(await glue.openHandoverDoorAfterListen({ home, accepting: () => true, leavingMark: () => { events.push('leaving') }, log })).toBe(true)
-  cleanup.push(async () => { glue.onHandoverRequest(null); await glue.endHandoverStop(); app.close(); app.closeAllConnections?.() })
+  // A stop left pending (no finish in the test) is finished here, so the next test's go is not refused.
+  cleanup.push(async () => { glue.onHandoverRequest(null); await glue.finishHandover(); await glue.endHandoverStop(); app.close(); app.closeAllConnections?.() })
 }
 
 describe('the old server at go and at its end', () => {
@@ -236,8 +237,12 @@ describe('the front', () => {
     const idleAgent = new http.Agent({ keepAlive: true, maxSockets: 1 })
     const busyAgent = new http.Agent({ keepAlive: true, maxSockets: 1 })
     cleanup.push(() => { idleAgent.destroy(); busyAgent.destroy() })
+    // The client's socket, from the request (Bun clears res.socket once the answer ended).
     const get = (agent: http.Agent, p: string) => new Promise<{ body: string; socket: net.Socket }>((resolve, reject) => {
-      http.get({ host: '127.0.0.1', port, path: p, agent }, (res) => { let b = ''; res.on('data', (d) => { b += d }); res.on('end', () => resolve({ body: b, socket: res.socket as net.Socket })) }).on('error', reject)
+      let socket: net.Socket | null = null
+      const req = http.get({ host: '127.0.0.1', port, path: p, agent }, (res) => { let b = ''; res.on('data', (d) => { b += d }); res.on('end', () => resolve({ body: b, socket: socket! })) })
+      req.on('socket', (s) => { socket = s as net.Socket })
+      req.on('error', reject)
     })
     const idle = await get(idleAgent, '/')
     let idleClosed = false
