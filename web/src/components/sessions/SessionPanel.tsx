@@ -2807,8 +2807,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     retryFailed(queueId, sessionId);
   }, [sessionId, retryFailed]);
 
-  // The chat column's box: its width beside a view, and Tree Mode's page count
-  // (tree-split.css lays the pages out by it).
+  // The chat column's box: its width beside a view, and Tree Mode's columns, one per page
+  // (tree-split.css lays the pages out by them).
   const chatColWidth = splitOpen && !chatCollapsed ? chatPanel.width : undefined;
   const treePanes = treeLeftShown ? treeSplit.paneKeys.length : treeGrid ? 1 : 0;
   const siblingTop = anyTreeSibling ? siblingRows(treeSplit.siblingShare).top : undefined;
@@ -2816,7 +2816,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     if (chatColWidth === undefined && !treePanes) return undefined;
     return {
       ...(chatColWidth !== undefined ? { width: chatColWidth, flex: `0 0 ${chatColWidth}` } : {}),
-      ...(treePanes ? { ['--tree-panes' as string]: String(treePanes), ['--tree-cols' as string]: paneColumns(treePanes, treeSplit.bounds) } : {}),
+      ...(treePanes ? { ['--tree-cols' as string]: paneColumns(treePanes, treeSplit.bounds) } : {}),
       ...(siblingTop ? { ['--tree-sibling-top' as string]: siblingTop } : {}),
     } as CSSProperties;
   }, [chatColWidth, treePanes, siblingTop, treeSplit.bounds]);

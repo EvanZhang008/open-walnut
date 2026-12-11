@@ -5,9 +5,9 @@
  * Layout: the bar is a flow sibling right under the panel's glass header (it
  * clears it the way the panel's first flow child does), so nothing below it
  * scrolls under the header: the bodies below take no header room
- * (--sp-header-h: 0 for them). Split, the chat column is a grid of
- * --tree-panes columns (up to 3; set by the panel, with --tree-cols: equal by
- * default, the dividers move them). A page with a sibling box has the box in
+ * (--sp-header-h: 0 for them). Split, the chat column is a grid of one
+ * column per page (up to 3; the panel sets --tree-cols: equal by default, the
+ * dividers move them), and the panel's own page is the last one. A page with a sibling box has the box in
  * the column's top rows (--tree-sibling-top, a third by default, one share for
  * every column) and the page under it:
  *
@@ -201,9 +201,11 @@
 .session-panel-chat-col.is-tree-split > .tree-split-left[data-under-sibling] { grid-row: 4 / 6; }
 .session-panel-chat-col.is-tree-split > .tree-split-sibling { grid-row: 3; }
 .session-panel-chat-col.is-tree-split > .tree-split-sibling[data-sibling-of="R"] { border-right: 0; }
-.session-panel-chat-col.is-tree-split > .session-panel-body { grid-row: 3 / 5; grid-column: var(--tree-panes, 2); min-height: 0; }
+/* The panel's own page and its composer: the last column (one column per page). Nothing inherited
+   says which, so opening a page restyles no box inside the column. */
+.session-panel-chat-col.is-tree-split > .session-panel-body { grid-row: 3 / 5; grid-column: -2; min-height: 0; }
 .session-panel-chat-col.is-tree-split.has-right-sibling > .session-panel-body { grid-row: 4; }
-.session-panel-chat-col.is-tree-split > .session-panel-input { grid-row: 5; grid-column: var(--tree-panes, 2); }
+.session-panel-chat-col.is-tree-split > .session-panel-input { grid-row: 5; grid-column: -2; }
 
 .tree-split-left {
   display: flex;

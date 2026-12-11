@@ -170,7 +170,7 @@ const WRITTEN_INHERITED: Record<string, string> = {
   '--review-visible-h': 'the review bar slot; read by its bar',
   '--thread-map-w': 'inside: the thread map', '--thread-map-maxh': 'inside: the thread map body',
   '--thread-map-overlay-min': 'inside: the thread map overlay', '--thread-map-overlay-max': 'inside: the thread map overlay',
-  '--total-scale-factor': 'inside: the text of a PDF page', '--cols': 'inside: the columns of a picker', '--tree-panes': "inside: the column's body and composer",
+  '--total-scale-factor': 'inside: the text of a PDF page', '--cols': 'inside: the columns of a picker',
   '--thread-sliver-room': 'inside: the history, outline and map of a chat', '--tp-cols': 'inside: the rows of the tasks table',
   '--plugin-box-*': "inside: a plugin's dialogs and their ::backdrop read where its box is",
   '--org-list-w': 'inside: the Org list and side strip (a drag only)', '--org-side-w': 'inside: the Org list and side strip (a drag only)',
