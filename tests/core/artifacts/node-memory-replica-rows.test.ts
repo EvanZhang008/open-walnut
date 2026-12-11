@@ -126,7 +126,7 @@ describe('a read answered from a copy of the task says so', () => {
 
   it('a copy that holds the memory says where it was read and that the notes are not held', async () => {
     const a = await read({ text: '- one line', at: '2026-01-02T03:04:05.000Z' }, { from_copy: true, chars: 10 }, { files: [], not_held: true })
-    expect(String(a.outcome)).toContain('10 of 12000 characters')
+    expect(String(a.outcome)).toContain('10 of 20k characters')
     expect(String(a.outcome)).toContain('this machine\'s copy of the task')
     expect(String(a.outcome)).toContain('not held here')
   })
