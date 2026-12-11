@@ -303,7 +303,14 @@ function runLookups(): void {
 /** The lookup for ids the list does not hold (TasksProvider registers it; null removes it). */
 export function setTaskLabelFetcher(fn: TaskLookupFetcher | null): void {
   fetcher = fn;
-  if (fn) scheduleFlush();
+  if (!fn) return;
+  // Ids claimed before the fetcher came are asked now: a pill drawn in the TasksProvider's own
+  // first commit claims its id first (a child's effects run before its parent's), when
+  // queueLookup still had no fetcher to queue for.
+  for (const id of observed) {
+    if (!taskLabels.has(id) && !fetched.has(id) && isTaskLookupToken(id)) queueLookup(id);
+  }
+  scheduleFlush();
 }
 
 /** Refs the render path could not resolve yet: a task that loads later under a

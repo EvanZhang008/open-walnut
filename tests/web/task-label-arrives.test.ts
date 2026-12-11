@@ -88,6 +88,20 @@ describe('a task named by its id', () => {
     expect(shown()).toBe('Fix the shed roof')
   })
 
+  it('drawn before the lookup is ready, is looked up once it is', async () => {
+    // A pill in the TasksProvider's first commit subscribes before the provider's effect
+    // registers the fetcher.
+    await draw('mvshed00-9c9c')
+    const fetcher = vi.fn(async (tokens: string[]) => tokens.map((token) => (
+      token === 'mvshed00-9c9c' ? { token, task: { id: token, title: 'Fix the shed roof', project: 'Garden' } } : { token }
+    )))
+    setTaskLabelFetcher(fetcher)
+    syncTasks([{ id: 'mvgarden-0a1b', title: 'Plant the basil' }])
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    expect(fetcher).toHaveBeenCalledWith(['mvshed00-9c9c'])
+    expect(shown()).toBe('Fix the shed roof')
+  })
+
   it('in the list, is never looked up', async () => {
     const fetcher = vi.fn(async (tokens: string[]) => tokens.map((token) => ({ token })))
     setTaskLabelFetcher(fetcher)
