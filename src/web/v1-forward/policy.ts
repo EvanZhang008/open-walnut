@@ -161,6 +161,8 @@ export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { no
   'start-asked': { none: 'the Mac runs it after the drain and skips a task already started or closed by then' },
   // A send already in its session, filed in the Threads by its message id: a thread write meanwhile is not undone by it.
   'session-send-direct': { none: 'the Mac files it by its message id; a thread call meanwhile is not undone by the late record' },
+  // A led ask's state for the Mac's mirror: the ask itself is never the Mac's to answer, so no forwarded call passes it.
+  'approval-state': { none: 'a call on a led ask is answered here whoever leads (ownAskCall), and the Mac relays its own here; the record only keeps its mirror' },
   'inbox-reply': { family: 'inbox' },
   'inbox-reply-pictures': { family: 'inbox' },
   'inbox-reply-direct': { family: 'inbox' },

@@ -29,6 +29,7 @@ import { recordRemap } from './ledger.js';
 import { journalCallId } from '../../lib/op-call-id.js';
 import { applyFields, entryBase, exactTask, opKeyOf, pairValidator, resolveTaskId } from './apply-fields.js';
 import { actorOptions, actorRules, createCaller, opWriteFields, type JournalActorLike } from './journal-actor.js';
+import type { ExperimentalFeatureId } from '../experimental.js';
 
 export { RefusedWrite, replayFailure };
 
@@ -43,9 +44,32 @@ export { RefusedWrite, replayFailure };
  * apply-note-attachment.ts, apply-conversation-edit.ts, apply-inbox-reply.ts); `start-asked`, a start
  * asked of a task made while away that its writer could not run, kept and run by this Mac after the
  * drain (asked-starts.ts); `session-send-direct`, a person's send the companion delivered to its session
- * without this Mac, filed in its Threads here (apply-session-send-direct.ts).
+ * without this Mac, filed in its Threads here (apply-session-send-direct.ts); `approval-state`, the
+ * state of an ask the companion keeps for a host it led, kept here as a read-only mirror
+ * (apply-approval-state.ts), named in a drain only while its experiment is on (SWITCHED_V2_KINDS).
  */
-export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'session-send-direct'] as const;
+export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'session-send-direct', 'approval-state'] as const;
+
+/**
+ * Kinds this Mac applies only while an experiment is on in its settings (core/experimental.ts), by
+ * kind. With the experiment off the drain does not name the kind, so its writer holds its records
+ * (a journal hands out only the kinds a drain names, and a kind it never named is never written
+ * for it: companion-journal.ts macDrains): nothing of the kind acts here while it is off, and
+ * nothing is lost for the day it is turned on.
+ */
+export const SWITCHED_V2_KINDS: Readonly<Record<string, ExperimentalFeatureId>> = { 'approval-state': 'companion_owns_asks' };
+
+/** The v2 kinds a drain names now (`offline.drain {kinds}`): APPLIED_V2_KINDS without those whose experiment is off. */
+export async function drainedV2Kinds(): Promise<string[]> {
+  const switched = Object.keys(SWITCHED_V2_KINDS);
+  let on: (id: ExperimentalFeatureId) => boolean = () => false;
+  try {
+    const [{ getConfig }, { experimentalEnabled }] = await Promise.all([import('../config-manager.js'), import('../experimental.js')]);
+    const experimental = (await getConfig()).experimental;
+    on = (id) => experimentalEnabled(experimental, id);
+  } catch { /* settings that cannot be read: the switched kinds stay off */ }
+  return APPLIED_V2_KINDS.filter((k) => !switched.includes(k) || on(SWITCHED_V2_KINDS[k]));
+}
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus
  * `routine-run` (a `session` record with `routine` is adopted as a routine's run, not an ask:
@@ -69,9 +93,11 @@ export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'boa
  * answers the ask as before), plus `plugin-job-actor` (a record a
  * plugin's job made on its host, its actor's rules in journal-actor.ts) and `task-start` (a `session`
  * record with `run: 'task'` is adopted as a plain session of a task the host's journal created:
- * apply-session.ts; a host starts one only for a Mac that says so).
+ * apply-session.ts; a host starts one only for a Mac that says so). Without the kinds of
+ * SWITCHED_V2_KINDS: no host writes one (only the companion's journal carries `approval-state`,
+ * and its own drain names it), so what a host is told is the same with the experiment on or off.
  */
-export const MAC_DRAINS = [...APPLIED_V2_KINDS, 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'held-ask', 'plugin-job-actor', 'task-start'];
+export const MAC_DRAINS = [...APPLIED_V2_KINDS.filter((k) => !(k in SWITCHED_V2_KINDS)), 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'held-ask', 'plugin-job-actor', 'task-start'];
 
 export type { JournalActorLike };
 
@@ -462,6 +488,8 @@ export async function applyV2(ctx: V2Context, record: V2Record): Promise<void> {
     case 'start-asked': return (await import('./asked-starts.js')).applyStartAsked(ctx, record as never);
     // A person's send the companion delivered to its session without this Mac: filed in its Threads.
     case 'session-send-direct': return (await import('./apply-session-send-direct.js')).applySessionSendDirect(ctx, record);
+    // The state of an ask the companion keeps for a host it led: this Mac's read-only mirror of it.
+    case 'approval-state': return (await import('./apply-approval-state.js')).applyApprovalState(ctx, record);
     default: throw new Error(`unknown journal kind ${record.kind}`);
   }
 }

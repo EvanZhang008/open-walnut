@@ -27,7 +27,7 @@ import { log } from '../logging/index.js';
 import type { OfflineRecord } from '../providers/offline-host-core.js';
 import { requestOfRow } from './offline-merge/request-row.js';
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from './types.js';
-import { APPLIED_V2_KINDS, RefusedWrite, replayFailure, applyV2, devicePaired, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
+import { RefusedWrite, replayFailure, applyV2, devicePaired, drainedV2Kinds, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
 import { WaitsApart } from './offline-merge/patch-check.js';
 import { isSameMessageRefusal } from './peers/peer-throttle.js';
 import { journalNamesOf, noteSameJournal, recordRemap } from './offline-merge/ledger.js';
@@ -338,6 +338,7 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
     conn, v2, baseline, result, unapplied,
     conflicts: new ConflictLog(conn.hostKey, WALNUT_HOME),
     remap: new Map(), givenUp: new Set(), offset: 0, retryIn: null, notYet: new Map(), leftOther: false,
+    kinds: await drainedV2Kinds(),
   };
   // Registered before anything can write the log: a resend never takes a live drain's log.
   letters.openDrainLog(batch.conflicts.drainId);
@@ -428,7 +429,7 @@ async function drainRounds(
     // Revoked while this drain runs: the rounds left stay on the host, unread and unacked (N3).
     if (round > 0 && await drainRevoked(conn)) { batch.result.held = true; batch.leftOther = true; return false; }
     const sentAt = Date.now();
-    const reply = await conn.send('offline.drain', { home: WALNUT_HOME, ...(v2 ? { kinds: [...APPLIED_V2_KINDS] } : {}) }, RPC_TIMEOUT_MS);
+    const reply = await conn.send('offline.drain', { home: WALNUT_HOME, ...(v2 ? { kinds: [...batch.kinds] } : {}) }, RPC_TIMEOUT_MS);
     if (reply.ok === false) throw new Error(String(reply.error ?? 'offline.drain refused'));
     batch.fill = mergeJournalFill(batch.fill ?? null, readJournalFill(reply.fill));
     if (v2) measureHostClock(conn.hostKey, sentAt, Date.now(), reply.now);
@@ -504,6 +505,8 @@ interface Batch {
   notesAcked?: boolean;
   /** How full the host's journal got (its rounds' `fill` together; journal-fill.ts), or null from an older daemon. */
   fill?: JournalFill | null;
+  /** The v2 kinds this drain names and takes (apply-v2.ts drainedV2Kinds), read once when it starts. */
+  kinds: readonly string[];
 }
 
 /**
@@ -517,7 +520,7 @@ const HELD_OPS: ReadonlySet<string> = new Set([
   'thread_create', 'thread_update', 'thread_split', 'thread_file', 'thread_move', 'thread_parent', 'org_report',
   'task_watch', 'board_set', 'board_edit', 'board_post', 'board_project_set', 'approval_request',
 ]);
-/** v1 kinds keep their meaning; v2 kinds the Mac applies are APPLIED_V2_KINDS. */
+/** v1 kinds keep their meaning; v2 kinds the Mac applies are APPLIED_V2_KINDS (those a drain names: drainedV2Kinds). */
 const V1_KINDS = new Set(['row', 'settle', 'delivery', 'settings', 'stop', 'resume', 'op']);
 /** Retries of a record that threw, on the same connection, before it is given up (section 5). */
 let retryBackoffMs = [5_000, 30_000, 120_000];
@@ -660,7 +663,7 @@ const NOT_TAKEN = new Set<string>(['refused', 'given-up', 'actor-dropped', 'boar
 
 async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 'stop' | 'leave'> {
   const host = batch.conn.hostKey;
-  const known = V1_KINDS.has(record.kind) || (APPLIED_V2_KINDS as readonly string[]).includes(record.kind);
+  const known = V1_KINDS.has(record.kind) || batch.kinds.includes(record.kind);
   if (!known) {
     log.session.warn('offline handover: a record of a kind this Mac does not know is left on the host', { host, seq: record.seq, kind: record.kind });
     return 'leave';

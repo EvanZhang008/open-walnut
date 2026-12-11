@@ -35,7 +35,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { createDevice } from '../../../src/core/device-auth.js'
 import { createApproval, getApproval } from '../../../src/core/approvals/store.js'
 import { ledAsksFile } from '../../../src/core/approvals/led-asks.js'
-import { LED_RELAY_OPS } from '../../../src/core/approvals/led-relay.js'
+import { LED_DOOR_OPS, LED_RELAY_OPS } from '../../../src/core/approvals/led-relay.js'
 import { BRIDGE_APPROVALS_PATH, createBridgeApprovalsRouter } from '../../../src/web/routes/bridge-approvals.js'
 import { bridgeDoor } from '../../../src/core/capabilities/bridge-door.js'
 import { _resetAuthRateLimitForTesting } from '../../../src/web/middleware/auth-rate-limit.js'
@@ -141,12 +141,13 @@ describe('what the door answers', () => {
       expect(res.status, JSON.stringify(body)).toBe(400)
       expect(res.body, JSON.stringify(body)).toMatchObject({ code: 'bad_request', notRun: true })
     }
-    // The ops are exactly the routes that name an id.
+    // The ops are exactly the routes that name an id, and the one telling of an answer.
     expect([...LED_RELAY_OPS].sort()).toEqual(['answer', 'cancel', 'consume', 'get', 'wait'])
+    expect([...LED_DOOR_OPS]).toEqual([...LED_RELAY_OPS, 'tell'])
   })
 
   it('an ask this box does not have: the store\'s own 404 not_found, without notRun, for every op', async () => {
-    for (const op of LED_RELAY_OPS) {
+    for (const op of LED_DOOR_OPS) {
       const res = await call({ op, id: LOST_ID, token: 't', decision: 'approve', digest: 'd', detail: 'x', requester: { host: HOST, taskId: TASK, sessionId: SID } })
       expect(res.status, op).toBe(404)
       expect(res.body.code, op).toBe('not_found')
@@ -218,5 +219,50 @@ describe('what the door answers', () => {
     const own = await call({ op: 'cancel', id: approval.id, requester: { host: HOST, taskId: TASK, sessionId: SID, identity: 'verified' } })
     expect(own.status, JSON.stringify(own.body)).toBe(200)
     expect(own.body.approval.status).toBe('canceled')
+  })
+
+  it('tell gives the one telling of a decision nothing read: once, and never for an ask still open, read by its command or withdrawn', async () => {
+    const { approval } = await ask('Push the release')
+    expect((await call({ op: 'tell', id: approval.id })).body).toEqual({ first: false })
+    expect((await call({ op: 'answer', id: approval.id, decision: 'approve', digest: approval.digest, device: { name: 'Console', kind: 'web' } })).status).toBe(200)
+    const first = await call({ op: 'tell', id: approval.id })
+    expect(first.status).toBe(200)
+    expect(first.body).toEqual({ first: true })
+    expect((await call({ op: 'tell', id: approval.id })).body).toEqual({ first: false })
+    expect((await getApproval(approval.id))?.askerToldAt).toBeTruthy()
+    // Its command read the answer: there is nothing to tell.
+    const read = await ask('Tidy the acme docs', false)
+    await call({ op: 'answer', id: read.approval.id, decision: 'deny', digest: read.approval.digest, device: { name: 'Console', kind: 'web' } })
+    expect((await call({ op: 'wait', id: read.approval.id, token: read.waitToken, wait_ms: 0 })).body.approval.status).toBe('denied')
+    expect((await call({ op: 'tell', id: read.approval.id })).body).toEqual({ first: false })
+    // Withdrawn by its asker: no decision was made.
+    const gone = await ask('Sort the acme notes', false)
+    await call({ op: 'cancel', id: gone.approval.id, token: gone.waitToken })
+    expect((await call({ op: 'tell', id: gone.approval.id })).body).toEqual({ first: false })
+    expect((await getApproval(gone.approval.id))?.askerToldAt).toBeUndefined()
+  })
+
+  it('a withdrawal for an ask the Mac asked again: no token, and only with the hash of the write that asked this one', async () => {
+    const { approval } = await createApproval({
+      what: 'Push the release', detail: DETAIL, detailRole: 'technical', outsideSwitch: true, untilBack: true, singleUse: true,
+      requester: { host: HOST, taskId: TASK, sessionId: SID, identity: 'verified' }, led: { host: HOST, epoch: 2 },
+      askKey: 'call-0007|POST|/api/v1/approvals|1',
+    })
+    const hash = (await getApproval(approval.id))!.askKeyHash!
+    expect(hash).toMatch(/^[0-9a-f]{64}$/)
+    for (const duplicateOf of [{ id: MAC_ID, askKeyHash: 'f'.repeat(64) }, { id: MAC_ID, askKeyHash: '' }, { id: MAC_ID }, {}]) {
+      const res = await call({ op: 'cancel', id: approval.id, duplicateOf, reason: 'Asked again on the Mac' })
+      expect(res.status, JSON.stringify(duplicateOf)).toBe(409)
+      expect(res.body.code).toBe('not_duplicate')
+    }
+    expect((await getApproval(approval.id))?.status).toBe('pending')
+    // An ask made by no keyed write is never withdrawn this way, whatever hash is sent.
+    const plain = await ask('Tidy the acme docs', false)
+    expect((await call({ op: 'cancel', id: plain.approval.id, duplicateOf: { id: MAC_ID, askKeyHash: hash } })).body.code).toBe('not_duplicate')
+    const ok = await call({ op: 'cancel', id: approval.id, duplicateOf: { id: MAC_ID, askKeyHash: hash }, reason: `Asked again on the Mac (${MAC_ID})` })
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200)
+    expect(ok.body.approval).toMatchObject({ id: approval.id, status: 'canceled' })
+    expect(await getApproval(approval.id)).toMatchObject({ status: 'canceled', canceledReason: `Asked again on the Mac (${MAC_ID})` })
+    expect(JSON.stringify(ok.body)).not.toContain('marina build')
   })
 })

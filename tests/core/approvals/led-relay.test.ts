@@ -69,6 +69,12 @@ describe('what the asker hears for what the relay met', () => {
     expect(opFailure(`Walnut API error (${ASK_LOST_CODE}): gone`).noAnswerNow).toBeUndefined()
   })
 
+  it('a test run\'s view of an ask that is not its own: the store\'s 404 as it is, never "lost" (the person\'s ask is still there)', () => {
+    const reply = { sent: true as const, status: 404, body: { error: 'No such approval.', code: 'not_found' } }
+    expect(readRelayReply({ id: ID, viewer: 'probe-run' }, reply)).toEqual({ status: 404, body: reply.body })
+    expect(readRelayReply({ id: ID }, reply).status).toBe(410)
+  })
+
   it('what the store answered goes back as it is: its view, and its own refusals', () => {
     const ok = { approval: { id: ID, status: 'approved' }, used: false }
     expect(read({ sent: true, status: 200, body: ok })).toEqual({ status: 200, body: ok })

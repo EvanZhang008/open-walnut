@@ -7,8 +7,9 @@
  * takes the lead from the stand-in host's own witness report and claim), the bridge door, the op
  * registry and the approvals routes, the store's file, the forward and the device check.
  * Stand-ins: the host's Walnut server (a bridge socket that answers the leader's commands and
- * sends `gateway-request` frames, as providers/follower-gateway-core.ts relays a call), and the
- * phone (HTTP with a paired device's token). No session runs.
+ * sends `gateway-request` frames, as providers/follower-gateway-core.ts relays a call), the
+ * phone (HTTP with a paired device's token), and, in the last part, the Mac (HTTP with its own
+ * machine credential at the two doors it uses for the hand-back). No session runs.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -38,6 +39,7 @@ import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { LEADER_OPS } from '../../src/core/leader/backup-gateway.js'
 import { _resetCompanionJournalForTesting, companionJournalDir } from '../../src/core/companion-journal.js'
 import { LED_ASK_JOURNAL_KIND, ledAsksFile } from '../../src/core/approvals/led-asks.js'
+import { _resetLedStateForTesting, tellLedAsker, toldMessageId } from '../../src/core/approvals/led-state.js'
 import { ownerOfApprovalId } from '../../src/core/approvals/approval-owner.js'
 import { CALLER_PROOF_CAPABILITY } from '../../src/providers/gateway-core.js'
 import { PROGRAM_CLIENT } from '../../src/lib/tool-answer-size.js'
@@ -69,6 +71,8 @@ type Reply = { ok: boolean; result?: Record<string, any>; code?: string; message
 interface FakeHost {
   alias: string
   book: { epoch: number; holder: 'primary' | 'backup' }
+  /** Every `leader.deliver` the companion sent this host. */
+  delivered: Array<Record<string, any>>
   /** One relayed call, as follower-gateway-core.ts sends it; the companion's `gateway-result`. */
   call: (name: string, args: Record<string, unknown>, opts?: { sid?: string; taskId?: string; epoch?: number; proof?: unknown; noProof?: true }) => Promise<Reply>
 }
@@ -79,6 +83,7 @@ async function fakeHost(alias: string, capabilities: string[]): Promise<FakeHost
   sockets.add(ws)
   ws.on('error', () => {})
   const book: FakeHost['book'] = { epoch: 1, holder: 'primary' }
+  const delivered: FakeHost['delivered'] = []
   const results = new Map<number, (r: Reply) => void>()
   const send = (frame: Record<string, unknown>) => ws.send(JSON.stringify(frame))
   ws.on('message', (data) => {
@@ -98,6 +103,10 @@ async function fakeHost(alias: string, capabilities: string[]): Promise<FakeHost
       done?.(cmd.error !== undefined
         ? { ok: false, code: cmd.errorCode, message: cmd.error, api: cmd.api, detail: cmd.detail }
         : { ok: true, result: cmd.result })
+    } else if (cmd.cmd === 'leader.deliver') {
+      // A note for a session here, from the box that leads this host (offline-host-core.ts deliverFromLeader).
+      delivered.push(cmd)
+      send({ id: cmd.id, ok: true, result: { delivered: true, targetSessionId: cmd.delivery?.toSid, messageId: cmd.delivery?.messageId } })
     } else send({ id: cmd.id, ok: true })
   })
   const registered = new Promise<void>((resolve) => {
@@ -108,7 +117,7 @@ async function fakeHost(alias: string, capabilities: string[]): Promise<FakeHost
   await registered
   let relayId = 0
   return {
-    alias, book,
+    alias, book, delivered,
     call: (name, args, opts = {}) => new Promise<Reply>((resolve, reject) => {
       const id = ++relayId
       const timer = setTimeout(() => { results.delete(id); reject(new Error(`no gateway-result for ${name}`)) }, 30_000)
@@ -442,4 +451,85 @@ describe('the experiment off: every answer as before', () => {
       await setExperiment(true)
     }
   }, 90_000)
+})
+
+describe('the hand-back, at the real server\'s doors', () => {
+  let mac = ''
+  let ask: Record<string, any>
+  let waitToken = ''
+  /** The Mac's call at one of the companion's doors, with its own machine credential unless another token is named. */
+  async function door(pathname: string, body: unknown, token: string | null = mac) {
+    const res = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+      method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body),
+    })
+    return { status: res.status, body: await res.json().catch(() => ({})) as Record<string, any> }
+  }
+  const drain = () => door('/bridge/journal', { cmd: 'offline.drain', params: { kinds: [LED_ASK_JOURNAL_KIND] } })
+  const ack = (seqs: number[]) => door('/bridge/journal', { cmd: 'offline.ack', params: { seqs, now: Date.now() } })
+
+  it('every change of a led ask is in the journal for the Mac, one record each, and leaves it once the Mac took it', async () => {
+    mac = (await createDevice('bridge-local', { kind: 'machine' })).token
+    // What the cases above wrote is the Mac's too; take it first.
+    for (let i = 0; i < 20; i++) {
+      const out = await drain()
+      expect(out.status, JSON.stringify(out.body)).toBe(200)
+      if (!out.body.records.length) break
+      expect(out.body.records.every((r: any) => r.kind === LED_ASK_JOURNAL_KIND)).toBe(true)
+      await ack(out.body.records.map((r: any) => r.seq))
+    }
+    // No timer tells a session by itself below: the last case calls the telling it is about.
+    _resetLedStateForTesting(3_600_000)
+    const r = await plain.call('approval_request', { what: 'Send the monthly note' })
+    expect(r.ok, JSON.stringify(r)).toBe(true)
+    ask = r.result!.approval
+    waitToken = r.result!.waitToken
+    const yes = await phoneCall('POST', `/api/v1/approvals/${ask.id}/answer`, { decision: 'approve', digest: ask.digest, device: { name: 'Test iPhone', kind: 'iphone' } })
+    expect(yes.status, JSON.stringify(yes.body)).toBe(200)
+    const out = await drain()
+    const records = (out.body.records as Array<Record<string, any>>).filter((x) => x.askId === ask.id)
+    expect(records.map((x) => [x.kind, x.askId, x.view.status, x.ended])).toEqual([
+      [LED_ASK_JOURNAL_KIND, ask.id, 'pending', false], [LED_ASK_JOURNAL_KIND, ask.id, 'approved', true],
+    ])
+    expect(records[1]!.stateRev).toBeGreaterThan(records[0]!.stateRev)
+    // The whole view the person reads, the lead it was asked under, and no secret of the asker's.
+    expect(records[1]).toMatchObject({ led: { host: PLAIN_HOST, epoch: 2 }, view: { id: ask.id, owner: 'companion', requester: { host: PLAIN_HOST, sessionId: PLAIN_SID }, answer: { decision: 'approve' } } })
+    expect(JSON.stringify(records)).not.toMatch(/waitTokenHash|moreWaitTokenHashes|consumedBy/)
+    expect(JSON.stringify(records)).not.toContain(waitToken)
+    expect((await ack(out.body.records.map((x: any) => x.seq))).body.ok).toBe(true)
+    expect((await drain()).body.records.filter((x: any) => x.askId === ask.id)).toEqual([])
+  }, 90_000)
+
+  it('the approvals door takes the Mac\'s machine credential alone, and answers from the store that keeps the ask', async () => {
+    for (const [who, token, status] of [['nobody', null, 401], ['a paired phone', phone, 403]] as const) {
+      const res = await door('/bridge/approvals', { op: 'get', id: ask.id }, token)
+      expect(res.status, who).toBe(status)
+    }
+    const got = await door('/bridge/approvals', { op: 'get', id: ask.id })
+    expect(got.status, JSON.stringify(got.body)).toBe(200)
+    expect(got.body.approval).toMatchObject({ id: ask.id, status: 'approved', owner: 'companion' })
+    // An id the Mac made is not this box's: refused before its store is read.
+    expect((await door('/bridge/approvals', { op: 'get', id: 'apr-AAAAAAAAAAAA' })).body).toMatchObject({ code: 'bad_request', notRun: true })
+  }, 60_000)
+
+  it('the asking session is told the answer nothing read through the host the companion still leads, once', async () => {
+    const notes = () => plain.delivered.filter((d) => d.delivery?.messageId === toldMessageId(ask.id))
+    expect(await tellLedAsker(ask.id)).toBe('told')
+    expect(notes()).toHaveLength(1)
+    expect(notes()[0]).toMatchObject({ cmd: 'leader.deliver', walnutId: WALNUT, epoch: 2, delivery: { kind: 'text', toSid: PLAIN_SID } })
+    expect(notes()[0]!.delivery.text).toContain('Approved')
+    expect(notes()[0]!.delivery.text).toContain(ask.id)
+    expect(await tellLedAsker(ask.id)).toBe('read')
+    // The Mac asks for the telling later: it was given, so the Mac sends nothing.
+    expect((await door('/bridge/approvals', { op: 'tell', id: ask.id })).body).toEqual({ first: false })
+    expect(notes()).toHaveLength(1)
+    // And the Mac hears of the telling in the ask's next state.
+    const told = ((await drain()).body.records as Array<Record<string, any>>).filter((x) => x.askId === ask.id)
+    expect(told.at(-1)!.view.askerToldAt).toBeTruthy()
+    await ack(told.map((x) => x.seq))
+    // The command comes back for its answer through the Mac: the wait is the store's own.
+    const read = await door('/bridge/approvals', { op: 'wait', id: ask.id, token: waitToken, wait_ms: 0 })
+    expect(read.status, JSON.stringify(read.body)).toBe(200)
+    expect(read.body).toMatchObject({ approval: { id: ask.id, status: 'approved' } })
+    expect(Object.keys(read.body.approval.requester).sort()).toEqual(['host', 'sessionId', 'taskId'])
+  }, 60_000)
 })

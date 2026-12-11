@@ -17,7 +17,7 @@
  *       never sent again by the CLI (cli-core.ts: exit 3, ask again).
  *   the companion's store says it has no such ask (404 `not_found`)
  *       410 `ask_lost`: definite. The companion lost its data, or the ask aged out there; the
- *       asker stops waiting and asks again.
+ *       asker stops waiting and asks again. (For a test run's view, the 404 as it is.)
  *   anything else the store answered (the view, a wrong token, already used, changed)
  *       handed back as it is.
  *
@@ -27,15 +27,23 @@
 import { APPROVAL_WAIT_MAX_MS, type ApprovalRequester } from './types.js'
 import type { CloudApprovalsReply } from '../cloud-ingest.js'
 
-/** The ops of the companion's door, one per approvals route that names an id. */
+/** The ops a route relays, one per approvals route that names an id. */
 export const LED_RELAY_OPS = ['get', 'wait', 'consume', 'cancel', 'answer'] as const
 export type LedRelayOp = (typeof LED_RELAY_OPS)[number]
+
+/**
+ * Every op of the companion's door: the routes' ops, and `tell`, which no route relays: the leader
+ * asks the companion's store for the one telling of an answer before it tells the asking session
+ * (led-mirror-effects.ts; answered `{ first }`).
+ */
+export const LED_DOOR_OPS = [...LED_RELAY_OPS, 'tell'] as const
+export type LedDoorOp = (typeof LED_DOOR_OPS)[number]
 
 /** Who the Mac judged the caller to be, for the two ops whose store compares it (a consume, a withdrawal with no token). */
 export type LedRelayRequester = Pick<ApprovalRequester, 'host' | 'taskId' | 'sessionId' | 'identity' | 'check'>
 
 export interface LedRelayCall {
-  op: LedRelayOp
+  op: LedDoorOp
   id: string
   token?: string
   wait_ms?: number
@@ -46,6 +54,13 @@ export interface LedRelayCall {
   decision?: string
   device?: { name: string; kind: string }
   requester?: LedRelayRequester
+  /**
+   * A `cancel` with no token and no asker: the leader's store made an ask (`id`) from the same
+   * asking write (`askKeyHash`, ask-again.ts) whose answer from the companion was lost, so nobody
+   * holds this ask's wait token (led-mirror-effects.ts). The companion's store withdraws it only
+   * when the hash is the ask's own.
+   */
+  duplicateOf?: { id: string; askKeyHash: string }
   /** The viewer's test-run label (core/test-run.ts): a test run reads and answers only its own asks. */
   viewer?: string
 }
@@ -89,7 +104,7 @@ export function ledRelayDeadlineMs(call: Pick<LedRelayCall, 'op' | 'wait_ms'>): 
 }
 
 /** What the asker hears for what the relay met (the table in the header). Pure. */
-export function readRelayReply(call: Pick<LedRelayCall, 'id'>, reply: CloudApprovalsReply): LedRelayAnswer {
+export function readRelayReply(call: Pick<LedRelayCall, 'id' | 'viewer'>, reply: CloudApprovalsReply): LedRelayAnswer {
   if (!reply.sent) return ownerUnreachable('no')
   if ('lost' in reply) return ownerUnreachable('unknown')
   const { status, body } = reply
@@ -99,7 +114,9 @@ export function readRelayReply(call: Pick<LedRelayCall, 'id'>, reply: CloudAppro
   // credential check, a proxy): below 500 nothing ran; a 5xx page may hide a call that did.
   if (!coded) return ownerUnreachable(status < 500 ? 'no' : 'unknown')
   if (body!.notRun === true) return ownerUnreachable('no')
-  if (status === 404 && body!.code === 'not_found') return askLost(call.id)
+  // A test run that reads the person's ask is told "no such ask" too (store.ts visibleTo): that is
+  // the answer of its own view, 404 as on the leader's store, and proves nothing about the ask.
+  if (status === 404 && body!.code === 'not_found') return call.viewer ? { status, body: body! } : askLost(call.id)
   if (status >= 400 && status < 500) return { status, body: body! }
   return ownerUnreachable('unknown')
 }

@@ -73,8 +73,10 @@ describe('Action needed covers every kind of ask', () => {
 
   it('the status pass reads every record that asks the user and names its task', () => {
     const sync = read('src/core/user-status-sync.ts')
-    // An approval, a live prompt and a decision letter: each read and turned into an item there.
-    expect(sync).toMatch(/approvalItemsByTask\(await listApprovals\(/)
+    // An approval, a live prompt and a decision letter: each read and turned into an item there. The approvals
+    // are this store's and the mirrors of the asks the cloud companion keeps (approvals/approval-lists.ts).
+    expect(sync).toMatch(/approvalItemsByTask\(await listApprovalsWithMirrors\(\{ status: 'pending' \}\)\)/)
+    expect(read('src/core/approvals/approval-lists.ts')).toMatch(/Promise\.all\(\[listApprovals\(opts\), listLedMirrors\(/)
     expect(sync).toMatch(/promptItem\(rec\.claudeSessionId, rec\.pendingPermission\)/)
     expect(sync).toMatch(/letterItem\(l\)/)
     expect(sync).toMatch(/'approval:changed'/)

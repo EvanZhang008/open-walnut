@@ -98,26 +98,41 @@ export async function tellAsker(id: string): Promise<'told' | 'read' | 'none'> {
     }
     // One note per decision, also when a restart's re-arm and a late timer race to it.
     if (!(await markAskerTold(id))) return 'read'
-    const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js')
-    const { sendMessageToSession } = await import('../session-message-queue.js')
-    const text = buildWalnutMessage({
-      kind: 'notification',
-      attrs: { from: 'Walnut: approvals', outcome: notice.outcome, note: `the answer to your approval request ${rec.id}` },
-      body: notice.body,
-    })
-    // A Walnut notice about the session's own request: it reaches Main and a VP with the org off
-    // too (org-enabled.ts), and an answer ends a wait the task parked on it, an expiry does not.
-    await sendMessageToSession(target.sessionId, text, {
-      source: 'walnut-notify',
-      ...(target.taskId ? { taskId: target.taskId } : {}),
-      ...(notice.outcome === 'expired' ? {} : { endsWait: true }),
-    })
+    await sendAskerNotice(target, rec, notice)
     log.web.info('approval answered: asking session told', { approvalId: id, sessionId: target.sessionId, outcome: notice.outcome })
     return 'told'
   } catch (err) {
     log.web.warn('approval answered: telling the asking session failed', { approvalId: id, error: err instanceof Error ? err.message : String(err) })
     return 'none'
   }
+}
+
+type Notice = NonNullable<ReturnType<typeof askerNoticeFor>>
+
+/** The note a session reads: the same words whoever hands them over (this server, or a box that leads its host: led-state.ts). */
+export async function askerNoticeText(rec: Pick<ApprovalRecord, 'id'>, notice: Notice): Promise<string> {
+  const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js')
+  return buildWalnutMessage({
+    kind: 'notification',
+    attrs: { from: 'Walnut: approvals', outcome: notice.outcome, note: `the answer to your approval request ${rec.id}` },
+    body: notice.body,
+  })
+}
+
+/**
+ * Send the note into the session, from the server that runs sessions. Its caller holds the one
+ * telling of this answer (markAskerTold here; for a led ask's mirror, the companion's store:
+ * led-mirror-effects.ts). A failed send throws.
+ */
+export async function sendAskerNotice(target: { sessionId: string; taskId?: string }, rec: Pick<ApprovalRecord, 'id'>, notice: Notice): Promise<void> {
+  const { sendMessageToSession } = await import('../session-message-queue.js')
+  // A Walnut notice about the session's own request: it reaches Main and a VP with the org off
+  // too (org-enabled.ts), and an answer ends a wait the task parked on it, an expiry does not.
+  await sendMessageToSession(target.sessionId, await askerNoticeText(rec, notice), {
+    source: 'walnut-notify',
+    ...(target.taskId ? { taskId: target.taskId } : {}),
+    ...(notice.outcome === 'expired' ? {} : { endsWait: true }),
+  })
 }
 
 /** The words a held ask's task hears (held-asks.ts): ask again now, or it lapsed. Pure. */

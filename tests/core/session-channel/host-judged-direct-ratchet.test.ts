@@ -26,6 +26,7 @@ const DIRECT: Record<string, { sites: number; checks: number; why: string }> = {
   'src/core/leader/host-session-control.ts': { sites: 1, checks: 1, why: 'target() checks, and every leader.control (Stop, a prompt\'s answer, a mode) goes through a target' },
   'src/core/sessions/model-options-copy.ts': { sites: 1, checks: 1, why: 'applyOnHost checks before leader.settings' },
   'src/core/leader/backup-gateway.ts': { sites: 1, checks: 1, why: 'deliver() checks the target session before leader.deliver' },
+  'src/core/leader/led-asks-tell.ts': { sites: 1, checks: 1, why: 'deliverToLedSession checks the asking session before leader.deliver (the answer to an ask the companion keeps)' },
 }
 /** Files that issue such a command to something that is not a daemon. */
 const NOT_DIRECT: Record<string, string> = {

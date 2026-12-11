@@ -26,7 +26,9 @@
  * reply to a letter, or the option picked on it, while the Mac was away: replica-state.ts
  * shows it at once, offline-merge/apply-inbox-reply.ts delivers it), `inbox-reply-pictures`
  * (the same with pictures, their bytes as blobs), `start-asked` (a start of a task born here, which
- * this box cannot run: leader/start-kept.ts writes it, offline-merge/asked-starts.ts runs it); the other queues are unchanged until their slice. A record carries no device actor
+ * this box cannot run: leader/start-kept.ts writes it, offline-merge/asked-starts.ts runs it), `approval-state`
+ * (the state of an ask this box keeps for a host it led, one record per change: approvals/led-state.ts
+ * writes it, offline-merge/apply-approval-state.ts keeps the Mac's mirror by it); the other queues are unchanged until their slice. A record carries no device actor
  * yet: the companion's pairing ids are not always the Mac's, and the Mac drops a
  * record whose device it does not know.
  *
@@ -195,10 +197,22 @@ export function journalTaskCreate(input: {
 /**
  * The kinds whose writer lives in its own module, through appendForMac: each names its kind literally at
  * its call (`start-asked`: leader/start-kept.ts journalStartAsked; `session-send-direct`, a person's send
- * this box delivered without the Mac: sessions/sent-without-leader.ts), where the class guard reads it
+ * this box delivered without the Mac: sessions/sent-without-leader.ts; `approval-state`, the state of an
+ * ask this box keeps for a host it led: approvals/led-state.ts), where the class guard reads it
  * (tests/web/routes/v1-forward-held.test.ts).
  */
-export type KindWrittenElsewhere = 'start-asked' | 'session-send-direct'
+export type KindWrittenElsewhere = 'start-asked' | 'session-send-direct' | 'approval-state'
+
+const newlyNamed = new Map<string, () => Promise<unknown>>()
+
+/**
+ * What the writer of `kind` does when the Mac names the kind in a drain after a time it did not:
+ * while it was not named nothing of the kind was written (appendForMac), so the writer writes its
+ * state again (approvals/led-state.ts: every led ask). One writer per kind, set as its module loads.
+ */
+export function onMacNamesKind(kind: KindWrittenElsewhere, again: () => Promise<unknown>): void {
+  newlyNamed.set(kind, again)
+}
 
 /**
  * Append one record for the Mac, of a kind whose words live in its own module, and tell the listeners.
@@ -600,6 +614,12 @@ export async function drainCompanionJournal(kinds: string[] | null): Promise<{ o
     if (next.join(',') !== have.join(',')) {
       await writeJsonFile(drainsFile(), { v: 1, kinds: next, at: Date.now() }, { mode: 0o600 })
       drains = new Set(next)
+      // The Mac names a kind after a time it did not (a switch turned on in its settings, a newer
+      // build): the kind's writer writes again what changed meanwhile (onMacNamesKind). In this same batch.
+      for (const kind of next) {
+        if (have.includes(kind)) continue
+        await newlyNamed.get(kind)?.().catch((err) => log.session.warn('companion journal: what changed while the Mac did not drain a kind was not written again', { kind, error: err instanceof Error ? err.message : String(err) }))
+      }
     }
   }
   const out = journalOf().drain(COMPANION_JOURNAL_HOME, { kinds, batch: COMPANION_DRAIN_BATCH })

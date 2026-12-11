@@ -13,6 +13,9 @@
  *   cancel   with the token, nothing; without it, who asks (as consume), which the store compares
  *   answer   that a person answers (the route's person check, made before this file is reached)
  *
+ * The companion's "no such ask" (410 `ask_lost`) also marks this leader's mirror of the ask as lost
+ * (core/approvals/led-mirrors.ts), so its card does not stay open with nobody behind it.
+ *
  * What goes back to a host is the host view (led-asks.ts hostViewOf) for wait, consume and cancel
  * whatever the companion sent, so a task's title, the asker context or a summary never reaches a
  * host through this relay either.
@@ -31,7 +34,7 @@ import { LOCAL_ORIGIN } from '../../lib/caller-origin.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import { APPROVAL_WAIT_MAX_MS, type ApprovalDeviceKind, type ApprovalRequester } from '../../core/approvals/types.js'
 import { hostAnswer } from '../../core/approvals/led-asks.js'
-import { ownerUnreachable, relayLedAsk, type LedRelayAnswer, type LedRelayCall, type LedRelayRequester } from '../../core/approvals/led-relay.js'
+import { ASK_LOST_CODE, ownerUnreachable, relayLedAsk, type LedRelayAnswer, type LedRelayCall, type LedRelayRequester } from '../../core/approvals/led-relay.js'
 import { str } from './approvals-led.js'
 
 /** One route's relay: the call, and whether its answer goes back as the host view. */
@@ -146,6 +149,8 @@ export async function answerByRelay(res: Response, next: NextFunction, plan: (()
     if (!plan) { const none = ownerUnreachable('no'); res.status(none.status).json(none.body); return }
     const p = await plan()
     const out = await relayLedAsk(p.call)
+    // The companion's own store has no such ask: this leader's mirror of it is shown as lost (led-mirrors.ts), never left open.
+    if (out.status === 410 && out.body.code === ASK_LOST_CODE) void import('../../core/approvals/led-mirrors.js').then((m) => m.noteLedAskLost(p.call.id)).catch(() => undefined)
     res.status(out.status).json(relayedBody(p, out))
   } catch (err) {
     const { ApprovalError } = await import('../../core/approvals/store.js')

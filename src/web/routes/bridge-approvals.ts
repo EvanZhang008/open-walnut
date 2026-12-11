@@ -11,6 +11,13 @@
  *   { op: 'consume', id, token, digest, detail, requester }      -> { approval, used }      (the host view)
  *   { op: 'cancel',  id, token?, reason?, requester? }           -> { approval }            (the host view)
  *   { op: 'answer',  id, decision, digest?, device, viewer? }    -> { approval }            (the whole view)
+ *   { op: 'tell',    id }                                        -> { first }
+ *
+ * `tell` is the Mac asking for the one telling of an answer before it tells the asking session
+ * (core/approvals/led-mirror-effects.ts): `first` is true for the one caller that marked the ask
+ * told, here or through the host this box leads (led-state.ts), and false once it was read or told.
+ * A `cancel` with `duplicateOf: { id, askKeyHash }` and no token withdraws an ask whose asking
+ * write also reached the Mac (its answer from here was lost): only when the hash is the ask's own.
  *
  * A refusal is `{ error, code }` with the store's own status; one made before the store was touched
  * carries `notRun: true`. The store's 404 `not_found` (no such ask here) carries none: the Mac
@@ -30,7 +37,8 @@ import express, { Router, type NextFunction, type Request, type Response } from 
 import { authenticate, parseErrors } from './bridge-ingest.js'
 import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
 import { hostAnswer, takesLedAsks } from '../../core/approvals/led-asks.js'
-import { LED_RELAY_OPS, type LedRelayOp } from '../../core/approvals/led-relay.js'
+import { LED_DOOR_OPS, type LedDoorOp } from '../../core/approvals/led-relay.js'
+import * as store from '../../core/approvals/store.js'
 import { APPROVAL_WAIT_MAX_MS, type ApprovalDeviceKind, type ApprovalRequester } from '../../core/approvals/types.js'
 
 export const BRIDGE_APPROVALS_PATH = '/bridge/approvals'
@@ -58,8 +66,7 @@ function requesterOf(raw: unknown): ApprovalRequester {
   }
 }
 
-async function run(op: LedRelayOp, id: string, body: Record<string, unknown>): Promise<unknown> {
-  const store = await import('../../core/approvals/store.js')
+async function run(op: LedDoorOp, id: string, body: Record<string, unknown>): Promise<unknown> {
   const viewer = str(body.viewer, 200)
   switch (op) {
     case 'get': {
@@ -77,6 +84,14 @@ async function run(op: LedRelayOp, id: string, body: Record<string, unknown>): P
     case 'cancel': {
       const token = typeof body.token === 'string' && body.token ? body.token : undefined
       const reason = str(body.reason, 200) ?? 'the asker stopped waiting'
+      const dup = !token && body.duplicateOf && typeof body.duplicateOf === 'object' ? body.duplicateOf as Record<string, unknown> : null
+      if (dup) {
+        // The Mac's store took the same asking write: this ask's answer was lost, nobody holds its token.
+        const rec = await store.getApproval(id)
+        if (!rec) throw new store.ApprovalError(404, 'not_found', 'No such approval.')
+        if (!rec.askKeyHash || rec.askKeyHash !== dup.askKeyHash) throw new store.ApprovalError(409, 'not_duplicate', 'This approval was not asked by that write; it is not withdrawn.')
+        return hostAnswer({ approval: await store.cancelInternal(id, reason) })
+      }
       return hostAnswer({ approval: await store.cancelApproval(id, token, reason, token ? undefined : requesterOf(body.requester)) })
     }
     case 'answer': {
@@ -94,21 +109,27 @@ async function run(op: LedRelayOp, id: string, body: Record<string, unknown>): P
         }),
       }
     }
+    case 'tell': {
+      const rec = await store.getApproval(id)
+      if (!rec) throw new store.ApprovalError(404, 'not_found', 'No such approval.')
+      // Only a decision is told (tell-asker.ts): an ask still open, or withdrawn by its asker, has no telling to give.
+      const decided = rec.status === 'approved' || rec.status === 'denied' || rec.status === 'expired'
+      return { first: decided && await store.markAskerTold(id) }
+    }
   }
 }
 
 async function relayed(req: Request, res: Response): Promise<void> {
   const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
   const op = body.op
-  if (typeof op !== 'string' || !(LED_RELAY_OPS as readonly string[]).includes(op)) return notRun(res, 400, 'bad_request', 'unknown op')
+  if (typeof op !== 'string' || !(LED_DOOR_OPS as readonly string[]).includes(op)) return notRun(res, 400, 'bad_request', 'unknown op')
   const id = typeof body.id === 'string' ? body.id : ''
   // One owner per ask: this box answers only the ids it made (approval-owner.ts).
   if (ownerOfApprovalId(id) !== 'companion') return notRun(res, 400, 'bad_request', 'not an approval this box keeps')
   try {
-    res.json(await run(op as LedRelayOp, id, body))
+    res.json(await run(op as LedDoorOp, id, body))
   } catch (err) {
-    const { ApprovalError } = await import('../../core/approvals/store.js')
-    if (!(err instanceof ApprovalError)) throw err
+    if (!(err instanceof store.ApprovalError)) throw err
     res.status(err.status).json({ error: err.message, code: err.code })
   }
 }

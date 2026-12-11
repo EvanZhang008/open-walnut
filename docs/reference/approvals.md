@@ -353,8 +353,9 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
 - **No store on the asking host.** It holds no record and decides nothing.
 - **When the companion takes an ask** (`src/core/leader/led-asks-gateway.ts`): the experiment and
   the capability; it leads the asking host at the call's epoch; the Mac it stands in for drains
-  the journal kind that will carry the ask's state back (`approval-state`), which no Mac does
-  until the hand-back ships, so until then it takes nothing; a session asks, one its copy of the
+  the journal kind that carries the ask's state back (`approval-state`), which a Mac names only
+  with the experiment on in its own settings and a build that relays (below), so for any other
+  Mac it takes nothing; a session asks, one its copy of the
   sessions places on that host and running; and, for a single-use ask, the host's link said
   `caller-proof-v1` and its Walnut server saw the asking process inside the session. Anything
   missing, a cap, and a refusal of the fence that is only "not now" (another single-use ask is on
@@ -373,7 +374,8 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   companion also after the Mac took the host back, and the phone's read and answer of one stay on
   the companion (`ownAskCall`, `src/web/v1-forward/policy.ts`).
 
-Nothing rings from the companion (it holds no push key): the person finds the ask in the list he
+Nothing rings from the companion (it holds no push key), and nothing rings on the Mac for an ask
+the companion keeps: the person finds the ask in the list he
 opens, which carries `macAway: true` while the Mac does not answer. So the fence does not ask for
 presence there; one single-use ask at a time and the retry rule stay, with "he did something
 since" read as the last request a paired device made on the companion. A refused ask is never held
@@ -414,6 +416,61 @@ store answered (`src/web/routes/approvals-relay.ts`, `src/core/approvals/led-rel
   Walnut server is reached under two host names or the asker is on the Mac itself (`__local__` on
   the bridge). For those two the relay reads the ask's own host first and sends that name when
   the Mac knows both as one machine; any other difference is sent as judged and refused there.
+
+#### What the Mac knows of a led ask: a read-only mirror
+
+The companion writes every change of a led ask into its journal for the Mac, kind
+`approval-state` (`src/core/approvals/led-state.ts`): the ask's view (never a wait token's hash or
+the run that used the answer), whether it ended, the lead it was made under, the hash of the write
+that asked, and a count of the ask's changes that only grows. One record per change. The Mac's
+drain applies it (`src/core/offline-merge/apply-approval-state.ts`) to a mirror in
+`approvals/led-mirrors.json` (`src/core/approvals/led-mirrors.ts`).
+
+- **A mirror is never decided on the Mac.** Its view is written by one function, from a record
+  of the companion's journal whose count is higher than the mirror's: the same record again (a
+  drain that stopped halfway and repeats), or an older one, changes nothing, in whatever order
+  they arrive. A click in the Mac's console is relayed (above); the Mac's clock ends no mirror. A
+  record of this kind from a host's journal is refused.
+- **Lost.** The one other mark: the companion's own store answered that it has no such ask. The
+  view stays as the companion last said it; an ask still open is then shown as withdrawn, "Lost
+  with the cloud companion's data", and counts no more. A later record of the ask clears the mark.
+- **One list.** The console, the phone's `GET /api/v1/approvals` while the Mac answers it, and the
+  Needs you line read the Mac's own asks and the mirrors together
+  (`src/core/approvals/approval-lists.ts`). A caller on a host gets a mirror as the host view.
+- **Never a push.** A mirror's change reaches the screens, not the push channel.
+- **The fence and the caps count it** from the drain that brings it: one single-use ask on his
+  devices at a time across both boxes, the retry rule, the list's cap and a task's own cap. A
+  single-use ask of the same task made on the Mac while its led ask is still open is held behind
+  it (a mirror is not replaced by a newer ask, as the Mac's own older ask is).
+- **The asking session hears an answer nothing read, once.** While the companion still leads the
+  asking host it hands the note to the host's Walnut server (`leader.deliver`,
+  `src/core/leader/led-asks-tell.ts`), after the same 15 s grace a waiting command has to read
+  the answer itself. Once it does not lead, the Mac tells the session when it takes a decided
+  state that nobody read and nobody was told (`src/core/approvals/led-mirror-effects.ts`). The
+  companion's store decides which: whoever tells first takes the ask's one telling there (the
+  door's `tell` op for the Mac), the other sends nothing, and a send from the companion that did
+  not reach the session gives the telling back. The companion not reached: the Mac asks again
+  after 1, 5 and 30 minutes, and at its next start.
+- **The same asking write on both boxes.** The companion took a request, its answer was lost,
+  and the asker's copy of that call reached the Mac, which made an ask of its own (the Mac holds
+  no ask key of the companion's). Nobody holds the companion's wait token then. When the Mac
+  holds an ask from the same asking write (the same hash), for the same session, task and
+  request, it relays a withdrawal of the companion's ask, "Asked again on the Mac", which the
+  companion's store accepts only with the hash of the write that asked that very ask. Such a
+  mirror never stands in the way of its own step on the Mac.
+- **The experiment off on the Mac.** Its drain does not name `approval-state`, so the companion
+  writes none and takes no new ask. The Mac's lists, fence, caps and routes are as before; the
+  mirrors file is left as it is; a record already in the companion's journal stays there, not
+  handed out. Turned on again, the Mac names the kind and the companion writes every led ask's
+  state again in that same drain, so nothing is lost for good.
+- **An older Mac.** A release from before this never names the kind, so the companion takes no
+  ask for it. A Mac rolled back to such a release with a led ask open: the mirrors are in a file
+  that release never reads, so it lists none as its own, answers none and tells no session; a
+  host's call on the led ask is 404 there, and the ask waits on the phone until its asker
+  withdraws it.
+
+Row by row (who serves a wait and a consume, where the answer is spent, what a lost answer
+ends in): `tests/core/approvals/led-handback-table.test.ts`.
 
 ### Strict single-use steps
 

@@ -420,8 +420,9 @@ let letterItemsNow: Map<string, ActionItem[]> = new Map();
 /** The approvals waiting on the user, per asking task (Action needed). Leader only: a replica keeps none. */
 async function readApprovalItems(): Promise<Map<string, ActionItem[]>> {
   return safely('approvals', async () => {
-    const { listApprovals } = await import('./approvals/store.js');
-    return approvalItemsByTask(await listApprovals({ status: 'pending' }));
+    // With the mirrors of the asks the cloud companion keeps (approvals/approval-lists.ts): they wait on the user too.
+    const { listApprovalsWithMirrors } = await import('./approvals/approval-lists.js');
+    return approvalItemsByTask(await listApprovalsWithMirrors({ status: 'pending' }));
   }, new Map<string, ActionItem[]>());
 }
 

@@ -14,13 +14,19 @@
  *   - no store on the asking host: it holds no record and decides nothing;
  *   - this box takes an ask only while it leads the asking host at the call's epoch, and only for
  *     a Mac that drains the journal kind the hand-back uses (LED_ASK_JOURNAL_KIND), so a Mac that
- *     comes back can always see and reach what was asked meanwhile. No Mac drains that kind before
- *     the hand-back exists, so until then this box takes nothing;
+ *     comes back can always see and reach what was asked meanwhile. A Mac names that kind only
+ *     with the experiment on in its own settings and a build that relays (led-relay.ts): for any
+ *     other Mac this box takes nothing;
  *   - what goes back to the host is the host view (hostViewOf): what its CLI reads, never the
  *     task's title, the asker context or a summary.
  *
- * Nothing rings from this box (it holds no push key), and no session is told the answer from here:
- * the waiting command reads it, and the Mac tells the session once it has the ask's state.
+ * Nothing rings from this box (it holds no push key). The waiting command reads the answer; one
+ * that nothing read is told to the asking session once: by this box through the host while it still
+ * leads it, else by the Mac once it has the ask's state (led-state.ts, led-mirror-effects.ts).
+ *
+ * The hand-back: the ask never moves. Every change of it is written for the Mac
+ * (LED_ASK_JOURNAL_KIND, led-state.ts), which keeps a read-only mirror (led-mirrors.ts) and relays
+ * every call on the ask to this box's door (led-relay.ts, web/routes/bridge-approvals.ts).
  */
 import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'

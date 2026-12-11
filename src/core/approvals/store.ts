@@ -33,6 +33,8 @@ import { askKeyHashOf, askedBefore, takeWaitToken, waitTokenHashes } from './ask
 import { deviceLabel } from './device-name.js'
 import { approvalIdBytes, approvalIdFor, type ApprovalOwner } from './approval-owner.js'
 import { LEADER_ONLY_WORDS, LED_NOT_NOW, ledActivity, ledAsksBox, ledAsksFile } from './led-asks.js'
+import { bindLedStore, ledAskChanged } from './led-state.js'
+import { ledMirrorRows } from './led-mirrors.js'
 import {
   ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
   APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, isTerminal,
@@ -43,6 +45,10 @@ import {
 export const APPROVAL_CHANGED = 'approval:changed'
 /** How long the asker may read a used decision again (a response lost on the way). */
 export const APPROVAL_REREAD_MS = 60_000
+
+// led-state.ts writes the state of this store's led asks for the Mac and tells their sessions: the
+// store is handed to it here, since this file imports it (no import the other way).
+bindLedStore({ getApproval, markAskerTold, releaseAskerTold, viewOf })
 
 function approvalsFile(): string {
   return ledAsksBox() ? ledAsksFile() : path.join(WALNUT_HOME, 'approvals', 'approvals.json')
@@ -117,13 +123,21 @@ function announce(recs: ApprovalRecord[]): void {
     const view = viewOf(rec)
     bus.emit(APPROVAL_CHANGED, { id: rec.id, status: rec.status, approval: view }, ['web-ui', 'approvals'], { source: 'approvals' })
     armExpiry(rec)
-    // A led ask (led-asks.ts): this box sends nothing into a session and holds no asks; its waiting command reads the answer.
-    if (rec.owner) continue
+    // A led ask (led-asks.ts): this box holds no asks; its state goes to the Mac, and its session is told through the host this box leads (led-state.ts).
+    if (rec.owner) { ledAskChanged(rec, view); continue }
     // The asking session hears the decision when nothing of it is waiting to read it (tell-asker.ts).
     tellAskerLater(rec)
     // A single-use ask that ended frees the person's devices for the next held one (held-asks.ts).
     if (rec.singleUse && rec.status !== 'pending') kickHeld()
   }
+}
+
+/**
+ * A led ask changed by a write that announces nothing (the asker read or spent the answer, the
+ * session was told): the Mac's mirror of it follows these too (led-state.ts).
+ */
+function ledChanged(rec: ApprovalRecord | undefined): void {
+  if (rec?.owner) ledAskChanged(rec, viewOf(rec))
 }
 
 const expiryTimers = new Map<string, NodeJS.Timeout>()
@@ -170,6 +184,8 @@ export async function initApprovals(): Promise<void> {
   // A decision made just before a restart, inside the asker's grace, is still told.
   const { rearmAskerNotices } = await import('./tell-asker.js')
   rearmAskerNotices(file.approvals)
+  // And a decided mirror of an ask the companion keeps, that nobody read and nobody was told (led-mirror-effects.ts).
+  void import('./led-mirror-effects.js').then((m) => m.rearmMirrorNotices()).catch((err) => log.web.warn('approvals: re-arming the mirrors\' notices failed', { error: String(err) }))
   for (const a of file.approvals) armExpiry(a)
   // Held single-use asks: the minute clock and the person's attention release the next (held-asks.ts).
   startHeldSweep(heldSweepDeps())
@@ -227,7 +243,8 @@ export function heldSweepDeps(tell?: SweepDeps['tell']): SweepDeps {
       const read = await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)
       const now = Date.now()
       // As createApproval sees it after settleClock: an ask past its time counts as expired (a view, never written).
-      const file: ApprovalsFile = { ...read, approvals: read.approvals.map((a) => (a.status === 'pending' && Date.parse(a.expiresAt) <= now ? { ...a, status: 'expired' as const } : a)) }
+      // With the companion's asks as this leader last heard of them (led-mirrors.ts): they are on his devices too.
+      const file: ApprovalsFile = { ...read, approvals: [...read.approvals.map((a) => (a.status === 'pending' && Date.parse(a.expiresAt) <= now ? { ...a, status: 'expired' as const } : a)), ...await ledMirrorRows()] }
       return (h: HeldAsk): HeldVerdict => {
         // A plain step its host kept while this leader was away: no fence, so only the caps a fresh plain ask meets.
         if (plainHeld(h)) {
@@ -450,6 +467,13 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   const rec = build(long)
   // A held ask of another task released just now keeps the person's devices for its ask (held-asks.ts).
   const reserved = fence && !input.led ? await reservedHeld(input.testRun, now) : null
+  // The companion's asks as this leader last heard of them (led-mirrors.ts): he has them on his
+  // devices too, so the fence and the caps count them beside this store's own. None with the
+  // experiment off, and none on a box that keeps led asks. A mirror of the very write that asks
+  // now (its answer from the companion was lost, and this copy reached the leader) is this same
+  // step, withdrawn there right after (led-mirror-effects.ts askedHereToo): never in its own way.
+  const mirrors = owner === 'mac' ? (await ledMirrorRows()).filter((m) => !keyHash || m.askKeyHash !== keyHash) : []
+  const withMirrors = (f: ApprovalsFile): ApprovalsFile => (mirrors.length ? { ...f, approvals: [...f.approvals, ...mirrors] } : f)
   let settled: ApprovalRecord[] = []
   let replaced: ApprovalRecord[] = []
   let refused: FenceRefusal | null = null
@@ -467,17 +491,19 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     // old one stays and the fence answers as before.
     const own = fence ? file.approvals.filter((a) => a.status === 'pending' && fenced(a) && a.requester.taskId === requester.taskId
       && (a.testRun ?? null) === (rec.testRun ?? null)) : []
-    refused = fence ? fenceRefusal(own.length ? { ...file, approvals: file.approvals.filter((a) => !own.includes(a)) } : file, subject, now, activity, reserved) : null
-    if (refused && own.length) refused = fenceRefusal(file, subject, now, activity, reserved)
+    // What he has on his devices: this store's asks and the mirrors of the companion's (a mirror is never replaced here).
+    const all = withMirrors(file)
+    const counted = own.length ? { ...all, approvals: all.approvals.filter((a) => !own.includes(a)) } : all
+    refused = fence ? fenceRefusal(counted, subject, now, activity, reserved) : null
+    if (refused && own.length) refused = fenceRefusal(all, subject, now, activity, reserved)
     if (refused) throw fenceError(refused)
     // Past a cap a new ask is refused (the held sweep makes this same check before a release; a
     // fenced single-use ask is one at a time in all, so the task's own cap never applies to it).
     // Counted without the asks this one replaces below, as the held sweep counts them.
-    const counted = own.length ? { ...file, approvals: file.approvals.filter((a) => !own.includes(a)) } : file
     const message = rec.unasked ? null : pendingCapMessage(counted, rec.testRun, now) ?? (fence ? null : taskCapMessage(counted, rec, now))
     if (message) {
       // A single-use ask of a task is "not now" here too: held until the person is back.
-      if (fence) { refused = new FenceRefusal('too_many_pending', message, undefined, notHeldNow(file, subject, now)); throw fenceError(refused) }
+      if (fence) { refused = new FenceRefusal('too_many_pending', message, undefined, notHeldNow(all, subject, now)); throw fenceError(refused) }
       throw new ApprovalError(429, 'too_many_pending', message)
     }
     for (const a of own) {
@@ -538,6 +564,8 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
   const out = !rec.unasked
   if (replaced.length) log.web.info('approvals: a newer single-use ask of the task replaced its older one', { approvalId: id, replaced: replaced.map((a) => a.id), taskId: requester.taskId })
   announce(out ? [...settled, ...replaced, rec] : [...settled, ...replaced])
+  // The companion took this same asking write and its answer was lost: its ask is withdrawn there (led-mirror-effects.ts).
+  if (keyHash && owner === 'mac') void import('./led-mirror-effects.js').then((m) => m.askedHereToo(rec)).catch(() => undefined)
   return { approval: viewOf(rec), waitToken }
 }
 
@@ -683,6 +711,7 @@ async function waitFor(id: string, matches: (rec: ApprovalRecord) => boolean, wa
   }
   let used = false
   let refused = false
+  let spent: ApprovalRecord | undefined
   let consumedAt = rec.consumedAt
   const by = reader ? sha(reader) : undefined
   await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
@@ -702,8 +731,10 @@ async function waitFor(id: string, matches: (rec: ApprovalRecord) => boolean, wa
     r.readAt ??= consumedAt
     if (by) r.consumedBy = by
     used = true
+    spent = r
     return file
   }))
+  ledChanged(spent)
   if (refused) throw new ApprovalError(409, 'approval_used', 'This approval\'s answer was already used; ask again.')
   return { approval: viewOf({ ...rec, consumedAt }), used }
 }
@@ -759,6 +790,7 @@ export async function consumeApproval(id: string, input: ConsumeInput): Promise<
     out = rec
     return file
   }, { durable: true }))
+  ledChanged(out)
   return { approval: viewOf(out!), used: true }
 }
 
@@ -767,11 +799,13 @@ export async function consumeApproval(id: string, input: ConsumeInput): Promise<
  * answer, an expiry read in a wait): Walnut need not tell its session (tell-asker.ts).
  */
 export async function noteAskerRead(id: string): Promise<void> {
+  let read: ApprovalRecord | undefined
   await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
     const r = file.approvals.find((a) => a.id === id)
-    if (r && isTerminal(r.status) && !r.readAt) r.readAt = new Date().toISOString()
+    if (r && isTerminal(r.status) && !r.readAt) { r.readAt = new Date().toISOString(); read = r }
     return file
   }))
+  ledChanged(read)
 }
 
 /**
@@ -796,13 +830,33 @@ export async function setApprovalSummary(id: string, summary: string): Promise<b
 
 /** Walnut told the asking session; true only for the one write that marked it (never twice). */
 export async function markAskerTold(id: string): Promise<boolean> {
-  let first = false
+  let told: ApprovalRecord | undefined
   await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
     const r = file.approvals.find((a) => a.id === id)
-    if (r && !r.askerToldAt && !r.readAt && !r.consumedAt) { r.askerToldAt = new Date().toISOString(); first = true }
+    if (r && !r.askerToldAt && !r.readAt && !r.consumedAt) { r.askerToldAt = new Date().toISOString(); told = r }
     return file
   }))
-  return first
+  ledChanged(told)
+  return !!told
+}
+
+/**
+ * A led ask's telling given back (led-state.ts): this box marked it and its send did not reach the
+ * session (the Mac took the host back meanwhile), so the Mac may tell it. Only for a led ask.
+ */
+export async function releaseAskerTold(id: string): Promise<void> {
+  let freed: ApprovalRecord | undefined
+  await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
+    const r = file.approvals.find((a) => a.id === id)
+    if (r?.owner && r.askerToldAt) { delete r.askerToldAt; freed = r }
+    return file
+  }))
+  ledChanged(freed)
+}
+
+/** The ask a write with this hash made here, if any (ask-again.ts askKeyHashOf): led-mirror-effects.ts reads it for a copy the companion also took. */
+export async function askOfKeyHash(keyHash: string): Promise<ApprovalRecord | undefined> {
+  return (await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)).approvals.find((a) => a.askKeyHash === keyHash)
 }
 
 /**

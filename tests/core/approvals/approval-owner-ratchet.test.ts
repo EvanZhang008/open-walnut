@@ -14,7 +14,10 @@
  *      keeps it, after the leader's own checks, or (the experiment off) unknown as before; the
  *      relay reads and writes no approval of its own;
  *   4. every approvals op is one the backup gateway takes by that rule, or never takes;
- *   5. the leader's asks never carry `ring: false` (presence is always asked of an ask that rings).
+ *   5. the leader's asks never carry `ring: false` (presence is always asked of an ask that rings);
+ *   6. the leader's copy of a led ask is a mirror nobody here decides: its view is written by one
+ *      function, from the companion's own journal alone, and everything else the leader does to a
+ *      led ask is a call to the companion's door.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -67,7 +70,8 @@ import type { BackupLeader } from '../../../src/core/leader/backup-leader.js'
 import { NO_ANSWER_NOW_CODES, opFailure } from '../../../src/lib/wait-through-restart.js'
 import { loadSources } from '../../helpers/source-files.js'
 import { ownersNameOfHost, relayConsume, relayedBody } from '../../../src/web/routes/approvals-relay.js'
-import { LED_RELAY_OPS } from '../../../src/core/approvals/led-relay.js'
+import { LED_DOOR_OPS, LED_RELAY_OPS } from '../../../src/core/approvals/led-relay.js'
+import { LED_ASK_JOURNAL_KIND } from '../../../src/core/approvals/led-asks.js'
 import '../../../src/ops/approvals.js'
 import { opNames } from '../../../src/ops/registry.js'
 
@@ -133,6 +137,7 @@ describe('the id\'s shape names the owner', () => {
     expect(swift).toEqual([])
     // Every reader of the owner goes through the one function; these are all of them.
     expect(src.filesWith(/\bownerOfApprovalId\(/).filter((f) => f !== OWNER)).toEqual([
+      'src/core/approvals/led-mirrors.ts',
       'src/core/leader/led-asks-gateway.ts',
       'src/web/routes/approvals-led.ts',
       'src/web/routes/bridge-approvals.ts',
@@ -643,5 +648,77 @@ describe('the fence: presence is asked of every ask that rings', () => {
     const store = fs.readFileSync(path.join(ROOT, 'src/core/approvals/store.ts'), 'utf8')
     expect(store).toContain('return ledAsksBox() ? ledAsksFile() : path.join(WALNUT_HOME, \'approvals\', \'approvals.json\')')
     expect(store).toContain('if ((owner === \'companion\') !== ledAsksBox())')
+  })
+})
+
+describe('the leader\'s copy of a led ask is a mirror nobody here decides', () => {
+  const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  const MIRRORS = 'src/core/approvals/led-mirrors.ts'
+  const EFFECTS = 'src/core/approvals/led-mirror-effects.ts'
+  const APPLY = 'src/core/offline-merge/apply-approval-state.ts'
+  /** Every store call that decides, reads for an asker, or writes an approval. */
+  const DECIDES = /\b(createApproval|answerApproval|waitApproval|waitApprovalByTokenHash|consumeApproval|cancelApproval|cancelInternal|noteAskerRead|markAskerTold|releaseAskerTold|setApprovalSummary)\(/
+
+  it('a mirror\'s view is written by one function, called only where the companion\'s journal is applied', async () => {
+    const src = await loadSources(ROOT, ['src', 'web/src'])
+    expect(src.filesWith(/\bimportLedAskState\(/).sort()).toEqual([MIRRORS, APPLY].sort())
+    // In the mirrors' file the view is assigned in that one function, and the file is written nowhere else.
+    const text = read(MIRRORS)
+    const from = text.indexOf('export async function importLedAskState')
+    const to = text.indexOf('export async function noteLedAskLost')
+    const writes = [...text.matchAll(/file\.mirrors(?:\[\w+\] = |\.push\()/g)].map((m) => m.index!)
+    expect(writes).toHaveLength(2)
+    for (const at of writes) expect(at > from && at < to, 'a mirror is put in the file only by the import').toBe(true)
+    // And no line anywhere on the mirrors' side assigns a view, or a field of one.
+    for (const f of [MIRRORS, EFFECTS, APPLY, 'src/core/approvals/approval-lists.ts']) expect(read(f), f).not.toMatch(/\.view(\.\w+)?\s*=[^=]/)
+    expect(src.filesWith(/\bledMirrorsFile\(/)).toEqual([MIRRORS])
+    // (The home manifest names the file in the words of its directory's entry; it writes nothing.)
+    expect(src.filesWith(/led-mirrors\.json/).filter((f) => f !== 'src/core/home-manifest/home-entries.ts')).toEqual([MIRRORS])
+  })
+
+  it('the state is applied only from the companion\'s journal, and the kind is written only by the box that keeps the ask', async () => {
+    const src = await loadSources(ROOT, ['src'])
+    expect(read(APPLY)).toMatch(/if \(ctx\.hostKey !== COMPANION_HANDOVER_HOST\) throw new RefusedWrite\(/)
+    expect(read(APPLY).indexOf('ctx.hostKey !== COMPANION_HANDOVER_HOST')).toBeLessThan(read(APPLY).indexOf('importLedAskState('))
+    expect(LED_ASK_JOURNAL_KIND).toBe('approval-state')
+    expect(src.filesWith(/kind: 'approval-state'/)).toEqual(['src/core/approvals/led-state.ts'])
+    expect(src.filesWith(/\bapplyApprovalState\(/).sort()).toEqual([APPLY, 'src/core/offline-merge/apply-v2.ts'].sort())
+  })
+
+  it('the one other mark, lost, is set only on the companion\'s own word that it has no such ask', async () => {
+    const src = await loadSources(ROOT, ['src', 'web/src'])
+    expect(src.filesWith(/\bnoteLedAskLost\(/).sort()).toEqual([MIRRORS, EFFECTS, 'src/web/routes/approvals-relay.ts'].sort())
+    // Each caller names the companion's own "lost" answer right there.
+    expect(read('src/web/routes/approvals-relay.ts')).toMatch(/ASK_LOST_CODE[^\n]*\n?[^\n]*noteLedAskLost\(/)
+    const effects = read(EFFECTS)
+    const calls = [...effects.matchAll(/^.*noteLedAskLost\(.*$/gm)].map((m) => m[0])
+    expect(calls.length).toBeGreaterThan(0)
+    for (const line of calls) expect(line, line).toMatch(/status === 410/)
+  })
+
+  it('nothing on the mirrors\' side decides an approval or reads one for an asker; a mirror never names the push channel', () => {
+    for (const f of [MIRRORS, EFFECTS, APPLY, 'src/core/approvals/approval-lists.ts']) expect(read(f), f).not.toMatch(DECIDES)
+    // What the effects do to the ask itself is a call to the companion's door, and only these two.
+    const sent = [...read(EFFECTS).matchAll(/relayLedAsk\(\{ op: '([a-z]+)'/g)].map((m) => m[1])
+    expect(sent.sort()).toEqual(['cancel', 'tell'])
+    expect(read(EFFECTS)).toMatch(/relayLedAsk\(\{ op: 'cancel', id, duplicateOf: \{ id: hereId, askKeyHash \}/)
+    // The store of the leader names a mirror only to count it and to find a copy of its asking write.
+    const store = read('src/core/approvals/store.ts')
+    expect([...store.matchAll(/\b(ledMirrorRows|askedHereToo|rearmMirrorNotices)\b/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).sort()).toEqual(['askedHereToo', 'ledMirrorRows', 'rearmMirrorNotices'])
+    expect(store).not.toMatch(/importLedAskState|noteLedAskLost|ledMirrorsFile/)
+    // The screens hear of a mirror; the push channel never does.
+    expect(read(MIRRORS)).toMatch(/bus\.emit\(APPROVAL_CHANGED, \{ id: m\.id, status: view\.status, approval: view \}, \['web-ui'\], \{ source: 'approvals' \}\)/)
+    expect(read(MIRRORS)).not.toMatch(/'approvals'\]/)
+  })
+
+  it('the door\'s ops are the routes\' and the one telling; only the mirrors\' effects send that one', async () => {
+    expect([...LED_DOOR_OPS]).toEqual([...LED_RELAY_OPS, 'tell'])
+    const src = await loadSources(ROOT, ['src', 'web/src'])
+    expect(src.filesWith(/op: 'tell'/)).toEqual([EFFECTS])
+    expect(src.filesWith(/\bduplicateOf: \{ id: /)).toEqual([EFFECTS])
+    // A withdrawal with no token and no asker is bound to the asking write's hash, checked in the companion's store.
+    const door = read('src/web/routes/bridge-approvals.ts')
+    expect(door).toMatch(/if \(!rec\.askKeyHash \|\| rec\.askKeyHash !== dup\.askKeyHash\) throw new store\.ApprovalError\(409, 'not_duplicate'/)
+    expect(door.indexOf("'not_duplicate'")).toBeLessThan(door.indexOf('store.cancelInternal(id, reason)'))
   })
 })

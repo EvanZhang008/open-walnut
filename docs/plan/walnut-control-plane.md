@@ -77,6 +77,10 @@ sends at the old epoch is refused.
   phone answers it there, and the host's waiting command reads and spends the answer there. One
   owner per ask, told by the id's shape; without the experiment the call needs the Mac, as before
   (`docs/reference/approvals.md`, "While the Mac is away"; `src/core/leader/led-asks-gateway.ts`).
+  The ask stays the companion's when the Mac leads the host again: the Mac relays every call on
+  it to the companion's door, keeps a read-only mirror of its state from the companion's journal
+  (kind `approval-state`), and tells the asking session an answer nothing read unless the
+  companion already did through the host it led.
 - The team Board stays the host's own: each host answers and writes its copy and
   journals the write for the Mac.
 
@@ -559,7 +563,12 @@ Auto asks for.
 - The setting, both engines: `tests/e2e/browser/devices-backup-leader.spec.ts`.
 - Approvals the companion keeps while it leads: `tests/core/approvals/approval-owner-ratchet.test.ts`
   (one owner per ask), `tests/e2e/led-asks-companion-e2e.test.ts` (a real cloud-mode server, a
-  stand-in host on its bridge, a paired device).
+  stand-in host on its bridge, a paired device); the hand-back, on the companion's and the Mac's
+  real stores with the companion's doors between them: `tests/core/approvals/led-handback-table.test.ts`
+  (every interleaving of the Mac leaving and returning), `tests/core/approvals/led-handback-mac.test.ts`
+  (the Mac's lists, fence, caps and the one telling), `tests/core/offline-merge/drain-approval-state.test.ts`
+  (the journal kind), `tests/e2e/led-asks-mac-e2e.test.ts` (a real Mac-mode server against a
+  stand-in companion).
 - The host's copy: `tests/providers/host-replica-core.test.ts` (the daemon
   core), `tests/core/host-replica.test.ts` (the Mac's rounds against the real
   core), `tests/providers/host-replica-twins.test.ts` (both twins),

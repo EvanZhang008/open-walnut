@@ -17,6 +17,8 @@
  *   - web/routes/bridge-send.ts: the Mac's `send` and `session.permission` through the companion
  *   - leader/host-session-control.ts: `leader.control` (Stop, a prompt's answer, a mode) while the
  *     companion leads the host
+ *   - leader/led-asks-tell.ts deliverToLedSession: `leader.deliver` of the answer to an ask the
+ *     companion keeps (refused: the Mac tells the session when it takes the ask's state)
  * A path that is refused keeps the message where it was (banked for the Mac's relay or the host's
  * link, or the phone told 503 bridge_offline): never a loss, never a second judge.
  */

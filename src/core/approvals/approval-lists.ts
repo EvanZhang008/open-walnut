@@ -1,0 +1,27 @@
+/**
+ * The approvals the person sees on the leader: its own store's (store.ts) and, while it keeps
+ * them, the mirrors of the asks the cloud companion keeps (led-mirrors.ts). One list for every
+ * surface that shows what waits on him: `GET /api/v1/approvals` (the console, and the phone while
+ * the Mac answers it) and the Needs you line (user-status-sync.ts).
+ *
+ * A mirror is listed, never decided here: an answer in the console is relayed to the companion
+ * (web/routes/approvals-relay.ts). With the experiment off, or on a follower, this is the store's
+ * own list, as before.
+ */
+import { hostViewOf } from './led-asks.js'
+import { listLedMirrors } from './led-mirrors.js'
+import { listApprovals } from './store.js'
+import type { ApprovalView } from './types.js'
+
+/**
+ * `forHost`: the list goes to a caller on a host. A mirror is then its host view (led-asks.ts
+ * hostViewOf), as everything of a led ask that reaches a host: the task's title, the asker context
+ * and the summary of an ask the companion keeps never reach a host through the leader either.
+ */
+export async function listApprovalsWithMirrors(opts: { status?: 'pending' | 'all'; limit?: number; viewer?: string; forHost?: boolean } = {}): Promise<ApprovalView[]> {
+  const [own, mirrors] = await Promise.all([listApprovals(opts), listLedMirrors({ status: opts.status, viewer: opts.viewer })])
+  if (!mirrors.length) return own
+  const shown = opts.forHost ? mirrors.map((m) => hostViewOf(m) as unknown as ApprovalView) : mirrors
+  // Newest first, as the store lists its own.
+  return [...own, ...shown].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit ?? 200)
+}

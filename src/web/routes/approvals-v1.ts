@@ -315,13 +315,14 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
 
 approvalsV1Router.get('/approvals', (req: Request, res: Response, next: NextFunction) => {
   owned(res, next, undefined, async (led) => {
-    const { listApprovals } = await import('../../core/approvals/store.js')
+    // On the leader, with the mirrors of the asks the cloud companion keeps (approval-lists.ts); on a box that keeps led asks, its own.
+    const { listApprovalsWithMirrors: listApprovals } = await import('../../core/approvals/approval-lists.js')
     const status = req.query.status === 'all' ? 'all' : 'pending'
     // `askMe`: the person's Approvals switch (ask-me.ts), so a script that asks with --single-use
     // (always asked) can read it and skip its own ask while approvals are off. `keys` is always
     // empty: no device key exists any more, and an iPhone app built before that still decodes it.
     const { asksPerson } = await import('../../core/approvals/ask-me.js')
-    return { approvals: await listApprovals({ status, viewer: ambientTestRun() }), keys: [], askMe: await asksPerson(), ...(led ? macAwayField() : {}) }
+    return { approvals: await listApprovals({ status, viewer: ambientTestRun(), forHost: requestOrigin(req).startsWith('host:') }), keys: [], askMe: await asksPerson(), ...(led ? macAwayField() : {}) }
   })
 })
 
