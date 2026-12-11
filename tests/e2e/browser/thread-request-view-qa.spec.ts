@@ -11,7 +11,9 @@
  * and two threads of tasks below drawn with their old card (one of a task the server cannot read):
  * at 800 and 390 px the section's head keeps its count whole, the card says "From <task>" with the
  * name legible (a task it cannot read: "From a task below", never an id, no link), and the section
- * comes after Needs you so the groups that need him come first. Never production.
+ * comes after Needs you so the groups that need him come first. With threads_ack_clear on, a greyed
+ * card keeps its live Reply and Change answer whole (no Clear all over them); stills at 1280.
+ * Never production.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
@@ -21,6 +23,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { STAMP } from './threads-hold-changes'
 import { preparePage, type View } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Allotment ${STAMP}`
@@ -275,3 +278,34 @@ for (const width of [800, 390]) {
     await still(page, `5-first-screen-${width}`)
   })
 }
+
+// Last: it reads T24's A1 and answers T23 on the server. Clear all (threads_ack_clear) on the new
+// screen: a reply card whose Reply stays live and a decision whose Change answer stays live have no
+// room for it in their row at the rail's width (tests/web/ack-clear-guard.test.ts EXEMPT): it is not
+// drawn there, and every live key stays whole inside its card. Stills at 1280 light and dark.
+test('on: with Clear all on, a greyed card of the new screen keeps its live Reply and Change answer whole', async ({ page }) => {
+  await preparePage(page, WIDE, [...PAGE_FLAGS, 'threads_request_view', 'threads_ack_clear'], ['threads_box_input'])
+  const view = await openLeadThreads(page)
+  const card = rowIn(view, 'fyi', HOSE).locator('[data-testid="org-request-card"][data-name="A1"]')
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(HOSE), { timeout: 30_000 })
+  await card.getByTestId('org-request-ack').click()
+  expect((await answered).status()).toBe(200)
+  await expect(card).toHaveAttribute('data-ack-stay-box', '')
+  await expect(card.getByTestId('thread-ack-stay-undo')).toBeVisible()
+  const decision = rowIn(view, 'needs', LAYOUT).getByTestId('org-request-decision')
+  await decision.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await decision.getByTestId('org-answer-option').filter({ hasText: 'Raised beds' }).click()
+  await expect(decision).toHaveAttribute('data-ack-stay-box', '')
+  await expect(view.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+  for (const [box, key] of [[card, 'org-request-reply-key'], [decision, 'org-request-change']] as const) {
+    const whole = await box.evaluate((el, k) => { const r = el.getBoundingClientRect(), b = el.querySelector(`[data-testid="${k}"]`)!.getBoundingClientRect(); return b.left >= r.left && b.right <= r.right }, key)
+    expect(whole, `${key} stays whole inside its card`).toBe(true)
+  }
+  await page.mouse.move(0, 0)
+  await still(page, 'clear-1280-light', view)
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+  await framesDrawn(page, 4)
+  await still(page, 'clear-1280-dark', view)
+})

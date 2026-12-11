@@ -24,6 +24,11 @@
  *    until the timer, which lets the box go in the one close; his press on the other later starts
  *    the timer again and greys the card as one; a message of his on the card ends the box's grey;
  *    a fresh load shows the card without that box, read on the server; stills of a greyed box;
+ *  - Clear all (threads_ack_clear, stay-label.tsx StayLabel `clear`): three cards greyed in place, a
+ *    fourth greyed and put back by its Undo; with the switch off no such key; turned on, every greyed
+ *    card's label row keeps its height and Undo its left edge; Clear all on the middle card lets the
+ *    three go in one close, the cards below end where the list without them puts them, nothing is
+ *    written, and the closed fold holds the three; stills at 1280 light and dark;
  *  - stills: light and dark at 1440x900 and 800x600 (two greyed cards with the ring; the moment after
  *    they left), a greyed card at phone width, and with every group folding at 1440 light and 800 dark.
  * The timer is one timeout to the end each greyed card and head carries (data-ack-until); a spec ends
@@ -36,7 +41,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { pinPageFlags } from './page-flags'
+import { pinPageFlags, type PageFlags } from './page-flags'
+import { holdServerFlags } from './server-flags'
+import { CLEAR_ALL_WORD, clearAllName } from '../../../web/src/components/org/stay-words'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { cssColorToRgba } from './css-color'
@@ -78,10 +85,15 @@ const CASES: Case[] = [
   { name: 'box-resize', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-still-1440-light', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-still-800-dark', width: 800, height: 600, theme: 'dark', flags: BOXED, twoBoxes: true },
+  { name: 'clear', width: 1280, height: 900, theme: 'light' },
+  { name: 'clear-dark', width: 1280, height: 900, theme: 'dark' },
 ]
 const caseOf = (name: string): Case => CASES.find((c) => c.name === name)!
 const TOPICS = ['tomato stakes', 'bean poles', 'compost heap', 'rain barrel', 'seed order', 'shed roof', 'garden gate', 'apple tree']
 const nodes = new Map<string, { project: string; lead: string; ids: string[] }>()
+/** Each page's pinned flags, to turn one over while it is open (page-flags.ts `set`). */
+const pins = new WeakMap<Page, PageFlags>()
+let walnutHomeOfRun = ''
 const made: string[] = []
 
 test.describe.configure({ mode: 'default' })
@@ -91,6 +103,7 @@ test.beforeAll(async ({ request }) => {
   test.setTimeout(300_000)
   if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
   const { walnutHome } = await discoverBrowserFixture(TEST_PORT)
+  walnutHomeOfRun = walnutHome
   const now = Date.now()
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   for (const [i, c] of CASES.entries()) {
@@ -131,7 +144,7 @@ async function openLead(page: Page, c: Case): Promise<Locator> {
   await isolateUiPrefs(page)
   await page.emulateMedia({ colorScheme: c.theme, reducedMotion: c.motion === 'reduced' ? 'reduce' : 'no-preference' })
   await page.addInitScript(([theme, motion]) => { try { localStorage.setItem('walnut.motion', motion!); localStorage.setItem('open-walnut-theme', theme!) } catch { /* storage blocked */ } }, [c.theme, c.motion ?? 'full'])
-  await pinPageFlags(page, c.flags ?? ON)
+  pins.set(page, await pinPageFlags(page, c.flags ?? ON))
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -735,5 +748,117 @@ for (const c of CASES.filter((x) => x.name.startsWith('still-'))) {
     await expect(page.locator(`${RAIL} [data-ack-stay]`)).toHaveCount(0)
     await framesDrawn(page, 6)
     await page.screenshot({ path: `${SHOTS}/${c.name}-after.png`, clip })
+  })
+}
+
+/** Where every card of the list stands in its list's content (its top less the scroll box's, plus the scroll), on screen or not. */
+async function places(page: Page): Promise<Record<string, number>> {
+  return page.evaluate((rail) => {
+    const out: Record<string, number> = {}
+    for (const c of Array.from(document.querySelectorAll<HTMLElement>(`${rail} [data-testid="org-thread"][data-thread-id]:not([data-copy])`))) {
+      let box = c.parentElement
+      while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+      const b = box ?? document.documentElement
+      out[c.dataset.threadId!] = c.getBoundingClientRect().top - b.getBoundingClientRect().top + b.scrollTop
+    }
+    return out
+  }, RAIL)
+}
+
+/** A greyed card's label row: the row's height, the slot's, and Undo's left edge (null without one). */
+async function labelRow(card: Locator): Promise<{ row: number; slot: number; undo: number | null; card: number }> {
+  return card.evaluate((el) => {
+    const slot = el.querySelector('[data-testid="thread-ack-stay-slot"]')!
+    const undo = slot.querySelector('[data-testid="thread-ack-stay-undo"]')
+    return { row: slot.parentElement!.getBoundingClientRect().height, slot: slot.getBoundingClientRect().height, undo: undo ? undo.getBoundingClientRect().left : null, card: el.getBoundingClientRect().height }
+  })
+}
+
+// The server records a press for its Undo only while greyed cards stay (thread-ack-undo.spec.ts): held for these two walks alone.
+for (const name of ['clear', 'clear-dark']) {
+  test(name === 'clear'
+    ? 'Clear all on a greyed card lets every greyed card of the list go now, in one close; Undo before it still puts a card back; off, no such key'
+    : 'Clear all on greyed cards, a still at 1280 dark', async ({ page, request }) => {
+    const errors: string[] = []
+    page.on('pageerror', (e) => errors.push(e.message))
+    const release = await holdServerFlags(request, walnutHomeOfRun, { threads_ack_stays: true })
+    try {
+      const c = caseOf(name)
+      const ids = nodes.get(c.name)!.ids
+      const rail = await openLead(page, c)
+      const [a, b, d, u] = [ids[1]!, ids[3]!, ids[5]!, ids[2]!]
+      const was = await places(page)
+      for (const id of [a, u, b, d]) await acknowledge(page, id)
+      await expect(rail.locator('[data-ack-stay]')).toHaveCount(4)
+      // Undo before the clear still puts a card back, live in its place.
+      const undoU = page.locator(cardSel(u)).getByTestId('thread-ack-stay-undo')
+      await expect(undoU).toBeVisible({ timeout: 15_000 })
+      const undone = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(u), { timeout: 30_000 })
+      await undoU.click()
+      expect((await undone).status()).toBe(200)
+      await expect(page.locator(`${cardSel(u)}[data-ack-stay]`)).toHaveCount(0)
+      await expect(rail.locator('[data-ack-stay]')).toHaveCount(3)
+      const greyed = [a, b, d].map((id) => page.locator(`${cardSel(id)}[data-ack-stay]`))
+      for (const g of greyed) await expect(g.getByTestId('thread-ack-stay-undo')).toBeVisible()
+      // Off: no such key. Measured, then the switch is turned on on this page.
+      await expect(rail.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+      const off = await Promise.all(greyed.map(labelRow))
+      await pins.get(page)!.set({ threads_ack_clear: true })
+      for (const g of greyed) await expect(g.getByTestId('thread-ack-stay-clear')).toHaveCount(1)
+      const on = await Promise.all(greyed.map(labelRow))
+      console.log('ackclear label rows off/on', JSON.stringify({ off, on }))
+      for (const [i, o] of on.entries()) {
+        expect(o.row, 'the label row keeps its height').toBeCloseTo(off[i]!.row, 1)
+        expect(o.slot, 'the label keeps its height').toBeCloseTo(off[i]!.slot, 1)
+        expect(o.card, 'the card keeps its height').toBeCloseTo(off[i]!.card, 1)
+        expect(o.undo, 'Undo keeps its left edge').not.toBeNull()
+        expect(o.undo!, 'Undo keeps its left edge').toBeCloseTo(off[i]!.undo!, 1)
+      }
+      const key = greyed[1]!.getByTestId('thread-ack-stay-clear')
+      await expect(key).toHaveText(CLEAR_ALL_WORD)
+      await expect(key).toHaveAccessibleName(clearAllName(3))
+      // It is the live key of a greyed card: in the keyboard's way, taking a click.
+      expect(await key.evaluate((el) => ({ tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled'), pointer: getComputedStyle(el).pointerEvents }))).toEqual({ tab: 0, off: null, pointer: 'auto' })
+      await page.locator(cardSel(a)).evaluate((el) => el.closest('[data-testid="org-thread-group"]')!.scrollIntoView({ block: 'start' }))
+      await page.mouse.move(0, 0)
+      await framesDrawn(page, 6)
+      const rr = (await rail.boundingBox())!
+      const clip = { x: Math.max(0, rr.x), y: Math.max(0, rr.y), width: Math.min(1280, rr.width), height: c.height - Math.max(0, rr.y) }
+      await page.screenshot({ path: `${SHOTS}/${c.name}-greyed.png`, clip })
+      if (name !== 'clear') return
+      // Clear all on the middle one: the three leave in one close, nothing is written.
+      const writes: string[] = []
+      page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/threads')) writes.push(`${r.method()} ${r.url()}`) })
+      await record(page)
+      await key.click()
+      for (const id of [a, b, d]) await expect(page.locator(cardSel(id))).toHaveCount(0)
+      await expect(rail.locator('[data-testid="thread-leaving"]')).toHaveCount(0, { timeout: 15_000 })
+      await framesDrawn(page, 6)
+      const out = await stopRecord(page)
+      const goneAt = (id: string) => out.findIndex((f) => !f.greyed.includes(id))
+      expect(new Set([a, b, d].map(goneAt)).size, 'all three leave in the same frame').toBe(1)
+      expect(Math.max(...out.map((f) => f.copies)), 'the three copies play the one close').toBe(3)
+      expect(writes, 'Clear all writes nothing').toEqual([])
+      await expect(page.locator(`${cardSel(u)}:not([data-ack-stay])`), 'the card put back by its Undo stays').toHaveCount(1)
+      // The cards below end where the list without the three puts them: each moved up by the room
+      // (its top to the next card's) of every one of the three that stood above it.
+      const now = await places(page)
+      const order = Object.entries(was).sort((x, y) => x[1] - y[1]).map(([id]) => id)
+      const room = (id: string) => was[order[order.indexOf(id) + 1]!]! - was[id]!
+      for (const id of order.filter((x) => ![a, b, d].includes(x))) {
+        const want = was[id]! - [a, b, d].filter((x) => was[x]! < was[id]!).reduce((sum, x) => sum + room(x), 0)
+        expect(now[id]!, `card ${id} ends where the list without them puts it`).toBeCloseTo(want, 0)
+      }
+      await page.screenshot({ path: `${SHOTS}/${c.name}-after.png`, clip })
+      // Where closed cards already are: the folded Closed group holds the three, and only them.
+      const closed = groupOf(rail, 'done')
+      await expect(closed.getByTestId('org-thread-group-count')).toHaveText('3')
+      await closed.getByTestId('org-thread-group-head').click({ timeout: 15_000 })
+      for (const id of [a, b, d]) await expect(closed.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)).toHaveCount(1)
+      await expect(rail.getByTestId('thread-ack-stay-clear')).toHaveCount(0)
+      expect(errors).toEqual([])
+    } finally {
+      await release(request)
+    }
   })
 }
