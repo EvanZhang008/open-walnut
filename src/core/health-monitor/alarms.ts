@@ -16,6 +16,7 @@ import { signatureKey } from './signature.js'
 import { USAGE_ALARMS } from './usage-alarms.js'
 import { DISK_FULL_METRIC } from '../replication/disk-full.js'
 import { DISK_WRITTEN_DAY_METRIC } from './collect.js'
+import { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE } from '../sessions/delivery-stuck-names.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -121,6 +122,16 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     metric: 'send.delivery.resume.machine', kind: 'gauge', stat: 'max', periodMin: 30, comparison: '>', threshold: 120_000,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
     unit: 'ms', action: { then: 'none' },
+  },
+  {
+    // 2026-12-11: a note to a stopped task waited 230 hours, its sender told once on day one and
+    // nobody after (sessions/delivery-stuck.ts). Any message still waiting past the stuck limit rings.
+    id: 'delivery.stuck',
+    title: 'Messages stuck on their way',
+    description: 'Messages still waiting to reach their session (held for its next message, or in its queue) for more than 3 days and an hour. GET /api/delivery?state=held (and state=queued, state=parked) lists them with why each waits and whether its sender was told. Settle each held one: read it, then POST /api/delivery/<message id>/settle with {"action":"close","why":"..."} when it is stale or said elsewhere (its sender is told; the usual case), or {"action":"deliver","why":"..."} when its reader must still get it now (it wakes the session with everything held for it; refused for a snoozed task). A stuck queue row is a delivery bug: find why it did not go, then send it (POST /api/v1/messages/<id>/send-now) or remove it (DELETE /api/v1/sessions/<session>/queue/<id>).',
+    metric: DELIVERY_STUCK_METRIC, kind: 'gauge', stat: 'last', periodMin: 10, comparison: '>=', threshold: 1,
+    evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'missing',
+    unit: 'messages', action: { then: 'fix-task' }, logLines: [signatureKey('session', STUCK_LOG_LINE)],
   },
   {
     id: 'session.hung',

@@ -25,6 +25,7 @@ import { LINK_LOST_METRIC } from '../../../src/providers/link-lost-metric.js'
 import { parseSeriesKey } from '../../../src/core/health-monitor/evaluate.js'
 import { signatureKey } from '../../../src/core/health-monitor/signature.js'
 import * as stallCause from '../../../src/core/stall-cause.js'
+import { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE } from '../../../src/core/sessions/delivery-stuck-names.js'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..')
 
@@ -44,6 +45,8 @@ const INDEPENDENT_LINES: Record<string, string> = {
     'one failed write of the status check\'s own repair (user-ask-park.ts), not a mismatch the status.mismatch alarm counts',
   'obs: invariant violation':
     'a turn record that breaks an invariant (a bug in the recorder or its caller), not a slow delivery the send alarms judge',
+  'session: stuck messages: could not be counted':
+    'a failed read of the queue file while counting (sessions/delivery-stuck.ts), not a stuck message the delivery.stuck alarm counts',
 }
 
 /** Upper-case constants an emission or a log call may name, resolved to their values. */
@@ -51,6 +54,8 @@ const CONSTANTS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(stallCause).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
   RESUME_MACHINE_METRIC,
   LINK_LOST_METRIC,
+  DELIVERY_STUCK_METRIC,
+  STUCK_LOG_LINE,
 }
 
 function srcFiles(dir: string, out: string[] = []): string[] {

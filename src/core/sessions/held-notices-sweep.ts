@@ -181,6 +181,9 @@ export async function sweepHeldNotices(now = Date.now()): Promise<{ dropped: num
   }
   if (pruneFates(now)) changed = true;
   if (changed) await persist();
+  // Anything still waiting past the stuck limit rings the delivery.stuck alarm (delivery-stuck.ts),
+  // counted before the tells and parks so a failure there never leaves the alarm an old reading.
+  await import('./delivery-stuck.js').then((m) => m.reportStuckMessages(now)).catch(() => {});
   await flushDropTells();
   await wakeParked(now);
   return { dropped, moved };

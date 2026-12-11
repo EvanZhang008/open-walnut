@@ -8,7 +8,7 @@
  * for how many minutes (`waitingMin`); one that reads as waiting but is no longer in this server's
  * queue or hold reads `removed` with `gone` (settleGone). The answer says how many
  * matched and counts them by state. A message still held also says why it waits (`why`) and whether
- * its sender was told, or why nobody is (`senderTold`).
+ * its sender was told, or why nobody is (`senderTold`). POST /:id/settle settles a held note by hand.
  */
 import { log } from '../../logging/index.js'
 import { Router, type NextFunction, type Request, type Response } from 'express'
@@ -61,6 +61,36 @@ deliveryRouter.get('/', async (req: Request, res: Response, next: NextFunction) 
     const newest = trails.sort((a, b) => (b.steps[0]?.at ?? '').localeCompare(a.steps[0]?.at ?? '')).slice(0, limit)
     await explainHeld(newest)
     res.json({ count: trails.length, byState, days, messages: newest })
+  } catch (err) {
+    next(err)
+  }
+})
+
+/**
+ * POST /api/delivery/:id/settle {action: "deliver" | "close", why}: settle a note still held for its
+ * target's next message (sessions/delivery-stuck.ts settleHeldNote), what the `delivery.stuck`
+ * alarm's fix task does with each stuck note. `deliver` sends what is held for that session now
+ * (waking it); `close` drops the note unread, its sender told. 404 when it is not held here.
+ */
+deliveryRouter.post('/:id/settle', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const action = one(req.body?.action)
+    const why = one(req.body?.why)
+    if (action !== 'deliver' && action !== 'close') {
+      res.status(400).json({ error: 'bad_request', message: 'action must be "deliver" or "close"' })
+      return
+    }
+    const { settleHeldNote, SettleError } = await import('../../core/sessions/delivery-stuck.js')
+    try {
+      const out = await settleHeldNote(req.params.id ?? '', action, why)
+      res.json({ id: req.params.id, action, ...out })
+    } catch (err) {
+      if (err instanceof SettleError) {
+        res.status(err.code === 'not_held' ? 404 : 400).json({ error: err.code, message: err.message })
+        return
+      }
+      throw err
+    }
   } catch (err) {
     next(err)
   }

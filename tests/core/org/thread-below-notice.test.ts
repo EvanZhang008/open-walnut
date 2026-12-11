@@ -32,7 +32,7 @@ import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js';
 import { _clearHeldNotices, heldNoteState } from '../../../src/core/sessions/held-notices.js';
 import { _resetHeldStoreForTesting, FOLD_PARTS_MAX, foldCapOf, held, quietDueAt } from '../../../src/core/sessions/held-notices-store.js';
 import { _resetQuietDelivery, startHeldNotices, stopHeldNotices } from '../../../src/core/sessions/held-notices-sweep.js';
-import { BELOW_NOTICE_KEY, BELOW_WORDS_MAX, belowRuleOf, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js';
+import { BELOW_NOTICE_KEY, BELOW_WORDS_MAX, belowRuleOf, holdBelowNotice, renderBelow } from '../../../src/core/org/thread-below-notice.js';
 import { hisNewWords } from '../../../src/core/org/thread-below-heard.js';
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js';
 
@@ -79,6 +79,15 @@ afterEach(async () => {
   await _resetHeldStoreForTesting();
   resetCache();
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {});
+});
+
+describe('the batch\'s words', () => {
+  // 2026-12-11 (the org reflection): a VP answered each batch by telling him his words had reached their task.
+  it('ask for the agent-ack line, never a note to him that his words arrived', () => {
+    const text = renderBelow([{ at: Date.now(), mid: 'm@s', task: 't', text: 'hi', title: 'T (t) · thread th-1 "x"' }]);
+    expect(text).toContain('answer with the agent-ack line alone');
+    expect(text).toContain('never tell him his words reached their task');
+  });
 });
 
 describe('the batch rule', () => {
