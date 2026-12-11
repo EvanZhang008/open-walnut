@@ -361,9 +361,26 @@ export function lookupTaskByRef(ref: string): { id: string; label: TaskLabel } |
   return { id, label: taskLabels.get(id)!.label };
 }
 
-/** Non-observing read for React components (pair with useTaskLabel). */
+/** Non-observing read of the task an id names: the list's label, else the lookup's answer for
+ *  that exact id. React components read it through useTaskLabel, which claims the id first. */
 export function peekTaskLabel(id: string): TaskLabel | undefined {
-  return taskLabels.get(id)?.label;
+  const own = taskLabels.get(id);
+  if (own) return own.label;
+  const got = fetched.get(id);
+  return got?.id === id ? got.label : undefined;
+}
+
+/**
+ * A mounted component names this task by its id (useTaskLabel calls it when it subscribes, never
+ * from render): the id is observed, so the list's arrival or a rename tells the component, and an
+ * id the list does not hold is looked up (batched, after the list has loaded or LIST_WAIT_MS).
+ * Without the claim a pill drawn before the list loaded showed the raw id until something
+ * unrelated redrew it (2026-12-10, tests/web/task-label-arrives.test.ts). Never notifies.
+ */
+export function claimTaskLabel(id: string): void {
+  if (!id) return;
+  observed.add(id);
+  if (!taskLabels.has(id) && !fetched.has(id) && isTaskLookupToken(id)) queueLookup(id);
 }
 
 /**

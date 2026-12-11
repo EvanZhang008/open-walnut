@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import {
+  claimTaskLabel,
   getEntityLabelsVersion,
   peekTaskLabel,
   subscribeEntityLabels,
@@ -40,11 +41,20 @@ export function useRenderedMarkdown(
   );
 }
 
-/** Live task label for surfaces that render refs as React nodes (not HTML strings). */
+/**
+ * Live task label for surfaces that render refs as React nodes (not HTML strings). The id is
+ * claimed when the component subscribes (after commit, so render writes nothing): the store then
+ * tells it when the list brings the task or renames it, and looks up a task the list does not hold.
+ */
 export function useTaskLabel(id: string | null | undefined): TaskLabel | undefined {
   const getSnapshot = useCallback(
     () => (id ? peekTaskLabel(id) : undefined),
     [id],
   );
-  return useSyncExternalStore(subscribeEntityLabels, getSnapshot, getSnapshot);
+  const subscribe = useCallback((listener: () => void) => {
+    const off = subscribeEntityLabels(listener);
+    if (id) claimTaskLabel(id);
+    return off;
+  }, [id]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }

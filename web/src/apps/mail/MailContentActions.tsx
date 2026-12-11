@@ -13,9 +13,8 @@
  * container in the reader to delegate from: one anchor, one handler, and `href` kept honest so the
  * middle click and the context menu still do the right thing.
  */
-import { useEffect, type MouseEvent } from 'react';
+import type { MouseEvent } from 'react';
 import { useTaskLabel } from '@/hooks/useEntityLabels';
-import { lookupTaskLabel } from '@/stores/entity-label-store';
 import { ContentActionButtons } from '@/components/content/ContentActionButtons';
 import { taskPath } from '@/utils/task-path';
 import { useOpenTask } from '@/hooks/useOpenTask';
@@ -42,17 +41,6 @@ export function MailContentActions({ open }: { open: MailOpenMessage }) {
 function MailTaskPill({ taskId }: { taskId: string }) {
   const openTask = useOpenTask();
   const label = useTaskLabel(taskId);
-  /*
-   * Make the title arrive.
-   *
-   * `useTaskLabel` reads the label store without OBSERVING the id, and the store deliberately stays
-   * quiet for ids nothing has claimed to be rendering, so without this call the raw id would sit
-   * here until something unrelated re-rendered the reader. `lookupTaskLabel` is the observing half.
-   *
-   * In an effect rather than in render: the lookup mutates the store's observed set, and a store
-   * write during render is a render-phase update.
-   */
-  useEffect(() => { lookupTaskLabel(taskId); }, [taskId]);
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     // A plain left click opens the task on Home; anything with a modifier is the human asking
     // for a new tab, and the href is already right for that.

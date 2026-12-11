@@ -100,6 +100,27 @@ test('quiet turns between two answers are one row that counts what happened', as
   await checkMerged(page, 'linear');
 });
 
+// 2026-12-10: the reply card named its sender by the id (pw-task-001) for good when its fold
+// opened before the task list loaded: the label store told no one of a task nobody had claimed,
+// and the card read it without claiming (tests/web/task-label-arrives.test.ts). Here the list and
+// the lookup are held until the card has drawn the id, so that order is certain.
+test('a sender drawn before the task list loads gets its name when the list arrives', async ({ page }) => {
+  await mockSession(page, rows(), 'idle');
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const hold = async (route: import('@playwright/test').Route) => { await held; return route.fallback(); };
+  await page.route((url) => url.pathname === '/api/tasks' && url.searchParams.has('completedWithinDays'), hold);
+  await page.route('**/api/tasks/bulk**', hold);
+  const hist = await open(page);
+  await expect(hist).toContainText('QF_ANSWER_TWO', { timeout: 20_000 });
+  const fold = hist.locator('[data-testid="turn-fold"]').filter({ hasText: 'Received 3 messages' });
+  await fold.locator(':scope > .tool-run-toggle').click();
+  const card = fold.locator('.process-fold-body .provenance-card', { hasText: 'Fixed and verified' });
+  await expect(card).toContainText('pw-task-001');
+  release();
+  await expect(card).toContainText('Playwright test task');
+});
+
 test('Conversation Mode folds them the same way; the question keeps its own line', async ({ page }) => {
   const history = [
     ...rows(),
