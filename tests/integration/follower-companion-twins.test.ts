@@ -14,6 +14,8 @@
  *   - host_exec (it does not): the follower's refusal, at once (2026-11-22 the daemon's own away
  *     answer asked the companion, waited out the call's time for the Mac and was counted twice)
  *   - either way the daemon's own away answer is never used: its counter stays 0
+ *   - an approval_request goes to the companion with the callerProof the daemon wrote, and the
+ *     bridge hello says caller-proof-v1 exactly when the trusted hello does (gateway-core.ts)
  *
  * Hygiene: every dir is a temp dir (short: socket paths); each daemon is stopped by the pid it
  * wrote into its own dir, the fake host server and the mock session by the pids they logged.
@@ -26,7 +28,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { createBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { createBackupGateway } from '../../src/core/leader/backup-gateway.js'
-import { GATEWAY_WAIT_MAX_MS } from '../../src/providers/gateway-core.js'
+import { CALLER_PROOF_CAPABILITY, GATEWAY_WAIT_MAX_MS } from '../../src/providers/gateway-core.js'
 import { BUN, cleanupFollowerTwins, cmd, connectWs, gatewayCall, linkFollower, nextFrameId, spawnFollowerTwin, startMockSession, waitFor } from '../helpers/follower-twin-rig.js'
 
 const HOME = '/fixture/marina-home'
@@ -49,6 +51,9 @@ const pendingReplies = new Map<number, (m: Record<string, unknown>) => void>()
 let nextId = 10_000
 /** What the companion's gateway was asked, by op. */
 const companionAsked: string[] = []
+/** The payload of each gateway call the companion was asked, and each host's bridge hello. */
+const companionPayloads: Array<Record<string, any>> = []
+const bridgeHellos = new Map<string, Record<string, any>>()
 /** Whether the Mac's heartbeat reaches the companion (in production it rides the Mac's own bridge). */
 let macAwake = true
 
@@ -80,10 +85,11 @@ async function startCompanion(): Promise<number> {
     ws.on('message', (d) => {
       let f: Record<string, unknown>
       try { f = JSON.parse(String(d)) } catch { return }
-      if (f.ev === 'hello') { alias = String(f.hostAlias); conns.set(alias, ws); return }
+      if (f.ev === 'hello') { alias = String(f.hostAlias); conns.set(alias, ws); bridgeHellos.set(alias, f); return }
       if (f.ev === 'bridge-ping') { try { ws.send(JSON.stringify({ id: nextId++, cmd: 'ping', ackSeq: f.seq })) } catch { /* closed */ } return }
       if (f.ev === 'gateway-request') {
         companionAsked.push(String((f.payload as { name?: unknown } | undefined)?.name ?? ''))
+        companionPayloads.push((f.payload ?? {}) as Record<string, any>)
         void gateway.handle(alias, f)
         return
       }
@@ -148,6 +154,12 @@ describe.skipIf(!BUN)("standalone daemon: a final refusal of this host's server 
       expect(startedSession.ok, JSON.stringify(startedSession)).toBe(true)
       expect((await cmd(mac, { cmd: 'bridge.configure', enabled: true, url: `ws://127.0.0.1:${cport}/bridge`, token: 't', hostAlias: alias })).ok).toBe(true)
       await waitFor(() => conns.has(alias), 20_000, 'the bridge')
+      // The same word on both links: this bun daemon reads its gateway socket's process, so both say it.
+      const probe = await connectWs(d.port)
+      const trusted = await cmd(probe, { cmd: 'hello' })
+      probe.close()
+      expect((trusted.capabilities as string[]).includes(CALLER_PROOF_CAPABILITY)).toBe(true)
+      expect((bridgeHellos.get(alias)!.capabilities as string[]).includes(CALLER_PROOF_CAPABILITY)).toBe(true)
       await cmd(mac, { cmd: 'host.slice', slice: { v: 1, home: HOME, hash: `h-${alias}`, asOf: Date.now(), host: alias, sessions: [{ sid: SID, taskId: TASK, title: 'Ship it' }], tasks: [{ id: TASK, title: 'Ship it', phase: 'IN_PROGRESS', project: 'Acme' }], requests: [], boards: [], boardOf: {} } })
       expect((await cmd(mac, { cmd: 'leader.configure', home: HOME, walnutId: WALNUT, backup: true })).ok).toBe(true)
       // The host server this daemon starts; its token makes the second socket the follower.
@@ -160,6 +172,7 @@ describe.skipIf(!BUN)("standalone daemon: a final refusal of this host's server 
       macAwake = false
       await waitFor(() => leader.status().leading.some((l) => l.host === alias), 6 * T, 'the companion to lead the host')
       companionAsked.length = 0
+      companionPayloads.length = 0
 
       // One the companion answers: its answer.
       const read = await gatewayCall(d, SID, 'note_read', { path: 'Acme/plan.md' })
@@ -172,6 +185,13 @@ describe.skipIf(!BUN)("standalone daemon: a final refusal of this host's server 
       expect(macAsked).toEqual([])
       expect(followerAsked).toEqual(['note_read', 'host_exec'])
       expect(companionAsked).toEqual(['note_read', 'host_exec'])
+      // An approval the companion does not take either (it keeps none yet): it went there with the
+      // proof the daemon wrote of the asking process (this test process, which started the daemon).
+      const ask = await gatewayCall(d, SID, 'approval_request', { what: 'push the acme branch' }, GATEWAY_WAIT_MAX_MS)
+      expect(ask.reply.ok, JSON.stringify(ask.reply)).toBe(false)
+      expect(companionAsked).toEqual(['note_read', 'host_exec', 'approval_request'])
+      expect(companionPayloads[0]!.callerProof).toBeUndefined()
+      expect(companionPayloads[2]!.callerProof).toMatchObject({ v: 1, verified: false, pid: process.pid })
       // The daemon's own away answer was never used.
       const status = await cmd(follower, { cmd: 'follower.status' })
       expect(status.offlineAnswers?.total ?? 0, JSON.stringify(status.offlineAnswers)).toBe(0)

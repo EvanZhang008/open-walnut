@@ -20,6 +20,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { testBun } from '../helpers/bun-runtime.js'
+import { CALLER_PROOF_CAPABILITY } from '../../src/providers/gateway-core.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const BUN: string | undefined = testBun()
@@ -119,8 +120,14 @@ afterAll(async () => {
 const closeOf = (frames: Array<Record<string, any>>, sid: string) => frames.find((f) => f.ev === 'stream-close' && f.sid === sid)
 // What the daemon tells the companion in the bridge hello (BRIDGE_CAPABILITIES; the send
 // and permission relays joined bridge-stream-v1 in 5408d5875, the feature-node relay in d4c4e3a63,
-// the live-draft flag of the stt relay with the phone's hands-free voice mode, the Follow up's box).
+// the live-draft flag of the stt relay with the phone's hands-free voice mode, the Follow up's box;
+// caller-proof-v1 where the trusted hello says it too, as under bun where libc loads).
 const BRIDGE_CAPS = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1']
+/** What the bridge hello says for a daemon whose trusted hello is `trusted`. */
+const bridgeCapsFor = (trusted: Record<string, any>): string[] => {
+  const caps: unknown = trusted.capabilities ?? trusted.result?.capabilities
+  return [...BRIDGE_CAPS, ...(Array.isArray(caps) && caps.includes(CALLER_PROOF_CAPABILITY) ? [CALLER_PROOF_CAPABILITY] : [])]
+}
 
 describe.skipIf(!BUN)("standalone daemon: the companion's forward stream through the bridge", () => {
   it('the hello says bridge-stream-v1; a stream to the primary arrives from the companion and carries bytes both ways; never to the follower', async () => {
@@ -133,7 +140,7 @@ describe.skipIf(!BUN)("standalone daemon: the companion's forward stream through
     expect(configured.ok, JSON.stringify(configured)).toBe(true)
     await waitFor(() => bridges.has(alias), 20_000, 'the bridge hello')
     const b = bridges.get(alias)!
-    expect(b.frames.find((f) => f.ev === 'hello')).toMatchObject({ hostAlias: alias, capabilities: BRIDGE_CAPS })
+    expect(b.frames.find((f) => f.ev === 'hello')).toMatchObject({ hostAlias: alias, capabilities: bridgeCapsFor(await cmd(mac, { cmd: 'hello' })) })
     // The Mac names its Walnut on its session link (as host.slice and leader.configure do);
     // its second socket (the bulk channel) names none and drops stream frames: never a target.
     expect((await cmd(mac, { cmd: 'leader.configure', home: '/fixture/acme-home', walnutId: 'wacmetest01' })).ok).toBe(true)
@@ -184,9 +191,9 @@ describe.skipIf(!BUN)("standalone daemon: the companion's forward stream through
     try {
       expect((await cmd(mac, { cmd: 'bridge.configure', enabled: true, url: `ws://127.0.0.1:${cport}/bridge`, token: 't', hostAlias: alias })).ok).toBe(true)
       await waitFor(() => bridges.has(alias), 20_000, 'the bridge hello')
-      expect(bridges.get(alias)!.frames.find((f) => f.ev === 'hello')!.capabilities).toEqual(BRIDGE_CAPS.filter((c) => c !== 'bridge-stream-v1'))
       // The trusted hello still advertises it to the Mac (it is the daemon's own feature).
       const hello = await cmd(mac, { cmd: 'hello' })
+      expect(bridges.get(alias)!.frames.find((f) => f.ev === 'hello')!.capabilities).toEqual(bridgeCapsFor(hello).filter((c) => c !== 'bridge-stream-v1'))
       expect(hello.capabilities ?? hello.result?.capabilities).toContain('bridge-stream-v1')
     } finally {
       mac.close()

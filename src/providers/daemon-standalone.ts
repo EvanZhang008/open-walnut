@@ -859,9 +859,12 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
  * What the bridge hello tells the companion this daemon does for it. WALNUT_BRIDGE_HIDE_CAPS (comma list, tests) leaves some out, so a
  * companion meets this daemon as an older one and takes its older path; refused for the
  * prod daemon dir, as every test knob that changes what a daemon does (section 10).
+ * caller-proof-v1 on the same condition as the trusted hello (helloCapabilities): the relay to the
+ * companion (forwardToBackup) carries the payload with the callerProof this daemon wrote, as the
+ * relay to the Mac does. Guard: tests/providers/caller-proof-advert-ratchet.test.ts.
  */
 const BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS ? [] : (daemonEnv.WALNUT_BRIDGE_HIDE_CAPS ?? '').split(',').map((x) => x.trim())
-const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1'].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
+const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
 
 /**
  * What a follower socket (the host server) may ask ('follower-v1'): who leads,

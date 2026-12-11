@@ -613,6 +613,13 @@ session's client sends such a read again once under its call id (`src/providers/
 Every relay attempt names `callerWaitsMs`, how long its caller still waits (the companion's bridge frame
 names `answerInMs`); the server cuts a `wait_ms` past it to it (`src/ops/hold-clamp.ts`).
 
+**The caller proof rides both relays, and both hellos say so** (2026-12-11). The `callerProof` a daemon
+writes on an approval (`CALLER_PROOF_OPS`, `docs/reference/approvals.md`) goes to the cloud companion
+unchanged while it leads (`forwardToBackup`), and the bridge hello says `caller-proof-v1` on the same
+condition as the trusted hello (the daemon reads its gateway socket's process), so the companion can
+tell a proof-writing daemon from an older one. Nothing on the companion reads it yet. Guard:
+`tests/providers/caller-proof-advert-ratchet.test.ts` (one constant, one condition, on every hello).
+
 ## A task whose session host is gone is never stuck
 
 **A task whose session host is gone is never stuck** (`src/core/sessions/host-lost.ts`; 2026-11-07:

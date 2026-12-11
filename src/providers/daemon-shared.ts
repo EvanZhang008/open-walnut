@@ -22,6 +22,7 @@
  * whenever it would have before; only its upgrade makes it stop.
  */
 import { ADVERTISED_DAEMON_CAPABILITIES } from './daemon-capabilities.js'
+import { CALLER_PROOF_CAPABILITY } from './gateway-core.js'
 import { WALNUT_HOME } from '../constants.js'
 import { ownFollowerDirs } from '../core/host-server/own-follower-dirs.js'
 import { SHARED_WINDOW_MS, walnutKeyOf, type DaemonServes, type DaemonTwin } from './daemon-serves.js'
@@ -40,7 +41,7 @@ export { parseServes, SERVES_FILE, SHARED_WINDOW_MS, walnutKeyOf, type DaemonSer
  * is advertised, and a daemon lacking it counts as missing it (sharedDaemonVerdict) unless it
  * says its runtime has no pty (`pty: false`, a source twin on Node).
  */
-export const HOST_DEPENDENT_CAPABILITIES: ReadonlySet<string> = new Set(['service-handover-v1', 'cron-supervision-v1', 'service-update-v1', 'service-update-force-v1', 'acp-host-v1', 'caller-proof-v1'])
+export const HOST_DEPENDENT_CAPABILITIES: ReadonlySet<string> = new Set(['service-handover-v1', 'cron-supervision-v1', 'service-update-v1', 'service-update-force-v1', 'acp-host-v1', CALLER_PROOF_CAPABILITY])
 const HOST_DEPENDENT = HOST_DEPENDENT_CAPABILITIES
 
 /**
