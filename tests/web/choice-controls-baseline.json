@@ -17,15 +17,11 @@
   "pick": {
     "components/calendar/CalendarToolbar.tsx": 1,
     "components/common/FileHistoryPanel.tsx": 1,
-    "components/notes/wiki-link/WikiLinkDisambiguation.tsx": 1,
     "components/org/OrgAvatarDialog.tsx": 1,
     "components/sessions/SessionBrowserReplay.tsx": 1,
     "components/sessions/SessionDiffView.tsx": 1,
     "components/sessions/SessionTurnsView.tsx": 1,
-    "components/tasks/AdoptWorkerFlyout.tsx": 1,
-    "components/tasks/DisplayMenu.tsx": 1,
-    "components/tasks/ReleaseWorkerFlyout.tsx": 1,
-    "components/tasks/TagEditor.tsx": 1
+    "components/tasks/DisplayMenu.tsx": 1
   },
   "ownLook": {
     "popout/ext-panel.css": 1,

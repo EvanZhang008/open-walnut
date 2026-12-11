@@ -15,6 +15,7 @@ import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
 import type { ModeSpec, QuickMode } from './quickbar-modes';
 import { ModeGlyph } from './quickbar-glyphs';
+import '@/styles/pick-and-nav.css';
 
 /**
  * A mode's row stays while the words start one of its own names, its keywords or its chip ("no"
@@ -148,7 +149,10 @@ export function QuickBarPicker({ sections, current, onPick, onClose, modes: mode
                   data-mode-row={m.id}
                   role="option"
                   aria-selected={at === index}
-                  className={`qb-mode-row qb-mode-${m.id}${at === index ? ' qb-person-on' : ''}`}
+                  // aria-selected is the row the arrows are on (a browse list): the shared highlight fill only.
+                  className={`qb-mode-row qb-mode-${m.id} wn-pick-row`}
+                  data-pick="browse"
+                  data-active={at === index ? 'true' : undefined}
                   onMouseMove={() => { if (at !== index) setIndex(at); }}
                   onMouseDown={(e) => { e.preventDefault(); onMode(m.id); }}
                 >
@@ -176,7 +180,9 @@ export function QuickBarPicker({ sections, current, onPick, onClose, modes: mode
                   data-row={at}
                   role="option"
                   aria-selected={at === index}
-                  className={`qb-person${at === index ? ' qb-person-on' : ''}${current?.id === p.id ? ' qb-person-current' : ''}`}
+                  className={`qb-person wn-pick-row${current?.id === p.id ? ' qb-person-current' : ''}`}
+                  data-pick="browse"
+                  data-active={at === index ? 'true' : undefined}
                   onMouseMove={() => { if (at !== index) setIndex(at); }}
                   onMouseDown={(e) => { e.preventDefault(); onPick(p); }}
                 >

@@ -22,6 +22,7 @@ import { sessionRecordTitle } from '@/stores/entity-label-store';
 import { MicInput } from '@/components/common/BoxMic';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { useMoreBelow } from '@/hooks/useMoreBelow';
+import '@/styles/pick-and-nav.css';
 
 interface SessionSearchPanelProps {
   open: boolean;
@@ -165,7 +166,10 @@ export function SessionSearchPanel({ open, onClose, onOpenSession }: SessionSear
             key={s.claudeSessionId}
             role="option"
             aria-selected={i === selectedIdx}
-            className={`session-search-result${i === selectedIdx ? ' is-selected' : ''}`}
+            // aria-selected is the row the arrows are on (a browse list): the shared highlight fill only.
+            className="session-search-result wn-pick-row"
+            data-pick="browse"
+            data-active={i === selectedIdx ? 'true' : undefined}
             onClick={() => openResult(s.claudeSessionId)}
             onMouseEnter={() => setSelectedIdx(i)}
           >

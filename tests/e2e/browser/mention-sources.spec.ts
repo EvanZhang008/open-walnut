@@ -32,7 +32,7 @@ async function openComposer(page: Page): Promise<Locator> {
 
 const activeTab = (page: Page) => page.locator(`${PALETTE} .mention-tab[aria-selected="true"]`)
 const groupNames = (page: Page) => page.locator(`${PALETTE} .mention-group-name`)
-const selectedTitle = (page: Page) => page.locator(`${PALETTE} .mention-row.selected .mention-title`)
+const selectedTitle = (page: Page) => page.locator(`${PALETTE} .mention-row[data-active="true"] .mention-title`)
 const groupOf = (page: Page, id: string) => page.locator(`${PALETTE} [data-group="${id}"]`)
 
 async function retype(page: Page, input: Locator, text: string): Promise<void> {
@@ -67,7 +67,7 @@ async function recordArrivals(page: Page, notesTitle: string, lateTitle: string)
       if (seen.notesAt === undefined && has('src:notes', notesTitle)) seen.notesAt = now
       if (seen.lateAt !== undefined) return
       if (has('src:late', lateTitle)) { seen.lateAt = now; return }
-      const sel = document.querySelector(`${palette} .mention-row.selected .mention-title`)?.textContent?.trim()
+      const sel = document.querySelector(`${palette} .mention-row[data-active="true"] .mention-title`)?.textContent?.trim()
       if (sel) seen.selBeforeLate = sel
     }
     w.__mentionObserver = new MutationObserver(mark)

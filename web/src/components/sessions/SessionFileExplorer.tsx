@@ -68,6 +68,7 @@ import '@/styles/header-fit.css';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { useKeyedLineClose, useLineClose } from '@/utils/notice-dismiss';
 import { frameLater } from '@/utils/frame-later';
+import '@/styles/pick-and-nav.css';
 
 interface SessionFileExplorerProps {
   cwd?: string;
@@ -231,7 +232,10 @@ function PathSuggestions({ anchorRef, paths, active, onPick }: {
           key={p}
           role="option"
           aria-selected={i === active}
-          className={`sfe-path-suggest-item${i === active ? ' active' : ''}`}
+          // aria-selected is the row the arrows are on (a browse list): the shared highlight fill only.
+          className="sfe-path-suggest-item wn-pick-row"
+          data-pick="browse"
+          data-active={i === active ? 'true' : undefined}
           // mousedown, not click: the input's blur-commit must not win the race.
           onMouseDown={(e) => { e.preventDefault(); onPick(p); }}
         >

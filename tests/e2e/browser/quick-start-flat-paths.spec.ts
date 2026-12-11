@@ -130,7 +130,7 @@ test('history paths render as flat single-line rows with only remote host metada
   await expect(async () => {
     await rows.nth(1).scrollIntoViewIfNeeded()
     await rows.nth(1).hover()
-    await expect(rows.nth(1)).toHaveClass(/active/, { timeout: 1_000 })
+    await expect(rows.nth(1)).toHaveAttribute('data-active', 'true', { timeout: 1_000 })
   }).toPass({ timeout: 15_000 })
   const hoveredWhiteSpace = await rows.nth(1).locator('.sps-path-cwd')
     .evaluate(element => getComputedStyle(element).whiteSpace)
@@ -208,8 +208,8 @@ test('live rows: relative segments when idle, full path when highlighted, icon-o
   // The highlighted row expands to the FULL path (~-shortened) so the target
   // is unambiguous before Enter; the other row stays relative with an "…/"
   // continuation marker (the typed prefix already sits in the input).
-  const activeCwd = page.locator('.sps-path-item.active .sps-path-cwd')
-  const idleCwd = page.locator('.sps-path-item:not(.active) .sps-path-cwd')
+  const activeCwd = page.locator('.sps-path-item[data-active="true"] .sps-path-cwd')
+  const idleCwd = page.locator('.sps-path-item:not([data-active="true"]) .sps-path-cwd')
   await expect(activeCwd).toHaveText(/^~\/live-fixture\/src\/Acme(Insights|Widgets)\/$/)
   await expect(idleCwd).toHaveText(/^…\/src\/Acme(Insights|Widgets)\/$/)
   await expect(idleCwd).not.toContainText(parent)

@@ -92,7 +92,7 @@
   .trr-rule-actions { grid-column: 1 / -1; grid-row: 2; justify-content: flex-end; }
   .trr-field > .settings-input, .trr-field > .trr-note-field, .trr-picker > .settings-input, .trr-picks { max-width: none; }
 }
-.trr-pick-active { background: var(--bg-hover); }
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
 /* The editor's own error sits under its fields, not at a settings row's indent. */
 .trr-editor .trr-error { margin: 0; padding: 0; }
 /* The body font at the field's own size (13px, 16px on a phone like its neighbors), not the mono 160px box.

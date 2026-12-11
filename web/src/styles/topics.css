@@ -137,6 +137,10 @@
 
 .topic-mention-menu { min-width: 260px; max-width: 420px; overflow-y: auto; }
 .topic-mention-row { display: flex; align-items: center; gap: 8px; width: 100%; }
+/* A suggestion list, not a menu: the pointer's and the arrows' row is the shared highlight, not the
+   task menus' tint (it borrows their row class for its size). */
+.task-kebab-item.topic-mention-row:hover,
+.task-kebab-item.wn-pick-row.topic-mention-row[data-active='true'] { background: var(--bg-hover); }
 .topic-mention-name { text-align: left; }
 .topic-mention-hint { color: var(--fg-muted); font-size: var(--font-size-xs); flex: none; }
 

@@ -11,6 +11,7 @@ import type { Editor } from '@tiptap/core';
 import type { TagTriggerState } from './extensions/tag-trigger';
 import { normalizeTagName } from './extensions/tag-node';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import '@/styles/pick-and-nav.css';
 
 export interface TagSuggestion { tag: string; count: number }
 
@@ -87,7 +88,8 @@ export function TagAutocomplete({ editor, state, tags, onClose, onSelect }: TagA
       {filtered.map((t, i) => (
         <div
           key={t.tag}
-          className={`notes-tag-item ${i === selectedIdx ? 'selected' : ''}`}
+          className="notes-tag-item wn-pick-row"
+          data-active={i === selectedIdx ? 'true' : undefined}
           onMouseEnter={() => setSelectedIdx(i)}
           onMouseDown={(e) => { e.preventDefault(); onSelect(t.tag); }}
         >
@@ -97,7 +99,8 @@ export function TagAutocomplete({ editor, state, tags, onClose, onSelect }: TagA
       ))}
       {showCreate && (
         <div
-          className={`notes-tag-item notes-tag-create ${filtered.length === selectedIdx ? 'selected' : ''}`}
+          className="notes-tag-item notes-tag-create wn-pick-row"
+          data-active={filtered.length === selectedIdx ? 'true' : undefined}
           onMouseEnter={() => setSelectedIdx(filtered.length)}
           onMouseDown={(e) => { e.preventDefault(); onSelect(query); }}
         >

@@ -51,8 +51,8 @@
   cursor: pointer;
   box-sizing: border-box;
 }
+/* A hit the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
 .fb-item:hover,
-.fb-hit.is-active,
 .fb-opt:hover { background: var(--bg-hover); }
 .fb-item-icon {
   display: inline-flex;

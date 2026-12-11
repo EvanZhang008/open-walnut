@@ -399,8 +399,8 @@ html .notes-slash-group.wn-menu-heading {
   font-size: var(--font-size-md);
   color: var(--fg-secondary);
 }
-.notes-tag-item.selected,
-.notes-tag-item:hover { background: var(--bg-hover); color: var(--fg); }
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.notes-tag-item:hover { background: var(--bg-hover); }
 .notes-tag-item-name { font-weight: 500; }
 .notes-tag-create .notes-tag-item-name { color: var(--accent); }
 
@@ -479,7 +479,7 @@ html .notes-slash-group.wn-menu-heading {
   border-radius: var(--radius-md);
   cursor: pointer;
 }
-.notes-cmdk-item.selected,
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
 .notes-cmdk-item:hover { background: var(--bg-hover); }
 .notes-cmdk-item-head {
   display: flex;

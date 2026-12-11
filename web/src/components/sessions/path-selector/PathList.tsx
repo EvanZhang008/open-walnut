@@ -23,6 +23,7 @@ import { hostTagTitle } from './host-tag';
 import { localHostLabel } from '@/utils/host-display-label';
 import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
 import { ICON_PLUS, ICON_HISTORY } from '@/components/common/Icons';
+import '@/styles/pick-and-nav.css';
 
 interface PathParts {
   parent: string;
@@ -190,7 +191,10 @@ export const PathList = forwardRef<HTMLDivElement, Props>(function PathList(
                   key="sps-more-row"
                   role="option"
                   aria-selected={isActive}
-                  className={`sps-path-item sps-more-row${isActive ? ' active' : ''}`}
+                  // aria-selected is the row the arrows are on (a browse list): the shared highlight fill only.
+                  className="sps-path-item sps-more-row wn-pick-row"
+                  data-pick="browse"
+                  data-active={isActive ? 'true' : undefined}
                   onClick={() => onShowMore?.()}
                   onMouseEnter={() => onItemHover(idx)}
                 >
@@ -220,7 +224,8 @@ export const PathList = forwardRef<HTMLDivElement, Props>(function PathList(
             return (
               <div
                 key={`${item.cwd}::${item.host ?? ''}::${item.source}`}
-                className={`sps-path-item${isActive ? ' active' : ''}${expanded ? ' sps-expanded' : ''}${isLive ? ' sps-live' : ''}`}
+                className={`sps-path-item wn-pick-row${expanded ? ' sps-expanded' : ''}${isLive ? ' sps-live' : ''}`}
+                data-active={isActive ? 'true' : undefined}
                 onClick={() => onItemClick(item)}
                 onMouseEnter={() => onItemHover(idx)}
               >

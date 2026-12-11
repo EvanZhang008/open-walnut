@@ -12,6 +12,7 @@ import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT, ICON_STAR_FILLED } from '@/components/common/Icons';
+import '@/styles/pick-and-nav.css';
 
 const MAX_RESULTS = 15;
 
@@ -133,7 +134,8 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
             return (
               <div data-peek-row=""
                 key={task.id}
-                className={`notes-task-search-item ${i === selectedIdx ? 'notes-slash-item-active' : ''}`}
+                className="notes-task-search-item wn-pick-row"
+                data-active={i === selectedIdx ? 'true' : undefined}
                 onMouseEnter={() => setSelectedIdx(i)}
                 onMouseDown={(e) => { e.preventDefault(); onSelect(task); }}
               >

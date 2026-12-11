@@ -138,7 +138,7 @@
   cursor: pointer;
 }
 
-.adopt-worker-row.is-active,
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
 .adopt-worker-row:focus-visible {
   background: var(--bg-hover);
   outline: none;

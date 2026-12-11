@@ -37,6 +37,7 @@ import { useMoreBelow } from '@/hooks/useMoreBelow';
 import { recordRecentFolder, getRecentFolders, fuzzyMatchRecents, type RecentFolder } from '@/utils/recentFolders';
 import { joinPath, parentPath, relativeTo, normalizePath, parseQuery } from './mention-path';
 import { KeyHints } from '@/components/common/KeyHints';
+import '@/styles/pick-and-nav.css';
 
 /**
  * The preview, loaded the first time a file is previewed: it brings the editors and the highlighter,
@@ -328,7 +329,7 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
     useEffect(() => {
       const list = listRef.current;
       if (!list) return;
-      const el = list.querySelector('.file-mention-item.selected');
+      const el = list.querySelector('.file-mention-item[data-active="true"]');
       el?.scrollIntoView({ block: 'nearest' });
     }, [selectedIndex, recentMatches]);
 
@@ -476,7 +477,8 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                 return (
                   <div
                     key={`${r.host ?? 'local'}:${r.path}`}
-                    className={`file-mention-item fmp-recent-item${i === selectedIndex ? ' selected' : ''}`}
+                    className="file-mention-item fmp-recent-item wn-pick-row"
+                    data-active={i === selectedIndex ? 'true' : undefined}
                     onMouseEnter={() => setSelectedIndex(i)}
                     onMouseDown={(e) => { e.preventDefault(); chooseRecent(r); }}
                     title={`${r.path}${r.host ? ` (on ${hostName(r.host)})` : ''}`}
@@ -509,7 +511,8 @@ export const FileMentionPopup = forwardRef<FileMentionHandle, FileMentionPopupPr
                   filtered.map((entry, i) => (
                     <div
                       key={`${entry.type}:${entry.name}`}
-                      className={`file-mention-item${i === selectedIndex ? ' selected' : ''}`}
+                      className="file-mention-item wn-pick-row"
+                      data-active={i === selectedIndex ? 'true' : undefined}
                       onMouseEnter={() => setSelectedIndex(i)}
                       onMouseDown={(e) => {
                         e.preventDefault();

@@ -87,6 +87,7 @@ import {
 } from './mention-sources-model';
 import { sessionStatusStore } from '@/stores/session-status-store';
 import { KeyHints } from '@/components/common/KeyHints';
+import '@/styles/pick-and-nav.css';
 
 export interface MentionPaletteHandle {
   /** Move selection by delta (wraps across all groups). */
@@ -442,7 +443,8 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
       return (
         <div
           key={row.key}
-          className={`mention-row mention-row-task${row.key === selectedKey ? ' selected' : ''}`}
+          className="mention-row mention-row-task wn-pick-row"
+          data-active={row.key === selectedKey ? 'true' : undefined}
           data-selected={row.key === selectedKey || undefined}
           data-kind="task"
           data-state={entity.state}
@@ -471,7 +473,8 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
       return (
         <div
           key={row.key}
-          className={`mention-row${row.key === selectedKey ? ' selected' : ''}`}
+          className="mention-row wn-pick-row"
+          data-active={row.key === selectedKey ? 'true' : undefined}
           data-selected={row.key === selectedKey || undefined}
           onMouseEnter={() => setSelectedKey(row.key)}
           onMouseDown={(e) => { e.preventDefault(); pick(row); }}
@@ -501,7 +504,8 @@ export const MentionPalette = forwardRef<MentionPaletteHandle, MentionPalettePro
     const renderSourceRow = (row: Extract<Row, { kind: 'source' }>) => (
       <div
         key={row.key}
-        className={`mention-row mention-row-source${row.key === selectedKey ? ' selected' : ''}`}
+        className="mention-row mention-row-source wn-pick-row"
+        data-active={row.key === selectedKey ? 'true' : undefined}
         data-selected={row.key === selectedKey || undefined}
         data-kind="source"
         data-source={row.sourceId}

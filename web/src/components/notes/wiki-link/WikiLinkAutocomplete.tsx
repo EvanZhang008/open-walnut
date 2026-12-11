@@ -10,6 +10,7 @@ import type { Editor } from '@tiptap/core';
 import type { WikiLinkState } from './WikiLinkExtension';
 import type { NoteListItem } from '@/api/notes-v2';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import '@/styles/pick-and-nav.css';
 
 interface WikiLinkAutocompleteProps {
   editor: Editor;
@@ -134,7 +135,8 @@ export function WikiLinkAutocomplete({
           {filtered.map((note, i) => (
             <div
               key={note.path}
-              className={`notes-wikilink-item ${i === selectedIdx ? 'selected' : ''}`}
+              className="notes-wikilink-item wn-pick-row"
+              data-active={i === selectedIdx ? 'true' : undefined}
               ref={i === selectedIdx ? el => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onMouseEnter={() => setSelectedIdx(i)}
               onClick={() => { onSelect(note); }}
@@ -147,7 +149,8 @@ export function WikiLinkAutocomplete({
           ))}
           {showCreateOption && (
             <div
-              className={`notes-wikilink-item notes-wikilink-create ${filtered.length === selectedIdx ? 'selected' : ''}`}
+              className="notes-wikilink-item notes-wikilink-create wn-pick-row"
+              data-active={filtered.length === selectedIdx ? 'true' : undefined}
               ref={filtered.length === selectedIdx ? el => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onMouseEnter={() => setSelectedIdx(filtered.length)}
               onClick={() => onCreateNew(state.query.trim())}

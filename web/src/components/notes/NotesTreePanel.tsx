@@ -1091,7 +1091,8 @@ export const NotesTreePanel = memo(function NotesTreePanel({
                     <div
                       key={r.path}
                       data-search-idx={hitIdx}
-                      className={`notes-tree-item notes-tree-file notes-search-result${g.folder ? ' notes-search-result-nested' : ''} ${selectedPath === r.path ? 'selected' : ''}${r.path === activeHitPath ? ' notes-search-result-active' : ''}`}
+                      className={`notes-tree-item notes-tree-file notes-search-result wn-pick-row${g.folder ? ' notes-search-result-nested' : ''} ${selectedPath === r.path ? 'selected' : ''}`}
+                      data-active={r.path === activeHitPath ? 'true' : undefined}
                       onContextMenu={(e) => handlePathContextMenu(e, r.path)}
                       onClick={() => openHit(r, false)}
                       onDoubleClick={() => openHit(r, true)}

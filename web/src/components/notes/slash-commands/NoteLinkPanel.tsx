@@ -10,6 +10,7 @@ import type { NoteListItem } from '@/api/notes-v2';
 import { MicInput } from '@/components/common/BoxMic';
 import { EmptyState } from '@/components/common/EmptyState';
 import { ICON_ARROW_LEFT } from '@/components/common/Icons';
+import '@/styles/pick-and-nav.css';
 
 const MAX_RESULTS = 15;
 
@@ -108,7 +109,8 @@ export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
             {results.map((note, i) => (
               <div
                 key={note.path}
-                className={`notes-task-search-item ${i === selectedIdx ? 'notes-slash-item-active' : ''}`}
+                className="notes-task-search-item wn-pick-row"
+                data-active={i === selectedIdx ? 'true' : undefined}
                 onMouseEnter={() => setSelectedIdx(i)}
                 onMouseDown={(e) => { e.preventDefault(); onSelect(note.name); }}
               >
@@ -122,7 +124,8 @@ export function NoteLinkPanel({ notes, onSelect, onBack }: NoteLinkPanelProps) {
             ))}
             {showCreate && (
               <div
-                className={`notes-task-search-item ${results.length === selectedIdx ? 'notes-slash-item-active' : ''}`}
+                className="notes-task-search-item wn-pick-row"
+                data-active={results.length === selectedIdx ? 'true' : undefined}
                 onMouseEnter={() => setSelectedIdx(results.length)}
                 onMouseDown={(e) => { e.preventDefault(); onSelect(query.trim()); }}
               >

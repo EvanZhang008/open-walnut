@@ -290,9 +290,9 @@ test('keyboard matrix: Enter drills into a live dir, Esc backs out, ⇧Enter con
   // A trailing-slash listing highlights no row (plain Enter would use the typed
   // folder itself, see path-picker-enter.spec.ts). ↓ picks the first row, walnut
   // (live+history), and Enter drills into it.
-  await expect(list.locator('.sps-path-item.active')).toHaveCount(0)
+  await expect(list.locator('.sps-path-item[data-active="true"]')).toHaveCount(0)
   await input(page).press('ArrowDown')
-  await expect(list.locator('.sps-path-item').first()).toHaveClass(/active/)
+  await expect(list.locator('.sps-path-item').first()).toHaveAttribute('data-active', 'true')
   await input(page).press('Enter')
   await expect(input(page)).toHaveValue(new RegExp('projects/walnut/?$'))
 

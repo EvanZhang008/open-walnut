@@ -83,7 +83,7 @@ test('(i) Enter on a trailing-slash folder uses the folder, not its first child'
   await expect(list.locator('.sps-path-item', { hasText: 'inner' })).toBeVisible()
   await expect(picker(page).locator('.sps-status-btn.sps-status-valid')).toBeVisible()
   // Nothing highlighted: nothing on screen says Enter would open "inner".
-  await expect(list.locator('.sps-path-item.active')).toHaveCount(0)
+  await expect(list.locator('.sps-path-item[data-active="true"]')).toHaveCount(0)
   await picker(page).screenshot({ path: `${SHOTS}/enter-trailing-slash.png` })
   await input(page).press('Enter')
   await expect(picker(page)).toBeHidden()
@@ -95,7 +95,7 @@ test('(i) Enter on a trailing-slash folder uses the folder, not its first child'
   await input(page).fill(`${existing}/`)
   await expect(list.locator('.sps-path-item', { hasText: 'inner' })).toBeVisible()
   await input(page).press('ArrowDown')
-  await expect(list.locator('.sps-path-item.active')).toContainText('inner')
+  await expect(list.locator('.sps-path-item[data-active="true"]')).toContainText('inner')
   await input(page).press('Enter')
   await expect(input(page)).toHaveValue(`${existing}/inner/`)
   await expect(picker(page)).toBeVisible()
@@ -171,11 +171,11 @@ test('(iii) a user with no history sees Quick access first on the home listing',
 
   // Nothing highlighted until ↓; ↓ lands on the home row, then walks to "projects",
   // and Enter opens it like any row. Quick access then steps aside.
-  await expect(picker(page).locator('.sps-path-item.active')).toHaveCount(0)
+  await expect(picker(page).locator('.sps-path-item[data-active="true"]')).toHaveCount(0)
   await input(page).press('ArrowDown')
-  await expect(rows.first()).toHaveClass(/active/)
+  await expect(rows.first()).toHaveAttribute('data-active', 'true')
   for (let i = 0; i < projectsIdx; i++) await input(page).press('ArrowDown')
-  await expect(rows.nth(projectsIdx)).toHaveClass(/active/)
+  await expect(rows.nth(projectsIdx)).toHaveAttribute('data-active', 'true')
   await input(page).press('Enter')
   await expect(input(page)).toHaveValue(/\/projects\/$/)
   await expect(quick).toHaveCount(0)

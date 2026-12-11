@@ -711,7 +711,6 @@
     "components/notes/slash-commands/NoteLinkPanel.tsx": 1,
     "components/notes/slash-commands/TaskSearchPanel.tsx": 1,
     "components/notes/usePhoneNoteLayer.tsx": 1,
-    "components/notes/wiki-link/WikiLinkDisambiguation.tsx": 1,
     "components/org/AgentMemoryPanel.tsx": 2,
     "components/org/OrgAvatarDialog.tsx": 3,
     "components/org/OrgChartProject.tsx": 1,

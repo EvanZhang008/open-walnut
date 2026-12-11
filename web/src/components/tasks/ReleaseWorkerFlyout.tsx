@@ -11,6 +11,7 @@ import { subtaskPlaceLabel } from './subtask-index';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { RELEASE_FILTER_FROM, releaseCandidates } from './team-menu-model';
 import '@/styles/subtask-pill.css';
+import '@/styles/pick-and-nav.css';
 import { MicInput } from '@/components/common/BoxMic';
 
 /**
@@ -113,7 +114,8 @@ export function ReleaseWorkerFlyout({ open, anchorRef, leader, onClose, onPicked
             <li key={t.id} role="option" aria-selected={i === active}>
               <button
                 type="button"
-                className={`adopt-worker-row${i === active ? ' is-active' : ''}`}
+                className="adopt-worker-row wn-pick-row"
+                data-active={i === active ? 'true' : undefined}
                 data-testid="release-worker-row"
                 data-peek-row="" data-task-id={t.id}
                 title={`Release "${orgDisplayTitle(t)}" from "${orgDisplayTitle(leader)}". It keeps running on its own.`}

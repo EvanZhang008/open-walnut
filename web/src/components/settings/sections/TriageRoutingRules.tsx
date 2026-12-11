@@ -22,6 +22,7 @@ import {
   ROUTING_COPY, pickTasks, provenanceLine, routedLine, senderNeedle, shadowingRule, taskLine, type PickableTask,
 } from './triage-rules-model';
 import './triage-rules.css';
+import '@/styles/pick-and-nav.css';
 import { ICON_ARROW_RIGHT } from '@/components/common/Icons';
 
 const NEW = 'new';
@@ -177,7 +178,7 @@ function RuleEditor({ rule, tasks, onSaved, onCancel }: {
                   : <EmptyState size="row" role="presentation" title="No open tasks" />)}
                 {matches.map((t, i) => (
                   <button data-peek-row="" key={t.id} type="button" tabIndex={-1} role="option" aria-selected={i === active} id={`trr-pick-${id}-${t.id}`}
-                    className={`trr-pick${i === active ? ' trr-pick-active' : ''}`} data-testid="triage-rule-task-option"
+                    className="trr-pick wn-pick-row" data-pick="browse" data-active={i === active ? 'true' : undefined} data-testid="triage-rule-task-option"
                     title={t.title} onMouseEnter={() => setActive(i)}
                     // Focus stays in the search (WebKit focuses no button on click), so its blur
                     // never closes the list under the pointer.

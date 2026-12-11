@@ -42,7 +42,7 @@ async function openPicker(page: Page): Promise<void> {
 }
 
 async function activePath(page: Page): Promise<string> {
-  return (await page.locator('.sps-path-item.active .sps-path-cwd').getAttribute('title')) ?? ''
+  return (await page.locator('.sps-path-item[data-active="true"] .sps-path-cwd').getAttribute('title')) ?? ''
 }
 
 test('flat history visits every row once in DOM order and keeps the active row visible', async ({ page }) => {
@@ -64,7 +64,7 @@ test('flat history visits every row once in DOM order and keeps the active row v
 
     if (index === 10) {
       const [activeBox, listBox, scrollMetrics] = await Promise.all([
-        list.locator('.sps-path-item.active').boundingBox(),
+        list.locator('.sps-path-item[data-active="true"]').boundingBox(),
         list.boundingBox(),
         list.evaluate(element => ({ scrollTop: element.scrollTop, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight })),
       ])

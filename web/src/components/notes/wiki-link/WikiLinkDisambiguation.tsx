@@ -9,6 +9,7 @@ import { useEffect, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import type { NoteListItem } from '@/api/notes-v2';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import '@/styles/pick-and-nav.css';
 
 interface WikiLinkDisambiguationProps {
   /** The link text the user clicked. */
@@ -67,12 +68,16 @@ export function WikiLinkDisambiguation({ target, candidates, onPick, onClose }: 
         <div className="notes-wikilink-disambig-header wn-dialog-head">
           <span>Multiple notes named <strong>{target}</strong> — pick one:</span>
         </div>
-        <div className="notes-wikilink-disambig-list">
+        <div className="notes-wikilink-disambig-list" role="listbox" aria-label={`Notes named ${target}`}>
           {candidates.map((note, i) => (
             <button
               key={note.path}
               type="button"
-              className={`notes-wikilink-disambig-item ${i === selectedIdx ? 'selected' : ''}`}
+              role="option"
+              aria-selected={i === selectedIdx}
+              data-pick="browse"
+              className="notes-wikilink-disambig-item wn-pick-row"
+              data-active={i === selectedIdx ? 'true' : undefined}
               onMouseEnter={() => setSelectedIdx(i)}
               onClick={() => pick(i)}
             >

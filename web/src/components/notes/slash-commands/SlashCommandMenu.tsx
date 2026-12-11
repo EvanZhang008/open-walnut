@@ -10,6 +10,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import type { NoteSlashCommand, SlashCommandGroup } from './types';
 import { NOTE_SLASH_COMMANDS, GROUP_LABELS } from './types';
 import { EmptyState } from '@/components/common/EmptyState';
+import '@/styles/pick-and-nav.css';
 
 interface SlashCommandMenuProps {
   query: string;
@@ -113,7 +114,7 @@ export function SlashCommandMenu({ query, atBlockStart, onSelect, onClose }: Sla
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const active = list.querySelector('.notes-slash-item-active') as HTMLElement | null;
+    const active = list.querySelector('.notes-slash-item[data-active="true"]') as HTMLElement | null;
     active?.scrollIntoView({ block: 'nearest' });
   }, [selectedIdx, filtered]);
 
@@ -141,7 +142,8 @@ export function SlashCommandMenu({ query, atBlockStart, onSelect, onClose }: Sla
           <div key={cmd.name}>
             {header}
             <div
-              className={`notes-slash-item ${i === selectedIdx ? 'notes-slash-item-active' : ''}`}
+              className="notes-slash-item wn-pick-row"
+              data-active={i === selectedIdx ? 'true' : undefined}
               onMouseEnter={() => setSelectedIdx(i)}
               onMouseDown={(e) => { e.preventDefault(); onSelect(cmd); }}
             >

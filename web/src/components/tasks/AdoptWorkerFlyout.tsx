@@ -9,6 +9,7 @@ import { log } from '@/utils/log';
 import { projectDisplayName } from '@/utils/project-display';
 import { adoptCandidates, resolveParent } from './adopt-candidates';
 import '@/styles/subtask-pill.css';
+import '@/styles/pick-and-nav.css';
 import { orgDisplayTitle } from '@open-walnut/org-tree';
 import { MicInput } from '@/components/common/BoxMic';
 
@@ -126,7 +127,8 @@ export function AdoptWorkerFlyout({ open, anchorRef, anchorPoint, align, leader,
             <li key={t.id} role="option" aria-selected={i === active}>
               <button
                 type="button"
-                className={`adopt-worker-row${i === active ? ' is-active' : ''}`}
+                className="adopt-worker-row wn-pick-row"
+                data-active={i === active ? 'true' : undefined}
                 data-testid="adopt-worker-row"
                 data-peek-row="" data-task-id={t.id}
                 title={`Make "${orgDisplayTitle(t)}" a worker of "${orgDisplayTitle(leader)}"`}

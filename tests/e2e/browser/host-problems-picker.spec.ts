@@ -211,7 +211,7 @@ test.describe('the picker against the default host fixture', () => {
       await expect(history.locator('.sps-path-item')).toHaveCount(40)
       await expect(more).toHaveCount(0)
       // The highlight sits on the row that took the more row's place (the first one it hid).
-      const active = list(page).locator('.sps-path-item.active')
+      const active = list(page).locator('.sps-path-item[data-active="true"]')
       await expect(active).toHaveCount(1)
       await expect(active).toContainText(`worker-${String(shown + 1).padStart(2, '0')}`)
       expect(await list(page).evaluate((el) => el.scrollTop)).toBeGreaterThanOrEqual(scrolledTo)

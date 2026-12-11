@@ -294,7 +294,8 @@ html .qb-section-label.wn-menu-heading {
   cursor: pointer;
 }
 
-.qb-person-on { background: var(--accent-subtle); }
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+
 /* The Tab list's first part: what else the bar does, one row each (icon, name, what it gives). */
 .qb-mode-row {
   display: flex;
@@ -305,7 +306,6 @@ html .qb-section-label.wn-menu-heading {
   border-radius: 10px;
   cursor: pointer;
 }
-.qb-mode-row.qb-person-on { background: var(--accent-subtle); }
 .qb-mode-row-icon {
   flex: none;
   display: grid;
@@ -450,7 +450,7 @@ html.qb-panel-doc #root {
   text-align: left;
   cursor: pointer;
 }
-.qb-result-on { background: var(--accent-subtle); }
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
 .qb-result-icon {
   flex: none;
   display: inline-flex;

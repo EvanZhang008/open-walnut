@@ -9,6 +9,7 @@ import { NoteGlyph, TaskGlyph } from './quickbar-glyphs';
 import { log } from '@/utils/log';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { taskPath } from '@/utils/task-path';
+import '@/styles/pick-and-nav.css';
 
 export interface QuickResult { key: string; title: string; sub: string; to: string }
 
@@ -83,7 +84,10 @@ export const QuickBarResults = forwardRef<QuickBarResultsHandle, {
           role="option"
           data-peek-row=""
           aria-selected={i === cursor}
-          className={`qb-result${i === cursor ? ' qb-result-on' : ''}`}
+          // aria-selected is the row the arrows are on (a browse list): the shared highlight fill only.
+          className="qb-result wn-pick-row"
+          data-pick="browse"
+          data-active={i === cursor ? 'true' : undefined}
           onMouseMove={() => setCursor(i)}
           onClick={() => onOpen(row)}
         >

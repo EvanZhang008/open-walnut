@@ -62,6 +62,7 @@ export function FilterSearchResults({
           'aria-selected': active,
           // A browse list (Picked row): aria-selected is the arrows' row, aria-current a value that is on.
           'data-pick': 'browse',
+          'data-active': active ? 'true' as const : undefined,
           onPointerMove: () => { if (!active) onActiveIndexChange(i); },
         };
         if (item.kind === 'view') {
@@ -72,7 +73,7 @@ export function FilterSearchResults({
               {...common}
               data-view-option={v.id}
               aria-current={v.selected ? 'true' : undefined}
-              className={`fb-hit wn-pick-row${active ? ' is-active' : ''}`}
+              className="fb-hit wn-pick-row"
               onClick={() => onPickView(v.id)}
             >
               <span className="fb-item-icon" aria-hidden="true">{ICON_VIEW}</span>
@@ -89,7 +90,7 @@ export function FilterSearchResults({
             data-filter-dim={h.dim}
             data-filter-value={h.valueLabel}
             aria-current={h.selected ? 'true' : undefined}
-            className={`fb-hit wn-pick-row${active ? ' is-active' : ''}`}
+            className="fb-hit wn-pick-row"
             onClick={() => w.write((s) => pickValue(s, h.dim, h.value, clickMode(h.dim)), 'search')}
           >
             <span className="fb-item-icon" aria-hidden="true">{dimIcon(h.dim)}</span>

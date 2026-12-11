@@ -169,7 +169,7 @@ test('Escape and the clear button close the search; arrows and Enter open a hit'
   await search(page, q)
   await input.press('ArrowDown')
   await input.press('ArrowDown')
-  const active = page.locator('.notes-search-result-active')
+  const active = page.locator('.notes-search-result[data-active="true"]')
   await expect(active).toHaveCount(1)
   await expect(active).toHaveAttribute('data-search-idx', '1')
   const name = (await active.locator('.notes-search-file-name').innerText()).trim()

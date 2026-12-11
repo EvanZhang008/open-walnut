@@ -6410,7 +6410,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   border-radius: 6px;
   cursor: pointer;
 }
-.mention-row.selected { background: var(--accent-subtle); }
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
 .mention-dot {
   flex-shrink: 0;
   width: 8px;
@@ -6449,7 +6449,7 @@ a.task-link[data-user-state='done']::before { background: var(--accent); }
   flex-shrink: 0;
   display: none;
 }
-.mention-row:hover .mention-pick-btn, .mention-row.selected .mention-pick-btn { display: inline-flex; }
+.mention-row:hover .mention-pick-btn, .mention-row[data-active='true'] .mention-pick-btn { display: inline-flex; }
 .mention-skeleton { display: flex; align-items: center; gap: 9px; padding: 8px 10px; }
 .mention-skeleton .sk-icon, .mention-skeleton .sk-line {
   border-radius: var(--radius-xs);
@@ -11170,9 +11170,9 @@ body.walnut-dragging {
   transition: background 0.1s;
 }
 
-.notes-slash-item:hover,
-.notes-slash-item-active {
-  background: var(--hover-bg, rgba(0,0,0,0.04));
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.notes-slash-item:hover {
+  background: var(--bg-hover);
 }
 
 .notes-slash-item-icon {
@@ -11256,9 +11256,9 @@ body.walnut-dragging {
   transition: background 0.1s;
 }
 
-.notes-task-search-item:hover,
-.notes-task-search-item.notes-slash-item-active {
-  background: var(--hover-bg, rgba(0,0,0,0.04));
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.notes-task-search-item:hover {
+  background: var(--bg-hover);
 }
 
 .notes-task-search-title {
@@ -14148,8 +14148,8 @@ html .task-kebab-section-label.wn-menu-heading {
   cursor: pointer;
   font-size: var(--font-size-md);
 }
-.file-mention-item.selected { background: var(--accent-subtle); }
-.file-mention-item:hover { background: var(--bg-secondary); }
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.file-mention-item:hover { background: var(--bg-hover); }
 
 /* The row aligns to its top (a name can wrap): the icon takes the first line's height and centres in it. */
 .fmp-icon { flex-shrink: 0; height: 1lh; color: var(--fg-muted); }
@@ -14201,7 +14201,7 @@ html .task-kebab-section-label.wn-menu-heading {
   padding: 2px 6px;
   opacity: 0;
 }
-.file-mention-item.selected .fmp-pick,
+.file-mention-item[data-active='true'] .fmp-pick,
 .file-mention-item:hover .fmp-pick { opacity: 1; }
 .fmp-pick:hover { background: var(--accent-subtle); color: var(--accent); border-color: var(--accent); }
 
@@ -14495,8 +14495,8 @@ html .task-kebab-section-label.wn-menu-heading {
   cursor: pointer;
   transition: background 0.08s;
 }
-.sps-path-item:hover { background: var(--bg-secondary); }
-.sps-path-item.active { background: var(--accent-subtle); }
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.sps-path-item:hover { background: var(--bg-hover); }
 
 .sps-path-leaf { font-weight: 600; }
 
@@ -16443,7 +16443,7 @@ td.usage-share-col {
   padding: 5px 8px;
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
-  color: var(--fg-muted);
+  color: var(--fg-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -16451,10 +16451,9 @@ td.usage-share-col {
   text-align: left;
   cursor: pointer;
 }
-.sfe-path-suggest-item:hover,
-.sfe-path-suggest-item.active {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--fg);
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.sfe-path-suggest-item:hover {
+  background: var(--bg-hover);
 }
 
 /* Multi-root sections: cwd (🏠) + changed repos (📦) as collapsible headers */
@@ -16850,9 +16849,9 @@ a.tag-chip:hover .tag-chip-value,
   cursor: pointer;
   text-align: left;
 }
-.tag-autocomplete-item:hover,
-.tag-autocomplete-item.selected {
-  background: var(--accent-subtle);
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.tag-autocomplete-item:hover {
+  background: var(--bg-hover);
 }
 
 .tag-autocomplete-count {
@@ -18985,10 +18984,8 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   opacity: 0.55;
 }
 
-/* The hit the arrow keys are on: Enter opens it and closes the search. */
-.notes-search-result.notes-search-result-active {
-  background: var(--bg-hover);
-}
+/* The hit the arrow keys are on (Enter opens it and closes the search) is the shared keyboard
+   highlight (.wn-pick-row[data-active], pick-and-nav.css). */
 
 .notes-search-result-content {
   display: flex;
@@ -19323,9 +19320,9 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   transition: background 0.1s;
 }
 
-.notes-wikilink-item:hover,
-.notes-wikilink-item.selected {
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.notes-wikilink-item:hover {
+  background: var(--bg-hover);
 }
 
 .notes-wikilink-name {
@@ -19349,6 +19346,46 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   font-size: var(--font-size-md);
   color: var(--accent);
   font-weight: 500;
+}
+
+/* "Multiple notes named X": one two-line row per note (its name, its path under it). The row the
+   arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
+.notes-wikilink-disambig-list {
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.notes-wikilink-disambig-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notes-wikilink-disambig-item:hover {
+  background: var(--bg-hover);
+}
+
+.notes-wikilink-disambig-name {
+  font-size: var(--font-size-md);
+  color: var(--fg);
+}
+
+.notes-wikilink-disambig-path {
+  font-size: var(--font-size-xs);
+  color: var(--fg-muted);
 }
 
 /* ═══════════════════════════════════════════════════════════════
@@ -21586,10 +21623,9 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   cursor: pointer;
   min-width: 0;
 }
-.sdc-item.is-active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.sdc-item.is-selected .sdc-title,
-.sdc-item.is-selected .sdc-ref-name,
-.sdc-item.is-selected .sdc-subject { color: var(--accent); font-weight: 600; }
+/* The row the arrows are on is the shared keyboard highlight, and the comparison in effect the shared
+   picked row (.wn-pick-row, pick-and-nav.css): its name takes the pick, the words beside it stay plain. */
+.sdc-item .sdc-hint, .sdc-item .sdc-sha, .sdc-item .sdc-time { font-weight: 400; }
 .sdc-main { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
 .sdc-main-row { flex-direction: row; align-items: center; gap: 6px; }
 .sdc-title { color: var(--fg); }
@@ -25573,9 +25609,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   cursor: pointer;
 }
 
-.session-search-result.is-selected {
-  background: var(--accent-subtle);
-}
+/* The row the arrows are on is the shared keyboard highlight (.wn-pick-row[data-active], pick-and-nav.css). */
 
 .session-search-dot {
   width: 7px;

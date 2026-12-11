@@ -9,6 +9,7 @@ import { EmptyState, LoadingState, UnavailableState } from '@/components/common/
 import { timeAgo } from '@/utils/time';
 import { log } from '@/utils/log';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
+import '@/styles/pick-and-nav.css';
 
 /**
  * The Changed tab's "Compare" control: a button naming the current comparison
@@ -336,7 +337,10 @@ export function DiffComparePicker({ sessionId, compare, resolved, onChange }: {
       role: 'option' as const,
       'aria-selected': selected,
       'data-index': i,
-      className: `sdc-item sdc-item-${it.kind}${i === active ? ' is-active' : ''}${selected ? ' is-selected' : ''}`,
+      // The row the arrows are on is the shared keyboard highlight (data-active); the comparison in
+      // effect is the shared picked row (aria-selected), its name marked wn-pick-name.
+      className: `sdc-item sdc-item-${it.kind} wn-pick-row`,
+      'data-active': i === active ? 'true' as const : undefined,
       onMouseMove: () => { if (active !== i) { movedRef.current = true; setActive(i); } },
       onClick: () => pick(it),
     };
@@ -344,7 +348,7 @@ export function DiffComparePicker({ sessionId, compare, resolved, onChange }: {
       return (
         <div {...common}>
           <span className="sdc-main">
-            <span className="sdc-title">{it.label}</span>
+            <span className="sdc-title wn-pick-name">{it.label}</span>
             <span className="sdc-hint">{it.hint}</span>
           </span>
         </div>
@@ -356,7 +360,7 @@ export function DiffComparePicker({ sessionId, compare, resolved, onChange }: {
         <div {...common} aria-label={`${it.name}${it.isCurrent ? ', current' : ''}${it.refKind === 'remote' ? ', remote' : ''}${it.time ? `, ${unixAgo(it.time)}` : ''}`} title={`${it.name}\nEvery file your branch changes since it split from ${it.name}, uncommitted work included`}>
           <span className="sdc-main sdc-main-row">
             {/* A long name wraps whole: its end is what tells similar branches apart. */}
-            <span className="sdc-ref-name wn-title">{it.name}</span>
+            <span className="sdc-ref-name wn-title wn-pick-name">{it.name}</span>
             {it.isCurrent && <span className="badge sdc-badge">current</span>}
             {it.refKind === 'remote' && <span className="badge sdc-badge sdc-badge-remote">remote</span>}
           </span>
@@ -368,7 +372,7 @@ export function DiffComparePicker({ sessionId, compare, resolved, onChange }: {
       <div {...common} title={`${it.sha}\n${it.subject}\n${it.author}${it.parents > 1 ? '\nMerge commit: shown against its first parent' : ''}`}>
         <span className="sdc-main sdc-main-row">
           <code className="sdc-sha">{shortSha(it.sha)}</code>
-          <span className="sdc-subject wn-title">{it.subject || '(no message)'}</span>
+          <span className="sdc-subject wn-title wn-pick-name">{it.subject || '(no message)'}</span>
           {it.onBranch && <span className="sdc-onbranch" title="On this branch, not yet on the default branch" aria-label="on this branch" />}
         </span>
         <span className="sdc-time">{unixAgo(it.time)}</span>

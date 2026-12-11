@@ -28,7 +28,9 @@ const BASELINE = path.join(__dirname, 'scroll-box-baseline.json');
  * (then `file :: code#2`, `#3`...) for each extra place in component code, each with why it does not
  * come and go under the reader's wheel.
  */
-const ADDED: Record<string, string> = {};
+const ADDED: Record<string, string> = {
+  'styles/globals.css :: .notes-wikilink-disambig-list': 'made per open and rarely scrolled: the "Multiple notes named X" picker lists the few notes that share one name and closes on a pick',
+};
 
 const key = (file: string, selector: string) => `${file} :: ${selector}`;
 const CODE_KEY = /^code(#\d+)?$/;

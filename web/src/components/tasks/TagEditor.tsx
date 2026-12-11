@@ -6,6 +6,7 @@ import { useMenuPlacement, menuPlacementStyle } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { fetchTags } from '../../api/tasks';
 import { useTagDisplay } from '@/stores/tag-display-store';
+import '@/styles/pick-and-nav.css';
 import { isDerivedTag, normalizeTag, tagInputProblem } from '../../../../src/core/tag-model';
 
 interface TagEditorProps {
@@ -206,7 +207,9 @@ export function TagEditor({ tags, onAdd, onRemove, derived = [], placeholder = '
               {suggestions.map((s, i) => (
                 <button
                   key={s.tag}
-                  className={`tag-autocomplete-item${i === selectedIdx ? ' selected' : ''}`}
+                  type="button"
+                  className="tag-autocomplete-item wn-pick-row"
+                  data-active={i === selectedIdx ? 'true' : undefined}
                   onMouseDown={(e) => { e.preventDefault(); confirm(s.tag); }}
                 >
                   <span>{s.tag}</span>

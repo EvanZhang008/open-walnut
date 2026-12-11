@@ -33,6 +33,7 @@ import { MicInput } from '@/components/common/BoxMic';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { EmptyState } from '@/components/common/EmptyState';
 import { KeyHints } from '@/components/common/KeyHints';
+import '@/styles/pick-and-nav.css';
 import { ICON_PAPERCLIP, ICON_PHASE_IN_PROGRESS, ICON_PHASE_TODO, ICON_REFRESH, ICON_STATE_DOT } from '@/components/common/Icons';
 
 interface CommandPaletteProps {
@@ -375,7 +376,8 @@ export function CommandPalette({ onNavigate, onCreate, onPreviewAttachment }: Co
             return (
               <div
                 key={row.kind === 'create' ? `__create__${row.title}` : (row.path ?? `r-${i}`)}
-                className={`notes-cmdk-item ${i === selectedIdx ? 'selected' : ''} ${isCreate ? 'notes-cmdk-create' : ''}`}
+                className={`notes-cmdk-item wn-pick-row ${isCreate ? 'notes-cmdk-create' : ''}`}
+                data-active={i === selectedIdx ? 'true' : undefined}
                 onMouseEnter={() => setSelectedIdx(i)}
                 onMouseDown={(e) => { e.preventDefault(); runRow(row); }}
               >
