@@ -136,6 +136,7 @@ import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
 import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
 import { liveHeadOf, liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
+import { useLiveShown } from './card-live-hold';
 import { LiveRoom } from './card-live-words';
 import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
@@ -221,9 +222,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const replyCard = replyIsCardIn(useExperimentalFlags());
   // The words its session writes now (threads_card_stream, card-stream.ts), until stored: a typed live row of the
   // row models only, built from `rows` (card-live-thread.ts); every other reader reads the stored thread `t`.
-  const liveNow = useLiveFor(t);
-  const liveSid = useCardStreamSession();
-  const live = liveNow && replyCard && !t.closed ? liveNow : null;
+  // Drawn once the page holds a read of the node begun after them (card-live-hold.ts), so they never move.
+  const liveNow = useLiveFor(t), liveSid = useCardStreamSession(), live = useLiveShown(t, liveNow && replyCard && !t.closed ? liveNow : null, liveSid, owner?.id);
   const rows = useLiveRowsThread(t, live, liveSid);
   /** The whole conversation shown, in place of what the card keeps. */
   const [open, setOpen] = useState(false);
