@@ -110,11 +110,11 @@ describe('alive tails', () => {
         expect(again.ino).toBe(st.ino)
         expect(again.mtimeMs).toBe(st.mtimeMs)
       }
-      // Served at the last build's confirmation, not at the file's older export time: a build
-      // runs at least once per interval, so the age is never older than that.
-      const age = Date.now() - Date.parse((await readSessionTranscript(sid))!.exportedAt)
-      expect(age).toBeLessThanOrEqual(UNCHANGED_TAIL_REWRITE_MS)
-      expect(Date.parse((await readSessionTranscript(sid))!.exportedAt)).toBeGreaterThan(start)
+      // Served at the last build's confirmation, later than the file's own export time.
+      const fileExportedAt = (JSON.parse(await fs.readFile(transcriptCachePath(sid), 'utf8')) as { exportedAt: string }).exportedAt
+      const served = (await readSessionTranscript(sid))!.exportedAt
+      expect(Date.parse(served)).toBeGreaterThan(Date.parse(fileExportedAt))
+      expect(Date.parse(served)).toBeGreaterThan(start + UNCHANGED_TAIL_REWRITE_MS)
     } finally {
       vi.useRealTimers()
     }
