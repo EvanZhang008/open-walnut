@@ -14,11 +14,15 @@
  *    stop answers it `stopping` and the CLI sends it again to the next daemon (releaseGatewayRelays,
  *    which reads the same predicate, relayStopAnswersAsRead); its answer is still taken during the
  *    stop's drain;
- *  - a call waiting for a server (gatewayWaiting): nothing of it was sent, and the stop answers it
- *    `stopping` (releaseGatewayWaiters);
+ *  - a call waiting for a server (gatewayWaiting): nothing of it was sent, and nothing of it goes
+ *    once the daemon pauses for the handover: one that wakes or comes due then (a server heard
+ *    again, a busy host_exec asked again) is answered `stopping` and sent nowhere (waitForPrimary,
+ *    and sendGatewayRequest and relayToPrimary refuse new work while the daemon is closed); the
+ *    stop answers the rest `stopping` (releaseGatewayWaiters);
  *  - a relay whose caller left: nobody reads its answer, whatever the server does with it.
  * Everything else holds as before: a call that may change something while the server has it, a
- * relay to the cloud companion, and the bridge's own relays (STT, launch, control, message).
+ * relay to the cloud companion (whether or not its caller is still there: the companion runs it on
+ * its own), and the bridge's own relays (STT, launch, control, message).
  *
  * The refusal names each relay that holds it (its op and age, or its kind), so the next case is
  * read off the refusal itself. Ratchet: tests/providers/daemon-relay-hold.test.ts.
@@ -51,6 +55,8 @@ export interface BridgeRelayCounts { stt: number; launch: number; control: numbe
 
 /** Whether this gateway relay holds a plain handover: a stop answers neither a read nor a relay whose caller left any worse. */
 export function gatewayRelayHolds(r: OpenGatewayRelay): boolean {
+  // A relay to the companion holds whatever its caller does: the stop cannot tell what ran there.
+  if (!r.call) return true
   if (r.callerLeft) return false
   return !relayStopAnswersAsRead(r.call)
 }
@@ -58,28 +64,47 @@ export function gatewayRelayHolds(r: OpenGatewayRelay): boolean {
 /** At most this many relays are named in one refusal; the rest are counted. */
 export const RELAY_NAMES_MAX = 4
 
+/** A caller-chosen name as the refusal may carry it: no bracket or parenthesis can end the `(open: ...)` group early. */
+function safeName(raw: string): string {
+  return raw.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 60) || '?'
+}
+
 function nameOf(r: OpenGatewayRelay, now: number): string {
   if (!r.call) return `companion relay ${r.relayId}`
-  const op = r.call.capability === 'tools.call' && typeof r.call.payload.name === 'string' ? r.call.payload.name.slice(0, 60) : r.call.capability
+  const op = safeName(r.call.capability === 'tools.call' && typeof r.call.payload.name === 'string' ? r.call.payload.name : r.call.capability)
   const since = r.call.armedAt?.wall ?? r.call.sentAt
   const age = since === undefined ? '' : ` ${Math.max(0, Math.round((now - since) / 1000))} s`
   return `${op}${age}`
 }
 
+function bracketed(names: string[]): string {
+  if (!names.length) return ''
+  const shown = names.slice(0, RELAY_NAMES_MAX)
+  const more = names.length - shown.length
+  return ` [${shown.join(', ')}${more > 0 ? `, ${more} more` : ''}]`
+}
+
 /**
  * The relays that hold a plain handover now: how many, and the words naming them (` [task_send 12 s,
  * stt]`, empty when none). No parentheses in the words: readers take the `(open: ...)` group whole
- * (daemon-busy-words.ts daemonBusyWhy).
+ * (daemon-busy-words.ts daemonBusyWhy). `open`: every relay and waiting call open now, the ones that
+ * do not hold it marked (` [host_exec_read 6 s read, task_send 3 s caller left, 2 waiting]`), for
+ * the forced path's line about what it goes over; empty when nothing is open.
  */
-export function handoverRelayHold(gateway: Iterable<OpenGatewayRelay>, bridge: BridgeRelayCounts, now: number): { count: number; names: string } {
-  const held = [...gateway].filter(gatewayRelayHolds)
-  const names = held.map((r) => nameOf(r, now))
-  for (const [kind, n] of Object.entries(bridge) as Array<[keyof BridgeRelayCounts, number]>) {
-    for (let i = 0; i < n; i++) names.push(kind === 'message' ? 'session message' : kind === 'stt' ? 'stt' : `session ${kind}`)
+export function handoverRelayHold(gateway: Iterable<OpenGatewayRelay>, bridge: BridgeRelayCounts, now: number, waiting = 0): { count: number; names: string; open: string } {
+  const held: string[] = []
+  const all: string[] = []
+  for (const r of gateway) {
+    const name = nameOf(r, now)
+    if (gatewayRelayHolds(r)) { held.push(name); all.push(name) } else all.push(`${name} ${r.callerLeft ? 'caller left' : 'read'}`)
   }
-  const count = names.length
-  if (!count) return { count: 0, names: '' }
-  const shown = names.slice(0, RELAY_NAMES_MAX)
-  const more = count - shown.length
-  return { count, names: ` [${shown.join(', ')}${more > 0 ? `, ${more} more` : ''}]` }
+  for (const [kind, n] of Object.entries(bridge) as Array<[keyof BridgeRelayCounts, number]>) {
+    for (let i = 0; i < n; i++) {
+      const name = kind === 'message' ? 'session message' : kind === 'stt' ? 'stt' : `session ${kind}`
+      held.push(name)
+      all.push(name)
+    }
+  }
+  if (waiting > 0) all.push(`${waiting} waiting`)
+  return { count: held.length, names: bracketed(held), open: bracketed(all) }
 }

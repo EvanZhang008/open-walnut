@@ -2212,12 +2212,13 @@ async function cmdServiceHandover(ws: ServerWebSocket<WsData>, id: number, cmd: 
   // call still waiting for a server and one whose caller left do not hold a plain handover.
   const relayHold = handoverRelayHold(openGatewayRelays(), {
     stt: sttRelayPending.size, launch: launchRelayPending.size, control: controlRelayPending.size, message: messageRelayPending.size,
-  }, Date.now())
+  }, Date.now(), gatewayWaitingCount())
   const relays = relayHold.count
   const relaying = relays > 0
   const busyWith = [
     acp.workers.size ? `${acp.workers.size} ACP worker(s)` : '',
-    relaying ? 'relay requests' : '',
+    // Forced, it goes over every relay and waiting call open, the reads among them too: each is named.
+    relayHold.open ? `relay requests${relayHold.open}` : '',
     hostExec.running() ? `${hostExec.running()} host_exec run(s)` : '',
     hostExec.scripts?.() ? `${hostExec.scripts()} plugin script(s)` : '',
   ].filter(Boolean)
@@ -2423,6 +2424,9 @@ function* openGatewayRelays(): Generator<OpenGatewayRelay> {
     yield { relayId, call: entry.call, callerLeft: gatewayCallerLeft.get(entry.respond)?.() === true }
   }
 }
+
+/** The calls waiting for a server now (gatewayWaiting, made further down). */
+const gatewayWaitingCount = (): number => gatewayWaiting.size
 
 function gatewayError(code: GatewayErrorCode, message: string, detail?: unknown): GatewayResponse {
   return { ok: false, error: detail === undefined ? { code, message } : { code, message, detail } }
@@ -4535,6 +4539,9 @@ function sendGatewayRequest(
   respond: (resp: GatewayResponse) => void,
   plan: GatewayCallPlan & { ownServerAsked?: boolean; ownAnswerNoted?: boolean; followerBy?: number; home?: string; silentSince?: number; ownCloseAsked?: boolean } & RestartHoldPlan = gatewayCallPlan(undefined, gatewayHubTimeoutMs(), Date.now()),
 ) {
+  // Paused for a handover or stopping: no call goes anywhere new (one that waited, a server's
+  // hand-back, a read falling to the service), it is answered `stopping` (waitForPrimary).
+  if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
   // `home`: the Walnut the daemon itself knows the call is for (a trigger check's run), else the caller's.
   const home = plan.home || gatewayOwnerHome(callerSid)
   // Held for its leader's next run (leader-restart-hold.ts): it waits while none takes calls (looked at
@@ -4776,6 +4783,8 @@ function restartWatch(
       markAt: leaderStopMarks.latest(home, now), markUntil: leaderStopMarks.until(home, now), now, deadline: plan.deadline, windowMs: LEADER_RESTART_WINDOW_MS, minRelayMs: GATEWAY_MIN_RELAY_MS,
     })
     if (until === null || gatewayCallerLeft.get(respond)?.() === true) return respond(r)
+    // Paused for a handover or stopping: it waits for no leader here; its CLI asks the next daemon.
+    if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
     // Its away answer was counted once already (noteOwnOffline): the run after the hold is not counted again.
     const held = { ...plan, restartWatched: true, restartUntil: until, ownAnswerNoted: true }
     if (!waitForPrimary(plan.deadline, () => sendGatewayRequest(capability, callerSid, payload, respond, held), respond, Math.max(1, Math.min(LEADER_RESTART_LOOK_MS, until - now)))) return respond(r)
@@ -4823,14 +4832,18 @@ function waitForPrimary(
   deadline: number, retry: () => void, respond: (resp: GatewayResponse) => void, atMostMs = Number.POSITIVE_INFINITY,
   saysLeft: () => void = () => logMsg('info', 'gateway: a waiting call ends, its caller left; nothing was sent'),
 ): boolean {
-  const left = deadline - GATEWAY_MIN_RELAY_MS - Date.now()
-  if (left <= 0 || daemonCommands.closed) return false
   // Its caller hung up while it waited (a ^C, a client that gave up): nothing of it was sent,
   // nobody reads the answer, so it goes nowhere (a retry of the caller's would run it twice).
+  // Paused for a handover or stopping, nothing of it goes either: it is answered `stopping`, so
+  // its CLI asks the next daemon (a waiting call holds no handover: daemon-relay-hold.ts).
   const go = () => {
     if (gatewayCallerLeft.get(respond)?.() === true) return saysLeft()
+    if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
     retry()
   }
+  if (daemonCommands.closed) { go(); return true }
+  const left = deadline - GATEWAY_MIN_RELAY_MS - Date.now()
+  if (left <= 0) return false
   const w: { retry: () => void; respond: (resp: GatewayResponse) => void; timer: ReturnType<typeof setTimeout> | undefined } = { retry: go, respond, timer: undefined }
   w.timer = setTimeout(() => { if (gatewayWaiting.delete(w)) go() }, Math.min(left, atMostMs))
   gatewayWaiting.add(w)
@@ -4868,13 +4881,20 @@ function clearRestartMark(): void {
   try { fs.unlinkSync(RESTART_MARK_FILE) } catch {}
 }
 
+/**
+ * A call this daemon sends nowhere because it pauses for a handover or stops: nothing of it was sent.
+ * `stopping`: a CLI that finds the restart mark waits for the next daemon (wn-cli.ts requestRidingRestart).
+ */
+function gatewayStoppingAnswer(): GatewayResponse {
+  return gatewayError('hub_unreachable', 'the Walnut server on this host is restarting; nothing was sent, try again', { stopping: true })
+}
+
 /** The daemon stops: the waiting calls are told now (nothing of them was sent) rather than cut off. */
 function releaseGatewayWaiters(): void {
   for (const w of [...gatewayWaiting]) {
     gatewayWaiting.delete(w)
     clearTimeout(w.timer)
-    // `stopping`: a CLI that finds the restart mark waits for the next daemon (wn-cli.ts requestRidingRestart).
-    w.respond(gatewayError('hub_unreachable', 'the Walnut server on this host is restarting; nothing was sent, try again', { stopping: true }))
+    w.respond(gatewayStoppingAnswer())
   }
 }
 
@@ -4954,6 +4974,9 @@ function relayToPrimary(
   deadline: number = Date.now() + gatewayHubTimeoutMs(),
   caller?: GatewayCaller,
 ) {
+  // Paused for a handover or stopping: no new relay leaves (a write would reach the server while
+  // the stop can only answer it "it may have run").
+  if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
   // A cold daemon asks for one catalog per Walnut at a time; the rest go once it is held.
   const resume = () => relayToPrimary(gatewayTargetFor(home) ?? target, home, capability, callerSid, payload, respond, readable, deadline, caller)
   if (heldCatalogs.wait(home, capability, payload, resume)) return
@@ -4981,7 +5004,9 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
   call.sentOn = target
   call.sentAt = Date.now()
   call.attempts += 1
-  call.readOnly = serverReadsOp(target, call)
+  // Once a server named the op read-only it stays a read: a resend to a server that names no read
+  // ops (an older one) does not turn it into a write the stop answers "it may have run".
+  call.readOnly = call.readOnly === true || serverReadsOp(target, call)
   entry.timer = setTimeout(() => relayAttemptEnded(relayId), relayAttemptMs(call.deadline, Date.now(), gatewayHubTimeoutMs()))
   logMsg('info', call.attempts === 1 ? 'gateway: relaying to primary server' : 'gateway: relaying to primary server again', {
     relayId, capability: call.capability, callerSid: call.callerSid, attempt: call.attempts, to: wsId(target),
@@ -5235,6 +5260,8 @@ function busyAskAgain(relayId: number, call: GatewayRelayCall, respond: (resp: G
   // waitForPrimary drops it when its caller left.
   const saysLeft = () => logMsg('info', 'gateway: busy call not asked again, its caller left', { relayId, callerSid: call.callerSid, op: call.payload.name, attempt })
   const go = () => {
+    // Paused for a handover or stopping: the run is not asked for again (nothing of it ran).
+    if (daemonCommands.closed) return respond(gatewayStoppingAnswer())
     const target = gatewayTargetFor(call.home)
     const spare = call.deadline - busyRelayMinLeftMs(gatewayHubTimeoutMs()) - Date.now()
     if (!target || spare < 0) {
