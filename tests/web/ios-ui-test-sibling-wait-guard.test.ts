@@ -27,6 +27,7 @@ const SAME_MOMENT: Record<string, string> = {
   'ProvenanceAndInboxUITests.swift|the row left Unread although its read failed': 'asserts the row stayed under Unread after the refused read',
   'AgentTextLinksUITests.swift|the session is gone after Done': 'asserts closing the viewer left the session open',
   'RoutinesUITests.swift|the editor closed while it asked': 'asserts the editor is still there under the Discard Changes question',
+  'DirectorsUITests.swift|the row left the drawer under its menu': 'asserts the pressed row is still there the moment its menu shows',
   'VoiceDictationUITests.swift|Stop stays beside Send': 'asserts Stop is still there when Send comes beside it',
   'VoiceDictationUITests.swift|the mic seat shows the transcription':
     'reads the seat while the words are on their way; the mic is back once they land, so a wait would pass after that moment',
