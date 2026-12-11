@@ -223,7 +223,6 @@ describe('a session whose stored prompt is far behind', () => {
     await sendMessageToSession(w.sid, '/compact', { source: 'ui', taskId: w.taskId })
     await until('compacted', () => getSessionByClaudeId(w.sid), (r) => !!r?.lastCompactUuid)
     const startsBefore = starts(w.sid).length
-    const sendsBefore = sentTexts(w.sid).length
     await sendMessageToSession(w.sid, 'big-context-turn:400000:1h', { source: 'ui', taskId: w.taskId })
     const rec = await until('decided', () => getSessionByClaudeId(w.sid), (r) => !!r?.promptRefresh, 40_000)
     expect(rec!.promptRefresh, JSON.stringify(rec!.promptRefresh)).toMatchObject({ outcome: 'not-worth' })
@@ -232,15 +231,18 @@ describe('a session whose stored prompt is far behind', () => {
     expect(rec!.promptRefresh!.debtBytes).toBeLessThan(MIN_REFRESH_DEBT_BYTES)
     expect(starts(w.sid).length).toBe(startsBefore)
     expect(rec!.appliedAppendSystemPrompt).toBe(old)
-    // The restatement stays text: what the compaction hook sends (the mock CLI runs no hooks, and the
-    // notice in front of a line waits out its gap after a fresh spawn), one part, a few hundred bytes.
-    expect(sentTexts(w.sid).length).toBeGreaterThan(sendsBefore)
-    const [{ instructionRestatementParts }, { HOOK_CONTEXT_MAX }, { getTask }] = await Promise.all([
-      import('../../src/core/sessions/instruction-notice.js'), import('../../src/core/sessions/open-items.js'), import('../../src/core/task-manager.js'),
-    ])
-    const split = instructionRestatementParts((await getSessionByClaudeId(w.sid))!, (await getTask(w.taskId))!, HOOK_CONTEXT_MAX)
-    expect(split?.parts).toHaveLength(1)
-    expect(split!.parts[0]).toContain(para!.slice(0, 60))
+    // The restatement stays text, and goes: the compaction's hook of the instructions' own gets it from
+    // the server (asked here as that hook asks: the mock CLI runs no hooks, and the notice in front of a
+    // line waits out its gap after a fresh spawn), in one part, the paragraph the prompt lacks in it.
+    const { INSTRUCTION_HOOK_PARTS } = await import('../../src/core/sessions/instruction-hook-parts.js')
+    const hooked = await fetch(`http://localhost:${port}/api/v1/me/open?hook=compact&part=1&of=${INSTRUCTION_HOOK_PARTS}`, {
+      headers: { 'x-walnut-caller-sid': w.sid },
+    })
+    expect(hooked.status).toBe(200)
+    const part = await hooked.json() as { text: string; instructionPart?: { part: number; of: number } }
+    expect(part.instructionPart).toEqual({ part: 1, of: 1 })
+    expect(part.text).toContain(para!.slice(0, 60))
+    expect(part.text.length).toBeLessThan(MIN_REFRESH_DEBT_BYTES)
   }, 120_000)
 
   it('a CLI started on an older build\'s hooks is respawned on its stored prompt after its compaction, and runs this build\'s (2026-12-04)', async () => {

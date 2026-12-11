@@ -9,10 +9,9 @@
  * Walnut VP, spawned 2026-10-24 on a 3 KB prompt, was restated about 33 KB of instructions after
  * each compaction (the hook's part, then a 31 KB notice in front of its next message), 4 to 6
  * times a day for weeks. The respawn writes the conversation to the cache once; it is tried right
- * after a compaction, where the conversation is smallest, and only when that costs less than the
- * restatements it saves (`refreshPays`: about a week of compactions for Main, a VP or a lead, one
- * for any other session; after Walnut's own idle compaction nothing read the context yet, so then
- * it costs only the old prompt). A VP or lead still running in a repository always pays: the spawn
+ * after a compaction, where the conversation is smallest. Below MIN_REFRESH_DEBT_BYTES it waits for
+ * an expired cache (`replayBuysNothing`), where the replay reads nothing back; from it on, see below.
+ * A VP or lead still running in a repository always pays: the spawn
  * moves it to its own folder (org-own-folder.ts), which takes the repository's instruction files,
  * tens of thousands of tokens, off every later request (2026-11-12: the Walnut VP was judged
  * not worth it twice, at 429K and 286K of context, while each request carried about 62K of them).
@@ -43,7 +42,7 @@ import { quietTurnRunning } from './quiet-turn.js';
 import { sessionHooksVersion } from '../../providers/claude-session-settings.js';
 import { statusQuestionPending } from './status-question.js';
 import {
-  nothingReadSinceCompaction, promptDebtBytes, promptRefreshable, refreshHorizon, refreshPays, respawnableShape, restatementTooLarge,
+  nothingReadSinceCompaction, promptDebtBytes, promptRefreshable, replayBuysNothing, respawnableShape, restatementTooLarge,
 } from './prompt-refresh.js';
 
 /** How long a session stays quiet after its turn end before it is respawned. */
@@ -268,10 +267,9 @@ export class PromptRefreshRespawn {
     const debtBytes = promptRefreshable(rec) ? this.deps.debtBytes(rec, task) : 0;
     // The folder move takes the repository's instruction files off every later request: it pays.
     // So do hooks of an older build: a check that is not mounted holds nothing, whatever it costs.
-    const pays = folder || hooks || restatementTooLarge(debtBytes) || refreshPays({
-      facts, debtBytes, storedPromptBytes: Buffer.byteLength(rec.appliedAppendSystemPrompt ?? '', 'utf8'),
-      horizon: refreshHorizon(task), now: this.deps.now(),
-    });
+    // A smaller debt pays only on an expired cache: on a warm one its restatement stays text, whatever
+    // the rewrite would cost (refreshPays answers the same below the threshold).
+    const pays = folder || hooks || restatementTooLarge(debtBytes) || (debtBytes > 0 && replayBuysNothing(facts, this.deps.now()));
     return { pays, debtBytes, ...(facts ? { rewriteTokens: nothingReadSinceCompaction(facts) ? 0 : facts.tokens } : {}) };
   }
 
@@ -333,6 +331,13 @@ export class PromptRefreshRespawn {
     await this.deps.saveSession(sessionId, { promptRefresh: { ...base, at: stamp(), outcome: 'respawned' } });
     try {
       const done = await this.deps.respawn(sessionId, () => this.firing.has(sessionId) && !this.stopped, { folder, hooks });
+      if (done === 'not-due' && verdict.debtBytes > 0) {
+        // Behind, and the current prompt was not built (over the spawn's cap, or not a prompt Walnut
+        // built): its own outcome, never "current", which hid a session restated at every compaction.
+        await this.deps.saveSession(sessionId, { promptRefresh: { ...base, at: stamp(), outcome: 'not-rebuilt' } });
+        log.session.warn('prompt refresh: the current prompt was not built, so its restatement comes back at every compaction', { sessionId, taskId: rec.taskId, ...base });
+        return 'not-rebuilt';
+      }
       if (done !== 'respawned') {
         // A message came first: that context is not decided, its next quiet turn end asks again.
         if (done === 'gave-way') await this.deps.saveSession(sessionId, { promptRefresh: undefined });
@@ -340,18 +345,20 @@ export class PromptRefreshRespawn {
         log.session.info('prompt refresh: respawn not done', { sessionId, taskId: rec.taskId, why: done });
         return done;
       }
-      // Said only when the spawn really moved it, read from what the move recorded (a host that
-      // did not answer, or a failure it recorded, leaves it in place).
-      const after = folder ? await this.deps.getSession(sessionId) : null;
+      // Read from what the spawn recorded: the folder it moved to (a host that did not answer, or a
+      // failure it recorded, leaves it in place), and the prompt it runs on (a respawn for the hooks or
+      // the folder goes on the stored one when the current one was not built).
+      const after = await this.deps.getSession(sessionId);
       const trim = (p: string | null | undefined) => (p ?? '').replace(/\/+$/, '');
-      const moved = !!after && after.folderMoved?.why === 'own-folder'
+      const moved = folder && !!after && after.folderMoved?.why === 'own-folder'
         && trim(after.cwd) === trim(after.folderMoved.to) && trim(after.cwd) !== trim(rec.cwd);
+      const onCurrent = verdict.debtBytes > 0 && !!after && (after.appliedAppendSystemPrompt ?? '') !== (rec.appliedAppendSystemPrompt ?? '');
       // Neither the prompt nor the folder changed (the move was left): nothing to tell. A respawn for the
       // hooks alone is Walnut's own upkeep, shown nowhere (the log has it).
-      if (moved || verdict.debtBytes > 0) this.deps.emitNote(sessionId, rec.taskId, promptRefreshNote(verdict.debtBytes, moved));
-      // Said as it is: a respawn for the hooks or the folder alone (always so on a host's own service,
-      // which builds no prompt) kept the stored prompt, and read as "on the current prompt" in the log.
-      log.session.info(verdict.debtBytes > 0 ? 'prompt refresh: respawned on the current prompt' : 'prompt refresh: respawned on its stored prompt',
+      if (moved || onCurrent) this.deps.emitNote(sessionId, rec.taskId, promptRefreshNote(onCurrent ? verdict.debtBytes : 0, moved));
+      // Said as it is (2026-12-10: a host's own service, which builds no prompt, logged "on the current
+      // prompt" while a VP kept its 11-21 one).
+      log.session.info(onCurrent ? 'prompt refresh: respawned on the current prompt' : 'prompt refresh: respawned on its stored prompt',
         { sessionId, taskId: rec.taskId, ...base, folder, moved, hooks, ...(prompts ? {} : { promptBuiltHere: false }) });
       return 'respawned';
     } catch (err) {

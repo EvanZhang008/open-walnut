@@ -8,7 +8,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { EventNames } from '../../../src/core/event-bus.js'
 import { PromptRefreshRespawn, hooksBehind, respawnSkipReason, type PromptRefreshRespawnDeps } from '../../../src/core/sessions/prompt-refresh-respawn.js'
 import { sessionHooksVersion } from '../../../src/providers/claude-session-settings.js'
-import { MIN_REFRESH_DEBT_BYTES } from '../../../src/core/sessions/prompt-refresh.js'
+import { MIN_REFRESH_DEBT_BYTES, promptRefreshable } from '../../../src/core/sessions/prompt-refresh.js'
 import { beginQuietTurn, noteQuietTurnSettled, resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js'
 import type { SessionRecord, Task } from '../../../src/core/types.js'
 import { log } from '../../../src/logging/index.js'
@@ -46,7 +46,11 @@ function harness(over: Partial<PromptRefreshRespawnDeps> = {}, rec: SessionRecor
     statusQuestion: () => false,
     idleCompactionArmed: () => false,
     orgOffFor: async () => false,
-    respawn: vi.fn(async () => 'respawned' as const),
+    // As the runner's: the spawn runs on the current prompt it built, where one is built and behind.
+    respawn: vi.fn(async () => {
+      if (debt > 0 && promptRefreshable(current!)) current = { ...current!, appliedAppendSystemPrompt: 'current prompt' }
+      return 'respawned' as const
+    }),
     emitNote: vi.fn(),
     refreshInputs: async () => {},
     debtBytes: () => debt,
@@ -106,10 +110,9 @@ describe('a clean turn end after a compaction', () => {
     expect(h.get()!.promptRefresh).toMatchObject({ compactUuid: 'boundary-2', outcome: 'respawned', rewriteTokens: 0 })
   })
 
-  it('a restatement below the threshold whose rewrite would cost more is recorded as not worth it, and not asked again', async () => {
+  it('a restatement below the threshold on a warm cache is recorded as not worth it, and not asked again', async () => {
     debt = MIN_REFRESH_DEBT_BYTES - 1
     const h = harness({ getTask: async () => workerTask })
-    h.live.promptCache = { ...h.live.promptCache!, tokens: 300_000 }
     await h.pr.onTurnEnd(SID)
     await h.fireAll()
     expect(h.deps.respawn).not.toHaveBeenCalled()
@@ -123,14 +126,12 @@ describe('a clean turn end after a compaction', () => {
     // not worth it, it was restated 14 KB and 17 KB in front of its next message, 98 minutes apart.
     // 12-11 (the context audit): a worker restated 27.1K characters at each of 16 compactions, a Director
     // (no org role) 15.8K at each of 14, both kept on their stored prompts by the cost rule.
-    const cases = [
-      [vpTask, 11_797, 118_731], [vpTask, 12_927, 116_640], [vpTask, MIN_REFRESH_DEBT_BYTES, 400_000],
-      [workerTask, 27_100, 293_509], [workerTask, 15_800, 118_731], [workerTask, MIN_REFRESH_DEBT_BYTES, 400_000],
-    ] as const
-    for (const [task, bytes, tokens] of cases) {
+    const cases = [[vpTask, 11_797], [vpTask, 12_927], [vpTask, MIN_REFRESH_DEBT_BYTES], [workerTask, 27_100], [workerTask, 15_800], [workerTask, MIN_REFRESH_DEBT_BYTES]] as const
+    for (const [task, bytes] of cases) {
       debt = bytes
       const h = harness({ getTask: async () => task })
-      h.live.promptCache = { ...h.live.promptCache!, tokens }
+      // A conversation far larger than the restatements of a week: the rewrite's cost is not asked.
+      h.live.promptCache = { ...h.live.promptCache!, tokens: 900_000 }
       await h.pr.onTurnEnd(SID)
       await h.fireAll()
       expect(h.deps.respawn, `${task.title}: ${bytes} bytes behind`).toHaveBeenCalledTimes(1)
@@ -138,15 +139,23 @@ describe('a clean turn end after a compaction', () => {
     }
   })
 
-  it('below that the cost rule still decides, for an org node and any other session alike: a small restatement stays text', async () => {
+  it('below that only an expired cache moves it, for an org node and any other session alike: on a warm one a small restatement stays text', async () => {
     for (const task of [vpTask, workerTask]) {
       debt = MIN_REFRESH_DEBT_BYTES - 1
+      // A small conversation whose rewrite would cost little: still left as text.
       const h = harness({ getTask: async () => task })
-      h.live.promptCache = { ...h.live.promptCache!, tokens: 118_731 }
+      h.live.promptCache = { ...h.live.promptCache!, tokens: 1_000 }
       await h.pr.onTurnEnd(SID)
       await h.fireAll()
       expect(h.deps.respawn, task.title).not.toHaveBeenCalled()
       expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'not-worth' })
+      // Expired, the replay reads nothing back: it moves.
+      const e = harness({ getTask: async () => task })
+      e.live.promptCache = { tokens: 300_000, ttlMs: 3_600_000, requestAt: iso(-2 * 3_600_000), expiresAt: iso(-3_600_000) }
+      await e.pr.onTurnEnd(SID)
+      await e.fireAll()
+      expect(e.deps.respawn, task.title).toHaveBeenCalledTimes(1)
+      expect(e.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: MIN_REFRESH_DEBT_BYTES - 1 })
     }
   })
 
@@ -234,7 +243,7 @@ describe('a VP or lead still running in a repository (org-own-folder.ts)', () =>
     const h = ref = harness({
       folderDue: outside(() => ref),
       respawn: vi.fn(async () => {
-        ref.set({ ...ref.get()!, ownFolderMove: { from: '/repo', why: 'history-conflict', at: iso(0), files: ['/a.jsonl', '/b.jsonl'] } })
+        ref.set({ ...ref.get()!, appliedAppendSystemPrompt: 'current prompt', ownFolderMove: { from: '/repo', why: 'history-conflict', at: iso(0), files: ['/a.jsonl', '/b.jsonl'] } })
         return 'respawned' as const
       }),
     })
@@ -445,5 +454,51 @@ describe('nothing is cut by the respawn', () => {
       await h.pr.onTurnEnd(SID)
       expect(h.timers).toEqual([])
     } finally { delete process.env.WALNUT_PROMPT_REFRESH_RESPAWN }
+  })
+})
+
+describe('what the record and the log say is what the spawn ran on (2026-12-11 review)', () => {
+  const respawnedLines = (said: ReturnType<typeof vi.spyOn>) => said.mock.calls.map(([m]) => String(m)).filter((m) => m.startsWith('prompt refresh: respawned'))
+
+  it('behind, with hooks to renew, and no current prompt built: respawned on its stored prompt, said so, no note', async () => {
+    // The runner respawns for the hooks on the stored prompt when freshResumePrompt builds none.
+    const said = vi.spyOn(log.session, 'info')
+    try {
+      const h = harness({ hooksBehind: () => true, respawn: vi.fn(async () => 'respawned' as const) })
+      await h.pr.onTurnEnd(SID)
+      await h.fireAll()
+      expect(h.get()!.appliedAppendSystemPrompt).toBe('old prompt')
+      expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'respawned', debtBytes: DEBT })
+      expect(respawnedLines(said)).toEqual(['prompt refresh: respawned on its stored prompt'])
+      expect(h.deps.emitNote).not.toHaveBeenCalled()
+      said.mockClear()
+      // The prompt built and run: said as current, with the note.
+      const c = harness({ hooksBehind: () => true })
+      await c.pr.onTurnEnd(SID)
+      await c.fireAll()
+      expect(respawnedLines(said)).toEqual(['prompt refresh: respawned on the current prompt'])
+      expect(c.deps.emitNote).toHaveBeenCalledWith(SID, 'mvm0n3bu-6910', expect.stringContaining('current instructions'))
+    } finally { said.mockRestore() }
+  })
+
+  it('behind, and the current prompt was not built (rebuild over the spawn cap): recorded as not rebuilt, never as current', async () => {
+    const warned = vi.spyOn(log.session, 'warn')
+    try {
+      const h = harness({ respawn: vi.fn(async () => 'not-due' as const) })
+      await h.pr.onTurnEnd(SID)
+      await h.fireAll()
+      expect(h.get()!.promptRefresh).toMatchObject({ outcome: 'not-rebuilt', debtBytes: DEBT, compactUuid: 'boundary-1' })
+      expect(warned.mock.calls.map(([m]) => String(m))).toContain('prompt refresh: the current prompt was not built, so its restatement comes back at every compaction')
+      expect(h.deps.emitNote).not.toHaveBeenCalled()
+      // Decided for that boundary: not asked again on it.
+      await h.pr.onTurnEnd(SID)
+      expect(h.timers).toEqual([])
+      // Nothing lacked (a folder respawn the runner found not due): current, as before.
+      debt = 0
+      const f = harness({ folderDue: async () => true, respawn: vi.fn(async () => 'not-due' as const) })
+      await f.pr.onTurnEnd(SID)
+      await f.fireAll()
+      expect(f.get()!.promptRefresh).toMatchObject({ outcome: 'current', debtBytes: 0 })
+    } finally { warned.mockRestore() }
   })
 })

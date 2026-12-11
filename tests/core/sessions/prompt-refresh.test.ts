@@ -87,6 +87,31 @@ describe('refreshOnResume', () => {
     expect(promptDebtBytes({ appliedAppendSystemPrompt: current }, task)).toBe(0)
     expect(refreshOnResume({ ...rec, appliedAppendSystemPrompt: current, promptCache: expired }, task, NOW)).toBe(false)
   })
+
+  it('after a compaction the respawn has not decided, a restatement too large moves any session on a warm cache (2026-12-11 review: a stopped worker)', async () => {
+    // Its CLI had stopped when the quiet timer fired (skipped, status-stopped): the cost rule alone kept
+    // the stored prompt at the resume, so it was restated once and respawned at its next turn end anyway.
+    const { sid, current } = await seed(0.05)
+    const rec = (await getSessionByClaudeId(sid))!
+    const { getTask } = await import('../../../src/core/task-manager.js')
+    const task = (await getTask(rec.taskId!))!
+    expect(task.org_role).toBeUndefined()
+    expect(promptDebtBytes(rec, task)).toBeGreaterThanOrEqual(MIN_REFRESH_DEBT_BYTES)
+    const undecided = { ...rec, promptCache: warmBig, lastCompactUuid: 'boundary-2', promptRefresh: { compactUuid: 'boundary-1', at: at(-3_600_000), outcome: 'current' as const, debtBytes: 0 } }
+    expect(refreshOnResume(undecided, task, NOW)).toBe(true)
+    // The resume path builds it: freshResumePrompt is what resumeSpawnPrompt asks.
+    expect(await freshResumePrompt({ ...undecided, promptCache: { ...warmBig, expiresAt: new Date(Date.now() + 3_000_000).toISOString() } })).toBe(current)
+    // That boundary already decided, no compaction at all, or a small restatement: the cost rule as before.
+    expect(refreshOnResume({ ...undecided, promptRefresh: { ...undecided.promptRefresh, compactUuid: 'boundary-2' } }, task, NOW)).toBe(false)
+    expect(refreshOnResume({ ...rec, promptCache: warmBig }, task, NOW)).toBe(false)
+    const small = await seed(0.97)
+    const smallRec = (await getSessionByClaudeId(small.sid))!
+    const smallTask = (await getTask(smallRec.taskId!))!
+    const smallDebt = promptDebtBytes(smallRec, smallTask)
+    expect(smallDebt).toBeGreaterThan(0)
+    expect(smallDebt).toBeLessThan(MIN_REFRESH_DEBT_BYTES)
+    expect(refreshOnResume({ ...smallRec, promptCache: warmBig, lastCompactUuid: 'boundary-2' }, smallTask, NOW)).toBe(false)
+  })
 })
 
 describe('freshResumePrompt', () => {

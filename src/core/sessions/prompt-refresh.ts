@@ -37,7 +37,8 @@ export const TASK_CONTEXT_JOIN = TASK_CONTEXT_SEPARATOR;
 /** The spawn argv's prompt cap (claude-code-session.ts): a larger prompt is never stored, so never replayed. */
 const PROMPT_MAX_BYTES = 65_536;
 
-export type RefreshRecord = Pick<SessionRecord, 'appliedAppendSystemPrompt' | 'engine'> & Partial<Pick<SessionRecord, 'appliedAppendSystemPromptRef'>> & Partial<Pick<SessionRecord, 'taskId' | 'lane' | 'promptCache'>>;
+export type RefreshRecord = Pick<SessionRecord, 'appliedAppendSystemPrompt' | 'engine'> & Partial<Pick<SessionRecord, 'appliedAppendSystemPromptRef'>>
+  & Partial<Pick<SessionRecord, 'taskId' | 'lane' | 'promptCache' | 'lastCompactUuid' | 'promptRefresh'>>;
 /** The longest prompt cache lifetime there is: no entry of the last request outlives it. */
 const MAX_CACHE_TTL_MS = 3_600_000;
 
@@ -153,6 +154,12 @@ export function respawnableShape(record: Pick<RefreshRecord, 'taskId' | 'lane' |
 /**
  * True when the next spawn of this session should run on the current prompt (sync). `facts`: the
  * cache facts to judge by, when the caller holds newer ones than the record (the live runner's).
+ *
+ * After a compaction the post-compaction respawn has not decided yet, a restatement too large moves
+ * it whatever the cache (`restatementTooLarge`, the respawn's own rule). 2026-12-11 (review): a worker
+ * whose CLI had stopped when its quiet timer fired was skipped there (`status-stopped`, "moves at its
+ * next resume"), then resumed on its stored prompt by the cost rule alone, restated once, and
+ * respawned anyway at its next turn end.
  */
 export function refreshOnResume(
   record: RefreshRecord, task: Parameters<typeof defaultInstructions>[0] & { org_role?: string }, now = Date.now(), facts = record.promptCache,
@@ -160,6 +167,8 @@ export function refreshOnResume(
   if (!promptRefreshable(record)) return false;
   if (!facts) return false;
   const debtBytes = promptDebtBytes(record, task);
+  const undecided = !!record.lastCompactUuid && record.promptRefresh?.compactUuid !== record.lastCompactUuid;
+  if (undecided && restatementTooLarge(debtBytes)) return true;
   return refreshPays({
     facts, debtBytes, storedPromptBytes: Buffer.byteLength(record.appliedAppendSystemPrompt ?? '', 'utf8'), horizon: refreshHorizon(task), now,
   });

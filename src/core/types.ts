@@ -4336,10 +4336,12 @@ export interface SessionRecord {
     /** The compaction boundary it was decided after (`lastCompactUuid` then). */
     compactUuid: string;
     at: string;
-    /** respawned: it runs on the current prompt; current: its prompt lacked nothing; not-worth: the
-     *  rewrite costs more than the restatement would; failed: the respawn did not go through (the
+    /** respawned: it was respawned (on the current prompt when one was built); current: its prompt
+     *  lacked nothing; not-worth: a restatement below the threshold on a warm cache, left as text;
+     *  not-rebuilt: behind, but the current prompt could not be built (over the spawn's cap, or not
+     *  Walnut's), so it is restated at every compaction; failed: the respawn did not go through (the
      *  next boundary tries again). */
-    outcome: 'respawned' | 'current' | 'not-worth' | 'failed';
+    outcome: 'respawned' | 'current' | 'not-worth' | 'not-rebuilt' | 'failed';
     /** Bytes of the default instructions the stored prompt lacked. */
     debtBytes: number;
     /** Context tokens the refresh writes again (0 when nothing read the context since the compaction). */
