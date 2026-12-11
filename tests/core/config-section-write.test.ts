@@ -33,8 +33,8 @@ const MERGED = [
   'hosts_found', 'first_run', 'health_monitor', 'external_session_import', 'session', 'triage', 'backup', 'standby', 'leader_switch',
   'keep_awake', 'time', 'search', 'session_hooks', 'hooks', 'self_repair', 'updates', 'ui',
   'pull_requests', 'workspaces', 'audio', 'stt', 'tts', 'jev', 'push', 'cloud_bridge', 'expose', 'cloud', 'sync',
-  // Copy-only (a host replica's config copy), never written: one object.
-  'leader_machine',
+  // Copy-only (a host replica's config copy), never written: one object each.
+  'leader_machine', 'user_languages',
 ]
 /** Maps of named entries: an entry is removed by leaving it out. */
 const REPLACED_MAPS = [

@@ -69,6 +69,8 @@ export function fullConfigFixture(): Record<string, unknown> {
     leader_capabilities: ['session-channel-v1'],
     leader_machine: { platform: 'forged-in-config-yaml' },
     leader_name: 'forged-in-config-yaml',
+    // Copy-only too: derived from session.reply_language and session.outward_language.
+    user_languages: { reply_language: 'forged-in-config-yaml' },
     // Copy-only too: derived from hosts.*.engines.
     host_engines: { 'gpu-box': { codex: { provider: { base_url: 'http://127.0.0.1:18402/v1', name: 'gpu-relay' } } } },
     hosts_warmup: { enabled: true },
@@ -85,7 +87,7 @@ export function fullConfigFixture(): Record<string, unknown> {
     placement_weights: { local: 25, devbox: 100 },
     placement_min_disk_gb: 5,
     external_session_import: { auto_complete_after_days: 7, excluded_cwds: { devbox: ['/Users/marina/scratch'] } },
-    session: { cron_policy: 'session-only', idle_timeout_minutes: 120, turn_retry: { enabled: true, max_attempts: 3 } },
+    session: { cron_policy: 'session-only', idle_timeout_minutes: 120, turn_retry: { enabled: true, max_attempts: 3 }, reply_language: 'Reply in plain English.', outward_language: { language: 'English', tools: ['mcp__chat__post_message'] } },
     triage: { enabled: true, imap_password: triagePass },
     backup: { target: 's3', secret_access_key: backupKey },
     keep_awake: { enabled: false },

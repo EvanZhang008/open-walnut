@@ -47,12 +47,23 @@ export function refreshReplyLanguage(): Promise<string | null> {
       const { isFallbackConfig } = await import('../config-manager.js')
       if (!isFallbackConfig(config)) readOnce = true
       outward = outwardSettingOf(config.session?.outward_language)
+      // A replica whose leader sends the user_languages row reads both settings whole (config-manager.ts replicaConfig).
+      languagesRow = !!config.user_languages && typeof config.user_languages === 'object'
     } catch { /* keep the last copy */ }
     checkedAt = Date.now()
     return cached
   })().finally(() => { inflight = null })
   inflight = read
   return read
+}
+
+let languagesRow = false
+/**
+ * Whether a replica's config copy carries the leader's user_languages row: then a language missing
+ * from it was cleared on the leader, not left out of the copy (sessions/block-sources.ts).
+ */
+export function languagesCopied(): boolean {
+  return languagesRow
 }
 
 /** Whether this server has read the setting yet (before that the prompt shows no Reply language). */

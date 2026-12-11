@@ -88,6 +88,10 @@ const ALLOW: Record<string, AllowSpec> = {
   // starts Codex on the provider the leader set for it (providers/codex-engine-config.ts
   // codexProviderForPlace). A row of its own: an older replica refuses only it, never the hosts row.
   host_engines: { '*': { codex: { provider: ENGINE_PROVIDER_SPEC } } },
+  // Copy-only (derived from session.reply_language and session.outward_language): the user's own
+  // languages, so a host replica's sessions are told a change of them (sessions/reply-language-context.ts).
+  // A row of its own: an older replica refuses only it, never the session row.
+  user_languages: { reply_language: true, outward_language: { language: true, tools: true, commands: true } },
   session_limits: { '*': true },
   session: {
     cron_policy: true, output_mode: true, acp_walnut_mcp: true, acp_walnut_tools: true, idle_timeout_minutes: true, max_idle: true,
@@ -201,11 +205,10 @@ export const CONFIG_COPY_DROPPED_FIELDS: Readonly<Record<string, Readonly<Record
   },
   // Read only by the leader's send path. Named in the copy, an older replica would refuse the whole session row.
   session: {
-    // A session the companion starts while it leads lacks the line until the Mac is back and its
-    // instruction notice adds it (as the hint did before, 2026-11-06); the companion never tells a
-    // session the line is gone (sessions/instruction-notice.ts).
-    reply_language: 'the reply language every session\'s prompt carries, built on the Mac',
-    outward_language: 'the language of words for other people, a line and a hook every session gets, built on the Mac',
+    // Copied in the copy-only row user_languages instead (named here, an older replica would refuse
+    // the whole session row); a replica's config read folds it back in (config-manager.ts replicaConfig).
+    reply_language: 'the reply language every session\'s prompt carries, copied as its own row user_languages',
+    outward_language: 'the language of words for other people, a line and a hook every session gets, copied as its own row user_languages',
     idle_compaction: 'the idle compaction runs on the Mac only (sessions/idle-compaction.ts)',
     local_idle_exit_minutes: 'the idle exit of the Mac\'s own sessions, sized for that machine (sessions/live-sessions.ts)',
     local_live_limit: 'the live session limit of the Mac\'s own machine (sessions/live-sessions.ts)',
@@ -436,6 +439,17 @@ function hostEnginesOf(hosts: unknown, aliasesOf?: (hostKey: string) => readonly
   return Object.keys(out).length > 0 ? out : undefined
 }
 
+/** The copy-only `user_languages` row: the user's two language settings, `{}` when he set neither. */
+function userLanguagesOf(session: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {}
+  if (!session || typeof session !== 'object' || Array.isArray(session)) return out
+  const s = session as Record<string, unknown>
+  if (typeof s.reply_language === 'string' && s.reply_language.trim()) out.reply_language = s.reply_language
+  const outward = s.outward_language as { language?: unknown } | undefined
+  if (outward && typeof outward === 'object' && typeof outward.language === 'string' && outward.language.trim()) out.outward_language = outward
+  return out
+}
+
 /**
  * The copy-only rows: `hosts_run_sessions`, the hosts the leader's config turns on by themselves
  * (`hosts.<name>.runs_sessions: true`), none when no host is; `host_engines`, each host's own
@@ -455,7 +469,9 @@ function withHostsRunSessions(config: Readonly<Record<string, unknown>>, aliases
   // While the switch is on for any host (so an older replica, which refuses this row, sees nothing
   // new while it is off), and only from a leader that runs the session channel.
   const speaks = process.env.WALNUT_LEADER_SESSION_CHANNELS !== '0' && hostRunsSessionsAny(config as Partial<Config>)
-  return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP] } : withOn
+  // user_languages goes with them, and always ({} for none): a replica then tells a cleared
+  // setting from a leader that sends no row (sessions/block-sources.ts).
+  return speaks ? { ...withOn, leader_capabilities: [LEADER_CHANNEL_CAP, LEADER_HOST_RECOVERY_CAP], user_languages: userLanguagesOf(config.session) } : withOn
 }
 
 /**

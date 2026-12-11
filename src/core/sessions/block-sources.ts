@@ -17,17 +17,18 @@ import { isFollower } from '../server-role.js'
 import { threadsForEveryTaskRead } from '../org/keeps-threads.js'
 import { pureLeaderRead } from '../org/pure-leader-switch.js'
 import { userProfileRead } from './user-profile-context.js'
-import { replyLanguageRead } from './reply-language-context.js'
+import { languagesCopied, replyLanguageRead } from './reply-language-context.js'
 
 /** By block kind (instruction-diff.ts BLOCK_KIND_IDS): true when its absence here means it is gone. */
 export const BLOCK_SOURCE_READ: Record<string, () => boolean> = {
   // USER.md lives on the leader; a follower's copy (a companion's) may lag or be missing.
   'user-profile': () => !isFollower() && userProfileRead(),
-  // A replica's config has no Reply language (config-allowlist.ts).
-  'reply-language': () => !isFollower() && replyLanguageRead(),
-  // The language of words for other people, read with the Reply language from the leader's config
-  // (2026-11-25: the dev box's host replica told two sessions it was gone).
-  'outward-language': () => !isFollower() && replyLanguageRead(),
+  // A replica's config has the Reply language only in the leader's user_languages row
+  // (config-allowlist.ts): without the row its absence says nothing (an older leader).
+  'reply-language': () => (!isFollower() || languagesCopied()) && replyLanguageRead(),
+  // The language of words for other people, read with the Reply language from the same row
+  // (2026-11-25: the dev box's host replica, with no such row, told two sessions it was gone).
+  'outward-language': () => (!isFollower() || languagesCopied()) && replyLanguageRead(),
   // The task_threads switch is read by the leader's status sync; a follower's copy of it may lag.
   'task-threads': () => !isFollower() && threadsForEveryTaskRead(),
   // The pure_leader switch is read by prompt-inputs.ts and the status sync; a follower's copy of it may lag.

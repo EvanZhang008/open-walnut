@@ -1907,6 +1907,10 @@ export interface Config {
   /** Only in a host replica's config copy, never in config.yaml: the leader machine's name after a leader switch
    *  (hosts/own-host-row.ts ownMachineLabelOf), so a window there names `__local__` by it (web/server-machine.ts). */
   leader_name?: string;
+  /** Only in a replica's config copy, never in config.yaml: the user's Reply language and his language for
+   *  other people (`session.reply_language`, `session.outward_language`), which the copy's session row
+   *  leaves out, so a host's sessions hear a change of them (sessions/reply-language-context.ts). */
+  user_languages?: { reply_language?: string; outward_language?: OutwardLanguageSetting };
   /** Startup warmup of every explicitly configured host's session daemon.
    *  On by default: without it the FIRST folder-picker open on a host pays the
    *  whole first-connect cost (runtime install + daemon upload, minutes).

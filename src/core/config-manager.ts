@@ -200,7 +200,24 @@ async function replicaConfig(): Promise<Config> {
   const { favorites: _never, ...copied } = (copy ?? {}) as Record<string, unknown>;
   // What the replica's own words call the leader (replication/needs-leader.ts leaderWords).
   noteLeaderMachine(copied.leader_machine);
-  return normalizeReadConfig({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config);
+  return normalizeReadConfig(withUserLanguages({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config));
+}
+
+/**
+ * The copy's session row leaves the user's two language settings out; the copy-only row
+ * `user_languages` carries them (replication/config-allowlist.ts): folded back into `session` here,
+ * once, so every reader of a replica's config reads them where the leader's does. The row stays on
+ * the config too: its presence says this leader sends it (sessions/block-sources.ts).
+ */
+function withUserLanguages(config: Config): Config {
+  const row = config.user_languages;
+  if (!row || typeof row !== 'object' || Array.isArray(row)) return config;
+  const session = { ...(config.session ?? {}) } as NonNullable<Config['session']>;
+  delete session.reply_language;
+  delete session.outward_language;
+  if (typeof row.reply_language === 'string') session.reply_language = row.reply_language;
+  if (row.outward_language && typeof row.outward_language === 'object') session.outward_language = row.outward_language;
+  return { ...config, session };
 }
 
 /**
