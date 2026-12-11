@@ -29,6 +29,7 @@ import { setFeedStableSwitch } from '../org/thread-feed-switch.js'
 import { setThreadsRequests, threadsRequestsNow } from '../org/thread-requests-switch.js'
 import { replySaidNow, setReplySaid } from '../org/reply-said-switch.js'
 import { setThreadsBelow } from '../org/thread-below-switch.js'
+import { setHeldNotesVisible } from './held-notes-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { followUpJoinsNow, setFollowUpJoins, setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
@@ -68,6 +69,8 @@ async function readSwitches(): Promise<void> {
     setReplySaid(experimentalEnabled(flags, 'threads_reply_said'))
     // A leader told his words on its tasks' threads, batched (org/thread-below-notice.ts).
     setThreadsBelow(experimentalEnabled(flags, 'threads_below'))
+    // The chat's held-notes line (held-notices-store.ts heldChanged): off, no change is scanned or sent.
+    setHeldNotesVisible(experimentalEnabled(flags, 'held_notes_visible'))
     setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'))
     setOneMatterOpen(experimentalEnabled(flags, 'threads_one_matter_open'))
     // Threads under a parent: its one sentence (thread-rules.ts THREADS_BRANCH_RULE).

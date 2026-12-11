@@ -11,8 +11,9 @@
  *
  * A list that cannot be read is never shown as "nothing waits" nor as the last answer: a replica's
  * needs_leader (the held notes live on the leader only) reads `unavailable: 'leader'`, a server
- * whose store cannot answer (held_notes_unavailable) `'unread'`, any other failed read `'failed'`
- * (the line offers Retry), with no notes, until a read answers again.
+ * whose store cannot answer (held_notes_unavailable) `'unread'`, a list past the server's deadline
+ * (held_notes_unavailable, why `timeout`) and any other failed read `'failed'` (the line offers
+ * Retry), with no notes, until a read answers again.
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
@@ -62,9 +63,11 @@ async function read(sessionId: string, e: Entry): Promise<void> {
     try {
       next = { notes: await fetcher(sessionId), unavailable: null };
     } catch (err) {
-      const body = err instanceof ApiError ? err.body as { error?: { code?: unknown }; code?: unknown } | undefined : undefined;
+      const body = err instanceof ApiError ? err.body as { error?: { code?: unknown; why?: unknown }; code?: unknown } | undefined : undefined;
       const code = body?.error?.code ?? body?.code;
-      const unavailable = code === 'needs_leader' ? 'leader' : code === 'held_notes_unavailable' ? 'unread' : 'failed';
+      // A list that took too long (why `timeout`) may answer on a retry: the line offers one.
+      const unavailable = code === 'needs_leader' ? 'leader'
+        : code === 'held_notes_unavailable' && body?.error?.why !== 'timeout' ? 'unread' : 'failed';
       log.warn('held-notes', 'held notes read failed', { sessionId, unavailable, error: err instanceof Error ? err.message : String(err) });
       next = { notes: EMPTY.notes, unavailable };
     }

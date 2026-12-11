@@ -26,7 +26,7 @@
 import {
   DROP_TELL_KEY, FOLD_PARTS_MAX, HOLD_MAX_MS, QUIET_NOTE_KEY, batchDue, expiredByAge, fateOf, held, heldTellOf, metaOf, persist, queueTell, quietWatched,
   quietWaitWhyOf, recordFate, setFolded, setPushedOutHandler, slotOf, storeLoading, taken, takeTells, waitingNote, mergeOlder,
-  clearNow, heldChanged, type DropTell, type Held, type PartMeta, type TellKind,
+  clearNow, heldChanged, partTimes, type DropTell, type Held, type PartMeta, type TellKind,
 } from './held-notices-store.js';
 import { log } from '../../logging/index.js';
 import { callerItemLine } from './caller-notice.js';
@@ -337,9 +337,10 @@ export function holdFoldedNotice<P>(
   if (mid && noteKnown(mid)) return Promise.resolve(true);
   const slot = slotOf(sessionId);
   const prev = slot.get(key);
+  const now = opts.now ?? Date.now();
   // Its age is its newest part's: a part added late is not dropped with the old ones.
   const out = setFolded(slot, key, [...(prev?.parts ?? []), part], prev?.dropped ?? 0,
-    render as Held['render'], opts.now ?? Date.now(), prev && !prev.render ? prev.text : undefined);
+    render as Held['render'], now, prev && !prev.render ? prev.text : undefined, [...(prev ? partTimes(prev) : []), now]);
   if (out.length) dropParts(sessionId, out, DROP_WHY.pushed);
   return persist();
 }
@@ -364,24 +365,40 @@ export async function heldRequestIds(sessionId: string): Promise<Set<string>> {
   return out;
 }
 
+type RequestRow = { status: string } | null | undefined;
+const requestOpen = (row: RequestRow) => !!row && (row.status === 'pending' || row.status === 'expired');
+
+/** Every request by its id, read once for a whole pass over many notices (held-notes-list.ts); a failed read is no rows. */
+export type RequestRows = () => Promise<ReadonlyMap<string, { status: string }>>;
+export function requestRowsOnce(): RequestRows {
+  let rows: Promise<ReadonlyMap<string, { status: string }>> | null = null;
+  return () => (rows ??= import('../session-requests.js').then((m) => m.sessionRequestsById()).catch(() => new Map()));
+}
+
 /** Whether any of these requests is still unanswered (pending, or past its deadline and open). */
-async function anyRequestOpen(ids: readonly string[]): Promise<boolean> {
+async function anyRequestOpen(ids: readonly string[], rows?: RequestRows): Promise<boolean> {
+  if (rows) {
+    const byId = await rows();
+    return ids.some((id) => requestOpen(byId.get(id)));
+  }
   const { getSessionRequest } = await import('../session-requests.js');
   for (const id of ids) {
-    const row = await getSessionRequest(id).catch(() => null);
-    if (row && (row.status === 'pending' || row.status === 'expired')) return true;
+    if (requestOpen(await getSessionRequest(id).catch(() => null))) return true;
   }
   return false;
 }
 
 /** A notice held while requests are open (`whileOpen`) still rides while any of them is (an error reads open). */
-async function stillOpen(v: Held): Promise<boolean> {
-  return !v.whileOpen?.length || anyRequestOpen(v.whileOpen).catch(() => true);
+async function stillOpen(v: Held, rows?: RequestRows): Promise<boolean> {
+  return !v.whileOpen?.length || anyRequestOpen(v.whileOpen, rows).catch(() => true);
 }
 
-/** Does this held notice still ride the next message: the next take (pendingHeldNotices) would not drop it. */
-export async function heldStillRides(v: Held, now = Date.now()): Promise<boolean> {
-  return !expiredByAge(v, now) && stillOpen(v);
+/**
+ * Does this held notice still ride the next message: the next take (pendingHeldNotices) would not
+ * drop it. `rows`: the requests read once for a pass over many notices.
+ */
+export async function heldStillRides(v: Held, now = Date.now(), rows?: RequestRows): Promise<boolean> {
+  return !expiredByAge(v, now) && stillOpen(v, rows);
 }
 
 let nextToken = 1;

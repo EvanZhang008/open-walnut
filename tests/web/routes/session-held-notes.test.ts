@@ -10,8 +10,12 @@
  * - what the next take would drop is not listed: past its age limit, or its requests all answered;
  * - `why` only when it says more than "rides the next message";
  * - nothing held: an empty list; on a replica: needs_leader; a store this process never opened, or
- *   whose file could not be read: held_notes_unavailable; never an empty list for those;
- * - every change of what a session holds tells browsers once (session:held-notes-changed);
+ *   whose file could not be read, or a list past its deadline: held_notes_unavailable; never an
+ *   empty list for those; the requests file is read once per list, not once per notice;
+ * - a title is cut at HELD_TITLE_MAX characters;
+ * - riding rows stay strings in the stored file (an older release reads them), their times beside;
+ * - every change of what a session holds tells browsers once (session:held-notes-changed), a
+ *   rewrite of the same length too; with the experiment off nothing is sent;
  * - the class: every hold call's key in src/ is of a kind HELD_KINDS knows, so a new kind fails here.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -29,9 +33,19 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
   ...(await orig<object>()),
   getSessionByClaudeId: async (sid: string) => (sid === 'sess-orphan' ? { claudeSessionId: sid, title: 'Scratch session', taskId: null } : null),
 }))
+const requests = vi.hoisted(() => ({
+  byIdReads: 0,
+  hang: false,
+  rows: () => new Map([['rq-open', { id: 'rq-open', status: 'pending' }], ['rq-done', { id: 'rq-done', status: 'answered' }]]),
+}))
 vi.mock('../../../src/core/session-requests.js', async (orig) => ({
   ...(await orig<object>()),
-  getSessionRequest: async (id: string) => (id === 'rq-open' ? { id, status: 'pending' } : id === 'rq-done' ? { id, status: 'answered' } : null),
+  getSessionRequest: async (id: string) => requests.rows().get(id) ?? null,
+  sessionRequestsById: async () => {
+    requests.byIdReads++
+    if (requests.hang) await new Promise(() => {})
+    return requests.rows()
+  },
 }))
 
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js'
@@ -42,10 +56,11 @@ import { RIDING_NOTICES_KEY, holdRidingNotice } from '../../../src/core/sessions
 import { BELOW_NOTICE_KEY, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js'
 import { buildWalnutMessage, buildWalnutNote } from '../../../src/core/peers/walnut-message-tag.js'
 import { renderFoldedTopic } from '../../../src/core/topics/topic-text.js'
-import { heldKindOf, listHeldNotes } from '../../../src/core/sessions/held-notes-list.js'
+import { HELD_TITLE_MAX, heldKindOf, listHeldNotes } from '../../../src/core/sessions/held-notes-list.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
-import { sessionHeldNotesRouter } from '../../../src/web/routes/session-held-notes.js'
+import { _setHeldNotesReadMsForTesting, sessionHeldNotesRouter } from '../../../src/web/routes/session-held-notes.js'
+import { forgetHeldNotesVisible, setHeldNotesVisible } from '../../../src/core/sessions/held-notes-switch.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { classify } from '../../../src/replica/route-table.js'
 
@@ -60,8 +75,10 @@ function app() {
   return a
 }
 
-beforeEach(async () => { _clearHeldNotices(); await openStore() })
-afterEach(() => { vi.unstubAllEnvs(); _resetServerRoleForTesting() })
+const FILE = path.join(WALNUT_HOME, 'cache', 'held-notices.json')
+
+beforeEach(async () => { _clearHeldNotices(); await openStore(); setHeldNotesVisible(true); requests.byIdReads = 0; requests.hang = false })
+afterEach(() => { vi.unstubAllEnvs(); _resetServerRoleForTesting(); forgetHeldNotesVisible(); _setHeldNotesReadMsForTesting(null); requests.hang = false })
 
 describe('GET /api/sessions/:id/held-notes', () => {
   it('nothing held: an empty list', async () => {
@@ -122,6 +139,46 @@ describe('GET /api/sessions/:id/held-notes', () => {
     await holdNotice(SID, 'request-timeout:rq-done', notice('Request rq-done is past its deadline.'), { now, whileOpen: ['rq-done'] })
     await holdNotice(SID, 'request-timeout:rq-open', notice('Request rq-open is past its deadline.'), { now, whileOpen: ['rq-open'] })
     expect((await listHeldNotes(SID, now)).map((n) => n.title)).toEqual(['Request rq-open is past its deadline.'])
+    // Two notices name requests: the requests are read once for the list.
+    expect(requests.byIdReads).toBe(1)
+  })
+
+  it('a list past its deadline answers held_notes_unavailable (why timeout), never hangs', async () => {
+    await holdNotice(SID, 'request-timeout:rq-open', notice('Request rq-open is past its deadline.'), { whileOpen: ['rq-open'] })
+    requests.hang = true
+    _setHeldNotesReadMsForTesting(50)
+    const res = await request(app()).get(`/api/sessions/${SID}/held-notes`)
+    expect(res.status).toBe(503)
+    expect(res.body.error).toMatchObject({ code: 'held_notes_unavailable', why: 'timeout' })
+  })
+
+  it('cuts a title at HELD_TITLE_MAX characters', async () => {
+    await holdQuietNote(SID, { key: 'automation: long@dev-host', label: 'automation: long' },
+      { at: T0, title: 'x'.repeat(HELD_TITLE_MAX + 200), text: 'Body.', mid: 'm-long', by: 'script' })
+    const [n] = await listHeldNotes(SID, T0)
+    expect(n.title).toHaveLength(HELD_TITLE_MAX)
+    expect(n.title.endsWith('\u2026')).toBe(true)
+  })
+
+  it('riding rows are stored as strings, an older release\'s shape; their times are kept beside them', async () => {
+    const now = Date.now()
+    await holdRidingNotice(SID, buildWalnutNote('Child task moved to In progress.'), now - 60_000)
+    await holdRidingNotice(SID, buildWalnutNote('Child task moved to Waiting.'), now)
+    const stored = JSON.parse(fs.readFileSync(FILE, 'utf8')).sessions[SID][RIDING_NOTICES_KEY]
+    expect(stored.parts).toHaveLength(2)
+    expect(stored.parts.every((p: unknown) => typeof p === 'string')).toBe(true)
+    expect(stored.partsAt).toEqual([now - 60_000, now])
+    // Read back after a restart: each row its own time.
+    await _resetHeldStoreForTesting({ keepFile: true })
+    await openStore()
+    expect((await listHeldNotes(SID, now)).map((n) => n.at)).toEqual([new Date(now - 60_000).toISOString(), new Date(now).toISOString()])
+    // A file an older release wrote back (no partsAt): each row reads the notice's time.
+    await _resetHeldStoreForTesting({ keepFile: true })
+    const doc = JSON.parse(fs.readFileSync(FILE, 'utf8'))
+    delete doc.sessions[SID][RIDING_NOTICES_KEY].partsAt
+    fs.writeFileSync(FILE, JSON.stringify(doc))
+    await openStore()
+    expect((await listHeldNotes(SID, now)).map((n) => n.at)).toEqual([new Date(now).toISOString(), new Date(now).toISOString()])
   })
 
   it('a key of no known kind still lists, as Walnut\'s', async () => {
@@ -177,6 +234,24 @@ describe('GET /api/sessions/:id/held-notes', () => {
       took!.release()
       await vi.waitFor(() => expect(seen.filter((s) => s === SID)).toHaveLength(3))
       expect(seen.filter((s) => s === 'sess-other')).toHaveLength(1)
+      // The same key, time and length, other words: a change too.
+      await holdNotice('sess-other', 'subtask-completed:b', notice('C.'), { now: T0 })
+      await vi.waitFor(() => expect(seen.filter((s) => s === 'sess-other')).toHaveLength(2))
+      await holdNotice('sess-other', 'subtask-completed:b', notice('D.'), { now: T0 })
+      await vi.waitFor(() => expect(seen.filter((s) => s === 'sess-other')).toHaveLength(3))
+    } finally {
+      bus.unsubscribe('web-ui')
+    }
+  })
+
+  it('with the experiment off, a change is neither scanned nor sent', async () => {
+    setHeldNotesVisible(false)
+    const seen: string[] = []
+    bus.subscribe('web-ui', (e) => { if (e.name === EventNames.SESSION_HELD_NOTES_CHANGED) seen.push((e.data as { sessionId: string }).sessionId) })
+    try {
+      await holdNotice(SID, 'subtask-completed:a', notice('A.'))
+      await new Promise((r) => setTimeout(r, 20))
+      expect(seen).toEqual([])
     } finally {
       bus.unsubscribe('web-ui')
     }

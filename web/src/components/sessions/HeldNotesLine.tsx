@@ -10,7 +10,10 @@
  * session (usePageViewOf). Its × hides it until a note it has not shown comes (a note leaving
  * never brings it back). Nothing shows when the server confirmed nothing is held; a list that
  * cannot be read says so in one quiet line (with Retry when trying again may help), never nothing
- * and never the last answer. The list is kept current by hooks/useHeldNotes.ts. The line and the
+ * and never the last answer. On a replica (the notes are on the leader) that line shows only in
+ * the chat of an open session (not archived, its process running or idle), and its × is kept
+ * for every chat (usePageView): it says the same in each. Only the count, or the reason, is a
+ * live region, never the list a click opens. The list is kept current by hooks/useHeldNotes.ts. The line and the
  * list share one left edge, the chat's own; titles wrap in full (.wn-title), the sender cuts first
  * as metadata (.wn-meta) and the time never (.wn-fixed).
  */
@@ -21,10 +24,13 @@ import { requestHeldNotes, useHeldNotes, type HeldNotesView as HeldNotesState } 
 import { leaderText } from '@/api/leader-presence';
 import type { HeldNote } from '@/api/held-notes';
 import { fullTime, pointInTime } from '@/utils/time';
-import { isBoolean, usePageViewOf } from '@/utils/view-memory';
+import { useSessionStatusOf } from '@/hooks/useSessionStatus';
+import { isBoolean, usePageView, usePageViewOf } from '@/utils/view-memory';
 import '@/styles/held-notes-line.css';
 
 export const HELD_NOTES_VIEW_ID = 'held-notes-open';
+/** The replica's "on your Mac" line was closed on this device. */
+export const HELD_NOTES_LEADER_CLOSED_ID = 'held-notes-leader-closed';
 
 export function heldNotesWords(n: number): string {
   return n === 1 ? '1 held note' : `${n} held notes`;
@@ -42,37 +48,44 @@ export function heldNotesUnavailableWords(why: Unavailable): string {
 /** What a note is, for the × (its message id, else its key and time). */
 const noteId = (n: HeldNote) => n.mid ?? `${n.key}@${n.at}`;
 
-export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry }: {
+export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, sessionOpen = false }: {
   sessionId: string; notes: readonly HeldNote[]; unavailable?: HeldNotesState['unavailable']; onRetry?: () => void;
+  /** The session is open (not archived, its process running or idle): only then does a replica say where its notes are. */
+  sessionOpen?: boolean;
 }) {
   const [open, setOpen] = usePageViewOf<boolean>('session', HELD_NOTES_VIEW_ID, sessionId, false, isBoolean);
+  const [leaderClosed, setLeaderClosed] = usePageView<boolean>('session', HELD_NOTES_LEADER_CLOSED_ID, false, isBoolean);
   // Closed on what it showed then (each note, or the reason it could not read them): only one it
   // has not shown brings it back; a note that rode away does not.
   const [closed, setClosed] = useState<{ sid: string; ids: ReadonlySet<string> } | null>(null);
   const ids = unavailable ? [`unavailable:${unavailable}`] : notes.map(noteId);
   if (!ids.length) return null;
+  // A replica: the notes are on the leader. Only an open session's chat says so, and once closed it
+  // stays closed in every chat (usePageView keeps it, as every view choice).
+  const leader = unavailable === 'leader';
+  if (leader && (!sessionOpen || leaderClosed)) return null;
   const hidden = closed?.sid === sessionId ? closed.ids : null;
-  if (hidden && ids.every((id) => hidden.has(id))) return null;
-  const close = () => setClosed({ sid: sessionId, ids: new Set([...(hidden ?? []), ...ids]) });
+  if (!leader && hidden && ids.every((id) => hidden.has(id))) return null;
+  const close = leader ? () => setLeaderClosed(true) : () => setClosed({ sid: sessionId, ids: new Set([...(hidden ?? []), ...ids]) });
   if (unavailable) {
     return (
-      <div className="thread-queue-note session-msg-held-note held-notes-line" role="status" data-testid="held-notes-line" data-unavailable={unavailable}>
+      <div className="thread-queue-note session-msg-held-note held-notes-line" data-testid="held-notes-line" data-unavailable={unavailable}>
         <div className="held-notes-head">
-          <span className="held-notes-unavailable">{heldNotesUnavailableWords(unavailable)}</span>
+          <span className="held-notes-unavailable" role="status">{heldNotesUnavailableWords(unavailable)}</span>
           {unavailable === 'failed' && onRetry && (
             <button type="button" className="btn btn-sm" data-testid="held-notes-retry" onClick={onRetry}>Retry</button>
           )}
-          <NoticeClose onClose={close} label="Hide this line until a new held note comes" testId="held-notes-close" className="held-notes-close" />
+          <NoticeClose onClose={close} label={leader ? 'Hide this line in every chat' : 'Hide this line until a new held note comes'} testId="held-notes-close" className="held-notes-close" />
         </div>
       </div>
     );
   }
   return (
-    <div className="thread-queue-note session-msg-held-note held-notes-line" role="status" data-testid="held-notes-line">
+    <div className="thread-queue-note session-msg-held-note held-notes-line" data-testid="held-notes-line">
       <div className="held-notes-head">
         <DisclosureButton expanded={open} onClick={() => setOpen((v) => !v)} data-testid="held-notes-toggle"
           aria-label={`${heldNotesWords(notes.length)}: they wait for this session's next message`}>
-          {heldNotesWords(notes.length)}
+          <span role="status" data-testid="held-notes-count">{heldNotesWords(notes.length)}</span>
         </DisclosureButton>
         <NoticeClose onClose={close} label="Hide this line until a new held note comes: the notes still wait" testId="held-notes-close" className="held-notes-close" />
       </div>
@@ -97,5 +110,6 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry }:
 
 export function HeldNotesLine({ sessionId }: { sessionId: string }) {
   const { notes, unavailable } = useHeldNotes(sessionId);
-  return <HeldNotesView sessionId={sessionId} notes={notes} unavailable={unavailable} onRetry={() => requestHeldNotes(sessionId)} />;
+  const sessionOpen = useSessionStatusOf(sessionId, (s) => !!s && !s.archived && (s.process_status === 'running' || s.process_status === 'idle'));
+  return <HeldNotesView sessionId={sessionId} notes={notes} unavailable={unavailable} sessionOpen={sessionOpen} onRetry={() => requestHeldNotes(sessionId)} />;
 }

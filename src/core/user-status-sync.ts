@@ -1867,6 +1867,8 @@ async function experimentSwitched(): Promise<boolean> {
   // A leader told his words on its tasks' threads, batched (org/thread-below-notice.ts): read by every reply's tell above.
   (await import('./org/thread-below-switch.js')).setThreadsBelow(experimentalEnabled(flags, 'threads_below'));
   (await import('./org/thread-readable-switch.js')).setThreadsReadable(experimentalEnabled(flags, 'threads_request_readable'));
+  // The chat's held-notes line (sessions/held-notices-store.ts heldChanged): off, no change is scanned or sent.
+  (await import('./sessions/held-notes-switch.js')).setHeldNotesVisible(experimentalEnabled(flags, 'held_notes_visible'));
   // A node closes its own finished thread with its reason (org/thread-node-close.ts): read by every close and its rules.
   (await import('./org/thread-node-close.js')).setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'));
   // A completed task's answered threads close into Done (org/thread-complete-close-run.ts): turned on, the standing cards close.

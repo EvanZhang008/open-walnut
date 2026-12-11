@@ -510,6 +510,14 @@ export async function getSessionRequest(id: string): Promise<SessionRequest | un
   return (await readRows()).find((r) => r.id === id);
 }
 
+/** Every request by its id, from one read (a pass over many held notices: held-notices.ts requestRowsOnce). */
+export async function sessionRequestsById(): Promise<Map<string, SessionRequest>> {
+  const out = new Map<string, SessionRequest>();
+  // The first row of an id, as getSessionRequest's find answers.
+  for (const r of await readRows()) if (!out.has(r.id)) out.set(r.id, r);
+  return out;
+}
+
 /**
  * Remove a request row outright. Used when the send that created it FAILED to
  * deliver: the row must not survive to make the sweeper fire a bogus "no reply

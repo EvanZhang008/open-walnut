@@ -85,7 +85,9 @@ describe('HeldNotesView', () => {
     expect(items[0].querySelector('time')?.getAttribute('dateTime') ?? items[0].querySelector('time')?.getAttribute('datetime')).toBe('2026-12-10T04:22:00.000Z')
     expect(host.querySelector('[data-testid="held-notes-toggle"]')?.getAttribute('aria-expanded')).toBe('true')
 
-    expect(host.querySelector('[data-testid="held-notes-line"]')?.getAttribute('role')).toBe('status')
+    // Only the count is a live region, never the list a click opened.
+    expect(host.querySelector('[data-testid="held-notes-line"]')?.getAttribute('role')).toBeNull()
+    expect([...host.querySelectorAll('[role="status"]')].map((el) => el.textContent)).toEqual(['3 held notes'])
 
     await click(host.querySelector('[data-testid="held-notes-toggle"]'))
     expect(host.querySelector('[data-testid="held-notes-list"]')).toBeNull()
@@ -117,10 +119,11 @@ describe('HeldNotesView', () => {
   })
 
   it('a list that cannot be read says so, never nothing and never notes', async () => {
-    await render(createElement(HeldNotesView, { sessionId: 's5', notes: [], unavailable: 'leader' }))
+    await render(createElement(HeldNotesView, { sessionId: 's5', notes: [], unavailable: 'leader', sessionOpen: true }))
     const line = host.querySelector('[data-testid="held-notes-line"]')
     expect(line?.getAttribute('data-unavailable')).toBe('leader')
     expect(line?.textContent).toMatch(/open this chat there to see them/)
+    expect([...host.querySelectorAll('[role="status"]')].map((el) => el.textContent)).toEqual([line?.querySelector('.held-notes-unavailable')?.textContent])
     expect(host.querySelector('[data-testid="held-notes-toggle"]')).toBeNull()
     expect(host.querySelector('[data-testid="held-notes-retry"]')).toBeNull()
     await render(createElement(HeldNotesView, { sessionId: 's5', notes: [], unavailable: 'unread' }))
@@ -130,6 +133,24 @@ describe('HeldNotesView', () => {
     expect(host.querySelector('[data-testid="held-notes-line"]')?.textContent).toMatch(/could not be read now/)
     await click(host.querySelector('[data-testid="held-notes-retry"]'))
     expect(retried).toBe(1)
+  })
+
+  it('on a replica, the "on your Mac" line shows only in an open session\'s chat, and its × keeps it closed in every chat', async () => {
+    await render(createElement(HeldNotesView, { sessionId: 's7', notes: [], unavailable: 'leader', sessionOpen: false }))
+    expect(host.querySelector('[data-testid="held-notes-line"]')).toBeNull()
+    await render(createElement(HeldNotesView, { sessionId: 's7', notes: [], unavailable: 'leader', sessionOpen: true }))
+    await click(host.querySelector('[data-testid="held-notes-close"]'))
+    expect(host.querySelector('[data-testid="held-notes-line"]')).toBeNull()
+    // Another session's chat, and the same chat drawn again (a reload): still closed.
+    await render(createElement(HeldNotesView, { sessionId: 's8', notes: [], unavailable: 'leader', sessionOpen: true }))
+    expect(host.querySelector('[data-testid="held-notes-line"]')).toBeNull()
+    await act(async () => { root!.unmount() })
+    root = createRoot(host)
+    await render(createElement(HeldNotesView, { sessionId: 's7', notes: [], unavailable: 'leader', sessionOpen: true }))
+    expect(host.querySelector('[data-testid="held-notes-line"]')).toBeNull()
+    // Notes this server does keep still show.
+    await render(createElement(HeldNotesView, { sessionId: 's7', notes }))
+    expect(host.querySelector('[data-testid="held-notes-toggle"]')).not.toBeNull()
   })
 
   it('titles wrap in full, the sender cuts only as metadata, the time never', async () => {

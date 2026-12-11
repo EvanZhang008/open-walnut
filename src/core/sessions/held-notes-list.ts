@@ -14,8 +14,12 @@
 import { log } from '../../logging/index.js';
 import { parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import { senderTitleOf } from '../peers/sender-name.js';
-import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartWhy, heldStillRides } from './held-notices.js';
-import { DROP_TELL_KEY, QUIET_NOTE_KEY, held, metaOf, storeLoading, storeOpened, storeUnread, type Held } from './held-notices-store.js';
+import { cutEnd } from '../text-cut.js';
+import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartWhy, heldStillRides, requestRowsOnce } from './held-notices.js';
+import { DROP_TELL_KEY, QUIET_NOTE_KEY, held, metaOf, partTimes, storeLoading, storeOpened, storeUnread, type Held } from './held-notices-store.js';
+
+/** Most characters of a note's title the list sends; the chat wraps it in full, so a longer one is cut here. */
+export const HELD_TITLE_MAX = 500;
 
 export interface HeldNoteView {
   /** The store key it waits under (one per sender or kind). */
@@ -122,6 +126,11 @@ function wordsOf(part: unknown): string {
   return '';
 }
 
+/** A title past HELD_TITLE_MAX, cut on a character boundary and marked as cut. */
+function capTitle(title: string): string {
+  return title.length > HELD_TITLE_MAX ? `${title.slice(0, cutEnd(title, HELD_TITLE_MAX - 1))}\u2026` : title;
+}
+
 /**
  * The held store cannot answer for this session now: this process never opened it (it is not the
  * server that keeps it), or its file was there and could not be read, so what it held is not in
@@ -129,10 +138,11 @@ function wordsOf(part: unknown): string {
  */
 export class HeldNotesUnavailable extends Error {
   readonly code = 'held_notes_unavailable';
-  constructor(readonly why: 'store_not_open' | 'store_unread') {
+  constructor(readonly why: 'store_not_open' | 'store_unread' | 'timeout') {
     super(why === 'store_unread'
       ? 'Walnut could not read the notes that wait for this session from its store; what it holds waits there.'
-      : 'This Walnut server does not keep the notes that wait for sessions.');
+      : why === 'timeout' ? 'Walnut could not list the notes that wait for this session in time; they still wait.'
+        : 'This Walnut server does not keep the notes that wait for sessions.');
     this.name = 'HeldNotesUnavailable';
   }
 }
@@ -146,9 +156,11 @@ export async function listHeldNotes(sessionId: string, now = Date.now()): Promis
   const slot = held.get(sessionId);
   if (!slot) return [];
   const senders: SenderCache = new Map();
+  // The requests file is read once for the whole list, however many notices name requests.
+  const rows = requestRowsOnce();
   const out: Array<HeldNoteView & { ms: number }> = [];
   for (const [key, v] of [...slot]) {
-    if (!(await heldStillRides(v, now))) continue;
+    if (!(await heldStillRides(v, now, rows))) continue;
     let kind = heldKindOf(key);
     if (!kind) {
       if (!unknownLogged.has(key)) {
@@ -158,11 +170,12 @@ export async function listHeldNotes(sessionId: string, now = Date.now()): Promis
       kind = { prefix: '', sender: walnutNotice };
     }
     const parts = v.parts?.length ? v.parts : [null];
-    for (const part of parts) {
+    const times = partTimes(v);
+    for (const [i, part] of parts.entries()) {
       const m = metaOf(part);
-      const ms = typeof m.at === 'number' && Number.isFinite(m.at) ? m.at : v.at;
-      const title = (typeof m.title === 'string' && m.title.replace(/\s+/g, ' ').trim())
-        || firstLine(part === null ? v.text : wordsOf(part)) || firstLine(v.text) || '(no words)';
+      const ms = times[i] ?? v.at;
+      const title = capTitle((typeof m.title === 'string' && m.title.replace(/\s+/g, ' ').trim())
+        || firstLine(part === null ? v.text : wordsOf(part)) || firstLine(v.text) || '(no words)');
       const { from, by } = await kind.sender(key, v, part, senders);
       const mid = typeof m.mid === 'string' && m.mid ? m.mid : undefined;
       const why = heldPartWhy(sessionId, key, part);

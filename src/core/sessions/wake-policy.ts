@@ -163,9 +163,6 @@ export function rowRides(text: string): boolean {
 
 /** The key every row of notices that ask nothing waits under (holdRidingNotice). */
 export const RIDING_NOTICES_KEY = 'riding-notices';
-/** One held row of such notices: its text and when it was held; an older release stored the text alone. */
-type RidingPart = { at: number; text: string } | string;
-const ridingText = (p: RidingPart): string => (typeof p === 'string' ? p : p.text);
 
 /**
  * Hold a row of notices that ask nothing for the session's next message (held-notices.ts): every
@@ -174,9 +171,10 @@ const ridingText = (p: RidingPart): string => (typeof p === 'string' ? p : p.tex
  * what waits; the promise resolves once it is written, true when that worked (the queue does not wait for it).
  */
 export function holdRidingNotice(sessionId: string, text: string, now = Date.now()): Promise<boolean> {
-  // Each part keeps its own time (the chat's held-notes list shows it); a part held before that is its text alone.
-  return holdFoldedNotice<RidingPart>(sessionId, RIDING_NOTICES_KEY, { at: now, text }, (parts, dropped) => [
-    ...parts.map(ridingText),
+  // Each part stays its text alone, the shape every release reads; its time is kept beside it
+  // (held-notices-store.ts Held.partsAt), which an older release leaves unread.
+  return holdFoldedNotice<string>(sessionId, RIDING_NOTICES_KEY, text, (parts, dropped) => [
+    ...parts,
     // Inside an envelope: a bare line here would read as the user's own words (2026-11-23 review).
     ...(dropped > 0 ? [buildWalnutNote(`${dropped} older notice${dropped === 1 ? '' : 's'} that asked nothing dropped: the newest say where things stand.`)] : []),
   ].join('\n\n'), { now });

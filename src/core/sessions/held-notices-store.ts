@@ -6,7 +6,7 @@
  *
  * WALNUT_HOME/cache/held-notices.json (cache/: git sync leaves it out, it is queue state):
  *   { version: 1,
- *     sessions: { <session id>: { <key>: { text, at, whileOpen?, parts?, dropped? } } },
+ *     sessions: { <session id>: { <key>: { text, at, whileOpen?, parts?, dropped?, partsAt? } } },
  *     fates:    { <message id>: { state: 'delivered' | 'dropped', at, sid, why?, row? } },
  *     tells?:   [ { callerSid, op, taskId, reason, at, tries, mid?, fromTask?, kind?, subject? } ] }   (senders still to be told)
  * Only the server opens it (openStore, at boot on the leader): a process that never opened it
@@ -38,6 +38,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import type { ToldVia } from './delivery-ledger.js';
 import { QUIET_NOTE_BATCH } from './hold-limits.js';
+import { heldNotesVisibleNow } from './held-notes-switch.js';
 
 /** A held notice older than this is dropped unread (never one with a `whole` part): the live list has moved on. */
 export const HOLD_MAX_MS = 3 * 24 * 60 * 60_000;
@@ -65,6 +66,12 @@ export interface Held {
   parts?: unknown[];
   /** Older parts FOLD_PARTS_MAX pushed out: the notice says how many. */
   dropped?: number;
+  /**
+   * When each part was held, in the order of `parts`, kept only while a part carries no `at` of its
+   * own (a riding row is its text alone, the shape every release reads). An older release does not
+   * read it and drops it on its next write; each part then reads the notice's `at` (partTimes).
+   */
+  partsAt?: number[];
   /** How the parts read as one notice. In memory only: never stored. */
   render?: (parts: unknown[], dropped: number) => string;
 }
@@ -328,16 +335,32 @@ export function foldCapOf(key: string): number {
   return FOLD_CAPS.get(key) ?? FOLD_PARTS_MAX;
 }
 
-/** The newest `cap` of `all`, but every `whole` part kept: `out` is what the cap pushes out, oldest first. */
-function capParts(all: unknown[], cap: number): { parts: unknown[]; out: unknown[] } {
+/** The newest `cap` of `all`, but every `whole` part kept: `out` is what the cap pushes out, oldest first; `kept` says which stay. */
+function capParts(all: unknown[], cap: number): { parts: unknown[]; out: unknown[]; kept: boolean[] } {
   let over = all.length - cap;
-  if (over <= 0) return { parts: all, out: [] };
+  if (over <= 0) return { parts: all, out: [], kept: all.map(() => true) };
   const parts: unknown[] = [];
   const out: unknown[] = [];
+  const kept: boolean[] = [];
   for (const p of all) {
-    if (over > 0 && !keptWhole(p)) { out.push(p); over--; } else parts.push(p);
+    const goes = over > 0 && !keptWhole(p);
+    kept.push(!goes);
+    if (goes) { out.push(p); over--; } else parts.push(p);
   }
-  return { parts, out };
+  return { parts, out, kept };
+}
+
+/** A part's own time (a quiet note's, a topic line's), or undefined for one that has none (a riding row's text). */
+function ownAt(part: unknown): number | undefined {
+  const at = metaOf(part).at;
+  return typeof at === 'number' && Number.isFinite(at) ? at : undefined;
+}
+
+/** When each part of `v` was held: its own `at`, else the time kept beside it (partsAt), else the notice's. */
+export function partTimes(v: Held): number[] {
+  const parts = v.parts ?? [];
+  const beside = v.partsAt?.length === parts.length ? v.partsAt : undefined;
+  return parts.map((p, i) => ownAt(p) ?? beside?.[i] ?? v.at);
 }
 
 export function slotOf(sid: string): Map<string, Held> {
@@ -350,15 +373,17 @@ export function slotOf(sid: string): Map<string, Held> {
  * Store a folded notice of `all` parts under `key`, the newest foldCapOf(key) kept (and every part
  * that is a task's own note, however many). Returns the parts pushed out (the caller records them
  * dropped). Without a render (two restored halves meeting) the two texts are kept side by side.
+ * `allAt` is when each of `all` was held: kept beside the parts while one has no time of its own.
  */
 export function setFolded(
   slot: Map<string, Held>, key: string, all: unknown[], droppedBefore: number,
-  render: Held['render'], at: number, olderText?: string,
+  render: Held['render'], at: number, olderText?: string, allAt?: readonly number[],
 ): unknown[] {
-  const { parts, out } = capParts(all, foldCapOf(key));
+  const { parts, out, kept } = capParts(all, foldCapOf(key));
   const dropped = droppedBefore + out.length;
   const text = render ? render(parts, dropped) : [olderText, slot.get(key)?.text].filter(Boolean).join('\n\n');
-  slot.set(key, { text, at, parts, dropped, ...(render ? { render } : {}) });
+  const partsAt = allAt?.length === all.length && parts.some((p) => ownAt(p) === undefined) ? allAt.filter((_, i) => kept[i]) : undefined;
+  slot.set(key, { text, at, parts, dropped, ...(partsAt ? { partsAt } : {}), ...(render ? { render } : {}) });
   return out;
 }
 
@@ -371,9 +396,11 @@ export function mergeOlder(slot: Map<string, Held>, key: string, older: Held): u
   if (!cur) { slot.set(key, older); return []; }
   if (!older.parts || !cur.parts) return [];
   const ids = new Set(cur.parts.map((p) => metaOf(p).mid).filter(Boolean));
-  const kept = older.parts.filter((p) => { const mid = metaOf(p).mid; return !mid || !ids.has(mid); });
+  const keep = older.parts.map((p) => { const mid = metaOf(p).mid; return !mid || !ids.has(mid); });
+  const kept = older.parts.filter((_, i) => keep[i]);
+  const keptAt = partTimes(older).filter((_, i) => keep[i]);
   return setFolded(slot, key, [...kept, ...cur.parts], (older.dropped ?? 0) + (cur.dropped ?? 0),
-    cur.render ?? older.render, Math.max(cur.at, older.at), cur.render ?? older.render ? undefined : older.text);
+    cur.render ?? older.render, Math.max(cur.at, older.at), cur.render ?? older.render ? undefined : older.text, [...keptAt, ...partTimes(cur)]);
 }
 
 // ── fates ──
@@ -532,11 +559,14 @@ function validHeld(v: unknown): Held | null {
   const e = v as Record<string, unknown>;
   if (typeof e.text !== 'string' || typeof e.at !== 'number' || !Number.isFinite(e.at)) return null;
   const whileOpen = Array.isArray(e.whileOpen) ? e.whileOpen.filter((x): x is string => typeof x === 'string') : [];
+  const partsAt = Array.isArray(e.parts) && Array.isArray(e.partsAt) && e.partsAt.length === e.parts.length
+    && e.partsAt.every((x) => typeof x === 'number' && Number.isFinite(x)) ? e.partsAt as number[] : undefined;
   return {
     text: e.text, at: e.at,
     ...(whileOpen.length ? { whileOpen } : {}),
     ...(Array.isArray(e.parts) ? { parts: e.parts } : {}),
     ...(typeof e.dropped === 'number' && e.dropped > 0 ? { dropped: e.dropped } : {}),
+    ...(partsAt ? { partsAt } : {}),
   };
 }
 
@@ -735,8 +765,15 @@ export function persist(): Promise<boolean> {
 let lastSeen = new Map<string, string>();
 let changeTimer: ReturnType<typeof setTimeout> | null = null;
 
+/** FNV-1a over the text: a rewrite of the same length is a change too. */
+function textHash(text: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return h >>> 0;
+}
+
 function signatureOf(slot: Map<string, Held>): string {
-  return [...slot].map(([key, v]) => `${key}\u0000${v.at}\u0000${v.parts?.length ?? 0}\u0000${v.text.length}`).join('\u0001');
+  return [...slot].map(([key, v]) => `${key}\u0000${v.at}\u0000${v.parts?.length ?? 0}\u0000${v.text.length}\u0000${textHash(v.text)}`).join('\u0001');
 }
 
 /**
@@ -744,9 +781,10 @@ function signatureOf(slot: Map<string, Held>): string {
  * from the last round gets one `session:held-notes-changed` (the chat's held-notes line reads its
  * list again, experiment held_notes_visible). Called by persist (every hold, put back, move, drop
  * and cut ends in one) and by the take (pendingHeldNotices), so no writer has to remember it.
+ * With the experiment off no chat reads the list: nothing is scanned and nothing is sent.
  */
 export function heldChanged(): void {
-  if (changeTimer) return;
+  if (changeTimer || !heldNotesVisibleNow()) return;
   changeTimer = setTimeout(() => {
     changeTimer = null;
     const now = new Map<string, string>();
