@@ -9,7 +9,8 @@
 }
 /* org-threads.css hides each part of a greyed card's answer row; in a held decision its options and
    his words are drawn (only the field under his words keeps its room unseen: .thread-stay-under). */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) > :is(.org-answer-options, .thread-stay-field) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) > .org-answer-options,
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-box-choices:has(> .thread-stay-field[data-held]) > .thread-stay-field {
   visibility: visible;
 }
 /* Where the field it holds sat in the answer row's order (actions/ask-card.css .org-answer-words). The

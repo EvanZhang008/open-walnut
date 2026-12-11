@@ -53,8 +53,11 @@
 .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close) {
   visibility: hidden;
 }
-/* A greyed box's own Acknowledge and its menu, their room kept. */
-[data-ack-stay-box] :is(.org-thread-box-end, .org-thread-entry-ack, .org-thread-box-choices) {
+/* A greyed box hides one thing: its own Acknowledge, which "Acknowledged" stands over in that row, at
+   that row's height. Everything else in it (its time, its menu, its choices, its field) is drawn greyed
+   in place and takes no pointer (below; stay-label.tsx quietControls takes it out of the keyboard's
+   way), never hidden with its room left empty (2026-12-11: "why such a large gap?"). */
+[data-ack-stay-box] .org-thread-entry-ack {
   visibility: hidden;
 }
 /* The card stays text he can select, copy and find; what is left to click in it takes no pointer
@@ -67,11 +70,11 @@
 /* "Acknowledged", where his buttons were: the small key's size and shape (buttons.css .btn-sm), on
    the page's own colour, its words in the text colour. It is drawn in the row of the controls it
    stands in for, which keeps its room hidden, and placed there by the layout: at the start of a
-   card's row, at the end of a box's foot over its hidden Acknowledge. It moves with the row. A card's
+   card's row, over a box's hidden Acknowledge ending where it ends (thread-card-boxes.tsx .org-thread-box-ack). It moves with the row. A card's
    row holding "Acknowledge n replies" (or its kept room) is placed by org-threads.css alone: it sticks
    at the list's edge and is the label's containing block already, so the stay never sets its position. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-actions, .ask-card-answer):not(:has(.org-thread-ack-all)):has(> .thread-ack-stay-label),
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-box-end, .org-thread-box-ack, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label) {
   position: relative;
 }
 /* The new Threads screen's held "Acknowledge n replies" row (org-requests.css .org-request-foot.is-stayed)
@@ -153,3 +156,15 @@
 .org-thread-state:has(> .org-thread-state-stay) i { background-color: var(--ack-stay-words, currentColor) !important; }
 .org-thread-state-stay::before { content: attr(data-was); visibility: hidden; grid-area: 1 / 1; }
 .org-thread-state-stay > span { grid-area: 1 / 1; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+/* A card of a task below greyed whole by "Acknowledge n replies" (PoppedThreadCard.tsx): "Acknowledged"
+   stands over that key, and the row's reply field and its tools (Snooze) are drawn greyed in place and take
+   no pointer, never a blank where they were (2026-12-11: 57 px over "Acknowledged" and a row under it). */
+.org-thread[data-ack-stay] .ask-card-answer:has(> .org-thread-ack-all) > .org-answer-words,
+.org-thread[data-ack-stay] .ask-card-answer:has(> .org-thread-ack-all) > .ask-card-tools { visibility: visible; }
+/* Over "Acknowledge n replies", on the row's first line where that key is (its items keep 4 px above them:
+   actions/ask-card.css), never the middle of a row of several lines. */
+.org-thread[data-ack-stay] .ask-card-answer:has(> .org-thread-ack-all) > .thread-ack-stay-label { top: 4px; transform: none; }
+/* Its Undo there is the label's own key, not one of the row's keys: none of their 4 px above and below
+   (actions/ask-card.css), so the label is one key tall, the height of the key it stands over. */
+.ask-card-answer:has(> .org-thread-ack-all) > .thread-ack-stay-label.is-slot > .thread-ack-stay-key { margin-block: 0; }

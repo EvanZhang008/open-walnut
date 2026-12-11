@@ -4,9 +4,10 @@
  * primary button in its actions row, where a card without boxes draws its Acknowledge. Its press is the
  * card's own (no box): one write reading every open box drawn with an Acknowledge, so a list greys the
  * card whole in place for the stay (useAckStay.tsx `whole`). The count follows the boxes he greyed one by
- * one; at one left the button goes and that box's own Acknowledge is the last, its room kept (hidden, as
- * a greyed card keeps the room of its controls), so the card and the rows below never move. A reply written
- * into one of its boxes is counted, its room kept (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
+ * one; at one left it is off, drawn in its place in the family's off look (buttons.css), so the card and
+ * the rows below never move and no blank is left where it was (2026-12-11: a 57 px gap above his greyed
+ * box, "why such a large gap?"); that box's own Acknowledge is the last. A reply written into one of its boxes is counted, its room kept
+ * (card-live-words.tsx LiveRoom). Drawn by OrgThreads.tsx
  * ThreadCard and PoppedThreadCard.tsx (tests/web/card-ack-all-guard.test.ts).
  */
 import { useContext } from 'react';
@@ -38,8 +39,8 @@ export function CardAckAll({ t, boxes, compact, decides, onAck }: {
     // (org-threads.css reads .org-thread-ack-all), so it never covers the words being written.
     if (!boxesAckAll(t, boxes, { ...opts, greyed: liveAck })) return <LiveRoom primary all>{ackRepliesLabel(had.n)}</LiveRoom>;
     // Boxes of a card that had the button are greyed (his presses one by one) and fewer than two are left:
-    // the button goes, its room stays.
-    return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" disabled tabIndex={-1} aria-hidden="true" style={{ visibility: 'hidden' }}>{ackRepliesLabel(had.n)}</button>;
+    // the button is off in its place, its words as he saw them.
+    return <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-testid="org-thread-ack-all-off" disabled tabIndex={-1}>{ackRepliesLabel(had.n)}</button>;
   }
   return (
     <button type="button" className="btn btn-sm btn-primary org-thread-ack-all" data-primary="" data-testid="org-thread-ack-all" data-n={all.n} onClick={() => onAck(all.patch)}>

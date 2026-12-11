@@ -33,6 +33,8 @@
 .org-thread-box .org-thread-entry-meta { min-height: 28px; gap: 4px; }
 .org-thread-box-end { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
 .org-thread-box-end .org-thread-entry-ack { margin-left: 0; }
+/* The Acknowledge with the stay's "Acknowledged" over it while the box is greyed (thread-ack-stay.css). */
+.org-thread-box-ack { display: inline-flex; align-items: center; }
 .org-thread-box-menu { position: relative; display: inline-flex; }
 
 /* The card's own Acknowledge while no box has one (CardBoxFootAck): the box's key, in the answer row

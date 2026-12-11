@@ -38,6 +38,8 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
   CardBoxMenu: 'its keys',
   'org-thread-box-end': 'its keys',
   'org-thread-entry-ack': 'its keys',
+  // Its Acknowledge with "Acknowledged" over it while the box is greyed (thread-ack-stay.css).
+  'org-thread-box-ack': 'its keys',
   // The line saying his Acknowledge of this box was refused, and why (thread-write-failure.tsx): beside its keys.
   CardWriteFailure: 'its keys',
   'btn btn-sm org-thread-entry-ack': 'its keys',

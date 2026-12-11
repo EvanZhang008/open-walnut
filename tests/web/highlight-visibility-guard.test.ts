@@ -158,8 +158,10 @@ const HEADER = 'a header or bar: no painter marks its words';
 const NO_PAINTED_WORDS: Record<string, string> = {
   // A card greyed in place after his Acknowledge (threads_ack_stays): its own controls, hidden with their room kept.
   'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
-  // A box greyed in place in its card (threads_ack_stays): its own Acknowledge and menu, hidden with their room kept.
-  'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] :is(.org-thread-box-end, .org-thread-entry-ack, .org-thread-box-choices)': CONTROL,
+  // A box greyed in place in its card (threads_ack_stays): its own Acknowledge, under its "Acknowledged".
+  'web/src/styles/thread-ack-stay.css :: [data-ack-stay-box] .org-thread-entry-ack': CONTROL,
+  // A decision held greyed by his reply (stay-said.tsx HeldField): the field under his words, its room kept; his words are drawn over it.
+  'web/src/styles/thread-stay-field.css :: .thread-stay-under': 'a field kept under the words drawn over it: no painter marks a field',
   // An approval he answered greyed alone in its card (ThreadApprovals.tsx HeldApproval): its keys, hidden with their room kept.
   'web/src/components/approvals/approvals.css :: .approval-thread-box[data-ack-stay-box] :is(.approval-actions > button, .approval-stop-asking)': CONTROL,
   // The same keys of an approval drawn as at his press on a card greyed whole by his answer (review L-d).
@@ -171,8 +173,6 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // A reply card greyed in place on the new Threads screen (threads_request_view): its keys, its field and its Earlier key, hidden with their room kept (its words and the Earlier list stay painted).
   'web/src/styles/org-requests.css :: .org-request-card[data-ack-stay-box] :is(.ask-card-answer > :not(.thread-ack-stay-label, [data-stay-live], .org-answer-options), .org-request-field:not([data-stay-live]), .ask-card-close)': CONTROL,
   'web/src/styles/org-requests.css :: .org-request-foot.is-stayed > .btn': CONTROL,
-  // The card's "Acknowledge n replies" while its boxes grey one by one and fewer than two are left: the key's room, kept hidden so nothing moves (CardAckAll.tsx).
-  'web/src/components/org/CardAckAll.tsx :: inline (1)': CONTROL,
   // A control the answer being written brings keeps its room hidden until the store has it (threads_card_stream, LiveRoom),
   // and the head's latest line keeps an empty room while the card's answer is on its way (LiveLatestRoom): no words in either.
   'web/src/components/org/card-live-words.tsx :: inline (2)': CONTROL,

@@ -303,12 +303,15 @@ test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dea
  * The guard over the other kinds of stay (stay-kinds.ts `walk`): on a card of several boxes, each press
  * greys in place with the card's height to the pixel, no blank taller than one row of small controls,
  * no key that looks live and takes no pointer; its Undo puts the card back as it was (its Acknowledge
- * back, the height as before the press).
+ * back, the height as before the press). `held` reads what the kind itself draws after the press.
  */
-async function walkKind(page: Page, card: Locator, pressKey: Locator, greyed: Locator, back: Locator, when: string): Promise<void> {
+async function walkKind(page: Page, card: Locator, pressKey: Locator, greyed: Locator, back: Locator, when: string, held?: () => Promise<void>): Promise<void> {
+  const name = when.replace(/[^a-z]+/gi, '-').toLowerCase()
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await framesDrawn(page, 4)
   const before = (await card.boundingBox())!
+  fs.mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: `${SHOTS}/kind-${name}-before.png` })
   const id = (await card.getAttribute('data-thread-id'))!
   const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
   await pressKey.click()
@@ -316,8 +319,9 @@ async function walkKind(page: Page, card: Locator, pressKey: Locator, greyed: Lo
   await expect(greyed, `${when}: greyed in place`).toHaveCount(1)
   await framesDrawn(page, 4)
   await heldWell(page, card, before.height, `${when}, after the press`)
-  fs.mkdirSync(SHOTS, { recursive: true })
-  await page.screenshot({ path: `${SHOTS}/kind-${when.replace(/[^a-z]+/gi, '-').toLowerCase()}.png` })
+  expect(await labelCovers(card), `${when}: "Acknowledged" lies over no drawn control`).toEqual([])
+  if (held) await held()
+  await page.screenshot({ path: `${SHOTS}/kind-${name}.png` })
   const undo = card.getByTestId('thread-ack-stay-undo').first()
   const undone = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
   await undo.click()
@@ -330,21 +334,90 @@ async function walkKind(page: Page, card: Locator, pressKey: Locator, greyed: Lo
   expect(Math.abs(after.height - before.height), `${when}: the card as it was after the Undo`).toBeLessThanOrEqual(1)
 }
 
-test(`${STAY_KINDS.ackBox!.walk}, ${STAY_KINDS.ackAll!.walk}, ${STAY_KINDS.ackCard!.walk}: each greys in place to the pixel, no dead key, Undo puts it back`, async ({ page }) => {
+/** Drawn keys and fields in `card` that its stay label lies over (each named by its test id or its text). */
+function labelCovers(card: Locator): Promise<string[]> {
+  return card.evaluate((root) => {
+    const out: string[] = []
+    for (const label of Array.from(root.querySelectorAll('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]:not([data-testid="thread-ack-stay-slot"] *)'))) {
+      const l = label.getBoundingClientRect()
+      for (const e of Array.from(root.querySelectorAll<HTMLElement>('button, a[href], input, textarea'))) {
+        if (label.contains(e) || getComputedStyle(e).visibility !== 'visible' || e.closest('[aria-hidden="true"]')) continue
+        const r = e.getBoundingClientRect()
+        if (r.width && r.height && r.left < l.right - 1 && r.right > l.left + 1 && r.top < l.bottom - 1 && r.bottom > l.top + 1) out.push(e.dataset.testid ?? (e.textContent ?? '').trim().slice(0, 40))
+      }
+    }
+    return out
+  })
+}
+
+/**
+ * One box of two greyed: its "Acknowledged" stands over its own Acknowledge in that row (ending where the
+ * key ends, inside the key's row), its menu stays drawn beside it, and the card's "Acknowledge n replies",
+ * now with one box left, is drawn off in its place, never hidden with its room left (2026-12-11: a 57 px
+ * blank above the card's answer row).
+ */
+async function oneBoxHeld(card: Locator, box: Locator): Promise<void> {
+  const place = await box.evaluate((el) => {
+    const r = (s: string) => { const e = el.querySelector(s); return e ? e.getBoundingClientRect() : null }
+    const shown = (s: string) => { const e = el.querySelector(s); return !!e && getComputedStyle(e).visibility === 'visible' }
+    const key = r('[data-testid="org-thread-entry-ack"]')!
+    const label = r('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]')!
+    return { keyRight: key.right, keyMid: key.top + key.height / 2, labelRight: label.right, labelTop: label.top, labelBottom: label.bottom, menu: shown('[data-testid="org-thread-box-more"]') }
+  })
+  expect(Math.abs(place.labelRight - place.keyRight), '"Acknowledged" ends where his Acknowledge ended').toBeLessThanOrEqual(1)
+  expect(place.labelTop <= place.keyMid && place.labelBottom >= place.keyMid, '"Acknowledged" is in the row of his Acknowledge').toBe(true)
+  expect(place.menu, 'the box\'s menu stays drawn, greyed').toBe(true)
+  const off = card.getByTestId('org-thread-ack-all-off')
+  await expect(off, 'the card\'s Acknowledge all is drawn off in its place').toBeVisible()
+  await expect(off).toBeDisabled()
+}
+
+/**
+ * The card greyed whole by "Acknowledge n replies": "Acknowledged" stands over that key on its line, and
+ * the row's reply field and Snooze are drawn greyed in place, never hidden with their room left.
+ */
+async function ackAllHeld(card: Locator): Promise<void> {
+  const place = await card.evaluate((el) => {
+    const key = el.querySelector('.org-thread-ack-all')!.getBoundingClientRect()
+    const label = el.querySelector('[data-testid="thread-ack-stay-slot"], [data-testid="thread-ack-stay-label"]')!.getBoundingClientRect()
+    const shown = (s: string) => { const e = el.querySelector(s); return !!e && getComputedStyle(e).visibility === 'visible' }
+    return { keyLeft: key.left, keyTop: key.top, keyBottom: key.bottom, labelLeft: label.left, labelMid: label.top + label.height / 2, field: shown('[data-testid="org-thread-popped-input"]'), snooze: shown('[data-testid="org-thread-snooze"]') }
+  })
+  expect(Math.abs(place.labelLeft - place.keyLeft), '"Acknowledged" starts where the card\'s key started').toBeLessThanOrEqual(1)
+  expect(place.labelMid >= place.keyTop && place.labelMid <= place.keyBottom, '"Acknowledged" is on the line of the card\'s key').toBe(true)
+  expect(place.field, 'the reply field is drawn greyed').toBe(true)
+  expect(place.snooze, 'Snooze is drawn greyed').toBe(true)
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`${STAY_KINDS.ackBox!.walk} (${theme}): its "Acknowledged" over its Acknowledge, its menu drawn, the card's Acknowledge all off in its place, no blank`, async ({ page }) => {
+    const view: View = { width: 1280, height: 1400, theme }
+    await preparePage(page, view, PAGE_FLAGS)
+    const two = await openCard(page, view, tid(TWO_BOXES), false)
+    const firstAck = boxOf(two, mid(TWO_BOXES, 1)).getByTestId('org-thread-entry-ack')
+    await expect(firstAck).toBeVisible({ timeout: 30_000 })
+    const box = two.locator(`[data-ack-stay-box][data-ack-id="${mid(TWO_BOXES, 1)}"]`)
+    await walkKind(page, two, firstAck, box, firstAck, `one box ${theme}`, () => oneBoxHeld(two, box))
+  })
+}
+
+test(`${STAY_KINDS.ackAll!.walk}: the card greys in place to the pixel, "Acknowledged" over its key, no dead key, Undo puts it back`, async ({ page }) => {
   const view: View = { width: 1280, height: 1400, theme: 'light' }
   await preparePage(page, view, PAGE_FLAGS)
   const two = await openCard(page, view, tid(TWO_BOXES), false)
   const firstAck = boxOf(two, mid(TWO_BOXES, 1)).getByTestId('org-thread-entry-ack')
   await expect(firstAck).toBeVisible({ timeout: 30_000 })
-  // One box of two: that box greys, the card stays live.
-  await walkKind(page, two, firstAck, two.locator(`[data-ack-stay-box][data-ack-id="${mid(TWO_BOXES, 1)}"]`), firstAck, 'one box')
   // Acknowledge all: the card greys whole.
-  await walkKind(page, two, two.getByTestId('org-thread-ack-all'), page.locator(`${cardSel(tid(TWO_BOXES))}[data-ack-stay]`), firstAck, 'Acknowledge all')
+  await walkKind(page, two, two.getByTestId('org-thread-ack-all'), page.locator(`${cardSel(tid(TWO_BOXES))}[data-ack-stay]`), firstAck, 'Acknowledge all', () => ackAllHeld(two))
+})
+
+test(`${STAY_KINDS.ackCard!.walk}: the card greys in place to the pixel, no dead key, Undo puts it back`, async ({ page }) => {
+  const view: View = { width: 1280, height: 1400, theme: 'light' }
+  await preparePage(page, view, PAGE_FLAGS)
   // The card's one box: his Acknowledge of the card.
-  const one = page.locator(cardSel(tid(ONE_BOX)))
+  const one = await openCard(page, view, tid(ONE_BOX), false)
   if (await one.getByTestId('org-thread-folded').count()) await one.getByTestId('org-thread-show').click()
   const onlyAck = boxOf(one, mid(ONE_BOX, 1)).getByTestId('org-thread-entry-ack')
   await expect(onlyAck).toBeVisible({ timeout: 30_000 })
   await walkKind(page, one, onlyAck, page.locator(`${cardSel(tid(ONE_BOX))}[data-ack-stay]`), onlyAck, 'the card\'s Acknowledge')
 })
-
