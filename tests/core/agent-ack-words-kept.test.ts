@@ -43,6 +43,7 @@ const READERS: Record<string, string> = {
   'web/src/components/sessions/StreamingBlockView.tsx': 'draws the live words (stripTurnMarker)',
   'web/src/components/sessions/chat-cards.tsx': 'draws a reply\'s words outside its threads\' parts (stripTurnMarker)',
   'web/src/components/sessions/chat-thread-card.tsx': 'draws a thread\'s part of a reply as its words (stripTurnMarker)',
+  'web/src/components/sessions/chat-thread-card-model.ts': 'compares a reply as written, less the line, with the row\'s words, to draw its cards only then (stripTurnMarker)',
   'web/src/components/quickbar/QuickBarReceipts.tsx': 'draws a receipt\'s reply as its words, live or ended (stripTurnMarker)',
   'web/src/components/quickbar/QuickBarAsk.tsx': 'draws the quick answer as its words, live or ended (stripTurnMarker)',
   'web/src/components/sessions/ThreadReviewSidebar.tsx': 'a live answer\'s excerpt is its words (stripTurnMarker)',

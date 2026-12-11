@@ -104,9 +104,8 @@ export function ChatThreadCard({ piece, rowAt, rowStreaming, scope, streaming, m
     if (!t || !ack) return;
     chatPresses.set(key, { press: { ack } });
     log.info('chat-thread-card', 'acknowledged in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id });
-    const patch = ackAnswersPatch([ack]);
     const heard: { why?: string } = {};
-    const ok = await state.update(t.id, patch, undefined, {
+    const ok = await state.update(t.id, ackAnswersPatch([ack]), undefined, {
       box: ack.id,
       skipped: (s) => { if (s.length) heard.why = CHANGED_WORDS; },
       failed: (err) => { heard.why = failureWords(err); },
@@ -114,7 +113,7 @@ export function ChatThreadCard({ piece, rowAt, rowStreaming, scope, streaming, m
     });
     if (!ok || heard.why) {
       log.warn('chat-thread-card', 'acknowledge in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: ack.id, skipped: ok });
-      chatPresses.set(key, { failed: failureOfPatch(patch, heard.why ?? NOT_SAVED_WORDS, ack.id) });
+      chatPresses.set(key, { failed: failureOfPatch(ackAnswersPatch([ack]), heard.why ?? NOT_SAVED_WORDS, ack.id) });
     }
   }, [t, ack, key, state, host?.chat]);
   const onUndo = useLeanCallback(async () => {
@@ -122,14 +121,13 @@ export function ChatThreadCard({ piece, rowAt, rowStreaming, scope, streaming, m
     if (!t || !p?.undoAt) return;
     log.info('chat-thread-card', 'acknowledge undone in the chat', { taskId: host?.chat ?? '', threadId: t.id, boxId: p.ack.id });
     chatPresses.set(key, { press: p });
-    const patch = { unack: { at: p.undoAt, boxes: [p.ack.id] } };
     const heard: { why?: string; gone?: boolean } = {};
-    const ok = await state.update(t.id, patch, undefined, { box: p.ack.id, failed: (err) => { heard.why = failureWords(err); heard.gone = undoGone(err); } });
+    const ok = await state.update(t.id, { unack: { at: p.undoAt, boxes: [p.ack.id] } }, undefined, { box: p.ack.id, failed: (err) => { heard.why = failureWords(err); heard.gone = undoGone(err); } });
     if (ok) { chatPresses.set(key, undefined); return; }
     log.warn('chat-thread-card', 'undo in the chat not taken', { taskId: host?.chat ?? '', threadId: t.id, boxId: p.ack.id });
     // The press stays read; an Undo too late to take back offers no Undo again.
     const kept: ChatPress = heard.gone ? { ack: p.ack } : p;
-    chatPresses.set(key, { press: kept, failed: failureOfPatch(patch, heard.why ?? NOT_SAVED_WORDS, p.ack.id) });
+    chatPresses.set(key, { press: kept, failed: { how: 'undo', why: heard.why ?? NOT_SAVED_WORDS, box: p.ack.id } });
   }, [t, key, state, host?.chat]);
 
   const elsewhere = elsewhereWord(at);
