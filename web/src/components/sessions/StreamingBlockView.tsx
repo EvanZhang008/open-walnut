@@ -10,6 +10,7 @@
  */
 
 import { useState, useEffect, useRef, useMemo, useCallback, memo, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import type { SessionHistoryMessage } from '@/types/session';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -27,7 +28,7 @@ import { findImagePaths } from '@/utils/markdown';
 import { SuggestSegments, useSuggestSegments } from '@/components/chat/SuggestSegments';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import { useSelectionFrozen } from '@/utils/selection-guard';
-import { visibleInterval } from '@/utils/page-visibility';
+import { subscribeWorkingSecond } from '@/utils/working-clock';
 
 /** Memoized text block that caches renderMarkdownWithRefs output */
 function StreamingTextBlock({ content, msgId, sessionCwd, sessionHost, sessionId, onSessionClick, onFileOpen }: { content: string; msgId?: string; sessionCwd?: string; sessionHost?: string; sessionId?: string; onSessionClick?: (sessionId: string) => void; onFileOpen?: (path: string, line?: number) => void }) {
@@ -293,12 +294,14 @@ export function WorkingIndicator({ label, tokens, startedAt, text, waiting, note
   const startRef = useRef(startedAt ?? Date.now());
   const [elapsed, setElapsed] = useState(() => Math.max(0, Math.floor((Date.now() - startRef.current) / 1000)));
   useEffect(() => {
-    // visibleInterval: no 1Hz re-render in hidden tabs; elapsed derives from
-    // the clock, so the catch-up tick on return is exact.
-    return visibleInterval(() => {
-      setElapsed(Math.max(0, Math.floor((Date.now() - startRef.current) / 1000)));
-    }, 1000);
-  }, []);
+    // No clock while it waits (below), so no turn of the clock either; back to work, the right second at once.
+    if (waiting) return;
+    const read = () => Math.max(0, Math.floor((Date.now() - startRef.current) / 1000));
+    setElapsed(read());
+    // The one clock of every working line: told as this line's own second turns, in a frame no other
+    // line changes in (working-clock.ts); asleep in hidden tabs, one catch-up on return.
+    return subscribeWorkingSecond(startRef.current, () => { flushSync(() => setElapsed(read())); });
+  }, [waiting]);
   return (
     <div className="session-working-indicator">
       <span className="session-working-label">{text ?? (waiting ? `${label} is waiting for your answer` : `${label} is working…`)}</span>

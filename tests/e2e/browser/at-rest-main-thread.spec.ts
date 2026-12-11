@@ -34,6 +34,8 @@ test.setTimeout(300_000)
  * 0 / 2.1 ms (Chrome's layout reuses what did not change), at rest 21 to 32% both times.
  */
 const REFERENCE_MS = { webkit: 1_080, chromium: 610 } as const
+/** How long the columns' clocks are watched. */
+const CLOCK_WINDOW_MS = 4_000
 const BUDGET = {
   /** Main thread, a share of one core, while nothing happens but the working lines (WebKit: see below). */
   restShare: 0.1,
@@ -111,8 +113,37 @@ for (const everyExperiment of [false, true]) {
     const rest = Math.min(...windows)
     const one = await changeCost(page, pid, 1, rest)
     const four = await changeCost(page, pid, WORKING_COLUMNS.length, rest)
+    // The columns' clocks tick in frames of their own (utils/working-clock.ts): four in one frame made
+    // WebKit lay out the whole page every second. Each frame is numbered by a frame loop run only now,
+    // after the CPU windows, and each clock's text change is filed under the frame it came in.
+    const clocks = await page.evaluate(({ sel, ms }) => new Promise<{ ticks: number; perColumn: number[]; frames: number; mostInOneFrame: number }>((resolve) => {
+      let n = 0
+      const loop = () => { n++; id = requestAnimationFrame(loop) }
+      let id = requestAnimationFrame(loop)
+      const byFrame = new Map<number, Set<number>>()
+      let ticks = 0
+      const metas = [...document.querySelectorAll(sel)]
+      const perColumn = metas.map(() => 0)
+      const mo = new MutationObserver((records) => {
+        for (const r of records) {
+          const col = metas.findIndex((m) => m.contains(r.target))
+          if (col < 0) continue
+          ticks++
+          perColumn[col]++
+          const cols = byFrame.get(n) ?? new Set<number>()
+          cols.add(col)
+          byFrame.set(n, cols)
+        }
+      })
+      for (const m of metas) mo.observe(m, { subtree: true, characterData: true, childList: true })
+      setTimeout(() => {
+        mo.disconnect()
+        cancelAnimationFrame(id)
+        resolve({ ticks, perColumn, frames: n, mostInOneFrame: Math.max(0, ...[...byFrame.values()].map((c) => c.size)) })
+      }, ms)
+    }), { sel: `${REAL_PANEL} .session-working-meta`, ms: CLOCK_WINDOW_MS })
     const nodes = await page.evaluate(() => document.getElementsByTagName('*').length)
-    const seen = { browserName, everyExperiment, nodes, refMs: ref, rest, restWindows: windows, oneMs: one, fourMs: four, heldEvents: await heldServerEvents(page) }
+    const seen = { browserName, everyExperiment, nodes, refMs: ref, rest, restWindows: windows, oneMs: one, fourMs: four, clocks, heldEvents: await heldServerEvents(page) }
     console.log('[at-rest-main-thread]', JSON.stringify(seen))
     test.info().annotations.push({ type: 'at-rest', description: JSON.stringify(seen) })
 
@@ -128,5 +159,11 @@ for (const everyExperiment of [false, true]) {
     if (browserName === 'webkit') expect(rest, `main thread at rest, a share of one core: ${JSON.stringify(seen)}`).toBeLessThan(BUDGET.restShare * scale)
     expect(one, `one column's change, main-thread ms: ${JSON.stringify(seen)}`).toBeLessThan(BUDGET.oneChangeMs * scale)
     expect(four, `four columns' changes in one frame, main-thread ms: ${JSON.stringify(seen)}`).toBeLessThan(BUDGET.fourChangesMs * scale)
+    for (const n of clocks.perColumn) expect(n, `every column's clock still ticks every second: ${JSON.stringify(seen)}`).toBeGreaterThanOrEqual(CLOCK_WINDOW_MS / 1000 - 1)
+    // Lines due together are told one a frame. Judged only where the page drew 20 frames a second or
+    // more: a WebKit page on this host at load 100 drew 2 to 30 in the 4 s (tests/web/working-clock.test.ts
+    // holds the rule at any frame rate).
+    if (clocks.frames >= 20 * (CLOCK_WINDOW_MS / 1000)) expect(clocks.mostInOneFrame, `the columns' clocks change in frames of their own: ${JSON.stringify(seen)}`).toBe(1)
+    else test.info().annotations.push({ type: 'clocks-not-judged', description: `${clocks.frames} frames in ${CLOCK_WINDOW_MS} ms` })
   })
 }
