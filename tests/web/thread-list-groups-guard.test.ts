@@ -107,7 +107,8 @@ function listProblems(read: Read): string[] {
   // No grouping input of its own: a byState prop, or the switches the rule reads.
   if (/\bbyState\??\s*:/.test(code)) out.push('the list takes byState as an input')
   if (/useExperimental\(\s*['"](threads_fold_by_state|brief_off)['"]\s*\)/.test(blankComments(read(LIST)))) out.push('the list reads a grouping switch beside the rule')
-  if (!flat.includes('constallGroups=useMemo(()=>(byState?')) out.push('the groups are not built from byState')
+  // Kept for the cards in a turn where they were drawn (turn-groups.ts useTurnGroups), built from byState.
+  if (!flat.includes('constallGroups=useTurnGroups(useMemo(()=>(byState?')) out.push('the groups are not built from byState')
   const flats = [...code.matchAll(/<OrgThreadsFlat\b/g)]
   if (flats.length !== 1) out.push(`<OrgThreadsFlat> is drawn ${flats.length} times`)
   else if (!squash(code.slice(Math.max(0, flats[0]!.index! - 60), flats[0]!.index!)).endsWith('{!groups&&all!==null&&(')) out.push('<OrgThreadsFlat> is drawn when grouped')

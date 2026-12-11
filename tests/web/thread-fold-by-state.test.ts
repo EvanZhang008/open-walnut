@@ -10,7 +10,9 @@
  *    threadBadge), or a word starts the wrong way;
  *  - his Show or fold is not kept, a stored old-style fold no longer folds, his Show is kept where an
  *    older client reads the fold, or a new signature keeps either choice;
- *  - a kind of thread card draws no fold, or folds through anything but useThreadFold;
+ *  - a kind of thread card draws no fold, or folds through anything but useThreadFold, or a new way
+ *    folds a card by its word, or groups the cards, without asking whether its answer is on its way
+ *    (inTurn, turn-groups.ts; 2026-12-11);
  *  - with threads_holding_ack in force, a card drawn in the results group or Needs you starts folded by
  *    its word (2026-12-08, the user, paraphrased: what is for him to act on is open by default), or his
  *    own fold of such a card is not kept, or it holds over new unread words that arrived after it
@@ -255,7 +257,7 @@ describe('useAskFold with a default', () => {
 })
 
 describe('useThreadFold', () => {
-  const t = { id: 't1', heldAsk: undefined, ask_id: undefined } as unknown as Parameters<typeof useThreadFold>[0]
+  const t = { id: 't1', heldAsk: undefined, ask_id: undefined, messages: [] } as unknown as Parameters<typeof useThreadFold>[0]
   type TF = ReturnType<typeof useThreadFold>
   let got: TF
   const Probe = ({ b, focused, place, on = true }: { b: ThreadBadge; focused?: boolean; place?: { triage?: boolean; approval?: boolean }; on?: boolean }) => { got = useThreadFold(t, b, on, { focused, place }); return null }
@@ -436,6 +438,8 @@ describe('every kind of thread card folds through the one fold', () => {
   const ORG = 'web/src/components/org'
   const cards = fs.readdirSync(path.join(ROOT, ORG)).filter((f) => /\.tsx$/.test(f))
     .map((f) => `${ORG}/${f}`).filter((f) => /<li\b[^>]*data-testid="org-thread"/.test(read(f)))
+  const web = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? web(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
 
   it('each card kind calls useThreadFold with its badge, draws its × and its folded line', () => {
     expect(cards).toEqual(expect.arrayContaining([`${ORG}/OrgThreads.tsx`, `${ORG}/PoppedThreadCard.tsx`, `${ORG}/MergedThreadRow.tsx`, `${ORG}/thread-fold.tsx`]))
@@ -447,9 +451,24 @@ describe('every kind of thread card folds through the one fold', () => {
     }
   })
 
+  // 2026-12-11 (tests/web/thread-fold-turn.test.ts): a card open when its answer started being written
+  // folded by its new word's default. The one fold asks whether the card's answer is on its way, and
+  // nothing else folds a card by its word.
+  it('the one fold asks whether the card\'s answer is on its way (inTurn), and only it reads the default', () => {
+    const fold = read(`${ORG}/thread-fold.tsx`)
+    expect(fold).toMatch(/const turn = inTurn\(t, live\)/)
+    expect(fold).toMatch(/turn && byDefault && !was/)
+    // A card kind that reads its live words (useLiveFor) hands them to its fold.
+    for (const f of cards.filter((x) => /\buseLiveFor\(/.test(read(x)))) expect(read(f), f).toMatch(/useThreadFold\([^;]*live: !!\w+/)
+    expect(web('web/src').filter((f) => /\bcardStartsFolded\(/.test(read(f))).sort()).toEqual([`${ORG}/thread-fold-default.ts`, `${ORG}/thread-fold.tsx`])
+    expect(web('web/src').filter((f) => /<ThreadFoldedItem\b/.test(read(f)) && !/useThreadFold\(/.test(read(f)))).toEqual([])
+    // Nor does its group hide it: the list's groups keep a card in a turn where it was drawn (turn-groups.ts).
+    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/const allGroups = useTurnGroups\(useMemo\(\(\) => \(byState \? drawnGroups\(groupThreads\(/)
+    // top-thread-model.ts only counts the Working threads for the top bar's words: it draws no card.
+    expect(web('web/src').filter((f) => /\bgroupThreads\(/.test(read(f)) && !/\buseTurnGroups\(/.test(read(f)))).toEqual([`${ORG}/top-thread-model.ts`])
+  })
+
   it('no file but thread-fold.tsx keeps a thread card\'s fold', () => {
-    const web = (dir: string): string[] => fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })
-      .flatMap((e) => (e.isDirectory() ? web(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${dir}/${e.name}`] : []))
     const keepers = web('web/src').filter((f) => /useAskFold\('org-thread'/.test(read(f)))
     expect(keepers).toEqual([`${ORG}/thread-fold.tsx`])
   })

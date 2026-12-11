@@ -92,6 +92,7 @@ import { AskCard } from '@/components/actions/ActionNeeded';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
+import { useTurnGroups } from './turn-groups';
 import type { FoldPlace } from './thread-fold-default';
 import { closedReason, type Writers } from './closed-reason';
 import { MergedThreadRow } from './MergedThreadRow';
@@ -138,7 +139,7 @@ import { CardAckAll } from './CardAckAll';
 import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
 import { liveHeadOf, liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
 import { useLiveShown } from './card-live-hold';
-import { LiveRoom } from './card-live-words';
+import { LiveLatestRoom, LiveRoom } from './card-live-words';
 import { LiveOwnRow } from './thread-reply-entries';
 import { Exchange, newLine, quoteOf } from './thread-exchange';
 import { OrgRequestView } from './OrgRequestView';
@@ -360,10 +361,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const acked = drawn ? exchanges.filter((x) => !x.opener && x.messages.some((m) => m.readAt)).length : 0;
   // A thread a task opened names that task, never its id (thread-opener-from.ts).
   const from = useOpenerFrom(t.opener);
-  // Its × (a Watching copy's folds it back to its line): the card stays as it is, one line here.
-  // Opened from a chat's thread link (focused), a folded card opens so its focus mark shows.
-  // With threads_fold_by_state a card starts folded by its word, its line saying when a reply waits unread.
-  const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace });
+  // Its × (a Watching copy's folds it back to its line): one line here; a chat's thread link (focused) opens it.
+  // threads_fold_by_state: it starts folded by its word, never while its answer is on its way (thread-fold.tsx).
+  const fold = useThreadFold(t, badge, foldable && !copy, { focused, place: foldPlace, live: !!liveNow });
   if (fold.folded) return <ThreadFoldedItem t={t} badge={badge} onShow={fold.show} latest={latest?.text} unread={fold.byState && hasUnreadReply(t, {}, now)} byDefault={fold.byDefault} writing={!!live?.writing} />;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   return (
@@ -388,7 +388,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         </span>
         <span className="org-thread-title" data-testid="org-thread-title">{t.title}</span>
         {/* Only a latest line of its own: the description's first sentence would stand right above itself (the folded row keeps it). */}
-        {headLatest && <ThreadLatest text={headLatest.text} from={headLatest.from} />}
+        {headLatest ? <ThreadLatest text={headLatest.text} from={headLatest.from} /> : fold.turn && <LiveLatestRoom />}
       </button>
       {/* Its id (developer switch), beside the head, never inside it: the jump is its own control. */}
       <ThreadIdMark id={t.id} node={owner?.id} />
@@ -687,7 +687,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // it is brought into view and marked a moment.
   const rootRef = useRef<HTMLDivElement>(null);
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
-  const allGroups = useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable]);
+  const allGroups = useTurnGroups(useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable]), all);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   useEffect(() => { drawnOpen.current = new Set((groups ? THREAD_GROUPS.filter((g) => shown.has(g)).flatMap((g) => groups[g]) : [...open, ...(folds.hidden.open ? hidden : [])]).map((t) => t.id)); });
   // A card the node takes from where he reads it stays, saying where it went (threads_ack_stays with

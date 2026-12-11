@@ -6,6 +6,7 @@
  *    (liveWordsOf), so a delta redraws this text and never the card or a sibling row (StreamWords);
  *  - its time line's word, "Writing" while its end line has not come (LiveWhen, which reads only
  *    whether the words are written: useLiveWriting);
+ *  - the head's latest line, whose room is kept empty until the stored answer's own (LiveLatestRoom);
  *  - a control of the answer not stored yet, which keeps its room hidden and inert (LiveRoom): out of
  *    the tab order, unread, not clickable, and never a sticky row's key (org-threads.css reads
  *    `.org-thread-ack-all` only).
@@ -44,6 +45,16 @@ export function LiveWhen({ t, live, children }: { t: OrgThread; live: boolean; c
 function LiveWriting({ t, children }: { t: OrgThread; children: ReactNode }) {
   const writing = useLiveWriting(t);
   return writing ? <span className="session-working-label" data-testid="org-thread-live-writing">Writing</span> : <>{children}</>;
+}
+
+/**
+ * The room of the head's latest line while the card's answer is on its way (thread-fold.tsx `turn`):
+ * his filed message takes the old line off and the live head draws none (card-live-thread.ts
+ * liveHeadOf), so the stored answer's own line grew the card by one line at the swap (2026-12-11:
+ * 21 px). One line of the latest line's own class, kept empty, hidden and unread.
+ */
+export function LiveLatestRoom() {
+  return <span className="org-thread-latest" aria-hidden="true" data-live-room="" style={{ visibility: 'hidden' }}>{'\u00a0'}</span>;
 }
 
 /**

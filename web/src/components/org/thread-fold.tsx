@@ -9,14 +9,14 @@
  * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
  * unread (the unread dot) with the newest words.
  */
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
 import { useExperimental } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
 import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
-import { cardStartsFolded, foldGroupOf, unreadNewsOf, type FoldPlace } from './thread-fold-default';
+import { cardStartsFolded, foldGroupOf, inTurn, unreadNewsOf, type FoldPlace } from './thread-fold-default';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -37,16 +37,28 @@ keepAskFolds('org-thread', THREAD_FOLDS_MAX);
  * never starts folded. `byState` tells the card its folded line says the news. With
  * threads_holding_ack in force his fold holds only for the words it showed when he folded it: newer
  * words he has not read open it again (useAskFold `news`).
+ *
+ * While the card's answer is on its way (inTurn: its words written now, `live`, the card's own read of
+ * the stream, or his message on it waiting), the default of the word the turn gives it (Working)
+ * never folds a card he had open: it stays as it was drawn before the turn, and is kept open as his
+ * Show is kept, until its word changes again (2026-12-11: a card he followed up folded to its one
+ * line for 12.5 s while its words were written). His own fold and Show still win; a card folded
+ * before the turn stays one line. `turn` tells the card, which keeps its head's latest line's room.
  */
-export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false }: { focused?: boolean; place?: FoldPlace; line?: boolean } = {}) {
+export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false }: { focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean } = {}) {
   const byState = useExperimental('threads_fold_by_state');
   const group = byState ? foldGroupOf(badge) : badge.group;
   const starts = byState ? !line && cardStartsFolded(badge, place) : undefined;
   // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsOf).
   const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
-  const { folded, show } = fold;
-  useEffect(() => { if (focused && folded) show(); }, [focused, folded, show]);
-  return { ...fold, byState };
+  const { folded, byDefault, show } = fold;
+  const turn = inTurn(t, live);
+  // How it was drawn before the turn: read only in a turn, when the rule would fold it anew.
+  const [was, setWas] = useState(folded);
+  useEffect(() => { if (!turn && was !== folded) setWas(folded); }, [turn, folded, was]);
+  const kept = turn && byDefault && !was;
+  useEffect(() => { if ((focused && folded) || kept) show(); }, [focused, folded, kept, show]);
+  return { ...fold, folded: folded && !kept, byDefault: byDefault && !kept, byState, turn };
 }
 
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';

@@ -77,6 +77,17 @@ export function foldGroupOf(b: ThreadBadge): string {
 /** How many unread words a kept fold names at most (each a 6-character token and a separator: under 300 characters). */
 export const NEWS_MAX = 40;
 
+/**
+ * Whether a card's answer is on its way (threads_card_stream; 2026-12-11, the user's rule: a card open
+ * in his list when the writing starts stays open in place): its session writes its words now (`live`),
+ * or a message of his on it waits for its answer, filed before the first words come. A closed card,
+ * a letter and an answered message are none. Pure.
+ */
+export function inTurn(t: { closed?: unknown; messages: ReadonlyArray<{ via?: string; answer?: unknown }> }, live: boolean): boolean {
+  if (t.closed) return false;
+  return live || t.messages.some((m) => m.via !== 'letter' && !m.answer);
+}
+
 /** A short token for one unread thing: FNV-1a over its key, base 36. Pure. */
 function token(key: string): string {
   let h = 0x811c9dc5;
