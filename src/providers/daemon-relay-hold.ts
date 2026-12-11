@@ -17,9 +17,9 @@
  *  - a call waiting for a server (gatewayWaiting): nothing of it was sent, and nothing of it goes
  *    once the daemon pauses for the handover (goesWhilePaused below); the stop answers the rest
  *    `stopping` (releaseGatewayWaiters);
- *  - a relay whose caller left: nobody reads its answer, and while the daemon is paused or stopping
- *    a write of it is not sent again (a socket that closed under it, an attempt that timed out), so
- *    it cannot run at the server for nobody.
+ *  - a relay whose caller left: nobody reads its answer. Its first send may have run at the server;
+ *    while the daemon is paused or stopping a write of it is only not sent AGAIN (after a socket that
+ *    closed under it, an attempt that timed out), so no further attempt runs for nobody.
  * Everything else holds as before: a call that may change something while the server has it, a
  * relay to the cloud companion (whether or not its caller is still there: the companion runs it on
  * its own), and the bridge's own relays (STT, launch, control, message).
@@ -31,8 +31,10 @@
 /**
  * What may leave this daemon for a server while it is paused for a handover or stops
  * (`daemonCommands.closed`):
- *  - `own`: a relay the daemon's own admitted work makes (a session start's history.fetch,
- *    fetchRemoteHistory): the pause's drain waits for that work, so its relay goes, as before;
+ *  - `own`: a relay the daemon's own work makes (history.fetch, fetchRemoteHistory): it goes, as
+ *    before this rule. For a session start's restore the pause's drain waits for that start; a file
+ *    command's restore (fs.read, fs.ls, fs.grep through restoreForRead, daemon-fs-read.ts) is not
+ *    drained work, so the pause does not wait for it (unchanged);
  *  - `call`: a gateway caller's call that has not gone yet (a waiting call woken or come due, a
  *    busy host_exec asked again, a call on its way to the leader): answered `stopping`, never sent,
  *    and its CLI asks the next daemon;

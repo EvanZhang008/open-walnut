@@ -5006,9 +5006,11 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
   const call = entry?.call
   if (!entry || !call) return
   clearTimeout(entry.timer)
-  // Paused or stopping, a write whose caller left is not sent again: it would run for nobody.
+  // Paused or stopping, a write whose caller left is not sent again (its first send may have run):
+  // the relay ends here as one with no answer does (relayAttemptEnded), and nobody is told.
   if (call.attempts > 0 && daemonCommands.closed && !goesWhilePaused('resend', { callerLeft: gatewayCallerLeft.get(entry.respond)?.() === true, call })) {
     gatewayRelayPending.delete(relayId)
+    heldCatalogs.timedOut(relayId, call.home, call.capability, call.payload, !!call.pinned)
     logMsg('info', 'gateway: a write whose caller left is not sent again while this daemon pauses or stops', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts })
     return
   }
@@ -5253,6 +5255,9 @@ function relayAgainOf(call: GatewayRelayCall, change: Partial<GatewayRelayCall>)
  * answered by a hash (held-catalogs-core.ts).
  */
 function heldCatalogAskAgain(relayId: number, call: GatewayRelayCall, payload: Record<string, unknown>, respond: (resp: GatewayResponse) => void): void {
+  // A caller's call as a new relay: while the daemon is paused or stopping it is answered `stopping`
+  // and never sent, as every caller's call is (daemon-relay-hold.ts goesWhilePaused).
+  if (daemonCommands.closed && !goesWhilePaused('call')) return respond(gatewayStoppingAnswer())
   const target = gatewayTargetFor(call.home)
   // Its server went in the moment since it answered: nothing of this ask was sent.
   if (!target) return respond(gatewayNoServerError(call.home))
@@ -6133,7 +6138,9 @@ function fetchRemoteHistory(dir: string, sid: string): Promise<void> {
       reject(new RemoteHistoryError(resp.error?.message || 'the server could not fetch it from remote storage', { stillRunning: code === 'hub_timeout' }))
     }
     const deadline = Date.now() + HISTORY_FETCH_MS
-    // The daemon's own work (a start's restore, admitted and drained): it goes during a handover's pause.
+    // The daemon's own work: it goes during a handover's pause. A start's restore is drained work, so
+    // the pause waits for it; a file read's restore (fs.read, fs.ls, fs.grep: daemon-fs-read.ts
+    // restoreForRead) is not waited for, and its fetch goes as it always did.
     relayToPrimary(target, home, 'history.fetch', EXTERNAL_CALLER_SID, { dir, sessionId: sid }, respond, false, deadline, undefined, 'own')
   })
 }

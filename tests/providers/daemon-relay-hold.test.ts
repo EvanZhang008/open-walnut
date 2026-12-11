@@ -103,6 +103,8 @@ describe('the handover check and the stop read one rule (guard)', () => {
     // A waiting call holds no plain handover only because nothing of it goes after the pause.
     expect(body('function sendGatewayRequest(')).toContain("if (daemonCommands.closed && !goesWhilePaused('call')) return respond(gatewayStoppingAnswer())")
     expect(body('function relayToPrimary(')).toContain('if (daemonCommands.closed && !goesWhilePaused(from)) return respond(gatewayStoppingAnswer())')
+    // A caller's tools.list asked again in full is a new relay too (attempts 0): the same answer while paused.
+    expect(body('function heldCatalogAskAgain(')).toContain("if (daemonCommands.closed && !goesWhilePaused('call')) return respond(gatewayStoppingAnswer())")
     const wait = body('function waitForPrimary(')
     expect(wait).toContain('if (daemonCommands.closed) { go(); return true }')
     expect(wait.slice(wait.indexOf('const go = () => {'))).toMatch(/^const go = \(\) => \{[^]*?daemonCommands\.closed && !goesWhilePaused\('call'\)\) \{[^]*?return respond\(gatewayStoppingAnswer\(\)\)[^]*?retry\(\)/)
@@ -124,6 +126,8 @@ describe('the handover check and the stop read one rule (guard)', () => {
     expect(goesWhilePaused('call')).toBe(false)
     const send = body('function sendRelayAttempt(')
     expect(send).toContain("call.attempts > 0 && daemonCommands.closed && !goesWhilePaused('resend'")
+    // Dropped, it ends as a relay with no answer does: a held catalog it carried is told.
+    expect(send.slice(send.indexOf("goesWhilePaused('resend'"), send.indexOf("if (call.attempts === 0)"))).toContain('heldCatalogs.timedOut(relayId')
   })
 
   it('the stop answers a relay as a read by the same predicate the handover check skips', () => {
