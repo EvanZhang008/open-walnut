@@ -27,7 +27,7 @@ const shell = (body: string) => `<!doctype html><html><body><div id="root">${bod
 
 // One page per verdict. The "boundary" page reproduces what AppErrorBoundary
 // does on a render crash: the console line AND the on-screen banner.
-function sessionPage(broken: boolean, crash = false, wheel: '' | 'slow' | 'stuck' | 'covered' | 'panel-cover' | 'snapback' = ''): string {
+function sessionPage(broken: boolean, crash = false, wheel: '' | 'slow' | 'stuck' | 'covered' | 'panel-cover' | 'snapback' = '', lateLayout = false): string {
   return shell(`<main class="main-page">
     <style>
       .session-panel { height: 500px; display: flex; flex-direction: column; }
@@ -51,6 +51,7 @@ function sessionPage(broken: boolean, crash = false, wheel: '' | 'slow' | 'stuck
             panel.querySelector('.session-history').append(row);
           }
           document.querySelector('main').append(panel);
+          ${lateLayout ? "const main = document.querySelector('main'); main.style.display = 'none'; setTimeout(() => { main.style.display = ''; }, 1500);" : ''}
           const history = panel.querySelector('.session-history');
           ${wheel === 'slow' ? "history.addEventListener('wheel', (e) => { e.preventDefault(); history.scrollTop += Math.sign(e.deltaY) * 30; }, { passive: false });" : ''}
           ${wheel === 'stuck' ? "history.addEventListener('wheel', (e) => e.preventDefault(), { passive: false });" : ''}
@@ -67,6 +68,7 @@ function sessionPage(broken: boolean, crash = false, wheel: '' | 'slow' | 'stuck
 const PAGES: Record<string, string> = {
   '/scrollable': sessionPage(false),
   '/clipped': sessionPage(true),
+  '/late-layout': sessionPage(false, false, '', true),
   '/session-crash': sessionPage(false, true),
   '/scroll-slow': sessionPage(false, false, 'slow'),
   '/scroll-stuck': sessionPage(false, false, 'stuck'),
@@ -156,6 +158,14 @@ describe.skipIf(!hasChromium)('devprod-render-check.mjs verdicts', () => {
 
   it('0: a long session scrolls in both directions and ends above the composer', async () => {
     const r = await run(`${base}/scrollable`);
+    expect(r.out).toContain('session scroll OK');
+    expect(r.code).toBe(0);
+  });
+
+  // 2026-12-11 13:51 UTC: the live check found the transcript's text while the panel was not laid
+  // out yet (every size 0) and rolled production back from a good build.
+  it('0: a panel laid out a moment after its text arrived is measured again, never a rollback', async () => {
+    const r = await run(`${base}/late-layout`);
     expect(r.out).toContain('session scroll OK');
     expect(r.code).toBe(0);
   });
@@ -316,5 +326,12 @@ describe('devprod-session-scroll.mjs: a definitive verdict needs evidence, never
     expect(found.length).toBeGreaterThan(0);
     for (const f of found) expect(EVIDENCE.some((e) => f.startsWith(e)), `unlisted definitive verdict: ${f}`).toBe(true);
     expect(src).not.toMatch(/code: 1[^\n]*within \$\{timeoutMs\}ms/);
+  });
+  // A layout judged from one measure is a snapshot, not evidence: every measure of the panel goes
+  // through the wait that measures it again until it is right or the time is over.
+  it('judges the layout only after the wait that measures it again', () => {
+    expect(src).toMatch(/const geometry = await settledGeometry\(panel, timeoutMs\);\s*if \(!geometryOk\(geometry\)\)/);
+    expect([...src.matchAll(/await measure\(panel\)/g)].length).toBe(1);
+    expect([...src.matchAll(/getBoundingClientRect/g)].length).toBe(3);
   });
 });

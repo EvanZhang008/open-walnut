@@ -163,26 +163,8 @@ export async function checkSessionScroll(browser, url, timeoutMs, strict = false
     await page.waitForFunction((id) => document.querySelector(`.session-panel[data-session-id="${id}"] .session-history`)?.textContent.includes('Final line 59.'),
       SESSION_ID, { timeout: timeoutMs });
     if (await crashed()) return crashResult();
-    const geometry = await panel.evaluate((root) => {
-      const el = root.querySelector('.session-history');
-      const body = root.querySelector('.session-panel-body');
-      const composer = root.querySelector('.session-panel-input');
-      if (!el || !body || !composer) return null;
-      return {
-        clientHeight: el.clientHeight, scrollHeight: el.scrollHeight,
-        scrollerBottom: el.getBoundingClientRect().bottom,
-        // With the experiment chat_glass_edges on (the server's own config may have it), the
-        // transcript runs on under the composer's glass by this much (session-scroll-glass.css) and
-        // what the reader sees ends at the composer. 0 with it off, and on a build without it.
-        overlap: parseFloat(getComputedStyle(el).getPropertyValue('--sp-composer-h')) || 0,
-        bodyBottom: body.getBoundingClientRect().bottom,
-        composerTop: composer.getBoundingClientRect().top,
-      };
-    });
-    if (!geometry || geometry.clientHeight < 100
-      || geometry.scrollHeight <= geometry.clientHeight + 100
-      || geometry.scrollerBottom > geometry.bodyBottom + 1
-      || geometry.scrollerBottom - geometry.overlap > geometry.composerTop + 1) {
+    const geometry = await settledGeometry(panel, timeoutMs);
+    if (!geometryOk(geometry)) {
       return { code: 1, message: `session scroll FAILED: transcript is clipped or has no scroll range ${JSON.stringify(geometry)}` };
     }
     // Down, up, down: whichever end the panel opens at, the last two legs must move.
@@ -201,4 +183,53 @@ export async function checkSessionScroll(browser, url, timeoutMs, strict = false
   } finally {
     await page?.close().catch(() => {});
   }
+}
+
+/** The transcript has a real scroll range and ends inside the panel body, above the composer. */
+export function geometryOk(g) {
+  return Boolean(g) && g.clientHeight >= 100
+    && g.scrollHeight > g.clientHeight + 100
+    && g.scrollerBottom <= g.bodyBottom + 1
+    && g.scrollerBottom - g.overlap <= g.composerTop + 1;
+}
+
+/** How often the layout is measured again while it is not right yet. */
+const GEOMETRY_POLL_MS = 250;
+
+/**
+ * Measure the session panel until its layout is right, or until the wait ends, and return the
+ * last measure. One measure is not evidence: 2026-12-11 13:51 UTC the live check on :3456, 4.5 s
+ * after the switch, found the transcript's text in the DOM while the whole panel was not laid out
+ * yet (every size and edge 0), and rolled production back from a build whose next deploy passed
+ * the same check. There the experiment stable_chat_scrollers is on: the page renders first with it
+ * off, and when /api/config answers it rebuilds the panel in kept elements, which stay
+ * display:none until React claims them (web/src/utils/kept-element.ts). A layout that stays wrong
+ * for the whole wait still fails.
+ */
+async function settledGeometry(panel, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const geometry = await measure(panel);
+    if (geometryOk(geometry) || Date.now() >= deadline) return geometry;
+    await new Promise((resolve) => setTimeout(resolve, GEOMETRY_POLL_MS));
+  }
+}
+
+function measure(panel) {
+  return panel.evaluate((root) => {
+    const el = root.querySelector('.session-history');
+    const body = root.querySelector('.session-panel-body');
+    const composer = root.querySelector('.session-panel-input');
+    if (!el || !body || !composer) return null;
+    return {
+      clientHeight: el.clientHeight, scrollHeight: el.scrollHeight,
+      scrollerBottom: el.getBoundingClientRect().bottom,
+      // With the experiment chat_glass_edges on (the server's own config may have it), the
+      // transcript runs on under the composer's glass by this much (session-scroll-glass.css) and
+      // what the reader sees ends at the composer. 0 with it off, and on a build without it.
+      overlap: parseFloat(getComputedStyle(el).getPropertyValue('--sp-composer-h')) || 0,
+      bodyBottom: body.getBoundingClientRect().bottom,
+      composerTop: composer.getBoundingClientRect().top,
+    };
+  });
 }
