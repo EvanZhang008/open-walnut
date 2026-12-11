@@ -70,15 +70,17 @@ describe('a file that holds its worker\'s event loop', () => {
     expect(HOLD_CEILING_MS).toBeLessThan(60_000)
   })
 
-  it('a stretch that mostly waited for a CPU is named, and fails only past the ceiling', () => {
+  it('a stretch that mostly waited for a CPU is named, however long, and never fails', () => {
     expect(at(30_000, HOLD_FAIL_MS + 5_000, [1], QUICK, 0, 5_000).level).toBe('warn')
-    expect(at(30_000, HOLD_CEILING_MS + 1_000, [1], QUICK, 0, 5_000).level).toBe('fail')
+    expect(at(30_000, HOLD_CEILING_MS * 2, [1], QUICK, 0, HOLD_FAIL_MS - 1).level).toBe('warn')
   })
 
   it('load stretches when it is named, never past the ceiling', () => {
     expect(at(30_000, HOLD_WARN_MS * 2 - 1_000, [2], QUICK, 0, 1_000).level).toBe('ok')
     expect(at(30_000, HOLD_CEILING_MS - 1_000, [10], QUICK, 0, 1_000).level).toBe('ok')
-    expect(at(30_000, HOLD_CEILING_MS + 1_000, [10], QUICK, 0, 1_000).level).toBe('fail')
+    expect(at(30_000, HOLD_CEILING_MS + 1_000, [10], QUICK, 0, 1_000).level).toBe('warn')
+    // CPU spent in the stretch does not grow with the wait: its bar is not stretched.
+    expect(at(30_000, HOLD_CEILING_MS + 1_000, [10], QUICK, 0, HOLD_FAIL_MS + 1_000).level).toBe('fail')
   })
 
   it('a file over both budgets is named for both', () => {

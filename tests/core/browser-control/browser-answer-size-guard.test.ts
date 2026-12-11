@@ -25,6 +25,9 @@ import { answerForShell, answerWithImageNote, takeAnswerImage, toolAnswerContent
 let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-answer-size-')) })
 afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }) })
+// The cases are synchronous and about 300 of them run back to back: without a turn of the loop
+// between them they held the worker for 22 s of CPU, 50 s at load 150, near vitest's 60 s RPC timeout.
+afterEach(() => new Promise<void>((resolve) => { setImmediate(resolve) }))
 
 const op = () => getOp('browser')!
 /** Every action of the op, from the registered op's own input schema. */

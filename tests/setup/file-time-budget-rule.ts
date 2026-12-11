@@ -14,10 +14,10 @@
  *     RPC to the runner times out ("Timeout calling onTaskUpdate") and fails a run whose every test
  *     passed. Synchronous tests run back to back without a turn (measured: ten 0.5 s cases, zero turns
  *     of a 100 ms timer), so the stretch is a run of synchronous cases, or one long synchronous call.
- *     Over HOLD_WARN_MS (times the load factor) it is named; it fails when the stretch spent over
- *     HOLD_FAIL_MS of CPU, or lasted over HOLD_CEILING_MS whatever it spent. A stretch that only
- *     waited for a CPU on a loaded machine is named, not failed, until it is that close to breaking
- *     the run. (A turn between every two tests was tried and kept out: it moved work a test had left
+ *     Over HOLD_WARN_MS (times the load factor, never past HOLD_CEILING_MS) it is named; it fails
+ *     only when the stretch spent over HOLD_FAIL_MS of CPU. A stretch that only waited for a CPU on a
+ *     loaded machine is named, never failed: at load 150 on 48 cores a 22 s run of cases lasted 50 s,
+ *     and vitest's own timeout, not this guard, is what fails such a run. (A turn between every two tests was tried and kept out: it moved work a test had left
  *     running into the gap before the next test, and a test that counts live tunnels then failed.)
  *
  * The numbers are from a whole quick-tier run on a 48-core host at load 50 to 100 (three shards of
@@ -40,7 +40,7 @@ export const CPU_FAIL_MS = 150_000
 export const HOLD_WARN_MS = 15_000
 /** A stretch that spent this much CPU fails. */
 export const HOLD_FAIL_MS = 40_000
-/** A stretch this long fails, whatever it spent: vitest's own RPC timeout (birpc's) is 60 s. */
+/** A stretch this long is always named, however loaded the machine: vitest's own RPC timeout (birpc's) is 60 s. */
 export const HOLD_CEILING_MS = 50_000
 /** How often the setup file looks at its event loop. */
 export const HOLD_TICK_MS = 1_000
@@ -91,9 +91,9 @@ export function judgeFileTime(t: FileTime): FileVerdict {
   const load = scale > 1 ? `, at load factor ${scale}` : ''
 
   if (t.holdMs > Math.min(HOLD_CEILING_MS, HOLD_WARN_MS * scale)) {
-    raise(t.holdMs > HOLD_CEILING_MS || t.holdCpuMs > HOLD_FAIL_MS ? 'fail' : 'warn')
+    raise(t.holdCpuMs > HOLD_FAIL_MS ? 'fail' : 'warn')
     lines.push(`[file-time-budget] ${t.file} held its worker's event loop ${s(t.holdMs)} without a turn, ${s(t.holdCpuMs)} of it CPU${load} `
-      + `(fails over ${s(HOLD_FAIL_MS)} of CPU or ${s(HOLD_CEILING_MS)} in all): synchronous cases back to back, or one long synchronous call (a computation, a spawnSync). `
+      + `(fails over ${s(HOLD_FAIL_MS)} of CPU): synchronous cases back to back, or one long synchronous call (a computation, a spawnSync). `
       + 'Past 60 s vitest\'s RPC to the runner times out ("Timeout calling onTaskUpdate") and fails a run whose tests all passed. '
       + 'Make it cheaper (read and parse a tree once, not per case), await between cases, or run it off the thread (a worker, an async child).')
   }
