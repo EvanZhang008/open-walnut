@@ -119,6 +119,8 @@ describe('every stop of a serving server writes the marker first', () => {
     'scripts/dev-prod.sh:rollback_to_lkg: remove_launchd_job || true': 'a rollback server the session host never let answer',
     'scripts/dev-prod.sh:main: remove_launchd_job || true': 'a new server the session host refused (exit 125): it never served',
     'scripts/dev-prod.sh:main: remove_launchd_job || echo "Until it goes, KeepAlive can relaunch a duplicate: launchctl bootout $LAUNCHD_DOMAIN/$LAUNCH_LABEL" >&2': 'a job whose server does not hold the port: another server serves it',
+    'scripts/lib/devprod-launcher.sh:svc_first_start: svc_request switch "$svc_run" "${build:0:12}"': 'the first install: nothing serves yet (the launcher starts its seed after this request)',
+    'scripts/lib/devprod-launcher.sh:svc_first_start: remove_launchd_job || true': 'a launcher that would not load or start: nothing it started serves',
     'scripts/lib/devprod-launcher.sh:svc_write_run: printf \'%s\\n\' \'trap \'"\'"\'term=1; [ -n "$c" ] && kill -TERM "$c" 2>/dev/null\'"\'"\' TERM INT HUP\'': 'text of the run script it writes: its own TERM passed to its child',
   }
   type Site = { key: string; line: number; routed: boolean }
@@ -164,6 +166,13 @@ describe('every stop of a serving server writes the marker first', () => {
     expect(has('scripts/dev-prod.sh:restore_serving_dist:', 'kill -15')).toBe(1)
     expect(script.indexOf('\nplanned_stop() {')).toBeGreaterThan(-1)
     expect(script.indexOf('\nplanned_stop() {')).toBeLessThan(script.indexOf('source "$REPO_ROOT/scripts/lib/devprod-launcher.sh"'))
+  })
+
+  it('a handover handed back (nothing stopped) takes its marker away, by the words the launcher writes', () => {
+    const launcher = fs.readFileSync(path.join(REPO, 'src', 'providers', 'service-launcher-script.ts'), 'utf-8')
+    expect(launcher).toContain('before the old one let go; the old version kept serving')
+    const fn = launcherLib.slice(launcherLib.indexOf('\nsvc_switch() {'), launcherLib.indexOf('\n}\n', launcherLib.indexOf('\nsvc_switch() {')))
+    expect(fn).toContain('case "$svc_reason" in *"the old version kept serving"*) rm -f "$PLANNED_RESTART_FILE"')
   })
 
   it('every rollback_to_lkg comes after the stop of what served (through planned_stop) or after it died', () => {

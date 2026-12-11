@@ -483,6 +483,9 @@ svc_switch() {
   svc_mode=""
   if [[ "$svc_outcome" != committed ]]; then
     echo "The service launcher did not take the new version ($svc_outcome${svc_reason:+: $svc_reason}); it puts the good one back." >&2
+    # A handover whose new version died before the old one let go: nothing stopped, so its marker goes
+    # (left, the next stop within its 5 min, a quit, would read as a deploy).
+    case "$svc_reason" in *"the old version kept serving"*) rm -f "$PLANNED_RESTART_FILE" 2>/dev/null || true ;; esac
     if [[ "$svc_outcome" == timeout ]]; then planned_stop svc_request rollback "$run" "the deploy gave up waiting for it"; svc_wait_result 120; fi
     svc_report_putback
     return 1
@@ -537,14 +540,15 @@ svc_first_start() {
   fi
   mkdir -p "$SVC_L" && chmod 700 "$SVC_L"
   local build; build="$(svc_build_commit)"
-  planned_stop svc_request switch "$svc_run" "${build:0:12}"
+  # Nothing serves yet: the launcher starts its seed after this request, and stops it for the switch itself.
+  svc_request switch "$svc_run" "${build:0:12}"
   STAGE_IN_USE=1
   LAUNCHD_DOMAIN="${LAUNCHD_DOMAIN:-$(launchd_domain)}"
   # A pid an earlier launcher left must not read as this one.
   rm -f "$SVC_DIR/daemon-boot.pid"
   if ! launchctl bootstrap "$LAUNCHD_DOMAIN" "$SVC_PLIST" 2>&1 || ! svc_wait_launcher 30; then
     echo "launchctl would not load and start the service launcher; starting the server the old way." >&2
-    planned_stop remove_launchd_job || true
+    remove_launchd_job || true
     rm -f "$SVC_PLIST" "$SVC_L/request"; return 1
   fi
   svc_mark
