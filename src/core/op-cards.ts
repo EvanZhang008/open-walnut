@@ -193,6 +193,7 @@ export const NOT_CARDED: Record<string, string> = {
   link_check: 'reads a draft and sends nothing; the text it checks goes to no one',
   reply_language_check: 'reads a draft and sends nothing; the text it checks goes to no one',
   agent_skill_write: 'the session writes its own skill',
+  org_rule_write: 'an ORG rule or memory the sessions under a node read, not words to someone',
   triage_rule_set: 'saves a routing rule; its note is the rule\'s own',
   router_context: 'reads routing context; its message names the item to read',
   thread_get: 'reads a thread; its message is the id (tm-...) of the message to read whole',

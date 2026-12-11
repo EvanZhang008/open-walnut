@@ -18,6 +18,7 @@ import { OrgListRow } from './OrgListRow';
 import { directorRows, type LeaderGroup, type LeaderNode } from './org-leaders';
 import { directorMenuItems, endNewDirector, useDirectorActions, useNewDirectorAsk, type DirectorProject } from './director-actions';
 import { OrgNewDirector } from './OrgNewDirector';
+import { useOrgRulesDialog } from './OrgRulesDialog';
 import '@/styles/org-leaders.css';
 
 export const DIRECTORS_SECTION_LABEL = 'Directors';
@@ -68,6 +69,7 @@ export function DirectorListRow({ director: d, vpName, avatarName, isOpen, onOpe
 
 export function OrgDirectorSection({ vps, groupsOf, projectsOf, query, openTaskIds }: Props) {
   const actions = useDirectorActions();
+  const rules = useOrgRulesDialog();
   const menu = useContextMenu<LeaderNode>({ ignorePressSelection: true });
   const asked = useNewDirectorAsk('list');
   const [adding, setAdding] = useState(false);
@@ -98,6 +100,7 @@ export function OrgDirectorSection({ vps, groupsOf, projectsOf, query, openTaskI
             openChat: () => actions.openChat({ id: picked.id, sessionId: picked.sessionId }),
             openTask: () => actions.openTask(picked.id),
             remove: () => actions.remove(picked.id, picked.leads),
+            ...(rules.openRules ? { openRules: () => rules.openRules!(picked.id, picked.title) } : {}),
           })}
           onClose={menu.close}
           returnFocus={menu.state.origin}
@@ -105,6 +108,7 @@ export function OrgDirectorSection({ vps, groupsOf, projectsOf, query, openTaskI
           testId="org-director-menu"
         />
       )}
+      {rules.dialog}
     </div>
   );
 }

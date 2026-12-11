@@ -97,6 +97,7 @@ const LEDGER: Readonly<Record<string, Entry>> = {
   op_result: plain('Walnut\'s ledger of what one of the caller\'s own calls did'),
   open_items: plain('what is open for the caller: its own asks, tasks and letters'),
   org_get: plain('the user\'s org: its nodes and their tasks'),
+  org_rules: plain('the org\'s own rules and memory, written by the user or his agents'),
   password_list: plain('names of the user\'s saved logins, never their values'),
   places_status: plain(USERS),
   places_visits: plain('where the user went: his own labels and the address his phone looked up, data and not prose'),

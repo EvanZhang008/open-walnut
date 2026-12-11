@@ -1,0 +1,19 @@
+/* A node's ORG rules and memory (components/org/NodeOrgRules.tsx), in the Memory & instructions panel's look. */
+.or-rules { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; }
+.or-list { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.or-list-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.or-list-name { font-size: var(--font-size-md); font-weight: 600; color: var(--fg); }
+.or-items { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.or-item { font-size: var(--font-size-md); line-height: 1.5; color: var(--fg); }
+.or-item::marker { color: var(--fg-muted); font-variant-numeric: tabular-nums; }
+.or-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.or-src { display: block; font-size: var(--font-size-sm); color: var(--fg-muted); overflow-wrap: anywhere; }
+.or-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.or-acts { display: inline-flex; gap: 12px; opacity: 0; transition: opacity 120ms ease; }
+.or-item:hover .or-acts, .or-item:focus-within .or-acts { opacity: 1; }
+@media (hover: none) { .or-acts { opacity: 1; } }
+.or-add { align-self: flex-start; }
+.or-draft { display: flex; flex-direction: column; gap: 6px; }
+.or-box.app-modal-input { resize: vertical; min-height: 56px; font-family: inherit; font-size: var(--font-size-md); line-height: 1.5; }
+.or-draft-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.or-draft-keys { display: inline-flex; gap: 8px; }

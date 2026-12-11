@@ -1,0 +1,45 @@
+/**
+ * A Director's ORG rules and memory (NodeOrgRules.tsx), opened from its right-click menu on the Org
+ * page (experiment `org_rules_panel`). The CEO and the VPs keep theirs in Memory & instructions.
+ */
+import { useState, type ReactNode } from 'react';
+import { useExperimental } from '@/hooks/useExperimental';
+import { createPortal } from 'react-dom';
+import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { keepKeysInside } from '@/utils/keep-keys-inside';
+import { ICON_CLOSE } from '../common/Icons';
+import { NodeOrgRules } from './NodeOrgRules';
+import '@/styles/agent-memory.css';
+
+export function OrgRulesDialog({ nodeId, title, onClose }: { nodeId: string; title: string; onClose: () => void }) {
+  const [held, setHeld] = useState(false);
+  // An outside click or Escape never drops words typed and not saved. Its events stop here: the dialog is
+  // drawn inside the Org chart's sheet, whose own handlers would hear them through the portal.
+  useModalOverlay(() => { if (!held) onClose(); });
+  return createPortal(
+    <div className="app-modal-overlay wn-scrim" onMouseDown={(e) => { e.stopPropagation(); if (!held) onClose(); }} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={keepKeysInside}>
+      <div className="app-modal am-modal wn-dialog" role="dialog" aria-modal="true" aria-label={`ORG rules and memory: ${title}`} data-testid="org-rules-dialog" data-held={held || undefined} onMouseDown={(e) => e.stopPropagation()}>
+        <div className="am-head wn-dialog-head" data-fit-header="">
+          <div className="app-modal-title" data-fit-title="">ORG rules &amp; memory</div>
+          <button type="button" className="btn btn-icon wn-dialog-close" onClick={onClose} aria-label="Close">{ICON_CLOSE}</button>
+        </div>
+        <div className="am-sub">{title}</div>
+        <NodeOrgRules nodeId={nodeId} onDirty={setHeld} />
+        <div className="app-modal-actions wn-dialog-foot">
+          <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** A Director menu's "ORG rules & memory…": the opener (none while the experiment is off) and the dialog it opens. */
+export function useOrgRulesDialog(): { openRules?: (id: string, title: string) => void; dialog: ReactNode } {
+  const on = useExperimental('org_rules_panel');
+  const [node, setNode] = useState<{ id: string; title: string } | null>(null);
+  return {
+    ...(on ? { openRules: (id: string, title: string) => setNode({ id, title }) } : {}),
+    dialog: on && node ? <OrgRulesDialog nodeId={node.id} title={node.title} onClose={() => setNode(null)} /> : null,
+  };
+}

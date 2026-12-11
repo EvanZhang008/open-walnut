@@ -29,6 +29,8 @@ import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterD
 import { log } from '@/utils/log';
 import { instructionsSource } from './instructions-source';
 import { NodeDuties } from './NodeDuties';
+import { NodeOrgRules } from './NodeOrgRules';
+import { useExperimental } from '@/hooks/useExperimental';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/agent-memory.css';
 import { ICON_CLOSE } from '../common/Icons';
@@ -117,6 +119,8 @@ function WalnutMemory({ onOpen, held }: { onOpen: (path: string) => void; held: 
 export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => void }) {
   const navigate = useNavigate();
   const isMain = task.org_role === 'main';
+  const rulesOn = useExperimental('org_rules_panel');
+  const [rulesHeld, setRulesHeld] = useState(false);
   const role = isMain ? 'main' : 'lead';
   const fallback = defaultOrgInstructions(role);
   // An empty box is the default. The box opens on what the agent reads now: the user's own words,
@@ -134,7 +138,7 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
   // Following the default before and after (a respaced copy of it, say) is no change.
   const dirty = !(followsDefault && isDefaultOrgInstructions(role, saved)) && reads(text) !== saved;
   // Escape mid-save waits for the answer, and never drops typed words (Cancel does that).
-  useModalOverlay(() => { if (!busy && !dirty) onClose(); });
+  useModalOverlay(() => { if (!busy && !dirty && !rulesHeld) onClose(); });
 
   // The row it was opened from may be a list copy: read the stored words before any typing, and
   // never offer the box over words it could not read (a save would replace them unseen).
@@ -201,7 +205,7 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
     <div
       className="app-modal-overlay wn-scrim"
       // A click outside closes it, unless that would drop unsaved words.
-      onMouseDown={() => { if (!busy && !dirty) onClose(); }}
+      onMouseDown={() => { if (!busy && !dirty && !rulesHeld) onClose(); }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
       // Typing here must not reach the panel's shortcuts; Escape still reaches useModalOverlay.
@@ -256,6 +260,7 @@ export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () =>
         )}
         {note && <p className={`am-note${note.ok ? '' : ' am-error'}`} role={note.ok ? 'status' : 'alert'} data-testid="am-note">{note.text}</p>}
 
+        {rulesOn && <NodeOrgRules nodeId={task.id} onDirty={setRulesHeld} />}
         <NodeDuties task={task} />
         <OwnMemory load={own} />
         {isMain && <WalnutMemory onOpen={openMemory} held={dirty} />}

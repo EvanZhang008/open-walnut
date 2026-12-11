@@ -33,6 +33,8 @@ export * from './instructions-author.js';
 export * from './core-instructions.js';
 // And who is a Director under a VP (2026-11-20).
 export * from './org-directors.js';
+// And the ORG rules' format and limits, which the Memory & instructions panel checks as you type (2026-12-11).
+export * from './org-rules.js';
 
 /** The fields the org reads off a task. */
 export interface OrgTaskLike {

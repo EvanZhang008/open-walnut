@@ -36,6 +36,7 @@ import { heldIdentity, threadsHeldDelta, threadsHeldText, type ThreadsHeldState 
 import { WALNUT_ONLY_KINDS } from './hint-origin.js';
 import { orgHandOnHint } from '../org/core-instructions.js';
 import { teamGuidanceChangeText, teamGuidanceIdentity, teamGuidanceText, type TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
+import { orgRulesChangeText, orgRulesIdentity, orgRulesText, type OrgRulesState } from '../org/org-rules-hint.js';
 
 export const HINT_TRIGGERS: readonly MessageHintTrigger[] = [
   'every_turn', 'every_n_turns', 'session_start', 'after_compaction', 'on_change', 'on_request',
@@ -80,6 +81,8 @@ export interface HintContentInput {
   pureLeader?: boolean;
   /** The guidance of the node that manages the session's task (org/reflection/team-guidance-hint.ts). */
   teamGuidance?: TeamGuidanceState | null;
+  /** The ORG rules and memory of the nodes above the session's task (org/org-rules-hint.ts). */
+  orgRules?: OrgRulesState | null;
 }
 
 export interface HintRender { text: string; arg?: string }
@@ -272,6 +275,17 @@ const BUILT_IN: readonly HintSpec[] = [
     render: (i, reasons) => (!i.teamGuidance ? null
       : { text: i.toldHash !== undefined && [...reasons].every((r) => r === 'on_change') ? teamGuidanceChangeText(i.teamGuidance, i.toldHash) : teamGuidanceText(i.teamGuidance) }),
   },
+  {
+    kind: 'org-rules',
+    label: 'ORG rules and memory',
+    description: 'The rules and memory the user set on the CEO, the VP and the Directors above this task (at most 20 of each a node, each 1 to 3 sentences), broadest first. At session start, after a compaction, and when they change (then only what changed); nothing when there are none.',
+    allowed: SCHEDULED,
+    // 2026-12-11, the user: each org level keeps at most 20 rules of 1 to 3 sentences, read by the sessions under it.
+    defaults: { enabled: true, triggers: ['session_start', 'after_compaction', 'on_change'], placement: 'after' },
+    identity: (i) => (i.orgRules ? orgRulesIdentity(i.orgRules) : null),
+    render: (i, reasons) => (!i.orgRules ? null
+      : { text: i.toldHash !== undefined && [...reasons].every((r) => r === 'on_change') ? orgRulesChangeText(i.orgRules, i.toldHash) : orgRulesText(i.orgRules) }),
+  },
 ];
 
 /** What a node hears while the user is away from its chat (org/user-away.ts); the rules are in its prompt (AWAY_INBOX_LINE). */
@@ -418,7 +432,7 @@ export function hintApplies(hint: EffectiveHint, target: HintTarget): boolean {
 /** Does any enabled hint restrict by role or agent (so the send must read the task)? */
 export function needsTaskForAudience(hints: readonly EffectiveHint[]): boolean {
   // user-away reads the task to know it is Main or a lead (org/user-away.ts).
-  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'team-guidance'));
+  return hints.some((h) => h.enabled && (h.audience.roles.length > 0 || h.audience.agents.length > 0 || h.kind === 'user-away' || h.kind === 'user-focus' || h.kind === 'brief' || h.kind === 'threads' || h.kind === 'threads-tidy' || h.kind === 'threads-held' || h.kind === 'hand-on' || h.kind === 'team-guidance' || h.kind === 'org-rules'));
 }
 
 export class HintSettingsError extends Error {

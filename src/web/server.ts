@@ -3470,6 +3470,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', orgV1Router)
   app.use('/api/v1', (await import('./routes/org-pains-v1.js')).orgPainsV1Router)
   app.use('/api/v1', (await import('./routes/org-avatars-v1.js')).orgAvatarsV1Router)
+  // ORG rules and memory of the CEO, the VPs and the Directors (org/org-rules.ts).
+  app.use('/api/v1', (await import('./routes/org-rules-v1.js')).orgRulesV1Router)
   app.use('/api/v1', (await import('./routes/health-monitor-v1.js')).healthMonitorV1Router)
   // Real use of tools, requests and pages, and the watches of shipped changes (src/core/usage-watch/).
   app.use('/api/v1', (await import('./routes/usage-watch-v1.js')).usageWatchV1Router)

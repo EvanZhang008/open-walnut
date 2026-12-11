@@ -31,6 +31,7 @@ import { withAskSent } from '../sessions/ask-unanswered.js';
 import type { AwayState } from '../org/user-away.js';
 import type { BriefHintState } from '../sessions/brief-hint.js';
 import type { TeamGuidanceState } from '../org/reflection/team-guidance-hint.js';
+import type { OrgRulesState } from '../org/org-rules-hint.js';
 import type { ThreadCapture, ThreadHintState, ThreadsTidyState } from '../org/thread-capture.js';
 import type { ThreadsHeldState } from '../org/threads-held.js';
 import type { UserAskCapture } from '../sessions/user-asks.js';
@@ -133,6 +134,8 @@ export function planHints(input: {
   threadsHeld?: ThreadsHeldState | null;
   /** The guidance of the node that manages this task (org/reflection/team-guidance-hint.ts). */
   teamGuidance?: TeamGuidanceState | null;
+  /** The ORG rules and memory above this task (org/org-rules-hint.ts). */
+  orgRules?: OrgRulesState | null;
 }): HintPlan {
   const state = seededState(input.record);
   const send = state.sends + 1;
@@ -152,6 +155,7 @@ export function planHints(input: {
       ...(input.threadsTidy ? { threadsTidy: input.threadsTidy } : {}),
       ...(input.threadsHeld ? { threadsHeld: input.threadsHeld } : {}), ...(told ? { sinceTold: send - told.send, toldAt: told.at } : {}),
       ...(input.teamGuidance ? { teamGuidance: input.teamGuidance } : {}),
+      ...(input.orgRules ? { orgRules: input.orgRules } : {}),
       ...(input.target.role ? { role: input.target.role } : {}),
       ...(input.target.pureLeader ? { pureLeader: true } : {}),
     };
@@ -235,7 +239,7 @@ export async function writeHintState(
   }
 }
 
-async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; task?: Task }> {
+async function targetFor(sessionId: string, record: HintRecord | null | undefined, hints: readonly EffectiveHint[], clock?: import('../../lib/step-clock.js').StepClock): Promise<{ target: HintTarget; away: AwayState | null; focus?: { name: string; until?: number } | null; brief?: BriefHintState | null; threadsTidy?: ThreadsTidyState | null; threadsHeld?: ThreadsHeldState | null; teamGuidance?: TeamGuidanceState | null; orgRules?: OrgRulesState | null; task?: Task }> {
   if (!record?.taskId || !needsTaskForAudience(hints)) return { target: { sessionId }, away: null };
   try {
     const { listTasksByIds } = await import('../task-manager.js');
@@ -261,7 +265,8 @@ async function targetFor(sessionId: string, record: HintRecord | null | undefine
     const threadsHeld = await threadsHeldOf(task, hints);
     clock?.mark('hints.held');
     const teamGuidance = await teamGuidanceOf(task, hints);
-    return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, ...(task ? { task } : {}) };
+    const orgRules = await orgRulesOf(task, hints);
+    return { target, away, ...(focus !== undefined ? { focus } : {}), brief, threadsTidy, threadsHeld, teamGuidance, orgRules, ...(task ? { task } : {}) };
   } catch {
     return { target: { sessionId }, away: null };
   }
@@ -342,6 +347,12 @@ async function briefFor(task: Task | undefined | null, target: HintTarget, hints
   } catch {
     return null;
   }
+}
+
+/** The ORG rules and memory above the task, for the `org-rules` hint; null when off or none. Never throws. */
+async function orgRulesOf(task: Task | undefined | null, hints: readonly EffectiveHint[]): Promise<OrgRulesState | null> {
+  if (!task || !hints.some((h) => h.kind === 'org-rules' && h.enabled)) return null;
+  return import('../org/org-rules-hint.js').then((m) => m.orgRulesFor(task)).catch(() => null);
 }
 
 /** The team guidance its manager wrote, for the `team-guidance` hint; null when off or none. Never throws. */
@@ -461,7 +472,7 @@ export async function prepareHintedSend(
     const config = opts.config !== undefined ? opts.config : await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null);
     const hints = effectiveHints(config);
     opts.clock?.mark('hints.config')
-    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, task } = await targetFor(sessionId, record, hints, opts.clock);
+    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, task } = await targetFor(sessionId, record, hints, opts.clock);
     // What is left after the last of targetFor's own marks: the team guidance read.
     opts.clock?.mark('hints.guidance')
     // A message composed upstream (the companion's voice hint) keeps those blocks.
@@ -484,7 +495,7 @@ export async function prepareHintedSend(
     opts.clock?.mark('hints.userAsk')
     const plan = planHints({
       // His words just turned this task's Threads off (org/threads-word-switch.ts): no cleanup line rides with them.
-      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
+      hints, target, record, config, away, brief, threadsTidy: thread?.hint.switched === 'off' ? null : threadsTidy, threadsHeld, teamGuidance, orgRules, inChat: opts.inChat ?? opts.sentBy === 'person', message: words,
       ...(focus !== undefined ? { focus } : {}),
       ...(opts.requested ? { requested: opts.requested } : {}),
       ...(upstream ? { skip: new Set(upstream.kinds) } : {}),
@@ -586,9 +597,9 @@ export async function prepareStartHints<T extends StartHintData>(data: T, opts: 
     // A new conversation was told nothing, whatever a pre-seeded record holds.
     const record: HintRecord = { ...(data.taskId ? { taskId: data.taskId } : {}) } as HintRecord;
     const sid = data.preassignedSessionId ?? '';
-    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance } = await targetFor(sid, record, hints);
+    const { target, away, focus, brief, threadsTidy, threadsHeld, teamGuidance, orgRules } = await targetFor(sid, record, hints);
     const plan = planHints({
-      hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, skip: carried,
+      hints, target, record, config, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules, skip: carried,
       ...(focus !== undefined ? { focus } : {}),
       ...(personStart ? { sentBy: 'person' as const, inChat: true } : { sentBy: 'agent' as const }),
       message: parseHinted(data.message).text,
@@ -687,8 +698,9 @@ export async function stateHintsAfterCompaction(
     const threadsTidy = owner ? await threadsTidyFor(owner, target, hints) : null;
     const threadsHeld = await threadsHeldOf(owner, hints);
     const teamGuidance = await teamGuidanceOf(owner, hints);
+    const orgRules = await orgRulesOf(owner, hints);
     const plan = planHints({
-      hints, target, record, config: cfg, afterCompaction: true, away, brief, threadsTidy, threadsHeld, teamGuidance,
+      hints, target, record, config: cfg, afterCompaction: true, away, brief, threadsTidy, threadsHeld, teamGuidance, orgRules,
     });
     if (!plan.carried.length) return '';
     await writeHintState(record.claudeSessionId, (cur) => ({

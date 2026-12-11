@@ -1791,6 +1791,17 @@ means a project's own.
   and keeps the pins on the task for an older Walnut; stopping a watch takes them off. Watching
   twice changes nothing (`changed: false`). `404 task_not_found`, `409 not_on_org` (a plugin's own
   task). The user or any agent may (op `org_pin`).
+- `GET /api/v1/org/rules?node=<ref>` → `200 { node: { id, name, level }, rules, memory, over, file, limits }`: one
+  node's ORG rules and memory (`ref`: `"global"` for the CEO, a VP's name, or a task id; `level` is
+  `ceo`, `vp` or `director`; each item `{ text, source?, at?, by? }`; `over`: items a hand edit put
+  past the limit, read by no session). `?task=<id>` → `{ task, layers: [...] }`: the lists that task's
+  sessions read, broadest first; with neither, the calling session's task, else every node holding any.
+  `POST /api/v1/org/rules/:node { kind: "rule"|"memory", text, source? }` adds one,
+  `PUT /api/v1/org/rules/:node/:kind/:n { text?, source? }` rewords item n (1-based; `source: ""` takes
+  it off), `DELETE /api/v1/org/rules/:node/:kind/:n` deletes it; each answers the node's lists. `400`
+  with `code` `full` (20 of that kind), `too_many_sentences` (more than 3), `too_long` (over 400
+  characters), `duplicate`, `blocked` (screened text), `bad_index`, `not_a_node` (a task that leads no
+  team); `404 unknown_node`; `501` on a replica. The user or any agent may (ops `org_rules`, `org_rule_write`).
 - `PUT /api/v1/org/nodes/:id { name?, instructions?, override_user? }` → `200 { task }`: renames a
   VP (`org_name`; its project's name or `""` gives it back) or sets the CEO's or a
   VP's standing instructions (`org_instructions { text, at, by?, by_name?, for_user? }`, at most 4000 characters, and an agent's own

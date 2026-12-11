@@ -1,0 +1,153 @@
+/**
+ * ORG rules and ORG memory (2026-12-11, the user: "a ORG Rule and ORG Memory feature which basically
+ * allow each org, or can be global, ... global CEO level or each VP or each director level's max 20
+ * rule each just 1-3 sentence", after an investigation gave him two wrong causes read from source code
+ * before a third read the actual run's records).
+ *
+ * Each org node keeps one short list of rules (what every session under it must do) and one of memory
+ * (what the org learned, each with where it is shown): the CEO's reach every session, a VP's the
+ * sessions of the projects it leads, a Director's the tasks below it. At most ORG_RULES_MAX of each, each
+ * one to ORG_RULE_SENTENCES_MAX sentences and ORG_RULE_CHARS_MAX characters, held by the server at
+ * every write (org-rules-store.ts); never rewritten, merged or compacted by Walnut. Team guidance
+ * (reflection/records.ts) is the other list a session reads: lessons the reflection writes itself.
+ *
+ * The file is Markdown the user may read and edit as a note (`org-rules.md` in the node's artifacts
+ * folder). Who wrote an item and when rides in an HTML comment after it, never shown to a session.
+ *
+ * Pure: shared with the web through `@open-walnut/org-tree`.
+ */
+
+export const ORG_RULES_MAX = 20;
+export const ORG_RULE_SENTENCES_MAX = 3;
+export const ORG_RULE_CHARS_MAX = 400;
+export const ORG_RULE_SOURCE_MAX = 300;
+
+export type OrgRuleKind = 'rule' | 'memory';
+export const ORG_RULE_KINDS: readonly OrgRuleKind[] = ['rule', 'memory'];
+
+/** The layer a node is: the CEO's reaches every session, a VP's its projects', a Director's its team's. */
+export type OrgRuleLevel = 'ceo' | 'vp' | 'director';
+
+export interface OrgRuleItem {
+  text: string;
+  /** Where it is shown: a path or a URL (memory mostly). */
+  source?: string;
+  /** When it was written (ISO time; a hand-written file may give a date alone). */
+  at?: string;
+  /** Who wrote it, as the user reads it: "you", "the Growth VP", `the task "..."`. */
+  by?: string;
+}
+
+export interface OrgRulesDoc {
+  rules: OrgRuleItem[];
+  memory: OrgRuleItem[];
+}
+
+const HEADS: Record<OrgRuleKind, string> = { rule: 'Rules', memory: 'Memory' };
+export const orgRuleList = (doc: OrgRulesDoc, kind: OrgRuleKind): OrgRuleItem[] => (kind === 'rule' ? doc.rules : doc.memory);
+
+// "- text", "1. text"; an optional "  <!-- {json} -->" after it.
+const ITEM_RE = /^\s*(?:[-*]|\d+[.)])\s+(.+?)\s*(?:<!--\s*(\{.*\})\s*-->)?\s*$/;
+const SOURCE_RE = /\s*\(source: ([^()]+)\)$/;
+
+/** The two lists of an org-rules.md. Walnut writes the whole file: anything outside its two lists is not kept by a write. */
+export function parseOrgRules(text: string): OrgRulesDoc {
+  const doc: OrgRulesDoc = { rules: [], memory: [] };
+  let at: OrgRuleKind | null = null;
+  for (const raw of text.split('\n')) {
+    const head = /^#{2,3}\s+(.+?)\s*$/.exec(raw);
+    if (head) {
+      const name = head[1]!.toLowerCase();
+      at = name.startsWith('rule') ? 'rule' : name.startsWith('memor') ? 'memory' : null;
+      continue;
+    }
+    if (!at) continue;
+    const m = ITEM_RE.exec(raw);
+    if (!m) continue;
+    const item: OrgRuleItem = { text: m[1]!.trim() };
+    const src = SOURCE_RE.exec(item.text);
+    if (src) { item.source = src[1]!.trim(); item.text = item.text.slice(0, src.index).trim(); }
+    if (m[2]) {
+      try {
+        const meta = JSON.parse(m[2]) as Record<string, unknown>;
+        if (typeof meta.at === 'string') item.at = meta.at;
+        if (typeof meta.by === 'string') item.by = meta.by;
+      } catch { /* a hand-edited comment: the item stands without it */ }
+    }
+    if (item.text) orgRuleList(doc, at).push(item);
+  }
+  return doc;
+}
+
+const itemRow = (i: OrgRuleItem): string => {
+  const meta = i.at || i.by ? `  <!-- ${JSON.stringify({ ...(i.at ? { at: i.at } : {}), ...(i.by ? { by: i.by } : {}) })} -->` : '';
+  return `- ${i.text}${i.source ? ` (source: ${i.source})` : ''}${meta}`;
+};
+
+export function renderOrgRules(nodeName: string, doc: OrgRulesDoc): string {
+  const out = [
+    `# ORG rules and memory: ${nodeName}`,
+    '',
+    `Every session under ${nodeName} reads these at its start and after a compaction. At most ${ORG_RULES_MAX} of each, each 1 to ${ORG_RULE_SENTENCES_MAX} sentences.`,
+  ];
+  for (const kind of ORG_RULE_KINDS) out.push('', `## ${HEADS[kind]}`, ...orgRuleList(doc, kind).map(itemRow));
+  return `${out.join('\n')}\n`;
+}
+
+// A period that ends no sentence: "e.g.", "i.e.", "etc.", "vs.", one capital ("U.S."); a number ("1.5") has no space after it.
+const NOT_AN_END = /(?:\b(?:e\.g|i\.e|etc|vs|cf|approx|incl|a\.m|p\.m|mr|ms|mrs|dr)|(?:^|[\s(.])[A-Za-z])\.$/i;
+
+/** How many sentences a text holds: an end mark (. ! ? and their CJK forms) closes one; a tail without one counts too. */
+export function sentenceCount(text: string): number {
+  const pieces = text.trim().split(/(?<=[.!?])\s+|(?<=[。！？])/);
+  let n = 0;
+  let open = false;
+  for (const p of pieces) {
+    const piece = p.trim();
+    if (!piece) continue;
+    if (!open) n++;
+    // An abbreviation's period carries the sentence on into the next piece.
+    open = NOT_AN_END.test(piece);
+  }
+  return n;
+}
+
+/** One line, single spaces: an item is one row of the file. */
+export const tidyRuleText = (text: string): string => text.replace(/\s+/g, ' ').trim();
+
+const keyOf = (text: string): string => tidyRuleText(text).toLowerCase().replace(/[.!?。！？]+$/, '');
+
+export type OrgRuleProblemCode = 'empty' | 'too_long' | 'too_many_sentences' | 'source_too_long' | 'bad_source' | 'duplicate' | 'full';
+export interface OrgRuleProblem { code: OrgRuleProblemCode; message: string }
+
+const noun = (kind: OrgRuleKind): string => (kind === 'rule' ? 'rule' : 'memory');
+
+/** Why `text` cannot be item `index` (or a new one when index is undefined) of `kind` in `doc`; null when it can. */
+export function orgRuleProblem(doc: OrgRulesDoc, kind: OrgRuleKind, text: string, source: string | undefined, index?: number): OrgRuleProblem | null {
+  const t = tidyRuleText(text);
+  if (!t) return { code: 'empty', message: `A ${noun(kind)} needs its words.` };
+  if (t.length > ORG_RULE_CHARS_MAX) return { code: 'too_long', message: `A ${noun(kind)} is at most ${ORG_RULE_CHARS_MAX} characters; this one is ${t.length}. Say it shorter.` };
+  const n = sentenceCount(t);
+  if (n > ORG_RULE_SENTENCES_MAX) return { code: 'too_many_sentences', message: `A ${noun(kind)} is 1 to ${ORG_RULE_SENTENCES_MAX} sentences; this one is ${n}. Say it in ${ORG_RULE_SENTENCES_MAX} or fewer.` };
+  if (source !== undefined) {
+    const s = tidyRuleText(source);
+    if (s.length > ORG_RULE_SOURCE_MAX) return { code: 'source_too_long', message: `A source is at most ${ORG_RULE_SOURCE_MAX} characters: a path or a URL.` };
+    // The file keeps it as "(source: ...)": a bracket would end it early.
+    if (/[()]/.test(s)) return { code: 'bad_source', message: 'A source is a path or a URL without brackets.' };
+  }
+  const list = orgRuleList(doc, kind);
+  const key = keyOf(t);
+  const same = list.findIndex((i, j) => j !== index && keyOf(i.text) === key);
+  if (same >= 0) return { code: 'duplicate', message: `${HEADS[kind]} ${same + 1} already says this.` };
+  if (index === undefined && list.length >= ORG_RULES_MAX) {
+    return { code: 'full', message: `This node already holds ${ORG_RULES_MAX} ${kind === 'rule' ? 'rules' : 'memories'}, the most it may. Fold this into one of them (edit) or delete one first.` };
+  }
+  return null;
+}
+
+/** The items a session reads: the first ORG_RULES_MAX of a list (a hand-edited file may hold more). */
+export function readableItems(list: readonly OrgRuleItem[]): { items: OrgRuleItem[]; over: number } {
+  return { items: list.slice(0, ORG_RULES_MAX), over: Math.max(0, list.length - ORG_RULES_MAX) };
+}
+
+export const orgRulesEmpty = (doc: OrgRulesDoc): boolean => !doc.rules.length && !doc.memory.length;

@@ -195,6 +195,7 @@ describe('every op a message hint names is listed for the roles that get it', ()
     'voice-reply': { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: {} }] },
     'object-context': { roles: ALL_ROLES, inputs: [{ config: null, record: null, request: { arg: contextId } }] },
     'team-guidance': { roles: ALL_ROLES, inputs: [{ config: null, record: null, teamGuidance: guidance as never }] },
+    'org-rules': { roles: ALL_ROLES, inputs: [{ config: null, record: null, orgRules: { layers: [{ name: 'CEO', file: 'org-rules.md', rules: [{ text: 'Check the run.' }], memory: [{ text: 'A guess was wrong.', source: '/e.md' }], over: 1 }] } }] },
     // A task that keeps Threads hears where the user is, and its threads, as Main and a VP do.
     'user-away': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, away: { away: true, lastSeenAt: now - 600_000 } }, { config: null, record: null, away: { away: false, lastSeenAt: now }, toldHash: 'away' }] },
     'user-focus': { roles: ['thread_keeper', 'org'], inputs: [{ config: null, record: null, focus: { name: 'Launch', until: now + 3600_000 } }, { config: null, record: null, focus: null, toldHash: 'focus Launch|' }] },

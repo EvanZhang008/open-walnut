@@ -927,6 +927,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'In the Mail list, a preview that begins with the warning some organizations add to mail from outside ("CAUTION: This email originated from outside...") shows the message\'s own first words instead. The message is not changed: the reader still shows the warning.',
     default: false,
   },
+  {
+    id: 'org_rules_panel',
+    name: 'ORG rules and memory on the Org page',
+    summary: 'Read and edit the rules and memory of the CEO, each VP and each Director.',
+    description: 'The Memory & instructions panel of the CEO and of each VP gets an ORG rules & memory section: up to 20 rules (what every session under it must do) and 20 memories (what the org learned, with its proof), each 1 to 3 sentences, each saved as you add, edit or delete it. A Director\'s right-click menu on the Org page opens the same lists for its team. The sessions read them whatever this switch says. Off: agents still read and write them (org_rules, org_rule_write); you see them as the org-rules.md note of each node.',
+    default: false,
+  },
 ] as const;
 
 /**

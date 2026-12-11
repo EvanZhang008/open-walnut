@@ -152,6 +152,7 @@ export const USER_TEXT_EXEMPT: Readonly<Record<string, string>> = {
   agent_memory_write: 'an agent\'s own memory folder',
   org_node_create: 'an org node\'s instructions: its agent reads them',
   org_node_edit: 'an org node\'s instructions: its agent reads them',
+  org_rule_write: 'an ORG rule or memory: the sessions under the node read it',
   topic_create: 'a topic may hold people outside, by email: its posts are words for them too',
   topic_post: 'a topic may hold people outside, by email: its posts are words for them too',
   triage_rule_set: 'a routing rule\'s note: the triage agent reads it',

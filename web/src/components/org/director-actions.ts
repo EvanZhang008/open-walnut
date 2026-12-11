@@ -16,18 +16,21 @@ import { log } from '@/utils/log';
 import { taskMember, topicMenuItems } from '@/components/topics/topic-entry';
 
 /** A Director's right-click menu. Pure, so tests reach it. */
-export function directorMenuItems({ id, title, openChat, openTask, remove }: {
+export function directorMenuItems({ id, title, openChat, openTask, remove, openRules }: {
   /** The Director's task: with it, "Add to topic…" (experiment `topics`, nothing while it is off). */
   id?: string;
   title: string;
   openChat: () => void;
   openTask: () => void;
   remove: () => void;
+  /** Its ORG rules and memory (experiment `org_rules_panel`; absent while it is off). */
+  openRules?: () => void;
 }): ContextMenuItem[] {
   return [
     { key: 'head', section: true, label: title },
     { key: 'chat', label: 'Open chat', onSelect: openChat },
     { key: 'task', label: 'Open task', onSelect: openTask },
+    ...(openRules ? [{ key: 'rules', label: 'ORG rules & memory…', onSelect: openRules }] : []),
     ...(id ? topicMenuItems([taskMember({ id, title })]) : []),
     { key: 'sep', divider: true },
     { key: 'remove', label: 'Remove from Directors', title: 'It stays where it is, with its subtasks and its chat; it is only no longer listed here', onSelect: remove },

@@ -34,6 +34,7 @@ import { TAB_DOT } from './org-task-tabs';
 import { directorsLabel, foldGroups, leaderTotal, leadersMatch, type LeaderGroup, type LeaderNode } from './org-leaders';
 import { directorMenuItems, endNewDirector, useDirectorActions, useNewDirectorAsk, type DirectorProject } from './director-actions';
 import { OrgNewDirector } from './OrgNewDirector';
+import { useOrgRulesDialog } from './OrgRulesDialog';
 import { DirectorListRow } from './OrgDirectorSection';
 import '@/styles/org-leaders.css';
 import { NodeAvatar } from './OrgAvatar';
@@ -134,6 +135,7 @@ interface Props {
 
 export function OrgLeaders({ groups, surface = 'chart', vpKey, vpName, projects, showProjects = true, query = '', openTaskIds, onLeave }: Props) {
   const actions = useDirectorActions();
+  const rules = useOrgRulesDialog();
   const inList = surface === 'list';
   const [open, setOpen] = useFold(surface, vpKey, leadersMatch(groups, query), query);
   const menu = useContextMenu<LeaderNode>({ ignorePressSelection: true });
@@ -158,6 +160,7 @@ export function OrgLeaders({ groups, surface = 'chart', vpKey, vpName, projects,
         openChat: () => { onLeave?.(); actions.openChat({ id: picked.id, sessionId: picked.sessionId }); },
         openTask: () => onOpen(picked.id),
         remove: () => actions.remove(picked.id, picked.leads),
+        ...(rules.openRules ? { openRules: () => rules.openRules!(picked.id, picked.title) } : {}),
       })}
       onClose={menu.close}
       returnFocus={menu.state.origin}
@@ -215,6 +218,7 @@ export function OrgLeaders({ groups, surface = 'chart', vpKey, vpName, projects,
         </div>
       )}
       {menuEl}
+      {rules.dialog}
     </div>
   );
 }
