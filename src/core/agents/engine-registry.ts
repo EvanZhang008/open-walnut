@@ -107,6 +107,13 @@ export interface EngineCapabilities {
    * never needs to ride an ask's prefix too.
    */
   readonly walnutSessionContext: boolean;
+  /**
+   * How Walnut's start text reaches it (the same channels as walnutSessionContext's): the native
+   * engine's appended system prompt, which the session record stores; Codex's developer
+   * instructions; the first prompt of another ACP engine. Only the first is kept, so a session's
+   * "What it reads" names the other two as not recorded (sessions/session-context-layers.ts).
+   */
+  readonly startTextChannel: 'system-prompt' | 'developer-instructions' | 'first-message';
   /** Mid-session model switch path: live flag push vs ACP config option. */
   readonly modelSwitch: 'live-flag' | 'config-option';
   /** Turn rewind support — claude only today. 'native' = the CLI understands
@@ -191,6 +198,7 @@ const CLAUDE: EngineCapabilities = {
   modeControl: 'claude-modes',
   permissionAnswers: true,
   walnutSessionContext: true,
+  startTextChannel: 'system-prompt',
   modelSwitch: 'live-flag',
   rewind: 'native',
   fork: true,
@@ -214,6 +222,7 @@ const ACP_BASE: Omit<EngineCapabilities, 'id' | 'displayName'> = {
   modeControl: 'config-options',
   permissionAnswers: false,
   walnutSessionContext: true,
+  startTextChannel: 'first-message',
   modelSwitch: 'config-option',
   rewind: 'unsupported',
   fork: false,
@@ -231,6 +240,7 @@ const CODEX: EngineCapabilities = {
   ...ACP_BASE,
   id: 'codex',
   displayName: 'Codex',
+  startTextChannel: 'developer-instructions',
   rolloutUsage: true,
   slashCommands: CODEX_COMMANDS,
   settings: CODEX_SETTINGS,

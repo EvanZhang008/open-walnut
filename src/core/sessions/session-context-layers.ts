@@ -14,7 +14,7 @@
  *    takes Walnut's start text another way (Codex's developer instructions, another ACP engine's first
  *    message) has no stored copy: one line says so;
  *  - With its messages, a preview of now: Walnut's tool instructions while its process has Walnut's
- *    tools (walnut-mcp-mount.ts walnutMountHad, the send path's own reading), and the hints any next
+ *    tools (walnut-mount-verdict.ts walnutMountHad, the send path's own reading), and the hints any next
  *    message would carry, planned by the send pipeline itself (hints/hint-send.ts
  *    previewNextSendHints, never committed). What only a message calls for (a Thread filing note, a
  *    hint a message asks for, the queue's changed-instructions notice) is named, never shown as
@@ -29,6 +29,7 @@
  */
 import fsp from 'node:fs/promises'
 import type { SessionRecord, Task } from '../types.js'
+import type { EngineCapabilities } from '../agents/engine-registry.js'
 import { withDeadline } from '../../lib/with-deadline.js'
 import { log } from '../../logging/index.js'
 import { PROMPT_LAYERS, promptStartOf, splitByMatch, splitByRecord, type LayerSlice } from './prompt-layers.js'
@@ -51,6 +52,8 @@ export type FirstRequestUnread =
   | 'no-path'
   /** No transcript file at its path. */
   | 'missing'
+  /** Its transcript is archived (`<sid>.jsonl.gz`): not restored for this read. */
+  | 'archived'
   /** The file was read to its end and holds no first request yet. */
   | 'not-yet'
   /** The bounded read of its head found no request usage. */
@@ -108,13 +111,16 @@ async function quietly<T>(what: string, p: Promise<T>, ms: number, fallback: T):
 }
 
 /** The engine's transcript head on this machine: its first main-loop request's usage, or why it is not there. */
-export async function firstRequestTokens(record: Pick<SessionRecord, 'claudeSessionId' | 'cwd' | 'host'>): Promise<{ tokens: number } | { unread: FirstRequestUnread }> {
-  if (record.host && record.host !== '__local__') return { unread: 'remote' }
+export async function firstRequestTokens(record: Pick<SessionRecord, 'claudeSessionId' | 'cwd' | 'host' | 'judge'>): Promise<{ tokens: number } | { unread: FirstRequestUnread }> {
+  const { execHostOf } = await import('./session-row-owner.js')
+  if (execHostOf(record)) return { unread: 'remote' }
   if (!record.cwd) return { unread: 'no-path' }
   const { canonicalJsonlPath, isSafeForProjectEncoding } = await import('../session-file-reader.js')
   if (!isSafeForProjectEncoding(record.cwd)) return { unread: 'no-path' }
-  const fh = await fsp.open(canonicalJsonlPath(record.claudeSessionId, record.cwd), 'r').catch(() => null)
-  if (!fh) return { unread: 'missing' }
+  const file = canonicalJsonlPath(record.claudeSessionId, record.cwd)
+  const fh = await fsp.open(file, 'r').catch(() => null)
+  // An archived transcript is not restored for a look: the view says it is archived.
+  if (!fh) return { unread: await fsp.stat(`${file}.gz`).then(() => 'archived' as const, () => 'missing' as const) }
   try {
     const buf = Buffer.alloc(HEAD_BYTES)
     const { bytesRead } = await fh.read(buf, 0, HEAD_BYTES, 0)
@@ -140,17 +146,18 @@ export async function firstRequestTokens(record: Pick<SessionRecord, 'claudeSess
 
 const part = (id: string, name: string, source: string, text: string): ContextPart => ({ id, name, source, chars: text.length, text })
 
-/** How an engine that keeps no stored prompt took Walnut's start text, or undefined when it stores one. */
-function notRecordedOf(engine: string, runtimeKind: string): string | undefined {
-  if (runtimeKind === 'native') return undefined
-  return engine === 'codex'
-    ? 'Codex took Walnut\'s start text as its developer instructions when it started. Walnut keeps no copy of it, so its parts are not shown.'
-    : 'This engine took Walnut\'s start text with its first message. Walnut keeps no copy of it, so its parts are not shown.'
+/** How an engine that keeps no stored prompt took Walnut's start text (engine-registry.ts startTextChannel). */
+function notRecordedOf(caps: { startTextChannel: string; displayName: string }): string | undefined {
+  if (caps.startTextChannel === 'system-prompt') return undefined
+  return caps.startTextChannel === 'developer-instructions'
+    ? `${caps.displayName} took Walnut's start text as its developer instructions when it started. Walnut keeps no copy of it, so its parts are not shown.`
+    : `${caps.displayName} took Walnut's start text with its first message. Walnut keeps no copy of it, so its parts are not shown.`
 }
 
-async function startLayers(record: SessionRecord, task: Task | undefined, runtimeKind: string, engine: string): Promise<SessionContextLayers['start']> {
+async function startLayers(record: SessionRecord, task: Task | undefined, caps: EngineCapabilities): Promise<SessionContextLayers['start']> {
+  const runtimeKind = caps.runtimeKind
   const stored = record.appliedAppendSystemPrompt ?? ''
-  const notRecorded = stored ? undefined : notRecordedOf(engine, runtimeKind)
+  const notRecorded = stored ? undefined : notRecordedOf(caps)
   const startup = await startupPart(record, task, stored, runtimeKind)
   const extra = { ...(notRecorded ? { notRecorded } : {}), ...(startup ? { startup } : {}) }
   if (!stored) return { stored: false, promptChars: 0, split: 'whole', layers: [], ...extra }
@@ -190,7 +197,7 @@ async function startupPart(record: SessionRecord, task: Task | undefined, stored
 /** With its messages, now: the tool instructions, and the hints any next message would carry (never committed). */
 async function messageParts(record: SessionRecord): Promise<SessionContextLayers['messages']> {
   const parts: ContextPart[] = []
-  const { walnutMountHad } = await import('./walnut-mcp-mount.js')
+  const { walnutMountHad } = await import('./walnut-mount-verdict.js')
   if (walnutMountHad(record)) {
     const { walnutMcpInstructions } = await import('../../mcp/instructions.js')
     const def = PROMPT_LAYERS.find((l) => l.id === 'mcp')!
@@ -211,10 +218,12 @@ async function messageParts(record: SessionRecord): Promise<SessionContextLayers
     .map(([kind, t]) => ({ kind, name: name(kind), at: t.at }))
     .sort((a, b) => b.at.localeCompare(a.at))
   // What a message's own words or the queue decide: the preview plans none of them.
+  const waiting = all.filter((h) => h.enabled && !carried.has(h.kind))
+  const asked = waiting.filter((h) => h.triggers.includes('on_request')).map((h) => h.label)
   const conditional = [
-    ...all.filter((h) => h.enabled && !carried.has(h.kind) && (h.triggers.includes('on_request') || h.kind === 'threads'))
-      .map((h) => (h.kind === 'threads' ? `${h.label} (when your words are filed as one of its Threads)` : `${h.label} (when a message asks for it)`)),
-    'Changed default instructions (when they changed since its start, added as the message leaves the queue)',
+    ...(asked.length ? [`${asked.join(', ')} (when a message asks for ${asked.length === 1 ? 'it' : 'them'})`] : []),
+    ...waiting.filter((h) => h.kind === 'threads').map((h) => `${h.label} (when your words are filed as one of its Threads)`),
+    'Changed default instructions (when they changed since its start)',
   ]
   return { parts, told, conditional }
 }
@@ -259,7 +268,7 @@ export async function readSessionContextLayers(record: SessionRecord): Promise<S
     : undefined
   const hooked = await compactionHooked(record, caps.runtimeKind)
   const [start, messages, parts, first] = await Promise.all([
-    startLayers(record, task, caps.runtimeKind, caps.id),
+    startLayers(record, task, caps),
     messageParts(record),
     hooked ? compactionParts(record, task, caps.runtimeKind) : Promise.resolve([]),
     quietly('first-request', firstRequestTokens(record), READ_MS, { unread: 'timeout' as const }),

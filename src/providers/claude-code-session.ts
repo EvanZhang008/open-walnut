@@ -36,7 +36,7 @@ import { bashCommandParts, bashRuleCovers, claudeChoiceResponse, cliDenyMessage,
 import { unwritableSettingsFile } from './settings-file-access.js'
 import { heldByHomeMarker, heldBySwitch } from '../core/sessions/switch-hold.js'
 import { registerSessionServerProbe } from '../core/sessions/session-server-state.js'
-import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mcp-mount.js'
+import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mount-verdict.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
 import { noteSessionLiveChanged } from '../core/session-channel/row-hook.js'
@@ -781,7 +781,7 @@ export { shellQuote } from './session-io.js'
 // Exported for testing
 export { outputFileCheckResult, stripCliStartupNoise, isBenignSshStderr }
 
-/** The Walnut mount verdicts (core/sessions/walnut-mcp-mount.ts): one list, read by a session's "What it reads" too. */
+/** The Walnut mount verdicts (core/sessions/walnut-mount-verdict.ts): one list, read by a session's "What it reads" too. */
 const MOUNT_STARTED = WALNUT_MOUNT_STARTED
 const MOUNT_NOT_HAD = WALNUT_MOUNT_NOT_HAD
 
