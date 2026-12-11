@@ -27,10 +27,11 @@ const FILES = walk('web/src')
 const CODE = new Map<string, string>()
 const codeOf = (f: string): string => { let c = CODE.get(f); if (c === undefined) { c = blankComments(fs.readFileSync(f, 'utf8')); CODE.set(f, c) } return c }
 
-/** A label that may go without Clear all (its `clear` names null or undefined), by file and tag name, with why. */
+/** A label that may go without Clear all (its `clear` names null or undefined), by file, tag name and its `clear` as written, with why. */
 const EXEMPT: Record<string, string> = {
-  'web/src/components/org/request-view-decision.tsx Stayed': 'a decision of the new Threads screen he answered, while its Change answer stays live beside the receipt: at the rail\'s width Clear all pushed Change answer out of the card (2026-12-11 still)',
-  'web/src/components/org/request-view-cards.tsx Stayed': 'a reply card of the new Threads screen whose Reply key stays live in its greyed row: at the rail\'s width the row has no room for Clear all beside Reply (it covered Reply, 2026-12-11 still); the screen\'s decision cards and its "n replies acknowledged" foot offer it',
+  'web/src/components/org/stay-label.tsx StayLabel clear={null}': 'a greyed box at the foot of a card that stays (useBoxStay): at the side rail\'s narrowest (300 px) Clear all beside Undo covered the box\'s time and spilled past the box\'s left edge (2026-12-11 still, tests/e2e/browser/thread-ack-clear-fit.spec.ts); a card greyed whole in the same list offers it',
+  'web/src/components/org/request-view-decision.tsx Stayed clear={changeable ? null : acts.clear}': 'a decision of the new Threads screen he answered, while its Change answer stays live beside the receipt: at the rail\'s width Clear all pushed Change answer out of the card (2026-12-11 still). On the new Threads screen Clear all shows only where it fits: the "n replies acknowledged" foot and a decision with no Change answer (src/core/experimental.ts threads_ack_clear says so)',
+  'web/src/components/org/request-view-cards.tsx Stayed clear={acts.canSend ? null : acts.clear}': 'a reply card of the new Threads screen whose Reply key stays live in its greyed row: at the rail\'s width the row has no room for Clear all beside Reply (it covered Reply, 2026-12-11 still). On the new Threads screen Clear all shows only where it fits: the "n replies acknowledged" foot and a decision with no Change answer (src/core/experimental.ts threads_ack_clear says so)',
 }
 
 /** The components that draw the stay's label: StayLabel, and each one passing its own `clear` prop on to it. */
@@ -64,7 +65,8 @@ describe('every place that draws the stay label offers Clear all', () => {
           seen++
           const given = /\bclear=\{([^}]*)\}/.exec(tag)?.[1]?.trim()
           if (given && !/\b(?:null|undefined)\b/.test(given)) continue
-          if (given && EXEMPT[`${f} ${name}`]) { used.add(`${f} ${name}`); continue }
+          const key = `${f} ${name} clear={${given}}`
+          if (given && EXEMPT[key]) { used.add(key); continue }
           missing.push(`${f}: <${name} ...> draws the stay label with no Clear all: pass clear={useStayClear()} (a list) or the screen's stay's clear, or list it in EXEMPT with why`)
         }
       }

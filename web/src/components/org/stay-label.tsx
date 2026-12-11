@@ -25,10 +25,12 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   const word = choseWordOf(m, threadId, ackId) ?? (boxFollowed(m, threadId, ackId) ? FOLLOWED_WORD : ACK_WORD);
   const undo = useContext(AckUndoContext);
   const can = on && !!undo && !!undoOf(m, threadId, ackId);
-  const clear = useStayClear();
   return {
     attrs: on ? { 'data-ack-stay-box': '', 'data-ack-until': String(m.deadline) } : {},
-    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} clear={clear} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
+    // No Clear all at a box's foot: at the side rail's narrowest it covered the box's time and spilled
+    // past the box (2026-12-11 still, tests/e2e/browser/thread-ack-clear-fit.spec.ts); a card greyed
+    // whole in the same list offers it.
+    label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} clear={null} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
     on,
   };
 }
