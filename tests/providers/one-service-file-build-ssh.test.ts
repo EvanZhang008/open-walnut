@@ -15,7 +15,7 @@ import { DaemonConnection } from '../../src/providers/daemon-connection.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { log } from '../../src/logging/index.js'
 import { DAEMON_UPDATE_MIN_GAP_MS, hostUpdateGap } from '../../src/providers/daemon-update-gap.js'
-import { DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
+import { behindClockRunning, DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
 import { setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import { _resetFileBuildSentForTest, _setLeaderFileBuildForTest, noteFileBuildSent, peekLeaderFileBuild, updateKeyOf } from '../../src/providers/one-service-file-build.js'
 import { EXPECTED, MANAGED, TARGET, priv, state, stub } from '../helpers/daemon-connection-update-stubs.js'
@@ -131,7 +131,8 @@ describe('an SSH host\'s one Walnut service on this daemon version', () => {
     try {
       const now = Date.now()
       // Checked all along for longer than the bound, as every round of a host on another walnut file is.
-      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('fb-overdue', EXPECTED, true, t)
+      // On the clock the decision reads (daemon-update-behind.ts behindClockRunning): it runs while the file build is due.
+      for (let t = now - DAEMON_UPDATE_BEHIND_MAX_MS - 60_000; t < now; t += 30 * 60_000) daemonUpdateOverdue('fb-overdue', behindClockRunning(EXPECTED, OTHER), false, t, true)
       const { c, managed } = serviceHost('fb-overdue', OTHER, '00:30')
       vi.spyOn(priv(c), 'postponeUpgrade').mockImplementation(() => {})
       await expect(priv(c).shouldUpgradeDaemon(DAEMON_FILE)).resolves.toBe(false)

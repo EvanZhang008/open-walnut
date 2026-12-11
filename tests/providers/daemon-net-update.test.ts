@@ -21,7 +21,8 @@ import { OVER_BUSY_GOES_OVER } from '../../src/providers/daemon-over-busy.js'
 import { NetUpdateHeldError, runDetachedUpdate } from '../../src/providers/daemon-net-update-io.js'
 import { claimDaemonUpdate, daemonUpdateUnderWay, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
 import { ACP_UPGRADE_HOLD_MAX_MS, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
-import { noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
+import { busyRetryLeftMs, noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
+import { updateServerName } from '../../src/providers/daemon-update-server.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
 import { buildBackoffSettled } from '../../src/providers/daemon-build-backoff.js'
 import { updateStoresSettled } from '../../src/providers/daemon-update-store.js'
@@ -1137,13 +1138,16 @@ describe('NetDaemonUpdater', () => {
       u.stop()
     })
 
-    it('an update the host refused before it changed anything keeps the other names off: this one asks again', async () => {
-      // 2026-11-23: a busy refusal freed the claim, and the other name sent the same build up again.
+    it('an update the host refused as busy keeps the other names off on the server\'s one busy clock, never on its claim', async () => {
+      // 2026-11-23: a busy refusal freed the claim, and the other name sent the same build up again (each name had its
+      // own busy clock). 2026-12-10: the claim kept for the refusal held the other name with a second reason for one
+      // wait; now the refusal is on the server's busy clock, which every name reads (daemon-update-server.ts).
       const update = vi.fn(async () => { throw new Error('service.handover: active ACP workers or relay requests must finish first') })
-      const { u } = updater({ update, sameDaemon: async () => ['studio-mac', 'studio-ssh'] })
+      const { u } = updater({ update, sameDaemon: async () => ['studio-mac', 'studio-ssh'], sameDaemonNow: () => ['studio-ssh'] })
       await u.request()
       await vi.waitFor(() => expect(u.state.phase).toBe('postponed'))
-      expect(await claimDaemonUpdate('studio-ssh', async () => ['studio-mac'])).toEqual({ heldBy: 'studio-mac' })
+      expect('heldBy' in await claimDaemonUpdate('studio-ssh', async () => ['studio-mac'])).toBe(false)
+      expect(busyRetryLeftMs(updateServerName('studio-ssh', ['studio-mac']), OLD)).toBeGreaterThan(0)
       u.stop()
     })
 

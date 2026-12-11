@@ -38,7 +38,8 @@ import { daemonBusyRefusal, execRunsHold } from './exec-runs-hold.js'
 import { busyRetryLeftMs, busyRetryWhy, noteBusyRefusal } from './daemon-busy-retry.js'
 import { NETWORK_SETTLE_WHY, networkSettleHoldMs } from './daemon-update-settle.js'
 import { ACP_BUSY_FILE, acpTurnsHold, acpTurnsReason } from './acp-upgrade-hold.js'
-import { daemonUpdateOverdue, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
+import { behindClockRunning, daemonUpdateOverdue, OVERDUE_GATE_WAIT_MS } from './daemon-update-behind.js'
+import { noteUpdateLate, updateServerName } from './daemon-update-server.js'
 import { DAEMON_UPDATE_GAP_RECHECK_MS, daemonUpdateGapHold, daemonUpdateMinGapMs, hostUpdateGap, type UpdateAsk } from './daemon-update-gap.js'
 import { daemonBusyWhy } from './daemon-busy-words.js'
 import { OVER_BUSY_NEXT_TRY } from './daemon-over-busy.js'
@@ -87,6 +88,8 @@ export interface NetUpdateLink extends NetUpdateConn {
   readonly daemonDir?: string | null
   /** The host's one Walnut service runs another file build than this leader's, as last read (one-service-file-build.ts). */
   readonly fileBuildGap?: FileBuildGap | null
+  /** The hello's walnut file build (the overdue clock's running build: daemon-update-behind.ts behindClockRunning); absent on an older link. */
+  readonly helloFileBuild?: string | null
   hasCapability(cap: string): boolean
 }
 
@@ -129,6 +132,8 @@ export interface NetUpdaterDeps {
   fence?: () => () => void
   /** Every host name that reaches this daemon (DaemonConnection.sameDaemonHosts): one update claim for all of them. */
   sameDaemon?: () => Promise<string[]>
+  /** The other host names up on this daemon's process now, read with no I/O: with the recorded twins, the server's one name for its update clocks (daemon-update-server.ts). */
+  sameDaemonNow?: () => readonly string[]
   /** The gap between automatic replacements (daemon-update-gap.ts); default from the env. */
   minGapMs?: number
   autofixOff?: () => Promise<string | null>
@@ -213,6 +218,10 @@ export class NetDaemonUpdater {
   private notServing: BuildBackoffEntry | null | undefined = undefined
   private skipNoted: string | null = null
   private overdueNoted: string | null = null
+  /** The overdue clock as the last check read it (daemon-update-behind.ts): a late postponement names it (noteUpdateLate). */
+  private behindNow: { overdue: boolean; behindMs: number; forces: boolean } = { overdue: false, behindMs: 0, forces: false }
+  /** The one name this Walnut server's update clocks go by, from every host name of it (daemon-update-server.ts). */
+  private get server(): string { return updateServerName(this.d.conn.host, this.d.sameDaemonNow?.() ?? []) }
   /** The host's update gap state (daemon-update-gap.ts), its one place: since when a build has been held, whether it holds it now, the ask. */
   private get gap() { return hostUpdateGap(this.d.conn.host) }
   private stopped = false
@@ -466,7 +475,11 @@ export class NetDaemonUpdater {
     if (expectedNow && c.daemonVersion) this.gap.runs(c.daemonVersion, file.key ?? expectedNow, fileBuildGapOf(file.due))
     // Only another daemon version is ever overdue: each deploy is a new walnut file, so a file build alone
     // would force a swap over a busy host's work every 3 h. A request still goes over (gap.overBusy).
-    const behind = daemonUpdateOverdue(c.host, c.daemonVersion ?? '', !!expectedNow && !!c.daemonVersion && c.daemonVersion !== expectedNow, (this.d.now ?? Date.now)())
+    // The clock runs while any build is due, so a file build's wait counts toward the daemon version after it;
+    // one clock for every host name of the server (daemon-update-server.ts).
+    const otherVersion = !!expectedNow && !!c.daemonVersion && c.daemonVersion !== expectedNow
+    const behind = daemonUpdateOverdue(this.server, behindClockRunning(c.daemonVersion, c.helloFileBuild), otherVersion, (this.d.now ?? Date.now)(), otherVersion || file.due.due)
+    this.behindNow = { ...behind, forces: otherVersion }
     const facts = await this.facts(trigger, mode.due, behind.overdue, file)
     if (this.notServing === undefined) this.notServing = await readBuildBackoff(`net:${c.host}`)
     if (trigger === 'auto' && file.key && buildBackedOff(this.notServing, file.key, (this.d.now ?? Date.now)())) {
@@ -506,14 +519,15 @@ export class NetDaemonUpdater {
     // An over_busy ask stops forcing after MAX_FORCED_TRIES such swaps of its build (UpdateGapHold.overBusy).
     const goesOver = behind.overdue || this.gap.overBusy(key)
     if (goesOver && !behind.overdue) log.session.info('DaemonConnection: host network daemon update asked over busy; it goes over the work in progress there', { host: c.host, running: c.daemonVersion, expected })
+    // The last try of any name of this server was refused as busy (daemon-busy-retry.ts, the server's one clock):
+    // none before its wait ends, a new server's first included; said before the peer check, so the reason is the
+    // server's, never the other name's. Someone's own request (host_daemon_update) asks now.
+    const busyLeft = trigger === 'auto' ? busyRetryLeftMs(this.server, c.daemonVersion ?? '', { overdue: goesOver, behindMs: behind.behindMs }, (this.d.now ?? Date.now)()) : 0
+    if (busyLeft > 0) return this.postpone(busyRetryWhy(busyLeft), busyLeft)
     // Another host name of this daemon is updating it (daemon-update-claim.ts): nothing goes up from here. Asked
     // over the work, a refused try of that name no longer holds this one (ClaimAsk.overBusy).
     const peer = await daemonUpdateHeldBy(c.host, () => this.sameDaemonNames(), Date.now(), { overdue: behind.overdue, overBusy: goesOver })
     if (peer) return this.postpone(peerUpdatingWhy(peer))
-    // The last try was refused as busy (daemon-busy-retry.ts): none before its wait ends, a new server's
-    // first included. Someone's own request (host_daemon_update) asks now.
-    const busyLeft = trigger === 'auto' ? busyRetryLeftMs(c.host, c.daemonVersion ?? '', { overdue: goesOver, behindMs: behind.behindMs }, (this.d.now ?? Date.now)()) : 0
-    if (busyLeft > 0) return this.postpone(busyRetryWhy(busyLeft), busyLeft)
     // Right after a wake or a network change the upload would take the links a person waits on
     // (daemon-update-settle.ts): an automatic one waits, unless the gap would let it go at once.
     const settleMs = await networkSettleHoldMs({
@@ -648,11 +662,12 @@ export class NetDaemonUpdater {
       // The daemon refused before it changed anything (busy, or its drain ran out): asked again,
       // not a failure that gives the build up after a few, on the busy clock (daemon-busy-retry.ts).
       // Overdue, within a few minutes; otherwise not before the cooldown, since a try may upload again.
+      // On the server's one clock: every host name of it waits it out, and the claim is freed ('busy').
       if (!buildFailed && daemonBusyRefusal(err)) {
-        claimKept = 'held'
+        claimKept = 'busy'
         this.lastAttempt = null
         this.launched.outcome(key, null)
-        const wait = noteBusyRefusal(c.host, from ?? '', { overdue: goesOver, behindMs: behind.behindMs }, (this.d.now ?? Date.now)())
+        const wait = noteBusyRefusal(this.server, from ?? '', { overdue: goesOver, behindMs: behind.behindMs }, (this.d.now ?? Date.now)())
         return this.postpone(daemonBusyWhy(err, { host: c.host, forced: goesOver }),
           goesOver ? wait : Math.max(this.d.cooldownMs, wait))
       }
@@ -761,6 +776,9 @@ export class NetDaemonUpdater {
     if (this.state.phase !== 'postponed' || this.state.message !== `waiting: ${reason}`) {
       log.session.info('DaemonConnection: host network daemon update postponed', { host: this.d.conn.host, reason, retryInMs: delayMs })
     }
+    // Behind past the bound for a late update: one warn line now and then names why, and when it goes over the work.
+    const c = this.d.conn
+    noteUpdateLate(this.server, { host: c.host, ...this.behindNow, reason, expected: this.key ?? this.d.expectedVersion() ?? '', running: c.daemonVersion ?? '' }, (this.d.now ?? Date.now)())
     if (!this.stopped) this.later(delayMs)
     return this.set('postponed', `waiting: ${reason}`)
   }

@@ -36,6 +36,12 @@
  * 'own-path' and frees the claim at once, so another name of the daemon goes at its next try:
  * newdev's SSH login was refused at every try for hours, and each try held clouddev as "just refused".
  *
+ * Busy (2026-12-10): a refusal for busy is noted on the busy clock of the Walnut server, which every
+ * name of it reads (daemon-update-server.ts), so it ends 'busy' and frees the claim at once: the
+ * other name waits on that one clock with the server's own reason, never on this name's claim.
+ * clouddev and newdev took turns at one busy server for six hours, each name's refused try holding
+ * the other for its settle window while each name's own busy clock grew on its own refusals only.
+ *
  * Claims live in this process's memory: a leader restart (every deploy) forgets them, and both
  * names may try once right after it. The turn count does not: it is a hold clock on disk
  * (acp-upgrade-hold.ts, as the overdue clock of daemon-update-behind.ts), so restarts every few
@@ -70,11 +76,12 @@ const endTurn = (host: string, now: number) => { upgradeHoldClock(turnKey(host),
 /**
  * A try that changed nothing on the host, and this name asks again later, by whose side said no
  * (module doc): 'held' the host refused it, so the claim holds the other names within their turn;
- * 'own-path' this name's own way there failed, so the claim is freed at once.
+ * 'busy' the host refused it as busy, noted on the server's one busy clock, which holds every name,
+ * so the claim is freed at once; 'own-path' this name's own way there failed, so the claim is freed at once.
  */
-export type NothingChanged = 'held' | 'own-path'
+export type NothingChanged = 'held' | 'busy' | 'own-path'
 
-/** How a claim ends: true went through (or may still run), a NothingChanged, or false failed (frees it, as 'own-path'). */
+/** How a claim ends: true went through (or may still run), a NothingChanged, or false failed (frees it, as 'own-path' and 'busy' do). */
 export type ClaimEnd = boolean | NothingChanged
 
 /**
@@ -197,7 +204,7 @@ export async function claimDaemonUpdate(host: string, names: DaemonNames, now = 
       if (done) return
       done = true
       if (claims.get(host) !== claim) return
-      if (!end || end === 'own-path') { claims.delete(host); return }
+      if (!end || end === 'own-path' || end === 'busy') { claims.delete(host); return }
       claim.state = end === 'held' ? 'held' : 'settled'
       claim.until = Math.min(claim.until, Date.now() + UPDATE_CLAIM_SETTLE_MS)
     },

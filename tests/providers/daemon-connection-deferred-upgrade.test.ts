@@ -46,7 +46,8 @@ import {
 import { log } from '../../src/logging/index.js'
 import { hostUpdateGap } from '../../src/providers/daemon-update-gap.js'
 import { claimDaemonUpdate, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
-import { noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
+import { busyRetryLeftMs, noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
+import { updateServerName } from '../../src/providers/daemon-update-server.js'
 import { recentLinkDrops, resetLinkDropsForTest } from '../../src/providers/daemon-link-drops.js'
 import { __resetHostLinkLedgerForTest, linkDownIntervals } from '../../src/providers/host-link-ledger.js'
 import { waitHostLink } from '../../src/providers/daemon-drain-resend.js'
@@ -160,6 +161,7 @@ describe('the background update of a service-managed daemon', () => {
   })
 
   it.each([
+    // 2026-12-10: on the server's one busy clock (daemon-update-server.ts), which every name reads; the claim is freed.
     ['refused for a busy daemon (nothing changed there, this name asks again)', 'Managed daemon update failed: Error: service.handover: active ACP workers or relay requests must finish first', true, ''],
     ['failed', 'the new daemon did not answer its trial run', false, ''],
     // 2026-11-24: newdev's SSH login was refused at every try and each held clouddev for the settle window.
@@ -180,8 +182,10 @@ describe('the background update of a service-managed daemon', () => {
     expect(managedUpdate).toHaveBeenCalledTimes(1)
     // This name asks again later, whether the host refused it or its own link failed.
     if (name || keptOff) expect(state(c).upgradeRecheckTimer).not.toBeNull()
+    // Kept off by the server's busy clock, never by this name's claim.
+    expect(busyRetryLeftMs(updateServerName('devbox-net', ['devbox']), OLD) > 0).toBe(keptOff)
     const other = await claimDaemonUpdate('devbox-net', async () => ['devbox', 'devbox-net'])
-    expect('heldBy' in other ? other.heldBy : null).toBe(keptOff ? 'devbox' : null)
+    expect('heldBy' in other ? other.heldBy : null).toBeNull()
     priv(c).clearUpgradeRecheck()
     resetDaemonUpdateClaims()
   })

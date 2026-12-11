@@ -11,8 +11,9 @@
  * started the count over at "ask again in a minute", and each new server tried again at once on
  * connect; this Mac asked every minute for good.
  *
- * So the clock is on disk beside the other hold clocks (acp-upgrade-hold.ts), per host name and the
- * build that runs there, and the wait grows with how long the refusals have lasted
+ * So the clock is on disk beside the other hold clocks (acp-upgrade-hold.ts), per Walnut server (its
+ * one name for every host name of it, daemon-update-server.ts updateServerName: a refusal one name
+ * met holds the others too, 2026-12-10) and the build that runs there, and the wait grows with how long the refusals have lasted
  * (BUSY_RETRY_STEPS, at most DAEMON_BUSY_RETRY_MAX_MS). A path starts no try while the clock says
  * wait (busyRetryLeftMs), a new server included. It ends by itself once the host runs another build
  * (an update went through) or after BUSY_RETRY_STALE_MS with no refusal. Overdue
@@ -69,7 +70,7 @@ export function noteBusyRefusal(host: string, running: string, opts: BusyRetryOp
   return busyRetryWaitMs(heldMs, opts)
 }
 
-/** How long before a try of `host`'s update may start (0: now); the clock is left as it is. */
+/** How long before a try of the update of `host` (a server's updateServerName) may start (0: now); the clock is left as it is. */
 export function busyRetryLeftMs(host: string, running: string, opts: BusyRetryOpts = {}, now: number = Date.now()): number {
   const key = keyOf(host, running)
   dropHoldClocks(hostPrefix(host), key)

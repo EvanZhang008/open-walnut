@@ -4,7 +4,9 @@
  * claim holds them within their turn) or 'own-path' (this name's own way there failed: its SSH
  * login, its upload, its file, its cooldown; the claim is freed so another name goes now).
  * newdev's SSH login was refused at every try and each try ended 'held', so clouddev, the same
- * daemon over the host network, deferred to it at every try (daemon-update-claim.ts).
+ * daemon over the host network, deferred to it at every try (daemon-update-claim.ts). A third class
+ * since 2026-12-10, 'busy': the host refused it as busy, noted on the server's one busy clock that
+ * every name reads, so the claim is freed and the other name waits on that clock, never on this one.
  *
  * Every such end in every file that takes an update claim is listed here with its class, found by
  * the nearest reason above it. A new end, a moved reason or a new file taking claims fails here
@@ -19,7 +21,7 @@ import { describe, expect, it } from 'vitest'
 const ROOT = path.resolve(__dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
-type Class = 'held' | 'own-path'
+type Class = 'held' | 'busy' | 'own-path'
 interface Site {
   file: string; symbol: string; ends: RegExp; reasons: Record<string, Class>
   /** Every `return` in the scope it may be without being a classified end (a reason it is safe). */
@@ -35,7 +37,7 @@ const SITES: Site[] = [
     file: 'src/providers/daemon-connection.ts',
     symbol: 'private async updateManagedDaemon(',
     // `return 'held'`, `return 'own-path'` and the helper's own return.
-    ends: /\breturn '(held|own-path)'/,
+    ends: /\breturn '(held|busy|own-path)'/,
     // Went through, nothing to update from here (false), or the stage helper, whose end is classified itself.
     plainReturns: [/^return (true|false)\b/, /^return stageFailed\(/],
     reasons: {
@@ -59,14 +61,14 @@ const SITES: Site[] = [
       'NetUpdateHeldError': 'held',
       // Host: launchd starts no jobs now.
       "'update deferred: '": 'held',
-      // Host: the daemon refused, busy.
-      'daemonBusyWhy(error': 'held',
+      // Host: the daemon refused, busy (the server's busy clock holds every name).
+      'daemonBusyWhy(error': 'busy',
     },
   },
   {
     file: 'src/providers/daemon-net-update.ts',
     symbol: 'private async attempt(',
-    ends: /\bclaimKept = '(held|own-path)'/,
+    ends: /\bclaimKept = '(held|busy|own-path)'/,
     scope: { from: 'const claim = await claimDaemonUpdate(', to: 'claim.release(claimKept)' },
     // The claim another name holds (none taken), and the failure (claimKept false frees it, as it should).
     // The updater stopped while the host's runner works (claimKept true above: the other names wait it out, as on a failure).
@@ -77,8 +79,8 @@ const SITES: Site[] = [
       'err instanceof NetUpdateHeldError': 'held',
       // Host: launchd starts no jobs now.
       'deferredAt >= 0': 'held',
-      // Host: the daemon refused, busy.
-      'daemonBusyRefusal(err)': 'held',
+      // Host: the daemon refused, busy (the server's busy clock holds every name).
+      'daemonBusyRefusal(err)': 'busy',
       // Own path: this link cut the upload.
       'stageCutByLink(err': 'own-path',
       // Own path: the walnut file did not reach the host over this link.
@@ -109,7 +111,7 @@ function unclassifiedReturns(site: Site, lines: string[]): string[] {
     if (/^\s*\*/.test(code)) return
     for (const m of code.matchAll(/\breturn\b[^;}]*/g)) {
       const ret = m[0].trim()
-      if (/^return '(held|own-path)'/.test(ret) && site.ends.test(line)) continue
+      if (/^return '(held|busy|own-path)'/.test(ret) && site.ends.test(line)) continue
       if (site.plainReturns.some((r) => r.test(ret))) continue
       if (site.endsBefore?.test(ret) && lines.slice(Math.max(0, i - 10), i + 1).some((l) => site.ends.test(l))) continue
       out.push(`line ${i + 1} of the scope: ${line.trim()}`)
@@ -162,7 +164,7 @@ describe('every update try that changed nothing says whose side refused it', () 
 
   it("the SSH path's caller hands the outcome to the claim as it came, and nobody releases a bare 'held'", () => {
     const text = read('src/providers/daemon-connection.ts')
-    expect(text).toContain("if (updated === 'held' || updated === 'own-path') { held.claim?.release(updated); return false }")
+    expect(text).toContain("if (updated === 'held' || updated === 'busy' || updated === 'own-path') { held.claim?.release(updated); return false }")
     expect(text).not.toMatch(/\.release\('held'\)/)
     expect(read('src/providers/daemon-net-update.ts')).not.toMatch(/\.release\('held'\)/)
   })

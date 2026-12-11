@@ -1211,6 +1211,19 @@ host that is never quiet a forced swap can come about every 3 hours while builds
 update not done with no clock to ask again is listed in `DAEMON_UPDATE_STOPS` with why. `DAEMON_UPDATE_HOLDS` lists every place an update is put off;
 `tests/providers/daemon-update-holds-ratchet.test.ts` fails on one not listed.
 
+**One Walnut server is one updater, whichever host name asks** (`src/providers/daemon-update-server.ts`;
+2026-12-10: clouddev and newdev, one machine, stayed on one build from 18:30Z to 02:22Z while five new
+builds came, every plain swap refused as busy). The overdue clock and the busy clock go by the server's
+one name (`updateServerName`: the first of its names in sort order, from the links up on its process and
+the recorded twins, no I/O), so a refusal one name meets holds the other on the same clock with the
+server's own reason, and its claim is freed at once (`'busy'` in `daemon-update-claim.ts`); only a try
+really under way holds the other name. The overdue clock runs while any build is due, a walnut file
+build alone included, so a new daemon version that follows is overdue 3 hours after the host first fell
+behind (that day: about 23:01Z instead of 02:21Z); a walnut file build alone is still never forced. An
+update still put off once the host has been behind for an hour says so in one warn line per server at
+most every 30 minutes ("a host's Walnut server update is late"): what holds it, and when it goes over the
+work. Guard: `tests/providers/daemon-update-one-server.test.ts`.
+
 A host_exec run marked `resumable` (it only waits or reads, and its caller runs it again) never
 holds the update (`src/providers/exec-runs-hold.ts` `holdingJobs`, the daemon's `holding()`; 2026-11-17:
 a chain of 2-hour waits kept one host's daemon about 3 hours behind), and neither does a waiting read

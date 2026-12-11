@@ -35,19 +35,35 @@ export const DAEMON_UPDATE_BEHIND_STALE_MS = 2 * 60 * 60_000
 export const OVERDUE_GATE_WAIT_MS = 30_000
 
 /**
- * Whether `host`'s update is overdue: `running` is the build the host runs now ('' when unknown),
- * `behind` whether that is another build than the one this server would put there. The clock is
- * per running build: an update that landed (even on a build that is already old again, after a
- * deploy) starts it over, so a daemon just replaced is never overdue.
+ * Whether `server`'s update is overdue: `server` is the Walnut server's one name for its update
+ * clocks (daemon-update-server.ts updateServerName, the same from every host name of it), `running`
+ * what the host runs now ('' when unknown: its daemon version, with the walnut file it runs where it
+ * names one, so an update of the file alone that landed starts the clock over too), `behind` whether
+ * that is another daemon version than the one this server would put there. The clock is per running
+ * build: an update that landed (even on a build that is already old again, after a deploy) starts it
+ * over, so a daemon just replaced is never overdue.
+ *
+ * `due` (default `behind`): any update is due, a walnut file build alone included. The clock runs
+ * while one is due, so the time a host spent behind on a file build counts toward the bound of the
+ * daemon version that follows; only `behind` is ever overdue (a file build alone never forces a swap:
+ * one-service-file-build.ts). 2026-12-10: clouddev was behind on file builds from 20:01Z, every plain
+ * try refused as busy; the first new daemon version came at 22:50Z and its clock started there, so the
+ * update went over the work at 02:21Z instead of about 23:01Z.
  * `behindMs`: how long it has been behind on this build (0 when it is not).
  */
-export function daemonUpdateOverdue(host: string, running: string, behind: boolean, now: number = Date.now()): { overdue: boolean; behindMs: number } {
+export function daemonUpdateOverdue(server: string, running: string, behind: boolean, now: number = Date.now(), due: boolean = behind): { overdue: boolean; behindMs: number } {
   // A version that could not be read (or no daemon at all) says nothing: the clock is left as it is.
   if (!running) return { overdue: false, behindMs: 0 }
-  const key = `behind:${host}:${running}`
-  dropHoldClocks(`behind:${host}:`, key)
-  const { holds, heldMs } = upgradeHoldClock(key, behind, DAEMON_UPDATE_BEHIND_MAX_MS, now, DAEMON_UPDATE_BEHIND_STALE_MS)
+  const key = `behind:${server}:${running}`
+  dropHoldClocks(`behind:${server}:`, key)
+  const { holds, heldMs } = upgradeHoldClock(key, behind || due, DAEMON_UPDATE_BEHIND_MAX_MS, now, DAEMON_UPDATE_BEHIND_STALE_MS)
   return { overdue: behind && !holds, behindMs: heldMs }
+}
+
+/** What the host runs, in the overdue clock's terms: its daemon version, and the walnut file it runs where its hello names one. */
+export function behindClockRunning(version: string | null | undefined, hostFileBuild: string | null | undefined): string {
+  if (!version) return ''
+  return hostFileBuild ? `${version}+file:${hostFileBuild}` : version
 }
 
 /** The daemon capability that takes `force` on service.update (both twins advertise it; informational for servers). */

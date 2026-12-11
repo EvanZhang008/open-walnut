@@ -24,8 +24,9 @@
  * No loop: an update that ran with a file build due and left the host on another file build is not
  * tried again by itself with that leader build (noteFileBuildSent, for every name of the daemon); a
  * newer build, or a request, is. Nor is a file build alone ever overdue: the 3 h bound
- * (daemon-update-behind.ts) counts only another daemon version, so a busy host is never swapped
- * over its work every 3 h just because each deploy is a new file build.
+ * (daemon-update-behind.ts) forces only another daemon version, so a busy host is never swapped
+ * over its work every 3 h just because each deploy is a new file build. Its clock still runs while a
+ * file build is due, so a daemon version that follows is overdue 3 h after the host first fell behind.
  *
  * Every comparison of what a host runs with what the update brings, in the decision and in its
  * records, goes through this module: updateDue (is an update due), updateStillDue (does a record of
