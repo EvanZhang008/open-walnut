@@ -103,6 +103,8 @@ const CARD_CLOSE = />\s*$/u;
 const ATTRIBUTE = /\s+([a-z_]+)="([^"]*)"/uy;
 const THREAD_ID = /^th-[0-9a-f]{6,32}$/u;
 const ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'merge', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'apart', 'under', 'latest', 'continues', 'replaces'] as const;
+/** Every attribute a card line may carry, for guards that sort them into kinds of line (tests/e2e/reply-answer-once-guard.test.ts). */
+export const CARD_ATTRIBUTES: readonly string[] = ATTRIBUTES;
 type Attribute = (typeof ATTRIBUTES)[number];
 /** Every attribute a card line may carry (guards that need a case per kind read them: tests/e2e/thread-closed-lines.test.ts). */
 export const CARD_ATTRIBUTES: readonly Attribute[] = ATTRIBUTES;

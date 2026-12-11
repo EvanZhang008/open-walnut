@@ -6,12 +6,16 @@
  * answered: its state, latest, words and said place). A close line (done) and a decision line
  * (needs) keep their own id, so they are refused as gone and told, never written on the target (a
  * close of the merged thread never closes the target). A line of a thread not merged now keeps its
- * own id too (review 2026-12-10 r1, M1 and m4).
+ * own id too (review 2026-12-10 r1, M1 and m4). The words of a line that stays behind (a merge line, a close or
+ * decision line of the merged thread) still answer his message, now on the target: they go there as a line with no
+ * state, so a worded reply files its answer once on the thread his message is on after the merges, whatever lines
+ * it carries (carrierTarget; guard: tests/e2e/reply-answer-once-guard.test.ts).
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import type { Task } from '../types.js';
 import type { ReplyTurn } from './thread-question.js';
-import { replyPartText } from './reply-part.js';
+import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
+import { REPLY_PART_MAX, replyPartText } from './reply-part.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
 import { threadIdNow, type ThreadsFile } from './threads-model.js';
 
@@ -68,19 +72,58 @@ export function linesAfterMerges(after: ThreadsFile, cards: readonly CardTag[], 
   const kept = new Map<string, number>();
   out.forEach((c, i) => { if (c && !c.merge && !kept.has(c.thread)) kept.set(c.thread, i); });
   const dropped: Array<{ thread: string; under: string }> = [];
+  const movedFrom = new Map<number, string>(); // a line moved here, by its index in `out`: the thread it left
   cards.forEach((c, i) => {
     const to = target(c);
     if (!to) return;
     const moved = onTarget(c, to);
     const k = kept.get(to);
-    if (k === undefined) { out[i] = moved; kept.set(to, i); return; }
+    if (k === undefined) { out[i] = moved; kept.set(to, i); movedFrom.set(i, c.thread); return; }
     const into = out[k]!;
     if (!worded(moved)) return;
     if (plainStateLine(into) && !worded(into)) out[k] = withWordsOf(into, moved);
     else dropped.push({ thread: c.thread, under: to });
   });
-  return { cards: out.filter((c): c is CardTag => !!c), dropped };
+  // The words a line that stays behind stands under (a merge, close or decision line), after every state line moved: the target's answer where no line kept there has words.
+  const carried: CardTag[] = [];
+  for (const c of cards) {
+    const to = carrierTarget(after, c, merged);
+    if (!to) continue;
+    const k = kept.get(to);
+    const into = k === undefined ? undefined : out[k]!;
+    // The merged thread's own state line moved there: both are its words of the turn, joined by the turn's rule
+    // (lib/card-turn.ts joinTurnWords: a result in place of holding words, added below a result), its state kept.
+    if (into && worded(into) && movedFrom.get(k!) === c.thread) {
+      if (replyPartText(into.part) !== replyPartText(c.part)) out[k!] = { ...into, part: joinTurnWords([pieceOf(into), pieceOf({ part: c.part })], { max: REPLY_PART_MAX }).words };
+      continue;
+    }
+    if (into && worded(into)) continue; // the target's own words answer the moved request (reply-part-answers.ts)
+    if (into && plainStateLine(into)) { out[k!] = withWordsOf(into, carrierOf(c, to)); continue; }
+    if (into) continue; // a decision or close line kept there: it holds the reply, the merge's words add nothing to it
+    kept.set(to, out.length + carried.length);
+    carried.push(carrierOf(c, to));
+  }
+  return { cards: [...out.filter((c): c is CardTag => !!c), ...carried], dropped };
 }
+
+/**
+ * Where the words of a line that stays behind go once its thread merged now (`merged`): the target as
+ * the threads are `after`, when the line has words (its part: the words above it, or for a merge line
+ * a message of words with no line, reply-card-earlier.ts). A merge line: the reply answers his question
+ * on the thread it merges (thread-question.ts questionAnswered); a close or decision line of that
+ * thread: it is refused as gone, never written on the target, but its words are still the reply to
+ * his message. Either way they are the answer of his message there, now on the target: one rule for
+ * where a worded reply's answer lands, the thread his message is on after the turn's merges
+ * (2026-12-11, QA: a reply with words and only a merge line filed its answer nowhere). Pure.
+ */
+function carrierTarget(after: ThreadsFile, c: CardTag, merged: ReadonlySet<string>): string | undefined {
+  if (plainStateLine(c) || !merged.has(c.thread) || !replyPartText(c.part)) return undefined;
+  const to = threadIdNow(after, c.thread);
+  return to !== c.thread ? to : undefined;
+}
+
+/** The merge line's words as a line of the target with no state: its part filed as the answer, nothing else written (cardLines reads no state). Pure. */
+const carrierOf = (c: CardTag, to: string): CardTag => ({ thread: to, part: c.part!, ...(c.turnTotal !== undefined ? { turnTotal: c.turnTotal } : {}) });
 
 /** What a moved line that lost its words to the target's own line is told (review 2026-12-10 r1, M3). */
 export const droppedOnMerge = (d: { thread: string; under: string }): LineRefusal =>

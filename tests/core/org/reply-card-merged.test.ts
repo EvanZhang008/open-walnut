@@ -75,3 +75,33 @@ describe('after the turn\'s merges, only the line that carries the answer moves 
     expect(onTarget({ thread: WINTER, state: 'working', words: 'combine them' }, HEAP)).toEqual({ thread: HEAP, state: 'working' })
   })
 })
+
+describe('a worded line that stays behind gives its words to the target (2026-12-11, QA: merge line alone)', () => {
+  const said: CardTag = { thread: WINTER, merge: HEAP, part: words }
+  it('a merge line with words and no other line: a line of the target with its words and no state', () => {
+    expect(linesAfterMerges(after, [said], merged).cards).toEqual([said, { thread: HEAP, part: words }])
+  })
+
+  it('a close or decision line with words: its words go to the target, the line keeps its own id', () => {
+    const close: CardTag = { thread: WINTER, state: 'done', part: words }
+    const needs: CardTag = { thread: WINTER, state: 'needs', ask: 'Cover it or not?', options: ['Cover it', 'Leave it'], part: words }
+    expect(linesAfterMerges(after, [close, mergeLine], merged).cards).toEqual([close, mergeLine, { thread: HEAP, part: words }])
+    expect(linesAfterMerges(after, [needs, mergeLine], merged).cards).toEqual([needs, mergeLine, { thread: HEAP, part: words }])
+  })
+
+  it('a wordless state line of the target takes the words and keeps its state; a worded one keeps its own, nothing told', () => {
+    const own: CardTag = { thread: HEAP, state: 'working' }
+    expect(linesAfterMerges(after, [own, said], merged)).toEqual({ cards: [{ ...own, part: words }, said], dropped: [] })
+    const worded: CardTag = { thread: HEAP, state: 'answered', part: 'Its own words.' }
+    expect(linesAfterMerges(after, [worded, said], merged)).toEqual({ cards: [worded, said], dropped: [] })
+  })
+
+  it('the moved state line with words comes first: the merge line adds nothing', () => {
+    expect(linesAfterMerges(after, [answered, { ...mergeLine, part: words }], merged).cards).toEqual([{ thread: HEAP, state: 'answered', latest: 'Every 3 to 4 weeks', part: words, continues: [2] }, { ...mergeLine, part: words }])
+  })
+
+  it('a merge line with no words, or of a thread not merged now: nothing added', () => {
+    expect(linesAfterMerges(after, [mergeLine], merged).cards).toEqual([mergeLine])
+    expect(linesAfterMerges(after, [said], new Set()).cards).toEqual([said])
+  })
+})

@@ -79,7 +79,12 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
   const merges = blocks.map((b) => new Set(b.filter((c) => c.merge && threadIdNow(file, c.merge) === t.id).map((c) => c.thread)));
   const at = merges.flatMap((m, i) => (m.size ? [i] : []));
   if (!at.length) return null;
-  const speaks = turnLinesNow(file, blocks.map((b) => ({ cards: b.filter((c) => !c.merge) }))).map((b) => b.cards.find((c) => c.thread === t.id && replyPartText(c.part)));
+  // A message with no worded line for `t` but a worded merge line into it: those words speak for `t` (reply-card-merged.ts carrierTarget).
+  const carried = (b: readonly CardTag[]): CardTag | undefined => {
+    const m = b.find((c) => c.merge && threadIdNow(file, c.merge) === t.id && replyPartText(c.part));
+    return m ? { thread: t.id, part: m.part! } : undefined;
+  };
+  const speaks = turnLinesNow(file, blocks.map((b) => ({ cards: b.filter((c) => !c.merge) }))).map((b, i) => b.cards.find((c) => c.thread === t.id && replyPartText(c.part)) ?? carried(blocks[i]));
   const out = new Map<string, PartLine>();
   // One line per window, so the messages of one window share one answer (partAnswers groups by line).
   const byWindow = new Map<string, PartLine>();

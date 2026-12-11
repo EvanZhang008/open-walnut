@@ -1,0 +1,156 @@
+/**
+ * Guard: a reply with words files its answer exactly once, whatever lines it carries (open, every
+ * state, merge, under, apart, alone or together, over one message or two), on the request of the
+ * thread his message is on after the turn's merges. On a real server with only the CLI faked, through
+ * the real turn end (src/core/org/reply-card.ts applyReplyCards, reply-card-merged.ts carriers) and
+ * the chat's read after it (thread-answers.ts).
+ *
+ * The line kinds are read from src/lib/card-tag.ts (its states, the said state and its attributes):
+ * a new kind, or a new attribute nobody sorted into a kind or a detail, fails the first test until it
+ * has a case here.
+ *
+ * 2026-12-11, QA: a reply whose only line was a merge of the thread his message was filed under
+ * filed its answer nowhere (the merge line kept its words, and no reader files a merge line's).
+ * Invented garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-reply-answer-once-guard'))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { CARD_ATTRIBUTES, CARD_STATES, SAID_STATE } from '../../src/lib/card-tag.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { requestsOf } from '../../src/core/org/thread-requests.js'
+import { replySaidNow } from '../../src/core/org/reply-said-switch.js'
+import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
+import { cliTakes, filedUnder, flow, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-0000000f0e11'
+const FLAGS = { threads_kept_by_walnut: true, threads_reminder: true, threads_one_matter: true, threads_reply_is_card: true, threads_requests: true, threads_layers: true, threads_card_stream: true }
+
+/** The kinds of line a reply may carry: each state, the said state, the opening line, and each attribute that makes a line another kind. */
+const KIND_ATTRIBUTES = ['merge', 'under', 'apart'] as const
+/** The attributes that only add to a line of a kind above (its words, its subject, its decision's parts, its said place). */
+const DETAIL_ATTRIBUTES = ['thread', 'state', 'title', 'summary', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'latest', 'continues', 'replaces']
+const KINDS = [...CARD_STATES, SAID_STATE, 'open', ...KIND_ATTRIBUTES, 'none'] as const
+type Kind = (typeof KINDS)[number]
+
+/** One case: the turn's messages for his thread `x` and the thread every merge goes into `h`, the words `w` above. */
+interface Case { name: string; kinds: Kind[]; msgs: (x: string, h: string, w: string) => string[]; merges?: true }
+
+const tag = (attrs: string) => `<walnut-card ${attrs}/>`
+const NEEDS = 'ask="Open bin or closed bin for the leaves?" options="Closed bin (recommended); Open bin" user_kind="user_own" user_kind_why="He picks the bin himself"'
+/** A line of kind `k` for thread `x` (`h`: a thread it may hang under). */
+function line(k: Kind, x: string, h: string): string {
+  switch (k) {
+    case 'working': case 'waiting': case 'answered': case 'done': case 'update': return tag(`thread="${x}" state="${k}" latest="Garden ${k}"`)
+    case 'needs': return tag(`thread="${x}" state="needs" ${NEEDS}`)
+    case 'under': return tag(`thread="${x}" state="answered" under="${h}"`)
+    case 'apart': return tag(`thread="${x}" state="answered" apart="Another bed than the compost heap"`)
+    case 'merge': return tag(`thread="${x}" merge="${h}"`)
+    default: throw new Error(`no line for ${k}`)
+  }
+}
+const STATE_KINDS = [...CARD_STATES, SAID_STATE] as Kind[]
+
+const CASES: Case[] = [
+  // One message: words, then one line of each kind.
+  ...STATE_KINDS.map((k): Case => ({ name: `one message: ${k}`, kinds: [k], msgs: (x, h, w) => [`${w}\n\n${line(k, x, h)}`] })),
+  { name: 'one message: no line', kinds: ['none'], msgs: (_x, _h, w) => [w] },
+  { name: 'one message: open pair', kinds: ['open', 'answered'], msgs: (x, _h, w) => [`${tag(`open="${x}"`)}\n${w}\n${tag(`thread="${x}" state="answered"`)}`] },
+  { name: 'one message: under', kinds: ['under'], msgs: (x, h, w) => [`${w}\n\n${line('under', x, h)}`] },
+  { name: 'one message: apart', kinds: ['apart'], msgs: (x, h, w) => [`${w}\n\n${line('apart', x, h)}`] },
+  // One message with a merge: alone (QA 2026-12-11), and beside each state line of the target.
+  { name: 'one message: merge alone', kinds: ['merge'], merges: true, msgs: (x, h, w) => [`${w}\n\n${line('merge', x, h)}`] },
+  ...(['working', 'update', 'answered'] as Kind[]).map((k): Case => ({ name: `one message: ${k} on the target, then merge`, kinds: [k, 'merge'], merges: true, msgs: (x, h, w) => [`${w}\n\n${line(k, h, h)}\n${line('merge', x, h)}`] })),
+  // Two messages: words with each line (or none), then a merge alone; then words above the merge too.
+  ...([...STATE_KINDS, 'none'] as Kind[]).map((k): Case => ({ name: `two messages: ${k}, then merge alone`, kinds: [k, 'merge'], merges: true, msgs: (x, h, w) => [k === 'none' ? w : `${w}\n\n${line(k, x, h)}`, line('merge', x, h)] })),
+  { name: 'two messages: working, then words and merge', kinds: ['working', 'merge'], merges: true, msgs: (x, h, w) => [`Looking into it now.\n\n${line('working', x, h)}`, `${w}\n\n${line('merge', x, h)}`] },
+  { name: 'two messages: open pair, then merge alone', kinds: ['open', 'answered', 'merge'], merges: true, msgs: (x, h, w) => [`${tag(`open="${x}"`)}\n${w}\n${tag(`thread="${x}" state="answered"`)}`, line('merge', x, h)] },
+]
+
+const BEDS = ['carrot', 'onion', 'leek', 'bean', 'pea', 'chard', 'kale', 'radish', 'beet', 'squash', 'pumpkin', 'melon', 'fennel', 'celery', 'garlic', 'potato', 'turnip', 'parsnip', 'lettuce', 'spinach', 'rocket', 'mint', 'thyme', 'sage', 'dill', 'basil', 'chive', 'sorrel', 'marrow', 'okra']
+let round = 0
+
+/** His message's thread now, the message, and its request, wherever a merge put it. */
+async function holder(text: string) {
+  const file = await readThreads(flow.taskId)
+  const held = file.threads.flatMap((t) => t.messages.filter((m) => m.text === text).map((m) => ({ t, m })))
+  return held
+}
+
+/** He asks a fresh question; the turn answers it with the case's messages; its answer is on exactly one request. */
+async function runCase(c: Case, home: string): Promise<void> {
+  const bed = BEDS[round++ % BEDS.length]
+  const question = `Separately, a new subject: when should the ${bed} bed be sown, round ${round}?`
+  const words = `Sow the ${bed} bed in round ${round} after the last frost, about two weeks in.`
+  await say(question)
+  const rows = await cliTakes()
+  const x = filedUnder(rows[0])
+  if (c.merges) expect(x, c.name).not.toBe(home)
+  const msgs = c.msgs(x, home, words)
+  if (msgs.length === 1) await questionAfter(await turnEnds(rows, msgs[0]))
+  else {
+    await streamMessage(msgs[0], rows)
+    await stopHook(msgs[0].slice(-400))
+    await streamMessage(msgs[1])
+    await questionAfter(await resultEnds(rows, msgs[1]))
+  }
+  // The answer is in, and the chat's read after the turn has run: never a second copy.
+  await vi.waitFor(async () => {
+    const [h] = await holder(question)
+    const req = h && requestsOf(h.t).find((r) => r.no === (h.m as { req?: number }).req)
+    expect(req?.replies.length ?? 0, c.name).toBeGreaterThan(0)
+  }, { timeout: 15_000, interval: 250 })
+  await new Promise((r) => setTimeout(r, 3000))
+  const held = await holder(question)
+  expect(held.length, `${c.name}: his message is on one thread`).toBe(1)
+  const { t, m } = held[0]
+  expect(t.mergedInto, `${c.name}: never on a thread merged away`).toBeUndefined()
+  if (c.merges) expect(t.id, `${c.name}: on the merge's target`).toBe(home)
+  // With a merge, the turn's end files it (its part), whatever the chat's read after it does.
+  if (c.merges) expect(m.answer?.part, `${c.name}: filed by the turn's end`).toBe(true)
+  const req = requestsOf(t).find((r) => r.no === (m as { req?: number }).req)
+  const shape = JSON.stringify(req?.replies.map((r) => ({ name: r.name, kind: r.kind, from: r.from })))
+  expect(req?.replies.length, `${c.name}: one reply on his request, got ${shape}`).toBe(1)
+  // A decision's reply is its ask; every other reply holds the words.
+  if (!c.kinds.includes('needs')) expect(req!.replies[0].text, `${c.name}: the reply holds the words`).toContain(`${bed} bed in round ${round}`)
+}
+
+describe('a worded reply files its answer exactly once, whatever lines it carries', () => {
+  let home = ''
+
+  beforeAll(async () => {
+    await startFlow({ sid: SID, title: 'Kitchen garden helper', project: 'Garden' })
+    await setTag(true, { ...FLAGS, threads_reply_said: true })
+    await vi.waitFor(() => { expect(replySaidNow() && replyIsCardNow()).toBe(true) }, { timeout: 5000 })
+    await say('How often should the compost heap be turned?')
+    const rows = await cliTakes()
+    home = filedUnder(rows[0])
+    await questionAfter(await turnEnds(rows, `Turn it every two weeks in summer.\n\n<walnut-card thread="${home}" state="answered"/>`))
+    await vi.waitFor(async () => { expect((await holder('How often should the compost heap be turned?'))[0]?.m.answer).toBeTruthy() }, { timeout: 10_000, interval: 200 })
+  }, 60_000)
+  afterAll(stopFlow)
+
+  it('every kind of line in card-tag.ts has a case', () => {
+    expect([...CARD_ATTRIBUTES].sort(), 'a new attribute: sort it into KIND_ATTRIBUTES (and give it a case) or DETAIL_ATTRIBUTES').toEqual([...KIND_ATTRIBUTES, ...DETAIL_ATTRIBUTES].sort())
+    const covered = new Set(CASES.flatMap((c) => c.kinds))
+    expect(KINDS.filter((k) => !covered.has(k)), 'a kind with no case').toEqual([])
+    // A merge is tried alone and beside another kind, over one message and two.
+    expect(CASES.some((c) => c.merges && c.kinds.length === 1 && c.msgs('th-a', 'th-b', 'w').length === 1)).toBe(true)
+    expect(CASES.some((c) => c.merges && c.msgs('th-a', 'th-b', 'w').length === 2)).toBe(true)
+  })
+
+  it('threads_reply_said on: every case', async () => {
+    for (const c of CASES) await runCase(c, home)
+  }, 900_000)
+
+  // The said state is read only with threads_reply_said on.
+  it('threads_reply_said off: every case with a merge', async () => {
+    await setTag(true, { ...FLAGS, threads_reply_said: false })
+    await vi.waitFor(() => { expect(replySaidNow()).toBe(false) }, { timeout: 5000 })
+    for (const c of CASES.filter((y) => y.merges && !y.kinds.includes(SAID_STATE))) await runCase(c, home)
+  }, 900_000)
+})

@@ -132,3 +132,18 @@ describe('a merge line never takes the place of a state line for its thread (202
     expect(out.map((c) => c.part?.trim() ?? '')).toEqual([seedsPart, ''])
   })
 })
+
+describe('a merge line with no words takes only a message of words with no line (2026-12-11, QA: merge line alone)', () => {
+  const merge = `<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`
+  it('words with no line, then a merge-only message: the merge line takes those words, filed on its target after the merge', () => {
+    on()
+    const [m] = partsFromTurn(cards(merge), [seedsPart, merge])
+    expect(m.part).toBe(seedsPart)
+  })
+
+  it('a state line of its thread with words: the merge line takes none of them (that line carries them)', () => {
+    on()
+    const out = partsFromTurn(cards(merge), [`${seedsPart}\n\n${line(SEEDS)}`, merge])
+    expect(out[0].part ?? '').toBe('')
+  })
+})
