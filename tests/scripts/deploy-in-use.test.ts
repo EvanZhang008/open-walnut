@@ -101,17 +101,17 @@ describe('Walnut in use holds restarts apart', () => {
     expect(urgent('', 'HEAD')).toBe('')
   })
 
-  it('defaults: one restart per half hour while in use, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop', () => {
+  it('defaults: one restart per hour while in use, each commit waiting 15 minutes to an hour for it, 10 minutes without input is out of use; dev-prod.sh checks again right before its stop (2026-12-11)', () => {
     const src = fs.readFileSync(path.join(SCRIPTS, 'lib', 'deploy-in-use.sh'), 'utf8')
-    expect(src).toMatch(/^DQ_USE_GAP="\$\{WALNUT_DEPLOY_IN_USE_GAP_SECS:-1800\}"$/m)
-    expect(src).toMatch(/\|\| DQ_USE_GAP=1800$/m)
+    expect(src).toMatch(/^DQ_USE_GAP="\$\{WALNUT_DEPLOY_IN_USE_GAP_SECS:-3600\}"$/m)
+    expect(src).toMatch(/\|\| DQ_USE_GAP=3600$/m)
     expect(src).toMatch(/^DQ_USE_IDLE="\$\{WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600\}"$/m)
     expect(src).toMatch(/\|\| DQ_USE_IDLE=600$/m)
-    const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_USE_GAP $DQ_USE_IDLE $DQ_GAP"`], {
+    const out = spawnSync('bash', ['-c', `source "${LIB}"; echo "$DQ_USE_GAP $DQ_USE_IDLE $DQ_GAP $DQ_USE_FLOOR $DQ_USE_MAX"`], {
       encoding: 'utf8', env: { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: os.tmpdir() },
     })
-    const [gap, idle, base] = out.stdout.trim().split(' ').map(Number)
-    expect([gap, idle]).toEqual([1800, 600])
+    const [gap, idle, base, floor, max] = out.stdout.trim().split(' ').map(Number)
+    expect([gap, idle, floor, max]).toEqual([3600, 600, 900, 3600])
     expect(gap).toBeGreaterThan(base)
     // Right after the gap's hold and before the server is stopped, never on a forced deploy.
     const dp = fs.readFileSync(path.join(SCRIPTS, 'dev-prod.sh'), 'utf8')

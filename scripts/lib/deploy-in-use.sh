@@ -6,18 +6,32 @@
 # a reconnect and a reload of everything while the new server warms up for a minute or two. So while
 # someone used Walnut (a click, a key or a scroll in the web console, the Mac app or the phone app) in
 # the last WALNUT_DEPLOY_IN_USE_IDLE_SECS (600), a deploy that restarts waits until
-# WALNUT_DEPLOY_IN_USE_GAP_SECS (1800; 3600 on 12-10 until the VP shortened it the same day, as lands
-# then waited too long to go live) after the last restart or the oldest commit waiting, whichever is
-# later (counted from the restart alone, a commit long after it restarted at once mid-work, 12-10
+# WALNUT_DEPLOY_IN_USE_GAP_SECS (3600; 1800 from 12-10 to 12-11, as an hour counted from the restart
+# alone, with a cap of two hours from the commit, held lands too long) after the last restart, or
+# DQ_USE_FLOOR after the oldest commit waiting, whichever is later (counted from the restart alone, a commit long after it restarted at once mid-work, 12-10
 # 20:01Z), and the commits that land meanwhile go
 # out together; once nobody has used it for that long, the base gap holds as before. A commit with a
 # `Deploy-Urgent: <why>` trailer (a security or data fix) skips this wait; the base gap and the other
 # holds still apply. A web-only change swaps with no restart and never waits for it.
-# A commit waits at most twice DQ_USE_GAP from its own request for this, so restarts the launcher
-# makes (a crash) never hold it for good. Guard: tests/scripts/deploy-in-use.test.ts.
-DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-1800}"
-[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=1800
+# Each commit waits for this at least DQ_USE_FLOOR from its own request (a quarter of the gap: a
+# pause of 10 minutes comes first or not) and at most DQ_USE_MAX (the gap), so a commit never waits
+# longer than it did before and restarts the launcher makes (a crash) never hold it for good.
+# 2026-12-11, Walnut VP after the user's "why wlanut is still slow?": a gap of 30 minutes that every
+# commit also waited from itself still restarted production twice an hour while he worked (9 of the 13
+# restarts from 17:15Z on 12-10 came with him at it, 35 restarts that day, each a reconnect and a reload
+# of every window); an hour, with the commit's own wait cut to 15 minutes and capped at an hour, halves
+# them and keeps a commit's wait as it was (an hour at most, about half an hour on average).
+# Guard: tests/scripts/deploy-in-use.test.ts.
+DQ_USE_GAP="${WALNUT_DEPLOY_IN_USE_GAP_SECS:-3600}"
+[[ "$DQ_USE_GAP" =~ ^[0-9]+$ ]] || DQ_USE_GAP=3600
+DQ_USE_GAP=$(( 10#$DQ_USE_GAP )) # base 10 whatever the leading zeros (0900 is no octal error)
 (( DQ_USE_GAP >= ${DQ_GAP:-0} )) || DQ_USE_GAP=${DQ_GAP:-0}
+DQ_USE_FLOOR="${WALNUT_DEPLOY_IN_USE_FLOOR_SECS:-$(( DQ_USE_GAP / 4 ))}"
+[[ "$DQ_USE_FLOOR" =~ ^[0-9]+$ ]] || DQ_USE_FLOOR=$(( DQ_USE_GAP / 4 ))
+DQ_USE_MAX="${WALNUT_DEPLOY_IN_USE_MAX_SECS:-$DQ_USE_GAP}"
+[[ "$DQ_USE_MAX" =~ ^[0-9]+$ ]] || DQ_USE_MAX=$DQ_USE_GAP
+DQ_USE_FLOOR=$(( 10#$DQ_USE_FLOOR )); DQ_USE_MAX=$(( 10#$DQ_USE_MAX ))
+(( DQ_USE_FLOOR <= DQ_USE_MAX )) || DQ_USE_FLOOR=$DQ_USE_MAX
 DQ_USE_IDLE="${WALNUT_DEPLOY_IN_USE_IDLE_SECS:-600}"
 [[ "$DQ_USE_IDLE" =~ ^[0-9]+$ ]] || DQ_USE_IDLE=600
 # After a reading in use, how long idle readings must last before the runner believes them.

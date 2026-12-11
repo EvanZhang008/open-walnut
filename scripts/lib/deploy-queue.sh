@@ -87,7 +87,7 @@ if [[ -f "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh" ]]; then
   # shellcheck source=deploy-in-use.sh
   . "$(dirname "${BASH_SOURCE[0]}")/deploy-in-use.sh"
 else
-  DQ_USE_GAP=0; DQ_USE_IDLE=0; DQ_USE_SETTLE=0
+  DQ_USE_GAP=0; DQ_USE_IDLE=0; DQ_USE_SETTLE=0; DQ_USE_FLOOR=0; DQ_USE_MAX=0
   dq_in_use() { :; }; dq_urgent() { :; }; dq_hold_in_use() { :; }
 fi
 DQ_BUSY_LOAD="${WALNUT_DEPLOY_BUSY_LOAD:-4}"
@@ -680,15 +680,17 @@ dq_runner() {
     # the next post, 30 s later): idle counts once no reading was in use for DQ_USE_SETTLE seconds.
     inuse=0; urgent=""
     use_end=$(( last + DQ_USE_GAP ))
-    # The oldest request (ids start with their epoch): no commit waits over twice DQ_USE_GAP for this,
-    # so restarts the launcher makes (a crash) never hold it for good. Not once DQ_USE_GAP: a land
-    # filed while the last deploy built is older than that restart, and would bring the next one early.
+    # The oldest request (ids start with their epoch): no commit waits over DQ_USE_MAX for this, so
+    # restarts the launcher makes (a crash) never hold it for good. A land filed while the last deploy
+    # built is older than that restart, so the next one comes a build earlier than the gap (about 50
+    # minutes, not 60): the price of no commit waiting longer than an hour.
     req_at="${pending# }"; req_at="${req_at%% *}"; req_at="${req_at%%-*}"
-    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + 2 * DQ_USE_GAP < use_end )) && use_end=$(( req_at + 2 * DQ_USE_GAP ))
-    # Counted from the oldest commit waiting too, when it came after the last restart: counted from
-    # the restart alone, a commit that came long after it restarted production at once while the user
-    # was at it (2026-12-10 20:01Z: two hours after the last restart, in the middle of his work).
-    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + DQ_USE_GAP > use_end )) && use_end=$(( req_at + DQ_USE_GAP ))
+    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + DQ_USE_MAX < use_end )) && use_end=$(( req_at + DQ_USE_MAX ))
+    # And at least DQ_USE_FLOOR from that commit: counted from the restart alone, a commit that came
+    # long after it restarted production at once while the user was at it (2026-12-10 20:01Z: two
+    # hours after the last restart, in the middle of his work). Not the whole gap: each commit then
+    # waited the gap from itself (12-10, half an hour), however long ago the last restart was.
+    [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at + DQ_USE_FLOOR > use_end )) && use_end=$(( req_at + DQ_USE_FLOOR ))
     if [[ "$nogap" != "1" ]] && (( use_end > now )); then
       urgent="$(dq_urgent "$served_sha" "$head")"
       use=""; [[ -n "$urgent" ]] || use="$(dq_in_use)"

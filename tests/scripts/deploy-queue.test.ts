@@ -318,15 +318,18 @@ describe('the deploy queue', () => {
     await runnerGone(f)
   }, 90_000)
 
-  it('while someone uses Walnut a commit that comes long after the last restart waits the in-use gap from that commit (2026-12-10 20:01Z)', async () => {
+  it('while someone uses Walnut a commit that comes long after the last restart waits the in-use floor from that commit, not the whole gap (2026-12-10 20:01Z, 2026-12-11)', async () => {
     const f = fixture()
     fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
     const t0 = Math.floor(Date.now() / 1000)
     const use = path.join(f.root, 'in-use')
     fs.writeFileSync(use, 'input in the web console or the Mac app, 0 min ago')
-    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_IN_USE_GAP_SECS: '10', WALNUT_DEPLOY_IN_USE_SETTLE_SECS: '2', WALNUT_DEPLOY_IN_USE_TEST: use }).done
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_IN_USE_GAP_SECS: '90', WALNUT_DEPLOY_IN_USE_FLOOR_SECS: '10', WALNUT_DEPLOY_IN_USE_SETTLE_SECS: '2', WALNUT_DEPLOY_IN_USE_TEST: use }).done
     expect(r.code, r.stderr).toBe(0)
-    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 9)
+    const at = deploys(f).filter((d) => d.kind === 'start')[0].at
+    expect(at).toBeGreaterThanOrEqual(t0 + 9)
+    // The floor, not the gap: each commit waiting a whole gap from itself restarted production twice an hour while he worked.
+    expect(at).toBeLessThan(t0 + 60)
     expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/Walnut is in use \(input in the web console or the Mac app, 0 min ago\): the deploy waits/)
     await runnerGone(f)
   }, 90_000)
@@ -381,12 +384,12 @@ describe('the deploy queue', () => {
     expect(deploys(h).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t2 + 40)
     expect(fs.readFileSync(path.join(h.queue, 'runner.log'), 'utf8')).toMatch(/[0-9a-f]{7,} is urgent \(a data fix\): the deploy does not wait for Walnut to be out of use/)
     await runnerGone(h)
-    // No commit waits over twice the in-use gap from its own request (a crash restart moves the last restart).
+    // No commit waits over the in-use cap (the gap) from its own request (a crash restart moves the last restart); not twice the gap (2026-12-11).
     const k = fixture()
     stampNow(k)
     const t3 = Math.floor(Date.now() / 1000)
     fs.mkdirSync(path.join(k.queue, 'requests'), { recursive: true })
-    fs.writeFileSync(path.join(k.queue, 'requests', `${t3 - 130}-1-1`), git(k.repo, 'rev-parse', 'HEAD'))
+    fs.writeFileSync(path.join(k.queue, 'requests', `${t3 - 70}-1-1`), git(k.repo, 'rev-parse', 'HEAD'))
     const kUse = path.join(k.root, 'in-use')
     fs.writeFileSync(kUse, 'input in the web console or the Mac app, 0 min ago')
     const old = await call(k, { ...knobs, WALNUT_DEPLOY_IN_USE_GAP_SECS: '60', WALNUT_DEPLOY_IN_USE_TEST: kUse }).done
