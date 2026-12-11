@@ -127,8 +127,10 @@ describe('GET /api/context/layers', () => {
   })
 
   it('names why the first request is not shown: no transcript, or one with no request in it yet', async () => {
+    // A task has one session at a time: each case below has its own.
+    const own = (await addTask({ title: 'Water the seed trays', project: 'Garden' })).task.id
     const sid = '5a5a5a5a-1111-4222-8333-444455556602'
-    await createSessionRecord(sid, taskId, 'Garden', WALNUT_HOME)
+    await createSessionRecord(sid, own, 'Garden', WALNUT_HOME)
     await updateSessionRecord(sid, { process_status: 'stopped', appliedAppendSystemPrompt: prompt })
     expect((await layers(sid)).firstRequestUnread).toBe('missing')
     const file = canonicalJsonlPath(sid, WALNUT_HOME)
@@ -143,8 +145,9 @@ describe('GET /api/context/layers', () => {
   })
 
   it('a Codex session: its start text is named as not recorded, and no compaction note is previewed', async () => {
+    const own = (await addTask({ title: 'Label the seed trays', project: 'Garden' })).task.id
     const sid = '5a5a5a5a-1111-4222-8333-444455556603'
-    await createSessionRecord(sid, taskId, 'Garden', WALNUT_HOME)
+    await createSessionRecord(sid, own, 'Garden', WALNUT_HOME)
     await updateSessionRecord(sid, { process_status: 'stopped', engine: 'codex' } as never)
     const got = await layers(sid)
     expect(got.start.stored).toBe(false)
@@ -153,11 +156,12 @@ describe('GET /api/context/layers', () => {
   })
 
   it('a VP: what its startup hook would read back, through the own readback\'s own code', async () => {
-    const { task } = await addTask({ title: 'Garden VP', project: 'Garden', source: 'local', org_role: 'lead' } as never)
+    // Another project's VP, so the Garden worker's own blocks stay as they were for the cases after it.
+    const { task } = await addTask({ title: 'Lagoon VP', project: 'Lagoon', source: 'local', org_role: 'lead' } as never)
     await changeNodeMemory(task.id, () => ({ text: '- the greenhouse door sticks in the cold', at: new Date().toISOString() }))
     const sid = '5a5a5a5a-1111-4222-8333-444455556604'
-    await createSessionRecord(sid, task.id, 'Garden', WALNUT_HOME)
-    await updateSessionRecord(sid, { process_status: 'stopped', appliedAppendSystemPrompt: `Your task is the VP of project Garden.\n${OWN_READBACK_LINE}` })
+    await createSessionRecord(sid, task.id, 'Lagoon', WALNUT_HOME)
+    await updateSessionRecord(sid, { process_status: 'stopped', appliedAppendSystemPrompt: `Your task is the VP of project Lagoon.\n${OWN_READBACK_LINE}` })
     const got = await layers(sid)
     expect(got.start.startup?.text).toContain('at the start of this new one')
     expect(got.start.startup?.text).toContain('greenhouse door sticks')
