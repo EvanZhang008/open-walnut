@@ -2,7 +2,8 @@
  * A decision's own field while his choice or reply holds the card greyed (useAckStay.tsx hold): where
  * the field was, his own words as a message of his (the chat's grey bubble on the right, as every box
  * draws his words), how many pictures went with them, one quiet word that they went, and the stay's
- * word ("Replied", "Chose ...") with its Undo where it has one. After a click on an option, the word
+ * word ("Replied", "Chose ...") with its Undo where it has one (the word is the one status a reader
+ * hears; "Sent" beside it is plain text). After a click on an option, the word
  * alone. The field itself stays mounted under it, unseen, holding the height it had at his send
  * (ReplyComposer holdHeight), so the card never gets shorter; longer words make it grow (2026-12-11:
  * the decision turned grey "Replied" over a blank where the options and the field were, his words
@@ -39,7 +40,7 @@ export function HeldField({ threadId, field }: { threadId: string; field: ReactN
         )}
         <div className="thread-stay-foot">
           <DecisionStayLabel threadId={threadId} />
-          {words && <span className="thread-stay-sent" role="status" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span>}
+          {words && <span className="thread-stay-sent" data-testid="thread-stay-sent">{words.accepted ? SENT_WORD : SENDING_WORD}</span>}
         </div>
       </div>
     </div>
