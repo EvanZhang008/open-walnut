@@ -73,6 +73,10 @@ describe('every Acknowledge button in the web goes through the rule', () => {
         // a new kind fails there). The button is this one line, sending exactly the box's `ack`, and saying
         // it is that box's control (its failure is drawn there: thread-write-failure-guard.test.ts).
         if (file.endsWith('thread-card-boxes.tsx') && /\{ack && <button[^>]*onClick=\{\(\) => void leave\.patch\(ackAnswersPatch\(\[ack\]\), ack\.id\)\}/.test(line)) return
+        // A card inside a chat reply (threads_chat_cards): the key of the one box the store filed at that reply
+        // row's time (chat-thread-card-model.ts partAnswerOf: none while the row is written, on a part still open
+        // or on an answer he did not see whole), sending exactly that box's `ack` (onAck returns without one).
+        if (file.endsWith('chat-thread-card.tsx') && /\{\(ack \|\| greyed\) && <button[^>]*data-testid="chat-thread-card-ack" onClick=\{\(\) => void onAck\(\)\}/.test(line)) return
         // A reply card's own key on the new Threads screen (threads_request_view): a request has a status of its own,
         // so it is gated by the reply's rule (thread-card-actions.ts replyAcks), never the thread's state.
         if (file.endsWith('request-view-cards.tsx') && /\{replyAck && <button/.test(line)) return

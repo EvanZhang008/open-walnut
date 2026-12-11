@@ -27,6 +27,8 @@ export interface ReplyThreadHost {
   chat: string;
   /** Bring this chat's own Threads into view. */
   showOwn: () => void;
+  /** The node that may back its own threads (backingNode of the chat's task: none for an org lead), as its list passes it. */
+  backing?: string;
 }
 
 /** One of the chat's threads as the host read it (the one shape, hidden-card-lines-model.ts LiveThread). */

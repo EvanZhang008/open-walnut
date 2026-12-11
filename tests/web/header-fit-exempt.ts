@@ -21,6 +21,7 @@ export const HEADER_FIT_EXEMPT: Record<string, string> = {
   'components/sessions/SessionUsageDialog.tsx session-usage-heading': 'A dialog title beside one fixed 32 px close button; the title and the session name wrap (overflow-wrap), top-aligned on purpose.',
   'components/org/OrgRequestView.tsx org-request-page-head': 'A column on purpose (org-requests.css): the Back key, the thread title, its counts and its tools each on their own line; nothing shares a line with the title.',
   'components/org/request-view-tree.tsx org-request-page-head': 'The same column as the thread page (org-requests.css): a named parent page puts the Back key, its title and its note each on their own line; nothing shares a line with the title.',
+  'components/sessions/chat-thread-card.tsx chat-thread-card-head': 'A wrapping row (flex-wrap, chat-thread-card.css) whose only button is the title itself, the link that opens the thread: it wraps whole under the state word, and nothing else shares its line.',
   'components/org/request-view-cards.tsx org-request-thread-head': 'A wrapping row (flex-wrap, org-requests.css): the title is the link key itself and wraps whole; Reopen and the count words go to the next line before they would press on it.',
   // Rows whose "title" is inside the one button, or that have no title to crush.
   'components/settings/SettingsFoldGroup.tsx settings-fold-group-heading': 'The only button is the full-width fold toggle that holds the title itself; nothing ever sits beside the title.',

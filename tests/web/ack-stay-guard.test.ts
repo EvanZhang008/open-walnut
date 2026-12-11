@@ -142,6 +142,7 @@ const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why
   'web/src/components/org/leave-motion-parts.ts': { kind: 'moves nothing', uses: 0, why: 'the close motion reads the rows it plays' },
   'web/src/components/org/request-view-model.ts': { kind: 'moves nothing', uses: 2, why: 'the new Threads screen\'s patch for a request written before numbers (ackPatchOf, through ackAnswersPatch), and the boxes a sent patch names (patchBoxes), which its Undo matches against the server\'s record of THAT press (pagePressOf): the screen greys its card in place itself for its one stay (useRequestStay.ts), and draws no row with data-ack-id' },
   'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 2, why: 'the patch\'s type and its write' },
+  'web/src/components/sessions/chat-thread-card.tsx': { kind: 'moves nothing', uses: 2, why: 'a card drawn inside a chat reply (threads_chat_cards): its Acknowledge and the words of a refused one name the patch; the reply row never leaves the chat, and it greys in place by the chat\'s own record of the press (chat-thread-card-model.ts chatPresses)' },
 }
 
 /** `code` with its strings, templates and patterns blanked too: what is left is the code alone. */

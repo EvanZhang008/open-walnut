@@ -61,7 +61,7 @@ import { flashProbeEnabled } from '@/utils/flash-probe';
 import { log } from '@/utils/log';
 import { ORG_TOP_DEFAULT, ORG_TOP_VIEWS, briefUnread, markBriefSeen, markThreadsSeen, readBriefFolded, seenVersion, subscribeSeen, threadsUnread, type OrgTopView } from './org-brief-model';
 import { newsAt, sharedAnswers, threadCountLabel, type ThreadCounts } from '@open-walnut/thread-view';
-import { threadCounts } from '@open-walnut/thread-groups';
+import { backingNode, threadCounts } from '@open-walnut/thread-groups';
 import '@/components/org/done-kind-switch';
 import { briefUpdating } from '@open-walnut/brief-fresh';
 import { useBriefRefresh } from './useBriefRefresh';
@@ -377,8 +377,8 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   const showOwnThreads = useLeanCallback(() => { setRailHidden(false); setTopPick('threads'); }, [setRailHidden, setTopPick]);
   // Whose chat this is, never the threads (they ride ReplyThreadsContext): the chat draws when they move only where a thread's title is printed.
   const replyHost = useMemo<ReplyThreadHost | null>(() => (threadsId
-    ? { chat: threadsId, showOwn: showOwnThreads }
-    : null), [threadsId, showOwnThreads]);
+    ? { chat: threadsId, showOwn: showOwnThreads, backing: backingNode(contact) }
+    : null), [threadsId, showOwnThreads, contact]);
   // A thread line clicked in another chat (Home, Ask Walnut, another node's) asked for one of this
   // node's threads: the side bar shows Threads, which then brings that card into view (thread-focus.ts).
   // One the chat's top shows already (TopThread) steps there instead.

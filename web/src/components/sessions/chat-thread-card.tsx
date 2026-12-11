@@ -96,7 +96,7 @@ export function ChatThreadCard({ piece, rowAt, rowStreaming, scope, streaming, m
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
   const merged = at.id !== piece.thread && !at.gone;
-  const badge = t ? threadBadge(t, true, now, working, undefined, shared) : null;
+  const badge = t ? threadBadge(t, true, now, working, host?.backing, shared) : null;
 
   // A press the server did not take is never shown as taken: refused, or read nothing of (skipped as
   // filed anew since he saw it), the grey comes off and the shared words say why beside the key.
