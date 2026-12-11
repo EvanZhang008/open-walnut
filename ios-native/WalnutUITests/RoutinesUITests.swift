@@ -37,10 +37,10 @@ final class RoutinesUITests: XCTestCase {
 
     private var arguments: [String] = []
 
-    private func launchPaired() throws -> XCUIApplication {
+    private func launchPaired(_ extra: [String] = []) throws -> XCUIApplication {
         let server = try XCTUnwrap(fixture).url
         let token = "routines-fixture"
-        arguments = ["-walnut.serverUrl", server, "-walnut.deviceToken", token]
+        arguments = ["-walnut.serverUrl", server, "-walnut.deviceToken", token] + extra
         let app = UITestLaunch.launch(arguments)
         let tokenField = app.secureTextFields["setup.token"]
         if tokenField.waitForExistence(timeout: 5) {
@@ -692,6 +692,37 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertGreaterThanOrEqual(lower.frame.minY, app.navigationBars.firstMatch.frame.maxY - 1)
         XCTAssertTrue(app.buttons["routines.edit.r-acme-3"].isHittable, "the opened details are not in view")
         shot("34-row-stays-after")
+    }
+
+    /// A row tapped open, open under an open row, and closed: each time the list moves itself as
+    /// the row is tapped (`-walnut.uiTestRoutinesListMovesOnOpen`: 2400 pt down its content), and
+    /// the tapped row comes back where it was. On CI (iOS 26.5, testAccessibilityTextSize, runs
+    /// 48724643992 and 48238769640) the list laid itself out again as r-router opened, its rows off
+    /// screen back at their guessed heights, and landed about 18 rows lower: the row was gone.
+    func testATappedRowStaysWhenTheListMovesItself() throws {
+        let app = try launchPaired(["-walnut.uiTestRoutinesListMovesOnOpen"])
+        openRoutines(app)
+        func tapStays(_ id: String, opens: Bool, _ what: String) {
+            let row = element(app, "routines.row.\(id)")
+            reveal(app, row)
+            XCTAssertTrue(place(app, row), "\(what): the row to tap was not placed under the bar: \(row.frame)")
+            waitStill(row)
+            let before = row.frame.minY
+            tapInPlace(row)
+            var reads: [CGFloat] = []
+            for _ in 0..<6 { reads.append(row.exists ? row.frame.minY : -1) }
+            let edit = app.buttons["routines.edit.\(id)"]
+            XCTAssertTrue(opens ? edit.waitForExistence(timeout: 15) : waitToMatch(edit, "exists == false", timeout: 15),
+                          "\(what): the row did not \(opens ? "open" : "close")")
+            usleep(250_000)
+            reads.append(row.exists ? row.frame.minY : -1)
+            for y in reads { XCTAssertEqual(y, before, accuracy: 4, "\(what): the tapped row moved with the list: \(reads)") }
+            XCTAssertTrue(row.isHittable, "\(what): the tapped row left the screen")
+        }
+        tapStays("r-acme-1", opens: true, "a row opening")
+        tapStays("r-acme-3", opens: true, "a row opening under an open one")
+        tapStays("r-acme-3", opens: false, "an open row closing")
+        shot("33d-row-stays-list-moved")
     }
 
     /// A very tall open row in the group above (its whole error and fourteen lines of

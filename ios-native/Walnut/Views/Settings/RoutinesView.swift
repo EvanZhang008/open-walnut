@@ -122,7 +122,8 @@ struct RoutinesView: View {
     }
 
     /// After a row opens: the tapped row stays where it was on screen (the row above it
-    /// may have just closed); then, if its details run past the bottom, the list scrolls
+    /// may have just closed, and the list may lay itself out again); then, if its details
+    /// run past the bottom, the list scrolls
     /// just enough to show them, never so far that the row's own line, or its group's
     /// header when it is the first row, goes under the bar (2026-11-04, QA: the tapped
     /// row jumped 230pt; at large text the header went under the title).
@@ -133,9 +134,9 @@ struct RoutinesView: View {
             proxy.scrollTo(request.id, anchor: .center)
         }
         if request.keepAt != nil, scroll.isHolding {
-            // Checked again as the close and the open land (within a frame or two), then
-            // let go before the details are brought into view.
-            for _ in 0..<8 {
+            // Checked again as the close and the open land and the open's animation runs
+            // (0.2 s), then let go before the details are brought into view.
+            for _ in 0..<18 {
                 try? await Task.sleep(for: .milliseconds(16))
                 scroll.alignHeld(measured: true)
             }
@@ -897,9 +898,17 @@ struct RoutinesView: View {
 
     private func toggleOpen(_ id: String) {
         let opening = openId != id
+        guard let tapped = frames.line[id] else {
+            withAnimation(.snappy(duration: 0.2)) { openId = opening ? id : nil }
+            if opening { scrollRequest = ScrollRequest(id: id) }
+            return
+        }
+        #if DEBUG
+        ListScroll.uiTestMoveAway(scroll.locate(near: tapped))
+        #endif
         // The open row is above this one: it closes as this opens, and this row is held
         // where it was (no animation, so it never travels up and back under the finger).
-        if opening, let open = openId, let above = frames.line[open], let tapped = frames.line[id], above.minY < tapped.minY {
+        if opening, let open = openId, let above = frames.line[open], above.minY < tapped.minY {
             // The row above closes first, and in the same layout pass the list's offset is
             // set from where the tapped row is now laid out, so no frame shows it moved (a
             // correction a frame later showed it 30ms off, QA); then it opens below its line.
@@ -916,8 +925,25 @@ struct RoutinesView: View {
             }
             return
         }
+        // Every other tap holds the row too while its details open or close under it: the
+        // list can lay itself out again in that pass, its rows off screen back at their
+        // guessed heights, and move itself far from the row. On CI (iOS 26.5, the largest
+        // text size, a minute's refresh and a scroll before the tap) the list landed about 18
+        // rows lower, its whole content shorter than the rows above the tapped one had been,
+        // and the row was gone (runs 48724643992 and 48238769640). The hold sets the offset
+        // back from where the list now lays the row out.
+        // An open row above it in its group that was not laid out here (off screen) still
+        // takes its details row from above this one.
+        let detailsAbove = openId.map { open in
+            shownGroups.contains { group in
+                guard let o = group.routines.firstIndex(where: { $0.id == open }),
+                      let t = group.routines.firstIndex(where: { $0.id == id }) else { return false }
+                return o < t
+            }
+        } ?? false
+        scroll.hold(rowAt: tapped, removedAbove: opening && detailsAbove ? 1 : 0)
         withAnimation(.snappy(duration: 0.2)) { openId = opening ? id : nil }
-        if opening { scrollRequest = ScrollRequest(id: id) }
+        if opening { scrollRequest = ScrollRequest(id: id, keepAt: tapped.minY) }
     }
 
     /// A local change to one routine: reads that started before it are dropped.
@@ -1195,6 +1221,9 @@ struct RowOrColumn: Layout {
 final class ListScroll {
     private weak var view: UIScrollView?
     private var shrink: NSKeyValueObservation?
+    private var moved: NSKeyValueObservation?
+    /// Set while `alignHeld` moves the list itself: its own move is not one to answer.
+    private var aligning = false
     /// Which hold the pending give-up belongs to: a newer one is never cleared by it.
     private var holdToken = 0
 
@@ -1228,6 +1257,18 @@ final class ListScroll {
         shrink = list.observe(\.contentSize, options: [.new]) { [weak self] _, _ in
             self?.alignHeld()
         }
+        // The list moving itself, its size the same or not (a layout pass that set its offset
+        // from guessed heights): put the row back. A finger on the list ends the hold.
+        moved = list.observe(\.contentOffset, options: [.new]) { [weak self] list, _ in
+            guard let self, !self.aligning else { return }
+            if list.isTracking || list.isDragging || list.isDecelerating {
+                DispatchQueue.main.async { [weak self] in if self?.holdToken == token { self?.endHold() } }
+                return
+            }
+            // A move of the offset alone leaves the cells where they are: the held row's own
+            // cell says where it is.
+            self.alignHeld(measured: true)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self] in
             if self?.holdToken == token { self?.endHold() }
         }
@@ -1242,7 +1283,7 @@ final class ListScroll {
     func alignHeld(measured: Bool = false) {
         guard let held, let list = view as? UICollectionView, list.window != nil else { return }
         let top: CGFloat
-        if measured, let cell = heldCell, cell.window != nil, cell.superview === list, list.indexPath(for: cell) != nil {
+        if measured, let cell = heldCell, cell.window != nil, cell.superview === list, list.indexPath(for: cell) == held.index {
             top = cell.frame.minY
         } else {
             let index = held.index
@@ -1254,12 +1295,16 @@ final class ListScroll {
         let highest = max(lowest, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)
         let target = min(max(top - held.screenY, lowest), highest)
         guard abs(target - list.contentOffset.y) > 0.5 else { return }
+        let outer = aligning
+        aligning = true
+        defer { aligning = outer }
         list.contentOffset = CGPoint(x: list.contentOffset.x, y: target)
     }
 
     func endHold() {
         holdToken += 1
         shrink = nil
+        moved = nil
         held = nil
         heldCell = nil
     }
@@ -1280,6 +1325,22 @@ final class ListScroll {
         walk(window)
         return top
     }
+
+    #if DEBUG
+    /// UI tests only (`-walnut.uiTestRoutinesListMovesOnOpen`): just after a row is tapped, the
+    /// list moves itself 2400 pt down its content, as iOS 26.5's did on CI as a row opened
+    /// (`toggleOpen`); the tapped row must come back where it was.
+    static let uiTestMovesOnOpenArgument = "-walnut.uiTestRoutinesListMovesOnOpen"
+
+    static func uiTestMoveAway(_ view: UIScrollView?) {
+        guard ProcessInfo.processInfo.arguments.contains(uiTestMovesOnOpenArgument) else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak view] in
+            guard let view else { return }
+            let highest = max(-view.adjustedContentInset.top, view.contentSize.height - view.bounds.height + view.adjustedContentInset.bottom)
+            view.contentOffset = CGPoint(x: view.contentOffset.x, y: min(view.contentOffset.y + 2400, highest))
+        }
+    }
+    #endif
 
     func locate(near frame: CGRect?) -> UIScrollView? {
         if let view, view.window != nil { return view }
