@@ -177,9 +177,10 @@ const projectHeader = (page: Page, project: string) => page.locator('.todo-group
  *
  * The menu is taken only when the row is where it was pressed. A list still settling puts
  * ANOTHER row under the pointer by the time the press lands, and that row's menu has the same
- * items. Measured 2026-12-11: about 1.7 s after a pin the tier's rows move up 99 px, the
- * subfolder's chip came to where the parent's was pressed, and the folder test unpinned the
- * subfolder's two tasks and left the parent's pinned.
+ * items. Measured 2026-12-11 in a whole-file run (two tests at once on one server): 1.7 s
+ * after the pin the tier's rows moved up 99 px, the subfolder's chip came to where the parent's
+ * was pressed, and the folder test unpinned the subfolder's two tasks and left the parent's
+ * pinned. Run alone, the rows did not move at all: the move is not the pin's own.
  */
 async function openMenu(page: Page, row: Locator, testId: string, anItem: RegExp | string): Promise<Locator> {
   const menu = page.getByTestId(testId)
