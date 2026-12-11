@@ -55,7 +55,7 @@ import { hasCardLine } from '../lib/card-tag.js'
 import { dropSentBackReplies, noteTurnReply } from '../core/session-hooks/derive/session.js'
 import { requestTagOn, requestTagValue, withRequestTagHeaders } from '../core/sessions/request-tag.js'
 import { requestTagProject } from '../core/sessions/request-tag-project.js'
-import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_FAILED_MESSAGE, COMPACTION_STOPPED_DETAIL, COMPACTION_STOPPED_MESSAGE, compactedDetail, firstSightingOfLine } from '../core/stream/compaction-notice.js'
+import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_HOLD_REASON, COMPACTION_FAILED_MESSAGE, COMPACTION_STOPPED_DETAIL, COMPACTION_STOPPED_MESSAGE, compactedDetail, firstSightingOfLine } from '../core/stream/compaction-notice.js'
 import { HOOK_LIFECYCLE_SUBTYPES, hookFailureNotice } from '../core/stream/hook-notice.js'
 import { SILENT_SYSTEM_SUBTYPES, systemEventView } from '../core/stream/system-event-view.js'
 import { isProcessAliveAsync } from '../utils/process.js'
@@ -70,6 +70,7 @@ const lineScope = new AsyncLocalStorage<{ session: object; v: number }>()
 const readOnSwitch = experimentCache('sessions_attach_read_on')
 /** A person's line moves the foreground call that holds it (person-line-wait.ts). */
 const personLineSwitch = experimentCache('person_line_backgrounds_tool')
+const compactionHoldSwitch = experimentCache('compaction_hold_note')
 /** How many sessions have a catch-up window now (ClaudeCodeSession.openCatchUp): the stamp below is free at 0. */
 let openCatchUps = 0
 /**
@@ -194,6 +195,7 @@ import { launchNamingPlainText } from '../core/sessions/launch-naming.js'
 import { noteSessionProgress } from '../core/sessions/session-progress.js'
 import { classifyInjectedLine, interruptingLine, noteInjectedLine, strongerLine, type InjectedLineClass } from '../core/task-wait-resume.js'
 import { LiveActivityTracker, toolTarget, type LiveActivity } from '../core/live-activity.js'
+import { CompactionLineHold } from './compaction-line-hold.js'
 import { PersonLineWait } from './person-line-wait.js'
 import { openCallsAtCursor, streamCallGapReader, type FoldedTail } from './person-line-adopt.js'
 import { reportLiveActivity } from '../core/sessions/live-activity-registry.js'
@@ -1051,6 +1053,27 @@ export class ClaudeCodeSession {
   /** A compaction placeholder row is on screen, waiting for its boundary. Gates
    *  the CLI's 30s keep-alive re-emits, which carry no new information. */
   private _compactionNoticeOpen = false
+  /** Lines waiting in the CLI while it compacts say so at once (compaction-line-hold.ts). */
+  private _compactionHold = new CompactionLineHold({
+    enabled: () => compactionHoldSwitch.on(),
+    waitingRows: () => {
+      const sid = this.claudeSessionId
+      return sid ? awaitedLines(sid).flatMap((l) => lineRows(sid, l.uuid).map((r) => r.id)) : []
+    },
+    hold: (ids, reason) => {
+      const sid = this.claudeSessionId
+      if (!sid) return
+      log.session.info('lines wait for the session to finish compacting', { sessionId: sid, taskId: this.taskId, messageIds: ids })
+      noteHeld(sid, ids, reason)
+      bus.emit(EventNames.SESSION_DELIVERY_HELD, { sessionId: sid, messageIds: ids, reason }, ['main-ai'], { source: 'session-runner' })
+    },
+    // Only a row still held for the compaction: one held for another reason since keeps it.
+    release: (ids) => {
+      const sid = this.claudeSessionId
+      const held = sid ? heldRows(sid) : undefined
+      releaseHeld(sid, ids.filter((id) => held?.get(id) === COMPACTION_HOLD_REASON))
+    },
+  })
   /** Tracks last emitted text per (messageId, textBlockIndex) for progressive delta
    *  extraction. Claude Code writes multiple JSONL lines per message with accumulated
    *  text; we must emit only the NEW suffix, not the full snapshot. */
@@ -3633,6 +3656,7 @@ export class ClaudeCodeSession {
     // placeholder will never get a boundary. Reopen the gate. (The seen-uuid set
     // deliberately survives — replays of the dead process's lines still arrive.)
     this._compactionNoticeOpen = false
+    this._compactionHold.ended()
     this._lastEmittedText.clear()
     this._currentStreamMsgId = null
     this._warnedUnknownTypes.clear()
@@ -8577,6 +8601,7 @@ export class ClaudeCodeSession {
           const sid = this.claudeSessionId
           if (sys.subtype === 'status' && sys.status === 'compacting') {
             this._activity = 'compacting context'
+            if (!this._isHistoryLine()) this._compactionHold.started()
             // ONE row per compaction (compaction-notice.ts). This line is a
             // 30-SECOND TRANSPORT KEEP-ALIVE, not an event — the CLI re-emits it
             // for the whole compaction, which measurably runs 147-539s, so one
@@ -8601,6 +8626,7 @@ export class ClaudeCodeSession {
             // notice — worse than the duplicate it was meant to prevent.)
             const firstBoundary = firstSightingOfLine(this._seenCompactionLineUuids, sys.uuid)
             this._compactionNoticeOpen = false
+            if (!this._isHistoryLine()) this._compactionHold.ended()
             // canonical JSONL uses compactMetadata/preTokens; the CLI's stream-json
             // stdout (what the daemon stream files hold) uses compact_metadata/pre_tokens.
             const meta = sys.compact_metadata as { trigger?: string; pre_tokens?: number; post_tokens?: number } | undefined
@@ -9190,6 +9216,7 @@ export class ClaudeCodeSession {
           }
           if (this._isReplayedByOffset() !== true) {
             this._compactionNoticeOpen = false
+            this._compactionHold.ended()
             if (this.claudeSessionId) noteSuppressedErrorReason(this.claudeSessionId, {
               reason: 'api_error', message: this._localCommandErrorText, at: Date.now(),
             })
@@ -9719,6 +9746,7 @@ export class ClaudeCodeSession {
         // later turn as a compaction stopped halfway.
         const compactionOpen = this._compactionNoticeOpen
         this._compactionNoticeOpen = false
+        if (!this._isHistoryLine()) this._compactionHold.ended()
 
         // ── Positional replay guard (the watermark, P3) ──
         // A result at or below the consumed watermark was already processed TO
@@ -10683,6 +10711,7 @@ export class ClaudeCodeSession {
         else this._personLineWait.lineQueued(lc.command_uuid)
         if (lc.state === 'queued') {
           if (this.pid != null) this.noteLineQueued(lc.command_uuid, this.pid)
+          if (!this._isHistoryLine()) this._compactionHold.lineQueued()
           break
         }
         this._lostLines.delete(lc.command_uuid)

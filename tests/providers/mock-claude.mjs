@@ -1183,13 +1183,19 @@ if (outputFormat === 'stream-json') {
         content: [{ type: 'text', text }], stop_reason: 'end_turn',
         usage: { input_tokens: 400000, output_tokens: 12 },
       } });
+      // Like the real CLI, a user line that lands while it compacts is queued, and read after it.
+      mockCompacting = true;
       const finish = () => {
+        mockCompacting = false;
         emit({ type: 'system', subtype: 'compact_boundary', session_id: sid, uuid: 'mock-boundary-1',
           compact_metadata: {
             trigger: 'auto', pre_tokens: 443847, post_tokens: 49108,
             cumulative_dropped_tokens: 17494300, duration_ms: 181769,
           } });
         say('msg_postcompact', 'Compaction done; carrying on with the task.');
+        for (const q of queuedUserLines.splice(0)) {
+          if (q.uuid) for (const state of ['started', 'completed']) emit({ type: 'command_lifecycle', command_uuid: q.uuid, state, session_id: sid });
+        }
         emit({ type: 'result', subtype: 'success', is_error: false, session_id: sid,
           result: 'Compaction done; carrying on with the task.', num_turns: 2,
           total_cost_usd: nextSnapshotCost(0.001), usage: { input_tokens: 49108, output_tokens: 12 },

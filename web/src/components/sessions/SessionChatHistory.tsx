@@ -46,7 +46,7 @@ import { SessionWorkingIndicator } from './SessionWorkingIndicator';
 import { CONTEXT_COMPACTING_TEXT, IDLE_COMPACTING_TEXT, useWalnutCompacting } from './CompactContext';
 import { isIdleCompactLine } from '../../../../src/core/sessions/prompt-cache';
 import { isWalnutCommandNotice } from '../../../../src/core/sessions/walnut-commands';
-import { COMPACTED_MESSAGE, COMPACTING_MESSAGE } from '@open-walnut/compaction-notice';
+import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_HOLD_REASON } from '@open-walnut/compaction-notice';
 import { useForegroundActive } from '@/stores/background-agents-store';
 import { streamAgentSettled, knownAgentFromStream, type LiveLane } from './LaneTimeline';
 import { dedupeOptimisticMessages } from './optimistic-dedup';
@@ -1510,8 +1510,18 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   });
 
   useEvent('session:system-event', (data) => {
-    const d = data as { sessionId?: string; replacesMsgId?: string };
+    const d = data as { sessionId?: string; replacesMsgId?: string; variant?: string; progress?: boolean };
     if (d.sessionId === sessionId && d.replacesMsgId) bumpHistory();
+    // The compaction's outcome row: no message waits on it any more (compaction-line-hold.ts).
+    if (d.sessionId === sessionId && d.variant === 'compact' && !d.progress) {
+      setHeldIds((prev) => {
+        const gone = [...prev].filter(([, why]) => why === COMPACTION_HOLD_REASON).map(([id]) => id);
+        if (gone.length === 0) return prev;
+        const next = new Map(prev);
+        for (const id of gone) next.delete(id);
+        return next;
+      });
+    }
   });
   // A picture named in a row we hold came from the session's host after the row was read: the
   // delta names our unsettled rows and brings that row back with its picture, in place. The
@@ -6523,7 +6533,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {queuedBehind && (
           <QueueNote closeKey={`${m.queueId}|${answeringTitle}`}>Waits for “{answeringTitle}” to finish.</QueueNote>
         )}
-        {(heldIds.has(m.queueId) || !!m.heldReason) && (m.status === 'pending' || m.status === 'received') && (() => {
+        {/* A line the CLI holds while it compacts was written, so its bubble reads delivered: it says why it waits too. */}
+        {(heldIds.has(m.queueId) || !!m.heldReason) && (m.status === 'pending' || m.status === 'received'
+          || (m.status === 'delivered' && (heldIds.get(m.queueId) ?? m.heldReason) === COMPACTION_HOLD_REASON)) && (() => {
           const reason = heldIds.get(m.queueId) ?? m.heldReason ?? HELD_DEFAULT_REASON;
           const retryAt = heldRetryAt.get(m.queueId) ?? (heldIds.has(m.queueId) ? undefined : m.heldRetryAt);
           // A message the host did not take in time: Walnut sends it again by

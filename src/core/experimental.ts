@@ -811,6 +811,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'compaction_hold_note',
+    name: 'Your message says when it waits for a compaction',
+    summary: 'A message you write while a session compacts its context says at once that it is read when the compaction ends.',
+    description: 'A session that compacts its context reads nothing for 1 to 3 minutes. A message you write meanwhile shows a note under it right away: the session is compacting, and it reads the message as soon as that ends. The note goes when the compaction ends.',
+    default: false,
+  },
+  {
     id: 'threads_card_boxes',
     name: 'A thread card is a stack of boxes, one per follow-up',
     summary: 'Each follow-up of yours is its own box: your words as a chat bubble, its answer under it, its own Acknowledge.',
