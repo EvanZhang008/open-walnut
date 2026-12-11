@@ -8,13 +8,16 @@
  *     handOffThread (or is not listed below as a person's own surface, with why);
  *   - an op that reaches one of those routes takes no `thread` argument;
  *   - a route in HANDOFF_ROUTES stops calling it;
- *   - the follow rule stops listening to task and thread changes (a task moved by any path).
+ *   - the follow rule stops listening to task and thread changes (a task moved by any path);
+ *   - a path that delivers a session's send on its host (host_call_entry, the daemon's own answers)
+ *     does not journal the send's hand-off, or the Mac's drain stops handing the thread on from it
+ *     (2026-12-11: ten named hand-offs between two sessions of one host tagged no thread).
  * Counted from the source, so a new send, start or create path fails here until it hands the thread on.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { HANDOFF_ROUTES } from '../../../src/core/org/thread-handoff-run.js'
+import { HANDOFF_ROUTES, HOST_HANDOFF_PATHS } from '../../../src/core/org/thread-handoff-run.js'
 import { getOp, listOps } from '../../../src/ops/index.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -334,5 +337,82 @@ describe('work handed on with no thread named still puts the task on his card (t
     const exec = code(read('src/ops/task-execution.ts'))
     const queuedAt = at(exec, 'const [said, next] = queuedOutcome(', 'the queued start\'s outcome')
     expect(exec.slice(queuedAt, queuedAt + 400)).toContain('handOffLine(started.thread_handoff')
+  })
+})
+
+describe('every send its host delivers by itself hands the thread on too (HOST_HANDOFF_PATHS)', () => {
+  /** Files that build a session's peer envelope, and so deliver a send: each is a path below, or the Mac's behind a route above. */
+  const ENVELOPE_BUILDERS: Record<string, string> = {
+    'src/core/peers/envelope-kit.ts': 'the envelope kit itself',
+    'src/core/peers/peer-wrapper.ts': 'the envelope itself',
+    'src/core/sessions/send-frame.ts': 'the Mac frames a message for a session; its sends pass the routes above',
+    'src/core/sessions/session-send-core.ts': 'the Mac\'s performSessionSend, behind the routes above',
+    'src/core/sessions/task-start.ts': 'the Mac\'s start, behind the routes above',
+    [HOST_HANDOFF_PATHS.daemon]: 'the daemon: each delivery passes its hand-off (below)',
+    [HOST_HANDOFF_PATHS.replica]: 'the host\'s own Walnut server: its follower.peer passes its hand-off (below)',
+  }
+
+  it('a file that builds a session\'s envelope is a known path; a new one fails here until it hands the thread on', () => {
+    expect(callersOf('buildPeerWrapper').sort()).toEqual(Object.keys(ENVELOPE_BUILDERS).sort())
+  })
+
+  it('the daemon: every peer envelope it builds is delivered by deliverPeer, which journals the hand-off the one rule read', () => {
+    const src = code(read(HOST_HANDOFF_PATHS.daemon))
+    const def = at(src, 'async function deliverPeer(', 'deliverPeer')
+    const body = src.slice(def, at(src, 'async function deliverReply(', 'deliverReply', def))
+    expect(body, 'the delivery record carries the hand-off').toMatch(/kind: 'delivery'[^\n]*\.\.\.\(p\.handOff \? \{ handOff: p\.handOff \} : \{\}\)/)
+    expect(body, 'every caller says what it hands on (undefined only with why)').toMatch(/handOff: PeerHandOff \| undefined \}/)
+    // Each envelope built is written by deliverPeer before the next one is built.
+    const builds = [...src.matchAll(/buildPeerWrapper\(/g)].map((m) => m.index!)
+    expect(builds.length).toBeGreaterThanOrEqual(3)
+    builds.forEach((i, n) => {
+      const next = builds[n + 1] ?? src.length
+      const d = src.indexOf('deliverPeer(home, {', i)
+      expect(d > i && d < next, `the envelope at ${i} is delivered by deliverPeer`).toBe(true)
+    })
+    const calls = [...src.matchAll(/deliverPeer\(home, \{[^\n]*/g)].map((m) => m[0])
+    // One more than the envelopes built here: follower.peer's write, whose envelope the follower built.
+    expect(calls).toHaveLength(builds.length + 1)
+    const none = calls.filter((c) => /handOff: undefined/.test(c))
+    expect(calls.filter((c) => /handOff: rules\.handOffOf\(/.test(c)).length + none.length, 'each call reads the one rule, or passes none').toBe(calls.length)
+    // The one that passes none: a leader's delivery from another host, whose send route handed the thread on already.
+    expect(none).toHaveLength(1)
+    const i = src.indexOf(none[0]!)
+    expect(src.slice(i, i + 600)).toContain('offline host: leader delivered a peer message')
+    // handleLocal, the away answer and follower.peer: the three of a session's own send on this host.
+    for (const fn of ['async function localSend(', 'async function opTaskSend(', 'async function followerWrite(']) {
+      const f = at(src, fn, fn)
+      const callAt = src.indexOf('deliverPeer(home, {', f)
+      expect(src.slice(callAt, callAt + 400).split('\n')[0], fn).toMatch(/handOff: rules\.handOffOf\(/)
+    }
+  })
+
+  it('the host\'s own Walnut server: a send it hands the daemon carries its hand-off, from the same rule', () => {
+    const src = code(read(HOST_HANDOFF_PATHS.replica))
+    expect(src).toMatch(/const handOff = handOffOf\(b, !!ask\)/)
+    const call = src.slice(at(src, /kind: 'send', online,/, 'the follower.peer send'))
+    expect(call.slice(0, 400)).toMatch(/\.\.\.\(handOff \? \{ handOff \} : \{\}\)/)
+    // A daemon that cannot journal it: the Mac delivers the send while it answers, so nothing is lost.
+    expect(src).toMatch(/if \(online && handOff && deps\.capabilities\(\)\?\.includes\(PEER_HANDOFF_CAP\) !== true\) return serverDelivers\(/)
+    // Every follower.peer send in the replica passes it (a reply hands nothing on).
+    for (const rel of fs.readdirSync(path.join(ROOT, 'src/replica')).map((f) => `src/replica/${f}`).filter((f) => f.endsWith('.ts'))) {
+      const s = code(read(rel))
+      for (const m of s.matchAll(/kind: 'send', online/g)) expect(s.slice(m.index!, m.index! + 400), rel).toContain('handOff')
+    }
+  })
+
+  it('the Mac\'s drain hands the thread on from every delivery that carries one, after its own effects', () => {
+    const src = code(read(HOST_HANDOFF_PATHS.drain))
+    const c = at(src, "case 'delivery': {", 'the drain\'s delivery case')
+    const k = src.slice(c, src.indexOf("case 'op': {", c))
+    expect(k.indexOf('await applyDelivery(record, offset)')).toBeGreaterThan(-1)
+    expect(k.indexOf('applyDelivery(')).toBeLessThan(k.indexOf('handOffOfDelivery('))
+    expect(k).toMatch(/if \(!record\.reply && record\.handOff\) await handOffOfDelivery\(record, offset\)/)
+    expect(src).toContain('handOffOfHostDelivery(record, target,')
+    // The drain's hand-off is handOffThread's, the one door; only it calls handOffThread outside the routes.
+    const run = code(read('src/core/org/thread-handoff-run.ts'))
+    const fn = run.slice(at(run, 'export async function handOffOfHostDelivery(', 'handOffOfHostDelivery'))
+    expect(fn.slice(0, 1200)).toMatch(/await handOffThread\(\{[\s\S]*threadId,[\s\S]*asks: fresh && !!record\.requestId/)
+    expect(callersOf('handOffOfHostDelivery').sort()).toEqual([HOST_HANDOFF_PATHS.drain, 'src/core/org/thread-handoff-run.ts'].sort())
   })
 })

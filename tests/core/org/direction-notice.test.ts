@@ -136,7 +136,9 @@ describe('every path of a task\'s note reaches the leader\'s notice', () => {
     expect(read('src/core/sessions/session-send-core.ts')).toMatch(/const parked = await enqueueMessage[\s\S]{0,600}noteTeamAsk\(sid, opts\.busText, opts\.enqueueText/)
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toMatch(/async function tellLeaderOfNote[\s\S]*record\.peerOpen[\s\S]*noteTeamAsk\(record\.toSessionId/)
-    const delivery = handover.slice(handover.indexOf("case 'delivery': {"), handover.indexOf("case 'op': {"))
+    // The delivery case applies each record through applyDelivery (then hands its thread on).
+    expect(handover.slice(handover.indexOf("case 'delivery': {"), handover.indexOf("case 'op': {"))).toContain('await applyDelivery(record, offset)')
+    const delivery = handover.slice(handover.indexOf('async function applyDelivery('), handover.indexOf('async function handOffOfDelivery('))
     // Both ways a delivered task ends (kept open, or reopened) tell the leader.
     expect(delivery.match(/await tellLeaderOfNote\(record, taskId\)/g)).toHaveLength(2)
   })

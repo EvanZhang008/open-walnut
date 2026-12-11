@@ -42,7 +42,7 @@ function harness(over: Partial<AwaySendsDeps> = {}, o: { actor?: WriteActor; pee
     goesUp: async (from, to) => tasks[from ?? '']?.parent_task_id === to,
     retiredLead: async () => null,
     hostKey: 'devbox',
-    capabilities: () => ['journal-v2', 'follower-peer-v1'],
+    capabilities: () => ['journal-v2', 'follower-peer-v1', 'follower-peer-handoff-v1'],
     request: async (cmd) => (cmd === 'follower.pending'
       ? { records: o.pending ?? [] }
       : { host: 'devbox', sessions: [{ sid: A, taskId: 'ta', taskTitle: 'Lead', state: 'idle' }, { sid: B, taskId: 'tb', taskTitle: 'Worker', state: 'working' }, { sid: C, taskId: 'tc', taskTitle: 'Other worker', state: 'idle' }] }),
@@ -239,5 +239,29 @@ describe('a plugin job\'s message keeps its path (moved from away-starts.ts)', (
     const h = harness({}, { actor: { kind: 'device', deviceId: 'd1' } })
     expect((await h.post({ to: 't3', text: 'x' })).body.error).toMatchObject({ code: 'needs_leader' })
     expect(h.sends).toEqual([])
+  })
+})
+
+describe('a send that hands work on carries its hand-off to the daemon (thread-handoff-run.ts handOffOfHostDelivery)', () => {
+  it('the thread named, or the handed words of a reply asked, goes with follower.peer, online and away', async () => {
+    const online = harness({ leaderAnswers: () => true })
+    expect((await online.post({ to: 'tc', text: 'weed the onions', thread: 'th-0a1b2c3d4e5f' })).body).toMatchObject({ delivery: 'queued', via: 'host' })
+    await online.post({ to: 'tc', text: 'stake the peas' })
+    await online.post({ to: 'ta', text: 'done here' })
+    expect(online.calls.map((c) => c.handOff)).toEqual([{ thread: 'th-0a1b2c3d4e5f' }, { text: 'stake the peas' }, undefined])
+    const away = harness()
+    await away.post({ to: 'tc', text: 'net the berries', thread: 'th-0a1b2c3d4e5f', hands_on: 'rq-0a0a0a0a0a0a' })
+    expect(away.calls[0]).toMatchObject({ online: false, handOff: { thread: 'th-0a1b2c3d4e5f', handsOn: true } })
+  })
+
+  it('a daemon that cannot journal it: online the Mac delivers it, so the thread still goes; away it is delivered here', async () => {
+    const OLD_CAPS = ['journal-v2', 'follower-peer-v1']
+    const online = harness({ leaderAnswers: () => true, capabilities: () => OLD_CAPS })
+    expect((await online.post({ to: 'tc', text: 'weed the onions', thread: 'th-0a1b2c3d4e5f' })).body.error).toMatchObject({ code: 'needs_leader', why: 'server_delivers' })
+    // A note up that asks nothing hands nothing on: still delivered here.
+    expect((await online.post({ to: 'ta', text: 'done here' })).body).toMatchObject({ delivery: 'queued' })
+    expect(online.calls).toHaveLength(1)
+    const away = harness({ capabilities: () => OLD_CAPS })
+    expect((await away.post({ to: 'tc', text: 'weed the onions', thread: 'th-0a1b2c3d4e5f' })).body).toMatchObject({ delivery: 'queued', offline: true })
   })
 })

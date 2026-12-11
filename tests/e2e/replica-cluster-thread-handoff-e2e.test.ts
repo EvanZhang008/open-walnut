@@ -1,0 +1,81 @@
+/**
+ * A named hand-off between two sessions of one host tags the thread, with `host_call_entry` on, end
+ * to end, every piece a real process (tests/helpers/replica-cluster.ts): the Mac server with its
+ * daemon, the host daemon twin, and the follower (`web --replica`) that daemon supervises.
+ * 2026-12-11: with host_call_entry on, a task_send between two live sessions of one host is
+ * delivered by the host's own Walnut server, which read no `thread`, and handOffThread ran only on
+ * the Mac's routes: ten named hand-offs of one matter tagged no thread.
+ *
+ *   setup   A ("Seed planner", keeps Threads) and B ("Seed sorter") run on devbox; A has an open thread.
+ *   send    A sends B work naming that thread by the daemon's gateway socket: the follower takes it
+ *           (online, delivered on the host at once), and the Mac, draining the host's record of it,
+ *           lists B on A's thread (thread-handoff-run.ts handOffOfHostDelivery).
+ *
+ * Twins: as tests/e2e/replica-cluster-e2e.test.ts (REPLICA_CLUSTER_TWINS picks; the source twin by default here).
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { sleep, startReplicaCluster, waitFor, type ReplicaCluster, type Twin } from '../helpers/replica-cluster.js'
+import { gatewayCall, keepLogsOnFailure, logSince, turnsWith } from '../helpers/replica-cluster-reads.js'
+
+const TWINS = (process.env.REPLICA_CLUSTER_TWINS ?? 'source').split(',').map((t) => t.trim()).filter((t): t is Twin => t === 'source' || t === 'standalone')
+const HANDED = 'gateway: handed to this host\'s Walnut server'
+const WORK = 'sort the seed packets by sowing month'
+
+describe.each(TWINS)('a named hand-off between two sessions of one host tags the thread (%s twin)', (twin) => {
+  let c: ReplicaCluster
+  let hostCwd = ''
+  const a = { task: '', sid: '' }
+  const b = { task: '', sid: '' }
+  let thread = ''
+
+  async function startSession(title: string, words: string): Promise<{ task: string; sid: string }> {
+    const made = await c.mac('POST', '/api/tasks', { title, project: 'Acme' })
+    expect(made.status, JSON.stringify(made.json)).toBe(201)
+    const st = await c.mac('POST', `/api/v1/tasks/${made.json.task.id}/start`, { host: 'devbox', cwd: hostCwd, mode: 'default', message: words })
+    expect(st.status, JSON.stringify(st.json)).toBe(202)
+    const sid = st.json.sessionId as string
+    await waitFor(() => turnsWith(c, sid, words) > 0, 120_000, `${title} to answer`)
+    return { task: made.json.task.id as string, sid }
+  }
+
+  const threadOnA = async (): Promise<Record<string, any> | undefined> => {
+    const r = await c.mac('GET', `/api/v1/tasks/${a.task}/threads`)
+    return ((r.json?.threads ?? []) as Array<Record<string, any>>).find((t) => t.id === thread)
+  }
+
+  beforeAll(async () => {
+    c = await startReplicaCluster({ twin, macConfigExtra: ['experimental:', '  host_call_entry: true'] })
+    process.stdout.write(`replica-cluster-thread-handoff-e2e: ${twin} cluster at ${c.base}\n`)
+    hostCwd = fs.realpathSync(path.join(c.base, 'hh', 'work'))
+    const meta = await c.mac('PUT', `/api/v1/projects/${encodeURIComponent('Acme')}/metadata`, { default_host: 'devbox', default_cwd: hostCwd })
+    expect(meta.status, JSON.stringify(meta.json)).toBeLessThan(300)
+    // The experiment reaches the follower in its config copy; it says it takes same-host sends at its next report (5 s).
+    await waitFor(() => { try { return fs.readFileSync(path.join(c.replicaData, 'cache', 'replica', 'config.json'), 'utf8').includes('host_call_entry') } catch { return false } }, 120_000, 'the experiment in the follower\'s config copy')
+    await sleep(12_000)
+    Object.assign(a, await startSession('Seed planner', 'hello planner'))
+    Object.assign(b, await startSession('Seed sorter', 'hello sorter'))
+    await waitFor(() => { const h = (c.stores().sessions as { hashes?: Record<string, string> } | null)?.hashes ?? {}; return h[a.sid] && h[b.sid] ? true : null }, 120_000, 'the copies to hold both sessions')
+    // A keeps Threads, with one open thread about the seeds.
+    const on = await c.mac('PATCH', `/api/v1/tasks/${a.task}`, { threads_on: true })
+    expect(on.status, JSON.stringify(on.json)).toBeLessThan(300)
+    const opened = await c.mac('POST', `/api/v1/tasks/${a.task}/threads/open`, { title: 'Spring seed order', text: 'Which seeds go in first this spring.', from: 'node', state: 'answered' })
+    expect(opened.status, JSON.stringify(opened.json)).toBeLessThan(300)
+    thread = String(opened.json?.thread?.id ?? '')
+    expect(thread).toMatch(/^th-/)
+  }, 900_000)
+
+  afterAll(async () => { await c?.stop() }, 120_000)
+
+  it('the follower delivers it on the host at once, and the Mac lists the target on the named thread', async () => {
+    keepLogsOnFailure(() => c, `thread-handoff-${twin}`)
+    expect((await threadOnA())?.tasks ?? []).not.toContain(b.task)
+    const from = Date.now()
+    const sent = await gatewayCall(c, a.sid, 'task_send', { to: b.task, text: WORK, thread, expect_reply: false })
+    expect(sent.ok, JSON.stringify(sent).slice(0, 2000)).toBe(true)
+    await waitFor(() => turnsWith(c, b.sid, WORK) > 0, 60_000, 'the hand-off to reach B')
+    expect(logSince(c, from).some((l) => l.msg === HANDED && l.op === 'task_send' && l.callerSid === a.sid), 'the follower took the same-host send').toBe(true)
+    await waitFor(async () => (((await threadOnA())?.tasks ?? []) as string[]).includes(b.task) ? true : null, 60_000, 'the Mac to list B on A\'s thread')
+  }, 300_000)
+})

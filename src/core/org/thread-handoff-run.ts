@@ -22,6 +22,24 @@ export const HANDOFF_ROUTES = [
   { method: 'POST', path: '/tasks', file: 'src/web/routes/api-v1.ts' },
 ] as const;
 
+/**
+ * Every path that delivers a session's send on its host, without the routes above (host_call_entry: a
+ * send between two sessions of one host; the daemon's away answer), and the drain that hands its
+ * thread on from the record each journals (guard test). Each passes the send's hand-off to the
+ * daemon's `delivery` record (send-rules.ts handOffOf, offline-host-core.ts deliverPeer).
+ */
+export const HOST_HANDOFF_PATHS = {
+  /** The host's own Walnut server (follower.peer): its `handOff` goes with the call. */
+  replica: 'src/replica/away-sends.ts',
+  /** The daemon: handleLocal's localSend, its away answer opTaskSend, and follower.peer's write. */
+  daemon: 'src/providers/offline-host-core.ts',
+  /** The Mac's drain of the host's records: handOffOfHostDelivery for each delivery that carries one. */
+  drain: 'src/core/offline-handover.ts',
+} as const;
+
+/** A host's hand-off drained later than this guesses nothing by time (his waiting words then are not the ones the send answered). */
+export const HOST_HANDOFF_GUESS_MS = 10 * 60_000;
+
 const q = (s: string) => JSON.stringify(s);
 
 /**
@@ -76,6 +94,32 @@ export async function handOffThread(input: { callerSid?: string; target: string;
     log.task.warn('org threads: hand-off failed', { target: input.target, threadId: input.threadId, error: err instanceof Error ? err.message : String(err) });
     return input.threadId ? { moved: [], linked: [], refused: `The thread was not handed on: ${err instanceof Error ? err.message : String(err)}` } : null;
   }
+}
+
+/**
+ * A send its host delivered by itself (HOST_HANDOFF_PATHS) hands the caller's thread on when this
+ * server drains its `delivery` record, as the send route would have: once, since the drain's ledger
+ * applies a record once (offline-handover.ts). The message itself never waited for it. `ageMs`: how
+ * long ago the host delivered it; drained later than HOST_HANDOFF_GUESS_MS (the Mac was away), a named
+ * thread and a request handed on still go, but nothing is guessed from his waiting words or quoted
+ * ones, which have moved on since. No `told`: the move tells the target itself (handOne's line).
+ */
+export async function handOffOfHostDelivery(record: { fromSessionId: string; toSessionId: string; toTaskId?: string; requestId?: string; handOff?: { thread?: unknown; handsOn?: unknown; text?: unknown } }, target: string, ageMs: number): Promise<HandOffResult | null> {
+  const h = record.handOff;
+  if (!h || typeof h !== 'object' || !record.fromSessionId) return null;
+  const fresh = ageMs < HOST_HANDOFF_GUESS_MS;
+  const threadId = typeof h.thread === 'string' && h.thread ? h.thread : undefined;
+  const r = await handOffThread({
+    callerSid: record.fromSessionId, target, threadId, handsOn: h.handsOn === true,
+    asks: fresh && !!record.requestId, ...(record.requestId ? { requestId: record.requestId } : {}),
+    ...(fresh && typeof h.text === 'string' && h.text ? { text: h.text } : {}),
+  });
+  // One row per drained hand-off that did something or was refused: ids only, never the words.
+  if (r) log.task.info('org threads: a hand-off its host delivered ran at the drain', {
+    from: record.fromSessionId, target, threadId, requestId: record.requestId, fresh,
+    moved: r.moved.map((x) => x.id), linked: r.linked.map((x) => x.id), ...(r.refused ? { refused: r.refused } : {}),
+  });
+  return r;
 }
 
 /** What one thread's hand-off knows: who hands it, to whom, where its work is, and whether it was named. */

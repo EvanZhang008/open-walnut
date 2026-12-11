@@ -345,7 +345,8 @@ describe('a thread Follow up keeps its thread on every way to the session', () =
     expect(human.slice(0, 6000)).toMatch(/kind: 'resume'[^\n]*\.\.\.heard \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
     expect(human.slice(0, 6000)).toMatch(/kind: 'delivery'[^\n]*\.\.\.heard \}\)\n\s*if \(keep\) keptWordsBound\(home\)/)
     const handover = read('src/core/offline-handover.ts')
-    expect(handover).toMatch(/case 'delivery': \{[\s\S]{0,300}fileHostDelivery\(/)
+    expect(handover).toMatch(/case 'delivery': \{\s*await applyDelivery\(record, offset\)/)
+    expect(handover).toMatch(/async function applyDelivery\([^\n]*\n[\s\S]{0,300}fileHostDelivery\(/)
     expect(handover).toMatch(/case 'resume': \{[\s\S]{0,300}fileHostDelivery\(/)
   })
 

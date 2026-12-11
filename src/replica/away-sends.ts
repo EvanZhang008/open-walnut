@@ -23,6 +23,9 @@
  *     judged the same way; anything else (a quiet wake:false note the Mac holds, too) answers
  *     `needs_leader {why: 'server_delivers'}` and the daemon relays it to the Mac, carrying the
  *     message id it set. Any failure of this server's is the Mac's too (local-calls.ts onlineReply).
+ *   either way, a send that hands work on (a thread named, hands_on away, a reply asked) carries its
+ *     `handOff` to the daemon's `delivery` record, and the Mac hands the caller's thread on when it
+ *     drains it (core/org/thread-handoff-run.ts handOffOfHostDelivery): the message never waits on it.
  *
  * The rules shared with the Mac (the reply default, wake, the deadline and its kind, the refusals'
  * words) are its own, from core/sessions/send-rules.ts, which the daemon runs too: one copy.
@@ -45,7 +48,7 @@ import { frameAsCaller, taskSessions } from './away-starts.js'
 import { replicaStartCaller, vouchedActorJob } from './start-ceiling.js'
 import type { VouchedJob } from '../core/plugin-jobs/job-caller.js'
 import { leaderAnswers } from '../core/server-role.js'
-import { admitRetiredLeadRule, directionDecides, holdsQuietly, opensRequest, parentCompleteRefusal, replyKindOf, ruleInputOf, wakeFalseConflict, type RetiredLeadFacts } from '../core/sessions/send-rules.js'
+import { admitRetiredLeadRule, directionDecides, handOffOf, holdsQuietly, opensRequest, parentCompleteRefusal, replyKindOf, ruleInputOf, wakeFalseConflict, type RetiredLeadFacts } from '../core/sessions/send-rules.js'
 import { clampReplyTimeoutSecs } from '../core/session-requests.js'
 import type { Overlay } from './overlay.js'
 import { log } from '../logging/index.js'
@@ -53,6 +56,8 @@ import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 
 /** The daemon capability `follower.peer` rides on. */
 export const PEER_CAP = 'follower-peer-v1'
+/** The daemon journals a send's hand-off for the Mac's drain (`follower.peer {handOff}`, send-rules.ts handOffOf). */
+export const PEER_HANDOFF_CAP = 'follower-peer-handoff-v1'
 const SESSIONS_TIMEOUT_MS = 3_000
 /**
  * Each try of a delivery waits this long, as follower.send's: a try whose answer is late is asked
@@ -298,6 +303,11 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     const kind = replyKindOf(target.taskId ? (await deps.task(target.taskId))?.org_role : undefined)
     const secs = clampReplyTimeoutSecs(typeof b.reply_timeout === 'number' ? b.reply_timeout : undefined, b.expect_reply === undefined, kind)
     const ask = asks ? { id: `rq-${hex(6)}`, preview: kit.requestPreview(text), secs } : undefined
+    // The work it hands on, journaled with the delivery: the Mac hands the caller's thread on when it
+    // drains it (core/org/thread-handoff-run.ts handOffOfHostDelivery), so the message never waits on
+    // the Mac for a thread. A daemon that cannot journal it: the Mac delivers it while it answers.
+    const handOff = handOffOf(b, !!ask)
+    if (online && handOff && deps.capabilities()?.includes(PEER_HANDOFF_CAP) !== true) return serverDelivers('This host cannot record the work it hands on yet; your Mac delivers it.')
     const envelope = kit.buildPeerWrapper(escapeSenderWords(admitted.text), {
       title: me.title, shortId: sid.slice(0, 8), sessionId: sid, ...(me.taskId ? { taskId: me.taskId } : {}),
       host: view.host, ...(ask ? { requestId: ask.id } : {}),
@@ -306,7 +316,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     await attachJudgeFirst(target.sid, 'away-sends')
     const r = peerAnswer(await w.call('follower.peer', {
       kind: 'send', online, fromSessionId: sid, toSessionId: target.sid, ...(target.taskId ? { toTaskId: target.taskId } : {}),
-      text: envelope, dupText: text, messageId: mid, ...(ask ? { ask } : {}),
+      text: envelope, dupText: text, messageId: mid, ...(ask ? { ask } : {}), ...(handOff ? { handOff } : {}),
     }, { timeoutMs: PEER_TIMEOUT_MS }))
     if (!r.ok) return r.answer
     deps.continued?.(target.sid)

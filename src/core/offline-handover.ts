@@ -1204,6 +1204,55 @@ async function tellLeaderOfNote(record: OfflineRecord & { kind: 'delivery' }, ta
   await noteTeamAsk(record.toSessionId, words, `${record.peerOpen}\n${words}`, 'peer', record.messageId, typeof record.at === 'number' ? record.at : undefined, taskId);
 }
 
+/** A delivery its host made while this server was away or let it deliver (host_call_entry): its effects here. */
+async function applyDelivery(record: OfflineRecord & { kind: 'delivery' }, offset: number): Promise<void> {
+  // A person's message while no server led: his words are filed in the node's Threads now.
+  if (record.fromSessionId === '' && typeof record.words === 'string') await fileHostDelivery(record.toSessionId, record, offset);
+  // A delivery the host led with the instruction notice: the session is told.
+  if (typeof record.routingTold === 'string') {
+    const { noteInstructionNoticeToldByHost } = await import('./sessions/instruction-notice.js');
+    await noteInstructionNoticeToldByHost(record.toSessionId, record.routingTold);
+  }
+  // The online send reopens a COMPLETE task a peer writes to; the offline
+  // delivery did the same work, so the board says the same thing.
+  const taskId = record.reply ? await taskOfSession(record.toSessionId) : (record.toTaskId ?? await taskOfSession(record.toSessionId));
+  if (!taskId) return;
+  const { getTask } = await import('./task-manager.js');
+  const task = await getTask(taskId).catch(() => null);
+  if (!task) return;
+  // A lead that had handed its project over read that message without the note the server
+  // puts on it (org/retired-lead.ts): it is not reopened, and hears the note now.
+  const { retiredLead } = await import('./org/retired-lead.js');
+  const retired = await retiredLead(taskId);
+  if (retired) {
+    await tellRetiredLead(retired, record.toSessionId, record.fromSessionId);
+    return;
+  }
+  // A plugin's own message into a program run (sessions/plugin-run.ts) is the program's, as online:
+  // it never makes the run a regular task. Any other delivery is a person's or a task's.
+  const { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE } = await import('./phase.js');
+  const { programRunDelivery } = await import('./sessions/plugin-run.js');
+  const programs = await programRunDelivery(record.fromSessionId, task);
+  // A task that is not complete keeps its phase (its session's own turn moved it on the host), but
+  // whose task it is changes as online (adoptOnInput, phase.ts).
+  if (task.phase !== 'COMPLETE') {
+    await adoptOnInput(taskId, programs ? PROGRAM_RUN_SEND_SOURCE : 'offline-handover', 'offline-handover', task);
+    await tellLeaderOfNote(record, taskId);
+    return;
+  }
+  await applySessionPhase(taskId, 'session:input', programs ? PROGRAM_RUN_SEND_SOURCE : 'offline-handover', { sessionId: record.toSessionId, reopenTerminal: true });
+  // Reopened first: a closed task's leader hears of nothing, a reopened one's does.
+  await tellLeaderOfNote(record, taskId);
+}
+
+/** The hand-off a host's delivery record carries (send-rules.ts handOffOf), to the task the send went to. */
+async function handOffOfDelivery(record: OfflineRecord & { kind: 'delivery' }, offset: number): Promise<void> {
+  const target = record.toTaskId ?? await taskOfSession(record.toSessionId);
+  if (!target) return;
+  const { handOffOfHostDelivery } = await import('./org/thread-handoff-run.js');
+  await handOffOfHostDelivery(record, target, Date.now() - (record.at + offset));
+}
+
 async function applyRecord(
   host: string,
   record: OfflineRecord,
@@ -1228,43 +1277,10 @@ async function applyRecord(
       return;
     }
     case 'delivery': {
-      // A person's message while no server led: his words are filed in the node's Threads now.
-      if (record.fromSessionId === '' && typeof record.words === 'string') await fileHostDelivery(record.toSessionId, record, offset);
-      // A delivery the host led with the instruction notice: the session is told.
-      if (typeof record.routingTold === 'string') {
-        const { noteInstructionNoticeToldByHost } = await import('./sessions/instruction-notice.js');
-        await noteInstructionNoticeToldByHost(record.toSessionId, record.routingTold);
-      }
-      // The online send reopens a COMPLETE task a peer writes to; the offline
-      // delivery did the same work, so the board says the same thing.
-      const taskId = record.reply ? await taskOfSession(record.toSessionId) : (record.toTaskId ?? await taskOfSession(record.toSessionId));
-      if (!taskId) return;
-      const { getTask } = await import('./task-manager.js');
-      const task = await getTask(taskId).catch(() => null);
-      if (!task) return;
-      // A lead that had handed its project over read that message without the note the server
-      // puts on it (org/retired-lead.ts): it is not reopened, and hears the note now.
-      const { retiredLead } = await import('./org/retired-lead.js');
-      const retired = await retiredLead(taskId);
-      if (retired) {
-        await tellRetiredLead(retired, record.toSessionId, record.fromSessionId);
-        return;
-      }
-      // A plugin's own message into a program run (sessions/plugin-run.ts) is the program's, as online:
-      // it never makes the run a regular task. Any other delivery is a person's or a task's.
-      const { adoptOnInput, applySessionPhase, PROGRAM_RUN_SEND_SOURCE } = await import('./phase.js');
-      const { programRunDelivery } = await import('./sessions/plugin-run.js');
-      const programs = await programRunDelivery(record.fromSessionId, task);
-      // A task that is not complete keeps its phase (its session's own turn moved it on the host), but
-      // whose task it is changes as online (adoptOnInput, phase.ts).
-      if (task.phase !== 'COMPLETE') {
-        await adoptOnInput(taskId, programs ? PROGRAM_RUN_SEND_SOURCE : 'offline-handover', 'offline-handover', task);
-        await tellLeaderOfNote(record, taskId);
-        return;
-      }
-      await applySessionPhase(taskId, 'session:input', programs ? PROGRAM_RUN_SEND_SOURCE : 'offline-handover', { sessionId: record.toSessionId, reopenTerminal: true });
-      // Reopened first: a closed task's leader hears of nothing, a reopened one's does.
-      await tellLeaderOfNote(record, taskId);
+      await applyDelivery(record, offset);
+      // A send its host delivered by itself hands the caller's thread on now, as the send route does
+      // (org/thread-handoff-run.ts HOST_HANDOFF_PATHS), after the delivery's own effects; once (the ledger).
+      if (!record.reply && record.handOff) await handOffOfDelivery(record, offset);
       return;
     }
     case 'op': {

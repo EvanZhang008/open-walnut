@@ -89,7 +89,7 @@ function follower(d: Daemon, s: HostSlice, o: { online?: boolean } = {}) {
     },
     retiredLead: async () => null,
     hostKey: 'devbox',
-    capabilities: () => ['journal-v2', 'follower-gateway-v1', 'follower-peer-v1'],
+    capabilities: () => ['journal-v2', 'follower-gateway-v1', 'follower-peer-v1', 'follower-peer-handoff-v1'],
     request: async (cmd) => {
       if (cmd === 'follower.pending') return d.host.pendingFor(JHOME, 0) as unknown as Record<string, unknown>
       const v = d.host.sessionsOf(JHOME)!

@@ -30,7 +30,7 @@
 import { noteProtection } from '../core/notes/locked-note.js'
 import { createHash } from 'node:crypto'
 import type { EnvelopeKit, EnvelopeOutcome } from '../core/peers/envelope-kit.js'
-import type { SendRules } from '../core/sessions/send-rules.js'
+import type { PeerHandOff, SendRules } from '../core/sessions/send-rules.js'
 import { createOfflineJournal } from './offline-journal-core.js'
 import { boxOfWire, boxWire } from '../core/org/box-ref.js'
 import type { BoardOffline, OfflineSliceBoard } from './offline-board-core.js'
@@ -249,7 +249,13 @@ export type OfflineRecord =
    * the `threadId` a Follow up named, so the server files them in the node's Threads when it drains
    * (org/delivered-send-filing.ts). An older server reads the record without them.
    */
-  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string; peerOpen?: string; peerWords?: string }
+  /**
+   * `handOff`: a session's send this host delivered by itself that hands work on (a thread named, a
+   * request handed on, or a reply asked for: send-rules.ts handOffOf), so the server hands the caller's thread on
+   * when it drains it, as its own send route does (core/org/thread-handoff-run.ts handOffOfHostDelivery).
+   * An older server reads the record without it: no thread is handed on, as before.
+   */
+  | { seq: number; at: number; online?: true; kind: 'delivery'; fromSessionId: string; toSessionId: string; toTaskId?: string; messageId: string; requestId?: string; reply?: boolean; routingTold?: string; words?: string; threadId?: string; peerOpen?: string; peerWords?: string; handOff?: PeerHandOff }
   /**
    * `base`: the copy's updated_at for that task when the write was queued (the server's clock).
    * `trigger`: for a trigger created, paused, resumed or deleted here, the trigger as this host
@@ -1989,7 +1995,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * that names it can be read at once), the write, the row dropped again when nothing was written,
    * then `row` and `delivery` journaled. `opId`: the delivery record's (a follower's retry key).
    */
-  async function deliverPeer(home: string, p: { fromSessionId: string; toSessionId: string; toTaskId?: string; envelope: string; messageId: string; row?: OfflineRequestRow; online: boolean; opId?: string }): Promise<DeliverResult> {
+  async function deliverPeer(home: string, p: { fromSessionId: string; toSessionId: string; toTaskId?: string; envelope: string; messageId: string; row?: OfflineRequestRow; online: boolean; opId?: string; handOff: PeerHandOff | undefined }): Promise<DeliverResult> {
     const row = p.row
     const text = row ? `${p.envelope}\n${replyTrailer(home, row)}` : p.envelope
     if (row) journalOf(home).rows[row.id] = row
@@ -2001,7 +2007,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     // Written into its live CLI: the target has the ask (a silent target's notice reads it).
     if (row) { row.messageId = p.messageId; row.reachedAt = new Date(deps.now()).toISOString() }
     if (row) append(home, { kind: 'row', row: { ...row } }, p.online)
-    append(home, { kind: 'delivery', fromSessionId: p.fromSessionId, toSessionId: p.toSessionId, ...(p.toTaskId ? { toTaskId: p.toTaskId } : {}), messageId: p.messageId, ...(row ? { requestId: row.id } : {}), ...peerOfText(p.envelope) }, p.online, p.opId ? { opId: p.opId } : {})
+    append(home, { kind: 'delivery', fromSessionId: p.fromSessionId, toSessionId: p.toSessionId, ...(p.toTaskId ? { toTaskId: p.toTaskId } : {}), messageId: p.messageId, ...(row ? { requestId: row.id } : {}), ...peerOfText(p.envelope), ...(p.handOff ? { handOff: p.handOff } : {}) }, p.online, p.opId ? { opId: p.opId } : {})
     return delivered
   }
 
@@ -2200,7 +2206,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       host: slice.host, ...(row ? { requestId: row.id } : {}),
     }, { title: typeof args.title === 'string' ? args.title : undefined })
     const mid = messageId(args.messageId)
-    const delivered = await deliverPeer(home, { fromSessionId: callerSid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false })
+    const delivered = await deliverPeer(home, { fromSessionId: callerSid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: rules.handOffOf(args, !!row) })
     if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
     deps.log('info', 'offline host: message delivered', { home, from: callerSid, to: targetSid, requestId: row?.id, messageId: mid })
     return ok({
@@ -2328,7 +2334,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       host: slice.host, ...(row ? { requestId: row.id } : {}),
     }, { title: typeof args.title === 'string' ? args.title : undefined })
     // Nothing written: the server may still reach it (it resumes a stopped CLI).
-    const delivered = await deliverPeer(home, { fromSessionId: callerSid, toSessionId: target.sid, toTaskId: target.taskId, envelope, messageId: mid, row, online: true })
+    const delivered = await deliverPeer(home, { fromSessionId: callerSid, toSessionId: target.sid, toTaskId: target.taskId, envelope, messageId: mid, row, online: true, handOff: rules.handOffOf(args, !!row) })
     if (!delivered.ok) return null
     deps.log('info', 'host: message delivered on this host', { home, from: callerSid, to: target.sid, requestId: row?.id, messageId: mid })
     return sentResult(home, target, { requestId: row?.id, messageId: mid })
@@ -2595,7 +2601,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       const toTaskId = str(req.toTaskId) || undefined
       const secs = rules.clampReplyTimeoutSecs(typeof ask?.secs === 'number' ? ask.secs : undefined)
       const row = ask ? requestRow({ id: rqId, fromSessionId: from, toSessionId: to, toTaskId, preview: str(ask.preview), secs, online }) : undefined
-      const delivered = await deliverPeer(home, { fromSessionId: from, toSessionId: to, toTaskId, envelope: text, messageId: mid, row, online, opId })
+      // The hand-off the follower read from the call's arguments (away-sends.ts), checked again here.
+      const delivered = await deliverPeer(home, { fromSessionId: from, toSessionId: to, toTaskId, envelope: text, messageId: mid, row, online, opId, handOff: rules.handOffOf(req.handOff, !!row) })
       if (!delivered.ok) return online ? leave(`this host could not write it (${delivered.reason})`) : fail('internal', `delivery failed: ${delivered.reason}`)
       deps.log('info', 'offline host: a follower\'s message delivered', { home, from, to, requestId: row?.id, messageId: mid, online })
       p.claim?.written(sentResult(home, { sid: to, taskId: toTaskId, title: sessionOf(home, to)?.title }, { requestId: row?.id, messageId: mid }))
@@ -4315,7 +4322,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         taskId: fromTaskId, host: from.host, ...(row ? { requestId: row.id } : {}),
       }, { title: typeof d.title === 'string' ? d.title : undefined })
       const mid = messageId(d.messageId)
-      const delivered = await deliverPeer(home, { fromSessionId: from.sid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false })
+      // A leader's delivery from another host: the leader's own send route handed the thread on already.
+      const delivered = await deliverPeer(home, { fromSessionId: from.sid, toSessionId: targetSid, toTaskId: target.taskId, envelope, messageId: mid, row, online: false, handOff: undefined })
       if (!delivered.ok) return fail('internal', `delivery failed: ${delivered.reason}`)
       deps.log('info', 'offline host: leader delivered a peer message', { home, from: from.sid, fromHost: from.host, to: targetSid, requestId: row?.id, messageId: mid })
       return ok({

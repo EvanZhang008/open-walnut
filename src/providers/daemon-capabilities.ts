@@ -1253,6 +1253,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // follower.hello gets the same-host sends handleLocal would take, and what it leaves is relayed
   // to the leader. Optional: without it the follower hands a reply-asking send back.
   'follower-peer-v1',
+  // 'follower-peer-handoff-v1' (send-rules.ts handOffOf): `follower.peer {kind: send}` takes
+  // `handOff {thread?, handsOn?, text?}` and journals it on the `delivery` record, as handleLocal and
+  // the daemon's away answer journal theirs, so the server hands the caller's thread on when it drains
+  // (core/org/thread-handoff-run.ts handOffOfHostDelivery). Optional: without it the follower hands a
+  // send that hands work on to the server while it answers (replica/away-sends.ts).
+  'follower-peer-handoff-v1',
   // 'follower-trigger-delivery-v1' (follower-trigger-delivery-core.ts): while no leader claims a
   // trigger fire, a follower that said `deliversTriggers: true` at follower.hello gets a
   // `trigger-delivery` event, picks the session with its copies, and answers

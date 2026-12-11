@@ -18,6 +18,14 @@ export interface SendRuleInput {
   reason?: string
 }
 
+/**
+ * What a send hands on with its work (handOffOf), journaled on the host's `delivery` record for the
+ * leader's drain when the host delivers the send itself (offline-host-core.ts deliverPeer,
+ * org/thread-handoff-run.ts handOffOfHostDelivery): the thread it names, whether it hands a request
+ * on, and, with no thread named, the words it hands on (where the user's quoted words are looked for).
+ */
+export interface PeerHandOff { thread?: string; handsOn?: true; text?: string }
+
 /** A refusal: its code, words and HTTP status, as the leader's SendError carries them. */
 export interface SendRuleRefusal { code: string; message: string; status: number; detail?: Record<string, unknown> }
 
@@ -155,7 +163,26 @@ export function createSendRules() {
     return { text: `This comes to you although you no longer lead ${refusal.detail.project}. Why: ${reason.slice(0, 300)}\n\n${text}` }
   }
 
+  /** The handed words a host's `delivery` record keeps at most (a hand-off quotes the user, rarely more). */
+  const HANDOFF_TEXT_MAX = 8000
+
+  /**
+   * The hand-off a send carries, from its arguments (`thread`, `hands_on`, `text`; or a follower's
+   * `handOff`, the same shape, checked again) and whether it asked for a reply: undefined when it
+   * hands nothing on (no thread, no request handed on, no reply asked), as the leader's route then
+   * hands none. No arguments (an older follower's call): only the reply asked.
+   */
+  function handOffOf(args: unknown, asks: boolean): PeerHandOff | undefined {
+    const a = (args && typeof args === 'object' && !Array.isArray(args) ? args : {}) as Record<string, unknown>
+    const thread = typeof a.thread === 'string' && a.thread.trim().length <= 80 ? a.thread.trim() : ''
+    const handsOn = (typeof a.hands_on === 'string' && !!a.hands_on.trim()) || a.handsOn === true
+    if (!thread && !handsOn && !asks) return undefined
+    const text = !thread && typeof a.text === 'string' ? a.text.trim().slice(0, HANDOFF_TEXT_MAX) : ''
+    return { ...(thread ? { thread } : {}), ...(handsOn ? { handsOn: true as const } : {}), ...(text ? { text } : {}) }
+  }
+
   return {
+    HANDOFF_TEXT_MAX, handOffOf,
     DEFAULT_REPLY_TIMEOUT_SECS, IMPLICIT_REPLY_TIMEOUT_SECS, MIN_REPLY_TIMEOUT_SECS, MAX_REPLY_TIMEOUT_SECS, REPLY_TIMEOUT_BY_KIND,
     ruleInputOf, wakeFalseConflict, holdsQuietly, directionDecides, asksReply, opensRequest, replyKindOf,
     clampReplyTimeoutSecs, parentCompleteRefusal, admitRetiredLeadRule,
@@ -166,6 +193,7 @@ export type SendRules = ReturnType<typeof createSendRules>
 
 const rules = createSendRules()
 export const {
+  HANDOFF_TEXT_MAX, handOffOf,
   DEFAULT_REPLY_TIMEOUT_SECS, IMPLICIT_REPLY_TIMEOUT_SECS, MIN_REPLY_TIMEOUT_SECS, MAX_REPLY_TIMEOUT_SECS, REPLY_TIMEOUT_BY_KIND,
   ruleInputOf, wakeFalseConflict, holdsQuietly, directionDecides, asksReply, opensRequest, replyKindOf,
   clampReplyTimeoutSecs, parentCompleteRefusal, admitRetiredLeadRule,

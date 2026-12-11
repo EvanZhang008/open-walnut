@@ -54,7 +54,7 @@ describe('a send\'s org walk sees the tasks made on this host', () => {
         task: async (id) => (id === C ? childRow : id === P ? parentRow : null) as never,
       },
       hostKey: 'devbox',
-      capabilities: () => ['journal-v2', 'follower-peer-v1'],
+      capabilities: () => ['journal-v2', 'follower-peer-v1', 'follower-peer-handoff-v1'],
       request: async () => ({ host: 'devbox', sessions: [{ sid: SID_P, taskId: P, taskTitle: 'Parent', state: 'idle' }, { sid: SID_C, taskId: C, taskTitle: 'Child made here', state: 'working' }] }),
     })
     const post = (sid: string, body: Record<string, unknown>, n: number) => new Promise<{ status: number; body: any }>((resolve, reject) => {
