@@ -62,7 +62,7 @@ import './claude-stand-in.js'
 import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs'
-import { RUNTIME_DIR_PREFIX, workerRuntimeDir } from './runtime-dir-choice.js'
+import { RUNTIME_DIR_PREFIX, processDataHome, workerRuntimeDir } from './runtime-dir-choice.js'
 
 // A worker INHERITS the runner's dir: global-setup.ts's (named for the RUNNER's
 // pid) or one the caller chose. Kept as is, every worker would share it, the
@@ -84,6 +84,22 @@ if (testRuntime) {
     for (const dir of [testRuntime, `${testRuntime}-streams`]) {
       try { fs.rmSync(dir, { recursive: true, force: true }) } catch { /* best effort */ }
     }
+  })
+}
+
+// The data home (OPEN_WALNUT_HOME) too: one per worker, so one per test file, never the
+// runner's, which every file of the run would share (runtime-dir-choice.ts processDataHome).
+// The home keeps state across server restarts on purpose (the update hold clocks, update
+// records), and a shared one let a file read the clocks an earlier file or run left
+// (2026-12-11: daemon-net-update.test.ts failed 19 tests on a second run). Set before any test
+// module imports constants.ts, which freezes WALNUT_HOME from it. A home the caller chose stays.
+const dataHome = processDataHome(process.env.OPEN_WALNUT_HOME, process.pid, os.tmpdir())
+if (dataHome) {
+  fs.mkdirSync(dataHome, { recursive: true })
+  process.env.OPEN_WALNUT_HOME = dataHome
+  // Gone with the worker, as its runtime dir is; global-setup's sweep reclaims the rest by dead pid.
+  process.on('exit', () => {
+    try { fs.rmSync(dataHome, { recursive: true, force: true }) } catch { /* best effort */ }
   })
 }
 

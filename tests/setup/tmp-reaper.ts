@@ -58,8 +58,8 @@ const ROOT = ROOTS[0]
 /**
  * Directories under $TMPDIR that are SHARED across workers or runs and therefore
  * never ours to remove, even if a test file happens to `mkdir -p` one of them.
- * The runtime dirs are pid-owned (tests/setup/runtime-dir-isolation.ts) and the
- * global test home is created by the runner for every worker.
+ * The runtime dirs and data homes are pid-owned (tests/setup/runtime-dir-isolation.ts);
+ * the fixed global test home is what older checkouts' runs still share.
  */
 // walnut-budget-e2e: the ACP budget E2E keeps a scratch root there when its cleanup could not prove its processes gone.
 const NEVER_OURS = [/^open-walnut-test-runtime-/, /^open-walnut-test-global$/, /^open-walnut-stage\./, /^open-walnut-lkg$/, /^walnut-pw-lease$/, /^walnut-vitest-gate/, /^walnut-budget-e2e$/,

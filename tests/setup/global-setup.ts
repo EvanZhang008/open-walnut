@@ -30,7 +30,7 @@ import { assertTestRuntime } from './runtime-deps';
 import { assertNoMachineHold } from '../../src/lib/machine-hold';
 import { VITEST_PROJECT_TMP_RULE, sweepStaleTmpDirs } from './stale-tmp';
 // Shared with runtime-dir-isolation.ts (workers): one name, one sweep rule.
-import { RUNTIME_DIR_PREFIX, isCallerChosenRuntime, pointsAtProductionRuntime } from './runtime-dir-choice';
+import { RUNTIME_DIR_PREFIX, harnessDataHome, isCallerChosenRuntime, pointsAtProductionRuntime, processDataHome } from './runtime-dir-choice';
 import { stripGitRedirectEnv } from './git-env-isolation';
 import { EXEC_GUARD_HOME_PREFIX, formatHit, unattributedHitsSince, unreadHitsOfRun, type ExecGuardHit } from './exec-guard-core';
 
@@ -57,29 +57,28 @@ export async function setup(): Promise<void> {
   // stacking another ~8GB of fork workers (see tests/setup/test-gate.ts).
   await acquireTestSlot();
 
-  const prodHome = path.join(os.homedir(), '.open-walnut'); // safe: production-path — comparison only
   const current = process.env.OPEN_WALNUT_HOME;
 
   // Runtime dir (logs / session streams / images) must be isolated too — it is a
   // SEPARATE env var from the data dir, and leaving it unset silently pointed every
-  // test server at the production /tmp/open-walnut/. Done before the early-return
-  // below so a caller-supplied OPEN_WALNUT_HOME still gets runtime isolation.
+  // test server at the production /tmp/open-walnut/. Done whatever data home the
+  // caller chose, so a caller-supplied OPEN_WALNUT_HOME still gets runtime isolation.
   isolateRuntimeDir();
   isolateSpawnJournal();
   isolateTaskDirRoot();
   sweepRuntimeDirs();
 
-  // If WALNUT_HOME is already set to a safe (non-production) path, keep it
-  if (current && current !== prodHome && !current.startsWith(prodHome + path.sep)) {
-    process.env.NODE_ENV = 'test';
-    return;
+  // A home the caller chose is kept; otherwise this run gets one of its own, named for the
+  // runner's pid (runtime-dir-choice.ts processDataHome). It used to be one fixed dir every run
+  // on the machine shared, so the state a data home keeps across restarts (update hold clocks,
+  // update records) leaked from one run into the next (2026-12-11). Workers each move to a home
+  // of their own again (runtime-dir-isolation.ts); this one is for the runner, what it spawns,
+  // and configs without that setupFile.
+  const testHome = processDataHome(current, process.pid, os.tmpdir());
+  if (testHome) {
+    fs.mkdirSync(testHome, { recursive: true });
+    process.env.OPEN_WALNUT_HOME = testHome;
   }
-
-  // Force a temp dir that child forks will inherit
-  const testHome = path.join(os.tmpdir(), 'open-walnut-test-global');
-  fs.mkdirSync(testHome, { recursive: true });
-
-  process.env.OPEN_WALNUT_HOME = testHome;
   process.env.NODE_ENV = 'test';
 }
 
@@ -178,6 +177,10 @@ export function teardown(): void {
     for (const dir of [own, `${own}-streams`]) {
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
     }
+  }
+  const ownHome = harnessDataHome(process.pid, os.tmpdir());
+  if (process.env.OPEN_WALNUT_HOME === ownHome) {
+    try { fs.rmSync(ownHome, { recursive: true, force: true }); } catch { /* best effort */ }
   }
   // Before the sweep: it removes the dead workers' homes, and their logs with them.
   const unread = unreadHitsOfRun(process.pid);

@@ -13,7 +13,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { RUNTIME_DIR_PREFIX, isCallerChosenRuntime, pointsAtProductionRuntime, productionRuntimeDirs, workerRuntimeDir } from './runtime-dir-choice.js'
+import {
+  LEGACY_SHARED_TEST_HOME, RUNTIME_DIR_PREFIX, harnessDataHome, isCallerChosenRuntime, isHarnessDataHome, pointsAtProductionRuntime,
+  processDataHome, productionDataHomes, productionRuntimeDirs, workerRuntimeDir,
+} from './runtime-dir-choice.js'
 import { sweepStaleTmpDirs } from './stale-tmp.js'
 
 const TMP = '/var/scratch-tmp'
@@ -81,5 +84,55 @@ describe('what dead workers leave in a caller\'s dir', () => {
     const removed = sweepStaleTmpDirs([{ prefix: RUNTIME_DIR_PREFIX, pidFrom: 'name' }], chosen)
     expect(removed.map((d) => path.basename(d)).sort()).toEqual([`${RUNTIME_DIR_PREFIX}${dead}`, `${RUNTIME_DIR_PREFIX}${dead}-streams`])
     expect(fs.readdirSync(chosen).sort()).toEqual(['ci-artifact', `${RUNTIME_DIR_PREFIX}${process.pid}`])
+  })
+})
+
+// The data home keeps state across restarts on purpose (update hold clocks, update records): a
+// home two runs or two files share lets one steer the other (2026-12-11, daemon-net-update.test.ts
+// failed 19 tests on a second run). Every harness process gets one named for its own pid.
+describe('the data home a test process runs in', () => {
+  const PROD = ['/Users/someone/.open-walnut']
+
+  it('nothing, the production home, the legacy shared home, or another process\'s harness home becomes one of its own', () => {
+    const own = `${TMP}/${RUNTIME_DIR_PREFIX}101-home`
+    expect(harnessDataHome(101, TMP)).toBe(own)
+    for (const inherited of [
+      undefined, '', PROD[0], `${PROD[0]}/sub`,
+      `${TMP}/${LEGACY_SHARED_TEST_HOME}`, `/tmp/${LEGACY_SHARED_TEST_HOME}/`,
+      `${TMP}/${RUNTIME_DIR_PREFIX}7-home`, `/elsewhere/${RUNTIME_DIR_PREFIX}7-home`,
+    ]) {
+      expect(processDataHome(inherited, 101, TMP, PROD), String(inherited)).toBe(own)
+    }
+  })
+
+  it('its own home, or one the caller chose, stays', () => {
+    expect(processDataHome(`${TMP}/${RUNTIME_DIR_PREFIX}101-home`, 101, TMP, PROD)).toBeNull()
+    expect(processDataHome(`${TMP}/${RUNTIME_DIR_PREFIX}101-home/`, 101, TMP, PROD)).toBeNull()
+    for (const chosen of ['/runner/_temp/walnut-home', `${TMP}/open-walnut-test-12345`, `${TMP}/${RUNTIME_DIR_PREFIX}7`]) {
+      expect(processDataHome(chosen, 101, TMP, PROD), chosen).toBeNull()
+    }
+  })
+
+  it('tells the harness homes from a caller\'s', () => {
+    expect(isHarnessDataHome(`${TMP}/${LEGACY_SHARED_TEST_HOME}`)).toBe(true)
+    expect(isHarnessDataHome(`${TMP}/${RUNTIME_DIR_PREFIX}9-home`)).toBe(true)
+    expect(isHarnessDataHome(`${TMP}/${RUNTIME_DIR_PREFIX}9`)).toBe(false)
+    expect(isHarnessDataHome(`${TMP}/${RUNTIME_DIR_PREFIX}x-home`)).toBe(false)
+    expect(isHarnessDataHome('/runner/_temp/walnut-home')).toBe(false)
+  })
+
+  it('the production homes are by $HOME and by the account home', () => {
+    expect(productionDataHomes(['/h/a', '/h/a', '/h/b', undefined, 'rel'])).toEqual(['/h/a/.open-walnut', '/h/b/.open-walnut'])
+  })
+
+  it('a dead process\'s home is swept with its runtime dir; a live one\'s stays', () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-home-sweep-'))
+    tmpDirs.push(root)
+    const dead = 2 ** 22 + 12346 // above any pid_max this suite runs on
+    for (const name of [`${RUNTIME_DIR_PREFIX}${dead}-home`, `${RUNTIME_DIR_PREFIX}${process.pid}-home`, `${RUNTIME_DIR_PREFIX}${dead}-other`]) {
+      fs.mkdirSync(path.join(root, name))
+    }
+    const removed = sweepStaleTmpDirs([{ prefix: RUNTIME_DIR_PREFIX, pidFrom: 'name' }], root)
+    expect(removed.map((d) => path.basename(d))).toEqual([`${RUNTIME_DIR_PREFIX}${dead}-home`])
   })
 })

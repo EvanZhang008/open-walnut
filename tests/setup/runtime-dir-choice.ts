@@ -51,3 +51,50 @@ export function workerRuntimeDir(current: string | undefined, pid: number, tmpdi
   if (current && !pointsAtProductionRuntime(current) && path.basename(current) === ours) return null
   return path.join(isCallerChosenRuntime(current) ? current : tmpdir, ours)
 }
+
+/**
+ * Which data home (OPEN_WALNUT_HOME) a test process runs in: one named for its own pid,
+ * beside its runtime dir (`<tmpdir>/<prefix><pid>-home`), whatever it inherited:
+ *   - nothing, or the production home (`~/.open-walnut`)  → its own
+ *   - a home this harness made for the runner or another worker → its own
+ *   - the fixed home every run on a machine shared before (LEGACY_SHARED_TEST_HOME) → its own
+ *   - a home the caller chose (any other path) → kept
+ *
+ * Never a shared one: the data home keeps state across server restarts on purpose (the
+ * update hold clocks in cache/acp-upgrade-hold.json, model windows, update records), so a
+ * home shared by every run let one run's clocks steer the next run's updates (2026-12-11:
+ * tests/providers/daemon-net-update.test.ts passed, then failed 19 tests on an immediate
+ * second run, reading the busy refusal clock the first run left).
+ */
+export const DATA_HOME_SUFFIX = '-home'
+
+/** The fixed home global-setup.ts gave every run on a machine until 2026-12-11. */
+export const LEGACY_SHARED_TEST_HOME = 'open-walnut-test-global'
+
+const HARNESS_HOME = new RegExp(`^${RUNTIME_DIR_PREFIX}\\d+${DATA_HOME_SUFFIX}$`)
+
+/** The data home this harness makes for the process with `pid`. */
+export function harnessDataHome(pid: number, tmpdir: string): string {
+  return path.join(tmpdir, `${RUNTIME_DIR_PREFIX}${pid}${DATA_HOME_SUFFIX}`)
+}
+
+/** A home this harness made (for any pid), or the legacy shared one: never a caller's own choice. */
+export function isHarnessDataHome(dir: string): boolean {
+  const base = path.basename(path.resolve(dir))
+  return base === LEGACY_SHARED_TEST_HOME || HARNESS_HOME.test(base)
+}
+
+/** The production data homes: `<home>/.open-walnut`, by $HOME and by the account's own home. */
+export function productionDataHomes(homes: Array<string | undefined> = [process.env.HOME, accountHome()]): string[] {
+  return [...new Set(homes.filter((h): h is string => !!h && path.isAbsolute(h)).map((h) => path.join(h, '.open-walnut')))] // safe: production-path (comparison only)
+}
+
+/** The data home a test process with `pid` must switch to, or null when `current` stays. */
+export function processDataHome(current: string | undefined, pid: number, tmpdir: string, prodHomes: string[] = productionDataHomes()): string | null {
+  const own = harnessDataHome(pid, tmpdir)
+  if (!current) return own
+  const resolved = path.resolve(current)
+  if (resolved === own) return null
+  const production = prodHomes.some((prod) => resolved === prod || resolved.startsWith(prod + path.sep))
+  return production || isHarnessDataHome(resolved) ? own : null
+}

@@ -18,10 +18,10 @@ beforeAll(() => {
 beforeEach(async () => {
   tmpHome = path.join(os.tmpdir(), `walnut-integ-${Date.now()}-${Math.random().toString(36).slice(2)}`);
   await fs.mkdir(tmpHome, { recursive: true });
-  // HOME alone is NOT enough: the child inherits OPEN_WALNUT_HOME from the vitest
-  // globalSetup (a shared /tmp/open-walnut-test-global), and that env var OUTRANKS
-  // HOME in resolveOpenWalnutHome(). Without overriding it every CLI run in every
-  // file shares one store — leftover project rows then decide the canonical
+  // HOME alone is NOT enough: the child inherits OPEN_WALNUT_HOME from the test
+  // harness (the worker's own data home, tests/setup/runtime-dir-choice.ts), and that
+  // env var OUTRANKS HOME in resolveOpenWalnutHome(). Without overriding it every CLI
+  // run in this file shares one store — leftover project rows then decide the canonical
   // spelling of a project this test creates ("Walnut" vs "walnut").
   // WALNUT_CLI_DIRECT=1 is MANDATORY here, not a preference: the CLI now
   // defaults to HTTP against http://127.0.0.1:3456 — the PRODUCTION server on a

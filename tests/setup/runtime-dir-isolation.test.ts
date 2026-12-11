@@ -33,7 +33,8 @@
 import { describe, it, expect } from 'vitest'
 import path from 'node:path'
 import fs from 'node:fs'
-import { pointsAtProductionRuntime } from './runtime-dir-choice.js'
+import os from 'node:os'
+import { DATA_HOME_SUFFIX, LEGACY_SHARED_TEST_HOME, RUNTIME_DIR_PREFIX, pointsAtProductionRuntime } from './runtime-dir-choice.js'
 
 /** Either production dir: /tmp/open-walnut, and the daemon's `<home>/.cache/open-walnut`. */
 function isUnderProduction(p: string): boolean {
@@ -71,6 +72,39 @@ describe('test runtime-dir isolation', () => {
       sibling.includes(String(process.pid)),
       `${sibling} is not per-process — concurrent workers would share one streams dir`,
     ).toBe(true)
+  })
+})
+
+// The rerun class (2026-12-11): the data home keeps update state across server restarts on
+// purpose, and every run on a machine used to share one fixed home, so a run read the busy
+// refusal clock the run before it left (daemon-net-update.test.ts passed, then failed 19 tests).
+// Each worker (so each test file) must run in a home of its own, and the stores that keep update
+// state must land in it.
+describe('test data-home isolation', () => {
+  const own = () => path.join(os.tmpdir(), `${RUNTIME_DIR_PREFIX}${process.pid}${DATA_HOME_SUFFIX}`)
+
+  it('OPEN_WALNUT_HOME and the WALNUT_HOME derived from it are this worker\'s own', async () => {
+    expect(process.env.OPEN_WALNUT_HOME, 'set by tests/setup/runtime-dir-isolation.ts').toBe(own())
+    const { WALNUT_HOME } = await import('../../src/constants.js')
+    expect(WALNUT_HOME).toBe(own())
+    expect(path.basename(WALNUT_HOME)).not.toBe(LEGACY_SHARED_TEST_HOME)
+  })
+
+  it('the update stores keep their state in it, so no later run or file reads it', async () => {
+    const { updateStoreFile } = await import('../../src/providers/daemon-update-store.js')
+    expect(updateStoreFile('daemon-build-backoff.json').startsWith(own() + path.sep)).toBe(true)
+    const hold = await import('../../src/providers/acp-upgrade-hold.js')
+    const file = path.join(own(), 'cache', 'acp-upgrade-hold.json')
+    fs.rmSync(file, { force: true })
+    hold.setAcpUpgradeHoldFileForTest(null)
+    try {
+      hold.upgradeHoldClock('busy:isolation-probe', true, 60_000)
+      await hold.acpUpgradeHoldFlushedForTest()
+      expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toHaveProperty(['busy:isolation-probe'])
+    } finally {
+      fs.rmSync(file, { force: true })
+      hold.setAcpUpgradeHoldFileForTest(null)
+    }
   })
 })
 

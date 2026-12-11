@@ -10,7 +10,7 @@
  *
  * The owner is identified one of two ways:
  *   - `name`:  the pid is the numeric suffix of the directory name
- *              (`open-walnut-test-runtime-<pid>` and its `-streams` sibling).
+ *              (`open-walnut-test-runtime-<pid>`, its `-streams` sibling and its `-home` data home).
  *   - `owner-file`: the process wrote its pid to `<dir>/owner.pid` right after
  *              mkdir (Playwright / plugin fixture servers, whose names carry a
  *              timestamp, not a pid).
@@ -93,7 +93,7 @@ export function writeOwnerPid(dir: string, pid = process.pid): void {
 function ownerPidOf(dir: string, rule: StaleTmpRule, base: string): number | null {
   if (rule.pidFrom === 'age') return null
   if (rule.pidFrom === 'name') {
-    const m = new RegExp(`^${escapeRegExp(rule.prefix)}(\\d+)(?:-streams)?$`).exec(base)
+    const m = new RegExp(`^${escapeRegExp(rule.prefix)}(\\d+)(?:-streams|-home)?$`).exec(base)
     return m ? Number(m[1]) : null
   }
   try {
