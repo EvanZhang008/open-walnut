@@ -26,11 +26,17 @@ export function missingStays(m: AckStays, live: readonly OrgThread[] | null): st
   return [...m.stays].filter(([id, s]) => !have.has(id) && !!s.row.owner).map(([id]) => id);
 }
 
-/** `live` with each row read for a held card it no longer holds (`read`, by id), only while the card is held. `live` itself with none. Pure. */
+/**
+ * `live` with each row read for a held card it no longer holds (`read`, by id), only while the card is
+ * held. `live` itself with none. A read answered with another thread (a merged id is answered with the
+ * thread it went into: org-threads-v1.ts threadNowOf) is no row of that card: it is left out, so the
+ * card stays drawn as last read and the thread it went into is drawn once, where the list holds it
+ * (2026-12-11 review M2: a duplicate row and key). Pure.
+ */
 export function withHeldRows(live: OrgThread[] | null, read: ReadonlyMap<string, OrgThread>, m: AckStays): OrgThread[] | null {
   if (!live || !read.size) return live;
   const have = new Set(live.map((t) => t.id));
-  const extra = [...read].filter(([id]) => m.stays.has(id) && !have.has(id)).map(([, t]) => t);
+  const extra = [...read].filter(([id, t]) => t.id === id && m.stays.has(id) && !have.has(id)).map(([, t]) => t);
   return extra.length ? [...live, ...extra] : live;
 }
 
@@ -44,11 +50,11 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
     if (!ids.length) return;
     const mine = ++seq.current;
     void Promise.all(ids.map(async (id) => [id, await fetchOrgThread(node, id)] as const)).then((got) => {
-      // A later read wins; a thread the node holds no more keeps what was read of it.
+      // A later read wins; a thread the node holds no more, or answered as another (merged), keeps what was read of it.
       if (mine !== seq.current) return;
       setRead((r) => {
         const rows = new Map(r.node === node ? r.rows : []);
-        for (const [id, t] of got) if (t) rows.set(id, t);
+        for (const [id, t] of got) if (t?.id === id) rows.set(id, t);
         return { node, rows };
       });
     });

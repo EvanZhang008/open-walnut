@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { NO_STAYS, placeOnly, stayChose } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
+import { withHeldRows } from '../../web/src/components/org/stay-row-read'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -60,5 +61,28 @@ describe('a card held for its place once news ended its grey', () => {
     m = settleStays(m, [MINE, newer], listed([MINE, newer]), true)
     m = settleStays(m, [MINE], listed([MINE]), true)
     expect(drawStays([MINE], m)!.find((t) => t.id === ASKS.id)).toBe(newer)
+  })
+})
+
+describe('a held card whose thread merged while the list no longer holds it (review M2)', () => {
+  /** The thread his card's thread merged into, listed: the node's read of the old id answers with it. */
+  const INTO = { ...ASKS, id: 'th-mulch0000002', title: 'mulch for the beds', state: 'answered', updatedAt: iso(4), options: undefined, merged_from: [ASKS.id] } as unknown as OrgThread
+
+  it('the thread it went into is drawn once, the held card stays as last read till its stay ends, no duplicate key', () => {
+    const m = stayChose(NO_STAYS, ASKS, T0, REPLIED_WORD, false)
+    // The list lists the thread it went into; the read of the held id answered with that thread.
+    const rows = withHeldRows([MINE, INTO], new Map([[ASKS.id, INTO]]), m)!
+    expect(rows.map((t) => t.id), 'the merged answer is no row of the held card').toEqual([MINE.id, INTO.id])
+    const after = settleStays(m, rows, listed(rows), true)
+    expect(after.stays.has(ASKS.id), 'the stay kept').toBe(true)
+    const drawn = drawStays(rows, after)!
+    const ids = drawn.map((t) => t.id)
+    expect(new Set(ids).size, 'no id drawn twice').toBe(ids.length)
+    expect(ids.filter((id) => id === INTO.id), 'the thread it went into, once').toHaveLength(1)
+    expect(drawn.find((t) => t.id === ASKS.id), 'the held card as last read').toBe(ASKS)
+    expect(releaseIds(after), 'it leaves with the timer').toContain(ASKS.id)
+    // Not listed: the thread it went into is never drawn for the stay.
+    const alone = withHeldRows([MINE], new Map([[ASKS.id, INTO]]), m)!
+    expect(drawStays(alone, settleStays(m, alone, listed(alone), true))!.map((t) => t.id)).toEqual([MINE.id, ASKS.id])
   })
 })
