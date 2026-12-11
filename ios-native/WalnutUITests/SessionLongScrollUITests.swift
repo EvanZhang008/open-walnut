@@ -12,7 +12,8 @@ import UIKit
 /// (a session whose transcript pages as the route does; WALNUT_STUB_WHALE_ROWS points it at a
 /// local copy of a real session's rows) and the leader away, so every page says what the
 /// companion reading the session's host says: `rich: false, pageable: true`. The test only
-/// scrolls: it never taps the Load earlier row. What it checks is what a person sees and what
+/// scrolls (ListScroll.swift's `scrollList`, up toward the session's first row): it never taps the
+/// Load earlier row. What it checks is what a person sees and what
 /// the server was asked: older pages are asked for while scrolling, each once, and the page
 /// reaches the session's start, where the row goes away.
 ///
@@ -28,6 +29,7 @@ final class SessionLongScrollUITests: XCTestCase {
     private struct State: Decodable {
         let pageReads: [String]
         let transcriptRows: Int
+        let firstProbe: String?
     }
 
     @MainActor
@@ -45,19 +47,15 @@ final class SessionLongScrollUITests: XCTestCase {
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 20), "no timeline on the session page")
         let loadEarlier = element(app, "timeline.loadEarlier")
-        var reads: [String] = []
-        var still = 0
-        for swipe in 0..<120 {
-            list.swipeDown(velocity: .fast)
-            usleep(400_000)
-            let now = try await state(stub).pageReads
-            if now.count == reads.count && !loadEarlier.exists { still += 1 } else { still = 0 }
-            reads = now
-            if swipe % 10 == 9 { print("[evidence] swipe \(swipe + 1): \(reads.count) older pages asked") }
-            if still >= 4 { break }
-        }
+        let probe = try XCTUnwrap(try await state(stub).firstProbe, "the stub's session has no text row")
+        let first = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", probe)).firstMatch
+        // Up toward the session's first row, which only an older page brings: each drag goes about a
+        // screen, and the pages load as the list nears its top (no tap on Load earlier).
+        let reached = scrollList(app, first, up: true, tries: 8, searches: 400) { distanceIntoBand($0, listBand(app)) }
+        let reads = try await state(stub).pageReads
         attach(app, "long-scroll-02-at-the-start")
         print("[evidence] older pages asked: \(reads)")
+        XCTAssertTrue(reached, "scrolling up never reached the session's first row (\(probe)) after \(reads.count) older pages")
         XCTAssertGreaterThanOrEqual(reads.count, 3, "scrolling up asked for \(reads.count) older pages")
         XCTAssertEqual(Set(reads).count, reads.count, "an older page was asked for twice: \(reads)")
         XCTAssertEqual(reads, reads.sorted(by: >), "each older page is older than the one before it")

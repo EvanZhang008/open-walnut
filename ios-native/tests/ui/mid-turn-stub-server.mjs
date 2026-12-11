@@ -200,7 +200,7 @@
 //                               delivers banked sends into the transcript).
 //                               `&whale=1`: a long session whose transcript pages as the route
 //                               does (before / visible / since, `truncated`, `pageable`), from
-//                               WALNUT_STUB_WHALE_ROWS (a JSON array of rows) or 3,000 generated
+//                               WALNUT_STUB_WHALE_ROWS (a JSON array of rows) or 600 generated
 //                               rows; its older-page reads are listed in /__stub/state pageReads.
 //   POST /__stub/session-leader?away=1|0 → the computer that leads (the Mac) goes
 //                               away / returns while the session's own host stays
@@ -931,7 +931,13 @@ function whalePage(r, q) {
   }
 }
 
-/** The rows of `&whale=1`: WALNUT_STUB_WHALE_ROWS (a JSON array of transcript rows, a local copy of a real session) or 3,000 generated ones. */
+/** The first words of the first text row, as its cell draws them (no tags, no markdown marks): what a test looks for to know the list reached the start. */
+function firstProbe(rows) {
+  const text = rows.find((m) => !m.kind && m.text)?.text ?? ''
+  return text.replace(/<[^>]*>/g, ' ').replace(/[*_#>`|]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 12) || null
+}
+
+/** The rows of `&whale=1`: WALNUT_STUB_WHALE_ROWS (a JSON array of transcript rows, a local copy of a real session) or 600 generated ones (six pages). */
 function whaleRows() {
   const file = process.env.WALNUT_STUB_WHALE_ROWS
   if (file) {
@@ -939,7 +945,7 @@ function whaleRows() {
     console.log(`[stub] whale rows from ${file}: ${rows.length}`)
     return rows
   }
-  return replicaTranscriptRows(3000)
+  return replicaTranscriptRows(600)
 }
 
 function replicaRingFrames(n) {
@@ -1050,7 +1056,8 @@ function answerSessionReplicaControl(p, req, res, url) {
       attaches: r.attaches, posts: r.posts, banked: r.banked, delivered: r.delivered,
       transcriptRows: r.transcript.length,
       pageReads: r.pageReads ?? [],
-      firstText: r.transcript.find((m) => !m.kind && m.text)?.text ?? null,
+      // The session's first text row as its cell shows it: its first words, markup and tags off.
+      firstProbe: firstProbe(r.transcript),
       transcriptTexts: r.transcript.filter((m) => m.role === 'user').map((m) => m.text),
       openStreams: replicaConns().length,
     })
