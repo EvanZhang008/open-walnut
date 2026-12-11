@@ -555,6 +555,16 @@ export async function prepareHintedSend(
 }
 
 /**
+ * The hints the next message a person types into this session's chat would carry now, planned by
+ * this pipeline itself and never committed: a session's "What it reads" view
+ * (sessions/session-context-layers.ts). Nothing is filed (threads: false) and nothing is recorded as
+ * told. Never throws.
+ */
+export async function previewNextSendHints(sessionId: string, record: HintRecord | null | undefined): Promise<CarriedHint[]> {
+  return (await prepareHintedSend(sessionId, record, '', { sentBy: 'person', inChat: true, threads: false })).hints;
+}
+
+/**
  * A first message that has no session yet (a quick start): only the hints it asked for
  * (`on_request`), rendered by the registry and composed the way every send composes them.
  * Never throws: a failure leaves the message as it is.

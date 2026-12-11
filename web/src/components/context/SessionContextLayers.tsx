@@ -14,7 +14,7 @@
  * (the menu closes at once), as the raw view is. It takes the focus, keeps Tab inside, and gives the
  * focus back on close (useDialogFocus).
  */
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { fetchSessionContextLayers, type SessionContextLayers, type SessionContextPart, type SessionPromptLayer } from '@/api/context';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
@@ -115,7 +115,7 @@ function Body({ data }: { data: SessionContextLayers }) {
 
 function LayersDialog({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<{ data?: SessionContextLayers; error?: string }>({});
-  const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const [dialogNode, setDialogNode] = useState<HTMLDivElement | null>(null);
   const [scrollBox, edges] = useScrollEdges();
   useEffect(() => {
     let live = true;
@@ -130,7 +130,7 @@ function LayersDialog({ sessionId }: { sessionId: string }) {
     return () => { live = false; };
   }, [sessionId]);
   useModalOverlay(closeSessionContextLayers);
-  useDialogFocus(panel, LABEL);
+  useDialogFocus(dialogNode, LABEL);
   // The menu row that opened it is gone with its menu: the focus goes back to the menu's button, the
   // session panel's on a desktop, the top bar's on a phone.
   const opener = useRef<HTMLElement | null>(null);
@@ -143,8 +143,8 @@ function LayersDialog({ sessionId }: { sessionId: string }) {
     const at = document.activeElement;
     if (back?.isConnected && (!at || at === document.body || !at.isConnected)) back.focus({ preventScroll: true });
   }, []);
-  // One stable ref for both: the focus trap's panel and the scroll cue's box.
-  const boxRef = useCallback((el: HTMLDivElement | null) => { setPanel(el); scrollBox(el); }, [scrollBox]);
+  // The same box is the focus trap's and the scroll cue's.
+  useEffect(() => { scrollBox(dialogNode); }, [dialogNode, scrollBox]);
   const phone = usePhoneLayout();
   const data = state.data;
 
@@ -152,7 +152,7 @@ function LayersDialog({ sessionId }: { sessionId: string }) {
     <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={closeSessionContextLayers} onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}>
       <div className="app-modal am-modal scl-modal wn-dialog" role="dialog" aria-modal="true" aria-label={LABEL} tabIndex={-1}
         data-testid="session-context-layers" onMouseDown={(e) => e.stopPropagation()}
-        ref={boxRef}
+        ref={setDialogNode}
         data-more-above={edges.above || undefined} data-more-below={edges.below || undefined}>
         <div className="am-head wn-dialog-head" data-fit-header="">
           <div className="am-head-text">

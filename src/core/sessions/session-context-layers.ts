@@ -10,7 +10,7 @@
  *    found word for word (splitByMatch);
  *  - With its messages, a preview of now: Walnut's tool instructions (the engine puts them in the
  *    system prompt of every request), and the hints its next message would carry, planned by the
- *    send pipeline itself (hints/hint-send.ts prepareHintedSend, never committed); what each hint
+ *    send pipeline itself (hints/hint-send.ts previewNextSendHints, never committed); what each hint
  *    was last told is the record (hintState.told);
  *  - After a compaction, a preview of now: what the compaction hooks would put in if it compacted
  *    now (open-items.ts collectOpenItems in its preview mode, the instruction parts, own-readback.ts).
@@ -128,16 +128,15 @@ async function messageParts(record: SessionRecord): Promise<SessionContextLayers
     const def = PROMPT_LAYERS.find((l) => l.id === 'mcp')!
     parts.push(part('mcp', def.name, 'Walnut\'s tool server; the engine puts them in the system prompt of every request', walnutMcpInstructions()))
   }
-  const { prepareHintedSend } = await import('../hints/hint-send.js')
-  // A message you type into its chat now, with no words: what the pipeline would add to it. Never
-  // filed as one of your requests (threads: false), and its commit is never called.
-  const planned = await quietly('next-send', prepareHintedSend(record.claudeSessionId, record, '', { sentBy: 'person', inChat: true, threads: false }), READ_MS, null)
+  const { previewNextSendHints } = await import('../hints/hint-send.js')
+  // A message you type into its chat now, with no words: what the pipeline would add to it, never sent.
+  const hints = await quietly('next-send', previewNextSendHints(record.claudeSessionId, record), READ_MS, [])
   const { effectiveHints } = await import('../hints/hint-registry.js')
   const config = await import('../config-manager.js').then((m) => m.getConfig()).catch(() => null)
   const labels = new Map(effectiveHints(config).map((h) => [h.kind, h.label]))
   const name = (kind: string) => labels.get(kind) ?? kind
-  for (const h of planned?.hints ?? []) parts.push(part(`hint-${h.kind}`, name(h.kind), 'A message hint, added to the message it rides', h.text))
-  const carried = new Set((planned?.hints ?? []).map((h) => h.kind))
+  for (const h of hints) parts.push(part(`hint-${h.kind}`, name(h.kind), 'A message hint, added to the message it rides', h.text))
+  const carried = new Set(hints.map((h) => h.kind))
   const told = Object.entries(record.hintState?.told ?? {})
     .filter(([kind, t]) => !carried.has(kind) && !!t.at && Date.parse(t.at) > 0)
     .map(([kind, t]) => ({ kind, name: name(kind), at: t.at }))

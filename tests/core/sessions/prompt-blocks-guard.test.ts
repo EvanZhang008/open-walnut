@@ -178,7 +178,8 @@ describe('the composers build only out of registered blocks', () => {
     const body = ctx.slice(ctx.indexOf('export function composeInstructions('), ctx.indexOf('/** What describes this task right now'))
     expect(body.match(/\breturn\b/g)?.length, 'composeInstructions returns only its composer').toBe(1)
     expect(body).toMatch(/\n {2}return c\n\}/)
-    expect(ctx).toContain('return { systemPrompt: composed.text() }')
+    // The text, and where each of its layers begins and ends (prompt-layers.ts), from the same composer.
+    expect(ctx).toContain('return { systemPrompt: composed.text(), layers: promptLayerSpans(composed.blocks) }')
     const profiles = sources[1]!
     expect(profiles.match(/systemPrompt: c\.text\(\)\.trimEnd\(\)/g)?.length).toBe(2)
   })

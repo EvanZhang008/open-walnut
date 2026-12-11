@@ -96,7 +96,7 @@ const CALLS: Record<string, How> = {
   'src/providers/daemon-connection.ts': { n: 1, carries: 'frame', mustContain: /followUpThreadOf\(framed\.threadId\) \?\? followUpIntentFor\(record\.taskId, messageId\)[\s\S]{0,2000}threadKey: messageId/ },
   'src/core/org/thread-follow.ts': { n: 1, carries: 'moved', mustContain: /prepareHintedSend\([^)]*threadId: input\.threadId/ },
   'src/core/org/thread-reply.ts': { n: 1, carries: 'owner', mustContain: /prepareHintedSend\([^)]*threadId: first\.thread\.id/ },
-  'src/core/hints/hint-send.ts': { n: 1, carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up' },
+  'src/core/hints/hint-send.ts': { n: 2, carries: 'none', why: 'the queue path for automated sources (routines, the wait clock, peers): no person typed a Follow up; and the What it reads preview, which sends nothing' },
   'src/core/sessions/side-thread-manager.ts': { n: 2, carries: 'none', why: 'a side question files nothing (threads: false)' },
   'src/web/routes/quick-input-v1.ts': { n: 1, carries: 'none', why: 'a launcher on the Mac sends into a task with no thread card' },
 }
@@ -189,7 +189,7 @@ const MENTIONS: Record<string, Record<string, number>> = {
   noteSentWithoutLeader: { 'src/web/routes/cloud-session-send.ts': 2, 'src/web/routes/cloud-send-direct.ts': 2, 'src/core/sessions/sent-without-leader.ts': 1, 'src/core/send-queue-sweep.ts': 2 },
   prepareHintedSend: {
     'src/providers/daemon-connection.ts': 2, 'src/web/routes/session-send-v1.ts': 2, 'src/web/routes/quick-input-v1.ts': 2, 'src/web/routes/session-chat.ts': 2,
-    'src/core/sessions/side-thread-manager.ts': 4, 'src/core/org/thread-reply.ts': 2, 'src/core/org/thread-follow.ts': 2, 'src/core/hints/hint-send.ts': 2,
+    'src/core/sessions/side-thread-manager.ts': 4, 'src/core/org/thread-reply.ts': 2, 'src/core/org/thread-follow.ts': 2, 'src/core/hints/hint-send.ts': 3,
   },
 }
 

@@ -176,6 +176,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
  */
 const SENDS: Record<string, string> = {
   'src/core/hints/hint-send.ts > prepareQueuedHintedSend': 'rowId: sendMessageToSession queues the row under the id its own hint pass filed under',
+  'src/core/hints/hint-send.ts > previewNextSendHints': 'a preview of the next message (What it reads): threads false, nothing is filed, never committed',
   'src/web/routes/session-chat.ts > registerSessionChatRpc': 'rowId: the console\'s chat send queues under it',
   'src/web/routes/quick-input-v1.ts > sendToTaskSession': 'rowId: the quick input queues under it',
   'src/web/routes/session-send-v1.ts > postSessionMessage': 'the phone\'s qm- id is both (threadKey and messageId); with none, rowId',

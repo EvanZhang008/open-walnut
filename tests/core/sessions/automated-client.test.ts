@@ -163,7 +163,7 @@ describe('ratchet: who a person is gets decided through the rule', () => {
     // A literal person sender skips the source rule. Each one here is either downgraded centrally
     // inside an automated client's scope or carries text framed for its source before it.
     const allowed: Record<string, number> = {
-      'src/core/hints/hint-send.ts': 1,              // prepareStartHints: checks ambientAutomatedClient
+      'src/core/hints/hint-send.ts': 2,              // prepareStartHints: checks ambientAutomatedClient; previewNextSendHints: a preview, prepareHintedSend downgrades it, nothing is sent
       'src/core/org/thread-follow.ts': 1,            // prepareHintedSend downgrades `person` in the scope
       'src/core/session-channel/companion-host-ops.ts': 1, // the phone's message the companion hands a host that runs the session (no browser)
       'src/core/sessions/folder-gone.ts': 1,         // rows re-sent as stored, already framed
