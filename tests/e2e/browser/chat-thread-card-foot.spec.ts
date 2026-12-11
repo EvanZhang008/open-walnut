@@ -183,9 +183,11 @@ test('at a 337 px column every foot fits its card and nothing overlaps', async (
   const { hist, panel, errors } = await openChat(page)
   await expect(cardOf(hist, T.mulch).getByTestId('chat-thread-card-foot-note')).toBeVisible({ timeout: 30_000 })
   // The narrowest column the chat is drawn in.
-  await panel.evaluate((el) => { (el as HTMLElement).style.width = '337px'; (el as HTMLElement).style.maxWidth = '337px'; (el as HTMLElement).style.flex = '0 0 337px' })
+  // Its width only: the panel keeps its height, so the reply stays in view for the still.
+  await panel.evaluate((el) => { const s = (el as HTMLElement).style; s.width = '337px'; s.minWidth = '337px'; s.maxWidth = '337px' })
   await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(337)
   expect(await footsFit(hist)).toEqual([])
+  await reply(hist).scrollIntoViewIfNeeded()
   await shot(page, reply(hist), 'four-cards-narrow')
   expect(errors).toEqual([])
 })
