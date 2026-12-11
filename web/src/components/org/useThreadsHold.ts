@@ -62,8 +62,10 @@ export function feedSections(open: readonly OrgThread[], groups: Readonly<Record
   };
 }
 
-/** The cards a person reads by: the anchor is the first one in view. */
-export const THREAD_CARD_ROWS = '[data-testid="org-thread"]';
+/** The cards a person reads by: the anchor is the first one in view. A card not drawn yet (its title,
+ *  cards-soon.tsx) is one too: it carries its card's thread and group, so the keeper follows it into
+ *  the card, and holds his place while the cards above it draw. */
+export const THREAD_CARD_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"]';
 
 /** What makes a card the same card when it is drawn again (folded to its line, opened by Show): its
  *  thread in its group. A card drawn in another group is one that moved (useScrollAnchor followRedrawn). */

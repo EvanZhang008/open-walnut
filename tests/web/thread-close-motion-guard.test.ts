@@ -73,6 +73,7 @@ const CARD_KINDS: Record<string, { why: string; leaves: boolean }> = {
  * no grey box plays and no room is kept. `why`: how it leaves itself.
  */
 const OTHER_LOOKS: Record<string, { file: string; attr: string; also?: string; why: string }> = {
+  'org-thread-soon': { file: 'web/src/components/org/OrgThreads.tsx', attr: 'data-thread-id', why: 'a card not drawn yet (cards-soon.tsx), its title alone for the frame or two after the list opens: it turns into the card, and goes with the list as a card does' },
   'org-thread-move-note': { file: 'web/src/components/org/OrgThreadsByState.tsx', attr: 'data-moved-id', why: 'a move\'s line ("Moved to"), the last look of a card that moved: it goes at once with its own fold; drawn by his own leave (his Acknowledge of its answers), it waits unseen while the card\'s copy holds (keepsOwnLines)' },
 }
 /** Elements with a thread kind's test id and a thread's id that are no look of a thread in a list. */

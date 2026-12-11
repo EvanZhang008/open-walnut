@@ -10,14 +10,16 @@ import { focusReads } from './useThreadsHold';
 /** A thread card on every surface: the node's own, a task below's, a merged record, a folded line. */
 export const CARD_ROWS = '[data-testid="org-thread"][data-thread-id]';
 /**
- * Every way a list draws a thread, by its id (escaped): its card (never its Watching copy), or its
- * move's line. A card gone while its thread is drawn in one of these did not leave, it changed its
+ * Every way a list draws a thread, by its id (escaped): its card (never its Watching copy), its
+ * move's line, or its title before its card draws. A card gone while its thread is drawn in one of these did not leave, it changed its
  * look (a move to another group's line): no close motion, no room kept.
  * tests/web/thread-close-motion-guard.test.ts reads this list.
  */
 export const drawnAs = (q: string): string => [
   `${CARD_ROWS}[data-thread-id="${q}"]:not([data-copy])`,
   `[data-testid="org-thread-move-note"][data-moved-id="${q}"]`,
+  // A card not drawn yet (cards-soon.tsx): its title, until the card draws.
+  `[data-testid="org-thread-soon"][data-thread-id="${q}"]`,
 ].join(', ');
 /**
  * One answer of a card he can acknowledge alone (thread-reply-entries.tsx), by the id its Acknowledge

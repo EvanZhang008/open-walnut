@@ -56,7 +56,8 @@ const mounted = new Map<string, number>();
 
 /** A thread's own card, never its copy in Watching (drawn first). */
 const cardOf = (root: HTMLElement | null, id: string): HTMLElement | null =>
-  root?.querySelector<HTMLElement>(`.org-thread[data-thread-id="${CSS.escape(id)}"]:not([data-copy])`) ?? null;
+  // Never a card's stand-in before it draws (cards-soon.tsx): the card replaces it, and its mark with it.
+  root?.querySelector<HTMLElement>(`.org-thread[data-thread-id="${CSS.escape(id)}"]:not([data-copy]):not(.is-soon)`) ?? null;
 
 /** His message in Pending triage before Walnut filed it: the card's own head (its group's word, who asked, when), his words as its title, and what happens next. */
 const PENDING_BADGE: ThreadBadge = { group: 'working', label: TRIAGE_LABEL, dot: 'var(--fg-muted, #86868B)' };

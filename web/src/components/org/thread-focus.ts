@@ -8,6 +8,7 @@
  */
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { jumpTo, untilHisInput } from '@/hooks/scroll-jump';
+import { STAND_IN } from './cards-soon';
 
 const ASK_MS = 30_000;
 /** After a view took the ask: how long one that opens because of the click may still take it. */
@@ -99,6 +100,8 @@ export function topShows(node: string, thread: string): boolean {
 export const FOCUS_MARK_MS = 2_400;
 /** How long a card brought into view is kept at the top while the pane settles. */
 const SETTLE_MS = 1_200;
+/** Kept longer while the list still draws its cards (cards-soon.tsx), at most this long. */
+const FILLING_MAX_MS = 10_000;
 /** The space above the card's top. */
 const HEAD_GAP = 8;
 
@@ -110,7 +113,11 @@ const HEAD_GAP = 8;
  * While the pane settles (SETTLE_MS) every change of its size aligns it again, until he scrolls or
  * acts himself: the input that ends the list keeper's hold of the card ends this too, one rule
  * (untilHisInput), so a resize after he moved onto another card never puts the hold back on this
- * one (2026-12-09 review). Returns the stop.
+ * one (2026-12-09 review). A list that still draws its cards a few a frame (cards-soon.tsx) keeps
+ * it longer, until no card is left a title: the titles below a card deep in the list are short, so
+ * the first jump can stop short of the top, and it is the cards drawing that make the room
+ * (2026-12-11, WebKit on a slow machine: a fill longer than SETTLE_MS left the card 640 px down).
+ * Returns the stop.
  */
 export function scrollCardToTop(root: HTMLElement, id: string): () => void {
   return scrollToTop(root, cardOfThread(id));
@@ -140,7 +147,12 @@ function scrollToTop(root: HTMLElement, selector: string): () => void {
     if (card) card.style.scrollMarginTop = '';
     his.stop();
   };
-  const settle = window.setTimeout(stop, SETTLE_MS);
+  const from = Date.now();
+  const ends = () => {
+    if (root.isConnected && root.querySelector(STAND_IN) && Date.now() - from < FILLING_MAX_MS) { settle = window.setTimeout(ends, 200); return; }
+    stop();
+  };
+  let settle = window.setTimeout(ends, SETTLE_MS);
   return stop;
 }
 
@@ -155,6 +167,9 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
   const askTick = useThreadFocusTick();
   const dest = useDestination();
   const [focused, setFocused] = useState<{ id: string; seq: number; dest: number; where: FocusAt } | null>(null);
+  // The ask whose mark is over: the mark goes after FOCUS_MARK_MS, the card's hold at the top does
+  // not (it ends on his input, a later jump, or once the list is drawn: scrollToTop).
+  const [unmarked, setUnmarked] = useState(0);
   const handled = useRef(0);
   const targetOf = useRef(target);
   targetOf.current = target;
@@ -180,8 +195,12 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     if (!focused) return;
     const el = root.current;
     const stop = el ? scrollToTop(el, targetOf.current?.(focused.id, focused.where) ?? cardOfThread(focused.id)) : undefined;
-    const done = window.setTimeout(() => setFocused(null), FOCUS_MARK_MS);
-    return () => { stop?.(); window.clearTimeout(done); };
+    return () => { stop?.(); };
   }, [focused, root]);
-  return focused?.id ?? null;
+  useEffect(() => {
+    if (!focused) return;
+    const done = window.setTimeout(() => setUnmarked(focused.seq), FOCUS_MARK_MS);
+    return () => window.clearTimeout(done);
+  }, [focused]);
+  return focused && focused.seq !== unmarked ? focused.id : null;
 }

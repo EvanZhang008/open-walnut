@@ -25,8 +25,8 @@ describe('the held order of a Threads list', () => {
     expect(inHeldOrder([t('c'), t('a')], own).map((x) => x.id)).toEqual(['c', 'a'])
   })
 
-  it('anchors on the cards themselves', () => {
-    expect(THREAD_CARD_ROWS).toBe('[data-testid="org-thread"]')
+  it('anchors on the cards themselves, and on a card not drawn yet (its title: cards-soon.tsx)', () => {
+    expect(THREAD_CARD_ROWS).toBe('[data-testid="org-thread"], [data-testid="org-thread-soon"]')
   })
 
   it('every list OrgThreads draws of open threads goes through the hold', () => {

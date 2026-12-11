@@ -81,7 +81,8 @@ function settle(): void {
     const id = h.h.ids[0];
     if (!id || !link.el.contains(h.h.card) || cardsIn(link.el).filter(live).length > (live(h.h.card) ? 1 : 0)) continue;
     const q = CSS.escape(id);
-    if (Array.from(document.querySelectorAll(`${CARD_ROWS}[data-thread-id="${q}"]:not([data-copy])`)).some(live)) continue;
+    // Drawn elsewhere, as its card or as its title before its card draws (cards-soon.tsx): it did not leave.
+    if (Array.from(document.querySelectorAll(`${CARD_ROWS}[data-thread-id="${q}"]:not([data-copy]), [data-testid="org-thread-soon"][data-thread-id="${q}"]`)).some(live)) continue;
     closes.set(link.el, { link, h: h.h });
   }
   const play = closes.size <= MAX_AT_ONCE ? [...closes.values()] : [];

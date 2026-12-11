@@ -9,6 +9,7 @@
  * (the "Acknowledge n replies" row, an open Reply field): nothing below his press moves.
  */
 import { EmptyState } from '@/components/common/EmptyState';
+import { useDrawnSoon, useStandIn } from './cards-soon';
 import { useEffect, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import type { OrgThread } from '@/api/org-threads';
@@ -249,7 +250,25 @@ export function ThreadWriteFailure({ t, state }: { t: OrgThread; state: OrgThrea
  * One request: who asked and its number, his words whole, its cards in sight, and on the thread page
  * (`page`) its status, what it follows up, and the cards he has read folded behind one line.
  */
-export function RequestBlock({ e, name, now, stay, acts, owner, page = false }: CardProps & { name: string; owner: Task | undefined; page?: boolean }) {
+export function RequestBlock(props: CardProps & { name: string; owner: Task | undefined; page?: boolean }) {
+  // Past the list's first requests: who asked and when now, its words and cards a frame or two
+  // after (cards-soon.tsx). A thread's page draws its requests at once.
+  const drawn = useDrawnSoon(`request:${props.e.key}`, props.page === true);
+  if (drawn) return <RequestBlockDrawn {...props} />;
+  return <RequestSoon {...props} />;
+}
+
+/** A request not drawn yet: who asked and when. On screen, it draws next; pressed, at once (cards-soon.tsx). */
+function RequestSoon({ e, name, now }: Pick<CardProps, 'e' | 'now'> & { name: string }) {
+  const stand = useStandIn(`request:${e.key}`);
+  return (
+    <section className="org-request is-soon" data-testid="org-request-soon" data-key={e.key} ref={stand.ref} onPointerDown={stand.onPointerDown}>
+      <header className="org-request-head"><span className="org-request-who">{askedBy(e, name)} · {clock(e.r.at, now)}</span></header>
+    </section>
+  );
+}
+
+function RequestBlockDrawn({ e, name, now, stay, acts, owner, page = false }: CardProps & { name: string; owner: Task | undefined; page?: boolean }) {
   // A card he is busy on stays in the list it is drawn in (useCardPin.ts).
   const pins = useRequestPins();
   const { cards, read, holding } = requestCards(e.r, stay.clock(now), stay.kept(e.key), pins.byName);

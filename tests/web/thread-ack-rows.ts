@@ -89,6 +89,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     'ThreadCardId.Provider': cards('a kind of card (ThreadItem)'),
     PoppedThreadCard: cards('a thread of a task below, a kind of card (ThreadItem)'),
     ThreadCard: cards('the node\'s own card (ThreadItem)'),
+    ThreadSoon: cards('a card not drawn yet (cards-soon.tsx): its title, for the frame or two after the list opens, then the card'),
     OrgThreadsWatching: cards('Watching, the copies of watched cards, above every group'),
     ThreadTriageGroup: row('Pending triage: his acknowledge the AI has not placed yet goes there, folded (2026-12-05, 30 px about 0.8 s into the hold)'),
     'org-threads-error': view('the page could not read the threads'),

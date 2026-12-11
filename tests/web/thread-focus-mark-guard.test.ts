@@ -25,8 +25,15 @@ function writes(): string[] {
 
 describe('a jump\'s mark in thread-focus.ts', () => {
   it('the writes are found', () => {
-    // The mark set for an ask, the drop for a later jump, the drop when its time is up.
-    expect(writes().length).toBeGreaterThanOrEqual(3)
+    // The mark set for an ask and the drop for a later jump. Its time up ends the mark alone
+    // (setUnmarked, below), not the ask: the card's hold at the top outlives the mark while the
+    // list still draws (2026-12-11 review: the 2.4 s mark cut the hold short).
+    expect(writes().length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('the mark\'s time ends that ask\'s mark only, by its own number', () => {
+    expect(text).toMatch(/setTimeout\(\(\) => setUnmarked\(focused\.seq\), FOCUS_MARK_MS\)/)
+    expect(text).toMatch(/return focused && focused\.seq !== unmarked \? focused\.id : null;/)
   })
 
   it('is cleared only by its own timer or by an updater that reads the state then', () => {
