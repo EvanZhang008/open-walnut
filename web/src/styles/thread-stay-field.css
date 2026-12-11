@@ -19,6 +19,8 @@
    its margins on the holder, none inside it (2026-12-11: they stacked, and a click grew the card 8 px). */
 .thread-stay-field { position: relative; min-width: 0; flex: 1 1 100%; order: 3; margin-block: 4px; }
 .thread-stay-under { visibility: hidden; }
+/* The same wrappers while the field is live: no box of their own (stay-said.tsx keeps one tree). */
+.thread-stay-live { display: contents; }
 .thread-stay-under .org-answer-words { margin-block: 0; }
 /* The field's own box (styles/input-box.css .wn-input.is-line): his words where he typed them, the stay's
    word and "Sent" where the keys were; words longer than the kept room are cut at its edge. */
@@ -30,6 +32,9 @@
 }
 .thread-stay-said-pictures { display: block; font-size: var(--font-size-sm); }
 .thread-stay-foot { display: flex; flex: none; align-items: center; gap: 8px; margin-bottom: var(--input-key-inset); }
+/* Laid in the textarea's own place (stay-said.tsx textPlace): the foot goes to the box's end, where the keys were. */
+.thread-stay-said[data-placed] { box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; }
+.thread-stay-over:has(> .thread-stay-said[data-placed]) > .thread-stay-foot { margin-left: auto; position: relative; }
 .thread-stay-field .thread-stay-foot > .thread-ack-stay-label {
   position: static;
   transform: none;
