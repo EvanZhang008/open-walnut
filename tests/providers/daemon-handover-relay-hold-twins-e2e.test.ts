@@ -11,6 +11,8 @@
  * A call waiting for a server holds none either, because nothing of it goes once the daemon pauses:
  * one woken in the pause (a silent server heard again) or a busy host_exec asked again then is
  * answered `stopping` and never reaches the server, where the stop could only call it "may have run".
+ * The daemon's own work still relays in the pause: a session start's history fetch goes, and the
+ * pause's drain waits for that start.
  *
  * MACHINE SAFETY: HOME, the daemon dir and the streams dir are temp paths; the daemon and the CLI
  * this file started are SIGKILLed after each test, and nothing else is signalled.
@@ -27,6 +29,7 @@ import { ADOPTED_WORK_CAPABILITIES } from '../../src/providers/detached-registry
 import { guardedPath } from '../setup/exec-guard.js'
 import { testBun } from '../helpers/bun-runtime.js'
 import { onDaemonEarlyExit } from '../helpers/daemon-early-exit.js'
+import { startFakeS3, type FakeS3 } from '../helpers/fake-s3.js'
 
 const BUN: string | undefined = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
@@ -54,7 +57,10 @@ function env(d: Dirs, extra: Record<string, string> = {}): Record<string, string
     ...process.env, SHELL: '/bin/sh', PATH: guardedPath([], '/usr/bin:/bin'), HOME: d.home, WALNUT_HOME_OVERRIDE: d.home,
     WALNUT_DAEMON_DIR: d.daemon, WALNUT_STREAMS_DIR: path.join(d.dir, 'streams'),
     WALNUT_LEGACY_STREAMS_DIR: path.join(d.dir, 'no-legacy'), WALNUT_SPAWN_JOURNAL: path.join(d.dir, 'spawn-journal.jsonl'),
-    WALNUT_TASK_DIR_ROOT: path.join(d.dir, 'state', 'tasks'),
+    WALNUT_TASK_DIR_ROOT: path.join(d.dir, 'state', 'tasks'), CLAUDE_CONFIG_DIR: path.join(d.home, '.claude'),
+    // A successor adopts its sessions (the restart mark is left), and the pause after a handover's ok
+    // lasts until this test closes the socket that asked for it (waitForHandoverReceipt).
+    WALNUT_DAEMON_KEEP_SESSIONS: '1', WALNUT_HANDOVER_RECEIPT_MS: '30000',
     ...extra,
   }
   for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE']) delete e[k]
@@ -125,9 +131,9 @@ async function server(port: number, readOps: string[], o: { autoPong?: boolean }
 }
 
 /** The daemon's own CLI, as a session on this host runs it. */
-function cli(d: Dirs, op: string, json = '{}'): { done: Promise<{ out: string; err: string; code: number | null }>; err: () => string } {
+function cli(d: Dirs, op: string, json = '{}', waitMs = 60_000): { done: Promise<{ out: string; err: string; code: number | null }>; err: () => string } {
   const child = spawn(BUN!, [STANDALONE, 'walnut', 'tools', 'call', op, json], {
-    env: env(d, { WALNUT_AGENT_SOCKET: d.sock, WALNUT_SESSION_ID: 'external', WALNUT_CLI_WAIT_MS: '60000' }),
+    env: env(d, { WALNUT_AGENT_SOCKET: d.sock, WALNUT_SESSION_ID: 'external', WALNUT_CLI_WAIT_MS: String(waitMs) }),
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   procs.push(child)
@@ -146,18 +152,30 @@ function daemonLog(d: Dirs): string {
 }
 
 /**
- * The handover asked on a socket this test keeps open: the daemon waits up to 1.5 s for the asker
- * to close it before it stops (waitForHandoverReceipt), so the pause lasts that long after the ok.
+ * The handover asked on `ws` (a new socket when none), which this test keeps open: the daemon stays
+ * paused after its ok until the socket closes (waitForHandoverReceipt, WALNUT_HANDOVER_RECEIPT_MS).
  */
-async function handoverHeld(d: Dirs, port: number): Promise<{ ws: WebSocket; answer: Record<string, unknown> }> {
-  const ws = await new Promise<WebSocket>((resolve, reject) => {
+async function handoverHeld(d: Dirs, port: number, on?: WebSocket): Promise<{ ws: WebSocket; answer: Promise<Record<string, unknown>> }> {
+  const ws = on ?? await new Promise<WebSocket>((resolve, reject) => {
     const w = new WebSocket(`ws://127.0.0.1:${port}`)
     w.on('open', () => resolve(w))
     w.on('error', reject)
   })
-  sockets.push(ws)
-  const answer = await rpc(ws, { cmd: 'service.handover', instanceId: d.instance, stateDir: d.stateDir, adopts: [...ADOPTED_WORK_CAPABILITIES] }, 30_000)
+  if (!on) sockets.push(ws)
+  const answer = rpc(ws, { cmd: 'service.handover', instanceId: d.instance, stateDir: d.stateDir, adopts: [...ADOPTED_WORK_CAPABILITIES] }, 60_000)
   return { ws, answer }
+}
+
+/** The line a waiting call's go() writes when the daemon's handover pause answers it (not the stop's). */
+const PAUSE_ANSWER = /"msg":"gateway: a waiting call is answered stopping; nothing of it was sent"[^\n]*"pausedForHandover":true/
+
+/**
+ * The CLI's own answer, once the daemon is gone: its restart mark is taken away (no successor
+ * comes here), so a CLI that rides it stops waiting at its next look.
+ */
+async function cliAnswer(d: Dirs, call: ReturnType<typeof cli>): Promise<{ out: string; err: string; code: number | null }> {
+  fs.rmSync(path.join(d.daemon, 'restarting'), { force: true })
+  return call.done
 }
 
 async function exits(proc: ChildProcess, ms = 15_000): Promise<boolean> {
@@ -169,19 +187,18 @@ describe.skipIf(!BUN)('a plain handover and the relays open at the server (bun)'
   it('a read still at the server does not hold it: the handover goes, and the read is not told it may have run', async () => {
     const { d, proc, port } = await boot('read')
     const srv = await server(port, ['host_list'])
-    const call = cli(d, 'host_list')
+    const call = cli(d, 'host_list', '{}', 12_000)
     expect(await waitFor(() => srv.requests.length === 1)).toBe(true)
     // The server holds the read and never answers it, as a long poll does at every ask.
     const notes: string[] = []
     expect(await requestDaemonServiceHandover(d.daemon, d.stateDir, { busyMs: 20_000, pauseMs: 200, note: (t) => notes.push(t) })).toBe(true)
     expect(notes.filter((n) => n.includes(RELAY_REFUSAL))).toEqual([])
     expect(fs.existsSync(path.join(d.stateDir, 'handover.json'))).toBe(true)
-    const exited = proc.exitCode !== null || proc.signalCode !== null
-      || await new Promise<boolean>((r) => { const t = setTimeout(() => r(false), 10_000); proc.once('exit', () => { clearTimeout(t); r(true) }) })
-    expect(exited).toBe(true)
-    // The stop answered the read `stopping` (sent again to the next daemon), never "it may have run".
-    await new Promise((r) => setTimeout(r, 1_000))
-    expect(call.err()).not.toContain('may have run')
+    expect(await exits(proc)).toBe(true)
+    // The stop answered the read `stopping` (sent again to the next daemon), never "it may have run" (hub_timeout, exit 5).
+    const r = await cliAnswer(d, call)
+    expect(r.code).not.toBe(5)
+    expect(r.err).not.toContain('may have run')
   }, 120_000)
 
   it('a call that may change something still holds it, the refusal names it, and the handover goes once it is answered', async () => {
@@ -202,39 +219,110 @@ describe.skipIf(!BUN)('a plain handover and the relays open at the server (bun)'
 
   it('a write waiting for a server, woken in the pause by a silent server heard again, is answered `stopping` and never sent', async () => {
     // A 1.5 s beat: the server is passed over after 3 silent beats and closed after 8.
-    const BEAT = 1_500
-    const { d, proc, port } = await boot('woken', { WALNUT_TRUSTED_CLIENT_BEAT_MS: String(BEAT) })
-    // It answers no ping: after three beats the daemon takes it for silent, and a call waits for a server.
+    const { d, proc, port } = await boot('woken', { WALNUT_TRUSTED_CLIENT_BEAT_MS: '1500' })
+    // It answers no ping: the daemon says when it takes it for silent, and then a call waits for a server.
     const srv = await server(port, ['host_list'], { autoPong: false })
-    await new Promise((r) => setTimeout(r, BEAT * 3 + 500))
-    const call = cli(d, 'task_send')
+    expect(await waitFor(() => daemonLog(d).includes('client silent: no call goes to it until it is heard again'), 30_000)).toBe(true)
+    const call = cli(d, 'task_send', '{}', 20_000)
     expect(await waitFor(() => daemonLog(d).includes('gateway: no server connected, waiting for one'))).toBe(true)
     expect(srv.requests).toEqual([])
-    // The handover goes over the waiting call (it holds none) and pauses the daemon.
-    const { answer } = await handoverHeld(d, port)
-    expect(answer).toMatchObject({ ok: true, prepared: true })
+    // The handover goes over the waiting call (it holds none) and pauses the daemon until its socket closes.
+    const held = await handoverHeld(d, port)
+    expect(await held.answer).toMatchObject({ ok: true, prepared: true })
     // In the pause the silent server speaks: every call waiting for a server wakes (heardFrom).
     srv.ws.send(JSON.stringify({ id: rpcId++, cmd: 'hello', run: 'run-a', readOps: ['host_list'] }))
+    // Answered by the pause itself (its go()), not by the stop's release later.
+    expect(await waitFor(() => PAUSE_ANSWER.test(daemonLog(d)))).toBe(true)
+    held.ws.close()
     expect(await exits(proc)).toBe(true)
     // Nothing of the write reached the server, and its caller was never told it may have run.
     expect(srv.requests).toEqual([])
-    expect(call.err()).not.toContain('may have run')
+    const r = await cliAnswer(d, call)
+    expect(r.code).not.toBe(5)
+    expect(r.err).not.toContain('may have run')
   }, 120_000)
 
   it('a host_exec refused as busy and asked again in the pause is answered `stopping`, never asked again at the server', async () => {
     const { d, proc, port } = await boot('busy')
     const srv = await server(port, ['host_list'])
-    const call = cli(d, 'host_exec', JSON.stringify({ host: 'gpu-box', command: 'make' }))
+    // Its call has the time a busy ask again needs (a whole hub timeout left after the second).
+    const call = cli(d, 'host_exec', JSON.stringify({ host: 'gpu-box', command: 'make' }), 30_000)
     expect(await waitFor(() => srv.requests.length === 1)).toBe(true)
     // No slot free, nothing ran: the daemon parks the call and asks again a second later (busyAskAgain).
     expect((await rpc(srv.ws, { cmd: 'gateway-result', relayId: srv.requests[0].relayId, error: 'Walnut API error (busy): every host_exec slot is taken', errorCode: 'internal' })).ok).toBe(true)
-    // The handover goes over the parked call, and the daemon stays paused past that second.
-    const { answer } = await handoverHeld(d, port)
-    expect(answer).toMatchObject({ ok: true, prepared: true })
+    // The handover goes over the parked call; the daemon stays paused until that second has passed.
+    const held = await handoverHeld(d, port)
+    expect(await held.answer).toMatchObject({ ok: true, prepared: true })
+    expect(await waitFor(() => PAUSE_ANSWER.test(daemonLog(d)))).toBe(true)
+    held.ws.close()
     expect(await exits(proc)).toBe(true)
     // Asked again in the pause it would have started the run at the server: it never went.
     expect(srv.requests).toHaveLength(1)
     expect(daemonLog(d)).not.toContain('host_exec waits for a slot; asking again')
-    expect(call.err()).not.toMatch(/may have (run|started)/)
+    const r = await cliAnswer(d, call)
+    expect(r.code).not.toBe(5)
+    expect(r.err).not.toMatch(/may have (run|started)/)
+  }, 120_000)
+
+  it('a session start whose history is in remote storage fetches it inside the pause, and its start and the handover both go', async () => {
+    const { d, proc, port } = await boot('history')
+    const proj = path.join(d.home, '.claude', 'projects', '-work-marina')
+    const sid = 's-paused'
+    fs.mkdirSync(proj, { recursive: true })
+    const mainBody = Array.from({ length: 200 }, (_, i) => JSON.stringify({ type: 'assistant', uuid: `u${i}`, message: { content: `line ${i} ${'x'.repeat(80)}` } }) + '\n').join('')
+    fs.writeFileSync(path.join(proj, `${sid}.jsonl`), mainBody)
+    const { archiveTranscripts } = await import('../../src/providers/transcript-archive.js')
+    const { offloadArchived, fetchRemoteArchive, OFFLOAD_KEEP_MS } = await import('../../src/providers/transcript-offload.js')
+    const { remoteStore, resolveRemote } = await import('../../src/core/history-remote/store.js')
+    const projects = [path.join(d.home, '.claude', 'projects')]
+    const later = Date.now() + 400 * 86_400_000
+    await archiveTranscripts(projects, { olderThanMs: 86_400_000, now: later })
+    await archiveTranscripts(projects, { olderThanMs: 86_400_000, now: later })
+    const keys = { id: process.env.AWS_ACCESS_KEY_ID, secret: process.env.AWS_SECRET_ACCESS_KEY }
+    process.env.AWS_ACCESS_KEY_ID = 'AKIAFAKEFAKEFAKE'
+    process.env.AWS_SECRET_ACCESS_KEY = 'fake-secret'
+    const s3: FakeS3 = await startFakeS3('relay-hold-history')
+    try {
+      const store = await remoteStore(resolveRemote({ enabled: true, bucket: s3.bucket, endpoint: s3.url, region: 'us-east-1' }))
+      const tier = { olderThanMs: 180 * 86_400_000, keyPrefix: 'walnut-history/relay-hold' }
+      expect((await offloadArchived(projects, { ...tier, now: later, store })).uploaded).toBe(1)
+      expect((await offloadArchived(projects, { ...tier, now: later + OFFLOAD_KEEP_MS, store })).offloaded).toBe(1)
+      expect(fs.existsSync(path.join(proj, `${sid}.jsonl`))).toBe(false)
+      // This socket is the daemon's server (it answers history.fetch as the server does) and its asker.
+      const srv = await server(port, ['host_list'])
+      const fetched: unknown[] = []
+      srv.ws.on('message', (data: Buffer) => {
+        let msg: { ev?: string; relayId?: number; capability?: string; payload?: { dir?: string; sessionId?: string } }
+        try { msg = JSON.parse(data.toString()) } catch { return }
+        if (msg.ev !== 'gateway-request' || msg.capability !== 'history.fetch') return
+        fetched.push(msg.payload)
+        void fetchRemoteArchive(msg.payload!.dir!, msg.payload!.sessionId!, store).then(
+          (files) => srv.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, result: { files } })),
+          (e: Error) => srv.ws.send(JSON.stringify({ id: rpcId++, cmd: 'gateway-result', relayId: msg.relayId, error: e.message, errorCode: 'internal' })),
+        )
+      })
+      // An archive pass holds the session's lock (a live pid: this test's): the start waits for it.
+      const lock = path.join(proj, `.${sid}.walnut-archive.lock`)
+      fs.writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now(), token: 'held-by-test' }))
+      const ran = path.join(d.dir, 'ran')
+      const start = rpc(srv.ws, { cmd: 'start', sid, cwd: d.dir, message: '', resume: false, args: ['/bin/sh', '-c', `touch ${JSON.stringify(ran)}`, 'sh', '--session-id', sid] }, 60_000)
+      // On the same socket, after the start: the pause begins while the start waits, and its drain waits for it.
+      const held = await handoverHeld(d, port, srv.ws)
+      expect(await waitFor(() => fs.existsSync(path.join(d.daemon, 'restarting')))).toBe(true)
+      expect(fetched).toEqual([])
+      // Paused now: the lock goes, the start takes it and fetches the history through its server.
+      fs.rmSync(lock)
+      expect(await start).toMatchObject({ ok: true })
+      expect(fetched).toEqual([{ dir: proj, sessionId: sid }])
+      expect(fs.readFileSync(path.join(proj, `${sid}.jsonl`), 'utf8')).toBe(mainBody)
+      expect(await waitFor(() => fs.existsSync(ran))).toBe(true)
+      expect(await held.answer).toMatchObject({ ok: true, prepared: true })
+      srv.ws.close()
+      expect(await exits(proc)).toBe(true)
+    } finally {
+      await s3.close()
+      if (keys.id === undefined) delete process.env.AWS_ACCESS_KEY_ID; else process.env.AWS_ACCESS_KEY_ID = keys.id
+      if (keys.secret === undefined) delete process.env.AWS_SECRET_ACCESS_KEY; else process.env.AWS_SECRET_ACCESS_KEY = keys.secret
+    }
   }, 120_000)
 })
