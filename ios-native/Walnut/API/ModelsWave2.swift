@@ -548,6 +548,14 @@ struct SessionQueuedMessage: Codable, Identifiable, Equatable {
 
 struct SessionQueueResponse: Codable {
     let messages: [SessionQueuedMessage]
+    /// True when the list is not the whole line: the computer that keeps the rest (the one
+    /// that leads, or the session's own host) did not answer, so `messages` holds only what
+    /// the answering server has itself. A message missing from such a list may still wait
+    /// where the list could not look. nil on an older server and on a whole list.
+    var partial: Bool? = nil
+
+    /// The list names every message still in the line.
+    var isWhole: Bool { partial != true }
 }
 
 // MARK: - Plan / side questions

@@ -82,6 +82,7 @@ final class QueuedBadgeGuardTests: XCTestCase {
         }
         let notYet: [(String, @MainActor (SessionQueueModel) -> Void)] = [
             ("a read from before the send", { $0.updateSendStates(fetched: [], read: 0) }),
+            ("a later list that is not the whole line leaves it out", { $0.updateSendStates(fetched: [], read: 1, whole: false) }),
             ("its row still waits and the transcript has other messages", {
                 $0.updateSendStates(fetched: [self.row(id)], read: 1)
                 $0.noteInTranscript(["qm-older"])

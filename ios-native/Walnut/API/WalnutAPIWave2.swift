@@ -121,8 +121,12 @@ extension WalnutAPI {
 
     /// Queued (undelivered) messages for a session.
     func sessionQueue(id: String) async throws -> [SessionQueuedMessage] {
-        let response: SessionQueueResponse = try await get("/sessions/\(escape(id))/queue")
-        return response.messages
+        try await sessionQueueRead(id: id).messages
+    }
+
+    /// The same read with what the server says of the list itself (`partial`).
+    func sessionQueueRead(id: String) async throws -> SessionQueueResponse {
+        try await get("/sessions/\(escape(id))/queue")
     }
 
     /// Delete a still-pending queued message (409 = already processing/gone).

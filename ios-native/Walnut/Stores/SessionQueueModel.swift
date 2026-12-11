@@ -51,6 +51,10 @@ final class SessionQueueModel {
     /// had when it first went in, shown instead of the new row's.
     @ObservationIgnored private var restoring = false
     @ObservationIgnored private var restoreBefore: Set<String> = []
+    /// The rows an Undo sends again under new ids (the ones it drew for the returning messages, and
+    /// the waiting ones it took off the line to keep the order): the read after it replaces them, so
+    /// a list that is not the whole line never carries them over.
+    @ObservationIgnored private var restoreStandIns: Set<String> = []
     @ObservationIgnored private var keptTimes: [String: String] = [:]
     /// Rows an interrupting send put in line for the moment before they go out: their bubble is on the page
     /// already, and a second copy under "Going out now" would only repeat it. Shown again when the time
@@ -83,6 +87,9 @@ final class SessionQueueModel {
     /// What the running clock asks each lap; nil while it is stopped.
     @ObservationIgnored private var turnRunning: (@MainActor () -> Bool)?
     @ObservationIgnored private var failures = 0
+    /// Reads in a row that could not see the whole line: failed, or a list the server marked
+    /// `partial`. Either way a send still Queued is asked about by its own id (`askFollowedSends`).
+    @ObservationIgnored private var blindReads = 0
     /// Bumps per accepted write so a slower GET that started before it cannot put the
     /// old list back over it.
     @ObservationIgnored private var generation = 0
@@ -137,7 +144,7 @@ final class SessionQueueModel {
     /// its row says it was handed over, a read that started after the send no longer
     /// lists it, or, while the line cannot be read, the server says of the send itself
     /// that it was delivered (`askFollowedSends`; `QueuedBadgeGuardTests`).
-    func updateSendStates(fetched: [SessionQueuedMessage]?, read: Int?, now: Date = Date()) {
+    func updateSendStates(fetched: [SessionQueuedMessage]?, read: Int?, whole: Bool = true, now: Date = Date()) {
         var next: [String: QueuedSend.Status] = [:]
         for (id, watch) in watched {
             var at = watch.deliveredAt
@@ -148,9 +155,11 @@ final class SessionQueueModel {
                 let row = fetched.first { $0.id == id }
                 // Waiting in line: Queued. Taken in, being answered, or gone from the line
                 // in a read that started after the send was accepted: the session has it.
+                // Gone counts only in a whole list: one that could not look where the send may
+                // wait (`partial`) leaves it Queued.
                 if let row, !row.isDelivered {
                     if row.status == "parked" || row.status == "held" { watched[id] = nil; continue }
-                } else if row != nil || (read ?? 0) > watch.afterRead {
+                } else if row != nil || (whole && (read ?? 0) > watch.afterRead) {
                     at = now
                     watched[id]?.deliveredAt = now
                 }
@@ -282,24 +291,45 @@ final class SessionQueueModel {
         readsStarted &+= 1
         let read = readsStarted
         do {
-            let fetched = try await api.sessionQueue(id: sessionId)
+            let answer = try await api.sessionQueueRead(id: sessionId)
+            let fetched = answer.messages
+            let whole = answer.isWhole
             // A read whose task was stopped meanwhile (the screen went away) is dropped, as
             // the network's own cancellation drops it: what it saw may already be stale.
             guard started == generation, !restoring, !Task.isCancelled else { return }
             // The tray is the person's own line: a row another task or Walnut sent is not
             // theirs to manage, and a row the CLI already took is in the conversation.
-            let next = withKeptTimes(Self.shownRows(fetched).filter { !isHidden($0.id) })
+            let listed = Self.shownRows(fetched).filter { !isHidden($0.id) }
+            // A list that is not the whole line (`partial`: the computer that keeps the rest did
+            // not answer) says nothing of a row it leaves out: that row stays as it was shown,
+            // ahead of what the answering server holds itself, until a whole list drops it.
+            // Two kinds of row are never carried: a held one, which only the answering server
+            // keeps (so its list of them is whole: one it leaves out went on), and an Undo's
+            // stand-in, which the read after the Undo replaces with the row sent again.
+            let unseen = whole ? [] : rows.filter { row in
+                row.status != "held" && !isHidden(row.id) && !restoreStandIns.contains(row.id)
+                    && !listed.contains { $0.id == row.id }
+            }
+            let next = withKeptTimes(unseen + listed)
+            // The read landed: an Undo's stand-ins are replaced from here on.
+            if !restoreStandIns.isEmpty { restoreStandIns = [] }
             let others = Self.othersWaitingCount(in: fetched)
-            if others != othersWaiting { othersWaiting = others }
+            if whole || others > othersWaiting, others != othersWaiting { othersWaiting = others }
             failures = 0
+            blindReads = whole ? 0 : blindReads + 1
             let left = loaded && rows.contains { row in !next.contains { $0.id == row.id } }
             if next != rows { rows = next }
-            updateSendStates(fetched: fetched, read: read)
+            updateSendStates(fetched: fetched, read: read, whole: whole)
             loaded = true
             if left { onRowsLeft?() }
+            // A list that is not the whole line cannot say what became of a send it leaves out
+            // (the replica delivered it straight to the session's host while it lists only what
+            // it still holds): the send is asked about by its own id, as when no list comes.
+            if !whole { await askFollowedSends(started: started) }
         } catch {
             if let e = error as? APIError, e.isCancelled { return }
             failures += 1
+            blindReads += 1
             // A list that cannot be read keeps what it last showed: an empty strip is a claim.
             loaded = true
             // A server that answered (it could not read the line) can still be asked about a
@@ -308,8 +338,9 @@ final class SessionQueueModel {
         }
     }
 
-    /// How many reads of the line in a row fail before a followed send is asked about itself:
-    /// one failed read is a blip, and the next read of the line says more than this does.
+    /// How many reads of the line in a row fail, or bring a list that is not the whole line, before
+    /// a followed send is asked about itself: one such read is a blip, and the next read of the
+    /// line says more than this does.
     static let askSendAfterFailures = 2
 
     /// The line cannot be read, so each send still Queued is asked about by its own id
@@ -323,7 +354,7 @@ final class SessionQueueModel {
     /// behind a running turn: while the line cannot be read that is the best word there is,
     /// and the next read of the line that answers shows the row again if it still waits.
     private func askFollowedSends(started: Int) async {
-        guard failures >= Self.askSendAfterFailures else { return }
+        guard blindReads >= Self.askSendAfterFailures else { return }
         for id in watched.filter({ $0.value.deliveredAt == nil }).keys.sorted() {
             // The screen went away, or a write changed the line: as a read is dropped, before
             // the ask and after it.
@@ -464,6 +495,7 @@ final class SessionQueueModel {
         let back = gone.all.filter { !$0.wasSetAside }.map {
             SessionQueuedMessage(id: $0.id, message: $0.text, status: "pending", enqueuedAt: $0.enqueuedAt)
         }
+        restoreStandIns = Set(back.map(\.id))
         func time(_ row: SessionQueuedMessage) -> Date { row.enqueuedDate ?? .distantPast }
         rows = (rows + back).enumerated().sorted {
             time($0.element) == time($1.element) ? $0.offset < $1.offset : time($0.element) < time($1.element)
@@ -474,6 +506,10 @@ final class SessionQueueModel {
     func endRestore(plan: RestorePlan) async {
         restoring = false
         generation += 1
+        // The rows the Undo took off the line to send again behind the returning message.
+        restoreStandIns.formUnion(plan.steps.compactMap(\.pullRowID))
+        // A read that lands clears the stand-ins (refresh); one that fails or is dropped leaves them
+        // named, so a later list that is not the whole line still does not carry them over.
         await refresh()
         let fresh = rows.filter { !restoreBefore.contains($0.id) }
         if fresh.count == plan.steps.count {
@@ -517,6 +553,9 @@ final class SessionQueueModel {
             return true
         } catch let error as APIError where error.isConflict {
             notice = "That message already started delivering."
+            // The server says the row is no longer waiting: it leaves the strip here, so a read
+            // that cannot see the whole line does not keep showing it.
+            rows.removeAll { $0.id == row.id }
             await refresh()
             return false
         } catch {
@@ -554,6 +593,7 @@ final class SessionQueueModel {
         } catch let error as APIError where error.isConflict || error.code == "not_queued" {
             // The send-now route names a gone row `not_queued`; the queue routes say `conflict`.
             notice = "That message is no longer waiting."
+            rows.removeAll { $0.id == row.id }
             await refresh()
             return false
         } catch {

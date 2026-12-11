@@ -68,12 +68,21 @@ extension WalnutAPI {
 /// The queue page's own reads and writes, behind a seam so WalnutTests can script them.
 protocol SessionQueueTransport {
     func sessionQueue(id: String) async throws -> [SessionQueuedMessage]
+    /// The line with what the server says of the list itself (`partial`: not the whole line).
+    /// A transport that only lists rows answers a whole list.
+    func sessionQueueRead(id: String) async throws -> SessionQueueResponse
     func deleteQueuedMessage(sessionId: String, messageId: String) async throws
     func editQueuedMessage(sessionId: String, messageId: String, text: String) async throws
     func sendQueuedNow(messageId: String, interrupt: Bool) async throws
     /// What became of one send (`GET /sessions/:id/messages/:messageId`): asked when the line
     /// itself cannot be read (`SessionQueueModel.askFollowedSends`).
     func sessionMessageStatus(sessionId: String, messageId: String) async throws -> HeldSendStatus
+}
+
+extension SessionQueueTransport {
+    func sessionQueueRead(id: String) async throws -> SessionQueueResponse {
+        SessionQueueResponse(messages: try await sessionQueue(id: id))
+    }
 }
 
 extension WalnutAPI: SessionQueueTransport {}

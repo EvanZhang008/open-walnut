@@ -11,6 +11,8 @@ final class SessionQueueModelTests: XCTestCase {
         var readError: Error?
         var writeError: Error?
         var readGate: CheckedContinuationGate?
+        /// The server says its list is not the whole line (`partial: true`).
+        var partial = false
         private(set) var reads = 0
         /// What the server says of each send by its id (`GET /messages/:id`); none = it keeps no record (404).
         var sendStates: [String: String] = [:]
@@ -29,6 +31,11 @@ final class SessionQueueModelTests: XCTestCase {
             if let gate { await gate.wait() }
             if let error { throw error }
             return snapshot
+        }
+
+        func sessionQueueRead(id: String) async throws -> SessionQueueResponse {
+            let listed = try await sessionQueue(id: id)
+            return SessionQueueResponse(messages: listed, partial: partial ? true : nil)
         }
 
         func sessionMessageStatus(sessionId: String, messageId: String) async throws -> HeldSendStatus {
@@ -646,6 +653,192 @@ final class SessionQueueModelTests: XCTestCase {
         XCTAssertEqual(queue.sendStates["qm-b"], .pending, "accepted, not read yet")
         await queue.refresh()
         XCTAssertEqual(queue.sendStates["qm-b"], .delivered)
+    }
+
+    /// A LIST THAT IS NOT THE WHOLE LINE SAYS NOTHING OF WHAT IT LEAVES OUT.
+    ///
+    /// The server marks a list `partial` when the computer that keeps the rest of the line did
+    /// not answer (the replica while the leader cannot be reached lists only the sends it holds
+    /// itself). A send missing from such a list may still wait where the list could not look:
+    /// it stays Queued, and a row the strip showed stays on it, until a whole list answers.
+    func testAPartialListNeitherDeliversASendNorDropsARow() async throws {
+        let wire = try JSONDecoder().decode(
+            SessionQueueResponse.self, from: Data(#"{"messages":[],"partial":true}"#.utf8))
+        XCTAssertFalse(wire.isWhole, "the wire's partial mark is not read")
+        XCTAssertTrue(try JSONDecoder().decode(
+            SessionQueueResponse.self, from: Data(#"{"messages":[]}"#.utf8)).isWhole, "an older server's list is whole")
+
+        let transport = Transport()
+        let queue = model(transport)
+        transport.rows = [row("qm-parked", status: "parked")]
+        await queue.refresh()
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-parked"])
+
+        var left = 0
+        queue.onRowsLeft = { left += 1 }
+        queue.watch("qm-sent")
+        queue.stopReading()
+        transport.partial = true
+        transport.rows = [row("qm-held", status: "held")]
+        await queue.refresh()
+        XCTAssertEqual(queue.sendStates["qm-sent"], .pending, "a list that could not look where the send waits delivered it")
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-parked", "qm-held"], "the row the partial list left out went away")
+        XCTAssertEqual(left, 0, "a row was reported gone by a list that could not see it")
+
+        // The whole line answers: the send is no longer in it, and neither is the parked row.
+        transport.partial = false
+        transport.rows = [row("qm-held", status: "held")]
+        await queue.refresh()
+        XCTAssertEqual(queue.sendStates["qm-sent"], .delivered)
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-held"])
+        XCTAssertEqual(left, 1)
+    }
+
+    /// The replica delivered a send straight to the session's host and lists only what it still
+    /// holds: every read is partial and never names the delivered send. After two such reads
+    /// the send is asked about by its own id, and "delivered" ends its Queued (2026-12-08: the
+    /// same send read Queued for as long as the leader was away).
+    func testASendDeliveredWhileOnlyPartialListsComeIsAskedAboutAndEndsItsQueued() async {
+        let transport = Transport()
+        let queue = model(transport)
+        transport.partial = true
+        transport.rows = [row("qm-held", status: "held")]
+        transport.sendStates = ["qm-sent": "delivered"]
+        queue.watch("qm-sent")
+        queue.stopReading()
+        await queue.refresh()
+        XCTAssertEqual(queue.sendStates["qm-sent"], .pending, "one partial list is a blip")
+        XCTAssertTrue(transport.statusAsks.isEmpty)
+        await queue.refresh()
+        XCTAssertEqual(transport.statusAsks, ["qm-sent"], "the send was never asked about by its id")
+        XCTAssertEqual(queue.sendStates["qm-sent"], .delivered)
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-held"])
+
+        // A whole list resets the count: the next partial one is a blip again.
+        queue.watch("qm-next")
+        queue.stopReading()
+        transport.partial = false
+        await queue.refresh()
+        transport.partial = true
+        transport.sendStates["qm-next"] = "delivered"
+        queue.watch("qm-later")
+        queue.stopReading()
+        await queue.refresh()
+        XCTAssertEqual(transport.statusAsks, ["qm-sent"], "a single partial list after a whole one asked already")
+    }
+
+    /// A row the server says is no longer waiting (409 on Send now or on Save) leaves the strip,
+    /// also when the read after it is not the whole line and so cannot say it is gone.
+    func testARowTheServerSaysIsGoneLeavesTheStripWhateverTheNextListHolds() async {
+        for write in ["send-now", "edit"] {
+            let transport = Transport()
+            let queue = model(transport)
+            transport.rows = [row("qm-a", status: "parked"), row("qm-b", status: "parked")]
+            await queue.refresh()
+            transport.partial = true
+            transport.rows = []
+            transport.writeError = conflict()
+            let first = queue.rows[0]
+            if write == "edit" {
+                let saved = await queue.edit(first, to: "new words")
+                XCTAssertFalse(saved)
+            } else {
+                let sent = await queue.sendNow(first, interrupt: false)
+                XCTAssertFalse(sent)
+            }
+            XCTAssertEqual(queue.rows.map(\.id), ["qm-b"], "\(write): the row the server refused is still shown")
+            XCTAssertNotNil(queue.notice)
+        }
+    }
+
+    /// An Undo whose own read fails leaves its stand-ins named: the next list, whole or not,
+    /// replaces them instead of showing them beside the rows sent again.
+    func testAnUndoWhoseReadFailsStillShowsEachMessageOnceAfterAPartialList() async {
+        let t = Transport()
+        let a = timed("qm-a", "first", 1), b = timed("qm-b", "second", 2)
+        t.rows = [b]
+        let m = model(t)
+        await m.refresh()
+        let gone = WithdrawnQueuedMessage(id: "qm-a", text: "first", followers: [b], wasSetAside: false, enqueuedAt: a.enqueuedAt)
+        let plan = gone.restorePlan(rows: m.rows)
+        m.beginRestore(gone: gone)
+        t.readError = APIError.server(status: 503, code: "bridge_offline", message: "away", serverHash: nil, serverContent: nil)
+        await m.endRestore(plan: plan)
+        XCTAssertEqual(m.rows.map(\.id), ["qm-a", "qm-b"], "a failed read keeps what the Undo drew")
+        t.readError = nil
+        t.partial = true
+        t.rows = [SessionQueuedMessage(id: "qm-x", message: "first", status: "pending", enqueuedAt: "2026-11-04T12:00:00Z"),
+                  SessionQueuedMessage(id: "qm-y", message: "second", status: "pending", enqueuedAt: "2026-11-04T12:00:01Z")]
+        await m.refresh()
+        XCTAssertEqual(m.rows.map(\.id), ["qm-x", "qm-y"], "the stand-ins stayed beside the rows sent again")
+    }
+
+    /// A held row is kept only by the server that answers, so its list of them is whole: one
+    /// it leaves out went on to the session, and stays on the strip for no partial list.
+    func testAHeldRowAPartialListLeavesOutIsGone() async {
+        let transport = Transport()
+        let queue = model(transport)
+        transport.partial = true
+        transport.rows = [row("qm-held", status: "held")]
+        await queue.refresh()
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-held"])
+        transport.rows = []
+        await queue.refresh()
+        XCTAssertTrue(queue.rows.isEmpty, "a send the replica delivered still reads as waiting for the Mac")
+    }
+
+    /// An Undo's stand-in rows are replaced by the rows sent again, also when the read after
+    /// the Undo is not the whole line.
+    func testAnUndoThatEndsOnAPartialListShowsEachMessageOnce() async {
+        let t = Transport()
+        let a = timed("qm-a", "first", 1), b = timed("qm-b", "second", 2)
+        t.rows = [b]
+        let m = model(t)
+        await m.refresh()
+        let gone = WithdrawnQueuedMessage(id: "qm-a", text: "first", followers: [b], wasSetAside: false, enqueuedAt: a.enqueuedAt)
+        let plan = gone.restorePlan(rows: m.rows)
+        m.beginRestore(gone: gone)
+        t.partial = true
+        t.rows = [SessionQueuedMessage(id: "qm-x", message: "first", status: "pending", enqueuedAt: "2026-11-04T12:00:00Z"),
+                  SessionQueuedMessage(id: "qm-y", message: "second", status: "pending", enqueuedAt: "2026-11-04T12:00:01Z")]
+        await m.endRestore(plan: plan)
+        XCTAssertEqual(m.rows.map(\.id), ["qm-x", "qm-y"], "the stand-ins stayed beside the rows sent again")
+        XCTAssertEqual(m.rows.map(\.enqueuedAt), [a.enqueuedAt, b.enqueuedAt])
+    }
+
+    /// The count of other senders' waiting messages never falls on a list that is not whole.
+    func testAPartialListNeverLowersTheCountOfOthersWaiting() async {
+        let transport = Transport()
+        let queue = model(transport)
+        var theirs = row("qm-agent")
+        theirs.sentBy = "agent"
+        transport.rows = [theirs]
+        await queue.refresh()
+        XCTAssertEqual(queue.othersWaiting, 1)
+        transport.partial = true
+        transport.rows = []
+        await queue.refresh()
+        XCTAssertEqual(queue.othersWaiting, 1, "a list that could not see the line counted it empty")
+        transport.partial = false
+        await queue.refresh()
+        XCTAssertEqual(queue.othersWaiting, 0)
+    }
+
+    /// A row the person withdrew stays gone when a partial list comes back without it.
+    func testAPartialListDoesNotBringBackAWithdrawnRow() async {
+        let transport = Transport()
+        let queue = model(transport)
+        transport.rows = [row("qm-a"), row("qm-b")]
+        await queue.refresh()
+        await queue.withdraw(queue.rows[0])
+        transport.partial = true
+        // The server still lists neither: the withdrawn one is gone there, the other one waits
+        // where this list cannot look.
+        transport.rows = []
+        await queue.refresh()
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-b"], "the withdrawn row came back, or the other one left")
+        await queue.refresh()
+        XCTAssertEqual(queue.rows.map(\.id), ["qm-b"], "a second partial list changed the strip")
     }
 
     /// A read that left before the send was accepted cannot see it: its absence there is no
