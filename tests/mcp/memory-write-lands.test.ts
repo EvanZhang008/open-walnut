@@ -54,6 +54,8 @@ const WHOLE_REPLACE_KNOWN: Record<string, string> = {
 const CREATE_OR_SHORT = new Set([
   'task_create', 'org_node_create', 'trigger_create', 'trigger_update', 'task_not_done_settle', 'board_project_set',
   'board_card_set', 'board_remind', 'thread_update', 'hint_set', 'triage_rule_set',
+  // One ORG rule or memory: 1 to 3 sentences, at most 400 characters, set whole by its number.
+  'org_rule_write',
 ])
 /** Messages and request bodies: sent, not stored as a document. */
 const MESSAGE = new Set([
