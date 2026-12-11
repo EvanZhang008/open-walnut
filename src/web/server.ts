@@ -5,7 +5,8 @@
  * and serves static files in production mode.
  */
 
-import { markServerStopping, noteServerStopReason, resetServerStopping } from '../core/server-stopping.js'
+import { markServerStopping, noteServerStopReason, resetServerStopping, serverStopWords } from '../core/server-stopping.js'
+import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
 import { closeHttpServer, HTTP_DRAIN_GRACE_MS } from './http-close.js'
 import { beginShutdownSteps, extendShutdownBail, HTTP_CLOSE_AFTER_CUT_MS, shutdownGraceMs, shutdownStep } from './shutdown-steps.js'
 // The bail's line names the step it caught (commands/web.ts).
@@ -9132,7 +9133,9 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     const { terminalManager } = await import('./terminal/terminal-manager.js')
     terminalManager.shutdown()
   } catch { /* terminal feature may be disabled */ }
-  closeWss()
+  // A restart (its reason or a planned restart's marker, as the stop notice reads them; never a leader
+  // switch's stop, after which another machine serves): the pages retry fast. Any other stop: 1001.
+  closeWss({ restart: opts.reason !== SWITCH_STOP_REASON && serverStopWords() !== '' })
 
   if (foreignWriterWatchdog) {
     foreignWriterWatchdog.stop()

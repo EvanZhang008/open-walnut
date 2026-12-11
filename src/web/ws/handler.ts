@@ -45,6 +45,8 @@ interface Client {
   ws: WebSocket
   seq: number
   alive: boolean
+  /** Its close frame went out (closeClients): a message it still sends is dropped, never run. */
+  closing?: boolean
   /** Delivery mode. Defaults to "global" so existing clients are unchanged. */
   mode: ClientMode
   /** Entity ids (sessionId / taskId) this connection cares about in lightweight mode. */
@@ -73,6 +75,8 @@ export const WS_SIGNED_OUT = 4401
 export const WS_RENEW_SIGN_IN = 4419
 /** RFC 6455 "service restart": the server is going down to come back; the page retries fast. */
 export const WS_SERVER_RESTART = 1012
+/** RFC 6455 "going away": a stop with no restart after it (a quit, a leader switch); the page keeps its backoff. */
+export const WS_SERVER_GOING_AWAY = 1001
 /** How long a closed socket may take to flush its close frame before it is cut. */
 const CLOSE_FLUSH_MS = 200
 
@@ -763,6 +767,9 @@ export function attachWss(server: HttpServer): WebSocketServer {
     })
 
     ws.on('message', (data) => {
+      // Between the close frame and the close, a call the page sent before it saw the frame would run
+      // after the stop moved on (the instance lock let go), while the page reads it as failed.
+      if (client.closing) return
       const handled = handleMessage(client, data.toString()).catch((err) => {
         log.ws.error('message handler error', {
           error: err instanceof Error ? err.message : String(err),
@@ -808,9 +815,10 @@ export function attachWss(server: HttpServer): WebSocketServer {
 }
 
 /**
- * Close all connections and stop the WebSocket server.
+ * Close all connections and stop the WebSocket server. `restart`: the stop is a restart (a deploy,
+ * an update), so the pages get 1012 and retry fast; any other stop gets 1001 and their usual backoff.
  */
-export function closeWss(): void {
+export function closeWss(o: { restart?: boolean } = {}): void {
   closeFeatureNodes()
   closeAllBridgeSessionStreams()
   if (pingTimer) {
@@ -819,8 +827,9 @@ export function closeWss(): void {
   }
 
   // A close frame instead of a bare cut (1006): the page tells a restart from a lost network
-  // and retries at once (web/src/api/ws.ts).
-  closeClients(WS_SERVER_RESTART, 'server_restart')
+  // and retries at once (web/src/api/ws.ts); a stop that is no restart says so, and the page backs off.
+  if (o.restart) closeClients(WS_SERVER_RESTART, 'server_restart')
+  else closeClients(WS_SERVER_GOING_AWAY, 'server_stopping')
 
   if (wss) {
     wss.close()
@@ -830,6 +839,7 @@ export function closeWss(): void {
 
 /** Every socket gets a close frame; one still open after the flush time is cut. Answers how many. */
 function closeClients(code: number, reason: string): number {
+  for (const c of clients) c.closing = true
   const closing = [...clients].map((c) => c.ws)
   for (const ws of closing) {
     try { ws.close(code, reason) } catch { ws.terminate() }
