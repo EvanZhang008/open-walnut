@@ -189,7 +189,7 @@ export const WALNUT_SOURCE_OPS = ['search', 'note_read', 'note_search', 'memory_
  * read: a commit in a task list is that task's word. Every read-only op of the registry is a source op, a source
  * read, a relayed read or one of these (tests/providers/readback-walnut-reads.test.ts).
  */
-export const WALNUT_STATE_READ = '(_(read|get|state|list|review|connections|daily|monitor|recordings|samples|series|sleep|status|result|load|tools|check|servers|items|dir|search|history|sessions|templates|providers|context|transcript|timeline|summary|visits)|^(time_report|plugin_settings|op_card_record))$'
+export const WALNUT_STATE_READ = '(_(read|get|state|list|review|connections|daily|monitor|recordings|samples|series|sleep|status|result|load|tools|check|servers|items|dir|search|history|sessions|templates|providers|context|transcript|timeline|summary|visits)|^(time_report|plugin_settings|op_card_record|org_rules))$'
 
 /** Read-only Walnut ops whose answer is another's words (a task's report, a thread, a letter, a board): a relay, no source. */
 export const WALNUT_RELAYED_READS = ['task_get', 'task_get_bulk', 'task_history', 'thread_get', 'request_get', 'human_inbox_get', 'subagent_read', 'session_transcript', 'brief_read', 'topic_read', 'board_get'] as const
