@@ -507,8 +507,15 @@ const IMG_EXT = 'png|jpg|jpeg|gif|webp|bmp|tiff'
  * all sorts of punctuation (`**\/tmp/a.png**`, `|/tmp/a.png|`, `cmd;/tmp/a.png`,
  * an arrow or a curly quote) and an allowlist silently drops every character
  * nobody thought of.
+ *
+ * A closing brace before the slash ends an expansion, in a shell line or in code
+ * (`${SHOTS}/entry.png`): what follows continues that value, it is not a path from the root.
+ * 2026-12-11: a test's source in a tool's output read `${STILLS}/entry-0-before.png`;
+ * `/entry-0-before.png` was taken for a file at the host's root, given a mirror slot nobody could
+ * fill, and the row read `${STILLS}` glued to a slot path. (A closing parenthesis stays allowed:
+ * prose ends a remark with one right before a path.)
  */
-const PATH_NOT_MID_TOKEN = `(?<![\\w.\\-/])`
+const PATH_NOT_MID_TOKEN = `(?<![\\w.\\-/}])`
 
 /**
  * Unquoted path regex — no spaces allowed (safe default for free text).
@@ -528,7 +535,7 @@ const PATH_NOT_MID_TOKEN = `(?<![\\w.\\-/])`
  * session's cwd plus the transcript's own path hints instead of guessing.
  *
  * `$HOME/tmp/a.png` is correctly rejected too: that is a shell variable, not a
- * path that exists.
+ * path that exists. So is `${HOME}/tmp/a.png` (PATH_NOT_MID_TOKEN).
  */
 const UNQUOTED_IMAGE_RE = new RegExp(
   `${PATH_NOT_MID_TOKEN}(\\/[\\w./_-]+\\.(?:${IMG_EXT}))\\b`,

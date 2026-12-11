@@ -525,6 +525,17 @@ describe('an absolute path must START a token (the invented-path bug)', () => {
       expect(findImagePaths(text), text).toEqual([])
     }
   })
+
+  it('rejects a slash that continues an expansion: `${DIR}/a.png` names no file at the root', () => {
+    // 2026-12-11: a test's source printed in a tool's output; `/entry-0-before.png` got a mirror
+    // slot and the row read `${STILLS}` glued to it.
+    const source = 'await card.screenshot({ path: `${STILLS}/entry-0-before.png` })'
+    expect(findImagePaths(source)).toEqual([])
+    expect(findRelativeImageNames(source)).toEqual([])
+    expect(findImagePaths('cp ${HOME}/tmp/a.png out/')).toEqual([])
+    // A remark closed right before a path is prose, and the path is real.
+    expect(findImagePaths('(the new one)/tmp/chart.png')).toEqual(['/tmp/chart.png'])
+  })
 })
 
 describe('excludeEdges (streaming-delta split-path guard)', () => {
