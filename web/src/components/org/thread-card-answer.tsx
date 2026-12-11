@@ -18,7 +18,7 @@ import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
 import { useCardGreyed, useChoiceHeld } from './useAckStay';
-import { DecisionStayLabel } from './stay-label';
+import { CardStayTools, DecisionStayLabel } from './stay-label';
 import { HeldField } from './stay-said';
 import { useSeenAtPress } from './stay-seen';
 import { DECISION_FIELD } from './thread-decision-words';
@@ -116,6 +116,8 @@ export function ThreadTools({ t, snoozed, state, watched, snooze = true, onSnooz
   // A snooze takes the card away (an unsnooze brings it back): through the one path (useLeaveCard.ts).
   const leave = useLeaveCard(state, t.id);
   return (<>
+    {/* A greyed card's part of the stay in its tools row, at its start (stay-label.tsx CardStayTools). */}
+    <CardStayTools threadId={t.id} />
     {snooze && <OrgThreadSnooze
       title={t.title}
       current={snoozed ? t.snoozed?.until : undefined}

@@ -34,7 +34,7 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
     attrs: on ? { 'data-ack-stay-box': '', 'data-ack-until': String(m.deadline) } : {},
     // No Clear all at a box's foot: at the side rail's narrowest it covered the box's time and spilled
     // past the box (2026-12-11 still, tests/e2e/browser/thread-ack-clear-fit.spec.ts); a card greyed
-    // whole in the same list offers it.
+    // whole offers it, the one greyed by this box's Acknowledge in its tools row (CardStayTools).
     label: <StayLabel on={on} scope={ENTRY_ROWS} place="end" word={word} clear={null} {...(can ? { undo: () => undo!(threadId, ackId) } : {})} />,
     on,
   };
@@ -87,7 +87,7 @@ export function AckStayLabel({ m, threadId, writers }: { m: AckStays; threadId: 
   // picture review); a card he acknowledged in the same list offers it, and it lets this one go too.
   const closer = m.stays.get(threadId)?.closer;
   if (closer) return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={nodeCloseWords(closer, writers ?? { name: 'its node' })} went clear={null} {...(reopen ? { reopen: () => reopen(threadId) } : {})} />;
-  // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay), not here.
+  // Greyed whole by a box's Acknowledge: the card's label stands in that box (useBoxStay), its Clear all in the tools row (CardStayTools), not here.
   if (cardLabelBox(m, threadId)) return null;
   const can = !!undo && (!!undoOf(m, threadId) || snoozeHeld(m, threadId));
   return <StayLabel on={cardGreyed(m, threadId)} scope={CARD_ROWS} place="start" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} {...(can ? { undo: () => undo!(threadId) } : {})} />;
@@ -114,7 +114,7 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
  * `clear`: his Clear all of the list's greyed cards (threads_ack_clear), after Undo, on the side away
  * from the row's edge, so Undo keeps its place; every caller passes its list's (null: none drawn).
  */
-export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, went = false, clear }: { on: boolean; scope: string; place: 'start' | 'end'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined }) {
+export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, went = false, clear }: { on: boolean; scope: string; place: 'start' | 'end' | 'tools'; word?: string; undo?: () => void; reopen?: () => void; went?: boolean; clear: StayClear | null | undefined }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const host = ref.current?.closest<HTMLElement>(scope);
@@ -129,8 +129,27 @@ export function StayLabel({ on, scope, place, word = ACK_WORD, undo, reopen, wen
   const key = reopen
     ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-reopen" onClick={reopen}>{REOPEN_WORD}</button>
     : undo ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : null;
-  const all = clear ? <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-clear" aria-label={clearAllName(clear.n)} onClick={(e) => clear.run(e.currentTarget)}>{CLEAR_ALL_WORD}</button> : null;
+  const all = clear ? <ClearKey clear={clear} /> : null;
   return <span ref={ref} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}</> : <>{label}{key}{all}</>}</span>;
+}
+
+/** His Clear all of the list's greyed cards and boxes: the one key, wherever a stay offers it. */
+function ClearKey({ clear }: { clear: StayClear }) {
+  return <button type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-clear" aria-label={clearAllName(clear.n)} onClick={(e) => clear.run(e.currentTarget)}>{CLEAR_ALL_WORD}</button>;
+}
+
+/**
+ * The stay's part in a greyed card's own tools row (ThreadTools, the Snooze of PoppedThreadCard.tsx):
+ * at the row's start, in its flow and one key tall, so the row keeps its height (thread-ack-stay.css
+ * `.is-tools`). A card greyed whole by its only box's Acknowledge says "Acknowledged" in that box's foot
+ * (useBoxStay), where no Clear all fits; it offers Clear all here, so every card greyed whole offers it
+ * (2026-12-11 review M4: a list whose greyed cards all came this way had none). Null for any other card.
+ */
+export function CardStayTools({ threadId }: { threadId: string }) {
+  const m = useContext(AckStayContext);
+  const clear = useStayClear();
+  if (!clear || !cardLabelBox(m, threadId)) return null;
+  return <span className="thread-ack-stay-label is-slot is-tools" data-testid="thread-stay-tools"><ClearKey clear={clear} /></span>;
 }
 
 /** A box row's "Acknowledged", for the place of its Acknowledge further in (BoxStaySlot). */

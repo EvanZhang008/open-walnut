@@ -52,7 +52,7 @@ import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
 import { AckStayContext, ackStayAttrs, useCardGreyed, useChoiceHeld } from './useAckStay';
-import { AckStayLabel } from './stay-label';
+import { AckStayLabel, CardStayTools } from './stay-label';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
 import { cardAckKept, storedOfHeld } from './thread-card-boxes-model';
@@ -228,7 +228,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           />
           {boxed && cardAckKept(boxed, boxes) && carriedAck && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
         </>)}</>}
-        tools={<OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} />}
+        tools={<><CardStayTools threadId={t.id} /><OrgThreadSnooze title={t.title} current={until} onSnooze={(until) => void leave.patch({ snooze: until })} /></>}
       />
     </li>
   );

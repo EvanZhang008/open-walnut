@@ -5,17 +5,21 @@
  * reason (`left`). tests/web/stay-kinds-guard.test.ts fails when the source gains a press or a word
  * this table does not name, so a new kind is never drawn without its case.
  */
-export interface StayKind { press: string[]; words: string[]; walk?: string; left?: string }
+/**
+ * `clear`: a card this kind greys whole offers his Clear all on the card (tests/web/ack-clear-guard.test.ts
+ * draws each such card and counts one); none for a kind that never greys a classic list's card whole.
+ */
+export interface StayKind { press: string[]; words: string[]; walk?: string; left?: string; clear?: true }
 
 export const STAY_KINDS: Record<string, StayKind> = {
-  reply: { press: ['stayChose'], words: ['REPLIED_WORD'], walk: 'a typed reply on a decision' },
-  choice: { press: ['stayChose'], words: ['CHOSE_WORD'], walk: 'a choice clicked on a decision' },
-  ackCard: { press: ['stayAcked'], words: ['ACK_WORD'], walk: 'his Acknowledge of a card' },
-  ackBox: { press: ['stayBoxes', 'stayLastBox'], words: [], walk: 'his Acknowledge of one box' },
-  ackAll: { press: [], words: [], walk: 'Acknowledge all' },
+  reply: { press: ['stayChose'], words: ['REPLIED_WORD'], walk: 'a typed reply on a decision', clear: true },
+  choice: { press: ['stayChose'], words: ['CHOSE_WORD'], walk: 'a choice clicked on a decision', clear: true },
+  ackCard: { press: ['stayAcked'], words: ['ACK_WORD'], walk: 'his Acknowledge of a card', clear: true },
+  ackBox: { press: ['stayBoxes', 'stayLastBox'], words: [], walk: 'his Acknowledge of one box', clear: true },
+  ackAll: { press: [], words: [], walk: 'Acknowledge all', clear: true },
   boxFollowUp: { press: ['stayFollowed'], words: ['FOLLOWED_WORD'], left: 'not walked yet (2026-12-11 time box): a follow-up from a box field needs threads_box_input, a ninth switch for this file; thread-card-boxes.spec.ts walks it' },
-  snooze: { press: ['staySnoozed'], words: ['SNOOZED_WORD'], left: 'not walked yet (2026-12-11 time box): his Snooze greys the card whole as at his press, thread-list-every-press-stays.spec.ts' },
-  approval: { press: ['stayApproved'], words: ['APPROVED_WORD', 'DENIED_WORD'], left: 'not walked yet (2026-12-11 time box): an approval on a card needs an approval fixture, thread-approval.spec.ts' },
+  snooze: { press: ['staySnoozed'], words: ['SNOOZED_WORD'], left: 'not walked yet (2026-12-11 time box): his Snooze greys the card whole as at his press, thread-list-every-press-stays.spec.ts', clear: true },
+  approval: { press: ['stayApproved'], words: ['APPROVED_WORD', 'DENIED_WORD'], left: 'not walked yet (2026-12-11 time box): an approval on a card needs an approval fixture, thread-approval.spec.ts', clear: true },
   changeAnswer: { press: [], words: ['CHANGED_WORD'], left: 'Change answer is the new Threads screen only (request-view-decision.tsx), not the classic list' },
   nodeClose: { press: [], words: ['MOVED_WORD', 'MERGED_WORD', 'CLOSED_WORD'], left: 'no press of his: the node closed or moved the card (node-close-stay.ts, leave-motion-stay.ts)' },
   branch: { press: [], words: ['BRANCHED_WORD', 'BRANCHING_WORD'], left: 'Branch out is the new Threads screen only' },
