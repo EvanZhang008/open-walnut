@@ -8,17 +8,28 @@
  * and when the window comes back. Reads are coalesced (COALESCE_MS), one at a time per session (a
  * request meanwhile reads once more after it), and an answer is taken only when it is the newest
  * one asked for that store: a store a session switch dropped never takes a late answer.
+ *
+ * A list that cannot be read is never shown as "nothing waits" nor as the last answer: a replica's
+ * needs_leader (the held notes live on the leader only) reads `unavailable: 'leader'`, any other
+ * failed read `unavailable: 'failed'`, with no notes, until a read answers again.
  */
 import { useCallback, useSyncExternalStore } from 'react';
 import { wsClient } from '@/api/ws';
 import { fetchHeldNotes, type HeldNote } from '@/api/held-notes';
+import { ApiError } from '@/api/api-error';
 import { log } from '@/utils/log';
 
 export const HELD_NOTES_EVENT = 'session:held-notes-changed';
 export const COALESCE_MS = 250;
 
-interface Entry {
+/** What the chat shows: the notes, or why they cannot be read now (then no notes). */
+export interface HeldNotesView {
   notes: readonly HeldNote[];
+  unavailable: null | 'leader' | 'failed';
+}
+
+interface Entry {
+  view: HeldNotesView;
   subs: number;
   listeners: Set<() => void>;
   inFlight: boolean;
@@ -29,7 +40,7 @@ interface Entry {
   taken: number;
 }
 
-const EMPTY: readonly HeldNote[] = [];
+const EMPTY: HeldNotesView = { notes: [], unavailable: null };
 const entries = new Map<string, Entry>();
 let fetcher: (sessionId: string) => Promise<HeldNote[]> = fetchHeldNotes;
 let wired = false;
@@ -45,16 +56,22 @@ async function read(sessionId: string, e: Entry): Promise<void> {
   e.inFlight = true;
   const mine = ++e.asked;
   try {
-    const list = await fetcher(sessionId);
+    let next: HeldNotesView;
+    try {
+      next = { notes: await fetcher(sessionId), unavailable: null };
+    } catch (err) {
+      const leader = err instanceof ApiError && ((err.body as { error?: { code?: unknown } } | undefined)?.error?.code === 'needs_leader'
+        || (err.body as { code?: unknown } | undefined)?.code === 'needs_leader');
+      log.warn('held-notes', 'held notes read failed', { sessionId, leader, error: err instanceof Error ? err.message : String(err) });
+      next = { notes: EMPTY.notes, unavailable: leader ? 'leader' : 'failed' };
+    }
     if (entries.get(sessionId) === e && mine > e.taken) {
       e.taken = mine;
-      if (!sameNotes(e.notes, list)) {
-        e.notes = list;
+      if (next.unavailable !== e.view.unavailable || !sameNotes(e.view.notes, next.notes)) {
+        e.view = next;
         for (const l of e.listeners) l();
       }
     }
-  } catch (err) {
-    log.warn('held-notes', 'held notes read failed', { sessionId, error: err instanceof Error ? err.message : String(err) });
   } finally {
     e.inFlight = false;
     if (e.again && entries.get(sessionId) === e) { e.again = false; void read(sessionId, e); }
@@ -86,7 +103,7 @@ function subscribe(sessionId: string, listener: () => void): () => void {
   wire();
   let e = entries.get(sessionId);
   if (!e) {
-    e = { notes: EMPTY, subs: 0, listeners: new Set(), inFlight: false, again: false, timer: null, asked: 0, taken: 0 };
+    e = { view: EMPTY, subs: 0, listeners: new Set(), inFlight: false, again: false, timer: null, asked: 0, taken: 0 };
     entries.set(sessionId, e);
     void read(sessionId, e);
   }
@@ -102,9 +119,9 @@ function subscribe(sessionId: string, listener: () => void): () => void {
 }
 
 /** The held notes of `sessionId` (none for null), kept current while mounted. */
-export function useHeldNotes(sessionId: string | null): readonly HeldNote[] {
+export function useHeldNotes(sessionId: string | null): HeldNotesView {
   const sub = useCallback((l: () => void) => (sessionId ? subscribe(sessionId, l) : () => {}), [sessionId]);
-  const snap = useCallback(() => (sessionId ? entries.get(sessionId)?.notes ?? EMPTY : EMPTY), [sessionId]);
+  const snap = useCallback(() => (sessionId ? entries.get(sessionId)?.view ?? EMPTY : EMPTY), [sessionId]);
   return useSyncExternalStore(sub, snap, snap);
 }
 

@@ -337,6 +337,7 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   pains_need_leader: 'A lead\'s pain registry and its guard tests are kept on your main Walnut server, so they are read there.',
   org_rules_need_leader: 'The ORG rules and memory are kept on your main Walnut server, so they are read there.',
   threads_need_leader: 'The thread check and its counts are kept on your main Walnut server, so they are read and run there.',
+  held_notes_need_leader: 'The notes that wait for a session\'s next message are kept on your main Walnut server, so they are read there.',
   // The cloud companion's other copies and Mac-only records (stage 4d: routes/stt.ts, offline-conflicts-v1.ts).
   stt_vocab_writes_need_mac: 'The word list here is a copy of the one on your Mac, so a word is added on your Mac.',
   conflict_log_needs_mac: 'The full list of conflicts is kept on your Mac.',

@@ -18,6 +18,7 @@ vi.mock('@/api/ws', () => ({
   },
 }))
 
+import { ApiError } from '../../web/src/api/api-error'
 import { COALESCE_MS, HELD_NOTES_EVENT, _resetHeldNotesStore, _setHeldNotesFetcher, useHeldNotes } from '../../web/src/hooks/useHeldNotes'
 import type { HeldNote } from '../../web/src/api/held-notes'
 
@@ -28,7 +29,8 @@ let host: HTMLElement
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 const seen: Record<string, string[]> = {}
 const Probe = ({ sid, tag }: { sid: string | null; tag: string }) => {
-  seen[tag] = useHeldNotes(sid).map((n) => n.title)
+  const v = useHeldNotes(sid)
+  seen[tag] = v.unavailable ? [`unavailable:${v.unavailable}`] : v.notes.map((n) => n.title)
   return null
 }
 const render = async (...probes: Array<{ sid: string | null; tag: string }>) => {
@@ -111,6 +113,24 @@ describe('useHeldNotes', () => {
     await act(async () => { calls[0].resolve([note('stale')]) })
     await act(async () => { calls[1].resolve([note('other session')]) })
     expect(seen.a).toEqual(['new'])
+  })
+
+  it('a read that fails, or needs the leader, says so and drops the last answer; the next answer brings it back', async () => {
+    const answers: Array<() => Promise<HeldNote[]>> = [
+      async () => [note('one')],
+      async () => { throw new ApiError(503, 'needs', { error: { code: 'needs_leader', why: 'held_notes_need_leader' } }) },
+      async () => { throw new Error('socket closed') },
+      async () => [],
+    ]
+    _setHeldNotesFetcher(() => answers.shift()!())
+    await render({ sid: 's1', tag: 'a' })
+    await settle()
+    expect(seen.a).toEqual(['one'])
+    for (const want of [['unavailable:leader'], ['unavailable:failed'], []]) {
+      await fire(HELD_NOTES_EVENT, { sessionId: 's1' })
+      await settle(COALESCE_MS)
+      expect(seen.a).toEqual(want)
+    }
   })
 
   it('no session: nothing, and no read', async () => {

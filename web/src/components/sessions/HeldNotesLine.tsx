@@ -8,11 +8,15 @@
  * Folded it is one line, "3 notes wait for this session's next message"; open, each note's title
  * in full, its sender and when it came (and why it waits, when that is more than the next message).
  * Open or folded is kept per session (usePageViewOf). Its × hides it until another note comes.
- * Nothing shows when nothing waits. The list is kept current by hooks/useHeldNotes.ts.
+ * Nothing shows when nothing waits (a list the server confirmed empty); a list that cannot be read
+ * says so in one quiet line, never nothing and never the last answer. The list is kept current by
+ * hooks/useHeldNotes.ts. The line and the list share one left edge, the chat's own; titles wrap in
+ * full (.wn-title), the sender cuts first as metadata (.wn-meta) and the time never (.wn-fixed).
  */
 import { DisclosureButton } from '@/components/controls';
 import { NoticeClose } from '@/components/common/NoticeClose';
-import { useHeldNotes } from '@/hooks/useHeldNotes';
+import { useHeldNotes, type HeldNotesView as HeldNotesState } from '@/hooks/useHeldNotes';
+import { leaderText } from '@/api/leader-presence';
 import type { HeldNote } from '@/api/held-notes';
 import { fullTime, pointInTime } from '@/utils/time';
 import { isBoolean, usePageViewOf } from '@/utils/view-memory';
@@ -25,24 +29,45 @@ export function heldNotesWords(n: number): string {
   return `${n === 1 ? '1 note waits' : `${n} notes wait`} for this session's next message`;
 }
 
-export function HeldNotesView({ sessionId, notes }: { sessionId: string; notes: readonly HeldNote[] }) {
+/** The line when the list cannot be read now: on a replica it lives on the leader; else the read failed. */
+export function heldNotesUnavailableWords(why: 'leader' | 'failed'): string {
+  return why === 'leader'
+    ? leaderText('Notes that wait for this session\'s next message are on your Mac; open this chat there to see them.')
+    : 'Notes that wait for this session\'s next message could not be read now.';
+}
+
+export function HeldNotesView({ sessionId, notes, unavailable = null }: { sessionId: string } & Pick<HeldNotesState, 'notes'> & { unavailable?: HeldNotesState['unavailable'] }) {
   const [open, setOpen] = usePageViewOf<boolean>('session', HELD_NOTES_VIEW_ID, sessionId, false, isBoolean);
   // Closed, it stays hidden while the same notes wait; a new one shows it again.
-  const closed = useLineClose(notes.length ? `${notes.length}|${notes[notes.length - 1].at}|${notes[notes.length - 1].key}` : null);
-  if (!notes.length || !closed.shown) return null;
+  const closed = useLineClose(unavailable ? `unavailable|${unavailable}`
+    : notes.length ? `${notes.length}|${notes[notes.length - 1].at}|${notes[notes.length - 1].key}` : null);
+  if (!closed.shown) return null;
+  if (unavailable) {
+    return (
+      <div className="thread-queue-note session-msg-held-note held-notes-line" role="status" data-testid="held-notes-line" data-unavailable={unavailable}>
+        <div className="held-notes-head"><span className="held-notes-unavailable">{heldNotesUnavailableWords(unavailable)}</span><NoticeClose onClose={closed.close} label="Hide this line until another note comes: the notes still wait" testId="held-notes-close" className="held-notes-close" /></div>
+      </div>
+    );
+  }
   return (
     <div className="thread-queue-note session-msg-held-note held-notes-line" role="status" data-testid="held-notes-line">
-      <DisclosureButton inline expanded={open} onClick={() => setOpen((v) => !v)} data-testid="held-notes-toggle">
-        {heldNotesWords(notes.length)}
-      </DisclosureButton>
-      <NoticeClose onClose={closed.close} label="Hide this line until another note comes: the notes still wait" testId="held-notes-close" className="queue-note-close" />
+      <div className="held-notes-head">
+        <DisclosureButton expanded={open} onClick={() => setOpen((v) => !v)} data-testid="held-notes-toggle">
+          {heldNotesWords(notes.length)}
+        </DisclosureButton>
+        <NoticeClose onClose={closed.close} label="Hide this line until another note comes: the notes still wait" testId="held-notes-close" className="held-notes-close" />
+      </div>
       {open && (
         <ul className="held-notes-list" data-testid="held-notes-list">
           {notes.map((n, i) => (
             <li key={n.mid ?? `${n.key}#${i}`} className="held-notes-item">
-              <span className="held-notes-title">{n.title}</span>
-              <span className="held-notes-meta">{n.from} · <time dateTime={n.at} title={fullTime(n.at)}>{pointInTime(n.at)}</time></span>
-              {n.why && <span className="held-notes-meta">{n.why}</span>}
+              <span className="held-notes-title wn-title">{n.title}</span>
+              <span className="held-notes-meta">
+                <span className="wn-meta" title={n.from}>{n.from}</span>
+                <span className="wn-fixed" aria-hidden="true">·</span>
+                <time className="wn-fixed" dateTime={n.at} title={fullTime(n.at)}>{pointInTime(n.at)}</time>
+              </span>
+              {n.why && <span className="held-notes-why">{n.why}</span>}
             </li>
           ))}
         </ul>
@@ -52,6 +77,6 @@ export function HeldNotesView({ sessionId, notes }: { sessionId: string; notes: 
 }
 
 export function HeldNotesLine({ sessionId }: { sessionId: string }) {
-  const notes = useHeldNotes(sessionId);
-  return <HeldNotesView sessionId={sessionId} notes={notes} />;
+  const { notes, unavailable } = useHeldNotes(sessionId);
+  return <HeldNotesView sessionId={sessionId} notes={notes} unavailable={unavailable} />;
 }

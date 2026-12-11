@@ -108,6 +108,27 @@ describe('HeldNotesView', () => {
     expect(host.querySelector('[data-testid="held-notes-toggle"]')?.textContent).toContain('3 notes wait')
   })
 
+  it('a list that cannot be read says so, never nothing and never notes', async () => {
+    await render(createElement(HeldNotesView, { sessionId: 's5', notes: [], unavailable: 'leader' }))
+    const line = host.querySelector('[data-testid="held-notes-line"]')
+    expect(line?.getAttribute('data-unavailable')).toBe('leader')
+    expect(line?.textContent).toMatch(/open this chat there to see them/)
+    expect(host.querySelector('[data-testid="held-notes-toggle"]')).toBeNull()
+    await render(createElement(HeldNotesView, { sessionId: 's5', notes: [], unavailable: 'failed' }))
+    expect(host.querySelector('[data-testid="held-notes-line"]')?.textContent).toMatch(/could not be read now/)
+  })
+
+  it('titles wrap in full, the sender cuts only as metadata, the time never', async () => {
+    await render(createElement(HeldNotesView, { sessionId: 's6', notes }))
+    await click(host.querySelector('[data-testid="held-notes-toggle"]'))
+    const item = host.querySelector('.held-notes-item')!
+    expect(item.querySelector('.held-notes-title')?.classList.contains('wn-title')).toBe(true)
+    expect(item.querySelector('.held-notes-meta .wn-meta')?.textContent).toBe('CRON - Monitor Slack')
+    expect(item.querySelector('.held-notes-meta time')?.classList.contains('wn-fixed')).toBe(true)
+    // The shared disclosure, not the 16 px inline one: a phone gives it its 44 px.
+    expect(host.querySelector('[data-testid="held-notes-toggle"]')?.classList.contains('wn-disclosure-inline')).toBe(false)
+  })
+
   it('a note that says why it waits beyond the next message shows that line', async () => {
     await render(createElement(HeldNotesView, { sessionId: 's4', notes: [{ ...notes[0], why: 'it goes on its own with its batch at 05:26' }] }))
     await click(host.querySelector('[data-testid="held-notes-toggle"]'))

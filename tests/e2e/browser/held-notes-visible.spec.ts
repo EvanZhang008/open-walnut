@@ -43,9 +43,12 @@ async function taskWithSession(request: APIRequestContext, title: string, messag
   return { taskId, sessionId }
 }
 
-async function holdNote(request: APIRequestContext, taskId: string, title: string): Promise<void> {
+const LONG_TITLE = 'Alex: the capacity review moved to Thursday 10am in the big room; bring the fleet numbers for the last two weeks and the plan for the 12/15 cut'
+const LONG_SENDER = 'CRON - Monitor Slack channels for the weekly capacity digest and the on-call handover'
+
+async function holdNote(request: APIRequestContext, taskId: string, title: string, sender = SENDER['x-walnut-sender']): Promise<void> {
   const r = await request.post('/api/v1/messages', {
-    headers: SENDER,
+    headers: { ...SENDER, 'x-walnut-sender': sender },
     data: { to: taskId, title, text: `${title}.\nFrom the team channel digest. No reply needed.`, wake: false, expect_reply: false },
   })
   expect(r.ok(), await r.text()).toBe(true)
@@ -62,9 +65,21 @@ async function openTask(page: Page, taskId: string, title: string, sessionId: st
   return panel
 }
 
-async function shot(panel: Locator, name: string): Promise<void> {
+/** The whole 1280 px window, or one pane. */
+async function shot(where: Page | Locator, name: string): Promise<void> {
   await fs.mkdir(SHOTS, { recursive: true })
-  await panel.screenshot({ path: `${SHOTS}/${name}.png`, scale: 'css' })
+  await where.screenshot({ path: `${SHOTS}/${name}.png`, scale: 'css' })
+}
+
+/** The open list's titles start on the folded line's words' left edge. */
+async function sharesLeftEdge(panel: Locator): Promise<void> {
+  // Where the words themselves start (a box can be wider than its words, and its text aligned anywhere).
+  const textLeft = (l: Locator) => l.evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el); return r.getClientRects()[0]?.left ?? -99 })
+  const label = await textLeft(panel.locator('[data-testid="held-notes-toggle"] .wn-disclosure-label'))
+  const titles = panel.locator('.held-notes-title')
+  for (let i = 0; i < await titles.count(); i++) {
+    expect(Math.abs(await textLeft(titles.nth(i)) - label), 'a title starts on the line\'s left edge').toBeLessThanOrEqual(1)
+  }
 }
 
 test.describe('held notes in the session chat', () => {
@@ -85,6 +100,7 @@ test.describe('held notes in the session chat', () => {
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))
     await isolateUiPrefs(page)
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.setContent(`<a href="${baseURL}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut' }).click()
@@ -102,7 +118,7 @@ test.describe('held notes in the session chat', () => {
     await expect(panel.getByTestId('held-notes-list')).toHaveCount(0)
     await line.scrollIntoViewIfNeeded()
     await page.mouse.move(0, 0)
-    await shot(panel, 'a-folded')
+    await shot(page, 'a-folded')
 
     await toggle.click()
     const items = panel.locator('.held-notes-item')
@@ -111,21 +127,35 @@ test.describe('held notes in the session chat', () => {
       await expect(items.nth(i).locator('.held-notes-title')).toHaveText(t)
       await expect(items.nth(i).locator('.held-notes-meta')).toContainText('CRON - Monitor Slack')
     }
+    await sharesLeftEdge(panel)
     await line.scrollIntoViewIfNeeded()
     await page.mouse.move(0, 0)
-    await shot(panel, 'b-expanded')
+    await shot(page, 'b-expanded')
     await toggle.click()
     await expect(panel.getByTestId('held-notes-list')).toHaveCount(0)
 
     const onePanel = await openTask(page, one.taskId, oneTitle, one.sessionId)
     await expect(onePanel.getByTestId('held-notes-toggle')).toHaveText('1 note waits for this session\'s next message', { timeout: 20_000 })
     await page.mouse.move(0, 0)
-    await shot(onePanel, 'c-one')
+    await shot(page, 'c-one')
     await onePanel.getByTestId('held-notes-toggle').click()
     await expect(onePanel.locator('.held-notes-item')).toHaveCount(1)
     await expect(onePanel.locator('.held-notes-title')).toHaveText(NOTES[2])
 
-    // The next message carries the note: the line goes, with no reload.
+    // A narrow pane: a long title wraps in full, a long sender cuts as metadata, the time stays.
+    const paneWidth = (await onePanel.boundingBox())?.width ?? 0
+    expect(paneWidth).toBeLessThan(520)
+    await holdNote(request, one.taskId, LONG_TITLE, LONG_SENDER)
+    await expect(onePanel.locator('.held-notes-item')).toHaveCount(2, { timeout: 20_000 })
+    const long = onePanel.locator('.held-notes-item').nth(1)
+    await expect(long.locator('.held-notes-title')).toHaveText(LONG_TITLE)
+    expect(await long.locator('.held-notes-title').evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().height > 20)).toBe(true)
+    await expect(long.locator('.held-notes-meta time')).toBeVisible()
+    await sharesLeftEdge(onePanel)
+    await page.mouse.move(0, 0)
+    await shot(onePanel, 'd-narrow')
+
+    // The next message carries the notes: the line goes, with no reload.
     const box = onePanel.locator('.session-panel-input textarea').first()
     await box.click()
     await box.fill('Thanks, noted.')

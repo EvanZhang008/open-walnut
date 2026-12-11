@@ -1,18 +1,31 @@
-/* What waits for a session's next message (HeldNotesLine, experiment held_notes_visible): the
-   quiet queued-note line, and its list open under it. Titles wrap in full; only the sender and
-   time line is metadata. */
-.held-notes-line { margin-top: 4px; }
+/* What waits for a session's next message (HeldNotesLine, experiment held_notes_visible). It sits
+   with the chat's own words, on their left edge: the folded line's chevron and every title of the
+   open list start on one edge (the Sol review, 2026-12-11: the titles started far left of the line).
+   The fold is the shared disclosure (44 px on a phone, choice-controls.css); titles wrap in full
+   (.wn-title), the sender cuts first (.wn-meta), the time never (.wn-fixed). */
+.thread-queue-note.held-notes-line {
+  margin-top: 4px;
+  /* Not the queued notes' right edge: its words read from the chat's left edge. */
+  text-align: left;
+}
+.held-notes-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.held-notes-unavailable { color: var(--fg-muted); font-size: var(--font-size-sm); }
 .held-notes-list {
   list-style: none;
-  margin: 4px 0 0 auto;
-  padding: 0;
-  width: fit-content;
-  max-width: min(560px, 100%);
+  margin: 4px 0 0;
+  /* The chevron (12 px) and its gap (4 px): each title starts where the line's words do. */
+  padding: 0 0 0 16px;
+  max-width: 560px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  text-align: left;
 }
-.held-notes-item { display: flex; flex-direction: column; gap: 0; }
-.held-notes-title { color: var(--fg-secondary); font-size: var(--font-size-sm); overflow-wrap: anywhere; white-space: normal; }
-.held-notes-meta { color: var(--fg-muted); font-size: var(--font-size-xs); }
+.held-notes-item { display: flex; flex-direction: column; min-width: 0; }
+.held-notes-title { color: var(--fg-secondary); font-size: var(--font-size-sm); }
+.held-notes-meta { display: flex; gap: 4px; min-width: 0; color: var(--fg-muted); font-size: var(--font-size-xs); }
+.held-notes-why { color: var(--fg-muted); font-size: var(--font-size-xs); }
