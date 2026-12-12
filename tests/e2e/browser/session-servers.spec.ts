@@ -33,9 +33,10 @@ test.afterEach(() => {
 })
 
 // Both session-servers.spec.ts and session-live-pills.spec.ts start real servers for the one
-// fixture session, and each counts that session's servers: one test of either at a time.
+// fixture session, and each counts that session's servers: one test of either at a time in the
+// whole run, as every worker slot's server finds them by its scan of this machine (spec-lock.ts).
 // Declared after the kill above, so a test's servers are gone before the next one starts.
-specLock('servers-session').hold('test')
+specLock('servers-session', 'machine').hold('test')
 
 /**
  * A real server as an agent's Bash tool leaves one: started in the background of a shell

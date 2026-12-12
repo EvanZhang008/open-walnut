@@ -21,6 +21,15 @@ import { test } from '@playwright/test'
 import { waitOutsideBudget } from './wait-budget'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+/**
+ * What a lock guards decides its key. Most guard something one fixture server holds (its panel
+ * count, its approvals, its vault): keyed by that server's port, so the worker slots, each with a
+ * server of its own (pw-fixture-servers.ts), never wait on each other. A thing of the MACHINE is
+ * seen by every slot's server at once (real processes a spec starts, which each server's daemon
+ * finds by its scan of the host's listening sockets): keyed by the run, its first slot's port.
+ */
+export type LockOver = 'server' | 'machine'
+const lockKey = (over: LockOver): number => over === 'machine' ? Number(process.env.PW_FIXTURE_BASE_PORT ?? TEST_PORT) : TEST_PORT
 const MAX_WAIT_MS = 25 * 60_000
 const STALE_MS = 40 * 60_000
 
@@ -31,9 +40,9 @@ export interface SpecLock {
   hold(scope: 'file' | 'test'): void
 }
 
-/** The lock named `name` on this fixture port. */
-export function specLock(name: string): SpecLock {
-  const lock = path.join(os.tmpdir(), `walnut-${name}-spec-${TEST_PORT}.lock`)
+/** The lock named `name` on this fixture server, or on the machine for the whole run (LockOver). */
+export function specLock(name: string, over: LockOver = 'server'): SpecLock {
+  const lock = path.join(os.tmpdir(), `walnut-${name}-spec-${lockKey(over)}.lock`)
   const holder = (): number | null => {
     try { return Number(fs.readFileSync(path.join(lock, 'pid'), 'utf8')) || null } catch { return null }
   }
