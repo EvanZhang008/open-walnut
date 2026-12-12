@@ -289,6 +289,27 @@ describe('his message the words answer: the store\'s own rule, called (reply-par
     // His only open message, filed after the words began (a chat send is filed as its turn runs): the turn's.
     expect(liveAnswers(thread(A, { messages: [ask('tm-0', 0, true), ask('tm-1', 6)] }), SID, at(4)).map((m) => m.id)).toEqual(['tm-1'])
   })
+  // 2026-12-12 (thread-answer-earlier.ts): a full answer also goes under each earlier message of his with no
+  // answer at all that came after the thread's last full reply (one an earlier turn read, one a merge brought
+  // in), and the live card draws it there too, so the card while the words stream is the stored one.
+  it('(d) an earlier message with no answer, newer than the last full reply: the words go under it on both sides', () => {
+    const msgs = [
+      { id: 'tm-1', at: at(1), text: 'How deep is the bed?', via: 'chat', answer: { text: 'Forty centimetres.', at: at(2), part: true } },
+      { id: 'tm-2', at: at(3), text: 'Which edging?', via: 'chat' },
+      { id: 'tm-3', at: at(5), text: 'Order the oak?', via: 'chat', answer: { text: 'On it.', at: at(6), interim: true, part: true } },
+    ]
+    const t = thread(A, { messages: msgs })
+    expect(stored(t, at(5))).toEqual(['tm-2', 'tm-3'])
+    expect(ids(t, SID)).toEqual(stored(t, at(5)))
+    // Answered by the description since (M2 repro C): not owed, on both sides.
+    const described = thread(A, { messages: msgs, reply: 'Oak edging, forty centimetres deep.', replyAt: at(4), reply_by: 'task:garden' })
+    expect(stored(described, at(5))).toEqual(['tm-3'])
+    expect(ids(described, SID)).toEqual(stored(described, at(5)))
+    // Brought in by a merge after that description: owed again, on both sides.
+    const merged = thread(A, { messages: msgs.map((m) => (m.id === 'tm-2' ? { ...m, arrivedAt: at(7) } : m)), reply: 'Oak edging, forty centimetres deep.', replyAt: at(4), reply_by: 'task:garden' })
+    expect(stored(merged, at(5))).toEqual(['tm-2', 'tm-3'])
+    expect(ids(merged, SID)).toEqual(stored(merged, at(5)))
+  })
 })
 
 describe('the switch', () => {

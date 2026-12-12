@@ -1,15 +1,16 @@
 /**
- * A full answer on a thread goes under every earlier message of his there still owed one (no answer,
- * or plain holding words), on a real server with only the CLI faked, through the real turn end
- * (src/core/org/reply-part-answers.ts, reply-part.ts owedBefore) and the node's own thread_update
- * (threads-model.ts updateThread, thread-answer-earlier.ts).
+ * A full answer goes under every earlier message of his there that has no answer at all and came
+ * after the thread's last full reply, on a real server with only the CLI faked, through the real
+ * turn end (src/core/org/reply-part-answers.ts, reply-part.ts owedBefore) and the node's own
+ * thread_update (threads-model.ts updateThread, thread-answer-earlier.ts).
  *
  * 2026-12-12: a node answered a thread in full after his last message, but the answer went under
- * none of his messages: (a) a newer message with no answer kept the holding words under an older one
- * for good (mayFillHeld); (b) a message read by an earlier turn sat outside every later turn's window;
+ * none of his messages: (b) a message read by an earlier turn sat outside every later turn's window;
  * (c) a message moved in by a merge after its own turn kept no answer; (d) a message whose wrong
  * answer was taken off (answer_off) got none from the next full answer. The overdue recheck then kept
- * sending the node back to a thread it had answered. Invented garden data.
+ * sending the node back to a thread it had answered. (a) holding words under an older message behind
+ * a newer one keep the old rule (review round 3, M1/S1): answering the newer does not fill the older
+ * one's promise. Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -57,7 +58,7 @@ async function answeredWith(text: string, words: string): Promise<void> {
   }, { timeout: 10_000, interval: 250 })
 }
 
-describe('a full answer goes under every earlier message of his still owed one', () => {
+describe('a full answer goes under every earlier message of his with no answer, newer than the last full reply', () => {
   let home = ''
 
   beforeAll(async () => {
@@ -67,7 +68,7 @@ describe('a full answer goes under every earlier message of his still owed one',
   }, 60_000)
   afterAll(stopFlow)
 
-  it('(a) a newer question answered in full also fills the holding words under the older one', async () => {
+  it('(a) old rule kept: a newer question answered in full gets the answer, the older one keeps its holding words', async () => {
     const q1 = 'How tall should the bean poles be?'
     home = await turn(q1, (x) => `Checking the bean variety first.\n\n${card(`thread="${x}" state="working"`)}`)
     await vi.waitFor(async () => { expect((await msg(q1)).m.answer?.interim).toBe(true) }, { timeout: 10_000, interval: 250 })
@@ -76,7 +77,9 @@ describe('a full answer goes under every earlier message of his still owed one',
     await turn(q2, (x) => `${full}\n\n${card(`thread="${x}" state="answered"`)}`, home)
     expect((await msg(q2)).t).toBe(home)
     await answeredWith(q2, 'two metres tall')
-    await answeredWith(q1, 'two metres tall')
+    const held = (await msg(q1)).m.answer
+    expect(held?.interim, `q1 keeps its holding words, got ${JSON.stringify(held)}`).toBe(true)
+    expect(held?.text ?? '').toContain('Checking the bean variety')
   }, 120_000)
 
   it('(d) a message whose wrong answer was taken off gets the next full answer', async () => {

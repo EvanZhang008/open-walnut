@@ -1,7 +1,8 @@
 /**
  * Guard: a door that writes a full answer for a thread (words that read on their own) leaves no
- * earlier message of his there that the writer had read with no answer or only plain holding words
- * (src/core/org/thread-answer-earlier.ts). 2026-12-12: a full answer after his last message went
+ * earlier message of his there that the writer had read with no answer at all and that came after the
+ * thread's last full reply (src/core/org/thread-answer-earlier.ts owedPlain). Holding words under a
+ * message keep the old rule (mayFillHeld; review round 3, M1/S1). 2026-12-12: a full answer after his last message went
  * under none of his messages, and the overdue recheck kept sending the node back to the thread.
  *
  * The doors are found in the source: every call in src/ of the writers of an answer under his
@@ -28,6 +29,7 @@ const FULL: Record<string, string> = {
   'src/core/org/reply-part-answers.ts:filePartAnswers': 'turn part',
   'src/core/org/threads-model.ts:updateThread': 'node summary',
   'src/core/org/thread-answer-write.ts:setAnswers': 'turn part',
+  'web/src/components/org/card-live-thread.ts:liveAnswers': 'live card: tests/web/card-stream-model.test.ts, live equals the stored card',
 }
 
 /** Calls that write no full answer for a thread of their own. */
@@ -36,7 +38,6 @@ const NOT_FULL: Record<string, string> = {
   'src/core/org/thread-answers.ts:resolveOnce': 'a whole reply read from the chat may be one reply to several threads (answerShareable): it covers only the messages it was read for',
   'src/core/org/thread-answered-check.ts:answerOne': 'a whole reply a model judged the answer to the messages it names: shareable, never a thread\'s own words',
   'src/core/org/thread-handed-settle.ts:settleHandedHolds': 'a hand-off\'s result filed under the questions handed with it (resultOfHandOff)',
-  'web/src/components/org/card-live-thread.ts:liveAnswers': 'the live card while words stream: the stored card files the turn\'s end',
 }
 
 const FN = /^(?:export\s+)?(?:async\s+)?function\s+(\w+)/
@@ -75,17 +76,20 @@ function fileOf(messages: ThreadMessage[], more: Partial<OrgThread> = {}): Threa
   return { version: 1, taskId: 'task-bean', threads: [{ id: 'th-bean00000001', title: 'Bean poles', titled: true, state: 'working', messages, createdAt: at(0), updatedAt: at(5), ...more } as OrgThread] } as ThreadsFile
 }
 
-/** What the guard holds: no message of his up to `readTo` is still owed after the write. */
-function owedLeft(t: OrgThread, readTo: string): string[] {
-  return t.messages.filter((m) => m.at <= readTo && owedPlain(t, m)).map((m) => m.id)
+/** What the guard holds: no message of his up to `readTo` owed before the write (owedPlain on the thread as it was) is left with no answer after it. */
+function owedLeft(before: OrgThread, after: OrgThread, readTo: string): string[] {
+  const owed = before.messages.filter((m) => m.at <= readTo && owedPlain(before, m)).map((m) => m.id)
+  expect(owed.length, 'the case has owed messages to clear').toBeGreaterThan(0)
+  return owed.filter((id) => !after.messages.find((m) => m.id === id)?.answer)
 }
 
-/** The shapes every full-answer door must clear: (a) held words behind a newer unanswered one, (b) one read by an earlier turn, (d) one whose answer was taken off. */
+/** The shapes every full-answer door must clear: (b) one read by an earlier turn, (c) one a merge brought in after its own turn, (d) one whose answer was taken off; and (a) held words, which keep theirs. */
 function shapes(): ThreadMessage[] {
   return [
     his('tm-a1', 1, 'How tall should the bean poles be?', { answer: HOLD }),
     his('tm-b1', 3, 'And should they lean together?'),
     his('tm-d1', 4, 'What wood for the poles?', { answerOff: { at: at(6), by: 'task:bean', replyAt: at(5), sig: 'beef00000000000000000000' } }),
+    his('tm-c1', 5, 'Separately, do they need a crossbar?', { arrivedAt: at(7) }),
   ]
 }
 
@@ -96,16 +100,35 @@ describe('a full answer leaves no earlier message of his owed one', () => {
     expect(Object.keys({ ...FULL, ...NOT_FULL }).filter((k) => !callSites().includes(k)), 'a sorted door no longer in the source').toEqual([])
   })
 
-  it('turn part: an answered line\'s words go under every earlier message the session read', () => {
-    const file = fileOf([...shapes(), his('tm-c1', 20, 'Separately, how long do the poles last?')])
+  it('turn part: an answered line\'s words go under every earlier message the session read with no answer', () => {
+    const file = fileOf([...shapes(), his('tm-e1', 20, 'Separately, how long do the poles last?')])
     const turn = { after: at(10), upTo: at(25) }
     const parts = partAnswers(file, [{ thread: 'th-bean00000001', part: FULL_WORDS, state: 'answered' }], () => true, turn, turn.upTo)
     const r = setAnswers(file, byMessage(parts), { upTo: turn.upTo })
-    expect(owedLeft(r.file.threads[0], at(20))).toEqual([])
+    expect(owedLeft(file.threads[0], r.file.threads[0], at(20))).toEqual([])
     // Even with no message of his in the turn's own window.
     const quiet = fileOf(shapes())
     const q = setAnswers(quiet, byMessage(partAnswers(quiet, [{ thread: 'th-bean00000001', part: FULL_WORDS, state: 'answered' }], () => true, turn, turn.upTo)), { upTo: turn.upTo })
-    expect(owedLeft(q.file.threads[0], at(10))).toEqual([])
+    expect(owedLeft(quiet.threads[0], q.file.threads[0], at(10))).toEqual([])
+    // Holding words keep the old rule (M1/S1): a newer message of his still waited before the write.
+    for (const t of [r.file.threads[0], q.file.threads[0]]) expect(t.messages.find((m) => m.id === 'tm-a1')?.answer).toEqual(HOLD)
+  })
+
+  it('a message older than the thread\'s last full reply is never owed (review round 2, M2 repro C)', () => {
+    const turn = { after: at(10), upTo: at(25) }
+    // Answered by the description (at 2), or by a full answer under a later message of his (at 3).
+    const byDescription = fileOf([his('tm-o1', 1, 'How tall should the fence be?')], { reply: 'Two metres, welded mesh.', replyAt: at(2), reply_by: 'task:bean' } as Partial<OrgThread>)
+    const byAnswer = fileOf([his('tm-o1', 1, 'How tall should the fence be?'), his('tm-o2', 2, 'Which mesh?', { answer: { text: 'Welded mesh, two metres.', at: at(3), part: true } })])
+    for (const file of [byDescription, byAnswer]) {
+      expect(owedPlain(file.threads[0], file.threads[0].messages[0])).toBe(false)
+      const r = setAnswers(file, byMessage(partAnswers(file, [{ thread: 'th-bean00000001', part: FULL_WORDS, state: 'answered' }], () => true, turn, turn.upTo)), { upTo: turn.upTo })
+      expect(r.file.threads[0].messages[0].answer).toBeUndefined()
+      const u = updateThread(file, 'th-bean00000001', { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(30), { sid: 'sess-bean' }, { readTo: at(10) })
+      expect(u.thread.messages[0].answer).toBeUndefined()
+    }
+    // A description he wrote himself answers nothing: the message stays owed.
+    const his_ = fileOf([his('tm-o1', 1, 'How tall should the fence be?')], { reply: 'Two metres, welded mesh.', replyAt: at(2), reply_by: 'human' } as Partial<OrgThread>)
+    expect(owedPlain(his_.threads[0], his_.threads[0].messages[0])).toBe(true)
   })
 
   it('turn part: holding words, a decision and words that only hold the work file nothing over earlier messages', () => {
@@ -120,7 +143,8 @@ describe('a full answer leaves no earlier message of his owed one', () => {
   it('node summary: its own full answer fills every earlier message it had read', () => {
     const file = fileOf(shapes())
     const r = updateThread(file, 'th-bean00000001', { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(30), { sid: 'sess-bean' }, { readTo: at(10) })
-    expect(owedLeft(r.thread, at(10))).toEqual([])
+    expect(owedLeft(file.threads[0], r.thread, at(10))).toEqual([])
+    expect(r.thread.messages.find((m) => m.id === 'tm-a1')?.answer).toEqual(HOLD)
   })
 
   it('a hand-off row is never owed (its task\'s result fills it, as before)', () => {

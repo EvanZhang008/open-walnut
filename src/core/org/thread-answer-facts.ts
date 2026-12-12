@@ -202,11 +202,10 @@ function heldTogether(a: HisMessage, b: HisMessage): boolean {
  * there (not a letter's, not a plain reaction) still waits for its answer (waitsForAnswer), other
  * than one held by the same words as `held`. So a turn that answered a newer question files its words
  * under that one only, a turn whose window missed a newer question files nothing over `held`, and of
- * two questions held in different turns only the newer is filled by the next result. `answeredNow`:
- * a newer one the same write answers in full (thread-answer-write.ts setAnswers) waits no more. Pure.
+ * two questions held in different turns only the newer is filled by the next result. Pure.
  */
-export function mayFillHeld(t: { state?: string; messages: ReadonlyArray<HisMessage> }, held: HisMessage, answeredNow?: (m: HisMessage) => boolean): boolean {
-  return !t.messages.some((m) => m.at > held.at && asksAnswer(m) && waitsForAnswer(t, m) && !heldTogether(m, held) && !answeredNow?.(m));
+export function mayFillHeld(t: { state?: string; messages: ReadonlyArray<HisMessage> }, held: HisMessage): boolean {
+  return !t.messages.some((m) => m.at > held.at && asksAnswer(m) && waitsForAnswer(t, m) && !heldTogether(m, held));
 }
 
 /**

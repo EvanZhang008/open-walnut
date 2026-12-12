@@ -70,7 +70,7 @@ export const liveWordsOf = (words: string): string => partWords({ part: words, s
  * the reply saw. His only open message is the turn's even when filed after the words began (a chat
  * send is filed as its turn runs: card-stream-onscreen.spec.ts). Pure.
  */
-export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued' | 'state'>, sid: string | undefined, since?: string): OrgThreadMessage[] {
+export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'queued' | 'state'>, sid: string | undefined, since?: string): OrgThreadMessage[] {
   const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
   // What the last ended turn saw, as near as a page knows it (the store reads the session's read mark):
   // his newest message with any answer, holding words included. None: the store's own rule for a turn
@@ -83,7 +83,9 @@ export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued'
     else open = true;
   }
   // The store's own types: the web's thread is the same record, read through the API (its messages come back as they went in).
-  const ids = new Set(partMessageIds(t as unknown as Parameters<typeof partMessageIds>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id)));
+  // The words are read as an answered line's (liveWordsOf), so as a full answer: also under each earlier message of his still
+  // owed one (reply-part.ts owedBefore), as the turn's end files them (live equals reload).
+  const ids = new Set(partMessageIds(t as unknown as Parameters<typeof partMessageIds>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id), undefined, true));
   return t.messages.filter((m) => ids.has(m.id));
 }
 

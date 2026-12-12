@@ -55,7 +55,9 @@ describe('M1: a held question is never filled while a newer message of his waits
     const [q1, q2] = thread(r, id).messages
     expect(q1.answer?.text).toBe(HOLD)
     expect(q1.answer?.interim).toBe(true)
-    expect(q2.answer).toBeUndefined()
+    // 2026-12-12 (thread-answer-earlier.ts): q2, read by an earlier turn (at or before `after`) with no answer at all and
+    // newer than any full reply, takes the full answer; q1 keeps its holding words all the same (the old rule, M1).
+    expect(q2.answer?.text).toBe(GREEN)
   })
 
   it('case Q with a restart: turn N+1 starts at what turn N read (the record\'s mark), so the part goes under q2 and q1 stays held', () => {
