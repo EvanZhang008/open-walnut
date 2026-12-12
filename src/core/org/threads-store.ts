@@ -729,6 +729,8 @@ export interface ThreadDoor {
   /** The card line's word on its reply (reply-said.ts), handed to the requests layer (WriteOpts.said), and where its refused places go (WriteOpts.saidOut). */
   said?: readonly SaidLine[];
   saidOut?: SaidRefusal[];
+  /** A line's apart= beside its under= (threads_apart_own_card): stored as the card's own reason when the branch places it (reply-card-apart.ts apartStays). */
+  apartWhy?: string;
 }
 
 /**
@@ -1117,7 +1119,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // The thread Walnut opened for his message, put under a parent: that places it (thread-for-now.ts), its mark goes in this write.
     const placedUnder = laid.threads.find((t) => t.id === id && t.forNow && t.branchOf);
     if (placedUnder) branched.push(placedUnder.branchOf!.id);
-    const out = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
+    const placed = placedUnder ? { ...laid, threads: laid.threads.map((t) => (t === placedUnder ? withoutForNow(t) : t)) } : laid;
+    const out = door.apartWhy ? withApartWhy(placed, id, door.apartWhy, by, at) : placed;
     return { file: out, out: out.threads.find((t) => t.id === id) ?? next };
   }, { ...pressActs(id, rest, by, named?.replies, namedSeen), ...(recording ? { last: recordOn(id, at, recording) } : {}), ...(door.said ? { said: door.said, ...(door.saidOut ? { saidOut: door.saidOut } : {}) } : {}) });
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
@@ -1345,6 +1348,12 @@ export const BRANCH_OPENED_PARENT_LOG = 'thread layers: a card Walnut closed ope
 function branchOpenedParent(taskId: string, threadId: string, parent: string, by: ThreadWriter): void {
   log.task.info(BRANCH_OPENED_PARENT_LOG, { taskId, threadId, parent, writer: by });
   emit({ taskId, kind: 'updated', threadId: parent });
+}
+/** The reason a line's under= with apart= placed `id` (ThreadDoor.apartWhy), stored once on the card it placed, under a parent now and with no reason of its own yet. Pure. */
+function withApartWhy(file: ThreadsFile, id: string, why: string, by: ThreadWriter, at: string): ThreadsFile {
+  const t = file.threads.find((x) => x.id === id);
+  if (!t?.branchOf || t.apart || !why.trim()) return file;
+  return { ...file, threads: file.threads.map((x) => (x === t ? { ...x, apart: { reason: why.trim().slice(0, 300), at, by, from: [t.branchOf!.id] } } : x)) };
 }
 /** Who placed it, as the row names it: a session, him, or Walnut. */
 const placerOf = (by: ThreadWriter): 'session' | 'human' | 'walnut' => (by === 'human' ? 'human' : by === 'agent' ? 'walnut' : 'session');

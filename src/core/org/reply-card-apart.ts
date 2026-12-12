@@ -5,9 +5,10 @@
  * it. 2026-12-12, QA r23: the session ended with `thread=<that card> title="<the tangent>"
  * apart="<why>"` (under= a parent, or none), and the tangent stayed one more box on that card.
  *
- * The signal (apartAsks), all of it, so a line that restates the card's own placement never splits:
- * a real reason (apartOf), no merge, an open card the node titled, a title other than the card's, a
- * reason other than its stored one. What leaves (apartRunOf): his first message of this turn there,
+ * The signal (apartAsks, apartStays), all of it, so a line that restates the card's own placement
+ * never splits: a real reason (apartOf), no merge, an open card, a reason other than its stored one
+ * (a line's under= with apart= stores it on the card it places), and either a title other than the
+ * card's on a card the node titled, or no title on a card with no reason of its own (QA r27). What leaves (apartRunOf): his first message of this turn there,
  * when it was filed by timing and every message before it is an earlier turn's, and the messages
  * filed by timing right after it, all of this turn (never one still queued, nor one after its end).
  *
@@ -148,7 +149,7 @@ export function splitApartFile(file: ThreadsFile, threadId: string, line: { titl
   const r = splitOutRun(file, threadId, run, by, at, lang);
   const moved = new Set(run.slice(0, 1));
   const title = line.title?.trim() ?? '';
-  const rec: ThreadApartOut = { to: r.id, title, ...(title ? {} : { why: apartOf(line) ?? line.apart }), sid: line.sid, at, by };
+  const rec: ThreadApartOut = { to: r.id, title, ...(title ? {} : { why: apartOf(line)! }), sid: line.sid, at, by };
   return { out: r.id, file: { ...r.file, threads: r.file.threads.map((x) => (x.id === r.id ? { ...x, messages: x.messages.map((m) => (moved.has(m.id) ? unjoined(m) : m)) }
     : x.id === threadId ? { ...x, apartOut: [...(x.apartOut ?? []), rec].slice(-APART_OUT_MAX) } : x)) } };
 }
