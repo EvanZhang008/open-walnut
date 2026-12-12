@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
   beginShutdownSteps, extendShutdownBail, shutdownStep, shutdownStepNow, shutdownStepSuffix, shutdownGraceMs,
+  beginShutdownWork, shutdownWork, shutdownStepsStillRunning, settleShutdownWork,
   SHUTDOWN_STEPS_RESERVE_MS, SHUTDOWN_STEP_DEFAULT_MS, SHUTDOWN_AFTER_CLOSE_KEEP_MS, SHUTDOWN_EXIT_MARGIN_MS,
 } from '../../src/web/shutdown-steps.js'
 import { HTTP_DRAIN_GRACE_MS } from '../../src/web/http-close.js'
@@ -219,5 +220,50 @@ describe('a switch stop, whose bail is widened by the commit window', () => {
     let wrote = false
     await shutdownStep('write', async () => { await new Promise((r) => setTimeout(r, 20)); wrote = true }, { afterClose: true })
     expect(wrote).toBe(true)
+  })
+})
+
+describe('shutdownWork: stop work the stop does not wait for', () => {
+  it('counts as still running until it ends, so a handover\'s released can wait for it', async () => {
+    beginShutdownWork()
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    let finish: () => void = () => {}
+    shutdownWork('last counts', () => new Promise<void>((r) => { finish = r }))
+    shutdownWork('last counts', () => {})
+    expect(shutdownStepsStillRunning()).toEqual(['last counts', 'last counts #2'])
+    await vi.waitFor(() => expect(shutdownStepsStillRunning()).toEqual(['last counts']))
+    // A wait shorter than the work answers what still runs; one past its end answers nothing.
+    expect(await settleShutdownWork(10)).toEqual(['last counts'])
+    setTimeout(() => finish(), 20)
+    expect(await settleShutdownWork(5_000)).toEqual([])
+  })
+
+  it('work started before the steps\' start is still counted after it (stopServer starts work, then the steps)', async () => {
+    beginShutdownWork()
+    let finish: () => void = () => {}
+    shutdownWork('port hold', () => new Promise<void>((r) => { finish = r }))
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    expect(shutdownStepsStillRunning()).toEqual(['port hold'])
+    // The next stop's fresh record forgets it.
+    beginShutdownWork()
+    expect(shutdownStepsStillRunning()).toEqual([])
+    finish()
+  })
+
+  it('a throw is logged and ends it', async () => {
+    beginShutdownWork()
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    shutdownWork('throws', () => { throw new Error('nope') })
+    expect(await settleShutdownWork(5_000)).toEqual([])
+  })
+
+  it('a step that overran is waited for the same way', async () => {
+    beginShutdownWork()
+    beginShutdownSteps({ bailMs: SHUTDOWN_BAIL_MS })
+    let finish: () => void = () => {}
+    await shutdownStep('slow store', () => new Promise<void>((r) => { finish = r }), { budgetMs: 5 })
+    expect(shutdownStepsStillRunning()).toEqual(['slow store'])
+    setTimeout(() => finish(), 20)
+    expect(await settleShutdownWork(5_000)).toEqual([])
   })
 })

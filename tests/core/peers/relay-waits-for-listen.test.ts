@@ -145,6 +145,6 @@ describe('ratchet: every way a relay reaches the router waits for the listen fir
     expect(hold).toBeGreaterThan(0)
     expect(mark).toBeGreaterThan(hold)
     expect(mark).toBeLessThan(src.indexOf("bootPolicy('local-daemon')", hold))
-    expect(src).toMatch(/void serverPortHold\?\.release\(\)\n\s+serverPortHold = null\n\s+endSelfApiStarting\(\)/)
+    expect(src).toMatch(/const portHold = serverPortHold\n\s+serverPortHold = null\n\s+if \(portHold\) shutdownWork\('port hold', \(\) => portHold\.release\(\)\)\n\s+endSelfApiStarting\(\)/)
   })
 })

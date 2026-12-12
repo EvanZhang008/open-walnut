@@ -8,7 +8,7 @@
 import { markServerStopping, noteServerStopReason, resetServerStopping, serverStopWords } from '../core/server-stopping.js'
 import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
 import { closeHttpServer, HTTP_DRAIN_GRACE_MS } from './http-close.js'
-import { beginShutdownSteps, extendShutdownBail, HTTP_CLOSE_AFTER_CUT_MS, shutdownGraceMs, shutdownStep } from './shutdown-steps.js'
+import { beginShutdownSteps, beginShutdownWork, extendShutdownBail, HTTP_CLOSE_AFTER_CUT_MS, shutdownGraceMs, shutdownStep, shutdownWork } from './shutdown-steps.js'
 // The bail's line names the step it caught (commands/web.ts).
 export { shutdownStepSuffix } from './shutdown-steps.js'
 import { closeDaemonDials, closeDaemonDialsForTrial, resetDaemonDialsForBoot } from '../providers/daemon-dial-gate.js'
@@ -8561,6 +8561,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   localDaemonLaneOwner++
   localDaemonLane?.stop()
   localDaemonLane = null
+  // A fresh record of the stop's unawaited work (shutdown-steps.ts), before any shutdownWork below joins it.
+  beginShutdownWork()
   // A switch's stop runs its final batch last (SwitchStop); any other stop sends none. Still before any await.
   serverStopping = true
   const finalStop = switchStop
@@ -8594,23 +8596,25 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // Why, for the work this stop cuts short: 'self-update', else a planned restart's marker
   // ('deploy'), read without taking it (the feature-node stop below takes it). A signal says nothing.
   noteServerStopReason(opts.reason)
-  void import('../core/planned-restart.js').then((m) => m.peekPlannedRestart(WALNUT_HOME)).then((p) => noteServerStopReason(p?.reason)).catch(() => {})
+  shutdownWork('stop reason', () => import('../core/planned-restart.js').then((m) => m.peekPlannedRestart(WALNUT_HOME)).then((p) => noteServerStopReason(p?.reason)))
   // No daemon link is dialled from here on: the next server dials its own (daemon-dial-gate.ts).
   closeDaemonDials()
   // A boot stopped before it listened leaves its port held.
-  void serverPortHold?.release()
+  const portHold = serverPortHold
   serverPortHold = null
+  if (portHold) shutdownWork('port hold', () => portHold.release())
   endSelfApiStarting()
   // Tell the companion this is a restart, not the Mac going away, so a deploy
   // never hands it the lead. Bounded: never holds the shutdown up.
   leaderLoopHandle?.stop()
   leaderLoopHandle = null
   // The duty clocks (reflection's pass) stop with the server, so a restart in one process starts them again.
-  void import('../core/org/duties/registry.js').then((m) => m.stopOrgDuties()).catch(() => {})
+  shutdownWork('org duties', () => import('../core/org/duties/registry.js').then((m) => m.stopOrgDuties()))
   // WAL checkpoints go back to SQLite's own, so a later server or test in this process starts from SQLite's defaults.
-  void import('../core/sqlite-wal-checkpoint.js').then((m) => m.stopWalCheckpointer()).catch(() => {})
+  shutdownWork('wal checkpointer', () => import('../core/sqlite-wal-checkpoint.js').then((m) => m.stopWalCheckpointer()))
   // Before the first await: every awaited step below runs through shutdownStep (shutdown-steps.ts),
-  // named for the bail and bounded to fit inside the caller's bail when it has one.
+  // named for the bail and bounded to fit inside the caller's bail when it has one; work it does not
+  // wait for runs through shutdownWork.
   beginShutdownSteps({ bailMs: opts.bailMs })
   // A planned restart (a deploy, an update): each host's daemon hears it and answers before anything of this
   // stop may close a link, and holds its sessions' calls that need this server for the next run
@@ -8866,21 +8870,21 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   bus.unsubscribe('host-status-defs')
   bus.unsubscribe('task-wait-until') // WAIT_UNTIL_SUBSCRIBER, core/task-wait-until.ts
   bus.unsubscribe('user-status-sync') // core/user-status-sync.ts; its timers stop below
-  void import('../core/user-status-sync.js').then((m) => m.stopUserStatusSync()).catch(() => { /* never started */ })
-  void import('../core/sessions/status-push.js').then((m) => m.stopStatusPush()).catch(() => { /* never started */ })
-  void import('../core/sessions/needs-recheck.js').then((m) => m.stopNeedsRecheck()).catch(() => { /* never started */ })
-  void import('../core/sessions/start-queue.js').then((m) => m.stopStartQueue()).catch(() => { /* never started */ })
-  void import('../core/sessions/brief-refresh.js').then((m) => m.stopBriefRefreshLooks()).catch(() => { /* never started */ })
-  void import('../core/sessions/status-reconcile.js').then((m) => m.stopStatusReconcile()).catch(() => { /* never started */ })
-  void import('../core/status-consistency.js').then((m) => m.stopStatusCheck()).catch(() => { /* never started */ })
-  void import('../core/health-monitor/index.js').then((m) => m.stopHealthMonitor()).catch(() => { /* never started */ })
-  void import('../core/notifications/health-investigate.js').then((m) => m.stopHealthErrorWatch()).catch(() => { /* never started */ })
-  void import('../core/hosts/host-down-gauge.js').then((m) => m.stopHostDownWatch()).catch(() => { /* never started */ })
+  shutdownWork('stopUserStatusSync', () => import('../core/user-status-sync.js').then((m) => m.stopUserStatusSync()))
+  shutdownWork('stopStatusPush', () => import('../core/sessions/status-push.js').then((m) => m.stopStatusPush()))
+  shutdownWork('stopNeedsRecheck', () => import('../core/sessions/needs-recheck.js').then((m) => m.stopNeedsRecheck()))
+  shutdownWork('stopStartQueue', () => import('../core/sessions/start-queue.js').then((m) => m.stopStartQueue()))
+  shutdownWork('stopBriefRefreshLooks', () => import('../core/sessions/brief-refresh.js').then((m) => m.stopBriefRefreshLooks()))
+  shutdownWork('stopStatusReconcile', () => import('../core/sessions/status-reconcile.js').then((m) => m.stopStatusReconcile()))
+  shutdownWork('stopStatusCheck', () => import('../core/status-consistency.js').then((m) => m.stopStatusCheck()))
+  shutdownWork('stopHealthMonitor', () => import('../core/health-monitor/index.js').then((m) => m.stopHealthMonitor()))
+  shutdownWork('stopHealthErrorWatch', () => import('../core/notifications/health-investigate.js').then((m) => m.stopHealthErrorWatch()))
+  shutdownWork('stopHostDownWatch', () => import('../core/hosts/host-down-gauge.js').then((m) => m.stopHostDownWatch()))
   // Real use: its timers stop and the last minute's counts are written (core/usage-watch/runtime.ts).
-  void import('../core/usage-watch/runtime.js').then((m) => m.stopRealUse()).catch(() => { /* never started */ })
-  void import('../core/human-inbox/complete-archive.js').then((m) => m.stopCompleteArchive()).catch(() => { /* never started */ })
-  void import('../core/routines/trigger-completion-pause.js').then((m) => m.stopTriggerCompletionPause()).catch(() => { /* never started */ })
-  void import('../core/org/lead-waits.js').then((m) => m.stopLeadWaits()).catch(() => { /* never started */ })
+  shutdownWork('stopRealUse', () => import('../core/usage-watch/runtime.js').then((m) => m.stopRealUse()))
+  shutdownWork('stopCompleteArchive', () => import('../core/human-inbox/complete-archive.js').then((m) => m.stopCompleteArchive()))
+  shutdownWork('stopTriggerCompletionPause', () => import('../core/routines/trigger-completion-pause.js').then((m) => m.stopTriggerCompletionPause()))
+  shutdownWork('stopLeadWaits', () => import('../core/org/lead-waits.js').then((m) => m.stopLeadWaits()))
   bus.unsubscribe('board-store') // BOARD_SUBSCRIBER, core/boards/board-store.ts
   bus.unsubscribe('task-workspaces') // core/workspaces/watch.ts
   try {
@@ -8984,9 +8988,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   }
   // Detach the log-error → notification bridge (a test's next startServer()
   // reinstalls it; leaving it set would write to a torn-down store).
-  import('../core/notifications/log-error-bridge.js')
-    .then(({ uninstallLogErrorNotifications }) => uninstallLogErrorNotifications())
-    .catch(() => {})
+  shutdownWork('log error bridge', () => import('../core/notifications/log-error-bridge.js').then((m) => m.uninstallLogErrorNotifications()))
   if (gitAutoCommitHandle) {
     gitAutoCommitHandle.stop()
     gitAutoCommitHandle = null
@@ -9186,9 +9188,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   try { (await import('../core/health/index.js')).stopHealth() } catch { /* nothing to stop */ }
   try { (await import('../core/places/index.js')).stopPlaces() } catch { /* nothing to stop */ }
   stopQuiet()
-  import('../core/overview-maintainer.js')
-    .then(({ stopOverviewMaintainer }) => stopOverviewMaintainer())
-    .catch(() => {})
+  shutdownWork('overview maintainer', () => import('../core/overview-maintainer.js').then((m) => m.stopOverviewMaintainer()))
   // Release local terminal ptys (dtach sessions on targets survive).
   try {
     const { terminalManager } = await import('./terminal/terminal-manager.js')
@@ -9203,10 +9203,9 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     foreignWriterWatchdog = null
   }
   // Release the single-instance lock so the next startServer() (tests restart
-  // in-process; dev:prod restarts across processes) can acquire it cleanly.
-  import('../core/instance-lock.js')
-    .then(({ releaseInstanceLock }) => releaseInstanceLock())
-    .catch(() => {})
+  // in-process; dev:prod restarts across processes) can acquire it cleanly. A step: a handover's
+  // `released` follows it, never the other way round.
+  await shutdownStep('instance lock', async () => (await import('../core/instance-lock.js')).releaseInstanceLock(), { budgetMs: 500 })
 
   try {
     if (httpServer) {

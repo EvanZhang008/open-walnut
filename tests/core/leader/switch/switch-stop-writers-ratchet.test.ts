@@ -95,7 +95,7 @@ const STOPS: Record<string, [Kind, string]> = {
   // ---- none: nothing in flight writes leader data ----
   'localDaemonLane.stop': ['none', 'the local daemon\'s link lane: the network'],
   closeDaemonDials: ['none', 'no daemon link is dialled: the network'],
-  'serverPortHold.release': ['none', 'a port'],
+  'portHold.release': ['none', 'a port'],
   'hostReplicaAway.stop': ['none', 'a timer asking the link'],
   'turnQueuedHandle.stop': ['none', 'a bus subscriber that only tells the pages to read the threads again'],
   stopMemoryPressureMonitor: ['none', 'a timer reading memory'],
@@ -173,6 +173,8 @@ function stopCalls(): Array<{ key: string; awaited: boolean }> {
   for (const m of body.matchAll(/([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*)\(/g)) {
     const chain = m[1]!.replace(/\?\./g, '.')
     if (!/^(stop|destroy|dispose|shutdown|close|release|uninstall|cancel)/.test(chain.split('.').at(-1)!)) continue
+    // shutdownWork only runs the stop it is handed (unawaited): that stop is the one classified.
+    if (chain === 'shutdownWork') continue
     const pos = m.index!
     const line = body.slice(body.lastIndexOf('\n', pos) + 1, pos)
     out.push({ key: chain.replace(/^m\./, ''), awaited: /\bawait\b/.test(line) || awaitedSpans.some(([a, b]) => pos > a && pos < b) })

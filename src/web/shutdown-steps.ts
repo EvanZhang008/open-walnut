@@ -60,11 +60,46 @@ let lastDone: { name: string; at: number } | null = null
 let slowest: { name: string; ms: number } | null = null
 /** Where the stretch now running began: the last step's end, or the stop's start before the first. */
 let stretchFrom: { name: string; at: number } | null = null
-/** Steps that overran their budget and still run in the background. */
-const stillRunning = new Set<string>()
+/** Steps that overran their budget, still running: name to its end. Cleared by beginShutdownSteps. */
+const stillRunning = new Map<string, Promise<unknown>>()
+/** The stop's unawaited work (shutdownWork), still running: name to its end. Cleared by beginShutdownWork. */
+const workRunning = new Map<string, Promise<unknown>>()
 
-/** The steps of this stop that overran and have not finished yet: work of this server that may still write. */
-export function shutdownStepsStillRunning(): string[] { return [...stillRunning] }
+/** The work of this stop not finished yet (steps that overran, shutdownWork): work of this server that may still write. */
+export function shutdownStepsStillRunning(): string[] { return [...stillRunning.keys(), ...workRunning.keys()] }
+
+/** A fresh record of the stop's unawaited work; stopServer calls it at its entry, before any shutdownWork. */
+export function beginShutdownWork(): void { workRunning.clear() }
+
+/**
+ * A piece of the stop that it does not wait for (a module's timers stop, its last counts written), run
+ * now. Counted with the steps still running until it ends, so a handover's `released` waits for it
+ * (handover/server-glue.ts finishHandover). A throw is logged. tests/web/shutdown-steps-ratchet.test.ts
+ * fails on stop work in stopServer that goes around this or a step.
+ */
+export function shutdownWork(name: string, run: () => unknown): void {
+  let key = name
+  for (let i = 2; workRunning.has(key); i++) key = `${name} #${i}`
+  const work = Promise.resolve().then(run).then(
+    () => {},
+    (err) => { log.web.warn('shutdown work failed', { work: name, error: err instanceof Error ? err.message : String(err) }) },
+  )
+  workRunning.set(key, work)
+  void work.then(() => { if (workRunning.get(key) === work) workRunning.delete(key) })
+}
+
+/** Wait up to `ms` for the stop's work still running (shutdownWork, steps that overran); answers what still runs then. */
+export async function settleShutdownWork(ms: number): Promise<string[]> {
+  if (stillRunning.size + workRunning.size > 0) {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    await Promise.race([
+      Promise.allSettled([...stillRunning.values(), ...workRunning.values()]),
+      new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) }),
+    ])
+    if (timer) clearTimeout(timer)
+  }
+  return shutdownStepsStillRunning()
+}
 
 function noteStretch(name: string, ms: number): void {
   if (!slowest || ms > slowest.ms) slowest = { name, ms }
@@ -163,8 +198,8 @@ export async function shutdownStep(
       new Promise<'overran'>((resolve) => { timer = setTimeout(() => resolve('overran'), budget) }),
     ])
     if (out === 'overran') {
-      stillRunning.add(name)
-      void work.then(() => { stillRunning.delete(name) })
+      stillRunning.set(name, work)
+      void work.then(() => { if (stillRunning.get(name) === work) stillRunning.delete(name) })
       log.web.warn('shutdown step overran its budget; shutdown goes on without it', {
         step: name, budgetMs: budget, stepsLeftMs: Math.max(0, left ?? 0),
       })

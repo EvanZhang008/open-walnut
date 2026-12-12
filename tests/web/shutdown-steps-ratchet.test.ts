@@ -10,6 +10,11 @@
  * (2026-12-06: no step named in the bail's line). A new `await` added to
  * stopServer fails here until it is a shutdownStep, and a wait with a grace of
  * its own takes it from shutdownGraceMs, so it ends before the bail.
+ *
+ * And no stop work goes around the steps unawaited: a `void <promise>` or a bare
+ * `import(...).then(...)` in stopServer was invisible to a handover's "no released
+ * while the stop still runs" check (the instance lock's release, the last minute's
+ * usage counts). Such work is a step, or shutdownWork, which that check counts.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -43,14 +48,14 @@ function functionBody(src: string, name: string): string {
   throw new Error(`${name}: no closing brace`)
 }
 
-/** Remove the argument list of every `shutdownStep(` call: waits inside a step are its own. */
-function withoutStepBodies(body: string): string {
+/** Remove the argument list of every `shutdownStep(` (or `call(`) call: waits inside a step are its own. */
+function withoutStepBodies(body: string, call = 'shutdownStep'): string {
   let out = ''
   let i = 0
   for (;;) {
-    const at = body.indexOf('shutdownStep(', i)
+    const at = body.indexOf(`${call}(`, i)
     if (at < 0) return out + body.slice(i)
-    const open = at + 'shutdownStep'.length
+    const open = at + call.length
     out += body.slice(i, open + 1)
     let depth = 0
     let j = open
@@ -63,8 +68,22 @@ function withoutStepBodies(body: string): string {
   }
 }
 
+/** Stop work started and not awaited outside shutdownStep and shutdownWork: `void x` and a statement that is a bare import(). */
+function unawaitedWork(src: string): string[] {
+  const body = withoutStepBodies(withoutStepBodies(functionBody(stripComments(src), 'stopServer')), 'shutdownWork')
+  const bad: string[] = []
+  for (const m of body.matchAll(/(?:^|[;{}\n])\s*(void\s+[^\n]*|import\([^\n]*)/g)) {
+    // A line that goes on an expression (an item of `Promise.all([`, an argument) starts no statement.
+    const before = body.slice(0, m.index! + 1).trimEnd()
+    if (/[,([=&|?:+]$/.test(before)) continue
+    bad.push(m[1]!.trim())
+  }
+  return bad
+}
+
 function unboundedWaits(src: string): string[] {
-  const body = withoutStepBodies(functionBody(stripComments(src), 'stopServer'))
+  // Waits inside shutdownWork are the work's own: the stop never waits for them.
+  const body = withoutStepBodies(withoutStepBodies(functionBody(stripComments(src), 'stopServer')), 'shutdownWork')
   const bad: string[] = []
   for (const m of body.matchAll(/\bawait\s+/g)) {
     const rest = body.slice(m.index! + m[0].length)
@@ -79,6 +98,29 @@ describe('stopServer waits only through bounded steps', () => {
 
   it('has no await outside shutdownStep but the listed ones', () => {
     expect(unboundedWaits(src)).toEqual([])
+  })
+
+  it('starts no stop work unawaited outside shutdownStep and shutdownWork', () => {
+    expect(unawaitedWork(src)).toEqual([])
+  })
+
+  it('the scan finds unawaited stop work (the instance lock\'s release and a module stop, as they were)', () => {
+    const before = `export async function stopServer(opts = {}) {
+  beginShutdownSteps()
+  shutdownWork('fine', async () => (await import('./a.js')).stopA())
+  void import('../core/usage-watch/runtime.js').then((m) => m.stopRealUse()).catch(() => {})
+  import('../core/instance-lock.js')
+    .then(({ releaseInstanceLock }) => releaseInstanceLock())
+    .catch(() => {})
+  const kept = import('./b.js').then((m) => m.stopB())
+  const [c, d] = await Promise.all([import('./c.js'),
+    import('./d.js')])
+  await shutdownStep('b', () => kept)
+}`
+    const bad = unawaitedWork(before)
+    expect(bad).toHaveLength(2)
+    expect(bad[0]).toMatch(/^void import\('..\/core\/usage-watch/)
+    expect(bad[1]).toMatch(/^import\('..\/core\/instance-lock/)
   })
 
   it('closes the HTTP server only in a step, its drain cut to what the bail leaves', () => {
