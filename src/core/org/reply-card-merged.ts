@@ -196,11 +196,15 @@ export const carrierOf = (c: CardTag, to: string): CardTag => ({
  * `on`): told once, never filed. His message went with the thread to that task's Threads, and a turn's end files
  * a reply's words only on its own task's threads, where its chat and its said places are read; the thread's
  * other lines here are told as gone the same way (cardLines). So the session hears its words reached no card
- * and can say them there (2026-12-11 r1). Pure.
+ * and can say them there (2026-12-11 r1). `decision`: the line carried a decision on its target (CardTag `rides`),
+ * which is not put to him there either: told with or without words, naming it, as the store-refused merge says
+ * (review r23a r2, N1). Pure.
  */
-export function wordsAcrossTree(c: CardTag, on: { task: string; title: string }): LineRefusal[] {
-  if (!replyPartText(c.part)) return [];
-  return [refusal.unread(`${c.thread} was merged into ${c.merge} on ${on.title} (${on.task}), another task's Threads: the words above its merge line were not filed as his answer, as a reply's words are filed only on your own task's threads`, c.thread)];
+export function wordsAcrossTree(c: CardTag, on: { task: string; title: string }, decision = false): LineRefusal[] {
+  const worded = !!replyPartText(c.part);
+  if (!worded && !decision) return [];
+  const lost = [...(decision ? [`the decision on ${c.merge} its line carried was not put to him`] : []), ...(worded ? ['the words above its merge line were not filed as his answer'] : [])].join(', and ');
+  return [refusal.unread(`${c.thread} was merged into ${c.merge} on ${on.title} (${on.task}), another task's Threads: ${lost}, as a reply's ${decision ? 'lines are written' : 'words are filed'} only on your own task's threads`, c.thread)];
 }
 
 /**
@@ -272,8 +276,8 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
       // answers his question on the thread it merges (thread-question.ts questionAnswered).
       const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
       const across = await mergeAcrossTree({ from: task, threadId: c.thread, intoId: c.merge!, by, opts });
-      // Across the tree: the words above the line are told once, never filed there (wordsAcrossTree).
-      if (across) { x.refuse(...wordsAcrossTree(c, across.on)); if (rider) x.unridden?.add(c.thread); } else await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
+      // Across the tree: the words above the line, and a decision it carried, are told once, never filed there (wordsAcrossTree).
+      if (across) { x.refuse(...wordsAcrossTree(c, across.on, !!rider)); if (rider) x.unridden?.add(c.thread); } else await store.mergeThread(task.id, c.thread, c.merge!, by, opts);
       merged(c.thread);
     } catch (err) {
       // Refused: its words go on the target's own line of the turn (linesAfterMerges), else nowhere, and the refusal says

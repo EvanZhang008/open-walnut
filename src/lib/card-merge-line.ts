@@ -11,6 +11,8 @@
  *    writer puts the decision only when the merge went through (reply-card-merged.ts writeMerges). The words above
  *    the line are the decision's, so his decision is one card with its buttons where his message goes.
  *  - the same line twice in one message is one line (sameLine), so one line per thread holds and its words land once.
+ *    A merge line saying state="answered" and one carrying a decision (state="needs") for the same merge are not the same
+ *    line: the reply says two things of the thread, so both, and the decision with them, are refused, told once.
  * Without it (the live card, until the phone's port reads these forms: ios-native CardLineCheck.swift) a merge goes
  * alone, with words and state="answered" only, as before. Pure, shared with the web client.
  */
@@ -19,8 +21,15 @@ import type { CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
 /** What a merge line may carry beside thread, merge and words, with `mergeRides`: the reply's state and the card's details. */
 export const MERGE_DETAILS = ['state', 'latest', 'title'] as const;
 
-/** One card line read: the ordinary lines it stands for (a decision merge line is two), and what it said that is not written. */
-export type LineRead = { cards: CardTag[]; note?: string } | { error: string; unnamed?: string };
+/**
+ * One card line read: the ordinary lines it stands for (a decision merge line is two), and what it said that is not written.
+ * `said`: the state a merge line gave (none, "answered", or "needs" with its decision), so the same merge written with another
+ * state is not folded into it (addTailLines).
+ */
+export type LineRead = { cards: CardTag[]; note?: string; said?: MergeSaid } | { error: string; unnamed?: string };
+
+/** The state a merge line gave, beside the merge: an answer, or a decision on its target. */
+type MergeSaid = 'answered' | 'needs';
 
 /** A decision read as a thread's own line (card-tag.ts stateLine), passed in so this module needs none of the reader's internals. */
 type DecisionOf = (thread: string, got: ReadonlyMap<string, string>) => { card: CardTag } | { error: string };
@@ -40,7 +49,8 @@ export function mergeLine(thread: string, merge: string, got: ReadonlyMap<string
   }
   const card: CardTag = { thread, merge, ...(asked ? { words: asked } : {}) };
   if (!needs) {
-    return got.has('latest') ? { cards: [card], note: `${thread}: latest="..." on its merge line was not written: the merge removes ${thread}, and ${merge} keeps its own newest line; give ${merge}'s latest on a line of ${merge}` } : { cards: [card] };
+    const said = state === 'answered' ? { said: 'answered' as const } : {};
+    return got.has('latest') ? { cards: [card], ...said, note: `${thread}: latest="..." on its merge line was not written: the merge removes ${thread}, and ${merge} keeps its own newest line; give ${merge}'s latest on a line of ${merge}` } : { cards: [card], ...said };
   }
   const ends = new Map(got);
   for (const a of ['merge', 'words', 'title']) ends.delete(a);
@@ -48,7 +58,7 @@ export function mergeLine(thread: string, merge: string, got: ReadonlyMap<string
   const read = decisionOf(merge, ends);
   // Its error names the line's own thread, which the session wrote (the decision is on the target).
   if ('error' in read) return { error: read.error.replace(`${merge}: `, `${thread} (the decision on ${merge} its merge line carries): `) };
-  return { cards: [card, { ...read.card, rides: thread }] };
+  return { cards: [card, { ...read.card, rides: thread }], said: 'needs' };
 }
 
 /** A card's fields that say what the line is: its words above it are where it stands, and `rides` how it was written. */
@@ -71,19 +81,28 @@ export function sameLine(a: CardTag, b: CardTag): boolean {
  * stands on each: sameLine), the spans whose words are its own (a decision merge line's are its decision's), the decision
  * merge lines it is a half of (`units`, by span) and what it said that is not written.
  */
-export interface TailLine { card: CardTag; at: number[]; words: number[]; units: number[]; notes: string[] }
+export interface TailLine { card: CardTag; at: number[]; words: number[]; units: number[]; notes: string[]; said?: MergeSaid }
 
-/** The read of span `n` added to `read`: a decision merge line as its two halves, one unit; the same line again folded in. */
-export function addTailLines(read: TailLine[], r: { cards: CardTag[]; note?: string }, n: number, opts: CardReadOptions): void {
+/**
+ * The read of span `n` added to `read`: a decision merge line as its two halves, one unit; the same line again folded in.
+ * A merge whose line gave another state than the one folded (`said`: answered beside needs) stays a line of its own, so
+ * one line per thread refuses both, its decision with them, told once (onePerThread, namedTwice: review r23a r2, N4).
+ * A decision folded with the same decision a merge line carried keeps `rides` in either order, so the writer puts it only
+ * when that merge goes through (review r23a r2, N2).
+ */
+export function addTailLines(read: TailLine[], r: { cards: CardTag[]; note?: string; said?: MergeSaid }, n: number, opts: CardReadOptions): void {
   const units = r.cards.length > 1 ? [n] : [];
   r.cards.forEach((c, k) => {
     // The merge half of a decision merge line: its words are its decision's.
     const own = units.length && k === 0 ? [] : [n];
     const notes = r.note ? [r.note] : [];
-    const again = opts.mergeRides ? read.find((e) => sameLine(e.card, c)) : undefined;
-    if (!again) { read.push({ card: c, at: [n], words: own, units, notes }); return; }
+    const said = c.merge ? r.said : undefined;
+    const again = opts.mergeRides ? read.find((e) => sameLine(e.card, c) && !(e.said && said && e.said !== said)) : undefined;
+    if (!again) { read.push({ card: c, at: [n], words: own, units, notes, ...(said ? { said } : {}) }); return; }
     again.at.push(n); again.words.push(...own); again.units.push(...units); again.notes.push(...notes);
+    if (said && !again.said) again.said = said;
     if (c.words && !again.card.words) again.card = { ...again.card, words: c.words };
+    if (c.rides && !again.card.rides) again.card = { ...again.card, rides: c.rides };
   });
 }
 
@@ -132,7 +151,11 @@ export function namedTwice(read: readonly TailLine[], lostEnd: string): { errors
     if (n < 2) continue;
     const of = read.filter((e) => e.card.thread === id);
     const halves = of.flatMap((e) => halvesOf(read, e)).filter((h) => h.card.thread !== id);
-    const also = halves.map((h) => (h.card.merge ? ` (one is the decision on ${id} the merge line of ${h.card.thread} carries: that merge was not read either)` : ` (one carries the decision on ${h.card.thread}: it was not read either)`))[0] ?? '';
+    // A merge said answered and the same merge carrying a decision (addTailLines keeps them apart): the reply says both.
+    const clash = of.find((e) => e.said === 'needs' && of.some((o) => o.said === 'answered' && o.card.merge === e.card.merge));
+    const also = clash
+      ? ` (one merge line into ${clash.card.merge} says state="answered", another carries a decision on it: give one; neither, nor the decision, was read)`
+      : halves.map((h) => (h.card.merge ? ` (one is the decision on ${id} the merge line of ${h.card.thread} carries: that merge was not read either)` : ` (one carries the decision on ${h.card.thread}: it was not read either)`))[0] ?? '';
     const lost = [...of, ...halves].some((e) => !!e.card.part?.trim());
     const error = `${n} card lines name ${id}: one line per thread${also}${lost ? lostEnd : ''}`;
     errors.push(error);

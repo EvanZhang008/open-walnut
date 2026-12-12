@@ -381,6 +381,37 @@ describe('a worded reply files its answer exactly once, whatever lines it carrie
     await questionAfter(await turnEnds(next, 'Bark chips for the paths.'))
   }, 120_000)
 
+  // Review r23a r2, N1: the same merge across the tree with a decision on the line and no words above it. The merge goes
+  // through (his message goes with the thread); the decision is put on neither node and the session is told once, naming
+  // it, as the store-refused merge says it (reply-card-merged.ts wordsAcrossTree `decision`).
+  it('a decision merge line into another task\'s thread, no words: the decision is named when told', async () => {
+    const sub = (await addTask({ title: 'Compost bins', project: 'Garden', parent_task_id: flow.taskId })).task.id
+    await updateTaskRaw(sub, { threads_on: true } as never, { source: 'test' })
+    const target = 'th-be0000000002'
+    const at = new Date(Date.now() - 3_600_000).toISOString()
+    await fs.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
+    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${sub}.json`), JSON.stringify({ version: 1, taskId: sub, threads: [
+      { id: target, title: 'Compost bin build', titled: true, state: 'working', messages: [{ id: 'tm-be000000000201', at, text: 'Which compost bin should we build?', via: 'chat' }], createdAt: at, updatedAt: at },
+    ] }))
+    const question = 'Separately: should the leaf bin have a lid?'
+    await say(question)
+    const rows = await cliTakes()
+    const x = filedUnder(rows[0])
+    await questionAfter(await turnEnds(rows, tag(`thread="${x}" merge="${target}" state="needs" ${NEEDS}`)))
+    await new Promise((r) => setTimeout(r, 3000))
+    // His message went with the thread to the other task; no thread of either node waits on the decision.
+    expect((await readThreads(sub)).threads.some((y) => y.messages.some((m) => m.text === question))).toBe(true)
+    for (const task of [flow.taskId, sub]) {
+      expect((await readThreads(task)).threads.filter((y) => !y.movedTo && !y.mergedInto && y.ask === 'Open bin or closed bin for the leaves?').map((y) => y.id), 'the decision is put nowhere').toEqual([])
+    }
+    // Told once, on the session's next message, naming the decision.
+    await say('And how big should it be?')
+    const next = await cliTakes()
+    const text = next.map((r) => r.message).join('\n')
+    expect(text.split(`the decision on ${target} its line carried was not put to him`).length - 1, 'told once, naming the decision').toBe(1)
+    await questionAfter(await turnEnds(next, 'About a cubic metre.'))
+  }, 120_000)
+
   // The said state is read only with threads_reply_said on.
   it('threads_reply_said off: every case with a merge, and the reply with no line', async () => {
     await setTag(true, { ...FLAGS, threads_reply_said: false })
