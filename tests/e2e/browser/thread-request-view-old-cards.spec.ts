@@ -275,7 +275,8 @@ async function watchPlace(page: Page, ids: { card: string; next: string }, ms: n
 }
 const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __placeDrift: { card: number; height: number; next: number; gone: number } }).__placeDrift)
 
-interface Act { name: string; kind: Kind; writes: boolean; prep?: (card: Locator) => Promise<void>; press: (card: Locator, page: Page) => Promise<void>; greys?: (card: Locator) => Locator; undoes?: true }
+/** `says`: the word the stay says for the press (web/src/components/org/stay-words.ts). */
+interface Act { name: string; kind: Kind; writes: boolean; prep?: (card: Locator) => Promise<void>; press: (card: Locator, page: Page) => Promise<void>; greys?: (card: Locator) => Locator; undoes?: true; says?: string }
 /** Where the Undo would be on a press no Undo takes back (web/src/components/org/stay-words.ts NO_UNDO_WORDS). */
 const NO_UNDO_WORDS = "Can't be undone"
 /** His answer greys that approval alone while the card's choice is still his (review M1): drawn as at his press (M2). */
@@ -297,7 +298,7 @@ const ACTS: readonly Act[] = [
     await page.getByTestId('approval-dialog').getByTestId('approval-approve').click()
   } },
   { name: 'option', kind: 'needs', writes: true, press: async (card) => { await card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' }).click() } },
-  { name: 'reply', kind: 'needs', writes: true, press: async (card) => {
+  { name: 'reply', kind: 'needs', writes: true, says: 'Replied', press: async (card) => {
     const box = card.getByTestId('org-thread-popped-input').first()
     await box.click()
     await box.pressSequentially('Use the crates by the water butt')
@@ -306,7 +307,8 @@ const ACTS: readonly Act[] = [
   // His Follow up on an answer he read (the card's own field on a card that carries one): his words, no Undo.
   // Typed before the watch starts: at 390 px the narrow field grows a line per word as he types (128 px),
   // which is his typing, not the stay; the press is the send.
-  { name: 'follow-up', kind: 'carries', writes: true, prep: async (card) => {
+  // Its stay says "Followed up", as the field says Follow up, never "Replied" (2026-12-12 walk).
+  { name: 'follow-up', kind: 'carries', writes: true, says: 'Followed up', prep: async (card) => {
     const box = card.getByTestId('org-thread-popped-input').first()
     await box.click()
     await box.pressSequentially('Water them twice a week')
@@ -340,6 +342,7 @@ for (const width of [1440, 800, 390]) {
       expect(drift, 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
       await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`), 'never drawn in a group meanwhile').toHaveCount(0)
       await expect(card.getByTestId('thread-ack-stay-label')).toBeVisible()
+      if (a.says) await expect(card.getByTestId('thread-ack-stay-label'), 'the stay says what he did').toContainText(a.says)
       // The stay's keys in his sight (2026-12-12 UI review r2, blocker 2): a press he can take back has its
       // Undo whole inside the window; one no Undo takes back (his choice, his words, his answer to an
       // approval) says so in words where the Undo would be, never a key that is only missing.

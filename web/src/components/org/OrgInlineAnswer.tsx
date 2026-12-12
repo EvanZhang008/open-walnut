@@ -35,7 +35,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { openLetterFor } from './org-answer-shape';
-import { AckStayContext } from './useAckStay';
+import { AckStayContext, useHoldsPresses } from './useAckStay';
 import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { pickedOf } from './stay-sent';
 import { decidesHere } from '@open-walnut/thread-view';
@@ -164,7 +164,8 @@ function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
 }) {
   const decision = useContext(AnswerPlaceholder);
   const hold = useContext(AnswerHoldHeight);
-  return <ReplyComposer placeholder={decision && placeholder === 'Reply\u2026' ? decision : placeholder} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} />;
+  const mayHold = useHoldsPresses();
+  return <ReplyComposer placeholder={decision && placeholder === 'Reply\u2026' ? decision : placeholder} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} />;
 }
 
 /** Runs an answer that settles its row, and tells the box whether it was taken. */

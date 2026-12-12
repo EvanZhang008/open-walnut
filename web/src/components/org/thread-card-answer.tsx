@@ -17,7 +17,7 @@ import type { LeftFailure, OrgThreadsState } from './useOrgThreads';
 import { OrgThreadSnooze } from './OrgThreadSnooze';
 import { ThreadOptions } from './OrgInlineAnswer';
 import { useLeaveCard } from './useLeaveCard';
-import { useCardGreyed, useChoiceHeld } from './useAckStay';
+import { useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { CardStayTools, DecisionStayLabel } from './stay-label';
 import { HeldField } from './stay-said';
 import { useSeenAtPress } from './stay-seen';
@@ -57,6 +57,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
   const [failed, setFailed] = useState<boolean | string>(false);
   // Greyed in place after his send: the box keeps the height it had, so nothing below it moves (ReplyComposer holdHeight).
   const cardHeld = useCardGreyed(threadId);
+  const mayHold = useHoldsPresses();
   const sessionId = owner ? resolveTaskSessionId(owner) : null;
   // A box of pictures alone has no words to name: its question, plainly.
   const named = box ? (box.name ? `Follow up on \u201c${box.name}\u201d` : 'Follow up on this question') : `Follow up on \u201c${title}\u201d`;
@@ -71,6 +72,7 @@ export function FollowUp({ threadId, title, owner, onSend, failure, box, placeho
         testId={box ? 'org-thread-box-follow-input' : 'org-thread-follow-input'}
         sendTestId={box ? 'org-thread-box-follow-send' : 'org-thread-follow-send'}
         holdHeight={cardHeld || !!held}
+        holdOnSend={mayHold}
         onSend={async (text, images) => {
           setFailed(false);
           const ok = await onSend(text, images).catch((e: unknown) => (e instanceof FollowUpRefused ? e.message : false));

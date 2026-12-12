@@ -513,6 +513,15 @@ export function ackStayAttrs(m: AckStays, threadId: string): { 'data-ack-stay'?:
   return cardGreyed(m, threadId) ? { 'data-ack-stay': '', 'data-ack-until': String(m.deadline) } : {};
 }
 
+/**
+ * The field is drawn in a list that holds his presses (threads_ack_stays on): his send from it may grey
+ * its card or box for a stay drawn only after the press, so the field keeps its height from his send
+ * (ReplyComposer holdOnSend). False outside such a list.
+ */
+export function useHoldsPresses(): boolean {
+  return useContext(AckStayDrawnContext) !== null;
+}
+
 /** The card `threadId` is greyed whole (threads_ack_stays): its boxes' own fields take no input. */
 export function useCardGreyed(threadId: string): boolean {
   return cardGreyed(useContext(AckStayContext), threadId);

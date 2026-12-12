@@ -562,14 +562,24 @@ for (const width of WIDTHS) {
     await still(page, `${width}-news-4-stay-end`)
   })
 
-  test(`${width} px: his Follow up from a box greys that box, his words adding no box till the stay ends (QA 2026-12-10: +155 px)`, async ({ page }) => {
+  // `long`: words that wrap to three lines or more in the field at every width, so the field is taller at his
+  // Send than when it is empty: it keeps that height from his Send till the stay is drawn (2026-12-12: the
+  // box's stay is drawn once the server answers; at 390 px two lines of words shrank 20 px for four frames).
+  for (const long of [false, true]) test(`${width} px: his Follow up from a box greys that box, his words adding no box till the stay ends (QA 2026-12-10: +155 px)${long ? ', words of three lines or more' : ''}`, async ({ page }) => {
     const { ids: [, pressed, next] } = await open(page, width, 'box-follow')
     const card = await openCard(page, pressed)
     const field = card.getByTestId('org-thread-box-follow-input').first()
     await expect(field).toBeVisible({ timeout: 15_000 })
     await field.click()
-    const words = `Seal the plum cuts too ${STAMP}`
+    const words = long
+      ? `Seal the plum cuts too, and the cherry cuts by the east wall, then wrap the young pear in the fleece before the frost comes on Thursday night ${STAMP}`
+      : `Seal the plum cuts too ${STAMP}`
     await field.pressSequentially(words)
+    if (long) {
+      // Three lines or more as he typed them: the field's own height at the press, not a guess at the text.
+      const lines = await field.evaluate((el) => { const ta = (el.matches('textarea') ? el : el.querySelector('textarea')) as HTMLTextAreaElement; const cs = getComputedStyle(ta); return (ta.scrollHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight) })
+      expect(lines, 'the words wrap to three lines or more').toBeGreaterThanOrEqual(2.9)
+    }
     await watchPlace(page, pressed, next, 4_000, card.getByTestId('org-thread-box-follow-send').first())
     await card.getByTestId('org-thread-box-follow-send').first().click()
     await expect(card.locator('[data-ack-stay-box] [data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first()).toBeVisible({ timeout: 5_000 })

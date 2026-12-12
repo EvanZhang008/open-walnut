@@ -51,7 +51,7 @@ import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fo
 import type { FoldPlace } from './thread-fold-default';
 import { latestLine } from './thread-reply-card-model';
 import { useLeaveCard } from './useLeaveCard';
-import { AckStayContext, ackStayAttrs, useCardGreyed, useChoiceHeld } from './useAckStay';
+import { AckStayContext, ackStayAttrs, useCardGreyed, useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { AckStayLabel, CardStayTools } from './stay-label';
 import { ThreadReplyBody } from './thread-reply-body';
 import { CardBoxFootAck, ThreadCardBoxes, useCardBoxes } from './thread-card-boxes';
@@ -137,7 +137,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const leave = useLeaveCard(state, t.id);
   // What his card showed at his press: read with his reply or choice on the server (stay-seen.ts).
   const seenNow = useSeenAtPress(t.id);
-  const reply = (how: 'reply' | 'choice') => (text: string, images?: ImageAttachment[]): Promise<boolean> => { const seen = seenNow(); return leave.words(how, text, async () => {
+  const reply = (how: 'reply' | 'choice' | 'follow-up') => (text: string, images?: ImageAttachment[]): Promise<boolean> => { const seen = seenNow(); return leave.words(how, text, async () => {
     setFailed(null);
     try {
       const what = `${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
@@ -165,8 +165,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const choiceHeld = useChoiceHeld(t.id);
   // Greyed whole after his reply: its field keeps its height at the send, so nothing below it moves.
   const cardHeld = useCardGreyed(t.id);
+  const mayHold = useHoldsPresses();
   // The card's one field, in its decision box when it waits on his decision: the same words and send.
-  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} onSend={reply('reply')} />;
+  const field = <ReplyComposer placeholder={DECISION_FIELD} draftKey={draftKey('thread-follow', t.id)} sessionId={null} taskId={owner.task_id} testId="org-thread-popped-input" sendTestId="org-thread-popped-send" holdHeight={choiceHeld || cardHeld} holdOnSend={mayHold} onSend={reply('reply')} />;
   // The decision box's parts: its question (this card has no title of its own), its description once, its choices and its field.
   const decision: DecisionParts | undefined = decides ? {
     question: <AgentText compact inline {...threadSummarySource(t)} text={t.heldAsk?.ask || t.ask?.trim() || t.title} shortLinks testId="org-thread-popped-ask" />,
@@ -226,7 +227,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
             testId="org-thread-popped-input"
             sendTestId="org-thread-popped-send"
             holdHeight={choiceHeld || cardHeld}
-            onSend={reply('reply')}
+            holdOnSend={mayHold}
+            // Its words answer the card while it waits on him; else they are a Follow up, as the field says, and its stay says so ("Followed up", never "Replied").
+            onSend={reply(group === 'needs' ? 'reply' : 'follow-up')}
           />
           {boxed && cardAckKept(boxed, boxes) && carriedAck && <CardBoxFootAck onAck={() => void leave.patch({ close: 'acked' })} />}
         </>)}</>}

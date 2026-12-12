@@ -9,7 +9,7 @@
  * and pictures in the box (onSend resolves false), in front of words typed meanwhile. Used by the ask
  * cards, a thread's Follow up and a letter's reply.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
@@ -35,9 +35,17 @@ export interface ReplyComposerProps {
    * height it had when he sent, so neither the card nor the cards below it move as its words leave it.
    */
   holdHeight?: boolean;
+  /**
+   * His send here can grey its card or box for a stay that is drawn only after the press (a field of a
+   * list that holds his presses: useAckStay.tsx useHoldsPresses): the box keeps its height at his send
+   * from the press until `holdHeight` takes it over or the send settles without it, whatever the
+   * text's length (2026-12-12: a box's Follow up stay is drawn once the server answers; the pin let go
+   * at the next tick, and the field, its two lines emptied, was 20 px shorter for four frames at 390 px).
+   */
+  holdOnSend?: boolean;
 }
 
-export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false }: ReplyComposerProps) {
+export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight = false, holdOnSend = false }: ReplyComposerProps) {
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);
@@ -56,6 +64,14 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
   styledRef.current = styled;
   const sentNow = useRef(false);
   const release = () => { if (box.current && styledRef.current === null) box.current.style.minHeight = ''; };
+  // A send that settled while the field may still be held (`holdOnSend`): let go only after the render its
+  // settle brings (the stay his press made is drawn in that render), never before it.
+  const [settles, setSettles] = useState(0);
+  useLayoutEffect(() => {
+    if (!settles || holding.current) return;
+    release();
+    setSentHeight(null);
+  }, [settles]);
   // His press (the send key's click, Enter) pins the box at its height at once: the composer empties
   // its field and resets the field's height itself (ChatInput resetInput) before any render can hold
   // it, and a layout read in between (the page putting the focus back) met a shorter list, so a list
@@ -79,8 +95,11 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
     // frames after his press on a busy page, and letting go at the next frame shrank the box meanwhile
     // (2026-12-10, the old list at 390 px, late in a long run: 20 px for two frames, the card below with
     // it). A field that holds nothing (a letter, a popped card) lets go before the next frame, as before.
-    if (!holding.current) setTimeout(release, 0);
-    const ok = await sent.finally(release);
+    if (!holding.current && !holdOnSend) setTimeout(release, 0);
+    let ok: boolean;
+    try { ok = await sent; } catch (e) { release(); throw e; }
+    if (holdOnSend && !holding.current) { setSettles((n) => n + 1); return ok; }
+    release();
     // Its card was not held for the send (or no longer is): nothing to keep.
     if (!holding.current) setSentHeight(null);
     return ok;
