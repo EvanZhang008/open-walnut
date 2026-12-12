@@ -163,6 +163,8 @@ final class SessionConversationStore {
     /// Reads left for an ended turn no read has carried yet (`loadTranscript`); filled at
     /// each turn end and when the screen comes back.
     @ObservationIgnored private var owedReadsLeft = 0
+    /// Where each reply still drawn from the stream stands once something came after it.
+    @ObservationIgnored private var owedPlaces: [String: SessionOwedRows.Place] = [:]
     static let owedReads = 24
     /// When the latest turn ended on this page, and how long after it a read must start to
     /// be the session's last word on that turn (`reconcile` `settled`): longer than a
@@ -246,7 +248,10 @@ final class SessionConversationStore {
     /// layout storm — the 0x8BADF00D compute-loop fingerprint. Deltas were
     /// already coalesced (8Hz flush); these two flags were the leak.
     private func setStreaming(_ value: Bool) {
-        if value, !streaming, !seeding { markTurnStart() }
+        if value, !streaming {
+            pinOwedRows()
+            if !seeding { markTurnStart() }
+        }
         if !value { turnMark = nil; endReplayTwin(release: false); clearStopRequest() }
         if streaming != value { streaming = value }
     }
@@ -256,6 +261,18 @@ final class SessionConversationStore {
         // The last saved row: a provisional one leaves with the read that carries its turn,
         // which may land while this turn runs.
         turnMark = TurnMark(floorID: historyMessages.last(where: { !Self.isProvisional($0) })?.id, accounted: 0)
+    }
+
+    /// Something comes after the replies the page still draws from its stream (a message
+    /// going out, a turn beginning, one found running when the page attached): each notes
+    /// where the page stands now, so the reads that follow put that thing's rows below it
+    /// (`SessionOwedRows.placing`).
+    private func pinOwedRows(beforeSend messageID: String? = nil) {
+        guard historyMessages.contains(where: { Self.isProvisional($0) && owedPlaces[$0.id] == nil }) else { return }
+        let last = historyMessages.last(where: { !Self.isProvisional($0) })
+        for row in historyMessages where Self.isProvisional(row) && owedPlaces[row.id] == nil {
+            owedPlaces[row.id] = SessionOwedRows.Place(afterID: last?.id, afterTime: last?.createdAt, beforeSend: messageID)
+        }
     }
 
     /// The running turn's rows in `history`; nil when the page does not know
@@ -882,8 +899,8 @@ final class SessionConversationStore {
         let stable = Self.assignStableIDs(merged)
         // The bubbles still on the page after this read (a bubble's own row is found by
         // the stable ids, `bubblesAbsorbed`): their runs keep their place.
-        let bubbles = !sentRuns.hasSettled ? [] : Set(pendingUser.map(\.id))
-            .subtracting(Self.bubblesAbsorbed(pendingUser, baselines: sendBaselines, rows: stable))
+        let absorbed = pendingUser.isEmpty ? [] : Self.bubblesAbsorbed(pendingUser, baselines: sendBaselines, rows: stable)
+        let bubbles = !sentRuns.hasSettled ? [] : Set(pendingUser.map(\.id)).subtracting(absorbed)
         let drawn = provisional.map { StreamDrawn(text: $0.text, notice: $0.isCliError) }
             + sentRuns.settledDrawn.map { item in
                 var item = item
@@ -899,8 +916,15 @@ final class SessionConversationStore {
             carried = drawn.count
         }
         let owed = Array(provisional.dropFirst(carried))
-        // The owed rows keep the ids they were minted with (`isProvisional` reads them).
-        let next = stable + owed
+        if !owedPlaces.isEmpty {
+            let left = Set(owed.map(\.id))
+            owedPlaces = owedPlaces.filter { left.contains($0.key) }
+        }
+        // The owed rows keep the ids they were minted with (`isProvisional` reads them), and
+        // stay above what came after them on this page (`pinOwedRows`).
+        let next = SessionOwedRows.placing(
+            owed, in: stable, places: owedPlaces,
+            bubbles: Set(pendingUser.lazy.filter { !absorbed.contains($0.id) }.compactMap(\.clientMessageId)))
         let changed = next.count != historyMessages.count || next.last?.id != historyMessages.last?.id
         let firstPaint = !loadedOnce
         // Equality-gated reassignment (build-36 freeze battle, measured): the
@@ -1160,6 +1184,14 @@ final class SessionConversationStore {
         let added = own.lazy.filter { $0.kind == nil }.count
         let texts = added == 0 ? [] : merged.filter { !$0.isUser && $0.kind == nil }.suffix(min(added, 200) + 40).map(\.text)
         let replies = SessionSentRuns.SavedReplies(texts)
+        // The same rows as the page draws them: a parser that leaves Walnut's own lines in a
+        // saved reply (a replica reading a host's stream file) still holds the stream's copy.
+        // A row that is nothing but such lines keeps its text: an empty row would let the
+        // words be looked for in the rows before it.
+        let shown = SessionSentRuns.SavedReplies(texts.map { text in
+            let words = SessionOwedRows.words(text).text
+            return words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? text : words
+        })
         let firstAdded = max(0, replies.count - added)
         let notices = Set(own.filter(\.isCliError).map(\.text))
         // Oldest first, each added reply standing for one drawn thing at most: two turns that
@@ -1173,7 +1205,7 @@ final class SessionConversationStore {
                 continue
             }
             guard next < replies.count, let end = (next..<replies.count).first(where: { end in
-                replies.hold(text, upTo: end + 1, addedFrom: next)
+                replies.hold(text, upTo: end + 1, addedFrom: next) || shown.hold(text, upTo: end + 1, addedFrom: next)
             }) else { continue }
             newest = index
             next = end + 1
@@ -1280,7 +1312,12 @@ final class SessionConversationStore {
         setOlderExists(page.truncated && !older.isEmpty)
         guard !older.isEmpty else { return }
         readerLoadedHead = true
-        let next = Self.assignStableIDs(older + historyMessages)
+        // The rows the page still draws from its stream keep their minted ids and their places.
+        let owed = historyMessages.filter(Self.isProvisional)
+        let saved = owed.isEmpty ? historyMessages : historyMessages.filter { !Self.isProvisional($0) }
+        let next = SessionOwedRows.placing(
+            owed, in: Self.assignStableIDs(older + saved), places: owedPlaces,
+            bubbles: Set(pendingUser.compactMap(\.clientMessageId)))
         if next != historyMessages { historyMessages = next }
         FreezeContext.shared.setHistoryRows(next.count)
     }
@@ -1513,7 +1550,7 @@ final class SessionConversationStore {
     static func provisionalReply(_ liveText: String, truncated: Bool) -> (text: String, about: [String]?) {
         guard !truncated else { return ("", nil) }
         // Walnut's own lines leave first, as the history parse drops them before it reads the tag.
-        let reading = MessageAboutTag.read(InternalLines.strip(liveText))
+        let reading = SessionOwedRows.words(liveText)
         return (clipProvisional(reading.text), reading.ids.isEmpty ? nil : reading.ids)
     }
 
@@ -1607,7 +1644,7 @@ final class SessionConversationStore {
             ), images: jpegDatas)
         }
         sendBaselines[optimistic.id] = Set(historyMessages.lazy.filter(\.isUser).map(\.id))
-        closeRun(before: optimistic.id)
+        closeRun(before: optimistic.id, messageID: optimistic.clientMessageId)
         pendingUser.append(optimistic)
         // Sending explicitly accepts a re-pin: the user wants to see their own
         // message land even if they were reading history.
@@ -1622,7 +1659,8 @@ final class SessionConversationStore {
     /// A message is going out: what the live region shows of the running turn now
     /// stays above it, and only what streams in afterwards is drawn below it. The
     /// live region starts empty again; a call still running finishes in its run.
-    private func closeRun(before bubbleID: String) {
+    private func closeRun(before bubbleID: String, messageID: String?) {
+        pinOwedRows(beforeSend: messageID)
         tailSeq += 1
         let runID = "sent-run-\(tailSeq)"
         guard streaming else {
@@ -2149,7 +2187,7 @@ final class SessionConversationStore {
     func retry(_ message: ChatMessage) async {
         guard message.failed == true, !dead else { return }
         // Sent again now: it goes below whatever the turn has shown since.
-        closeRun(before: message.id)
+        closeRun(before: message.id, messageID: message.clientMessageId)
         // A manual tap supersedes any scheduled automatic attempt for this
         // bubble (and resets the budget: the user asked for it now).
         retryTasks[message.id]?.cancel()
@@ -3002,7 +3040,7 @@ final class SessionConversationStore {
     /// history's last row decides.
     private func turnRowsEnd(with finished: String) -> Bool {
         let rows = turnRows(historyMessages) ?? historyMessages.filter { !Self.isProvisional($0) }
-        return rows.last.map { $0.role == "assistant" && $0.text == finished } ?? false
+        return rows.last.map { $0.role == "assistant" && ($0.text == finished || SessionOwedRows.words($0.text).text == finished) } ?? false
     }
 
     /// Claude Code's own error reply arrived live (`cli-error`): it never streams as text, so
@@ -3020,6 +3058,8 @@ final class SessionConversationStore {
         let notice = ChatMessage.cliErrorNotice(
             text: text, createdAt: ISO8601DateFormatter().string(from: AppClock.now()),
             id: "provisional-cli-error-\(text.hashValue)")
+        // Its id is made from its words: a place an earlier notice of the same words took is not its.
+        owedPlaces[notice.id] = nil
         historyMessages.append(notice)
         if isActive && bottomPinned { scrollToBottomSignal += 1 }
     }

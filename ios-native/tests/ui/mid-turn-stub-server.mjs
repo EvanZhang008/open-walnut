@@ -202,6 +202,20 @@
 //                               does (before / visible / since, `truncated`, `pageable`), from
 //                               WALNUT_STUB_WHALE_ROWS (a JSON array of rows) or 600 generated
 //                               rows; its older-page reads are listed in /__stub/state pageReads.
+//   POST /__stub/session-short-tail?on=1[&hold=1][&ring=1] → a busy session read from its host while
+//                               the leader is away, as the replica answered before its tail
+//                               window grew (SessionLeaderAwayUITests; 2026-12-11, the owner's
+//                               phone): twelve new rows of a turn with no user row join the
+//                               transcript and every read from here answers only the newest 13
+//                               of them (`rich: false`, `truncated: false`), the line answers
+//                               empty, a send is 202 {messageId} and its row names it. `hold=1`
+//                               keeps a sent row out of the reads until `do=land`; `ring=1`
+//                               leaves that turn's frames in the stream's ring, so the next
+//                               attach is sent the whole turn again, its turn-end last.
+//   POST /__stub/session-tail-step?do=start|land|tool|result|reply|end → one step of the turn
+//                               on the stream (turn-start + status, thinking + tool,
+//                               tool-result, text-delta, turn-end + status), the tool and reply
+//                               rows joining the transcript as the host's file grows.
 //   POST /__stub/session-leader?away=1|0 → the computer that leads (the Mac) goes
 //                               away / returns while the session's own host stays
 //                               linked (SessionLeaderAwayUITests; 2026-12-08, the
@@ -751,6 +765,29 @@ function replicaTranscriptRows(n) {
   return rows
 }
 
+const SHORT_TAIL_ROWS = 13
+
+/** The rows a busy session's short tail opens on: a turn nobody on this page began (no user row), in the sizes a real one had. */
+function shortTailRows() {
+  const line = 'The second wave finished and the canary pool drained before the next step began. '
+  const words = (n) => line.repeat(Math.ceil(n / line.length)).slice(0, n).trim()
+  const para = (n, lines) => Array.from({ length: lines }, () => words(Math.round(n / lines))).join('\n\n')
+  const tool = (detail) => ({ role: 'assistant', text: 'Bash', kind: 'tool', detail, resultPreview: words(460) })
+  const shapes = [
+    tool('kubectl get pods -n api -o wide'), tool('kubectl rollout status deploy/api'),
+    { role: 'assistant', text: words(83) },
+    tool('kubectl logs deploy/api --tail=50'), tool('kubectl top pods -n api'),
+    { role: 'assistant', text: para(515, 5) },
+    tool('kubectl describe deploy/api'), tool('kubectl get events -n api'), tool('kubectl get hpa -n api'),
+    tool('kubectl get svc -n api'), tool('kubectl get ingress -n api'),
+    // The session keeps Threads: its reply opens and ends with a card line. The leader's page
+    // leaves those lines out of the row; the replica's read of the host's file kept them.
+    { role: 'assistant', text: `<walnut-card open="th-0a1b2c3d"/>\nWave two is done. ${para(700, 7)}\n<walnut-card thread="th-0a1b2c3d" state="answered" latest="Wave two is done"/>` },
+  ]
+  const start = Date.now() - shapes.length * 1000
+  return shapes.map((row, i) => ({ ...row, timestamp: new Date(start + i * 1000).toISOString() }))
+}
+
 function resetSessionReplica() { sessionReplica = null }
 
 function replicaOn() {
@@ -829,6 +866,19 @@ function answerSessionReplica(p, req, res, raw) {
   const base = `/api/v1/sessions/${LANE_SESSION_ID}`
   if (p === `${base}/stream` && req.method === 'GET') return replicaAttach(req, res), true
   if (p === `${base}/transcript` && req.method === 'GET' && r.whale) return json(res, 200, whalePage(r, new URL(req.url, 'http://stub').searchParams)), true
+  if (p === `${base}/transcript` && req.method === 'GET' && r.tailFrom !== undefined) {
+    // A busy session read from its host's stream file while the leader is away, before the
+    // tail window grew (transcript-from-jsonl.ts on 512 KB): a dozen rows, nothing said to be
+    // above them, not the leader's build.
+    const wantRich = new URL(req.url, 'http://stub').searchParams.get('rich') === '1'
+    const from = Math.max(r.tailFrom, r.transcript.length - SHORT_TAIL_ROWS)
+    r.tailReads.push({ at: nowISO(), rows: r.transcript.length - from })
+    return json(res, 200, {
+      sessionId: LANE_SESSION_ID, exportedAt: nowISO(), truncated: false,
+      messages: r.transcript.slice(from), ...(wantRich ? { rich: false } : {}),
+    }), true
+  }
+  if (r.tailFrom !== undefined && p === `${base}/queue` && req.method === 'GET') return json(res, 200, { messages: [] }), true
   if (p === `${base}/transcript` && req.method === 'GET') {
     // A rich request says who built the page (api-v1.ts `send`): the leader's own build is
     // `rich: true`, the replica's fallback to its synced copy `rich: false`.
@@ -860,7 +910,7 @@ function answerSessionReplica(p, req, res, raw) {
     }
     return json(res, 200, { messages: [] }), true
   }
-  const status = r.leaderAway !== undefined && req.method === 'GET' && p.startsWith(`${base}/messages/`)
+  const status = (r.leaderAway !== undefined || r.tailFrom !== undefined) && req.method === 'GET' && p.startsWith(`${base}/messages/`)
     ? decodeURIComponent(p.slice(`${base}/messages/`.length)) : null
   if (status) {
     // core/send-queue.ts sendStatus: a banked row is held, a delivered one delivered.
@@ -884,9 +934,11 @@ function answerSessionReplica(p, req, res, raw) {
     if (!r.delivered.includes(messageId)) {
       r.delivered.push(messageId)
       // The host's daemon writes the message's id with its row (a current daemon).
-      r.transcript.push({
+      // `hold=1` keeps it out of the page's reads until the test lets it land (`do=land`).
+      const rows = r.tailHeld ?? r.transcript
+      rows.push({
         role: 'user', text, timestamp: nowISO(),
-        ...(r.leaderAway !== undefined ? { walnutMessageId: messageId, sentBy: 'person' } : {}),
+        ...(r.leaderAway !== undefined || r.tailFrom !== undefined ? { walnutMessageId: messageId, sentBy: 'person' } : {}),
       })
     }
     return json(res, 202, { messageId }), true
@@ -1011,6 +1063,66 @@ function answerSessionReplicaControl(p, req, res, url) {
     const last = replicaEmit('turn-end', {})
     return json(res, 200, { ok: true, lastId: last })
   }
+  if (p === '/__stub/session-short-tail' && req.method === 'POST') {
+    r.tailFrom = r.transcript.length
+    r.tailReads = []
+    r.tailTools = 0
+    r.tailHeld = url.searchParams.get('hold') === '1' ? [] : undefined
+    const rows = shortTailRows()
+    r.transcript.push(...rows)
+    // `ring=1`: the turn those rows came from is still in the stream's ring, so a page
+    // that attaches now is sent it again, ending with its turn-end.
+    if (url.searchParams.get('ring') === '1') {
+      replicaEmit('turn-start', {})
+      replicaEmit('status', { processStatus: 'running' })
+      rows.forEach((row, i) => {
+        if (row.kind === 'tool') {
+          replicaEmit('tool', { name: row.text, toolUseId: `ring-tool-${i}`, detail: row.detail, inputPreview: row.detail })
+          replicaEmit('tool-result', { toolUseId: `ring-tool-${i}`, resultPreview: row.resultPreview })
+        } else {
+          replicaEmit('text-delta', { delta: row.text })
+        }
+      })
+      replicaEmit('turn-end', {})
+      replicaEmit('status', { processStatus: 'idle' })
+    }
+    console.log(`[stub] replica answers a short tail from row ${r.tailFrom}`)
+    return json(res, 200, { ok: true, from: r.tailFrom })
+  }
+  if (p === '/__stub/session-tail-step' && req.method === 'POST' && r.tailFrom !== undefined) {
+    // One step of a turn as the replica's stream carries it, the host's file growing with it.
+    const step = url.searchParams.get('do')
+    if (step === 'start') {
+      workProcessStatus = 'running'
+      replicaEmit('turn-start', {})
+      replicaEmit('status', { processStatus: 'running' })
+    } else if (step === 'land' && r.tailHeld) {
+      r.transcript.push(...r.tailHeld.splice(0))
+    } else if (step === 'tool') {
+      r.tailTools += 1
+      const toolUseId = `tail-tool-${r.tailTools}`
+      const detail = `kubectl get pods -n api --watch=false # ${r.tailTools}`
+      replicaEmit('thinking', { delta: `Checking step ${r.tailTools}. ` })
+      replicaEmit('tool', { name: 'Bash', toolUseId, detail, inputPreview: detail })
+      r.tailOpen = { toolUseId, detail, timestamp: nowISO() }
+    } else if (step === 'result' && r.tailOpen) {
+      const resultPreview = 'api-7c9d  1/1  Running  0  4m\napi-8f2a  1/1  Running  0  4m'
+      replicaEmit('tool-result', { toolUseId: r.tailOpen.toolUseId, resultPreview })
+      r.transcript.push({ role: 'assistant', text: 'Bash', kind: 'tool', detail: r.tailOpen.detail, resultPreview, timestamp: r.tailOpen.timestamp })
+      r.tailOpen = null
+    } else if (step === 'reply') {
+      const text = url.searchParams.get('text') || 'All pods are healthy.'
+      replicaEmit('text-delta', { delta: text })
+      r.transcript.push({ role: 'assistant', text, timestamp: nowISO() })
+    } else if (step === 'end') {
+      workProcessStatus = 'idle'
+      replicaEmit('turn-end', {})
+      replicaEmit('status', { processStatus: 'idle' })
+    } else {
+      return json(res, 400, { ok: false, message: `unknown step ${step}` })
+    }
+    return json(res, 200, { ok: true, step, rows: r.transcript.length, reads: r.tailReads.length })
+  }
   if (p === '/__stub/session-bridge' && req.method === 'POST') {
     const up = url.searchParams.get('up') === '1'
     if (up !== r.bridgeUp) {
@@ -1055,6 +1167,7 @@ function answerSessionReplicaControl(p, req, res, url) {
       honor: r.honor, bridgeUp: r.bridgeUp, ring: r.ring.length, lastId: r.seq,
       attaches: r.attaches, posts: r.posts, banked: r.banked, delivered: r.delivered,
       transcriptRows: r.transcript.length,
+      tailReads: r.tailReads ?? [],
       pageReads: r.pageReads ?? [],
       // The session's first text row as its cell shows it: its first words, markup and tags off.
       firstProbe: firstProbe(r.transcript),

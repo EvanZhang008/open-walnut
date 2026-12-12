@@ -99,6 +99,112 @@ final class SessionLeaderAwayUITests: XCTestCase {
         XCTAssertFalse(badge.exists, "a badge is left after the transcript named the messages")
     }
 
+    private static let busyFirst = "Please check the canary pool again before the next wave starts, and tell me which pods restarted in the last ten minutes."
+    private static let busySecond = "Also keep the old replica set around until I say so."
+    private static let busyReply = "No pod restarted. The old replica set is kept."
+
+    /// A MESSAGE SENT TO A BUSY SESSION WHILE THE LEADER IS AWAY STAYS ON SCREEN.
+    ///
+    /// Field report (2026-12-11, the owner's phone, a large session on a remote host while the
+    /// Mac was off): "I sent a message, it shows for a second, then it is gone, and I do not
+    /// know where it went"; it was back, with the reply, once the turn ended and the Mac
+    /// answered again. The replica read the session from its host's stream file, whose newest
+    /// 512 KB held a dozen rows of a turn nobody on the page had begun: no user row at all.
+    /// The row of his own message was the first user row the page got.
+    ///
+    /// The box is the stub's short-tail mode (`POST /__stub/session-short-tail`). The page is
+    /// watched from the send to past the turn's end: each message he sent is on screen in
+    /// every look.
+    @MainActor
+    func testAMessageSentToABusySessionStaysOnScreenWhileTheLeaderIsAway() async throws {
+        let stub = try await stubUnderTest()
+        try await stub.reset()
+        try await stub.call("POST", "__stub/work-session?on=1")
+        try await stub.call("POST", "__stub/session-replica?on=1&rows=60")
+        // 1. The leader is away and the session is busy: every read is its newest dozen rows,
+        //    and the stream sends the page the turn they came from once more.
+        try await stub.call("POST", "__stub/session-short-tail?on=1&hold=1&ring=1")
+        let app = try launchPaired()
+        try openSessionPage(app)
+        try await Task.sleep(for: .seconds(12))
+        try await stub.screenshot(app, "short-tail-02-short-page")
+
+        // 2. Send. The host has it at once; the page's next read is a few seconds away.
+        type(Self.busyFirst, into: element(app, "chat.composer"), of: app)
+        let send = app.buttons["chat.send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 10) && send.isEnabled, "send is not available")
+        send.tap()
+        let first = String(Self.busyFirst.prefix(28))
+        XCTAssertTrue(waitForMatch(app, first, timeout: 15), "the sent message never appeared on the page")
+        dismissKeyboard(app, beside: first)
+        try await stub.screenshot(app, "short-tail-03-sent")
+
+        // 3. The turn begins, then a read carries the message's own row.
+        var lost: [String: String] = [:]
+        try await stub.call("POST", "__stub/session-tail-step?do=start")
+        watch(app, [first], seconds: 2, step: "turn began", lost: &lost)
+        try await stub.call("POST", "__stub/session-tail-step?do=land")
+        watch(app, [first], seconds: 9, step: "its row was read", lost: &lost)
+        try await stub.screenshot(app, "short-tail-04-row-read")
+        try await stub.call("POST", "__stub/session-tail-step?do=tool")
+        watch(app, [first], seconds: 2, step: "tool 1", lost: &lost)
+        try await stub.call("POST", "__stub/session-tail-step?do=result")
+        watch(app, [first], seconds: 6, step: "result 1", lost: &lost)
+        try await stub.screenshot(app, "short-tail-05-first-tool")
+
+        // 4. A second message while the turn runs.
+        type(Self.busySecond, into: element(app, "chat.composer"), of: app)
+        send.tap()
+        let second = String(Self.busySecond.prefix(28))
+        XCTAssertTrue(waitForMatch(app, second, timeout: 15), "the second message never appeared on the page")
+        dismissKeyboard(app, beside: second)
+        try await stub.call("POST", "__stub/session-tail-step?do=land")
+        watch(app, [second], seconds: 8, step: "second row was read", lost: &lost)
+        try await stub.screenshot(app, "short-tail-06-second-sent")
+        for n in 2...6 {
+            try await stub.call("POST", "__stub/session-tail-step?do=tool")
+            watch(app, [second], seconds: 1.5, step: "tool \(n)", lost: &lost)
+            try await stub.call("POST", "__stub/session-tail-step?do=result")
+            watch(app, [second], seconds: 4, step: "result \(n)", lost: &lost)
+        }
+        try await stub.screenshot(app, "short-tail-07-tools")
+
+        // 5. The turn's last words and its end; the reads after it are still the short tail.
+        try await stub.call("POST", "__stub/session-tail-step?do=reply&text=\(Self.busyReply.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed)!)")
+        try await stub.call("POST", "__stub/session-tail-step?do=end")
+        watch(app, [second, Self.busyReply], seconds: 12, step: "turn ended", lost: &lost)
+        try await stub.screenshot(app, "short-tail-08-turn-ended")
+
+        XCTAssertTrue(lost.isEmpty, "left the screen: " + lost.map { "\"\($0.key)\" at \($0.value)" }.sorted().joined(separator: "; "))
+        // Each thing once, in the order it happened.
+        let rows = [first, second, Self.busyReply].map { matches(app, $0) }
+        XCTAssertEqual(rows.map(\.count), [1, 1, 1], "a message or the reply is not on screen exactly once")
+        if rows.allSatisfy({ $0.count == 1 }) {
+            XCTAssertLessThan(rows[0][0].minY, rows[1][0].minY, "the second message is not below the first")
+            XCTAssertLessThan(rows[1][0].minY, rows[2][0].minY, "the reply is not below the messages it answers")
+        }
+        let badge = element(app, "chat.queuedBadge")
+        XCTAssertFalse(badge.exists && badge.label.contains("Queued"), "a message the session ran still reads Queued")
+    }
+
+    /// Looks at the page every third of a second for `seconds`: a needle with no row between the
+    /// top bar and the composer is written down once, with the step and the time it was missed.
+    @MainActor
+    private func watch(_ app: XCUIApplication, _ needles: [String], seconds: TimeInterval, step: String, lost: inout [String: String]) {
+        let from = Date()
+        repeat {
+            let bottom = element(app, "chat.composer").frame.minY
+            let at = String(format: "%.1f", Date().timeIntervalSince(from))
+            for needle in needles {
+                let rows = matches(app, needle)
+                let seen = rows.filter { $0.maxY > 110 && $0.minY < bottom - 4 }
+                print("[evidence] \(step) +\(at)s \"\(needle.prefix(16))\" rows=\(rows.map { "\(Int($0.minY))..\(Int($0.maxY))" }) composer=\(Int(bottom))")
+                if seen.isEmpty && lost[needle] == nil { lost[needle] = "\(step) +\(at)s" }
+            }
+            usleep(300_000)
+        } while Date().timeIntervalSince(from) < seconds
+    }
+
     /// A MESSAGE THE SESSION'S OWN COMPUTER KEEPS: SENT OR WITHDRAWN FROM THE PHONE, NEVER EDITED.
     ///
     /// The queue of a session its host's own server runs lists the host's set-aside rows marked
