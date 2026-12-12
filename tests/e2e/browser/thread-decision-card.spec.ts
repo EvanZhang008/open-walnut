@@ -15,7 +15,8 @@
  *     his question a new box after the decision with the focus in its field, and the card keeps the
  *     decision while the session answers it (C2); a question typed in the decision's own field is
  *     his reply (greyed in place saying "Replied" for the stay while the server holds it as
- *     working, in Working once the stay ends, back in Needs you when the task asks again), and
+ *     working; once the stay ends, held in its group while the answer is written, in Working when
+ *     the list is read afresh meanwhile, back in Needs you when the task asks again), and
  *     a follow-up from a box after that and the re-ask keeps the decision too (review P4);
  *  N. card V: a thread's own decision (no held ask), old exchanges read, his follow-up typed in its
  *     description box and answered: the decision box first (asked before it) with its question, its
@@ -452,7 +453,16 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   expect(await endTimer(page)).toBeGreaterThan(0)
   const ycard = `[data-testid="org-thread"][data-thread-id="${cards.y.id}"]`
   await expect(page.locator(`${ycard}[data-ack-stay], ${ycard} [data-ack-stay-box]`)).toHaveCount(0, { timeout: 15_000 })
-  const view = panelOf(page, cards.y.sid).getByTestId('threads-only-view')
+  // While its answer is written the card stays in the group it was drawn in, its state's word already
+  // Working (turn-groups.ts, the user's rule of 2026-12-11: a card open in his list when the writing
+  // starts stays in its place, the list never jumps; no input of his moves it during the turn).
+  const needsGroup = panelOf(page, cards.y.sid).getByTestId('threads-only-view').locator('section[data-testid="org-thread-group"][data-group="needs"]')
+  const writing = cardIn(needsGroup, cards.y.id)
+  await expect(writing).toContainText(FROST_HEAD, { timeout: 30_000 })
+  await expect(writing.getByTestId('org-thread-state').first()).toHaveText(/Working/)
+  // The task's Threads read afresh while the session still answers (the gate holds it): nothing was
+  // drawn before, so the card is where its state puts it.
+  const view = await open(page, cards.y.sid)
   // A task's own Threads group by state as the Org page does (thread-list-place.ts): the card is in Working, its group folded.
   const workingGroup = view.locator('section[data-testid="org-thread-group"][data-group="working"]')
   await expect(workingGroup).toBeVisible({ timeout: 30_000 })
