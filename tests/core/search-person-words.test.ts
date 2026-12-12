@@ -158,6 +158,19 @@ describe('a task is found by what the user wrote in it', () => {
     expect(index.getDoc('task', doomed.id)).toBeNull();
   }, 45_000);
 
+  // Review of 2026-12-12: the pass read each task with getTask, which also answers an id prefix, so
+  // words filed under a short id were written into the task whose id begins with it.
+  it('the one-shot build\'s refix pass reads each task by its exact id', async () => {
+    wiring = startSearchV2Wiring(new EventBus());
+    const index = getSearchV2Index();
+    const [own, stray] = [runWord('lark'), runWord('tern')];
+    const { task } = await addTask({ title: `${own} ledger watch`, project: 'marina' });
+    // Words under an id that is only a prefix of the task's.
+    await (await prepareUserAskCapture({ task: { ...task, id: task.id.slice(0, -1) }, message: `check the ${stray} ledger`, inChat: true }))?.commit();
+    await refixPersonWords(index);
+    expect(index.getDoc('task', task.id)?.note ?? '').not.toContain(stray);
+  }, 45_000);
+
   // The server's pass after a full build goes through the task queue, the one writer of task docs.
   it('after a rebuild, a task edited or deleted while its spellings were looked up is indexed as it is now', async () => {
     const bus = new EventBus();

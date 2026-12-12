@@ -18,6 +18,7 @@
  * call counts only words it never saw. A rebuild forgets all of them (forgetSpellingCorrections),
  * and a call that began before it keeps nothing it read (its vocabulary was half built).
  */
+import { createHash } from 'node:crypto';
 import { readOffThread, type ReadQuery } from '../sqlite-read-worker.js';
 import type { SearchDb } from './db.js';
 import type { LogFn } from './index.js';
@@ -39,8 +40,10 @@ const OWN_COUNT_SQL = `SELECT count(*) AS n FROM (SELECT rowid FROM doc_fts WHER
  * for the lookup, and every later task's sync waits behind it.
  */
 const SPELLING_READ_DEADLINE_MS = 5_000;
-/** After a failed read, calls for this long read nothing (the text is indexed without new fixes). */
+/** After a failed read of a text, calls for that text read nothing this long (it is indexed without new fixes). */
 const SPELLING_FAILURE_COOLDOWN_MS = 60_000;
+/** Texts whose read failed, kept per index: past this many the oldest is forgotten. */
+const SPELLING_FAILED_TEXTS_MAX = 1_000;
 /** The failure line: at most one per this long, with the count since the last one. */
 const SPELLING_FAILURE_LOG_EVERY_MS = 10 * 60_000;
 
@@ -61,11 +64,27 @@ const generationOf = (db: SearchDb): number => generations.get(db) ?? 0;
 let vocabReads = 0;
 /** For tests: the vocabulary statements spellingCorrections has sent to the worker. */
 export const _vocabReadsForTesting = (): number => vocabReads;
-/** When a read last failed, per index (the cooldown). */
-const failedAt = new WeakMap<SearchDb, number>();
+/**
+ * When a read of a text last failed, per index and text (the cooldown). Per text: one text whose
+ * read runs past the deadline (a long one, a slow moment) cooled every other text with it, and
+ * spelling fixes stopped for the whole index while it was synced again (review of 2026-12-12).
+ */
+let failedAt = new WeakMap<SearchDb, Map<string, number>>();
 /** The failure line's rate limit: when it was last logged, and the failures since. */
 const failureLog = { at: 0, since: 0 };
-export function _resetSpellingFailuresForTesting(): void { failureLog.at = 0; failureLog.since = 0; }
+export function _resetSpellingFailuresForTesting(): void { failureLog.at = 0; failureLog.since = 0; failedAt = new WeakMap(); }
+
+function textKey(words: readonly string[]): string {
+  return createHash('sha1').update(words.join(' ')).digest('base64');
+}
+
+function noteFailure(db: SearchDb, key: string): void {
+  let texts = failedAt.get(db);
+  if (!texts) { texts = new Map(); failedAt.set(db, texts); }
+  texts.delete(key);
+  texts.set(key, Date.now());
+  if (texts.size > SPELLING_FAILED_TEXTS_MAX) texts.delete(texts.keys().next().value!);
+}
 /** Tests: run between the save's chunks (after its yield), to land a rebuild there. */
 let onSaveChunk: (() => void) | null = null;
 export function _onSaveChunkForTesting(fn: (() => void) | null): void { onSaveChunk = fn; }
@@ -158,9 +177,10 @@ export async function spellingCorrections(db: SearchDb, text: string, log?: LogF
   let failed = false;
   const learned: Array<[string, StoredFix]> = [];
   const remember = (word: string, v: StoredFix) => { cache.set(word, v); learned.push([word, v]); };
-  // A read failed a moment ago (a worker that does not start, a deadline): this text is indexed
-  // without new fixes, and its next write looks again.
-  const cooling = Date.now() - (failedAt.get(db) ?? -Infinity) < SPELLING_FAILURE_COOLDOWN_MS;
+  // A read of this text failed a moment ago (a worker that does not start, a deadline): it is
+  // indexed without new fixes, and its next write looks again.
+  const key = textKey(words);
+  const cooling = Date.now() - (failedAt.get(db)?.get(key) ?? -Infinity) < SPELLING_FAILURE_COOLDOWN_MS;
   if (cooling) complete = false;
   else try {
     // 1. Each new word's own count, bounded.
@@ -224,7 +244,8 @@ export async function spellingCorrections(db: SearchDb, text: string, log?: LogF
     // It is no progress (a caller that calls again while a call judged something stops here).
     complete = false;
     failed = true;
-    failedAt.set(db, Date.now());
+    // A read that began before a rebuild says nothing of the rebuilt index.
+    if (generationOf(db) === generation) noteFailure(db, key);
     failureLog.since += 1;
     if (Date.now() - failureLog.at >= SPELLING_FAILURE_LOG_EVERY_MS) {
       log?.('warn', 'hybrid-search: a spelling lookup\'s vocabulary read failed; stored text gets no new spelling fixes while it fails', {
@@ -233,6 +254,12 @@ export async function spellingCorrections(db: SearchDb, text: string, log?: LogF
       failureLog.at = Date.now();
       failureLog.since = 0;
     }
+  }
+  // Failures counted since the last line, and reads that work again: said once, at the same rate.
+  if (!failed && !cooling && failureLog.since > 0 && Date.now() - failureLog.at >= SPELLING_FAILURE_LOG_EVERY_MS) {
+    log?.('info', 'hybrid-search: spelling lookups read the vocabulary again', { failures: failureLog.since });
+    failureLog.at = Date.now();
+    failureLog.since = 0;
   }
   // A rebuild ended meanwhile: what this call read was a vocabulary half built, and the rebuild
   // forgot every verdict. Nothing of it is kept or named.

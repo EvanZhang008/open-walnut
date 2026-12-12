@@ -5,7 +5,7 @@
  * Its vocabulary reads run on a worker thread (src/lib/hybrid-search/stored-typos.ts): on the loop
  * they held every route for up to 1.5 s a call on a large index (2026-12-12).
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -148,14 +148,78 @@ describe('stored typos', () => {
     expect(warned[0]).toMatch(/error/);
   });
 
-  it('after a failed read the index reads nothing for a minute: the text is indexed without new fixes', async () => {
+  it('after a failed read of a text, that text reads nothing for a minute and is indexed without new fixes', async () => {
     _resetSpellingFailuresForTesting();
     const { index, file } = fileIndex();
     fs.rmSync(file);
     await index.spellingCorrections('the quorvade step');
     const reads = _vocabReadsForTesting();
-    expect(await index.spellingCorrections('the permisson for ledger')).toEqual({ fixes: [], complete: false, learned: 0 });
+    expect(await index.spellingCorrections('the quorvade step')).toEqual({ fixes: [], complete: false, learned: 0 });
     expect(_vocabReadsForTesting()).toBe(reads);
+  });
+
+  // Review of 2026-12-12: one text whose read ran past the deadline turned spelling fixes off for
+  // every task of the index for the minute.
+  it('a failed read cools only its own text: another text of the index still reads', async () => {
+    _resetSpellingFailuresForTesting();
+    const { index, file } = fileIndex();
+    fs.rmSync(file);
+    await index.spellingCorrections('the quorvade step');
+    const reads = _vocabReadsForTesting();
+    await index.spellingCorrections('the permisson for ledger');
+    expect(_vocabReadsForTesting()).toBeGreaterThan(reads);
+  });
+
+  it('a read that began before a rebuild and failed after it cools nothing of the rebuilt index', async () => {
+    _resetSpellingFailuresForTesting();
+    const { index, file } = fileIndex();
+    fs.rmSync(file);
+    const call = index.spellingCorrections('the quorvade step');
+    forgetSpellingCorrections(index.db);
+    expect((await call).complete).toBe(false);
+    const reads = _vocabReadsForTesting();
+    await index.spellingCorrections('the quorvade step');
+    expect(_vocabReadsForTesting()).toBeGreaterThan(reads);
+  });
+
+  it('the test reset forgets the cooldown', async () => {
+    _resetSpellingFailuresForTesting();
+    const { index, file } = fileIndex();
+    fs.rmSync(file);
+    await index.spellingCorrections('the quorvade step');
+    _resetSpellingFailuresForTesting();
+    const reads = _vocabReadsForTesting();
+    await index.spellingCorrections('the quorvade step');
+    expect(_vocabReadsForTesting()).toBeGreaterThan(reads);
+  });
+
+  it('failures counted after the last line are said once a read works again, at the same rate', async () => {
+    _resetSpellingFailuresForTesting();
+    const lines: Array<[string, Record<string, unknown> | undefined]> = [];
+    const logger = (level: string, msg: string, data?: Record<string, unknown>) => { if (/spelling/.test(msg)) lines.push([level, data]); };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { index, file } = fileIndex(logger);
+      fs.rmSync(file);
+      await index.spellingCorrections('the quorvade step');
+      // Within ten minutes of that line: counted, not said.
+      vi.setSystemTime(Date.now() + 60_000);
+      const other = fileIndex(logger);
+      fs.rmSync(other.file);
+      await other.index.spellingCorrections('the quorvade step');
+      expect(lines.map(([level]) => level)).toEqual(['warn']);
+      // Reads that work, still within the ten minutes: nothing said yet.
+      const good = newIndex(':memory:', logger);
+      await good.spellingCorrections('the permisson for ledger');
+      expect(lines).toHaveLength(1);
+      // Past them: the failure since the line is said, once.
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      await good.spellingCorrections('the courrier for ledger');
+      await good.spellingCorrections('the ledgr for courier');
+      expect(lines.slice(1)).toEqual([['info', { failures: 1 }]]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   // Review of 2026-12-12: a save of more than one chunk yields between them, and a rebuild that

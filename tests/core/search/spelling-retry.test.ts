@@ -9,7 +9,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-spelling-retry'))
 vi.mock('../../../src/core/sessions/user-asks.js', () => ({ readPersonWords: async () => 'the quorvade step and the permisson' }))
 
-import { _resetSpellingRetriesForTesting, taskDocForIndex } from '../../../src/core/search/build.js'
+import { _resetSpellingRetriesForTesting, _spellingRetriesForTesting, taskDocForIndex } from '../../../src/core/search/build.js'
 import { clearTaskSearchRequeue, setTaskSearchRequeue } from '../../../src/core/search/task-requeue.js'
 import type { SearchIndex } from '../../../src/lib/hybrid-search/index.js'
 import type { Task } from '../../../src/core/types.js'
@@ -67,5 +67,20 @@ describe('a spelling lookup that did not finish', () => {
     } finally {
       clearTaskSearchRequeue(hook)
     }
+  })
+
+  // Review of 2026-12-12: a retry that fired stayed in the table until its task synced again, which
+  // a deleted task, or a follower's copy (no queue takes the requeue), never does; at 1,000 entries
+  // no new failure got a retry.
+  it('a retry that fired no longer counts against the bound: a later failure still gets its retry', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const index = indexAnswering(() => false)
+    for (let i = 0; i < 1_000; i++) await taskDocForIndex(index, { ...task, id: `mtq1gone-${i}` })
+    expect(_spellingRetriesForTesting().waiting).toBe(1_000)
+    // No queue here takes the requeues, and the tasks never sync again.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(_spellingRetriesForTesting().waiting).toBe(0)
+    await taskDocForIndex(index, task)
+    expect(_spellingRetriesForTesting().waiting).toBe(1)
   })
 })

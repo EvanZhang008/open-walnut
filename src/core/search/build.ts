@@ -21,7 +21,7 @@ import { notesRoot } from '../notes/note-paths.js';
 import { searchableNote } from '../notes/vault-files.js';
 import { disconnectAllDaemons } from '../../providers/daemon-connection.js';
 import { closeDb as closeSessionDb } from '../session-db.js';
-import { getTask, listTasks } from '../task-manager.js';
+import { listTasks, listTasksByIds } from '../task-manager.js';
 import { requeueTaskSearch } from './task-requeue.js';
 import { closeDb as closeTaskDb } from '../task-db.js';
 import { listSessions } from '../session-tracker.js';
@@ -155,27 +155,53 @@ async function spellingFixesWithState(index: SearchIndex, words: string): Promis
 
 /**
  * A task whose spelling lookup did not finish is indexed without its new fixes, and synced again
- * later: after 1, then 5, then 30 minutes, then left to its next write. Bounded: a task id a time.
+ * later: after 1, then 5, then 30 minutes, then left to its next write. Bounded: at most
+ * SPELLING_RETRY_MAX_TASKS retries wait at once. A retry that fired keeps only its count (for the
+ * next delay), and is forgotten an hour after: a task deleted meanwhile, or a process where no
+ * queue takes the requeue (a follower's copy), never syncs again to clear it (review of 2026-12-12).
  */
 const SPELLING_RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000];
 const SPELLING_RETRY_MAX_TASKS = 1_000;
-const spellingRetries = new Map<string, { tries: number; timer: ReturnType<typeof setTimeout> }>();
+const SPELLING_RETRY_FORGET_MS = 60 * 60_000;
+const spellingRetries = new Map<string, { tries: number; at: number; timer: ReturnType<typeof setTimeout> | null }>();
+let spellingRetriesWaiting = 0;
 
 function retrySpellingLater(taskId: string): void {
+  const now = Date.now();
   const had = spellingRetries.get(taskId);
-  const tries = (had?.tries ?? 0) + 1;
-  if (had) clearTimeout(had.timer);
-  if (tries > SPELLING_RETRY_MS.length) { spellingRetries.delete(taskId); return; }
-  if (!had && spellingRetries.size >= SPELLING_RETRY_MAX_TASKS) return;
-  const timer = setTimeout(() => requeueTaskSearch(taskId), SPELLING_RETRY_MS[tries - 1]);
-  timer.unref?.();
-  spellingRetries.set(taskId, { tries, timer });
+  clearRetry(taskId);
+  const tries = (had && now - had.at < SPELLING_RETRY_FORGET_MS ? had.tries : 0) + 1;
+  if (tries > SPELLING_RETRY_MS.length || spellingRetriesWaiting >= SPELLING_RETRY_MAX_TASKS) return;
+  const entry: { tries: number; at: number; timer: ReturnType<typeof setTimeout> | null } = { tries, at: now, timer: null };
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    spellingRetriesWaiting--;
+    requeueTaskSearch(taskId);
+  }, SPELLING_RETRY_MS[tries - 1]);
+  entry.timer.unref?.();
+  spellingRetriesWaiting++;
+  spellingRetries.set(taskId, entry);
+  // The fired ones past their hour.
+  if (spellingRetries.size > SPELLING_RETRY_MAX_TASKS) {
+    for (const [id, r] of spellingRetries) if (!r.timer && now - r.at >= SPELLING_RETRY_FORGET_MS) spellingRetries.delete(id);
+  }
+}
+
+function clearRetry(taskId: string): void {
+  const had = spellingRetries.get(taskId);
+  if (!had) return;
+  if (had.timer) { clearTimeout(had.timer); spellingRetriesWaiting--; }
+  spellingRetries.delete(taskId);
+}
+
+/** Tests: the retries known (waiting or fired within the hour), and how many wait. */
+export function _spellingRetriesForTesting(): { known: number; waiting: number } {
+  return { known: spellingRetries.size, waiting: spellingRetriesWaiting };
 }
 
 /** Tests: forget the scheduled spelling retries. */
 export function _resetSpellingRetriesForTesting(): void {
-  for (const r of spellingRetries.values()) clearTimeout(r.timer);
-  spellingRetries.clear();
+  for (const id of [...spellingRetries.keys()]) clearRetry(id);
 }
 
 /** The task's document as every writer indexes it: with his words and their right spellings. */
@@ -184,7 +210,7 @@ export async function taskDocForIndex(index: SearchIndex, task: Task): Promise<D
   const words = await readPersonWords(task.id);
   const { fixes, complete } = await spellingFixesWithState(index, words);
   if (!complete) retrySpellingLater(task.id);
-  else if (spellingRetries.has(task.id)) { clearTimeout(spellingRetries.get(task.id)!.timer); spellingRetries.delete(task.id); }
+  else clearRetry(task.id);
   return taskToDoc(task, words, fixes);
 }
 
@@ -204,8 +230,9 @@ export async function refixPersonWords(index: SearchIndex, upsert: (doc: Doc) =>
   for (const id of wanted) {
     const words = await asks.readPersonWords(id);
     const fixes = await spellingFixesOf(index, words);
-    let task: Task;
-    try { task = await getTask(id); } catch { continue; /* gone meanwhile */ }
+    // By its exact id: getTask also answers a prefix of one.
+    const [task] = await listTasksByIds([id]);
+    if (!task || task.id !== id) continue; // gone meanwhile
     const doc = taskToDoc(task, words, fixes);
     if (doc) { upsert(doc); written++; }
   }

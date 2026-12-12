@@ -599,7 +599,20 @@ function noteUpserted(index: SearchIndex, doc: Doc): void {
 
 // ── incremental sync ──
 
+/** Called when a task batch of the queue ends (requeueInSlices waits for it). */
+let taskBatchEnded: Array<() => void> = [];
+
 async function syncTasks(taskIds: string[]): Promise<void> {
+  try {
+    await syncTaskBatch(taskIds);
+  } finally {
+    const ended = taskBatchEnded;
+    taskBatchEnded = [];
+    for (const fn of ended) fn();
+  }
+}
+
+async function syncTaskBatch(taskIds: string[]): Promise<void> {
   const index = getSearchV2Index();
   const wanted = new Set(taskIds);
   const present = new Map(
@@ -624,8 +637,29 @@ async function syncTasks(taskIds: string[]): Promise<void> {
  */
 async function requeuePersonWordsTasks(): Promise<number> {
   const ids = await listPersonWordsTasks();
-  for (const id of ids) requeueTaskSearch(id);
+  void requeueInSlices(ids, requeueTaskSearch, () => new Promise<void>((resolve) => {
+    taskBatchEnded.push(resolve);
+    // A queue that stopped (or never ran here) ends no batch: the next slice goes anyway.
+    setTimeout(resolve, REQUEUE_SLICE_WAIT_MS).unref?.();
+  })).catch((err) => log.memory.warn('search: the requeue after a rebuild stopped', { error: err instanceof Error ? err.message : String(err) }));
   return ids.length;
+}
+
+/** Tasks a slice of the post-rebuild requeue holds: one batch of the queue, a few seconds of lookups. */
+export const REQUEUE_SLICE = 10;
+const REQUEUE_SLICE_WAIT_MS = 120_000;
+
+/**
+ * `ids` requeued a slice at a time, each once the queue's batch before it ended: a change he makes
+ * meanwhile joins the next batch, behind at most one slice. All at once, one batch of about 155
+ * cold spelling lookups held every later change for minutes (review of 2026-12-12).
+ */
+export async function requeueInSlices(ids: readonly string[], requeue: (id: string) => void, batchEnded: () => Promise<void>, slice = REQUEUE_SLICE): Promise<void> {
+  for (let i = 0; i < ids.length; i += slice) {
+    const ended = i + slice < ids.length ? batchEnded() : null;
+    for (const id of ids.slice(i, i + slice)) requeue(id);
+    if (ended) await ended;
+  }
 }
 
 async function syncSessions(sessionIds: string[]): Promise<void> {
