@@ -47,7 +47,9 @@ describe('a held reply box holds its height from the press', () => {
     expect(pin).toContain('release()')
     // After a send, held until the send settles, never let go at a frame the stay may not have drawn by.
     const send = src.slice(src.indexOf('const send = async'))
-    expect(send).toContain('await sent.finally(release)')
+    // A failed send lets go at once; a settled one lets go after (holdOnSend: after the render its settle brings).
+    expect(send).toContain('try { ok = await sent; } catch (e) { release(); throw e; }')
+    expect(send).toMatch(/if \(holdOnSend && !holding\.current\) \{ setSettles\(\(n\) => n \+ 1\); return ok; \}\s*release\(\);/)
     expect(send).not.toContain('requestAnimationFrame(release)')
   })
 

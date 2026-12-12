@@ -136,8 +136,10 @@ describe('every box for an AI takes pictures', () => {
   it('the card of a task below sends its pictures with the reply, all the way to the route', () => {
     const card = read('components/org/PoppedThreadCard.tsx')
     // Its send is one handler for the reply box and the choice buttons: it takes the pictures with the words.
+    // The reply box answers with 'reply' on a card that waits on him, else his words are a Follow up: one handler either way.
     expect(card).toMatch(/onSend=\{reply\('reply'\)\}/)
-    expect(card).toMatch(/const reply = \(how: 'reply' \| 'choice'\) => \(text: string, images\?: ImageAttachment\[\]\)/)
+    expect(card).toMatch(/onSend=\{reply\(group === 'needs' \? 'reply' : 'follow-up'\)\}/)
+    expect(card).toMatch(/const reply = \(how: 'reply' \| 'choice' \| 'follow-up'\) => \(text: string, images\?: ImageAttachment\[\]\)/)
     expect(card).toMatch(/await buildImageRefsPayload\(images\)/)
     // After the pictures, what the card drew at his press may follow (replyOnOrgThread's `seen`).
     expect(card).toMatch(/replyOnOrgThread\(node, t\.id, text, t\.ask_id, key\.current\.key, pictures[,)]/)
