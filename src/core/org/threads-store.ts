@@ -1065,7 +1065,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
   const branched: string[] = [];
   // What the writing session's last ended turn read (reply-turn-read.ts): a full summary also answers his messages up to it.
-  const readTo = by !== 'human' && source?.sid ? readBefore(source.sid) : undefined;
+  // Only with the reply as the card (threads_reply_is_card): off, the answers job files the chat reply as before (review r1, M1).
+  const readTo = by !== 'human' && source?.sid && replyIsCardNow() ? readBefore(source.sid) : undefined;
   const thread = await mutateThreads(taskId, (cur) => {
     branched.length = 0;
     const before = cur.threads.find((t) => t.id === id);

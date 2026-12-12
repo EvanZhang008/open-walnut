@@ -49,7 +49,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import { threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
-import { waitsForAnswer } from './thread-answer-facts.js';
+import { asksAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { onlyHoldsWork } from './thread-summary-content.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { endsMatter, owedBefore, partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
@@ -189,7 +189,8 @@ export function partAnswers(
     const full = endsMatter(c.state) && !c.carriedState && fullAnswer({ text });
     const owed = new Set(full ? owedBefore(t, turn, (m) => saw(t, m)).map((m) => m.id) : []);
     const messages = partMessageIds(t, turn, (m) => saw(t, m), again ? (m) => !!m.answer?.part && m.answer.at === again : undefined, full);
-    if (!messages.length) { skips?.push({ thread: t.id, why: 'no_message' }); continue; }
+    // Logged only while a message of his there still has no answer at all: a line on a thread that owes him nothing is the normal case (review r1, m3).
+    if (!messages.length) { if (t.messages.some((m) => !m.answer && asksAnswer(m))) skips?.push({ thread: t.id, why: 'no_message' }); continue; }
     done.add(t.id);
     const by = blocks && blocks.length > 1 ? partByMessage(file, t, blocks, messages) : null;
     const groups = new Map<PartLine, string[]>();

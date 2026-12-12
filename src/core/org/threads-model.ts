@@ -76,7 +76,7 @@ import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { ackAnswersOn, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
-import { hisLastAt } from './thread-reply-standing.js';
+import { hisLastAt, reachedAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
 import { threadsPopUpNow } from './thread-popup-rules.js';
@@ -101,6 +101,8 @@ import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { heldOwed } from './answered-since.js';
 import { fullAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
+import { fullAnswer } from './thread-answer-earlier.js';
+import { owedBefore } from './reply-part.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
 import type { ThreadEnteredFields } from './thread-entered.js';
@@ -2112,10 +2114,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // part is filed by its own turn (reply-part-answers.ts).
   // A full answer of the node's own (answered, words that read on their own, never a status line's) also goes under
   // every message of his the session had read that is still owed one (thread-answer-earlier.ts owedPlain: no answer at
-  // all, newer than the thread's last full reply before this write; `readTo`, what its last ended turn read).
-  const owedTo = !part && by !== 'human' && !opts.line && opts.readTo && next.state === 'answered' && !!next.reply && next.reply !== cur.reply && fullAnswer({ text: next.reply }) ? opts.readTo : undefined;
-  const fullBefore = owedTo ? lastFullAt(cur) : '';
-  const owed = (m: ThreadMessage) => !!owedTo && m.at <= owedTo && owedPlain(cur, m, fullBefore);
+  // all, newer than the thread's last full reply before this write; `readTo`, what its last ended turn read). The one
+  // rule of the turn's end (reply-part.ts owedBefore), read only for his messages sent to this session (review r1, m2).
+  const owedTo = !part && by !== 'human' && !opts.line && opts.readTo && source?.sid && next.state === 'answered' && !!next.reply && next.reply !== cur.reply && fullAnswer({ text: next.reply }) ? opts.readTo : undefined;
+  const owedIds = new Set(owedTo ? owedBefore(cur, { after: owedTo, upTo: owedTo }, (m) => m.sid === source!.sid).map((m) => m.id) : []);
+  const owed = (m: ThreadMessage) => owedIds.has(m.id);
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some((m) => heldOpen(cur, m) || owed(m))) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
     const t0 = next;
@@ -2369,7 +2372,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   const watched = into.watched?.by === 'human' ? into.watched : from.watched?.by === 'human' ? from.watched : into.watched ?? from.watched;
   // His words reach `into` now; under a summary carried from `from` they are where they were.
   // Each says the thread it came out of: a split of it later is an undo (ThreadMessage.mergedFrom).
-  const moved = (carry && carry.top !== 'into' ? from.messages : arrived(from, into, at, opts.replyTurn)).map((m) => ({ ...m, mergedFrom: fromId }));
+  const moved = arrived(from, into, at, opts.replyTurn, carry?.top ?? 'into').map((m) => ({ ...m, mergedFrom: fromId }));
   const messages = [...into.messages, ...moved].sort((a, b) => a.at.localeCompare(b.at));
   const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
@@ -2407,16 +2410,25 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
 }
 
 /**
- * The messages of `from` as they reach `into`: one with no answer of its own, older than the
- * summary `into` already has, reached it now (`arrivedAt`), so that summary, written before it
- * came, is not read as its reply (thread-reply-standing.ts). One that carries its own answer, or
- * came in the turn of the reply that writes this merge (`turn`: that reply answers it, mergedState),
- * is left as it is.
+ * The messages of `from` as they reach `into`: one with no answer of its own, older than a reply
+ * `into` already holds, reached it now (`arrivedAt`), so that reply, written before it came, is not
+ * read as its reply (thread-reply-standing.ts) and the next full answer is owed to it
+ * (thread-answer-earlier.ts owedPlain). A reply of `into` is its summary or an answer under one of
+ * its messages, holding words included: a superset of the last full reply the fill reads
+ * (lastFullAt), and every reply replyStanding reads (review r1, M2: q1 answered in full under `into`
+ * at 10:10 left a message of 10:05 moved in at 10:20 read as answered, and owed nothing). When the
+ * moving card's summary goes on top (`top` other than 'into'), `into`'s summary is only its earlier
+ * note: only its answers count, and a message that summary of `from` already answered is left as it
+ * is. One that carries its own answer, or came in the turn of the reply that writes this merge
+ * (`turn`: that reply answers it, mergedState), is left as it is.
  */
-function arrived(from: OrgThread, into: OrgThread, at: string, turn?: ReplyTurn): ThreadMessage[] {
-  const s = into.reply?.trim() ? into.replyAt : undefined;
+function arrived(from: OrgThread, into: OrgThread, at: string, turn: ReplyTurn | undefined, top: MergeCarry['top']): ThreadMessage[] {
+  let s = top === 'into' && into.reply?.trim() ? into.replyAt ?? '' : '';
+  for (const m of into.messages) if (m.answer?.at && m.answer.at > s) s = m.answer.at;
   if (!s) return from.messages;
-  return from.messages.map((m) => (m.answer || m.at >= s || (m.arrivedAt ?? '') >= at || inReplyTurn(m, turn) ? m : { ...m, arrivedAt: at }));
+  // The moving card's own words on top (thread-merge-carry.ts applyCarry): their time.
+  const over = top === 'into' ? '' : top === 'opener' ? from.opener?.at ?? '' : from.replyAt ?? from.updatedAt;
+  return from.messages.map((m) => (m.answer || m.at >= s || (m.arrivedAt ?? '') >= at || inReplyTurn(m, turn) || (over && reachedAt(m) <= over) ? m : { ...m, arrivedAt: at }));
 }
 
 /**

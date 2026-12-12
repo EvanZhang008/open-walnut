@@ -14,9 +14,9 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { partAnswers, byMessage } from '../../../src/core/org/reply-part-answers.js'
+import { partAnswers, byMessage, type PartSkip } from '../../../src/core/org/reply-part-answers.js'
 import { setAnswers } from '../../../src/core/org/thread-answer-write.js'
-import { updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { mergeThreads, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { owedPlain } from '../../../src/core/org/thread-answer-earlier.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -157,13 +157,53 @@ describe('a full answer leaves no earlier message of his owed one', () => {
       his('tm-l1', 2, 'From the letter', { via: 'letter' }),
       his('tm-p1', 3, 'ok thanks'),
       his('tm-k1', 4, 'Hazel', { answers: { ask_id: 'ask-1' } }),
+      // A choice filed from his card's Follow up with no ask id (thread-follow.ts): `chose` only (review r1, m1).
+      his('tm-k2', 5, 'Willow', { chose: true }),
     ]
     const turn = { after: at(10), upTo: at(25) }
     const file = fileOf(kept)
     const parts = setAnswers(file, byMessage(partAnswers(file, [{ thread: 'th-bean00000001', part: FULL_WORDS, state: 'answered' }], () => true, turn, turn.upTo)), { upTo: turn.upTo })
     const summary = updateThread(file, 'th-bean00000001', { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(30), { sid: 'sess-bean' }, { readTo: at(10) })
     for (const t of [parts.file.threads[0], summary.thread]) {
-      for (const id of ['tm-l1', 'tm-p1', 'tm-k1']) expect(t.messages.find((m) => m.id === id)?.answer, id).toBeUndefined()
+      for (const id of ['tm-l1', 'tm-p1', 'tm-k1', 'tm-k2']) expect(t.messages.find((m) => m.id === id)?.answer, id).toBeUndefined()
     }
+  })
+
+  it('node summary: a message of his sent to another session of the task is not one this session read (review r1, m2)', () => {
+    const file = fileOf([his('tm-s1', 3, 'And should they lean together?'), his('tm-s2', 4, 'Separately, which twine?', { sid: 'sess-other' })])
+    const r = updateThread(file, 'th-bean00000001', { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(30), { sid: 'sess-bean' }, { readTo: at(10) })
+    expect(r.thread.messages.find((m) => m.id === 'tm-s1')?.answer?.text).toBe(FULL_WORDS)
+    expect(r.thread.messages.find((m) => m.id === 'tm-s2')?.answer).toBeUndefined()
+  })
+
+  // Review r1, M2 (r1-proof/merge-gap.ts): the thread a message joins had answered another question of his in full under
+  // that message (with or without a description before), after the joining message was written and before it came.
+  it('a message merged in after the thread\'s last full reply, older than that reply, is owed the next full answer', () => {
+    for (const described of [false, true]) {
+      const into = { ...fileOf([his('tm-q1', 1, 'How tall should the poles be?', { answer: { text: 'Two metres, hazel, tied at the top with garden twine so they hold.', at: at(10), part: true } })], described ? { reply: 'Hazel poles.', replyAt: at(2), reply_by: 'task:bean' } as Partial<OrgThread> : {}).threads[0], state: 'answered' } as OrgThread
+      const from = { ...fileOf([his('tm-m1', 5, 'Separately, do they need a crossbar?')]).threads[0], id: 'th-bean00000002' } as OrgThread
+      const file = mergeThreads({ version: 1, taskId: 'task-bean', threads: [into, from] } as ThreadsFile, from.id, into.id, 'task:bean' as never, at(20)).file
+      const t = file.threads.find((x) => x.id === into.id)!
+      const m = t.messages.find((x) => x.id === 'tm-m1')!
+      expect(m.arrivedAt, `described ${described}: it reached the thread at the merge`).toBe(at(20))
+      expect(owedPlain(t, m), `described ${described}`).toBe(true)
+      const u = updateThread(file, into.id, { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(40), { sid: 'sess-bean' }, { readTo: at(30) })
+      expect(u.thread.messages.find((x) => x.id === 'tm-m1')?.answer?.text, `described ${described}`).toBe(FULL_WORDS)
+      // The answer under q1 stays q1's.
+      expect(u.thread.messages.find((x) => x.id === 'tm-q1')?.answer?.at).toBe(at(10))
+    }
+  })
+
+  it('turn part: words filed under none of his messages are logged only while one of his there has no answer (review r1, m3)', () => {
+    const turn = { after: at(10), upTo: at(25) }
+    const line = [{ thread: 'th-bean00000001', part: 'Still checking the hazel stock.', state: 'working' as const }]
+    // All his messages answered: the normal case, no row.
+    const quiet: PartSkip[] = []
+    partAnswers(fileOf([his('tm-n1', 1, 'How tall?', { answer: { text: 'Two metres.', at: at(2), part: true } })]), line, () => true, turn, turn.upTo, undefined, undefined, undefined, quiet)
+    expect(quiet).toEqual([])
+    // One of his with no answer that the words went under none of: told.
+    const told: PartSkip[] = []
+    partAnswers(fileOf([his('tm-n2', 1, 'How tall?')]), line, () => true, turn, turn.upTo, undefined, undefined, undefined, told)
+    expect(told).toEqual([{ thread: 'th-bean00000001', why: 'no_message' }])
   })
 })

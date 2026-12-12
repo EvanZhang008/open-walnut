@@ -21,7 +21,14 @@
  * (threads-model.ts updateThread). A whole reply read from the chat may be "one reply to this and
  * another thread" (thread-answer-facts.ts answerShareable): it covers only the messages it was read
  * for. Every write still goes through fileAnswer (thread-answer-write.ts), so an answer taken off
- * never comes back and a reply written before his message never answers it. Pure: the web bundles it.
+ * never comes back and a reply written before his message never answers it.
+ *
+ * A message a merge brings in is read from when it reached the thread it is in (arrivedAt, stamped by
+ * threads-model.ts mergeThreads against the same last full reply of the thread it joins). Accepted
+ * (review r1, m4): one its own thread's description had answered before the merge is owed again
+ * under the thread it joined, so that thread's next full answer, even one for another question of his,
+ * is filed under it too. The joined card shows it unanswered until then, so the two agree.
+ * Pure: the web bundles it.
  */
 import { asksAnswer } from './thread-answer-facts.js';
 import { onlyHoldsWork } from './thread-summary-content.js';
@@ -30,7 +37,7 @@ import { reachedAt } from './thread-reply-standing.js';
 /** An answer as the rule reads it. */
 interface OwedAnswer { text?: string; at?: string; interim?: boolean; handedTo?: readonly string[] }
 /** A message of his as the rule reads it. */
-interface OwedMessage { at: string; arrivedAt?: string; via?: string; text?: string; answers?: unknown; reactsTo?: unknown; delivery?: { state?: string }; answer?: OwedAnswer; answerOff?: { at: string } }
+interface OwedMessage { at: string; arrivedAt?: string; via?: string; text?: string; answers?: unknown; chose?: true; reactsTo?: unknown; delivery?: { state?: string }; answer?: OwedAnswer; answerOff?: { at: string } }
 /** A thread as the rule reads it: its description and his messages. */
 export interface OwedThread { reply?: string; replyAt?: string; reply_by?: string; messages: ReadonlyArray<OwedMessage> }
 
@@ -48,7 +55,8 @@ export function lastFullAt(t: OwedThread): string {
 
 /** His message is owed a full answer written now (see the header). `full`: lastFullAt(t), when the caller has it. Pure. */
 export function owedPlain(t: OwedThread, m: OwedMessage, full = lastFullAt(t)): boolean {
-  if (m.answer || m.via === 'letter' || !asksAnswer(m) || m.answers !== undefined || m.reactsTo !== undefined || m.delivery?.state === 'dropped') return false;
+  // His choice on a decision (`answers`, or `chose` when a Follow up filed it with no ask id) answered it: never owed (review r1, m1).
+  if (m.answer || m.via === 'letter' || !asksAnswer(m) || m.answers !== undefined || m.chose === true || m.reactsTo !== undefined || m.delivery?.state === 'dropped') return false;
   // Taken off, it asks again from then (thread-answer-off.ts): a reply before that never answered it.
   const since = m.answerOff?.at && m.answerOff.at > reachedAt(m) ? m.answerOff.at : reachedAt(m);
   return since > full;
