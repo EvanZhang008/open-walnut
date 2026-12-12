@@ -179,7 +179,24 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
     return list[list.indexOf(el as HTMLElement) - 1]?.dataset.threadId ?? null
   })
   const aboveCard = above ? page.locator(cardSel(above)) : null
-  const before = { own: await y(card), above: aboveCard ? await y(aboveCard) : null }
+  // The list's view, and whether it cut the card's top: then the spot he sees is its bottom (the rule of
+  // the news case, thread-list-every-press-stays.spec.ts watchWindow `cut`, decided by the owner
+  // 2026-12-11: holding a cut top put the copy's one line above the view), and a card above it out of
+  // sight is not one he looks at. Any card above holds when the view showed the card's top.
+  // The list's own scroller, the one its scroll keeper holds (useThreadsHold.ts: scrollBoxOf the list's
+  // root), never a box inside the card that scrolls (2026-12-11 r13: a 115 to 312 px inner box read the
+  // copy's line at 384 as out of view).
+  const view = await card.evaluate((el) => {
+    let box: HTMLElement = el.closest<HTMLElement>('[data-testid="org-threads"]')!.parentElement!
+    while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+    const v = box.getBoundingClientRect()
+    return { top: v.top, bottom: v.bottom }
+  })
+  const box0 = (await card.boundingBox())!
+  const cut = box0.y < view.top
+  const edge = async (l: Locator) => { const b = (await l.boundingBox())!; return Math.round((cut ? b.y + b.height : b.y) * 10) / 10 }
+  const before = { own: await edge(card), above: aboveCard ? await y(aboveCard) : null }
+  const aboveInSight = !!aboveCard && (await aboveCard.boundingBox())!.y + (await aboveCard.boundingBox())!.height > view.top
   await toNeeds(request, id)
   const copy = copyOf(page, id)
   const stayed = await copy.waitFor({ state: 'attached', timeout: 15_000 }).then(() => true, () => false)
@@ -197,10 +214,15 @@ async function nodeMoves(page: Page, request: APIRequestContext, id: string, vid
   const live = page.locator(`${RAIL} section[data-testid="org-thread-group"][data-group="needs"] [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
   await expect(live).toHaveCount(1, { timeout: 15_000 })
   await framesDrawn(page, 10)
-  const after = { own: await y(copy), above: aboveCard ? await y(aboveCard) : null }
-  console.log('leavestay node move tops', JSON.stringify({ above, before, after }))
-  expect.soft(Math.abs(after.own - before.own), 'the copy stays where the card was').toBeLessThanOrEqual(1)
-  if (before.above !== null) expect.soft(Math.abs(after.above! - before.above), 'the card above did not move').toBeLessThanOrEqual(1)
+  const after = { own: await edge(copy), above: aboveCard ? await y(aboveCard) : null }
+  console.log('leavestay node move tops', JSON.stringify({ above, cut, aboveInSight, before, after }))
+  // Cut by both edges (its bottom below the view too), the edge nearest to where it ended that is in view: the view's bottom.
+  const spot = cut ? Math.min(before.own, Math.round(view.bottom * 10) / 10) : before.own
+  expect.soft(Math.abs(after.own - spot), `the copy stays where the card was (its ${cut ? (spot < before.own ? 'bottom at the view\'s bottom: the view cut both its edges' : 'bottom: the view cut its top') : 'top'})`).toBeLessThanOrEqual(1)
+  if (before.above !== null && (!cut || aboveInSight)) expect.soft(Math.abs(after.above! - before.above), 'the card above did not move').toBeLessThanOrEqual(1)
+  // Its one line is in the list's view: never a view with the line above it.
+  const line = (await copy.boundingBox())!
+  expect.soft(line.y >= view.top - 1 && line.y + line.height <= view.bottom + 1, `the copy's line in the list's view (${JSON.stringify({ line, view })})`).toBe(true)
   await pause(page, video)
   const outOfView = !(await inView(live))
   console.log('leavestay Needs you card out of view before the link', outOfView)

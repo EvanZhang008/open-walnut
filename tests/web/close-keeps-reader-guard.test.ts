@@ -13,7 +13,7 @@
  *    leave-scroll.ts, which moves every copy placed in the box by what the scroll moved; it is called by
  *    closeUp, takeFraction and leave-grow.ts (a card above the one he reads growing while a close holds the box);
  *  - closeUp asks readsBelow once, and only closeUp does: when he reads below the card, the scroll
- *    takes the gap (never past its top) through writeScroll, and the rows above glide down; else, or
+ *    takes the gap (never past its top, nor past the list's end once it left) through writeScroll, and the rows above glide down; else, or
  *    with a copy of another close among the rows above, the rows below glide up as before;
  *  - every glide starts where its row is drawn (spots read before a running glide is stopped).
  */
@@ -73,7 +73,9 @@ describe('a close keeps what he reads where it is', () => {
     expect(scroll).toMatch(/const moved = b\.scrollTop - from;[\s\S]*?querySelectorAll<HTMLElement>\(`\[\$\{PLACED_ATTR\}\]`\)[\s\S]*?if \(scrollBoxOf\(c\) === b\) c\.style\.top = `\$\{parseFloat\(c\.style\.top\) \+ moved\}px`;/)
     const callers = files.flatMap((f) => (read(f).match(/\bwriteScroll\(/g) ?? []).map(() => f))
     // leave-grow.ts: a card above the one he reads that grows while a close holds the box (2026-12-08).
-    expect(callers.sort(), 'closeUp, takeFraction beside it, and the growth a close takes while it holds the box').toEqual(['leave-grow.ts', 'leave-motion-run.ts', 'leave-scroll.ts', 'leave-scroll.ts'])
+    // leave-scroll.ts holdShrunkLine: a moved card's copy shrunk to its line in a box no keeper holds,
+    // its line kept in view once (2026-12-12, round 17 finding B).
+    expect(callers.sort(), 'closeUp, takeFraction and holdShrunkLine beside it, and the growth a close takes while it holds the box').toEqual(['leave-grow.ts', 'leave-motion-run.ts', 'leave-scroll.ts', 'leave-scroll.ts', 'leave-scroll.ts'])
     expect(read('leave-motion-run.ts')).toContain("if (!surface) { out.style.zIndex = String(z); out.setAttribute(PLACED_ATTR, ''); }")
   })
 
@@ -91,7 +93,10 @@ describe('a close keeps what he reads where it is', () => {
     expect(body).toContain('const movers = keep ? [...above, ...followers] : followers;')
     expect(body).toMatch(/const above = reads \? followersOf\(out, b!, \{ top: b!\.getBoundingClientRect\(\)\.top - gap, bottom: window\.innerHeight \}, true\) : \[\];/)
     expect(body).toMatch(/const before = spotsOf\(movers\);\s*for \(const f of movers\) stopSlide\(f\);/)
-    expect(body).toContain('const to = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;')
+    expect(body).toContain('const take = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;')
+    // With the rows above coming down, the scroll never stays past the list's true end: the room it would
+    // need left the view blank (2026-12-11, r15 at 390 px; the stay-look guard's blank-list check).
+    expect(body).toContain('const to = keep ? Math.min(take, Math.max(0, b.scrollHeight - b.clientHeight - room.px)) : take;')
     expect(body).toContain('writeScroll(b, to, st0);')
     expect(body, 'the copy is kept by writeScroll with every other copy, never by a line of its own').not.toMatch(/out\.style\.top\s*=/)
     expect(body).toContain('const moves = movers.map((f, i) => ({ el: f, glide: glideOf(f, before[i]!), wait:')

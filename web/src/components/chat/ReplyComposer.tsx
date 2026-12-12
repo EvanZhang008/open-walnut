@@ -50,17 +50,46 @@ export function ReplyComposer({ placeholder, draftKey, onSend, sessionId, taskId
   useEffect(() => { if (!holdHeight) setSentHeight(null); }, [holdHeight]);
   // Its drawn height, fractions kept (offsetHeight rounds, which would move the card by a pixel).
   const notePress = () => { pressed.current = box.current?.getBoundingClientRect().height ?? 0; };
+  // The box's height as React draws it: what a pin of his press gives back to.
+  const styled = holdHeight && sentHeight ? sentHeight : null;
+  const styledRef = useRef(styled);
+  styledRef.current = styled;
+  const sentNow = useRef(false);
+  const release = () => { if (box.current && styledRef.current === null) box.current.style.minHeight = ''; };
+  // His press (the send key's click, Enter) pins the box at its height at once: the composer empties
+  // its field and resets the field's height itself (ChatInput resetInput) before any render can hold
+  // it, and a layout read in between (the page putting the focus back) met a shorter list, so a list
+  // scrolled to its end was scrolled up by the browser (390 px, his Follow up: 63 px). Kept when his
+  // card holds the box, else let go before the next frame (no send, or a list that holds no press).
+  const pin = () => {
+    const el = box.current;
+    if (!el) return;
+    notePress();
+    if (pressed.current) el.style.minHeight = `${pressed.current}px`;
+    sentNow.current = false;
+    setTimeout(() => { if (!sentNow.current) release(); }, 0);
+  };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     const height = pressed.current;
     pressed.current = 0;
+    sentNow.current = true;
     if (height) setSentHeight(height);
-    const ok = await onSend(text, images);
+    const sent = onSend(text, images);
+    // Held for his card, the pin stays until the send settles: the stay that holds his card may be drawn
+    // frames after his press on a busy page, and letting go at the next frame shrank the box meanwhile
+    // (2026-12-10, the old list at 390 px, late in a long run: 20 px for two frames, the card below with
+    // it). A field that holds nothing (a letter, a popped card) lets go before the next frame, as before.
+    if (!holding.current) setTimeout(release, 0);
+    const ok = await sent.finally(release);
     // Its card was not held for the send (or no longer is): nothing to keep.
     if (!holding.current) setSentHeight(null);
     return ok;
   };
   return (
-    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" style={holdHeight && sentHeight ? { minHeight: sentHeight } : undefined} onKeyDownCapture={(e) => { if (e.key === 'Enter') notePress(); }} onPointerDownCapture={notePress} onFocusCapture={() => { if (!used) setUsed(true); }}>
+    <div ref={box} className="org-answer-words reply-composer" data-testid="reply-composer" style={styled ? { minHeight: styled } : undefined}
+      onKeyDownCapture={(e) => { if (e.key === 'Enter') pin(); }}
+      onClickCapture={(e) => { if (e.target instanceof Element && e.target.closest(`[data-testid="${sendTestId}"]`)) pin(); }}
+      onPointerDownCapture={notePress} onFocusCapture={() => { if (!used) setUsed(true); }}>
       <ChatInput
         light
         placeholder={placeholder}

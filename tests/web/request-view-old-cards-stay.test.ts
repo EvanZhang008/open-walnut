@@ -24,10 +24,14 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: ()
 // Which threads an approval waits on: set by each case (the approvals store is not under test here).
 let waitingNow: ReadonlyMap<string, number> = new Map()
 vi.mock('../../web/src/components/approvals/ThreadApprovals', () => ({ useWaitingApprovals: () => waitingNow }))
+// A held card's own read (stay-row-read.ts: a thread of a task below the lead's list left is read where it
+// lives): the thread as the server last drew it to the list, still there, as a node that holds it answers.
+const lastDrawn = new Map<string, unknown>()
+vi.mock('../../web/src/api/org-threads', async (orig) => ({ ...(await orig<Record<string, unknown>>()), fetchOrgThread: async (_node: string, id: string) => lastDrawn.get(id) ?? null }))
 
 const { useOldCards } = await import('../../web/src/components/org/request-view-old-cards')
-const { AckUndoContext } = await import('../../web/src/components/org/useAckStay')
-const { ACK_STAY_MS, approvalBox, boxGreyed, cardGreyed, choseWordOf } = await import('../../web/src/components/org/ack-stay')
+const { AckFoldContext, AckUndoContext } = await import('../../web/src/components/org/useAckStay')
+const { ACK_STAY_MS, approvalBox, boxGreyed, cardGreyed, choseWordOf, foldHeld } = await import('../../web/src/components/org/ack-stay')
 const { ackAnswersPatch } = await import('../../web/src/components/org/thread-card-ack')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
@@ -98,13 +102,16 @@ const leave = vi.fn(() => () => {})
 
 /** The Undo a greyed card's label calls (AckStayLabel), as the section provides it. */
 let undo: ((id: string, ackId?: string) => void) | null = null
-function Undo() { undo = useContext(AckUndoContext); return null }
+/** His x on a card as the section provides it (thread-fold.tsx useThreadFold calls it). */
+let fold: ((id: string, show: () => void) => void) | null = null
+function Undo() { undo = useContext(AckUndoContext); fold = useContext(AckFoldContext); return null }
 function Harness({ given }: { given: State }) {
   out = useOldCards(given, NODE, [], T0)
   return out.stay.provide(createElement(Undo, null)) as never
 }
 const stateOf = (threads: Thread[], atOnce: boolean): State => ({ threads, error: null, update, split: async () => true, heard, ...(atOnce ? { leave } : {}) }) as unknown as State
 async function draw(threads: Thread[], atOnce: boolean): Promise<void> {
+  for (const t of threads) lastDrawn.set(t.id, t)
   const given = stateOf(threads, atOnce)
   await act(async () => { root!.render(createElement(Harness, { given })) })
 }
@@ -120,6 +127,7 @@ beforeAll(() => {
   g.IS_REACT_ACT_ENVIRONMENT = true
 })
 beforeEach(() => {
+  lastDrawn.clear()
   vi.useFakeTimers({ now: T0 })
   update.mockClear()
   heard.mockClear()
@@ -307,7 +315,7 @@ describe('his Undo of a Snooze held here', () => {
     expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
     update.mockClear()
     await act(async () => { undo!(rows[1]!.id); await Promise.resolve() })
-    expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' })
+    expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' }, undefined, { undo: true })
     expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(false)
     expect(section()).toEqual(rows.map((t) => t.id))
   })
@@ -399,5 +407,116 @@ describe('an approval that comes on a card greyed whole is news (review M-C)', (
     await act(async () => { out!.stay.state.approved?.(rows[1]!.id, 'approve', 'ap-trellis0002', false) })
     expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
     expect(section()).toEqual(before)
+  })
+})
+
+describe('his x on an old card greys it in place, folded only when the stay ends (QA 2026-12-10 r3)', () => {
+  it('every x a Threads card draws is its fold, which the section holds', () => {
+    // A card's x (NoticeClose, or the ask frame's onClose) folds it through useThreadFold, which hands the
+    // press to the section's stay (AckFoldContext): a new x wired to anything else fails here.
+    const dir = 'web/src/components/org'
+    const srcs = fs.readdirSync(dir).filter((f) => /\.tsx$/.test(f)).map((f) => [f, blankComments(fs.readFileSync(`${dir}/${f}`, 'utf8'))] as const)
+    let n = 0
+    for (const [f, src] of srcs) {
+      for (const m of src.matchAll(/onClose(?:=\{|:\s*)([\w.]+)[^\n]*(?:testId="org-thread-close"|closeTestId: 'org-thread-close')/g)) {
+        n++
+        expect(['fold.fold', 'close'], `${f}: its x calls ${m[1]}`).toContain(m[1])
+      }
+    }
+    expect(n).toBeGreaterThan(1)
+    const fold = fs.readFileSync(`${dir}/thread-fold.tsx`, 'utf8')
+    expect(fold, 'useThreadFold hands his x to the stay').toMatch(/useContext\(AckFoldContext\)/)
+  })
+  it('the card stays open, greyed "Folded", in its place, and folds at the stay end; its Undo opens it', async () => {
+    const rows = [card('th-pots0000001', 'pots', true, -5), card('th-bean0000001', 'bean canes', true, -10), card('th-hose0000001', 'hose', true, -20)]
+    await draw(rows, false)
+    const before = section()
+    const show = vi.fn()
+    await act(async () => { fold!(rows[1]!.id, show) })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id), 'greyed whole').toBe(true)
+    expect(foldHeld(out!.stay.greyed, rows[1]!.id), 'drawn open while the stay holds it').toBe(true)
+    expect(choseWordOf(out!.stay.greyed, rows[1]!.id)).toBe('Folded')
+    expect(update, 'a fold writes nothing').not.toHaveBeenCalled()
+    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS - 1_000) })
+    expect(foldHeld(out!.stay.greyed, rows[1]!.id)).toBe(true)
+    expect(section()).toEqual(before)
+    await act(async () => { vi.advanceTimersByTime(2_000) })
+    expect(foldHeld(out!.stay.greyed, rows[1]!.id), 'folded when the stay ends').toBe(false)
+    // Again, and his Undo: shown again, live in its place, nothing written.
+    await act(async () => { fold!(rows[2]!.id, show) })
+    await act(async () => { undo!(rows[2]!.id); await Promise.resolve() })
+    expect(show).toHaveBeenCalledTimes(1)
+    expect(cardGreyed(out!.stay.greyed, rows[2]!.id)).toBe(false)
+    expect(section()).toEqual(before)
+    expect(update).not.toHaveBeenCalled()
+  })
+  it('a list that does not hold folds offers none (the old Threads list folds at once)', () => {
+    const src = fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8')
+    expect(src).not.toMatch(/useAckStay\([^)]*folds:\s*true/)
+    expect(fs.readFileSync('web/src/components/org/request-view-old-cards.tsx', 'utf8')).toMatch(/useAckStay\([^)]*folds:\s*true/)
+  })
+})
+
+describe('his Undo keeps the card in its place till the stay ends (QA 2026-12-10 r3)', () => {
+  it('Snooze: the next read leaves the card out, it stays drawn live in its place, then goes with the stay', async () => {
+    const rows = [card('th-pots0000001', 'pots', true, -5), card('th-bean0000001', 'bean canes', true, -10), card('th-hose0000001', 'hose', true, -20)]
+    await draw(rows, true)
+    const before = section()
+    await act(async () => { await out!.stay.state.update(rows[1]!.id, { snooze: iso(600) }, 'card-1') })
+    await act(async () => { undo!(rows[1]!.id); await Promise.resolve(); await Promise.resolve() })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id), 'live again').toBe(false)
+    // A read that has it still snoozed, then one without it at all: it stays where it was, drawn live.
+    await draw([rows[0]!, { ...rows[1]!, snoozed: { until: iso(600), at: iso(1), by: 'human' } } as unknown as Thread, rows[2]!], true)
+    expect(section()).toEqual(before)
+    await draw([rows[0]!, rows[2]!], true)
+    expect(section(), 'kept in its place').toEqual(before)
+    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
+    expect(section(), 'gone when the stay ends').toEqual([rows[0]!.id, rows[2]!.id])
+  })
+  it('Acknowledge: the server takes the press back, the card is live in its place whatever the next read says', async () => {
+    const rows = [card('th-pots0000001', 'pots', true, -5), card('th-bean0000001', 'bean canes', true, -10)]
+    const at = iso(1)
+    update.mockImplementation((async (_id: string, patch: Record<string, unknown>, _card?: string, o?: { saved?: (t: Thread) => void }) => {
+      if (patch.close) o?.saved?.({ ...filed(rows[1]!, 'ack'), ackUndo: [{ at, boxes: [] }] } as unknown as Thread)
+      return true
+    }) as never)
+    await draw(rows, false)
+    const before = section()
+    await act(async () => { await out!.stay.state.update(rows[1]!.id, { close: 'acked' }, 'card-1') })
+    await draw([rows[0]!], false)
+    await act(async () => { undo!(rows[1]!.id); await Promise.resolve(); await Promise.resolve() })
+    expect(update).toHaveBeenLastCalledWith(rows[1]!.id, { unack: { at } }, undefined, expect.anything())
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id), 'live again').toBe(false)
+    expect(section(), 'in its place though the read left it out').toEqual(before)
+    update.mockImplementation((async () => true) as never)
+  })
+})
+
+describe('an approval that comes on a card his press closed, its row gone from the lead\'s list (QA 2026-12-10 r3)', () => {
+  it('its grey ends and the card is drawn live in its place, the approval with it', async () => {
+    const rows = [card('th-pots0000001', 'pots', true, -5), card('th-bean0000001', 'bean canes', true, -10), card('th-hose0000001', 'hose', true, -20)]
+    await draw(rows, false)
+    const before = section()
+    await act(async () => { out!.stay.state.approvalsLive?.(rows[1]!.id, []) })
+    await act(async () => { await out!.stay.state.update(rows[1]!.id, { close: 'acked' }, 'card-1') })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id)).toBe(true)
+    // His Acknowledge closed it: a lead's list holds no closed thread of a task below.
+    await draw([rows[0]!, rows[2]!], false)
+    expect(section()).toEqual(before)
+    await act(async () => { out!.stay.state.approvalsLive?.(rows[1]!.id, ['ap-trellis0003']) })
+    expect(cardGreyed(out!.stay.greyed, rows[1]!.id), 'its grey ends').toBe(false)
+    expect(section(), 'drawn in its place').toEqual(before)
+    const drawn = out!.stay.state.threads?.find((t) => t.id === rows[1]!.id)
+    expect(drawn && !drawn.closed, 'drawn open, so the approval is drawn on it').toBe(true)
+    await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
+    expect(section()).toEqual([rows[0]!.id, rows[2]!.id])
+  })
+  it('the card reads its approvals among the threads with itself as drawn (ThreadApprovals asDrawn)', async () => {
+    const { asDrawn } = await vi.importActual<typeof import('../../web/src/components/approvals/ThreadApprovals')>('../../web/src/components/approvals/ThreadApprovals')
+    const a = card('th-pots0000001', 'pots', true, -5)
+    const b = card('th-bean0000001', 'bean canes', true, -10)
+    const closedB = { ...b, closed: { how: 'acked', at: iso(1), by: 'human' } } as unknown as Thread
+    expect(asDrawn([a, closedB], b)).toEqual([a, b])
+    expect(asDrawn([a], b)).toEqual([a, b])
   })
 })

@@ -9,7 +9,7 @@
  * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
  * unread (the unread dot) with the newest words.
  */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
@@ -30,6 +30,8 @@ const runningOf = (s: StoredSessionStatus | null): boolean => s?.process_status 
  * write is a new snapshot, so a card reading the whole status drew again for each one of a turn.
  */
 export const useSessionRunning = (sid: string | null | undefined): boolean => useSessionStatusOf(sid, runningOf);
+import { AckFoldContext, AckStayContext } from './useAckStay';
+import { foldHeld } from './ack-stay';
 
 /**
  * How many thread cards keep his fold, and as many his Show. A lead can hold a few hundred open
@@ -101,7 +103,12 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const sig = `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`;
   // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsOf).
   const fold = useAskFold('org-thread', on ? t.id : '', sig, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
-  const { folded, byDefault, show } = fold;
+  // In a list that holds folds (the new Threads screen's old cards) his × greys the card in place, kept
+  // open till the stay ends (ack-stay.ts stayFolded); his fold is kept at once, his Undo shows it again.
+  const holdFold = useContext(AckFoldContext);
+  const stayHeld = foldHeld(useContext(AckStayContext), t.id);
+  const { byDefault, show } = fold;
+  const folded = fold.folded && !stayHeld;
   const id = on ? t.id : '';
   const holding = inTurn(t, live, true);
   const bound = id ? turnHolds.get(id) : undefined;
@@ -120,7 +127,7 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   }, [id, holding, drawnFolded, bound, sig]);
   useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
-  const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); }, [id]);
+  const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); holdFold?.(t.id, show); }, [id]);
   // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
   const running = useSessionRunning(sid);
   const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, running);

@@ -21,10 +21,12 @@ type Site = { role: 'adds'; releasedBy: string[]; why: string } | { role: 'lets 
 /** `file: the line as written (trimmed)` → what it is. */
 const SITES: Record<string, Site> = {
   // The scroll keeper (web/src/hooks/useScrollAnchor.ts): its rooms are edgeRoom's, set to 0 to go.
-  'web/src/hooks/useScrollAnchor.ts: box.style[side] = px > 0 ? `${was.px + px}px` : was.inline;': { role: 'mechanism', why: 'edgeRoom itself: every room below writes through it, 0 puts the box\'s own padding back' },
+  'web/src/hooks/scroll-anchor-rows.ts: box.style[side] = px > 0 ? `${was.px + px}px` : was.inline;': { role: 'mechanism', why: 'edgeRoom itself: every room below writes through it, 0 puts the box\'s own padding back' },
   'web/src/hooks/useScrollAnchor.ts: room.top.set(box, step.slack);': { role: 'adds', releasedBy: ['anchor-leave', 'anchor-stop', 'anchor-jump'], why: 'room at the top for the row he reads (or its stand-in), with something of the rows where he is, when what stood above it got shorter than the box can scroll up; the same write with standInStep (nothing of the rows where he is) sets it to 0' },
-  'web/src/hooks/useScrollAnchor.ts: room.bottom.set(box, roomBelow(step.scrollTop, end));': { role: 'adds', releasedBy: ['anchor-trim', 'anchor-stop', 'anchor-jump'], why: 'room at the bottom for a held row past the true end (none at the very top: roomBelow)' },
-  'web/src/hooks/useScrollAnchor.ts: if (readingRef.current) room.bottom.set(box, Math.max(room.bottom.px, roomBelow(to, endOf(box))));': { role: 'adds', releasedBy: ['anchor-trim', 'anchor-stop', 'anchor-jump'], why: 'a row put back while another keeper holds the box: what the put-back pulled, held below' },
+  // roomFor, from the keep of a box with `reading` (a held row past the true end, none at the very top:
+  // roomBelow) and from putBackHeld (a row put back while another keeper holds the box: what it pulled).
+  'web/src/hooks/useScrollAnchor.ts: room.bottom.set(box, px);': { role: 'adds', releasedBy: ['anchor-trim', 'anchor-stop', 'anchor-jump'], why: 'roomFor: room at the bottom for a held row past the true end, or for what a put-back pulled' },
+  'web/src/hooks/useScrollAnchor.ts: room.bottom.set(box, more);': { role: 'adds', releasedBy: ['anchor-trim', 'anchor-stop', 'anchor-jump'], why: 'roomFor: what the range still lacks under a list shorter than its box (moreRoom)' },
   'web/src/hooks/useScrollAnchor.ts: room.top.set(box, 0);': { role: 'lets go', id: 'anchor-leave', why: 'presence: he left the box (readCard null): the rows glide to their place' },
   'web/src/hooks/useScrollAnchor.ts: if (room.bottom.px > 0) room.bottom.set(box, Math.min(room.bottom.px, roomBelow(box.scrollTop, endOf(box))));': { role: 'lets go', id: 'anchor-trim', why: 'trimBelow: shrinks to what the scroll still stands in (his scroll up, his leaving, any keep with nothing held), none at the very top' },
   'web/src/hooks/useScrollAnchor.ts: room.bottom.set(box, 0);': { role: 'lets go', id: 'anchor-stop', why: 'the box let go (unmounted, another box): both rooms go' },

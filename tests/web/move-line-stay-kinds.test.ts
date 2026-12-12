@@ -3,7 +3,7 @@
  * org/thread-moves.ts releasedBetween, ack-stay-draw.ts stayHold; 2026-12-11, measured on the deployed
  * build: Clear all on two greyed cards whose real group was another left two lines, and 6 s later every
  * card below moved up 76 px, a second move of the list). The kinds are read from the source: every
- * function of the stays model that returns a list's stays (ack-stay.ts, node-close-stay.ts), so a kind
+ * function of the stays model that returns a list's stays (ack-stay.ts, ack-stay-place.ts, node-close-stay.ts), so a kind
  * added later fails here until it is classed. Each is run through the real path: the stays drawn over
  * the list's rows (drawStays), the groups' places read with the list's holds (placesOf with stayHold),
  * then the release (releaseAll) and the next read. A move the node made (its close as finished) keeps
@@ -46,6 +46,8 @@ const KINDS: Record<string, { stays: () => AckStays; live?: OrgThread; line: boo
   stayAcked: { stays: () => model.stayAcked(S, PRESSED, now), line: false, why: 'his Acknowledge greys the card whole' },
   stayChose: { stays: () => model.stayChose(S, PRESSED, now, 'Chose Wire', false), line: false, why: 'his choice greys it whole' },
   staySnoozed: { stays: () => model.staySnoozed(S, PRESSED, now), line: false, why: 'his Snooze greys it whole' },
+  stayFolded: { stays: () => model.stayFolded(S, PRESSED, now), line: false, why: 'his \u00d7 greys it whole till its fold' },
+  placeAfterUndo: { stays: () => model.placeAfterUndo(model.stayAcked(S, PRESSED, now), S, ID), line: false, why: 'his Undo took the stay away: its place alone is held, drawn live' },
   stayApproved: { stays: () => model.stayApproved(S, PRESSED, now, 'ap-trellis01', 'Approved', true), line: false, why: 'his answer to an approval with more waiting keeps the card in its place' },
   approvalNews: { stays: () => model.approvalNews(model.stayAcked(S, PRESSED, now), LIVE), line: false, why: 'a live approval ends its grey: drawn live at once, nothing moves at the release' },
   stayBoxes: { stays: () => model.stayBoxes(S, PRESSED, [BOX], now), line: false, why: 'a box greyed, the card drawn live: nothing moves at the release' },
@@ -66,7 +68,7 @@ const kindsIn = (file: string) => [...readFileSync(file, 'utf8').matchAll(/expor
 
 describe('every kind of stay, released to another group, leaves no line unless the node made the move', () => {
   it('every function of the stays model is classed here', () => {
-    const found = [...kindsIn('web/src/components/org/ack-stay.ts'), ...kindsIn('web/src/components/org/node-close-stay.ts')]
+    const found = [...kindsIn('web/src/components/org/ack-stay.ts'), ...kindsIn('web/src/components/org/ack-stay-place.ts'), ...kindsIn('web/src/components/org/node-close-stay.ts')]
     expect(found.length).toBeGreaterThan(10)
     for (const f of found) expect(KINDS[f], `${f} returns a list's stays: class it in KINDS`).toBeTruthy()
     for (const f of Object.keys(KINDS)) expect(found, `${f} is no longer in the stays model`).toContain(f)

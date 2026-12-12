@@ -50,8 +50,11 @@
 import { changedForHimAt, typedInBox, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { LeaveHow } from './thread-left';
-import { REPLIED_WORD, SNOOZED_WORD, choseWord } from './stay-words';
+import { FOLLOWED_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import type { StaySent } from './stay-sent';
+
+// The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
+export { approvalNews, approvalRow, foldHeld, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, pressFinal, snoozeHeld, snoozeUndoOf, stayFolded, staySnoozed } from './ack-stay-place';
 
 /** How long greyed cards stay after his last Acknowledge in the list (ms). */
 export const ACK_STAY_MS = 300_000;
@@ -78,8 +81,15 @@ export const ACK_STAY_MS = 300_000;
  * finished (node-close-stay.ts), the closed row, read for the card's words and its Reopen. `snoozed`:
  * his Snooze greyed it (staySnoozed); `was`, the time it was snoozed to at his press ('' when it was
  * not), what its Undo puts back. `sent`: what he sent with his choice (stay-sent.ts), drawn where the field was.
+ * `pressWords`: the words his presses on it filed as messages (his choice, his reply, his Follow up from
+ * the card or a box): those messages are the press itself, any other message of his since is his act
+ * (ack-stay-draw.ts hisActSince). `ownClose`: a stay holding the card's place
+ * alone whose thread the list reads closed (or lacks) by his own press (his Undo of it is out, or an
+ * approval came on a card his Acknowledge closed): it draws its own row then (ack-stay-draw.ts drawStays).
+ * Any other place-only stay draws the thread as it is now, closed by its node included (2026-12-10 review M4).
+ * `undone`: that place is held after his Undo (placeAfterUndo): a screen reader hears "Undone" (stay-label.tsx).
  */
-export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread; sent?: StaySent }
+export interface Stay { row: OrgThread; base: string; filed: boolean; done: boolean; whole: boolean; boxes: ReadonlySet<string>; followed?: ReadonlySet<string>; kept?: true; seen?: ReadonlyMap<string, string>; pending?: { row: OrgThread; kept: boolean; box: string }; lastBox?: string; word?: string; said?: true; taken?: readonly FiledPress[]; snoozed?: { was: string }; folded?: true; place?: true; answered?: ReadonlyMap<string, string>; closer?: OrgThread; sent?: StaySent; pressWords?: readonly string[]; ownClose?: true; undone?: true }
 
 /**
  * One press of his as the server filed it (OrgThread.ackUndo): its time and the boxes it named.
@@ -121,7 +131,7 @@ export function readBase(t: OrgThread): string {
 /** A press's key among `presses`: the card's id, or its id and the boxes it read. Pure. */
 export const pressKey = (id: string, boxes?: readonly string[]): string => (boxes ? `${id}\n${boxes.join('\n')}` : id);
 
-const NO_BOXES: ReadonlySet<string> = new Set();
+export const NO_BOXES: ReadonlySet<string> = new Set();
 const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay => ({ row, base: readBase(row), filed: false, done: false, whole, boxes });
 
 /**
@@ -133,12 +143,21 @@ const held = (row: OrgThread, whole: boolean, boxes: ReadonlySet<string>): Stay 
 export function stayAcked(m: AckStays, row: OrgThread, now: number): AckStays {
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
-  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : was.said ? { ...was, whole: true } : { ...withoutWord(was), row, base: readBase(row), whole: true });
+  stays.set(row.id, !was ? held(row, true, NO_BOXES) : was.whole ? was : was.said ? { ...withoutChoseWord(was), whole: true } : { ...withoutWord(was), row, base: readBase(row), whole: true });
   const deadline = now + ACK_STAY_MS;
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
 }
 
+/** The `pressWords` of a stay after a press filing `words` (none: a press that files none, an Approve, a Snooze), on the stay `was` had. Pure. */
+export function pressWordsWith(was: Stay | undefined, words?: string): { pressWords?: readonly string[] } {
+  // Words not known to the page ('' : a press that files words the caller did not name) still count one message.
+  const pressWords = [...(was?.pressWords ?? []), ...(words === undefined ? [] : [words.trim()])];
+  return pressWords.length ? { pressWords } : {};
+}
+
 const withoutWord = (s: Stay): Stay => { const { word: _w, said: _s, ...rest } = s; return rest; };
+/** `s` after his Acknowledge on a card his choice greyed: his last press says the card ("Acknowledged", counted so: ThreadGroupHead), his filed choice still no news (`said`; 2026-12-10 review m5). */
+const withoutChoseWord = (s: Stay): Stay => { const { word: _w, ...rest } = s; return rest; };
 
 /**
  * His choice on the decision of `row` (as the list drew it): `word` says what he chose. The card
@@ -147,32 +166,20 @@ const withoutWord = (s: Stay): Stay => { const { word: _w, said: _s, ...rest } =
  * (`kept`). Either way it is drawn as `row` until the timer (pictureOf). The timer starts again at
  * `now`; its press key is the card's, or the decision box's. Pure.
  */
-export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean): AckStays {
+export function stayChose(m: AckStays, row: OrgThread, now: number, word: string, owed: boolean, words?: string): AckStays {
   const deadline = now + ACK_STAY_MS;
   const stays = new Map(m.stays);
   const was = stays.get(row.id);
+  const pressed = pressWordsWith(was, words);
   if (!owed) {
-    stays.set(row.id, { ...held(row, true, was?.boxes ?? NO_BOXES), word, said: true });
+    stays.set(row.id, { ...held(row, true, was?.boxes ?? NO_BOXES), word, said: true, ...pressed });
     return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id), deadline) };
   }
   // Drawn as at his choice, never as at an earlier box press (2026-12-09 review M2): the boxes he
   // greyed before it, as he saw them, stay greyed; what came on the card since is in `row`.
   const base: Stay = was ? { ...was, ...held(row, false, was.boxes) } : held(row, false, NO_BOXES);
-  stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true });
+  stays.set(row.id, { ...base, boxes: new Set([...base.boxes, DECISION_BOX]), kept: true, word, said: true, ...pressed });
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [DECISION_BOX]), deadline) };
-}
-
-/**
- * His Snooze of `row` on a list that holds every press (useAckStay `every`: the Threads list and the
- * new Threads screen's old cards): the card greys whole in its place saying "Snoozed", drawn as it
- * stood at his press (so it is not drawn as put aside, and no list takes it away) until the timer, as
- * his choice is (stayChose). Its Undo puts back the snooze it had at his press (`was`, the time it was
- * snoozed to then; '' when it was not, then the Undo is his Unsnooze): a new time picked on a card
- * snoozed already is undone to the old time, never to no snooze (2026-12-10 review M1). Pure.
- */
-export function staySnoozed(m: AckStays, row: OrgThread, now: number, was = ''): AckStays {
-  const next = stayChose(m, row, now, SNOOZED_WORD, false);
-  return { ...next, stays: new Map(next.stays).set(row.id, { ...next.stays.get(row.id)!, snoozed: { was } }) };
 }
 
 /** The box an approval drawn on a card stands in (ThreadApprovals.tsx), for a stay that greys it alone. */
@@ -198,16 +205,6 @@ export function stayApproved(m: AckStays, row: OrgThread, now: number, approvalI
   return { stays, deadline, presses: new Map(m.presses).set(pressKey(row.id, [box]), deadline) };
 }
 
-/**
- * A live approval came on the card of `row` (the list's row now) while it is greyed whole: news for him,
- * as news on the thread is: its grey ends, its place stays (placeOf: on the Threads list till his next
- * input, releaseAtTimer), so the approval is drawn and answered there (2026-12-10 review M-C). Pure.
- */
-export function approvalNews(m: AckStays, row: OrgThread): AckStays {
-  const s = m.stays.get(row.id);
-  return s?.whole ? { ...m, stays: new Map(m.stays).set(row.id, placeOf(row, s)) } : m;
-}
-
 /** The approvals he answered on the card `id` in its stay (stayApproved with `owed`), by approval id, also once the card greys whole after it. Pure. */
 export function approvalsAnswered(m: AckStays, id: string): string[] {
   return [...(m.stays.get(id)?.boxes ?? [])].filter((b) => b.startsWith('approval:')).map((b) => b.slice('approval:'.length));
@@ -219,22 +216,6 @@ export function approvalsGreyed(m: AckStays, id: string): string[] {
   if (!s || s.whole) return [];
   return [...s.boxes].filter((b) => b.startsWith('approval:')).map((b) => b.slice('approval:'.length));
 }
-
-/**
- * A stay that holds only the card's place (`place`): on a list that holds every press, news on a card
- * he pressed ends its grey but not its place (useAckStay `every`; 2026-12-10 review L6: the asking
- * session's words after his Approve took the card out of its section mid-stay). Drawn live, in no grey,
- * it keeps its place past the list's timer, till his next input elsewhere in a Threads list
- * (ack-stay-draw.ts releaseAtTimer, letPlacesGo). Pure.
- */
-export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said && !s.pending && !s.boxes.size;
-export const placeOf = (row: OrgThread, s: Stay): Stay => ({ row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true });
-
-/** The card `id` stands greyed by his Snooze (staySnoozed): its Undo puts back the snooze it had before. Pure. */
-export const snoozeHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !!s.snoozed; };
-
-/** What the Undo of his Snooze greying the card `id` sends as its `snooze`: the time it had at his press, '' for none; undefined when no Snooze greys it. Pure. */
-export const snoozeUndoOf = (m: AckStays, id: string): string | undefined => (snoozeHeld(m, id) ? m.stays.get(id)!.snoozed!.was : undefined);
 
 /**
  * News on the card `id` lights its folded group's dot unless the card stands greyed whole (his press,
@@ -260,6 +241,8 @@ export function othersWait(m: AckStays, id: string, acks: readonly { id: string;
 export function choiceWord(row: OrgThread, how: LeaveHow, words?: string): string {
   const said = words?.trim() ?? '';
   if (how === 'choice') return choseWord(said);
+  // His Follow up on a card says so, never "Replied" (QA review 2026-12-10 r3).
+  if (how === 'follow-up') return FOLLOWED_WORD;
   const labels = [...(row.options ?? []).map((o) => o.label), ...(row.choice?.options ?? []).map((o) => o.label)];
   return how === 'answer' && said && labels.includes(said) ? choseWord(said) : REPLIED_WORD;
 }
@@ -395,10 +378,10 @@ function unpend(s: Stay): Stay {
  * `last`: it was the card's last unread box, so the card is the node's turn now: it keeps its place
  * (`kept`) until the timer. Pure.
  */
-export function stayFollowed(m: AckStays, row: OrgThread, ackId: string, now: number, last: boolean): AckStays {
+export function stayFollowed(m: AckStays, row: OrgThread, ackId: string, now: number, last: boolean, words?: string): AckStays {
   const next = stayBoxes(m, row, [ackId], now, true);
-  const s = next.stays.get(row.id)!;
-  return !last || s.kept ? next : { ...next, stays: new Map(next.stays).set(row.id, { ...s, kept: true }) };
+  const s = { ...next.stays.get(row.id)!, ...pressWordsWith(m.stays.get(row.id), words) };
+  return { ...next, stays: new Map(next.stays).set(row.id, !last || s.kept ? s : { ...s, kept: true }) };
 }
 
 /** The card stands greyed whole. Pure. */

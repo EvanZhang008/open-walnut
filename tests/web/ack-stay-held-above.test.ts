@@ -1,6 +1,6 @@
 /**
  * While his press on a card's decision holds the card greyed whole and drawn live (ack-stay-draw.ts
- * drawnLive, heldLive), nothing is drawn above the box he pressed in that was not drawn there at his
+ * drawnLive, greyedLive), nothing is drawn above the box he pressed in that was not drawn there at his
  * press (web/src/components/org/thread-box-held-above.ts). 2026-12-12, thread-decision-card.spec.ts in
  * file order: the session's live words were filed on an earlier exchange of his, behind Earlier at his
  * press; that exchange came out as a box above the decision box and pushed it 226.5 px down at the

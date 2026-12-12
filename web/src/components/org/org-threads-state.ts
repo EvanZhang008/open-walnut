@@ -43,9 +43,9 @@ export interface OrgThreadsState {
    * Only a list that holds every press (useAckStay.tsx `every`: the Threads list and the new Threads
    * screen's old cards): his answer to the approval `approvalId` drawn on this thread's card greys the
    * card in place for the stay, saying what he answered, or only that approval while anything else on
-   * the card is still his (`others`: another approval drawn on it waits) and always on the Threads list
-   * (useAckStay `approvalAlone`). Returns the settle of the answer, called once with whether it was
-   * taken (none or false: it did not go, the approval is back). useLeaveCard.ts `approval` calls it.
+   * the card is still his (`others`: another approval drawn on it waits; useAckStay reads the rest).
+   * Returns the settle of the answer, called once with whether it was taken (none or false: it did not
+   * go, the approval is back). useLeaveCard.ts `approval` calls it.
    */
   approved?: (threadId: string, how: ApprovalPress, approvalId: string, others: boolean) => ((taken?: boolean) => void) | undefined;
   /**
@@ -72,10 +72,12 @@ export interface OrgThreadsState {
  * How a write is sent: `quiet`, no failure line; `box`, the box whose control sent it (its failure is
  * said there); `held`, a stay draws his press, so the card leaves only once the server read it
  * (useAckStay.tsx); `skipped`, told what the server did not read; `saved`, told the thread's record the
- * server answered with (open or closed), before it resolves.
+ * server answered with (open or closed), before it resolves; `undo`, it takes back a press of his (the
+ * Undo of his Snooze): the row is then drawn as the server answered it, never his patch over the row the
+ * press left (that row of a task's thread had lost its owner, so its card was drawn anew twice).
  */
 /** `failed`: the write was refused or never reached the server, with what it threw. */
-export interface WriteOpts { quiet?: boolean; box?: string; held?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void; failed?: (err: unknown) => void }
+export interface WriteOpts { quiet?: boolean; box?: string; held?: boolean; undo?: boolean; skipped?: (skipped: readonly OrgThreadSkip[]) => void; saved?: (saved: OrgThread | undefined) => void; failed?: (err: unknown) => void }
 
 /** His action on a card that failed: which control and why, said on that card (thread-write-failure.tsx). */
 export type LeftFailure = WriteFailure;

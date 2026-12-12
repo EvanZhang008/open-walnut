@@ -147,9 +147,7 @@ async function draw(threads: Thread[], atOnce: boolean, opts: AckStayOpts | unde
 }
 const drawn = (id: string) => out!.state.threads!.find((t) => t.id === id)!
 /** The option as the Threads list passes it (OrgThreads.tsx; its `seen` is the cards it drew open). */
-const LIST: AckStayOpts = { every: true, approvalAlone: true, seen: () => true }
-/** The new screen's old cards (request-view-old-cards.tsx): every press held, an approval's answer greying the card whole when nothing else on it is his. */
-const OLD_CARDS: AckStayOpts = { every: true, seen: () => true }
+const LIST: AckStayOpts = { every: true, seen: () => true }
 /** The node's own thread at work, every answer on it read: nothing on it waits for him but an approval. */
 function working(id: string, title: string): Thread {
   return {
@@ -222,7 +220,7 @@ describe('his Undo of a Snooze on the Threads list', () => {
     expect(cardGreyed(out!.greyed, rows[1]!.id)).toBe(true)
     update.mockClear()
     await act(async () => { undo!(rows[1]!.id); await Promise.resolve() })
-    expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' })
+    expect(update).toHaveBeenCalledWith(rows[1]!.id, { snooze: '' }, undefined, { undo: true })
     expect(cardGreyed(out!.greyed, rows[1]!.id), 'live again').toBe(false)
     expect(out!.state.threads!.map((t) => t.id)).toEqual(rows.map((t) => t.id))
   })
@@ -238,8 +236,8 @@ describe('his Undo of a new time on a card snoozed already (review M1)', () => {
     expect(cardGreyed(out!.greyed, pear.id)).toBe(true)
     update.mockClear()
     await act(async () => { undo!(pear.id); await Promise.resolve() })
-    expect(update).toHaveBeenCalledWith(pear.id, { snooze: iso(300) })
-    expect(update).not.toHaveBeenCalledWith(pear.id, { snooze: '' })
+    expect(update).toHaveBeenCalledWith(pear.id, { snooze: iso(300) }, undefined, { undo: true })
+    expect(update).toHaveBeenCalledTimes(1)
     expect(cardGreyed(out!.greyed, pear.id), 'live again').toBe(false)
   })
 })
@@ -267,21 +265,35 @@ describe('a folded group\'s news dot on a card he pressed (review M2)', () => {
   })
 })
 
-describe('his Approve on the Threads list (review M3)', () => {
+describe('his Approve or Deny on the Threads list: one rule with the new screen (the lead, 2026-12-10 15:00Z)', () => {
   const vine = working('th-vine0000001', 'grape vine')
-  it('greys only that approval, the rest of the card his: his Follow up on it greys the card then', async () => {
+  it('the last thing on the card his: the card greys whole in place, drawn as at his press, and leaves when the stay ends', async () => {
     await draw([vine], false, LIST)
-    let undoApproval: (() => void) | undefined
-    await act(async () => { undoApproval = out!.state.approved!(vine.id, 'approve', 'ap-vine000001', false) })
-    expect(undoApproval).toBeTypeOf('function')
+    for (const [how, id] of [['approve', 'ap-vine000001'], ['deny', 'ap-vine000002']] as const) {
+      await act(async () => { out!.state.approved!(vine.id, how, id, false) })
+      expect(cardGreyed(out!.greyed, vine.id), `${how}: greyed whole`).toBe(true)
+      await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
+      expect(out!.greyed.stays.has(vine.id), `${how}: let go when the stay ends`).toBe(false)
+    }
+  })
+  it('another approval on the card still waiting: only that approval greys, the card still his', async () => {
+    await draw([vine], false, LIST)
+    await act(async () => { out!.state.approved!(vine.id, 'approve', 'ap-vine000001', true) })
     expect(boxGreyed(out!.greyed, vine.id, approvalBox('ap-vine000001')), 'the approval greyed').toBe(true)
     expect(cardGreyed(out!.greyed, vine.id), 'the card still his').toBe(false)
+    // His Follow up on it then greys it whole.
     await act(async () => { out!.state.hold!(vine.id, 'follow-up', 'Prune the vine too?') })
     expect(cardGreyed(out!.greyed, vine.id), 'his Follow up greys it whole').toBe(true)
   })
-  it('the new screen\'s old cards grey the card whole when nothing else on it is his (what approvalAlone changes)', async () => {
-    await draw([vine], false, OLD_CARDS)
-    await act(async () => { out!.state.approved!(vine.id, 'approve', 'ap-vine000001', false) })
-    expect(cardGreyed(out!.greyed, vine.id)).toBe(true)
+  it('an answer on the card he has not read, or its decision, still his: only that approval greys', async () => {
+    const unread = { ...vine, messages: vine.messages.map((m) => ({ ...m, readAt: undefined, answer: { ...m.answer!, readAt: undefined } })) } as unknown as Thread
+    const decides = { ...vine, state: 'needs', needsAt: iso(-5), ask: 'Which trellis?', options: [{ id: 'o-oak', label: 'Oak' }, { id: 'o-ash', label: 'Ash' }] } as unknown as Thread
+    for (const t of [unread, decides]) {
+      await draw([t], false, LIST)
+      await act(async () => { out!.state.approved!(t.id, 'deny', 'ap-vine000003', false) })
+      expect(boxGreyed(out!.greyed, t.id, approvalBox('ap-vine000003'))).toBe(true)
+      expect(cardGreyed(out!.greyed, t.id)).toBe(false)
+      await act(async () => { vi.advanceTimersByTime(ACK_STAY_MS + 1_000) })
+    }
   })
 })

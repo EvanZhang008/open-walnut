@@ -6,6 +6,8 @@ export interface LeaveMotion {
   readonly root: HTMLElement;
   /** Put back what React just removed: called in the owner's commit, ahead of its scroll keeper. */
   flush(): void;
+  /** A copy of a card that went is still drawn here (its close or its stay plays on). */
+  busy(): boolean;
   stop(): void;
   /**
    * The root goes whole (leave-handover.ts): its one card, live or on its way out, with when its close
@@ -23,7 +25,7 @@ export interface Handoff { card: HTMLElement; ids: string[]; at: number | null; 
  * `surface`: the run a surface's close is handed to (leave-handover.ts), on the box that stays
  * (the chat's body, a task list): it watches only that box's own children, holds no scroll box that
  * does not scroll, never positions the box (its layers keep their containing block) and ends itself
- * once its close is over (`onIdle`). `order`: when a card leaves the flow (LeaveOrder); a surface's
+ * once its close is over (`onIdle`; a list's run tells it too, as its last copy goes). `order`: when a card leaves the flow (LeaveOrder); a surface's
  * run is always 'at-cover'.
  */
 export interface LeaveOptions { surface?: boolean; onIdle?: () => void; order?: LeaveOrder; went?: WentOf }

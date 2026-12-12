@@ -166,6 +166,8 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   'web/src/components/approvals/approvals.css :: .approval-thread-box[data-ack-stay-box] :is(.approval-actions > button, .approval-stop-asking)': CONTROL,
   // The same keys of an approval drawn as at his press on a card greyed whole by his answer (review L-d).
   'web/src/components/approvals/approvals.css :: [data-ack-stay] .approval-thread-box[data-approval-held] :is(.approval-actions > button, .approval-stop-asking)': CONTROL,
+  // The "Approve?" mark and the frozen time left of an approval he answered: a status word and a clock, no words he searches.
+  'web/src/components/approvals/approvals.css :: .approval-thread-box[data-approval-held] .approval-head :is(.approval-kicker, .approval-clock)': CONTROL,
   // A card greyed by his choice: its group's old state word, generated content that only sizes the box his choice's word takes (ThreadState.tsx).
   'web/src/styles/thread-ack-stay.css :: .org-thread-state-stay::before': 'generated content that only sizes a box: no words in the page a painter marks',
   // The same greyed card's actions rows: the stuck row itself stays painted (it lies over the card's words), the keys and field a row holds are hidden.

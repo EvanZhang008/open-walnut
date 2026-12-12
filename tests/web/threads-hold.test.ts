@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { inHeldOrder, readCard, somethingUnder, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
 import { stepHold } from '../../web/src/components/org/hold-order'
-import { anchoredScrollTop, endClamp, enginePull, putBackPull, heldPlace, holdsRows, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
+import { anchoredScrollTop, endClamp, enginePull, putBackPull, heldPlace, holdsRows, moreRoom, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
 import { THREAD_GROUPS } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -323,7 +323,8 @@ describe('the place of the card he reads, once that card leaves it', () => {
     expect(hook).toContain('if (!mine && anchor.current) anchor.current.stand = false;')
     // 2026-11-25: a commit read a still pointer again, picked the card above his, and the next line pushed his 38px.
     // readNow: the card his own jump brought into view while it holds (scroll-jump-hold.test.ts), else the owner's `reading`.
-    expect(hook).toContain("const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? readNow(box) !== null : stand);")
+    expect(hook).toContain("const kept = from === 'commit' || from === 'mark' || from === 'putback';")
+    expect(hook).toContain("const still = !!held && !!place && (kept || (from === 'repick' && place.el !== held.el)) && ((held.read ? readNow(box) !== null : stand) || (kept && copyHeld(held, place)));")
     expect(hook).toContain('return jumped.current?.el ?? readingRef.current?.() ?? null;')
     expect(hook).toContain('anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);')
   })
@@ -454,6 +455,17 @@ describe('room at the bottom for the card he reads', () => {
     expect(roomBelow(0, -400)).toBe(0)
     expect(roomBelow(20, -30)).toBe(50)
   })
+  // 2026-12-10, the old list at 1440 px: a 422 px list in a 799 px box, news drew a 344 px group (350 px
+  // with its gap) above the card he had followed up. Its end read 0 (scrollHeight is never below the
+  // box), so 350 px of room let the scroll reach only 323: everything in view moved down 27 px.
+  it('under a list shorter than its box, what the range still lacks is added once more, then nothing', () => {
+    expect(roomBelow(350, 0)).toBe(350)
+    // With 350 px the box's range is 772 + 350 - 799 = 323: 27 px short.
+    expect(moreRoom(350, 350, 323)).toBe(377)
+    expect(moreRoom(377, 350, 350)).toBe(377)
+    // A list far shorter than its box (range still 0): the step adds the whole lack; the next read, once it overflows, is exact.
+    expect(moreRoom(100, 100, 0)).toBe(200)
+  })
   it('shrinks to what the view still stands in, so giving it back moves nothing on screen', () => {
     // A line of 38px drawn below: the true end grows, the room shrinks by as much.
     expect(roomBelow(5129, 4787)).toBe(342)
@@ -463,10 +475,11 @@ describe('room at the bottom for the card he reads', () => {
   })
   it('is made by a box that knows the row being read only, and trimmed on his own scroll', () => {
     const hook = fs.readFileSync(`${process.cwd()}/web/src/hooks/useScrollAnchor.ts`, 'utf8')
-    expect(hook).toContain('room.bottom.set(box, roomBelow(step.scrollTop, end));')
+    expect(hook).toContain('roomFor(box, step.scrollTop, roomBelow(step.scrollTop, end));')
     expect(hook).toContain('if (!mine) trimBelow(box);')
     // Only a box with `reading` makes room; any other box keeps its layout (its corrections stay capped).
-    expect(hook.match(/room\.bottom\.set\(box, roomBelow/g)).toHaveLength(1)
+    expect(hook.match(/roomFor\(box, /g)).toHaveLength(2)
+    expect(hook).toContain('if (readingRef.current) roomFor(box, to, Math.max(room.bottom.px, roomBelow(to, endOf(box))));')
     expect(hook).toMatch(/if \(readingRef\.current\) \{[\s\S]{0,300}const end = endOf\(box\);/)
     expect(hook).toContain('write(box, anchoredScrollTop(mark, top, box.scrollTop, max));')
   })

@@ -10,10 +10,10 @@
  * greys the card, or only that approval, in place for its stay (useAckStay.tsx `approved`); anywhere
  * else the answer is only written, as before.
  */
-import { useContext, useEffect, useMemo, useRef } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AckStayContext, useStayClear } from '@/components/org/useAckStay';
 import { StayLabel } from '@/components/org/stay-label';
-import { approvalsAnswered, approvalsGreyed, cardGreyed, choseWordOf } from '@/components/org/ack-stay';
+import { approvalBox, approvalsAnswered, approvalsGreyed, cardGreyed, choseWordOf, pressFinal } from '@/components/org/ack-stay';
 import { APPROVED_WORD, DENIED_WORD } from '@/components/org/stay-words';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
 import { useLeaveCard } from '@/components/org/useLeaveCard';
@@ -21,12 +21,19 @@ import type { Task } from '@open-walnut/core';
 import type { Approval } from '@/api/approvals';
 import type { OrgThread } from '@/api/org-threads';
 import { openApproval, useApprovals, type ApprovalsState } from './approvals-store';
-import { ApprovalBody, ApprovalPressContext, ApprovalStayLabelContext, settledWord, takeCardPress, useNow, type CardPress } from './ApprovalPrompts';
+import { ApprovalBody, ApprovalPlainKeysContext, ApprovalPressContext, ApprovalStayLabelContext, settledWord, takeCardPress, useNow, type CardPress } from './ApprovalPrompts';
 import './approvals.css';
 import { threadApprovals, threadsToReveal } from './thread-approvals';
 
 /** One approval as the card last drew it live: what a stay draws while his answer on it greys (never an empty box). */
 interface Drawn { a: Approval; s: ApprovalsState; now: number }
+
+/** `all` with `t` in its own row's place (appended when the list no longer holds it). Pure. */
+export function asDrawn(all: readonly OrgThread[], t: OrgThread): OrgThread[] {
+  let found = false;
+  const out = all.map((x) => (x.id === t.id ? ((found = true), t) : x));
+  return found ? out : [...out, t];
+}
 
 /** The approvals this thread's card shows: none on a closed thread. */
 export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: readonly OrgThread[]; tasks: readonly Task[]; state: OrgThreadsState }) {
@@ -34,8 +41,11 @@ export function ThreadApprovals({ t, all, tasks, state }: { t: OrgThread; all: r
   const leave = useLeaveCard(state, t.id);
   // One just answered stays a moment as its answer (the store keeps it in `done`), here as on the
   // corner card. Every one the store holds: the list below drops one past its end by its own clock.
+  // Read among the node's threads with this card as it is drawn: a card the stay draws as at his press
+  // (its live row closed by that press, or gone from a lead's list) still takes an approval that comes
+  // for its work (QA 2026-12-10 r3: one on a card greyed whole showed only in the corner card).
   const mine = useMemo(
-    () => (t.closed ? [] : threadApprovals(all.length ? all : [t], [...items.values(), ...Object.values(done)], tasks).get(t.id) ?? []),
+    () => (t.closed ? [] : threadApprovals(asDrawn(all, t), [...items.values(), ...Object.values(done)], tasks).get(t.id) ?? []),
     [items, done, all, tasks, t],
   );
   // His answer greys the card (or that approval alone: useAckStay.tsx `approved`); either way the
@@ -115,15 +125,29 @@ function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread;
     if (!greyed.size) {
       order.current = shown.map((a) => a.id);
       for (const id of [...drawn.current.keys()]) if (!order.current.includes(id)) drawn.current.delete(id);
+    } else {
+      // One that came while another is greyed joins the order at its end, so his answer on it holds its
+      // box too once the store lets it go (QA 2026-12-10 r3: a second approval's Deny vanished 2 to 4 s on).
+      const have = new Set(order.current);
+      const added = shown.map((a) => a.id).filter((id) => !have.has(id));
+      if (added.length) order.current = [...order.current, ...added];
     }
   }
   const live = new Map(shown.map((a) => [a.id, a]));
   // Greyed whole before this card was drawn (no picture of it): drawn live, its keys quiet under the grey.
   const atPress = whole ? order.current.filter((id) => drawn.current.has(id)) : [];
   const ids = atPress.length ? atPress : [...new Set([...order.current.filter((id) => live.has(id) || (greyed.has(id) && drawn.current.has(id))), ...shown.map((a) => a.id)])];
+  // The card's own answer row holds its one solid blue key: its approvals answer with plain keys.
+  const root = useRef<HTMLDivElement>(null);
+  const [plain, setPlain] = useState(false);
+  useLayoutEffect(() => {
+    const has = !!root.current?.closest('.org-thread')?.querySelector('.ask-card-answer .btn-primary:not(.approval-btn-approve)');
+    if (has !== plain) setPlain(has);
+  });
   if (!ids.length) return null;
   return (
-    <div className="thread-approvals" data-testid="thread-approvals">
+    <ApprovalPlainKeysContext.Provider value={plain}>
+    <div ref={root} className="thread-approvals" data-testid="thread-approvals">
       {ids.map((id) => {
         const kept = drawn.current.get(id);
         // As at his press: the card greyed whole, or this approval greyed on its own.
@@ -144,6 +168,7 @@ function ThreadApprovalList({ t, list, whole, boxed, answered }: { t: OrgThread;
         );
       })}
     </div>
+    </ApprovalPlainKeysContext.Provider>
   );
 }
 
@@ -163,7 +188,7 @@ function HeldApproval({ t, d, own, errors }: { t: OrgThread; d: Drawn; own: bool
   const word = m.stays.get(t.id)?.answered?.get(d.a.id) ?? APPROVED_WORD;
   return (
     <div className="approval-thread-box" data-testid="thread-approval" data-approval-id={d.a.id} data-approval-held={d.a.id} data-ack-stay-box="" data-ack-until={String(m.deadline)}>
-      <ApprovalStayLabelContext.Provider value={<StayLabel on scope={scope} place="end" word={word} clear={clear} />}>{body}</ApprovalStayLabelContext.Provider>
+      <ApprovalStayLabelContext.Provider value={<StayLabel on scope={scope} place="end" word={word} clear={clear} final={pressFinal(m, t.id, approvalBox(d.a.id))} />}>{body}</ApprovalStayLabelContext.Provider>
     </div>
   );
 }

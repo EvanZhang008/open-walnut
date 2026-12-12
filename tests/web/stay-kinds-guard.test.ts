@@ -1,7 +1,7 @@
 /**
  * Guard: the table of stay kinds the browser guard walks (tests/e2e/browser/stay-kinds.ts, read by
  * thread-reply-stays.spec.ts) names every kind the source has: each press of the model
- * (web/src/components/org/ack-stay.ts `export function stay*`) and each word a greyed card says
+ * (web/src/components/org/ack-stay.ts and ack-stay-place.ts `export function stay*`) and each word a greyed card says
  * (stay-words.ts `export const *_WORD`), so a new kind of stay fails here until it has a case, walked
  * or left with its reason. Also: the words a held decision says beside his own words (stay-words-sent.ts)
  * are the ones stay-said.tsx draws.
@@ -15,7 +15,8 @@ const read = (f: string) => blankComments(fs.readFileSync(new URL(`../../web/src
 
 describe('every kind of stay has a case in the browser guard', () => {
   it('names every press of the model', () => {
-    const presses = [...read('ack-stay.ts').matchAll(/export function (stay[A-Z]\w*)/g)].map((m) => m[1]!)
+    // The model's presses live in ack-stay.ts and, for the stays with no grey of their own or a place alone, ack-stay-place.ts.
+    const presses = ['ack-stay.ts', 'ack-stay-place.ts'].flatMap((f) => [...read(f).matchAll(/export function (stay[A-Z]\w*)/g)].map((m) => m[1]!))
     expect(presses.length).toBeGreaterThan(5)
     const named = new Set(Object.values(STAY_KINDS).flatMap((k) => k.press))
     expect(presses.filter((p) => !named.has(p))).toEqual([])

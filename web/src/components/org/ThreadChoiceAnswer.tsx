@@ -8,9 +8,9 @@
  */
 import { useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
-import { OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
+import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
-import { useChoiceHeld } from './useAckStay';
+import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import type { OrgAlertView } from './org-channels-model';
 
 /** The thread waits on him for its Board choice: its card answers the choice (core: choice-thread-model.ts holdsChoice). */
@@ -21,6 +21,7 @@ export const answersChoice = (t: Pick<OrgThread, 'choice' | 'closed' | 'state'>)
 export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLeave }) {
   const [sent, setSent] = useState(false);
   const held = useChoiceHeld(t.id);
+  const greyed = useCardGreyed(t.id);
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const c = t.choice!;
   // Held greyed for the stay (useAckStay.tsx): its choices keep their room under the stay's word, no second line.
@@ -29,6 +30,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const alert: OrgAlertView = { taskId: c.task ?? c.board, title: t.title, kind: 'needs', source: 'choice', ask };
   return (
     <div className="org-thread-choice" data-testid="org-thread-choice" data-choice-id={c.id} data-board={c.board}>
+      <AnswerHoldHeight.Provider value={held || greyed}>
       <OrgInlineAnswer
         alert={alert}
         task={undefined}
@@ -43,6 +45,7 @@ export function ThreadChoiceAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
           return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
         }}
       />
+      </AnswerHoldHeight.Provider>
     </div>
   );
 }

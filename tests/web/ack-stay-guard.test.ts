@@ -38,6 +38,7 @@ const SURFACES: Record<string, { kind: 'list' | 'one card'; why: string; via?: s
   'web/src/components/org/OrgThreads.tsx': { kind: 'list', why: 'the Threads lists (beside a chat, Threads only, the org rail): his Acknowledge greys the card in place, one timer per list' },
   // 2026-12-07 (leavestay): one leave rule for every surface that draws thread cards, the card above a chat too.
   'web/src/components/org/TopThread.tsx': { kind: 'list', via: 'web/src/components/actions/SessionActionStrip.tsx', why: 'the card above a chat: greyed in place through the stay its strip (SessionTop) keeps, then the next card takes its place' },
+  'web/src/components/org/request-view-old-cards.tsx': { kind: 'list', why: 'the new Threads screen\'s old cards: his Acknowledge greys the card in place, one timer for the section (useOldCards)' },
   'web/src/components/org/ThreadAskCard.tsx': { kind: 'one card', why: 'a task row\'s card shows that row\'s one held ask: the row\'s card leaves as before' },
 }
 const CARD_KINDS: Record<string, { greys: boolean; why: string }> = {
@@ -139,7 +140,7 @@ const PARTS: Record<string, { kind: 'greys' | 'moves nothing'; uses: number; why
   'web/src/components/org/thread-write-failure.tsx': { kind: 'moves nothing', uses: 2, why: 'which control a refused press was (its caller says the box), to say why there' },
   'web/src/components/org/thread-drawn-now.ts': { kind: 'moves nothing', uses: 4, why: 'the store\'s own prediction of the read (moved out of useOrgThreads.ts), drawn under the stay' },
   'web/src/components/org/useLeaveCard.ts': { kind: 'moves nothing', uses: 6, why: 'tells the close motion the press was his (a box\'s Follow up too, threads_box_input), and when the server took it or read nothing of it; the stay decides what stays' },
-  'web/src/components/org/leave-motion-parts.ts': { kind: 'moves nothing', uses: 0, why: 'the close motion reads the rows it plays' },
+  'web/src/components/org/leave-motion-names.ts': { kind: 'moves nothing', uses: 0, why: 'the close motion reads the rows it plays (its names, moved out of leave-motion-parts.ts)' },
   'web/src/components/org/request-view-model.ts': { kind: 'moves nothing', uses: 2, why: 'the new Threads screen\'s patch for a request written before numbers (ackPatchOf, through ackAnswersPatch), and the boxes a sent patch names (patchBoxes), which its Undo matches against the server\'s record of THAT press (pagePressOf): the screen greys its card in place itself for its one stay (useRequestStay.ts), and draws no row with data-ack-id' },
   'web/src/api/org-threads.ts': { kind: 'moves nothing', uses: 2, why: 'the patch\'s type and its write' },
   'web/src/components/sessions/chat-thread-card.tsx': { kind: 'moves nothing', uses: 2, why: 'a card drawn inside a chat reply (threads_chat_cards): its Acknowledge and the words of a refused one name the patch; the reply row never leaves the chat, and it greys in place by the chat\'s own record of the press (chat-thread-card-model.ts chatPresses)' },

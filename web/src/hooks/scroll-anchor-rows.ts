@@ -1,0 +1,172 @@
+/**
+ * The rows a scroll anchor holds by (useScrollAnchor.ts): which row it picks, how it reads one again, and
+ * how it follows a row drawn again under the same key. Moved out of the hook to keep it a size a person
+ * can read (2026-12-10 review); the hook's own behaviour is unchanged.
+ */
+import { holdsRows, type AnchorMark } from './scroll-anchor';
+import { coveredTop } from '@/utils/open-at-newest';
+
+export interface Anchor extends AnchorMark {
+  el: Element;
+  /** The row the person reads (`reading`): held with room at the top when no scroll can hold it. */
+  read?: boolean;
+  /** The rows right before and after it when it was picked (see `stillInOrder`). */
+  prev: Element | null;
+  next: Element | null;
+  /** Where those two stood then (a row with a box): in a box with `reading`, one holds the place should the row leave (heldPlace). */
+  prevTop?: number;
+  nextTop?: number;
+  /** A neighbour holding the place of a row that left it: kept until the person moves or scrolls. */
+  stand?: boolean;
+  /** Its height as it was read (readAnchor): a copy that shrank while cut by the top edge holds its bottom (shrunkCopyTop). */
+  height?: number;
+  /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
+  atEnd?: boolean;
+  at?: number;
+}
+
+export const hasBox = (el: Element) => el.getClientRects().length > 0;
+/** A row still drawn: in the document, with a box. */
+export const drawn = (el: Element | null): el is Element => !!el && el.isConnected && hasBox(el);
+
+/**
+ * The index of the first row in `list` (document order) whose box reaches below the top edge, or -1.
+ * The search starts at `from`, the row held before: a scroll or a commit moves the view by a few
+ * rows, so a long list reads the boxes of a handful of rows instead of every row above the view.
+ * Shared with the Threads view search's place (components/org/threads-search-place.ts).
+ */
+export function firstReaching(list: Element[], edge: number, from: number): number {
+  const reaches = (el: Element) => hasBox(el) && el.getBoundingClientRect().bottom - edge > 0;
+  let i = Math.max(0, Math.min(from, list.length - 1));
+  while (i < list.length && !reaches(list[i])) i++;
+  if (i >= list.length) return -1;
+  for (let j = i - 1; j >= 0; j--) {
+    if (!hasBox(list[j])) continue;
+    if (!reaches(list[j])) break;
+    i = j;
+  }
+  return i;
+}
+
+/**
+ * `i`, or when its row is cut by the top edge (or sits under a header drawn over it, coveredTop), the
+ * next row outside it whose top is in view.
+ */
+export function firstWhole(box: HTMLElement, list: Element[], i: number, edge: number, height: number): number {
+  const row = list[i]!;
+  const cover = coveredTop(box);
+  edge += cover;
+  height -= cover;
+  if (row.getBoundingClientRect().top - edge >= -0.5) return i;
+  for (let j = i + 1; j < list.length; j++) {
+    const next = list[j]!;
+    if (row.contains(next) || !hasBox(next)) continue;
+    const top = next.getBoundingClientRect().top - edge;
+    return top >= 0 && top < height ? j : i;
+  }
+  return i;
+}
+
+/**
+ * The first row (in document order) that is at least partly in view, then the first row inside it
+ * that is too, down to the innermost. A row cut by the top edge therefore holds its OWN line rather
+ * than the row below it: what opens inside it (a smart row's accounts, below its line) opens in view
+ * and nothing scrolls, where anchoring on the next row down would scroll the opened rows out of view.
+ */
+export function pickAnchor(box: HTMLElement, rows: string, hint: Element | null, reading: Element | null, still = false): Anchor | null {
+  const read = reading ? readAnchor(box, rows, reading) : null;
+  if (read) return read;
+  if (box.scrollTop <= 0 && !still) return null;
+  const edge = box.getBoundingClientRect().top;
+  const height = box.clientHeight;
+  let found: { el: Element; top: number; prev: Element | null; next: Element | null } | null = null;
+  let scope: Element = box;
+  for (;;) {
+    const list = Array.from(scope.querySelectorAll(rows));
+    let i = firstReaching(list, edge, scope === box && hint ? Math.max(0, list.indexOf(hint)) : 0);
+    if (i < 0) break;
+    // `still`: a row cut by the top edge is no row he sees whole; the next one starting in view is held,
+    // so a card landed above that is cut at the edge never moves the cards below it as it settles.
+    if (still && scope === box) i = firstWhole(box, list, i, edge, height);
+    const top = list[i].getBoundingClientRect().top - edge;
+    if (top >= height) break;
+    found = { el: list[i], top, prev: list[i - 1] ?? null, next: list[i + 1] ?? null };
+    scope = list[i];
+  }
+  if (!found) return null;
+  const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
+  return { el: found.el, top: found.top, scrollTop: box.scrollTop, prev: found.prev, next: found.next, prevTop: topOf(found.prev), nextTop: topOf(found.next) };
+}
+
+/**
+ * The row being read, held where it is while any of it is in view (null otherwise: the usual pick).
+ * A container (the box, a list of rows) is no row: the usual pick, with the person still at the box.
+ */
+export function readAnchor(box: HTMLElement, rows: string, el: Element): Anchor | null {
+  if (!box.contains(el) || !hasBox(el) || holdsRows(box, rows, el)) return null;
+  const edge = box.getBoundingClientRect().top;
+  const r = el.getBoundingClientRect();
+  if (r.bottom <= edge || r.top - edge >= box.clientHeight) return null;
+  const list = Array.from(box.querySelectorAll(rows));
+  const i = list.indexOf(el);
+  const prev = i > 0 ? list[i - 1] : null;
+  const next = i >= 0 ? list[i + 1] ?? null : null;
+  const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
+  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next) };
+}
+
+/**
+ * Whether the held row still sits between the rows it sat between. A row that moved in the list (a
+ * drop, a re-sort) is no longer where the person reads: holding it would scroll the whole list after
+ * it, so it is let go and a row is picked afresh with no correction, as the browser's own anchoring
+ * lets go of a node that moves. Rows added or removed around it keep the order of those that stay.
+ */
+export function stillInOrder(held: Anchor): boolean {
+  if (held.prev?.isConnected && !(held.el.compareDocumentPosition(held.prev) & Node.DOCUMENT_POSITION_PRECEDING)) return false;
+  if (held.next?.isConnected && !(held.el.compareDocumentPosition(held.next) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
+  return true;
+}
+
+/**
+ * Room kept at one edge of a box for the row being read, as padding on that edge. The box's own
+ * padding there is read once, as the room is first made: a stylesheet change while the room is kept
+ * (a breakpoint) is not seen until the room goes (restoring the inline value is always right).
+ * Shared with a Threads list's own room under a card that left (components/org/leave-motion.ts).
+ */
+export function edgeRoom(side: 'paddingTop' | 'paddingBottom') {
+  let was: { inline: string; px: number } | null = null;
+  const r = {
+    px: 0,
+    set(box: HTMLElement, px: number) {
+      if (px === r.px) return;
+      if (!was) was = { inline: box.style[side], px: parseFloat(getComputedStyle(box)[side]) || 0 };
+      box.style[side] = px > 0 ? `${was.px + px}px` : was.inline;
+      if (px === 0) was = null;
+      r.px = px;
+    },
+  };
+  return r;
+}
+
+/**
+ * A held row drawn again in another form in its own place (a Threads card its × folded to one line,
+ * that line's Show opening it again: a new element under the same key) is the same row: the anchor
+ * follows it there, so only what is below it moves (2026-11-27: folding the first card left 728px of
+ * room at the list's top, its next card held in its old place). The key says what stays the same (a
+ * Threads card: its thread and its group), and the rows on both sides must be those it stood between:
+ * a card drawn again in another group is a row that left, held by its neighbour.
+ */
+export type RowKey = (row: Element) => string | null;
+
+export function followRedrawn(held: Pick<Anchor, 'el' | 'prev' | 'next'>, box: HTMLElement, rows: string, key: RowKey | undefined): void {
+  if (!key || held.el.isConnected) return;
+  const k = key(held.el);
+  if (!k) return;
+  const list = Array.from(box.querySelectorAll(rows));
+  // The same neighbour on each side; none then means none now (the first row stays the first). Only a
+  // neighbour itself drawn again (gone from the page) is not asked. Every row under the key is tried: a
+  // watched thread's copy (Watching, above the groups) carries the same key and is not it.
+  const side = (was: Element | null, now: Element | null) => (was ? !was.isConnected || was === now : now === null);
+  const i = list.findIndex((r, j) => key(r) === k && drawn(r) && side(held.prev, list[j - 1] ?? null) && side(held.next, list[j + 1] ?? null));
+  if (i >= 0) held.el = list[i];
+}

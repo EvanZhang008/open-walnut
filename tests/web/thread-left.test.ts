@@ -201,6 +201,38 @@ describe('his own action on a card', () => {
   })
 })
 
+describe('his Undo of his Snooze (WriteOpts undo)', () => {
+  // The row his Snooze left (a thread of a task below as the server filed it: its owner gone), then his
+  // Undo, which the server answers with the thread popped up again. Drawn as answered, the card keeps
+  // its owner, so it is never drawn anew as another kind of card until the next read (QA 2026-12-10 r5).
+  const OWNER = { task_id: 'tk-greenhouse01', title: 'Greenhouse shelves' }
+  const filed = () => answered({ state: 'waiting', snoozed: { until: '2026-12-01T10:00:00.000Z', at: T0, by: 'human' } } as Partial<OrgThread>)
+  const back = () => answered({ state: 'needs', owner: OWNER } as Partial<OrgThread>)
+  const write = async (patch: { snooze: string }, thread: OrgThread, opts?: { undo: true }) => {
+    let done: Promise<boolean> = Promise.resolve(false)
+    // A Snooze to a time takes the card at once: its write goes a frame later (afterPaint).
+    await act(async () => { done = s.update(ID, patch, undefined, opts); await vi.advanceTimersByTimeAsync(20) })
+    await act(async () => { api.patches.shift()!.resolve({ thread }); await done })
+  }
+  const undoWith = async (opts?: { undo: true }) => {
+    // His Snooze, filed, and the read after it: the row as the server filed it.
+    await write({ snooze: '2026-12-01T10:00:00.000Z' }, filed())
+    while (api.pending.length) await answer([filed()])
+    expect(row()?.owner).toBeUndefined()
+    await write({ snooze: '' }, back(), opts)
+  }
+  it('draws the thread as the server answered it, before any read', async () => {
+    await undoWith({ undo: true })
+    expect(row()?.owner).toEqual(OWNER)
+    expect(row()?.state).toBe('needs')
+    expect(row()?.snoozed).toBeUndefined()
+  })
+  it('a Snooze write that is no Undo keeps its patch over the row it had', async () => {
+    await undoWith()
+    expect(row()?.owner).toBeUndefined()
+  })
+})
+
 describe('thread-left, pure', () => {
   it('only a close or a snooze to a time takes a card out', () => {
     expect(patchLeaves({ close: 'acked' })).toBe('ack')

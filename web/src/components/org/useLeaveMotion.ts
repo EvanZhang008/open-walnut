@@ -10,20 +10,25 @@
  * what the root shows (a node): another one shown starts afresh, and its cards never play a close.
  * `order`: when a card leaves the flow (LeaveOrder), named by every surface. Off: nothing is attached. A root that goes whole with its card (the chat's top, a task row's asks)
  * hands its close over as it unmounts (leave-handover.ts). `went`: where the node took a card he
- * reads (a list with the stays on): that card stays, saying so (leave-motion-stay.ts).
+ * reads (a list with the stays on): that card stays, saying so (leave-motion-stay.ts). It returns
+ * whether a copy still plays in the root, and `onIdle` is told as the last copy goes: a list that would
+ * draw no root once its last card went keeps the root drawn until then (request-view-old-cards.tsx).
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { attachLeaveMotion, type LeaveMotion, type LeaveOrder } from './leave-motion';
 import type { WentOf } from './leave-motion-stay';
 import { handOver, placeOf, type Link } from './leave-handover';
 
-export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, order: LeaveOrder, went?: WentOf | null): void {
+export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, order: LeaveOrder, went?: WentOf | null, onIdle?: () => void): () => boolean {
   const on = useExperimental('threads_close_motion');
   const engine = useRef<LeaveMotion | null>(null);
   // Read when a card goes, never at the attach: the latest one the surface drew.
   const wentNow = useRef(went);
   wentNow.current = went;
+  const idleNow = useRef(onIdle);
+  idleNow.current = onIdle;
   const shown = useRef(key);
   const place = useRef<Link | null>(null);
   useLayoutEffect(() => {
@@ -38,9 +43,11 @@ export function useLeaveMotion(ref: RefObject<HTMLElement | null>, key: string, 
     shown.current = key;
     if (!root) return;
     if (engine.current) engine.current.flush();
-    else engine.current = attachLeaveMotion(root, { order, went: (id, from) => wentNow.current?.(id, from) ?? null });
+    else engine.current = attachLeaveMotion(root, { order, went: (id, from) => wentNow.current?.(id, from) ?? null, onIdle: () => idleNow.current?.() });
     place.current = placeOf(root);
   });
   // Run while React still has the root in the page (an unmount's layout cleanup comes before its removal).
   useLayoutEffect(() => () => { if (engine.current) handOver(engine.current); engine.current = null; }, []);
+  // Whether a copy of a card that went still plays in the root (read after this hook's commit work).
+  return useLeanCallback((): boolean => !!engine.current?.busy(), []);
 }

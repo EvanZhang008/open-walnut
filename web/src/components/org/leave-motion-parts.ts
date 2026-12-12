@@ -1,199 +1,16 @@
 /**
- * The parts of a thread card's close that every surface's run shares (leave-motion.ts): his own
- * leaves, the scroll keeper's stand-down and the lists a copy is placed in (both counted, as two
- * closes can overlap on one box), the glide each row is on, and the small reads of the DOM.
+ * The parts of a thread card's close that every surface's run shares (leave-motion.ts): the scroll
+ * keeper's stand-down and the lists a copy is placed in (both counted, as two
+ * closes can overlap on one box), the glide each row is on, and the small reads of the DOM. His own
+ * leaves and his input: leave-input.ts; the names a close shares: leave-motion-names.ts.
  */
-import { inputPressedAt } from '@/utils/input-time';
 import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from '@/hooks/scroll-anchor';
 import { focusReads } from './useThreadsHold';
-
-/** A thread card on every surface: the node's own, a task below's, a merged record, a folded line. */
-export const CARD_ROWS = '[data-testid="org-thread"][data-thread-id]';
-/**
- * Every way a list draws a thread, by its id (escaped): its card (never its Watching copy), its
- * move's line, or its title before its card draws. A card gone while its thread is drawn in one of these did not leave, it changed its
- * look (a move to another group's line): no close motion, no room kept.
- * tests/web/thread-close-motion-guard.test.ts reads this list.
- */
-export const drawnAs = (q: string): string => [
-  `${CARD_ROWS}[data-thread-id="${q}"]:not([data-copy])`,
-  `[data-testid="org-thread-move-note"][data-moved-id="${q}"]`,
-  // A card not drawn yet (cards-soon.tsx): its title, until the card draws.
-  `[data-testid="org-thread-soon"][data-thread-id="${q}"]`,
-].join(', ');
-/**
- * One answer of a card he can acknowledge alone (thread-reply-entries.tsx), by the id its Acknowledge
- * sends (`data-ack-id`, the thread's ack_answers): when he acknowledges it and the card stays, the
- * entry leaves the card with the same close as a card (leave-motion.ts). Any row that carries its own
- * Acknowledge of one part of a thread carries these two attributes
- * (tests/web/thread-close-motion-guard.test.ts reads every such button from the source).
- */
-export const ENTRY_ROWS = '[data-entry][data-ack-id]';
-/** The entry `ack` of thread `t` (both escaped) drawn live in a card, its copies too. */
-export const entryDrawnAs = (t: string, ack: string): string => `${CARD_ROWS}[data-thread-id="${t}"] [data-ack-id="${ack}"]`;
-/** A copy that holds over the card that took its place (a swap): what follows it takes no click while it covers it (thread-close-motion.css). */
-export const COVERS_ATTR = 'data-covers';
-/** Marks a card on its way out (and keeps it out of every query for a live card). */
-export const LEAVING_ATTR = 'data-leaving';
-/** Tells the page a card's copy (or the surface around it) no longer holds its room: it is out of the flow, or gone. */
-export const LEFT_FLOW_EVENT = 'walnut:leave-left-flow';
-/** More cards than this gone in one batch is a redraw, not a close. */
-export const MAX_AT_ONCE = 3;
-/** A removal this soon after a click outside every card is his own change of the view. */
-export const VIEW_CHANGE_MS = 400;
-/** How long his own action on a card counts as his (a write the server answers late, flag leave-at-once off). */
-const OWN_LEAVE_MS = 30_000;
-
-// ---------- his own leaves (useLeaveCard.ts) ----------
-
-/** Each thread he just took away himself: when (performance.now()). */
-const ownLeaves = new Map<string, number>();
-
-/**
- * He took this thread's card away himself (useLeaveCard): its close is his, never held for the
- * pointer. With the switch off (`on` false) nothing is written: nothing would read it. Returns the
- * undo his write's refusal calls: only an accepted write makes a leave his (2026-12-07: a press the
- * server refused was still his when the node moved the card a few seconds later, so its leave was
- * logged and drawn as his Acknowledge).
- */
-export function noteOwnLeave(threadId: string, on: boolean): () => void {
-  if (!on) return NO_UNDO;
-  const now = performance.now();
-  pruneOwnLeaves(now);
-  // Timed from the press itself when this runs in its handler (the event reached the page a moment before).
-  const at = input && now - input.at < INPUT_MS ? input.at : now;
-  const was = ownLeaves.get(threadId);
-  ownLeaves.set(threadId, at);
-  return () => { if (ownLeaves.get(threadId) !== at) return; if (was === undefined) ownLeaves.delete(threadId); else ownLeaves.set(threadId, was); };
-}
-
-const NO_UNDO = (): void => {};
-
-function pruneOwnLeaves(now: number): void {
-  for (const [id, at] of ownLeaves) if (now - at > OWN_LEAVE_MS) ownLeaves.delete(id);
-}
-
-/** How many of his own leaves are kept now (tests/web/leave-motion-costs.test.ts). */
-export const ownLeaveCount = (): number => ownLeaves.size + ownEntries.size;
-
-/** Each answer of a card he acknowledged alone, by thread and the id its Acknowledge sent: when. */
-const ownEntries = new Map<string, number>();
-const entryKey = (threadId: string, ackId: string) => `${threadId}\n${ackId}`;
-
-/** He acknowledged these answers of the card alone (the card stays): each leaves with the close motion. Off: nothing is written. Returns the undo of a refused write (noteOwnLeave). */
-export function noteOwnEntryAcks(threadId: string, ackIds: readonly string[], on: boolean): () => void {
-  if (!on) return NO_UNDO;
-  const now = performance.now();
-  for (const [k, at] of ownEntries) if (now - at > OWN_LEAVE_MS) ownEntries.delete(k);
-  const at = input && now - input.at < INPUT_MS ? input.at : now;
-  const was = new Map(ackIds.map((id) => [entryKey(threadId, id), ownEntries.get(entryKey(threadId, id))] as const));
-  for (const k of was.keys()) ownEntries.set(k, at);
-  return () => {
-    for (const [k, before] of was) {
-      if (ownEntries.get(k) !== at) continue;
-      if (before === undefined) ownEntries.delete(k); else ownEntries.set(k, before);
-    }
-  };
-}
-
-/**
- * The read his accepted Acknowledge of answers starts lands this soon after the server took it (ms):
- * a card that leaves later is the node's doing, not his (2026-12-07: the node moved a card to Needs you
- * seconds after his press on one of its boxes, and its leave was his, so it never stayed to say so).
- */
-export const ANSWERED_MS = 3_000;
-/** When the server took his Acknowledge of answers of each thread (performance.now()). */
-const answered = new Map<string, number>();
-
-/** The server took his Acknowledge of answers of this thread (useLeaveCard.ts patchCard). */
-export function entryAcksAnswered(threadId: string, now: number = performance.now()): void {
-  for (const [id, at] of answered) if (now - at > OWN_LEAVE_MS) answered.delete(id);
-  answered.set(threadId, now);
-}
-
-/**
- * When he last acknowledged answers of one of these threads (one alone, or all of a card), or null:
- * a card his Acknowledge of its answers takes away (a Working card drawn for him for an unread
- * answer, back in Working once it is read) is his own leave of it too, until ANSWERED_MS after the
- * server took it.
- */
-export function answersLeftByHimAt(ids: readonly string[]): number | null {
-  const now = performance.now();
-  let at: number | null = null;
-  for (const [k, t] of ownEntries) {
-    const id = k.slice(0, k.indexOf('\n'));
-    if (now - t > OWN_LEAVE_MS || !ids.includes(id)) continue;
-    const took = answered.get(id);
-    if (took !== undefined && took >= t && now - took > ANSWERED_MS) continue;
-    at = Math.max(at ?? 0, t);
-  }
-  return at;
-}
-
-/** A look of a thread in a list that is no card of it: its move's line ("Moved to"), its folded line. */
-export const LINE_LOOKS = '[data-testid="org-thread-move-note"], [data-user-folded]';
-
-/** When he acknowledged this answer of the thread alone, or null. */
-export function entryLeftByHimAt(threadId: string, ackId: string): number | null {
-  const at = ownEntries.get(entryKey(threadId, ackId));
-  return at !== undefined && performance.now() - at <= OWN_LEAVE_MS ? at : null;
-}
-
-/** His last press (a click, a key): when, and whether it was a click outside every card (his own change of the view). */
-let input: { at: number; outside: boolean } | null = null;
-/** A press this recent is the one a handler running now answers. */
-const INPUT_MS = 100;
-let watching = false;
-
-/** Listens for his presses on the page (once, with the first surface's run). */
-export function watchInput(): void {
-  if (watching) return;
-  watching = true;
-  // Only a click changes the view: a key typed in the chat's box while a card leaves is no change of it.
-  // On the page's own clock (inputPressedAt): a stamp on another clock (macOS WebKit under automation
-  // gave about 8.2e11 ms) would start every close's fade in the far future, a copy left for good.
-  document.addEventListener('click', (e) => { input = { at: inputPressedAt(e), outside: !(e.target instanceof Element) || !e.target.closest(CARD_ROWS) }; }, true);
-  document.addEventListener('keydown', (e) => { input = { at: inputPressedAt(e), outside: false }; }, true);
-  // Where the pointer rests, for every list: a close held for the card under it (leave-motion.ts).
-  const onPointer = (e: PointerEvent) => { pointer = { x: e.clientX, y: e.clientY, touch: e.pointerType === 'touch' }; };
-  document.addEventListener('pointermove', onPointer, { capture: true, passive: true });
-  document.addEventListener('pointerover', onPointer, { capture: true, passive: true });
-  document.documentElement.addEventListener('pointerleave', () => { pointer = null; }, { passive: true });
-  document.addEventListener('visibilitychange', () => { for (const fn of [...onVisibility]) fn(); });
-}
-
-/**
- * Each run's end of what it plays, at a change of the page's visibility: a hidden page draws no frame,
- * so a close it was playing would stall as a grey shell until he comes back.
- */
-const onVisibility = new Set<() => void>();
-export function whenVisibilityChanges(fn: () => void): () => void {
-  onVisibility.add(fn);
-  return () => { onVisibility.delete(fn); };
-}
-
-let pointer: { x: number; y: number; touch: boolean } | null = null;
-/** Where the pointer rests on the page, or null: off it, or not seen yet. `touch`: a finger, which rests nowhere once lifted. */
-export const pointerNow = (): { x: number; y: number; touch: boolean } | null => pointer;
-
-/** The card is under the pointer as the browser sees it (`:hover`; a page that cannot tell says yes). */
-export function hovered(card: Element): boolean {
-  try { return card.matches(':hover'); } catch { return true; }
-}
-/** The window is his to read: it holds the focus (a page that cannot tell says yes). */
-export const windowHis = (): boolean => typeof document.hasFocus !== 'function' || document.hasFocus();
-
-/** When he last clicked outside every card (performance.now() time), or -Infinity. */
-export function viewChangedAt(): number {
-  return input?.outside ? input.at : -Infinity;
-}
-
-/** When he took one of these threads' cards away himself, or null: none of them is his (lately). */
-export function leftByHimAt(ids: readonly string[]): number | null {
-  pruneOwnLeaves(performance.now());
-  const at = ids.map((id) => ownLeaves.get(id)).filter((x): x is number => x !== undefined);
-  return at.length ? Math.max(...at) : null;
-}
+import { CARD_ROWS, LEAVING_ATTR, LEFT_FLOW_EVENT } from './leave-motion-names';
+import { hovered, pointerNow, windowHis } from './leave-input';
+// The names and his input, each in its own file now; still given from here for every reader of the parts.
+export { CARD_ROWS, drawnAs, ENTRY_ROWS, entryDrawnAs, COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, MAX_AT_ONCE, VIEW_CHANGE_MS } from './leave-motion-names';
+export { noteOwnLeave, heldNoLeave, ownLeaveCount, noteOwnEntryAcks, ANSWERED_MS, entryAcksAnswered, answersLeftByHimAt, LINE_LOOKS, entryLeftByHimAt, watchInput, whenVisibilityChanges, pointerNow, hovered, windowHis, viewChangedAt, leftByHimAt } from './leave-input';
 
 // ---------- what a close holds while it runs, shared by every root on the page ----------
 
@@ -285,6 +102,34 @@ export function letGo(el: HTMLElement, by: Animation): void {
 }
 
 // ---------- pure-ish helpers on the DOM ----------
+
+/**
+ * The pointer rests on a card of `root` below `el`. `still`: at the end of a hold, the pointer really is
+ * there yet: a mouse (a lifted finger rests nowhere), the card under it hovered, the window his.
+ */
+export function pointerBelow(root: HTMLElement, el: HTMLElement, still = false): boolean {
+  const pointer = pointerNow();
+  if (!pointer || (still && (pointer.touch || !windowHis()))) return false;
+  const hit = document.elementFromPoint(pointer.x, pointer.y);
+  const card = hit && root.contains(hit) ? hit.closest(CARD_ROWS) : null;
+  return !!card && !!(el.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) && (!still || hovered(card));
+}
+
+/** What a commit took out of a root and drew in it (a run's MutationObserver records): the rows removed, the rows with a card that came, and the rest that came. */
+export function recordsOf(records: readonly MutationRecord[]): { taken: Removed[]; arrivals: Set<Node>; others: HTMLElement[] } {
+  const taken: Removed[] = [];
+  const arrivals = new Set<Node>();
+  const others: HTMLElement[] = [];
+  for (const rec of records) {
+    if (rec.type !== 'childList') continue;
+    rec.addedNodes.forEach((n) => {
+      if (!(n instanceof HTMLElement) || n.hasAttribute(LEAVING_ATTR) || !n.isConnected) return;
+      if (cardsIn(n).length) arrivals.add(n); else others.push(n);
+    });
+    rec.removedNodes.forEach((n) => { if (n instanceof HTMLElement && !n.hasAttribute(LEAVING_ATTR)) taken.push({ node: n, parent: rec.target, prev: rec.previousSibling, next: rec.nextSibling }); });
+  }
+  return { taken, arrivals, others };
+}
 
 /** A node React removed, and where it stood. */
 export interface Removed { node: HTMLElement; parent: Node; prev: Node | null; next: Node | null }
@@ -423,6 +268,14 @@ export function markLeaving(el: HTMLElement, testid = 'thread-leaving'): string[
   el.setAttribute('aria-hidden', 'true');
   el.dataset.testid = testid;
   el.inert = true;
+  // The keys of a greyed card or box in it stay off as the copy goes: its label's quiet (stay-label.tsx
+  // quietControls) was put back as the card unmounted, and a decision's choices are drawn under the grey
+  // (2026-12-12 UI review r2), so they keep the family's off look, never turn white or blue on the way out.
+  const greyed = el.matches('[data-ack-stay], [data-ack-stay-box]') ? [el] : [];
+  for (const g of [...greyed, ...Array.from(el.querySelectorAll<HTMLElement>('[data-ack-stay], [data-ack-stay-box]'))]) {
+    // The stay's own keys and a key marked live are left as they are (a copy's "Moved to" link still opens).
+    for (const k of Array.from(g.querySelectorAll<HTMLElement>('.btn'))) if (!k.closest('.thread-ack-stay-label, [data-stay-live]')) k.setAttribute('aria-disabled', 'true');
+  }
   el.style.pointerEvents = 'none';
   return ids;
 }

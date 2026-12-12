@@ -147,6 +147,12 @@ export function ThreadOptions({ thread, onAnswer }: {
  */
 export const AnswerPlaceholder = createContext<string | null>(null);
 
+/**
+ * The answer is greyed in place for the stay (a Threads card he answered: useChoiceHeld, useCardGreyed):
+ * its words field keeps the height it had at his send, so nothing below it moves (ReplyComposer holdHeight).
+ */
+export const AnswerHoldHeight = createContext(false);
+
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
  *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */
 function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
@@ -157,7 +163,8 @@ function WordsField({ placeholder, draftKey, onSend, sessionId, taskId }: {
   taskId?: string;
 }) {
   const decision = useContext(AnswerPlaceholder);
-  return <ReplyComposer placeholder={decision && placeholder === 'Reply\u2026' ? decision : placeholder} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} />;
+  const hold = useContext(AnswerHoldHeight);
+  return <ReplyComposer placeholder={decision && placeholder === 'Reply\u2026' ? decision : placeholder} draftKey={draftKey} onSend={onSend} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} />;
 }
 
 /** Runs an answer that settles its row, and tells the box whether it was taken. */

@@ -14,6 +14,7 @@
  * tests/web/leave-motion-costs.test.ts.
  */
 import { log } from '@/utils/log';
+import { cardsIn, type Removed } from './leave-motion-parts';
 
 /** The kind of leave: his own action, the agent's close (or a read's), one held for his pointer, or one another card took the place of. */
 export type LeaveKind = 'his' | 'agent' | 'held' | 'swap';
@@ -100,4 +101,10 @@ export function countFrames(at: number): (p: PlayedPhases) => FrameCount {
     on = false;
     return readFrames(at, stamps, performance.now(), p);
   };
+}
+
+/** His own leaves among what went (`removed`), told why no motion played (nothing else is said: a card no one took away is no news). */
+export function reportSkipped(removed: readonly Removed[], why: string): void {
+  if (!reportsWaiting()) return;
+  for (const r of removed) for (const c of cardsIn(r.node)) if (c.dataset.threadId) reportLeave([c.dataset.threadId], { played: false, why });
 }

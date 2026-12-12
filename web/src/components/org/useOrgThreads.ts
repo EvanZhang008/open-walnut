@@ -442,8 +442,9 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       // Saved: part of the list now, nothing draws back while the read is out. An Acknowledge the server kept
       // open (its work still runs: ack_means_known), or read nothing of (`skipped`), is drawn as it answered.
       const kept = (patch.close || patch.ack_answers) && saved && !saved.closed && saved.id === threadId ? saved : null;
-      // His Undo of a press: the row is the server's as it answered, every field the press had set taken back (ack-stay.ts undoStay).
-      const undone = patch.unack && saved && saved.id === threadId ? saved : null;
+      // His Undo of a press (an unack, or a write marked `undo`): the row is the server's as it answered, every
+      // field the press had set taken back (ack-stay.ts undoStay), never the patch over the row the press left.
+      const undone = (patch.unack || opts?.undo) && saved && saved.id === threadId ? saved : null;
       if (skipped) opts?.skipped?.(skipped);
       opts?.saved?.(saved);
       // Nothing it named was read (filed anew since he saw it): the card is his again, the reason on its box.

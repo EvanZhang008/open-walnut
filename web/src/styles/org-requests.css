@@ -135,6 +135,8 @@ li.org-request-card { display: flex; flex-direction: column; gap: 8px; }
    cut its count at a narrow width (QA walk 2026-12-09: "1 thre" at 800 px). */
 .org-request-group.is-old > .org-request-group-head { white-space: normal; flex-wrap: wrap; row-gap: 2px; }
 .org-request-group.is-old > .org-request-group-head > .org-request-count { white-space: nowrap; }
+/* Its cards stand the screen's 8 px apart, as its groups' rows do (the old list's 6 px is its own packing). */
+.org-request-group.is-old > .org-thread-list { gap: 8px; }
 /* An old card's "From <task below>" there: the name gives way letter by letter, never whole (its key
    is one piece, which an ellipsis on the line hid entirely: "From ..." at 390 and 800 px), and the
    line wraps so the name keeps room beside the state and the id. */

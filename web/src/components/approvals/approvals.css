@@ -492,15 +492,11 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
   }
 }
 
-/* "Approve, and stop asking me": a quiet second way out under the buttons, never a third button. */
+/* "Approve, and stop asking me": a quiet second way out under the buttons, never a third button: the
+   shared link key (.btn-link, styles/buttons.css), never an underline of its own (QA review 2026-12-10 r3). */
 .approval-stop-asking {
   display: block;
   margin: 8px auto 0;
-  font-size: var(--font-size-sm);
-  color: var(--fg-secondary);
-  text-decoration: underline;
-  text-decoration-color: var(--border-strong);
-  text-underline-offset: 2px;
 }
 .corner-stack .approval-stop-asking { flex: 1 0 100%; text-align: center; margin-top: 4px; }
 
@@ -511,7 +507,6 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
 .approval-stopped-sub { font-size: var(--font-size-md); color: var(--fg); }
 .approval-dialog .approval-stopped-inline { margin-top: 4px; padding: 0; border: 0; }
 .approval-stopped-actions { display: flex; align-items: center; gap: 14px; font-size: var(--font-size-md); }
-.approval-stop-asking:hover { color: var(--accent-text); text-decoration: underline; }
 
 /* The one × (NoticeClose) at the end of a card's first line: a receipt's, the stop-asking note's. */
 :is(.approval-settled-line, .approval-stopped-line) > .wn-notice-close { flex: none; align-self: center; margin: -4px -6px -4px auto; }
@@ -547,3 +542,6 @@ button.approval-line-more { border: 0; cursor: pointer; font: inherit; font-size
    hidden, their room kept, so it never reads as not taken yet; the card's label says what he answered
    (2026-12-10 review L-d). */
 [data-ack-stay] .approval-thread-box[data-approval-held] :is(.approval-actions > button, .approval-stop-asking) { visibility: hidden; }
+/* A box he answered no longer asks: its "Approve?" mark (its dot) and its time left, frozen at his press,
+   are hidden, their room kept, so it never reads as waiting beside "Approved" (QA review 2026-12-10 r3). */
+.approval-thread-box[data-approval-held] .approval-head :is(.approval-kicker, .approval-clock) { visibility: hidden; }

@@ -8,7 +8,7 @@
  */
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { scrollBoxOf } from '@/utils/open-at-newest';
-import { SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR } from '@/hooks/scroll-anchor';
+import { SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, shrunkCopyTop } from '@/hooks/scroll-anchor';
 import { COPY_ROWS } from './leave-motion-parts';
 
 /** A copy placed out of the flow at its own spot, where it fades (closeUp). */
@@ -70,4 +70,55 @@ function letStayGo(box: HTMLElement): void {
     box.removeAttribute(SCROLL_STAY_ATTR);
     box.dispatchEvent(new Event(SCROLL_REPICK_EVENT));
   });
+}
+
+/** Where a card stood as its stay began: the box that scrolls it, its top in that box's view (px) and its height. */
+export interface LineFrom { box: HTMLElement; top: number; height: number }
+
+/**
+ * From `b` up, the first box that scrolls now: a list that only clips sideways (overflow-x hidden makes
+ * its overflow-y auto, so scrollBoxOf names it) never scrolls (the new Threads screen's .org-requests in
+ * the side panel's body, 2026-12-12).
+ */
+function scrollingBox(b: HTMLElement): HTMLElement {
+  for (let p: HTMLElement | null = b; p; p = scrollBoxOf(p)) if (p.scrollHeight > p.clientHeight + 1) return p;
+  return b;
+}
+
+/** Where `el` stands in the view of the box that scrolls it, from `b` (the motion's box) up. */
+export function lineFrom(b: HTMLElement, el: HTMLElement): LineFrom {
+  return lineIn(scrollingBox(b), el);
+}
+
+/** Where `el` stands in `box`'s own view: never another box's (review r2 N1). */
+function lineIn(box: HTMLElement, el: HTMLElement): LineFrom {
+  const r = el.getBoundingClientRect();
+  return { box, top: r.top - box.getBoundingClientRect().top - box.clientTop, height: r.height };
+}
+
+/**
+ * A copy that shrank to its one line (leave-motion-stay.ts holdInStay) in a box no scroll keeper holds
+ * (the new Threads screen's old cards: the keeper did not take the put back): the line is kept in the
+ * box's view by the keeper's own rule (shrunkCopyTop, from where the card stood, `was`), its top where
+ * the card's was, or its bottom where the card ended when the view cut the card's top (2026-12-12, round
+ * 17 finding B: at 800 and 390 px the line sat above the view, which showed the next section). Once, at
+ * the shrink: his own scroll after it is his, nothing brings the line back over it.
+ */
+export function holdShrunkLine(el: HTMLElement, was: LineFrom): void {
+  const b = was.box;
+  // Read in the box it stood in, the one written below, even when the shrink took that box's own
+  // overflow away (a walk up from it would measure against an outer box: review r2 N1).
+  const now = lineIn(b, el);
+  if (now.top >= -0.5 && now.top + now.height <= b.clientHeight + 0.5) return;
+  const at = shrunkCopyTop(was.top, was.height, now.height, b.clientHeight);
+  writeScroll(b, Math.max(0, b.scrollTop + now.top - at));
+}
+
+/**
+ * A put back told to the box (leave-motion.ts putBackTold), `taken` by its scroll keeper or not: each
+ * copy that shrank to its line since (`shrunk`) is held in view here where no keeper took it
+ * (holdShrunkLine), and its shrink is forgotten either way.
+ */
+export function holdShrunkLines(gs: readonly { state: string; shrunk: LineFrom | null; wrap: HTMLElement | null; el: HTMLElement }[], taken: boolean): void {
+  for (const g of gs) { if (!taken && g.state === 'stay' && g.shrunk) holdShrunkLine(g.wrap ?? g.el, g.shrunk); g.shrunk = null; }
 }

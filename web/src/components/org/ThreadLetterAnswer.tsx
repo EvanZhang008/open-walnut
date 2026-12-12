@@ -11,9 +11,9 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { OrgThread } from '@/api/org-threads';
 import { getLetterSnapshot, loadLetters, subscribeLetters } from '@/components/inbox/letter-store';
-import { OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
+import { AnswerHoldHeight, OrgInlineAnswer, type AnswerFailure } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
-import { useChoiceHeld } from './useAckStay';
+import { useCardGreyed, useChoiceHeld } from './useAckStay';
 import { openLetterFor } from './org-answer-shape';
 import type { OrgAlertView } from './org-channels-model';
 import { EmptyState, LoadingState } from '@/components/common/EmptyState';
@@ -26,6 +26,7 @@ export const answersLetter = (t: Pick<OrgThread, 'letter' | 'closed' | 'state'>)
 export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLeave }) {
   const [sent, setSent] = useState(false);
   const held = useChoiceHeld(t.id);
+  const greyed = useCardGreyed(t.id);
   const [failure, setFailure] = useState<AnswerFailure | undefined>(undefined);
   const letter = t.letter!;
   const snap = useSyncExternalStore(subscribeLetters, getLetterSnapshot, getLetterSnapshot);
@@ -50,6 +51,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
   const alert: OrgAlertView = { taskId: letter.task, title: t.title, kind: 'needs', source: 'letter', ask, itemId: letter.id };
   return (
     <div className="org-thread-letter" data-testid="org-thread-letter" data-letter-id={letter.id}>
+      <AnswerHoldHeight.Provider value={held || greyed}>
       <OrgInlineAnswer
         alert={alert}
         task={undefined}
@@ -63,6 +65,7 @@ export function ThreadLetterAnswer({ t, leave }: { t: OrgThread; leave?: CardLea
           return (f) => { gone?.(f); if (f) { setSent(false); setFailure(f); } };
         }}
       />
+      </AnswerHoldHeight.Provider>
     </div>
   );
 }

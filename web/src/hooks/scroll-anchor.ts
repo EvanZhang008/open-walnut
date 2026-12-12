@@ -43,6 +43,21 @@ export function anchoredScrollTop(mark: AnchorMark, top: number, scrollTop: numb
 }
 
 /**
+ * Where a held copy of a card that left (no row: the close motion's, leave-motion-stay.ts) stands once
+ * it shrank to its one line: `top` as held, `was` its height then, `now` its height. Cut by the top
+ * edge (`top` < 0), holding its top hid the line above the view and left the view empty (2026-12-11,
+ * the old list at 390 px: a blank list under news); its bottom stands where the card's did, the rows
+ * below it still, the line in view (at the edge when the card showed less than the line). A card cut by
+ * both edges (taller than the box's `view`, its bottom below it too) holds the line at the bottom edge,
+ * the nearest to where the card ended that is still in view (2026-12-11 r14, 800 px: its bottom held 120
+ * px below the view, the line out of sight). Pure.
+ */
+export function shrunkCopyTop(top: number, was: number | undefined, now: number, view = Infinity): number {
+  if (was === undefined || top >= 0 || now >= was - ANCHOR_SLOP_PX) return top;
+  return Math.max(0, Math.min(top + was - now, view - now));
+}
+
+/**
  * Room at the bottom of a box, for the row being read when what stands below it got shorter at the
  * end of the range (2026-11-25, the Threads list: the card he read went to another group from the
  * end of the list, the list got 186px shorter below the place he read, and every card above it moved
@@ -55,6 +70,19 @@ export function anchoredScrollTop(mark: AnchorMark, top: number, scrollTop: numb
  */
 export function roomBelow(scrollTop: number, end: number): number {
   return scrollTop <= 0 ? 0 : Math.max(0, scrollTop - end);
+}
+
+/**
+ * The room at the bottom once more, measured: `max` is the box's scroll range with `room` in it, `to`
+ * the scroll the room is for. A list shorter than its box reads its range as 0 (a scrollHeight never
+ * below the box's own height), so roomBelow, given that end, falls short by the gap under the list; what
+ * the range still lacks is added (2026-12-10, the old list at 1440 px: news drew a 344 px group above the
+ * card he had followed up, the scroll held all but 27 px of it and everything in view moved down 27 px).
+ * Once the room makes the box overflow its range grows with the room, so one more step reaches `to`. Pure.
+ */
+export function moreRoom(room: number, to: number, max: number): number {
+  const lack = to - max;
+  return lack < 0.5 ? room : room + lack;
 }
 
 /**
@@ -220,13 +248,15 @@ export const SCROLL_STAY_ATTR = 'data-scroll-stay';
 /**
  * Dispatched on the box right after a row React removed was put back in its place (the close motion,
  * components/org/leave-motion.ts), saying when his own press closed it (putBackEvent): `useScrollAnchor`
- * puts back what the engine pulled meanwhile (putBackPull), before the frame is drawn.
+ * puts back what the engine pulled meanwhile (putBackPull), before the frame is drawn. A keeper takes it
+ * (preventDefault), so the motion knows a box no keeper holds (the new Threads screen's old cards): there
+ * it keeps a copy's shrunk line in view itself (leave-scroll.ts holdShrunkLine).
  */
 export const SCROLL_PUTBACK_EVENT = 'walnut-scroll-putback';
 type PutBack = Event & { his?: boolean };
 /** That event, saying whether his own press closed the row (a plain Event: every DOM dispatches it). */
 export function putBackEvent(his: boolean): Event {
-  const e: PutBack = new Event(SCROLL_PUTBACK_EVENT);
+  const e: PutBack = new Event(SCROLL_PUTBACK_EVENT, { cancelable: true });
   e.his = his;
   return e;
 }

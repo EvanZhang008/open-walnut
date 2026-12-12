@@ -40,13 +40,17 @@ describe('a card in Waiting whose box he reads', () => {
     expect(cardMoves(WAITING, READ, [WAITING], NOW)).toBe(true)
   })
 
-  it('read as one box of a card that stays, nothing owed: greyed whole, drawn in Waiting from the row held at his press until the timer', () => {
+  it('read as one box of a card that stays, nothing owed: greyed whole, drawn in Waiting from its live row until the timer (D1, 2026-12-11)', () => {
     let m = stayBoxes(NO_STAYS, WAITING, ['description'], T0, false, { description: iso(-2) })
     expect(groupOf(drawStays([READ], m)!, WAITING.id), 'drawn live, the card would leave Waiting').toBe('known')
     m = boxPressMoved(m, WAITING, unreadAnswerLeft(READ), T0 + 300)
     m = settleStays(m, [READ], listedOf([READ]))
     expect(cardGreyed(m, WAITING.id)).toBe(true)
-    expect(drawStays([READ], m)![0]).toBe(WAITING)
+    // The live row, greyed (never the picture at his press), in the place the row at his press had.
+    const drawn = drawStays([READ], m)![0]!
+    expect(drawn).not.toBe(WAITING)
+    expect(drawn.updatedAt, 'the live row').toBe(READ.updatedAt)
+    expect(drawn.state).toBe(WAITING.state)
     expect(groupOf(drawStays([READ], m)!, WAITING.id)).toBe('waiting')
   })
 

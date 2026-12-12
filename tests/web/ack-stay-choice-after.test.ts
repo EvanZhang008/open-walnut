@@ -75,7 +75,8 @@ describe('the stay model after his choice', () => {
 
   it('M1: his Acknowledge of the card\'s last other box, the server\'s answer landed, keeps the card drawn as at his choice, saying what he chose', () => {
     const t = decision('th-basil0000101')
-    let m = stayChose(NO_STAYS, t, T0, WORD, true)
+    // His choice files his words (`NOW`, filedRead below): the hook hands them to the stay (useAckStay hold).
+    let m = stayChose(NO_STAYS, t, T0, WORD, true, NOW)
     expect(boxGreyed(m, t.id, DECISION_BOX)).toBe(true)
     // He presses the other box's Acknowledge on the card as drawn (its picture), and the server reads it.
     const pictured = drawStays([t], m)![0]!
@@ -101,7 +102,7 @@ describe('the stay model after his choice', () => {
     const drawn = drawStays([later], m)![0]!
     expect(drawn.messages).toHaveLength(3)
     // His choice on the card as drawn, with an answer still unread on it (owed).
-    m = stayChose(m, drawn, T0 + 3 * 60_000, WORD, true)
+    m = stayChose(m, drawn, T0 + 3 * 60_000, WORD, true, NOW)
     expect(drawStays([later], m)![0], 'drawn as at his choice, not at his box press').toEqual(drawn)
     m = settleStays(m, [later], listed(later))
     expect(m.stays.has(t.id), 'what he read before his choice is no news').toBe(true)

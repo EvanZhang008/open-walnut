@@ -13,9 +13,10 @@ import fs from 'node:fs'
 
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
-const { staysForMove } = await import('../../web/src/components/org/leave-motion-stay')
+const { holdInStay, staysForMove } = await import('../../web/src/components/org/leave-motion-stay')
 const { noteOwnLeave } = await import('../../web/src/components/org/leave-motion-parts')
 import { blankComments } from '../helpers/source-literals'
+import { parseHTML } from 'linkedom'
 
 const went = (id: string, from: string | null) => (id === 'th-00000000ba01' && from === 'review' ? { word: 'Moved to' } : null)
 
@@ -44,5 +45,26 @@ describe('a move line is dropped only for a card whose copy stays saying where i
     // Per card: a folded line (thread-moves.ts foldMoves) asks for each card it stands for, and goes only when every one stays.
     expect(list).toMatch(/moves\.filter\(\(m\) => m\.from === g && !\(movesStay && cardsOf\(m\)\.every\(\(id\) => movesStay\(\{ \.\.\.m, id, ids: undefined \}\)\)\)\)/)
     expect(blankComments(fs.readFileSync('web/src/components/org/OrgThreads.tsx', 'utf8'))).toMatch(/movesStay=\{went \? \(m\) => staysForMove\(m\.id, m\.from, went\) : undefined\}/)
+  })
+
+  it('a copy that stays says only where it went: his press\'s word goes from every row of the card (r9 stills: "Followed up" over "Moved to")', () => {
+    const { document, HTMLElement } = parseHTML(`<div data-testid="thread-leaving"><article data-testid="org-thread">
+      <div class="org-thread-actions"><button>Snooze</button></div>
+      <div class="ask-card-answer"><span class="thread-ack-stay-label is-start">Followed up</span><button>Send</button></div>
+      <div class="org-thread-entry-meta"><span class="thread-ack-stay-label is-slot is-start"><span class="thread-ack-stay-label is-start">Followed up</span><button class="thread-ack-stay-undo">Undo</button></span></div>
+    </article></div>`)
+    const el = document.querySelector('[data-testid="thread-leaving"]') as unknown as HTMLElement
+    const card = document.querySelector('[data-testid="org-thread"]') as unknown as HTMLElement
+    vi.stubGlobal('HTMLElement', HTMLElement)
+    const { label, stop } = (() => { try { return holdInStay(el, card, { word: 'Moved to', name: 'For your information' }) } finally { vi.unstubAllGlobals() } })()
+    stop()
+    // The copy's test ids are gone before it stays (markLeaving): the labels are found by their class.
+    expect(card.querySelectorAll('.thread-ack-stay-label:not(.thread-stay-went)').length).toBe(0)
+    expect(card.querySelectorAll('.thread-ack-stay-label').length).toBe(1)
+    expect(label.textContent).toBe('Moved to For your information')
+    // The copy is one line in its place, the label in it, none of the card's old rows (D2, 2026-12-11).
+    expect(label.parentElement?.className).toBe('thread-stay-went-line')
+    expect(card.children.length).toBe(1)
+    expect(card.querySelector('.org-thread-actions, .ask-card-answer')).toBeNull()
   })
 })

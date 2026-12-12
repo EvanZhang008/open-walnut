@@ -112,6 +112,7 @@ export function ApprovalButtons({ a, s }: { a: Approval; s: ApprovalsState }) {
   const working = s.busy[a.id];
   const press = useContext(ApprovalPressContext);
   const held = useContext(ApprovalStayLabelContext);
+  const plain = useContext(ApprovalPlainKeysContext);
   return (
     <div className="approval-actions">
       {held}
@@ -119,7 +120,7 @@ export function ApprovalButtons({ a, s }: { a: Approval; s: ApprovalsState }) {
         onClick={(e) => { e.stopPropagation(); void pressApproval(press, a, 'deny', () => decideApproval(a, 'deny')); }}>
         {working === 'deny' ? 'Denying…' : 'Deny'}
       </button>
-      <button aria-busy={working === 'approve' ? true : undefined} type="button" className="btn btn-sm btn-primary approval-btn approval-btn-approve" data-testid="approval-approve" disabled={!!working}
+      <button aria-busy={working === 'approve' ? true : undefined} type="button" className={`btn btn-sm${plain ? '' : ' btn-primary'} approval-btn approval-btn-approve`} data-testid="approval-approve" disabled={!!working}
         onClick={(e) => { e.stopPropagation(); void pressApproval(press, a, 'approve', () => decideApproval(a, 'approve')); }}>
         {working === 'approve' ? 'Approving…' : 'Approve'}
       </button>
@@ -145,6 +146,13 @@ export type CardPress = (a: Approval, how: ApprovalPress) => ((taken: boolean) =
  * card in place for its stay. None elsewhere.
  */
 export const ApprovalPressContext = createContext<CardPress | null>(null);
+
+/**
+ * True on a card whose own answer row holds its one solid blue key (the recommended option, or
+ * Acknowledge): an approval drawn on it answers with plain keys, so the card has one solid blue key
+ * (QA review 2026-12-10 r3). The key's class says so, never a second look in CSS. False elsewhere.
+ */
+export const ApprovalPlainKeysContext = createContext(false);
 
 /**
  * The card each approval is drawn on in a list that holds every press, by approval id (ThreadApprovals.tsx
@@ -277,7 +285,7 @@ function StopAsking({ a, s }: { a: Approval; s: ApprovalsState }) {
   const press = useContext(ApprovalPressContext);
   if (a.singleUse || a.outsideSwitch || s.busy[a.id]) return null;
   return (
-    <button type="button" className="approval-link approval-stop-asking" data-testid="approval-stop-asking"
+    <button type="button" className="btn btn-sm btn-link approval-stop-asking" data-testid="approval-stop-asking"
       title={`Approve this one and turn approvals off (Settings › General › ${APPROVALS_SWITCH_LABEL}). Each step then goes ahead and is listed there.`}
       onClick={(e) => { e.stopPropagation(); void pressApproval(press, a, 'stop-asking', () => approveAndStopAsking(a)); }}>
       Approve, and stop asking me

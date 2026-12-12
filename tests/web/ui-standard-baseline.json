@@ -558,7 +558,7 @@
     "apps/mail/compose/ComposerPanel.tsx": 1,
     "apps/mail/compose/MailDraftsList.tsx": 1,
     "components/agents/AgentCard.tsx": 4,
-    "components/approvals/ApprovalPrompts.tsx": 13,
+    "components/approvals/ApprovalPrompts.tsx": 12,
     "components/approvals/ApprovalRow.tsx": 1,
     "components/apps-page/AppQuickOpen.tsx": 1,
     "components/apps-page/BuiltinAppsGrid.tsx": 1,

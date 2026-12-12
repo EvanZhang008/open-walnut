@@ -50,7 +50,7 @@
  *              the bottom, Reopen on each
  */
 import { countRender } from '@/utils/render-count';
-import { Children, memo, use, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Children, memo, use, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { OrgThreadsWatching, type WatchingCopy } from './OrgThreadsWatching';
 import { WatchGrip } from './watch-grip';
@@ -127,6 +127,7 @@ import { placedIds } from './ack-stay-draw';
 import { AckStayLabel } from './stay-label';
 import { CardWriteFailure } from './thread-write-failure';
 import { useWentOf } from './thread-went';
+import { holdStayPlaces, placesIn, type DrawnPlaces } from './stay-places';
 import { staysForMove } from './leave-motion-stay';
 import { ThreadCardId, useLeaveCard, useLeftNow } from './useLeaveCard';
 import { useOpenAtNewest } from '@/utils/open-at-newest';
@@ -614,7 +615,7 @@ function RequestViewEntry(props: Props & { watching: (onOpen: (id: string) => vo
   const ids = useMemo(() => new Set(old.threads.map((t) => t.id)), [old.threads]);
   // A card he pressed keeps the fold it had for the stay: an approval it showed answered never folds it to a line meanwhile.
   const card: OldCard = (t, c) => <ThreadItem key={t.id} t={t} all={c.all} shared={c.shared} tasks={tasks} state={c.state} onFollowUp={onFollowUp} name={name} now={c.now} snoozed={false} owner={owner} foldPlace={{ triage: false, approval: old.waiting.has(t.id) || old.stay.greyed.stays.has(t.id) }} />;
-  const oldCards = old.threads.length ? { ids, needs: old.threads.some((t) => t.state === 'needs' || old.waiting.has(t.id)), node: <RequestOldCards old={old} given={state} tasks={tasks} now={now} card={card} /> } : undefined;
+  const oldCards = old.shown ? { ids, needs: old.needs, node: <RequestOldCards old={old} given={state} tasks={tasks} now={now} card={card} /> } : undefined;
   // Its thread headers and pages keep the cards' Move under... and Take out (the shared ThreadLayerMenu reads these).
   const layers = useThreadLayersValue(state.threads, state);
   return (
@@ -643,9 +644,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // place (node-close-stay.ts); a card in a folded group or a closed list just moves, with its line.
   // `every`: his Follow up and his Snooze grey the card in place for the stay too, as his Acknowledge
   // does (the user, 2026-12-10: every card he acted on stays where it is, greyed, the list not jumping).
-  // `approvalAlone`: his Approve or Deny greys only that approval, the rest of the card still his.
+  // His Approve or Deny greys only that approval while anything else on the card is his, else the card whole.
   const drawnOpen = useRef<ReadonlySet<string>>(new Set());
-  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, approvalAlone: true, placeTillInput: true, seen: (t) => drawnOpen.current.has(t.id) });
+  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, placeTillInput: true, seen: (t) => drawnOpen.current.has(t.id) });
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
   const now = nowGiven ?? ownNow;
@@ -696,7 +697,10 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // it is brought into view and marked a moment.
   const rootRef = useRef<HTMLDivElement>(null);
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
-  const allGroups = useTurnGroups(useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable]), all, placed);
+  // A card a stay holds keeps the group and place it was drawn in till the stay ends (stay-places.ts).
+  const drawnPlaces = useRef<DrawnPlaces | null>(null);
+  const allGroups = useTurnGroups(useMemo(() => (byState ? holdStayPlaces(drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable), drawnPlaces.current, greyed.stays) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable, greyed.stays]), all, placed);
+  useLayoutEffect(() => { drawnPlaces.current = allGroups ? placesIn(allGroups) : null; }, [allGroups]);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   useEffect(() => { drawnOpen.current = new Set((groups ? THREAD_GROUPS.filter((g) => shown.has(g)).flatMap((g) => groups[g]) : [...open, ...(folds.hidden.open ? hidden : [])]).map((t) => t.id)); });
   // A card the node takes from where he reads it stays, saying where it went (threads_ack_stays with
@@ -704,7 +708,8 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   const staysOn = useExperimental('threads_ack_stays');
   const motionOn = useExperimental('threads_close_motion');
   const stays = staysOn && motionOn;
-  const went = useWentOf(stays && groups ? groups : null, all, (id, g) => { if (g && !shown.has(g)) openFold(g, true); if (owner) askThreadFocus(owner.id, id); });
+  // What happened is read from the node's rows as the server has them (`given`), never a card drawn as at his press.
+  const went = useWentOf(stays && groups ? groups : null, given.threads, (id, g) => { if (g && !shown.has(g)) openFold(g, true); if (owner) askThreadFocus(owner.id, id); }, (id) => (greyed.stays.has(id) ? greyed.deadline ?? undefined : undefined));
   // A card that leaves fades and the cards below glide up (threads_close_motion):
   // before the hold below, so its scroll keeper sees the card still in its place in this commit.
   useLeaveMotion(rootRef, foldNode, 'early', went);
@@ -789,7 +794,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
       {/* His pick draws at once the cards it brings back (an empty list read as nothing); a new card held behind the feed's dot stays there (thread-origin.ts pickBrings). */}
       {origin.choices && <ThreadOriginFilter choices={origin.choices} pick={origin.pick} onPick={(p) => { hold.feed?.land(pickBrings(all ?? [], origin.pick, p)); origin.setPick(p); }} />}
       {lifted.length > 0 && <ul className="org-thread-list" data-testid="org-thread-list-live" data-show="live">{lifted.map((t) => card(t))}</ul>}
-      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
+      {hold.groups && all !== null && <OrgThreadsByState triage={triageGroup} movesStay={went ? (m) => staysForMove(m.id, m.from, went) : undefined} movesSaid={went ? (m) => went(m.id, m.from) : undefined} watching={watchingList} groups={hold.groups} shown={shown} foldsOn={folds.foldsOn} newsOf={newsOf} onOpen={openFold} feed={hold.feed} card={(t) => card(t)} name={name} owner={owner} epoch={state.catchUp ?? 0} {...(owner ? { onShowThread: (id: string) => askThreadFocus(owner.id, id) } : {})} />}
       {!groups && all !== null && (
         <OrgThreadsFlat folds={folds} name={name} card={card} feed={hold.feed} watching={watchingList} triage={triageGroup} open={hold.open} hidden={hold.rest?.hidden ?? hidden} snoozed={hold.rest?.snoozed ?? snoozed} closed={hold.rest?.closed ?? closed}
           empty={!open.length && !lifted.length && !triage.length && !pending} waitingHidden={waitingHidden} waitingBelow={waitingBelow} />

@@ -10,13 +10,46 @@
 }
 
 /* The link of a copy that stays, saying where the node took it ("Moved to <group>"): the one thing in
-   the copy he can press (leave-motion-stay.ts opens it alone to the pointer and the keyboard). */
-.org-thread[data-ack-stay] .thread-ack-stay-label button.thread-stay-went-link {
+   the copy he can press (leave-motion-stay.ts opens it alone to the pointer and the keyboard). The
+   shared link key (.btn-link, buttons.css): a word in the label's line, underlined at rest as a link in a
+   sentence is; on a phone its 44 px target is the family's ::before, so the card keeps its height. */
+.org-thread[data-ack-stay] .thread-ack-stay-label .btn.btn-link.thread-stay-went-link {
   pointer-events: auto;
-  cursor: pointer;
-  padding: 0;
-  border: 0;
   font: inherit;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/* The copy as a placeholder of where the card went (leave-motion-stay.ts holdInStay, D2 of 2026-12-11):
+   one greyed line, the thread's live title then "Moved to <group>" with its link, at the line's own
+   height; never the card's old content. The label stands in the line's flow here, not over a row. */
+.org-thread.is-went-line { display: block; }
+.thread-stay-went-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 28px;
+}
+/* A long title wraps to a second line, so it is read whole in place (2026-12-12 UI review r2): the line's
+   height is set once, as the copy shrinks to it (the scroll anchor holds that), and never changes after. */
+.thread-stay-went-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+.org-thread.is-went-line .thread-stay-went-line > .thread-ack-stay-label.thread-stay-went {
+  position: static;
+  transform: none;
+  flex: none;
+  min-height: 0;
+  padding: 0;
+  background-color: transparent !important;
+  color: var(--ack-stay-words) !important;
 }

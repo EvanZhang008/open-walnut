@@ -470,8 +470,9 @@ describe('every kind of thread card folds through the one fold', () => {
     for (const f of cards.filter((x) => /\buseLiveFor\(/.test(read(x)))) expect(read(f), f).toMatch(/useThreadFold\([^;]*live: !!\w+, sid: \w+/)
     expect(web('web/src').filter((f) => /\bcardStartsFolded\(/.test(read(f))).sort()).toEqual([`${ORG}/thread-fold-default.ts`, `${ORG}/thread-fold.tsx`])
     expect(web('web/src').filter((f) => /<ThreadFoldedItem\b/.test(read(f)) && !/useThreadFold\(/.test(read(f)))).toEqual([])
-    // Nor does its group hide it: the list's groups keep a card in a turn where it was drawn (turn-groups.ts).
-    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/const allGroups = useTurnGroups\(useMemo\(\(\) => \(byState \? drawnGroups\(groupThreads\(/)
+    // Nor does its group hide it: the list's groups keep a card in a turn where it was drawn (turn-groups.ts),
+    // with the places his stay holds kept inside them (holdStayPlaces).
+    expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/const allGroups = useTurnGroups\(useMemo\(\(\) => \(byState \? (?:holdStayPlaces\()?drawnGroups\(groupThreads\(/)
     // top-thread-model.ts only counts the Working threads for the top bar's words: it draws no card.
     expect(web('web/src').filter((f) => /\bgroupThreads\(/.test(read(f)) && !/\buseTurnGroups\(/.test(read(f)))).toEqual([`${ORG}/top-thread-model.ts`])
   })

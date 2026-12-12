@@ -9,7 +9,7 @@ import { shownGlides } from './leave-own-rows';
 import { motionMode } from '@/utils/motion';
 import { roomBelow } from '@/hooks/scroll-anchor';
 import type { edgeRoom } from '@/hooks/useScrollAnchor';
-import { PLACED_ATTR, forgetDrift, takeFraction, unstayBox, writeScroll } from './leave-scroll';
+import { PLACED_ATTR, forgetDrift, takeFraction, unstayBox, writeScroll, type LineFrom } from './leave-scroll';
 import { reportLeave, type FrameCount, type LeaveKind, type PlayedPhases } from './leave-motion-report';
 import { onCopyClock, waitedMs } from './leave-motion-settle';
 import { COPY_ROWS, COVERS_ATTR, LEAVING_ATTR, LEFT_FLOW_EVENT, LINE_LOOKS, dropParent, leftByHimAt, followersOf, gapOf, hideAround, holdBox, holdStill, letGo, liftParent, nearView, readsBelow, reinsert, releaseBox, showAgain, slides, stopSlide, type Removed } from './leave-motion-parts';
@@ -76,6 +76,17 @@ export interface Ghost {
   cut: boolean;
   /** Why it played nothing, when it ends without its motion. */
   why: string | null;
+  /** Where its card stood in its box as its stay began, until the keeper is told of its shrink (leave-motion.ts stay, putBackTold). */
+  shrunk: LineFrom | null;
+}
+
+/** What `track` gives a new copy (leave-motion.ts); every other field of it starts as at its put back. */
+type GhostStart = Pick<Ghost, 'el' | 'card' | 'ids' | 'acted' | 'own' | 'focus' | 'typing' | 'swap' | 'entry' | 'at' | 'goesOn'>;
+export function newGhost(g: GhostStart): Ghost {
+  return {
+    ...g, wrap: null, state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, early: false, keeper: null, box: null, stay: null, kept: false, left: false, hid: [],
+    extra: 0, pausedAt: null, stops: [], coverAt: null, glidesEnd: 0, kind: null, count: null, countAt: 0, cut: false, why: null, shrunk: null,
+  };
 }
 
 type Room = ReturnType<typeof edgeRoom>;
@@ -317,7 +328,13 @@ export function closeUp(g: Ghost, root: HTMLElement, room: Room, b: HTMLElement 
   if (b) {
     // How far the rows below moved as it left the flow: the scroll takes that when he reads below.
     const shift = keep ? restTop - followers[0]!.getBoundingClientRect().top : 0;
-    const to = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;
+    const take = shift >= 0.5 && st0 - shift >= 0 ? st0 - shift : st0;
+    // When the rows above come down (keep), no room is kept below to hold them: where the scroll cannot
+    // take the whole gap and the list is now shorter than its scroll needs, the scroll comes back to the
+    // list's end, the rows above coming down by what it moved, so the view never shows the room alone
+    // (2026-12-11, r15: at 390 px his Follow up's stay let a card go at the list's end, the rows below it
+    // glided up out of the view and the list showed nothing for good). Elsewhere `take` as before.
+    const to = keep ? Math.min(take, Math.max(0, b.scrollHeight - b.clientHeight - room.px)) : take;
     g.kept = to !== st0;
     if (!g.kept) forgetDrift(b);
     room.set(root, Math.max(was, roomBelow(to, b.scrollHeight - b.clientHeight - room.px)));

@@ -9,10 +9,10 @@
  * never "Needs you" for a decision he answered. With another box on the card still waiting for him only
  * its decision box greys, and the word stays the group's until no box on it waits (ack-stay.ts
  * headWordOf, over the boxes the card told its list: 2026-12-09, a card he answered and read whole
- * still said "Needs you" to the end of the stay). It takes the box
- * the group's word had (thread-ack-stay.css .org-thread-state-stay): a narrower or wider word would
- * let the pieces beside it wrap again, and the card change height (2026-12-09: "Replied" shrank it
- * 18.75 px).
+ * still said "Needs you" to the end of the stay). It takes at least the box the group's word had
+ * (thread-ack-stay.css .org-thread-state-stay): a narrower word would let the pieces beside it wrap
+ * again, and the card change height (2026-12-09: "Replied" shrank it 18.75 px); a wider one ("Approved"
+ * after "Waiting") is read whole, never cut (2026-12-12 UI review r2).
  */
 import { useContext } from 'react';
 import type { ThreadBadge } from './thread-badge';

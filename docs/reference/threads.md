@@ -502,7 +502,7 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
   actions the new cards lack is drawn with that same card (`OrgThreads.tsx ThreadItem`) in a section
   of its own, "From tasks below and approvals", right after Needs you when one of its cards waits on
   him (a question of a task below, an approval), else right after For your information, so the
-  groups that need him come first (`request-view-model.ts oldCardsAfter`); in no group: a thread popped up from a task
+  groups that need him come first (`request-view-old-model.ts oldCardsAfter`); in no group: a thread popped up from a task
   below (`owner`: its card answers the task, `PoppedThreadCard`) and a thread an approval waits on
   (`useWaitingApprovals`: its card holds the approval's keys). Its controls write as on the old screen,
   under that screen's own stay keeper (`useAckStay` with `every`), which also decides what the section

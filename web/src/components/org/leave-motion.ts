@@ -53,16 +53,16 @@
 import { closePlan } from './close-motion';
 import { backInPlace, stayInPlace, wentFor, type Went } from './leave-motion-stay';
 import type { Handoff, LeaveMotion, LeaveOptions } from './leave-motion-types';
-import { bottomUp, isRelease, ownEntry, releasedAt, releasedBoxAt } from './ack-stay-release';
+import { bottomUp, isRelease, ownEntry, ownLineAfter, releasedAt, releasedBoxAt } from './ack-stay-release';
 import { motionMode } from '@/utils/motion';
 import { putBackEvent, roomBelow } from '@/hooks/scroll-anchor';
 import { CARD_ROWS, COVERS_ATTR, LEAVING_ATTR, MAX_AT_ONCE, VIEW_CHANGE_MS, answersLeftByHimAt, besideOf, cardsIn, drawnAs, dropParent, entryDrawnAs, entryLeftByHimAt, focusKeeper, focusNearest, gapOf,
-  HELD_AGAIN_MS, HELD_MS, followersOf, hovered, leftByHimAt, markLeaving, nearView, pointerNow, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, windowHis, type Removed } from './leave-motion-parts';
-import { forgetDrift, healStay, stayBox } from './leave-scroll';
+  HELD_AGAIN_MS, HELD_MS, followersOf, leftByHimAt, markLeaving, nearView, pointerBelow, recordsOf, whenVisibilityChanges, reinsert, showAgain, viewChangedAt, watchInput, type Removed } from './leave-motion-parts';
+import { forgetDrift, healStay, holdShrunkLines, lineFrom, stayBox } from './leave-scroll';
 import { holdCarrier, letCarrierGo } from './leave-carry';
 import { keepPlaceAgainstGrowth } from './leave-grow';
-import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, reportClose, settle as settleOf, stopCount, takeClock, wrapFades, type Ghost } from './leave-motion-run';
-import { countFrames, reportLeave, reportsWaiting } from './leave-motion-report';
+import { adopt, armFlip, boundHold, closeUp, dropHolds, fade, giveWayToCard, goWithRoot, heldFrom, hide, keepsOwnLines, leftFlow, place, newGhost, reportClose, settle as settleOf, stopCount, takeClock, wrapFades, type Ghost } from './leave-motion-run';
+import { countFrames, reportSkipped } from './leave-motion-report';
 import { drawnByHisLeave, keepTaken, takeUnseen, waitForGlides } from './leave-own-rows';
 import { guardFade, waitedMs, waitsWith } from './leave-motion-settle';
 import { edgeRoom } from '@/hooks/useScrollAnchor';
@@ -114,18 +114,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   /** Drawn again only as lines his own leave drew: they wait unseen, the copy plays (leave-motion-run.ts keepsOwnLines). */
   const ownLines = (g: Ghost): boolean => keepsOwnLines(g, g.own && !g.entry ? drawnOf(g) : []);
 
-  /**
-   * The pointer rests on a card below this one. `still`: at the end of a hold, the pointer really is
-   * there yet: a mouse (a lifted finger rests nowhere), the card under it hovered, the window his.
-   */
-  const pointerBelow = (el: HTMLElement, still = false): boolean => {
-    const pointer = pointerNow();
-    if (!pointer || (still && (pointer.touch || !windowHis()))) return false;
-    const hit = document.elementFromPoint(pointer.x, pointer.y);
-    const card = hit && root.contains(hit) ? hit.closest(CARD_ROWS) : null;
-    return !!card && !!(el.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) && (!still || hovered(card));
-  };
-
   function putBack(r: Removed, card: HTMLElement, arrivals: ReadonlySet<Node>, entry: Ghost['entry'] = null): Ghost | null {
     const { node } = r;
     // Only a focus gone with it (to nothing): one still on the page stays where it is.
@@ -142,26 +130,31 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
    * keeper puts that back before the frame is drawn (useScrollAnchor, putBackEvent).
    */
   function putBackTold(gs: readonly Ghost[]): void {
-    if (gs.length) boxNow()?.dispatchEvent(putBackEvent(gs.some((g) => !!g.entry || leftByHimAt(g.ids) !== null)));
+    const b = gs.length ? boxNow() : null;
+    if (!b) return;
+    // Not taken: no keeper holds the box. A copy that shrank to its line keeps it in view here (holdShrunkLines).
+    holdShrunkLines(gs, !b.dispatchEvent(putBackEvent(gs.some((g) => !!g.entry || leftByHimAt(g.ids) !== null))));
   }
 
   /** A node put back on its way out: hidden from every query, its close timed from his action when it was his. */
-  function track(node: HTMLElement, card: HTMLElement, focus: Element | null, swap: boolean, from?: Handoff, entry: Ghost['entry'] = null): Ghost {
+  function track(node: HTMLElement, card: HTMLElement, focus: Element | null, takesPlace: boolean, from?: Handoff, entry: Ghost['entry'] = null): Ghost {
     const marked = markLeaving(node, entry ? 'thread-entry-leaving' : undefined);
     const ids = entry ? [entry.threadId] : from?.ids.length ? from.ids : marked;
     const now = performance.now();
     const freed = entry ? releasedBoxAt(entry.threadId, entry.ackId) : releasedAt(ids);
+    // Let go and drawn again right after as its own line (its x fold): no swap, the line waits unseen (ownLineAfter).
+    const line = takesPlace && freed !== null && !entry ? ownLineAfter(node, ids) : null;
+    const swap = takesPlace && !line;
     const his = entry ? entryLeftByHimAt(entry.threadId, entry.ackId) ?? freed : leftByHimAt(ids) ?? answersLeftByHimAt(ids) ?? freed;
-    const g: Ghost = {
-      el: node, card, ids, acted: his !== null || !!focus, own: his !== null, focus, typing: !!focus && isTypingField(focus), swap, wrap: null, entry,
+    const g = newGhost({
+      el: node, card, ids, acted: his !== null || !!focus, own: his !== null, focus, typing: !!focus && isTypingField(focus), swap, entry,
       // Gone in the frame of his action: the motion runs from his action, however long its commit took
-      // (or on from where the close it takes over had come).
-      // Never in the future: a fade started there would wait, a copy left standing.
-      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), goesOn: !!from, state: 'new', deferred: false, plan: null, fades: [], boxFade: null, slides: [], timer: null, lifted: null, early: false, keeper: null, box: null, stay: null, kept: false, left: false, hid: [],
-      extra: 0, pausedAt: null, stops: [], coverAt: null, glidesEnd: 0, kind: null, count: null, countAt: 0, cut: false, why: null,
-    };
+      // (or on from where the close it takes over had come). Never in the future: a fade started there would wait, a copy left standing.
+      at: Math.min(now, from?.at ?? (his !== null && now - his < ACTION_FRAME_MS ? his : now)), goesOn: !!from,
+    });
     ghosts.add(g);
     if (freed !== null) lets.add(g);
+    if (line) hide(g, line);
     return g;
   }
 
@@ -175,17 +168,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
       holdBeside(added);
       return;
     }
-    const taken: Removed[] = [];
-    const arrivals = new Set<Node>();
-    const others: HTMLElement[] = [];
-    for (const rec of records) {
-      if (rec.type !== 'childList') continue;
-      rec.addedNodes.forEach((n) => {
-        if (!(n instanceof HTMLElement) || n.hasAttribute(LEAVING_ATTR) || !n.isConnected) return;
-        if (cardsIn(n).length) arrivals.add(n); else others.push(n);
-      });
-      rec.removedNodes.forEach((n) => { if (n instanceof HTMLElement && !n.hasAttribute(LEAVING_ATTR)) taken.push({ node: n, parent: rec.target, prev: rec.previousSibling, next: rec.nextSibling }); });
-    }
+    const { taken, arrivals, others } = recordsOf(records);
     // What a copy held unseen goes as it is: no copy of its own (leave-own-rows.ts takeUnseen).
     const removed = takeUnseen(ghosts, taken);
     // A card drawn again (a write that failed brings it back, or news on it), or its thread in another look, takes its copy away at once.
@@ -195,7 +178,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const release = removed.length > 0 && isRelease(removed);
     // A hidden page plays nothing: its frames never come, so the card leaves as with the switch off; nor greyed cards let go with Reduce Motion.
     if (!removed.length || motionMode() === 'off' || document.hidden) {
-      if (removed.length) skipped(removed, motionMode() === 'off' ? 'motion off' : 'page hidden');
+      if (removed.length) reportSkipped(removed, motionMode() === 'off' ? 'motion off' : 'page hidden');
       holdBeside(others);
       return;
     }
@@ -214,7 +197,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     const entries = removed.filter((r) => !r.node.isConnected && !cardsIn(r.node).length).map((r) => ({ r, entry: ownEntry(r, root) })).filter((x) => x.entry);
     const count = closes.length + entries.length;
     if (!count || (!release && (count > MAX_AT_ONCE || performance.now() - viewChangedAt() < VIEW_CHANGE_MS))) {
-      skipped(removed, count > MAX_AT_ONCE ? 'several cards at once' : count ? 'his click changed the view' : 'no one card in what went');
+      reportSkipped(removed, count > MAX_AT_ONCE ? 'several cards at once' : count ? 'his click changed the view' : 'no one card in what went');
       back.push(...keepTaken(ghosts, removed, root));
       holdBeside(others);
       putBackTold(back);
@@ -226,12 +209,6 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     holdBeside(others);
     putBackTold(back);
     if (late) decide(); else queueMicrotask(decide);
-  }
-
-  /** His own leaves among what went, told why no motion played (nothing else is said: a card no one took away is no news). */
-  function skipped(removed: readonly Removed[], why: string): void {
-    if (!reportsWaiting()) return;
-    for (const r of removed) for (const c of cardsIn(r.node)) if (c.dataset.threadId) reportLeave([c.dataset.threadId], { played: false, why });
   }
 
   /**
@@ -275,6 +252,9 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
    * change of visibility, which ends every close still playing (2026-12-07: gone at 0.98, unfaded).
    */
   function stay(g: Ghost, went: Went): void {
+    // Where the card stood before it shrinks to its line, for a box no keeper holds (putBackTold).
+    const b = boxNow();
+    g.shrunk = b ? lineFrom(b, g.wrap ?? g.el) : null;
     stayInPlace(g, went, (late) => {
       if (late) { g.why = 'its stay ended out of sight'; finish(g); return; }
       requestAnimationFrame(() => {
@@ -286,11 +266,14 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
         if (ghosts.has(g)) wrapFades(g);
       });
     });
+    // The copy shrank to its line outside any render: the engine's clamp of the box's scroll by what it
+    // lost, read as his scroll, moved it 138 px at 800 px (2026-12-11). Its keeper puts that pull back.
+    putBackTold([g]);
   }
 
   function begin(g: Ghost): void {
     const mode = motionMode();
-    const held = !surface && !g.acted && !g.swap && pointerBelow(g.el);
+    const held = !surface && !g.acted && !g.swap && pointerBelow(root, g.el);
     g.plan = closePlan(1, mode);
     if (!g.plan) { g.why = `motion ${mode}`; finish(g); return; }
     // Nothing moves the copy from here to its end: a leave's release waits for it (SCROLL_STAY_ATTR).
@@ -358,7 +341,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     g.timer = g.el.animate([], { duration: ms });
     g.timer.finished.then(() => {
       if (g.state !== 'held') return;
-      if (pointerBelow(g.el, true)) holdFor(g, HELD_AGAIN_MS); else release(g);
+      if (pointerBelow(root, g.el, true)) holdFor(g, HELD_AGAIN_MS); else release(g);
     }, () => {});
   }
 
@@ -399,7 +382,8 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
     ghosts.delete(g);
     if (growth && ![...ghosts].some((x) => x.box === growth!.box)) { growth.stop(); growth = null; }
     healStay(box);
-    if (surface && !ghosts.size) { stop(); opts.onIdle?.(); }
+    // The last copy gone: a surface's run ends; a list's tells its owner (a section kept drawn for it).
+    if (!ghosts.size) { if (surface) stop(); opts.onIdle?.(); }
   }
 
   function cancel(g: Ghost): void {
@@ -475,6 +459,7 @@ export function attachLeaveMotion(root: HTMLElement, opts: LeaveOptions = {}): L
   return {
     root,
     flush: () => process(mo.takeRecords(), false),
+    busy: () => ghosts.size > 0,
     stop: () => stop(),
     handoff: () => {
       // An answer on its way out goes with its card.

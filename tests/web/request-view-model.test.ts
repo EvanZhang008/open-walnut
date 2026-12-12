@@ -6,7 +6,8 @@
  * readable version shown only for the words it was made from. Invented garden data.
  */
 import { describe, expect, it } from 'vitest';
-import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, earlierChoicesOf, entriesOf, pagePressOf, patchBoxes, followUpOf, followUpsOf, groupCounts, oldCardsAfter, oldCardThreads, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
+import { ackAllOf, ackPatchOf, ackSeenOf, cardKey, choiceOf, COMPACT_AFTER_MS, earlierChoicesOf, entriesOf, pagePressOf, patchBoxes, followUpOf, followUpsOf, groupCounts, pageThread, pressBoxes, readableOf, readByAck, requestCards, requestGroups, requestHeadCounts, rowOrder, snoozedThreads } from '../../web/src/components/org/request-view-model';
+import { oldCardsAfter, oldCardThreads } from '../../web/src/components/org/request-view-old-model';
 import { wordsMark } from '../../src/core/org/thread-readable';
 import { heardOn } from '../../web/src/components/org/thread-drawn-now';
 import type { OrgThread } from '../../web/src/api/org-threads';

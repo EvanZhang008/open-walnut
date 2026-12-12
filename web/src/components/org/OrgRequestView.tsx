@@ -36,7 +36,9 @@ import { SnoozedUntil } from './OrgThreadSnooze';
 import { focusOnwardFrom } from './ack-stay-focus';
 import { useRequestStay, type FiledRecord, type RequestStay } from './useRequestStay';
 import type { StayClear } from './ack-stay-release';
-import { entriesOf, groupCounts, oldCardsAfter, pageThread, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
+import { entriesOf, groupCounts, pageThread, requestGroups, snoozedThreads, REQUEST_GROUPS, REQUEST_GROUP_LABEL, REQUEST_VIEW_PAGE, type LegacyEntry, type RequestEntry, type RequestGroups } from './request-view-model';
+import { oldCardsAfter } from './request-view-old-model';
+import { OldCardsAtContext, type OldCardsAt } from './request-view-old-cards';
 import { DisclosureButton, SegmentedControl } from '@/components/controls';
 import { Counts, MovedOutLine, NamedParentPage, RequestParentLine, RequestTree, SubThreads } from './request-view-tree';
 import { movedOutOf, namedParent, startedFrom, threadTree, type MovedOut } from './request-view-tree-model';
@@ -82,7 +84,8 @@ export interface OrgRequestViewProps {
   watching?: (onOpen: (id: string) => void) => ReactNode;
   /**
    * The threads drawn with their old card above the groups (request-view-old-cards.tsx: from a task
-   * below, or an approval waits on it): `ids` are drawn there alone, never in a group too.
+   * below, or an approval waits on it): `ids` are drawn there alone, never in a group too. `node` is
+   * drawn under OldCardsAtContext: the groups and the way to a page, where a card that leaves it says it went.
    */
   oldCards?: { ids: ReadonlySet<string>; node: ReactNode; needs?: boolean };
 }
@@ -184,6 +187,8 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
     moved.current = true;
     setThreadId(id);
   }, [setThreadId]);
+  // Where a card that leaves the old cards may go: the groups as drawn, and its page (request-view-old-cards.tsx).
+  const oldAtValue = useMemo<OldCardsAt>(() => ({ groups, go }), [groups, go]);
   // List or Tree (threads_layers on): one click shows every thread with its sub-threads (request-view-tree.tsx).
   const layersOn = useExperimental('threads_layers');
   const walnutOn = useExperimental('threads_layers_auto');
@@ -348,7 +353,7 @@ export function OrgRequestView({ name, owner, state, onFollowUp, now: nowGiven, 
           </section>
           )}
           {/* The old cards come where they belong by what they ask of him (oldCardsAfter): first screen what needs him. */}
-          {g === oldAt && oldCards?.node}
+          {g === oldAt && oldCards && <OldCardsAtContext.Provider value={oldAtValue}>{oldCards.node}</OldCardsAtContext.Provider>}
         </Fragment>
       ))}
       {snoozed.length > 0 && (

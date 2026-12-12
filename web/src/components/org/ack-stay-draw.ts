@@ -37,6 +37,17 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // stays so, and one held for its place stays drawn as it was last read till it lets go (heldRowOf),
     // unless its thread left for good (placeLost).
     if (!row) { if (!heldRowOf(s) || placeLost(m, id, s, away)) edit().delete(id); continue; }
+    // His Undo took effect (the list reads the thread open again: not closed, nor still snoozed by his
+    // Snooze it takes back): a close the list reads from now on is its node's, never his own press's
+    // (review r2 m2). A later read that holds his Snooze again (the one he took back, filed after a read
+    // from before it) makes the drop after it his once more (QA 2026-12-10 r3).
+    const his = !!row.closed || row.snoozed?.by === 'human';
+    if (s.undone && s.ownClose && !his) { const { ownClose: _o, ...rest } = s; edit().set(id, rest); continue; }
+    if (s.undone && !s.ownClose && placeOnly(s) && row.snoozed?.by === 'human') { edit().set(id, { ...s, ownClose: true }); continue; }
+    // His own act on the card since (his question from the chat, his reply on it) ends its stay at once,
+    // its place too: the card is filed where the list now holds it (the lead, 2026-12-10). Only news
+    // that is not his ends nothing more than the grey. A stay his own words made reads them below.
+    if (hisActSince(s, row)) { edit().delete(id); continue; }
     // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
     if (placeOnly(s)) { if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row }); continue; }
@@ -77,6 +88,35 @@ function placeLost(m: AckStays, id: string, s: Stay, away: ReadonlySet<string>):
   return placeOnly(s) && (away.has(id) || (!s.row.owner && m.deadline === null));
 }
 
+/**
+ * A message of his on `now` that the stay's row `s.row` did not hold, his words still waiting for their
+ * answer (a message read with its answer at once is the node's post on the card, news: newerForHim),
+ * other than the words his presses on the card filed (`pressWords`: his choice, his reply, his Follow up from
+ * the card or a box are the press itself). Whatever the press: an Approve, a Deny, a Snooze or his ×
+ * file none, so his question from the chat after them is his act, and a second question of his after a
+ * Follow up is too (2026-12-10 review M2: the card stayed greyed, his question hidden for 5 minutes).
+ * A message the node brought in (a merge, a split) is not his act (review M3). Pure.
+ */
+export function hisActSince(s: Stay, now: OrgThread): boolean {
+  const had = new Set(s.row.messages.map((x) => x.id));
+  const fresh = now.messages.filter((x) => !had.has(x.id) && !x.answer && !broughtIn(x));
+  // Every message in the words of a press is that press (the page's own copy of it and the server's alike);
+  // each press whose words show in none stands for one other message (the server may file a choice under
+  // its option's own words, or a reply on a task below as that thread holds it). A choice the server
+  // filed (`chose`) uses up one such press like any other message, never more: a second message of his
+  // beside it is his act, and so is a choice filed from another surface (review r2 m1).
+  const sent = s.pressWords ?? [];
+  const texts = new Set(fresh.map((x) => x.text.trim()));
+  const left = fresh.filter((x) => !sent.includes(x.text.trim()));
+  return left.length > sent.filter((w) => !texts.has(w)).length;
+}
+
+/**
+ * A message the node brought onto the thread from elsewhere (a merge, a split): words typed there, no act
+ * on this card. A post filed through the API (`via: 'import'`) is his question from the chat: his act. Pure.
+ */
+const broughtIn = (x: OrgThread['messages'][number]): boolean => !!x.mergedFrom || x.via === 'split';
+
 /** News on the greyed box `ack` itself since `was` (its answer changed or is gone, its node entry rewritten). Pure. */
 function boxNews(ack: string, was: OrgThread, now: OrgThread): boolean {
   // The decision box he chose on: news on it is news for him on the card (settleStays, newerForHim).
@@ -91,9 +131,19 @@ function boxNews(ack: string, was: OrgThread, now: OrgThread): boolean {
 }
 
 /**
- * `live` with every read made since `was` (his first press on it) undone: each message's read mark
- * and the node entries' as they stood then. Its greyed boxes stay drawn where they were; anything new
- * is drawn as it comes. `live` itself when nothing was read since. Pure.
+ * The marks one read writes beside each message's own (threads-model.ts recordReaction: his reaction
+ * time and the known mark through what he read). Undone with the messages' marks or not at all: the
+ * messages as at his press under the live reaction time read LESS than either (thread-view.ts
+ * exchangesOf: a reaction since voids the node's known mark), so an exchange read before his press
+ * opened as a box of its own on a card his choice greyed (2026-12-11 r14: +74 px with no news).
+ */
+const READ_MARKS = ['reactedAt', 'known'] as const satisfies readonly (keyof OrgThread)[];
+
+/**
+ * `live` with every read made since `was` (his first press on it) undone: each message's read mark,
+ * the node entries' and the thread's own read marks (READ_MARKS) as they stood then. Its greyed boxes
+ * stay drawn where they were; anything new is drawn as it comes. `live` itself when nothing was read
+ * since. Pure.
  */
 export function asAtPress(live: OrgThread, was: OrgThread): OrgThread {
   const then = new Map(was.messages.map((x) => [x.id, x]));
@@ -106,9 +156,11 @@ export function asAtPress(live: OrgThread, was: OrgThread): OrgThread {
     return w.readAt ? { ...rest, readAt: w.readAt } : rest;
   });
   const entries = JSON.stringify(live.entriesRead ?? null) !== JSON.stringify(was.entriesRead ?? null);
-  if (!read && !entries) return live;
+  const marks = READ_MARKS.filter((k) => JSON.stringify(live[k] ?? null) !== JSON.stringify(was[k] ?? null));
+  if (!read && !entries && !marks.length) return live;
   const out = { ...live, messages } as OrgThread;
   if (entries) { if (was.entriesRead) out.entriesRead = was.entriesRead; else delete out.entriesRead; }
+  for (const k of marks) { if (was[k] === undefined) delete out[k]; else (out as unknown as Record<string, unknown>)[k] = was[k]; }
   return out;
 }
 
@@ -133,29 +185,26 @@ function heldRowOf(s: Stay): OrgThread | null {
 }
 
 /**
- * A card held by his choice or reply (`said`), drawn from its live row `t` (2026-12-11, the lead: a
- * card he replied on is drawn from what it holds now, never the row frozen at his press): what came on
- * it is drawn, in the place it had (inPlace), its reads since undone (asAtPress: no box goes behind
- * Earlier, the card never gets shorter) and his own words filed since left out while they wait for an
- * answer, holding words included (waitsForAnswer; the field's place shows them: stay-said.tsx; news for him ends the grey first: settleStays). Pure.
+ * The live row `t` of a card held by his choice or reply (`said`) without his own words filed since that
+ * still wait for their answer, holding words under them ("on it") included (waitsForAnswer): the field's
+ * place shows them (stay-said.tsx), and a real answer draws them (news for him ends the grey first:
+ * settleStays). Drawn from what the card holds now (2026-12-11, the lead), so this is the one filter of
+ * his owed words on it (greyedLive). Pure.
  */
-export function heldLive(t: OrgThread, s: Stay): OrgThread {
+function withoutOwed(t: OrgThread, s: Stay): OrgThread {
   const had = new Set(s.row.messages.map((m) => m.id));
-  // Holding words under them ("on it") are no answer: his words still wait, and the field's place shows them.
   const waiting = (m: OrgThread['messages'][number]) => !had.has(m.id) && waitsForAnswer(t, m);
-  const kept = t.messages.some(waiting) ? { ...t, messages: t.messages.filter((m) => !waiting(m)) } : t;
-  return inPlace(asAtPress(kept, s.row), s.row, HELD_FIELDS);
+  return t.messages.some(waiting) ? { ...t, messages: t.messages.filter((m) => !waiting(m)) } : t;
 }
 
 /**
- * A stay whose card is drawn from its live row (heldLive): greyed whole by his choice or reply on its
- * decision, no box press of his out. Its boxes keep nothing new above the decision box he pressed in
- * (thread-box-held-above.ts). Pure.
+ * A stay whose card is drawn from its live row (greyedLive) after his choice or reply on its decision
+ * (`said`): greyed whole. Its boxes keep nothing new above the decision box he pressed in
+ * (thread-box-held-above.ts, main's 57a67b0d9d). Here every card greyed whole is drawn live (D1), a
+ * box press of his still out included, so the hold follows that draw; an Acknowledge-whole stay
+ * pressed no decision box and holds nothing. Pure.
  */
-export const drawnLive = (s: Stay): boolean => !!s.said && s.whole && !s.pending;
-
-/** What says where a card held by his choice is drawn (its group, its order: updatedAt), that it waits on his decision, and what he had read (known), as at his press. */
-const HELD_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'options', 'needsAt', 'ask', 'askId', 'ask_id', 'updatedAt', 'known', 'reactedAt'] as const satisfies readonly (keyof OrgThread)[];
+export const drawnLive = (s: Stay): boolean => !!s.said && s.whole;
 
 /**
  * The rows the list draws: a card drawn as at his press (pictureOf) so, one with greyed boxes as
@@ -169,19 +218,89 @@ export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | 
   // Drawn live only when greyed whole: with only the decision box greyed (an answer while another box
   // still waits) the card is drawn as at his answer, so words written on it meanwhile never push that box
   // down under him (2026-12-12: the session's live answer drawn as the update box above it, 178 px).
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s || placeOnly(s) ? t : drawnLive(s) ? heldLive(t, s) : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); if (!s) return t; if (placeOnly(s)) return t.closed && !s.row.closed && s.ownClose ? s.row : t; if (s.whole) return greyedLive(t, s); const p = pictureOf(s); return p ? withLeft(p, t) : withoutSent(s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row), s); });
   const have = new Set(rows.map((t) => t.id));
   for (const [id, s] of m.stays) { const p = have.has(id) ? null : heldRowOf(s); if (p) drawn.push(p); }
   return drawn;
 }
 
 /**
+ * A card greyed whole is drawn from its LIVE row, greyed (the 2026-12-11 03:10Z amendment, D1): what
+ * came on it during the stay is drawn into it, never the old look at his press. It keeps the group and
+ * list the row at his press had (inPlace), its boxes where they stood (asAtPress: a read since folds
+ * nothing away under his eyes), and takes the live row's own height; the scroll anchor keeps
+ * what he looks at still when that height changes (useScrollAnchor.ts). A row his own press closed
+ * is drawn as at the press (a closed card draws no grey); the words his press filed wait for the stay's end
+ * (withoutSent, withoutHisWords).
+ * Pure.
+ */
+export function greyedLive(live: OrgThread, s: Stay): OrgThread {
+  if (live.closed && !s.row.closed) return withLeft(s.row, live);
+  return withoutHisWords(withoutSent(inPlace(asAtPress(s.said ? withoutOwed(live, s) : live, s.row), s.row, s.said ? CHOICE_FIELDS : PLACE_FIELDS), s), s);
+}
+
+/**
+ * `drawn` without the words his press on the card filed that nothing answers yet (`pressWords`, his choice as
+ * the server files it: `chose`): they are the press itself, which the label says ("Followed up", "Chose
+ * ..."), and drawn they would grow the card under his hand (QA 2026-12-10, +155 px). They show when the
+ * stay ends, or once the node answers them (news for him). Anything else new on it is drawn. Pure.
+ */
+function withoutHisWords(drawn: OrgThread, s: Stay): OrgThread {
+  const sent = new Set(s.pressWords ?? []);
+  if (!sent.size && !s.said) return drawn;
+  const was = new Set(s.row.messages.map((x) => x.id));
+  const messages = drawn.messages.filter((x) => was.has(x.id) || !!x.answer || !(sent.has(x.text.trim()) || (s.said && x.chose)));
+  return messages.length === drawn.messages.length ? drawn : { ...drawn, messages };
+}
+
+/**
+ * The picture of a card drawn as at his press, with the store's mark of his press on the live row
+ * (`left`, thread-left.ts), so the mark does not come only when the stay lets the card go: the lists
+ * read a mark that comes as his own leave and draw no line where the card stood (thread-moves.ts
+ * ackedBetween), and the stay's end is no leave of his (QA 2026-12-10: no line after a Follow up's
+ * stay, where a Snooze left one). Pure.
+ */
+function withLeft(picture: OrgThread, live: OrgThread): OrgThread {
+  if (live.left === picture.left) return picture;
+  const out = { ...picture };
+  if (live.left) out.left = live.left; else delete out.left;
+  return out;
+}
+
+/**
+ * A card whose box his Follow up greyed ("Followed up", stayFollowed) is drawn without the words he sent
+ * from it while nothing answers them yet: they would come as a new box below, the card growing and the
+ * card below it moving under his hand (QA 2026-12-10, the old list: +155 px). They show when the stay
+ * ends, or once the node answers them (news for him). `drawn` itself otherwise. Pure.
+ */
+export function withoutSent(drawn: OrgThread, s: Stay): OrgThread {
+  if (!s.followed?.size) return drawn;
+  const was = new Set(s.row.messages.map((x) => x.id));
+  const messages = drawn.messages.filter((x) => was.has(x.id) || !!x.answer);
+  return messages.length === drawn.messages.length ? drawn : { ...drawn, messages };
+}
+
+/**
  * The fields that say where a card is drawn, which his action can move while the card stays: his
  * words from a box (threads-model.ts fileMessage: the node's turn, a snooze ended), and his read of a
  * box with an answer still unread on the card (a new Acknowledge: `ackedAt` now, the node's earlier
- * placement `ackPlaced` no longer since it, so a card in Waiting would read Known: boxPressMoved).
+ * placement `ackPlaced` no longer since it, so a card in Waiting would read Known: boxPressMoved), and
+ * the task below a card came from (`owner`: a press the server files as no longer popped up here drops
+ * it, and the card drew "You asked this task" and a title row of its own, 2026-12-11 r14: +23 px), and the
+ * result it carries for his thread (`carries`: his Follow up on it is filed as no longer carrying one, and the
+ * card dropped its Acknowledge, its answer row wrapping Snooze onto a line of its own, 2026-12-12: +36 px).
  */
-export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced'] as const satisfies readonly (keyof OrgThread)[];
+export const PLACE_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'owner', 'carries'] as const satisfies readonly (keyof OrgThread)[];
+
+/**
+ * Beside PLACE_FIELDS, the fields his own choice changes on the decision (threads-model.ts: a thread that
+ * leaves needs keeps no options; the task's ask, a letter or Board choice is marked done; the write's own time): a card his
+ * choice greyed whole draws its decision as at his click, its choices where they stood with "Chose ..."
+ * over them, never a decision drawn closed with a Follow up box under it (2026-12-11 r13: +74 to +84 px with
+ * no news), and what he had read of it as at his press (`known`, `reactedAt`: 2026-12-11, its read marks and
+ * order kept). News on it ends the stay (`said`), so nothing the node wrote is hidden by them.
+ */
+export const CHOICE_FIELDS = [...PLACE_FIELDS, 'updatedAt', 'ask', 'options', 'needsAt', 'ask_id', 'askId', 'askedIn', 'heldAsk', 'reportAsk', 'letter', 'choice', 'known', 'reactedAt'] as const satisfies readonly (keyof OrgThread)[];
 
 /** `drawn` in the group and list `was` (the row at his press) had: its `fields` as they were then. Pure. */
 export function inPlace(drawn: OrgThread, was: OrgThread, fields: readonly (keyof OrgThread)[] = PLACE_FIELDS): OrgThread {

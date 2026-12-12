@@ -1,7 +1,7 @@
 /**
  * Nothing is drawn above the box he pressed in while his press holds the card (2026-12-12, the lead's
  * decision). A card greyed whole by his choice or reply on its decision is drawn from its live row
- * (ack-stay-draw.ts heldLive), so what the session writes meanwhile is drawn on it; but the boxes go in
+ * (ack-stay-draw.ts greyedLive), so what the session writes meanwhile is drawn on it; but the boxes go in
  * time order, and a box drawn anew above the decision box (the live words filed on an earlier exchange
  * of his, taking it out of Earlier) pushed that box down under him, 226 px at the turn's start.
  *

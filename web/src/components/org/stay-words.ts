@@ -26,16 +26,22 @@ export const APPROVED_WORD = 'Approved';
 export const DENIED_WORD = 'Denied';
 /** His Snooze of the thread (a list that holds every press keeps the card in place, greyed, till the stay ends). */
 export const SNOOZED_WORD = 'Snoozed';
+/** A card his × folds to one line, greyed in place till the stay ends (the new Threads screen's old cards). */
+export const FOLDED_WORD = 'Folded';
 /** His Branch out from a reply card, once the sub-thread it made is here (the new Threads screen). */
 export const BRANCHED_WORD = 'Branched out';
 /** His Branch out from a reply card, sent, the sub-thread not here yet. */
 export const BRANCHING_WORD = 'Branching out';
 /** The key beside the word of a card or box his Acknowledge greyed: it takes that press back. */
 export const UNDO_WORD = 'Undo';
+/** Where the Undo would be, on a greyed card or box whose press no Undo takes back (ack-stay-place.ts pressFinal): his choice, his Follow up, his answer to an approval. */
+export const NO_UNDO_WORDS = "Can't be undone";
 /** The key after Undo on every greyed card or box (threads_ack_clear): every greyed card and box of the list leaves now. */
 export const CLEAR_ALL_WORD = 'Clear all';
 /** Its name for a screen reader: the visible words first (said aloud, "click Clear all" finds it), then how many it lets go. Pure. */
 export const clearAllName = (n: number): string => `${CLEAR_ALL_WORD}: ${n} greyed card${n === 1 ? '' : 's'} of this list`;
+/** What a screen reader hears once his Undo put the card back live (no visible word: the card's keys keep their places). */
+export const UNDONE_WORD = 'Undone';
 /** The key beside the words of a card its node closed while it stays greyed: it opens the thread again. */
 export const REOPEN_WORD = 'Reopen';
 /** The ring's hover text on a group's greyed count says when they leave: timed from his last Acknowledge (each press starts the clock again), */

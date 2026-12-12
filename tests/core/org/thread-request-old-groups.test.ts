@@ -70,7 +70,7 @@ function tableOf(group: ThreadGroup, why: string | undefined): Where {
 
 /**
  * Where its old group sends a thread. An open thread of a task below is drawn with its old card
- * whatever its old group (request-view-model.ts oldCardThreads), or in the Snoozed list while
+ * whatever its old group (request-view-old-model.ts oldCardThreads), or in the Snoozed list while
  * snoozed; every other thread goes by its row.
  */
 function whereOf(t: OrgThread, group: ThreadGroup, why: string | undefined): Where {

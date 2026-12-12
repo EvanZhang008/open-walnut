@@ -33,18 +33,38 @@
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
 }
-/* One grey for every word in it (a link, a chip, the state), and every box in it on the ground. */
+/* One grey for every word in it (a link, a chip, the state), and every box in it on the ground. A key
+   of the family (.btn) left in sight that quietControls turned off (aria-disabled: an approval's, a
+   tool's), or that the card turned off itself (:disabled: a decision's choices while his answer goes,
+   kept so in its leaving copy), is left out with what it holds: it wears the family's one off look
+   from buttons.css, never a look of the stay's own and never the look of a key he could press (the 2026-12-11 03:10Z amendment,
+   D3). Only the family's keys: quietControls marks the card's own head (a plain button holding the
+   title and the meta) too, and those words take the grey (thread-ack-stays.spec.ts, "its words read
+   greyed"). */
 .org-thread[data-ack-stay],
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-key),
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key, .btn:is([aria-disabled='true'], :disabled), .btn:is([aria-disabled='true'], :disabled) *),
 [data-ack-stay-box],
-[data-ack-stay-box] *:not(.thread-ack-stay-key) {
+[data-ack-stay-box] *:not(.thread-ack-stay-key, .btn:is([aria-disabled='true'], :disabled), .btn:is([aria-disabled='true'], :disabled) *) {
   color: var(--ack-stay-words) !important;
 }
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-key),
-[data-ack-stay-box] *:not(.thread-ack-stay-key) {
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key, .btn:is([aria-disabled='true'], :disabled), .btn:is([aria-disabled='true'], :disabled) *),
+[data-ack-stay-box] *:not(.thread-ack-stay-key, .btn:is([aria-disabled='true'], :disabled), .btn:is([aria-disabled='true'], :disabled) *) {
   background-color: transparent !important;
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
+}
+/* "Undone", once his Undo put the card back live: a status a screen reader hears where the label stood,
+   nothing drawn (D4: no word in sight, no key moves). */
+.thread-stay-undone {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-bubble { background-color: var(--ack-stay-line) !important; }
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-state i, .task-unread-dot) { background-color: var(--ack-stay-words) !important; }
@@ -59,6 +79,25 @@
    its label is drawn. Its time, its words and its field are drawn greyed in place. */
 [data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices) {
   visibility: hidden;
+}
+/* A decision's choices stay in sight under the grey, as keys that are off (2026-12-12 UI review r2): he
+   reads what he chose among, never a blank band where they stood. They wear the family's one off look
+   (grey fill, grey words: actions/ask-card.css, the family's home; quietControls marks them
+   aria-disabled), never the live row's white or blue. Only where the decision's field follows them
+   (the card's reply box, or the decision box's own: .org-answer-words):
+   the stay's label stands in that field's kept room (over it, centred, when it is the answer's last
+   part; at the answer's foot, over the field and the hidden "Your reply is sent." below it, when that
+   note is drawn), so it covers no choice. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> :is(.org-thread-follow, .org-answer-words)) > .org-answer-options {
+  visibility: visible;
+}
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> :is(.org-thread-follow, .org-answer-words)) > .thread-ack-stay-label.is-start {
+  top: auto;
+  bottom: 0;
+  transform: none;
+}
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> :is(.org-thread-follow, .org-answer-words):last-child) > .thread-ack-stay-label.is-start {
+  bottom: calc((var(--input-line) - 28px) / 2);
 }
 /* The card stays text he can select, copy and find. What he could DO on it takes no pointer
    (stay-label.tsx quietControls takes it out of the keyboard's way); what is live keeps it: its words
@@ -142,6 +181,18 @@
    above leave it out by name, and here it only takes the pointer back from the label that holds it
    (the new Threads screen's held "Acknowledge n replies" row too: its receipt's Undo). */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label .thread-ack-stay-key { pointer-events: auto; }
+/* Brought into his view once as it is drawn (stay-label.tsx, the new Threads screen's old cards): whole, a
+   little clear of the box's edge and of a header over it, never cut by a pixel at the edge. */
+.thread-ack-stay-label .thread-ack-stay-key { scroll-margin-block: 12px; }
+/* A press no Undo takes back: its status and its "Can't be undone" are brought in together, the same margin. */
+.thread-ack-stay-label.is-slot:has(> .thread-ack-stay-final) { scroll-margin-block: 12px; }
+/* Where the Undo would be, on a press no Undo takes back (stay-label.tsx StayLabel `final`, the new Threads
+   screen's old cards): plain words in the card's grey, no key and no pill, so nothing reads as pressable. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box], .org-request-foot.is-stayed) .thread-ack-stay-label .thread-ack-stay-final {
+  color: var(--ack-stay-words) !important;
+  font-weight: 400;
+  white-space: nowrap;
+}
 /* A card its node closed (node-close-stay.ts): who closed it, why and where it went, over the hidden
    row of its controls, up to three lines (that row's room), so the card keeps its height; Reopen beside it. */
 .org-thread[data-ack-stay] .thread-ack-stay-label.is-went { min-width: 0; max-width: 100%; white-space: normal; border-radius: var(--radius-md); padding-block: 4px; }
@@ -167,16 +218,17 @@
 /* With less motion the count says it alone: no ring that moves. */
 :root[data-motion="reduced"] .thread-ack-stay-ring,
 :root[data-motion="off"] .thread-ack-stay-ring { display: none; }
-/* A card greyed by his choice says what he chose in its state (ThreadState.tsx): in exactly the box the
-   group's word had, so nothing beside it wraps anew and the card keeps its height. The old word sizes
-   the box unseen (no text a reader or a search finds); the new one fills it, cut with an ellipsis when
-   longer (its full words on hover and where the choices were). */
+/* A card greyed by his choice says what he chose in its state (ThreadState.tsx): in the box the group's
+   word had, so a shorter word lets nothing beside it move back (2026-12-09: "Replied" shrank a card
+   18.75 px). The old word sizes the box unseen (no text a reader or a search finds); a longer new word
+   widens it to its own width and is read whole, never cut (2026-12-12 UI review r2: an approval's stay
+   read "Appr..." in the head beside "Approved"): the head's other column gives way (its origin cuts). */
 .org-thread-state-stay { display: inline-grid; }
 /* Its dot goes with the word: the stay's grey, never the group's red beside "Chose" on a card whose
    boxes greyed one by one (a card greyed whole has it from the rule above). */
 .org-thread-state:has(> .org-thread-state-stay) i { background-color: var(--ack-stay-words, currentColor) !important; }
 .org-thread-state-stay::before { content: attr(data-was); visibility: hidden; grid-area: 1 / 1; }
-.org-thread-state-stay > span { grid-area: 1 / 1; width: 0; min-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.org-thread-state-stay > span { grid-area: 1 / 1; }
 
 /* A card of a task below greyed whole by "Acknowledge n replies" (PoppedThreadCard.tsx): "Acknowledged"
    stands over that key, and the row's reply field and its tools (Snooze) are drawn greyed in place and take

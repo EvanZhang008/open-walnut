@@ -110,7 +110,8 @@ describe('an event timeStamp is read as a time only on the page clock', () => {
   })
 
   it('the close motion reads its presses through inputPressedAt', () => {
-    const src = code(path.join(WEB_SRC, 'components/org/leave-motion-parts.ts'))
+    // Its input readers live in leave-input.ts since the close motion's parts were split (2026-12-12).
+    const src = code(path.join(WEB_SRC, 'components/org/leave-input.ts'))
     expect(src).toMatch(/import \{ inputPressedAt \} from '@\/utils\/input-time'/)
     expect(src).not.toMatch(/at: e\.timeStamp/)
   })

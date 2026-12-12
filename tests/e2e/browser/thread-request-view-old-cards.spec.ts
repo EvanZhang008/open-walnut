@@ -3,7 +3,7 @@
  * card in "From tasks below and approvals" keeps the card where it is, greyed, its height and the card
  * below it unmoved, for the whole stay, while the server files the press as taking the card out of the
  * section (QA recheck 2026-12-10: his choice moved the card far down the list, reading Waiting, within
- * half a second). Only the stay's end lets it go. Walked with real clicks at 800 and 390 px on invented
+ * half a second). Only the stay's end lets it go. Walked with real clicks at 1440, 800 and 390 px on invented
  * garden threads of tasks below popped up on a lead (the lead's Threads read as the server sends them,
  * each write answered as the server files it). The guard over every press kind is
  * tests/web/request-view-old-cards-stay.test.ts. Never production.
@@ -17,6 +17,11 @@ import { STAMP } from './threads-hold-changes'
 import { PROD, endTimer, preparePage } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { holdApprovalsLock } from './approvals-lock'
+import { armStayLookGuard, expectNoStayLookFaults } from './stay-look-guard'
+import { keepSocket } from './threads-hold-page'
+import { dropFakes } from './route-teardown'
+import { stopOverlaps, watchOverlaps } from './card-overlap-watch'
+import { framesDrawn } from './thread-close-motion-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const PROJECT = `Potting shed ${STAMP}`
@@ -36,6 +41,14 @@ test.describe.configure({ mode: 'serial' })
 test.setTimeout(300_000)
 // Its approval cases read the approvals routes (answered in the page): the corner is this file's alone meanwhile.
 holdApprovalsLock('file')
+// The 2026-12-11 03:10Z amendment's guard over every press on the new screen's old cards (stay-look-guard.ts).
+test.beforeEach(async ({ page }) => { await armStayLookGuard(page) })
+// Then the page's routes go before it closes: a GET of the lead's threads still in flight in serve's
+// route.fetch failed a passed case with "Target page, context or browser has been closed" and stopped
+// the serial file (round 16, case 10 at 1440 px). dropFakes waits for none and lets no write past.
+test.afterEach(async ({ page }) => {
+  try { await expectNoStayLookFaults(page) } finally { await dropFakes(page) }
+})
 
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 
@@ -81,9 +94,12 @@ test.afterAll(async ({ request }) => {
 type Kind = 'needs' | 'carries' | 'approval' | 'approval-only'
 /** The invented approval the lead's own thread PRESSED waits on (kind 'approval'): its task is the task below, which only that thread names. */
 const APPROVAL_ID = 'ap-0c0000000001'
-function approval(): Record<string, unknown> {
+/** The approval that arrives mid-test on the same thread (serve's `arrive`), after the page drew the first. */
+const LATER_ID = 'ap-0c0000000002'
+function approval(id = APPROVAL_ID): Record<string, unknown> {
+  const what = id === APPROVAL_ID ? `Send the seed order to the garden centre ${STAMP}` : `Pay for the seed order ${STAMP}`
   return {
-    id: APPROVAL_ID, what: `Send the seed order to the garden centre ${STAMP}`, digest: 'dg-0c00000001', mode: 'tap', status: 'pending',
+    id, what, digest: `dg-${id.slice(3)}`, mode: 'tap', status: 'pending',
     requester: { host: '__local__', taskId: ids.below, taskTitle: `Repot the seedlings ${STAMP}` },
     context: { why: 'The basil seedlings need new pots before Friday.' },
     createdAt: new Date(Date.now() - 60_000).toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString(),
@@ -117,35 +133,57 @@ function filedOf(t: Record<string, unknown>, how: 'words' | 'ack' | 'snooze'): R
   const { owner: _o, needsAt: _n, ask: _a, options: _p, carries: _c, ...rest } = t
   return {
     ...rest, state: 'waiting', updatedAt: new Date().toISOString(),
-    ...(how === 'ack' ? { closed: { how: 'acked', at: new Date().toISOString(), by: 'human' } } : {}),
+    // The server's record of his Acknowledge (thread-ack-undo.ts ackUndo: its time and the boxes it named, none for the card's own), which its Undo names.
+    ...(how === 'ack' ? { closed: { how: 'acked', at: new Date().toISOString(), by: 'human' }, ackUndo: [{ at: new Date().toISOString(), boxes: [] }] } : {}),
     ...(how === 'snooze' ? { snoozed: { until: new Date(Date.now() + 2 * 3600_000).toISOString(), at: new Date().toISOString(), by: 'human' } } : {}),
   }
 }
 
 /** The lead's Threads with three popped threads; each write to PRESSED answered as filed, and read so from then on. */
-async function serve(page: Page, kind: Kind, opts: { refuse?: number } = {}): Promise<{ writes: () => number }> {
+async function serve(page: Page, kind: Kind, opts: { refuse?: number; alone?: boolean } = {}): Promise<{ writes: () => number; arrive: () => Promise<void>; settle: () => Promise<void> }> {
   const approves = kind === 'approval' || kind === 'approval-only'
   let pressed = approves ? waitsOnApproval(PRESSED, 'Basil seedlings', 4, kind === 'approval-only') : popped(PRESSED, 'Basil seedlings', kind, 4)
   let writes = 0
+  // The invented approvals as a server would list them, each until he answers it in the page.
+  const listed = approves ? [APPROVAL_ID] : []
+  // His answer is answered here as a server files it (the test server never sees the approval or the answer).
+  const answered = new Set<string>()
   if (approves) {
-    // The invented approval as a server would list it, until he answers it in the page; his answer is
-    // answered here as a server files it (the test server never sees the approval or the answer).
-    let answered: string | null = null
     await page.route('**/api/v1/approvals**', async (route: Route) => {
       const req = route.request()
-      if (req.method() === 'GET') return route.fulfill({ json: { approvals: answered ? [] : [approval()], askMe: true } })
-      if (req.method() === 'POST' && req.url().includes(`/${APPROVAL_ID}/`)) {
+      if (req.method() === 'GET') return route.fulfill({ json: { approvals: listed.filter((id) => !answered.has(id)).map((id) => approval(id)), askMe: true } })
+      const id = listed.find((x) => req.url().includes(`/${x}/`))
+      if (req.method() === 'POST' && id) {
         writes++
         // His first answers refused (`refuse`), as a server refuses one whose request changed meanwhile.
         if (writes <= (opts.refuse ?? 0)) return route.fulfill({ status: 409, json: { error: 'The seed order changed since it was shown.' } })
         const decision = (req.postDataJSON() as { decision: 'approve' | 'deny' }).decision
-        answered = decision
-        return route.fulfill({ json: { approval: { ...approval(), status: decision === 'approve' ? 'approved' : 'denied', answer: { decision, at: new Date().toISOString(), mode: 'tap', device: { name: 'Chromium', kind: 'web' } } } } })
+        answered.add(id)
+        return route.fulfill({ json: { approval: { ...approval(id), status: decision === 'approve' ? 'approved' : 'denied', answer: { decision, at: new Date().toISOString(), mode: 'tap', device: { name: 'Chromium', kind: 'web' } } } } })
       }
       return route.continue()
     })
+    // The page's socket, so an approval can arrive mid-test as the server tells one (approval:changed).
+    await keepSocket(page)
   }
-  const list = () => [popped(ABOVE, 'Tomato seedlings', kind, 2), pressed, popped(NEXT, 'Pepper seedlings', kind, 6)]
+  /** A second approval on the same thread arrives, told to the page as the server tells it (QA r3 did it with a real POST). */
+  const arrive = async () => {
+    listed.push(LATER_ID)
+    await page.evaluate((a) => {
+      const sock = (window as Window & { holdTestSocket?: WebSocket }).holdTestSocket
+      sock?.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'approval:changed', data: { approval: a } }) }))
+    }, approval(LATER_ID))
+  }
+  /** The approval answered on another device, told to the page as the server tells it: nothing of his on this page. */
+  const settle = async () => {
+    answered.add(APPROVAL_ID)
+    await page.evaluate((a) => {
+      const sock = (window as Window & { holdTestSocket?: WebSocket }).holdTestSocket
+      sock?.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'approval:changed', data: { approval: a } }) }))
+    }, { ...approval(APPROVAL_ID), status: 'approved', answer: { decision: 'approve', at: new Date().toISOString(), mode: 'tap', device: { name: 'Phone', kind: 'ios' } } })
+  }
+  // `alone`: the pressed card is the section's only one (its last card's move, UI review r2 blocker 1).
+  const list = () => (opts.alone ? [pressed] : [popped(ABOVE, 'Tomato seedlings', kind, 2), pressed, popped(NEXT, 'Pepper seedlings', kind, 6)])
   await page.route(`**/api/v1/tasks/${ids.lead}/threads**`, async (route: Route) => {
     const req = route.request()
     const url = new URL(req.url())
@@ -171,7 +209,7 @@ async function serve(page: Page, kind: Kind, opts: { refuse?: number } = {}): Pr
     }
     return route.continue()
   })
-  return { writes: () => writes }
+  return { writes: () => writes, arrive, settle }
 }
 
 async function openLeadThreads(page: Page, width: number): Promise<Locator> {
@@ -194,6 +232,17 @@ async function openLeadThreads(page: Page, width: number): Promise<Locator> {
 const oldCard = (view: Locator, id: string) => view.getByTestId('org-request-old').locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
 /** Where a card stands (its top and height, in the page's coordinates, so a scroll of the list moves nothing). */
 const placeOf = (card: Locator) => card.evaluate((el) => { const r = el.getBoundingClientRect(); const box = el.closest('.org-requests')!.getBoundingClientRect(); return { top: Math.round(r.top - box.top), height: Math.round(r.height) } })
+
+/** The view of the box the section scrolls in (the first box above it that scrolls), in window px, and its scroll. */
+const listViewOf = (view: Locator) => view.evaluate((el) => {
+  let box: HTMLElement = el.parentElement!
+  while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+  const v = box.getBoundingClientRect()
+  return { top: v.top, bottom: v.top + box.clientHeight, scrollTop: box.scrollTop, max: box.scrollHeight - box.clientHeight }
+})
+/** The rows the frame watch reads (card-overlap-watch.ts): the section's cards, fold rows and copies, and the request groups' cards. */
+const LIST_ROWS = '[data-testid="org-request-old"] > ul > li, [data-testid="org-request-thread"]'
+const LIST_SCOPE = '[data-testid="org-rail"] [data-testid="org-requests"][data-view="list"]'
 
 /** A still of the side panel as he sees it (the section scrolls inside it). */
 async function still(page: Page, name: string): Promise<void> {
@@ -226,7 +275,9 @@ async function watchPlace(page: Page, ids: { card: string; next: string }, ms: n
 }
 const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __placeDrift: { card: number; height: number; next: number; gone: number } }).__placeDrift)
 
-interface Act { name: string; kind: Kind; writes: boolean; press: (card: Locator, page: Page) => Promise<void>; greys?: (card: Locator) => Locator }
+interface Act { name: string; kind: Kind; writes: boolean; prep?: (card: Locator) => Promise<void>; press: (card: Locator, page: Page) => Promise<void>; greys?: (card: Locator) => Locator; undoes?: true }
+/** Where the Undo would be on a press no Undo takes back (web/src/components/org/stay-words.ts NO_UNDO_WORDS). */
+const NO_UNDO_WORDS = "Can't be undone"
 /** His answer greys that approval alone while the card's choice is still his (review M1): drawn as at his press (M2). */
 const heldApproval = (card: Locator) => card.locator('[data-testid="thread-approval"][data-approval-held][data-ack-stay-box]')
 /** Every key an old card of a task below offers him (the guard over every press kind is the unit test named above). */
@@ -252,14 +303,22 @@ const ACTS: readonly Act[] = [
     await box.pressSequentially('Use the crates by the water butt')
     await card.getByTestId('org-thread-popped-send').first().click()
   } },
-  { name: 'acknowledge', kind: 'carries', writes: true, press: async (card) => { await card.getByTestId('org-thread-ack').click() } },
-  { name: 'snooze', kind: 'needs', writes: true, press: async (card, page) => {
+  // His Follow up on an answer he read (the card's own field on a card that carries one): his words, no Undo.
+  // Typed before the watch starts: at 390 px the narrow field grows a line per word as he types (128 px),
+  // which is his typing, not the stay; the press is the send.
+  { name: 'follow-up', kind: 'carries', writes: true, prep: async (card) => {
+    const box = card.getByTestId('org-thread-popped-input').first()
+    await box.click()
+    await box.pressSequentially('Water them twice a week')
+  }, press: async (card) => { await card.getByTestId('org-thread-popped-send').first().click() } },
+  { name: 'acknowledge', kind: 'carries', writes: true, undoes: true, press: async (card) => { await card.getByTestId('org-thread-ack').click() } },
+  { name: 'snooze', kind: 'needs', writes: true, undoes: true, press: async (card, page) => {
     await card.getByTestId('org-thread-snooze').click()
     await page.getByTestId('org-thread-snooze-menu').getByRole('button', { name: '2h', exact: true }).click()
   } },
 ]
 
-for (const width of [800, 390]) {
+for (const width of [1440, 800, 390]) {
   for (const a of ACTS) {
     test(`on, ${width} px: ${a.name} on an old card greys it in place for the stay, then it leaves`, async ({ page }) => {
       const served = await serve(page, a.kind)
@@ -268,6 +327,7 @@ for (const width of [800, 390]) {
       await expect(card).toBeVisible({ timeout: 30_000 })
       await card.scrollIntoViewIfNeeded()
       await still(page, `${width}-${a.name}-1-before`)
+      await a.prep?.(card)
       await watchPlace(page, { card: PRESSED, next: NEXT }, 4_000)
       await a.press(card, page)
       await expect(a.greys?.(card) ?? card, 'greyed in place').toHaveAttribute(a.greys ? 'data-ack-stay-box' : 'data-ack-stay', '', { timeout: 2_000 })
@@ -280,6 +340,31 @@ for (const width of [800, 390]) {
       expect(drift, 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
       await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`), 'never drawn in a group meanwhile').toHaveCount(0)
       await expect(card.getByTestId('thread-ack-stay-label')).toBeVisible()
+      // The stay's keys in his sight (2026-12-12 UI review r2, blocker 2): a press he can take back has its
+      // Undo whole inside the window; one no Undo takes back (his choice, his words, his answer to an
+      // approval) says so in words where the Undo would be, never a key that is only missing.
+      const labelled = a.greys?.(card) ?? card
+      if (a.undoes) await expect(labelled.getByTestId('thread-ack-stay-undo'), 'its Undo inside his view').toBeInViewport({ ratio: 1 })
+      else {
+        await expect(labelled.getByTestId('thread-ack-stay-final'), 'says it cannot be undone').toHaveText(NO_UNDO_WORDS)
+        // Brought into his view by the same rule as an Undo (2026-12-12: at 390 px an approval's stay sat below the view).
+        await expect(labelled.getByTestId('thread-ack-stay-label'), 'its status inside his view').toBeInViewport({ ratio: 1 })
+        await expect(labelled.getByTestId('thread-ack-stay-final'), 'its "Can\'t be undone" inside his view').toBeInViewport({ ratio: 1 })
+      }
+      await expect(labelled.getByTestId('thread-ack-stay-final'), 'one way or the other').toHaveCount(a.undoes ? 0 : 1)
+      // A decision greyed whole keeps its choices in sight, as keys that are off (UI review r2, medium):
+      // the stay-look guard holds their look (the family's off grey), this their words.
+      if (a.kind === 'needs') {
+        for (const label of ['Clay pots', 'Wooden crates']) {
+          const option = card.getByTestId('org-answer-option').filter({ hasText: label })
+          await expect(option, `its choice "${label}" in sight`).toBeVisible()
+          await expect(option).toHaveAttribute('aria-disabled', 'true')
+        }
+      }
+      // The head says one status whole (UI review r2: "Appr..." in the head beside "Approved" below).
+      const word = card.locator('.org-thread-state-stay > span')
+      if (a.kind === 'approval-only') await expect(word, 'the head says the stay\'s word').toHaveCount(1)
+      if (await word.count()) expect(await word.evaluate((el) => el.scrollWidth - el.clientWidth), 'the head\'s word read whole, never cut').toBeLessThanOrEqual(0)
       // Drawn as at his press, never an empty box (review M2): the request he answered is still there to read.
       if (a.kind !== 'needs' && a.kind !== 'carries') await expect(card.getByTestId('thread-approval').getByTestId('approval-what')).toContainText('Send the seed order')
       if (a.greys) {
@@ -418,7 +503,155 @@ for (const width of [800, 390]) {
     expect(closed.ok(), await closed.text()).toBe(true)
   })
 
-  test(`on, ${width} px: the old card's x folds it to one line in its place, and his Undo of a Snooze brings it back live`, async ({ page }) => {
+  for (const answer of ['deny', 'stop-asking'] as const) {
+    test(`on, ${width} px: a second approval that arrives after his answer to the first holds its box after his ${answer}, the card unmoved for the stay (QA r3 item 2)`, async ({ page }) => {
+      const served = await serve(page, 'approval')
+      const view = await openLeadThreads(page, width)
+      const card = oldCard(view, PRESSED)
+      await expect(card).toBeVisible({ timeout: 30_000 })
+      await card.scrollIntoViewIfNeeded()
+      await card.getByTestId('thread-approval').getByTestId('approval-approve').click()
+      await expect(heldApproval(card)).toBeVisible({ timeout: 2_000 })
+      await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
+      // The second one arrives while the first is held: drawn live on the same card.
+      await served.arrive()
+      const later = card.locator(`[data-testid="thread-approval"][data-approval-id="${LATER_ID}"]`)
+      await expect(later).toContainText('Pay for the seed order', { timeout: 10_000 })
+      await expect(later).not.toHaveAttribute('data-approval-held')
+      await still(page, `${width}-later-${answer}-1-arrived`)
+      await watchPlace(page, { card: PRESSED, next: NEXT }, 4_000)
+      if (answer === 'deny') await later.getByRole('button', { name: 'Deny', exact: true }).click()
+      else {
+        await page.route('**/api/config', async (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ok: true } }) : route.fallback()))
+        await later.getByTestId('approval-stop-asking').click()
+      }
+      await expect(later).toHaveAttribute('data-ack-stay-box', '', { timeout: 2_000 })
+      await expect.poll(served.writes, { timeout: 10_000 }).toBe(2)
+      await page.waitForTimeout(4_200)
+      // QA r3: the box greyed, then 2 to 4 s later it was gone and the card shrank 180 px.
+      expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
+      await expect(later.getByTestId('thread-ack-stay-label')).toContainText(answer === 'deny' ? 'Denied' : 'Approved')
+      await expect(heldApproval(card)).toHaveCount(2)
+      await still(page, `${width}-later-${answer}-2-held`)
+    })
+  }
+
+  test(`on, ${width} px: an approval that arrives on a card greyed whole ends its grey and is drawn on it live, in its place (QA r3 item 3)`, async ({ page }) => {
+    const served = await serve(page, 'approval-only')
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    await card.getByTestId('thread-approval').getByTestId('approval-approve').click()
+    await expect(card, 'greyed whole').toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    await expect.poll(served.writes, { timeout: 10_000 }).toBe(1)
+    const was = await placeOf(card)
+    const order = () => view.getByTestId('org-request-old').locator('[data-testid="org-thread"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))
+    const placed = await order()
+    await served.arrive()
+    // QA r3: the card stayed grey and the approval showed only in the corner.
+    await expect(card, 'the new approval ends its grey').not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
+    const later = card.locator(`[data-testid="thread-approval"][data-approval-id="${LATER_ID}"]`)
+    await expect(later).toContainText('Pay for the seed order')
+    expect(await order(), 'in its place').toEqual(placed)
+    expect((await placeOf(card)).top).toBe(was.top)
+    await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`)).toHaveCount(0)
+    await still(page, `${width}-arrives-on-grey-1-live`)
+    await later.getByTestId('approval-approve').click()
+    await expect(card, 'his Approve of it greys the card again').toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    expect(served.writes()).toBe(2)
+    expect(await order()).toEqual(placed)
+    await still(page, `${width}-arrives-on-grey-2-approved`)
+  })
+
+  // UI review 2 (2026-12-10): a card the node takes out of the section goes as one goes from the old list,
+  // through the same copy (request-view-old-cards.tsx useLeaveMotion with thread-went.ts useWentOf): greyed
+  // where it stood, "Moved to" the request group it is drawn in now, that name a link to its page.
+  test(`on, ${width} px: an approval answered elsewhere takes the card out of the section: its greyed copy says where it went`, async ({ page }) => {
+    const served = await serve(page, 'approval-only')
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    const was = await placeOf(card)
+    await still(page, `${width}-moved-out-1-before`)
+    await served.settle()
+    const copy = view.getByTestId('org-request-old').getByTestId('thread-stay-went')
+    await expect(copy, 'the copy says where it went').toHaveText(/^Moved to (Needs you|For your information|In progress|Done)$/, { timeout: 10_000 })
+    await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`).first(), 'the thread drawn in its request group').toBeAttached()
+    const line = await copy.evaluate((el) => Math.round(el.getBoundingClientRect().top - el.closest('.org-requests')!.getBoundingClientRect().top))
+    expect(line, 'where the card stood').toBeGreaterThanOrEqual(was.top - 2)
+    expect(line, 'where the card stood').toBeLessThanOrEqual(was.top + was.height)
+    // And in his view (round j's rule, decided for this move too on 2026-12-12, round 17 finding B: at 800
+    // and 390 px the line sat above the view, which showed the next section): the line inside the list's view.
+    await framesDrawn(page, 10)
+    const sight = await listViewOf(view)
+    const at = (await copy.boundingBox())!
+    expect(at.y >= sight.top - 1 && at.y + at.height <= sight.bottom + 1, `the "Moved to" line in the list's view (${JSON.stringify({ line: at, view: sight })})`).toBe(true)
+    await expect(copy.getByTestId('thread-stay-went-link')).toHaveClass(/btn-link/)
+    expect(served.writes(), 'nothing of his was written').toBe(0)
+    await still(page, `${width}-moved-out-2-copy`)
+  })
+
+  // UI review r2 blocker 1: the section's LAST card moving out took the section with it (no card left to
+  // draw it), and the copy saying where the card went with it. The section stays drawn, its list empty,
+  // until that copy has played.
+  test(`on, ${width} px: the section's last card answered elsewhere leaves its "Moved to" copy in his view`, async ({ page }) => {
+    const served = await serve(page, 'approval-only', { alone: true })
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(view.getByTestId('org-request-old').locator('[data-testid="org-thread"]'), 'the section\'s one card').toHaveCount(1)
+    await card.scrollIntoViewIfNeeded()
+    await still(page, `${width}-last-moved-1-before`)
+    await served.settle()
+    const copy = view.getByTestId('org-request-old').getByTestId('thread-stay-went')
+    await expect(copy, 'the copy says where it went').toHaveText(/^Moved to (Needs you|For your information|In progress|Done)$/, { timeout: 10_000 })
+    await expect(view.locator(`[data-testid="org-request-group"] [data-thread-id="${PRESSED}"]`).first(), 'the thread drawn in its request group').toBeAttached()
+    await framesDrawn(page, 10)
+    const sight = await listViewOf(view)
+    const at = (await copy.boundingBox())!
+    const vp = page.viewportSize()!
+    expect(at.y >= Math.max(0, sight.top - 1) && at.y + at.height <= Math.min(vp.height, sight.bottom) + 1, `the "Moved to" line in his view (${JSON.stringify({ line: at, view: sight, vp })})`).toBe(true)
+    await page.waitForTimeout(1_500)
+    await expect(copy, 'the copy still stays, its section with it').toBeVisible()
+    expect(served.writes(), 'nothing of his was written').toBe(0)
+    await still(page, `${width}-last-moved-2-copy`)
+  })
+
+  // Finding B's other half: his own scroll during the copy's stay is his. Nothing brings the line back
+  // into view over it, not a fresh read of the threads nor a commit on the page, until the stay ends.
+  test(`on, ${width} px: his own scroll during the "Moved to" copy's stay is kept`, async ({ page }) => {
+    const served = await serve(page, 'approval-only')
+    const view = await openLeadThreads(page, width)
+    const card = oldCard(view, PRESSED)
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await card.scrollIntoViewIfNeeded()
+    const reread = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith(`/tasks/${ids.lead}/threads`), { timeout: 10_000 })
+    await served.settle()
+    const copy = view.getByTestId('org-request-old').getByTestId('thread-stay-went')
+    await expect(copy).toHaveText(/^Moved to /, { timeout: 10_000 })
+    await reread.catch(() => {})
+    await framesDrawn(page, 10)
+    // He scrolls with the wheel over the list, down where the list has room below, else up.
+    const v = await listViewOf(view)
+    const dy = v.max - v.scrollTop > 140 ? 260 : -260
+    await page.mouse.move((await view.boundingBox())!.x + 40, v.top + 40)
+    await page.mouse.wheel(0, dy)
+    await expect.poll(async () => Math.abs((await listViewOf(view)).scrollTop - v.scrollTop), { timeout: 5_000 }).toBeGreaterThan(100)
+    await framesDrawn(page, 10)
+    const his = (await listViewOf(view)).scrollTop
+    // The page reads the threads again (focus back on the window, as after a visit elsewhere), then a beat.
+    const again = page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith(`/tasks/${ids.lead}/threads`), { timeout: 10_000 }).catch(() => null)
+    await page.evaluate(() => { window.dispatchEvent(new Event('focus')); document.dispatchEvent(new Event('visibilitychange')) })
+    await again
+    await page.waitForTimeout(1_500)
+    await expect(copy, 'the copy still stays').toHaveText(/^Moved to /)
+    expect(Math.abs((await listViewOf(view)).scrollTop - his), 'his scroll is kept (px)').toBeLessThanOrEqual(2)
+    await still(page, `${width}-moved-out-3-his-scroll`)
+  })
+
+  test(`on, ${width} px: his Undo of a Snooze brings the old card back live, and its x greys it in place for the stay, then folds it to one line there`, async ({ page }) => {
     const served = await serve(page, 'needs')
     const view = await openLeadThreads(page, width)
     const card = oldCard(view, PRESSED)
@@ -430,16 +663,48 @@ for (const width of [800, 390]) {
     await page.getByTestId('org-thread-snooze-menu').getByRole('button', { name: '2h', exact: true }).click()
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
     await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Snoozed')
+    // The card keeps its element through the Undo and the read after it (QA r4: it was drawn anew twice,
+    // as the node's own card then as the task's again: the row the Snooze left had lost its owner).
+    await card.evaluate((el) => { (el as HTMLElement & { keptMark?: true }).keptMark = true })
+    const reread = page.waitForRequest((r) => r.method() === 'PATCH' && r.url().includes(`/threads/${PRESSED}`))
+      .then(() => page.waitForResponse((r) => r.request().method() === 'GET' && new URL(r.url()).pathname.endsWith('/threads')))
     await card.getByTestId('thread-ack-stay-undo').click()
     await expect(card).not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
     expect(served.writes()).toBe(2)
+    // Its place is held after the Undo (placeAfterUndo), read at once.
+    expect((await placeOf(card)).top).toBe(was.top)
+    await reread
+    await page.waitForTimeout(500)
+    expect(await card.evaluate((el) => !!(el as HTMLElement & { keptMark?: true }).keptMark), 'the same element, never drawn anew').toBe(true)
     expect((await placeOf(card)).top).toBe(was.top)
     await expect(card.getByTestId('org-answer-option').filter({ hasText: 'Clay pots' })).toBeVisible()
-    // Its x: one line in this list, in the same place (it writes nothing).
+    // Its x greys it in place, saying "Folded", its height and the card below unmoved for the stay
+    // (QA 2026-12-10 r3: it shrank to its line at once and the card below jumped up); it writes nothing.
+    const open = await placeOf(card)
+    await watchPlace(page, { card: PRESSED, next: NEXT }, 4_000)
+    // From his x until the fold's motion ends, every frame: no two cards drawn over each other (round 17
+    // finding A: the greyed copy faded out on top of its fold row and of the next card).
+    await watchOverlaps(page, LIST_SCOPE, LIST_ROWS)
     await card.getByTestId('org-thread-close').click()
-    const line = view.getByTestId('org-request-old').locator(`[data-thread-id="${PRESSED}"]`).first()
-    await expect(line).toBeVisible()
-    expect((await placeOf(line)).top).toBe(was.top)
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+    await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Folded')
+    await still(page, `${width}-fold-1-stay`)
+    await page.waitForTimeout(4_200)
+    expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
+    expect((await placeOf(card)).height).toBe(open.height)
+    // The stay's end folds it to one line in this list, in the same place.
+    expect(await endTimer(page)).toBeGreaterThan(0)
+    const line = view.getByTestId('org-request-old').locator(`[data-testid="org-thread-folded"]`).first()
+    await expect(line).toBeVisible({ timeout: 10_000 })
+    expect((await placeOf(view.getByTestId('org-request-old').locator(`[data-thread-id="${PRESSED}"]`).first())).top).toBe(was.top)
+    await still(page, `${width}-fold-2-after`)
+    // The fold's motion: the copy's fade and the glide of the rows below, well under 2 s (close-motion.ts).
+    await page.waitForTimeout(2_000)
+    await expect(view.locator('[data-leaving]'), 'the copy is gone').toHaveCount(0)
+    const over = await stopOverlaps(page)
+    expect(over.frames, 'frames read').toBeGreaterThan(30)
+    expect(over.first, `no two cards drawn over each other in any frame (worst ${over.worst} px)`).toBeNull()
+    await still(page, `${width}-fold-3-rest`)
     expect(served.writes()).toBe(2)
   })
 }

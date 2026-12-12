@@ -241,7 +241,7 @@ describe('every surface that draws thread cards runs the shared close motion', (
     expect(code).toMatch(/dispatchEvent\(putBackEvent\(gs\.some\(\(g\) => !!g\.entry \|\| leftByHimAt\(g\.ids\) !== null\)\)\)/)
     const hook = codeOf('web/src/hooks/useScrollAnchor.ts')
     expect(hook).toMatch(/box\.addEventListener\(SCROLL_PUTBACK_EVENT, onPutBack\);/)
-    expect(hook).toMatch(/const onPutBack = \(e: Event\) => keep\(box, 'putback', putBackByHim\(e\)\);/)
+    expect(hook).toMatch(/const onPutBack = \(e: Event\) => \{ e\.preventDefault\(\); keep\(box, 'putback', putBackByHim\(e\)\); \};/)
     expect(hook).toMatch(/from === 'putback' \? putBackPull\(held, box\.scrollTop, input\.current, his\)/)
     expect(hook).toMatch(/from === 'commit' \|\| from === 'mark' \|\| from === 'putback'/)
     // While another keeper holds the box (a close moving rows) no row is held: the pull is still put
@@ -317,6 +317,7 @@ describe('every surface that draws thread cards runs the shared close motion', (
 const EARLY: Record<string, string> = {
   'web/src/components/org/OrgThreads.tsx': 'the Threads lists, long lists of long cards: the density spec measured the glide\'s worst frame at 65 to 100 ms leaving at the cover, 17 ms leaving early (4x CPU, 44 cards)',
   'web/src/components/org/TopThread.tsx': 'the card above a chat: the chat\'s timeline below it is held where it stood, then glides, as the lists do (surfaces spec)',
+  'web/src/components/org/request-view-old-cards.tsx': 'the new Threads screen\'s section of old cards: the same cards as the Threads lists, the request groups below held where they stood, then glide, as the lists do (2026-12-10 UI review 2)',
   'web/src/components/org/ThreadAskCard.tsx': 'a task row\'s card: the asks and rows below it are held where they stood, then glide, as the lists do (surfaces spec)',
 }
 /** 'at-cover': it leaves the flow once its fade made it faint, the cards below gliding at once. */
@@ -344,7 +345,7 @@ describe('every caller of the close motion names when its cards leave the flow',
       const calls = [...code.matchAll(/\b(useLeaveMotion|attachLeaveMotion)\(([^;]*?)\)\s*(?:;|$)/gm)]
       expect(calls.length, f).toBeGreaterThan(0)
       for (const m of calls) {
-        const named = m[1] === 'useLeaveMotion' ? /,\s*'(early|at-cover)'\s*(?:,\s*\w+)?$/.exec(m[2]!)?.[1] : /\border:\s*'(early|at-cover)'/.exec(m[2]!)?.[1]
+        const named = m[1] === 'useLeaveMotion' ? /,\s*'(early|at-cover)'\s*(?:,\s*[\w.]+){0,2}$/.exec(m[2]!)?.[1] : /\border:\s*'(early|at-cover)'/.exec(m[2]!)?.[1]
         expect(named, `${f}: ${m[0]}`).toBe(want)
         if (/\bsurface:\s*true\b/.test(m[2]!)) expect(want, `${f}: a surface's run never leaves early`).toBe('at-cover')
       }
@@ -352,7 +353,7 @@ describe('every caller of the close motion names when its cards leave the flow',
   })
 
   it('the hook passes the order on, and only an early run flips early', () => {
-    expect(codeOf(HOOK)).toMatch(/export function useLeaveMotion\(ref: [^)]*, key: string, order: LeaveOrder(?:, went\?: WentOf \| null)?\)/)
+    expect(codeOf(HOOK)).toMatch(/export function useLeaveMotion\(ref: [^)]*, key: string, order: LeaveOrder(?:, went\?: WentOf \| null(?:, onIdle\?: \(\) => void)?)?\)/)
     expect(codeOf(HOOK)).toMatch(/attachLeaveMotion\(root, \{ order(?:, went: [^}]*)? \}\)/)
     const motion = codeOf('web/src/components/org/leave-motion.ts')
     expect(motion).toMatch(/const early = !surface && \(opts\.order \?\? 'early'\) === 'early';/)
@@ -406,7 +407,9 @@ describe('what his own acknowledge draws below its copy waits until the copy lea
     // What a copy held unseen and React then took away goes with no copy of its own (2026-12-05: a
     // second grey box), before any close, entry or kept row is read from what went.
     expect(code).toMatch(/const removed = takeUnseen\(ghosts, taken\);[\s\S]*const closes = removed\.map/)
-    expect(code.match(/\btaken\b/g)).toHaveLength(3)
+    // The commit's rows read once (leave-motion-parts.ts recordsOf), then only takeUnseen reads them.
+    expect(code.match(/\btaken\b/g)).toHaveLength(2)
+    expect(code).toMatch(/const \{ taken, arrivals, others \} = recordsOf\(records\);/)
     const rows = codeOf('web/src/components/org/leave-own-rows.ts')
     expect(rows).toMatch(/const his = card \? card === cardOf\(g\) : !!\(\(g\.wrap \?\? g\.el\)\.compareDocumentPosition\(n\) & Node\.DOCUMENT_POSITION_FOLLOWING\);/)
     // Past where the close is seen (its glide's own window) nothing he sees moves: it changes as before.

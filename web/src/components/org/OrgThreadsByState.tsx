@@ -39,6 +39,9 @@ import { feedItems } from './FeedDots';
 import type { FeedHold } from './useFeedHold';
 import { EmptyState } from '@/components/common/EmptyState';
 
+/** What a card's line says happened: the words, then the group's name. */
+export interface MoveSaid { word: string; name?: string }
+
 /** What an empty threads list says it is for (both list layouts). */
 /** Where this is and why it is empty, in one line that never carries the node's long title. */
 export const THREADS_EMPTY_HINT = 'Each request you send becomes a thread here, one per subject.';
@@ -92,7 +95,7 @@ function keepFocusHome(root: HTMLElement | null, at: FocusPlace | null, groups: 
  *  sight only renames it, a new move (another group left: moveKey) is a new line with its own
  *  clock. Its × takes it away at once. One holding the focus hands it to its group's head, never to
  *  the page. */
-function MoveNote({ m, onShow, onDone }: { m: ThreadMove; onShow: (m: ThreadMove) => void; onDone: (id: string) => void }) {
+function MoveNote({ m, onShow, onDone, said }: { m: ThreadMove; onShow: (m: ThreadMove) => void; onDone: (id: string) => void; said?: MoveSaid | null }) {
   const ref = useRef<HTMLLIElement>(null);
   const leave = useLeanCallback(() => {
     const li = ref.current;
@@ -108,7 +111,8 @@ function MoveNote({ m, onShow, onDone }: { m: ThreadMove; onShow: (m: ThreadMove
   return (
     <li ref={ref} className="org-thread-move-note" data-testid="org-thread-move-note" data-moved-id={m.id} data-to={m.to} {...(m.ids ? { 'data-count': m.ids.length } : {})} role="status">
       {/* Where it is now first: a long title gives way, never the group. Many finished closes at once: one line, their count (thread-moves.ts foldMoves). */}
-      <span className="org-thread-move-to">{m.ids ? `${m.ids.length} moved to ${groupLabel(m.to)}` : `Moved to ${groupLabel(m.to)}`}</span>
+      {/* What happened, when the list knows (movesSaid: a Snooze), else where it went. */}
+      <span className="org-thread-move-to">{m.ids ? `${m.ids.length} moved to ${groupLabel(m.to)}` : said ? `${said.word}${said.name ? ` ${said.name}` : ''}` : `Moved to ${groupLabel(m.to)}`}</span>
       <span className="org-thread-move-words" hidden={!!m.ids}>{m.ids ? '' : `\u201c${m.title}\u201d`}</span>
       <button type="button" className="org-thread-link" data-testid="org-thread-move-show" onClick={() => onShow(m)}>Show</button>
       <NoticeClose onClose={leave} label="Remove this note" testId="org-thread-move-close" className="org-thread-move-close" />
@@ -131,7 +135,7 @@ export function ThreadsEmpty() {
   );
 }
 
-export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay }: {
+export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOpen, feed, card, name, owner, onShowThread, epoch = 0, watching, triage, movesStay, movesSaid }: {
   groups: Record<ThreadGroup, OrgThread[]>;
   /** The groups whose cards are drawn: Needs you and Done always, a folded one he opened (useThreadListFolds.ts). */
   shown: ReadonlySet<ThreadGroup>;
@@ -160,6 +164,8 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
   triage?: ReactNode;
   /** A move whose card stays in its place, greyed, saying where it went (leave-motion-stay.ts staysForMove): no line of its own then. */
   movesStay?: ((m: ThreadMove) => boolean) | undefined;
+  /** What a one-card line says happened (thread-went.ts wentOf: "Snoozed until 4 PM"); none: "Moved to". A card his own stay let go has no line (b46159a8a1). */
+  movesSaid?: ((m: ThreadMove) => MoveSaid | null) | undefined;
 }) {
   // A card his press holds greyed leaves no line when its stay lets it go (thread-moves.ts `stay`).
   const stays = useContext(AckStayContext);
@@ -200,7 +206,7 @@ export function OrgThreadsByState({ groups, shown, foldsOn = false, newsOf, onOp
     if (!list.some((t) => !feed?.waiting.has(t.id)) && !notes.length) return null;
     // Each line stands where its card stood, among the cards still there.
     const items: ReactNode[] = open ? feedItems(list, feed, (t) => card(t)) : [];
-    for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} />);
+    for (const m of [...notes].sort((a, b) => b.index - a.index)) items.splice(Math.min(m.index, items.length), 0, <MoveNote key={moveKey(m)} m={m} onShow={show} onDone={dismiss} said={m.ids ? null : movesSaid?.(m) ?? null} />);
     const label = <span className="org-thread-group-label">{groupLabel(g)}</span>;
     return (
       <section

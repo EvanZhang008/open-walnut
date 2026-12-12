@@ -2,11 +2,14 @@
  * The Threads list (threads_request_view off, the screen in use today) with production's flags: his
  * Follow up and his Snooze grey the card in place for the whole stay, its height and the card below it
  * unmoved every frame for 4 s, while the server files the press (the node's turn; put aside till later);
- * only the stay's end lets the card go, as his Acknowledge does (the user, 2026-12-10: every card he
+ * only the stay's end lets the card go, as his Acknowledge does, with no line where it stood and nothing
+ * below moving a second time (main b46159a8a1) (the user, 2026-12-10: every card he
  * acted on stays where it is, greyed, the list not jumping; web/src/components/org/OrgThreads.tsx passes
  * useAckStay `every`). Snooze's Undo brings the card back live in its place, its keys taking a press; on
  * a card snoozed already, the Undo of a new time puts the old time back. His Approve greys only that
- * approval, the card's Follow up still his (`approvalAlone`). A Follow up that does not go leaves the
+ * approval while another one on the card waits, the card's Follow up still his; when it was the last
+ * thing waiting on him the card greys whole and the stay's end lets it go (one rule with the new
+ * screen, the lead 2026-12-10 15:00Z). A Follow up that does not go leaves the
  * card live, its words back, no height held; sent again, it greys. Walked with real
  * clicks at 800 and 390 px on invented garden threads of a lead, every write to the real test server
  * (the approval alone answered in the page). The guard over the option is
@@ -16,28 +19,44 @@ import { expect, test, type Locator, type Page, type Route, type WebSocketRoute 
 import fs from 'node:fs'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { removeTask, send } from './thread-reply-card-helpers'
-import { PROD, cardSel, endTimer, openCard, preparePage, resting } from './thread-leave-stay-helpers'
+import { PROD, cardSel, copyOf, endTimer, openCard, preparePage, resting } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
 import { holdApprovalsLock } from './approvals-lock'
+import { armStayLookGuard, expectNoStayLookFaults } from './stay-look-guard'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const STILLS = process.env.OLDLIST_STILLS ?? 'test-results/thread-list-every-press'
 const made: string[] = []
-type How = 'follow-up' | 'snooze' | 'snooze-undo' | 'resnooze' | 'approval' | 'follow-fail'
-const WIDTHS = [800, 390] as const
-const HOWS: readonly How[] = ['follow-up', 'snooze', 'snooze-undo', 'resnooze', 'approval', 'follow-fail']
+type How = 'follow-up' | 'snooze' | 'snooze-undo' | 'resnooze' | 'approval' | 'follow-fail' | 'news' | 'box-follow' | 'his-message' | 'resort' | 'rename'
+const WIDTHS = [1440, 800, 390] as const
+const HOWS: readonly How[] = ['follow-up', 'snooze', 'snooze-undo', 'resnooze', 'approval', 'follow-fail', 'news', 'box-follow', 'his-message', 'resort', 'rename']
+/** The stay's two rules for news (the lead, 2026-12-10), walked at 800 px only. */
+const AT_800: ReadonlySet<How> = new Set(['his-message', 'resort', 'rename'])
 /** Threads he acknowledged, their answers read: the card's own Follow up field, no box of its own. */
-const FOLLOWS: ReadonlySet<How> = new Set(['follow-up', 'approval', 'follow-fail'])
+const FOLLOWS: ReadonlySet<How> = new Set(['follow-up', 'approval', 'follow-fail', 'news', 'box-follow', 'resort', 'his-message', 'rename'])
 /** Leads whose session his words go to (a Follow up, a choice). */
-const SESSIONS: ReadonlySet<How> = new Set(['follow-up', 'snooze-undo', 'approval', 'follow-fail'])
+const SESSIONS: ReadonlySet<How> = new Set(['follow-up', 'snooze-undo', 'approval', 'follow-fail', 'news', 'box-follow', 'his-message', 'resort', 'rename'])
 const leads = new Map<string, { project: string; lead: string; below: string; ids: [string, string, string]; until?: string }>()
 const keyOf = (width: number, how: How) => `${width}-${how}`
+/**
+ * How long a "Moved to" line stands (web/src/components/org/thread-moves.ts MOVE_NOTE_MS; that module is
+ * not loaded here). Read in the test that waits on it, so a rename fails that test, never the spec's load.
+ */
+function moveNoteMs(): number {
+  const m = /export const MOVE_NOTE_MS = ([\d_]+);/.exec(fs.readFileSync('web/src/components/org/thread-moves.ts', 'utf8'))
+  expect(m, 'thread-moves.ts still exports MOVE_NOTE_MS').toBeTruthy()
+  return Number(m![1]!.replace(/_/g, ''))
+}
 
 test.describe.configure({ mode: 'default' })
 test.setTimeout(300_000)
 // Its approval case serves the approvals routes in the page: the corner is each test's alone meanwhile.
 holdApprovalsLock('test')
+// The 2026-12-11 03:10Z amendment's guard over every press walked here: no greyed card shows a key that
+// looks pressable or an empty gap, any frame of any test (stay-look-guard.ts).
+test.beforeEach(async ({ page }) => { await armStayLookGuard(page) })
+test.afterEach(async ({ page }) => { await expectNoStayLookFaults(page) })
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(600_000)
@@ -50,6 +69,7 @@ test.beforeAll(async ({ request }) => {
   for (const width of WIDTHS) {
     for (const how of HOWS) {
       i++
+      if (AT_800.has(how) && width !== 800) continue
       const project = `Orchard ${how} ${width} ${STAMP}`
       const below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Orchard work ${i} ${STAMP}`, project, source: 'local' })).task.id
       made.push(below)
@@ -65,7 +85,15 @@ test.beforeAll(async ({ request }) => {
       const threads = trees.map((tree, n) => FOLLOWS.has(how)
         ? { id: id(n), title: `The ${tree} ${STAMP}`, titled: true, state: 'answered', createdAt: at(90 - n), updatedAt: at(30 + n), ackedAt: at(20),
             ...(how === 'approval' && n === 1 ? { tasks: [below] } : {}),
-            messages: [{ id: tm(n), at: at(60), text: `Is the ${tree} pruned?`, via: 'chat', readAt: at(20), answer: { text: `The ${tree} is pruned; the cuts are sealed.`, at: at(30 + n), readAt: at(20) } }] }
+            messages: how === 'resort'
+              // Each card two answers he has not read, the newest change on the apple's, then the pear's, then the plum's.
+              ? [{ id: tm(n), at: at(60), text: `Is the ${tree} pruned?`, via: 'chat', readAt: at(20), answer: { text: `The ${tree} is pruned; the cuts are sealed.`, at: at(15 + n) } },
+                  { id: tm(n + 5), at: at(25), text: `Is the ${tree} fed?`, via: 'follow-up', readAt: at(20), answer: { text: `The ${tree} is fed with compost.`, at: at(10 + n) } }]
+              : how === 'box-follow' && n === 1
+              // Two answers he has not read: each a box with its own Follow up field (threads_box_input).
+              ? [{ id: tm(n), at: at(60), text: `Is the ${tree} pruned?`, via: 'chat', readAt: at(20), answer: { text: `The ${tree} is pruned; the cuts are sealed.`, at: at(30 + n) } },
+                  { id: tm(n + 5), at: at(25), text: `Is the ${tree} fed?`, via: 'follow-up', readAt: at(20), answer: { text: `The ${tree} is fed with compost.`, at: at(15) } }]
+              : [{ id: tm(n), at: at(60), text: `Is the ${tree} pruned?`, via: 'chat', readAt: at(20), answer: { text: `The ${tree} is pruned; the cuts are sealed.`, at: at(30 + n), readAt: at(20) } }] }
         : { id: id(n), title: `The ${tree} ${STAMP}`, titled: true, state: 'needs', createdAt: at(90 - n), updatedAt: at(10 + n), needsAt: at(10 + n),
             reply: `Prune the ${tree} this week or after the frost?`, ask: `Prune the ${tree} this week or after the frost?`,
             options: [{ id: 'o-now', label: 'This week', recommended: true }, { id: 'o-later', label: 'After the frost' }],
@@ -88,10 +116,10 @@ test.afterAll(async ({ request }) => {
   for (const id of made) await removeTask(request, id)
 })
 
-async function open(page: Page, width: number, how: How): Promise<{ rail: Locator; ids: [string, string, string]; lead: string; below: string; until?: string }> {
+async function open(page: Page, width: number, how: How, off: readonly string[] = []): Promise<{ rail: Locator; ids: [string, string, string]; lead: string; below: string; until?: string }> {
   const l = leads.get(keyOf(width, how))!
   // A phone has no sidebar: the Org page is opened wide, then the window narrowed (as thread-request-view-qa.spec.ts does).
-  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, PROD, ['threads_request_view'])
+  await preparePage(page, { width: Math.max(width, 800), height: 900, theme: 'light' }, PROD, ['threads_request_view', ...off])
   await loadHome(page)
   await page.getByTestId('sidebar-org').click()
   await expect(page.getByTestId('org-page')).toBeVisible()
@@ -133,33 +161,131 @@ async function still(page: Page, name: string): Promise<void> {
 
 /**
  * Every frame from now for `ms`: how far the card's top and height and the next card's top strayed from
- * where they stood (px, in the list's content, so a scroll moves nothing), read in the page.
+ * where they stood (px, in the list's content, so a scroll moves nothing), read in the page. `key`, the
+ * key he is about to press, is brought into sight first, as he scrolls to a key before he presses it:
+ * Playwright's click scrolls a key out of sight into view itself, a scroll that is the test's, not the
+ * page's (390 px: the Follow up's send key under the list's edge). `next` is the card drawn below it;
+ * when that one is not drawn (its group folded), what is drawn below it: the card after it, else the
+ * next group's head, else the card before it.
  */
-async function watchPlace(page: Page, card: string, next: string, ms: number): Promise<void> {
-  await page.evaluate(([card, next, ms, sel]) => {
+async function watchPlace(page: Page, card: string, next: string, ms: number, key?: Locator): Promise<void> {
+  if (key) await key.scrollIntoViewIfNeeded()
+  await page.evaluate(([card, named, ms, sel]) => {
+    const cardOf = (id: string) => () => document.querySelector<HTMLElement>(sel.replace('ID', id))
+    const drawn = [...document.querySelectorAll<HTMLElement>(sel.replace('[data-thread-id="ID"]', ''))].map((el) => el.dataset.threadId!)
+    const at = drawn.indexOf(card)
+    const own = cardOf(card)()?.closest<HTMLElement>('[data-testid="org-thread-group"]')
+    const groups = [...document.querySelectorAll<HTMLElement>('[data-testid="org-thread-group"]')]
+    const groupBelow = own ? groups[groups.indexOf(own) + 1]?.dataset.group : undefined
+    const nextEl = drawn.includes(named) ? cardOf(named)
+      : drawn[at + 1] ? cardOf(drawn[at + 1]!)
+      : groupBelow ? () => document.querySelector<HTMLElement>(`[data-testid="org-thread-group"][data-group="${groupBelow}"]`)
+      : drawn[at - 1] ? cardOf(drawn[at - 1]!) : null
+    if (at < 0 || !nextEl) throw new Error(`watchPlace: card ${card} or anything beside it is not drawn`)
     const scroller = (el: Element): Element => { let s = el.parentElement; while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement; return s ?? document.documentElement }
-    const place = (id: string) => {
-      const el = document.querySelector<HTMLElement>(sel.replace('ID', id))
+    const place = (get: () => HTMLElement | null) => {
+      const el = get()
       if (!el) return null
       const box = scroller(el)
       const r = el.getBoundingClientRect()
       return { top: r.top - box.getBoundingClientRect().top + box.scrollTop, height: r.height }
     }
-    const a0 = place(card)!
-    const b0 = place(next)!
-    const d = ((window as unknown as { __drift: Record<string, number> }).__drift = { card: 0, height: 0, next: 0, gone: 0 })
+    const a0 = place(cardOf(card))!
+    const b0 = place(nextEl)!
+    // `view`: its top in the window too (a scroll of the list is a move he sees: QA 2026-12-10, the old list's Snooze, 38 px).
+    const v0 = document.querySelector<HTMLElement>(sel.replace('ID', card))!.getBoundingClientRect().top
+    const d = ((window as unknown as { __drift: Record<string, number> }).__drift = { card: 0, height: 0, next: 0, gone: 0, view: 0 })
     const end = performance.now() + ms
     const tick = () => {
-      const a = place(card)
-      const b = place(next)
+      const a = place(cardOf(card))
+      const b = place(nextEl)
       if (!a || !b) d.gone++
-      else { d.card = Math.max(d.card, Math.round(Math.abs(a.top - a0.top))); d.height = Math.max(d.height, Math.round(Math.abs(a.height - a0.height))); d.next = Math.max(d.next, Math.round(Math.abs(b.top - b0.top))) }
+      else {
+        d.card = Math.max(d.card, Math.round(Math.abs(a.top - a0.top))); d.height = Math.max(d.height, Math.round(Math.abs(a.height - a0.height))); d.next = Math.max(d.next, Math.round(Math.abs(b.top - b0.top)))
+        d.view = Math.max(d.view, Math.round(Math.abs(document.querySelector<HTMLElement>(sel.replace('ID', card))!.getBoundingClientRect().top - v0)))
+      }
       if (performance.now() < end) requestAnimationFrame(tick)
     }
     requestAnimationFrame(tick)
   }, [card, next, ms, cardSel('ID')] as const)
 }
 const driftOf = (page: Page) => page.evaluate(() => (window as unknown as { __drift: Record<string, number> }).__drift)
+
+/**
+ * What he sees, every frame from now till stopWindow (the stay's end): each card in sight as it starts,
+ * its top IN THE WINDOW, and the spot of `card` (the card, then its greyed copy once there is one),
+ * the worst stray of any of them (`cards`, `spot`, px; `gone`: frames one was not drawn). `scroll`: the
+ * worst frame where the list's scroll moved by other than what its content above moved (the card below
+ * the spot, `next`, read in the list's content), a jump he sees. For news that inserts a group ABOVE the
+ * spot, out of sight, the list's content moves while the window holds: measured here, never in content
+ * coordinates (the lead 2026-12-10).
+ */
+async function watchWindow(page: Page, card: string, next: string): Promise<void> {
+  await page.evaluate(([card, next, sel, copySel]) => {
+    const live = (id: string) => document.querySelector<HTMLElement>(sel.replace('ID', id))
+    const copy = () => document.querySelector<HTMLElement>(copySel.replaceAll('ID', card))
+    const spotEl = () => copy() ?? live(card)
+    const nextEl = live(next)!
+    let box: HTMLElement = nextEl.parentElement!
+    while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+    const view = box.getBoundingClientRect()
+    const inSight = (r: DOMRect) => r.bottom > view.top && r.top < view.bottom
+    const all = [...document.querySelectorAll<HTMLElement>(sel.replace('[data-thread-id="ID"]', '[data-thread-id]'))]
+    const tops = new Map(all.filter((el) => el.dataset.threadId !== card && inSight(el.getBoundingClientRect())).map((el) => [el.dataset.threadId!, el.getBoundingClientRect().top]))
+    // The spot is the edge of it he sees: its top, or its bottom when the list's view cut its top (a
+    // card taller than the phone's view, read at its foot: holding a top out of sight left the view
+    // empty, 2026-12-11 at 390 px). `edge` reads it every frame.
+    const cut = spotEl()!.getBoundingClientRect().top < view.top
+    const edge = (el: HTMLElement) => (cut ? el.getBoundingClientRect().bottom : el.getBoundingClientRect().top)
+    const spot0 = edge(spotEl()!)
+    // The copy is one line in the old place (D2, 2026-12-11): the cards below it rise as it shrinks, once;
+    // nothing he looks at jumps: the cards above and the spot hold, and no card below ever goes down.
+    const above = new Set([...tops].filter(([, t]) => t < spotEl()!.getBoundingClientRect().top).map(([id]) => id))
+    const content = () => live(next)!.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
+    const c0 = content()
+    const s0 = box.scrollTop
+    const w = window as unknown as { __win: Record<string, number>; __winStop?: boolean }
+    const d = (w.__win = { cards: 0, down: 0, below: 0, spot: 0, scroll: 0, gone: 0, frames: 0, tracked: tops.size, cut: cut ? 1 : 0 })
+    w.__winStop = false
+    const tick = () => {
+      if (w.__winStop) return
+      d.frames++
+      for (const [id, t] of tops) {
+        const el = live(id)
+        if (!el) d.gone++
+        else if (above.has(id)) d.cards = Math.max(d.cards, Math.round(Math.abs(el.getBoundingClientRect().top - t)))
+        else { const dy = el.getBoundingClientRect().top - t; d.down = Math.max(d.down, Math.round(dy)); d.below = Math.max(d.below, Math.round(Math.abs(dy))) }
+      }
+      const s = spotEl()
+      if (!s || !live(next)) d.gone++
+      else {
+        d.spot = Math.max(d.spot, Math.round(Math.abs(edge(s) - spot0)))
+        // The card below in the window (its content move less the list's scroll): never down.
+        d.scroll = Math.max(d.scroll, Math.round((content() - c0) - (box.scrollTop - s0)))
+      }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, [card, next, cardSel('ID'), '[data-testid="thread-leaving"][data-leaving-id="ID"], [data-testid="thread-leaving"]:has([data-leaving-id="ID"])'] as const)
+}
+const stopWindow = (page: Page) => page.evaluate(() => {
+  const w = window as unknown as { __win: Record<string, number>; __winStop?: boolean }
+  w.__winStop = true
+  return w.__win
+})
+
+/**
+ * The list scrolled to its very end, as when his card is near the list's bottom: a list there is scrolled
+ * up by the browser by anything under it that shrinks for a moment, even unpainted (390 px, his Follow
+ * up: 63 px), which a list scrolled part way hides.
+ */
+async function toListEnd(card: Locator): Promise<void> {
+  await card.evaluate((el) => {
+    let s = el.parentElement
+    while (s && !/auto|scroll/.test(getComputedStyle(s).overflowY)) s = s.parentElement
+    s!.scrollTop = s!.scrollHeight
+  })
+}
 
 async function snooze(page: Page, card: Locator): Promise<void> {
   await card.getByTestId('org-thread-snooze').click()
@@ -180,19 +306,27 @@ for (const width of WIDTHS) {
         const field = card.getByTestId('org-thread-follow-input')
         await field.click()
         await field.pressSequentially('Did the frost get the buds?')
+        await toListEnd(card)
         // His press is the send: from it on nothing moves, the box keeping the height his words gave it.
-        await watchPlace(page, pressed, next, 4_000)
+        await watchPlace(page, pressed, next, 4_000, card.getByTestId('org-thread-follow-send'))
         await card.getByTestId('org-thread-follow-send').click()
       } else {
-        await watchPlace(page, pressed, next, 4_000)
-        await snooze(page, card)
+        // The card at the list's bottom, as in his walk (QA 2026-12-10: the card and the one below it moved 38 px).
+        await toListEnd(card)
+        await page.waitForTimeout(300)
+        // From the menu's opening on (QA 2026-12-10: the opening scrolled the list, 151 px at 800 px): the
+        // menu floats over the list, which never scrolls for it, nor for his pick.
+        await watchPlace(page, pressed, next, 4_600, card.getByTestId('org-thread-snooze'))
+        await card.getByTestId('org-thread-snooze').click()
+        await page.waitForTimeout(300)
+        await page.getByTestId('org-thread-snooze-menu').getByRole('button', { name: '2h', exact: true }).click()
       }
       await expect(inFrom, 'greyed in place, in its group').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
       await still(page, `${width}-${how}-2-pressed`)
       // The server filed it: every frame, the card holds its place and height, and the card below it stays.
       await page.waitForTimeout(4_200)
-      expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
-      await expect(card.getByTestId('thread-ack-stay-label')).toContainText(how === 'follow-up' ? 'Replied' : 'Snoozed')
+      expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
+      await expect(card.getByTestId('thread-ack-stay-label')).toContainText(how === 'follow-up' ? 'Followed up' : 'Snoozed')
       // Filed on the server as he pressed it.
       const row = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Array<{ id: string; snoozed?: unknown; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === pressed)
       if (how === 'snooze') await expect.poll(async () => !!(await row())?.snoozed, { timeout: 10_000 }).toBe(true)
@@ -201,6 +335,19 @@ for (const width of WIDTHS) {
       // The stay's end lets it go (the clock moved past it, as thread-ack-stays.spec.ts does).
       expect(await endTimer(page)).toBeGreaterThan(0)
       await expect(inFrom, 'it leaves its group once the stay ends').toHaveCount(0, { timeout: 10_000 })
+      // No line where it stood (main b46159a8a1, the task owner's rule of 2026-12-11: the greyed card said
+      // what he did while it stood): no "Moved to", "Followed up, now in" or "Snoozed until", and once its
+      // leave is over nothing below moves again for a line's time (the line's own leave was that second move).
+      const line = page.getByTestId('org-rail').locator(`[data-testid="org-thread-move-note"][data-moved-id="${pressed}"]`)
+      expect(await line.count(), 'no line where it stood').toBe(0)
+      await expect(page.locator(`[data-testid="thread-leaving"][data-leaving-id="${pressed}"], [data-testid="thread-leaving"]:has([data-leaving-id="${pressed}"])`), 'its leave is over').toHaveCount(0, { timeout: 15_000 })
+      const below = page.locator(`[data-testid="org-thread"][data-thread-id="${next}"]:not([data-copy])`)
+      const topOf = async () => Math.round((await below.boundingBox())?.y ?? NaN)
+      const settled = await topOf()
+      expect(Number.isFinite(settled), 'the card below it is drawn').toBe(true)
+      await page.waitForTimeout(moveNoteMs() + 500)
+      expect(await line.count(), 'still no line where it stood').toBe(0)
+      expect(await topOf(), 'the card below it moves once, with its leave').toBe(settled)
       await page.waitForTimeout(800)
       await still(page, `${width}-${how}-4-after`)
     })
@@ -222,9 +369,17 @@ for (const width of WIDTHS) {
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
     await expect(card.getByTestId('thread-ack-stay-label')).toContainText('Snoozed')
     await still(page, `${width}-snooze-undo-1-stay`)
+    // Every frame through his Undo and the read after it: the card drawn, in its place, the same element
+    // (QA 2026-12-10 at 1440 px: drawn nowhere for 2.5 s, then back in Needs you).
+    const next = ((await page.locator('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])').evaluateAll((els, id) => { const i = els.findIndex((e) => e.getAttribute('data-thread-id') === id); return els[i + 1]?.getAttribute('data-thread-id') ?? els[i - 1]?.getAttribute('data-thread-id') ?? '' }, pressed)))
+    await card.evaluate((el) => { (el as HTMLElement & { keptMark?: true }).keptMark = true })
+    await watchPlace(page, pressed, next, 4_000, card.getByTestId('thread-ack-stay-undo'))
     await card.getByTestId('thread-ack-stay-undo').click()
     await expect(card, 'live again').not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
     expect(await placeOf(), 'in its place').toBe(was)
+    await page.waitForTimeout(4_200)
+    expect(await driftOf(page), 'drawn in its place every frame through the Undo and the read after it').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
+    expect(await card.evaluate((el) => !!(el as HTMLElement & { keptMark?: true }).keptMark), 'the same element, never drawn anew').toBe(true)
     const row = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Array<{ id: string; snoozed?: unknown }> }).threads.find((t) => t.id === pressed)
     await expect.poll(async () => !!(await row())?.snoozed, { timeout: 10_000 }).toBe(false)
     await still(page, `${width}-snooze-undo-2-back`)
@@ -239,14 +394,17 @@ for (const width of WIDTHS) {
     const { ids: [, pressed, next], lead, until } = await open(page, width, 'resnooze')
     const card = await openCard(page, pressed)
     await expect(card.getByTestId('org-thread-snooze')).toHaveAttribute('data-snoozed', 'true')
+    // From his pick on: the menu opens first (its own room is not the stay's).
+    await card.getByTestId('org-thread-snooze').click()
+    await page.waitForTimeout(300)
     await watchPlace(page, pressed, next, 2_000)
-    await snooze(page, card)
+    await page.getByTestId('org-thread-snooze-menu').getByRole('button', { name: '2h', exact: true }).click()
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
     const row = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Array<{ id: string; snoozed?: { until: string } }> }).threads.find((t) => t.id === pressed)
     // Filed at the new time (2h, sooner than the old 5h).
     await expect.poll(async () => Date.parse((await row())?.snoozed?.until ?? '0') < Date.parse(until!) - 3600_000, { timeout: 10_000 }).toBe(true)
     await page.waitForTimeout(2_200)
-    expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 2 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
+    expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 2 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
     await still(page, `${width}-resnooze-1-stay`)
     await card.getByTestId('thread-ack-stay-undo').click()
     await expect(card, 'live again').not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
@@ -255,50 +413,173 @@ for (const width of WIDTHS) {
     await still(page, `${width}-resnooze-2-back`)
   })
 
-  test(`${width} px: his Approve greys only that approval; his Follow up on the same card then greys it (review M3)`, async ({ page }) => {
+  for (const shape of ['last', 'another', 'deny-last'] as const) {
+  const named = { last: 'of the last thing on the card his greys the card whole, and the stay end lets it go', another: 'with another approval waiting greys only that approval; his Follow up then greys the card', 'deny-last': 'greys that approval, then his Deny of the other, the last thing his, greys the card whole, both drawn, nothing moving (QA 2026-12-10: the box vanished, -160 px)' }[shape]
+  test(`${width} px: his Approve ${named} (the lead 2026-12-10 15:00Z)`, async ({ page }) => {
     const l = leads.get(keyOf(width, 'approval'))!
-    const APPROVAL = `ap-0f${width}00000001`.slice(0, 15)
-    const approval = () => ({
-      id: APPROVAL, what: `Order the grafting wax ${STAMP}`, digest: 'dg-0f00000001', mode: 'tap', status: 'pending',
+    const APPROVAL = `ap-0f${width}a00001`
+    const OTHER = `ap-0f${width}a00002`
+    const approval = (id: string) => ({
+      id, what: id === APPROVAL ? `Order the grafting wax ${STAMP}` : `Order the tree ties ${STAMP}`, digest: `dg-${id.slice(3)}`, mode: 'tap', status: 'pending',
       requester: { host: '__local__', taskId: l.below, taskTitle: `Orchard work ${STAMP}` }, context: { why: 'The pear tree is grafted on Friday.' },
       createdAt: new Date(Date.now() - 60_000).toISOString(), expiresAt: new Date(Date.now() + 3600_000).toISOString(),
     })
-    // The invented approval as a server lists it, until he answers it; his answer counted and answered as a server files it.
-    let answered: string | null = null
+    // The invented approvals as a server lists them, each until he answers it; his answer counted and answered as a server files it.
+    const listed = shape === 'last' ? [APPROVAL] : [APPROVAL, OTHER]
+    const answered = new Set<string>()
     let answers = 0
     await page.route('**/api/v1/approvals**', async (route: Route) => {
       const req = route.request()
-      if (req.method() === 'GET') return route.fulfill({ json: { approvals: answered ? [] : [approval()], askMe: true } })
-      if (req.method() === 'POST' && req.url().includes(`/${APPROVAL}/`)) {
+      if (req.method() === 'GET') return route.fulfill({ json: { approvals: listed.filter((id) => !answered.has(id)).map(approval), askMe: true } })
+      const id = listed.find((x) => req.url().includes(`/${x}/`))
+      if (req.method() === 'POST' && id) {
         answers++
         const decision = (req.postDataJSON() as { decision: 'approve' | 'deny' }).decision
-        answered = decision
-        return route.fulfill({ json: { approval: { ...approval(), status: decision === 'approve' ? 'approved' : 'denied', answer: { decision, at: new Date().toISOString(), mode: 'tap', device: { name: 'Chromium', kind: 'web' } } } } })
+        answered.add(id)
+        return route.fulfill({ json: { approval: { ...approval(id), status: decision === 'approve' ? 'approved' : 'denied', answer: { decision, at: new Date().toISOString(), mode: 'tap', device: { name: 'Chromium', kind: 'web' } } } } })
       }
       return route.continue()
     })
     const { ids: [, pressed, next] } = await open(page, width, 'approval')
     const card = await openCard(page, pressed)
-    await expect(card.getByTestId('thread-approval').getByTestId('approval-what')).toContainText('Order the grafting wax', { timeout: 15_000 })
-    await card.getByTestId('thread-approval').getByTestId('approval-approve').click()
+    const first = card.locator(`[data-testid="thread-approval"][data-approval-id="${APPROVAL}"]`)
+    await expect(first.getByTestId('approval-what')).toContainText('Order the grafting wax', { timeout: 15_000 })
+    if (shape === 'another') await expect(card.locator(`[data-testid="thread-approval"][data-approval-id="${OTHER}"]`)).toBeVisible()
+    await watchPlace(page, pressed, next, 4_000, first.getByTestId('approval-approve'))
+    await first.getByTestId('approval-approve').click()
+    await expect.poll(() => answers, { timeout: 10_000 }).toBe(1)
+    if (shape === 'last') {
+      // Nothing else on it waits on him: the card greys whole in place, saying Approved, as his Acknowledge does.
+      await expect(card, 'the card greyed whole').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+      await expect(card.getByTestId('thread-ack-stay-label').first()).toContainText('Approved')
+      await still(page, `${width}-approval-last-1-approved`)
+      await page.waitForTimeout(4_200)
+      expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
+      // The stay's end lets it go: no grey, no approval left on it.
+      expect(await endTimer(page)).toBeGreaterThan(0)
+      await expect(page.locator(`${cardSel(pressed)}[data-ack-stay]`), 'its grey ends with the stay').toHaveCount(0, { timeout: 10_000 })
+      await expect(page.locator(`${cardSel(pressed)} [data-testid="thread-approval"]`)).toHaveCount(0)
+      await page.waitForTimeout(800)
+      await still(page, `${width}-approval-last-2-after`)
+      return
+    }
     const held = card.locator('[data-testid="thread-approval"][data-approval-held][data-ack-stay-box]')
     await expect(held, 'that approval greyed').toBeVisible({ timeout: 2_000 })
     await expect(held.getByTestId('thread-ack-stay-label')).toContainText('Approved')
     await expect(card, 'the card still his').not.toHaveAttribute('data-ack-stay', '')
-    await expect.poll(() => answers, { timeout: 10_000 }).toBe(1)
+    if (shape === 'deny-last') {
+      await page.waitForTimeout(4_200)
+      const other = card.locator(`[data-testid="thread-approval"][data-approval-id="${OTHER}"]`)
+      await watchPlace(page, pressed, next, 4_000, other.getByRole('button', { name: 'Deny', exact: true }))
+      await other.getByRole('button', { name: 'Deny', exact: true }).click()
+      await expect.poll(() => answers, { timeout: 10_000 }).toBe(2)
+      await expect(card, 'the last thing his: the card greys whole').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+      await page.waitForTimeout(4_200)
+      expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
+      await expect(card.locator('[data-testid="thread-approval"]'), 'both approvals drawn as he answered them').toHaveCount(2)
+      await still(page, `${width}-approval-deny-last`)
+      return
+    }
+    await page.waitForTimeout(4_200)
+    expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
     await still(page, `${width}-approval-1-approved`)
     // His Follow up on the same card: the card greys whole in place.
     const field = card.getByTestId('org-thread-follow-input')
     await field.click()
     await field.pressSequentially('Is the grafting wax enough for both trees?')
-    await watchPlace(page, pressed, next, 3_000)
+    await watchPlace(page, pressed, next, 3_000, card.getByTestId('org-thread-follow-send'))
     await card.getByTestId('org-thread-follow-send').click()
     await expect(card, 'his Follow up greys it in place').toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
-    await expect(card.getByTestId('thread-ack-stay-label').filter({ hasText: 'Replied' })).toBeVisible()
+    await expect(card.getByTestId('thread-ack-stay-label').filter({ hasText: 'Followed up' }).first()).toBeVisible()
     await page.waitForTimeout(3_200)
-    expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 3 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0 })
+    expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 3 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
     expect(answers, 'the approval answered once').toBe(1)
     await still(page, `${width}-approval-2-followed`)
+  })
+  }
+
+  test(`${width} px: news that moves a card greyed by his Follow up to another group ends its grey: its greyed copy holds the spot, "Moved to", the live card in its new group (QA 2026-12-10: 17,797 px; the lead 2026-12-10)`, async ({ page, request }) => {
+    const { ids: [, pressed, next], lead } = await open(page, width, 'news')
+    const card = await openCard(page, pressed)
+    const groupOf = () => card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? '')
+    const from = await groupOf()
+    const field = card.getByTestId('org-thread-follow-input')
+    await field.click()
+    await field.pressSequentially('Did the frost get the buds?')
+    await still(page, `${width}-news-1-before`)
+    // What he sees, every frame from his press to the stay's end, in the window: the news inserts the
+    // card's new group above, out of sight, so the list's content moves while nothing he sees may.
+    const send = card.getByTestId('org-thread-follow-send')
+    await send.scrollIntoViewIfNeeded()
+    await watchWindow(page, pressed, next)
+    await send.click()
+    await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
+    await page.waitForTimeout(1_500)
+    await still(page, `${width}-news-2-pressed`)
+    // The node answers on the thread (as its session does): news for him, carrying the earlier note it
+    // wrote over, which he has not read (the card's unread dot, on its Earlier row: QA 2026-12-10, no dot for 6 s).
+    const sid = (await (await request.get(`/api/tasks/${lead}`)).json()).task?.session_id as string
+    const wrote = await request.patch(`/api/v1/tasks/${lead}/threads/${pressed}`, { data: { reply: `The frost spared the buds ${STAMP}.\n\n**Earlier on this card:** The pear cuts were sealed on Monday.`, state: 'answered' }, headers: { 'x-walnut-caller-sid': sid } })
+    expect(wrote.ok(), await wrote.text()).toBe(true)
+    const wroteAt = Date.now()
+    await expect(card.getByTestId('org-thread-earlier-unread'), 'the unread dot lights with the news').toBeVisible({ timeout: 3_000 })
+    const litIn = Date.now() - wroteAt
+    await expect(card, 'the news ends its grey').not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
+    await expect(card).toContainText('The frost spared the buds')
+    console.log(`news dot lit ${litIn} ms after the write`)
+    const to = await groupOf()
+    expect(to, 'the news reads another group: the live card is drawn there').not.toBe(from)
+    // Its greyed copy stays where he pressed, saying where it went.
+    const copy = copyOf(page, pressed)
+    await expect(copy, 'a greyed copy in the old place').toHaveCount(1, { timeout: 5_000 })
+    const label = (await page.locator(`[data-testid="org-rail"] [data-testid="org-thread-group"][data-group="${to}"] .org-thread-group-label`).first().textContent())!.trim()
+    await expect(copy.getByTestId('thread-stay-went')).toHaveText(`Moved to ${label}`)
+    // A placeholder of where it went, never its old content (D2): one line, the thread's live title and that label.
+    await expect(copy.locator('.thread-stay-went-line'), 'one line').toHaveCount(1)
+    await expect(copy.locator('.thread-stay-went-title')).toHaveText(/The pear tree/)
+    await expect(copy, 'none of the old content').not.toContainText('cuts are sealed')
+    // The one label it shows: his press's word is drawn over it nowhere in the copy (QA r9 stills: "Followed up" over "Moved to").
+    await expect(copy.locator('.thread-ack-stay-label:not(.thread-stay-went)'), 'no "Followed up" left in the copy (its test ids are gone: by class)').toHaveCount(0)
+    await page.waitForTimeout(6_200)
+    await still(page, `${width}-news-3-arrived`)
+    const w = await stopWindow(page)
+    console.log(`news ${width} px, in the window: ${JSON.stringify(w)}`)
+    expect(w.tracked, 'cards in sight besides the spot').toBeGreaterThan(0)
+    expect(w.frames, 'frames read').toBeGreaterThan(100)
+    expect({ cards: w.cards <= 1, down: w.down <= 1, spot: w.spot <= 2, scroll: w.scroll <= 1, gone: w.gone }, `the cards above and the spot in the window, and no card below going down as the copy shrinks to its line (px, every frame from the press: ${JSON.stringify(w)})`).toEqual({ cards: true, down: true, spot: true, scroll: true, gone: 0 })
+    // Its one line is in the list's view: never a view left empty with the line above it (390 px, r11 stills).
+    expect(await copy.evaluate((el) => {
+      let box: HTMLElement = el.parentElement!
+      while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+      const v = box.getBoundingClientRect()
+      const r = el.getBoundingClientRect()
+      return r.top >= v.top - 1 && r.bottom <= v.bottom + 1
+    }), 'the copy\'s line in the list\'s view').toBe(true)
+    // The stay's end: the copy goes.
+    expect(await endTimer(page)).toBeGreaterThan(0)
+    await expect(copy, 'the stay over: the copy goes').toHaveCount(0, { timeout: 10_000 })
+    await page.waitForTimeout(800)
+    await still(page, `${width}-news-4-stay-end`)
+  })
+
+  test(`${width} px: his Follow up from a box greys that box, his words adding no box till the stay ends (QA 2026-12-10: +155 px)`, async ({ page }) => {
+    const { ids: [, pressed, next] } = await open(page, width, 'box-follow')
+    const card = await openCard(page, pressed)
+    const field = card.getByTestId('org-thread-box-follow-input').first()
+    await expect(field).toBeVisible({ timeout: 15_000 })
+    await field.click()
+    const words = `Seal the plum cuts too ${STAMP}`
+    await field.pressSequentially(words)
+    await watchPlace(page, pressed, next, 4_000, card.getByTestId('org-thread-box-follow-send').first())
+    await card.getByTestId('org-thread-box-follow-send').first().click()
+    await expect(card.locator('[data-ack-stay-box] [data-testid="thread-ack-stay-label"]').filter({ hasText: 'Followed up' }).first()).toBeVisible({ timeout: 5_000 })
+    await page.waitForTimeout(4_200)
+    expect(await driftOf(page), 'its place and height, and the card below it (px, every frame for 4 s)').toEqual({ card: 0, height: 0, next: 0, gone: 0, view: 0 })
+    await expect(card.getByTestId('org-thread-entry').filter({ hasText: words }), 'his words add no box meanwhile').toHaveCount(0)
+    await still(page, `${width}-box-follow-1-stay`)
+    expect(await endTimer(page)).toBeGreaterThan(0)
+    await expect(page.locator(`[data-testid="org-rail"] [data-testid="org-thread"][data-thread-id="${pressed}"]`).filter({ hasText: words }).first(), 'his words drawn once the stay ends').toBeVisible({ timeout: 10_000 })
+    await still(page, `${width}-box-follow-2-after`)
   })
 
   test(`${width} px: a Follow up that does not go leaves the card live with his words; sent again, it greys`, async ({ page }) => {
@@ -337,3 +618,87 @@ for (const width of WIDTHS) {
     await still(page, `${width}-follow-fail-2-sent`)
   })
 }
+
+/** The ids of the cards drawn in the group `group` of the side panel, in order (copies left out). */
+const drawnIn = (page: Page, group: string) => page.locator(`[data-testid="org-rail"] [data-testid="org-thread-group"][data-group="${group}"] [data-testid="org-thread"]:not([data-copy])`).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.threadId!))
+
+test('800 px: his own question on a card in its stay ends the stay at once and files the card where the list now holds it (the lead 2026-12-10)', async ({ page, request }) => {
+  const { ids: [, pressed, next], lead } = await open(page, 800, 'his-message')
+  const card = await openCard(page, pressed)
+  const from = await card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')!.dataset.group!)
+  await snooze(page, card)
+  await expect(card, 'greyed in place').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
+  await page.waitForTimeout(1_500)
+  await still(page, '800-his-message-1-stay')
+  // His question on the card from the chat, as the chat files it: his act, not news (a card he acknowledged:
+  // his free words are never filed onto a decision waiting on him, threads_one_matter).
+  const asked = Date.now()
+  await send(request, 'post', `/api/v1/tasks/${lead}/threads`, { text: 'And the cherry, is it pruned too?', thread: pressed })
+  const working = page.locator(`[data-testid="org-rail"] [data-testid="org-thread-group"][data-group="working"]`)
+  await expect(working, 'a Working group holds it now').toHaveCount(1, { timeout: 10_000 })
+  if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
+  await expect.poll(() => drawnIn(page, 'working'), { timeout: 10_000, message: 'filed in Working' }).toContain(pressed)
+  console.log(`his question filed the card ${Date.now() - asked} ms after it was sent`)
+  expect(Date.now() - asked, 'at once, never at the stay\'s end (300 s)').toBeLessThan(20_000)
+  expect(await drawnIn(page, from), 'gone from where it stood').not.toContain(pressed)
+  await expect(card, 'its stay is over: live').not.toHaveAttribute('data-ack-stay', '')
+  await expect(card.locator('[data-ack-stay-box]')).toHaveCount(0)
+  await expect(page.locator(`[data-testid="org-rail"] [data-ack-stay]`), 'no card of the list still greyed').toHaveCount(0)
+  expect(await page.locator(cardSel(next)).count(), 'the card below is still drawn').toBe(1)
+  await card.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await page.waitForTimeout(500)
+  await still(page, '800-his-message-2-filed')
+})
+
+test('800 px: news that is not his and re-sorts a card in its own group waits for the stay\'s end; nothing moves till then (QA 2026-12-10: 17,797 px)', async ({ page, request }) => {
+  // Newest change first in a group (threads_feed_stable off): news on a card sorts it first there.
+  const { ids: [first, pressed, last], lead } = await open(page, 800, 'resort', ['threads_feed_stable'])
+  const card = await openCard(page, pressed)
+  const group = await card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')!.dataset.group!)
+  expect(await drawnIn(page, group), 'one group, newest change first').toEqual([first, pressed, last])
+  await still(page, '800-resort-1-before')
+  // His Acknowledge of the card's first box: that box greys, the card stays his (its other box).
+  const box = card.locator('[data-testid="org-thread-entry"] [data-testid="org-thread-entry-ack"]').first()
+  await box.scrollIntoViewIfNeeded()
+  await box.click()
+  await expect(card.locator('[data-ack-stay-box]'), 'that box greyed').toHaveCount(1, { timeout: 5_000 })
+  await page.mouse.move(0, 0)
+  await page.waitForTimeout(1_500)
+  await watchPlace(page, pressed, last, 6_000)
+  // The node writes on the card (its session's reply): its newest change, so the list now sorts it first.
+  const sid = (await (await request.get(`/api/tasks/${lead}`)).json()).task?.session_id as string
+  const wrote = await request.patch(`/api/v1/tasks/${lead}/threads/${pressed}`, { data: { reply: `The pear is staked against the wind ${STAMP}.`, state: 'answered' }, headers: { 'x-walnut-caller-sid': sid } })
+  expect(wrote.ok(), await wrote.text()).toBe(true)
+  await expect(card, 'the news is drawn on it').toContainText('staked against the wind', { timeout: 10_000 })
+  await page.waitForTimeout(6_200)
+  const d = await driftOf(page)
+  expect({ card: d.card, gone: d.gone, view: d.view }, 'its top, in the list and in the window (px, every frame for 6 s)').toEqual({ card: 0, gone: 0, view: 0 })
+  expect(await drawnIn(page, group), 'held where it stood for the stay').toEqual([first, pressed, last])
+  await still(page, '800-resort-2-stay')
+  // The stay's end: it takes the place the list holds for it, first.
+  expect(await endTimer(page)).toBeGreaterThan(0)
+  await expect.poll(() => drawnIn(page, group), { timeout: 10_000, message: 'first once the stay ends' }).toEqual([pressed, first, last])
+  await page.waitForTimeout(800)
+  await still(page, '800-resort-3-after')
+})
+
+test('800 px: a change on the card during his Follow up\'s stay is drawn into the greyed card: its live title, never the look at his press (the 2026-12-11 03:10Z amendment, D1)', async ({ page, request }) => {
+  const { ids: [, pressed], lead } = await open(page, 800, 'rename')
+  const card = await openCard(page, pressed)
+  const field = card.getByTestId('org-thread-follow-input')
+  await field.click()
+  await field.pressSequentially('Are the stakes in?')
+  await card.getByTestId('org-thread-follow-send').click()
+  const greyed = page.locator(`${cardSel(pressed)}[data-ack-stay]`)
+  await expect(greyed, 'his Follow up greys it in place').toHaveCount(1, { timeout: 5_000 })
+  await page.waitForTimeout(1_500)
+  const top = () => greyed.evaluate((el) => el.getBoundingClientRect().top)
+  const y0 = await top()
+  const title = `The pear tree, staked ${STAMP}`
+  await send(request, 'patch', `/api/v1/tasks/${lead}/threads/${pressed}`, { title })
+  await expect(greyed.getByTestId('org-thread-title'), 'the live title, in the greyed card').toHaveText(title, { timeout: 10_000 })
+  await expect(greyed, 'still greyed: a new title is no news for him').toHaveAttribute('data-ack-stay', '')
+  await expect(greyed.getByTestId('thread-ack-stay-label')).toContainText('Followed up')
+  expect(Math.abs((await top()) - y0), 'the card he pressed stays where it stood (px)').toBeLessThanOrEqual(2)
+  await still(page, '800-rename-live-title')
+})

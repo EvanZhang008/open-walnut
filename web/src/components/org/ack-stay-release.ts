@@ -8,7 +8,7 @@
  * once. A greyed box of a card that stays (ack-stay.ts stayBoxes) is let go the same way: its box is
  * one of the close's rows, as one answer he acknowledged alone is (leave-motion.ts ownEntry).
  */
-import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, cardsIn, entryLeftByHimAt, type Removed } from './leave-motion-parts';
+import { CARD_ROWS, ENTRY_ROWS, LEAVING_ATTR, LINE_LOOKS, cardsIn, entryLeftByHimAt, type Removed } from './leave-motion-parts';
 
 /**
  * His Clear all on a greyed card or box (threads_ack_clear, stay-label.tsx StayLabel `clear`): how many
@@ -78,6 +78,20 @@ export function isRelease(removed: readonly Removed[]): boolean {
   const ids = removed.flatMap((r) => cardsIn(r.node).map((c) => c.dataset.threadId ?? ''));
   const boxes = removed.filter((r) => !cardsIn(r.node).length).map(boxOf).filter((b): b is [string, string] => !!b);
   return ids.length + boxes.length > 0 && ids.every((id) => !!id && releasedAt([id]) !== null) && boxes.every(([id, ack]) => releasedBoxAt(id, ack) !== null);
+}
+
+/**
+ * The row React drew right after a greyed card its list let go, when that row is the same thread drawn
+ * again as one line (LINE_LOOKS: its x fold on the new Threads screen's old cards), else null. That copy
+ * is no swap drawn over the row (2026-12-12, round 17 finding A: it faded out on top of its fold row and
+ * of the next card): it keeps its own box in the flow, the line waiting unseen until the copy leaves the
+ * flow, so the line takes its place only as the copy's box closes (leave-motion.ts track).
+ */
+export function ownLineAfter(node: HTMLElement, ids: readonly string[]): HTMLElement | null {
+  const next = node.nextSibling;
+  if (!(next instanceof HTMLElement) || !next.matches(LINE_LOOKS)) return null;
+  const id = next.dataset.threadId ?? next.dataset.movedId;
+  return id && ids.includes(id) ? next : null;
 }
 
 /** `els` from the last in the page to the first. */

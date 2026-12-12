@@ -21,175 +21,15 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, holdsRows, putBackByHim, putBackPull, releaseScrollTop, roomBelow, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type AnchorMark, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
-import { coveredTop } from '@/utils/open-at-newest';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
+import { drawn, edgeRoom, followRedrawn, pickAnchor, readAnchor, stillInOrder, type Anchor, type RowKey } from './scroll-anchor-rows';
 
-export interface Anchor extends AnchorMark {
-  el: Element;
-  /** The row the person reads (`reading`): held with room at the top when no scroll can hold it. */
-  read?: boolean;
-  /** The rows right before and after it when it was picked (see `stillInOrder`). */
-  prev: Element | null;
-  next: Element | null;
-  /** Where those two stood then (a row with a box): in a box with `reading`, one holds the place should the row leave (heldPlace). */
-  prevTop?: number;
-  nextTop?: number;
-  /** A neighbour holding the place of a row that left it: kept until the person moves or scrolls. */
-  stand?: boolean;
-  /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
-  atEnd?: boolean;
-  at?: number;
-}
-
-const hasBox = (el: Element) => el.getClientRects().length > 0;
-/** A row still drawn: in the document, with a box. */
-const drawn = (el: Element | null): el is Element => !!el && el.isConnected && hasBox(el);
-
-/**
- * The index of the first row in `list` (document order) whose box reaches below the top edge, or -1.
- * The search starts at `from`, the row held before: a scroll or a commit moves the view by a few
- * rows, so a long list reads the boxes of a handful of rows instead of every row above the view.
- * Shared with the Threads view search's place (components/org/threads-search-place.ts).
- */
-export function firstReaching(list: Element[], edge: number, from: number): number {
-  const reaches = (el: Element) => hasBox(el) && el.getBoundingClientRect().bottom - edge > 0;
-  let i = Math.max(0, Math.min(from, list.length - 1));
-  while (i < list.length && !reaches(list[i])) i++;
-  if (i >= list.length) return -1;
-  for (let j = i - 1; j >= 0; j--) {
-    if (!hasBox(list[j])) continue;
-    if (!reaches(list[j])) break;
-    i = j;
-  }
-  return i;
-}
-
-/**
- * `i`, or when its row is cut by the top edge (or sits under a header drawn over it, coveredTop), the
- * next row outside it whose top is in view.
- */
-export function firstWhole(box: HTMLElement, list: Element[], i: number, edge: number, height: number): number {
-  const row = list[i]!;
-  const cover = coveredTop(box);
-  edge += cover;
-  height -= cover;
-  if (row.getBoundingClientRect().top - edge >= -0.5) return i;
-  for (let j = i + 1; j < list.length; j++) {
-    const next = list[j]!;
-    if (row.contains(next) || !hasBox(next)) continue;
-    const top = next.getBoundingClientRect().top - edge;
-    return top >= 0 && top < height ? j : i;
-  }
-  return i;
-}
-
-/**
- * The first row (in document order) that is at least partly in view, then the first row inside it
- * that is too, down to the innermost. A row cut by the top edge therefore holds its OWN line rather
- * than the row below it: what opens inside it (a smart row's accounts, below its line) opens in view
- * and nothing scrolls, where anchoring on the next row down would scroll the opened rows out of view.
- */
-function pickAnchor(box: HTMLElement, rows: string, hint: Element | null, reading: Element | null, still = false): Anchor | null {
-  const read = reading ? readAnchor(box, rows, reading) : null;
-  if (read) return read;
-  if (box.scrollTop <= 0 && !still) return null;
-  const edge = box.getBoundingClientRect().top;
-  const height = box.clientHeight;
-  let found: { el: Element; top: number; prev: Element | null; next: Element | null } | null = null;
-  let scope: Element = box;
-  for (;;) {
-    const list = Array.from(scope.querySelectorAll(rows));
-    let i = firstReaching(list, edge, scope === box && hint ? Math.max(0, list.indexOf(hint)) : 0);
-    if (i < 0) break;
-    // `still`: a row cut by the top edge is no row he sees whole; the next one starting in view is held,
-    // so a card landed above that is cut at the edge never moves the cards below it as it settles.
-    if (still && scope === box) i = firstWhole(box, list, i, edge, height);
-    const top = list[i].getBoundingClientRect().top - edge;
-    if (top >= height) break;
-    found = { el: list[i], top, prev: list[i - 1] ?? null, next: list[i + 1] ?? null };
-    scope = list[i];
-  }
-  if (!found) return null;
-  const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
-  return { el: found.el, top: found.top, scrollTop: box.scrollTop, prev: found.prev, next: found.next, prevTop: topOf(found.prev), nextTop: topOf(found.next) };
-}
-
-/**
- * The row being read, held where it is while any of it is in view (null otherwise: the usual pick).
- * A container (the box, a list of rows) is no row: the usual pick, with the person still at the box.
- */
-function readAnchor(box: HTMLElement, rows: string, el: Element): Anchor | null {
-  if (!box.contains(el) || !hasBox(el) || holdsRows(box, rows, el)) return null;
-  const edge = box.getBoundingClientRect().top;
-  const r = el.getBoundingClientRect();
-  if (r.bottom <= edge || r.top - edge >= box.clientHeight) return null;
-  const list = Array.from(box.querySelectorAll(rows));
-  const i = list.indexOf(el);
-  const prev = i > 0 ? list[i - 1] : null;
-  const next = i >= 0 ? list[i + 1] ?? null : null;
-  const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
-  return { el, read: true, top: r.top - edge, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next) };
-}
-
-/**
- * Whether the held row still sits between the rows it sat between. A row that moved in the list (a
- * drop, a re-sort) is no longer where the person reads: holding it would scroll the whole list after
- * it, so it is let go and a row is picked afresh with no correction, as the browser's own anchoring
- * lets go of a node that moves. Rows added or removed around it keep the order of those that stay.
- */
-function stillInOrder(held: Anchor): boolean {
-  if (held.prev?.isConnected && !(held.el.compareDocumentPosition(held.prev) & Node.DOCUMENT_POSITION_PRECEDING)) return false;
-  if (held.next?.isConnected && !(held.el.compareDocumentPosition(held.next) & Node.DOCUMENT_POSITION_FOLLOWING)) return false;
-  return true;
-}
-
-/**
- * Room kept at one edge of a box for the row being read, as padding on that edge. The box's own
- * padding there is read once, as the room is first made: a stylesheet change while the room is kept
- * (a breakpoint) is not seen until the room goes (restoring the inline value is always right).
- * Shared with a Threads list's own room under a card that left (components/org/leave-motion.ts).
- */
-export function edgeRoom(side: 'paddingTop' | 'paddingBottom') {
-  let was: { inline: string; px: number } | null = null;
-  const r = {
-    px: 0,
-    set(box: HTMLElement, px: number) {
-      if (px === r.px) return;
-      if (!was) was = { inline: box.style[side], px: parseFloat(getComputedStyle(box)[side]) || 0 };
-      box.style[side] = px > 0 ? `${was.px + px}px` : was.inline;
-      if (px === 0) was = null;
-      r.px = px;
-    },
-  };
-  return r;
-}
-
-/**
- * A held row drawn again in another form in its own place (a Threads card its × folded to one line,
- * that line's Show opening it again: a new element under the same key) is the same row: the anchor
- * follows it there, so only what is below it moves (2026-11-27: folding the first card left 728px of
- * room at the list's top, its next card held in its old place). The key says what stays the same (a
- * Threads card: its thread and its group), and the rows on both sides must be those it stood between:
- * a card drawn again in another group is a row that left, held by its neighbour.
- */
-export type RowKey = (row: Element) => string | null;
-
-export function followRedrawn(held: Pick<Anchor, 'el' | 'prev' | 'next'>, box: HTMLElement, rows: string, key: RowKey | undefined): void {
-  if (!key || held.el.isConnected) return;
-  const k = key(held.el);
-  if (!k) return;
-  const list = Array.from(box.querySelectorAll(rows));
-  // The same neighbour on each side; none then means none now (the first row stays the first). Only a
-  // neighbour itself drawn again (gone from the page) is not asked. Every row under the key is tried: a
-  // watched thread's copy (Watching, above the groups) carries the same key and is not it.
-  const side = (was: Element | null, now: Element | null) => (was ? !was.isConnected || was === now : now === null);
-  const i = list.findIndex((r, j) => key(r) === k && drawn(r) && side(held.prev, list[j - 1] ?? null) && side(held.next, list[j + 1] ?? null));
-  if (i >= 0) held.el = list[i];
-}
+// The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
+export { edgeRoom, firstReaching, firstWhole, followRedrawn, type Anchor, type RowKey } from './scroll-anchor-rows';
 
 interface Attached {
   box: HTMLElement;
@@ -265,6 +105,16 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   };
   // The box's true end: its range without the room at the bottom.
   const endOf = (box: HTMLElement) => box.scrollHeight - box.clientHeight - room.bottom.px;
+  // Room at the bottom (`px`) for the scroll `to`, read again while the range still lacks it (moreRoom:
+  // a list shorter than its box reads its end as 0, short of its true end).
+  const roomFor = (box: HTMLElement, to: number, px: number) => {
+    room.bottom.set(box, px);
+    for (let i = 0; i < 3 && px > 0; i++) {
+      const more = moreRoom(room.bottom.px, to, box.scrollHeight - box.clientHeight);
+      if (more === room.bottom.px) break;
+      room.bottom.set(box, more);
+    }
+  };
   // The room at the bottom shrinks to what the scroll still stands in: nothing on screen moves.
   const trimBelow = (box: HTMLElement) => {
     if (room.bottom.px > 0) room.bottom.set(box, Math.min(room.bottom.px, roomBelow(box.scrollTop, endOf(box))));
@@ -342,6 +192,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     glideDue.current = 0;
     if (Math.abs(shift) >= 0.5) glides.current = glideOn(glides.current, box, shift);
   }).current;
+  // The held mark is the copy of a row that left, still in the box (no row: the close motion's copy,
+  // leave-motion-stay.ts holdInStay): the one test for its shrink (shrunkCopyTop) and its hold (keepAt).
+  const copyHeld = (held: Anchor, place: { el: Element }) => place.el === held.el && !place.el.matches(rowsRef.current);
   function keepAt(box: HTMLElement, from: 'commit' | 'mark' | 'repick' | 'putback' | null, his: boolean): void {
     if (from === 'putback' && standsDown(box)) { putBackHeld(box, his); return; }
     const held = standsDown(box) ? null : anchor.current;
@@ -364,7 +217,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const since = from === 'commit' ? before.current : from === 'mark' || from === 'repick' ? held.scrollTop : null;
       const pull = from === 'putback' ? putBackPull(held, box.scrollTop, input.current, his)
         : since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;
-      const mark = { top: place.top, scrollTop: held.scrollTop - pull };
+      // A copy cut by the top edge that shrank holds its bottom, its line in the box's view (shrunkCopyTop).
+      const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, place.el.getBoundingClientRect().height, box.clientHeight) : place.top;
+      const mark = { top: at, scrollTop: held.scrollTop - pull };
       if (readingRef.current) {
         // A box with `reading`: what no scroll can do, room does, at the top for the row being read
         // and at the bottom for any held row (the top of the view too, while he is away).
@@ -381,7 +236,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
         // 36,570 px read as owed and glided back over 49 s).
         const due = mark.top - (box.scrollTop - mark.scrollTop);
         room.top.set(box, step.slack);
-        room.bottom.set(box, roomBelow(step.scrollTop, end));
+        roomFor(box, step.scrollTop, roomBelow(step.scrollTop, end));
         write(box, step.scrollTop);
         if (!own && held.read) glideDue.current += due - (place.el.getBoundingClientRect().top - box.getBoundingClientRect().top);
       } else {
@@ -397,7 +252,11 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     // repick right after his own row left (2026-11-25: he typed in a card that changed group, the focus
     // followed it into its new group, and holding it there let its move line scroll the list 38px).
     const stand = !!held && !!place && (held.stand || place.el !== held.el);
-    const still = !!held && !!place && (from === 'commit' || from === 'mark' || from === 'putback' || (from === 'repick' && place.el !== held.el)) && (held.read ? readNow(box) !== null : stand);
+    // So does the copy of a row that left (copyHeld), with nothing of his read: it stays held through
+    // the commits and the put back of its own shrink to its line, or the rows below it held the place and
+    // the copy and every card above it moved by what it lost (2026-12-11 r13: the node's move, 446 px).
+    const kept = from === 'commit' || from === 'mark' || from === 'putback';
+    const still = !!held && !!place && (kept || (from === 'repick' && place.el !== held.el)) && ((held.read ? readNow(box) !== null : stand) || (kept && copyHeld(held, place)));
     anchor.current = still ? standIn(box, place!.el, !!held!.read, stand) ?? pick(box) : pick(box);
     seen.current = { scrollTop: box.scrollTop, at: performance.now() };
   }
@@ -410,7 +269,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     const pull = was ? putBackPull(was, box.scrollTop, input.current, his) : 0;
     if (pull > 0) {
       const to = box.scrollTop + pull;
-      if (readingRef.current) room.bottom.set(box, Math.max(room.bottom.px, roomBelow(to, endOf(box))));
+      if (readingRef.current) roomFor(box, to, Math.max(room.bottom.px, roomBelow(to, endOf(box))));
       write(box, to);
     }
     seen.current = { scrollTop: box.scrollTop, at: performance.now() };
@@ -477,7 +336,8 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       if (anchor.current) anchor.current.stand = false;
       keep(box, 'repick');
     };
-    const onPutBack = (e: Event) => keep(box, 'putback', putBackByHim(e));
+    // Taken (preventDefault): the close motion then knows this box has its keeper (leave-motion.ts putBackTold).
+    const onPutBack = (e: Event) => { e.preventDefault(); keep(box, 'putback', putBackByHim(e)); };
     // His own scroll done for him (scroll-jump.ts jumpTo), told before it scrolls: the row held, its
     // glide, its marks and the room made for it go (the room with nothing on screen moving, never given
     // back later as a slide he did not cause); leaving after it never goes back to the top. A box with
