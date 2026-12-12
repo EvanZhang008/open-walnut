@@ -109,7 +109,7 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   if (held.key !== key) setHeld({ key, m: NO_STAYS });
   const base = on && held.key === key ? held.m : NO_STAYS;
   // The node's rows, with a held card's own row read on its own when the list holds it no more (stay-row-read.ts).
-  const live = useStayRows(opts?.node ?? key, given.threads, base);
+  const { rows: live, away } = useStayRows(opts?.node ?? key, given.threads, base);
   // The page's minute, only while a card is greyed (minute-clock.ts): what his view lists is read at it.
   const minute = useMinuteNow(base.stays.size > 0);
   // The rows of the list's last read: a card its node closed as finished since stays greyed in its place (node-close-stay.ts).
@@ -119,8 +119,8 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   const m = useMemo(() => {
     const closes = nodeClosesBetween(was, live, seen);
     const b = closes.length ? stayNodeClosed(base, closes, Date.now()) : base;
-    return b.stays.size && live ? settleStays(b, live, new Set(listedForHim(live, minute).map((t) => t.id)), every) : b;
-  }, [base, live, minute, every]);
+    return b.stays.size && live ? settleStays(b, live, new Set(listedForHim(live, minute).map((t) => t.id)), every, away) : b;
+  }, [base, live, away, minute, every]);
   if (m !== base) setHeld({ key, m });
   useLayoutEffect(() => { lastRead.current = { key, rows: live }; });
   const latest = useRef(m);

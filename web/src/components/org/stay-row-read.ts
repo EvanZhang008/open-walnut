@@ -10,7 +10,9 @@
  * Each such row is read on its own, as the node lists it (GET /api/v1/tasks/:id/threads/:thread), when
  * it goes missing and again at every change of the node's Threads (a change of a task below is one:
  * core/org/thread-reply.ts noteOwnerChanged), and joins the list's rows for the stay alone: news on it
- * ends the grey, his presses are judged on it, and it leaves with the stay at the timer.
+ * ends the grey, his presses are judged on it, and it leaves with the stay at the timer. A read
+ * answered with another thread (merged) or none drops what was read of it and names it `away`: a card
+ * held only for its place then leaves (ack-stay-draw.ts placeLost).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { fetchOrgThread, type OrgThread } from '@/api/org-threads';
@@ -40,9 +42,27 @@ export function withHeldRows(live: OrgThread[] | null, read: ReadonlyMap<string,
   return extra.length ? [...live, ...extra] : live;
 }
 
-/** The list's rows with its held cards' rows read on their own (above); `node`: the node the list shows. */
-export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays): OrgThread[] | null {
-  const [read, setRead] = useState<{ node: string; rows: ReadonlyMap<string, OrgThread> }>({ node, rows: new Map() });
+/** What the list has read on its own: `rows`, each held card's row by id; `away`, the held cards whose read answered with another thread or none. */
+export interface StayReads { readonly rows: ReadonlyMap<string, OrgThread>; readonly away: ReadonlySet<string> }
+
+/**
+ * `was` with the reads `got` folded in, later reads winning: a read that answers its own thread is its
+ * row; one answered with another thread (a merged id: org-threads-v1.ts threadNowOf) or none drops the
+ * row read of it before and names it away (2026-12-12 review 2 finding 1: a stale row kept a merged
+ * card drawn with live keys beside the thread it went into). Pure.
+ */
+export function foldReads(was: StayReads, got: ReadonlyArray<readonly [string, OrgThread | null]>): StayReads {
+  const rows = new Map(was.rows);
+  const away = new Set(was.away);
+  for (const [id, t] of got) {
+    if (t?.id === id) { rows.set(id, t); away.delete(id); } else { rows.delete(id); away.add(id); }
+  }
+  return { rows, away };
+}
+
+/** The list's rows with its held cards' rows read on their own (above), and the held cards read away; `node`: the node the list shows. */
+export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays): { rows: OrgThread[] | null; away: ReadonlySet<string> } {
+  const [read, setRead] = useState<{ node: string; reads: StayReads }>({ node, reads: NO_READS });
   const missing = missingStays(m, live);
   const want = missing.join('\n');
   const seq = useRef(0);
@@ -50,13 +70,9 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
     if (!ids.length) return;
     const mine = ++seq.current;
     void Promise.all(ids.map(async (id) => [id, await fetchOrgThread(node, id)] as const)).then((got) => {
-      // A later read wins; a thread the node holds no more, or answered as another (merged), keeps what was read of it.
+      // A later read wins (foldReads).
       if (mine !== seq.current) return;
-      setRead((r) => {
-        const rows = new Map(r.node === node ? r.rows : []);
-        for (const [id, t] of got) if (t?.id === id) rows.set(id, t);
-        return { node, rows };
-      });
+      setRead((r) => ({ node, reads: foldReads(r.node === node ? r.reads : NO_READS, got) }));
     });
   }, [node]);
   // Read once when a held card's row goes missing.
@@ -65,8 +81,9 @@ export function useStayRows(node: string, live: OrgThread[] | null, m: AckStays)
     if (!want || (data as { taskId?: string } | null)?.taskId !== node || marksOnly(data)) return;
     readNow(want.split('\n'));
   });
-  const rows = read.node === node ? read.rows : EMPTY;
-  return useMemo(() => withHeldRows(live, rows, m), [live, rows, m]);
+  const reads = read.node === node ? read.reads : NO_READS;
+  const rows = useMemo(() => withHeldRows(live, reads.rows, m), [live, reads, m]);
+  return useMemo(() => ({ rows, away: reads.away }), [rows, reads]);
 }
 
-const EMPTY: ReadonlyMap<string, OrgThread> = new Map();
+const NO_READS: StayReads = { rows: new Map(), away: new Set() };

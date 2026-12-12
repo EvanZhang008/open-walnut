@@ -22,9 +22,10 @@ export function dropStay(m: AckStays, id: string): AckStays {
  * The model once the list reads `live` (the node's rows as the store draws them; `listed`: the ids
  * his view lists among them now): every greyed card with news leaves the set (see above; with
  * `every`, a list that holds every press, its grey ends but its place holds till his next input: placeOf),
- * one whose Acknowledge shows filed is marked so. `m` itself when nothing changed. Pure.
+ * one whose Acknowledge shows filed is marked so. `away`: the held cards whose own read answered with
+ * another thread or none (stay-row-read.ts foldReads). `m` itself when nothing changed. Pure.
  */
-export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false): AckStays {
+export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false, away: ReadonlySet<string> = NO_IDS): AckStays {
   if (!m.stays.size || !live) return m;
   let next: Map<string, Stay> | null = null;
   const edit = () => (next ??= new Map(m.stays));
@@ -33,8 +34,9 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     if (s.pending) continue;
     const row = live.find((t) => t.id === id);
     // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press
-    // stays so, and one held for its place stays drawn as it was last read till it lets go (heldRowOf).
-    if (!row) { if (!heldRowOf(s)) edit().delete(id); continue; }
+    // stays so, and one held for its place stays drawn as it was last read till it lets go (heldRowOf),
+    // unless its thread left for good (placeLost).
+    if (!row) { if (!heldRowOf(s) || placeLost(m, id, s, away)) edit().delete(id); continue; }
     // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
     if (placeOnly(s)) { if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row }); continue; }
@@ -59,6 +61,20 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
   if (!next) return m;
   const stays: Map<string, Stay> = next;
   return stays.size ? { ...m, stays } : NO_STAYS;
+}
+
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * A card held only for its place, its row no longer in the list, whose thread is not there to draw
+ * any more (2026-12-12 review 2 finding 1: a merged card stayed drawn from its last read, live keys on
+ * a merged id, beside the thread it went into, till his next input). Its own read answered with
+ * another thread or none (`away`): it leaves at once. A thread of the node itself, never read on its
+ * own (missingStays): it leaves at the list's timer, at once when that has run (`deadline` null: only
+ * his input held it). A thread of a task below whose own read still answers it keeps its place. Pure.
+ */
+function placeLost(m: AckStays, id: string, s: Stay, away: ReadonlySet<string>): boolean {
+  return placeOnly(s) && (away.has(id) || (!s.row.owner && m.deadline === null));
 }
 
 /** News on the greyed box `ack` itself since `was` (its answer changed or is gone, its node entry rewritten). Pure. */

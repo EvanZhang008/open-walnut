@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { NO_STAYS, placeOnly, stayChose } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseAtTimer, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
-import { withHeldRows } from '../../web/src/components/org/stay-row-read'
+import { foldReads, withHeldRows, type StayReads } from '../../web/src/components/org/stay-row-read'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -86,5 +86,76 @@ describe('a held card whose thread merged while the list no longer holds it (rev
     // Not listed: the thread it went into is never drawn for the stay.
     const alone = withHeldRows([MINE], new Map([[ASKS.id, INTO]]), m)!
     expect(drawStays(alone, settleStays(m, alone, listed(alone), true))!.map((t) => t.id)).toEqual([MINE.id, ASKS.id])
+  })
+})
+
+describe('a card held only for its place whose thread then left for good (review 2 finding 1)', () => {
+  /** The thread his card's thread merged into, listed: the node's read of the old id answers with it. */
+  const INTO = { ...ANSWERED, id: 'th-mulch0000003', title: 'mulch for the beds', updatedAt: iso(6), merged_from: [ASKS.id] } as unknown as OrgThread
+  const NONE: StayReads = { rows: new Map(), away: new Set() }
+  /** His reply on a card of a task below, answered: only its place held. */
+  const held = () => { const rows = [MINE, ANSWERED]; return settleStays(stayChose(NO_STAYS, ASKS, T0, REPLIED_WORD, false), rows, listed(rows), true) }
+  /** The list's rows with the reads folded in, settled as the hook does. */
+  const settle = (m: ReturnType<typeof held>, live: OrgThread[], reads: StayReads) => {
+    const rows = withHeldRows(live, reads.rows, m)!
+    return { rows, m: settleStays(m, rows, listed(rows), true, reads.away) }
+  }
+
+  it('case A: off the list, its own read answers it, the timer runs, then it merges: it leaves at the read that says so', () => {
+    const own = foldReads(NONE, [[ASKS.id, ANSWERED]])
+    let { m } = settle(held(), [MINE], own)
+    m = releaseAtTimer(m).next
+    expect(placeOnly(m.stays.get(ASKS.id)!), 'held past the timer while its read answers it').toBe(true)
+    const merged = foldReads(own, [[ASKS.id, INTO]])
+    expect(merged.rows.has(ASKS.id), 'the row read of it before is dropped').toBe(false)
+    expect(merged.away.has(ASKS.id), 'named away').toBe(true)
+    const after = settle(m, [MINE, INTO], merged)
+    expect(after.m.stays.has(ASKS.id), 'its stay ends').toBe(false)
+    expect(drawStays(after.rows, after.m)!.map((t) => t.id)).toEqual([MINE.id, INTO.id])
+  })
+
+  it('a merged card is not drawn beside the thread it merged into, before the timer too', () => {
+    const m = held()
+    expect(m.deadline, 'the timer still runs').not.toBeNull()
+    const after = settleStays(m, [MINE, INTO], listed([MINE, INTO]), true, new Set([ASKS.id]))
+    expect(drawStays([MINE, INTO], after)!.map((t) => t.id)).toEqual([MINE.id, INTO.id])
+  })
+
+  it('a read answered with none lets it go too, and a later read answering it brings its row back', () => {
+    const gone = foldReads(foldReads(NONE, [[ASKS.id, ANSWERED]]), [[ASKS.id, null]])
+    expect(settle(held(), [MINE], gone).m.stays.has(ASKS.id)).toBe(false)
+    const back = foldReads(gone, [[ASKS.id, ANSWERED]])
+    expect(back.away.has(ASKS.id)).toBe(false)
+    expect(back.rows.get(ASKS.id)).toBe(ANSWERED)
+  })
+
+  it('a card of a task below whose own read still answers it keeps its place past the timer', () => {
+    const own = foldReads(NONE, [[ASKS.id, ANSWERED]])
+    const m = releaseAtTimer(settle(held(), [MINE], own).m).next
+    expect(m.deadline, 'past the timer').toBeNull()
+    const after = settle(m, [MINE], own)
+    expect(after.m.stays.has(ASKS.id), 'kept').toBe(true)
+    expect(drawStays(after.rows, after.m)!.find((t) => t.id === ASKS.id), 'drawn from its own read').toBe(ANSWERED)
+  })
+
+  describe('case B: a thread of the node itself, never read on its own', () => {
+    const OWN_ASKS = { ...ASKS, id: 'th-hedge0000001', title: 'hedge trim', owner: undefined } as unknown as OrgThread
+    const OWN_ANSWERED = { ...ANSWERED, id: OWN_ASKS.id, title: OWN_ASKS.title, owner: undefined } as unknown as OrgThread
+    const ownHeld = () => { const rows = [MINE, OWN_ANSWERED]; return settleStays(stayChose(NO_STAYS, OWN_ASKS, T0, REPLIED_WORD, false), rows, listed(rows), true) }
+
+    it('its row leaves the list: drawn as last read till the timer, gone at the timer', () => {
+      const m = settleStays(ownHeld(), [MINE], listed([MINE]), true)
+      expect(placeOnly(m.stays.get(OWN_ASKS.id)!), 'held till the timer').toBe(true)
+      const timer = releaseAtTimer(m).next
+      const after = settleStays(timer, [MINE], listed([MINE]), true)
+      expect(after.stays.has(OWN_ASKS.id), 'gone at the timer').toBe(false)
+      expect(drawStays([MINE], after)!.map((t) => t.id)).toEqual([MINE.id])
+    })
+
+    it('its row leaves the list after the timer ran: it leaves at once', () => {
+      const past = releaseAtTimer(ownHeld()).next
+      expect(placeOnly(past.stays.get(OWN_ASKS.id)!), 'listed: held past the timer').toBe(true)
+      expect(settleStays(past, [MINE], listed([MINE]), true).stays.has(OWN_ASKS.id)).toBe(false)
+    })
   })
 })

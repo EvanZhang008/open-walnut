@@ -200,8 +200,8 @@ export function stayApproved(m: AckStays, row: OrgThread, now: number, approvalI
 
 /**
  * A live approval came on the card of `row` (the list's row now) while it is greyed whole: news for him,
- * as news on the thread is on a list that holds every press: its grey ends, its place stays till the
- * timer (placeOf), so the approval is drawn and answered there (2026-12-10 review M-C). Pure.
+ * as news on the thread is: its grey ends, its place stays (placeOf: on the Threads list till his next
+ * input, releaseAtTimer), so the approval is drawn and answered there (2026-12-10 review M-C). Pure.
  */
 export function approvalNews(m: AckStays, row: OrgThread): AckStays {
   const s = m.stays.get(row.id);
