@@ -28,7 +28,8 @@
  * transcript's time against the server's). A reply's part is the line's word and is never held here;
  * a part above a working or waiting line in the turn that handed the request on is the hand-off's
  * row (handedThisTurn, filed with `handedTo` by reply-part-answers.ts, never the card's description),
- * and a holding part that takes a hand-off's place keeps its `handedTo` (thread-answer-write.ts fileAnswer).
+ * and so is a part whose line says no state (a merge line's words: handedByStatelessLine), as the whole
+ * reply would be, and a holding part that takes a hand-off's place keeps its `handedTo` (thread-answer-write.ts fileAnswer).
  *
  * The record is in memory, bounded: after a restart nothing holds an answer, which only files it as
  * before. With the switch off nothing here changes an answer.
@@ -140,6 +141,19 @@ export function holdsHandOff(t: Pick<OrgThread, 'state' | 'lineState'>, m: Pick<
   // A line's part is the line's word, held or not by its own state (R4).
   if (a.part) return false;
   return !!handed && !(RESULT_STATES.has(t.state) && !t.lineState);
+}
+
+/**
+ * The tasks this turn handed his request on to, for words filed by a line that says no state of its own
+ * (`his` and `turn` as handedThisTurn): the words of a merge line on the thread his message is on now, or of
+ * a close or decision line left behind by its thread's merge (reply-card-merged.ts carrierOf). Such words
+ * read as the whole reply does (holdsHandOff): the hand-off's row unless the node set a result state on `t`;
+ * undefined when they are no hand-off's (2026-12-12: a reply whose only line merged his newer thread into
+ * the older one, after handing that request on, was filed as his answer). Pure but for the record.
+ */
+export function handedByStatelessLine(t: Pick<OrgThread, 'state' | 'lineState'>, his: readonly Pick<ThreadMessage, 'id' | 'via'>[], turn: { after?: string; upTo: string } | undefined): string[] | undefined {
+  const handed = handedThisTurn(his.filter((m) => m.via !== 'letter'), turn);
+  return handed && !(RESULT_STATES.has(t.state) && !t.lineState) ? handed : undefined;
 }
 
 /**

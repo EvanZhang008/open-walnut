@@ -14,7 +14,8 @@
  * switch off: filed as before.
  *
  * A line that holds the work (working, waiting) gives a holding part (ThreadAnswer.interim), and in the
- * turn that handed his request on the hand-off's row, with `handedTo` (thread-handed-on.ts handedThisTurn): his
+ * turn that handed his request on the hand-off's row, with `handedTo` (thread-handed-on.ts handedThisTurn), as
+ * does a line that says no state there (a merge line's words, handedByStatelessLine): his
  * question is still waiting, so the thread's next part takes its place under it, with every message
  * of his it answered since, as one exchange (2026-12-03: "on it" then the result in a later turn
  * read as q1 → "on it", then an update), but only while no newer message of his there still waits
@@ -52,7 +53,7 @@ import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow, turnLinesNow } from './reply-card-decision.js';
 import { mergeWordsLand } from './reply-card-merged.js';
-import { HANDED_TO_MAX, handedAsksOf, handedThisTurn } from './thread-handed-on.js';
+import { HANDED_TO_MAX, handedAsksOf, handedByStatelessLine, handedThisTurn } from './thread-handed-on.js';
 import { cardStreamNow } from './card-stream-switch.js';
 import { queueFateOf, queuedThreadIn, type QueuedLines } from './reply-queued.js';
 import { log } from '../../logging/index.js';
@@ -155,9 +156,11 @@ export function partAnswers(
       // A holding line in the turn that handed his request on: its words are the hand-off's row, with
       // whom (thread-handed-on.ts handedThisTurn), each part by its own line and its own messages: an
       // earlier message's real answer is never a hand-off's.
-      const holds = HOLDING.has(s.state ?? '');
+      // A line that says no state (a merge line's words on its target: reply-card-merged.ts carrierOf) reads as the whole
+      // reply: the hand-off's row when the turn handed his request on (thread-handed-on.ts handedByStatelessLine).
       const mine = his.filter((m) => ids.includes(m.id));
-      const handed = holds ? handedThisTurn(mine, turn) : undefined;
+      const handed = HOLDING.has(s.state ?? '') ? handedThisTurn(mine, turn) : !s.state ? handedByStatelessLine(t, mine, turn) : undefined;
+      const holds = HOLDING.has(s.state ?? '') || !!handed;
       // The reply requests that hand-off made: the result of one fills this question later (thread-handed-result.ts).
       const asks = handed ? handedAsksOf(mine, turn?.upTo, turn?.after) : [];
       out.push({ thread: t.id, messages: ids, answer: { text: kept, at, part: true, ...(holds ? { interim: true } : {}), ...(handed ? { handedTo: handed.length ? handed : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX) } : {}), ...(asks.length ? { handedAsks: asks } : {}), ...(kept.length < words.length ? { clipped: true } : {}) } });

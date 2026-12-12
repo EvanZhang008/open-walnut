@@ -12,7 +12,9 @@
  *   4. the incident's turn-2 order (review round 1, M1): his new message opens its own thread, the
  *      node hands it on with task_send naming that thread, and the turn's only line merges it into
  *      the older thread; the chat's read files the reply on the older thread: still holding words,
- *      and the next result fills that question;
+ *      and the next result fills that question; the same for every line that can carry the words (2026-12-12:
+ *      a merge line alone, with a state line of either thread, a worded merge line or words with no line across
+ *      two messages of the turn): holding words with the task, never his answer;
  *   5. a status answer never fills a hand-off, whatever its state (2026-12-03: a status answer writes
  *      the state and the latest line only): the worker's "60% done" wakes the node, whose status
  *      answer says answered with the progress, then the worker finishes and the next status answer
@@ -38,7 +40,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { WALNUT_HOME } from '../../src/constants.js'
 import { patchThread } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
-import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliTakes, filedUnder, flow, noticeTurnEnds, of, questionAfter, resultEnds, say, setTag, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a2502'
 const WORKER_SID = '5e55104a-0000-4000-8000-0000000a2503'
@@ -198,6 +200,56 @@ describe('a reply that hands his request on is no answer to it', () => {
     }, { timeout: 20_000, interval: 300 })
     await doneAsked
   }, 120_000)
+
+  it('a turn that handed his request on files its words as holding words, whatever line carries them (2026-12-12)', async () => {
+    // His newer message opens a thread, the node hands it to the task naming that thread, and the reply merges it into
+    // the older one: each way the words can reach his message. `one`: a single message; `two`: two messages of one turn.
+    // `either`: two lines of one thread in a reply; where his message ends up is that reading's own rule, not this one's.
+    const cases: Array<{ name: string; one?: (prov: string, older: string) => string; two?: (prov: string, older: string) => [string, string]; either?: true }> = [
+      { name: 'a merge line alone', one: (p, o) => `${HANDOFF}\n\n<walnut-card thread="${p}" merge="${o}"/>` },
+      { name: 'a merge line and a working line on the target', one: (p, o) => `${HANDOFF}\n\n<walnut-card thread="${p}" merge="${o}"/>\n<walnut-card thread="${o}" state="working"/>` },
+      { name: 'a working line of the merged thread and its merge', one: (p, o) => `${HANDOFF}\n\n<walnut-card thread="${p}" state="working"/>\n<walnut-card thread="${p}" merge="${o}"/>`, either: true },
+      { name: 'a worded merge line, then a message with no line', two: (p, o) => [`${HANDOFF}\n\n<walnut-card thread="${p}" merge="${o}"/>`, 'The beans by the gate are up too.'] },
+      { name: 'words with no line, then a wordless merge line', two: (p, o) => [HANDOFF, `<walnut-card thread="${p}" merge="${o}"/>`] },
+    ]
+    const failed: string[] = []
+    for (const [i, c] of cases.entries()) {
+      await say(`Separately: is the orchard gate post ${i + 1} still loose?`)
+      const rows1 = await cliTakes()
+      const older = filedUnder(rows1[0])
+      await tick()
+      await nodePatch(older, { add_tasks: [worker] })
+      await questionAfter(await turnEnds(rows1, `The fence task looks at the post.\n\n<walnut-card thread="${older}" state="working" title="Gate post ${i + 1}"/>`))
+      await say(`The hens squeezed past post ${i + 1} again this morning.`)
+      const rows2 = await cliTakes()
+      const prov = filedUnder(rows2[0])
+      expect(prov, c.name).not.toBe(older)
+      const q2 = of(await threads(), prov)!.messages[0].id
+      await tick()
+      await nodeSends(worker, prov)
+      await tick()
+      if (c.one) await questionAfter(await turnEnds(rows2, c.one(prov, older)))
+      else {
+        const [m0, m1] = c.two!(prov, older)
+        await streamMessage(m0, rows2)
+        await stopHook(m0.slice(-400))
+        await streamMessage(m1)
+        await questionAfter(await resultEnds(rows2, m1))
+      }
+      try {
+        await vi.waitFor(async () => {
+          const on = (await threads()).find((t) => t.messages.some((m) => m.id === q2))
+          if (!c.either) expect(on?.id).toBe(older)
+          const a = on!.messages.find((m) => m.id === q2)!.answer
+          expect(a?.text ?? '').toContain('fence task')
+          expect(a).toMatchObject({ interim: true, handedTo: [worker] })
+        }, { timeout: 15_000, interval: 300 })
+      } catch (err) {
+        failed.push(`${c.name}: ${err instanceof Error ? err.message.split('\n')[0] : String(err)}`)
+      }
+    }
+    expect(failed).toEqual([])
+  }, 400_000)
 
   it('a status answer never fills a hand-off, whatever its state; the reply\'s part with the result does', async () => {
     const hensTask = (await addTask({ title: 'Mend the hen house door', project: 'Garden' })).task.id
