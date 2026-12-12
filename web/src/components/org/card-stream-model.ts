@@ -3,7 +3,8 @@
  * words a turn's messages hold so far, when the stored card takes their place, and which threads
  * being written a list lifts into sight and when they go back. No React, no socket: tests/web reads it.
  */
-import { cardStreamParts } from '../../../../src/lib/card-stream';
+import { cardStreamParts, endLines } from '../../../../src/lib/card-stream';
+import { fullAnswer } from '../../../../src/core/org/thread-answer-earlier';
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
 import type { OrgThread } from '@/api/org-threads';
@@ -12,11 +13,16 @@ import type { OrgThread } from '@/api/org-threads';
  * One thread's words of the session's reply: `writing` while its end line has not come; `at`, when
  * this page first drew them (LiveStore.put, on the server's clock), the time the live row reads as
  * its own until the stored answer has one. What the end line says (a state, a latest line) is never
- * read here: the card draws the stored thread above the words until the store wrote it (rule 2 of
- * card-live-thread.ts).
+ * drawn here: the card draws the stored thread above the words until the store wrote it (rule 2 of
+ * card-live-thread.ts). It is read once only, for `ends`: the line makes the words a full answer.
  */
-/** A thread's live words; `at`: when first put in turn `turn`, on the server clock estimate (an answer's time); `seen`: the same moment on the page clock (page-clock.ts). */
-export interface LiveCard { thread: string; words: string; writing: boolean; at?: string; seen?: number; turn?: number }
+/**
+ * A thread's live words; `at`: when first put in turn `turn`, on the server clock estimate (an answer's time); `seen`: the same
+ * moment on the page clock (page-clock.ts); `ends`: the reply holds the thread's answered or done line and its words read on their
+ * own, the turn's end rule for a full answer (reply-part-answers.ts partAnswers), so the live card files them as the store will
+ * (card-live-thread.ts liveAnswers; review r1, M3).
+ */
+export interface LiveCard { thread: string; words: string; writing: boolean; ends?: true; at?: string; seen?: number; turn?: number }
 export type LiveCards = ReadonlyMap<string, LiveCard>;
 
 export const NONE: LiveCards = new Map();
@@ -91,9 +97,13 @@ export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'comple
  */
 export function liveCardsOf(texts: readonly string[], ended: boolean): LiveCards {
   const out = new Map<string, LiveCard>();
-  for (const p of cardStreamParts(texts)) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended });
+  const parts = cardStreamParts(texts);
+  const ends = parts.some((p) => p.closed) ? endLines(texts) : NO_ENDS;
+  for (const p of parts) if (p.words) out.set(p.thread, { thread: p.thread, words: p.words, writing: !p.closed && !ended, ...(p.closed && ends.has(p.thread) && fullAnswer({ text: p.words }) ? { ends: true as const } : {}) });
   return out;
 }
+
+const NO_ENDS: ReadonlySet<string> = new Set();
 
 /**
  * Whether thread `t` as stored holds a write made at or after `since` (an ISO time on the server's

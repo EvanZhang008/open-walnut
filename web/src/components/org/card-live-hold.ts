@@ -49,10 +49,10 @@ export const heldReadOf = (key: string | null): HeldRead | null => (key === null
  * fail. False with nothing written, with no node store, or with no time of their beginning known (as
  * before). Pure.
  */
-export function liveHeld(t: Pick<OrgThread, 'messages' | 'replyAt' | 'queued' | 'state'>, live: Pick<LiveFor, 'at' | 'seen'> | null, read: HeldRead | null, sid: string | undefined): boolean {
+export function liveHeld(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'queued' | 'state'>, live: Pick<LiveFor, 'at' | 'seen' | 'ends'> | null, read: HeldRead | null, sid: string | undefined): boolean {
   if (!live?.at || !Number.isFinite(live.seen) || !read || read.failed) return false;
   if (isAfter(read.seen, live.seen)) return false;
-  return !liveAnswers(t, sid, live.at).some((m) => !isLocalWords(m));
+  return !liveAnswers(t, sid, live.at, !!live.ends).some((m) => !isLocalWords(m));
 }
 
 /**

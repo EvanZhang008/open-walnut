@@ -93,7 +93,7 @@ export class LiveStore {
     for (const [k, v] of next) {
       const had = this.cards.get(k);
       const was = had?.turn === this.turn ? had : undefined;
-      const keep = was && was.words === v.words && was.writing === v.writing;
+      const keep = was && was.words === v.words && was.writing === v.writing && was.ends === v.ends;
       merged.set(k, keep ? was : { ...v, turn: this.turn, at: was?.at ?? new Date(now).toISOString(), seen: was?.seen ?? seen });
       if (!keep) changed = true;
     }
@@ -123,7 +123,7 @@ export function useLiveWords(t: Pick<OrgThread, 'id' | 'was'>): LiveCard | undef
 export const useCardStreamSession = (): string | undefined => useContext(CardStreamContext).sid;
 
 /** A thread's live state as the card reads it: still being written, and since when (LiveStore.put): `at` on the server clock estimate, `seen` on the page clock. */
-export interface LiveFor { writing: boolean; at: string; seen: number }
+export interface LiveFor { writing: boolean; at: string; seen: number; ends?: boolean }
 
 /**
  * Whether thread `t` shows live words now, and whether they are still being written: the card's
@@ -133,11 +133,11 @@ export interface LiveFor { writing: boolean; at: string; seen: number }
  */
 export function useLiveFor(t: OrgThread): LiveFor | null {
   const { store, sid } = useContext(CardStreamContext);
-  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? `${store!.turn} ${c.writing ? 1 : 0} ${c.seen ?? ''} ${c.at ?? ''}` : ''; });
+  const slice = useSyncExternalStore(store?.subscribe ?? noSub, () => { const c = cardOf(store, t); return c ? `${store!.turn} ${c.writing ? 1 : 0} ${c.ends ? 1 : 0} ${c.seen ?? ''} ${c.at ?? ''}` : ''; });
   const live = useMemo((): LiveFor | null => {
     if (!slice) return null;
-    const [, writing, seen, at] = slice.split(' ');
-    return { writing: writing === '1', at: at ?? '', seen: seen ? Number(seen) : Number.NaN };
+    const [, writing, ends, seen, at] = slice.split(' ');
+    return { writing: writing === '1', at: at ?? '', seen: seen ? Number(seen) : Number.NaN, ...(ends === '1' ? { ends: true } : {}) };
   }, [slice]);
   if (!live || !store) return null;
   const read = cardsReadOf(t, sid);

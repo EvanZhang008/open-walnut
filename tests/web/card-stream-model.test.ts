@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { cardsReadOf, cardStreamIn, END_WAIT_MS, LIFT_READ_MS, liveCardsOf, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, storedTookOver, turnTexts, watchStep, wroteSince } from '../../web/src/components/org/card-stream-model'
-import { liveAnswers } from '../../web/src/components/org/card-live-thread'
+import { liveAnswers, liveRowsThread } from '../../web/src/components/org/card-live-thread'
 import { partAnswers } from '../../src/core/org/reply-part-answers'
 import { listedNow } from '../../web/src/components/org/useThreadLists'
 import { LiveStore } from '../../web/src/components/org/card-stream'
@@ -33,8 +33,9 @@ describe('the words of each thread so far', () => {
     const first = [cardOpenLine(A), 'Forty centimetres.', cardTagLine(A)].join('\n')
     const second = ['Also:', cardOpenLine(B), 'A 15 m hose'].join('\n')
     expect([...liveCardsOf([first, second], false).values()]).toEqual([
-      // Its end line came: no longer being written. What the line says is never read by the live side.
-      { thread: A, words: 'Forty centimetres.', writing: false },
+      // Its end line came: no longer being written. Of what the line says the live side reads only that it ends the
+      // matter (answered) over words that read on their own: `ends` (review r1, M3).
+      { thread: A, words: 'Forty centimetres.', writing: false, ends: true },
       { thread: B, words: 'A 15 m hose', writing: true },
     ])
     // The turn ended: nothing is still being written.
@@ -44,6 +45,18 @@ describe('the words of each thread so far', () => {
   it('a pair split by a tool call is one thread\'s words, still being written until its line', () => {
     const before = [cardOpenLine(A), 'Let me measure.'].join('\n')
     expect(liveCardsOf([before, 'Forty centimetres.'], false).get(A)).toEqual({ thread: A, words: 'Let me measure.\n\nForty centimetres.', writing: true })
+  })
+
+  it('ends: only an answered or done line over words that read on their own, the turn\'s end rule for a full answer (review r1, M3)', () => {
+    const words = (state?: string) => [cardOpenLine(A), 'Forty centimetres, edged with oak.', state ? cardTagLine(A, state as never) : ''].join('\n')
+    expect(liveCardsOf([words('answered')], false).get(A)?.ends).toBe(true)
+    expect(liveCardsOf([words('done')], false).get(A)?.ends).toBe(true)
+    // A working or waiting line, or no line yet: today's set, whatever the words.
+    for (const s of ['working', 'waiting', undefined]) expect(liveCardsOf([words(s)], false).get(A)?.ends, String(s)).toBeUndefined()
+    // Words that only hold the work: never a full answer, whatever the line.
+    expect(liveCardsOf([[cardOpenLine(A), 'On it, back shortly.', cardTagLine(A)].join('\n')], false).get(A)?.ends).toBeUndefined()
+    // The thread's first line decides, as partAnswers takes the first line of a thread spoken for twice.
+    expect(liveCardsOf([words('working'), cardTagLine(A)], true).get(A)?.ends).toBeUndefined()
   })
 
   it('a reply with no opening line streams no card, and an opening with no words yet shows none', () => {
@@ -298,17 +311,38 @@ describe('his message the words answer: the store\'s own rule, called (reply-par
       { id: 'tm-2', at: at(3), text: 'Which edging?', via: 'chat' },
       { id: 'tm-3', at: at(5), text: 'Order the oak?', via: 'chat', answer: { text: 'On it.', at: at(6), interim: true, part: true } },
     ]
+    // `ends`: the reply holds the thread's answered line (card-stream-model.ts LiveCard.ends), as the store's part is.
+    const full = (x: Parameters<typeof liveAnswers>[0]) => liveAnswers(x, SID, undefined, true).map((m) => m.id)
     const t = thread(A, { messages: msgs })
     expect(stored(t, at(5))).toEqual(['tm-2', 'tm-3'])
-    expect(ids(t, SID)).toEqual(stored(t, at(5)))
+    expect(full(t)).toEqual(stored(t, at(5)))
     // Answered by the description since (M2 repro C): not owed, on both sides.
     const described = thread(A, { messages: msgs, reply: 'Oak edging, forty centimetres deep.', replyAt: at(4), reply_by: 'task:garden' })
     expect(stored(described, at(5))).toEqual(['tm-3'])
-    expect(ids(described, SID)).toEqual(stored(described, at(5)))
+    expect(full(described)).toEqual(stored(described, at(5)))
     // Brought in by a merge after that description: owed again, on both sides.
     const merged = thread(A, { messages: msgs.map((m) => (m.id === 'tm-2' ? { ...m, arrivedAt: at(7) } : m)), reply: 'Oak edging, forty centimetres deep.', replyAt: at(4), reply_by: 'task:garden' })
     expect(stored(merged, at(5))).toEqual(['tm-2', 'tm-3'])
-    expect(ids(merged, SID)).toEqual(stored(merged, at(5)))
+    expect(full(merged)).toEqual(stored(merged, at(5)))
+  })
+  // Review r1, M3: before the answered line (a working turn, or one whose line has not come), the words go where every working
+  // turn's go: never under the owed message, so their top edge does not move; once the answered line is in the reply, the set is
+  // the store's, so the live card equals the stored one at the turn's end. The one move is at that line.
+  it('(e) before the answered line the owed message takes no words; from it on, the store\'s set', () => {
+    const t = thread(A, { messages: [
+      { id: 'tm-1', at: at(1), text: 'How deep is the bed?', via: 'chat', answer: { text: 'Forty centimetres.', at: at(2), part: true } },
+      { id: 'tm-2', at: at(3), text: 'Which edging?', via: 'chat' },
+      { id: 'tm-3', at: at(5), text: 'Order the oak?', via: 'chat', answer: { text: 'On it.', at: at(6), interim: true, part: true } },
+    ] })
+    const file = { version: 1, threads: [t] } as unknown as Parameters<typeof partAnswers>[0]
+    const storedAs = (state: 'working' | 'answered') => partAnswers(file, [{ thread: A, part: 'Oak edging, forty centimetres deep, ordered from the yard.', state }], () => true, { after: at(5), upTo: at(30) }, at(30)).flatMap((p) => p.messages)
+    const drawn = (ends: boolean) => liveRowsThread(t as never, { at: at(10), ends }, SID).t.messages.filter((m) => m.answer?.at === at(10)).map((m) => m.id)
+    // A working line (or none yet): the turn's end files the words under the held one only, and so does the live card.
+    expect(storedAs('working')).toEqual(['tm-3'])
+    expect(drawn(false)).toEqual(storedAs('working'))
+    // The answered line: also under the owed one, on both sides.
+    expect(storedAs('answered')).toEqual(['tm-2', 'tm-3'])
+    expect(drawn(true)).toEqual(storedAs('answered'))
   })
 })
 
@@ -359,7 +393,7 @@ describe('a card never shows words he never reads in the chat (a reply sent back
     const retry = block([cardOpenLine(A), 'The bed is forty centimetres deep.', cardTagLine(A)].join('\n'), 'm2')
     const s = { blocks: [failed, notice, retry], completedLen: 0, isStreaming: true }
     const cards = watchStep(NEW_WATCH, s, 'running', 0, neverReadBlocks(s.blocks)).cards!
-    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false }])
+    expect([...cards.values()]).toEqual([{ thread: A, words: 'The bed is forty centimetres deep.', writing: false, ends: true }])
     // Read with the failed half, the retry starts A over (a later message's opening, card-pairs.ts), so
     // while the retry has only its opening the card would show the failed half's words.
     const early = block(cardOpenLine(A), 'm2')

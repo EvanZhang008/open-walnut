@@ -119,6 +119,7 @@ const NOT_A_READER: Record<string, string> = {
   'card-said-places.ts saidPlaces': 'reads one tag\'s continues and replaces',
   'card-tag.ts partRanges': 'says which line numbers each tag\'s own words hold (the rule partsOf reads): no text for a screen',
   'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through readCardTurn (part 7): no tag in them',
+  'card-stream.ts endLines': 'says which threads the turn\'s first line answers or ends, through the same read as cardStreamParts: no text for a screen',
   'card-pairs.ts openingOf': 'judges one whole tag',
   'card-pairs.ts cardPairs': 'says which words each thread holds, across a turn\'s messages (part 7)',
   'card-turn.ts readCardTurn': 'reads each message of a turn through readCardTags: cards and parts, no text for a screen',

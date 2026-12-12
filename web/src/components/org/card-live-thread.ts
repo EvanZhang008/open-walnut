@@ -25,9 +25,11 @@
  * `queued`), else the node's own update, its description, as the store files a part that is not bare
  * holding words. Which of those it is the store decides only from the
  * end line (partWords: a working or waiting line over bare words moves only the state and latest
- * line); the live side never reads the end line, so such a reply is drawn as the description until
+ * line); the live side draws nothing of the end line, so such a reply is drawn as the description until
  * the stored card takes over, which then draws no words there: a switch at the hand-over, accepted
- * (2026-12-10 brief D2), counted in card-stream-onscreen.spec.ts. Its time is after all the thread
+ * (2026-12-10 brief D2), counted in card-stream-onscreen.spec.ts. The one thing it reads of the line
+ * is whether it makes the words a full answer (an answered or done line: LiveCard.ends), which also
+ * files them under his earlier messages still owed one (liveAnswers `full`), from that line on. Its time is after all the thread
  * holds (afterAll), so its row is the newest, as the stored one will be. Pure but for the memo hook.
  */
 import { useMemo } from 'react';
@@ -70,7 +72,7 @@ export const liveWordsOf = (words: string): string => partWords({ part: words, s
  * the reply saw. His only open message is the turn's even when filed after the words began (a chat
  * send is filed as its turn runs: card-stream-onscreen.spec.ts). Pure.
  */
-export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'queued' | 'state'>, sid: string | undefined, since?: string): OrgThreadMessage[] {
+export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'queued' | 'state'>, sid: string | undefined, since?: string, full = false): OrgThreadMessage[] {
   const waiting = new Set(sid ? t.queued?.[sid] ?? [] : []);
   // What the last ended turn saw, as near as a page knows it (the store reads the session's read mark):
   // his newest message with any answer, holding words included. None: the store's own rule for a turn
@@ -83,9 +85,11 @@ export function liveAnswers(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' 
     else open = true;
   }
   // The store's own types: the web's thread is the same record, read through the API (its messages come back as they went in).
-  // The words are read as an answered line's (liveWordsOf), so as a full answer: also under each earlier message of his still
-  // owed one (reply-part.ts owedBefore), as the turn's end files them (live equals reload).
-  const ids = new Set(partMessageIds(t as unknown as Parameters<typeof partMessageIds>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id), undefined, true));
+  // `full`: the reply holds the thread's answered or done line and its words read on their own (card-stream-model.ts LiveCard.ends),
+  // the turn's end rule: then also under each earlier message of his still owed one (reply-part.ts owedBefore), as the store files
+  // them (live equals reload). Before that line, the set of every working turn: the words' top edge never moves on such a turn,
+  // and moves once, when the answered line comes (review r1, M3; counted in card-stream-onscreen.spec.ts).
+  const ids = new Set(partMessageIds(t as unknown as Parameters<typeof partMessageIds>[0], { upTo: '\uffff', ...(read ? { after: read } : {}) }, (m) => !waiting.has(m.id), undefined, full));
   return t.messages.filter((m) => ids.has(m.id));
 }
 
@@ -110,9 +114,9 @@ export interface LiveRowsThread { t: OrgThread }
  * Thread `t` with the answer being written filed as the store files it (see the header): for the row
  * models only, never handed to a reader of the card. Pure.
  */
-export function liveRowsThread(t: OrgThread, live: Pick<LiveFor, 'at'>, sid?: string): LiveRowsThread {
+export function liveRowsThread(t: OrgThread, live: Pick<LiveFor, 'at' | 'ends'>, sid?: string): LiveRowsThread {
   const at = afterAll(t, live.at);
-  const on = new Set(liveAnswers(t, sid, live.at || undefined).map((m) => m.id));
+  const on = new Set(liveAnswers(t, sid, live.at || undefined, !!live.ends).map((m) => m.id));
   const answer: NonNullable<OrgThreadMessage['answer']> = { text: FILL, at, part: true, ...(sid ? { sid } : {}) };
   if (on.size) return { t: { ...t, messages: t.messages.map((m) => (on.has(m.id) ? { ...m, answer } : m)) } };
   const next: OrgThread = { ...t, reply: FILL, replyIs: 'reply', replyAt: at };
@@ -167,5 +171,6 @@ export function liveBoxes<B extends object, X extends { decision: B | null; open
 /** The rows thread while a reply is written (liveRowsThread), null when nothing is. */
 export function useLiveRowsThread(t: OrgThread, live: LiveFor | null, sid: string | undefined): LiveRowsThread | null {
   const at = live?.at;
-  return useMemo(() => (at !== undefined ? liveRowsThread(t, { at }, sid) : null), [t, at, sid]);
+  const ends = !!live?.ends;
+  return useMemo(() => (at !== undefined ? liveRowsThread(t, { at, ends }, sid) : null), [t, at, ends, sid]);
 }
