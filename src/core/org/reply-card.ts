@@ -50,6 +50,7 @@ import { saidLinesNow, withAnswered } from './reply-said.js';
 import type { SaidRefusal } from './thread-requests-said.js';
 import { cardReadNow } from './card-read-now.js';
 import { earlierLines } from './reply-card-earlier.js';
+import { linesOff, noteLinesNotRead } from './reply-card-unread.js';
 import { noteTurnCardsRead } from './turn-cards-read.js';
 import { doneLines, hisInTurn, partWords, replyPartText, REPLY_PART_MAX, turnMessages, type PartWords } from './reply-part.js';
 import { handedThisTurn } from './thread-handed-on.js';
@@ -222,9 +223,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   let answered: CardRefusal[] = [];
   let pairsRow: ReturnType<typeof turnPairsRow> & ReturnType<typeof turnJoinsRow> = {};
   try {
-    const { isFollower } = await import('../server-role.js');
-    const { replyTagOn } = await import('./reply-card-switch.js');
-    if (isFollower() || !(await replyTagOn()) || !asksThreads(task)) return { applied: [], refused: [], opened: [] };
+    if (await linesOff(task, sessionId, input)) return { applied: [], refused: [], opened: [] };
     // Whether a Stop check of this turn reached Walnut (it holds lines, or still reads them): taken before the wait forgets it.
     const checked = holdsCards(sessionId);
     const stillWriting = await stopCheckDone(sessionId);
@@ -456,6 +455,7 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
   const notes = !input.settledOnly && keepsThreads(task);
   const asks = asksThreads(task);
   const cards = asks && (!input.settledOnly || holdsCards(sessionId));
+  if (!cards && !input.settledOnly) noteLinesNotRead(task.id, sessionId, input, notes ? 'the task asks no card lines' : 'the task keeps no Threads');
   if (!notes && !asks) return Promise.resolve(undefined);
   // One row per turn end no result announced that is read with its words (a follow-up turn, a snapshot's settle).
   if (input.settledBy && !input.settledOnly) log.task.info('reply card lines: a turn end with no result read with its words', { taskId: task.id, sessionId, settledBy: input.settledBy, chars: input.reply?.length ?? 0 });

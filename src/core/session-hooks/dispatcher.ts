@@ -42,6 +42,8 @@ import { isSideThreadLane } from '../sessions/side-thread-fork.js';
 import { sessionOfEvent, taskSideOnLeader } from '../sessions/judge-of.js';
 
 const DEFAULT_HANDLER_TIMEOUT_MS = 30_000;
+/** The hook points of a turn's end: their payload is read fresh (payload.ts `fresh`). */
+const TURN_END_POINTS: ReadonlySet<HookPoint> = new Set<HookPoint>(['onTurnComplete', 'onTurnError']);
 const DEFAULT_AGENT_TIMEOUT_MS = 120_000;
 
 /** Bus events the dispatcher subscribes to.
@@ -280,8 +282,8 @@ export class HookDispatcher {
       const matching = this.hooks.filter(h => h.hooks.includes(hookPoint) && (!late || h.firesLate === true) && (!withheld || h.firesWithheld === true));
       if (matching.length === 0) continue;
 
-      // Build context (cached per session)
-      const built = await this.payloadBuilder.build(sessionId, taskId, event.traceId);
+      // Build context (cached per session; a turn's end reads the task and session now: payload.ts `fresh`)
+      const built = await this.payloadBuilder.build(sessionId, taskId, event.traceId, { fresh: TURN_END_POINTS.has(hookPoint) });
       const context = late ? { ...built, late: true as const, timestamp: new Date(event.timestamp).toISOString() } : built;
       // Side threads are hidden asides with no task: session hooks (on-stop
       // deploys, phase transitions, summaries) are written for the session the

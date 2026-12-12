@@ -20,12 +20,16 @@ export class PayloadBuilder {
   private cache = new Map<string, CacheEntry>();
 
   /**
-   * Build a SessionHookContext with lazy-resolved task and session.
+   * Build a SessionHookContext with lazy-resolved task and session. `fresh`: read both now and keep
+   * them, whatever is cached (a turn's end: its hooks act on the task as it is, never on a copy taken
+   * before a change; 2026-12-12, a settle cached a task seconds before Threads were turned on, and
+   * the next turn's end read its card lines off that copy, as a task with no Threads).
    */
   async build(
     sessionId: string,
     taskId: string | undefined,
     traceId: string,
+    opts: { fresh?: boolean } = {},
   ): Promise<SessionHookContext> {
     const cached = this.cache.get(sessionId);
     const now = Date.now();
@@ -33,7 +37,7 @@ export class PayloadBuilder {
     let task: Task | undefined;
     let session: SessionRecord | undefined;
 
-    if (cached && cached.expiresAt > now) {
+    if (!opts.fresh && cached && cached.expiresAt > now) {
       task = cached.task;
       session = cached.session;
     } else {

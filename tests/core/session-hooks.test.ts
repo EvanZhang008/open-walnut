@@ -116,6 +116,19 @@ describe('SessionHookDispatcher', () => {
       expect(payload.message).toBe('hello');
     });
 
+    it('a turn end builds its payload fresh, every other point may take the cached one (payload.ts `fresh`)', async () => {
+      const hook = makeHook({ hooks: ['onTurnComplete', 'onMessageSend'], handler: vi.fn() });
+      dispatcher.init([hook]);
+      const build = vi.mocked(dispatcher['payloadBuilder'].build);
+
+      bus.emit(EventNames.SESSION_SEND, { sessionId: 's1', message: 'hello', taskId: 'task-1' }, ['*'], { source: 'web-ui' });
+      await tick();
+      bus.emit(EventNames.SESSION_RESULT, { sessionId: 's1', taskId: 'task-1', result: 'done' }, ['*']);
+      await tick();
+
+      expect(build.mock.calls.map((c) => c[3])).toEqual([{ fresh: false }, { fresh: true }]);
+    });
+
     it('session:text-delta triggers onTurnStart on first delta after send', async () => {
       const turnStartHandler = vi.fn();
       const hook = makeHook({ hooks: ['onTurnStart'], handler: turnStartHandler });
@@ -1343,6 +1356,25 @@ describe('PayloadBuilder', () => {
     expect(result2.task).toEqual(task);
     // traceId should be updated even when cached
     expect(result2.traceId).toBe('trace-2');
+  });
+
+  it('a fresh build within the TTL reads the task and session again and keeps them (a turn end after a change)', async () => {
+    const before = makeTask({ id: 'task-1', title: 'threads off' });
+    const after = makeTask({ id: 'task-1', title: 'threads on' });
+    const session = makeSession({ claudeSessionId: 's1' });
+    mockGetTask.mockResolvedValueOnce(before).mockResolvedValueOnce(after);
+    mockGetSessionByClaudeId.mockResolvedValue(session);
+
+    const { PayloadBuilder: FreshPayloadBuilder } = await import('../../src/core/session-hooks/payload.js');
+    const builder = new FreshPayloadBuilder();
+
+    expect((await builder.build('s1', 'task-1', 'trace-1')).task?.title).toBe('threads off');
+    expect((await builder.build('s1', 'task-1', 'trace-2', { fresh: true })).task?.title).toBe('threads on');
+    expect(mockGetTask).toHaveBeenCalledTimes(2);
+    expect(mockGetSessionByClaudeId).toHaveBeenCalledTimes(2);
+    // The fresh read is what the cache holds now.
+    expect((await builder.build('s1', 'task-1', 'trace-3')).task?.title).toBe('threads on');
+    expect(mockGetTask).toHaveBeenCalledTimes(2);
   });
 
   it('call after TTL expires re-resolves', async () => {
