@@ -30,12 +30,12 @@ import { encodeProjectPath, readSessionHistoryRange, _resetHistoryCacheForTestin
 import { readSessionHistoryBefore, _resetHistoryPagesForTests } from '../../../src/core/session-history-pages.js'
 import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
-import { FINAL_RANGE_RECHECK_MS, RANGE_PROBE_FRESH_MS } from '../../../src/core/sessions/host-history-final-range.js'
+import { FINAL_RANGE_RECHECK_MS, PAGE_PROBE_HOLD_MS, RANGE_PROBE_FRESH_MS } from '../../../src/core/sessions/host-history-final-range.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { isHistoryUserTurn } from '../../../src/lib/history-turn-window.js'
-import { newPageTally, runWithPageTally, runWithReadAsk } from '../../../src/core/hosts/read-progress.js'
+import { newPageTally, runWithPageProbe, runWithPageTally, runWithReadAsk } from '../../../src/core/hosts/read-progress.js'
 
 const HOST = 'devbox'
 const SID = '60000000-0000-4000-8000-0000000000f7'
@@ -332,6 +332,69 @@ describe('an older page asks the host only for what it does not already hold', (
     const page = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), { minMessages: 0, minText: 20, isText: isHistoryUserTurn as never })
     expect(page?.messages.length).toBeGreaterThan(0)
     expect(page?.windowStart).toBeUndefined()
+  })
+
+  // 2026-12-12 on the Mac: a page planned from a probe 59 s old ran past its 60 s halfway, and its last
+  // window, final and kept, was asked of the host again (a `same`, 300 to 400 ms). The probe a page
+  // plans from now holds for all of that page.
+  it('a probe that was fresh when the page started holds for all its windows', async () => {
+    await probe()
+    const first = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    const next = first!.messages.find((m) => m.timestamp)!
+    // Two whole windows below the first page (1 and 0), kept final.
+    const wide = { ...want(next.msgId!), minText: 5_000 }
+    expect((await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, wide, first!.windowStart))?.windowsRead).toBe(2)
+    await probe()
+    clockAhead += RANGE_PROBE_FRESH_MS - 1_000
+    // Between the page's two windows the probe turns 60 s old (well inside the page's own budget).
+    const tally = newPageTally()
+    let finalAtMove: number | undefined
+    const slow = { ...wide, isText: (m: Parameters<typeof isHistoryUserTurn>[0]) => {
+      if (finalAtMove === undefined) { finalAtMove = tally.finalCopies; clockAhead += 1_500 }
+      return isHistoryUserTurn(m)
+    } }
+    sent.length = 0
+    const page = await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, slow as never, first!.windowStart))
+    // The clock moved after the first window and before the second.
+    expect(finalAtMove).toBe(1)
+    expect(page?.windowsRead).toBe(2)
+    expect(reads()).toEqual([])
+    expect({ final: tally.finalCopies, missed: tally.copyMissed }).toEqual({ final: 2, missed: {} })
+  })
+
+  it('a page\'s probe stands for its ranges only a short while (a page read on past its request), and a newer one comes first', async () => {
+    await probe()
+    await range(WINDOW, 2 * WINDOW)
+    clockAhead += RANGE_PROBE_FRESH_MS + 10_000
+    const p = { sid: SID, fileSize: TURNS * 4_000, epoch: (await local(0, 0))!.epoch }
+    sent.length = 0
+    // Held for 1 s: the range is served from its final copy.
+    await runWithPageProbe({ ...p, at: Date.now() - 1_000 }, () => range(WINDOW, 2 * WINDOW))
+    expect(reads()).toEqual([])
+    // Held past PAGE_PROBE_HOLD_MS: the host is asked, as with no page.
+    const tally = newPageTally()
+    await runWithPageTally(tally, () => runWithPageProbe({ ...p, at: Date.now() - PAGE_PROBE_HOLD_MS - 1_000 }, () => range(WINDOW, 2 * WINDOW)))
+    expect(reads().map((r) => r.args)).toEqual([[WINDOW, 2 * WINDOW]])
+    expect(tally.copyMissed).toEqual({ 'no-fresh-probe': 1 })
+    // A probe the host answered since names another file: that one decides, not the page's.
+    await probe()
+    sent.length = 0
+    const other = newPageTally()
+    await runWithPageTally(other, () => runWithPageProbe({ ...p, epoch: 'another-file', at: Date.now() }, () => range(WINDOW, 2 * WINDOW)))
+    expect(other.copyMissed).toEqual({})
+    expect(reads()).toEqual([])
+  })
+
+  it('a page\'s tally names its size probes apart, and why a window was not taken from a final copy', async () => {
+    await probe()
+    await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    // Past "moments ago": the page asks the probe again, and the window still being written.
+    clockAhead += RANGE_PROBE_FRESH_MS + 10_000
+    sent.length = 0
+    const tally = newPageTally()
+    await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`)))
+    expect(reads().map((r) => r.args)).toEqual([[0, 0], [2 * WINDOW, 3 * WINDOW]])
+    expect({ asks: tally.asks, probeAsks: tally.probeAsks, missed: tally.copyMissed }).toEqual({ asks: 2, probeAsks: 1, missed: { 'reaches-end': 1 } })
   })
 
   // What a page spent its time on is counted at the source (the history route logs it per page).

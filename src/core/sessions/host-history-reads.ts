@@ -260,6 +260,13 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
 
 const READ_HERE_MARK = Symbol('read here')
 
+/** One more host read for the page, a size probe (a range of no bytes) counted apart too. */
+function countAsk(tally: PageTally, member: HostHistoryRead, extra: unknown[], ms: number): void {
+  tally.asks++
+  tally.askMs += ms
+  if (member === 'readSessionHistoryRange' && extra[0] === 0 && extra[1] === 0) tally.probeAsks++
+}
+
 /** One more host answer of `kind` for the page (PageTally.answers). */
 function countAnswer(tally: PageTally, kind: string): void {
   tally.answers[kind] = (tally.answers[kind] ?? 0) + 1
@@ -302,7 +309,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     const msg = err instanceof Error ? err.message : String(err)
     const failedMs = Date.now() - startedAt
     const here = readHere(err)
-    countForPage((t) => { t.asks++; t.askMs += failedMs; countAnswer(t, here ? 'here' : 'failed') })
+    countForPage((t) => { countAsk(t, member, extra, failedMs); countAnswer(t, here ? 'here' : 'failed') })
     if (failedMs >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, failedMs, steps, null, msg)
     if (here) return READ_HERE_MARK
     // Gave up: the host drops what it still makes or holds of this read, and nothing late is parsed here.
@@ -316,7 +323,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   }
   if (answer.k === 'same' || answer.k === 'full') void recovered(host)
   const ms = Date.now() - startedAt
-  countForPage((t) => { t.asks++; t.askMs += ms; countAnswer(t, answer.k) })
+  countForPage((t) => { countAsk(t, member, extra, ms); countAnswer(t, answer.k) })
   if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
   if (answer.k === 'same') {
     noteHostConfirmed(key)

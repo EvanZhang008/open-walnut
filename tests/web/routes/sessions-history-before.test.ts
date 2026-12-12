@@ -38,7 +38,7 @@ vi.mock('../../../src/core/session-history-pages.js', () => ({
     const { countForPage, currentReadAsk } = await import('../../../src/core/hosts/read-progress.js');
     calls.push({ sessionId, cwd, host, before, want, held: heldStart, at: Date.now(), ask: currentReadAsk() });
     // One host ask of 7 ms, as the page's read would count it (sessions/host-history-reads.ts).
-    countForPage((t) => { t.asks++; t.askMs += 7; t.answers.same = (t.answers.same ?? 0) + 1; });
+    countForPage((t) => { t.asks++; t.askMs += 7; t.answers.same = (t.answers.same ?? 0) + 1; t.copyMissed['not-final'] = 1; });
     if (before === heldBefore) await held;
     const answer = pageFor.get(before) ?? pageAnswer;
     if (answer instanceof Error) throw answer;
@@ -270,7 +270,7 @@ describe('GET /:sessionId/history?before=', () => {
     // The read's own counts reach the line (the tally travels with the page it made).
     expect(lines[0]).toMatchObject({
       sessionId: sid, host: 'clouddev', outcome: 'page', by: 'click', asks: 1, askMs: 7, answers: { same: 1 }, joins: 0,
-      finalCopies: 0, recentCopies: 0, probeReused: false,
+      finalCopies: 0, recentCopies: 0, probeReused: false, probeAsks: 0, copyMissed: { 'not-final': 1 },
       rows: 2, imageChecks: 0, imageAsks: 0, ms: expect.any(Number), readMs: expect.any(Number), assemblyMs: expect.any(Number),
     });
   });

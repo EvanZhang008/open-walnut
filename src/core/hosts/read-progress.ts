@@ -107,12 +107,13 @@ export function currentReadAsk(): ReadAsk | undefined {
  * A link that serves later callers is made outside (session-channel/person-call.ts outsidePersonCall).
  */
 export function outsideCallerReads<T>(fn: () => T): T {
-  return askStore.exit(() => store.exit(() => tallyStore.exit(fn)))
+  return askStore.exit(() => store.exit(() => tallyStore.exit(() => pageProbeStore.exit(fn))))
 }
 
 /** Whether the work running now is inside a caller's read (its ask or its progress). */
 export function inCallerRead(): boolean {
   return askStore.getStore() !== undefined || store.getStore() !== undefined || tallyStore.getStore() !== undefined
+    || pageProbeStore.getStore() !== undefined
 }
 
 /**
@@ -139,6 +140,14 @@ export interface PageTally {
   recentCopies: number
   /** The page planned from a size probe asked moments ago, not one of its own. */
   probeReused: boolean
+  /** Of `asks`, the size probes (the file's size and incarnation, which a final copy is served by). */
+  probeAsks: number
+  /** Ranges of the page not answered from a final copy, by why (host-history-final-range.ts
+   *  FinalCopyMiss). Each then went on as any read does: asked of the host, joined to that read in
+   *  flight, read here as the host said, or a kept copy while it is away; so their sum is about the
+   *  asks that are not probes, plus the joins. (The held row's window answered moments ago is taken
+   *  before this question, and counted as a recent copy.) */
+  copyMissed: Record<string, number>
   /** Pictures the rows name, first seen by this read: each a check for its file on this side. */
   imageChecks: number
   /** Of those, the ones asked of the host behind the read (started, or joined when a fetch of the
@@ -149,7 +158,10 @@ export interface PageTally {
 const tallyStore = new AsyncLocalStorage<PageTally>()
 
 export function newPageTally(): PageTally {
-  return { asks: 0, askMs: 0, joins: 0, joinMs: 0, answers: {}, finalCopies: 0, recentCopies: 0, probeReused: false, imageChecks: 0, imageAsks: 0 }
+  return {
+    asks: 0, askMs: 0, joins: 0, joinMs: 0, answers: {}, finalCopies: 0, recentCopies: 0, probeReused: false,
+    probeAsks: 0, copyMissed: {}, imageChecks: 0, imageAsks: 0,
+  }
 }
 
 /** Run `fn` as the page `tally` counts for (every await inside it included). */
@@ -166,4 +178,26 @@ export function currentPageTally(): PageTally | undefined {
 export function countForPage(add: (tally: PageTally) => void): void {
   const tally = tallyStore.getStore()
   if (tally) add(tally)
+}
+
+/** The size probe an older page planned from (the file's size and incarnation, as its host said),
+ *  and when the page started (`at`). */
+export interface PageProbe { sid: string; fileSize: number; epoch?: string; at: number }
+
+const pageProbeStore = new AsyncLocalStorage<PageProbe>()
+
+/**
+ * Run an older page's reads under the size probe it planned from (session-history-pages.ts): its
+ * freshness is decided once, when the page starts, and holds for every range of that page. A probe
+ * judged again at each range ran out halfway through a page (2026-12-12 on the Mac: a page started
+ * with a probe 59 s old, and its last window, final and kept, was asked of the host again).
+ */
+export function runWithPageProbe<T>(probe: PageProbe, fn: () => T): T {
+  return pageProbeStore.run(probe, fn)
+}
+
+/** The probe the older page running now planned from, when it is of `sid`. */
+export function currentPageProbe(sid: string): PageProbe | undefined {
+  const probe = pageProbeStore.getStore()
+  return probe?.sid === sid ? probe : undefined
 }

@@ -22,10 +22,14 @@
  */
 import type { SessionHistoryMessage } from '../session-history.js'
 import { kept, heldFromDisk, type KeptAnswer } from './host-history-kept.js'
-import { countForPage } from '../hosts/read-progress.js'
+import { countForPage, currentPageProbe } from '../hosts/read-progress.js'
 
 /** How long a size probe the host answered stands for the file it names. */
 export const RANGE_PROBE_FRESH_MS = 60_000
+/** How long the probe an older page started with stands for that page's ranges (above the 60 s it
+ *  was fresh by at the start): a page's budget is a few seconds, and its reads go on past it only
+ *  while a window is on its way. */
+export const PAGE_PROBE_HOLD_MS = 10_000
 /** A final range served from its copy is asked of the host again at most this often. */
 export const FINAL_RANGE_RECHECK_MS = 10 * 60_000
 const RECHECKS_MAX = 2_000
@@ -99,14 +103,24 @@ async function rewoundInPlace(sid: string): Promise<boolean> {
 export async function finalRangeAnswer(host: string, sid: string, key: string, extra: readonly unknown[], recheck: () => void): Promise<unknown> {
   const [start, end] = extra
   if (typeof start !== 'number' || typeof end !== 'number' || !(end > start)) return undefined
-  const probe = recentRangeProbe(sid)
-  if (!probe || probe.epoch === undefined || probe.fileSize <= end) return undefined
+  // An older page's probe holds for the whole page (hosts/read-progress.ts runWithPageProbe), for at
+  // most PAGE_PROBE_HOLD_MS: a page cut by its request's ceiling reads on behind it, maybe for minutes.
+  // A probe the host answered since comes first (it may name another file).
+  const held = currentPageProbe(sid)
+  const probe = recentRangeProbe(sid) ?? (held && Date.now() - held.at <= PAGE_PROBE_HOLD_MS ? held : undefined)
+  if (!probe) return missed('no-fresh-probe')
+  if (probe.epoch === undefined) return missed('probe-no-epoch')
+  if (probe.fileSize <= end) return missed('reaches-end')
   const entry: KeptAnswer | undefined = kept.peek(key) ?? await heldFromDisk(host, sid, MEMBER, key)
   const v = rangeOf(entry?.value)
+  if (!entry || !v) return missed('no-copy')
   // Final as its host read it (session-history.ts HistoryRange; a host before that answers none), of the same file incarnation.
-  if (!entry || !v || v.final !== true || typeof v.fileSize !== 'number' || v.fileSize <= end || v.epoch !== probe.epoch) return undefined
+  if (v.final !== true) return missed('not-final')
+  // Answered while the file ended inside the range: the window was still being written then.
+  if (typeof v.fileSize !== 'number' || v.fileSize <= end) return missed('copy-short')
+  if (v.epoch !== probe.epoch) return missed('epoch-differs')
   // A rewind in place since (this side's record of it): the host answers such a session's ranges null now.
-  if (await rewoundInPlace(sid)) return undefined
+  if (await rewoundInPlace(sid)) return missed('rewound')
   kept.get(key)
   countForPage((t) => { t.finalCopies++ })
   // Last asked here, or confirmed by the host this run, or (a copy loaded back after a restart) when
@@ -119,6 +133,19 @@ export async function finalRangeAnswer(host: string, sid: string, key: string, e
     recheck()
   }
   return entry.value
+}
+
+/**
+ * Why a range was not answered from its copy, counted for the older page asking (the history route's
+ * "older page answered" line): no size probe recent enough, a probe without the file's incarnation,
+ * a range reaching the end of the file (the window still being written), no copy kept, a copy the
+ * host did not answer final, a copy answered while the file ended inside the range, a copy of
+ * another incarnation, a session rewound in place.
+ */
+export type FinalCopyMiss = 'no-fresh-probe' | 'probe-no-epoch' | 'reaches-end' | 'no-copy' | 'not-final' | 'copy-short' | 'epoch-differs' | 'rewound'
+function missed(why: FinalCopyMiss): undefined {
+  countForPage((t) => { t.copyMissed[why] = (t.copyMissed[why] ?? 0) + 1 })
+  return undefined
 }
 
 /** Tests: forget when anything was confirmed or asked again. */

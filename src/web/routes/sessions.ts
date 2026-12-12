@@ -1621,7 +1621,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       log.web.info('older page answered', {
         sessionId, host: record?.host, outcome, ms: Date.now() - requestAt, readMs: read?.readMs, by: read?.by,
         asks: t.asks, askMs: t.askMs, joins: t.joins, joinMs: t.joinMs, answers: t.answers,
-        finalCopies: t.finalCopies, recentCopies: t.recentCopies, probeReused: t.probeReused,
+        finalCopies: t.finalCopies, recentCopies: t.recentCopies, probeReused: t.probeReused, probeAsks: t.probeAsks, copyMissed: t.copyMissed,
         ...(answered ? {
           windows: answered.page.windowsRead, rows: answered.rows, assemblyMs: Date.now() - answered.assemblyAt,
           imageChecks: answered.images.imageChecks, imageAsks: answered.images.imageAsks,
