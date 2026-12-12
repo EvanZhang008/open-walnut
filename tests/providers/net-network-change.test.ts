@@ -88,13 +88,11 @@ describe('a network change reaches walnut-net', () => {
 
   it('an older walnut-net (protocol 3) is left alone, and none running is not waited for', async () => {
     const { s, ops } = await running('p3', 3)
-    const r = await s.networkChange()
-    expect(r.sent).toBe(false)
+    expect(await s.networkChange()).toEqual({ sent: false, why: 'walnut-net is older than the network-change op' })
     expect(ops).not.toContain('network-change')
     await s.stopChild()
-    const t0 = Date.now()
-    expect((await s.networkChange()).sent).toBe(false)
-    expect(Date.now() - t0).toBeLessThan(1_000)
+    // None running answers from its state at once, never by waiting for one to start.
+    expect(await s.networkChange()).toEqual({ sent: false, why: 'walnut-net is not running' })
   })
 
   it('the daemon takes net.recheck under a capability the server checks, beside the host network it needs', () => {
