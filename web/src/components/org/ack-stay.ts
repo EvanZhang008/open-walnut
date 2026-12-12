@@ -343,13 +343,17 @@ export function boxPressAnswered(m: AckStays, id: string, read: boolean, now: nu
 
 /**
  * The box of the card `id` that holds the card's "Acknowledged": the box whose Acknowledge greyed the
- * card whole (boxPressAnswered), so the label stands where the key he pressed was and the row of the
- * card's field and Snooze is drawn greyed, not hidden (2026-12-11: a 36 px blank where they were).
- * None for a card greyed whole any other way (its own key, his choice, his Snooze, its node). Pure.
+ * card whole (boxPressAnswered) when it was the only box he greyed on it, so the label stands where the
+ * key he pressed was and the row of the card's field and Snooze is drawn greyed, not hidden (2026-12-11:
+ * a 36 px blank where they were). None for a card greyed whole any other way (its own key, his choice,
+ * his Snooze, its node), nor for one whose boxes he greyed one by one: that card has its "Acknowledge n
+ * replies" key, and its "Acknowledged" stands over that key in its row, as after that key's own press
+ * (2026-12-12: the box's label put Clear all in the tools row too, which wrapped the side rail's row
+ * onto a second line, 36 px, at his last press; tests/e2e/browser/thread-card-ack-all.spec.ts). Pure.
  */
 export function cardLabelBox(m: AckStays, id: string): string | undefined {
   const s = m.stays.get(id);
-  return s?.whole && !s.word && !s.snoozed && !s.closer ? s.lastBox : undefined;
+  return s?.whole && !s.word && !s.snoozed && !s.closer && s.boxes.size <= 1 ? s.lastBox : undefined;
 }
 
 /**

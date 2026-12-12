@@ -93,6 +93,9 @@ describe('his press on a card\'s last box greys that box, never the card on a gu
     expect(drawStays([{ ...asked, closed: true } as unknown as OrgThread], m)![0], 'drawn as at this press').toBe(asked)
     m = boxPressAnswered(m, asked.id, true, T0 + 300)
     expect(m.stays.get(asked.id)!.row, 'greyed whole as at this press').toBe(asked)
+    // Two boxes greyed by him: the card's "Acknowledged" stands in its own row (over its Acknowledge n
+    // replies key), never at this box's foot with Clear all added to the tools row (2026-12-12: 36 px).
+    expect(cardLabelBox(m, asked.id), 'boxes greyed one by one: the row holds the label').toBeUndefined()
   })
 
   // 2026-12-08 review M1: a refused (or timed-out: the store answers both as not ok) press of the last box
