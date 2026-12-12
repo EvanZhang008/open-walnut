@@ -319,12 +319,15 @@ export const SENTENCE_END = alt(['\u3002', '\uff01', '\uff1f', '[.!?]( |$)', '\\
 /** A word that makes snake_case names in a text flag names (an experimental feature's id): flag, switch, experiment; kai guan, shi yan. */
 export const FLAG_CONTEXT = alt(['flag', 'switch', 'experiment', '\u5f00\u5173', '\u5b9e\u9a8c'])
 
-/** Words that give a cause. */
-export const CAUSE_CLAIM = alt([
+/**
+ * Words that give a cause, one pattern each. The class guard (tests/providers/readback-guard-hook.test.ts) holds an
+ * example of every one: a new pattern with no example fails there.
+ */
+export const CAUSE_WORDS: readonly string[] = [
   'root cause', 'the cause', 'caused by', 'is because', 'was because', 'happened because', 'is due to', 'was due to', 'the reason is', 'that is why', 'this is why',
-  '(likely|probable|main|real|usual|common) (cause|reason|explanation)', 'because of ', '(it|that).s because',
-  // yuan yin shi, yuan yin zai yu, gen yin, gen ben yuan yin, qi yin shi, shi yin wei, dao zhi de, zao cheng de, yin qi de
-  '\u539f\u56e0\u662f', '\u539f\u56e0\u5728\u4e8e', '\u6839\u56e0', '\u6839\u672c\u539f\u56e0', '\u8d77\u56e0\u662f', '\u662f\u56e0\u4e3a', '\u5bfc\u81f4\u7684', '\u9020\u6210\u7684', '\u5f15\u8d77\u7684',
+  '(likely|probable|main|real|usual|common) (cause|reason|explanation)', 'because of ', '(it|that)(.|\u2019)s because',
+  // yuan yin shi, gen yin, gen ben yuan yin, qi yin shi, shi yin wei, dao zhi de, zao cheng de, yin qi de
+  '\u539f\u56e0\u662f', '\u6839\u56e0', '\u6839\u672c\u539f\u56e0', '\u8d77\u56e0\u662f', '\u662f\u56e0\u4e3a', '\u5bfc\u81f4\u7684', '\u9020\u6210\u7684', '\u5f15\u8d77\u7684',
   // de yuan yin (zui ke neng de / chang jian de / geng ke neng de yuan yin), zhu yao yuan yin, yuan yin you, yuan yin: , shi you yu
   // (not yin wei, "because", alone: in a replay of ten sessions it held a turn in ten for an explanation of one's own steps)
   '\u7684\u539f\u56e0', '\u4e3b\u8981\u539f\u56e0', '\u539f\u56e0\u6709', '\u539f\u56e0(:|\uff1a)', '\u662f\u7531\u4e8e',
@@ -333,7 +336,69 @@ export const CAUSE_CLAIM = alt([
   // most likely, likeliest; ke neng xing zui da, zui ke neng, zui you ke neng, da gai lv, duo ban shi
   'most likely (cause|reason|explanation|culprit|because|due to)', '(is|was) the most likely( one| candidate| culprit)?([.,;]|$)', 'likeliest',
   '\u53ef\u80fd\u6027\u6700\u5927', '\u6700\u53ef\u80fd', '\u6700\u6709\u53ef\u80fd', '\u5927\u6982\u7387', '\u591a\u534a\u662f',
+  // Where the fault is said to lie, with no cause word (2026-12-11: "the problem lies in ... that is where the cause is",
+  // a conclusion drawn from another task's numbers): wen ti chu zai, yuan yin jiu zai, yuan yin zai, zui kui huo shou
+  'the problem (is|was|lies|lay) (in|with) ', 'the culprit', 'stems from', 'boils down to',
+  '\u95ee\u9898\u51fa\u5728', '\u539f\u56e0\u5c31\u5728', '\u539f\u56e0\u5728', '\u7f6a\u9b41\u7978\u9996',
+]
+/** Words that give a cause. */
+export const CAUSE_CLAIM = alt(CAUSE_WORDS)
+
+/**
+ * A cause the text does not give as its own: its sentence says the cause is not known or not checked, or
+ * takes it back (CAUSE_NOT_KNOWN), asks for it (CAUSE_ASKED, unless the same sentence says it was found:
+ * CAUSE_FOUND), or is a question. A hedge is none of these ("probably because", "most likely": the user's
+ * rule is never a guess). 2026-12-11: a lead's "find the root cause" to a task was refused as a cause it gave,
+ * and the same turn's "it cannot connect because the server there did not start" was asked about once, answered
+ * with a thread line and left on the person's screen as the answer.
+ * bu zhi dao, bu qing chu, bu ming, wei zhi; mei/hai mei/wei/shang wei + cha (dao, qing, ming, shi, zheng), he shi,
+ * he dui, yan zheng, que ren, zhao dao, liang, ding wei; dai cha, dai que ren, dai he shi; shou hui, shuo cuo, geng
+ * zheng, zhe/na ju (hua) (shi) cuo/bu dui/bu cheng li, mei (you) zheng ju/yi ju.
+ */
+const ZH_NOT_YET = alt(['\u6ca1\u6709', '\u6ca1', '\u8fd8\u6ca1\u6709', '\u8fd8\u6ca1', '\u672a', '\u5c1a\u672a'])
+export const CAUSE_NOT_KNOWN = alt([
+  'not (yet )?(known|clear|checked|verified|confirmed|found|established)', 'unknown', 'unclear', 'unverified', 'unchecked', 'unconfirmed',
+  'do(es)? not know', 'don(.|\u2019)t know', 'did not (check|verify|find|measure)', 'didn(.|\u2019)t (check|verify|find|measure)',
+  'ha(ve|s) not (checked|verified|found|measured)', 'ha(ve|s)n(.|\u2019)t (checked|verified|found|measured)', 'no evidence', 'still investigating',
+  'i was wrong', 'that was wrong', 'which was wrong', 'take (it|that|this) back', 'withdraw', 'retract',
+  '\u4e0d\u77e5\u9053', '\u4e0d\u6e05\u695a', '\u4e0d\u660e', '\u672a\u77e5',
+  `${ZH_NOT_YET}${alt(['\u67e5', '\u6838\u5b9e', '\u6838\u5bf9', '\u9a8c\u8bc1', '\u786e\u8ba4', '\u627e\u5230', '\u91cf', '\u5b9a\u4f4d'])}`,
+  `\u5f85${alt(['\u67e5', '\u786e\u8ba4', '\u6838\u5b9e'])}`,
+  '\u6536\u56de', '\u8bf4\u9519', '\u66f4\u6b63', `${alt(['\u8fd9', '\u90a3'])}\u53e5(\u8bdd)?(\u662f)?${alt(['\u9519', '\u4e0d\u5bf9', '\u4e0d\u6210\u7acb'])}`,
+  `\u6ca1(\u6709)?${alt(['\u8bc1\u636e', '\u4f9d\u636e'])}`,
 ])
+/**
+ * Words that ask for a cause: find (out) the cause, investigate, see why, whether; (qing, qu, yao, zai, zheng zai, xu
+ * yao, xian, bang) cha, cha yi xia, (cha, zhao, ding wei, pai cha, fen xi, nong qing, gao qing)(chu, qing, ming)
+ * (gen yin, gen ben yuan yin, yuan yin), wei shen me, wei he, shi bu shi, shi fou, shen me yuan yin, yuan yin shi shen me.
+ */
+export const CAUSE_ASKED = alt([
+  // (Not "why" alone: "that is why" gives a cause; a question with it ends in a question mark.)
+  'find (out )?(the|its|a|what|why)', '(investigate|research|determine|identify|figure out|track down|dig into|look into|look for)', 'whether',
+  '(see|check|ask|asked|know|learn) why', 'what (caused|is the|was the)',
+  `${alt(['\u8bf7', '\u53bb', '\u8981', '\u5728', '\u6b63\u5728', '\u9700\u8981', '\u5148', '\u5e2e'])}\u67e5`, '\u67e5\u4e00\u4e0b',
+  `${alt(['\u67e5', '\u627e', '\u5b9a\u4f4d', '\u6392\u67e5', '\u5206\u6790', '\u5f04\u6e05', '\u641e\u6e05'])}${alt(['\u51fa', '\u6e05', '\u660e'])}?${alt(['\u6839\u56e0', '\u6839\u672c\u539f\u56e0', '\u539f\u56e0'])}`,
+  '\u4e3a\u4ec0\u4e48', '\u4e3a\u4f55', '\u662f\u4e0d\u662f', '\u662f\u5426', '\u4ec0\u4e48\u539f\u56e0', '\u539f\u56e0\u662f\u4ec0\u4e48',
+])
+/**
+ * Words that say the cause was found, in a sentence that also carries a CAUSE_ASKED word ("I went to check the log: it
+ * is because ..."): found, read, shows; cha le, cha dao, cha qing le, cha chu, zhao dao, cha ming, du dao, kan dao, xian shi.
+ */
+export const CAUSE_FOUND = alt([
+  '(^|[^a-z])(found|read|shows?|showed|confirmed)([^a-z]|$)',
+  '\u67e5\u4e86', '\u67e5\u5230', '\u67e5\u6e05\u4e86', '\u67e5\u51fa', '\u627e\u5230', '\u67e5\u660e', '\u8bfb\u5230', '\u770b\u5230', '\u663e\u793a',
+])
+/** Where the sentence of a cause ends: SENTENCE_END, a semicolon, a line's end. A question mark makes it a question. */
+export const CAUSE_SENTENCE_END = alt(['\u3002', '\uff01', '\uff1f', '\uff1b', '[.!?;]( |$)', '\\n', '\\\\n'])
+/**
+ * Times a cause told with nothing read is sent back in one turn, at the reply and at each report op: it stays on the
+ * turn until a source is read and the reply written again, or the reply says the cause is not checked (2026-12-11:
+ * asked once, a session answered with one thread line and the cause stayed the person's answer). After that many it
+ * is let go: a hook may never hold a turn for good.
+ */
+export const CAUSE_HOLD_MAX = 3
+/** Bytes of a reply beyond its Walnut tags that make it a reply written again, not a card line. */
+export const REPLY_AGAIN_MIN_BYTES = 20
 
 // ling yi er liang san si wu liu qi ba jiu shi bai qian wan: an alternation, never a bracket (bytes).
 const ZH_NUMERALS = ['\u96f6', '\u4e00', '\u4e8c', '\u4e24', '\u4e09', '\u56db', '\u4e94', '\u516d', '\u4e03', '\u516b', '\u4e5d', '\u5341', '\u767e', '\u5343', '\u4e07']

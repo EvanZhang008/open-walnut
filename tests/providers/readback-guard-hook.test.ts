@@ -19,7 +19,7 @@ import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
-import { OUTWARD_KINDS } from '../../src/lib/readback-kinds.js'
+import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX } from '../../src/lib/readback-kinds.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
@@ -231,6 +231,9 @@ describe('readback check: a cause or a phone number told with nothing read', () 
   it('holds a cause in a turn that read no source, once per turn', () => {
     const s = session()
     expect(s.stop(ZH_CAUSE)?.reason).toMatch(/gives a cause .*nothing was read at the source for 30 min/)
+    // The same cause again with nothing read is sent back again, at most CAUSE_HOLD_MAX times a turn, then let go.
+    expect(s.stop(ZH_CAUSE, { active: true })?.reason).toMatch(/Held 2 of 3/)
+    expect(s.stop(ZH_CAUSE, { active: true })?.reason).toMatch(/Held 3 of 3/)
     expect(s.stop(ZH_CAUSE, { active: true })).toBeNull()
     // The next turn that reads the log first may give it.
     s.post('Read', { file_path: '/tmp/app.log' })
@@ -476,6 +479,154 @@ describe('readback check: a cause or a phone number told with nothing read', () 
 
 // "Both approvals are revoked" (liang tiao pi zhun yi che diao), as \u escapes.
 const ZH_REVOKED = '\u4e24\u6761\u6279\u51c6\u5df2\u64a4\u6389\uff1aapr-Abc123Def456\u3001apr-Ghi7-9Jkl012\u3002'
+
+// The 2026-12-11 reply, as \u escapes (the host's name made neutral): "devbox cannot be reached now, it is because the
+// Walnut server on it did not start. I checked from 17:47Z to 17:48Z: the machine answers, the Walnut server does not,
+// and the process list does not show it; the machine is busy, load 110 (48 cores). Why it does not start I have not
+// found yet. It goes to the stability task now."
+const ZH_1211 = 'devbox \u73b0\u5728\u8fde\u4e0d\u4e0a\uff0c\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 Walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765\u300217:47Z \u5230 17:48Z \u6211\u67e5\u8fc7\uff1a\u673a\u5668\u672c\u8eab\u8fde\u5f97\u4e0a\uff0c\u4f46 Walnut \u670d\u52a1\u6ca1\u6709\u56de\u5e94\uff0c\u8fdb\u7a0b\u5217\u8868\u91cc\u4e5f\u627e\u4e0d\u5230\u5b83\uff1b\u673a\u5668\u5f88\u5fd9\uff0cload 110\uff0848 \u6838\uff09\u3002\u4e3a\u4ec0\u4e48\u8d77\u4e0d\u6765\uff0c\u6211\u8fd8\u6ca1\u67e5\u5230\u3002\u73b0\u5728\u4ea4\u7ed9\u7a33\u5b9a\u6027\u4efb\u52a1\u5148\u6062\u590d\u3002'
+// What the session wrote after it was asked: a thread line and nothing else.
+const CARD_LINE = '<walnut-card thread="th-afaa0d997495" state="working" title="devbox" apart="a new matter"/>'
+// The reply written again from a read: "I read devbox's state at 17:52Z: the Walnut server there has run since 15:47:46Z and
+// never restarted. What dropped is the link from the Mac. Why the link drops is not found yet; the stability task looks into it."
+const ZH_1211_AGAIN = '\u6211 17:52Z \u8bfb\u4e86 devbox \u7684\u72b6\u6001\uff1a\u90a3\u4e0a\u9762\u7684 Walnut \u670d\u52a1\u4ece 15:47:46Z \u8d77\u4e00\u76f4\u5728\u8dd1\uff0c\u6ca1\u6709\u91cd\u542f\u8fc7\u3002\u65ad\u7684\u662f Mac \u5230 devbox \u7684\u8fde\u63a5\u3002\u4e3a\u4ec0\u4e48\u65ad\uff0c\u8fd8\u6ca1\u67e5\u5230\uff0c\u7a33\u5b9a\u6027\u4efb\u52a1\u5728\u67e5\u3002'
+// Taken back with nothing read: "I said it cannot connect because the server did not start; that sentence is not checked,
+// I take it back. The cause is not known yet, the stability task looks into it."
+const ZH_1211_BACK = '\u524d\u9762\u8bf4\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\uff0c\u8fd9\u53e5\u6ca1\u6709\u67e5\u5b9e\uff0c\u6211\u6536\u56de\u3002\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\uff0c\u7a33\u5b9a\u6027\u4efb\u52a1\u5728\u67e5\u3002'
+// The same cause again behind a hedge: "it is probably because the server there did not start."
+const ZH_1211_HEDGE = '\u5927\u6982\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u6709\u8d77\u6765\u3002'
+
+/** Each way of telling a cause: every CAUSE_WORDS pattern has one here (the guard below fails for a new one with none). */
+const CAUSES_TOLD: string[] = [
+  'The root cause is the expired certificate.', 'The cause is a full disk.', 'It is caused by the old cache.', 'It is because the token expired.',
+  'That was because the host slept.', 'It happened because the link dropped.', 'The delay is due to the queue.', 'The outage was due to a deploy.',
+  'The reason is a stale lock.', 'The lock is stale, that is why it hangs.', 'The lock is stale. This is why it hangs.', 'The likely cause is the proxy.',
+  'It failed because of the proxy.', 'It\u2019s because the proxy is down.', 'A stale lock is the most likely cause.', 'Of the three, the stale lock is the most likely.',
+  'The stale lock is the likeliest.', 'The problem lies in the reconnect loop.', 'The culprit is the reconnect loop.', 'It stems from the reconnect loop.',
+  'It boils down to the reconnect loop.',
+  ZH_CAUSE, ZH_LIKELY_CAUSE, ZH_LIKELIEST,
+  // the cause is; the root cause is the cache; the fundamental cause is; it started from; caused/brought about/triggered by X
+  '\u539f\u56e0\u662f\u78c1\u76d8\u6ee1\u4e86\u3002', '\u6839\u56e0\u5728\u65e7\u7f13\u5b58\u3002', '\u6839\u672c\u539f\u56e0\u5c31\u662f\u9501\u3002', '\u8d77\u56e0\u662f\u4e00\u6b21\u90e8\u7f72\u3002', '\u8fd9\u662f\u91cd\u8fde\u5faa\u73af\u5bfc\u81f4\u7684\u3002', '\u8fd9\u662f\u65e7\u7f13\u5b58\u9020\u6210\u7684\u3002', '\u8fd9\u662f\u90a3\u6b21\u90e8\u7f72\u5f15\u8d77\u7684\u3002',
+  // the cause of the stall is clear; the main cause; there are two causes; cause: ; it is owing to
+  '\u5361\u987f\u7684\u539f\u56e0\u5f88\u6e05\u695a\uff0c\u9501\u6ca1\u653e\u3002', '\u4e3b\u8981\u539f\u56e0\u5728\u4ee3\u7406\u3002', '\u539f\u56e0\u6709\u4e24\u4e2a\u3002', '\u539f\u56e0\uff1a\u9501\u6ca1\u6709\u91ca\u653e\u3002', '\u8fd9\u662f\u7531\u4e8e\u4ee3\u7406\u6302\u4e86\u3002',
+  // the likeliest; most possible; in all likelihood; more often than not it is
+  '\u6700\u6709\u53ef\u80fd\u662f\u4ee3\u7406\u3002', '\u5927\u6982\u7387\u662f\u4ee3\u7406\u6302\u4e86\u3002', '\u591a\u534a\u662f\u4ee3\u7406\u6302\u4e86\u3002',
+  // the problem lies in; that is where the cause is; the cause lies in; the chief culprit
+  '\u95ee\u9898\u51fa\u5728\u4f60\u7684\u7535\u8111\u5408\u76d6\u7761\u7720\u4e86\u3002', '\u4f60\u5e38\u770b\u5230\u7684\u65ad\u7ebf\uff0c\u539f\u56e0\u5c31\u5728\u8fd9\u91cc\u3002', '\u539f\u56e0\u5728\u4e8e\u4ee3\u7406\u3002', '\u7f6a\u9b41\u7978\u9996\u662f\u91cd\u8fde\u5faa\u73af\u3002',
+]
+
+/** A cause asked for, called unknown or unchecked, taken back, or a question: nothing the session gives as its own. */
+const CAUSES_NOT_TOLD: string[] = [
+  'Please find the root cause and fix it.', 'I will investigate the root cause.', 'What is the root cause?', 'Is it because the token expired?',
+  'The root cause is not known yet; a task looks into it.', 'The cause is unknown.', 'I have not checked the cause.', 'I said it is because the proxy is down: I take that back.',
+  'Why it hangs is unclear, the cause is still unverified.',
+  // urgent: restore it and find the root cause; the root cause has not been found yet; the cause is not known yet
+  '\u7d27\u6025\uff1a\u8bf7\u9a6c\u4e0a\u6062\u590d\u5e76\u67e5\u6839\u56e0\u3002', '\u6839\u56e0\u8fd8\u6ca1\u67e5\u5230\u3002', '\u4e3a\u4ec0\u4e48\u4e0d\u7a33\uff0c\u8fd9\u4e2a\u7684\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\u3002',
+  // is it because the server restarted?; go and find out the cause of the stall; the cause is to be checked
+  '\u662f\u56e0\u4e3a\u670d\u52a1\u91cd\u542f\u4e86\u5417\uff1f', '\u53bb\u67e5\u6e05\u5361\u987f\u7684\u539f\u56e0\u3002', '\u5361\u987f\u7684\u539f\u56e0\u5f85\u67e5\u3002',
+  ZH_1211_BACK,
+]
+
+describe('readback check: a cause told with nothing read stays on the turn until it is settled (2026-12-11)', () => {
+  it('the 12-11 reply: asked, answered with a thread line, asked again until the source is read and the reply written again', () => {
+    const s = session()
+    s.ask('again clouddev can not be connected')
+    // A look before his next message is no source for the answer to it.
+    s.post('mcp__walnut__host_exec', { host: 'devbox', command: 'uptime; pgrep -fa walnut | head -8' })
+    s.ask('bro...')
+    expect(s.stop(ZH_1211)?.reason).toMatch(/gives a cause \("\u662f\u56e0\u4e3a"\).*since the person's last message.*write your reply again, whole/)
+    // 17:50:34Z, the real session: one thread line. The cause was still his answer; it is asked again.
+    const again = s.stop(CARD_LINE, { active: true })
+    expect(again?.decision).toBe('block')
+    expect(again?.reason).toMatch(/earlier this turn \("\u662f\u56e0\u4e3a"\) is still the person's answer.*nothing was read at the source since.*Held 2 of 3/)
+    // A read alone, with only a thread line after it, writes nothing again.
+    s.post('mcp__walnut__host_get', { host: 'devbox' }, { host: { daemon: { startedAt: 1797004066572 } } })
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/does not write it again.*Held 3 of 3/)
+    expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
+    // The next turn starts clean.
+    s.ask('ok')
+    expect(s.stop('Noted.')).toBeNull()
+  })
+
+  it('with nothing read, only a reply that takes the cause back settles it; a hedge or the same words do not', () => {
+    const s = session()
+    s.ask('why can it not connect?')
+    expect(s.stop(ZH_1211)?.decision).toBe('block')
+    expect(s.stop(ZH_1211_HEDGE, { active: true })?.reason).toMatch(/Held 2 of 3/)
+    expect(s.stop(ZH_1211_BACK, { active: true })).toBeNull()
+    // Settled: the turn is not asked again.
+    expect(s.stop(CARD_LINE, { active: true })).toBeNull()
+    const t = session()
+    t.ask('why can it not connect?')
+    expect(t.stop(ZH_1211)?.decision).toBe('block')
+    expect(t.stop('The cause is not known yet: I have not checked it. The stability task looks into it.', { active: true })).toBeNull()
+  })
+
+  it('is let go after CAUSE_HOLD_MAX times: a hook never holds a turn for good', () => {
+    const s = session()
+    s.ask('why can it not connect?')
+    for (let i = 1; i <= CAUSE_HOLD_MAX; i++) expect(s.stop(i === 1 ? ZH_1211 : CARD_LINE, { active: i > 1 })?.decision).toBe('block')
+    expect(s.stop(CARD_LINE, { active: true })).toBeNull()
+    expect(s.stop(CARD_LINE, { active: true })).toBeNull()
+  })
+
+  it('stays held through a turn end another hook continued, and through a file write', () => {
+    const s = session()
+    s.ask('why can it not connect?')
+    expect(s.stop('I will look.')).toBeNull()
+    expect(s.stop(ZH_1211, { active: true })?.decision).toBe('block')
+    s.post('Write', { file_path: '/tmp/draft.md', content: 'x' })
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/nothing was read at the source since.*Held 2 of 3/)
+    s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
+    expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
+  })
+
+  it('a report op that gives the cause is refused each time until a source is read; without the cause it goes', () => {
+    const s = session()
+    s.ask('why is the build red?')
+    const send = (text: string) => s.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text })
+    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/gives a cause \("root cause"\).*call it again without the cause/)
+    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/still gives a cause \("root cause"\).*Refused 2 of 3/)
+    // Asking for the cause gives none: it goes, and the cause is still refused after it.
+    expect(send('The build is red. Please find the root cause and fix it.')).toBeUndefined()
+    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/Refused 3 of 3/)
+    expect(send('The root cause is the expired certificate.')).toBeUndefined()
+    const t = session()
+    t.ask('why is the build red?')
+    const tell = (text: string) => t.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text })
+    expect(tell('The root cause is the expired certificate.')?.permissionDecision).toBe('deny')
+    t.bash('openssl x509 -enddate -noout -in /etc/ssl/site.pem')
+    expect(tell('The root cause is the expired certificate.')).toBeUndefined()
+  })
+
+  it('every way of telling a cause is held in a turn that read nothing (class guard)', () => {
+    for (const told of CAUSES_TOLD) {
+      const s = session()
+      s.ask('why?')
+      expect(s.stop(told)?.reason ?? '', told).toMatch(/gives a cause/)
+    }
+    // Every pattern of the list has an example above: a new cause word is added with one.
+    const low = CAUSES_TOLD.map((t) => t.toLowerCase())
+    for (const word of CAUSE_WORDS) expect(low.some((t) => new RegExp(word).test(t)), `no example in CAUSES_TOLD for the cause pattern ${word}`).toBe(true)
+  })
+
+  it('a cause asked for, called unknown or unchecked, taken back, or a question is none it gives (2026-12-11)', () => {
+    for (const text of CAUSES_NOT_TOLD) {
+      const s = session()
+      s.ask('why?')
+      expect(s.stop(text), text).toBeNull()
+      expect(s.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text }), text).toBeUndefined()
+    }
+    // The ask or the unknown counts in the cause's own sentence only: a cause in the next one is still told.
+    const s = session()
+    s.ask('why?')
+    expect(s.stop('The root cause of the red build is not known yet. The stall is because the lock is never freed.')?.reason).toMatch(/gives a cause \("is because"\)/)
+    // "I went and checked: it is because ..." tells it, though it holds a word that asks.
+    const t = session()
+    t.ask('why?')
+    expect(t.stop('\u6211\u53bb\u67e5\u4e86\u4e00\u4e0b\uff0c\u662f\u56e0\u4e3a\u9501\u6ca1\u6709\u91ca\u653e\u3002')?.decision).toBe('block')
+  })
+})
 
 describe('readback check: a thing one read checks, passed on or told as done (2026-12-05)', () => {
   it('a commit, an approval, a flag or a TestFlight build in a relayed or done claim needs a read of it this turn', () => {
