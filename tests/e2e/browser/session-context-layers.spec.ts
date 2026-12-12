@@ -373,6 +373,12 @@ test.describe('phone', () => {
     const outer = await scrollTopOf(dialog)
     await swipeUp(page, words, 300)
     await expect.poll(() => scrollTopOf(dialog)).toBeGreaterThan(outer)
+    // A tap while a swipe's glide still runs only stops the glide, as on a phone: tap once it rests.
+    await expect.poll(async () => {
+      const a = await scrollTopOf(dialog)
+      await page.waitForTimeout(200)
+      return a === await scrollTopOf(dialog)
+    }).toBe(true)
     await dialog.getByRole('button', { name: 'Close' }).tap()
     await expect(dialog).toHaveCount(0)
   })
