@@ -23,6 +23,7 @@
 
 import { SessionControlError } from '../sessions/session-controls.js';
 import { needCapability } from '../../providers/daemon-capability-need.js';
+import { setTriggerStandIn, triggerDaemonStandIn } from './trigger-stand-in.js';
 
 export const TRIGGERS_CAPABILITY = 'triggers-v1';
 
@@ -51,12 +52,11 @@ let lookupOverride: TriggerDaemonLookup | null = null;
  */
 export function setTriggerDaemonLookupForTest(fn: TriggerDaemonLookup | null): void {
   lookupOverride = fn;
+  setTriggerStandIn(fn !== null);
 }
 
 /** Whether a test stands in for the daemon pool now (setTriggerDaemonLookupForTest): then no real daemon is armed. */
-export function triggerDaemonStandIn(): boolean {
-  return lookupOverride !== null;
-}
+export { triggerDaemonStandIn };
 
 /** A cold local daemon is spawned and dialed on demand; this bounds that wait. */
 const LOCAL_WARM_TIMEOUT_MS = 20_000;

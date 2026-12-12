@@ -210,6 +210,7 @@ import { noteFrameParsed } from './line-parse-count.js'
 import { noteWireText } from '../core/observability/wire-text.js'
 import { cliHostOf } from '../core/sessions/session-row-owner.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
+import { triggerDaemonStandIn } from '../core/routines/trigger-stand-in.js'
 
 /** `walnut-boot=<epoch s>` in what a host printed, as `{ boot }` (a `started` record's), else {}. */
 function bootOf(said: string): { boot?: number } {
@@ -2900,8 +2901,9 @@ export class DaemonConnection {
       return 'stop'
     }
     // A test stands in for the daemon pool: its triggers are the stand-in's, and no real daemon runs
-    // their checks (trigger-daemon.ts triggerDaemonStandIn). Production never sets it.
-    if ((await import('../core/routines/trigger-daemon.js')).triggerDaemonStandIn()) return 'stop'
+    // their checks (trigger-stand-in.ts, read synchronously: an import here held every push behind it).
+    // Production never sets it.
+    if (triggerDaemonStandIn()) return 'stop'
     const epoch = this._connectionEpoch
     const recheck = this.triggersRecheck
     this.triggersRecheck = false
