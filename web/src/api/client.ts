@@ -487,18 +487,22 @@ async function sendOnce<T>(method: string, path: string, body?: unknown, extra?:
   return sendOnce<T>(method, path, body, { ...extra, cacheBypass: true });
 }
 
+/** Whether a call reset by a restart is asked once more: the experiment restart_handover (hooks/useExperimental.ts sets it). */
+let resendAfterReset: () => boolean = () => false;
+export function resendAfterResetWhen(on: () => boolean): void { resendAfterReset = on; }
+
 /**
  * fetch, once more at once when the connection was reset or refused and the server takes the same
  * call twice as once: a read, or a write with its op id (src/web/middleware/op-id.ts answers a
  * repeated id with its first answer). A restart by handover resets a connection that was still
  * queued at the old server's listener when it closed (src/web/handover/front.ts); the new server
- * answers the second try.
+ * answers the second try. Only with the experiment restart_handover on.
  */
 async function fetchOnce(path: string, opts: RequestInit): Promise<Response> {
   try {
     return await fetchTry(path, opts);
   } catch (err) {
-    if (!(err instanceof TypeError) || opts.signal?.aborted || readsSuspended() || !sameTwiceAsOnce(opts)) throw err;
+    if (!(err instanceof TypeError) || opts.signal?.aborted || readsSuspended() || !sameTwiceAsOnce(opts) || !resendAfterReset()) throw err;
     console.warn(`[api] ${opts.method ?? 'GET'} ${path}: the connection failed (${err.message}); asking once more`);
     return fetchTry(path, opts);
   }
