@@ -430,6 +430,17 @@ the deploy starts the new server with nohup instead of failing. Check with
 `ps -o pri= -p <pid>` (31 server, 20 daemon; the compiled file's daemon is the same file run as
 `walnut-<target> __daemon --start`).
 
+## After a wake, background jobs take turns behind the app
+
+On the Mac every timer whose deadline passed in a sleep fires at the wake. A server holds those jobs
+in a wake window (`src/core/background-turns.ts`): nothing starts for 20 s, then one at a time, each
+after the app's requests paused for a second (10 s at most); three minutes after the latest wake the
+rest start 2 s apart. Each window ends with one log line, `after a wake: background jobs took their
+turns`, naming every job's wait and run time. `WALNUT_WAKE_TURNS=0` in the server's env turns the
+windows off (every due job starts at the wake, as before); each wake then logs `after a wake:
+background turns are off, every due job starts at once`. A vitest server keeps them off unless it
+passes `wakeTurns: true` (`tests/e2e/wake-turns-server.test.ts`).
+
 ## NEVER wrap bun run dev:prod in a bare launchctl submit
 
 **⚠️ NEVER wrap `bun run dev:prod` in a bare `launchctl submit`.** `launchctl submit` jobs are

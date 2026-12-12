@@ -233,7 +233,7 @@ import { initLetterPush } from '../core/push/letter-push.js'
 import { takeQosClampRequest } from '../lib/background-qos.js'
 import { withDeadline } from '../lib/with-deadline.js'
 import { homeWritesStopped, resumeLeaderClocks, stopLeaderClocks } from '../lib/leader-clocks.js'
-import { backgroundTurn, enableWakeTurns } from '../core/background-turns.js'
+import { backgroundTurn, disableWakeTurns, enableWakeTurns } from '../core/background-turns.js'
 import { takeLauncherEnv } from './launcher-env.js'
 import { enqueueMainAgentTurn, getQueueStatus, recordLastTurnTokens, recordLaneWindow } from './agent-turn-queue.js'
 import { activeRelayedTurnCount } from './routes/chat-turn-relay.js'
@@ -7804,7 +7804,8 @@ function startGitAutoCommit(
     // still waiting for it is not in flight, so a stop does not wait on the turn. runGitTick re-arms.
     const turn = backgroundTurn('git-tick')
     const release = typeof turn === 'function' ? turn : await turn
-    if (gitTickStopped) { release(); return }
+    // A stop, or a switch's stop, may have begun while it waited.
+    if (gitTickStopped || homeWritesStopped()) { release(); return }
     tickInFlight = runGitTick().finally(() => { tickInFlight = null; release() })
     return tickInFlight
   }
@@ -9240,6 +9241,9 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   } finally {
     serverStopping = false
     releaseSelfApiRoot()
+    // Last, when every clock is stopped: a job still waiting for its wake turn starts and finds its stop; a later
+    // server in this process (tests) decides again whether wake windows are on.
+    disableWakeTurns()
     // Started before the HTTP close; the release itself is capped at 3 s (RELEASE_CAP_MS), its lock's release after
     // it is not. After a switch's final batch the step's budget is what the widened bail leaves (extendShutdownBail above).
     await shutdownStep('leader permit release', () => permitReleased, { budgetMs: 3_500, afterClose: true })

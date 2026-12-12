@@ -365,6 +365,7 @@ const EVENT_GATES: Record<string, string> = {
   'src/core/sessions/queue-after-turn.ts': 'the per-session release timers',
   'src/core/session-queue-spool.ts': 'the spool watch\'s drain',
   'src/core/pull-requests/pr-watch.ts': 'the task-link follow (an event) besides its clock',
+  'src/core/history-ready-refresh.ts': 'a host\'s reconnect pass (a link event), which writes ready history views: asked once its wake turn is granted',
 }
 
 describe('the leader\'s clocks, from the source', () => {
@@ -484,6 +485,34 @@ describe('the leader\'s clocks, from the source', () => {
       .filter((f) => f !== path.join('src', 'lib', 'leader-clocks.ts') && codeOf(read(f)).includes(GATE))
     const listed = (f: string) => f in EVENT_GATES || STARTERS[f]?.[0] === 'gated' || (CLOCKS[f] && resolved(CLOCKS[f]!).some(([k]) => k === 'gated')) || (REARMING[f] && resolved(REARMING[f]!).some(([k]) => k === 'gated'))
     expect(asking.filter((f) => !listed(f))).toEqual([])
+  })
+
+  it('a job that waited for its turn after a wake asks the gate again once the turn is granted', () => {
+    // A switch's stop may begin while a job waits (up to the wake window's cap, src/core/background-turns.ts): the
+    // gate asked when its timer fired is stale by then. A direct `backgroundTurn(` asks it after `await turn`; a
+    // `withBackgroundTurn(` asks it inside the job it hands over, which runs only once granted.
+    const skip = new Set([path.join('src', 'core', 'background-turns.ts'), path.join('src', 'core', 'periodic-task.ts')])
+    let asks = 0
+    for (const file of sourcesUnder(path.join(ROOT, 'src')).map((f) => path.relative(ROOT, f)).filter((f) => !skip.has(f))) {
+      const code = codeOf(read(file))
+      for (const m of code.matchAll(/(?<![\w.$])(withBackgroundTurn|backgroundTurn)\(/g)) {
+        asks++
+        if (m[1] === 'withBackgroundTurn') {
+          expect(spanAt(code, m.index!), `${file}: the job handed to withBackgroundTurn asks ${GATE}`).toContain(GATE)
+        } else {
+          const after = code.slice(m.index!, m.index! + 400)
+          const granted = after.indexOf('await turn')
+          expect(granted, `${file}: backgroundTurn's wait`).toBeGreaterThan(0)
+          expect(after.indexOf(GATE, granted), `${file}: ${GATE} after the wait for its turn`).toBeGreaterThan(granted)
+        }
+      }
+    }
+    expect(asks, 'the direct askers (a new one is checked here too)').toBe(5)
+    // runPeriodic hands over its job only after the wait, so each gated periodic clock's own gate (above) is asked
+    // once the turn is granted.
+    const periodic = codeOf(read('src/core/periodic-task.ts'))
+    expect(periodic.indexOf('await fn(ctx)')).toBeGreaterThan(periodic.indexOf('release = await turn'))
+    expect(periodic.indexOf('release = await turn')).toBeGreaterThan(0)
   })
 
   it('the switch stop stops the leader\'s clocks first, and a server\'s start runs them again', () => {

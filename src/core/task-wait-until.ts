@@ -78,6 +78,9 @@ function track(task: Task): void {
   arm();
 }
 
+/** A timer's sweep waits for its turn or runs. */
+let sweepBusy = false;
+
 function arm(): void {
   if (timer) clearTimeout(timer);
   timer = null;
@@ -89,8 +92,16 @@ function arm(): void {
   timer = setTimeout(() => {
     timer = null;
     if (homeWritesStopped()) return;
-    // A deadline that passed while the machine slept is woken in its turn after the wake (background-turns.ts).
-    void withBackgroundTurn('wait-until', () => sweepWaitUntil()).catch((err) => log.task.warn('wait_until sweep failed', { error: errText(err) }));
+    // One sweep at a time: a task event while one waits for its turn or runs arms the timer again,
+    // and the running sweep re-arms when it ends.
+    if (sweepBusy) return;
+    sweepBusy = true;
+    // A deadline that passed while the machine slept is woken in its turn after the wake
+    // (background-turns.ts); a switch's stop may have begun while it waited.
+    void withBackgroundTurn('wait-until', async () => {
+      if (homeWritesStopped()) return;
+      await sweepWaitUntil();
+    }).catch((err) => log.task.warn('wait_until sweep failed', { error: errText(err) })).finally(() => { sweepBusy = false; });
   }, delay);
   timer.unref?.();
 }

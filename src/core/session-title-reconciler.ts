@@ -331,8 +331,12 @@ export function startSessionTitleReconciler(): void {
     timer.unref?.();
     // A pass retitles tasks (leader data): none in a leader switch's stop (lib/leader-clocks.ts).
     if (homeWritesStopped()) return;
-    // After a wake, in its turn with the other due jobs (background-turns.ts).
-    void withBackgroundTurn('title-reconciler', () => sweepPlaceholderTitles());
+    // After a wake, in its turn with the other due jobs (background-turns.ts); a switch's stop may
+    // have begun while it waited.
+    void withBackgroundTurn('title-reconciler', async () => {
+      if (homeWritesStopped()) return;
+      await sweepPlaceholderTitles();
+    });
   };
   timer = setTimeout(tick, FIRST_SWEEP_DELAY_MS);
   timer.unref?.();

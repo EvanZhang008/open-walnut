@@ -160,7 +160,7 @@ function schedule(host: string): void {
   const timer = setTimeout(() => {
     pending.delete(host);
     // A debounce due while the machine slept runs in its turn after the wake (background-turns.ts).
-    queueTail = queueTail.then(() => withBackgroundTurn('host-learning', () => maybeLearnHost(host))).catch((err) => {
+    queueTail = queueTail.then(() => withBackgroundTurn('host-learning', async () => homeWritesStopped() ? false : maybeLearnHost(host))).catch((err) => {
       log.session.warn('host-learning: refresh failed', { host, error: err instanceof Error ? err.message : String(err) });
     });
   }, debounceMs());

@@ -1,14 +1,20 @@
 /**
  * Every server clock has a wake class (clock-wake-table.ts): after a wake, a timer that does real work takes its
- * turn (src/core/background-turns.ts) instead of starting with every other due timer. A clock added without a
- * class fails here; one classified `turn` that does not ask fails; the timers not yet read may only get fewer.
+ * turn (src/core/background-turns.ts) instead of starting with every other due timer.
+ *
+ * What fails here: a file or a timer the scan finds (setInterval, runPeriodic, a setTimeout naming its own function)
+ * with no class; a timer classed turn whose tick does not ask; a runPeriodic tick not classed turn; a later entry with
+ * no reason; a change in the count of later entries; a hand-kept asker (WAKE_ASKERS) that no longer asks with its
+ * name, has no place in the turn order, or does not ask homeWritesStopped() again after its wait. What it cannot see:
+ * the light class is the author's word (no scan checks it), and a job re-armed from another function that does not
+ * ask is not found at all (clock-wake-table.ts says why).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { asksAt, clocksIn, codeOf, rearmingIn } from './clock-scan.js'
 import { CLOCKS, REARMING, type Clock } from './clock-table.js'
-import { WAKE_ASKERS, WAKE_CLOCKS, WAKE_LATER, WAKE_REARMING, type Wake } from './clock-wake-table.js'
+import { UNREAD, WAKE_ASKERS, WAKE_CLOCKS, WAKE_LATER, WAKE_REARMING, type Wake } from './clock-wake-table.js'
 import { TURN_LAST, TURN_ORDER } from '../../../../src/core/background-turns.js'
 
 const ROOT = path.resolve(__dirname, '../../../..')
@@ -35,46 +41,42 @@ describe('every clock has a wake class', () => {
     it(`${t.label}: one class a server timer, a timer classified turn asks for its turn`, () => {
       expect(Object.keys(t.wake).sort(), `classify each new file's timers in clock-wake-table.ts ${t.label} (turn or light)`).toEqual(serverFiles(t.clocks))
       for (const [file, classes] of Object.entries(t.wake)) {
-        if (classes === 'later') continue
         const code = codeOf(read(file))
         const found = t.at(code)
         expect(classes.length, `${file}: one wake class a timer`).toBe(t.clocks[file]!.length)
-        classes.forEach((c: Wake, i) => {
+        classes.forEach(([kind, why]: Wake, i) => {
           const timer = found[i]!
+          expect(why.trim().length, `${file} timer ${i + 1}: a reason`).toBeGreaterThan(10)
           // A runPeriodic tick asks by construction (periodic-task.ts); it can only be a turn.
-          if (timer.periodic) expect(c, `${file} timer ${i + 1} is a runPeriodic tick`).not.toBe('later')
-          if (timer.periodic && c !== 'later') expect(c[0], `${file} timer ${i + 1} is a runPeriodic tick`).toBe('turn')
-          if (c !== 'later' && c[0] === 'turn' && !timer.periodic) expect(asksAt(code, timer.at, ASK), `${file} timer ${i + 1} (${c[1]}) asks for its turn`).toBe(true)
+          if (timer.periodic) expect(kind, `${file} timer ${i + 1} is a runPeriodic tick`).toBe('turn')
+          if (kind === 'turn' && !timer.periodic) expect(asksAt(code, timer.at, ASK), `${file} timer ${i + 1} (${why}) asks for its turn`).toBe(true)
         })
       }
     })
   }
 
-  it('the timers not yet read for the wake rule only get fewer', () => {
+  it('the later entries only get fewer, and each has a reason', () => {
     let later = 0
-    for (const t of tables) {
-      for (const [file, classes] of Object.entries(t.wake)) {
-        later += classes === 'later' ? t.clocks[file]!.length : classes.filter((c) => c === 'later').length
-      }
-    }
-    // A new timer in a `later` file raises the count: classify it (turn or light) instead.
-    expect(later, 'a new timer is classified turn or light, not later').toBeLessThanOrEqual(WAKE_LATER)
-    expect(later, `fewer timers are later now: lower WAKE_LATER to ${later}`).toBe(WAKE_LATER)
+    for (const t of tables) for (const classes of Object.values(t.wake)) later += classes.filter(([kind]) => kind === 'later').length
+    expect(UNREAD[1].length).toBeGreaterThan(10)
+    expect(later, `the count of later entries changed: set WAKE_LATER to ${later} (lower is the only way it should move)`).toBe(WAKE_LATER)
   })
 
-  it('each job that asks where no timer scan sees it asks with its name, and every name has its place in the order', () => {
+  it('each job that asks where no timer scan sees it asks with its name, has its place in the order, and asks the switch gate after its wait', () => {
     const ordered = [...TURN_ORDER, ...TURN_LAST] as string[]
     for (const [file, [name, why]] of Object.entries(WAKE_ASKERS)) {
-      const code = codeOf(read(file))
-      expect(read(file), `${file}: ${why}`).toMatch(new RegExp(`ackgroundTurn\\('${name.replace('.', '\\.')}'`))
-      expect(code).toContain(ASK)
+      const src = read(file)
+      const ask = new RegExp(`ackgroundTurn\\(['\`]${name.replace('.', '\\.')}[':]`).exec(src)
+      expect(ask, `${file}: ${why} asks with its name`).not.toBeNull()
       expect(ordered, `${name}: give it a place in TURN_ORDER (background-turns.ts)`).toContain(name)
+      // A leader switch's stop may begin while it waits: the gate is asked again once the turn is granted.
+      expect(codeOf(src.slice(ask!.index, ask!.index + 600)), `${file}: homeWritesStopped() after the wait for its turn`).toContain('homeWritesStopped()')
     }
     // runPeriodic's names: each periodic clock's name has its place too.
     for (const file of Object.keys(CLOCKS)) {
       const src = read(file)
       for (const m of src.matchAll(/runPeriodic\(\s*(?:reaps\s*\?\s*)?'([\w.-]+)'(?:\s*:\s*'([\w.-]+)')?/g)) {
-        for (const name of [m[1], m[2]].filter(Boolean) as string[]) expect(ordered, `${file}: runPeriodic('${name}') has no place in TURN_ORDER`).toContain(name)
+        for (const n of [m[1], m[2]].filter(Boolean) as string[]) expect(ordered, `${file}: runPeriodic('${n}') has no place in TURN_ORDER`).toContain(n)
       }
     }
   })

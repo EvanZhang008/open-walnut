@@ -11,12 +11,14 @@
  * does not, and every due timer fires FIRST (each clock's tick runs, as a timer callback); the
  * event-loop probe that notices the sleep looks only after them. On the code before the turns,
  * every job starts at the wake, all together, and the first request waits behind all of them.
+ * The window's own timers are not fired at a fake wake (vi.setSystemTime moves them with the
+ * clock); the clocks' ticks and asks are, and each of them looks for the new wake first.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runPeriodic, type PeriodicHandle } from '../../src/core/periodic-task.js'
 import {
-  __resetBackgroundTurnsForTest, __setWakeTimingForTest, backgroundTurn, noteAppRequest, TURN_CAP_MS, TURN_GAP_MS, TURN_LAST, TURN_ORDER,
-  WAKE_QUIET_MS, WAKE_WINDOW_MAX_MS, wakeWindowOpen, withBackgroundTurn,
+  __resetBackgroundTurnsForTest, __setWakeTimingForTest, backgroundTurn, disableWakeTurns, enableWakeTurns, noteAppRequest, TURN_CAP_MS,
+  TURN_GAP_MS, TURN_LAST, TURN_ORDER, WAKE_QUIET_MS, WAKE_TURNS_ENV, WAKE_WINDOW_MAX_MS, wakeWindowOpen, withBackgroundTurn,
 } from '../../src/core/background-turns.js'
 import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../src/lib/sleep-ledger.js'
 import { log } from '../../src/logging/index.js'
@@ -30,7 +32,8 @@ const PERIODIC: Array<[string, number]> = [
 /** The jobs that ask for a turn themselves (a re-arming timer, a debounce, a reconnect pass). */
 const ASKING = ['git-tick', 'wait-until', 'history-ready', 'title-reconciler', 'host-learning']
 
-interface Run { name: string; start: number; end: number | null }
+/** One run; `held` when it started inside a wake window (after the window closed, jobs run as they always do). */
+interface Run { name: string; start: number; end: number | null; held: boolean }
 
 describe('background jobs after a wake (fake clocks, the real timings)', () => {
   let slept = 0
@@ -41,7 +44,7 @@ describe('background jobs after a wake (fake clocks, the real timings)', () => {
 
   /** One job's run: `ms` of work (awaited), recorded on the wall clock. */
   const job = (name: string, ms: () => number) => async () => {
-    const run: Run = { name, start: Date.now(), end: null }
+    const run: Run = { name, start: Date.now(), end: null, held: wakeWindowOpen() }
     runs.push(run)
     await new Promise((r) => setTimeout(r, ms()))
     run.end = Date.now()
@@ -62,6 +65,7 @@ describe('background jobs after a wake (fake clocks, the real timings)', () => {
     __resetSleepLedgerForTest(null)
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllEnvs()
   })
 
   const startClocks = (workMs: (name: string) => number = () => 3_000) => {
@@ -119,9 +123,9 @@ describe('background jobs after a wake (fake clocks, the real timings)', () => {
     // One line for the wake, naming every job with its wait and run time.
     const lines = info.mock.calls.filter((c) => c[0] === 'after a wake: background jobs took their turns')
     expect(lines).toHaveLength(1)
-    const meta = lines[0]![1] as { turns: string[]; closedBy: string; openedAfterMs: number }
+    const meta = lines[0]![1] as { turns: string[]; closedBy: string; wokeAt: string; wakes: number }
     expect(meta.closedBy).toBe('every held job had its turn')
-    expect(meta.openedAfterMs).toBe(0)
+    expect(meta).toMatchObject({ wokeAt: new Date(wake).toISOString(), wakes: 1 })
     for (const name of [...PERIODIC.map(([n]) => n), ...ASKING]) expect(meta.turns.some((t) => t.startsWith(`${name} wait=`) && /run=\d+ms/.test(t))).toBe(true)
     // Closed: the normal path again.
     expect(wakeWindowOpen()).toBe(false)
@@ -146,23 +150,148 @@ describe('background jobs after a wake (fake clocks, the real timings)', () => {
     for (let i = 1; i < first.length; i++) expect(first[i]!.start).toBeGreaterThanOrEqual(first[i - 1]!.end!)
   })
 
-  it('a turn held past its cap lets the next go; the window closes 3 minutes after the wake at the latest', async () => {
+  it('a turn held past its cap lets the next go; 3 minutes after the wake the rest start one gap apart, never together', async () => {
     // Every job holds its turn 40 s, past the 30 s cap: 12 jobs cannot all have a turn in 3 minutes.
     startClocks(() => 40_000)
     sleepAndWake(() => 40_000)
-    await stepTo(WAKE_WINDOW_MAX_MS + 1_000)
+    // The last one started past the cap runs its 40 s before the window's line is written.
+    await stepTo(WAKE_WINDOW_MAX_MS + 120_000)
     const sorted = [...runs].sort((a, b) => a.start - b.start)
     expect(at(sorted[0]!)).toBeGreaterThanOrEqual(WAKE_QUIET_MS)
     expect(sorted[1]!.start - sorted[0]!.start).toBe(TURN_CAP_MS + TURN_GAP_MS)
-    // At the cap, every job still waiting starts at once: each job's first run began by then.
-    const atCap = sorted.filter((r) => at(r) === WAKE_WINDOW_MAX_MS)
-    expect(atCap.length).toBeGreaterThan(0)
-    for (const name of [...PERIODIC.map(([n]) => n), ...ASKING]) {
-      expect(Math.min(...runs.filter((r) => r.name === name).map(at)), name).toBeLessThanOrEqual(WAKE_WINDOW_MAX_MS)
-    }
+    // The jobs that had no turn by the cap start right after it, one gap apart (none at once), first in line.
+    const held = sorted.filter((r) => r.held)
+    const names = [...PERIODIC.map(([n]) => n), ...ASKING]
+    const notYet = names.filter((n) => Math.min(...runs.filter((r) => r.name === n).map(at)) >= WAKE_WINDOW_MAX_MS)
+    expect(notYet.length).toBeGreaterThan(3)
+    const pastCap = held.filter((r) => at(r) >= WAKE_WINDOW_MAX_MS).slice(0, notYet.length)
+    expect(pastCap.map((r) => r.name).sort()).toEqual([...notYet].sort())
+    expect(at(pastCap[0]!)).toBeLessThan(WAKE_WINDOW_MAX_MS + TURN_GAP_MS)
+    for (let i = 1; i < pastCap.length; i++) expect(pastCap[i]!.start - pastCap[i - 1]!.start).toBe(TURN_GAP_MS)
+    for (let i = 1; i < held.length; i++) expect(held[i]!.start - held[i - 1]!.start).toBeGreaterThanOrEqual(TURN_GAP_MS)
+    for (const name of names) expect(runs.some((r) => r.name === name), name).toBe(true)
     const line = info.mock.calls.find((c) => c[0] === 'after a wake: background jobs took their turns')
-    expect((line![1] as { closedBy: string }).closedBy).toBe('the window cap')
+    expect((line![1] as { closedBy: string }).closedBy).toBe('the window cap (the rest started one gap apart)')
     expect(wakeWindowOpen()).toBe(false)
+  })
+
+  /** The machine sleeps `ms`; at the wake its due timers fire (the clocks' ticks, then `ask`), and only then does the probe look. */
+  const sleepFor = (ms: number, ask?: () => void) => {
+    slept += ms
+    vi.setSystemTime(Date.now() + ms)
+    wake = Date.now()
+    for (const h of handles) h.kick()
+    ask?.()
+    noteSleepSinceLastLook()
+  }
+  /** No two held runs at once from `from` on, and none starts within the gap of the one before. */
+  const oneAtATime = (from: number) => {
+    const sorted = runs.filter((r) => r.held && r.start >= from).sort((a, b) => a.start - b.start)
+    for (let i = 1; i < sorted.length; i++) expect(sorted[i]!.start, sorted[i]!.name).toBeGreaterThanOrEqual(sorted[i - 1]!.end! + TURN_GAP_MS)
+    return sorted
+  }
+
+  it('a sleep after a dark wake keeps the queue: the quiet and the cap count from the latest wake, and its line says so', async () => {
+    startClocks()
+    sleepAndWake()
+    // A dark wake of 10 s (nothing runs in it), then an hour asleep, then one job asks.
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(runs).toEqual([])
+    sleepFor(60 * 60_000, () => void withBackgroundTurn('history-ready:host-a', job('history-ready:host-a', () => 3_000)))
+    const last = wake
+    await stepTo(WAKE_QUIET_MS - 250)
+    // On a window whose cap counted from the first wake, every held job started here at once.
+    expect(runs).toEqual([])
+    await stepTo(WAKE_WINDOW_MAX_MS - 5_000)
+    expect(Math.min(...runs.map((r) => r.start - last))).toBeGreaterThanOrEqual(WAKE_QUIET_MS)
+    // Every job's first turn was held (the new ask's too), one at a time.
+    expect(oneAtATime(last).length).toBeGreaterThan(PERIODIC.length + ASKING.length)
+    await stepTo(WAKE_WINDOW_MAX_MS + 60_000)
+    const line = info.mock.calls.find((c) => c[0] === 'after a wake: background jobs took their turns')
+    const meta = line![1] as { wokeAt: string; wakes: number; turns: string[] }
+    expect(meta).toMatchObject({ wokeAt: new Date(last).toISOString(), wakes: 2 })
+    // Each job's wait counts from the latest wake, and its run time is the real one.
+    for (const t of meta.turns) {
+      const [, wait, run] = /wait=(\d+)ms run=(\d+)ms/.exec(t)!
+      // A job asking again waited from its own ask.
+      if (!t.includes('(again)')) expect(Number(wait), t).toBeGreaterThanOrEqual(WAKE_QUIET_MS)
+      expect(Number(wait), t).toBeLessThan(WAKE_WINDOW_MAX_MS)
+      expect(Number(run), t).toBe(3_000)
+    }
+  })
+
+  it('a chain of short dark wakes under 3 minutes apart, then a real wake: nothing starts until 20 s into the real one', async () => {
+    startClocks()
+    sleepAndWake()
+    // Five dark wakes of 5 s, each after a minute asleep: over 5 minutes from the first wake.
+    for (let i = 0; i < 5; i++) {
+      await vi.advanceTimersByTimeAsync(5_000)
+      sleepFor(60_000)
+    }
+    expect(runs).toEqual([])
+    const last = wake
+    await stepTo(WAKE_QUIET_MS - 250)
+    expect(runs).toEqual([])
+    await stepTo(WAKE_WINDOW_MAX_MS - 5_000)
+    expect(Math.min(...runs.map((r) => r.start - last))).toBeGreaterThanOrEqual(WAKE_QUIET_MS)
+    expect(oneAtATime(last).length).toBeGreaterThanOrEqual(PERIODIC.length + ASKING.length)
+    await stepTo(WAKE_WINDOW_MAX_MS + 60_000)
+    const line = info.mock.calls.find((c) => c[0] === 'after a wake: background jobs took their turns')
+    expect(line![1]).toMatchObject({ wokeAt: new Date(last).toISOString(), wakes: 6 })
+  })
+
+  it('with the app asking every 500 ms for the whole window, every held job has its first turn before any second, and no two start within the gap', async () => {
+    startClocks()
+    sleepAndWake()
+    while (Date.now() < wake + WAKE_WINDOW_MAX_MS + 60_000) { noteAppRequest(); await vi.advanceTimersByTimeAsync(500) }
+    const sorted = runs.filter((r) => r.held).sort((a, b) => a.start - b.start)
+    const names = [...PERIODIC.map(([n]) => n), ...ASKING]
+    const firstOf = (n: string) => Math.min(...runs.filter((r) => r.name === n).map((r) => r.start))
+    const lastFirst = Math.max(...names.map(firstOf))
+    for (const n of names) expect(runs.find((r) => r.name === n && r.start === firstOf(n))!.held, `${n}: its first turn was held`).toBe(true)
+    const seconds = sorted.filter((r) => r.start !== firstOf(r.name))
+    expect(seconds.length).toBeGreaterThan(0)
+    for (const r of seconds) expect(r.start, `${r.name} again before every first turn`).toBeGreaterThan(lastFirst)
+    // The cap came while jobs still waited (a turn waits 10 s for the app): past it too, one gap apart at least.
+    expect(sorted.some((r) => at(r) >= WAKE_WINDOW_MAX_MS)).toBe(true)
+    for (let i = 1; i < sorted.length; i++) expect(sorted[i]!.start - sorted[i - 1]!.start, sorted[i]!.name).toBeGreaterThanOrEqual(TURN_GAP_MS)
+  })
+
+  it('the same job asking again while it waits shares the ask: one turn, held until both callers released it', async () => {
+    sleepAndWake()
+    const a = backgroundTurn('pin-retirement')
+    const b = backgroundTurn('pin-retirement')
+    expect(a).toBeInstanceOf(Promise)
+    expect(b).toBeInstanceOf(Promise)
+    const granted: string[] = []
+    void (a as Promise<() => void>).then((r) => { granted.push('a'); setTimeout(r, 1_000) })
+    void (b as Promise<() => void>).then((r) => { granted.push('b'); setTimeout(r, 4_000) })
+    await stepTo(WAKE_WINDOW_MAX_MS + 60_000)
+    expect(granted).toEqual(['a', 'b'])
+    const line = info.mock.calls.find((c) => c[0] === 'after a wake: background jobs took their turns')
+    const rows = (line![1] as { turns: string[] }).turns.filter((t) => t.startsWith('pin-retirement'))
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatch(/run=4000ms/)
+  })
+
+  it(`${WAKE_TURNS_ENV}=0 turns the windows off: every job starts at once, and each wake says so in one line`, async () => {
+    __resetBackgroundTurnsForTest(false)
+    vi.stubEnv(WAKE_TURNS_ENV, '0')
+    enableWakeTurns()
+    startClocks()
+    for (let i = 0; i < 2; i++) {
+      sleepFor(TWO_HOURS)
+      expect(runs.length).toBe(PERIODIC.length * (i + 1))
+      expect(typeof backgroundTurn('git-tick')).toBe('function')
+      expect(typeof backgroundTurn('wait-until')).toBe('function')
+      expect(wakeWindowOpen()).toBe(false)
+      await vi.advanceTimersByTimeAsync(5_000)
+    }
+    const off = info.mock.calls.filter((c) => c[0] === 'after a wake: background turns are off, every due job starts at once')
+    expect(off).toHaveLength(2)
+    expect(off[1]![1]).toEqual({ wokeAt: new Date(wake).toISOString(), env: `${WAKE_TURNS_ENV}=0` })
+    disableWakeTurns()
+    vi.unstubAllEnvs()
   })
 
   it('a wake this process did not see (read back from the ledger at boot) opens no window, and neither does a start or a process with no server', () => {

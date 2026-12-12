@@ -13,44 +13,58 @@
  *    the normal path adds no delay and no await;
  *  - a wake opens a window. The window is opened by the first job that asks after it, from the
  *    sleep ledger's own wall-against-monotonic look (lib/sleep-ledger.ts lastWokeAt, synchronous),
- *    so it does not wait for the event-loop probe to notice the sleep: the due timers fire first;
+ *    so it does not wait for the event-loop probe to notice the sleep: the due timers fire first.
+ *    Every ask, every grant and the window's own timers look for a newer wake FIRST: a sleep after
+ *    a dark wake (the Mac dark-wakes for 4 to 22 s about every minute on battery) carries the queue
+ *    over, and the quiet and the window's end count from the latest wake;
  *  - in the window no job starts in the first WAKE_QUIET_MS; then one at a time, in TURN_ORDER,
  *    TURN_GAP_MS after the previous one ended. A turn held past TURN_CAP_MS lets the next one go
  *    (one stuck job never holds the rest). Each grant also waits until no request from the app
  *    started for APP_IDLE_MS, at most APP_WAIT_MAX_MS: the user's first requests are answered first.
+ *    A job that already had a turn in this window and asks again (a 30 s clock) queues behind every
+ *    job still waiting for its first. The same name asking while it still waits shares that ask.
  *    A grant runs from its own timer, so the job starts in a fresh turn of the loop;
- *  - the window closes when the last held job's turn ended and nobody waits, or WAKE_WINDOW_MAX_MS
- *    after the wake, whichever is first (every job still waiting then starts at once). One log line
- *    a window says when it opened, each job's wait and run time, and when and why it closed.
+ *  - the window closes when the last held job's turn ended and nobody waits; at WAKE_WINDOW_MAX_MS
+ *    after the latest wake the jobs still waiting start one TURN_GAP_MS apart (never together),
+ *    without waiting for the app or for each other, and the window closes once the last of them
+ *    started (a later ask is the normal path again).
+ *    One log line a window, once its jobs ended (or LOG_WAIT_MAX_MS after it closed), gives the
+ *    latest wake, each job's wait since it and its run time, and when and why the window closed.
  *
  * Only a wake opens a window, never a server start (production restarts about hourly, and test
  * servers run their jobs as before): a wake this process did not see (one read back from the
  * ledger's file at boot) opens none. User requests never wait on a turn.
  *
  * Windows open only in a process whose server turned them on (enableWakeTurns, at startServer
- * outside vitest): a test that moves a fake Date while the monotonic clock runs on reads as a sleep
- * to the ledger, and its jobs must run as they always did.
+ * outside vitest, or with ServerOptions.wakeTurns): a test that moves a fake Date while the
+ * monotonic clock runs on reads as a sleep to the ledger, and its jobs must run as they always did.
+ * WALNUT_WAKE_TURNS=0 turns them off on a server; each wake then logs that they are off.
  *
  * A leaf module (the sleep ledger and the logger only): any clock may ask without an import cycle.
- * The guard is tests/core/background-turns-wake.test.ts; every clock's wake class is in
- * tests/core/leader/switch/clock-wake-table.ts.
+ * A job that writes leader data asks homeWritesStopped() again once its turn is granted (a switch's
+ * stop may have begun while it waited). The guard is tests/core/background-turns-wake.test.ts;
+ * every clock's wake class is in tests/core/leader/switch/clock-wake-table.ts.
  */
 
 import { log } from '../logging/index.js'
-import { lastWokeAt, sleepLedgerNow } from '../lib/sleep-ledger.js'
+import { lastWokeAt, sleepIntervals, sleepLedgerNow } from '../lib/sleep-ledger.js'
 
 /** After a wake, no held job starts this long. */
 export const WAKE_QUIET_MS = 20_000
-/** Between the end of one turn and the start of the next. */
+/** Between the end of one turn and the start of the next (and between two starts after the cap). */
 export const TURN_GAP_MS = 2_000
 /** A turn held this long lets the next one start. */
 export const TURN_CAP_MS = 30_000
-/** The window closes this long after the wake at the latest. */
+/** This long after the latest wake, the jobs still waiting start one gap apart. */
 export const WAKE_WINDOW_MAX_MS = 3 * 60_000
 /** A grant waits until no app request started for this long... */
 export const APP_IDLE_MS = 1_000
 /** ...but never longer than this. */
 export const APP_WAIT_MAX_MS = 10_000
+/** The window's line waits for its jobs' run times at most this long after it closed. */
+export const LOG_WAIT_MAX_MS = 10 * 60_000
+/** The server switch that turns the windows off. */
+export const WAKE_TURNS_ENV = 'WALNUT_WAKE_TURNS'
 
 /**
  * The order held jobs get their turns in. A dead session's status is what the user reads first,
@@ -68,55 +82,88 @@ export type ReleaseTurn = () => void
 /** The window's timings: the constants above, scaled down only by a test that measures real loop time. */
 const DEFAULT_TIMING = {
   quietMs: WAKE_QUIET_MS, gapMs: TURN_GAP_MS, capMs: TURN_CAP_MS, windowMaxMs: WAKE_WINDOW_MAX_MS,
-  appIdleMs: APP_IDLE_MS, appWaitMaxMs: APP_WAIT_MAX_MS,
+  appIdleMs: APP_IDLE_MS, appWaitMaxMs: APP_WAIT_MAX_MS, logWaitMaxMs: LOG_WAIT_MAX_MS,
 }
 let timing = { ...DEFAULT_TIMING }
 
 const noRelease: ReleaseTurn = () => {}
+/** A job asking again after its turn in this window ranks behind every first turn. */
+const AGAIN = 1_000
 
+/** A job's place in the order: its name, or the part before `:` (`history-ready:<host>`). */
 function rankOf(name: string): number {
-  const at = (TURN_ORDER as readonly string[]).indexOf(name)
+  const base = name.split(':')[0]!
+  const at = (TURN_ORDER as readonly string[]).indexOf(base)
   if (at >= 0) return at
-  const last = (TURN_LAST as readonly string[]).indexOf(name)
+  const last = (TURN_LAST as readonly string[]).indexOf(base)
   return last >= 0 ? TURN_ORDER.length + 1 + last : TURN_ORDER.length
 }
 
-interface Waiter { name: string; rank: number; seq: number; askedAt: number; grant: (release: ReleaseTurn) => void }
-interface TurnRow { name: string; waitMs: number; runMs: number | null; overran: boolean }
-interface Active { row: TurnRow; grantedAt: number; capTimer: ReturnType<typeof setTimeout> }
+interface TurnRow { name: string; waitMs: number; runMs: number | null; overran: boolean; again: boolean }
+interface Waiter {
+  name: string; rank: number; seq: number; askedAt: number
+  /** Every caller sharing this ask (the same name asked again while it waited). */
+  grants: Array<(release: ReleaseTurn) => void>
+}
+interface Active { row: TurnRow; capTimer: ReturnType<typeof setTimeout> }
 interface WakeWindow {
+  /** The latest wake: the quiet and the cap count from it. */
   wokeAt: number
-  openedAt: number
+  /** The wakes this window lived through (each sleep after a dark wake carries it over). */
+  wakes: number
   waiters: Waiter[]
   active: Active | null
-  /** When the last turn ended (or 0 before the first). */
+  /** When the last turn ended (0 before the first). */
   lastEndAt: number
+  /** When the last turn was granted (0 before the first): after the cap, starts are a gap apart. */
+  lastGrantAt: number
   /** Since when the next grant waits for the app to go quiet, or null. */
   appWaitFrom: number | null
+  /** Past the cap: the rest start one gap apart. */
+  draining: boolean
   pump: ReturnType<typeof setTimeout> | null
-  closeTimer: ReturnType<typeof setTimeout>
+  capTimer: ReturnType<typeof setTimeout> | null
   rows: TurnRow[]
+  hadTurn: Set<string>
 }
 
 let win: WakeWindow | null = null
-/** The last wake a window was opened for: a wake before this process started opens none. */
+/** The last wake seen: a wake before this process started opens no window. */
 let handledWake = sleepLedgerNow()
 let lastAppRequestAt = -Infinity
 let seq = 0
 let enabled = false
-
-/** When this process started looking (a wake before it is not one this server lived through). */
+/** WALNUT_WAKE_TURNS=0 on a server: no window, a line a wake saying so. */
+let switchedOff = false
+/** When this server began looking (a wake before it is not one it lived through). */
 let enabledAt = Infinity
 
-/** A server's start (web/server.ts, outside vitest): from now on a wake opens a window. */
+/** A server's start (web/server.ts, outside vitest, or ServerOptions.wakeTurns): from now on a wake opens a window. */
 export function enableWakeTurns(): void {
-  if (!enabled) handledWake = enabledAt = sleepLedgerNow()
+  if (enabled || switchedOff) return
+  handledWake = enabledAt = sleepLedgerNow()
+  if (process.env[WAKE_TURNS_ENV] === '0') { switchedOff = true; return }
   enabled = true
+}
+
+/** The server stopped: no window from here on, and every job waiting starts (a stopped job returns at once). */
+export function disableWakeTurns(): void {
+  const w = win
+  win = null
+  enabled = false
+  switchedOff = false
+  enabledAt = Infinity
+  if (!w) return
+  if (w.capTimer) clearTimeout(w.capTimer)
+  if (w.pump) clearTimeout(w.pump)
+  if (w.active) clearTimeout(w.active.capTimer)
+  for (const waiter of w.waiters) for (const grant of waiter.grants) grant(noRelease)
+  w.waiters = []
 }
 
 /**
  * The last wake this server lived through (wall clock), or undefined: for a job that spreads its own
- * work after one (change-watch's reads, the history-ready pass's start). Undefined where windows are off.
+ * work after one (change-watch's reads). Undefined where windows are off.
  */
 export function lastWakeLivedThrough(): number | undefined {
   if (!enabled) return undefined
@@ -129,54 +176,101 @@ function unref(t: ReturnType<typeof setTimeout>): ReturnType<typeof setTimeout> 
   return t
 }
 
-function openWindow(wokeAt: number, now: number): void {
-  if (win) {
-    // Another wake while one is open (a dark wake right after a wake): its quiet and its end count
-    // from the new wake; the queue and the rows stay.
-    win.wokeAt = wokeAt
-    clearTimeout(win.closeTimer)
-    win.closeTimer = unref(setTimeout(() => closeWindow('cap'), Math.max(0, wokeAt + timing.windowMaxMs - now)))
-    return
-  }
-  win = {
-    wokeAt, openedAt: now, waiters: [], active: null, lastEndAt: 0, appWaitFrom: null, pump: null, rows: [],
-    closeTimer: unref(setTimeout(() => closeWindow('cap'), Math.max(0, wokeAt + timing.windowMaxMs - now))),
-  }
+function armCap(w: WakeWindow, now: number): void {
+  if (w.capTimer) clearTimeout(w.capTimer)
+  w.capTimer = unref(setTimeout(() => {
+    w.capTimer = null
+    // A grant waiting for the app goes now: past the cap the rest start one gap apart.
+    if (w.pump) { clearTimeout(w.pump); w.pump = null }
+    look()
+    pump()
+  }, Math.max(1, w.wokeAt + timing.windowMaxMs - now)))
 }
 
-function closeWindow(why: 'turns' | 'cap'): void {
-  const w = win
-  if (!w) return
-  win = null
-  clearTimeout(w.closeTimer)
-  if (w.pump) clearTimeout(w.pump)
+/**
+ * Look for a newer wake, then for the cap. A newer wake opens a window, or carries the open one over
+ * (its queue kept, its quiet and cap from the new wake). Called first by every ask, grant and timer:
+ * a timer that slept through a sleep fires at the wake, before anything else looks.
+ */
+function look(): void {
   const now = sleepLedgerNow()
-  // Still waiting at the cap: they start now, as they would have without the window.
-  for (const waiter of w.waiters.sort((a, b) => a.rank - b.rank || a.seq - b.seq)) {
-    w.rows.push({ name: waiter.name, waitMs: now - waiter.askedAt, runMs: null, overran: false })
-    waiter.grant(noRelease)
+  const woke = lastWokeAt()
+  if (woke !== undefined && woke > handledWake) {
+    // Every sleep since the last wake looked at (a dark wake nobody asked in is still one).
+    const wakes = Math.max(1, sleepIntervals(handledWake, woke).length)
+    handledWake = woke
+    if (now - woke < timing.windowMaxMs) {
+      if (win) {
+        win.wokeAt = woke
+        win.wakes += wakes
+        win.draining = false
+        win.appWaitFrom = null
+        if (win.pump) { clearTimeout(win.pump); win.pump = null }
+      } else {
+        win = {
+          wokeAt: woke, wakes: 1, waiters: [], active: null, lastEndAt: 0, lastGrantAt: 0, appWaitFrom: null,
+          draining: false, pump: null, capTimer: null, rows: [], hadTurn: new Set(),
+        }
+      }
+      armCap(win, now)
+    }
   }
-  w.waiters = []
-  const fmt = (r: TurnRow) => `${r.name} wait=${Math.round(r.waitMs)}ms run=${r.runMs === null ? '?' : `${Math.round(r.runMs)}ms`}${r.overran ? ' (over the cap)' : ''}`
-  log.web.info('after a wake: background jobs took their turns', {
-    wokeAt: new Date(w.wokeAt).toISOString(),
-    openedAfterMs: Math.round(w.openedAt - w.wokeAt),
-    closedAfterMs: Math.round(now - w.wokeAt),
-    closedBy: why === 'turns' ? 'every held job had its turn' : 'the window cap',
-    turns: w.rows.map(fmt),
-  })
+  if (win && !win.draining && now - win.wokeAt >= timing.windowMaxMs) win.draining = true
+}
+
+function fmtRow(r: TurnRow): string {
+  const run = r.runMs === null ? 'still running' : `run=${Math.round(r.runMs)}ms`
+  return `${r.name}${r.again ? ' (again)' : ''} wait=${Math.round(r.waitMs)}ms ${run}${r.overran ? ' (over the cap)' : ''}`
+}
+
+function closeWindow(w: WakeWindow, why: 'turns' | 'cap'): void {
+  if (win === w) win = null
+  if (w.capTimer) clearTimeout(w.capTimer)
+  if (w.pump) clearTimeout(w.pump)
+  const closedAt = sleepLedgerNow()
+  // The line waits for the run times of the jobs still running, LOG_WAIT_MAX_MS at most.
+  let logged = false
+  const write = (): void => {
+    if (logged) return
+    logged = true
+    log.web.info('after a wake: background jobs took their turns', {
+      wokeAt: new Date(w.wokeAt).toISOString(),
+      wakes: w.wakes,
+      closedAfterMs: Math.round(closedAt - w.wokeAt),
+      closedBy: why === 'turns' ? 'every held job had its turn' : 'the window cap (the rest started one gap apart)',
+      turns: w.rows.map(fmtRow),
+    })
+  }
+  if (w.rows.every((r) => r.runMs !== null)) { write(); return }
+  const giveUp = unref(setTimeout(write, timing.logWaitMaxMs))
+  const poll = (): void => {
+    if (logged) return
+    if (w.rows.every((r) => r.runMs !== null)) { clearTimeout(giveUp); write(); return }
+    unref(setTimeout(poll, 1_000))
+  }
+  poll()
 }
 
 /** Grant the next turn when the window allows it, or arm a timer for when it will. */
 function pump(): void {
+  look()
   const w = win
-  if (!w || w.active || w.pump) return
+  if (!w || w.pump) return
   const now = sleepLedgerNow()
-  if (w.waiters.length === 0) {
-    if (now >= w.wokeAt + timing.quietMs) closeWindow('turns')
+  if (w.draining) {
+    // Past the cap: the rest start one gap apart, whatever runs, and the window ends with the last of them.
+    if (w.waiters.length === 0) { closeWindow(w, 'cap'); return }
+    const at = w.lastGrantAt + timing.gapMs
+    if (now >= at) { grantNext(w, now); return }
+    w.pump = unref(setTimeout(() => { w.pump = null; pump() }, Math.max(1, at - now)))
     return
   }
-  let at = Math.max(w.wokeAt + timing.quietMs, w.lastEndAt + timing.gapMs)
+  if (w.active) return
+  if (w.waiters.length === 0) {
+    if (now >= w.wokeAt + timing.quietMs) closeWindow(w, 'turns')
+    return
+  }
+  let at = Math.max(w.wokeAt + timing.quietMs, w.lastEndAt + timing.gapMs, w.lastGrantAt + timing.gapMs)
   if (now >= at) {
     w.appWaitFrom ??= now
     const appQuietAt = lastAppRequestAt + timing.appIdleMs
@@ -191,7 +285,10 @@ function grantNext(w: WakeWindow, now: number): void {
   w.waiters.sort((a, b) => a.rank - b.rank || a.seq - b.seq)
   const waiter = w.waiters.shift()!
   w.appWaitFrom = null
-  const row: TurnRow = { name: waiter.name, waitMs: now - waiter.askedAt, runMs: null, overran: false }
+  w.lastGrantAt = now
+  const again = w.hadTurn.has(waiter.name)
+  w.hadTurn.add(waiter.name)
+  const row: TurnRow = { name: waiter.name, waitMs: now - Math.max(waiter.askedAt, w.wokeAt), runMs: null, overran: false, again }
   w.rows.push(row)
   const end = (): void => {
     if (w.active?.row !== row) return
@@ -201,14 +298,21 @@ function grantNext(w: WakeWindow, now: number): void {
     pump()
   }
   const capTimer = unref(setTimeout(() => { row.overran = true; end() }, timing.capMs))
-  w.active = { row, grantedAt: now, capTimer }
-  let released = false
-  waiter.grant(() => {
-    if (released) return
-    released = true
-    row.runMs = sleepLedgerNow() - now
-    end()
-  })
+  // After the cap the starts do not wait for each other: the last one granted is the one kept.
+  if (w.active) clearTimeout(w.active.capTimer)
+  w.active = { row, capTimer }
+  let holders = waiter.grants.length
+  for (const grant of waiter.grants) {
+    let released = false
+    grant(() => {
+      if (released) return
+      released = true
+      if (--holders > 0) return
+      row.runMs = sleepLedgerNow() - now
+      end()
+    })
+  }
+  if (w.draining) w.pump = unref(setTimeout(() => { w.pump = null; pump() }, timing.gapMs))
 }
 
 /**
@@ -217,20 +321,27 @@ function grantNext(w: WakeWindow, now: number): void {
  * run ends (a second call does nothing).
  */
 export function backgroundTurn(name: string): ReleaseTurn | Promise<ReleaseTurn> {
+  if (switchedOff) { noteWakeWhileOff(); return noRelease }
   if (!enabled) return noRelease
-  const now = sleepLedgerNow()
-  if (win && now - win.wokeAt >= timing.windowMaxMs) closeWindow('cap')
-  const woke = lastWokeAt()
-  if (woke !== undefined && woke > handledWake) {
-    handledWake = woke
-    if (now - woke < timing.windowMaxMs) openWindow(woke, now)
-  }
+  look()
   const w = win
   if (!w) return noRelease
+  const now = sleepLedgerNow()
   return new Promise<ReleaseTurn>((grant) => {
-    w.waiters.push({ name, rank: rankOf(name), seq: ++seq, askedAt: now, grant })
+    const waiting = w.waiters.find((x) => x.name === name)
+    if (waiting) { waiting.grants.push(grant); return }
+    const rank = rankOf(name) + (w.hadTurn.has(name) ? AGAIN : 0)
+    w.waiters.push({ name, rank, seq: ++seq, askedAt: now, grants: [grant] })
     pump()
   })
+}
+
+/** WALNUT_WAKE_TURNS=0: one line a wake, so a wake's rush reads as what it is. */
+function noteWakeWhileOff(): void {
+  const woke = lastWokeAt()
+  if (woke === undefined || woke <= handledWake) return
+  handledWake = woke
+  log.web.info('after a wake: background turns are off, every due job starts at once', { wokeAt: new Date(woke).toISOString(), env: `${WAKE_TURNS_ENV}=0` })
 }
 
 /** Run `fn` in a background turn (at once outside a wake window: `fn` starts synchronously). */
@@ -255,9 +366,9 @@ export function wakeWindowOpen(): boolean {
 }
 
 /** Tests: forget every window and wake (a wake before now opens none) and the app's last request; `on` turns windows on. */
-export function __resetBackgroundTurnsForTest(on = false): void {
+export function __resetBackgroundTurnsForTest(on = false, opts: { switchedOff?: boolean } = {}): void {
   if (win) {
-    clearTimeout(win.closeTimer)
+    if (win.capTimer) clearTimeout(win.capTimer)
     if (win.pump) clearTimeout(win.pump)
     if (win.active) clearTimeout(win.active.capTimer)
   }
@@ -265,7 +376,8 @@ export function __resetBackgroundTurnsForTest(on = false): void {
   handledWake = sleepLedgerNow()
   lastAppRequestAt = -Infinity
   seq = 0
-  enabled = on
+  enabled = on && !opts.switchedOff
+  switchedOff = !!opts.switchedOff
   enabledAt = on ? handledWake : Infinity
   timing = { ...DEFAULT_TIMING }
 }
