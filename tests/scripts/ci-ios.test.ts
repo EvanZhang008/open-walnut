@@ -207,6 +207,30 @@ describe('the iOS job in ci.yml', () => {
     expect(unit.run).toContain('$IOS_CI_SKIP_UNIT')
   })
 
+  // A fixture class this job leaves out runs only where someone starts its fixture. With no runner
+  // in the repository nobody did: PeerMessageUITests had none, and five of its tests drifted from
+  // what the app shipped (from 2026-10-30) before a run on 2026-12-12 saw it. So each one has a
+  // runner here that starts a fixture server and runs it through run-ui-tests.sh. These have none
+  // yet; the list only shrinks.
+  const FIXTURE_CLASSES_WITHOUT_A_RUNNER = ['InboxTaskNavigationUITests', 'TaskAnchorTapUITests', 'VoiceHistoryUITests']
+  it('every fixture class it leaves out has a runner that starts a fixture server for it', () => {
+    const dir = path.join(ROOT, 'ios-native/tests/ui')
+    const runners = fs.readdirSync(dir).filter((f) => f.endsWith('.sh') && f !== 'run-ui-tests.sh')
+      .map((f) => fs.readFileSync(path.join(dir, f), 'utf8'))
+      .filter((text) => /\btests\/ui\/[\w-]+-server\.(?:mjs|ts)\b/.test(text) && /\brun-ui-tests\.sh\b/.test(text))
+    const fixture = testClasses('WalnutUITests').filter((c) => TALKS_TO_FIXTURE.test(c.body)).map((c) => c.name)
+    const left = skipped(job.env?.IOS_CI_SKIP_UI, 'WalnutUITests').filter((name) => fixture.includes(name))
+    const runs = (name: string) => runners.some((text) => new RegExp(`WalnutUITests/${name}\\b`).test(text))
+    for (const name of left) {
+      if (FIXTURE_CLASSES_WITHOUT_A_RUNNER.includes(name)) continue
+      expect(runs(name), `${name} is left out for its fixture and no runner in ios-native/tests/ui starts one and runs it`).toBe(true)
+    }
+    for (const name of FIXTURE_CLASSES_WITHOUT_A_RUNNER) {
+      expect(left, `${name} is no longer a fixture class this job leaves out: take it off the list`).toContain(name)
+      expect(runs(name), `${name} has a runner now: take it off the list`).toBe(false)
+    }
+  })
+
   it('skips each UI class that needs its own fixture server or drives the home screen, and only those', () => {
     const skips = skipped(job.env?.IOS_CI_SKIP_UI, 'WalnutUITests')
     const classes = testClasses('WalnutUITests')

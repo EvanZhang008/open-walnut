@@ -167,9 +167,8 @@ final class PeerMessageUITests: XCTestCase {
         XCTAssertTrue(descriptions(app).firstMatch.waitForExistence(timeout: 10))
         XCTAssertEqual(descriptions(app).firstMatch.label, "Build checks: Final update")
         checkPrivateTextIsAbsent(app)
-        let run = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ran a command'")).firstMatch
-        XCTAssertTrue(run.waitForExistence(timeout: 10)); run.tap()
-        let tool = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bash'")).firstMatch
+        // Opened, the fold lists each step as one flat row: the call is its chip.
+        let tool = app.buttons.matching(identifier: "tool.chip").matching(NSPredicate(format: "label BEGINSWITH 'Bash'")).firstMatch
         XCTAssertTrue(tool.waitForExistence(timeout: 10)); tool.tap()
         XCTAssertTrue(app.navigationBars["Bash"].waitForExistence(timeout: 10))
         try capture(app, "tool-detail-regression")
@@ -256,8 +255,19 @@ final class PeerMessageUITests: XCTestCase {
 
     @MainActor func testImageCaptionAfterDescriptionKeepsItsImageRow() throws {
         let app = try open("image")
-        XCTAssertTrue(descriptions(app).firstMatch.waitForExistence(timeout: 20))
-        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS 'Normal image caption'")).firstMatch.waitForExistence(timeout: 20))
+        let caption = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Normal image caption'")).firstMatch
+        let picture = app.images.matching(NSPredicate(format: "label == %@", "Photo you sent")).firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 20))
+        XCTAssertTrue(picture.waitForExistence(timeout: 20))
+        // Walnut's note in front of the person's words is hidden until the bubble asks for it.
+        XCTAssertEqual(descriptions(app).count, 0)
+        try revealWalnutAdded(app, bubble: "Normal image caption", count: 1)
+        let description = descriptions(app).firstMatch
+        XCTAssertTrue(description.waitForExistence(timeout: 10))
+        XCTAssertEqual(settledLabel(description, "Calendar: Image context"), "Calendar: Image context")
+        // Shown, the note keeps the picture and the caption under it.
+        XCTAssertTrue(picture.waitForExistence(timeout: 10))
+        XCTAssertTrue(caption.waitForExistence(timeout: 10))
         let loaded = NSPredicate { _, _ in
             guard let data = try? self.request("state"), let state = try? JSONDecoder().decode(State.self, from: data) else { return false }
             return state.requests.contains { $0.path == "/api/v1/media" }
@@ -352,13 +362,10 @@ final class PeerMessageUITests: XCTestCase {
         XCTAssertTrue(description.waitForExistence(timeout: 10))
         XCTAssertEqual(settledLabel(description, "Build checks: Checks passed; release pending"), "Build checks: Checks passed; release pending")
         XCTAssertEqual(descriptions(app).count, 1)
-        // The call is its own folded run inside, as on the web; it opens to the chip.
-        let run = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Ran a command'")).firstMatch
-        XCTAssertTrue(run.waitForExistence(timeout: 10))
-        XCTAssertLessThan(description.frame.maxY, run.frame.minY + 0.5)
-        run.tap()
-        let call = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Bash'")).firstMatch
+        // The call is one flat row under it, its chip, as on the web.
+        let call = app.buttons.matching(identifier: "tool.chip").matching(NSPredicate(format: "label BEGINSWITH 'Bash'")).firstMatch
         XCTAssertTrue(call.waitForExistence(timeout: 10))
+        XCTAssertLessThan(description.frame.maxY, call.frame.minY + 0.5)
         checkPrivateTextIsAbsent(app); try capture(app, "turn-opened")
         description.tap()
         XCTAssertEqual(descriptions(app).count, 1)
@@ -375,10 +382,10 @@ final class PeerMessageUITests: XCTestCase {
         let timeline = app.collectionViews.firstMatch
         for _ in 0..<3 { timeline.swipeDown() }
         // Walnut's note in front of the person's words is hidden until the bubble asks for it.
-        XCTAssertFalse(descriptions(app).matching(NSPredicate(format: "label == 'Walnut: Task moved'")).firstMatch.exists)
+        XCTAssertFalse(descriptions(app).matching(NSPredicate(format: "label == 'System: Task moved'")).firstMatch.exists)
         try revealWalnutAdded(app, bubble: "Please draft the notes.", count: 1)
-        for label in ["Walnut: Task moved", "Docs lead: Completed",
-                      "Walnut: wait until: the time this task was waiting for has passed"] {
+        for label in ["System: Task moved", "Docs lead: Completed",
+                      "System: wait until: the time this task was waiting for has passed"] {
             let line = descriptions(app).matching(NSPredicate(format: "label == %@", label)).firstMatch
             for _ in 0..<3 where !line.exists { timeline.swipeUp() }
             XCTAssertTrue(line.waitForExistence(timeout: 5), label)
@@ -423,7 +430,7 @@ final class PeerMessageUITests: XCTestCase {
         let words = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Please draft the notes.'")).firstMatch
         for _ in 0..<12 where !words.waitForExistence(timeout: 3) { list.swipeDown() }
         try revealWalnutAdded(app, bubble: "Please draft the notes.", count: 1)
-        let rider = descriptions(app).matching(NSPredicate(format: "label == 'Walnut: Task moved'")).firstMatch
+        let rider = descriptions(app).matching(NSPredicate(format: "label == 'System: Task moved'")).firstMatch
         for _ in 0..<4 where !rider.waitForExistence(timeout: 3) { list.swipeDown() }
         XCTAssertTrue(rider.waitForExistence(timeout: 10))
         checkPrivateTextIsAbsent(app); try capture(app, "shapes-accessible-top")
