@@ -61,8 +61,8 @@ import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
 import { resetDoneReadsShared } from './done-read.js';
-import { doneLineKey, doneReadTimes } from './done-has-result.js';
-import { doneHeldLine, writeUnderDoneCheck } from './done-turn-end.js';
+import { doneReadTimes } from './done-has-result.js';
+import { doneHeldLine, keepToldHeld, writeUnderDoneCheck } from './done-turn-end.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { underAlready, underHisClose } from './thread-under.js';
 import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
@@ -307,21 +307,6 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
   return { ...wrote, refused: answered };
 }
 
-/**
- * Of the lines the Done check held (cardLines doneHeld), only those the write refused as nothing_to_read
- * were told there; any other (it wrote what else the line gave) is told by the late telling (done-read.ts
- * tellDoneLate skips `held`). Review r2 of the holding-words fix, M1: a held line told nowhere. A held
- * line's refusal is told once per wording (the task owner, 2026-12-12): its key names the words the check
- * read, so the same line again is not told twice and a new wording is told anew.
- */
-function keepToldHeld(held: Set<string>, refused: LineRefusal[], taskId: string, lines: readonly Pick<CardTag, 'thread' | 'summary'>[]): void {
-  for (const id of [...held]) if (!refused.some((r) => r.why === 'nothing_to_read' && r.thread === id)) held.delete(id);
-  refused.forEach((r, i) => {
-    const words = r.why === 'nothing_to_read' && r.thread && held.has(r.thread) ? lines.find((c) => c.thread === r.thread)?.summary?.trim() : undefined;
-    if (words) refused[i] = { ...r, key: `${r.key}:${doneLineKey(taskId, r.thread!, words)}` };
-  });
-}
-
 /** What a turn end's writes did: the threads they changed, and the decisions that opened a thread of their own. */
 interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread: string }> }
 
@@ -419,7 +404,8 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
     // No end of an earlier turn known (a first turn, a restart with no report of its own): the op stood, and this says so.
     yielded.push(...lines.refused.filter((r) => r.kind === 'yielded').map((r) => r.thread ?? ''));
     if (!bound.since && (yielded.length || lines.opWon.length)) log.task.info('reply card lines: no earlier turn end known, the session\'s own thread_update stands', { taskId: task.id, sessionId, threads: [...new Set([...yielded, ...lines.opWon])] });
-    const said: { outcomes?: LineOutcome[]; said?: SaidRefusal[]; made?: Map<string, { before: OrgThread; after: OrgThread }> } = { said: saidOut, ...(x.made ? { made: x.made } : {}) };
+    const said: { outcomes?: LineOutcome[]; said?: SaidRefusal[]; made?: Map<string, { before: OrgThread; after: OrgThread }> } = { said: saidOut };
+    if (x.made) said.made = x.made; // each line's own write, for a late Done check's undo (done-turn-end.ts)
     const changed = Object.keys(lines.fields).length ? await applyThreadLines(task.id, lines.fields, undefined, 'reply card lines', undefined, undefined, said, undefined, withAnswered(saidLines, (id) => !lines.noneOfHis.includes(id))) : [];
     applied.push(...changed);
     // Every line whose new words wrote nothing is counted now, before the part answers, so a throw there lists only written lines (told with threads_line_words_current).

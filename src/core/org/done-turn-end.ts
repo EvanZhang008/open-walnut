@@ -9,7 +9,9 @@
  * (reply-part-answers.ts) and is not taken back here.
  */
 import type { OrgThread } from './threads-model.js';
-import { doneReadKind, type LineLike, type ThreadLike } from './done-has-result.js';
+import type { CardTag } from '../../lib/card-tag.js';
+import type { LineRefusal } from './reply-card-told.js';
+import { doneLineKey, doneReadKind, type LineLike, type ThreadLike } from './done-has-result.js';
 
 /** The fields of a card a state line writes: its description, who wrote it and when, its state, and what setReply cleared with new words (the latest line, words over). */
 const UNDO_FIELDS = ['state', 'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'lineState', 'lineReplyAt', 'doneAt', 'latest', 'latest_at', 'wordsOver'] as const;
@@ -85,4 +87,19 @@ export async function writeUnderDoneCheck(x: { taskId: string; sessionId: string
 /** A card line's words as the Done check read them (the reply's part, else its summary) were read `handed`. Pure but for the reads kept. */
 export function doneHeldLine(taskId: string, threadId: string, words: string | undefined): boolean {
   return !!words?.trim() && doneReadKind(taskId, threadId, words) === 'handed';
+}
+
+/**
+ * Of the lines the Done check held (cardLines doneHeld), only those the write refused as nothing_to_read
+ * were told there; any other (it wrote what else the line gave) is told by the late telling (done-read.ts
+ * tellDoneLate skips `held`). Review r2 of the holding-words fix, M1: a held line told nowhere. A held
+ * line's refusal is told once per wording (the task owner, 2026-12-12): its key names the words the check
+ * read, so the same line again is not told twice and a new wording is told anew.
+ */
+export function keepToldHeld(held: Set<string>, refused: LineRefusal[], taskId: string, lines: readonly Pick<CardTag, 'thread' | 'summary'>[]): void {
+  for (const id of [...held]) if (!refused.some((r) => r.why === 'nothing_to_read' && r.thread === id)) held.delete(id);
+  refused.forEach((r, i) => {
+    const words = r.why === 'nothing_to_read' && r.thread && held.has(r.thread) ? lines.find((c) => c.thread === r.thread)?.summary?.trim() : undefined;
+    if (words) refused[i] = { ...r, key: `${r.key}:${doneLineKey(taskId, r.thread!, words)}` };
+  });
 }
