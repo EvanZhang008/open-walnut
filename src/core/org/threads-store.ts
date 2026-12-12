@@ -9,7 +9,8 @@
  * Only the leader keeps them: the companion has no copy, so its reads are empty and its writes
  * refused, the way Board writes are.
  */
-import type { TurnOwn } from './thread-answer-write.js';
+import type { AnswerSkip, TurnOwn } from './thread-answer-write.js';
+import { readBefore } from './reply-turn-read.js';
 import { latestFollowsState } from './thread-latest-write.js';
 import { stampEntered, type EntryInputs } from './thread-entered.js';
 import { entryInputsFor } from './thread-group-fields.js';
@@ -1063,6 +1064,8 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const closeAsked = seenCheck && unseen?.has(id) && (rest.close || rest.ack_answer !== undefined || rest.ack_answers !== undefined) && rest.user_words ? (await seenCheck.closeAsked(taskId, rest.user_words, id)) === true : undefined;
   const undone: ReturnType<typeof walnutPlacementsUndone> = [];
   const branched: string[] = [];
+  // What the writing session's last ended turn read (reply-turn-read.ts): a full summary also answers his messages up to it.
+  const readTo = by !== 'human' && source?.sid ? readBefore(source.sid) : undefined;
   const thread = await mutateThreads(taskId, (cur) => {
     branched.length = 0;
     const before = cur.threads.find((t) => t.id === id);
@@ -1077,7 +1080,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     // His words that close it, filed on another thread, go under it first (carryHisWords): no card of their own stays behind.
     if (carryLang && closeAsked !== false) cur = carryHisWords(cur, id, rest.user_words, by, at, carryLang, (t) => !!closeAskOf(t, rest.user_words));
     const r = held.reading ? ack!.ackKnown(cur, id, at)
-      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : {}), ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}) }) : { file: cur, thread: before };
+      : Object.keys(acking.patch).length || !before ? updateThread(cur, id, acking.patch, by, at, source, { ...(unseen?.size ? { unseen, ...(closeAsked !== undefined ? { closeAsked } : {}) } : {}), ...(closesOn !== undefined ? { nodeCloses: closesOn } : {}), ...(door.author ? { author: true } : {}), ...(readTo ? { readTo } : {}) }) : { file: cur, thread: before };
     // The card waiting on him as written under the lock, against the one read above: never a model call.
     let next = stillWhole(taskId, r.thread, judged, r.file.threads);
     if (ackMod) next = ackMod.nodePlaced(before, next, placing, at);
@@ -1566,6 +1569,7 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
   if (!answers.size || isFollower()) return 0;
   const { said, saidOut, ...answerOpts } = opts;
   let joined: OneReplyMerge[] = [];
+  let skipped: AnswerSkip[] = [];
   const before = await readThreads(taskId);
   const links = opts.since && opts.upTo ? await (await import('./thread-handed-result.js')).handOffLinks(before, new Set(answers.keys())).catch(() => undefined) : undefined;
   // The hand-off rows whose requests are all settled say so first, so a result written now fills them (thread-handed-settle.ts).
@@ -1575,12 +1579,15 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
     // Each answer written is stamped with this leader's time now (ThreadAnswer.filedAt): when it reached his card.
     const now = new Date().toISOString();
     const r = setAnswers(settle.withSettles(cur, settles), answers, { ...answerOpts, filedAt: now, ...(links ? { links } : {}) });
+    skipped = r.skipped.filter((k) => k.why !== 'kept_own');
     // Cards that now say one reply are one thread (thread-one-reply.ts).
     const one = mergeOneReply(r.file, now, cur);
     joined = one.merged;
     return { file: one.file, out: r.changed };
   }, said ? { said, ...(saidOut ? { saidOut } : {}) } : {});
   saidOneReply(taskId, joined, 'answers');
+  // An answer that went under none of the messages it was given for, and why (ids only): the next such case is seen.
+  if (skipped.length) log.task.info('org threads: answers not filed', { taskId, skipped: skipped.slice(0, 40) });
   // One change for the whole read: a client reads the node's threads once, not once per thread.
   if (changed.length) emit({ taskId, kind: 'answered', ...(changed.length === 1 ? { threadId: changed[0] } : {}) });
   return changed.length;

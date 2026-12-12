@@ -10,6 +10,7 @@ import type { ThreadMessage, ThreadsFile } from './threads-model.js';
 import { hasThreadNews } from './thread-view.js';
 import { answerMayAttach } from './thread-answer-off.js';
 import { isInterim, mayFillHeld, resultOfHandOff } from './thread-answer-facts.js';
+import { fullAnswer, owedPlain } from './thread-answer-earlier.js';
 import { handOffHold } from './thread-handed-on.js';
 import { handedFills, withResultOf } from './thread-handed-result.js';
 import type { HandOffLinks } from './thread-handed-result.js';
@@ -173,8 +174,9 @@ export function withSource<T extends { sid?: string; host?: string }>(x: T, huma
  * written in the turn that took the answer of a hand-off's request says so, and fills the question
  * that hand-off held (thread-handed-result.ts). Without both, nothing is linked.
  */
-export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; own?: TurnOwn; filedAt?: string; links?: HandOffLinks; since?: string } = {}): { file: ThreadsFile; changed: string[] } {
-  if (!answers.size) return { file, changed: [] };
+export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, ThreadAnswer>, opts: { replace?: boolean; upTo?: string; again?: string; own?: TurnOwn; filedAt?: string; links?: HandOffLinks; since?: string } = {}): { file: ThreadsFile; changed: string[]; skipped: AnswerSkip[] } {
+  const skipped: AnswerSkip[] = [];
+  if (!answers.size) return { file, changed: [], skipped };
   const changed: string[] = [];
   const threads = file.threads.map((t) => {
     // A reply whose turn handed this thread on is holding words, not his answer (thread-handed-on.ts);
@@ -182,14 +184,21 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     const given = new Map(t.messages.flatMap((m) => { const a = answers.get(m.id); return a ? [[m.id, withResultOf(t, handOffHold(t, m, a, opts.upTo), opts)] as const] : []; }));
     // The questions handed to the task whose result it is, in a row up to it: one exchange.
     const runs = handedFills(t.messages, given);
-    // A holding answer is filled only while no newer message of his there still waits (mayFillHeld, read
-    // from the thread), or by the result of the task it was handed to (resultOfHandOff).
+    // A holding answer is filled only while no newer message of his there still waits (mayFillHeld), read
+    // from the thread as this write leaves it: a newer one owed (owedPlain) that a full answer of this write
+    // goes under waits no more (answeredNow) (2026-12-12: a newer message with no answer kept the older one's holding
+    // words for good). Or by the result of the task it was handed to (resultOfHandOff).
+    const answeredNow = (m: { id: string }) => { const a = given.get(m.id); const o = t.messages.find((x) => x.id === m.id); return !!a && !!o && fullAnswer(a) && owedPlain(t, o); };
     const messages = t.messages.map((m) => {
       const a = given.get(m.id) ?? runs.get(m.id);
       // One end's words already filed under another of his messages here: that end heard again (a restart forgot it), never a second
       // copy; a hand-off's result still fills every question handed with it.
-      if (a && !resultOfHandOff(m.answer, a) && t.messages.some((o) => o.id !== m.id && !!o.answer && sameEndPart(o.answer, a))) return m;
-      return a ? fileAnswer(m, a, { replace: opts.replace, fillsHeld: isInterim(m) && (mayFillHeld(t, m) || resultOfHandOff(m.answer, a)), ...(opts.again ? { again: opts.again } : {}), ...(opts.own ? { own: opts.own } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) }) : m;
+      if (a && !resultOfHandOff(m.answer, a) && t.messages.some((o) => o.id !== m.id && !!o.answer && sameEndPart(o.answer, a))) { skipped.push({ thread: t.id, message: m.id, why: 'heard_again' }); return m; }
+      if (!a) return m;
+      const fillsHeld = isInterim(m) && (mayFillHeld(t, m, answeredNow) || resultOfHandOff(m.answer, a));
+      const out = fileAnswer(m, a, { replace: opts.replace, fillsHeld, ...(opts.again ? { again: opts.again } : {}), ...(opts.own ? { own: opts.own } : {}), ...(opts.filedAt ? { filedAt: opts.filedAt } : {}) });
+      if (out === m) skipped.push({ thread: t.id, message: m.id, why: whyKept(m, a, fillsHeld) });
+      return out;
     });
     const hit = messages.some((m, i) => m !== t.messages[i]);
     if (!hit) return t;
@@ -198,7 +207,18 @@ export function setAnswers(file: ThreadsFile, answers: ReadonlyMap<string, Threa
     if (next.closed?.reacted && hasThreadNews(next)) delete next.closed;
     return next;
   });
-  return changed.length ? { file: { ...file, threads }, changed } : { file, changed };
+  return changed.length ? { file: { ...file, threads }, changed, skipped } : { file, changed, skipped };
+}
+
+/** An answer given for a message that kept what it had, and why (ids only: the store logs it). */
+export interface AnswerSkip { thread: string; message: string; why: 'heard_again' | 'answer_off' | 'predates' | 'held_newer_waits' | 'held_not_filled' | 'kept_own' | 'letter' }
+
+/** Why fileAnswer left `m` as it was for `a` (the same checks, in its order). Pure. */
+function whyKept(m: ThreadMessage, a: ThreadAnswer, fillsHeld: boolean): AnswerSkip['why'] {
+  if (m.via === 'letter') return 'letter';
+  if (m.answer && isInterim(m)) return fillsHeld ? 'held_not_filled' : 'held_newer_waits';
+  if (m.answer) return 'kept_own';
+  return answerMayAttach(m, a) ? 'predates' : 'answer_off';
 }
 
 /**

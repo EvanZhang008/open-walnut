@@ -100,6 +100,7 @@ import { normalizeRequestFields, validTno, type RequestFields, type RequestThrea
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { heldOwed } from './answered-since.js';
+import { fullAnswer, owedPlain } from './thread-answer-earlier.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
 import type { ThreadEnteredFields } from './thread-entered.js';
@@ -1939,7 +1940,7 @@ export function patchRewordsAsk(cur: Pick<OrgThread, 'state' | 'closed'>, patch:
  * `source`: the writer's own session as Walnut verified it (ThreadTextSource); absent for the user
  * and for a caller Walnut could not place, whose summary then reads as written by an unknown session.
  */
-export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: { line?: boolean; unseen?: ReadonlySet<string>; closeAsked?: boolean; nodeCloses?: boolean; author?: boolean } = {}): { file: ThreadsFile; thread: OrgThread } {
+export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, opts: { line?: boolean; unseen?: ReadonlySet<string>; closeAsked?: boolean; nodeCloses?: boolean; author?: boolean; readTo?: string } = {}): { file: ThreadsFile; thread: OrgThread } {
   checkPatch(patch);
   // A node's summary must say something on its own: his card shows only it (org/thread-summary-content.ts),
   // a closed card too, for its week in Done (a close needs no summary, but words given with one are his card's).
@@ -2109,7 +2110,12 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // words it may fill (mayFillHeld: never when he has a newer message still waiting, which it answers
   // instead; or a hand-off it answers, resultOfHandOff: its requests all settled before it); a line's
   // part is filed by its own turn (reply-part-answers.ts).
-  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some((m) => heldOpen(cur, m))) {
+  // A full answer of the node's own (answered, words that read on their own, never a status line's) also goes under
+  // every message of his the session had read that is still owed one (thread-answer-earlier.ts owedPlain: none, or
+  // plain holding words; `readTo`, what its last ended turn read), and over plain holding words whatever waits after them.
+  const owedTo = !part && by !== 'human' && !opts.line && opts.readTo && next.state === 'answered' && !!next.reply && next.reply !== cur.reply && fullAnswer({ text: next.reply }) ? opts.readTo : undefined;
+  const owed = (m: ThreadMessage) => !!owedTo && m.at <= owedTo && owedPlain(cur, m);
+  if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some((m) => heldOpen(cur, m) || owed(m))) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
     const t0 = next;
     // A reply that handed his request on (handedTo) is filled only by the node's own word: a reply's
@@ -2118,7 +2124,7 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     // answer's line writes the state and the latest line only, never an answer under his message).
     const lineMayFill = (m: ThreadMessage) => !(opts.line && m.answer?.handedTo);
     // Held open before this write: the summary it writes is what may answer them.
-    next.messages = next.messages.map((m) => (heldOpen(cur, m) ? fileAnswer(m, said, { replace: true, fillsHeld: (mayFillHeld(t0, m) || resultOfHandOff(m.answer, said)) && lineMayFill(m) }) : m));
+    next.messages = next.messages.map((m) => (owed(m) ? fileAnswer(m, said, { replace: true, fillsHeld: true }) : heldOpen(cur, m) ? fileAnswer(m, said, { replace: true, fillsHeld: (mayFillHeld(t0, m) || resultOfHandOff(m.answer, said)) && lineMayFill(m) }) : m));
   }
   // The node's done (thread-done-kind.ts): only a status line says it; any other move of its state or words ends it.
   if (opts.line && patch.line_done === true) next.doneAt = at;

@@ -32,6 +32,7 @@ import { cutEnd } from '../text-cut.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
+import { owedPlain } from './thread-answer-earlier.js';
 import type { StatusThreadLine } from '../sessions/status-thread-line.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
@@ -99,9 +100,28 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: {
  * another read of a turn already filed). The one rule of both the store (partAnswers) and the live
  * card (web card-live-thread.ts liveAnswers). Pure.
  */
-export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean): string[] {
+export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false): string[] {
   const now = new Set(turnMessages(t, turn, saw).filter((m) => !isInterim(m)).map((m) => m.id));
-  return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m))).map((m) => m.id);
+  const owed = new Set(full ? owedBefore(t, turn, saw).map((m) => m.id) : []);
+  return t.messages.filter((m) => now.has(m.id) || owed.has(m.id) || !!also?.(m) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m))).map((m) => m.id);
+}
+
+/**
+ * A full answer (partAnswers: an answered or done line whose words read on their own) also goes under
+ * every message of his there the session has read that is still owed one (thread-answer-earlier.ts
+ * owedPlain: no answer, or plain holding words, never a hand-off row): read by an earlier turn (at or
+ * before `turn.after`, what the last ended turn read) or by this one (up to its newest message of his
+ * the reply saw; the queue hands lines over oldest first). 2026-12-12: a message moved in by a merge
+ * after its own turn, or one outside every later turn's window, kept no answer, so the holding words
+ * under an older one could never be filled (mayFillHeld) and the overdue recheck kept sending the
+ * node back to a thread it had answered. Pure.
+ */
+export function owedBefore(t: Pick<OrgThread, 'messages' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean): ThreadMessage[] {
+  if (!turn) return [];
+  let readTo = turn.after ?? '';
+  for (const m of turnMessages(t as Pick<OrgThread, 'messages' | 'replyAt'>, turn, saw)) if (m.at > readTo) readTo = m.at;
+  if (!readTo) return [];
+  return t.messages.filter((m) => m.at <= readTo && m.at <= turn.upTo && saw(m) && owedPlain(t, m));
 }
 
 /** The lines as the Done check reads them (done-read.ts tellDoneLate): a line under words of the reply reads those words, its card. Pure. */
