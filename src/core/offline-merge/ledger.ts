@@ -236,22 +236,28 @@ export function lookupDrained(home: string, opId: string, hostKey?: string, now 
   }
 }
 
-/** Record an op as applied (or refused / given up). Called right after the apply. Never throws. */
-export function recordApplied(key: LedgerKey, outcome: LedgerOutcome, now = Date.now()): void {
-  if (!key.opId) return;
+/**
+ * Record an op as applied (or refused / given up). Called right after the apply. Never throws.
+ * Answers false when the row is kept only in this process's memory (the file could not be opened or
+ * written): it is gone with the process.
+ */
+export function recordApplied(key: LedgerKey, outcome: LedgerOutcome, now = Date.now()): boolean {
+  if (!key.opId) return false;
   const stored: LedgerOutcome = { ...outcome };
   if (stored.body !== undefined && (stored.body.length > MAX_STORED_BODY || SECRET_KEYS.test(stored.body))) delete stored.body;
   const handle = open();
   if (!handle) {
     memoryRows.set(rowKey(key), { ...stored, appliedAt: now });
-    return;
+    return false;
   }
   try {
     handle.prepare('INSERT OR REPLACE INTO applied_ops (host_key, home, op_id, rev, applied_at, outcome) VALUES (?, ?, ?, ?, ?, ?)')
       .run(key.hostKey, key.home, key.opId, key.rev ?? 1, now, JSON.stringify(stored));
+    return true;
   } catch (err) {
     log.web.warn('applied-ops ledger: write failed; kept in memory', { ...key, error: err instanceof Error ? err.message : String(err) });
     memoryRows.set(rowKey(key), { ...stored, appliedAt: now });
+    return false;
   }
 }
 
@@ -419,6 +425,8 @@ function lookupRemapUnder(hostKey: string, home: string, minted: string): string
 interface Reservation {
   done: Promise<LedgerOutcome | null>;
   resolve: (o: LedgerOutcome | null) => void;
+  /** Resolves when its handler ended (`finish`), also after `release` already freed the id. */
+  ended: Promise<void>;
   key: LedgerKey;
   /** A direct write's `METHOD /path` (the op-id middleware, a plugin backend's write): marked cut at a stop. */
   route?: string;
@@ -455,7 +463,9 @@ export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserv
   if (running) return { owner: false, wait: running.done };
   let resolve!: (o: LedgerOutcome | null) => void;
   const done = new Promise<LedgerOutcome | null>((r) => { resolve = r; });
-  const res: Reservation = { done, resolve, key: { ...key }, ...(opts.route ? { route: opts.route } : {}) };
+  let end!: () => void;
+  const ended = new Promise<void>((r) => { end = r; });
+  const res: Reservation = { done, resolve, ended, key: { ...key }, ...(opts.route ? { route: opts.route } : {}) };
   inFlight.set(k, res);
   let finished = false;
   let released = false;
@@ -463,6 +473,7 @@ export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserv
     owner: true,
     finish: (outcome) => {
       freedRunning.delete(res);
+      end();
       if (finished) return;
       finished = true;
       if (inFlight.get(k) === res) inFlight.delete(k);
@@ -481,47 +492,65 @@ export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserv
 /**
  * Wait up to `ms` for every write with an op id still running in this process to record its answer
  * (a handover's `released` waits for it: the reservation is this process's own, so a write the new
- * server is asked again would run there a second time). Answers how many still run.
+ * server is asked again would run there a second time). A write whose id was freed while its handler
+ * still runs (`release`, its client gone) counts too: until it ends, only this process's exit marks
+ * it cut, and a `released` would let the new server serve before that mark exists. Answers how many
+ * still run.
  */
 export async function settleOpsInFlight(ms: number): Promise<number> {
-  if (inFlight.size === 0) return 0
+  if (inFlight.size === 0 && freedRunning.size === 0) return 0
   let timer: ReturnType<typeof setTimeout> | null = null
   await Promise.race([
-    Promise.allSettled([...inFlight.values()].map((r) => r.done)),
+    Promise.allSettled([...[...inFlight.values()].map((r) => r.done), ...[...freedRunning].map((r) => r.ended)]),
     new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) }),
   ])
   if (timer) clearTimeout(timer)
-  return inFlight.size
+  return inFlight.size + freedRunning.size
 }
 
 /** What a write still running when this server stopped is answered on every later copy of its id. */
 export const CUT_BY_STOP_DETAIL = 'the server stopped while this write was still running: it may have been applied in part, in full or not at all, and it is not run again under this op id';
 
+/** What a stop's mark did: rows written to the ledger file, and marks it could keep only in memory (lost). */
+export interface CutMarks { marked: number; notKept: number }
+
 /**
  * Record every direct write still running in this process as `cut` (the process is about to end:
- * markOpsCutOnExit calls it in an exit listener, after the stop's settle). Its handler may already have changed
- * the home, and its answer was never recorded: without this row a resend of its op id to the next
- * server (a client's retry after the reset, a replica's journaled copy) would run it a second time.
- * Only reservations that name a route (the op-id middleware, a plugin backend's write) are marked:
- * a host drain records its op after the apply and acks the record only then, and every drained kind
- * is idempotent on its own (section 5). Synchronous, so it can run in an exit listener; never throws.
- * Not covered: a process killed outright (SIGKILL, a crash of the runtime) runs no exit listener.
- * Marked also after a stop that stopped the home's clocks (homeWritesStopped: a handover's quiesce,
- * a leader switch's stop): this runs after that stop's last pass over the home, and the row is only
- * this home's own cache, so a later server of this home never runs the write again.
+ * markOpsCutOnExit calls it in an exit listener, after the stop's settle). Its handler may already have
+ * changed the home, and its answer was never recorded: without this row a resend of its op id to the
+ * next server of this home (a client's retry after the reset, a replica's journaled copy) would run it
+ * a second time. Only reservations that name a route (the op-id middleware, a plugin backend's write)
+ * are marked, also one whose id was freed while it ran (`release`): a host drain records its op after
+ * the apply and acks the record only then, and every drained kind is idempotent on its own
+ * (section 5). Synchronous, so it can run in an exit listener; never throws. A mark the ledger could
+ * not write (the file would not open, or its write failed) is kept only in memory and is gone with the
+ * process: counted in `notKept`, so the exit trace says so.
+ *
+ * Not covered: a process killed outright (SIGKILL, a crash of the runtime) runs no exit listener; and a
+ * leader switch's stop: the mark lands in this machine's ledger after the switch's last copy of the
+ * home, so the new leader on the other machine does not hold it, and a resend of the id there runs it.
  */
-export function markOpsCutByStop(now = Date.now()): number {
-  let marked = 0;
+export function markOpsCutByStop(now = Date.now()): CutMarks {
+  const out: CutMarks = { marked: 0, notKept: 0 };
   for (const r of [...inFlight.values(), ...freedRunning]) {
     if (!r.route) continue;
     try {
       // Never over an answer the same id already recorded (a finished copy under the same key).
       if (lookupApplied(r.key, now)) continue;
-      recordApplied(r.key, { outcome: 'cut', source: 'http', route: r.route, detail: CUT_BY_STOP_DETAIL }, now);
-      marked++;
-    } catch { /* recordApplied never throws; lookupApplied reads defensively */ }
+      if (recordApplied(r.key, { outcome: 'cut', source: 'http', route: r.route, detail: CUT_BY_STOP_DETAIL }, now)) out.marked++;
+      else out.notKept++;
+    } catch { out.notKept++; }
   }
-  return marked;
+  return out;
+}
+
+/** The exit trace's line for a stop's marks, or null when there was none. */
+export function cutMarksTraceLine(m: CutMarks): string | null {
+  if (m.marked === 0 && m.notKept === 0) return null;
+  const parts: string[] = [];
+  if (m.marked > 0) parts.push(`${m.marked} write(s) with an op id still running were marked cut; a resend of one is refused`);
+  if (m.notKept > 0) parts.push(`${m.notKept} such write(s) could not be marked in the ledger file (kept in memory only, lost with this exit): a resend of one may run it again`);
+  return parts.join('; ');
 }
 
 let cutOnExit = false;
@@ -531,15 +560,15 @@ let cutOnExit = false;
  * past its settle, a stop's bail, any process.exit): an exit listener runs synchronously before the
  * process is gone, and the next server serves only after that (a handover with a write still running
  * sends no `released`, and takeover.ts waits for this process to exit). Installed once per process by
- * startServer (web/server.ts); `onMarked` hears how many were marked (the exit trace), when any were.
+ * startServer (web/server.ts); `onTrace` gets the exit trace's line, when there is one.
  */
-export function markOpsCutOnExit(onMarked?: (n: number) => void): void {
+export function markOpsCutOnExit(onTrace?: (line: string) => void): void {
   if (cutOnExit) return;
   cutOnExit = true;
   process.on('exit', () => {
-    let n = 0;
-    try { n = markOpsCutByStop(); } catch { /* an exit never fails on it */ }
-    if (n > 0) { try { onMarked?.(n); } catch { /* best-effort */ } }
+    let line: string | null = null;
+    try { line = cutMarksTraceLine(markOpsCutByStop()); } catch { /* an exit never fails on it */ }
+    if (line) { try { onTrace?.(line); } catch { /* best-effort */ } }
   });
 }
 

@@ -12,6 +12,9 @@
  *            and a re-run with the same id applies nothing twice;
  *   applied  this server no longer holds the call (a restart, a day later) but holds its
  *            writes, each with its answer;
+ *   cut      this server no longer holds the call, and a write of it was still running when a
+ *            server stopped (`writes[].outcome: "cut"`, offline-merge/ledger.ts markOpsCutByStop):
+ *            it may have applied in part, in full or not at all, and a copy under its id is refused;
  *   unknown  nothing of it here: it never reached this server, or it only read, or it ran
  *            more than the ledger keeps. Nothing it would write was applied by this server run.
  *            `held_since`: every call that reached this server since then is still held, so one sent
@@ -128,7 +131,8 @@ opCallsV1Router.get('/op-calls/:id', async (req: Request, res: Response, next: N
       return
     }
     // Nothing of it here: a call that left after `held_since` never reached this server.
-    const state = writeRunning ? 'running' : writes.length ? 'applied' : 'unknown'
+    // A write a stop cut has no answer: never read as applied.
+    const state = writeRunning ? 'running' : writes.some((w) => w.outcome === 'cut') ? 'cut' : writes.length ? 'applied' : 'unknown'
     res.json({ call_id: id, state, writes, ...(state === 'unknown' ? { held_since: new Date(callsHeldSince()).toISOString() } : {}), resend_ids: true, ...note })
   } catch (err) {
     next(err)

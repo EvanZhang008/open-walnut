@@ -977,6 +977,9 @@ async function ledgerHit(
     // have applied in part, so this copy is never applied; the letter says to check it.
     const reason = 'the Mac restarted while this write was still running there: it may have been saved in part, in full or not at all, and it was not applied again';
     if (!(await st.letter('refused', reason))) return 'stop';
+    // A create: no answer names the task the Mac may have made, so its later records (which name the
+    // minted id) cannot follow it. They are given up with it, each in the same letter, never retried.
+    if ((record.kind as string) === 'task-create') for (const k of giveUpKeys(record, st.taskId)) batch.givenUp.add(k);
     batch.result.failed++;
     if (st.callerSid) batch.unapplied.push({ callerSid: st.callerSid, op: st.opName, taskId: st.taskId ?? '', reason });
     log.session.warn('offline handover: a journaled copy of a write cut by a restart is lettered, not applied', { host, seq: record.seq, opId });

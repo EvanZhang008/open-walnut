@@ -22,6 +22,7 @@ import { quiesceForHandover } from '../../../src/web/handover/quiesce.js'
 import * as glue from '../../../src/web/handover/server-glue.js'
 import { beginShutdownSteps, shutdownStep, shutdownStepsStillRunning } from '../../../src/web/shutdown-steps.js'
 import { resumeLeaderClocks } from '../../../src/lib/leader-clocks.js'
+import { LOCAL_HOST, reserveOp } from '../../../src/core/offline-merge/ledger.js'
 import { encode, handoverSocketPath, handoverTokenFile, lineReader, type HandoverMessage } from '../../../src/web/handover/protocol.js'
 
 const cleanup: Array<() => unknown> = []
@@ -107,6 +108,32 @@ describe('the old server at go and at its end', () => {
     expect(peer.got.map((m) => m.t)).toEqual(['ok'])
     finish()
     await until(() => shutdownStepsStillRunning().length === 0, 'the step ended')
+
+    const home2 = tempHome()
+    await glue.endHandoverStop()
+    await oldGlue(home2, [])
+    const peer2 = await sayGo(home2)
+    await until(() => glue.handoverStopPending(), 'go')
+    beginShutdownSteps({ bailMs: 20_000 })
+    await glue.finishHandover()
+    await until(() => peer2.got.some((m) => m.t === 'released'), 'released')
+  })
+
+  it('a freed but still running write, then a handover: no released until its handler ended; released once it did', async () => {
+    const home = tempHome()
+    await oldGlue(home, [])
+    const peer = await sayGo(home)
+    await until(() => glue.handoverStopPending(), 'go')
+    beginShutdownSteps({ bailMs: 20_000 })
+    // Its client left 120 s ago: the orphan timer freed its op id, but its handler still runs.
+    const held = reserveOp({ hostKey: LOCAL_HOST, home: '/data/walnut-marina', opId: 'op-freed-running' }, { route: 'POST /api/tasks' })
+    if (!held.owner) throw new Error('expected the owner')
+    held.release()
+    await glue.finishHandover()
+    await until(() => peer.closed(), 'the connection ended')
+    // No released: the new server waits for this process's exit, which marks the write cut first.
+    expect(peer.got.map((m) => m.t)).toEqual(['ok'])
+    held.finish(null)
 
     const home2 = tempHome()
     await glue.endHandoverStop()

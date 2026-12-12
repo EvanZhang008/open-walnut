@@ -60,6 +60,12 @@ const MAX_CAPTURE = 64 * 1024;
 /** A handler whose client went away and that never answers frees its id after this. */
 const ORPHAN_RELEASE_MS = 120_000;
 
+/** A test server's env that lets a request ask for its answer to be held (holdAnswerForTest). */
+export const TEST_HOLD_ANSWERS_ENV = 'WALNUT_TEST_HOLD_ANSWERS';
+export const TEST_HOLD_ANSWER_HEADER = 'x-walnut-test-hold-answer-ms';
+/** Read once, when this module loads: a write never reads the env (the hook is off everywhere but a test server). */
+const HOLD_ANSWERS_FOR_TEST = process.env[TEST_HOLD_ANSWERS_ENV] === '1';
+
 const FORWARD_HOST = Symbol.for('walnut.forwardHost');
 const ARRIVED_AT = Symbol.for('walnut.arrivedAt');
 
@@ -275,7 +281,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       // A waiter gets this answer either way; only a settled one is kept for later retries.
       held.finish(recorded);
     });
-    holdAnswerForTest(req, res);
+    if (HOLD_ANSWERS_FOR_TEST) holdAnswerForTest(req, res);
     res.once('close', () => {
       if (res.writableEnded) return;
       // Counted awake (lib/awake-deadline.ts): a sleep longer than this must not free the id of a
@@ -287,18 +293,14 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
   };
 }
 
-/** A test server's env that lets a request ask for its answer to be held (holdAnswerForTest). */
-export const TEST_HOLD_ANSWERS_ENV = 'WALNUT_TEST_HOLD_ANSWERS';
-export const TEST_HOLD_ANSWER_HEADER = 'x-walnut-test-hold-answer-ms';
-
 /**
  * Tests only (a server started with WALNUT_TEST_HOLD_ANSWERS=1): a write asking for it with
  * `x-walnut-test-hold-answer-ms` ends its answer that much later, after its handler made its change,
  * so it is still running (its op id reserved, no answer recorded) when a restart stops the server
- * (tests/e2e/op-id-cut-by-restart-e2e.test.ts). Off in every other process: the header is ignored.
+ * (tests/e2e/op-id-cut-by-restart-e2e.test.ts). Off in every other process: the env is read once,
+ * when this module loads (HOLD_ANSWERS_FOR_TEST), and the header is never read.
  */
 function holdAnswerForTest(req: Request, res: Response): void {
-  if (process.env[TEST_HOLD_ANSWERS_ENV] !== '1') return;
   const raw = req.headers[TEST_HOLD_ANSWER_HEADER];
   const ms = Math.min(120_000, Number(typeof raw === 'string' ? raw : ''));
   if (!Number.isFinite(ms) || ms <= 0) return;

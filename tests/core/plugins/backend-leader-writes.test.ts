@@ -184,7 +184,7 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
       const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Paid in cash'], opId: 'op-cut' }
       void door(body)
       await vi.waitFor(async () => expect((await getTask(task.id)).note ?? '').toContain('Paid in cash'))
-      expect(markOpsCutByStop()).toBe(1)
+      expect(markOpsCutByStop().marked).toBe(1)
       // The next leader: nothing of this one's memory.
       _resetBackendWritesForTesting()
       table['tasks.appendNote'] = original
@@ -198,6 +198,22 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
       table['tasks.appendNote'] = original
       release()
     }
+  })
+
+  it('a copy that waited on a first copy which applied nothing runs itself, never answered "running" while nothing runs', async () => {
+    const { reserveOp } = await import('../../../src/core/offline-merge/ledger.js')
+    const { task } = await addTask({ title: 'Invoice 11', project: 'Mail' })
+    const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Paid by transfer'], opId: 'op-waited' }
+    // The first copy holds the op id (its answer kept nowhere else: this leader's memory of it is gone).
+    const first = reserveOp({ hostKey: HOST.hostKey, home: WALNUT_HOME, opId: `plugin-backend:${PLUGIN}:tasks.appendNote:op-waited` }, { route: 'plugin-backend tasks.appendNote' })
+    if (!first.owner) throw new Error('expected the owner')
+    const copy = door(body)
+    await new Promise((r) => setTimeout(r, 50))
+    // It failed: nothing applied.
+    first.finish(null)
+    const answer = await copy
+    expect(answer.status).toBe(200)
+    expect(((await getTask(task.id)).note ?? '').split('Paid by transfer').length - 1).toBe(1)
   })
 
   it('config.patch writes the plugin\'s section of the leader\'s config and tells the windows', async () => {

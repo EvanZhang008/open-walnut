@@ -79,3 +79,43 @@ describe('op_result for a call that went out under its caller\'s own run id (hos
     expect(text).not.toContain('nothing it wrote is recorded')
   })
 })
+
+describe('op_result for a call whose write a stop cut (offline-merge/ledger.ts markOpsCutByStop)', () => {
+  it('reads `cut`, never `applied`, once only the cut row is left; its words say it was not run again', async () => {
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { WALNUT_HOME } = await import('../../src/constants.js')
+    const { _setLedgerFileForTesting, recordApplied, LOCAL_HOST } = await import('../../src/core/offline-merge/ledger.js')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-op-result-cut-'))
+    _setLedgerFileForTesting(path.join(dir, 'ledger.sqlite'))
+    try {
+      const callId = 'oc-cutcall0000001'
+      recordApplied({ hostKey: LOCAL_HOST, home: WALNUT_HOME, opId: `${callId}-0a1b2c3d-0` }, { outcome: 'cut', source: 'http', route: 'POST /api/tasks', detail: 'cut' })
+      const express = (await import('express')).default
+      const { opCallsV1Router } = await import('../../src/web/routes/op-calls-v1.js')
+      const http = await import('node:http')
+      const app = express()
+      app.use('/api/v1', opCallsV1Router)
+      const server = http.createServer(app)
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+      let body: Record<string, unknown>
+      try {
+        const port = (server.address() as import('node:net').AddressInfo).port
+        body = await (await fetch(`http://127.0.0.1:${port}/api/v1/op-calls/${callId}`)).json() as Record<string, unknown>
+      } finally {
+        server.close()
+      }
+      expect(body).toMatchObject({ call_id: callId, state: 'cut', resend_ids: true })
+      expect((body.writes as Array<{ outcome?: string }>).map((w) => w.outcome)).toEqual(['cut'])
+      await import('../../src/ops/index.js')
+      const { getOp } = await import('../../src/ops/registry.js')
+      const mapped = JSON.stringify(getOp('op_result')!.mapResult!({ body, args: {} }))
+      expect(mapped).toMatch(/not run again/)
+      expect(mapped).not.toMatch(/applied: see/)
+    } finally {
+      _setLedgerFileForTesting(null)
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})

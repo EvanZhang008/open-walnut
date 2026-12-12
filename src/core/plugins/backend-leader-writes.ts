@@ -197,7 +197,13 @@ export const backendWriteRoute: BackendLeaderRoute = async ({ from, pluginId, bo
   if (args === null) return { status: 409, json: { error: 'some of this write\'s staged parts are not here (sent too long ago, or the leader restarted)', code: 'parts_missing' } }
   // Held in the ledger's reservations while it runs (a copy in this process is answered from `done`).
   const held = ledger ? reserveOp(ledger, { route: routeOf(call) }) : null
-  if (held && !held.owner) return held.wait.then((first) => (first ? fromLedger(ledger!) : null) ?? { status: 409, json: { error: 'this write is still running on the leader', code: 'running' } })
+  // A copy whose first is still running here: its answer once it ends; a first that applied nothing
+  // (it failed, so `done` let it run again) leaves this copy to run.
+  if (held && !held.owner) {
+    return held.wait.then((first) => first
+      ? fromLedger(ledger!) ?? { status: 409, json: { error: 'this write went through on the leader already; its answer was not kept, and it is never run again', code: 'applied_answer_not_kept' } }
+      : backendWriteRoute({ from, pluginId, body }))
+  }
   let answer: Promise<BackendLeaderAnswer>
   try {
     answer = execute(pluginId, call, decodeArgs(call, args), claim)

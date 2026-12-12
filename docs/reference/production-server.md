@@ -428,8 +428,15 @@ markOpsCutOnExit) the old server records each such op id as `cut`, and the new s
 after that exit, so the client's resend of it (`web/src/api/client.ts`), a replica's journaled copy and
 a placed plugin's resend are all refused with `409 op_cut_by_restart` (the drain letters it), never run
 a second time; the user checks what it changed and sends a new action if something is missing
-(`tests/e2e/op-id-cut-by-restart-e2e.test.ts`). Not covered: a process killed outright (SIGKILL,
-the launcher's kill after 60 s) runs no exit listener. `POST /api/pastes` is answered before
+(`tests/e2e/op-id-cut-by-restart-e2e.test.ts`); `op_result` reads such a call as `cut`. A mark
+the ledger file could not take is kept only in memory and lost with the exit: the exit trace says so.
+Not covered: a process killed outright runs no exit listener: the launcher's kill after 60 s, and a
+plain restart by the deploy, which sends SIGKILL 8 s after its SIGTERM (`STOP_GRACE_SECS` in
+`scripts/dev-prod.sh`) while the stop's own bail is 7 s (`SHUTDOWN_BAIL_MS`, `src/commands/web.ts`),
+so the mark rests on the bail's exit landing in the second before that kill: a stop whose loop is
+held past it is killed with no mark. Nor a leader switch's stop: the mark lands in the
+old machine's ledger after the switch's last copy of the home, so the new leader does not hold it and
+a resend there runs the write again. `POST /api/pastes` is answered before
 the op-id check (`src/web/server.ts`): a resend of it stores the same paste twice, harmless.
 
 ## Launch dev:prod from a non-niced shell

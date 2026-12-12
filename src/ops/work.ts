@@ -549,6 +549,8 @@ defineOp({
           ? `${op} went out under its job_id ${String(b.job_id ?? '')}, and its answer got lost: its run is the host's to tell, not this server's (no write of it is counted here).`
         : b.state === 'lost'
           ? `${op} ran, but its own write to the server's API got no answer: ${writes ? `${writes} write(s) below applied` : 'nothing it wrote is recorded'}.`
+          : b.state === 'cut'
+            ? `${op} was still writing when the Walnut server restarted: a write of it may have been saved in part, in full or not at all (see \`writes\`, outcome "cut"). It was not run again, and a copy under this call id is refused.`
           : b.state === 'applied'
             ? `The server no longer holds this call, but ${writes} write(s) of it applied: see \`writes\`, each with its answer.`
             : 'This server has no record of the call: it never reached the server, or it only read. Nothing it would write was applied by this server run; a call that left before `held_since` may have run on an earlier run of the server.';
@@ -562,6 +564,8 @@ defineOp({
         ? (b.not_kept ? `To get its answer, run it again with "_call_id":"${id}": a write it made is not repeated.` : 'Nothing else is required: do not send it again.')
         : b.state === 'unknown'
           ? `Run it again. ${again}`
+          : b.state === 'cut'
+            ? 'Check what it changed (read the task, note or thread it wrote); if something is missing, make the change again as a new call, without "_call_id".'
           : `If it must run again, the writes that applied are not repeated. ${again}`;
     return withOutcome({ ...b }, note ? `${outcome} ${note}` : outcome, next);
   },

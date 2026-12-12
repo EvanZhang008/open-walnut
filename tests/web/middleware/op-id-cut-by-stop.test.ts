@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { opIdMiddleware } from '../../../src/web/middleware/op-id.js';
-import { _setLedgerFileForTesting, lookupApplied, markOpsCutByStop, reserveJournaled, reserveOp, LOCAL_HOST } from '../../../src/core/offline-merge/ledger.js';
+import { _setLedgerFileForTesting, cutMarksTraceLine, lookupApplied, markOpsCutByStop, reserveJournaled, reserveOp, LOCAL_HOST } from '../../../src/core/offline-merge/ledger.js';
 import { resumeLeaderClocks, stopLeaderClocks } from '../../../src/lib/leader-clocks.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-op-cut-'));
@@ -94,7 +94,7 @@ describe('a write cut by its server\'s stop', () => {
     ac.abort();
     await first;
     await stopServer();
-    expect(markOpsCutByStop()).toBe(1);
+    expect(markOpsCutByStop().marked).toBe(1);
     // The next server: the same ledger file, opened by a new process (nothing of the old one's memory).
     release = null;
     _setLedgerFileForTesting(file);
@@ -118,7 +118,7 @@ describe('a write cut by its server\'s stop', () => {
     await listen();
     expect((await post('op-done-1', 'Quarterly report')).status).toBe(201);
     await stopServer();
-    expect(markOpsCutByStop()).toBe(0);
+    expect(markOpsCutByStop().marked).toBe(0);
     _setLedgerFileForTesting(file);
     await listen();
     const again = await post('op-done-1', 'Quarterly report');
@@ -132,10 +132,10 @@ describe('a write cut by its server\'s stop', () => {
     const key = { hostKey: LOCAL_HOST, home: HOME, opId: 'op-raced', rev: 1 };
     const held = reserveOp(key, { route: 'POST /api/tasks' });
     expect(held.owner).toBe(true);
-    expect(markOpsCutByStop()).toBe(1);
+    expect(markOpsCutByStop().marked).toBe(1);
     expect(lookupApplied(key)?.outcome).toBe('cut');
     // A second mark (another exit listener) changes nothing.
-    expect(markOpsCutByStop()).toBe(0);
+    expect(markOpsCutByStop().marked).toBe(0);
     if (held.owner) held.finish(null);
   });
 
@@ -144,7 +144,7 @@ describe('a write cut by its server\'s stop', () => {
     const held = reserveOp(key, { route: 'POST /api/tasks' });
     stopLeaderClocks();
     try {
-      expect(markOpsCutByStop()).toBe(1);
+      expect(markOpsCutByStop().marked).toBe(1);
       expect(lookupApplied(key)?.outcome).toBe('cut');
     } finally {
       resumeLeaderClocks();
@@ -161,22 +161,57 @@ describe('a write cut by its server\'s stop', () => {
     const copy = reserveOp(key);
     expect(copy.owner).toBe(true);
     if (copy.owner) copy.finish(null);
-    expect(markOpsCutByStop()).toBe(1);
+    expect(markOpsCutByStop().marked).toBe(1);
     expect(lookupApplied(key)?.outcome).toBe('cut');
     const other = { hostKey: LOCAL_HOST, home: HOME, opId: 'op-orphaned-ended', rev: 1 };
     const ended = reserveOp(other, { route: 'POST /api/tasks' });
     if (!ended.owner) throw new Error('expected the owner');
     ended.release();
     ended.finish(null);
-    expect(markOpsCutByStop()).toBe(0);
+    expect(markOpsCutByStop().marked).toBe(0);
     expect(lookupApplied(other)).toBeNull();
+  });
+
+  it('a mark the ledger file cannot take is counted as not kept, and the exit trace says a resend may run it again', () => {
+    // A ledger file that cannot be opened (its folder would be under a plain file): rows go to memory only.
+    const blocker = path.join(tmp, 'not-a-folder');
+    fs.writeFileSync(blocker, 'x');
+    _setLedgerFileForTesting(path.join(blocker, 'ledger.sqlite'));
+    const held = reserveOp({ hostKey: LOCAL_HOST, home: HOME, opId: 'op-not-kept', rev: 1 }, { route: 'POST /api/tasks' });
+    try {
+      const marks = markOpsCutByStop();
+      expect(marks).toEqual({ marked: 0, notKept: 1 });
+      expect(cutMarksTraceLine(marks)).toMatch(/could not be marked in the ledger file .*may run it again/);
+      expect(cutMarksTraceLine({ marked: 0, notKept: 0 })).toBeNull();
+      expect(cutMarksTraceLine({ marked: 2, notKept: 0 })).toMatch(/^2 write\(s\) .* marked cut/);
+    } finally {
+      if (held.owner) held.finish(null);
+    }
+  });
+
+  it('the test hook that holds an answer is read once at load: an env set later never holds a write', async () => {
+    await listen();
+    const before = process.env.WALNUT_TEST_HOLD_ANSWERS;
+    process.env.WALNUT_TEST_HOLD_ANSWERS = '1';
+    try {
+      const t0 = Date.now();
+      const r = await fetch(`${base}/api/tasks`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-walnut-op-id': 'op-no-hold', 'x-walnut-test-hold-answer-ms': '3000' },
+        body: JSON.stringify({ title: 'Answered at once' }),
+      });
+      expect(r.status).toBe(201);
+      expect(Date.now() - t0).toBeLessThan(1500);
+    } finally {
+      if (before === undefined) delete process.env.WALNUT_TEST_HOLD_ANSWERS; else process.env.WALNUT_TEST_HOLD_ANSWERS = before;
+    }
   });
 
   it('a host drain\'s reservation (no route) is never marked: the drain records only after it applied, and acks the record only then', () => {
     const key = { hostKey: 'old-box', home: HOME, opId: 'op-drain', rev: 1 };
     const held = reserveJournaled(key);
     expect(held.owner).toBe(true);
-    expect(markOpsCutByStop()).toBe(0);
+    expect(markOpsCutByStop().marked).toBe(0);
     expect(lookupApplied(key)).toBeNull();
     if (held.owner) held.finish(null);
   });

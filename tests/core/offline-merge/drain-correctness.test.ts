@@ -247,6 +247,20 @@ describe('a forward the Mac refused, retried through the journal', () => {
     expect(allEntries().filter((e) => e.opId === rec.opId)).toMatchObject([{ kind: 'refused', reason: expect.stringContaining('HTTP 409') }])
   })
 
+  it('a create a restart cut on the Mac: lettered, and the later records of that task are given up in the same drain, never retried', async () => {
+    const minted = 'mintcut00000000001'
+    const create = { v: 2, seq: ++seqN, at: Date.now(), kind: 'task-create', opId: op(), rev: 1, actor: { kind: 'session', sid: SID }, taskId: minted, fields: { title: 'Cut create' }, placement: {} }
+    recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: String(create.opId), rev: 1 }, { outcome: 'cut', source: 'http', route: 'POST /api/tasks', detail: 'cut' })
+    const later = fieldsRec(minted, { title: { base: 'Cut create', value: 'Renamed away' } })
+    const d = daemon('marina', [create, later])
+    await runOfflineHandover(d.conn as never)
+    // One drain settles both: nothing waits to be retried.
+    expect(d.pending).toHaveLength(0)
+    expect(allEntries().filter((e) => e.opId === create.opId)).toMatchObject([{ kind: 'refused', reason: expect.stringContaining('restarted') }])
+    expect(allEntries().filter((e) => e.opId === later.opId)).toMatchObject([{ kind: 'given-up' }])
+    expect(lookupApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: String(later.opId), rev: 1 })?.outcome).toBe('given-up')
+  })
+
   it('a refusal the drain itself recorded (lettered then) is acked silently on a redrain', async () => {
     const id = (await addTask({ title: 'Drained once', project: 'Acme' } as never)).task.id
     const rec = fieldsRec(id, { title: { base: 'Drained once', value: 'x' } })
