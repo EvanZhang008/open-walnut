@@ -11,7 +11,8 @@
  * Threads are built through the real writers (updateThread, setAnswers). Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { answeredSince, heldOwed, owesNothingSince } from '../../../src/core/org/answered-since.js'
+import { answeredSince, heldOwed, owedAnswer, owesNothingSince } from '../../../src/core/org/answered-since.js'
+import { threadWordsOf } from '../../../src/core/sessions/user-asks-threads.js'
 import { REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { emptyThreads, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
@@ -137,5 +138,32 @@ describe('R2-4: on an answered thread the reminder asks for the summary in new w
     expect(rewritten.replyAt).toBe(day(12, 0))
     expect(owesNothingSince(rewritten)).toBe(true)
     expect(dueIds(rewritten, now)).toEqual([])
+  })
+})
+
+describe('R3-1: a message with nothing filed under it', () => {
+  // B at 09:00; A arrives at 09:04:50, queued while the turn runs; the reply's card line answers B only.
+  const start = () => fileOf([
+    msg('tm-b', day(9, 0), 'and the beans?'),
+    msg('tm-a', day(9, 4, 50), 'when do the roses go in?'),
+  ])
+
+  it('the summary whose write answered another message leaves it owed: the Stop hook reads it waiting', () => {
+    const t = th(replyTurn(start(), WORDS, day(9, 5), 'tm-b', day(9, 5)))
+    expect(t.messages[0]!.answer).toMatchObject({ part: true })
+    expect(t.messages[1]!.answer).toBeUndefined()
+    expect(owedAnswer(t, t.messages[1]!), 'A, nothing filed under it, outside the write').toBe(true)
+    expect(owedAnswer(t, t.messages[0]!), 'B, answered by the part').toBe(false)
+    const asks = t.messages.map((m) => ({ id: `ask-${m.id}`, at: m.at, text: m.text, via: 'chat', state: 'open' }) as unknown as Parameters<typeof threadWordsOf>[0][number])
+    const words = threadWordsOf(asks, [t])
+    expect(words.get('ask-tm-a')).toBe('waits')
+    expect(words.get('ask-tm-b')).toBe('answered')
+  })
+
+  it('a summary of the whole thread (its write filed no part) answers it: the incident\'s newest message', () => {
+    const f = updateThread(start(), ID, { state: 'answered', reply: WORDS, reply_is: 'reply' }, NODE, day(9, 5), undefined, { line: true }).file
+    const t = th(f)
+    expect(owedAnswer(t, t.messages[0]!)).toBe(false)
+    expect(owedAnswer(t, t.messages[1]!)).toBe(false)
   })
 })

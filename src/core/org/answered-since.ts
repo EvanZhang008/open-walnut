@@ -125,7 +125,11 @@ export function answeredSince(t: AnsweredSinceThread, held?: SinceMessage, work?
   if (!held) return true;
   const scope = summaryScope(t, s);
   if (scope && !scope.some((m) => m === held || (!!m.id && m.id === held.id))) return false;
-  const at = held.answer?.at;
+  // A message with nothing filed under it: a summary of the whole thread answers it (the incident's
+  // newest message); one whose write answered OTHER messages does not (review round 3: a message
+  // queued while the turn ran read answered, and the Stop hook let the turn end).
+  if (!held.answer) return true;
+  const at = held.answer.at;
   return !!at && (at <= s || !!scope) && !finishedAfter(held.answer, s, work);
 }
 
@@ -148,5 +152,5 @@ export function owesNothingSince(t: AnsweredSinceThread & HoldThread & { message
  * a message with no answer of its own is answered by that summary, as replyStanding reads it. Pure.
  */
 export function owedAnswer(t: AnsweredSinceThread & HoldThread, m: AnsweredSinceThread['messages'][number] & { answer?: { interim?: boolean; part?: boolean; at?: string } }): boolean {
-  return waitsForAnswer(t, m) && !answeredSince(t, m.answer ? m : undefined);
+  return waitsForAnswer(t, m) && !answeredSince(t, m);
 }
