@@ -175,19 +175,19 @@ describe('one clause changed in any rule line is told as that clause, old → ne
   }
 
   it('a line of the user\'s profile reworded in one clause: the clause, never the line', async () => {
-    // As long as the real line of 2026-12-11 (about 400 characters).
-    const rule = 'Bring Evan only his own decisions (spending, cloud deletes, credentials, anything touching others or their time, his name, or no undo: '
-      + 'sign-ups, meetings, invites, posts, replies, applications, public releases): one sentence on what and why. '
-      + 'They need his explicit yes; a relay of a lead is not it; tell him the turn you decide for him (11-17). Decide the rest and say what you did (11-01).';
+    // About 400 characters, as long as a real profile line; every word invented.
+    const rule = 'Water the greenhouse orchids only on cool mornings (ferns, mosses, cacti, anything in a clay pot, the bonsai, or the hanging baskets: '
+      + 'lilies, violets, begonias, herbs, peppers, succulents, climbing vines): one jug for each shelf in a row. '
+      + 'They need rain water; a tap of the hose is not it; tell the gardener the day you skip a shelf (03-14). Sweep the floor and close the vents (03-15).';
     await writeUser([rule, ...Array.from({ length: 12 }, (_, i) => `Standing rule ${i + 1}, kept as it is across every save.`)]);
     const task: InstructionTask = { id: 'w', project: 'marina' };
     const before = defaultInstructions(task);
-    await writeUser([rule.replace('; tell him the turn you decide for him (11-17)', ' (11-17)'), ...Array.from({ length: 12 }, (_, i) => `Standing rule ${i + 1}, kept as it is across every save.`)]);
+    await writeUser([rule.replace('; tell the gardener the day you skip a shelf (03-14)', ' (03-14)'), ...Array.from({ length: 12 }, (_, i) => `Standing rule ${i + 1}, kept as it is across every save.`)]);
     const body = renderDue(dueChanges(parseInstructions(defaultInstructions(task)), parseInstructions(before), new Set(), {})!);
-    expect(body).toContain('"a relay of a lead is not it; tell him the turn you decide for him (11-17)." → "a relay of a lead is not it (11-17)."');
-    expect(body).not.toContain('Decide the rest');
+    expect(body).toContain('"a tap of the hose is not it; tell the gardener the day you skip a shelf (03-14)." → "a tap of the hose is not it (03-14)."');
+    expect(body).not.toContain('Sweep the floor');
     expect(body).not.toContain('who they are');
-    expect(body.length).toBeLessThanOrEqual('a relay of a lead is not it; tell him the turn you decide for him (11-17).'.length + EDIT_OVERHEAD);
+    expect(body.length).toBeLessThanOrEqual('a tap of the hose is not it; tell the gardener the day you skip a shelf (03-14).'.length + EDIT_OVERHEAD);
   });
 });
 

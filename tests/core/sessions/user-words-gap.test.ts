@@ -27,7 +27,7 @@ import { TEAM_CHARTER_WORKER } from '../../../src/core/team-charter.js'
 const PREAMBLE = '---\nname: User Profile\ndescription: Who the user is.\n---\n'
 const doc = (...parts: string[]) => `${PREAMBLE}\n${parts.join('\n\n')}\n`
 const KEPT = `## Habits\n\n${Array.from({ length: 12 }, (_, i) => `- Habit ${i + 1}, the same in every version of the file.`).join('\n')}`
-const NEW_RULE = '- Send each Walnut pain or improvement idea to the Walnut lead.'
+const NEW_RULE = '- Label each seed packet with the month it was sown.'
 const FORWARD = TEAM_CHARTER_WORKER.split('\n').find((l) => l.startsWith("- A message of the user's that belongs to another task"))!
 const NOTICE = 'Walnut changed your default instructions'
 

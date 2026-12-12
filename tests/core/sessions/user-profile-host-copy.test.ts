@@ -25,7 +25,7 @@ import { resetCache } from '../../../src/core/session-message-queue.js'
 
 const PREAMBLE = '---\nname: User Profile\ndescription: Who the user is.\n---\n'
 const KEPT = `## Habits\n\n${Array.from({ length: 12 }, (_, i) => `- Habit ${i + 1}, the same in every version of the file.`).join('\n')}`
-const RULE = '- Send each Walnut pain or improvement idea to the Walnut lead.'
+const RULE = '- Label each seed packet with the month it was sown.'
 const DISK_ONLY = '- A line only this host\'s own data dir holds.'
 
 /** The daemon's copy, as the follower link's `replica.read` / `replica.list {kind:'memory'}` answer it. */
@@ -101,7 +101,7 @@ describe('a host replica\'s user profile', () => {
     expect(await instructionNoticeForSession(sid)).toBeNull()
     copy = { content: `${PREAMBLE}\n## Standing rules\n\n${RULE}\n\n${KEPT}\n`, updatedAt: '2026-12-10T22:21:15.354Z' }
     const notice = (await instructionNoticeForSession(sid))!.text
-    expect(notice).toMatch(/\nNew:\n(?:[^\n]+\n)*- Send each Walnut pain or improvement idea to the Walnut lead\./)
+    expect(notice).toMatch(/\nNew:\n(?:[^\n]+\n)*- Label each seed packet with the month it was sown\./)
     expect(notice).not.toContain('Habit 3,')
   })
 })

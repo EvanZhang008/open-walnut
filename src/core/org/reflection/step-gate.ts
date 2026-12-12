@@ -335,9 +335,9 @@ export const ruleScopeOf = (passage: string, userRules: string, step: GatedStep)
 
 /**
  * The words the free sentence names its subject's kind by, when a sentence keeping a step with him is about the same
- * subject: the word before it and its bracketed examples ("automation CRs (bots, cron)" beside "CRs he drives wait
- * for his review"). A text settled by the free sentence must name that kind (2026-12-11 audit: with the example "(e.g.
- * CIS)" gone from the kept sentence, a text to publish a CR he drives without his review settled by the free one). Pure.
+ * subject: the word before it and its bracketed examples ("scheduled posts (bots, cron)" beside "posts he writes are
+ * read by him first"). A text settled by the free sentence must name that kind (2026-12-11 audit: with the bracketed
+ * example gone from the kept sentence, a text to publish a post he writes unread settled by the free one). Pure.
  */
 /** Words before a subject that name no kind of it ("your CRs", "new CRs"). */
 const KIND_STOP = new Set('your our my their new old open other some same which own such more most first last next'.split(' '));
