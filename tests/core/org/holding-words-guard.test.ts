@@ -26,7 +26,7 @@ describe('holding words: one reader, at every door', () => {
   it('the meaning reader is asked only through onlyHoldsWork', () => {
     const importers = walk('src').filter((f) => /from '\.{1,2}\/(?:[\w-]+\/)*holding-words\.js'/.test(code(f)))
     expect(importers).toEqual([path.join('src', 'core', 'org', 'thread-summary-content.ts')])
-    expect(code('src/core/org/thread-summary-content.ts')).toMatch(/export function onlyHoldsWork\([\s\S]{0,1200}clausePromisesOnly\(c\)/)
+    expect(code('src/core/org/thread-summary-content.ts')).toMatch(/export function onlyHoldsWork\([\s\S]{0,1200}clausePromisesOnly\(c, held\)/)
   })
 
   it('every door that writes a description or marks a card answered asks onlyHoldsWork', () => {
@@ -44,10 +44,10 @@ describe('holding words: one reader, at every door', () => {
 describe('the Done check\'s handed verdict wins at both line doors', () => {
   it('the turn\'s end waits for the read, at most inside the write queue\'s hold, before it writes, and both line doors hold a line read handed', async () => {
     const card = code('src/core/org/reply-card.ts')
-    expect(card).toMatch(/stopTold = await writeUnderDoneCheck\(\{[^\n]*write: \(held\) => writtenByTurn\(/)
+    expect(card).toMatch(/stopTold = await writeUnderDoneCheck\(\{[^\n]*write: async \(held, made\) => \{ await writtenByTurn\(/)
     expect(card).toMatch(/const doneBy = Date\.now\(\) \+ doneReadTimes\(\)\.turnWaitMs;/)
     expect(card).toMatch(/doneHeldLine\(file\.taskId, t\.id, /)
-    expect(code('src/core/org/done-turn-end.ts')).toMatch(/await doneVerdictsFirst\(x\.taskId, x\.sessionId, x\.threads, x\.lines, x\.byMs\);[\s\S]{0,400}await x\.write\(held\);[\s\S]{0,200}lateUndos\(/)
+    expect(code('src/core/org/done-turn-end.ts')).toMatch(/await doneVerdictsFirst\(x\.taskId, x\.sessionId, x\.threads, x\.lines, x\.byMs\);[\s\S]{0,400}await x\.write\(held, made\);[\s\S]{0,200}lateUndos\(late, made\)/)
     expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/const line = withDoneHeld\(file\.taskId, /)
     // The wait ends inside the queue's hold (review r1 of the fix, B1): a later turn's write never starts beside it.
     const { DONE_TURN_WAIT_MS } = await import('../../../src/core/org/done-has-result.js')
@@ -59,7 +59,8 @@ describe('the Done check\'s handed verdict wins at both line doors', () => {
     const parts = code('src/core/org/reply-part-answers.ts')
     expect(parts).toMatch(/const holds = unsure \|\| doneHeld \|\| /)
     expect(parts.match(/doneHeldLine\(file\.taskId, t\.id, words\)/g)?.length).toBe(2)
-    expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/return held && p && plan\.patch \? \{ \.\.\.plan, patch: p \} : plan;/)
+    expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/if \(plan\.patch\?\.close && endsMatter\(line\.state\) && \(held \|\| !!line\.doneHeld\)\) return 'nothing_to_read';/)
+    expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/const fallback = patch\.close && !line\.doneHeld && /)
   })
 
   it('the late telling skips only the lines the write held, and undoes a late handed line', () => {

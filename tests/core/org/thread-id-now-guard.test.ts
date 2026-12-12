@@ -55,6 +55,8 @@ describe('a merged thread\'s id names the thread it is under, at every way in', 
     // (threads_card_stream: such a reply is never filed whole, whatever thread it names).
     'src/core/org/thread-answer-rows.ts': 'asks only whether',
     'src/core/org/reply-card.ts': 'writes threads',
+    // The text outside every pair of a turn that opened threads (ReplyTurn.unpaired), moved out of reply-card.ts: no id is read from it.
+    'src/core/org/turn-unpaired.ts': 'asks only whether',
     'src/core/org/reply-card-stop.ts': 'writes threads',
     // The turn end's settling of a thread filed for now: the reason a line gives to keep it apart is
     // read from the thread the line names now.

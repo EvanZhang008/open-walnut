@@ -514,7 +514,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readCardTurn', 'turnReplyTexts', 'the turn\'s whole messages as the stream gave them, the reply last (the reply alone with the switch off)'],
-    ['src/core/org/reply-card.ts', 'readCardTurn', 'turnReplyTexts', 'the same messages, for the text outside every pair (ReplyTurn.unpaired)'],
+    ['src/core/org/turn-unpaired.ts', 'readCardTurn', 'turnReplyTexts', 'the same messages, for the text outside every pair (ReplyTurn.unpaired)'],
     ['src/core/org/reply-card-stop.ts', 'readCardTags', 'tail', 'the Stop hook\'s shape, tags whole'],
     ['src/core/org/reply-card-earlier.ts', 'readCardTurn', 'messages', 'each whole message of the turn, as the stream gave it'],
     ['src/core/org/thread-answer-rows.ts', 'readCardTags', 'row.hidden', 'a transcript row\'s hidden lines, whole (an opening among them?)'],

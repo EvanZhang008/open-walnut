@@ -17,10 +17,26 @@
 const WORK_EN = '(?:check|re-?check|look|take\\s+a\\s+(?:quick\\s+|closer\\s+)?look|have\\s+a\\s+look|investigate|dig|verify|confirm|test|re-?test|run|re-?run|try|retry|debug|trace|reproduce|repro|review|read|examine|analy[sz]e|figure\\s+out|find\\s+out|see|work|keep\\s+(?:going|working|looking|digging)|continue|finish|wait|monitor|watch|poll|measure|profile|go\\s+through|write\\s+up|draft|prepare|summari[sz]e|compare|collect|gather|pull|fetch|start|kick\\s+off|queue|ping|ask)';
 /** Telling him later (English). */
 const TELL_EN = '(?:report(?:\\s+back)?|reply|respond|answer|update(?:\\s+(?:you|the\\s+card|this|here))?|post(?:\\s+an?\\s+update)?|get\\s+back(?:\\s+to\\s+you)?|follow\\s+up|let\\s+you\\s+know|circle\\s+back|come\\s+back|share|send|tell\\s+you|ping\\s+you|write\\s+back|be\\s+back|have\\s+(?:an?\\s+)?(?:answer|update|result)s?(?:\\s+for\\s+you)?)';
-/** A promise of the speaker's own later work: "I'll", "let me", "going to", "next I will"... then a verb of work or telling. */
-const PROMISE_EN = new RegExp(`^(?:(?:ok(?:ay)?|sure|alright|right|first|next|now|then|so|and|also)\\s+)*(?:i'll|i\\s+will|we'll|we\\s+will|i'm\\s+going\\s+to|i\\s+am\\s+going\\s+to|we're\\s+going\\s+to|we\\s+are\\s+going\\s+to|i'm\\s+gonna|i\\s+plan\\s+to|we\\s+plan\\s+to|i'm\\s+about\\s+to|going\\s+to|let\\s+me|let's|let\\s+us|will)\\s+(?:(?:first|now|then|next|also|still|quickly|go\\s+(?:and\\s+)?|try\\s+to|need\\s+to)\\s+)*(?:${WORK_EN}|${TELL_EN})\\b`);
-/** A bare telling with its subject dropped after a split ("and report back when it lands"). */
-const BARE_TELL_EN = new RegExp(`^(?:(?:then|and|also)\\s+)*${TELL_EN}\\b`);
+/** The head of a promise of the speaker's own later work: "I'll", "let me", "going to", "next I will"... before its verb. */
+const PROMISE_HEAD_EN = new RegExp(`^(?:(?:ok(?:ay)?|sure|alright|right|first|next|now|then|so|and|also)\\s+)*(?:i'll|i\\s+will|we'll|we\\s+will|i'm\\s+going\\s+to|i\\s+am\\s+going\\s+to|we're\\s+going\\s+to|we\\s+are\\s+going\\s+to|i'm\\s+gonna|i\\s+plan\\s+to|we\\s+plan\\s+to|i'm\\s+about\\s+to|going\\s+to|let\\s+me|let's|let\\s+us|will)\\s+(?:(?:first|now|then|next|also|still|quickly|go\\s+(?:and\\s+)?|try\\s+to|need\\s+to)\\s+)*`);
+/** A promise of the speaker's own later work: its head, then a verb of work or telling. */
+const PROMISE_EN = new RegExp(`${PROMISE_HEAD_EN.source}(?:${WORK_EN}|${TELL_EN})\\b`);
+/** The head of a bare telling with its subject dropped after a split ("and report back when it lands"). */
+const BARE_HEAD_EN = /^(?:(?:then|and|also)\s+)*/;
+const BARE_TELL_EN = new RegExp(`${BARE_HEAD_EN.source}${TELL_EN}\\b`);
+const WORK_AT_EN = new RegExp(`^${WORK_EN}\\b`);
+const TELL_AT_EN = new RegExp(`^${TELL_EN}\\b`);
+/**
+ * What may follow a telling that is still a report to him: him, "back", here, a time, his results or an update
+ * (review r2 of the fix, m2: "I'll reply to the customer", "I'll send the invoice to the customer" tell a third
+ * party or change a thing, and are content).
+ */
+const TO_HIM_TAIL_EN = /^(?:(?:back|to\s+you|you|with\s+you|here|again|soon|shortly|later|asap|then|today|tonight|tomorrow|morning|afternoon|evening|this|in\s+(?:this|the)\s+(?:thread|card|chat)|on\s+(?:this|it|that|the\s+card)|in\s+a\s+(?:bit|moment|while)|with|by|it|them|that|those|what\s+(?:i|we)\s+(?:find|learn|see|get)|(?:the|my|an?|some|any|more|full)\s+|(?:update|result|detail|finding|news|progress|summary|answer|number|status|outcome|write-?up|report)s?)\s*)+$/;
+/**
+ * A decision is content, never holding (review r2 of the fix, M3): trying or running with an option, an approach
+ * or a plan as its object, starting with one thing first, "the second one".
+ */
+const DECISION_EN = /\b(?:options?|approach(?:es)?|alternatives?|choices?|variants?|plan\s+[a-z])\b|\b(?:go|run|start|stick|proceed|roll|move\s+forward)\s+with\b|\bthe\s+(?:first|second|third|fourth|other|last|former|latter)\s+(?:one|way|idea|path|design|version|route)\b/;
 /**
  * Work under way, said of the speaker or of a run (review r1 of the fix, m1): "I'm checking the logs now",
  * "still investigating", "tests are running", "CI is still running". Its object may follow (cut before the
@@ -58,10 +74,10 @@ const PROMISE_ZH = /^(?:\u6211\u4eec?|\u8fd9\u8fb9)?(?:\u5148|\u518d|\u5c06|\u51
 const PROMISE_ZH_I = /^(?:\u6211\u4eec?|\u8fd9\u8fb9)(?:\u4f1a|\u8981)/;
 /**
  * The work promised, in Chinese: cha, kan, jian cha, pai cha, pao, ce, fu xian, yan zheng, que ren, dui bi, du, zheng li, gen jin,
- * he dui, la, fan, yan jiu, fen xi, chu li, diao cha, shi. A promise of anything else (shang xian, zuo, shuo) is a plan he
+ * he dui, la, fan, yan jiu, fen xi, chu li, diao cha, shi, wen (ask, review r2 of the fix, m2). A promise of anything else (shang xian, zuo, shuo) is a plan he
  * learns from (review r1: shao hou shang xian, zhe jiu zuo, zhi hou zai shuo say more).
  */
-const WORK_ZH = new RegExp(`(?:\u67e5|\u770b|\u68c0\u67e5|\u6392\u67e5|\u8dd1|\u6d4b|\u590d\u73b0|\u9a8c\u8bc1|\u786e\u8ba4|\u5bf9\u6bd4|\u8bfb|\u6574\u7406|\u8ddf\u8fdb|\u6838\u5bf9|\u62c9|\u7ffb|\u7814\u7a76|\u5206\u6790|\u5904\u7406|\u8c03\u67e5|\u8bd5)|${TELL_ZH}`);
+const WORK_ZH = new RegExp(`(?:\u67e5|\u770b|\u68c0\u67e5|\u6392\u67e5|\u8dd1|\u6d4b|\u590d\u73b0|\u9a8c\u8bc1|\u786e\u8ba4|\u5bf9\u6bd4|\u8bfb|\u6574\u7406|\u8ddf\u8fdb|\u6838\u5bf9|\u62c9|\u7ffb|\u7814\u7a76|\u5206\u6790|\u5904\u7406|\u8c03\u67e5|\u8bd5|\u95ee)|${TELL_ZH}`);
 /**
  * Ends in telling (hui bao, gao su ni...) or in a look to take (kan yi xia, cha kan kan): holding only as the
  * speaker's promise or a telling to him (review r1 of the fix, B2: "ni chong qi yi xia", "shu ju ku xu yao geng
@@ -89,13 +105,29 @@ const CONTENT_ZH = /[\u4e86\u5df2\u8fc7\u662f\u6709\u6ca1\u4e0d\u65e0\u5417]|\u5
 /** Ending particles that say nothing (ne, ba, ha, o, a, de, ya): never le or la, which say a thing is done. */
 const SOFT_END_ZH = /[\u5462\u5427\u54c8\u54e6\u554a\u7684\u5440]+$/;
 
+/**
+ * A decision in Chinese is content (review r2 of the fix, M3): fang an, xuan xiang, lu xian, or "the
+ * second one" (di er ge, di yi zhong); never di yi shi jian (right away), a holding word.
+ */
+const DECISION_ZH = /\u65b9\u6848|\u9009\u9879|\u8def\u7ebf|\u7b2c[\u4e00\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u4e24](?:\u4e2a|\u79cd|\u5957|\u6761|\u7248)/;
+/**
+ * A telling to a third party or onto a thing is content (review r2 of the fix, m2: hui fu ke hu, geng xin wen dang,
+ * xiang ke hu hui bao): the telling holds only with him, his results or progress, the card (ka pian, zhe li), or nothing after it.
+ */
+const TELL_OTHER_ZH = new RegExp(`(?:${TELL_ZH})(?![\u4f60\u60a8]|\u7ed9[\u4f60\u60a8]|\u7ed3\u679c|\u8fdb\u5c55|\u8fdb\u5ea6|\u7ec6\u8282|\u8be6\u60c5|\u60c5\u51b5|\u4e00\u4e0b|\u4e00\u58f0|\u5361\u7247|\u8fd9\u91cc|$)|(?:\u8ddf|\u5411|\u7ed9)(?![\u4f60\u60a8])[^\u4f60\u60a8]{1,8}?(?:${TELL_ZH})`);
+/** The speaker named at the clause's start (wo, wo men, zhe bian, rang wo). */
+const SPEAKER_ZH = /^(?:\u6211\u4eec?|\u8fd9\u8fb9|\u8ba9\u6211)/;
+/** A bare xian or zai with no subject: an imperative to him ("restart it first"), unless the speaker is known (review r2 of the fix, m1). */
+const BARE_ORDER_ZH = /^(?:\u5148|\u518d)/;
+
 const CJK = /[\u3400-\u9fff\uf900-\ufaff]/;
 
 /**
  * One clause (lower case, its edge punctuation off) only promises later work or a later report. A
- * clause with any sign of content is not. Pure.
+ * clause with any sign of content is not. `speakerKnown`: an earlier clause of the same text was the
+ * speaker's own promise, so a Chinese clause with its subject dropped ("zai cha ri zhi") goes on with it. Pure.
  */
-export function clausePromisesOnly(clause: string): boolean {
+export function clausePromisesOnly(clause: string, speakerKnown = false): boolean {
   const c = clause.trim();
   if (!c) return false;
   // A time to wait ("in 10 minutes") is no number he reads; any other digit is (safe side).
@@ -105,10 +137,12 @@ export function clausePromisesOnly(clause: string): boolean {
     let zh = t.replace(/\s+/g, '').replace(SOFT_END_ZH, '');
     const wait = zh.match(CONDITION_ZH_WAIT);
     zh = wait ? zh.slice(wait[0].length) : zh.replace(CONDITION_ZH, '');
-    if (!zh || CONTENT_ZH.test(zh)) return false;
+    if (!zh || CONTENT_ZH.test(zh) || DECISION_ZH.test(zh) || TELL_OTHER_ZH.test(zh)) return false;
     // He is named only as the one told (gao su ni); as a subject or an ask (ni xian kan kan) it is content.
     if (/[\u4f60\u60a8]/.test(zh.replace(TO_HIM_ZH, ''))) return false;
-    const promised = PROMISE_ZH.test(zh) || PROMISE_ZH_I.test(zh);
+    // No subject and a bare xian or zai: an imperative to him, content (unless an earlier clause named the speaker).
+    const bare = !speakerKnown && !SPEAKER_ZH.test(zh) && BARE_ORDER_ZH.test(zh);
+    const promised = !bare && (PROMISE_ZH.test(zh) || PROMISE_ZH_I.test(zh));
     return (promised && (WORK_ZH.test(zh) || ENDS_HOLD_ZH.test(zh))) || ENDS_TELL_HIM_ZH.test(zh) || ENDS_UNDERWAY_ZH.test(zh);
   }
   const running = RUNNING_EN.test(t);
@@ -116,7 +150,19 @@ export function clausePromisesOnly(clause: string): boolean {
   if (!running && !PROMISE_EN.test(t) && !BARE_TELL_EN.test(t) && !UNDERWAY_EN.test(t)) return false;
   if (running) return true;
   const main = t.replace(CONDITION_EN, '').trim();
+  if (DECISION_EN.test(main) || tellsAnother(main)) return false;
   return !CONTENT_EN.test(main) && !saysPast(main.split(/[^a-z'-]+/).filter(Boolean));
+}
+
+/** A promise whose verb is a telling (not work) told to another than him, or onto a thing: "I'll reply to the customer". Pure. */
+function tellsAnother(main: string): boolean {
+  const head = main.match(PROMISE_HEAD_EN)?.[0] ?? main.match(BARE_HEAD_EN)?.[0] ?? '';
+  const rest = main.slice(head.length);
+  if (WORK_AT_EN.test(rest)) return false;
+  const verb = rest.match(TELL_AT_EN)?.[0];
+  if (!verb) return false;
+  const tail = rest.slice(verb.length).trim();
+  return !!tail && !TO_HIM_TAIL_EN.test(tail);
 }
 
 /** The whole text may hold only promises: a question in it asks him something, never holding. Pure. */

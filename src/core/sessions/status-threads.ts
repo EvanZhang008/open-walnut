@@ -43,7 +43,7 @@ import { CARD_KEEPS_LINE, cardPart } from './status-thread-card.js';
 import { ASKED_MARK, CARD_ASKS_MARK, askedRule, noteLineAsks, REFUSED_RULE, refusedMark } from './status-thread-asked.js';
 import { inStateOrder, OVERDUE_WORDS, REMIND_LIST_MAX, reminderItem, reminderPart, type ReminderMark } from './status-thread-remind.js';
 // The line-to-write rule lives in status-thread-line.ts; its names stay importable from here.
-import type { OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
+import type { OwnThreadWrite, OwnWriteRefused, OwnWritesOut } from '../org/threads-store.js';
 import type { TurnBound } from '../org/reply-card-op.js';
 import type { SaidLine } from '../org/reply-said.js';
 import type { SaidRefusal } from '../org/thread-requests-said.js';
@@ -373,7 +373,7 @@ export { lineWords, patchForLine, planThreadWrites } from './status-thread-line.
  * card lines' word on their replies (org/reply-said.ts), handed to the store's write, whose refused
  * places go to `out.said` (org/thread-requests-said.ts); the status question's own lines give none.
  */
-export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[]; said?: SaidRefusal[] }, op?: TurnBound, said?: readonly SaidLine[]): Promise<string[]> {
+export async function applyThreadLines(taskId: string, report: Pick<StatusReport, ThreadReportKey>, asks?: StatusReport | null, from?: 'reply card lines', sid?: string, scope?: AskScope, out?: { outcomes?: LineOutcome[]; said?: SaidRefusal[]; made?: OwnWritesOut['made'] }, op?: TurnBound, said?: readonly SaidLine[]): Promise<string[]> {
   // One subject is one thread (org/thread-same-subject.ts): a new subject whose title repeats an open
   // thread of the task is that thread's line; one of another task's opens nothing (that task keeps it).
   // One matter, one card (threads_card_check): a new subject the thread check's model reads as an
@@ -419,7 +419,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     let written: string[] = [];
     let outcomes: LineOutcome[] = [];
     // The writes the store did not make (threads-store.ts writeOwnThreads): their lines say so.
-    const stored: { refused: OwnWriteRefused[]; said?: SaidRefusal[] } = { refused: [], ...(out?.said ? { said: out.said } : {}) };
+    const stored: OwnWritesOut = { refused: [], ...(out?.said ? { said: out.said } : {}), ...(out?.made ? { made: out.made } : {}) };
     let before: ThreadsFile | null = null;
     // What the lines themselves wrote, and the threads there were: the card read reads only those (org/card-full.ts linesToRead).
     let planned: OwnThreadWrite[] = [];

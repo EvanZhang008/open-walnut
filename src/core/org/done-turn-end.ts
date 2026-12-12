@@ -4,14 +4,15 @@
  * state it wrote come off the card again, back to what the card held before that line (review r1 of
  * the holding-words fix, B1; the task owner, 2026-12-12: the verdict wins, and the wait stays inside
  * the card write queue's hold). Only while the card still holds exactly what that line wrote: a later
- * write (his word, another turn's line, a thread_update) stands. His message's filed answer is the
- * answers job's own (reply-part-answers.ts) and is not taken back here.
+ * write (his word, another turn's line, a thread_update) stands, and one beside the line's own write
+ * (review r2, m3) is never in the undo. His message's filed answer is the answers job's own
+ * (reply-part-answers.ts) and is not taken back here.
  */
-import type { OrgThread, ThreadsFile } from './threads-model.js';
+import type { OrgThread } from './threads-model.js';
 import { doneReadKind, type LineLike, type ThreadLike } from './done-has-result.js';
 
-/** The fields of a card a state line writes: its description, who wrote it and when, and its state. */
-const UNDO_FIELDS = ['state', 'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'lineState', 'lineReplyAt', 'doneAt'] as const;
+/** The fields of a card a state line writes: its description, who wrote it and when, its state, and what setReply cleared with new words (the latest line, words over). */
+const UNDO_FIELDS = ['state', 'reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'lineState', 'lineReplyAt', 'doneAt', 'latest', 'latest_at', 'wordsOver'] as const;
 type UndoField = (typeof UNDO_FIELDS)[number];
 type Fields = Partial<Record<UndoField, unknown>>;
 
@@ -21,19 +22,24 @@ export interface LateUndo { before: Fields; after: Fields }
 const pick = (t: OrgThread): Fields => Object.fromEntries(UNDO_FIELDS.map((k) => [k, (t as unknown as Record<string, unknown>)[k]]));
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
+/** One line's own write on a card: the thread just before it and just after it (threads-store.ts OwnWritesOut.made). */
+export type LineMade = ReadonlyMap<string, { before: OrgThread; after: OrgThread }>;
+
 /**
- * The undo of each of `late`'s threads that the write moved into answered or gave a new
- * description: from the file before the write and after it. Pure.
+ * The undo of each of `late`'s threads that its line moved into answered or gave a new description:
+ * from that line's own write (`made`, the thread just before and just after it, under the lock), never
+ * from reads around the whole turn's write, so a write of his or a merge beside it stays (review r2 of
+ * the holding-words fix, m3). Pure.
  */
-export function lateUndos(late: ReadonlySet<string>, before: ThreadsFile, after: ThreadsFile): Map<string, LateUndo> {
+export function lateUndos(late: ReadonlySet<string>, made: LineMade): Map<string, LateUndo> {
   const out = new Map<string, LateUndo>();
   for (const id of late) {
-    const b = before.threads.find((t) => t.id === id), a = after.threads.find((t) => t.id === id);
-    if (!b || !a || a.closed || a.movedTo) continue;
-    const pb = pick(b), pa = pick(a);
+    const m = made.get(id);
+    if (!m || m.after.closed || m.after.movedTo) continue;
+    const pb = pick(m.before), pa = pick(m.after);
     const changed = UNDO_FIELDS.filter((k) => !same(pb[k], pa[k]));
     // Only a line that made the card read answered by its words: a new description, or a move into answered.
-    if (!changed.includes('reply') && !(changed.includes('state') && a.state === 'answered')) continue;
+    if (!changed.includes('reply') && !(changed.includes('state') && m.after.state === 'answered')) continue;
     out.set(id, { before: Object.fromEntries(changed.map((k) => [k, pb[k]])), after: Object.fromEntries(changed.map((k) => [k, pa[k]])) });
   }
   return out;
@@ -63,15 +69,15 @@ export async function undoLate(taskId: string, threadId: string, undo: LateUndo)
  * (done-read.ts tellDoneLate). Answers the threads whose verdict the Stop check sent back and the
  * session heard (toldAtStop): their nothing_to_read is not told again.
  */
-export async function writeUnderDoneCheck(x: { taskId: string; sessionId: string; threads: readonly ThreadLike[]; lines: readonly LineLike[]; turnEnd: string; byMs?: number; write: (held: Set<string>) => Promise<void> }): Promise<Set<string>> {
+export async function writeUnderDoneCheck(x: { taskId: string; sessionId: string; threads: readonly ThreadLike[]; lines: readonly LineLike[]; turnEnd: string; byMs?: number; write: (held: Set<string>, made: Map<string, { before: OrgThread; after: OrgThread }> | undefined) => Promise<void> }): Promise<Set<string>> {
   const { doneVerdictsFirst, tellDoneLate, toldAtStop } = await import('./done-read.js');
-  const { readThreads } = await import('./threads-store.js');
   const late = await doneVerdictsFirst(x.taskId, x.sessionId, x.threads, x.lines, x.byMs);
   const told = toldAtStop(x.taskId, x.sessionId, x.lines);
-  const before = late.size ? await readThreads(x.taskId) : undefined;
+  // Each line's own write, kept only when a verdict is still out (its undo is built from it).
+  const made = late.size ? new Map<string, { before: OrgThread; after: OrgThread }>() : undefined;
   const held = new Set<string>();
-  await x.write(held);
-  const undo = before ? lateUndos(late, before, await readThreads(x.taskId)) : undefined;
+  await x.write(held, made);
+  const undo = made ? lateUndos(late, made) : undefined;
   tellDoneLate({ taskId: x.taskId, sessionId: x.sessionId, threads: x.threads, lines: x.lines, turnEnd: x.turnEnd, held, ...(undo?.size ? { undo } : {}) });
   return told;
 }

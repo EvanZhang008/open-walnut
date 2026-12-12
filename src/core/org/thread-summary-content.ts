@@ -349,7 +349,7 @@ export function onlyHoldsWork(text: string | null | undefined): boolean {
     const c = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
     if (!c) continue;
     const zh = c.replace(/\s+/g, '').replace(PARTICLE_ZH, '');
-    if (HOLDS_EN.some((re) => re.test(c)) || HOLDS_ZH.some((re) => re.test(zh)) || (mayPromise && clausePromisesOnly(c))) { held = true; continue; }
+    if (HOLDS_EN.some((re) => re.test(c)) || HOLDS_ZH.some((re) => re.test(zh)) || (mayPromise && clausePromisesOnly(c, held))) { held = true; continue; }
     if (!ACK.test(c) && !ACK.test(c.replace(/\s+/g, '').replace(ACK_PARTICLE_ZH, ''))) return false;
   }
   return held;

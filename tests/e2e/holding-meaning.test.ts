@@ -213,15 +213,18 @@ describe('the Done check\'s verdict wins', () => {
     expect(his.answer?.interim ?? true).toBe(true)
   }, 120_000)
 
-  it('a done line whose words the check reads handed closes with the card\'s earlier description, never those words (M2)', async () => {
+  it('a done line whose words the check reads handed closes nothing: the card stays as it was, and the session is told once (review r2, M1 and M2)', async () => {
     const id = await openBySubject('Shed key', 'Asking who holds the shed key')
     const before = await byId(id)
     flow.statusAnswer = status()
     await questionAfter(await noticeTurnEnds(NOTICE, `<walnut-card open="${id}"/>\nThe shed key now sits with the allotment committee.\n<walnut-card thread="${id}" state="done"/>`))
     await doneLateSettled(SID)
     const t = await byId(id)
-    expect(t!.closed, 'the done line still closes it').toBeTruthy()
+    expect(t!.closed, 'the check says the work is not done').toBeFalsy()
+    expect(t!.state).toBe(before!.state)
     expect(t!.reply).toEqual(before!.reply)
     expect(descriptionOf(t!)).toEqual(descriptionOf(before!))
+    await vi.waitFor(() => expect(toldAbout(id).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read|Done check read/), { timeout: 15_000 })
+    expect(toldAbout(id).filter((r) => /nothing_to_read|Done check read/.test(r.reason))).toHaveLength(1)
   }, 90_000)
 })

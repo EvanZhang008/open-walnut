@@ -402,14 +402,17 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
  * judged as a line with no words but its latest line (2026-12-12, production). A reply's line whose
  * turn's words the answers job files under his message next (`filed`) is written as planned, unless
  * those words only hold the work. A line the Done check read as handing on or holding (`doneHeld`) holds,
- * whatever its words: the check's verdict wins (2026-12-12). Pure.
+ * whatever its words: the check's verdict wins (2026-12-12); such a close, or one under holding words, closes
+ * nothing (nothing_to_read). Pure.
  */
 export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part' | 'filed' | 'doneHeld'>, plan: LinePlan): LinePlan | 'nothing_to_read' | 'asks_him' {
   const holds = (w: string): boolean => !!line.doneHeld || onlyHoldsWork(w);
   const held = endsMatter(line.state) && !!plan.patch?.reply && holds(plan.patch.reply);
+  // A close under holding words, or under words the Done check read `handed`, closes nothing: the work is not
+  // done, so the card stays as it was and the session is told (nothing_to_read), as for an answered line (review r2 of the fix, M2).
+  if (plan.patch?.close && endsMatter(line.state) && (held || !!line.doneHeld)) return 'nothing_to_read';
   const p = held ? withoutReply(plan.patch!) : plan.patch;
-  // A close under holding words (or words the Done check read `handed`) closes with the card's earlier description, never those words (review r1 of the fix, M2).
-  if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return held && p && plan.patch ? { ...plan, patch: p } : plan;
+  if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
   const after = { ...t, ...(p?.state ? { state: p.state } : {}) };
   const said = held ? line.latest : line.progress?.trim() || line.latest;
   const words = endsMatter(line.state) ? (line.part && !held ? line.progress : lineWords(t, said?.trim() || undefined)) : undefined;
@@ -553,7 +556,8 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     // store_refused, told, never answered with its words silently left off (review 2026-12-02).
     // Nor one that would leave it answered with nothing to read: the store applies a line's writes as planned (threads-model.ts updateThread `line`).
     const readable = line.filed || !('refuse' in answeredReadable(t, { ...t, ...back }, back.reply));
-    const fallback = patch.close && !('room' in onCard) && !same(t, 'answered', back.reply) && lineMay(t, back) && readable ? back : undefined;
+    // A line the Done check read `handed` never falls back to answered with its words (review r2 of the fix, B1; it closes nothing in readablePlan).
+    const fallback = patch.close && !line.doneHeld && !('room' in onCard) && !same(t, 'answered', back.reply) && lineMay(t, back) && readable ? back : undefined;
     const w: OwnThreadWrite = { id: t.id, patch, ...(fallback ? { fallback } : {}) };
     writes.push(w);
     note('written', plan.room, plan.lost);

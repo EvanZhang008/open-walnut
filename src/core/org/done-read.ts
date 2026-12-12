@@ -159,8 +159,8 @@ export function toldAtStop(taskId: string, sid: string, lines: readonly LineLike
   return out;
 }
 
-/** Late tellings still running, by session (tests wait for them: doneLateSettled). */
-const telling = new Map<string, Promise<void>>();
+/** Late tellings still running, by session, every one (tests wait for all those running: doneLateSettled; a later turn's never hides an earlier one's undo). */
+const telling = new Map<string, Set<Promise<void>>>();
 
 /**
  * The turn's end of session `sid`, after its cards were written: every read of its lines
@@ -198,13 +198,16 @@ export function tellDoneLate(input: { taskId: string; sessionId: string; threads
     }
     if (late.length) await tellRefusals({ taskId, sessionId, refusals: late, turnEnd: input.turnEnd });
   })().catch(() => undefined);
-  telling.set(input.sessionId, run);
-  void run.finally(() => { if (telling.get(input.sessionId) === run) telling.delete(input.sessionId); });
+  const runs = telling.get(input.sessionId) ?? new Set<Promise<void>>();
+  runs.add(run);
+  telling.set(input.sessionId, runs);
+  void run.finally(() => { runs.delete(run); if (!runs.size && telling.get(input.sessionId) === runs) telling.delete(input.sessionId); });
 }
 
 /** Tests: the late telling of `sid`, once it is done. */
 export async function doneLateSettled(sid: string): Promise<void> {
-  await telling.get(sid);
+  // Every one running now, never only the newest; one that starts after this call is not waited for.
+  await Promise.all([...(telling.get(sid) ?? [])]);
 }
 
 /** Tests only. */

@@ -38,6 +38,9 @@ const ZH_HOLDS: ReadonlyArray<readonly [string, string]> = [
   ['ok, check first', '\u597d\u7684\uff0c\u6211\u5148\u67e5\u4e00\u4e0b'],
   ['tell you after the run', '\u8dd1\u5b8c\u4e4b\u540e\u544a\u8bc9\u4f60'],
   ['in progress, will report in half an hour', '\u6392\u67e5\u4e2d\uff0c30\u5206\u949f\u540e\u8ddf\u4f60\u6c47\u62a5'],
+  // The speaker's own later work, a third party only asked, or a subject an earlier clause named (review r2 of the fix, m1 and m2).
+  ['look first, then check the logs (the speaker carried over)', '\u6211\u5148\u770b\u4e00\u4e0b\uff0c\u518d\u67e5\u65e5\u5fd7'],
+  ['ask the customer, tell you after', '\u6211\u53bb\u95ee\u4e00\u4e0b\u5ba2\u6237\uff0c\u4e4b\u540e\u544a\u8bc9\u4f60'],
 ]
 const ZH_RESULT: ReadonlyArray<readonly [string, string]> = [
   ['test fixed, details later (QA shape, reworded)', '\u6d4b\u8bd5\u5df2\u7ecf\u4fee\u590d\uff0c\u7ec6\u8282\u7a0d\u540e\u8865\u5145\u3002'],
@@ -78,6 +81,18 @@ const ZH_RESULT: ReadonlyArray<readonly [string, string]> = [
   ['the cache needs a refresh', '\u7f13\u5b58\u9700\u8981\u5237\u65b0\u4e00\u4e0b'],
   ['due to the clock skew', '\u7531\u4e8e\u65f6\u949f\u504f\u5dee'],
   ['asks him to tell the result', '\u60a8\u6d4b\u5b8c\u544a\u8bc9\u6211\u7ed3\u679c'],
+  // Review r2 of the fix: a subjectless imperative (m1), a decision (M3), a telling to a third party or onto a thing (m2).
+  ['restart it first (an imperative)', '\u5148\u91cd\u542f\u4e00\u4e0b'],
+  ['check the config again (an imperative)', '\u518d\u68c0\u67e5\u4e00\u4e0b\u914d\u7f6e'],
+  ['confirm the config first (an imperative)', '\u5148\u786e\u8ba4\u4e00\u4e0b\u914d\u7f6e'],
+  ['look at the logs first (an imperative)', '\u5148\u770b\u770b\u65e5\u5fd7'],
+  ['try option B first (a decision)', '\u6211\u5148\u8bd5\u8bd5\u65b9\u6848B'],
+  ['try the second plan first (a decision)', '\u6211\u4eec\u5148\u8bd5\u65b9\u6848\u4e8c'],
+  ['we go with the second one (a decision)', '\u6211\u4eec\u5c31\u7528\u7b2c\u4e8c\u4e2a'],
+  ['reply to the customer (a third party)', '\u6211\u4f1a\u56de\u590d\u5ba2\u6237'],
+  ['next, update the docs (a thing changed)', '\u63a5\u4e0b\u6765\u6211\u4f1a\u66f4\u65b0\u6587\u6863'],
+  ['sync the database (a thing changed)', '\u6211\u4eec\u4f1a\u540c\u6b65\u6570\u636e\u5e93'],
+  ['report to the customer (a third party)', '\u6211\u7a0d\u540e\u5411\u5ba2\u6237\u6c47\u62a5'],
 ]
 const EN_HOLDS: ReadonlyArray<readonly [string, string]> = [
   ['look first, report once the tests are done (QA shape, reworded)', 'Let me look first; I\'ll report back once the tests are done.'],
@@ -108,6 +123,10 @@ const EN_HOLDS: ReadonlyArray<readonly [string, string]> = [
   // Work under way that names its object holds as a promise does (review r1 of the fix, m1): it was a result case before.
   ['a named run under way, update later', 'Still running the browser tests; I\'ll post an update when they finish.'],
   ['build is running, back in 5 min', 'The build is running; I\'ll be back in 5 minutes.'],
+  // The speaker's own work with a third party, or a telling to him with what he gets (review r2 of the fix, m2).
+  ['ask the vendor, get back to you', 'I\'ll ask the vendor and get back to you.'],
+  ['send you the summary after the run', 'I\'ll send you the summary after the run.'],
+  ['share the results when the tests finish', 'I\'ll share the results when the tests finish.'],
 ]
 const EN_RESULT: ReadonlyArray<readonly [string, string]> = [
   ['a named check under way says more (review r1), report later', 'Checking the server logs now, will report back shortly.'],
@@ -141,6 +160,15 @@ const EN_RESULT: ReadonlyArray<readonly [string, string]> = [
   ['checking why a thing fails', 'I\'m checking why the cache is stale.'],
   ['asks him to restart', 'Please restart the server and confirm.'],
   ['a count with a promise', 'Found 3 failing specs; I\'ll report back.'],
+  // Review r2 of the fix: a decision (M3), a telling to a third party or onto a thing (m2).
+  ['tries an option (a decision)', 'Let\'s try option B.'],
+  ['starts with one change (a decision)', 'Let\'s start with the API change.'],
+  ['runs with an approach (a decision)', 'We\'ll run with the second approach.'],
+  ['goes with the second one (a decision)', 'We go with the second one.'],
+  ['sends the invoice to the customer', 'I\'ll send the invoice to the customer.'],
+  ['replies to the customer', 'I\'ll reply to the customer.'],
+  ['shares the doc with the team', 'I\'ll share the doc with the team.'],
+  ['updates the docs', 'I\'ll update the docs.'],
 ]
 
 describe('holding words by meaning', () => {

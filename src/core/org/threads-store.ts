@@ -1617,7 +1617,11 @@ export interface OwnWriteRefused { id: string; patch: ThreadPatch; code: string;
 /** The store's words for a status line's write that would reopen a thread or hand it to him (writeOwnThreads never makes one). */
 const OWN_HANDS_TO_USER = 'a status line neither reopens a closed thread nor hands one to him';
 /** What writeOwnThreads says of the writes it did not make (`refused`, set by each run of the write), and the places of the lines' words it refused (`said`, WriteOpts.saidOut). */
-export interface OwnWritesOut { refused: OwnWriteRefused[]; said?: SaidRefusal[] }
+/**
+ * `made`: when given, each thread a line wrote, as it was just before that line's own write and just after it
+ * (under the lock): a late Done check undo takes off only what that line wrote (org/done-turn-end.ts lateUndos).
+ */
+export interface OwnWritesOut { refused: OwnWriteRefused[]; said?: SaidRefusal[]; made?: Map<string, { before: OrgThread; after: OrgThread }> }
 /**
  * A subject the task opens itself, in the state its line says (a hidden one too). `reply`: the line's
  * own words that read on their own, its description. writeOwnThreads checks at run time: it opens
@@ -1673,6 +1677,7 @@ export async function writeOwnThreads(
     const done: string[] = [];
     // Each write its thread refuses (or a needs or reopen a line never makes) is left out, and said in `out`.
     const refused: OwnWriteRefused[] = [];
+    out?.made?.clear();
     for (const w of writes) {
       let why: Pick<OwnWriteRefused, 'code' | 'text'> | null = null;
       let made = false;
@@ -1680,7 +1685,13 @@ export async function writeOwnThreads(
         if (!p) continue;
         if (handsToUser(p) && !reopensSettled(file, w.id, p)) { why ??= { code: 'hands_to_user', text: OWN_HANDS_TO_USER }; continue; }
         // `line`: the state it moves is the answer's own (lineState), so a later answer may move it again.
-        try { file = updateThread(file, w.id, p, by, at, undefined, { line: true, ...(unseen?.size ? { unseen } : {}) }).file; done.push(w.id); made = true; break; } catch (err) {
+        try {
+          const was = file.threads.find((t) => t.id === w.id);
+          file = updateThread(file, w.id, p, by, at, undefined, { line: true, ...(unseen?.size ? { unseen } : {}) }).file;
+          const now = file.threads.find((t) => t.id === w.id);
+          if (out?.made && was && now) out.made.set(w.id, { before: was, after: now });
+          done.push(w.id); made = true; break;
+        } catch (err) {
           if (!(err instanceof ThreadError)) throw err;
           why = { code: err.code, text: err.message };
         }
