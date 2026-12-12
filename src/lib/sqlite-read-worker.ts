@@ -40,6 +40,7 @@ try {
   // create: false: a file removed meanwhile is not made again, empty.
   db = new Database(workerData.file, { readonly: true, create: false })
   db.exec('PRAGMA busy_timeout = ' + workerData.busyTimeout)
+  for (const sql of workerData.prelude || []) db.exec(sql)
   db.exec('BEGIN')
   const tables = new Set(db.query(workerData.tablesSql).all().map((r) => r.name))
   const results = workerData.queries.map((q) => (q.ifTable && !tables.has(q.ifTable) ? [] : db.query(q.sql).all(...(q.args || []))))
@@ -51,17 +52,23 @@ try {
 }
 `
 
-function readInPlace(db: Database, queries: readonly ReadQuery[]): ReadRows[] {
+function readInPlace(db: Database, queries: readonly ReadQuery[], prelude: readonly string[]): ReadRows[] {
+  for (const sql of prelude) db.exec(sql)
   const tables = new Set((db.prepare(TABLES_SQL).all() as { name: string }[]).map((r) => r.name))
   return db.transaction(() => queries.map((q) => (q.ifTable && !tables.has(q.ifTable) ? [] : db.prepare(q.sql).all(...(q.args ?? [])) as ReadRows)))()
 }
 
-/** The rows of each statement in `queries`, in order, read on a worker thread from one snapshot of `db`'s file. */
-export function readOffThread(db: Database, queries: readonly ReadQuery[], opts: { deadlineMs?: number } = {}): Promise<ReadRows[]> {
+/**
+ * The rows of each statement in `queries`, in order, read on a worker thread from one snapshot of `db`'s file.
+ * `prelude`: statements the worker's connection runs first, outside the read (a TEMP view it reads, such as an
+ * FTS vocabulary: TEMP objects are the connection's own, so a read-only one may make them).
+ */
+export function readOffThread(db: Database, queries: readonly ReadQuery[], opts: { deadlineMs?: number; prelude?: readonly string[] } = {}): Promise<ReadRows[]> {
   const file = db.name
-  if (!file || file === ':memory:') return Promise.resolve().then(() => readInPlace(db, queries))
+  const prelude = opts.prelude ?? []
+  if (!file || file === ':memory:') return Promise.resolve().then(() => readInPlace(db, queries, prelude))
   return new Promise((resolve, reject) => {
-    const worker = sqliteWorker(READ_WORKER, { workerData: { file, queries, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
+    const worker = sqliteWorker(READ_WORKER, { workerData: { file, queries, prelude, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
     let settled = false
     const deadlineMs = opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS
     // Awake time: a read armed before the Mac slept is not timed out the moment it wakes.

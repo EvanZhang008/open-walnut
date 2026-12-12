@@ -65,8 +65,6 @@ const BASELINE: Record<string, [number, string]> = {
   'writeStore task-manager.ts': [2, 'a write that fingerprints every row in its transaction'],
   // Threads.
   'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction'],
-  // The search index.
-  'vocabCounts query.ts': [5, 'the spelling lookups of a stored text over the whole vocabulary'],
   // Attachments.
   'backfillAttachments': [1, 'four small columns read past each row\'s text'],
 }

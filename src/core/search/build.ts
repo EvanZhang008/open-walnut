@@ -135,17 +135,10 @@ async function readSessionBodyHere(
  */
 export async function spellingFixesOf(index: SearchIndex, words: string): Promise<string[]> {
   if (!words) return [];
-  // A cold look at one text took up to 0.7 s on his index (2026-11-19): in slices, so the server
-  // keeps answering between them.
-  let found = index.spellingCorrections(words, { budgetMs: SPELLING_SLICE_MS });
-  for (let round = 0; !found.complete && round < SPELLING_MAX_SLICES; round++) {
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    found = index.spellingCorrections(words, { budgetMs: SPELLING_SLICE_MS });
-  }
-  return found.fixes;
+  // Its vocabulary reads run in a worker (stored-typos.ts), off the loop: a cold look at one text took up
+  // to 0.7 s on his index (2026-11-19), and its slices on the loop still held it 1.5 s (2026-12-12).
+  return (await index.spellingCorrections(words)).fixes;
 }
-const SPELLING_SLICE_MS = 40;
-const SPELLING_MAX_SLICES = 60;
 
 /** The task's document as every writer indexes it: with his words and their right spellings. */
 export async function taskDocForIndex(index: SearchIndex, task: Task): Promise<Doc | null> {

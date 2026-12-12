@@ -9,7 +9,8 @@ import path from 'node:path';
  * in through createSearchIndex options instead. SQLite comes through
  * src/lib/sqlite.ts (which imports nothing from Walnut either), never
  * better-sqlite3 directly, which cannot load on bun; indexes built after the
- * open through src/lib/sqlite-late-index.ts (the same: SQLite only).
+ * open through src/lib/sqlite-late-index.ts, and reads off the loop thread through
+ * src/lib/sqlite-read-worker.ts (the same: SQLite and node only).
  */
 const LIB_DIR = path.resolve(__dirname, '../../src/lib/hybrid-search');
 
@@ -17,6 +18,7 @@ const ALLOWED = [
   /^node:/,
   /^\.\.\/sqlite\.js$/,
   /^\.\.\/sqlite-late-index\.js$/,
+  /^\.\.\/sqlite-read-worker\.js$/,
   /^@huggingface\/transformers$/,
   /^\.\/[^/]+\.js$/, // same-directory siblings only
 ];

@@ -237,7 +237,7 @@ export interface KeywordHit {
 }
 
 /** FTS5 string literal: double-quote wrapped, internal quotes doubled. */
-function ftsQuote(token: string): string {
+export function ftsQuote(token: string): string {
   return `"${token.replaceAll('"', '""')}"`;
 }
 
@@ -421,15 +421,15 @@ const INFLECTION_MAX = 3;
 /** An inflection over the df gate is kept only while it is less than this many
  *  times as common as the typed word (see wordForms). */
 const INFLECTION_COMMON_RATIO = 2;
-const TYPO_MIN_WORD = 5;
+export const TYPO_MIN_WORD = 5;
 /** At or under this doc count a word is a typo candidate: the index has
  *  (almost) never seen it. Not zero: a typo the user made before is in the
  *  index too ("fialed" sits in two transcripts). */
 const TYPO_MAX_DF = 2;
 /** A correction must be this many times more common than the typed word, and
  *  in at least TYPO_MIN_FIX_DF docs. */
-const TYPO_MIN_GAIN = 10;
-const TYPO_MIN_FIX_DF = 5;
+export const TYPO_MIN_GAIN = 10;
+export const TYPO_MIN_FIX_DF = 5;
 const TYPO_MAX_FIXES = 2;
 /** One-edit neighbours checked against the query's other words. */
 const TYPO_CANDIDATES = 12;
@@ -456,14 +456,16 @@ const COMPLETION_MAX = 5;
 const COMPLETION_MAX_DF = 20;
 /** Co-occurrence counts saturate here: ordering, not an exact count. */
 const COMPLETION_CONTEXT_CAP = 50;
-const VOCAB_TABLE = 'temp.hybrid_search_vocab';
-const VOCAB_CHUNK = 500;
+export const VOCAB_TABLE = 'temp.hybrid_search_vocab';
+/** The vocabulary view a connection reads term counts from (TEMP: the file's schema is untouched). */
+export const VOCAB_DDL = `CREATE VIRTUAL TABLE IF NOT EXISTS ${VOCAB_TABLE} USING fts5vocab(main, 'doc_fts', 'row')`;
+export const VOCAB_CHUNK = 500;
 const vocabReady = new WeakSet<SearchDb>();
 
 function ensureVocab(db: SearchDb): boolean {
   if (vocabReady.has(db)) return true;
   try {
-    db.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${VOCAB_TABLE} USING fts5vocab(main, 'doc_fts', 'row')`);
+    db.exec(VOCAB_DDL);
     vocabReady.add(db);
     return true;
   } catch {
@@ -522,7 +524,7 @@ export function inflections(word: string): string[] {
 }
 
 /** Every string one edit (delete, swap, replace, insert) from `word`. */
-function editsOne(word: string): string[] {
+export function editsOne(word: string): string[] {
   const letters = 'abcdefghijklmnopqrstuvwxyz';
   const out = new Set<string>();
   for (let i = 0; i <= word.length; i++) {
@@ -537,142 +539,6 @@ function editsOne(word: string): string[] {
   }
   out.delete(word);
   return [...out];
-}
-
-/** At or under this doc count a word in stored text is checked for a fix. Not the query side's 2:
- *  agents quote a person's typo back in their own transcripts ("permisison" sat in 34 docs on
- *  2026-11-19), while its fix must still be TYPO_MIN_GAIN times as common. */
-const STORED_TYPO_MAX_DF = 100;
-/** Rare words of one text looked at, newest first (each costs a vocabulary lookup of ~600 edits:
- *  about 14 ms on a real index, 2026-11-19, so a caller passes a budget and calls again). */
-const STORED_TYPO_MAX_WORDS = 48;
-/** Each word's fix (or none), per index, for an hour: the next call for the same text costs only
- *  its new words, and a word the index learns the right spelling of later is looked at again.
- *  Kept in the index's spelling_fix table too (db.ts), so a restart starts with them. */
-type StoredFix = { fix: string | null; at: number; rare: boolean };
-const storedFixCache = new WeakMap<SearchDb, Map<string, StoredFix>>();
-
-/** A rebuild changes the whole vocabulary: what spellingCorrections learned before means nothing. */
-export function forgetSpellingCorrections(db: SearchDb): void {
-  storedFixCache.delete(db);
-  try { db.prepare('DELETE FROM spelling_fix').run(); } catch { /* an index without the table */ }
-}
-const STORED_FIX_CACHE_MAX = 20_000;
-
-/** A best-effort write that never waits for another connection's lock: a wait would hold the loop. */
-function writeWithoutWaiting(db: SearchDb, write: () => void): void {
-  const was = Number(db.pragma('busy_timeout', { simple: true }));
-  db.pragma('busy_timeout = 0');
-  try { write(); } finally { db.pragma(`busy_timeout = ${was}`); }
-}
-
-/** The verdicts the index kept, still within their hour (older ones are dropped from it). */
-function loadStoredFixes(db: SearchDb, now: number): Map<string, StoredFix> {
-  const cache = new Map<string, StoredFix>();
-  try {
-    try {
-      writeWithoutWaiting(db, () => db.prepare('DELETE FROM spelling_fix WHERE at <= ?').run(now - STORED_FIX_TTL_MS));
-    } catch { /* busy: the read below skips them by their time anyway */ }
-    const rows = db.prepare('SELECT word, fix, rare, at FROM spelling_fix LIMIT ?').all(STORED_FIX_CACHE_MAX) as
-      Array<{ word: string; fix: string | null; rare: number; at: number }>;
-    for (const r of rows) if (now - r.at <= STORED_FIX_TTL_MS) cache.set(r.word, { fix: r.fix, at: r.at, rare: r.rare === 1 });
-  } catch { /* an index opened read-only, or without the table: the verdicts live in memory only */ }
-  return cache;
-}
-
-function saveStoredFixes(db: SearchDb, fresh: ReadonlyArray<[string, StoredFix]>): void {
-  if (fresh.length === 0) return;
-  try {
-    const put = db.prepare('INSERT OR REPLACE INTO spelling_fix (word, fix, rare, at) VALUES (?, ?, ?, ?)');
-    writeWithoutWaiting(db, () => db.transaction(() => { for (const [w, v] of fresh) put.run(w, v.fix, v.rare ? 1 : 0, v.at); })());
-  } catch { /* kept in memory; the next restart looks these words up again */ }
-}
-/** Words whose own counts are read in one lookup. */
-const STORED_COUNT_CHUNK = 16;
-const STORED_FIX_TTL_MS = 3_600_000;
-
-/**
- * The common spellings of the misspelled words in `text`, for a caller to store beside it: the
- * index-time twin of spellingFixes. A query fixes its own typos; it cannot fix a stored one, so a
- * correctly spelled search missed the word as it was typed (2026-11-19: "permission" never found
- * the task the person had written "permisison" in). Only a word the index barely holds is checked,
- * newest first, and only a word one edit away (transpositions included) that is TYPO_MIN_GAIN
- * times as common counts as its fix. The words already in `text` are left out.
- */
-export function spellingCorrections(
-  db: SearchDb,
-  text: string,
-  options: { budgetMs?: number } = {},
-): { fixes: string[]; complete: boolean } {
-  const none = { fixes: [], complete: true };
-  if (!ensureVocab(db)) return none;
-  const seen = new Set<string>();
-  const words: string[] = [];
-  const all = text.toLowerCase().match(/[a-z]+/g) ?? [];
-  for (let i = all.length - 1; i >= 0; i--) {
-    const w = all[i];
-    if (w.length >= TYPO_MIN_WORD && !seen.has(w)) { seen.add(w); words.push(w); }
-  }
-  if (words.length === 0) return none;
-  const now = Date.now();
-  let cache = storedFixCache.get(db);
-  if (!cache) { cache = loadStoredFixes(db, now); storedFixCache.set(db, cache); }
-  if (cache.size > STORED_FIX_CACHE_MAX) {
-    cache = new Map();
-    storedFixCache.set(db, cache);
-    try { writeWithoutWaiting(db, () => db.prepare('DELETE FROM spelling_fix').run()); } catch { /* memory only */ }
-  }
-  const learned: Array<[string, StoredFix]> = [];
-  const remember = (word: string, v: StoredFix) => { cache.set(word, v); learned.push([word, v]); };
-  const deadline = performance.now() + (options.budgetMs ?? Infinity);
-  try {
-    const stale = (w: string) => { const hit = cache.get(w); return !hit || now - hit.at > STORED_FIX_TTL_MS; };
-    const fresh = words.filter(stale);
-    // A word's own count costs its whole posting list ("which", "there" in most docs: a few hundred
-    // fresh words took a second on his index), so they are counted a few at a time as well.
-    const own = new Map<string, number>();
-    let counted = 0;
-    const ownCount = (word: string): number => {
-      if (!own.has(word)) {
-        const at = fresh.indexOf(word, counted);
-        const chunk = fresh.slice(at, at + STORED_COUNT_CHUNK);
-        const found = vocabCounts(db, chunk);
-        for (const w of chunk) own.set(w, found.get(w) ?? 0);
-        counted = at + chunk.length;
-      }
-      return own.get(word) ?? 0;
-    };
-    // The newest STORED_TYPO_MAX_WORDS rare words of the text, counted across calls: one that
-    // stopped at its budget leaves the rest of the same words to the next.
-    let rare = 0;
-    let looked = 0;
-    let complete = true;
-    for (const word of words) {
-      const hit = stale(word) ? undefined : cache.get(word);
-      if (hit) {
-        if (hit.rare && ++rare >= STORED_TYPO_MAX_WORDS) break;
-        continue;
-      }
-      // At least one look per call, so a call again always gets further.
-      if (looked > 0 && performance.now() > deadline) { complete = false; break; }
-      looked++;
-      const n = ownCount(word);
-      if (n > STORED_TYPO_MAX_DF) { remember(word, { fix: null, at: now, rare: false }); continue; }
-      const minFix = Math.max(TYPO_MIN_FIX_DF, TYPO_MIN_GAIN * (n + 1));
-      const best = [...vocabCounts(db, editsOne(word))].filter(([, c]) => c >= minFix).sort((a, b) => b[1] - a[1])[0];
-      remember(word, { fix: best ? best[0] : null, at: now, rare: true });
-      if (++rare >= STORED_TYPO_MAX_WORDS) break;
-    }
-    saveStoredFixes(db, learned);
-    const fixes: string[] = [];
-    for (const word of words) {
-      const fix = cache.get(word)?.fix;
-      if (fix && !seen.has(fix) && !fixes.includes(fix)) fixes.push(fix);
-    }
-    return { fixes, complete };
-  } catch {
-    return none;
-  }
 }
 
 interface WordForms {

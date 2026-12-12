@@ -536,7 +536,7 @@ const NOT_ON_LEDGER: readonly string[] = [
   'src/core/ssh-config-scanner.ts',
   'src/core/task-search-agent.ts',
   'src/integrations/microsoft-todo.ts',
-  'src/lib/hybrid-search/query.ts',
+  'src/lib/hybrid-search/stored-typos.ts', // each index's spelling verdicts for an hour, at most 20,000 words
   'src/lib/linear-regex/unicode-property.ts',
   // One compiled statement per connection and fixed SQL text (no text is built from data), dropped with its connection.
   'src/lib/sqlite-prepared.ts',

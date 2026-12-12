@@ -52,12 +52,12 @@ import { TOKENIZER_VERSION, tokenize, type TokenStreams } from './tokenizer.js';
 import {
   allowedDocIds,
   searchKeyword,
-  forgetSpellingCorrections, spellingCorrections,
   DEFAULT_DF_THRESHOLD,
   RECENCY_HALF_LIFE_DAYS,
   W_RECENCY,
   type KeywordHit,
 } from './query.js';
+import { forgetSpellingCorrections, spellingCorrections } from './stored-typos.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
@@ -355,10 +355,10 @@ export interface SearchIndex {
   backfillVectors(options?: BackfillVectorsOptions): Promise<BackfillVectorsResult>;
   /** Stored raw text of a doc (snippet extraction, rescoring). */
   getDoc(kind: string, ref: string): StoredDoc | null;
-  /** The common spellings of the misspelled words in `text` (query.ts spellingCorrections), for a
-   *  caller to store beside it. Past `budgetMs` it stops with complete:false; a call again goes on
-   *  where it stopped (the words it looked at are remembered). */
-  spellingCorrections(text: string, options?: { budgetMs?: number }): { fixes: string[]; complete: boolean };
+  /** The common spellings of the misspelled words in `text` (stored-typos.ts), for a caller to store
+   *  beside it. Its vocabulary reads run on a worker thread; complete:false when they failed or did
+   *  not finish (a call again looks again; the words it judged are remembered for an hour). */
+  spellingCorrections(text: string): Promise<{ fixes: string[]; complete: boolean }>;
   rebuildAll(docs: Iterable<Doc> | AsyncIterable<Doc>): Promise<{ inserted: number }>;
   /** Every number below, `vectors` included: a COUNT over doc_vec reads every
    *  vector page (115 MB on a real index, 2.8 s cold), so callers on a live
@@ -1031,7 +1031,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       }
       return { embedded, drained, cursor, ...shape() };
     },
-    spellingCorrections: (text, options) => spellingCorrections(db, text, options),
+    spellingCorrections: (text) => spellingCorrections(db, text),
     getDoc: (kind, ref) => {
       const row = db.prepare(
         `SELECT kind, ref, title, summary, note, meta, updated_at FROM doc
