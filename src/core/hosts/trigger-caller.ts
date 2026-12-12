@@ -34,6 +34,7 @@ import { HostExecError, normHost, type Caller } from './host-exec-target.js'
 import { asLocalIfOwnRow } from './this-machine-row.js'
 import { oneHost } from './session-host-origin.js'
 import { createRelayHold, RELAY_TOKEN_RE } from '../../lib/relay-hold.js'
+import { TEST_RUN_PREFIX, TRIGGER_CALLER_SID } from './host-exec-slots.js'
 
 export const CALLER_TRIGGER_HEADER = 'x-walnut-caller-trigger'
 
@@ -80,7 +81,7 @@ export function noteTestRun(taskId: string, host: string, limitSeconds: number, 
   if (!taskId) return undefined
   for (const [k, v] of testRuns) if (v.until <= now) testRuns.delete(k)
   if (testRuns.size >= TEST_RUN_MAX) return undefined
-  const id = `tt-${crypto.randomBytes(12).toString('hex')}`
+  const id = `${TEST_RUN_PREFIX}${crypto.randomBytes(12).toString('hex')}`
   const limitMs = Math.min(TEST_RUN_MAX_MS, 2 * Math.max(1, limitSeconds) * 1000 + 120_000)
   testRuns.set(id, { taskId, host: normHost(host), until: now + limitMs })
   return id
@@ -134,7 +135,7 @@ async function actsFor(h: Held, now: number): Promise<{ caller: Caller; name?: s
   const titled = async (taskId: string, host: string): Promise<Caller> => {
     const task = await getTask(taskId).catch(() => undefined)
     if (!task) throw refused(`This check acts for task ${taskId}, which no longer exists; nothing ran.`, 'trigger_no_task', { taskId })
-    return { sid: `trigger:${h.ref.id}`, taskId, taskTitle: task.title ?? taskId, host }
+    return { sid: `${TRIGGER_CALLER_SID}${h.ref.id}`, taskId, taskTitle: task.title ?? taskId, host }
   }
   if (h.ref.kind === 'test') {
     const run = testRuns.get(h.ref.id)

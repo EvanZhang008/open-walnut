@@ -11,6 +11,7 @@
  */
 import { log } from '../../logging/index.js'
 import { HostExecError, heardMark, heardSince, hostLostError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
+import { ownerSaid, placeOwner } from './host-exec-slots.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 import { ORIGIN_HEADER, hostOrigin } from '../../lib/caller-origin.js'
 
@@ -70,15 +71,17 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
   const method = (params.method || 'GET').toUpperCase()
   const preview = `${method} ${params.url}`.slice(0, 1500)
   const grantId = await grantFor(caller, host, preview)
-  if ((running.get(caller.taskId) ?? 0) >= MAX_REQUESTS_PER_TASK) {
-    throw new HostExecError(`This task already has ${MAX_REQUESTS_PER_TASK} requests running on other hosts; wait for one.`, 429, 'busy', { cap: 'http-task' })
+  // Counted per caller (placeOwner): a trigger's check has its own, apart from its task's sessions.
+  const owner = placeOwner(caller)
+  if ((running.get(owner) ?? 0) >= MAX_REQUESTS_PER_TASK) {
+    throw new HostExecError(`${ownerSaid(caller)} already has ${MAX_REQUESTS_PER_TASK} requests running on other hosts; wait for one.`, 429, 'busy', { cap: 'http-task' })
   }
   const left = budgetLeft(caller, t0) - 3_000
   const wanted = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : DEFAULT_MS, MAX_MS)
   const timeoutMs = Math.min(wanted, left - 2_000)
   if (timeoutMs < 1_000) throw new HostExecError(`${host} answered too slowly to send the request in time; nothing was sent. Try again.`, 503, 'host_offline')
   // Counted before the dial, so requests that arrive together cannot all pass the cap.
-  running.set(caller.taskId, (running.get(caller.taskId) ?? 0) + 1)
+  running.set(owner, (running.get(owner) ?? 0) + 1)
   let reply: Record<string, unknown>
   let used = grantId
   // The link and what it had heard when the request went: a timeout on a link that still hears its host is a slow answer.
@@ -98,9 +101,9 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
     if (err instanceof HostExecError) throw err
     throw hostLostError(host, err, { tail: '; the request may have been sent.', ...(sent ? { linked: heardSince(sent.conn, sent.heard) } : {}) })
   } finally {
-    const n = (running.get(caller.taskId) ?? 1) - 1
-    if (n > 0) running.set(caller.taskId, n)
-    else running.delete(caller.taskId)
+    const n = (running.get(owner) ?? 1) - 1
+    if (n > 0) running.set(owner, n)
+    else running.delete(owner)
   }
   if (reply.ok !== true) {
     const code = typeof reply.code === 'string' ? reply.code : 'host_failed'

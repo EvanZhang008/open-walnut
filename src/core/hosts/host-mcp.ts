@@ -20,6 +20,7 @@
 import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
 import { HostExecError, heardMark, heardSince, hostLostError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
+import { ownerSaid, placeOwner } from './host-exec-slots.js'
 import { saveCallImages } from './host-mcp-images.js'
 import { accountDoorsGuarded, outwardDoorRefusal } from '../leader/switch/doors.js'
 
@@ -31,15 +32,15 @@ const REPLY_MARGIN_MS = 5_000
 const CALL_MAX_MS = 10 * 60_000
 const LIST_MS = 15_000
 
-/** In flight, by call: which task, until when (a call nobody reads again ends by its deadline). */
-const inFlight = new Map<string, { taskId: string; until: number }>()
+/** In flight, by call: which task, whose places (placeOwner), until when (a call nobody reads again ends by its deadline). */
+const inFlight = new Map<string, { taskId: string; owner: string; until: number }>()
 
-function countFor(taskId: string): number {
+function countFor(owner: string): number {
   const t = Date.now()
   let n = 0
   for (const [id, c] of inFlight) {
     if (c.until < t) { inFlight.delete(id); continue }
-    if (c.taskId === taskId) n++
+    if (c.owner === owner) n++
   }
   return n
 }
@@ -113,8 +114,8 @@ export async function listHostMcp(params: { host: string; cwd?: string }, caller
 
 async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call', params: Record<string, unknown>, preview: string, deadlineMs: number, t0: number): Promise<Record<string, unknown>> {
   const grantId = await grantFor(caller, host, preview)
-  if (countFor(caller.taskId) >= MAX_CALLS_PER_TASK) {
-    throw new HostExecError(`This task already has ${MAX_CALLS_PER_TASK} MCP calls running on other hosts; read one with host_mcp_result first.`, 429, 'busy', { cap: 'mcp-task' })
+  if (countFor(placeOwner(caller)) >= MAX_CALLS_PER_TASK) {
+    throw new HostExecError(`${ownerSaid(caller)} already has ${MAX_CALLS_PER_TASK} MCP calls running on other hosts; read one with host_mcp_result first.`, 429, 'busy', { cap: 'mcp-task' })
   }
   const callId = `mc-${randomUUID()}`
   // The link first, then how long the host may hold the answer: a slow dial leaves less of the
@@ -124,7 +125,7 @@ async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call'
   const used = await assertStillGranted(caller.taskId, host, grantId)
   const wait = holdFor(caller, deadlineMs, t0)
   if (wait < 1_000) throw new HostExecError(`${host} answered too slowly to start the call in time; nothing ran. Try again.`, 503, 'host_offline')
-  inFlight.set(callId, { taskId: caller.taskId, until: Date.now() + deadlineMs + REPLY_MARGIN_MS })
+  inFlight.set(callId, { taskId: caller.taskId, owner: placeOwner(caller), until: Date.now() + deadlineMs + REPLY_MARGIN_MS })
   let reply: Record<string, unknown>
   try {
     reply = await ask(conn, host, cmd, { ...params, callId, taskId: caller.taskId, wait }, wait + Math.min(REPLY_MARGIN_MS, Math.max(1_000, budgetLeft(caller, t0) - wait)))

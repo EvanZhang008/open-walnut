@@ -39,7 +39,7 @@ import { MAX_UPLOAD_FRAME_BYTES } from '../../providers/ssh-upload-budget.js'
 import { HostExecError, hostAwayError, hostLostError, budgetLeft, callerOf, grantFor, hostName, type Caller } from './host-exec.js'
 import { checkPath, macPlace, macSide, planTarget, probe, refuseMacPlace, refuseProtected, sourceSize, trimSlashes, withHostPrefixes, type MacSide } from './host-copy-paths.js'
 import { noteFinalAnswer } from './repeat-answers.js'
-import { durationSaid } from './host-exec-slots.js'
+import { durationSaid, ownerSaid, placeOwner } from './host-exec-slots.js'
 import { clause } from '../../utils/format.js'
 
 export const MAX_COPY_BYTES = 2 * 1024 ** 3
@@ -75,6 +75,8 @@ interface CopyJob {
   id: string
   key: string
   taskId: string
+  /** Whose per-caller places it takes (placeOwner): its task's sessions, or one trigger's check. */
+  owner: string
   fromHost: string
   toHost: string
   from: string
@@ -507,16 +509,17 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
     return answerOf(same, true)
   }
   const live = running()
-  const mine = live.filter((j) => j.taskId === caller.taskId)
+  const owner = placeOwner(caller)
+  const mine = live.filter((j) => j.owner === owner)
   if (mine.length >= MAX_COPIES_PER_TASK) {
-    throw new HostExecError(`This task already copies ${MAX_COPIES_PER_TASK} files between hosts (${copiesSaid(mine, caller.taskId)}); wait for one (host_copy_result).`, 429, 'busy', { cap: 'copies-task', copying: copiesOf(mine) })
+    throw new HostExecError(`${ownerSaid(caller)} already copies ${MAX_COPIES_PER_TASK} files between hosts (${copiesSaid(mine, caller.taskId)}); wait for one (host_copy_result).`, 429, 'busy', { cap: 'copies-task', copying: copiesOf(mine) })
   }
   if (live.length >= MAX_COPIES_RUNNING) {
     const wait = mine.length ? 'wait for one of this task\'s (host_copy_result), or try again in a minute' : 'try again in a minute'
     throw new HostExecError(`Walnut already copies ${MAX_COPIES_RUNNING} files between hosts (${copiesSaid(live, caller.taskId)}); ${wait}.`, 429, 'busy', { cap: 'copies-all', copying: copiesOf(live) })
   }
   const job: CopyJob = {
-    id: asked ?? `hc-${randomUUID()}`, key, taskId: caller.taskId, fromHost, toHost, from, to,
+    id: asked ?? `hc-${randomUUID()}`, key, taskId: caller.taskId, owner, fromHost, toHost, from, to,
     total: null, sent: 0, startedAt: Date.now(), done: Promise.resolve(), macs, allowPrompts,
   }
   if (allowPrompts) {

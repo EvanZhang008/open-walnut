@@ -19,6 +19,7 @@
  * stuck loop no longer rings the log alarm. That makes this notice the one sign the loop gets.
  */
 import { log } from '../../logging/index.js'
+import { isTriggerCaller } from './host-exec-slots.js'
 
 /** Identical reads of a job that cannot change before its session is told. */
 export const STALE_READ_REPEATS = 5
@@ -66,7 +67,7 @@ export function staleReadNotice(seen: JobReadSeen, repeats: number, sinceMs: num
 export function noteJobRead(seen: JobReadSeen, now = Date.now()): void {
   try {
     // A trigger check reads as its task (trigger-caller.ts) but is no session to tell, and its reads are not the session's loop.
-    if (!seen.sid || seen.sid.startsWith('trigger:')) return
+    if (!seen.sid || isTriggerCaller(seen.sid)) return
     const key = `${seen.sid}\0${seen.taskId}\0${seen.host}\0${seen.jobId}`
     if (seen.state === 'running') {
       // A running job may still change: no repeat. One already told stays told.

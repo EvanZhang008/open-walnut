@@ -9,6 +9,13 @@
  * instead, so the cap shed no load at all) until the log-spike alarm rang.
  */
 
+/**
+ * The places one caller may hold at once, on all hosts together. The caller is its task's sessions,
+ * or one trigger's check acting for that task (placeOwner): 2026-12-12, the land link relay (a
+ * trigger check of task mvovtlra-95b9 that carries the Mac's whole land queue to clouddev) and that
+ * task's own session shared these 4, so its session's long scans and the queue's lands refused the
+ * queue's short polls about 1,100 times in 13 hours (host.busy{cap=task,host=clouddev}).
+ */
 export const MAX_RUNNING_PER_TASK = 4
 export const MAX_RUNNING_PER_HOST = 8
 /** Runs that only wait, on one host at once: wide, but a server brake all the same (the flag is the caller's word). */
@@ -21,7 +28,8 @@ export const MAX_WAITING_PER_HOST = 32
  * toward its host's waits, not its work. Required, so every place taken says which it is.
  */
 export interface Slot {
-  taskId: string; host: string; until: number; at: number; pending?: boolean; waitOnly: boolean
+  /** `owner`: whose per-caller places it takes (placeOwner): its task's id, or `trigger:<id>` for a trigger's check. */
+  taskId: string; owner: string; host: string; until: number; at: number; pending?: boolean; waitOnly: boolean
   /** When the run started (the host's word once a refresh saw it), for the refusal that names it. */
   startedAt?: number
   /** Its output's size as the last refresh saw it, and since when it has not grown (refreshes only see so much). */
@@ -62,23 +70,47 @@ export function countRunning(pred: (r: Slot) => boolean): number {
   return n
 }
 
-/** This task's places, on every host: a wait counts, so one task cannot start waits without end. */
-export const ofTask = (taskId: string) => (r: Slot) => r.taskId === taskId
+/** The sid a trigger's check calls with (trigger-caller.ts writes it): `trigger:<trigger id>`. */
+export const TRIGGER_CALLER_SID = 'trigger:'
+/** The id of a test of a check (trigger-caller.ts noteTestRun): a session's own try, never an armed trigger. */
+export const TEST_RUN_PREFIX = 'tt-'
+/** A trigger's check, armed or a test: it acts for its task, but is no session. */
+export const isTriggerCaller = (sid: string | undefined): boolean => typeof sid === 'string' && sid.startsWith(TRIGGER_CALLER_SID)
+
+/**
+ * Whose per-caller places a run takes: an armed trigger's check (its caller's sid is
+ * `trigger:<id>`, trigger-caller.ts) has its own, apart from its task's sessions, so a busy session
+ * never starves the task's automation of places and a busy check never starves the session. A test
+ * of a check is the session's own try and shares the task's (each test has a new id, so places of
+ * its own would let one session start tests without end). Each still has a cap, and every run still
+ * counts toward its host's (MAX_RUNNING_PER_HOST).
+ */
+export function placeOwner(caller: { sid: string; taskId: string }): string {
+  return isTriggerCaller(caller.sid) && !caller.sid.startsWith(TRIGGER_CALLER_SID + TEST_RUN_PREFIX) ? caller.sid : caller.taskId
+}
+/** Who a per-caller cap's refusal names: "This task", or the trigger's check that is full. */
+export function ownerSaid(caller: { sid: string; taskId: string }): string {
+  const owner = placeOwner(caller)
+  return owner === caller.taskId ? 'This task' : `This trigger's check (${owner}, acting for task ${caller.taskId})`
+}
+
+/** One caller's places, on every host: a wait counts, so one caller cannot start waits without end. */
+export const ofOwner = (owner: string) => (r: Slot) => r.owner === owner
 /** The places that count toward a host's cap for work (waitOnly false) or for waits (true). */
 export const onHost = (host: string, waitOnly = false) => (r: Slot) => r.host === host && r.waitOnly === waitOnly
 
 export type Cap = 'task' | 'host' | 'host-waits'
 
-/** Which cap a new run would pass over now: its task's, its host's for its kind (work or waits), or none. */
-export function capReached(taskId: string, host: string, waitOnly: boolean): Cap | null {
-  if (countRunning(ofTask(taskId)) >= MAX_RUNNING_PER_TASK) return 'task'
+/** Which cap a new run would pass over now: its caller's (placeOwner), its host's for its kind (work or waits), or none. */
+export function capReached(owner: string, host: string, waitOnly: boolean): Cap | null {
+  if (countRunning(ofOwner(owner)) >= MAX_RUNNING_PER_TASK) return 'task'
   if (countRunning(onHost(host, waitOnly)) >= (waitOnly ? MAX_WAITING_PER_HOST : MAX_RUNNING_PER_HOST)) return waitOnly ? 'host-waits' : 'host'
   return null
 }
 
 /** The places a refresh at that cap asks the hosts about. */
-export function capPlaces(cap: Cap, taskId: string, host: string): (r: Slot) => boolean {
-  return cap === 'task' ? ofTask(taskId) : onHost(host, cap === 'host-waits')
+export function capPlaces(cap: Cap, owner: string, host: string): (r: Slot) => boolean {
+  return cap === 'task' ? ofOwner(owner) : onHost(host, cap === 'host-waits')
 }
 
 /**
@@ -132,7 +164,7 @@ export function otherTasksRun(jobId: string, taskId: string): string | null {
 }
 
 /** A place a refusal names: whose run it is and how long it has run (and been silent, when seen). */
-export interface Holder { jobId: string; host: string; taskId: string; waitOnly: boolean; ranMs?: number; quietMs?: number }
+export interface Holder { jobId: string; host: string; taskId: string; owner: string; waitOnly: boolean; ranMs?: number; quietMs?: number }
 
 /** The places `pred` picks that hold a sent run, the longest silent and then the oldest first. */
 export function holdersOf(pred: (r: Slot) => boolean, except: string, now = Date.now()): Holder[] {
@@ -140,7 +172,7 @@ export function holdersOf(pred: (r: Slot) => boolean, except: string, now = Date
   for (const [jobId, r] of running) {
     if (jobId === except || r.pending || !pred(r)) continue
     out.push({
-      jobId, host: r.host, taskId: r.taskId, waitOnly: r.waitOnly,
+      jobId, host: r.host, taskId: r.taskId, owner: r.owner, waitOnly: r.waitOnly,
       ...(r.startedAt !== undefined ? { ranMs: Math.max(0, now - r.startedAt) } : {}),
       ...(r.quietSince !== undefined ? { quietMs: Math.max(0, now - r.quietSince) } : {}),
     })
@@ -159,28 +191,35 @@ export const durationSaid = (ms: number) => ms < 60_000 ? `${Math.max(1, Math.ro
  * clouddev's places for two hours each, silent after their first ten minutes, until their deadline).
  * Empty when no sent run is known (every place is still being started).
  */
-export function holdersSaid(holders: Holder[], taskId: string, max = 8): string {
+export function holdersSaid(holders: Holder[], taskId: string, max = 8, owner = taskId): string {
   if (!holders.length) return ''
+  // A run of the same task under another owner (its session, or one of its triggers' checks) is
+  // named as that, so the caller never stops a run that is not its own (placeOwner).
+  const whoseOf = (h: Holder) => h.taskId !== taskId ? `task ${h.taskId}`
+    : h.owner === owner ? (owner === taskId ? 'this task' : 'this check')
+      : h.owner === taskId ? 'this task\'s session' : `this task's check ${h.owner}`
   const one = (h: Holder) => {
-    const whose = h.taskId === taskId ? 'this task' : `task ${h.taskId}`
+    const whose = whoseOf(h)
     const bits = [whose, ...(h.ranMs !== undefined ? [`running ${durationSaid(h.ranMs)}`] : []),
       ...(h.quietMs !== undefined && h.quietMs >= QUIET_SAID_MS ? [`no output for ${durationSaid(h.quietMs)}`] : []), ...(h.waitOnly ? ['only waits'] : [])]
     return `${h.jobId} on ${h.host} (${bits.join(', ')})`
   }
   const shown = holders.slice(0, max).map(one).join('; ')
   const more = holders.length > max ? `; and ${holders.length - max} more` : ''
-  const mine = holders.some((h) => h.taskId === taskId)
+  const mine = holders.some((h) => h.taskId === taskId && h.owner === owner)
+  const kin = holders.some((h) => h.taskId === taskId && h.owner !== owner)
   const others = [...new Set(holders.filter((h) => h.taskId !== taskId).map((h) => h.taskId))]
   const ways = [
-    ...(mine ? ['stop one of this task\'s with host_exec_stop (or wait for it with host_exec_read)'] : []),
+    ...(mine ? [`stop one of ${owner === taskId ? 'this task' : 'this check'}'s with host_exec_stop (or wait for it with host_exec_read)`] : []),
+    ...(kin ? ['a run of this task\'s session or of one of its checks is that one\'s own: leave it running'] : []),
     ...(others.length ? [`another task's run is that task's to stop: task_send ${others.length === 1 ? 'it' : 'its task'} if it looks stuck`] : []),
   ]
   return ` Held by: ${shown}${more}. To free one: ${ways.join('; ')}.`
 }
 
 /** The sentence a full cap's refusal ends with: who holds it and how to free one, else to come back later. */
-export function capRefusalTail(holders: Holder[], taskId: string): string {
-  const said = holdersSaid(holders, taskId)
+export function capRefusalTail(holders: Holder[], taskId: string, owner = taskId): string {
+  const said = holdersSaid(holders, taskId, 8, owner)
   return said ? `${said} Or try again in a few minutes.` : ' Try again in a few minutes.'
 }
 

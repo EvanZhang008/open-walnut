@@ -4,10 +4,10 @@
  * lands and test runs, two only waiting for a land's result, and 47 calls were refused busy.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, capReached, capRefusalTail, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
+import { MAX_RUNNING_PER_HOST, MAX_RUNNING_PER_TASK, MAX_WAITING_PER_HOST, capReached, capRefusalTail, countRunning, holdersOf, holdersSaid, noteSeen, onHost, otherTasksRun, placeOwner, TEST_RUN_PREFIX, TRIGGER_CALLER_SID, refreshHostOnce, resetRefreshesForTest, running, type Slot } from '../../../src/core/hosts/host-exec-slots.js'
 
-function take(id: string, taskId: string, host: string, waitOnly: boolean, until = Date.now() + 60_000): void {
-  const slot: Slot = { taskId, host, until, at: 0, waitOnly }
+function take(id: string, taskId: string, host: string, waitOnly: boolean, until = Date.now() + 60_000, owner = taskId): void {
+  const slot: Slot = { taskId, owner, host, until, at: 0, waitOnly }
   running.set(id, slot)
 }
 
@@ -40,6 +40,48 @@ describe('host_exec places', () => {
     expect(capReached('mine', 'other', false)).toBe('task')
   })
 
+  // 2026-12-12 host.busy{cap=task,host=clouddev}: the land link relay, a trigger's check acting for
+  // task mvovtlra-95b9, and that task's own session shared one task's places, and each starved the other.
+  it('a trigger\'s check has places of its own, apart from its task\'s sessions', () => {
+    const session = { sid: 'sess-1', taskId: 'land' }
+    const check = { sid: `${TRIGGER_CALLER_SID}relay`, taskId: 'land' }
+    for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) take(`r${i}`, 'land', 'big', false, undefined, placeOwner(check))
+    expect(capReached(placeOwner(check), 'big', false)).toBe('task')
+    expect(capReached(placeOwner(session), 'big', false)).toBeNull()
+    running.clear()
+    for (let i = 0; i < MAX_RUNNING_PER_TASK; i++) take(`s${i}`, 'land', 'big', false, undefined, placeOwner(session))
+    expect(capReached(placeOwner(session), 'big', false)).toBe('task')
+    expect(capReached(placeOwner(check), 'big', false)).toBeNull()
+  })
+
+  it('every session of a task shares its places, and each trigger of it has its own', () => {
+    expect(placeOwner({ sid: 'sess-a', taskId: 'T' })).toBe(placeOwner({ sid: 'sess-b', taskId: 'T' }))
+    expect(placeOwner({ sid: `${TRIGGER_CALLER_SID}one`, taskId: 'T' })).not.toBe(placeOwner({ sid: `${TRIGGER_CALLER_SID}two`, taskId: 'T' }))
+    expect(placeOwner({ sid: `${TRIGGER_CALLER_SID}one`, taskId: 'T' })).not.toBe('T')
+    // A test of a check gets a new id each time: it shares its task's places, or tests would be places without end.
+    expect(placeOwner({ sid: `${TRIGGER_CALLER_SID}${TEST_RUN_PREFIX}0123456789abcdef`, taskId: 'T' })).toBe('T')
+  })
+
+  it('a refusal names a run of the same task under another owner as that one\'s, never as the caller\'s to stop', () => {
+    const now = Date.now()
+    running.set('hx-relay', { taskId: 'land', owner: `${TRIGGER_CALLER_SID}relay`, host: 'big', until: now + 60_000, at: 0, waitOnly: false })
+    running.set('hx-scan', { taskId: 'land', owner: 'land', host: 'big', until: now + 60_000, at: 0, waitOnly: false })
+    const held = holdersOf((r) => r.host === 'big', '', now)
+    const bySession = holdersSaid(held, 'land')
+    expect(bySession).toContain(`hx-relay on big (this task's check ${TRIGGER_CALLER_SID}relay)`)
+    expect(bySession).toContain('hx-scan on big (this task)')
+    expect(bySession).toContain('leave it running')
+    const byCheck = holdersSaid(held, 'land', 8, `${TRIGGER_CALLER_SID}relay`)
+    expect(byCheck).toContain('hx-relay on big (this check)')
+    expect(byCheck).toContain("hx-scan on big (this task's session)")
+    expect(byCheck).toContain("stop one of this check's")
+  })
+
+  it('a host\'s cap still counts every caller\'s runs together', () => {
+    for (let i = 0; i < MAX_RUNNING_PER_HOST; i++) take(`h${i}`, 'land', 'big', false, undefined, i % 2 ? 'land' : `${TRIGGER_CALLER_SID}relay`)
+    expect(capReached(`${TRIGGER_CALLER_SID}other`, 'big', false)).toBe('host')
+  })
+
   it('a place past its deadline is freed when counted', () => {
     for (let i = 0; i < MAX_RUNNING_PER_HOST; i++) take(`e${i}`, `t${i}`, 'big', false, Date.now() - 1)
     expect(capReached('t9', 'big', false)).toBeNull()
@@ -52,15 +94,15 @@ describe('a full cap says who holds it (2026-12-09: 471 refusals of a full host 
 
   it('names every sent run on the host, the longest silent first, and leaves out the call\'s own and unsent places', () => {
     const now = Date.now()
-    running.set('hx-new', { taskId: 'alpha', host: 'big', until: now + MIN, at: 0, waitOnly: false, startedAt: now - 2 * MIN, quietSince: now - MIN })
-    running.set('hx-stuck', { taskId: 'beta', host: 'big', until: now + MIN, at: 0, waitOnly: false, startedAt: now - 120 * MIN, quietSince: now - 110 * MIN })
-    running.set('hx-wait', { taskId: 'alpha', host: 'big', until: now + MIN, at: 0, waitOnly: true, startedAt: now - 30 * MIN })
-    running.set('hx-unsent', { taskId: 'gamma', host: 'big', until: now + MIN, at: now, pending: true, waitOnly: false })
-    running.set('hx-mine', { taskId: 'alpha', host: 'big', until: now + MIN, at: now, waitOnly: false })
-    running.set('hx-elsewhere', { taskId: 'beta', host: 'small', until: now + MIN, at: 0, waitOnly: false })
+    running.set('hx-new', { taskId: 'alpha', owner: 'alpha', host: 'big', until: now + MIN, at: 0, waitOnly: false, startedAt: now - 2 * MIN, quietSince: now - MIN })
+    running.set('hx-stuck', { taskId: 'beta', owner: 'beta', host: 'big', until: now + MIN, at: 0, waitOnly: false, startedAt: now - 120 * MIN, quietSince: now - 110 * MIN })
+    running.set('hx-wait', { taskId: 'alpha', owner: 'alpha', host: 'big', until: now + MIN, at: 0, waitOnly: true, startedAt: now - 30 * MIN })
+    running.set('hx-unsent', { taskId: 'gamma', owner: 'gamma', host: 'big', until: now + MIN, at: now, pending: true, waitOnly: false })
+    running.set('hx-mine', { taskId: 'alpha', owner: 'alpha', host: 'big', until: now + MIN, at: now, waitOnly: false })
+    running.set('hx-elsewhere', { taskId: 'beta', owner: 'beta', host: 'small', until: now + MIN, at: 0, waitOnly: false })
     const held = holdersOf((r) => r.host === 'big', 'hx-mine', now)
     expect(held.map((h) => h.jobId)).toEqual(['hx-stuck', 'hx-new', 'hx-wait'])
-    expect(held[0]).toEqual({ jobId: 'hx-stuck', host: 'big', taskId: 'beta', waitOnly: false, ranMs: 120 * MIN, quietMs: 110 * MIN })
+    expect(held[0]).toEqual({ jobId: 'hx-stuck', host: 'big', taskId: 'beta', owner: 'beta', waitOnly: false, ranMs: 120 * MIN, quietMs: 110 * MIN })
     expect(holdersSaid(held, 'alpha')).toBe(' Held by: hx-stuck on big (task beta, running 120 min, no output for 110 min); hx-new on big (this task, running 2 min);'
       + ' hx-wait on big (this task, running 30 min, only waits). To free one: stop one of this task\'s with host_exec_stop (or wait for it with host_exec_read);'
       + ' another task\'s run is that task\'s to stop: task_send it if it looks stuck.')
@@ -69,7 +111,7 @@ describe('a full cap says who holds it (2026-12-09: 471 refusals of a full host 
 
   it('says at most eight, counting the rest, and with no sent run known only to come back later', () => {
     const now = Date.now()
-    for (let i = 0; i < 12; i++) running.set(`hx-${i}`, { taskId: 'alpha', host: 'big', until: now + MIN, at: 0, waitOnly: true })
+    for (let i = 0; i < 12; i++) running.set(`hx-${i}`, { taskId: 'alpha', owner: 'alpha', host: 'big', until: now + MIN, at: 0, waitOnly: true })
     const said = holdersSaid(holdersOf((r) => r.host === 'big', '', now), 'alpha')
     expect(said).toContain('; and 4 more.')
     expect(said).not.toContain('another task')
@@ -78,7 +120,7 @@ describe('a full cap says who holds it (2026-12-09: 471 refusals of a full host 
   })
 
   it('a run is silent from the first look that repeats its size; output that grows starts the count again; a detached run is never silent', () => {
-    const slot: Slot = { taskId: 't', host: 'big', until: Date.now() + MIN, at: 0, waitOnly: false }
+    const slot: Slot = { taskId: 't', owner: 't', host: 'big', until: Date.now() + MIN, at: 0, waitOnly: false }
     noteSeen(slot, { ms: 4_000, outputBytes: 10 }, 5_000)
     // How long it ran is the host's own count, so no clock between two machines enters it.
     expect(slot).toMatchObject({ startedAt: 1_000, bytes: 10, quietSince: 5_000 })
@@ -87,13 +129,13 @@ describe('a full cap says who holds it (2026-12-09: 471 refusals of a full host 
     noteSeen(slot, { ms: 11_000, outputBytes: 11 }, 12_000)
     expect(slot).toMatchObject({ bytes: 11, quietSince: 12_000 })
     // A detached run's size is known only at its end.
-    const detached: Slot = { taskId: 't', host: 'big', until: Date.now() + MIN, at: 0, waitOnly: false }
+    const detached: Slot = { taskId: 't', owner: 't', host: 'big', until: Date.now() + MIN, at: 0, waitOnly: false }
     noteSeen(detached, { ms: 1_000, outputBytes: 0, detached: true }, 5_000)
     expect(detached.quietSince).toBeUndefined()
   })
 
   it('a named run of another task is that task\'s: this server says whose it is', () => {
-    running.set('hx-theirs', { taskId: 'beta', host: 'big', until: Date.now() + MIN, at: 0, waitOnly: false })
+    running.set('hx-theirs', { taskId: 'beta', owner: 'beta', host: 'big', until: Date.now() + MIN, at: 0, waitOnly: false })
     expect(otherTasksRun('hx-theirs', 'alpha')).toBe('beta')
     expect(otherTasksRun('hx-theirs', 'beta')).toBeNull()
     expect(otherTasksRun('hx-unknown', 'alpha')).toBeNull()
