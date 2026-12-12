@@ -105,7 +105,7 @@ describe('every write that can put a session\'s summary in his sight is read', (
       'core/sessions/status-threads.ts: return { ...asState(report, \'waiting\'), waiting_kind: \'outside\', waiting_on: on.slice(0, cutEnd(on, PROGRESS_MAX)) };',
     ])
     // Both doors pass it, and tell what goes over it.
-    expect(src('core/org/reply-card.ts')).toMatch(/cardLines\([^\n]*await \(await import\('\.\/card-full\.js'\)\)\.lineSummaryMax\(\)(?:, x\.turn(?:, x\.newer)?)?\)/)
+    expect(src('core/org/reply-card.ts')).toMatch(/cardLines\([^\n]*await \(await import\('\.\/card-full\.js'\)\)\.lineSummaryMax\(\)(?:, x\.turn(?:, x\.newer(?:, x\.said)?)?)?\)/)
     expect(src('core/org/reply-card.ts')).toMatch(/if \((?:!part && )?max && c\.summary && progress\.length < c\.summary\.length\) refused\.push\(refusal\.cut\(/)
     const q = src('core/sessions/status-question.ts')
     expect(q).toMatch(/readThreadLines\(answer, threads\.refs, \{ \.\.\.\(max \? \{ max, cuts \} : \{\}\) \}\)/)

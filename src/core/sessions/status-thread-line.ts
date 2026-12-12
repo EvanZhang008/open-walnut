@@ -55,6 +55,14 @@ export interface StatusThreadLine {
   part?: true;
   /** threads_reply_is_card: the card's one line of what is newest (org/thread-latest-write.ts). */
   latest?: string;
+  /**
+   * A reply's card line with no words of its own whose turn answered a message of his there with the
+   * node's words, which the answers job files under that message after this write (org/thread-answers.ts):
+   * the line is not nothing_to_read (readablePlan). Set only by the card turn-end door (org/reply-card.ts cardLines,
+   * its `said`: a message of the turn has words beside its card lines, threads_reply_is_card off; on, a line's part
+   * is its words, filed by reply-part-answers.ts, and a line with none has none).
+   */
+  filed?: true;
 }
 /** A new subject the task follows that no thread covers. */
 export interface StatusThreadNew { title: string; state: 'working' | 'waiting'; progress?: string }
@@ -384,9 +392,11 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
  * past the asks check on progress): that line goes the asks_him way. A card already answered and empty
  * stays as it is. An answered or done line whose words (its part, its summary) only hold the work
  * (org/thread-summary-content.ts onlyHoldsWork: "on it, will reply later") writes them nowhere: it is
- * judged as a line with no words but its latest line (2026-12-12, production). Pure.
+ * judged as a line with no words but its latest line (2026-12-12, production). A reply's line whose
+ * turn's words the answers job files under his message next (`filed`) is written as planned, unless
+ * those words only hold the work. Pure.
  */
-export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part'>, plan: LinePlan): LinePlan | 'nothing_to_read' | 'asks_him' {
+export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part' | 'filed'>, plan: LinePlan): LinePlan | 'nothing_to_read' | 'asks_him' {
   const held = endsMatter(line.state) && !!plan.patch?.reply && onlyHoldsWork(plan.patch.reply);
   const p = held ? withoutReply(plan.patch!) : plan.patch;
   if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
@@ -394,7 +404,8 @@ export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' 
   const said = held ? line.latest : line.progress?.trim() || line.latest;
   const words = endsMatter(line.state) ? (line.part && !held ? line.progress : lineWords(t, said?.trim() || undefined)) : undefined;
   const verdict = answeredReadable(t, after, words);
-  if ('refuse' in verdict) return 'nothing_to_read';
+  // Its words are the turn's reply, filed under his message by the answers job right after (line.filed).
+  if ('refuse' in verdict) return line.filed && !held && !(line.part && !!line.progress && onlyHoldsWork(line.progress)) ? plan : 'nothing_to_read';
   if (!('fill' in verdict)) return held ? heldOff(t, plan, p!) : plan;
   // A part is his chat reply itself, never judged as a summary (as the asks check on progress skips it).
   if ((!line.part || held) && asksHimNow(verdict.fill)) return 'asks_him';
@@ -516,7 +527,9 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const back: ThreadPatch = { state: 'answered', ...('patch' in onCard ? onCard.patch : {}), ...(patch.latest !== undefined ? { latest: patch.latest } : {}) };
     // Words that do not fit above the node's picture get no fallback: a refused close is then
     // store_refused, told, never answered with its words silently left off (review 2026-12-02).
-    const fallback = patch.close && !('room' in onCard) && !same(t, 'answered', back.reply) && lineMay(t, back) ? back : undefined;
+    // Nor one that would leave it answered with nothing to read: the store applies a line's writes as planned (threads-model.ts updateThread `line`).
+    const readable = line.filed || !('refuse' in answeredReadable(t, { ...t, ...back }, back.reply));
+    const fallback = patch.close && !('room' in onCard) && !same(t, 'answered', back.reply) && lineMay(t, back) && readable ? back : undefined;
     const w: OwnThreadWrite = { id: t.id, patch, ...(fallback ? { fallback } : {}) };
     writes.push(w);
     note('written', plan.room, plan.lost);

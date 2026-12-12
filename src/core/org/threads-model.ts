@@ -2211,11 +2211,14 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Nor its latest line alone (thread-latest-write.ts): his list does not re-sort for it.
   if (onlyAskReworded(cur, next) || onlyLatestMoved(cur, next)) { next.updatedAt = cur.updatedAt; next.by = cur.by; }
   // Never answered with nothing to read (thread-answered-readable.ts): a write that would leave it so
-  // is refused and the thread keeps its state. A line's words were made its description already, where
-  // the line's own state and its word checks are known (status-thread-line.ts readablePlan); a write
-  // here gives no words of its own. A wrong answer taken off with no state of its own sets working
-  // (above), so it is never refused; only a write that names answered over nothing is.
-  if (by !== 'human' && 'refuse' in answeredReadable(cur, next, undefined)) throw new ThreadError('nothing_to_read', 409, nothingToReadText(id));
+  // is refused and the thread keeps its state. A wrong answer taken off with no state of its own sets
+  // working (above), so it is never refused; only a write that names answered over nothing is.
+  // A line's write (`opts.line`, threads-store.ts writeOwnThreads) was judged where its plan is made
+  // (status-thread-line.ts readablePlan), which knows the line's words and its turn: a line whose
+  // turn's reply the answers job files under his message after this write is let through there, and
+  // judged again here it would be refused in between (2026-12-12, main red: a reply's card lines,
+  // then the answers).
+  if (by !== 'human' && !opts.line && 'refuse' in answeredReadable(cur, next, undefined)) throw new ThreadError('nothing_to_read', 409, nothingToReadText(id));
   return { file: replace(file, next, at), thread: next };
 }
 

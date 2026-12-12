@@ -56,9 +56,11 @@ async function twoQuestions() {
   expect(a.thread.id).not.toBe(b.thread.id)
   return { hinge: a.thread.id, order: b.thread.id, hingeMsg: a.message.id, orderMsg: b.message.id }
 }
+// A reply's card lines as the card door hands them (reply-card.ts cardLines): the turn's one reply answered both
+// questions, and the answers job files it under them next, so each bare answered line is `filed`.
 const lines = (q: Awaited<ReturnType<typeof twoQuestions>>, from?: 'reply card lines') => applyThreadLines(NODE, { threads: [
-  { id: q.hinge, title: 'Top hinge needs oil first', state: 'answered' },
-  { id: q.order, title: 'Paint order: primer, then gloss', state: 'answered' },
+  { id: q.hinge, title: 'Top hinge needs oil first', state: 'answered', ...(from ? { filed: true } : {}) },
+  { id: q.order, title: 'Paint order: primer, then gloss', state: 'answered', ...(from ? { filed: true } : {}) },
 ] } as never, undefined, from)
 const answers = (q: Awaited<ReturnType<typeof twoQuestions>>) => {
   const reply = { text: R_BOTH, at: now() }

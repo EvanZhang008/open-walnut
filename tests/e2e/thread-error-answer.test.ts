@@ -18,6 +18,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-error
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 
 import { readThreads } from '../../src/core/org/threads-store.js'
+import { log } from '../../src/logging/index.js'
 import { resolveThreadAnswers } from '../../src/core/org/thread-answers.js'
 import { resendNoteText } from '../../src/core/sessions/safeguard-stop.js'
 import { composeHinted } from '../../src/core/hints/hint-format.js'
@@ -34,6 +35,7 @@ const REFUSAL = [
 ].join('\n\n')
 
 beforeAll(async () => {
+  vi.spyOn(log.task, 'info')
   await startFlow({ sid: SID, title: 'Harbour trips helper', project: 'Harbour' })
   await setTag(true)
 }, 40_000)
@@ -41,6 +43,9 @@ beforeAll(async () => {
 afterAll(stopFlow)
 
 const threadNow = async (id: string) => of((await readThreads(flow.taskId)).threads, id)!
+/** What the reply's card lines told the session about thread `id` (reply-card-told.ts). */
+const toldAbout = (id: string) => vi.mocked(log.task.info).mock.calls.filter(([m]) => m === 'reply card lines: refused')
+  .flatMap(([, d]) => (d as { refused: Array<{ thread?: string; reason: string }> }).refused).filter((r) => r.thread === id)
 
 describe('an error turn answers nothing on his thread', () => {
   it('the error line is not filed; the next real reply is', async () => {
@@ -103,6 +108,20 @@ describe('an error turn answers nothing on his thread', () => {
     await vi.waitFor(async () => { expect((await threadNow(thread)).state).toBe('answered') }, { timeout: 10_000, interval: 100 })
     await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
     await vi.waitFor(async () => { expect((await threadNow(thread)).messages[0].answer?.text).toContain(reply) }, { timeout: 10_000, interval: 100 })
+    expect(toldAbout(thread)).toEqual([])
+  }, 60_000)
+
+  it('a reply of its card line alone gives no words for the answers job to file: the answered line is nothing to read, and the thread keeps its state', async () => {
+    const question = 'Is the evening crossing still running after the timetable change?'
+    await say(question)
+    const rows = await cliTakes()
+    const thread = filedUnder(rows[0])
+    await questionAfter(await turnEnds(rows, `<walnut-card thread="${thread}" state="answered"/>`))
+    await vi.waitFor(() => { expect(toldAbout(thread).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read/) }, { timeout: 10_000, interval: 100 })
+    await resolveThreadAnswers(flow.taskId, { endedAt: new Date().toISOString() })
+    const after = await threadNow(thread)
+    expect(after.state).not.toBe('answered')
+    expect(after.messages[0].answer).toBeUndefined()
   }, 60_000)
 
   it.each([
