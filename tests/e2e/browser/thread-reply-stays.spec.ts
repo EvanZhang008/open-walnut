@@ -250,6 +250,11 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     const view: View = { width: 1280, height: 1400, theme }
     await preparePage(page, view, PAGE_FLAGS)
     const card = await openCard(page, view, id)
+    /** His next input elsewhere in the list: the end of a press on another card. */
+    const nextInputElsewhere = () => page.locator(cardSel(tid(FILLER))).evaluate((el) => {
+      const W = el.ownerDocument.defaultView!
+      el.dispatchEvent(new W.PointerEvent('pointerup', { bubbles: true, pointerId: 1, isPrimary: true }))
+    })
     await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     const decision = decisionOf(card)
     const first = boxOf(card, mid(k, 1))
@@ -328,10 +333,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     // The lead's list itself holds it again, his to read there (the stay is not what keeps it).
     await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(true)
     // His next input elsewhere in the list (the end of a press on another card) lets the held place go.
-    await page.locator(cardSel(tid(FILLER))).evaluate((el) => {
-      const W = el.ownerDocument.defaultView!
-      el.dispatchEvent(new W.PointerEvent('pointerup', { bubbles: true, pointerId: 1, isPrimary: true }))
-    })
+    await nextInputElsewhere()
     await framesDrawn(page, 4)
     await expect(card, 'still in the lead\'s list').toHaveCount(1)
     await expect(card, 'drawn live, not greyed').not.toHaveAttribute('data-ack-stay', '')
@@ -345,13 +347,16 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     if (lines.includes(GROUPED)) expect(released.group, 'in To read under the grouped list').toBe('read')
     const letGoMoved = Math.round(released.offset - placeAfter.offset)
     await shot(card, `${shotName}-4-let-go`)
-    // His Acknowledge of the answer: the lead's list no longer lists it, and after the stay's timer the
-    // card leaves the list; under the grouped list it goes where that list puts a card he is done with
-    // (its Done group, `finished`: threads_done_group), out of To read.
+    // His Acknowledge of the answer: the lead's list no longer lists it, and the card leaves the list:
+    // after the stay's timer in the flat list; under the grouped list its place is held until his next
+    // input elsewhere, as for every placed card (useAckStay.tsx letPlacesGo).
     await ack.click()
     await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(false)
-    if (lines.includes(GROUPED)) await expect.poll(async () => (await placeOf(card)).group, { message: 'out of To read after his Acknowledge', timeout: 30_000 }).toBe('finished')
-    else await expect(card, 'gone after his Acknowledge and the timer').toHaveCount(0, { timeout: 30_000 })
+    if (lines.includes(GROUPED)) {
+      await framesDrawn(page, 4)
+      await nextInputElsewhere()
+    }
+    await expect(card, 'gone after his Acknowledge and the timer').toHaveCount(0, { timeout: 30_000 })
     numbers[shotName] = { heightBefore: Math.round(before.height), afterReply: Math.round(reply.height), blankAfterReply: reply.blank, afterAnswer: Math.round(after.height), letGoMoved }
     fs.mkdirSync(SHOTS, { recursive: true })
     fs.writeFileSync(`${SHOTS}/numbers-${shotName}.json`, JSON.stringify(numbers[shotName], null, 2))
