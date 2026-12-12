@@ -68,7 +68,7 @@ describe.each(DOORS)('a named hand-off between two sessions of one host tags the
     // A keeps Threads, with one open thread about the seeds.
     const on = await c.mac('PATCH', `/api/v1/tasks/${a.task}`, { threads_on: true })
     expect(on.status, JSON.stringify(on.json)).toBeLessThan(300)
-    const opened = await c.mac('POST', `/api/v1/tasks/${a.task}/threads/open`, { title: 'Spring seed order', text: 'Which seeds go in first this spring.', from: 'node', state: 'answered' })
+    const opened = await c.mac('POST', `/api/v1/tasks/${a.task}/threads/open`, { title: 'Spring seed order', text: 'Which seeds go in first this spring.', from: 'node', state: 'answered', reply: 'Peas and spinach go in first this spring.' })
     expect(opened.status, JSON.stringify(opened.json)).toBeLessThan(300)
     thread = String(opened.json?.thread?.id ?? '')
     expect(thread).toMatch(/^th-/)

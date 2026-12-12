@@ -66,7 +66,7 @@ const ask = (taskId: string, title: string) => openNodeThread(taskId, {
 }, `task:${taskId}`)
 
 /** A thread of the task's own that asks him nothing (answered) (one open ask per task: the other card is the one he answers). */
-const answered = (taskId: string, title: string) => openNodeThread(taskId, { title, text: `${title} The labels are printed.`, from: 'task', state: 'answered' }, `task:${taskId}`)
+const answered = (taskId: string, title: string) => openNodeThread(taskId, { title, text: `${title} The labels are printed.`, from: 'task', state: 'answered', reply: 'The labels are printed.' }, `task:${taskId}`)
 
 /** A turn runs: the runner's own, or one a launch prompt started (the session record's Running), as queue-after-turn.ts reads it. */
 const busy = async (sid: string) => sessionRunner.isTurnRunning(sid) || (await getSessionByClaudeId(sid))?.process_status === 'running'

@@ -49,7 +49,7 @@ async function scenario(): Promise<unknown[]> {
   }
   const r1 = await step('file a message', () => store.fileThreadMessage(NODE, { text: 'Order the seed trays', via: 'chat', at: now(), sid: 'sess-parity' }))
   const r2 = await step('file a second subject', () => store.fileThreadMessage(NODE, { text: 'Book the caf\u00e9 delivery \u{1F69A}', via: 'chat', at: now() }))
-  const t3 = await step('the node opens a thread', () => store.openNodeThread(NODE, { title: 'Frost tonight', text: 'The forecast says -2C', from: 'node', state: 'answered' }, 'agent'))
+  const t3 = await step('the node opens a thread', () => store.openNodeThread(NODE, { title: 'Frost tonight', text: 'The forecast says -2C', from: 'node', state: 'answered', reply: 'Frost tonight: the forecast says -2C.' }, 'agent'))
   await step('the node answers', () => store.patchThread(NODE, r1.thread.id, { title: 'Seed trays', state: 'answered', reply: 'Ordered the 72-cell trays' }, 'agent', { sid: 'sess-parity' }))
   await step('answers read from the chat', () => store.setThreadAnswers(NODE, new Map([[r1.message.id, { text: 'Done: **72-cell**', at: now() }]])))
   const r4 = await step('a follow up', () => store.fileThreadMessage(NODE, { text: 'and the potting soil too', via: 'follow-up', threadId: r1.thread.id, at: now() }))

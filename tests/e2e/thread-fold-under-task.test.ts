@@ -95,7 +95,7 @@ beforeAll(async () => {
   ids.ten = (await addTask({ title: 'Ten panel designs', project: 'Orchard', parent_task_id: ids.vp })).task.id
   ids.three = (await addTask({ title: 'Three panel designs', project: 'Orchard', parent_task_id: ids.vp })).task.id
   for (const id of [ids.ten, ids.three]) await updateTaskRaw(id, { threads_on: true, phase: 'IN_PROGRESS' } as never, { emitEvent: true })
-  const result = (title: string, text: string) => openNodeThread(ids.vp, { title, text, from: 'node', state: 'answered', tasks: [ids.ten] }, `task:${ids.vp}`)
+  const result = (title: string, text: string) => openNodeThread(ids.vp, { title, text, from: 'node', state: 'answered', reply: text, tasks: [ids.ten] }, `task:${ids.vp}`)
   // His own request to the VP, handed to a task, its result in (Done): no ask of the VP's.
   ids.result = (await result(HIS_REQUEST, 'Ten designs are on one page: /tmp/panel/ten.html')).id
   // Another result of the VP linked to the same task, on another subject.
@@ -161,7 +161,7 @@ describe('the 2026-11-24 VP: its result card beside the card of the task it was 
 describe('two asks of one decision: the second is refused at the write, never hidden', () => {
   it('the VP may not hand him a thread while the task\'s thread asks its subject', async () => {
     // The VP's own thread about the new designs (a result so far), naming the task that makes them.
-    ids.vpAsk = (await openNodeThread(ids.vp, { title: VP_ASKS, text: 'Three new designs are being made.', from: 'node', state: 'answered', tasks: [ids.three] }, `task:${ids.vp}`)).id
+    ids.vpAsk = (await openNodeThread(ids.vp, { title: VP_ASKS, text: 'Three new designs are being made.', from: 'node', state: 'answered', reply: 'Three new designs are being made for the panel.', tasks: [ids.three] }, `task:${ids.vp}`)).id
     ids.threeAsk = (await openNodeThread(ids.three, {
       title: TASK_ASKS, text: 'Three designs, one page.', from: 'node', state: 'needs',
       reply: 'Pick one of the three designs; I recommend A. Page: /tmp/panel/three.html', options: PICKS, ...KIND,

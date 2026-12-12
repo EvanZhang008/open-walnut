@@ -63,7 +63,7 @@ async function api<T = Record<string, unknown>>(method: string, p: string, body?
 const ask = (taskId: string, title: string) => openNodeThread(taskId, {
   title, text: `${title} Either fits the orchard budget.`, from: 'task', state: 'needs', user_kind: 'spending', user_kind_why: 'It buys orchard supplies with real money',
 }, `task:${taskId}`)
-const answered = (taskId: string, title: string) => openNodeThread(taskId, { title, text: `${title} It is done.`, from: 'task', state: 'answered' }, `task:${taskId}`)
+const answered = (taskId: string, title: string) => openNodeThread(taskId, { title, text: `${title} It is done.`, from: 'task', state: 'answered', reply: `${title}: it is done.` }, `task:${taskId}`)
 
 const busy = async (sid: string) => sessionRunner.isTurnRunning(sid) || (await getSessionByClaudeId(sid))?.process_status === 'running'
 const linesTo = (sid: string): string[] => [

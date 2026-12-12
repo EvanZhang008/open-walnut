@@ -133,11 +133,11 @@ describe('S1: one result fills only the questions held together', () => {
 })
 
 describe('M3: a held question is owed whatever the card\'s state', () => {
-  /** Case S: q1 held, q2 asked and answered, the thread answered. */
+  /** Case S: q1 held, q2 asked and answered, the thread answered (once q2's answer is on it: a bare answered with only holding words to read is refused, thread-answered-readable.ts). */
   function caseS(): { f: ThreadsFile; id: string; t: OrgThread } {
     const { f, id } = held()
-    let g = updateThread(askGate(f, id, 5), id, { state: 'answered' }, BY, at(9)).file
-    g = fileParts(g, `${GREEN}\n<walnut-card thread="${id}" state="answered"/>`, { after: at(4), upTo: at(10) })
+    let g = fileParts(askGate(f, id, 5), `${GREEN}\n<walnut-card thread="${id}" state="answered"/>`, { after: at(4), upTo: at(10) })
+    g = updateThread(g, id, { state: 'answered' }, BY, at(10)).file
     return { f: g, id, t: thread(g, id) }
   }
 

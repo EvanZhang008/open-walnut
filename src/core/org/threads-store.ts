@@ -1594,8 +1594,12 @@ export interface OwnWriteRefused { id: string; patch: ThreadPatch; code: string;
 const OWN_HANDS_TO_USER = 'a status line neither reopens a closed thread nor hands one to him';
 /** What writeOwnThreads says of the writes it did not make (`refused`, set by each run of the write), and the places of the lines' words it refused (`said`, WriteOpts.saidOut). */
 export interface OwnWritesOut { refused: OwnWriteRefused[]; said?: SaidRefusal[] }
-/** A subject the task opens itself, in its own state (a hidden one too). */
-export interface OwnThreadOpen { title: string; text: string; state: ThreadState }
+/**
+ * A subject the task opens itself, in its own state (a hidden one too). Never answered: its first
+ * post is only what reached the task, nothing for him to read (thread-answered-readable.ts), and a
+ * status line opens no thread that waits on him.
+ */
+export interface OwnThreadOpen { title: string; text: string; state: 'working' | 'pending' }
 
 /**
  * A task's own writes on its threads from its status answer (sessions/status-threads.ts), in one
@@ -1661,11 +1665,11 @@ export async function writeOwnThreads(
     if (out) out.refused = refused;
     const open = new Set(file.threads.filter((t) => !t.closed).map((t) => t.title.trim().toLowerCase()));
     for (const o of opens) {
-      if (o.state === 'needs' || open.has(o.title.trim().toLowerCase())) continue;
+      if (open.has(o.title.trim().toLowerCase())) continue;
       try {
         // A thread a node opens starts in his sight (openThread); it takes the task's state in the same write.
         const r = openThread(file, { title: o.title, text: o.text, from: 'node', state: 'answered' }, by, at);
-        file = o.state === 'answered' ? r.file : updateThread(r.file, r.thread.id, { state: o.state }, by, at, undefined, { line: true }).file;
+        file = updateThread(r.file, r.thread.id, { state: o.state }, by, at, undefined, { line: true }).file;
         open.add(o.title.trim().toLowerCase());
         done.push(r.thread.id);
         opened++;

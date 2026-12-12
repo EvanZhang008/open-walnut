@@ -67,7 +67,7 @@ beforeAll(async () => {
   leadId = (await ensureProjectLead('Acme')).id
   await createSessionRecord(LEAD_SID, leadId, 'Acme', WALNUT_HOME)
   await updateSessionRecord(LEAD_SID, { process_status: 'idle' })
-  workerThread = (await openNodeThread(workerId, { title: 'Gamma auto failover switch for the west orchard', text: 'The switch is off in gamma.', from: 'node', state: 'answered' }, `task:${workerId}`)).id
+  workerThread = (await openNodeThread(workerId, { title: 'Gamma auto failover switch for the west orchard', text: 'The switch is off in gamma.', from: 'node', state: 'answered', reply: 'The auto failover switch is off in gamma.' }, `task:${workerId}`)).id
 }, 60_000)
 
 afterAll(async () => {
@@ -128,7 +128,7 @@ describe('new threads gather, then the lead\'s check runs', () => {
     // The pass records its send after the note is queued: wait for that write too (a full run raced it).
     await vi.waitFor(async () => expect((await readAudit()).nodes[leadId]?.wokeAt).toBeTruthy(), { timeout: 10_000, interval: 100 })
     // One more batch within 30 minutes wakes it no more.
-    for (let i = 0; i < 4; i++) await openNodeThread(leadId, { title: `Orchard row ${i} pruning`, text: 'Due.', from: 'node', state: 'answered' }, `task:${leadId}`)
+    for (let i = 0; i < 4; i++) await openNodeThread(leadId, { title: `Orchard row ${i} pruning`, text: 'Due.', from: 'node', state: 'answered', reply: `Row ${i} is due for pruning.` }, `task:${leadId}`)
     await new Promise((r) => setTimeout(r, 1_500))
     expect(await auditNotes()).toHaveLength(1)
   }, 60_000)

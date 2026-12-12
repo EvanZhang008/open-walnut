@@ -415,7 +415,10 @@ describe('the incident\'s shape: a new ask on a lead, a hand-off reply', () => {
     let f = fileMessage(emptyThreads(NODE), { text: 'why did the pump stop?', via: 'chat', sid: 'S1', at: at(1) }).file
     const id = f.threads[0].id
     f = setAnswers(f, new Map([[f.threads[0].messages[0].id, { text: 'Looking at it.', at: at(2), part: true, interim: true }]])).file
-    f = updateThread(f, id, { state: 'answered' }, BY, at(3)).file
+    // A node's bare answered on it is refused now (holding words are nothing to read, thread-answered-readable.ts):
+    // the card as one written before that rule stands, answered with its holding words only.
+    expect(() => updateThread(f, id, { state: 'answered' }, BY, at(3))).toThrow(/nothing for him to read/)
+    f = { ...f, threads: f.threads.map((t) => (t.id === id ? { ...t, state: 'answered' as const } : t)) }
     expect(isQuestionThread(thread(f, id))).toBe(true)
   })
 })

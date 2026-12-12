@@ -75,7 +75,7 @@ describe('a thread write answers a receipt, not the thread', () => {
   })
 
   it('thread_create, thread_file and thread_move answer receipts too', async () => {
-    const created = await run('thread_create', { title: 'Pick a supplier', text: 'Two quotes.', from: 'node', state: 'answered' }, { 'POST /tasks/vp-1/threads/open': { task_id: 'vp-1', thread } })
+    const created = await run('thread_create', { title: 'Pick a supplier', text: 'Two quotes.', from: 'node', state: 'answered', reply: 'Two quotes came in; the cheaper one delivers in May.' }, { 'POST /tasks/vp-1/threads/open': { task_id: 'vp-1', thread } })
     expect(size(created.answer)).toBeLessThanOrEqual(RECEIPT_MAX_CHARS)
     expect(created.answer.thread).toMatchObject({ id: thread.id })
     const filed = await run('thread_file', { text: 'his words', thread: thread.id }, { 'POST /tasks/vp-1/threads': { task_id: 'vp-1', thread, message: thread.messages[39], created: false } })

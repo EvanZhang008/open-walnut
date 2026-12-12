@@ -63,7 +63,7 @@ async function editOutside(edit: (raw: { threads: Array<Record<string, any>> }) 
 
 async function twoThreads(): Promise<{ a: string; b: string }> {
   const a = (await fileThreadMessage(NODE, { text: MARK, via: 'chat', at: new Date(Date.now() - 60_000).toISOString() })).thread.id
-  const b = (await openNodeThread(NODE, { title: 'Prune the apple trees', text: 'Prune the apple trees before spring', from: 'node', state: 'answered' }, 'human')).id
+  const b = (await openNodeThread(NODE, { title: 'Prune the apple trees', text: 'Prune the apple trees before spring', from: 'node', state: 'answered', reply: 'The apple trees are pruned, ahead of spring.' }, 'human')).id
   return { a, b }
 }
 

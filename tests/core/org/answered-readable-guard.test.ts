@@ -293,7 +293,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
   'src/core/org/threads-held.ts': [1, 'a held row, never stored'],
   'src/core/org/threads-model.ts': [10, 'updateThread itself (the rule runs before its return: patch.state, a reopen, a hidden card with new words), the normalizer, openThread (whose callers check: openNodeThreadChecks) and mergeThreads, which raises a card only with the joined words carried in'],
-  'src/core/org/threads-store.ts': [4, 'openNodeThreadChecks (the rule\'s open half) and its model read; a status answer\'s new subject, opened answered and moved to its own state (o.state: working or pending) in the same write'],
+  'src/core/org/threads-store.ts': [4, 'openNodeThreadChecks (the rule\'s open half) and its model read; a status answer\'s new subject, opened answered and moved to its own state in the same write (OwnThreadOpen: working or pending only, never answered)'],
   'src/core/sessions/status-thread-line.ts': [6, 'a line\'s patch (TARGET, the done path, linePatch\'s shorthand `{ state }`), checked by readablePlan, where it fills or refuses; and readablePlan\'s own read of the state the patch leaves'],
   'src/core/sessions/status-thread-split.ts': [2, 'a status answer line as parsed, written through the line plan'],
   'src/core/sessions/status-threads.ts': [6, 'the status question\'s rows and words, never stored; the status answer\'s parsed lines and new subjects, written through the line plan; and a task\'s report state'],
@@ -328,6 +328,93 @@ describe('(b) every writer of state answered is listed', () => {
     expect(code('src/core/org/threads-model.ts')).toMatch(/'refuse' in answeredReadable\(cur, next, undefined\)\) throw new ThreadError\('nothing_to_read'[\s\S]{0,80}\n  return \{ file: replace\(file, next, at\), thread: next \};\n\}/)
     expect(code('src/core/org/threads-store.ts')).toMatch(/export async function openNodeThreadChecks\([^\n]*\n[\s\S]{0,400}'refuse' in answeredReadable\(undefined, \{ state: input\.state \?\? 'needs'/)
     expect(code('src/core/org/threads-store.ts')).toMatch(/export async function openNodeThread\([^\n]*\n  const \{[^}]*\} = await openNodeThreadChecks\(/)
+    // A status line's new subject never stays answered: its first post is only what reached the task (writeOwnThreads).
+    expect(code('src/core/org/threads-store.ts')).toMatch(/export interface OwnThreadOpen \{ title: string; text: string; state: 'working' \| 'pending' \}/)
+    expect(code('src/core/org/threads-store.ts')).toMatch(/state: 'answered' \}, by, at\);\n        file = updateThread\(r\.file, r\.thread\.id, \{ state: o\.state \}/)
     expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/const plan = readablePlan\(t, line, [^\n]*\n    if \(plan === 'nothing_to_read'\) \{ outcomes\.push\(\{ id: t\.id, why: 'nothing_to_read', news: true \}\)/)
+  })
+})
+
+// (c) Every open through a door that runs openNodeThreadChecks (openNodeThread, POST threads/open,
+// thread_create, and a test's own helper around one), in src/ and tests/: one that passes state answered
+// passes its reply (2026-12-12: the refusal at open broke the opens that gave text alone, found only by a
+// full run; a new one is caught here). An open whose state is not a literal is the refusal's own to judge.
+const OPEN_DOOR = /\bopenNodeThread(?:Checks)?\s*\(|\/threads\/open\b|(['"])thread_create\1\s*,/g
+const OPENS_ANSWERED = /(["']?)\bstate\1\s*:\s*(['"])answered\2/
+const GIVES_REPLY = /(["']?)\breply\1\s*[:,}]/
+/** The call that holds the door at `at`: its own parentheses, or the call a URL or an op's name is an argument of. */
+function callAt(c: string, at: number): { at: number; text: string } {
+  const own = /^[\w.]+\s*\(/.exec(c.slice(at))
+  let i = own ? at + own[0].length - 1 : -1
+  for (let d = 0, k = at - 1; !own && k >= 0; k--) {
+    if (')]}'.includes(c[k])) d++
+    else if ('([{'.includes(c[k])) { if (!d && c[k] === '(') { i = k; break } if (d) d-- }
+  }
+  if (i < 0) return { at, text: '' }
+  let j = i + 1
+  for (let d = 0; j < c.length; j++) {
+    if ('([{'.includes(c[j])) d++
+    else if (')]}'.includes(c[j])) { if (!d) break; d-- }
+  }
+  return { at: i, text: c.slice(i, j + 1) }
+}
+/** A test's own helpers around a door (`function name(`, `const name = (...) =>`), by name, with the file they are in. */
+function openHelpers(files: Array<[string, string]>): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const [f, c] of files) {
+    const lines = c.split('\n')
+    lines.forEach((line, i) => {
+      const m = /^(\s*)(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)\s*[(<]|(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?(?:\(|\w+\s*=>))/.exec(line)
+      if (!m) return
+      const indent = m[1].length
+      let end = i + 1
+      while (end < lines.length && (!lines[end].trim() || lines[end].search(/\S/) > indent)) end++
+      if (end < lines.length && lines[end].search(/\S/) === indent && /^\s*[})]/.test(lines[end])) end++
+      const body = lines.slice(i, end).join('\n')
+      if ([...body.matchAll(OPEN_DOOR)].length) out.set((m[2] ?? m[3])!, f)
+    })
+  }
+  return out
+}
+/** `file:line` of every open through a door that passes state answered and no reply. */
+function answeredOpensWithoutReply(files: Array<[string, string]>): string[] {
+  const helpers = openHelpers(files.filter(([f]) => f.startsWith('tests/')))
+  const out: string[] = []
+  for (const [f, c] of files) {
+    const mine = [...helpers].filter(([name, at]) => at === f || new RegExp(`import\\s*(?:type\\s*)?\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"][^'"]*/${path.basename(at).replace(/\.tsx?$/, '')}(?:\\.js|\\.ts)?['"]`).test(c)).map(([name]) => name)
+    const doors = mine.length ? new RegExp(`${OPEN_DOOR.source}|\\b(?:${mine.join('|')})\\s*\\(`, 'g') : OPEN_DOOR
+    const seen = new Set<number>()
+    for (const m of c.matchAll(doors)) {
+      // A helper's own declaration is no call of it.
+      if (/\bfunction\s+$/.test(c.slice(Math.max(0, m.index - 12), m.index))) continue
+      const call = callAt(c, m.index)
+      if (seen.has(call.at) || !OPENS_ANSWERED.test(call.text) || GIVES_REPLY.test(call.text)) continue
+      seen.add(call.at)
+      out.push(`${f}:${c.slice(0, call.at).split('\n').length}`)
+    }
+  }
+  return out
+}
+
+describe('(c) every open of state answered passes its reply', () => {
+  it('no open in src/ or tests/ through a door of openNodeThreadChecks passes state answered without reply', () => {
+    // This file's own examples are strings for the scan, not opens.
+    const self = path.relative(ROOT, __filename)
+    // Comments out, their lines kept, so a hit names its line.
+    const lined = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, '')).replace(/^\s*\/\/.*$/gm, '')
+    const files = [...walk('src'), ...walk('tests')].filter((f) => f !== self).map((f): [string, string] => [f, lined(f)])
+    expect(answeredOpensWithoutReply(files), 'an open of state answered with no reply is refused at every door (openNodeThreadChecks): give it its reply, readable on its own').toEqual([])
+  })
+
+  it('the scan finds such an open however it is made, and lets one with its reply through', () => {
+    const scan = (src: string, more: Array<[string, string]> = []) => answeredOpensWithoutReply([['tests/x.test.ts', src], ...more])
+    expect(scan("await openNodeThread(id, { title: 'Hose', text: 'Fixed.', from: 'node', state: 'answered' }, by)")).toEqual(['tests/x.test.ts:1'])
+    expect(scan("await api('POST', `/tasks/${id}/threads/open`, {\n  title: 'Hose',\n  state: 'answered',\n})")).toEqual(['tests/x.test.ts:1'])
+    expect(scan("await run('thread_create', { title: 'Hose', \"state\": \"answered\" })")).toEqual(['tests/x.test.ts:1'])
+    expect(scan("const open = (s: string) => openNodeThread(id, { title: 'Hose', state: s })\nopen('x')\nawait open2()\nawait open({ state: 'answered' })")).toEqual(['tests/x.test.ts:4'])
+    expect(scan("import { nodeThread } from './helpers.js'\nawait nodeThread({ state: 'answered' })", [['tests/helpers.ts', "export async function nodeThread(o: X) {\n  return post(`/api/v1/tasks/1/threads/open`, o)\n}"]])).toEqual(['tests/x.test.ts:2'])
+    expect(scan("await openNodeThread(id, { title: 'Hose', state: 'answered', reply: 'The hose is fixed.' }, by)\nawait openNodeThread(id, { title: 'Hose', state: 'answered', reply }, by)")).toEqual([])
+    expect(scan("await openNodeThread(id, { title: 'Hose', state: 'needs' }, by)\nupdateThread(f, id, { state: 'answered' }, by, at)")).toEqual([])
+    expect(scan("async function lead(r: R, state: 'answered' | 'working') {\n  return post(r, `/x/threads/open`, { state: 'answered', reply: 'Handed on.' })\n}")).toEqual([])
   })
 })

@@ -201,6 +201,7 @@ function readers(): Map<string, boolean> {
 
 /** Readers of the holding mark that decide nothing about whether his question still waits, each with why. */
 const WORDS_ONLY: Record<string, string> = {
+  'src/core/org/thread-answered-readable.ts > readableOn': 'whether a card holds something for him to read: holding words are none; whether his question still waits is cardView, which asks the rule',
   'src/core/org/thread-hand-quote.ts > quoteSettleDecision': 'whether a judged whole answer stands under his quoted words: holding words are not one',
   'src/core/org/thread-answer-ack.ts > ackOwedState': 'which of the questions still owed wait on a hand-off (Waiting after his press); which are owed at all is owesHim over cardView `asks`, which asks the rule',
   'src/core/org/thread-handed-on.ts > heldAfterHandOff': 'the writer reshapes the reply being filed into holding words; one already holding is left as it is',

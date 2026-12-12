@@ -552,7 +552,8 @@ test('on: the new screen keeps the cards\' Move under... and Take out, on a thre
   await expect(list).toBeVisible({ timeout: 30_000 })
   const head = list.locator(`[data-testid="org-request-thread"][data-thread-id="${COMPOST}"]`).first()
   await head.getByTestId('org-thread-layer-menu-btn').click()
-  const menu = page.getByTestId('org-thread-layer-menu')
+  // The menu shown, not the copy of a closed one fading out in its place (web/src/utils/overlay-exit.ts).
+  const menu = page.locator('[data-testid="org-thread-layer-menu"]:not([data-overlay-exit])')
   await expect(menu).toContainText('Move under')
   await expect(menu).toContainText('Take out')
   await page.keyboard.press('Escape')

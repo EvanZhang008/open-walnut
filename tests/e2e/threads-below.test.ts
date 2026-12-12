@@ -143,7 +143,7 @@ let working: OrgThread
 describe('a leader holds its tasks\' threads (threads_below)', () => {
   it('off: below=all adds nothing; a reply at the leader rides one line on each leader', async () => {
     await flags(false)
-    working = await openNodeThread(trays.taskId, { title: 'Count the seed packets', text: 'Counted what is left from spring: forty packets.', from: 'node', state: 'answered' }, `task:${trays.taskId}`)
+    working = await openNodeThread(trays.taskId, { title: 'Count the seed packets', text: 'Counted what is left from spring: forty packets.', from: 'node', state: 'answered', reply: 'Forty seed packets are left from spring.' }, `task:${trays.taskId}`)
     const off = await listOf(plan.taskId, '?below=all')
     expect(off.below_threads).toBeUndefined()
     const t = await ask(trays.taskId, 'Buy the 72-cell trays or the 128-cell ones?')

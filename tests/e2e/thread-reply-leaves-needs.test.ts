@@ -181,7 +181,7 @@ afterAll(async () => {
 describe('his reply takes the card out of Needs you at once', () => {
   // First: the task's ask goes on its only open thread (thread-report-ask.ts askThreadFor).
   it('card box on a thread below holding the task\'s own ask (the 2026-11-20 card)', async () => {
-    const t = await openNodeThread(trays.taskId, { title: 'Slack notes for the orchard manager', text: 'The first note is short now.', from: 'task', state: 'answered' }, `task:${trays.taskId}`)
+    const t = await openNodeThread(trays.taskId, { title: 'Slack notes for the orchard manager', text: 'The first note is short now.', from: 'task', state: 'answered', reply: 'The first note for the orchard manager is short now.' }, `task:${trays.taskId}`)
     const at = new Date().toISOString()
     await updateTaskRaw(trays.taskId, {
       phase: 'NEED_ACTION', phase_changed_at: at,
@@ -379,7 +379,7 @@ describe('a reply on its way is sent once, across a restart too', () => {
   it('the owner reading another thread leaves his reply on this one queued and unseen', async () => {
     const qm = `qm-reply-${randomUUID()}`
     // A thread that asks him nothing: one open ask per task, and the card he answers is that one.
-    const read = await openNodeThread(trays.taskId, { title: 'Commit the tray labels and push them', text: 'The labels are printed.', from: 'task', state: 'answered' }, `task:${trays.taskId}`)
+    const read = await openNodeThread(trays.taskId, { title: 'Commit the tray labels and push them', text: 'The labels are printed.', from: 'task', state: 'answered', reply: 'The tray labels are printed.' }, `task:${trays.taskId}`)
     const { thread, message } = await claimed('Re-cut the ending of the tray video?', 'Re-cut the ending', qm)
     for (const p of [`/tasks/${trays.taskId}/threads`, `/tasks/${trays.taskId}/threads?open=1`, `/tasks/${trays.taskId}/threads/${read.id}`]) {
       expect((await api('GET', p, undefined, trays.sid)).status).toBe(200)

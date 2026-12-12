@@ -258,7 +258,7 @@ describe('threads pop up', () => {
   }, 90_000)
 
   it('a move changes the owner: one copy, and the old link still finds it', async () => {
-    const t = await openNodeThread(vp.taskId, { title: 'Where do the garden seedlings go?', text: 'The seedling shelf is full.', from: 'node', state: 'answered' }, 'agent')
+    const t = await openNodeThread(vp.taskId, { title: 'Where do the garden seedlings go?', text: 'The seedling shelf is full.', from: 'node', state: 'answered', reply: 'The seedling shelf is full; the new seedlings wait on the bench.' }, 'agent')
     const moved = await api<{ moved_to: { task: string } }>('POST', `/tasks/${vp.taskId}/threads/${t.id}/move`, { to: garden.taskId })
     expect(moved.status).toBe(200)
     expect(moved.json.moved_to.task).toBe(garden.taskId)

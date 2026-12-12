@@ -501,7 +501,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     note('written', plan.room, plan.lost);
   }
   // A new subject's words that ask him, or say nothing on their own, are not its first post either: it opens with its title (status-thread-asked.ts).
-  const opens = opened.map((n) => ({ title: n.title, text: n.progress && !asksHimNow(n.progress) ? lineWords(undefined, n.progress) ?? n.title : n.title, state: TARGET[n.state] }));
+  const opens = opened.map((n) => ({ title: n.title, text: n.progress && !asksHimNow(n.progress) ? lineWords(undefined, n.progress) ?? n.title : n.title, state: n.state === 'waiting' ? 'pending' : 'working' } satisfies OwnThreadOpen));
   const kept = side ? withoutRestated(file.threads, writes) : { writes, restated: [] };
   // A line whose write the restated brake took off wrote nothing: said so.
   const left = new Set(kept.writes.filter((w) => lineWrite(w.patch)).map((w) => w.id));
