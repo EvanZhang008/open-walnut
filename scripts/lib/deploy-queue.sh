@@ -109,6 +109,14 @@ dq_busy_load() {
 # such reading). WALNUT_DEPLOY_WAKE_TEST stands in for it in tests ("0" = no wake).
 DQ_WAKE_SETTLE="${WALNUT_DEPLOY_WAKE_SETTLE_SECS:-300}"
 [[ "$DQ_WAKE_SETTLE" =~ ^[0-9]+$ ]] || DQ_WAKE_SETTLE=300
+# After any wake a busy Mac holds the build for up to this long, however old the waiting commit:
+# the time it slept used no busy budget (2026-12-12 06:13Z: the Mac woke after a night's sleep,
+# the busy bound counted from the 03:47Z commit had run out at 05:07Z, and the build began five
+# minutes after the wake at a load of 282 on 14 cores while the user waited 30 s for the app).
+# Bounded per wake, so wakes every few minutes on a closed lid hold nothing once it stays open.
+DQ_WAKE_BUSY="${WALNUT_DEPLOY_WAKE_BUSY_SECS:-1200}"
+[[ "$DQ_WAKE_BUSY" =~ ^[0-9]+$ ]] || DQ_WAKE_BUSY=1200
+(( DQ_WAKE_BUSY <= DQ_BUSY_GAP )) || DQ_WAKE_BUSY=$DQ_BUSY_GAP
 dq_last_wake() {
   local w="${WALNUT_DEPLOY_WAKE_TEST-}"
   [[ -n "$w" ]] || w="$(sysctl -n kern.waketime 2>/dev/null | sed -n 's/^{ sec = \([0-9][0-9]*\),.*/\1/p')"
@@ -734,7 +742,8 @@ dq_runner() {
     bfrom=$last
     [[ "$req_at" =~ ^[0-9]+$ ]] && (( req_at > bfrom )) && bfrom=$req_at
     # And from the Mac's last wake, at most DQ_BUSY_GAP past the oldest commit (wakes come every
-    # few minutes on a closed lid, and must not hold a deploy for good): the bound ran out while it
+    # few minutes on a closed lid, and must not hold a deploy for good; DQ_WAKE_BUSY below gives each
+    # wake its own window too, however old the commit): the bound ran out while it
     # slept, and the deploy of 2026-12-10 19:50 PT began in a dark wake, slept with the lid, and ran
     # its build when the lid opened at 20:49, into the wake's own rush (load 179, swap 5.8 of 7 GB,
     # the vite build at 2.9 GB beside the server catching up every window).
@@ -758,16 +767,24 @@ dq_runner() {
       sleep $(( wait < 10 ? wait : 10 ))
       continue
     fi
-    if [[ "$nogap" != "1" && -z "$urgent" ]] && (( bfrom + DQ_BUSY_GAP > now )); then
+    # Each bound runs to the later of its gap past bfrom and DQ_WAKE_BUSY (the memory one: the shorter
+    # of it and DQ_MEM_GAP) past the last wake.
+    bend=$(( bfrom + DQ_BUSY_GAP )); mend=$(( bfrom + DQ_MEM_GAP ))
+    if [[ "$wake" =~ ^[0-9]+$ ]]; then
+      (( wake + DQ_WAKE_BUSY > bend )) && bend=$(( wake + DQ_WAKE_BUSY ))
+      wmem=$(( DQ_WAKE_BUSY < DQ_MEM_GAP ? DQ_WAKE_BUSY : DQ_MEM_GAP ))
+      (( wake + wmem > mend )) && mend=$(( wake + wmem ))
+    fi
+    if [[ "$nogap" != "1" && -z "$urgent" ]] && (( bend > now )); then
       busy="$(dq_busy_load)"; bwhy="load $busy, over $DQ_BUSY_LOAD per CPU"; [[ -z "$busy" ]] || busy="load $busy"
-      lim=$DQ_BUSY_GAP
-      if [[ -z "$busy" ]] && (( bfrom + DQ_MEM_GAP > now )); then busy="$(dq_busy_mem)"; bwhy="$busy"; lim=$DQ_MEM_GAP; fi
+      lim=$bend
+      if [[ -z "$busy" ]] && (( mend > now )); then busy="$(dq_busy_mem)"; bwhy="$busy"; lim=$mend; fi
       if [[ -n "$busy" ]]; then
         # Said again when the bound moves (memory tight, then a busy load, or the other way).
-        [[ "${busy_said:-}" == "$lim" ]] || dq_log "the Mac is busy ($bwhy): the deploy waits for it to ease, until $(dq_clock "$(( bfrom + lim ))") at the latest"
+        [[ "${busy_said:-}" == "$lim" ]] || dq_log "the Mac is busy ($bwhy): the deploy waits for it to ease, until $(dq_clock "$lim") at the latest"
         busy_said=$lim
-        dq_put "$q/next-at" "$(( bfrom + lim ))"; dq_put "$q/busy" "$busy"
-        wait=$(( bfrom + lim - now ))
+        dq_put "$q/next-at" "$lim"; dq_put "$q/busy" "$busy"
+        wait=$(( lim - now ))
         sleep $(( wait < 10 ? wait : 10 ))
         continue
       fi

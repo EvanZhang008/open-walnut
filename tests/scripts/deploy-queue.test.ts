@@ -315,10 +315,11 @@ describe.concurrent('the deploy queue', () => {
     fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
     const t0 = Math.floor(Date.now() / 1000)
     // the commit waited from before the Mac went to sleep: counted from it, the bound is over; from the
-    // wake (at most the busy gap past the commit, so t0 - 2) it runs to t0 + 6
+    // wake (at most the busy gap past the commit, so t0 - 2) it runs to t0 + 6. The wake's own window is
+    // kept to 2 s, so this proves the bound that counts from the wake, not that window.
     fs.mkdirSync(path.join(f.queue, 'requests'), { recursive: true })
     fs.writeFileSync(path.join(f.queue, 'requests', `${t0 - 10}-1-1`), git(f.repo, 'rev-parse', 'HEAD'))
-    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '8', WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_WAKE_TEST: String(t0), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '2' }).done
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '8', WALNUT_DEPLOY_WAKE_BUSY_SECS: '2', WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_WAKE_TEST: String(t0), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '2' }).done
     expect(r.code, r.stderr).toBe(0)
     expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 5)
     expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac is busy \(load 9999, over 4 per CPU\): the deploy waits/)
@@ -334,17 +335,32 @@ describe.concurrent('the deploy queue', () => {
     expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 5)
     expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac woke at .*: the deploy waits for the wake's rush to pass/)
     await runnerGone(f)
-    // A wake moves the busy bound at most DQ_BUSY_GAP past the oldest commit: wakes every few minutes never hold it for good.
+    // A wake long past its own window, with the commit's bound over, holds nothing: wakes every few
+    // minutes on a closed lid never hold a commit for good once the lid stays open.
     const g = fixture()
     fs.writeFileSync(path.join(g.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
     const t1 = Math.floor(Date.now() / 1000)
     fs.mkdirSync(path.join(g.queue, 'requests'), { recursive: true })
     fs.writeFileSync(path.join(g.queue, 'requests', `${t1 - 300}-1-1`), git(g.repo, 'rev-parse', 'HEAD'))
-    const late = await call(g, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '60', WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_WAKE_TEST: String(t1 - 1), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '0' }).done
+    const late = await call(g, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '60', WALNUT_DEPLOY_WAKE_BUSY_SECS: '8', WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_WAKE_TEST: String(t1 - 100), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '0' }).done
     expect(late.code, late.stderr).toBe(0)
     expect(deploys(g).filter((d) => d.kind === 'start')[0].at).toBeLessThan(t1 + 30)
     await runnerGone(g)
   }, 120_000)
+
+  it('a busy Mac that woke after sleeping past the commit\'s whole busy bound still holds the build for its wake window (2026-12-12 06:13Z: built 5 min after a wake at a load of 282)', async () => {
+    const f = fixture()
+    fs.writeFileSync(path.join(f.tmp, 'open-walnut-dev-prod.last-success'), String(Math.floor(Date.now() / 1000) - 3600))
+    const t0 = Math.floor(Date.now() / 1000)
+    // the commit waited 300 s, five times the busy gap: its bound, and the wake's old cap of it, ran out while the Mac slept
+    fs.mkdirSync(path.join(f.queue, 'requests'), { recursive: true })
+    fs.writeFileSync(path.join(f.queue, 'requests', `${t0 - 300}-1-1`), git(f.repo, 'rev-parse', 'HEAD'))
+    const r = await call(f, { WALNUT_DEPLOY_MIN_GAP_SECS: '1', WALNUT_DEPLOY_BUSY_GAP_SECS: '60', WALNUT_DEPLOY_WAKE_BUSY_SECS: '8', WALNUT_DEPLOY_LOAD_TEST: '9999', WALNUT_DEPLOY_WAKE_TEST: String(t0 - 1), WALNUT_DEPLOY_WAKE_SETTLE_SECS: '0' }).done
+    expect(r.code, r.stderr).toBe(0)
+    expect(deploys(f).filter((d) => d.kind === 'start')[0].at).toBeGreaterThanOrEqual(t0 + 6)
+    expect(fs.readFileSync(path.join(f.queue, 'runner.log'), 'utf8')).toMatch(/the Mac is busy \(load 9999, over 4 per CPU\): the deploy waits/)
+    await runnerGone(f)
+  }, 90_000)
 
   it('a Deploy-Urgent commit waits for no busy Mac (2026-12-10 review)', async () => {
     const f = fixture()
