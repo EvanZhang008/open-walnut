@@ -10,114 +10,31 @@
  * Both ends are real in one process, joined by a caller that carries each call as JSON (as the wire
  * does) and records what the host answered.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import fsp from 'node:fs/promises'
-import os from 'node:os'
-import path from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-history-final-range'))
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
-const hostRows = new Map<string, Record<string, unknown>>()
+const hostRows = vi.hoisted(() => new Map<string, Record<string, unknown>>())
 vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   getSessionByClaudeId: async (sid: string) => hostRows.get(sid) ?? null,
 }))
 
-import { CLAUDE_HOME } from '../../../src/constants.js'
-import { encodeProjectPath, readSessionHistoryRange, _resetHistoryCacheForTesting } from '../../../src/core/session-history.js'
-import { readSessionHistoryBefore, _resetHistoryPagesForTests } from '../../../src/core/session-history-pages.js'
-import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller } from '../../../src/core/sessions/host-history-reads.js'
-import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
+
+import fsp from 'node:fs/promises'
+import { readSessionHistoryBefore } from '../../../src/core/session-history-pages.js'
 import { FINAL_RANGE_RECHECK_MS, PAGE_PROBE_HOLD_MS, RANGE_PROBE_FRESH_MS } from '../../../src/core/sessions/host-history-final-range.js'
-import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
-import { StartBundles } from '../../../src/core/session-channel/host-port.js'
-import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { isHistoryUserTurn } from '../../../src/lib/history-turn-window.js'
 import { newPageTally, runWithPageProbe, runWithPageTally, runWithReadAsk } from '../../../src/core/hosts/read-progress.js'
-import { PROBE_KEEPS, PROBE_KEEP_EVERY_MS, PROBE_KEEP_FOR_MS, _probeKeepsForTesting, _resetProbeKeepsForTesting, _runProbeKeepsForTesting, keepProbeFresh } from '../../../src/core/sessions/host-history-probe-keep.js'
+import { PROBE_KEEP_EVERY_MS, _runProbeKeepsForTesting, keepProbeFresh } from '../../../src/core/sessions/host-history-probe-keep.js'
+import {
+  CWD, HELD, HOST, SID, TURNS, WINDOW, clock, heldTs, ids, local, probe, probes, range, reads, restartLeader, sent, transcriptPath, turns,
+  useFinalRangeFixture, want,
+} from './final-range-fixture.js'
 
-const HOST = 'devbox'
-const SID = '60000000-0000-4000-8000-0000000000f7'
-const CWD = '/tmp/host-history-final-range-project'
-const MB = 1024 * 1024
-const WINDOW = 4 * MB
-
-const routes = createHostSessionRoutes({
-  enabled: async () => true, runner: async () => ({}) as never, bundles: new StartBundles(), channel: () => null,
-  emit: () => {}, enqueue: async () => {}, spillDir: path.join(os.tmpdir(), 'host-history-final-range-prompts'),
-  owns: async () => true,
-})
-const sent: Array<{ member: string; args: unknown[]; kind?: string }> = []
-async function wireCaller(_host: string, body: { member: string; args: unknown[] }): Promise<unknown> {
-  const entry: (typeof sent)[number] = { member: body.member, args: body.args }
-  sent.push(entry)
-  const r = await routes.call('POST', '/host-api/sessions/call', JSON.parse(JSON.stringify(body)))
-  const a = JSON.parse(JSON.stringify(r.body)) as { ok: boolean; value?: { k?: string }; error?: string }
-  entry.kind = a.value?.k
-  if (a.ok !== true) throw new Error(`${body.member}: ${a.error ?? 'refused'}`)
-  return a.value
-}
-const reads = () => sent.filter((s) => s.member !== 'readNextPage' && s.member !== 'cancelRead')
-const probes = () => reads().filter((s) => JSON.stringify(s.args) === '[0,0]')
-
-const line = (o: Record<string, unknown>) => JSON.stringify(o)
-const transcriptPath = () => path.join(CLAUDE_HOME as string, 'projects', encodeProjectPath(CWD), `${SID}.jsonl`)
-const PAD = 2000
-function turn(i: number): string[] {
-  const at = new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + i * 2000)
-  return [
-    line({ type: 'user', uuid: `fu${i}`, parentUuid: i ? `fa${i - 1}` : null, timestamp: at.toISOString(), message: { role: 'user', content: `question ${i} ${'q'.repeat(PAD)}` } }),
-    line({ type: 'assistant', uuid: `fa${i}`, parentUuid: `fu${i}`, timestamp: new Date(at.getTime() + 1000).toISOString(), message: { role: 'assistant', content: [{ type: 'text', text: `answer ${i} ${'a'.repeat(PAD)}` }] } }),
-  ]
-}
-const turns = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => turn(from + k)).flat().join('\n') + '\n'
-/** About 10.5 MB: two whole 4 MiB windows and the last one, still being written. */
-const TURNS = 2600
-async function writeTranscript(): Promise<void> {
-  await fsp.mkdir(path.dirname(transcriptPath()), { recursive: true })
-  await fsp.writeFile(transcriptPath(), turns(0, TURNS))
-}
-async function restartLeader(): Promise<void> {
-  setHostHistoryCaller(null)
-  await flushKeptAnswers()
-  await _resetHostHistoryReadsForTesting({ restartOnly: true })
-  _resetHistoryPagesForTests()
-  _resetHistoryCacheForTesting()
-  noteHostReadsHistory(HOST, 'answers')
-  setHostHistoryCaller(wireCaller)
-}
-const probe = () => readSessionHistoryRange(SID, CWD, HOST, 0, 0)
-const range = (start: number, end: number) => readSessionHistoryRange(SID, CWD, HOST, start, end)
-const local = (start: number, end: number) => readSessionHistoryRange(SID, CWD, undefined, start, end)
-const ids = (r: { messages: Array<{ msgId?: string }> } | null) => r?.messages.map((m) => m.msgId)
-
-/** Moves this process's clock on by `ms` (Date.now only: the reads' own timers run as they are). */
-let clockAhead = 0
-const realNow = Date.now.bind(Date)
-
-beforeEach(async () => {
-  await fsp.rm(CLAUDE_HOME as string, { recursive: true, force: true })
-  _resetJudgeOfForTesting()
-  _resetHistoryCacheForTesting()
-  _resetHistoryPagesForTests()
-  await _resetHostHistoryReadsForTesting()
-  sent.length = 0
-  clockAhead = 0
-  vi.spyOn(Date, 'now').mockImplementation(() => realNow() + clockAhead)
-  hostRows.clear()
-  hostRows.set(SID, { claudeSessionId: SID, cwd: CWD, taskId: 't-1', project: 'Acme', status: 'idle', judge: 'host' })
-  noteHostJudged(SID, HOST)
-  noteHostReadsHistory(HOST, 'answers')
-  setHostHistoryCaller(wireCaller)
-  await writeTranscript()
-})
-afterEach(() => {
-  vi.restoreAllMocks()
-  setHostHistoryCaller(null)
-  _resetProbeKeepsForTesting()
-})
+useFinalRangeFixture(hostRows)
 
 describe('a range inside the file is answered from the copy the leader keeps', () => {
   it('asked again after a fresh size probe, it makes no call and answers the same rows', async () => {
@@ -146,7 +63,7 @@ describe('a range inside the file is answered from the copy the leader keeps', (
   it('asks the host when the size probe is older than RANGE_PROBE_FRESH_MS', async () => {
     await probe()
     await range(0, WINDOW)
-    clockAhead = RANGE_PROBE_FRESH_MS + 1_000
+    clock.ahead = RANGE_PROBE_FRESH_MS + 1_000
     sent.length = 0
     await range(0, WINDOW)
     expect(reads().map((s) => s.args)).toEqual([[0, WINDOW]])
@@ -219,7 +136,7 @@ describe('a range inside the file is answered from the copy the leader keeps', (
   it('a copy it serves is asked of the host again in the background, at most every FINAL_RANGE_RECHECK_MS', async () => {
     await probe()
     const first = await range(0, WINDOW)
-    clockAhead = FINAL_RANGE_RECHECK_MS + 1_000
+    clock.ahead = FINAL_RANGE_RECHECK_MS + 1_000
     await probe()
     sent.length = 0
     const served = await range(0, WINDOW)
@@ -241,7 +158,7 @@ describe('a range inside the file is answered from the copy the leader keeps', (
     await range(0, WINDOW)
     expect(reads()).toEqual([])
     await restartLeader()
-    clockAhead = FINAL_RANGE_RECHECK_MS + 1_000
+    clock.ahead = FINAL_RANGE_RECHECK_MS + 1_000
     await probe()
     sent.length = 0
     await range(WINDOW, 2 * WINDOW)
@@ -265,10 +182,6 @@ describe('a read past its request\'s ceiling', () => {
 })
 
 describe('an older page asks the host only for what it does not already hold', () => {
-  const want = (beforeId: string) => ({ minMessages: 0, minText: 20, isText: isHistoryUserTurn as never, beforeId })
-  /** The console holds the last window's rows from this one on (the open's tail). */
-  const HELD = 2500
-  const heldTs = () => new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + HELD * 2000).toISOString()
 
   it('the same page asked again makes no call', async () => {
     await probe()
@@ -307,7 +220,7 @@ describe('an older page asks the host only for what it does not already hold', (
     const next = first!.messages.find((m) => m.timestamp)!
     const asToday = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!))
     // Past "moments ago": the window still being written is asked again; a whole one inside the file is not.
-    clockAhead = RANGE_PROBE_FRESH_MS + 1_000
+    clock.ahead = RANGE_PROBE_FRESH_MS + 1_000
     await probe()
     sent.length = 0
     const page2 = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!), first!.windowStart)
@@ -334,11 +247,11 @@ describe('an older page asks the host only for what it does not already hold', (
     keepProbeFresh(SID, CWD, HOST, { newest: true })
     // The session writes on, past the end of the window being written (a fourth window starts).
     await fsp.appendFile(transcriptPath(), turns(TURNS, TURNS + 600))
-    clockAhead += PROBE_KEEP_EVERY_MS
+    clock.ahead += PROBE_KEEP_EVERY_MS
     sent.length = 0
     await _runProbeKeepsForTesting()
     expect(reads().map((s) => s.args)).toEqual([[0, 0], [2 * WINDOW, 3 * WINDOW]])
-    clockAhead += 20_000
+    clock.ahead += 20_000
     sent.length = 0
     const tally = newPageTally()
     const again = await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`)))
@@ -376,12 +289,12 @@ describe('an older page asks the host only for what it does not already hold', (
     const wide = { ...want(next.msgId!), minText: 5_000 }
     expect((await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, wide, first!.windowStart))?.windowsRead).toBe(2)
     await probe()
-    clockAhead += RANGE_PROBE_FRESH_MS - 1_000
+    clock.ahead += RANGE_PROBE_FRESH_MS - 1_000
     // Between the page's two windows the probe turns 60 s old (well inside the page's own budget).
     const tally = newPageTally()
     let finalAtMove: number | undefined
     const slow = { ...wide, isText: (m: Parameters<typeof isHistoryUserTurn>[0]) => {
-      if (finalAtMove === undefined) { finalAtMove = tally.finalCopies; clockAhead += 1_500 }
+      if (finalAtMove === undefined) { finalAtMove = tally.finalCopies; clock.ahead += 1_500 }
       return isHistoryUserTurn(m)
     } }
     sent.length = 0
@@ -396,7 +309,7 @@ describe('an older page asks the host only for what it does not already hold', (
   it('a page\'s probe stands for its ranges only a short while (a page read on past its request), and a newer one comes first', async () => {
     await probe()
     await range(WINDOW, 2 * WINDOW)
-    clockAhead += RANGE_PROBE_FRESH_MS + 10_000
+    clock.ahead += RANGE_PROBE_FRESH_MS + 10_000
     const p = { sid: SID, fileSize: TURNS * 4_000, epoch: (await local(0, 0))!.epoch }
     sent.length = 0
     // Held for 1 s: the range is served from its final copy.
@@ -424,7 +337,7 @@ describe('an older page asks the host only for what it does not already hold', (
     const later = TURNS + 10
     const laterTs = new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + later * 2000).toISOString()
     // Past "moments ago": the page asks the probe again, and the window still being written.
-    clockAhead += RANGE_PROBE_FRESH_MS + 10_000
+    clock.ahead += RANGE_PROBE_FRESH_MS + 10_000
     sent.length = 0
     const tally = newPageTally()
     await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, laterTs, want(`fu${later}`)))
@@ -497,186 +410,3 @@ describe('an older page asks the host only for what it does not already hold', (
 // 2026-12-12: a reader who read one older page for a minute and clicked the next paid a host round trip
 // for the size probe (200 to 400 ms on the user's relay), on a page whose windows were all kept final
 // here. While a session is paged back, its probe is kept fresh (host-history-probe-keep.ts).
-describe('a reader who pages back keeps the size probe fresh', () => {
-  const want = (beforeId: string) => ({ minMessages: 0, minText: 20, isText: isHistoryUserTurn as never, beforeId })
-  const HELD = 2500
-  const heldTs = () => new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + HELD * 2000).toISOString()
-
-  it('reads a page for 70 s, then clicks: the click asks the host nothing', async () => {
-    await probe()
-    const first = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
-    const next = first!.messages.find((m) => m.timestamp)!
-    // As the history route does on an older-page request, and its read ahead of the next page.
-    keepProbeFresh(SID, CWD, HOST)
-    await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!), first!.windowStart)
-    clockAhead += PROBE_KEEP_EVERY_MS
-    await _runProbeKeepsForTesting()
-    clockAhead += 70_000 - PROBE_KEEP_EVERY_MS
-    sent.length = 0
-    const tally = newPageTally()
-    const page = await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!), first!.windowStart))
-    expect(page?.messages.length).toBeGreaterThan(0)
-    expect(reads()).toEqual([])
-    expect({ asks: tally.asks, probeReused: tally.probeReused }).toEqual({ asks: 0, probeReused: true })
-  })
-
-  it('a round asks the probe once it is PROBE_KEEP_EVERY_MS old, and the keep ends PROBE_KEEP_FOR_MS after the last page', async () => {
-    await probe()
-    keepProbeFresh(SID, CWD, HOST)
-    sent.length = 0
-    // A probe younger than due (here, one a click just asked) is not asked again.
-    clockAhead += PROBE_KEEP_EVERY_MS - 1_000
-    await _runProbeKeepsForTesting()
-    expect(reads()).toEqual([])
-    clockAhead += 1_000
-    await _runProbeKeepsForTesting()
-    expect(reads().map((r) => r.args)).toEqual([[0, 0]])
-    clockAhead += PROBE_KEEP_FOR_MS
-    sent.length = 0
-    await _runProbeKeepsForTesting()
-    expect(reads()).toEqual([])
-    expect(_probeKeepsForTesting()).toEqual([])
-  })
-
-  it('a paging burst costs at most six probes after its last page, failed ones included', async () => {
-    await probe()
-    keepProbeFresh(SID, CWD, HOST)
-    sent.length = 0
-    let tries = 0
-    // Every other ask fails at once: a round the host did not confirm is no reason to ask sooner.
-    setHostHistoryCaller(async (host, body) => {
-      if (JSON.stringify(body.args) === '[0,0]' && tries++ % 2 === 1) { sent.push({ member: body.member, args: body.args }); throw new Error('refused') }
-      return wireCaller(host, body)
-    })
-    for (let at = 0; at <= PROBE_KEEP_FOR_MS + PROBE_KEEP_EVERY_MS; at += 5_000) {
-      clockAhead += 5_000
-      await _runProbeKeepsForTesting()
-    }
-    expect(tries).toBeGreaterThan(1)
-    // One every PROBE_KEEP_EVERY_MS of PROBE_KEEP_FOR_MS: the sixth falls past the end when the asks took any time.
-    expect(probes().length).toBeGreaterThanOrEqual(PROBE_KEEP_FOR_MS / PROBE_KEEP_EVERY_MS - 1)
-    expect(probes().length).toBeLessThanOrEqual(PROBE_KEEP_FOR_MS / PROBE_KEEP_EVERY_MS)
-    expect(_probeKeepsForTesting()).toEqual([])
-  })
-
-  it('a new older page restarts the five minutes', async () => {
-    await probe()
-    keepProbeFresh(SID, CWD, HOST)
-    clockAhead += PROBE_KEEP_FOR_MS - 60_000
-    keepProbeFresh(SID, CWD, HOST)
-    clockAhead += 2 * 60_000
-    sent.length = 0
-    await _runProbeKeepsForTesting()
-    expect(reads().map((r) => r.args)).toEqual([[0, 0]])
-    expect(_probeKeepsForTesting()).toEqual([SID])
-  })
-
-  it('one timer per session, due when its probe is PROBE_KEEP_EVERY_MS old; a session dropped by the cap loses its timer', async () => {
-    await probe()
-    clockAhead += 20_000
-    const set = vi.spyOn(globalThis, 'setTimeout')
-    const clear = vi.spyOn(globalThis, 'clearTimeout')
-    keepProbeFresh(SID, CWD, HOST)
-    keepProbeFresh(SID, CWD, HOST)
-    // The clock may have moved on a millisecond since the probe (a loaded test host).
-    expect(set.mock.calls.map((c) => c[1])).toHaveLength(1)
-    expect(set.mock.calls[0]![1]).toBeGreaterThan(PROBE_KEEP_EVERY_MS - 20_000 - 1_000)
-    expect(set.mock.calls[0]![1]).toBeLessThanOrEqual(PROBE_KEEP_EVERY_MS - 20_000)
-    const timer = set.mock.results[0]!.value
-    // A session never probed waits a whole PROBE_KEEP_EVERY_MS.
-    const others = Array.from({ length: PROBE_KEEPS }, (_, i) => `${SID.slice(0, -2)}${String(i).padStart(2, '0')}`)
-    for (const sid of others) keepProbeFresh(sid, CWD, HOST)
-    expect(set.mock.calls.slice(1).map((c) => c[1])).toEqual(others.map(() => PROBE_KEEP_EVERY_MS))
-    expect(_probeKeepsForTesting()).toEqual(others)
-    expect(clear).toHaveBeenCalledWith(timer)
-  })
-
-  it('a round the host did not confirm (away, or failed) waits a whole PROBE_KEEP_EVERY_MS for the next', async () => {
-    await probe()
-    keepProbeFresh(SID, CWD, HOST)
-    clockAhead += PROBE_KEEP_EVERY_MS
-    noteHostReadsHistory(HOST, 'down')
-    let set = vi.spyOn(globalThis, 'setTimeout')
-    await _runProbeKeepsForTesting()
-    expect(set.mock.calls.filter((c) => c[1] === 0)).toEqual([])
-    expect(set.mock.calls.at(-1)?.[1]).toBe(PROBE_KEEP_EVERY_MS)
-    set.mockRestore()
-    noteHostReadsHistory(HOST, 'answers')
-    setHostHistoryCaller(async (host, body) => {
-      if (JSON.stringify(body.args) === '[0,0]') { sent.push({ member: body.member, args: body.args }); throw new Error('refused') }
-      return wireCaller(host, body)
-    })
-    sent.length = 0
-    set = vi.spyOn(globalThis, 'setTimeout')
-    await _runProbeKeepsForTesting()
-    expect(probes().length).toBeGreaterThan(0)
-    expect(set.mock.calls.at(-1)?.[1]).toBe(PROBE_KEEP_EVERY_MS)
-    expect(_probeKeepsForTesting()).toEqual([SID])
-  })
-
-  it('a probe that answers null (no file) ends the keep', async () => {
-    await probe()
-    keepProbeFresh(SID, CWD, HOST)
-    await fsp.rm(transcriptPath())
-    clockAhead += PROBE_KEEP_EVERY_MS
-    sent.length = 0
-    await _runProbeKeepsForTesting()
-    expect(probes().length).toBe(1)
-    expect(_probeKeepsForTesting()).toEqual([])
-  })
-
-  it('at most PROBE_KEEPS sessions are kept: the one paged longest ago goes first', async () => {
-    const sids = Array.from({ length: PROBE_KEEPS + 1 }, (_, i) => `${SID.slice(0, -2)}${String(i).padStart(2, '0')}`)
-    for (const sid of sids) keepProbeFresh(sid, CWD, HOST)
-    expect(_probeKeepsForTesting()).toEqual(sids.slice(1))
-    // Paged again, the oldest becomes the newest.
-    keepProbeFresh(sids[1]!, CWD, HOST)
-    keepProbeFresh(sids[0]!, CWD, HOST)
-    expect(_probeKeepsForTesting()).toEqual([...sids.slice(3), sids[1], sids[0]])
-  })
-
-  it('a keep whose session has no probe confirmed yet asks on its first round', async () => {
-    keepProbeFresh(SID, CWD, HOST)
-    clockAhead += PROBE_KEEP_EVERY_MS
-    sent.length = 0
-    await _runProbeKeepsForTesting()
-    expect(reads().map((r) => r.args)).toEqual([[0, 0]])
-  })
-
-  it('a newest read starts a short keep once, never in a reader\'s place, and goes first past the cap', async () => {
-    const sids = Array.from({ length: PROBE_KEEPS }, (_, i) => `${SID.slice(0, -2)}${String(i).padStart(2, '0')}`)
-    for (const sid of sids) keepProbeFresh(sid, CWD, HOST)
-    keepProbeFresh(SID, CWD, HOST, { newest: true })
-    expect(_probeKeepsForTesting()).toEqual(sids)
-    _resetProbeKeepsForTesting()
-    keepProbeFresh(SID, CWD, HOST, { newest: true })
-    for (const sid of sids) keepProbeFresh(sid, CWD, HOST)
-    expect(_probeKeepsForTesting()).toEqual(sids)
-    // Its two rounds, then it ends (a reader's page would have kept it five minutes).
-    _resetProbeKeepsForTesting()
-    await probe()
-    keepProbeFresh(SID, CWD, HOST, { newest: true })
-    keepProbeFresh(SID, CWD, HOST, { newest: true })
-    sent.length = 0
-    for (let i = 0; i < 4; i++) {
-      clockAhead += PROBE_KEEP_EVERY_MS
-      await _runProbeKeepsForTesting()
-    }
-    expect(probes()).toHaveLength(2)
-    expect(_probeKeepsForTesting()).toEqual([])
-  })
-
-  it('no round asks while the host does not answer reads, and the keep goes on for when it does', async () => {
-    await probe()
-    keepProbeFresh(SID, CWD, HOST)
-    clockAhead += PROBE_KEEP_EVERY_MS
-    noteHostReadsHistory(HOST, 'down')
-    sent.length = 0
-    await _runProbeKeepsForTesting()
-    expect(sent).toEqual([])
-    expect(_probeKeepsForTesting()).toEqual([SID])
-    noteHostReadsHistory(HOST, 'answers')
-    await _runProbeKeepsForTesting()
-    expect(reads().map((r) => r.args)).toEqual([[0, 0]])
-  })
-})
