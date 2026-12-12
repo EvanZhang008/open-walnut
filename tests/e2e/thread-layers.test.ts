@@ -93,7 +93,7 @@ describe('Threads under a parent', () => {
     expect((await byId(soil.id)).branchOf).toBeUndefined()
     expect((await api('POST', `/api/v1/tasks/${leadId}/thread-parents`, { name: 'Beds', threads: [soil.id] }, LEAD_SID)).status).toBe(409)
     const count = (await list()).threads.length
-    expect((await api('POST', `${threadsPath()}/open`, { title: 'Bed trellis', text: 'The trellis for the beds is up.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)).status).toBe(409)
+    expect((await api('POST', `${threadsPath()}/open`, { title: 'Bed trellis', text: 'The trellis for the beds is up.', reply: 'The trellis for the beds is up.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)).status).toBe(409)
     expect((await list()).threads.length).toBe(count)
     // Written while on, then off: kept, never read.
     await setLayers(true)
@@ -128,7 +128,7 @@ describe('Threads under a parent', () => {
   })
 
   it('the lead\'s session names a branch when it opens one, names a parent over siblings, renames it', async () => {
-    const opened = await api('POST', `${threadsPath()}/open`, { title: 'Bed watering timer', text: 'The timer for the raised beds is in: it waters at six.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)
+    const opened = await api('POST', `${threadsPath()}/open`, { title: 'Bed watering timer', text: 'The timer for the raised beds is in: it waters at six.', reply: 'The timer for the raised beds is in: it waters at six.', from: 'node', state: 'answered', branch_of: beds.id }, LEAD_SID)
     expect(opened.status).toBe(201)
     expect(opened.json.thread.branchOf).toMatchObject({ id: beds.id, by: `task:${leadId}`, via: 'said' })
     // His Undo of a move puts back who hung it there (branch_was), never a move of his.
@@ -143,7 +143,7 @@ describe('Threads under a parent', () => {
     expect((await patch(shed.id, { close: 'acked' })).status).toBe(200)
     const before = (await list()).threads.length
     for (const target of [shed.id, shedDoor.id]) {
-      const r = await api('POST', `${threadsPath()}/open`, { title: 'Shed hinges', text: 'The shed hinges are in.', from: 'node', state: 'answered', branch_of: target }, LEAD_SID)
+      const r = await api('POST', `${threadsPath()}/open`, { title: 'Shed hinges', text: 'The shed hinges are in.', reply: 'The shed hinges are in.', from: 'node', state: 'answered', branch_of: target }, LEAD_SID)
       expect(r.status, target).toBe(409)
       expect(JSON.stringify(r.json)).toMatch(/closed/)
     }

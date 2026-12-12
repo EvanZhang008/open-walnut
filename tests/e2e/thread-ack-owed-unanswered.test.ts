@@ -226,9 +226,13 @@ describe('his question sent while the turn answering the first one runs', () => 
     shed = filedUnder(asRead)
     // While that turn runs he asks the next question on the card: it waits in the queue.
     queued = await typeQueued('And how many coats does it need?', shed)
-    // The node, in that same turn, sets the card answered before the turn ends.
+    // The node, in that same turn, sets the card answered before the turn ends: the card has nothing for him to
+    // read yet (no summary, no answer under a message of his), so the store refuses it and tells the session why;
+    // the turn's own answered line below writes it with its words.
     const r = await executeOp('thread_update', { id: shed, state: 'answered' }, { apiBase: `${base}/api/v1`, callerSid: LEAD_SID, origin: LOCAL_ORIGIN })
-    expect(r.ok, JSON.stringify(r)).toBe(true)
+    expect(r.ok, JSON.stringify(r)).toBe(false)
+    expect(JSON.stringify(r)).toMatch(/nothing_to_read/)
+    expect((await listed(shed)).state).not.toBe('answered')
     await turn([{ type: 'user', text: asRead }, { type: 'assistant', text: `${PAINT}\n\n<walnut-card thread="${shed}" state="answered" summary="Linseed paint, dark green."/>` }])
     await vi.waitFor(async () => { expect((await listed(shed)).messages[0]?.answer).toMatchObject({ part: true }) }, { timeout: 20_000, interval: 300 })
     const t = await listed(shed)
@@ -236,7 +240,9 @@ describe('his question sent while the turn answering the first one runs', () => 
     expect(t.messages[1]!.answer).toBeUndefined()
     // Filed after his queued question was sent: by time alone it would read as history.
     expect(t.messages[0]!.answer!.at > t.messages[1]!.at).toBe(true)
-    expect(t).toMatchObject({ state: 'answered', shown: true, group: 'read' })
+    // The turn's own line is held back because he wrote since (he_wrote_since), and the bare answered above was
+    // refused, so the card keeps the state his queued question gave it; the first answer is his to read all the same.
+    expect(t).toMatchObject({ state: 'new', shown: true, group: 'read' })
     const card = cardView(t, new Set(), { reply: true })
     expect(card.entries!.map((e) => e.ackId)).toEqual([q1])
     expect(card.asks!.flatMap((x) => x.messages.map((m) => m.id))).toEqual([q2])
@@ -247,7 +253,8 @@ describe('his question sent while the turn answering the first one runs', () => 
     await ack(shed, [{ id: q1, at: before.messages[0]!.answer!.at }])
     const t = await listed(shed)
     expect(t.closed).toBeFalsy()
-    expect(t).toMatchObject({ state: 'working', shown: false, group: 'working' })
+    // Still the state his queued question gave it (see above): out of his sight, in Working, owing q2.
+    expect(t).toMatchObject({ state: 'new', shown: false, group: 'working' })
   })
 
   it('the next turn takes his queued question and answers it: his to read, one press closes it', async () => {

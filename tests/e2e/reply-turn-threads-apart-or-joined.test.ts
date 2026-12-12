@@ -153,7 +153,7 @@ describe('a reply draws a line for each thread its lines name, the merged one as
     expect([ta, tb]).not.toContain(h)
     const both = `${part(ta, 'The seed order is noted.', 'Order noted')}\n${part(tb, 'The fence posts are noted.', 'Posts noted')}`
     const rl1 = await replies(shape === 'apart'
-      ? [`${both}\n<walnut-card thread="${h}" state="answered" title="Garden notes"/>`, `<walnut-card thread="${h}" state="answered" title="Garden notes" apart="a note of his own, not a question of either"/>`]
+      ? [`${both}\n<walnut-card open="${h}"/>\nBoth are on your garden list now.\n<walnut-card thread="${h}" state="answered" title="Garden notes"/>`, `<walnut-card thread="${h}" state="answered" title="Garden notes" apart="a note of his own, not a question of either"/>`]
       : [`${both}\n<walnut-card thread="${h}" merge="${ta}"/>`])
     await lists(rl1, shape === 'apart' ? [ta, tb, h] : [ta, tb], k)
     await nextTurn(`${k} 1`)
@@ -161,7 +161,7 @@ describe('a reply draws a line for each thread its lines name, the merged one as
 
     // RL-5: his next message goes where his messages now go; the reply answers TA again.
     await hisMessage(`and the seed order once more, ${k}`, his)
-    const rl5 = await replies([`${part(ta, 'The seed order holds the beans too.', 'Beans added')}${shape === 'apart' ? `\n<walnut-card thread="${h}" state="answered"/>` : ''}`])
+    const rl5 = await replies([`${part(ta, 'The seed order holds the beans too.', 'Beans added')}${shape === 'apart' ? `\n${part(h, 'Your note lists the beans as well.', 'Beans on your note')}` : ''}`])
     await lists(rl5, shape === 'apart' ? [ta, h] : [ta], k)
     await nextTurn(`${k} 5`)
 

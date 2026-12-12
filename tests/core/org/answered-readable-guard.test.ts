@@ -430,7 +430,8 @@ describe('(b) every writer of state answered is listed', () => {
 // thread_create, and a test's own helper around one), in src/ and tests/: one that passes state answered
 // passes its reply (2026-12-12: the refusal at open broke the opens that gave text alone, found only by a
 // full run; a new one is caught here). An open whose state is not a literal is the refusal's own to judge.
-const OPEN_DOOR = /\bopenNodeThread(?:Checks)?\s*\(|\/threads\/open\b|(['"])thread_create\1\s*,/g
+// A path built by a helper (`${threadsPath()}/open`) is the same door (2026-12-12: thread-layers.test.ts slipped past).
+const OPEN_DOOR = /\bopenNodeThread(?:Checks)?\s*\(|\/threads\/open\b|\}\/open\b|(['"])thread_create\1\s*,/g
 const OPENS_ANSWERED = /(["']?)\bstate\1\s*:\s*(['"])answered\2/
 const GIVES_REPLY = /(["']?)\breply\1\s*[:,}]/
 /** The call that holds the door at `at`: its own parentheses, or the call a URL or an op's name is an argument of. */
@@ -502,6 +503,7 @@ describe('(c) every open of state answered passes its reply', () => {
     expect(scan("await openNodeThread(id, { title: 'Hose', text: 'Fixed.', from: 'node', state: 'answered' }, by)")).toEqual(['tests/x.test.ts:1'])
     expect(scan("await api('POST', `/tasks/${id}/threads/open`, {\n  title: 'Hose',\n  state: 'answered',\n})")).toEqual(['tests/x.test.ts:1'])
     expect(scan("await run('thread_create', { title: 'Hose', \"state\": \"answered\" })")).toEqual(['tests/x.test.ts:1'])
+    expect(scan("await api('POST', `${threadsPath()}/open`, { title: 'Hose', from: 'node', state: 'answered' }, sid)")).toEqual(['tests/x.test.ts:1'])
     expect(scan("const open = (s: string) => openNodeThread(id, { title: 'Hose', state: s })\nopen('x')\nawait open2()\nawait open({ state: 'answered' })")).toEqual(['tests/x.test.ts:4'])
     expect(scan("import { nodeThread } from './helpers.js'\nawait nodeThread({ state: 'answered' })", [['tests/helpers.ts', "export async function nodeThread(o: X) {\n  return post(`/api/v1/tasks/1/threads/open`, o)\n}"]])).toEqual(['tests/x.test.ts:2'])
     expect(scan("await openNodeThread(id, { title: 'Hose', state: 'answered', reply: 'The hose is fixed.' }, by)\nawait openNodeThread(id, { title: 'Hose', state: 'answered', reply }, by)")).toEqual([])
