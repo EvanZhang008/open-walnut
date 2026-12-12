@@ -8,6 +8,14 @@
  * every relay on the way holds it: the daemon gives the Mac 20 s), until the approval is
  * decided, expired or canceled. A dropped link in between is retried until the deadline.
  *
+ * The leader away mid-wait (2026-12-11: the ask was on the Mac, the Mac went away, and the wait
+ * ended "not approved"): a wait that nobody can answer is waited out, as a dropped link. When the
+ * box that leads the host meanwhile says it cannot answer this ask and takes a new one (a host's
+ * call only: OpCallResult.askAgain), this run asks the same step again, once, naming the ask it
+ * stands in for with a proof that it held its wait token (askAgainFor, core/approvals/supersedes.ts),
+ * and waits on the new ask alone: the person answers it on the phone, and the leader withdraws the
+ * old one when it is back. Not taken there, the run goes on waiting on the ask it has.
+ *
  * Two ways to use it in a script:
  *  - pause: the script runs `walnut approve …` and blocks until a person answers, at most its
  *    --timeout. A task's or a session's ask stays open past that until the person answers
@@ -36,7 +44,7 @@ import { askOnce, definiteRefusal, waitThroughRestart } from '../../lib/wait-thr
 import { approvalDigest } from './digest.js'
 import { randomBytes } from 'node:crypto'
 import { ANSWER_TAKE_MS } from './types.js'
-import { findSavedAsk, isApprovalId, loadToken, removeToken, saveToken, sha256Hex, sweepTokens, tokenDir, type SavedApproval } from './cli-token.js'
+import { findSavedAsk, isApprovalId, loadToken, removeToken, saveToken, sha256Hex, supersedesProofOf, sweepTokens, tokenDir, type SavedApproval } from './cli-token.js'
 
 export const APPROVE_EXIT = { approved: 0, denied: 1, timeout: 2, error: 3, pending: 4, interrupted: 130 } as const
 
@@ -72,6 +80,12 @@ export interface OpCallResult {
   code?: string
   /** The code of a failure that says Walnut could not answer now (the leader away): no refusal (wait-through-restart.ts opFailure). */
   noAnswerNow?: string
+  /**
+   * On a failed approval_wait: the leader that keeps the ask is away, and the box that leads this
+   * host meanwhile takes the same step asked again (core/leader/led-asks-gateway.ts askAgainRefusal,
+   * through the host's own Walnut server; never set by the Mac's own CLI).
+   */
+  askAgain?: true
 }
 
 export type OpCall = (name: string, args: Record<string, unknown>) => Promise<OpCallResult>
@@ -385,6 +399,95 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
     ...(session ? { session } : {}),
   })
 
+  /** What an ask is made with: the first one, and the same step asked again (askAgainFor). */
+  const askArgs: Record<string, unknown> = {
+    what: args.what,
+    ...(args.detail ? { detail: args.detail } : {}),
+    ...(args.why ? { why: args.why } : {}),
+    timeout_ms: args.timeoutMs,
+    ...(singleUse ? { single_use: true } : {}),
+    ...(args.cwd ? { cwd: args.cwd } : {}),
+    ...(args.command ? { command: args.command } : {}),
+    ...(args.terminalSession ? { terminal_session: args.terminalSession } : {}),
+  }
+  /** The answer of an asking call Ctrl-C left running came back after all: the ask it made is withdrawn, as a stopped run's is. */
+  const withdrawLate = (r: OpCallResult): void => {
+    const a = approvalOf(r)
+    const token = ((r.result ?? {}) as { waitToken?: string }).waitToken
+    if (a && token) void io.call('approval_cancel', { id: a.id, token, reason: 'the script was stopped' }).catch(() => undefined)
+  }
+  /**
+   * The ask Walnut answered with, checked before this run waits on it: a problem in words (the ask
+   * is withdrawn), else its nonce when it is single-use.
+   */
+  const checkAsked = async (asked: ApprovalLite, tok: string): Promise<{ problem: string } | { nonce?: string }> => {
+    if (!isApprovalId(asked.id)) {
+      await io.call('approval_cancel', { id: asked.id, token: tok, reason: 'the asker could not read its id' }).catch(() => undefined)
+      return { problem: 'Walnut answered with an id this CLI cannot use; not asked.' }
+    }
+    if (!singleUse) return {}
+    const env = envelopeOf(asked.detail)
+    // Which check failed, in the record and to the script: one reason for all three read as "not
+    // single-use" while the record said single-use (2026-11-23, apr-kCUkpVWwmbBH: a cut answer).
+    const problem = asked.singleUse !== true ? 'Walnut did not mark it single-use (an older Walnut?)'
+      : !env ? `the answer did not carry its single-use record whole (${typeof asked.detail === 'string' ? asked.detail.length : 0} characters of detail)`
+        : env.context !== args.detail ? 'the context Walnut kept differs from this run\'s'
+          : null
+    if (problem || !env) {
+      await io.call('approval_cancel', { id: asked.id, token: tok, reason: `not checked as single-use: ${problem}` }).catch(() => undefined)
+      return { problem: `${problem}; withdrawn, not approved.` }
+    }
+    return { nonce: env.nonce }
+  }
+  /** An ask open until the person answers is saved, so this same command run again picks it up after this run stops waiting. */
+  const keep = (asked: ApprovalLite, tok: string, openUntil: number | undefined): SavedApproval | undefined => {
+    if (openUntil === undefined || !session) return undefined
+    try {
+      const kept = saveOf(asked, tok)
+      saveToken(kept, dir)
+      return kept
+    } catch (err) {
+      io.say(`walnut approve: could not save the request (${err instanceof Error ? err.message : String(err)}); it is withdrawn if this command stops waiting.`)
+      return undefined
+    }
+  }
+  const openUntilOf = (asked: ApprovalLite): number | undefined => {
+    const expires = Date.parse(asked.expiresAt ?? '')
+    return asked.untilBack && Number.isFinite(expires) ? expires : undefined
+  }
+
+  /**
+   * The leader that keeps `ask` is away, and the box that leads this host meanwhile said it cannot
+   * answer it and takes the step asked again (OpCallResult.askAgain). The same step is asked there,
+   * as one call however often its answer is lost (askOnce), naming `ask` and proving this run held
+   * its wait token (supersedes.ts): the leader withdraws `ask` on that proof when it is back.
+   * The new ask, which this run then waits on in place of `ask`; or null when nothing took it (the
+   * lead moved on, the leader is back and holds `ask` itself, the new ask failed its checks): the
+   * run goes on waiting on the ask it has, as before.
+   */
+  const askAgainFor = async (ask: Ask, deadline: number, stop: { interrupted: boolean; wake: Promise<unknown> }): Promise<Ask | null> => {
+    const made = await askOnce({
+      call: io.call, name: 'approval_request', who: 'walnut approve', say: io.say, sleep, now, deadline, stop, late: withdrawLate,
+      // "Nobody takes it now" ends the try at once: only an answer lost on the way is sent again.
+      settled: (r) => r.noAnswerNow !== undefined,
+      args: { ...askArgs, supersedes: ask.id, supersedes_proof: supersedesProofOf(ask.token) },
+    })
+    const asked = made ? approvalOf(made) : undefined
+    const tok = made ? ((made.result ?? {}) as { waitToken?: string }).waitToken : undefined
+    if (!made || !made.ok || !asked || !tok || keptOnHost(made) !== null) return null
+    const checked = await checkAsked(asked, tok)
+    if ('problem' in checked) {
+      io.say(`walnut approve: this step was asked again while your Mac does not answer, but ${checked.problem} Still waiting on ${ask.id}.`)
+      return null
+    }
+    const openUntil = openUntilOf(asked)
+    const kept = keep(asked, tok, openUntil)
+    // The old ask's saved request is no use any more: this run holds the new one.
+    if (ask.kept) removeToken(ask.kept.id, dir)
+    io.say(`walnut approve: your Mac does not answer, so this step was asked again on the cloud companion (id ${asked.id}, in place of ${ask.id}). Answer it on your phone.`)
+    return { id: asked.id, token: tok, first: asked, ...(checked.nonce ? { nonce: checked.nonce } : {}), ...(openUntil !== undefined ? { openUntil } : {}), ...(kept ? { kept } : {}), resumed: false }
+  }
+
   const finishSingleUse = async (ask: Ask, rec: ApprovalLite): Promise<number> => {
     const problem = singleUseProblem(rec, { id: ask.id, detail: args.detail!, nonce: ask.nonce, now: now() })
     if (problem) {
@@ -405,8 +508,14 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
   const record = (a: ApprovalLite) => (singleUse ? JSON.stringify({ approval: a, used: false }) : JSON.stringify(a))
   const again = (ask: Ask) => `run this same command again${args.approvalId ? ` with --approval ${ask.id}` : ''} to go on (it picks this ask up)`
 
-  /** `auto`: an earlier run's ask this run found by itself; one found ended answers ENDED, and this run asks anew. */
-  const waitLoop = async (ask: Ask, deadline: number, auto = false): Promise<number> => {
+  /**
+   * `auto`: an earlier run's ask this run found by itself; one found ended answers ENDED, and this run asks anew.
+   * `ask` is changed in place when this run asks the step again (askAgainFor): the caller's `finish` then ends the new one.
+   */
+  const waitLoop = async (ask: Ask, deadline: number, found = false): Promise<number> => {
+    let auto = found
+    // Asked again at most once in a run: a second "ask again" is waited out like any lost answer.
+    let askedAgain = false
     let interrupted = false
     let signal: string | undefined
     let wake: () => void = () => undefined
@@ -466,6 +575,20 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
           io.say(`walnut approve: ${r.message ?? 'refused'}; not approved.`)
           return r.code === 'approval_used' ? APPROVE_EXIT.denied : APPROVE_EXIT.error
         } else {
+          if (r.askAgain === true && !askedAgain) {
+            askedAgain = true
+            const next = await askAgainFor(ask, deadline, { get interrupted() { return interrupted }, wake: interruptedP })
+            if (interrupted) break
+            if (next) {
+              // This run's own ask from here on: found ended it is the end, and Ctrl-C withdraws it.
+              delete ask.nonce; delete ask.openUntil; delete ask.kept
+              Object.assign(ask, next)
+              last = next.first
+              auto = false
+              away.answered()
+              continue
+            }
+          }
           // Ctrl-C during the pause withdraws at once, as it does mid-wait.
           await away.lost(r.message)
           if (interrupted) break
@@ -539,23 +662,8 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
   const created = await askOnce({
     call: io.call, name: 'approval_request', who: 'walnut approve', say: io.say, sleep, now, deadline: now() + args.timeoutMs,
     settled: (r) => !!r.message?.includes(HELD_MARK), ...(offAsk ? { stop: askStop } : {}),
-    // Its answer came back after Ctrl-C after all: the ask it made is withdrawn, as a stopped run's is.
-    late: (r) => {
-      const a = approvalOf(r)
-      const token = ((r.result ?? {}) as { waitToken?: string }).waitToken
-      if (a && token) void io.call('approval_cancel', { id: a.id, token, reason: 'the script was stopped' }).catch(() => undefined)
-    },
-    args: {
-      what: args.what,
-      ...(args.detail ? { detail: args.detail } : {}),
-      ...(args.why ? { why: args.why } : {}),
-      timeout_ms: args.timeoutMs,
-      ...(singleUse ? { single_use: true } : {}),
-      ...(args.cwd ? { cwd: args.cwd } : {}),
-      ...(args.command ? { command: args.command } : {}),
-      ...(args.requestOnly ? { request_only: true } : {}),
-      ...(args.terminalSession ? { terminal_session: args.terminalSession } : {}),
-    },
+    late: withdrawLate,
+    args: { ...askArgs, ...(args.requestOnly ? { request_only: true } : {}) },
   }).finally(() => offAsk?.())
   if (!created) {
     io.say('Stopped before Walnut answered the ask: not approved. If Walnut\'s answer still comes, the ask it made is withdrawn.')
@@ -588,27 +696,12 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
     return APPROVE_EXIT.error
   }
   const id = asked.id
-  if (!isApprovalId(id)) {
-    await io.call('approval_cancel', { id, token: tok, reason: 'the asker could not read its id' }).catch(() => undefined)
-    io.say('walnut approve: Walnut answered with an id this CLI cannot use; not asked.')
+  const checked = await checkAsked(asked, tok)
+  if ('problem' in checked) {
+    io.say(`walnut approve: ${checked.problem}`)
     return APPROVE_EXIT.error
   }
-  let nonce: string | undefined
-  if (singleUse) {
-    const env = envelopeOf(asked.detail)
-    // Which check failed, in the record and to the script: one reason for all three read as "not
-    // single-use" while the record said single-use (2026-11-23, apr-kCUkpVWwmbBH: a cut answer).
-    const problem = asked.singleUse !== true ? 'Walnut did not mark it single-use (an older Walnut?)'
-      : !env ? `the answer did not carry its single-use record whole (${typeof asked.detail === 'string' ? asked.detail.length : 0} characters of detail)`
-        : env.context !== args.detail ? 'the context Walnut kept differs from this run\'s'
-          : null
-    if (problem || !env) {
-      await io.call('approval_cancel', { id, token: tok, reason: `not checked as single-use: ${problem}` }).catch(() => undefined)
-      io.say(`walnut approve: ${problem}; withdrawn, not approved.`)
-      return APPROVE_EXIT.error
-    }
-    nonce = env.nonce
-  }
+  const nonce = checked.nonce
   if (args.requestOnly) {
     try {
       saveToken(saveOf(asked, tok), dir)
@@ -621,19 +714,9 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
     io.say(`Asked for approval ${id}. Now end your turn with one plain sentence on what you wait for, never the agent-ack line: Walnut tells this session the answer; then rerun the same command with --approval ${id} to go on.`)
     return APPROVE_EXIT.pending
   }
-  const expires = Date.parse(asked.expiresAt ?? '')
-  const openUntil = asked.untilBack && Number.isFinite(expires) ? expires : undefined
+  const openUntil = openUntilOf(asked)
   // Open until the person answers: saved, so this same command run again picks it up after this run stops waiting.
-  let kept: SavedApproval | undefined
-  if (openUntil !== undefined && session) {
-    try {
-      kept = saveOf(asked, tok)
-      saveToken(kept, dir)
-    } catch (err) {
-      kept = undefined
-      io.say(`walnut approve: could not save the request (${err instanceof Error ? err.message : String(err)}); it is withdrawn if this command stops waiting.`)
-    }
-  }
+  const kept = keep(asked, tok, openUntil)
   const ask: Ask = { id, token: tok, first: asked, ...(nonce ? { nonce } : {}), ...(openUntil !== undefined ? { openUntil } : {}), ...(kept ? { kept } : {}), resumed: false }
   io.say(`Waiting for approval: ${args.what}`)
   io.say(kept

@@ -39,12 +39,19 @@
  *         knowledge is older than a minute and an open mirror is about to be counted, the leader
  *         asks the companion for that ask first, briefly. It counts again from the next contact
  *         that goes through.
+ *
+ *  5. An ask of the leader's own that the companion's ask was asked again for (the leader went away
+ *     while its command waited; the companion said to ask again): the leader's ask is withdrawn
+ *     here, bound to the companion's, only when the claim the mirror carries holds (supersedes.ts:
+ *     the same asker, the same step, a proof made from the leader's ask's own wait token). This is
+ *     a write of the leader's own ask in its own store; the companion's ask is not touched.
  */
 import { log } from '../../logging/index.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { kick as kickHeld } from './held-asks.js'
 import { ledMirror, ledMirrorRows, noteLedAskLost, type LedMirror } from './led-mirrors.js'
 import { ASK_LOST_CODE, ledOwnerReach, relayLedAsk } from './led-relay.js'
+import { cancelSupersededByLedAsk } from './supersedes.js'
 import { ASKER_GRACE_MS, REARM_WITHIN_MS, askerNoticeFor, decidedAtMs, namedSessionNotHeldYet, sendAskerNotice, targetSession } from './tell-asker.js'
 import type { ApprovalRecord, ApprovalView } from './types.js'
 
@@ -66,6 +73,8 @@ export async function afterLedAskState(mirror: LedMirror, before?: LedMirror): P
     const v = mirror.view
     if (v.singleUse && v.status !== 'pending' && (!before || before.view.status === 'pending')) kickHeld()
     tellMirrorAskerLater(mirror)
+    // Step 5: before anything else that may wait on the companion, so he never has both asks open here.
+    await cancelSupersededByLedAsk(mirror)
     if (v.status === 'pending') await withdrawIfAskedHere(mirror)
   } catch (err) {
     log.web.warn('led ask: what follows its state failed', { approvalId: mirror.id, error: err instanceof Error ? err.message : String(err) })

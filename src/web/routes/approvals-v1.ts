@@ -1,7 +1,7 @@
 /**
  * Approvals (core/approvals/): a process asks a person to say yes before it goes on.
  *
- *   POST   /api/v1/approvals                 { what, detail?, mode?, timeout_ms?, cwd?, command? } → { approval, waitToken }
+ *   POST   /api/v1/approvals                 { what, detail?, mode?, timeout_ms?, cwd?, command?, supersedes?, supersedes_proof? } → { approval, waitToken }
  *   GET    /api/v1/approvals?status=all      → { approvals, keys } (pending only by default)
  *   GET    /api/v1/approvals/:id             → { approval }
  *   POST   /api/v1/approvals/:id/wait        { token, wait_ms? } → { approval, used } (the asker; holds ≤ 12 s)
@@ -39,6 +39,7 @@ import type { SessionProc } from '../../core/approvals/caller-proof.js'
 import { clause } from '../../utils/format.js'
 import { notSeenInsideWhy } from '../../core/approvals/seen-inside.js'
 import { LEADER_ONLY_WORDS, hostAnswer, ledAskFor } from '../../core/approvals/led-asks.js'
+import { ASK_IS_HERE, ASK_IS_HERE_WORDS, supersedesOf } from '../../core/approvals/supersedes.js'
 import { approvalOwnerRule, header, identityFromProof, ledAsker, ledContext, macAwayField } from './approvals-led.js'
 import { answerOf, cancelOf, consumeOf, str, waitOf } from './approvals-body.js'
 import { answerByRelay, relayAnswer, relayCancel, relayConsume, relayGet, relayWait, type RelayChecks, type RelayPlan } from './approvals-relay.js'
@@ -258,7 +259,7 @@ async function terminalShell(terminalKey: string): Promise<SessionProc | undefin
 approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFunction) => {
   owned(res, next, undefined, async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
-    const { createApproval, ApprovalError } = await import('../../core/approvals/store.js')
+    const { createApproval, getApproval, ApprovalError } = await import('../../core/approvals/store.js')
     const singleUse = body.single_use === true
     // On a box that keeps led asks, only its backup gateway's relay of a host's call asks (approvals-led.ts).
     const asker = led ? await ledAsker(req, body) : null
@@ -273,6 +274,11 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
     // inside it, never only its name, and a check it could not make refuses too (fail closed).
     if (singleUse) assertSeenInside(requester, ApprovalError)
     const timeoutMs = typeof body.timeout_ms === 'number' ? body.timeout_ms : undefined
+    // Asked again for an earlier ask of the same command (the leader went away mid-wait): the claim is kept with the ask (supersedes.ts).
+    const supersedes = supersedesOf(body.supersedes, body.supersedes_proof)
+    if (supersedes === 'bad') throw new ApprovalError(400, 'bad_request', 'supersedes names an approval of the Mac\'s own, with supersedes_proof (64 hex characters): the walnut approve command sends both.')
+    // The leader holds that ask itself and answers again: no second ask of the step, its command waits on the one it has.
+    if (supersedes && !led && await getApproval(supersedes.id)) throw new ApprovalError(409, ASK_IS_HERE, ASK_IS_HERE_WORDS)
     const { readAskerContext } = await import('../../core/approvals/asker-context.js')
     const context = led ? ledContext(body, str(body.what, 300) ?? '') : await readAskerContext({
       ...(requester.sessionId ? { sessionId: requester.sessionId } : {}),
@@ -303,6 +309,7 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
       untilBack: true,
       testRun: ambientTestRun(),
       ...(asker ? { led: asker.led } : {}),
+      ...(supersedes ? { supersedes } : {}),
     })
     // A led ask goes back to its host as the host view, and no summary is written here (approvals-led.ts ledContext).
     if (led) return hostAnswer({ approval, waitToken, ...(again ? { again: true as const } : {}) })

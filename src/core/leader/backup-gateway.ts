@@ -39,7 +39,7 @@ import { keptStartAnswer } from './start-kept.js'
 import { relayedCallerUnproven } from '../../lib/caller-unproven.js'
 // Which calls close which task, read as the op executor reads them: one rule with the host and the primary.
 import { closesOfCall } from '../../ops/close-call.js'
-import { isLedAskOp, ledAskNotTaken, ownsLedAskCall, planLedAsk, type LedAskDeps } from './led-asks-gateway.js'
+import { askAgainRefusal, isLedAskOp, ledAskNotTaken, ownsLedAskCall, planLedAsk, type LedAskDeps } from './led-asks-gateway.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -358,7 +358,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       })
       if (!plan.take) {
         if (plan.why !== 'off') log.leader.info('backup leader: an approvals call is not taken here', { host, op: ledAsk, why: plan.why })
-        return needsPrimary(`"${name}"`)
+        // A wait on an ask the Mac keeps: its command is told to ask the step again, of this box (led-asks-gateway.ts).
+        return plan.askAgain ? askAgainRefusal() : needsPrimary(`"${name}"`)
       }
       ledProof = plan.callerProof
     } else if (!(LEADER_OPS as readonly string[]).includes(name)) return needsPrimary(name ? `"${name}"` : 'That call')

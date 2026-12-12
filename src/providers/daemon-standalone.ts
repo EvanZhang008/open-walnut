@@ -75,7 +75,7 @@ import { unpackReplicaSyncLists } from './replica-sync-gz.js'
 import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
-import { createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -866,9 +866,11 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
  * caller-proof-v1 on the same condition as the trusted hello (helloCapabilities): the relay to the
  * companion (forwardToBackup) carries the payload with the callerProof this daemon wrote, as the
  * relay to the Mac does. Guard: tests/providers/caller-proof-advert-ratchet.test.ts.
+ * ask-again-v1: the companion's "ask again" for a wait on an approval the Mac keeps is passed to
+ * the caller as it is (follower-gateway-core.ts ASK_AGAIN_CAPABILITY).
  */
 const BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS ? [] : (daemonEnv.WALNUT_BRIDGE_HIDE_CAPS ?? '').split(',').map((x) => x.trim())
-const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
+const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', ASK_AGAIN_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
 
 /**
  * What a follower socket (the host server) may ask ('follower-v1'): who leads,

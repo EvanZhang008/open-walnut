@@ -36,6 +36,7 @@ import { approvalIdBytes, approvalIdFor, type ApprovalOwner } from './approval-o
 import { LEADER_ONLY_WORDS, LED_NOT_NOW, ledActivity, ledAsksBox, ledAsksFile } from './led-asks.js'
 import { bindLedStore, ledAskChanged, stampLedRev } from './led-state.js'
 import { askedHereToo, mirrorsOnHisDevices } from './led-mirror-effects.js'
+import type { SupersedesClaim } from './supersedes.js'
 import {
   ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
   APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, isTerminal,
@@ -73,7 +74,7 @@ export class ApprovalError extends Error {
 }
 
 export function viewOf(rec: ApprovalRecord): ApprovalView {
-  const { waitTokenHash: _hidden, askKeyHash: _key, moreWaitTokenHashes: _more, consumedBy: _reader, stateRev: _rev, ...view } = rec
+  const { waitTokenHash: _hidden, askKeyHash: _key, moreWaitTokenHashes: _more, consumedBy: _reader, stateRev: _rev, supersedesProof: _proof, ...view } = rec
   // What an older Walnut wrote may name a device by a generated id (device-name.ts): the answer's
   // device, and the title of its "Let … sign your approvals" asks, still in the history (a decided
   // one only: the title is in the record's digest, and none of them stays pending past boot).
@@ -333,6 +334,13 @@ export interface CreateInput {
    * box nothing else is asked, and on the leader nothing is asked with it.
    */
   led?: { host: string; epoch: number }
+  /**
+   * The earlier ask of this same asker and step that this one is asked again for, with the asker's
+   * proof (supersedes.ts): kept on the record as its claim, for the leader that made the earlier
+   * ask. Nothing is checked or withdrawn here: a box that keeps led asks does not hold that ask,
+   * and a leader that does hold it makes no second ask of the step (approvals-v1.ts).
+   */
+  supersedes?: SupersedesClaim
 }
 
 const fenceError = (r: FenceRefusal) => new ApprovalError(r.code === 'too_many_pending' ? 429 : 409, r.code, r.message)
@@ -467,6 +475,7 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
       ...(input.needsPasswords ? { needsPasswords: true } : {}),
       ...(untilBack ? { untilBack: true as const } : {}),
       ...(input.led ? { owner: 'companion' as const, led: { host: input.led.host, epoch: input.led.epoch }, stateRev: now } : {}),
+      ...(input.supersedes ? { supersedes: input.supersedes.id, supersedesProof: input.supersedes.proof } : {}),
       // Approvals off: nobody is asked; the record says the step went ahead and who took it.
       ...(input.unasked ? {
         unasked: input.unasked, status: 'approved' as const, readAt: createdAt,
@@ -899,8 +908,12 @@ export async function cancelApproval(id: string, token: string | undefined, reas
   return cancelInternal(id, reason)
 }
 
-/** Cancel without the asker's token: for Walnut's own approvals (one whose step ended, an old device-key ask). */
-export async function cancelInternal(id: string, reason: string): Promise<ApprovalView> {
+/**
+ * Cancel without the asker's token: for Walnut's own approvals (one whose step ended, an old
+ * device-key ask). `supersededBy`: the ask its own asker made in its place (supersedes.ts), so it
+ * is not one he left unanswered.
+ */
+export async function cancelInternal(id: string, reason: string, supersededBy?: string): Promise<ApprovalView> {
   let out: ApprovalRecord | undefined
   let settled: ApprovalRecord[] = []
   await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
@@ -911,6 +924,7 @@ export async function cancelInternal(id: string, reason: string): Promise<Approv
       rec.status = 'canceled'
       rec.canceledReason = reason.slice(0, 200)
       rec.canceledAt = new Date().toISOString()
+      if (supersededBy) rec.supersededBy = supersededBy
       stampLedRev(rec)
       out = rec
     }

@@ -12,6 +12,13 @@
  *     in the clear (a field named so must be a hash).
  *  2. Every command loop that polls Walnut for a person's answer (the wait ops, a needs_ok) goes
  *     through src/lib/wait-through-restart.ts, and none says "lost Walnut" with words of its own.
+ *  3. What a waiting `walnut approve` meets while the leader that keeps its ask is away is never a
+ *     definite refusal (2026-12-11: the wait ended "not approved" and the ask had nobody waiting on
+ *     it): every refusal the approvals routes and the box that leads meanwhile answer for want of
+ *     the leader carries a code the loops wait out. The word that lets the command ask the step
+ *     again rides on such a code, so a command that does not know it waits as before; the ask it
+ *     then makes goes out as one call however often its answer is lost (askOnce), and only a host's
+ *     CLI ever reads that word.
  *
  * A new wait fails here until it keeps its asks and waits through a restart, or says why not.
  */
@@ -20,6 +27,9 @@ import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { NO_ANSWER_NOW_CODES, definiteRefusal, opFailure } from '../../src/lib/wait-through-restart.js'
+import { askAgainRefusal } from '../../src/core/leader/led-asks-gateway.js'
+import { saysAskAgain } from '../../src/providers/follower-gateway-core.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8')
@@ -131,6 +141,46 @@ describe('what is kept stays on this server and holds no secret', () => {
       }
     }
     expect(problems).toEqual([])
+  })
+})
+
+describe('a wait on an approval whose leader is away is waited out, and asked again only as one call', () => {
+  it('the companion\'s "ask again" rides on a code every CLI waits out: one that does not know it waits as before', () => {
+    const said = askAgainRefusal()
+    expect(NO_ANSWER_NOW_CODES).toContain(said.code)
+    const read = opFailure(said.message, { gatewayCode: said.code })
+    expect(read.noAnswerNow).toBe('needs_leader')
+    expect(definiteRefusal(read)).toBe(false)
+    expect(saysAskAgain({ ok: false, error: { code: said.code, detail: said.detail } })).toBe(true)
+    // Under any code that is a definite refusal it is not that word: nothing asks again on a refusal.
+    expect(saysAskAgain({ ok: false, error: { code: 'internal', detail: said.detail } })).toBe(false)
+    expect(saysAskAgain({ ok: true })).toBe(false)
+  })
+
+  it('every refusal the approvals routes answer for want of the store that keeps the ask is one the loops wait out', () => {
+    // The owner rule's refusals (a follower, a box that keeps led asks asked for the leader's ask) and the leader's relay.
+    const codes = new Set<string>()
+    for (const f of ['src/web/routes/approvals-led.ts', 'src/core/approvals/led-relay.ts']) {
+      for (const m of read(f).matchAll(/status: 503,[^\n]*?code: '([a-z_]+)'/g)) codes.add(m[1]!)
+      for (const m of read(f).matchAll(/code: '([a-z_]+)'[^\n]*?status: 503/g)) codes.add(m[1]!)
+    }
+    expect([...codes].sort()).toEqual(['leader_only'])
+    for (const c of [...codes, 'owner_unreachable']) expect(NO_ANSWER_NOW_CODES, c).toContain(c)
+    expect(read('src/core/approvals/led-relay.ts')).toContain('owner_unreachable')
+  })
+
+  it('the loop asks only through askOnce, the first time and again; only a host\'s CLI sets the word, beside its one reading of a failure', () => {
+    const loop = read('src/core/approvals/cli-core.ts')
+    expect(loop).not.toMatch(/\.call\(\s*'approval_request'/)
+    expect(loop.match(/name: 'approval_request'/g)).toHaveLength(2)
+    expect(loop.match(/\baskOnce\(\{/g)).toHaveLength(2)
+    // Asked again at most once in a run, and never for a run that was not told to.
+    expect(loop).toMatch(/if \(r\.askAgain === true && !askedAgain\) \{\n\s*askedAgain = true/)
+    const setters = grepFiles('askAgain: true').filter((f) => !f.startsWith('src/core/leader/'))
+    expect(setters).toEqual(['src/providers/wn-cli.ts'])
+    expect(read('src/providers/wn-cli.ts')).toMatch(/if \(failure\.noAnswerNow && saysAskAgain\(resp\)\) return \{ \.\.\.failure, askAgain: true \}/)
+    // The Mac's own CLI talks to the store that keeps its ask: it never asks again.
+    expect(read('src/commands/approve.ts')).not.toMatch(/askAgain/)
   })
 })
 

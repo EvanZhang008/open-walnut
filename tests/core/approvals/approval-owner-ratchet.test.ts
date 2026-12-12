@@ -70,6 +70,7 @@ import { ownAskCall } from '../../../src/web/v1-forward/policy.js'
 import { createV1Forward, type PrimarySnapshot } from '../../../src/web/v1-forward/proxy.js'
 import { createBackupGateway, LEADER_OPS, type BackupGatewayDeps, type GatewayRequestFrame } from '../../../src/core/leader/backup-gateway.js'
 import { LED_ASK_OPS } from '../../../src/core/leader/led-asks-gateway.js'
+import { LEADER_OWNS_WORDS } from '../../../src/web/routes/approvals-led.js'
 import type { BackupLeader } from '../../../src/core/leader/backup-leader.js'
 import { NO_ANSWER_NOW_CODES, opFailure } from '../../../src/lib/wait-through-restart.js'
 import { loadSources } from '../../helpers/source-files.js'
@@ -142,6 +143,8 @@ describe('the id\'s shape names the owner', () => {
     // Every reader of the owner goes through the one function; these are all of them.
     expect(src.filesWith(/\bownerOfApprovalId\(/).filter((f) => f !== OWNER)).toEqual([
       'src/core/approvals/led-mirrors.ts',
+      // A claim to stand in for an earlier ask names only an ask of the leader's shape (supersedesOf).
+      'src/core/approvals/supersedes.ts',
       'src/core/leader/led-asks-gateway.ts',
       'src/web/routes/approvals-led.ts',
       'src/web/routes/bridge-approvals.ts',
@@ -259,15 +262,18 @@ describe('every approvals route answers by the one owner rule', () => {
     expect(opFailure('Walnut API error (owner_unreachable): asked on the cloud companion')).toMatchObject({ ok: false, noAnswerNow: 'owner_unreachable' })
   })
 
-  it('on a box that keeps led asks: a led ask\'s id reaches its store; the leader\'s ids are 503 leader_only', async () => {
+  it('on a box that keeps led asks: a led ask\'s id reaches its store; the leader\'s ids are 503 leader_only, in words that say the leader owns the ask', async () => {
     asLedBox()
     for (const r of ROUTES.filter((x) => x.id)) {
       const own = await call(r, LED_ID)
       expect(own.status, `${r.method} ${r.path}`).not.toBe(503)
       const mac = await call(r, MAC_ID)
       expect(mac.status, `${r.method} ${r.path}`).toBe(503)
-      expect(mac.body).toEqual(LEADER_ONLY)
+      // The code every follower answers (a waiting command reads it as "no answer now"), never a 404 and never another ask in its place.
+      expect(mac.body).toEqual({ error: LEADER_OWNS_WORDS, code: 'leader_only', owner: 'leader' })
     }
+    expect(LEADER_OWNS_WORDS).toMatch(/asked on your Mac, which keeps it/)
+    expect(NO_ANSWER_NOW_CODES).toContain('leader_only')
     // No id: the list is its own; a new ask comes only through the backup gateway's hold.
     expect((await call(ROUTES[1]!, '')).status).toBe(200)
     const asked = await call(ROUTES[0]!, '')
@@ -593,10 +599,25 @@ describe('every approvals op is the gateway\'s by the same rule', () => {
         const own = await g.answer(g.frame(op, { id: LED_ID, token: 't' }, leads ? {} : { epoch: 2 }))
         expect(own.result, `${op} leads=${leads}`).toMatchObject({ viaLeader: true })
         expect(g.ran.map((r) => r.name)).toEqual([op])
+        // The Mac's id is never served here. A session's wait on one, on a host this box leads, is told to
+        // ask the step again (led-asks-gateway.ts askAgainRefusal); every other call hears what it always did.
         const mac = await g.answer(g.frame(op, { id: MAC_ID, token: 't' }))
-        expect(mac.errorCode, op).toBe('hub_unreachable')
+        if (op === 'approval_wait' && leads) expect(mac).toMatchObject({ errorCode: 'needs_leader', detail: { why: 'ask_on_mac', ask_again: true } })
+        else expect(mac.errorCode, op).toBe('hub_unreachable')
         expect(g.ran).toHaveLength(1)
       }
+      // "Ask again" only where a new ask of that caller would be considered, and only to a link that passes it on.
+      for (const without of [{ linkHas: false }, { macTakesBack: false }, { takes: false }]) {
+        const g = gateway(without)
+        const r = await g.answer(g.frame(op, { id: MAC_ID, token: 't' }))
+        expect(r.errorCode, `${op} ${JSON.stringify(without)}`).toBe('hub_unreachable')
+        expect(r.detail).toBeUndefined()
+        expect(g.ran).toEqual([])
+      }
+      const bare = gateway()
+      for (const over of [{ callerSid: 'external' }, { callerSid: '' }]) expect((await bare.answer(bare.frame(op, { id: MAC_ID, token: 't' }, over))).errorCode, op).toBe('hub_unreachable')
+      expect((await bare.answer(bare.frame(op, { id: 'not an id', token: 't' }))).errorCode, op).toBe('hub_unreachable')
+      expect(bare.ran).toEqual([])
       // The experiment off: an id of its own shape is not served either.
       const off = gateway({ takes: false })
       const r = await off.answer(off.frame(op, { id: LED_ID, token: 't' }))
@@ -903,7 +924,7 @@ describe('a led ask\'s count of its changes is kept with it', () => {
     expect(state).toMatch(/const rev = rec\.stateRev \?\? 1\n/)
     expect(state.match(/journalLedAskState\(rec, (view|own\.viewOf\(rec\))\)/g)).toHaveLength(2)
     // No client reads the count: it is in no view.
-    expect(store).toMatch(/consumedBy: _reader, stateRev: _rev, \.\.\.view \} = rec/)
+    expect(store).toMatch(/consumedBy: _reader, stateRev: _rev, supersedesProof: _proof, \.\.\.view \} = rec/)
   })
 })
 

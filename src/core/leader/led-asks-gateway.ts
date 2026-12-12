@@ -24,11 +24,24 @@
  * sent just before the Mac took the host back is still answered by the one store that can. An id
  * of the Mac's is never served here.
  *
+ * A wait on an id of the Mac's, from a session on a host this box leads now (2026-12-11: the ask
+ * was made on the Mac, the Mac went away mid-wait, and nobody could answer it): this box cannot
+ * read or answer that ask, and says so in a way the waiting command acts on (askAgainRefusal):
+ * `needs_leader`, as every such refusal, with `detail.ask_again`. The command then asks the same
+ * step again, here, naming the Mac's ask it stands in for (core/approvals/supersedes.ts), and waits
+ * on the new one. Said only where a new ask of that session would be considered at all: this box
+ * takes led asks, leads the host at the frame's epoch, stands in for a Mac that takes the asks
+ * back, and the host's link said it passes the answer on (ask-again-v1; an older Walnut server on
+ * the host reads `needs_leader` as "took nothing" and would never show it). Anything missing: the
+ * answer is `needsPrimary`, as before.
+ *
  * The op runs through the registry on this box's own approvals routes, with a hold only this
  * process makes (relay-proof.ts holdLedAsk): the routes name an asker by it alone.
  */
 import { CALLER_PROOF_CAPABILITY, isExternalCallerSid } from '../../providers/gateway-core.js'
+import { ASK_AGAIN_CAPABILITY } from '../../providers/follower-gateway-core.js'
 import { ownerOfApprovalId } from '../approvals/approval-owner.js'
+import { isApprovalId } from '../approvals/cli-token.js'
 
 export const LED_ASK_OPS = ['approval_request', 'approval_wait', 'approval_consume', 'approval_cancel'] as const
 export type LedAskOp = (typeof LED_ASK_OPS)[number]
@@ -88,11 +101,26 @@ function hostNamesOf(c: LedAskCall, known: boolean, proof: unknown): { taskId: s
   return !known && c.namedTaskId && verified(proof) ? { taskId: c.namedTaskId } : undefined
 }
 
+/** Why a wait on an ask of the Mac's is refused here, in `detail.why` beside `ask_again`. */
+export const ASK_ON_MAC = 'ask_on_mac'
+
+export const ASK_AGAIN_WORDS = 'This approval was asked on your Mac, which is away: the cloud companion, which leads meanwhile, cannot read or answer it. '
+  + 'Ask the same step again and the cloud companion keeps the new ask, which the person answers on their phone.'
+
+/**
+ * The answer to a wait on an ask the Mac keeps (see the header): the code every "no leader now"
+ * refusal has, so a command that does not know `ask_again` waits on as it always did.
+ */
+export function askAgainRefusal(): { ok: false; code: 'needs_leader'; message: string; detail: { why: typeof ASK_ON_MAC; ask_again: true } } {
+  return { ok: false, code: 'needs_leader', message: ASK_AGAIN_WORDS, detail: { why: ASK_ON_MAC, ask_again: true } }
+}
+
 /**
  * Whether this box takes the call: the hold its op carries (`callerProof`, absent for a wait or a
- * cancel by token from no session), or why not (logged; the caller hears `needsPrimary`).
+ * cancel by token from no session), or why not (logged; the caller hears `needsPrimary`, or, with
+ * `askAgain`, askAgainRefusal).
  */
-export async function planLedAsk(deps: LedAskDeps, c: LedAskCall): Promise<{ take: true; callerProof?: string } | { take: false; why: string }> {
+export async function planLedAsk(deps: LedAskDeps, c: LedAskCall): Promise<{ take: true; callerProof?: string } | { take: false; why: string; askAgain?: true }> {
   const no = (why: string) => ({ take: false as const, why })
   if (!(await deps.takes())) return no('off')
   const session = !!c.callerSid && !isExternalCallerSid(c.callerSid)
@@ -100,7 +128,12 @@ export async function planLedAsk(deps: LedAskDeps, c: LedAskCall): Promise<{ tak
   const vouched = deps.linkHas(c.host, CALLER_PROOF_CAPABILITY)
   const proof = vouched ? c.payload.callerProof : undefined
   if (c.name !== 'approval_request') {
-    if (ownerOfApprovalId(c.args.id) !== 'companion') return no('mac_id')
+    if (ownerOfApprovalId(c.args.id) !== 'companion') {
+      // A session's wait on an ask of the Mac's, where its new ask would be considered (see the header).
+      const askAgain = c.name === 'approval_wait' && isApprovalId(c.args.id) && session && c.leadEpoch !== undefined
+        && deps.linkHas(c.host, ASK_AGAIN_CAPABILITY) && await deps.macTakesBack()
+      return askAgain ? { ...no(ASK_ON_MAC), askAgain: true } : no('mac_id')
+    }
     // Only a consume, and a withdrawal with no token, name an asker: a wait reads by its token alone.
     const namesAsker = c.name === 'approval_consume' || (c.name === 'approval_cancel' && !c.args.token)
     const epoch = c.leadEpoch ?? c.frameEpoch

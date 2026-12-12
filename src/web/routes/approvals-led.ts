@@ -13,8 +13,14 @@
  *                        and it would withdraw. With the experiment off the id is unknown to its
  *                        store, as every unknown id (404), so off is today's answer exactly.
  *   on a follower        that takes no led asks: 503 `leader_only` on every route, as ever.
- *                        that takes them: a led ask's id is served from its own store; the
- *                        leader's ids, and a list or a new ask with no id, are told apart below.
+ *                        that takes them: a led ask's id is served from its own store; a list
+ *                        or a new ask with no id is its own too. An id of the leader's shape is
+ *                        the leader's ask: this box holds no copy of it, so every route on it
+ *                        answers 503 `leader_only` in words that say the leader owns that ask
+ *                        (LEADER_OWNS_WORDS). Never a 404, which its waiting command would read
+ *                        as "the ask is gone", and never another ask shown in its place: an ask
+ *                        here that says it was asked again for it is only a claim until the
+ *                        leader checks it (core/approvals/supersedes.ts).
  *
  * A new ask on such a box comes only through its backup gateway while it leads the asking host
  * (core/leader/led-asks-gateway.ts): the asker is named by the gateway's own hold (relay-proof.ts
@@ -38,9 +44,15 @@ export function header(req: Request, name: string): string | undefined {
   return typeof v === 'string' && v.trim() ? v.trim() : undefined
 }
 
-export interface OwnerRefusal { status: 503; body: { error: string; code: 'leader_only' } }
+export interface OwnerRefusal { status: 503; body: { error: string; code: 'leader_only'; owner?: 'leader' } }
 
 const LEADER_ONLY: OwnerRefusal = { status: 503, body: { error: LEADER_ONLY_WORDS, code: 'leader_only' } }
+
+/** What a box that keeps led asks says of an ask the leader made: it is the leader's, and nothing here reads or answers it. */
+export const LEADER_OWNS_WORDS = 'This approval was asked on your Mac, which keeps it and does not answer right now. The cloud companion cannot read or answer it; it is answered on your Mac once it is back.'
+
+/** The same code as every follower's refusal (a waiting command reads it as "no answer now", never as a refusal), with `owner: 'leader'` for a client that tells the two apart. */
+const LEADER_OWNS: OwnerRefusal = { status: 503, body: { error: LEADER_OWNS_WORDS, code: 'leader_only', owner: 'leader' } }
 
 /** Who serves one approvals route: this server's store, the box that keeps the ask (by relay), or nobody here. */
 export type OwnerRule = { own: true; led: boolean } | { own: false; relay: true } | { own: false; refusal: OwnerRefusal }
@@ -55,7 +67,8 @@ export async function approvalOwnerRule(id: string | undefined): Promise<OwnerRu
   const owner = id === undefined ? undefined : ownerOfApprovalId(id)
   // The leader: with led asks off no such ask exists for it, so the id is unknown to its store (404), as before led asks.
   if (!isFollower()) return owner === 'companion' && await ledAsksSwitchOn() ? { own: false, relay: true } : { own: true, led: false }
-  if (owner === 'mac' || !(await takesLedAsks())) return { own: false, refusal: LEADER_ONLY }
+  if (!(await takesLedAsks())) return { own: false, refusal: LEADER_ONLY }
+  if (owner === 'mac') return { own: false, refusal: LEADER_OWNS }
   return { own: true, led: true }
 }
 

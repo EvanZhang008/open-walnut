@@ -5,11 +5,13 @@
  *
  * The journal (core/companion-journal.ts), kind `approval-state` (LED_ASK_JOURNAL_KIND):
  *
- *   { kind: 'approval-state', askId, stateRev, view, ended, led: { host, epoch }, askKeyHash? }
+ *   { kind: 'approval-state', askId, stateRev, view, ended, led: { host, epoch }, askKeyHash?, supersedesProof? }
  *
  * `view` is what every client sees (store.ts viewOf): never a wait token's hash or the run that
  * used the answer. `askKeyHash` is the hash of the op id of the write that asked (ask-again.ts),
- * so the Mac can tell a copy of that write that reached it (led-mirror-effects.ts). One record per
+ * so the Mac can tell a copy of that write that reached it (led-mirror-effects.ts).
+ * `supersedesProof` goes with a `view.supersedes`: the asker's proof for the ask of the Mac's own
+ * that this one was asked again for, which only the Mac can check (supersedes.ts). One record per
  * change: the journal's core folds only notes and task fields, so a led ask's records are folded
  * where they are read, by `stateRev`: the Mac keeps the newest and skips the rest
  * (led-mirrors.ts importLedAskState).
@@ -88,6 +90,8 @@ async function journalLedAskState(rec: ApprovalRecord, view: ApprovalView): Prom
     kind: 'approval-state', askId: rec.id, stateRev: rev, view, ended: rec.status !== 'pending',
     led: { host: rec.led!.host, epoch: rec.led!.epoch },
     ...(rec.askKeyHash ? { askKeyHash: rec.askKeyHash } : {}),
+    // The asker's proof for the earlier ask of the Mac's that this one names (`view.supersedes`): the Mac checks it (supersedes.ts).
+    ...(rec.supersedes && rec.supersedesProof ? { supersedesProof: rec.supersedesProof } : {}),
   }, { opId: `as-${rec.id}-${rev}`, coalesce: false })
   // Null: the Mac does not drain the kind (see the header).
   if (!r) return

@@ -93,6 +93,8 @@ defineOp({
     why: z.string().max(400).optional().describe('Why this step, in a sentence the person reads first (else Walnut uses your last words before asking)'),
     request_only: z.boolean().optional().describe('Ask and end: Walnut tells this session the answer, and the step runs again with `walnut approve --approval <id>`'),
     terminal_session: z.string().max(120).optional().describe('Set by the walnut CLI in a task terminal Walnut opened; checked against the terminal\'s own process'),
+    supersedes: z.string().regex(/^apr-[A-Za-z0-9_-]{1,76}$/).optional().describe('Set by the walnut CLI: the earlier approval it asks again for'),
+    supersedes_proof: z.string().regex(/^[0-9a-f]{64}$/).optional().describe('Set by the walnut CLI: its proof for supersedes'),
   },
   bind: { method: 'POST', path: '/approvals' },
   // Its route reads the asking session's last steps and takes the approvals file's lock: on a busy

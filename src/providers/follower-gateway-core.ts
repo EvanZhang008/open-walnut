@@ -19,7 +19,9 @@
  *                      local) is the caller's answer while the follower may still write. The
  *                      Mac back: it goes on as before, to the leader that answers now (nothing
  *                      ran). The companion leading: relayed to it (relayElsewhere), never to
- *                      the daemon's own away answer; what the companion does not take either
+ *                      the daemon's own away answer; its "ask again" for a wait on an approval
+ *                      the Mac keeps is the caller's answer as it is (ASK_AGAIN_CAPABILITY);
+ *                      what the companion does not take either
  *                      (its "needs the Walnut server"), or with no link to it now, ends as the
  *                      follower said, or held for the Mac where the daemon holds such a call
  *                      (holdForLeader: a message, a memory write, a set-up call, an own-task
@@ -60,6 +62,27 @@
  */
 
 export const FOLLOWER_GATEWAY_CAPABILITY = 'follower-gateway-v1'
+
+/**
+ * 'ask-again-v1', said in the bridge hello: this daemon passes the companion's "ask again" to the
+ * caller as it is (askElsewhere), and never keeps a note of the ask its command then makes
+ * (offline-host-core.ts holdAwayAsk). The companion says "ask again" only to a link that named it
+ * (core/leader/led-asks-gateway.ts), so an older daemon meets the answer it always did.
+ *
+ * The case (2026-12-11): a command waits on an approval the Mac made, the Mac goes away, and each
+ * `approval_wait` ends at this host's own server (a final `needs_leader`). The companion that leads
+ * meanwhile cannot read the Mac's ask; it answers `needs_leader` with `detail.ask_again`, which
+ * says the waiting command may ask the same step again, of the companion. Read as every other
+ * `needs_leader` of the companion's ("it took nothing"), the caller would hear only its own
+ * server's refusal and wait on an ask nobody can answer.
+ */
+export const ASK_AGAIN_CAPABILITY = 'ask-again-v1'
+
+/** The companion's answer to a wait on an ask the Mac keeps: the waiting command may ask again (see ASK_AGAIN_CAPABILITY). */
+export function saysAskAgain(r: { ok: boolean; error?: { code: string; detail?: unknown } }): boolean {
+  const detail = !r.ok && r.error && r.error.code === 'needs_leader' && r.error.detail && typeof r.error.detail === 'object' ? r.error.detail as { ask_again?: unknown } : undefined
+  return detail?.ask_again === true
+}
 
 /**
  * Why a call is offered to the hold beside the companion's "took nothing": `kept_local`, the follower
@@ -414,7 +437,10 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     // knows no such limit and would run the call past the moment this host gave up on it.
     const timeoutMs = deps.attemptMs(e.call.deadline)
     if (timeoutMs < deps.minRelayMs) { stand('no_time'); return }
-    const sent = deps.relayElsewhere?.(e.call, (r) => (notTaken(r) ? stand('not_taken') : e.respond(r)), timeoutMs) === true
+    // "Ask again" for a wait is the companion's own word to the caller, passed as it is: never
+    // read as "took nothing", so never this host's refusal in its place and never the hold.
+    const askAgain = (r: FollowerGatewayResponse) => op === 'approval_wait' && saysAskAgain(r)
+    const sent = deps.relayElsewhere?.(e.call, (r) => (!askAgain(r) && notTaken(r) ? stand('not_taken') : e.respond(r)), timeoutMs) === true
     if (sent) deps.log('info', 'gateway: this host\'s Walnut server needs a leader for the call; asked of the cloud companion, which leads', { relayId, op, timeoutMs })
     else stand('no_link')
   }

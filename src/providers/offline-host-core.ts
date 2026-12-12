@@ -3347,11 +3347,16 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * saw the asking process inside its session (callerProof verified): any other caller keeps the
    * refusal. One record per step of the session while it waits here (held-asks.ts stepKey: the
    * command and folder, else the line), keyed by neither call id: every copy the CLI sends again
-   * comes with a new one.
+   * comes with a new one. Never an ask made again for one the leader holds (`supersedes`).
    */
   function holdAwayAsk(home: string, callerSid: string, payload: Record<string, unknown>, args: Record<string, unknown>): GatewayResult | null {
     const proof = payload.callerProof && typeof payload.callerProof === 'object' ? payload.callerProof as { verified?: unknown } : null
     if (!proof || proof.verified !== true) return null
+    // Asked again for an ask the leader already holds (`supersedes`: the cloud companion told the
+    // waiting command to, follower-gateway-core.ts ASK_AGAIN_CAPABILITY): never noted. That step
+    // has its ask, on the person's devices when the leader is back, and its command goes on waiting
+    // on it; a note would have the session take the step a second time.
+    if (typeof args.supersedes === 'string' && args.supersedes) return null
     // As the leader reads them (store.ts cleanWhat, approvals-v1.ts requesterOf), so its step is this one.
     const line = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
     const what = typeof args.what === 'string' ? args.what.replace(/\s+/g, ' ').trim() : ''

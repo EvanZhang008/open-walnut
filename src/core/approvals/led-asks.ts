@@ -145,6 +145,7 @@ export const HOST_VIEW_FIELDS: Readonly<Record<keyof ApprovalView, ToHost>> = {
   testRun: 'which test run asked: a label of this box\'s own',
   owner: 'which box keeps the ask is read from its id\'s shape (approval-owner.ts), never from a field',
   led: 'the lead this box asked it under: its own word, for the Mac',
+  supersedes: 'the earlier ask its command asked again for: the command sent that id itself, and waits on this ask alone',
 }
 
 /** The same for the asker (types.ts ApprovalRequester): the host reads back only the three names it sent. */

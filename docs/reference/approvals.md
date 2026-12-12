@@ -345,7 +345,8 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   second shape and never answers one from its own store: with the experiment on in its settings
   it relays the call to the companion (below); with it off the id is unknown to its store, 404 as
   any unknown id, so off is the answer of before. The companion never serves or decides an id of the Mac's (503 `leader_only`,
-  as before). A leader keeps the leader's store whatever capability it has: only a follower keeps
+  as before; while it takes led asks its words say that the Mac owns that ask, with `owner: "leader"`,
+  never a 404 and never another ask in its place). A leader keeps the leader's store whatever capability it has: only a follower keeps
   led asks. A follower that becomes the leader with led asks still open leaves them where they
   are (`local/led-asks.json`): nobody answers or spends them while it leads (never a second
   spend, never a silent yes), and it serves them again once it follows again. A switch of the
@@ -588,6 +589,73 @@ the kind after a time it did not, since nothing was written meanwhile.
 
 Row by row (who serves a wait and a consume, where the answer is spent, what a lost answer
 ends in): `tests/core/approvals/led-handback-table.test.ts`.
+
+#### Asked on the Mac, and the Mac goes away mid-wait: asked again on the companion
+
+The first case of the incident (2026-12-11): a session on a host ran `walnut approve`, the ask X
+was made on the Mac, the command waited, and the Mac went away. Every `approval_wait` then ended
+at the host's own server (`needs_leader`), nobody could answer X, and the wait ended "not
+approved". The command now waits such an outage out (`src/lib/wait-through-restart.ts`). With led
+asks on, the person can also answer on the phone, in the same run:
+
+```
+host: walnut approve ── approval_wait X ─► its Walnut server ─► companion (leads the host)
+        ◄── needs_leader { why: ask_on_mac, ask_again: true } ── passed on as it is ◄──┘
+      ── approval_request { the same step, supersedes: X, supersedes_proof } ─► companion: ask Y (apr-C1…)
+      ── approval_wait Y / approval_consume Y ─► companion          phone: answers Y
+Mac back: takes Y's state (its claim and proof) ─► withdraws X, bound to Y
+```
+
+- **The companion says "ask again"** (`src/core/leader/led-asks-gateway.ts` `askAgainRefusal`) to
+  an `approval_wait` on an id of the Mac's shape, and only where a new ask of that caller would be
+  considered: it takes led asks, leads the asking host at the call's epoch, the Mac it stands in
+  for takes the asks back, a session asks, and the host's link named `ask-again-v1` in its hello.
+  The answer keeps the code `needs_leader`, so a command that does not know the word waits as
+  before. A consume or a cancel of the Mac's ask, any caller without one of those conditions, and
+  every call with the experiment off, get the answer they always got.
+- **The host's Walnut server passes it on as it is** (`src/providers/follower-gateway-core.ts`
+  `ASK_AGAIN_CAPABILITY`): every other `needs_leader` of the companion's still means "it took
+  nothing". An older one never names the capability, so the companion never says the word to it.
+- **The command asks the same step again, once in a run** (`src/core/approvals/cli-core.ts`
+  `askAgainFor`): the same words, as one call however often its answer is lost, with
+  `supersedes: X` and `supersedes_proof`, a hash made from X's wait token through the hash the
+  Mac's store keeps of it (`cli-token.ts` `supersedesProofOf`). Neither the token nor that stored
+  hash leaves the command. It then waits on Y alone, saves Y in place of X for a rerun, and spends
+  Y as any led ask. Nothing took the new ask (the lead moved on, a refusal): it goes on waiting on
+  X, as before.
+- **Y is a led ask like any other**, with the claim on its record (`supersedes`) and the proof
+  beside it, in no view. The companion cannot check the claim (it does not hold X), so it never
+  shows Y in X's place: a read of X on the companion is the refusal above.
+- **The Mac withdraws X when it takes Y's state** (`src/core/approvals/supersedes.ts`, called from
+  `led-mirror-effects.ts`), only when X is still waiting, Y's asker is X's own (`sameAsker`: the
+  task, and for a session known only by its host's word that very session on that host), the step
+  is the same (request line, context, kind of ask) and the proof is made from one of X's own wait
+  tokens. Any other claim withdraws nothing and is logged. X then reads "Asked again by its own
+  command while your Mac was away (Y)" and names Y; the person has one ask of the step open.
+- **The Mac came back as the command asked again.** The asking call then reaches the Mac, which
+  holds X: it makes no second ask and answers 409 `ask_is_here`; the command waits on X, which
+  answers again.
+- **The note a host keeps is never written for such a step.** The host's note of an ask nobody
+  can take (`offline-host-core.ts` `holdAwayAsk`) is not written for an ask that names
+  `supersedes`: that step has its ask on the Mac and its command still waits on it. So one step is
+  never both waited on as the Mac's ask and told to be taken again
+  (`tests/providers/ask-again-host.test.ts`, `tests/core/approvals/approve-ask-again.test.ts`).
+
+Not built, and what happens instead:
+
+- **An answer to X on the Mac in the moment it is back, before Y's state arrives.** X then reads
+  approved and nobody spends it (the command holds only Y's token), Y still waits on his devices,
+  and the Mac does not undo his answer. He is asked the step once more. Never two spends.
+- **The Mac and the companion naming one host differently.** For a session known only by its
+  host's word the two asks match by the host's name too; names that differ leave X open beside Y
+  until its command or its task ends it.
+- **A wait with no session behind it** (a bare script) is not told to ask again: its new ask
+  would not be taken.
+- **The Mac's own reading of a note against the mirrors** (a step noted on a host and later asked
+  on the companion by another run of the command) is not built: such a step can still be asked
+  twice once the Mac is back.
+- **The live cluster proof** (real processes, the Mac stopped mid-wait) is not run by the tests
+  above, which are in process.
 
 ### Strict single-use steps
 

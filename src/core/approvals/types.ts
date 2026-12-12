@@ -161,6 +161,14 @@ export interface ApprovalRecord {
   /** A led ask: the host whose link carried it (its bridge alias) and the lead's epoch it was asked under. */
   led?: { host: string; epoch: number }
   /**
+   * The earlier ask this one was asked again for (supersedes.ts): its asking command waited on that
+   * ask, the leader that keeps it went away, and the box that leads meanwhile said to ask again. Only
+   * a claim until the store that made the earlier ask checks `supersedesProof` and withdraws it.
+   */
+  supersedes?: string
+  /** The asker's proof that it held the earlier ask's wait token (cli-token.ts supersedesProofOf): in no view. */
+  supersedesProof?: string
+  /**
    * A led ask only: the count of its changes, set in the same locked write that makes each change
    * (led-state.ts stampLedRev), so it only grows for one ask, across restarts and clock steps. The
    * Mac's mirror keeps the state with the highest count. Absent on a record from before it was kept
@@ -169,8 +177,8 @@ export interface ApprovalRecord {
   stateRev?: number
 }
 
-/** What clients see: never the wait tokens' hashes, nor the asking write's, nor a led ask's count of its changes. */
-export type ApprovalView = Omit<ApprovalRecord, 'waitTokenHash' | 'askKeyHash' | 'moreWaitTokenHashes' | 'stateRev'>
+/** What clients see: never the wait tokens' hashes, nor the asking write's, nor a led ask's count of its changes, nor the proof of an ask asked again. */
+export type ApprovalView = Omit<ApprovalRecord, 'waitTokenHash' | 'askKeyHash' | 'moreWaitTokenHashes' | 'stateRev' | 'supersedesProof'>
 
 export interface ApprovalsFile {
   version: 1

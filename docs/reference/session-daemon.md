@@ -664,6 +664,15 @@ condition as the trusted hello (the daemon reads its gateway socket's process), 
 tell a proof-writing daemon from an older one. Nothing on the companion reads it yet. Guard:
 `tests/providers/caller-proof-advert-ratchet.test.ts` (one constant, one condition, on every hello).
 
+**The companion's "ask again" is passed on as it is** (`ask-again-v1` in the bridge hello). A wait on
+an approval the Mac made, while the Mac is away and the companion leads, is answered by the companion
+with `needs_leader` and `detail.ask_again`: the one `needs_leader` of the companion's that is the
+caller's answer as it is, where every other one means "it took nothing" and this host's own refusal
+stands (`src/providers/follower-gateway-core.ts` `askElsewhere`). The command then asks the step
+again, of the companion, and that ask (`supersedes`) is never kept as a note on the host
+(`offline-host-core.ts` `holdAwayAsk`). The companion says the word only to a link that named the
+capability (`docs/reference/approvals.md`). Guard: `tests/providers/ask-again-host.test.ts`.
+
 ## A task whose session host is gone is never stuck
 
 **A task whose session host is gone is never stuck** (`src/core/sessions/host-lost.ts`; 2026-11-07:

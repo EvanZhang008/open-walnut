@@ -237,6 +237,7 @@ const CALLS: Record<string, number> = {
   'src/core/approvals/single-use-fence.ts': 4, // ownPending (replace, the held sweep), a step's history, "this task already has", whose denied ask's id a host's word reads
   'src/core/approvals/withdraw.ts': 2, // a withdrawal with no token, and its words
   'src/core/approvals/away-asks.ts': 1, // a kept step asked since
+  'src/core/approvals/supersedes.ts': 1, // an ask asked again withdraws its asker's earlier one
 }
 
 describe('no place matches an asker to an ask by the task alone', () => {

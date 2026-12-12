@@ -38,7 +38,7 @@ export interface AskAgain {
 }
 
 /** A single-use record's own context (its envelope's), else its detail. */
-function askedDetail(rec: ApprovalRecord): string | undefined {
+export function askedDetail(rec: Pick<ApprovalRecord, 'singleUse' | 'detail'>): string | undefined {
   if (!rec.singleUse || !rec.detail) return rec.detail
   try {
     const env = JSON.parse(rec.detail) as { context?: unknown }

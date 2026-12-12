@@ -45,6 +45,22 @@ export function sha256Hex(text: string | undefined): string {
   return crypto.createHash('sha256').update(text ?? '', 'utf8').digest('hex')
 }
 
+/**
+ * The proof an asking command sends with an ask that takes the place of an earlier one of its own
+ * (cli-core.ts: the leader went away mid-wait and the box that leads meanwhile said to ask again;
+ * core/approvals/supersedes.ts reads it). Made from the earlier ask's wait token, which only its
+ * asker holds, through the hash the store keeps of it (types.ts waitTokenHash), so the store that
+ * made the earlier ask can check it and nobody else can make it. It is neither the token nor the
+ * stored hash: what crosses the boxes that carry it reads no answer and spends nothing.
+ */
+export function supersedesProofOfHash(waitTokenHash: string): string {
+  return sha256Hex(`walnut-supersedes-v1\0${waitTokenHash}`)
+}
+
+export function supersedesProofOf(waitToken: string): string {
+  return supersedesProofOfHash(sha256Hex(waitToken))
+}
+
 export function tokenDir(env: NodeJS.ProcessEnv = process.env): string {
   const state = env.XDG_STATE_HOME && path.isAbsolute(env.XDG_STATE_HOME) ? env.XDG_STATE_HOME : path.join(os.homedir(), '.local', 'state')
   return path.join(state, 'open-walnut', 'approvals')

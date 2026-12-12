@@ -28,6 +28,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { GatewayError, GatewayErrorCode, GatewayOp, GatewayRequest, GatewayResponse } from './gateway-core.js'
 import { EXTERNAL_CALLER_SID, wellKnownGatewaySocketPaths } from './gateway-core.js'
+import { saysAskAgain } from './follower-gateway-core.js'
 import {
   GATEWAY_ANSWER_SLACK_MS, GATEWAY_WAIT_NOTICE_MS, WALNUT_CLI_TIMEOUT_MS, cliWaitMs, gatewayLineAgain, gatewayListLine, mcpWaitMs, toolsCallLine, toolsCallLineWithin, waitNoticeText,
   type GatewayLine,
@@ -1604,7 +1605,7 @@ export function testRunArg(env: NodeJS.ProcessEnv = process.env): { testRun?: st
  * its code; anything else is the link, which the loops wait out.
  */
 export function gatewayOpCall(socketPath: string, sid: string) {
-  return async (name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; message?: string; status?: number; code?: string; unreachable?: boolean; noAnswerNow?: string }> => {
+  return async (name: string, args: Record<string, unknown>): Promise<{ ok: boolean; result?: unknown; message?: string; status?: number; code?: string; unreachable?: boolean; noAnswerNow?: string; askAgain?: true }> => {
     // A new id per call, never per arguments: the loops poll waits that are writes
     // (approval_wait, password_wait), and each poll must run. The id lets the daemon's own
     // resend of this one call run it at most once (src/lib/op-call-id.ts).
@@ -1628,6 +1629,8 @@ export function gatewayOpCall(socketPath: string, sid: string) {
     // needs_leader for it) is the link, like no answer at all (opFailure, the one reading).
     const failure = opFailure(resp.error.message, { gatewayCode: resp.error.code })
     if (failure.status === undefined && !failure.noAnswerNow && resp.error.code === 'bad_request') return { ok: false, message: resp.error.message, status: 400, code: 'bad_request' }
+    // The cloud companion leads and cannot answer an ask the Mac keeps: the waiting command may ask the step again (cli-core.ts).
+    if (failure.noAnswerNow && saysAskAgain(resp)) return { ...failure, askAgain: true }
     return failure
   }
 }

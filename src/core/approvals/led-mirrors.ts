@@ -36,6 +36,7 @@ import { bus } from '../event-bus.js'
 import { isFollower } from '../server-role.js'
 import { ownerOfApprovalId } from './approval-owner.js'
 import { ledAsksSwitchOn } from './led-asks.js'
+import { supersedesOf, type SupersedesClaim } from './supersedes.js'
 import { APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, type ApprovalRecord, type ApprovalView } from './types.js'
 
 /** One state of a led ask, as the companion's journal carries it (led-state.ts). */
@@ -52,6 +53,8 @@ export interface LedAskState {
   led: { host: string; epoch: number }
   /** The hash of the op id of the write that asked (ask-again.ts), for a copy of it that reached the leader. */
   askKeyHash?: string
+  /** The ask of this leader's own that it says it was asked again for, with the asker's proof: a claim, checked in supersedes.ts. */
+  supersedes?: SupersedesClaim
 }
 
 export interface LedMirror extends LedAskState {
@@ -97,11 +100,14 @@ export function readLedAskState(raw: Record<string, unknown>): LedAskState | nul
   if (!view.requester || typeof view.requester !== 'object' || !text(view.requester.host)) return null
   if (!led || !text(led.host) || typeof led.epoch !== 'number') return null
   // Never a wait token's hash, the asking write's, or the run that used it: a view only (store.ts viewOf).
-  const { waitTokenHash: _t, askKeyHash: _k, moreWaitTokenHashes: _m, consumedBy: _c, stateRev: _r, ...clean } = view as ApprovalView & Partial<ApprovalRecord>
+  const { waitTokenHash: _t, askKeyHash: _k, moreWaitTokenHashes: _m, consumedBy: _c, stateRev: _r, supersedesProof: _p, ...clean } = view as ApprovalView & Partial<ApprovalRecord>
+  // A claim that is not whole (no proof, an id that is not the leader's shape) is no claim: the mirror is kept without it.
+  const claim = supersedesOf(view.supersedes, raw.supersedesProof)
   return {
     id: raw.askId, rev, view: clean as ApprovalView, ended: raw.ended === true || view.status !== 'pending',
     led: { host: led.host, epoch: led.epoch },
     ...(text(raw.askKeyHash) ? { askKeyHash: raw.askKeyHash } : {}),
+    ...(claim && claim !== 'bad' ? { supersedes: claim } : {}),
   }
 }
 
@@ -145,6 +151,7 @@ export async function importLedAskState(state: LedAskState): Promise<{ applied: 
     mirror = {
       id: state.id, rev: state.rev, view: state.view, ended: state.ended, led: state.led,
       ...(state.askKeyHash ? { askKeyHash: state.askKeyHash } : {}),
+      ...(state.supersedes ? { supersedes: state.supersedes } : {}),
       importedAt: new Date().toISOString(),
     }
     if (at >= 0) file.mirrors[at] = mirror

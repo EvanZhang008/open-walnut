@@ -1,12 +1,16 @@
 /**
  * Stand-ins for the led asks end to end tests (tests/e2e/led-asks-companion-e2e.test.ts,
- * tests/e2e/led-asks-host-word-e2e.test.ts), around a real cloud-mode server:
+ * tests/e2e/led-asks-host-word-e2e.test.ts, tests/e2e/led-asks-ask-again-e2e.test.ts), around a
+ * real cloud-mode server:
  *
  *   fakeLedHost   a host's Walnut server as the companion sees it: a bridge socket that answers the
  *                 leader's commands (witness, claim, deliver) and sends `gateway-request` frames as
  *                 providers/follower-gateway-core.ts relays a call
  *   deviceCall    a paired device's HTTP call (the phone)
  *   macDrains     what the Mac said it drains, as its last drain would leave it
+ *   hostCliCall   the ops of a `walnut approve` on that host, as its CLI gets them while the Mac is
+ *                 away and the companion leads: each op relayed over the bridge, its answer read as
+ *                 the host's Walnut server and the CLI read it
  *
  * The test file mocks src/constants.js before it imports this file, so everything here reads the
  * same temp home as the server under test.
@@ -19,6 +23,9 @@ import { addBridgeConnectedHandler } from '../../src/web/ws/bridge-registry.js'
 import { _resetCompanionJournalForTesting, companionJournalDir } from '../../src/core/companion-journal.js'
 import { PROGRAM_CLIENT } from '../../src/lib/tool-answer-size.js'
 import { newCallId } from '../../src/lib/op-call-id.js'
+import { opFailure } from '../../src/lib/wait-through-restart.js'
+import { saysAskAgain } from '../../src/providers/follower-gateway-core.js'
+import type { OpCall, OpCallResult } from '../../src/core/approvals/cli-core.js'
 
 export type LedReply = { ok: boolean; result?: Record<string, any>; code?: string; message?: string; api?: { status?: number; code?: string }; detail?: unknown }
 
@@ -111,6 +118,32 @@ export async function fakeLedHost(world: LedHostWorld, alias: string, capabiliti
         caller: { ...(taskId ? { taskId } : {}), title: own.title, host: alias },
       })
     }),
+  }
+}
+
+/**
+ * The ops of a `walnut approve` run on `host` while its Mac is away and the companion leads it, as
+ * the run gets them (cli-core.ts OpCall). Each op goes to the companion over the bridge, as the
+ * host's Walnut server relays a call its own server refused for want of a leader, and the answer is
+ * read the way the two real readers do (their own tests: tests/providers/ask-again-host.test.ts):
+ *   - follower-gateway-core.ts askElsewhere: the companion's "ask again" for a wait is the caller's
+ *     answer as it is; anything else the companion took nothing of ends as this host's own refusal;
+ *   - wn-cli.ts gatewayOpCall: a refusal with an API code is definite, the rest is "no answer now".
+ * `first`: what answered before the Mac went away (the ask it made); undefined lets the op through.
+ */
+export function hostCliCall(host: FakeLedHost, opts: LedCallOpts & { first?: (name: string, args: Record<string, unknown>) => OpCallResult | undefined } = {}): OpCall {
+  return async (name, args) => {
+    const before = opts.first?.(name, args)
+    if (before) return before
+    const r = await host.call(name, args, opts)
+    if (r.ok) return { ok: true, result: r.result }
+    const answer = { ok: false, error: { code: r.code ?? 'internal', message: r.message ?? '', detail: r.detail } }
+    const askAgain = name === 'approval_wait' && saysAskAgain(answer)
+    const tookNothing = r.code === 'hub_unreachable' || r.code === 'needs_leader' || r.api?.code === 'needs_leader'
+    if (tookNothing && !askAgain) return opFailure(`${name} needs your Mac, which does not answer right now`, { gatewayCode: 'needs_leader' })
+    if (r.code === 'hub_timeout' || r.code === 'throttled') return { ok: false, message: r.message }
+    const failure = opFailure(r.message ?? '', { gatewayCode: r.code })
+    return askAgain && failure.noAnswerNow ? { ...failure, askAgain: true } : failure
   }
 }
 
