@@ -36,7 +36,7 @@ describe('m1: a filed choice uses up one press, never more', () => {
   })
 })
 
-describe('m2: a place-only stay whose row left the list', () => {
+describe('m2: a place-only stay whose row left the list is held as last read till the list\'s timer (main\'s 262cd5dfa1)', () => {
   const placeOnly = (): AckStays => settleStays(staySnoozed(NO_STAYS, t, 1_000, ''), [nodeNews], listed, true)
   // main's 262cd5dfa1 (2026-12-12 review 2 finding 1, tests/web/ack-stay-place-held.test.ts case B) rules a
   // thread of the node itself whose row leaves the list: drawn as last read till the list's timer, gone
@@ -57,7 +57,7 @@ describe('m2: a place-only stay whose row left the list', () => {
     expect(m.stays.get('th-kale')?.ownClose).toBe(true)
     expect(drawStays([], m)!.map((x) => (x as { id: string }).id)).toEqual(['th-kale'])
   })
-  it('after his Undo took effect (read open again), a later drop is its node\'s: the stay goes', () => {
+  it('after his Undo took effect (read open again), a later drop is its node\'s: held till the list\'s timer, gone at it', () => {
     const m = staySnoozed(NO_STAYS, t, 1_000, '')
     const undone = placeAfterUndo(m, dropStay(m, 'th-kale'), 'th-kale')
     const open = settleStays(undone, [t], listed, true)
@@ -65,6 +65,7 @@ describe('m2: a place-only stay whose row left the list', () => {
     // A later drop is its node's: no longer his own close, the place goes at the list's timer (main's rule, above).
     const dropped = settleStays(open, [], new Set(), true)
     expect(dropped.stays.get('th-kale')?.ownClose, 'the drop is not his').toBeUndefined()
+    expect(dropped.stays.has('th-kale'), 'held till the timer').toBe(true)
     expect(settleStays(releaseAtTimer(dropped).next, [], new Set(), true).stays.has('th-kale'), 'gone at the timer').toBe(false)
   })
   it('an approval on a card its node closed is drawn as the list holds it; one his press closed, as at his press', () => {

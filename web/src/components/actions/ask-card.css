@@ -127,6 +127,11 @@
    takes the card's grey. A main action at work (aria-busy) keeps its blue. */
 .ask-card-answer .btn:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *):is(:disabled, [aria-disabled='true']) { color: var(--btn-off-text); }
 .ask-card-answer .btn.btn-primary:not(:is(.org-answer-words, .kanban-prompt, .permission-request-card, .ask-card-tools, .org-thread-foot-ack) *):is(:disabled, [aria-disabled='true']):not([aria-busy='true']) { background: var(--bg-secondary); color: var(--btn-off-text); }
+/* The keys of a held decision's field (Undo, Clear all: styles/thread-stay-field.css, the stay's label where
+   the send key was) are one box key tall (--input-key, the send key's), never the row's 34 px: in a one-line
+   box (32 px inside its edge) a 34 px Clear all pushed the label over the box's top, and the box's clip cut a
+   pixel off "Chose ..." (2026-12-12, old-cards "option": its status 0.96 in view). */
+.ask-card-answer .thread-stay-foot .btn { min-height: var(--input-key); }
 
 /* An approval's Deny and Approve are the same keys; Approve is the card's one blue. */
 .ask-card .ask-card-answer .approval-actions .approval-btn {
@@ -203,6 +208,12 @@
 .ask-card-tools .btn:hover:not(:disabled) { background: var(--bg-hover); color: var(--fg); }
 /* A tool that cannot be used now (a pager's first page) is the off key. */
 .ask-card-tools .btn:is(:disabled, [aria-disabled='true']) { color: var(--btn-off-text); }
+/* On a card or box greyed by his stay (styles/thread-ack-stay.css; a held decision draws its tools row) a
+   tool is off on the off key's fill (buttons.css --btn-off-fill), never the row's bare rest, which on the grey
+   card reads as a key he could press: nothing on a greyed card looks pressable (2026-12-12, the task owner's
+   choice; tests/e2e/browser/stay-look-guard.ts reads it), and at once, never a fade from the bare rest (the
+   guard caught it mid fade). The stay's own keys there (Clear all) are live. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-tools .btn:is(:disabled, [aria-disabled='true']):not(.thread-ack-stay-key) { background: var(--btn-off-fill); transition: none; }
 /* A tool that opens something (Snooze ▾'s menu, the model picker's Cost / Speed / Details) reads
    pressed while what it opened is shown. */
 .ask-card-tools .btn[aria-expanded='true'] { background: var(--bg-hover); color: var(--fg); }

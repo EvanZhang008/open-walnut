@@ -34,8 +34,8 @@ const POINT_READS: Record<string, string> = {
   'components/common/corner-stack.tsx': 'inSight asks shown() first, which leaves hidden Home out (insideAwayHome)',
   'components/controls/press-keeps-target.ts': `the element drawn again under a press, ${POINTER}`,
   'components/org/leave-glide.ts': 'a point of the element\'s box clamped to the window: a box of hidden Home leaves no room there, so it returns null before any hit test',
-  'components/org/leave-motion-parts.ts': `what he reads as a card leaves, ${POINTER}`,
-  'components/org/leave-motion.ts': `whether the pointer rests on a card below, ${POINTER}`,
+  // pointerBelow moved here from leave-motion.ts (that file kept under 500 lines): the same read.
+  'components/org/leave-motion-parts.ts': `what he reads as a card leaves (readAt), and whether the pointer rests on a card below (pointerBelow), ${POINTER}`,
   'components/org/useThreadsHold.ts': `the card under the pointer, ${POINTER}`,
   'components/sessions/QuotePinPopover.tsx': `the text under a press on a quote mark, ${POINTER}`,
   'components/sessions/reader-row.ts': 'placeUnderTop, the row under a chat box\'s top edge (chat_render_window_bound off): read for a growth step\'s place and again on each scroll while that place is held. While Home is away the edge is out of the window and no row is found, so it must not be read then (home-hidden-keeps-place.spec.ts, WebKit, 2026-12-11; the chat history holds the fix)',

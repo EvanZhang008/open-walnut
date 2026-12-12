@@ -40,15 +40,18 @@
    from buttons.css, never a look of the stay's own and never the look of a key he could press (the 2026-12-11 03:10Z amendment,
    D3). Only the family's keys: quietControls marks the card's own head (a plain button holding the
    title and the meta) too, and those words take the grey (thread-ack-stays.spec.ts, "its words read
-   greyed"). */
+   greyed"). The keys it leaves out are named each in its own :where(): the rule weighs what main's
+   `*:not(.thread-ack-stay-key)` weighed, so the grounds named after it (the bubble, the label's pill) still
+   win by order, and no list of names in it reads as a rule that paints a key (overlays-opaque.test.ts reads
+   each selector's last class, split at its commas). */
 .org-thread[data-ack-stay],
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-key, .btn:is([aria-disabled='true'], :disabled), .btn:is([aria-disabled='true'], :disabled) *),
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)),
 [data-ack-stay-box],
-[data-ack-stay-box] *:not(.thread-ack-stay-key, .btn:is([aria-disabled='true'], :disabled), .btn:is([aria-disabled='true'], :disabled) *) {
+[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)) {
   color: var(--ack-stay-words) !important;
 }
-.org-thread[data-ack-stay] *:not(.thread-ack-stay-key, .btn:is([aria-disabled='true'], :disabled), .btn:is([aria-disabled='true'], :disabled) *),
-[data-ack-stay-box] *:not(.thread-ack-stay-key, .btn:is([aria-disabled='true'], :disabled), .btn:is([aria-disabled='true'], :disabled) *) {
+.org-thread[data-ack-stay] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)),
+[data-ack-stay-box] *:not(.thread-ack-stay-key):not(:where(.btn[aria-disabled='true'])):not(:where(.btn:disabled)):not(:where(.btn[aria-disabled='true'] *)):not(:where(.btn:disabled *)) {
   background-color: transparent !important;
   border-color: var(--ack-stay-line) !important;
   box-shadow: none !important;
