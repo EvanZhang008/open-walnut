@@ -75,7 +75,7 @@ export class SubagentRunner {
           await this.handleSend(eventData<'subagent:send'>(event));
           break;
       }
-    });
+    }, { bootReplay: true });
     log.subagent.info('SubagentRunner initialized');
   }
 

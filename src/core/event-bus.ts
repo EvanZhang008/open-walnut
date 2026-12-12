@@ -331,6 +331,13 @@ export interface SubscribeOptions {
   filter?: SubscriberFilter;
   global?: boolean;
   interest?: string[];
+  /**
+   * A boot subscriber (startServer's own, the runners, what the boot starts and waits for): one that
+   * subscribes while the boot window is open is first handed what the boot sent it before it came
+   * (event-bus-boot-window.ts). Everyone else gets live events only: a subscriber a request opens
+   * (a stream that sent its snapshot first) would see what the snapshot holds again.
+   */
+  bootReplay?: boolean;
 }
 
 // ── Event history ring buffer (for live debugging) ──
@@ -441,12 +448,12 @@ export class EventBus {
    * From the boot's start until it is done (startServer), every event is kept, and a subscriber that
    * comes in that time gets, first and in order, what it would have got had it been there (2026-12-12:
    * the server answers before its session runner subscribes, and a session started in that moment was
-   * lost: its record made, its CLI never started). Named and global subscribers alike.
+   * lost: its record made, its CLI never started). Only subscribers that ask for it (`bootReplay`).
    */
   beginBootWindow(): void { this.boot.begin(); }
 
   /** The boot is done (or stopped): nothing more is kept; replays still under way finish. */
-  endBootWindow(): void { this.boot.end(); }
+  endBootWindow(): void { this.boot.end([...this.subscribers.keys()]); }
 
   /** An event sent to `name` now reaches it: it is subscribed, or the boot window keeps it for it. */
   willReach(name: string): boolean { return this.subscribers.has(name) || this.boot.isOpen(); }
@@ -459,18 +466,26 @@ export class EventBus {
    */
   subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | SubscribeOptions): void {
     const had = this.subscribers.has(name);
-    if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter)) {
+    let bootReplay = false;
+    if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter || 'bootReplay' in filter)) {
       this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest });
+      bootReplay = filter.bootReplay === true;
     } else {
       this.subscribers.set(name, { name, handler, filter: filter as SubscriberFilter | undefined });
     }
-    // Came during the boot: what it missed first, in order (event-bus-boot-window.ts).
-    if (!had) this.boot.joined(name, (event) => {
-      const subscriber = this.subscribers.get(name);
-      if (!subscriber || !this.routes(subscriber, event)) return false;
-      this.invoke(subscriber, event, null);
-      return true;
-    });
+    if (!bootReplay || had) return;
+    // A boot subscriber that came during the boot: what it missed first, in order (event-bus-boot-window.ts).
+    if (this.boot.isOpen()) {
+      this.boot.joined(name, (event) => {
+        const subscriber = this.subscribers.get(name);
+        if (!subscriber || !this.routes(subscriber, event)) return false;
+        this.invoke(subscriber, event, null);
+        return true;
+      });
+    } else if (this.boot.cameAfterClose(name)) {
+      // The boot should wait for it before it says it is done (tests/web/runners-held-at-boot-guard.test.ts).
+      log.bus.warn('a boot subscriber came after the boot window closed: what the boot sent it before is lost', { subscriber: name });
+    }
   }
 
   /**

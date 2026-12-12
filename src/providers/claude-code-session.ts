@@ -14100,7 +14100,7 @@ export class SessionRunner {
           break
         }
       }
-    })
+    }, { bootReplay: true })
 
     // Durable placeholder-title sweep — retries titling from disk state when
     // every event-driven trigger failed (wedged daemon at launch, dead

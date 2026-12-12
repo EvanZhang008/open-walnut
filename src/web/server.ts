@@ -1886,6 +1886,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // subscriber that comes later is kept for it: many come after listen (the session runner, Main, the
   // task outbox), and a start sent in that moment went to no one (event-bus.ts beginBootWindow).
   bus.beginBootWindow()
+  // A boot that throws from here closes the window (the catch at the end of this function); the body is
+  // not indented again for it, so its history stays readable.
+  try {
 
   // Where the notes live: the one tree once they moved into it (src/core/artifacts/unify/boot.ts),
   // set before anything makes or reads a notes folder. The move itself runs below, before the notes are read.
@@ -5015,6 +5018,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       }, {
         global: true,
         interest: ['task:created', 'task:updated', 'task:completed', 'task:deleted', 'task:reordered'],
+        bootReplay: true,
       })
       // Drain ops banked during a bridge outage: every 60s (the floor for a
       // quiet box) plus opportunistically after any successful RPC.
@@ -5261,7 +5265,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         void import('../providers/daemon-connection.js').then(({ pushDaemonHooksToAllHosts }) => {
           pushDaemonHooksToAllHosts()
         }).catch(() => {})
-      }, { global: true, interest: ['config:changed'] })
+      }, { global: true, interest: ['config:changed'], bootReplay: true })
       log.web.info('hook dispatcher initialized', { cloudMode: isCompanion(), role: role() })
     }
   } catch (err) {
@@ -5469,6 +5473,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   }
 
   // -- Init SubagentRunner + SessionRunner --
+  // Tests only (tests/e2e/session-at-boot-e2e.test.ts): the runners start this much later, so a start a
+  // test sends the moment the server answers always falls in the boot window. Unset: no wait.
+  const runnerInitDelayMs = Math.min(Number(process.env.WALNUT_TEST_RUNNER_INIT_DELAY_MS ?? 0) || 0, 30_000)
+  if (runnerInitDelayMs > 0) await new Promise((r) => setTimeout(r, runnerInitDelayMs))
   subagentRunner.init()
   sessionRunner.init(reconnectable)
   // Folders that came back: what a gone folder stopped (a session's messages, a trigger) runs
@@ -5718,6 +5726,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // browser with zero wiring here — including project:created (ensureProject),
   // which is how the project lists update live. Don't add an interest allowlist:
   // that would silently drop every future web-ui event not listed in it.
+  // Live events only (no bootReplay): a client reads its own snapshot when it connects, and a replay
+  // of what that snapshot already holds would show it twice.
   bus.subscribe('web-ui', (event) => {
     broadcastEvent(event.name, event.data)
   })
@@ -5874,7 +5884,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       void import('../core/hosts/host-fixture.js')
         .then(({ fixtureFloor }) => recomputeHostReadinessFloors(fixtureFloor() ?? undefined))
         .catch(() => { /* config unreadable: next change retries */ })
-    }, { global: true, interest: [EventNames.CONFIG_CHANGED] })
+    }, { global: true, interest: [EventNames.CONFIG_CHANGED], bootReplay: true })
 
     // No sessionId/taskId in the payload: this is about a HOST, so it must also
     // reach clients that filtered their interest down to one session. Unknown
@@ -6028,7 +6038,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     if (event.name !== EventNames.TASK_COMPLETED) return
     const { task: completedTask } = eventData<'task:completed'>(event)
     if (completedTask?.id) recoverSessionErrors(undefined, completedTask.id, { taskMovedOn: true })
-  }, { global: true, interest: ['task:completed'] })
+  }, { global: true, interest: ['task:completed'], bootReplay: true })
 
   // -- Dependency unblock: emit task:unblocked when a completed task frees dependents --
   bus.subscribe('dependency-unblock', async (event) => {
@@ -6052,7 +6062,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     } catch (err) {
       log.web.error('dependency-unblock subscriber error', { error: err instanceof Error ? err.message : String(err) })
     }
-  }, { global: true, interest: ['task:completed'] })
+  }, { global: true, interest: ['task:completed'], bootReplay: true })
 
   // -- Recent-task ledger (Personal AI context) --
   // Any task mutation invalidates the cached render; a fresh task gets its
@@ -6070,7 +6080,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           .catch(() => { /* best-effort */ })
       }
     }
-  }, { global: true, interest: ['task:created', 'task:updated', 'task:completed', 'task:deleted'] })
+  }, { global: true, interest: ['task:created', 'task:updated', 'task:completed', 'task:deleted'], bootReplay: true })
 
   // -- Re-check provider readiness when config changes (e.g. user adds API key in Settings) --
   bus.subscribe('setup-health', async (event) => {
@@ -6088,7 +6098,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // A different model may need a newer Claude Code (claude-version-floor.ts).
       if (bootPolicy('local-claude-probe')) void import('../core/hosts/local-readiness.js').then((m) => m.localClaudeConfigChanged()).catch(() => {})
     } catch { /* non-critical */ }
-  })
+  }, { bootReplay: true })
 
   // A model server the user hosts comes and goes on its own (Ollama started
   // after Walnut, or quit): re-ask it every 30s while it is the main provider,
@@ -7365,7 +7375,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         taskId,
       })
     }
-  }))
+  }), { bootReplay: true })
 
   // -- Migrate legacy config to plugins format (before loading plugins) --
   try {
@@ -7429,7 +7439,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         release('boot')
         bus.subscribe('plugin-task-visibility:release', (event) => {
           if ((event.data as { action?: string } | undefined)?.action === 'removed') release('removed')
-        }, { global: true, interest: ['plugin:runtime-changed'] })
+        }, { global: true, interest: ['plugin:runtime-changed'], bootReplay: true })
       }
       // Hub port grants of a plugin that is gone, or no longer declares the port, are dropped
       // (core/hosts/hub-port-grants.ts): after the complete walk, and when a plugin is removed.
@@ -7443,7 +7453,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         prune('boot')
         bus.subscribe('hub-port-grants:prune', (event) => {
           if ((event.data as { action?: string } | undefined)?.action === 'removed') prune('removed')
-        }, { global: true, interest: ['plugin:runtime-changed'] })
+        }, { global: true, interest: ['plugin:runtime-changed'], bootReplay: true })
       }
     }
   } catch (err) {
@@ -7584,7 +7594,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       await runPluginMigrations(registry)
       startPluginSyncPolling()
     })
-  }, { global: true, interest: ['plugin:runtime-changed'] })
+  }, { global: true, interest: ['plugin:runtime-changed'], bootReplay: true })
 
   // Focus spaces (experiment focus_workspace): the focus file and its quiet hold agree at start,
   // and the switch turned off ends a focus left on (core/focus-spaces/lifecycle.ts). The leader
@@ -7641,7 +7651,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         startPluginSyncPolling()
       }
     })
-  })
+  }, { bootReplay: true })
 
   // -- Process exit diagnostics --
   // Installed at the TOP of startServer() (see installExitDiagnostics), not here.
@@ -7682,28 +7692,35 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // dual-engine blind-write rule), and the primary's git-synced config would
   // otherwise make both boxes create the same routine.
   if (bootPolicy('triage-bootstrap')) {
-    void import('../core/triage/bootstrap.js').then(async ({ ensureTriageRoutine, startTriageConfigWatcher }) => {
+    // Its three bus subscribers are boot subscribers (bootReplay): the boot waits for them to subscribe
+    // before it says it is done (the routine's own check runs on), so none comes after the boot window.
+    const triageSubscribed: Array<Promise<unknown>> = []
+    triageSubscribed.push(import('../core/triage/bootstrap.js').then(({ ensureTriageRoutine, startTriageConfigWatcher }) => {
       triageConfigWatcher = startTriageConfigWatcher()
-      const result = await ensureTriageRoutine()
-      log.cron.debug('triage bootstrap', { outcome: result.outcome, jobId: result.jobId })
+      void ensureTriageRoutine().then((result) => {
+        log.cron.debug('triage bootstrap', { outcome: result.outcome, jobId: result.jobId })
+      }).catch((err) => {
+        log.cron.warn('triage bootstrap failed', { error: err instanceof Error ? err.message : String(err) })
+      })
     }).catch((err) => {
       log.cron.warn('triage bootstrap failed', { error: err instanceof Error ? err.message : String(err) })
-    })
+    }))
     // The collector keeps what arrives, the run watcher closes out each run. Both
     // are started whether or not triage is ENABLED: the collector throws its
     // buffer away while it is off (so nothing accumulates), and the run watcher is
     // interest-gated to three event names, so the cost of having them armed is
     // nothing and the cost of arming them on a config change would be a restart.
-    void import('../core/triage/collect.js').then(({ startTriageCollect }) => {
+    triageSubscribed.push(import('../core/triage/collect.js').then(({ startTriageCollect }) => {
       triageCollectHandle = startTriageCollect()
     }).catch((err) => {
       log.cron.warn('triage collector failed to start', { error: err instanceof Error ? err.message : String(err) })
-    })
-    void import('../core/triage/runs.js').then(({ startTriageRuns }) => {
+    }))
+    triageSubscribed.push(import('../core/triage/runs.js').then(({ startTriageRuns }) => {
       triageRunsHandle = startTriageRuns()
     }).catch((err) => {
       log.cron.warn('triage run bookkeeping failed to start', { error: err instanceof Error ? err.message : String(err) })
-    })
+    }))
+    await Promise.all(triageSubscribed)
   }
 
   // Dream consolidation RETIRED (2026-07 memory/skill/history unification): it
@@ -7740,6 +7757,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   }
   bootCompleted = true // steady state → stray rejections log, never kill prod
   return httpServer!
+  } catch (err) {
+    // Nothing kept for a boot that failed reaches a later subscriber.
+    bus.endBootWindow()
+    throw err
+  }
 }
 
 // ── Git auto-commit polling ──

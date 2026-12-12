@@ -489,17 +489,19 @@ describe('EventNames', () => {
 });
 
 
-// ── The boot window: what a subscriber that comes late during the boot missed (2026-12-12: a session started at boot was lost) ──
+// ── The boot window: what a boot subscriber that comes late missed (2026-12-12: a session started at boot was lost) ──
 
 describe('the boot window', () => {
-  it('hands a late named subscriber what was sent to it, in order, after its own setup', async () => {
+  const BOOT = { bootReplay: true } as const;
+
+  it('hands a late boot subscriber what was sent to it, in order, after its own setup', async () => {
     const b = new EventBus();
     b.beginBootWindow();
     b.emit(EventNames.SESSION_START, { taskId: 't1' } as never, ['session-runner']);
     b.emit(EventNames.SESSION_START, { taskId: 't2' } as never, ['session-runner']);
     expect(b.willReach('session-runner')).toBe(true);
     const got: string[] = [];
-    b.subscribe('session-runner', (e) => { got.push((e.data as { taskId: string }).taskId); });
+    b.subscribe('session-runner', (e) => { got.push((e.data as { taskId: string }).taskId); }, BOOT);
     expect(got).toEqual([]);
     await vi.waitFor(() => expect(got).toEqual(['t1', 't2']));
     b.emit(EventNames.SESSION_START, { taskId: 't3' } as never, ['session-runner']);
@@ -513,52 +515,95 @@ describe('the boot window', () => {
     b.beginBootWindow();
     b.emit(EventNames.SESSION_START, { taskId: 'start' } as never, ['session-runner']);
     const got: string[] = [];
-    b.subscribe('session-runner', (e) => { got.push((e.data as { taskId: string }).taskId); });
+    b.subscribe('session-runner', (e) => { got.push((e.data as { taskId: string }).taskId); }, BOOT);
     // In the same tick, before the replay ran: a send for the session it has not started yet.
     b.emit(EventNames.SESSION_SEND, { taskId: 'send' } as never, ['session-runner']);
     expect(got).toEqual([]);
     await vi.waitFor(() => expect(got).toEqual(['start', 'send']));
   });
 
-  it('hands a late global subscriber what its interest takes, and nothing twice', async () => {
+  it('a subscriber that does not ask for it gets live events only (a stream that sent its own snapshot)', async () => {
+    const b = new EventBus();
+    b.beginBootWindow();
+    b.emit(EventNames.SESSION_TEXT_DELTA, { text: 'before' } as never, ['*']);
+    const sse: string[] = [];
+    const boot: string[] = [];
+    b.subscribe('session-sse', (e) => { sse.push((e.data as { text: string }).text); }, { global: true, interest: ['session:'] });
+    b.subscribe('boot-one', (e) => { boot.push((e.data as { text: string }).text); }, { global: true, interest: ['session:'], bootReplay: true });
+    b.emit(EventNames.SESSION_TEXT_DELTA, { text: 'after' } as never, ['*']);
+    await vi.waitFor(() => expect(boot).toEqual(['before', 'after']));
+    expect(sse).toEqual(['after']);
+  });
+
+  it('hands a late global boot subscriber what its interest takes, and nothing twice', async () => {
     const b = new EventBus();
     b.beginBootWindow();
     b.emit(EventNames.TASK_COMPLETED, { task: { id: 'a' } } as never, ['web-ui']);
     b.emit(EventNames.TASK_CREATED, { task: { id: 'b' } } as never, ['web-ui']);
     const got: string[] = [];
-    b.subscribe('dependency-unblock', (e) => { got.push(e.name); }, { global: true, interest: [EventNames.TASK_COMPLETED] });
+    b.subscribe('dependency-unblock', (e) => { got.push(e.name); }, { global: true, interest: [EventNames.TASK_COMPLETED], bootReplay: true });
     await vi.waitFor(() => expect(got).toEqual([EventNames.TASK_COMPLETED]));
-    await new Promise((r) => setImmediate(r));
-    expect(got).toEqual([EventNames.TASK_COMPLETED]);
+    b.emit(EventNames.TASK_COMPLETED, { task: { id: 'c' } } as never, ['web-ui']);
+    expect(got).toEqual([EventNames.TASK_COMPLETED, EventNames.TASK_COMPLETED]);
   });
 
   it('a subscriber there before the window, or replaced, is handed nothing again; one that left gets only what it missed', async () => {
     const b = new EventBus();
     const early: string[] = [];
-    b.subscribe('web-ui', (e) => { early.push(e.name); });
+    b.subscribe('web-ui', (e) => { early.push(e.name); }, BOOT);
     b.beginBootWindow();
     b.emit(EventNames.TASK_CREATED, {} as never, ['web-ui']);
-    b.subscribe('web-ui', (e) => { early.push(`again ${e.name}`); });
-    await new Promise((r) => setImmediate(r));
-    expect(early).toEqual([EventNames.TASK_CREATED]);
+    b.subscribe('web-ui', (e) => { early.push(`again ${e.name}`); }, BOOT);
+    b.emit(EventNames.TASK_UPDATED, {} as never, ['web-ui']);
+    expect(early).toEqual([EventNames.TASK_CREATED, `again ${EventNames.TASK_UPDATED}`]);
     const back: string[] = [];
-    b.subscribe('main-ai', (e) => { back.push((e.data as { n: number }).n.toString()); });
+    b.subscribe('main-ai', (e) => { back.push((e.data as { n: number }).n.toString()); }, BOOT);
     b.emit('x:one', { n: 1 }, ['main-ai']);
     await vi.waitFor(() => expect(back).toEqual(['1']));
     b.unsubscribe('main-ai');
     b.emit('x:two', { n: 2 }, ['main-ai']);
-    b.subscribe('main-ai', (e) => { back.push((e.data as { n: number }).n.toString()); });
+    b.subscribe('main-ai', (e) => { back.push((e.data as { n: number }).n.toString()); }, BOOT);
     await vi.waitFor(() => expect(back).toEqual(['1', '2']));
+    expect(early).toEqual([EventNames.TASK_CREATED, `again ${EventNames.TASK_UPDATED}`]);
   });
 
-  it('keeps nothing once the boot is done', async () => {
+  it('keeps nothing once the boot is done, and a throwing boot closes it too', async () => {
     const b = new EventBus();
     b.beginBootWindow();
     b.emit(EventNames.SESSION_START, {} as never, ['session-runner']);
     b.endBootWindow();
     const got: string[] = [];
-    b.subscribe('session-runner', (e) => { got.push(e.name); });
-    await new Promise((r) => setImmediate(r));
-    expect(got).toEqual([]);
+    b.subscribe('session-runner', (e) => { got.push(e.name); }, BOOT);
+    b.emit(EventNames.SESSION_SEND, {} as never, ['session-runner']);
+    expect(got).toEqual([EventNames.SESSION_SEND]);
+    expect(b.willReach('subagent-runner')).toBe(false);
+  });
+
+  it('a handler that emits while the replay runs past a full window never reads a dropped event', async () => {
+    const { BOOT_WINDOW_MAX_EVENTS } = await import('../../src/core/event-bus-boot-window.js');
+    const b = new EventBus();
+    b.beginBootWindow();
+    for (let i = 0; i < BOOT_WINDOW_MAX_EVENTS; i++) b.emit('x:fill', { i }, ['main-ai']);
+    let seen = 0;
+    let emitted = 0;
+    // Each one it is handed makes two more: the kept log is full, so the oldest go while it reads.
+    b.subscribe('main-ai', () => { seen++; if (emitted < 3 * BOOT_WINDOW_MAX_EVENTS) { emitted += 2; b.emit('x:more', {}, ['main-ai']); b.emit('x:more', {}, ['main-ai']); } }, BOOT);
+    await vi.waitFor(() => expect(emitted).toBe(3 * BOOT_WINDOW_MAX_EVENTS));
+    // No throw from the replay (an uncaught exception would fail this file); it read what was kept, in order.
+    await vi.waitFor(() => expect(seen).toBeGreaterThan(BOOT_WINDOW_MAX_EVENTS));
+    b.endBootWindow();
+  });
+
+  it('streaming deltas have their own cap and never push out a lifecycle event', async () => {
+    const { BOOT_WINDOW_MAX_DELTAS } = await import('../../src/core/event-bus-boot-window.js');
+    const b = new EventBus();
+    b.beginBootWindow();
+    b.emit(EventNames.SESSION_RESULT, { n: 'result' } as never, ['main-ai']);
+    for (let i = 0; i < BOOT_WINDOW_MAX_DELTAS * 4; i++) b.emit(EventNames.SESSION_TEXT_DELTA, { n: i } as never, ['main-ai']);
+    const got: string[] = [];
+    b.subscribe('main-ai', (e) => { got.push(e.name); }, BOOT);
+    await vi.waitFor(() => expect(got.length).toBe(1 + BOOT_WINDOW_MAX_DELTAS));
+    expect(got[0]).toBe(EventNames.SESSION_RESULT);
+    b.endBootWindow();
   });
 });

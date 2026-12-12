@@ -9,9 +9,10 @@
  * the boot's start until the boot is done, and hands a subscriber that comes in that time what it
  * missed (event-bus.ts beginBootWindow).
  *
- * A real `walnut web` process from a throwaway home, the mocked Claude CLI on its PATH. The test
- * proves the start fell in the boot window, not after it: the server's log says the session runner
- * was handed the start late.
+ * A real `walnut web` process from a throwaway home, the mocked Claude CLI on its PATH. The runners
+ * start 3 s late here (WALNUT_TEST_RUNNER_INIT_DELAY_MS), so the start always falls in the boot window,
+ * and the server's log proves it did: the session runner was handed the start late. It also checks at
+ * run time what the boot guard cannot read: no boot subscriber (bootReplay) comes after the window closed.
  */
 import { afterAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -53,7 +54,7 @@ describe('a session started the moment the server answers', () => {
       cwd: REPO, detached: true, stdio: 'ignore',
       env: {
         HOME: home, PATH, SHELL: shell, OPEN_WALNUT_HOME: walnutHome, WALNUT_DAEMON_DIR: path.join(root, 'dd'), WALNUT_STREAMS_DIR: path.join(root, 'ds'),
-        WALNUT_DISABLE_SEARCH: '1', WALNUT_DISABLE_BACKGROUND_AI: '1', MOCK_CLAUDE_PLAIN_ECHO: '1', MOCK_CLAUDE_TRANSCRIPT_DIR: path.join(home, '.claude/projects'),
+        WALNUT_DISABLE_SEARCH: '1', WALNUT_DISABLE_BACKGROUND_AI: '1', MOCK_CLAUDE_PLAIN_ECHO: '1', WALNUT_TEST_RUNNER_INIT_DELAY_MS: '3000', MOCK_CLAUDE_TRANSCRIPT_DIR: path.join(home, '.claude/projects'),
       },
     })
     started.push(server)
@@ -96,5 +97,18 @@ describe('a session started the moment the server answers', () => {
     const seen = lines.filter((l) => /boot window|came late|ALL DONE|session-runner/.test(l)).slice(0, 20).map((l) => l.slice(0, 300))
     expect(handed.length, `no boot window hand-over for the session runner in ${dd} (${files.join(', ')}):\n${seen.join('\n')}`).toBeGreaterThan(0)
     expect(handed.join('\n')).toContain('session:start')
+    // The boot closed its window, and no boot subscriber came after it (event-bus.ts subscribe's
+    // 'a boot subscriber came after the boot window closed'): read again a while after the close.
+    const readLog = () => fs.readdirSync(dd, { recursive: true }).map(String).filter((f) => f.endsWith('.log')).flatMap((f) => fs.readFileSync(path.join(dd, f), 'utf8').split('\n'))
+    let closed = false
+    for (const end = Date.now() + 120_000; !closed && Date.now() < end; ) {
+      closed = readLog().some((l) => l.includes('"boot window closed"'))
+      if (!closed) await new Promise((r) => setTimeout(r, 250))
+    }
+    expect(closed, 'the boot window closed').toBe(true)
+    // A negative check: what comes late, comes within this while (and the log writes every 2 s).
+    await new Promise((r) => setTimeout(r, 5_000))
+    const late = readLog().filter((l) => l.includes('a boot subscriber came after the boot window closed'))
+    expect(late, late.join('\n')).toEqual([])
   }, 400_000)
 })

@@ -204,7 +204,7 @@ export function startTriageCollect(deps: TriageCollectDeps = {}): TriageCollectH
     return handle;
   }
 
-  bus.subscribe(TRIAGE_COLLECT_SUBSCRIBER, handler, { global: true, interest });
+  bus.subscribe(TRIAGE_COLLECT_SUBSCRIBER, handler, { global: true, interest, bootReplay: true });
   log.cron.debug('triage: collector armed', { interest, flushMs });
   active = handle;
   return handle;

@@ -383,7 +383,7 @@ export function startTriageConfigWatcher(deps: TriageBootstrapDeps = {}): { stop
         error: err instanceof Error ? err.message : String(err),
       });
     });
-  }, { global: true, interest: [EventNames.CONFIG_CHANGED] });
+  }, { global: true, interest: [EventNames.CONFIG_CHANGED], bootReplay: true });
   watching = true;
   return {
     stop() {

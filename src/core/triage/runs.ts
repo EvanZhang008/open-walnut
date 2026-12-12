@@ -559,6 +559,8 @@ export function startTriageRuns(deps: TriageRunsDeps = {}): TriageRunsHandle {
   bus.subscribe(TRIAGE_RUNS_SUBSCRIBER, handler, {
     global: true,
     interest: [EventNames.TASK_CREATED, EventNames.TASK_UPDATED, EventNames.SESSION_STARTED, EventNames.SESSION_RESULT, EventNames.SESSION_ERROR],
+    // A boot subscriber: a session that ends during the boot still closes out its run (event-bus-boot-window.ts).
+    bootReplay: true,
   });
   // A run held for the context recovery (above) whose recovery failed: it settles as that error.
   const removeRecoveryFail = addContextRecoveryFailListener(({ taskId, reason }) => {
