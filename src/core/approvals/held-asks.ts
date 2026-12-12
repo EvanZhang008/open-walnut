@@ -29,7 +29,9 @@
  *    which its host kept as a note of the step (offline-host-core.ts holdWrite) and the handover
  *    held here (away-asks.ts). A single-use one waits for the fence as above; a plain one
  *    (`singleUse: false`) goes as soon as a fresh plain ask would, on its own: it keeps no devices
- *    for itself and waits behind no other.
+ *    for itself and waits behind no other. One whose note names its asking call (`askKeyHash`)
+ *    first waits for the cloud companion's asks to be read, and is ended when the companion asked
+ *    that very call (away-asks.ts).
  *
  * Asked and decided only on the leader (store.ts); the sweep runs there (initApprovals).
  */
@@ -105,6 +107,15 @@ export interface HeldAsk {
   madeAt?: string
   /** `leader_away` only: the id of the note its host kept (`held-ask-...`), as the CLI printed it there. */
   note?: string
+  /**
+   * `leader_away` only: the hash of the write the noted call asks with (ask-again.ts askKeyHashOf),
+   * as its host wrote it on the note, and when this leader took it. An ask the cloud companion made
+   * from that same call carries the same hash on its mirror: the note is then dropped in that
+   * ask's favour, and until the companion's asks were read once since `askKeyAt` the note is not
+   * released (away-asks.ts). Absent on a note of an older host: released as before.
+   */
+  askKeyHash?: string
+  askKeyAt?: string
   /** The approval its task asked when it went through. */
   askedAs?: string
   askedAt?: string
@@ -129,6 +140,8 @@ function serial<R>(fn: () => Promise<R>): Promise<R> {
 const classKey = (testRun: string | undefined) => testRun ?? ''
 /** Held or released, not yet asked or ended. */
 const live = (h: HeldAsk): boolean => h.state === 'held' || h.state === 'released'
+/** Released, and the note that says "take the step again" reached its session: that cannot be taken back. */
+export const toldToAskAgain = (h: Pick<HeldAsk, 'state' | 'toldAt'>): boolean => h.state === 'released' && !!h.toldAt
 const ofTask = (h: HeldAsk, s: { testRun?: string; taskId?: string }): boolean =>
   classKey(h.testRun) === classKey(s.testRun) && !!s.taskId && h.requester.taskId === s.taskId
 
@@ -151,6 +164,8 @@ export interface HoldInput extends FenceSubject {
   /** `leader_away`: when its host was asked (ISO), and the id of the host's note of it (what the CLI printed there). */
   madeAt?: string
   note?: string
+  /** `leader_away`: the hash its host's note names the asking call by (HeldAsk.askKeyHash). */
+  askKeyHash?: string
 }
 
 /** A held ask of a plain step (no fence): it goes when a fresh plain ask would. */
@@ -172,7 +187,11 @@ export async function holdAsk(input: HoldInput, reason: HeldReason, now = Date.n
     .filter(([, v]) => typeof v === 'string' && v)) as HeldAsk['requester']
   const step = stepKey(input.what, requester)
   // Kept by its host while this leader was away: how it is asked, when, and the host's own note of it.
-  const away = reason === 'leader_away' ? { singleUse: input.singleUse === true, ...(input.madeAt ? { madeAt: input.madeAt } : {}), ...(input.note ? { note: input.note } : {}) } : {}
+  const away = reason === 'leader_away' ? {
+    singleUse: input.singleUse === true, ...(input.madeAt ? { madeAt: input.madeAt } : {}), ...(input.note ? { note: input.note } : {}),
+    // The newest note's call, from now: a later note of the step joins this held ask and waits for the companion's asks anew.
+    ...(input.askKeyHash ? { askKeyHash: input.askKeyHash, askKeyAt: new Date(now).toISOString() } : {}),
+  } : {}
   // A plain step and a single-use ask of the same command are two held asks: each goes by its own
   // rule (plainHeld), so neither takes the other's place or its way of being asked.
   const plain = reason === 'leader_away' && input.singleUse !== true
@@ -225,6 +244,26 @@ export async function markAsked(ask: { testRun?: string; taskId?: string; step: 
     for (const h of found) Object.assign(h, { state: 'asked' as const, askedAs: approvalId, askedAt: at })
     return found.length ? file : undefined
   })).catch((err) => log.web.warn('approvals: marking a held ask asked failed', { error: String(err) }))
+}
+
+/**
+ * The cloud companion made the ask of this held note's own call while it led the host (away-asks.ts:
+ * the mirror carries the note's `askKeyHash`). `ended`: its session was not told yet, and it is
+ * done, asked as that ask. `told`: its session was already told to take the step again (released,
+ * and the note reached it): left as it is, so it is told once and ends at its rerun or quietly at
+ * its deadline. `gone`: no such live held ask.
+ */
+export async function endTakenElsewhere(heldId: string, approvalId: string, now = Date.now()): Promise<'ended' | 'told' | 'gone'> {
+  let out: 'ended' | 'told' | 'gone' = 'gone'
+  await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (file) => {
+    const h = file.held.find((x) => x.id === heldId)
+    if (!h || !live(h)) return undefined
+    if (toldToAskAgain(h)) { out = 'told'; return undefined }
+    Object.assign(h, { state: 'asked' as const, askedAs: approvalId, askedAt: new Date(now).toISOString() })
+    out = 'ended'
+    return file
+  }))
+  return out
 }
 
 /**
@@ -314,8 +353,8 @@ export function decideHeld(held: HeldAsk[], now: number, verdict: (h: HeldAsk) =
 }
 
 export interface SweepDeps {
-  /** For each held ask now, what a fresh ask of it would meet (store.ts reads the approvals and the person once). */
-  verdict(): Promise<(h: HeldAsk) => HeldVerdict>
+  /** For each held ask at `now` (the sweep's own time), what a fresh ask of it would meet (store.ts reads the approvals and the person once). */
+  verdict(now?: number): Promise<(h: HeldAsk) => HeldVerdict>
   /** Tell the asking task; false when it has no session to tell. */
   tell(t: HeldTell): Promise<boolean>
 }
@@ -328,7 +367,7 @@ export async function sweepHeld(now = Date.now()): Promise<HeldTell[]> {
   if (!deps) return []
   const file = await readJsonFile<HeldFile>(heldFile(), EMPTY)
   if (!file.held.some(live)) return []
-  const decided = decideHeld(file.held, now, await deps.verdict())
+  const decided = decideHeld(file.held, now, await deps.verdict(now))
   const at = new Date(now).toISOString()
   const told: HeldTell[] = []
   for (const t of decided) {

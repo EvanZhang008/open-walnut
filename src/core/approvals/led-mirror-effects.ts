@@ -50,6 +50,12 @@
  *     (withdrawAskedAgainOnCompanion). Settled when the mirror's state arrives (afterLedAskState) and when the
  *     leader's own ask is waited on, withdrawn or decided, or answered "kept here" to the asking
  *     write (askedAgainSeenHere, askerWaitsHere).
+ *
+ *  6. A call the companion asked that its host also kept as a note (the answer to the asking call
+ *     was lost, and a later copy of it found nobody). The note names the same asking write as the
+ *     mirror (`askKeyHash`): held here before the mirror arrived, it is ended in the ask's favour
+ *     while its session was not told yet (away-asks.ts ledAskTookNotes); a note that arrives after
+ *     the mirror is never held (away-asks.ts keepAwayAsk).
  */
 import { log } from '../../logging/index.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
@@ -78,6 +84,8 @@ export async function afterLedAskState(mirror: LedMirror, before?: LedMirror): P
     const v = mirror.view
     if (v.singleUse && v.status !== 'pending' && (!before || before.view.status === 'pending')) kickHeld()
     tellMirrorAskerLater(mirror)
+    // Step 6: a note of this ask's own call, taken from its host before this state arrived.
+    if (mirror.askKeyHash) await (await import('./away-asks.js')).ledAskTookNotes(mirror)
     // Step 5: before anything else that may wait on the companion, so he never has both asks open here.
     await settleMirror(mirror)
     if (v.status === 'pending') await withdrawIfAskedHere(mirror)

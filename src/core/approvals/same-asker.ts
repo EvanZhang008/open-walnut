@@ -10,7 +10,8 @@
  *   - store.ts consumeApproval (`session`): a consume spends the step of the session that asked;
  *   - store.ts taskCapMessage: the count of an asker's asks waiting (counted by the task, a host's
  *     word could fill another task's cap and shut its real sessions out);
- *   - away-asks.ts: a kept step asked since is dropped in favour of that ask, so it must be its own;
+ *   - away-asks.ts: a kept step asked since is dropped in favour of that ask, and a host's note
+ *     of a call the cloud companion asked in favour of that ask (sameCall), so each must be its own;
  *   - supersedes.ts: an ask asked again withdraws the earlier ask of its own asker, and no other.
  *
  * Places that only REMEMBER what became of a step (`memory`): single-use-fence.ts stepHistory, the
