@@ -33,7 +33,7 @@ import { gaveUp, loadRowsReach, noteRowsReach, noteTries, outOfReach, type PassK
 /** Messages older than this are not looked for again. */
 const LOOK_BACK_MS = 14 * 24 * 3600_000;
 
-export { loadRowsReach, noteRowsReach, _resetRowsReachForTesting, type PassKind } from './thread-answer-reach.js';
+export { loadRowsReach, noteRowsReach, rowsReachSaved, _resetRowsReachForTesting, type PassKind } from './thread-answer-reach.js';
 export { ROW_AFTER_MS, ROW_BEFORE_MS, answerOfRow, answersFromRows, isReplyRow, resendsMessage, rowMatches, type AnswerRow } from './thread-answer-rows.js';
 
 /**

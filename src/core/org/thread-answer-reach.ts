@@ -86,11 +86,23 @@ export function loadRowsReach(): Promise<void> {
   return reachLoaded;
 }
 
+/**
+ * The file's writes, one after another: two atomic writes in flight could rename in either order,
+ * and an older count would then be the one kept. `rowsReachSaved` is the end of the last one queued.
+ */
+let saving: Promise<void> = Promise.resolve();
+
 function saveRowsReach(): void {
   const data: Record<string, unknown> = Object.fromEntries(rowsReach);
   if (tries.size) data[TRIES_KEY] = Object.fromEntries(tries);
   // Compact: the counts ride every pass that bumps one.
-  void writeJsonText(REACH_FILE, JSON.stringify(data) + '\n').catch(() => { /* a cache: the next deep read notes it again */ });
+  const text = JSON.stringify(data) + '\n';
+  saving = saving.then(() => writeJsonText(REACH_FILE, text)).then(() => undefined, () => { /* a cache: the next deep read notes it again */ });
+}
+
+/** Resolves once every write of the file queued so far has landed (or failed: it is a cache). */
+export function rowsReachSaved(): Promise<void> {
+  return saving;
 }
 
 /** A count still running: one whose last bump is within REACH_KEEP_MS (a give-up that ran out starts again). */

@@ -107,9 +107,11 @@ function messages(): Msg[] {
 const REACH_FILE = async () => path.join((await import('../../../src/constants.js')).WALNUT_HOME, 'cache', 'thread-answer-reach.json')
 
 /** A fresh process: every module's state gone, the cache file as the last one left it. */
+let lastMod: typeof import('../../../src/core/org/thread-answers.js') | undefined
 async function restart() {
   vi.resetModules()
-  return await import('../../../src/core/org/thread-answers.js')
+  lastMod = await import('../../../src/core/org/thread-answers.js')
+  return lastMod
 }
 
 /** One turn end of the node: the reader runs to its end. */
@@ -119,11 +121,13 @@ async function pass(mod: typeof import('../../../src/core/org/thread-answers.js'
   return fake.olderPages.length - before
 }
 
-/** The cache write rides behind the pass: a restart reads only what reached the file. */
+/**
+ * The cache writes ride behind the pass: a restart reads only what reached the file. Waits for every
+ * write the running process queued (rowsReachSaved), then checks the file holds the message's count.
+ */
 async function settled(file: string) {
-  await vi.waitFor(() => { expect(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('tm-hose')).toBe(true) })
-  // The last write of a pass is the last one queued: give it its turn.
-  await new Promise((r) => setTimeout(r, 50))
+  await lastMod?.rowsReachSaved()
+  expect(fs.existsSync(file) && fs.readFileSync(file, 'utf8').includes('tm-hose')).toBe(true)
 }
 
 describe('the answer reader reads older pages only when they can hold something new', () => {
@@ -134,7 +138,7 @@ describe('the answer reader reads older pages only when they can hold something 
     fake.tailReads = 0
     fake.status = 'idle'
     // The last test's cache writes ride behind it: let them land before the file goes.
-    await new Promise((r) => setTimeout(r, 150))
+    await lastMod?.rowsReachSaved()
     fs.rmSync(await REACH_FILE(), { force: true })
   })
 
@@ -201,6 +205,7 @@ describe('the answer reader reads older pages only when they can hold something 
       expect([t['tm-hose']?.n, t['tm-tulip']?.n]).toEqual([TRIES_MAX, TRIES_MAX])
     })
     expect(await pass(mod)).toBe(0)
+    await mod.rowsReachSaved()
     const kept = JSON.parse(fs.readFileSync(file, 'utf8'))
     for (const id of Object.keys(kept['#tries'])) kept['#tries'][id].atMs -= 6 * 3600_000 + 1
     fs.writeFileSync(file, JSON.stringify(kept))
@@ -247,7 +252,7 @@ describe('a page read and a turn\'s end give a message up on their own counts', 
     fake.msgs = messages()
     fake.olderPages = []
     fake.status = 'idle'
-    await new Promise((r) => setTimeout(r, 150))
+    await lastMod?.rowsReachSaved()
     fs.rmSync(await REACH_FILE(), { force: true })
     // Only the clock: the Threads page reads at most every 15 s, so each page pass moves it on.
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -341,7 +346,7 @@ describe('a turn\'s end in a chat that is always running counts a message whose 
     fake.olderPages = []
     fake.status = 'running'
     fake.letters = {}
-    await new Promise((r) => setTimeout(r, 150))
+    await lastMod?.rowsReachSaved()
     fs.rmSync(await REACH_FILE(), { force: true })
   })
   afterEach(() => { fake.restingEmpty.clear() })
@@ -601,7 +606,7 @@ describe('a give-up is kept as it was reached, and the file is written only when
     fake.msgs = messages()
     fake.olderPages = []
     fake.status = 'idle'
-    await new Promise((r) => setTimeout(r, 150))
+    await lastMod?.rowsReachSaved()
     fs.rmSync(await REACH_FILE(), { force: true })
     vi.useFakeTimers({ toFake: ['Date'] })
   })
