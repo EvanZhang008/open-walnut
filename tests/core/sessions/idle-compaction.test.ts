@@ -85,6 +85,18 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 beforeEach(() => resetQuietTurnsForTest());
 afterEach(() => { onQuietTurnEnd(null); resetQuietTurnsForTest(); });
 
+describe('a host\'s own idle compaction, only followed here (quiet-turn.ts noteHostQuietFact)', () => {
+  it('its end leaves the row and the record to the host: nothing taken back, no end stored here', async () => {
+    const h = harness();
+    h.state.rec = { ...h.state.rec!, idleCompaction: { sentAt: new Date(T0).toISOString() } } as SessionRecord;
+    h.rows.set('qm-quiet-host-row', 'pending');
+    h.ic.onQuietEnd({ sessionId: SID, kind: 'idle-compact', why: 'timeout', rowId: 'qm-quiet-host-row', delivered: false, onHost: true });
+    await settle();
+    expect(h.rows.get('qm-quiet-host-row')).toBe('pending');
+    expect(h.saved).toEqual([]);
+  });
+});
+
 describe('a turn end arms it', () => {
   it('stores the facts and arms one timer for the lead before expiry, once per request', async () => {
     const h = harness();

@@ -293,7 +293,8 @@ export class IdleCompaction {
 
   /** A quiet turn ended, whichever way: a row that never went out is taken back, and the end is stored. */
   readonly onQuietEnd = (end: QuietTurnEnd): void => {
-    if (end.kind !== 'idle-compact') return;
+    // A host's own compaction, only followed here (quiet-turn.ts noteHostQuietFact): its host keeps its row and record.
+    if (end.kind !== 'idle-compact' || end.onHost) return;
     // A person's message after the line went out ends the quiet turn, but the CLI still compacts
     // first: the panels keep saying so until the compaction's own result (they clear on it).
     const stillCompacting = end.delivered && (end.why === 'other-send' || end.why === 'other-line');

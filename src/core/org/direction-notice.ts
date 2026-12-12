@@ -203,9 +203,9 @@ export async function noticeDirection(
     const loading = storeLoading();
     if (loading) await loading;
     const sid = target.claudeSessionId;
-    const { holdFoldedNotice, noteKnown } = await import('../sessions/held-notices.js');
+    const { holdFoldedNotice, noteKnown, recordToldNow } = await import('../sessions/held-notices.js');
     const mid = `${messageId}@${sid}`;
-    // Held before (and maybe delivered with a batch): the same message read again tells nothing more.
+    // Held before (and maybe delivered with a batch), or told at once: the same message read again tells nothing more.
     if (noteKnown(mid)) return lead.id;
     if (await holdsForLater(target)) {
       const part: DirectionPart = { at: send.atMs ?? Date.now(), mid, task: send.to.id, text, batch: { ...DIRECTION_BATCH } };
@@ -229,6 +229,9 @@ export async function noticeDirection(
       busText: envelope, enqueueText: envelope, source: DIRECTION_NOTICE_SOURCE, taskId: lead.id, messageId,
       wakeReason: 'another leader gave its worker direction directly',
     });
+    // Queued into the turn: known by its id from now, so a replay between turns holds it no more and a
+    // replay in a turn tells it no more. One parked behind a prompt ('deferred') may still be cancelled unread.
+    if (delivery === 'queued') await recordToldNow(mid, sid, messageId);
     log.session.info('direction notice told', { fromTaskId: from.id, toTaskId: send.to.id, leadTaskId: lead.id, requestId: send.requestId ?? null, messageId, delivery });
     // Parked behind the leader's permission prompt: not read yet, so the VP's team note keeps it too.
     return delivery === 'queued' ? lead.id : null;

@@ -345,6 +345,18 @@ export function holdFoldedNotice<P>(
   return persist();
 }
 
+/**
+ * A notice whose part would be held by its message id (`mid`) went to the session at once instead
+ * (into a turn it runs now): its fate is "delivered", so the same message read again (a drain
+ * retried, a host journal replayed) is known, and neither held nor told a second time (2026-12-12:
+ * a direction notice told in one turn could be held and sent again by a replay between turns).
+ * Resolves once it is on disk. Guard: tests/core/org/direction-notice-batch.test.ts.
+ */
+export function recordToldNow(mid: string, sessionId: string, row?: string): Promise<boolean> {
+  recordFate(mid, { state: 'delivered', at: Date.now(), sid: sessionId, ...(row ? { row } : {}) });
+  return persist();
+}
+
 /** Whether a note with this message id waits, rode a message, or was dropped (a replay holds nothing). */
 export function noteKnown(mid: string): boolean {
   return !!fateOf(mid) || !!waitingNote(mid);

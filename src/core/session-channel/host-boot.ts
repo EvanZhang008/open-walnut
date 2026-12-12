@@ -170,7 +170,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   const runner = sessionRunner as unknown as LiveRunnerLike & { findSessionByClaudeId(sid: string): { consumedOffset?: number } | undefined }
   const bundles = new StartBundles()
   const [turnEnd, turnOf] = await Promise.all([turnEndStamp(), turnOfOwnSession()])
-  // A turn end's own stamp, and whether a fact is of this host's quiet turn of held notes (sessions/quiet-turn.ts).
+  // A turn end's own stamp, and whether a fact is of a quiet turn this host runs, and its kind (sessions/quiet-turn.ts).
   const stamp = (name: string, data: unknown): unknown => stampHostQuietFact(name, turnEnd(name, data))
   const emitter = createHostEmitter({
     log, channel, hostKey: o.hostKey,

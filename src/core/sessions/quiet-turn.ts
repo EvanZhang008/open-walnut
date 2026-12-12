@@ -31,7 +31,12 @@ import { EventNames } from '../event-bus.js';
  * 'idle-compact': sessions/idle-compaction.ts; 'context-compact': sessions/context-full-recovery.ts;
  * 'held-notes': a batch of notes that asked for no reply, fallen due (held-notices-sweep.ts).
  */
-export type QuietTurnKind = 'idle-compact' | 'context-compact' | 'held-notes';
+export const QUIET_TURN_KINDS = ['idle-compact', 'context-compact', 'held-notes'] as const;
+export type QuietTurnKind = typeof QUIET_TURN_KINDS[number];
+/** A host fact's `quiet` stamp names its quiet turn's kind (stampHostQuietFact); anything else is no stamp. */
+function stampedKind(v: unknown): QuietTurnKind | undefined {
+  return (QUIET_TURN_KINDS as readonly unknown[]).includes(v) ? v as QuietTurnKind : undefined;
+}
 
 interface QuietTurn {
   kind: QuietTurnKind;
@@ -78,7 +83,8 @@ const turns = new Map<string, QuietTurn>();
 const lastWindows = new Map<string, { begunAt: number; endedAt?: number }>();
 const WINDOW_KEEP_MS = 6 * 60 * 60_000;
 function noteWindow(sessionId: string, t: QuietTurn, endedAt?: number): void {
-  if (t.kind === 'idle-compact') return;
+  // A host's idle compaction is kept here too: its end is stored in the host's own record.
+  if (t.kind === 'idle-compact' && !t.onHost) return;
   const now = Date.now();
   for (const [sid, w] of lastWindows) if (now - (w.endedAt ?? w.begunAt) > WINDOW_KEEP_MS) lastWindows.delete(sid);
   // It begins when its line went out (a work turn may end while its row still waits), or, for one
@@ -111,7 +117,8 @@ function shortenGens(sessionId: string, nowMs: number): void {
   for (const [g, until] of gens) gens.set(g, Math.min(until, nowMs + QUIET_TURN_GRACE_MS));
 }
 
-export interface QuietTurnEnd { sessionId: string; kind: QuietTurnKind; why: string; rowId?: string; delivered: boolean }
+/** `onHost`: the session's host ran it (this server only followed its facts): its own upkeep is the host's. */
+export interface QuietTurnEnd { sessionId: string; kind: QuietTurnKind; why: string; rowId?: string; delivered: boolean; onHost?: true }
 let endListener: ((end: QuietTurnEnd) => void) | null = null;
 const extraListeners = new Set<(end: QuietTurnEnd) => void>();
 /** Told whenever a quiet turn ends, whichever way (idle-compaction.ts: takes back an unsent row, stores the end). */
@@ -300,20 +307,24 @@ type FactData = { sessionId?: unknown; messageIds?: unknown; turnGen?: unknown; 
 
 /**
  * Host: a fact of its own session as it goes to the leader (session-channel/host-boot.ts, the
- * emitter's stamp, the stand-down replay's too): every fact of this host's quiet turn of held notes
- * says so (`quiet: 'held-notes'`), as this host's runner, which sees every raise of the turn's
- * generation, knows it: its row's delivery (that row alone), a fact naming a generation this host
- * reads quiet, and any other while the quiet turn runs.
+ * emitter's stamp, the stand-down replay's too): every fact of this host's quiet turn, of any kind
+ * (held notes, its idle compaction, a context compaction), says so with that kind (`quiet:
+ * 'held-notes'`), as this host's runner, which sees every raise of the turn's generation, knows it:
+ * its row's delivery (that row alone), a fact naming a generation this host reads quiet, and any
+ * other while the quiet turn runs. 2026-12-12: only held notes were stamped, so a host's idle
+ * compaction read on the leader as a work turn (a status question asked for it).
  */
 export function stampHostQuietFact(name: string, data: unknown): unknown {
   const d = data as FactData;
   const sid = typeof d?.sessionId === 'string' ? d.sessionId : '';
   const t = sid ? turns.get(sid) : undefined;
-  if (t?.kind !== 'held-notes') return data;
+  if (!t) return data;
+  // Before its row went out, no other fact is of it (a late or replayed end of the turn before).
   const quiet = name === EventNames.SESSION_MESSAGES_DELIVERED
     ? Array.isArray(d!.messageIds) && d!.messageIds.length === 1 && d!.messageIds[0] === t.rowId
-    : typeof d!.turnGen === 'number' ? isQuietTurn(sid, d!.turnGen) : !t.endedAt;
-  return quiet ? { ...(d as object), quiet: 'held-notes' } : data;
+    : t.rowId && !t.delivered ? false
+      : typeof d!.turnGen === 'number' ? isQuietTurn(sid, d!.turnGen) : !t.endedAt;
+  return quiet ? { ...(d as object), quiet: t.kind } : data;
 }
 
 /**
@@ -329,13 +340,14 @@ export function noteHostQuietFact(name: string, data: unknown, hostJudged: (sid:
   const sid = typeof d?.sessionId === 'string' ? d.sessionId : '';
   if (!sid) return;
   let t = turns.get(sid);
+  const kind = stampedKind(d!.quiet);
   // Nearly every fact: no quiet turn here and none named. The cheap answer first.
-  if (d!.quiet !== 'held-notes' && !t && !quietGens.has(sid)) return;
+  if (!kind && !t && !quietGens.has(sid)) return;
   // A session taken back from its host: a late fact of it never touches this server's own quiet turn.
   if (!t?.onHost && !hostJudged(sid)) return;
   const gen = typeof d!.turnGen === 'number' ? d!.turnGen : undefined;
   const ends = HOST_TURN_ENDS.has(name);
-  if (d!.quiet !== 'held-notes') {
+  if (!kind) {
     // A respawned runner counts its generations again: a real turn's must not read quiet.
     if (ends && gen !== undefined) quietGens.get(sid)?.delete(gen);
     if (t) endQuietTurn(sid, 'host-real-turn');
@@ -343,10 +355,12 @@ export function noteHostQuietFact(name: string, data: unknown, hostJudged: (sid:
   }
   const now = Date.now();
   const delivered = name === EventNames.SESSION_MESSAGES_DELIVERED;
-  if (!t || (!ends && t.endedAt)) {
+  // Another kind than the one here is the host's next quiet turn: it replaces this one.
+  if (!t || (!ends && t.endedAt) || t.kind !== kind) {
     const ids = delivered && Array.isArray(d!.messageIds) ? d!.messageIds : [];
-    // 'held-notes' is the sweep's send source (held-notices-sweep.ts HELD_NOTES_SOURCE).
-    beginQuietTurn(sid, 'held-notes', 'held-notes', now, typeof ids[0] === 'string' ? ids[0] : undefined);
+    // Each kind's send source is its own name (held-notices-sweep.ts HELD_NOTES_SOURCE,
+    // idle-compaction.ts IDLE_COMPACT_SOURCE, context-full-recovery.ts CONTEXT_COMPACT_SOURCE).
+    beginQuietTurn(sid, kind, kind, now, typeof ids[0] === 'string' ? ids[0] : undefined);
     t = turns.get(sid)!;
   }
   t.onHost = true;
@@ -374,7 +388,7 @@ export function endQuietTurn(sessionId: string, why: string): void {
   if (!t.endedAt) lastWindows.delete(sessionId);
   shortenGens(sessionId, Date.now());
   log.session.debug('quiet turn ended', { sessionId, kind: t.kind, why, ms: Date.now() - t.begunAt });
-  const end: QuietTurnEnd = { sessionId, kind: t.kind, why, ...(t.rowId ? { rowId: t.rowId } : {}), delivered: !!t.delivered };
+  const end: QuietTurnEnd = { sessionId, kind: t.kind, why, ...(t.rowId ? { rowId: t.rowId } : {}), delivered: !!t.delivered, ...(t.onHost ? { onHost: true as const } : {}) };
   for (const listener of [endListener, ...extraListeners]) {
     try {
       listener?.(end);

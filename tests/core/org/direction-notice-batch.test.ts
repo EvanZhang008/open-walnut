@@ -9,7 +9,9 @@
  * Real held-notes store, queue, bus and sweep; only the runner's view of the session is scripted.
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs'
 import fsp from 'node:fs/promises'
+import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', async (importOriginal) => {
@@ -27,7 +29,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
-import { getQueue, resetCache } from '../../../src/core/session-message-queue.js'
+import { getQueue, markProcessing, removeProcessed, resetCache } from '../../../src/core/session-message-queue.js'
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { resetQuietTurnsForTest } from '../../../src/core/sessions/quiet-turn.js'
 import { _resetOrgEnabledForTesting } from '../../../src/core/org/org-enabled.js'
@@ -151,5 +153,52 @@ describe('a leader running a turn', () => {
     const rows = await getQueue(LEADER)
     expect(rows).toHaveLength(1)
     expect(rows[0].message).toContain('outcome="direction-elsewhere"')
+  })
+
+  it('a message told in that turn and read again later (a drain retried, a host journal replayed) is neither held nor told again', async () => {
+    await updateSessionRecord(LEADER, { process_status: 'running' })
+    turn.add(LEADER)
+    const at = Date.now()
+    await direct(1, at)
+    expect(await getQueue(LEADER)).toHaveLength(1)
+    // Read again in the same turn: no second row.
+    await direct(1, at)
+    expect(await getQueue(LEADER)).toHaveLength(1)
+    // The turn ended and its row went out; read again between turns: nothing held, nothing queued.
+    await markProcessing(LEADER)
+    await removeProcessed(LEADER)
+    expect(await getQueue(LEADER)).toEqual([])
+    await updateSessionRecord(LEADER, { process_status: 'idle' })
+    turn.delete(LEADER)
+    sends = []
+    expect(await direct(1, at)).toBe('lead')
+    expect(partsHeld()).toEqual([])
+    await sweepColdHolds(at + DIRECTION_BATCH.afterMs + 60_000)
+    expect(sends).toEqual([])
+  })
+})
+
+/**
+ * The class: a notice that is held by its message id between turns and told at once into a running
+ * turn records the told one's fate (held-notices.ts recordToldNow), so a replay of it is known either
+ * way. A new site that does both fails here until it records it.
+ */
+describe('every notice held by message id that is also told at once', () => {
+  it('records the told one by its id', () => {
+    const files: string[] = []
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+        const p = path.join(dir, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (p.endsWith('.ts')) files.push(p)
+      }
+    }
+    walk(path.resolve(__dirname, '../../../src'))
+    const both = files.filter((f) => {
+      const src = fs.readFileSync(f, 'utf8')
+      return /\bholdFoldedNotice\b/.test(src) && /\bdeliverToSession\(/.test(src)
+    }).map((f) => path.relative(path.resolve(__dirname, '../../..'), f))
+    expect(both).toEqual(['src/core/org/direction-notice.ts'])
+    for (const f of both) expect(fs.readFileSync(path.resolve(__dirname, '../../..', f), 'utf8')).toMatch(/recordToldNow\(/)
   })
 })
