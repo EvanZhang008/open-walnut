@@ -142,7 +142,10 @@ const HELD_FIELDS = ['state', 'snoozed', 'ackedAt', 'ackPlaced', 'options', 'nee
  */
 export function drawStays(rows: OrgThread[] | null, m: AckStays): OrgThread[] | null {
   if (!rows || !m.stays.size) return rows;
-  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s || placeOnly(s) ? t : s.said && !s.pending ? heldLive(t, s) : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
+  // Drawn live only when greyed whole: with only the decision box greyed (an answer while another box
+  // still waits) the card is drawn as at his answer, so words written on it meanwhile never push that box
+  // down under him (2026-12-12: the session's live answer drawn as the update box above it, 178 px).
+  const drawn = rows.map((t) => { const s = m.stays.get(t.id); return !s || placeOnly(s) ? t : s.said && s.whole && !s.pending ? heldLive(t, s) : pictureOf(s) ?? (s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row)); });
   const have = new Set(rows.map((t) => t.id));
   for (const [id, s] of m.stays) { const p = have.has(id) ? null : heldRowOf(s); if (p) drawn.push(p); }
   return drawn;

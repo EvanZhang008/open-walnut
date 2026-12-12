@@ -63,6 +63,16 @@ describe('the stay model after his choice', () => {
     expect(drawStays([answered], m)![0]!.messages.map((x) => x.id), 'a real answer is drawn').toEqual([...t.messages.map((x) => x.id), his.id])
   })
 
+  it('the decision box greyed alone keeps the card as at his answer while words are written on it; greyed whole, they are drawn', () => {
+    const t = decision('th-basil0000108')
+    // The node's update being written on the card meanwhile: its summary, newer than his answer.
+    const writing = { ...t, reply: 'A hard frost is likely on Friday night,', replyAt: iso(2), updatedAt: iso(2) } as unknown as Thread
+    const owed = stayChose(NO_STAYS, t, T0, WORD, true)
+    expect(drawStays([writing], owed)![0], 'another box waits: drawn as at his answer, nothing above the decision grows').toEqual(t)
+    const whole = stayChose(NO_STAYS, t, T0, WORD, false)
+    expect((drawStays([writing], whole)![0] as Thread & { reply?: string }).reply, 'greyed whole: drawn from what it holds now').toBe('A hard frost is likely on Friday night,')
+  })
+
   it('M1: his Acknowledge of the card\'s last other box, the server\'s answer landed, keeps the card drawn as at his choice, saying what he chose', () => {
     const t = decision('th-basil0000101')
     let m = stayChose(NO_STAYS, t, T0, WORD, true)
