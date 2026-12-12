@@ -464,6 +464,30 @@ lists and held by the real holdWrite however asked; every own-task write of a ke
 is held or has `cannotHold`). E2E: `tests/providers/daemon-gateway-held-setup-twins-e2e.test.ts` (a real
 daemon) and `tests/e2e/held-own-replay-e2e.test.ts` (each own-task write replayed by the real server).
 
+**A kept-local task's session runs its own trigger while the leader is away** (2026-12-12: a session of
+a task kept local on the Mac could not pause, change or delete its own trigger while the Mac slept; each
+call ended in a final `task_kept_local` refusal, and the trigger went on firing into it). A trigger of
+such a task whose check runs on a host is in that host's armed set (with its target and prompt when one
+of the task's sessions runs there) and in no copy. A call naming it by id is asked whose it is
+(`src/replica/away-triggers.ts` keptTrigger): its OWN when the caller is a session of the very task the
+trigger wakes, read from the host's list of kept ids, which holds each session under its task
+(`kinds/local-tasks.ts` isOwnKeptTask). `OWN_TRIGGER_OPS` in `src/replica/kept-local-calls.ts` is the
+one table of what each op does then: `trigger_pause`, `trigger_resume`, `trigger_delete` and
+`trigger_update` are made in the host's own set at once and journaled as the `op` record any trigger
+change on a host writes, which the leader replays through the op, as that session, when it drains the
+journal; until the ack the record holds the host's set (a deleted trigger stays off even when a set of
+the leader's that still carries it arrives first, a second delete answers "already deleted"). A change
+keeps the trigger's target, prompt and fire budget on the host, and only the fields changed go to the
+leader. `trigger_test` runs the check once here and writes nothing. Refused as before, final, with words
+that say the trigger is not the caller's: any other caller (another task's session, a session the list
+holds under no task) and a trigger the routines copy withheld, whose def names no task on this host. No
+list on the host shows such a trigger, its own session's neither. A `trigger_create` of that session is
+still held whole (above): it is not armed on the host and has no id until the leader is back, so there
+is nothing of it to pause meanwhile. While the leader answers, none of this is asked. Class guard:
+`tests/replica/kept-local-calls.test.ts` (every `trigger_*` op of the registry is in `OWN_TRIGGER_OPS`,
+or in `OTHER_TRIGGER_OPS` with why the rule does not reach it). End to end in one process, over a real
+journal and the leader's drain: `tests/replica/kept-own-trigger-away.test.ts`.
+
 **An approval ask nothing can take while the leader is away is kept as a note of its step, never as
 the ask** (2026-12-11: a push's `walnut approve` on a host ended "not approved" while the Mac slept, a
 second run could not ask at all, and when the Mac was back nobody told the session). For a Mac that

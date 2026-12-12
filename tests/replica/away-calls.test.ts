@@ -379,6 +379,84 @@ describe('triggers here', () => {
       expect(sent.map((x) => x.op)).toEqual(['trigger_pause'])
     })
 
+    // 2026-12-12: a kept-local task's session could not stop its own trigger while the Mac was away;
+    // the trigger went on firing into it until the Mac was back.
+    it('its own session reads, pauses, resumes, changes, tests and deletes its own trigger here, as any trigger this host runs', async () => {
+      const LIST = { tasks: new Set(['mkept-task-01', 'mkept-task-02']), sessions: new Set(['mkept-sess-0001', 'mkept-sess-0002']), taskOf: new Map([['mkept-sess-0001', 'mkept-task-01'], ['mkept-sess-0002', 'mkept-task-02']]) }
+      const mine: WriteActor = { kind: 'session', sid: 'mkept-sess-0001' }
+      const capped = OWN.map((t) => (t.id === 'mkept-deliv-1' ? { ...t, def: { ...t.def, limits: { maxFiresPerDay: 12 } } } : t))
+      const over: Partial<AwayTriggersDeps> = {
+        actorOf: () => mine, localTasks: async () => LIST,
+        // This host holds no row of a kept-local task's session.
+        session: async () => null,
+      }
+      const requests: Array<{ cmd: string; params: Record<string, unknown> }> = []
+      const { h } = kept({
+        ...over,
+        request: async (cmd, params) => {
+          requests.push({ cmd, params })
+          if (cmd === 'follower.triggers') return { ok: true, host: 'devbox', triggers: typeof params.triggerId === 'string' ? capped.filter((t) => t.id === params.triggerId) : capped }
+          return { ok: true, result: { parsed: { fire: false }, wouldFire: false }, offline: true }
+        },
+      })
+      const sent: Sent[] = []
+      // The read before a pause: the trigger as this host runs it (no copy holds its row).
+      const read = await run(h, { method: 'GET', path: '/v1/routines/mkept-deliv-1' }, away)
+      expect(read).toMatchObject({ status: 200, body: { job: {
+        id: 'mkept-deliv-1', name: 'Appraisal watch', enabled: true, schedule: { kind: 'every', everyMs: 60_000 },
+        check: { run: 'bash k.sh', host: 'devbox', maxFiresPerDay: 12 }, executor: { type: 'session', config: { target: 'mkept-task-01' } },
+      } } })
+      expect(await run(h, { method: 'PATCH', path: '/v1/routines/mkept-deliv-1', body: { enabled: false }, replicaWrite: write('op-kp', sent) })).toMatchObject({ status: 200 })
+      expect(await run(h, { method: 'PATCH', path: '/v1/routines/mkept-deliv-1', body: { enabled: true }, replicaWrite: write('op-kr', sent) })).toMatchObject({ status: 200 })
+      expect(await run(h, { method: 'PATCH', path: '/v1/routines/mkept-deliv-1', body: { schedule: { kind: 'every', everyMs: 120_000 } }, replicaWrite: write('op-ku', sent) })).toMatchObject({ status: 200 })
+      const tested = await run(h, { method: 'POST', path: '/v1/routines/check-test', body: { check: { run: 'bash k.sh', cwd: '/work/k' }, id: 'mkept-deliv-1' }, replicaWrite: write('op-kt', sent) })
+      expect(tested).toMatchObject({ status: 200, body: { offline: true, result: { wouldFire: false } } })
+      expect(await run(h, { method: 'DELETE', path: '/v1/routines/mkept-deliv-1', body: {}, replicaWrite: write('op-kd', sent) })).toMatchObject({ status: 200 })
+      // The same records any trigger this host runs gets: the Mac replays them (offline-handover.ts).
+      expect(sent.map((x) => [x.op, x.actor])).toEqual([['trigger_pause', mine], ['trigger_resume', mine], ['trigger_update', mine], ['trigger_delete', mine]])
+      expect(sent.filter((x) => x.op !== 'trigger_update').map((x) => x.args)).toEqual([{ id: 'mkept-deliv-1' }, { id: 'mkept-deliv-1' }, { id: 'mkept-deliv-1' }])
+      // The change: only the interval to replay, and the def it runs meanwhile keeps its target, prompt and fire budget.
+      expect(sent[2]!.args).toMatchObject({
+        id: 'mkept-deliv-1', args: { id: 'mkept-deliv-1', every: 120_000 }, on: true,
+        def: { id: 'mkept-deliv-1', everyMs: 120_000, check: { run: 'bash k.sh' }, limits: { maxFiresPerDay: 12 }, deliver: { taskId: 'mkept-task-01', prompt: 'private words' } },
+      })
+      expect(Object.keys((sent[2]!.args as { args: object }).args).sort()).toEqual(['every', 'id'])
+      // The test writes nothing: no op sent, the check run once on this host against that trigger's seen items.
+      expect(requests.filter((x) => x.cmd === 'follower.trigger.test')).toEqual([{ cmd: 'follower.trigger.test', params: { actor: mine, args: { run: 'bash k.sh', cwd: '/work/k', id: 'mkept-deliv-1' } } }])
+      // No list shows it, its own session's neither.
+      const list = await run(h, { method: 'GET', path: '/v1/routines', query: { includeDisabled: 'true' } }, away)
+      expect(list !== 'next' && list.body.jobs.map((j: { id: string }) => j.id)).not.toContain('mkept-deliv-1')
+    })
+
+    it('not its own stays refused, nothing sent: another kept task\'s session, a session this host\'s list holds under no task, and the trigger the copy withheld', async () => {
+      const LIST = { tasks: new Set(['mkept-task-01', 'mkept-task-02']), sessions: new Set(['mkept-sess-0001', 'mkept-sess-0002']), taskOf: new Map([['mkept-sess-0001', 'mkept-task-01'], ['mkept-sess-0002', 'mkept-task-02']]) }
+      const sent: Sent[] = []
+      const all = (id: string) => [
+        { method: 'PATCH', path: `/v1/routines/${id}`, body: { enabled: false } },
+        { method: 'PATCH', path: `/v1/routines/${id}`, body: { enabled: true } },
+        { method: 'PATCH', path: `/v1/routines/${id}`, body: { schedule: { kind: 'every', everyMs: 120_000 } } },
+        { method: 'DELETE', path: `/v1/routines/${id}`, body: {} },
+        { method: 'POST', path: '/v1/routines/check-test', body: { check: { run: 'bash k.sh' }, id } },
+      ]
+      const cases: Array<[string, Partial<AwayTriggersDeps>, string]> = [
+        ['another kept task\'s session', { actorOf: () => ({ kind: 'session', sid: 'mkept-sess-0002' }), localTasks: async () => LIST }, 'mkept-deliv-1'],
+        ['a session of no kept task', { localTasks: async () => LIST }, 'mkept-deliv-1'],
+        ['a list with no rows (which session is whose is unknown)', { actorOf: () => ({ kind: 'session', sid: 'mkept-sess-0001' }) }, 'mkept-deliv-1'],
+        ['the trigger the copy withheld, which names no task here', { actorOf: () => ({ kind: 'session', sid: 'mkept-sess-0001' }), localTasks: async () => LIST }, 'mkept-held-01'],
+      ]
+      for (const [label, over, id] of cases) {
+        const { h, requests } = kept(over)
+        for (const req of all(id)) {
+          const r = await run(h, { ...req, replicaWrite: write('op-kx', sent) })
+          expect(r, `${label}: ${req.method} ${req.path}`).toMatchObject({ status: 409, body: { error: { code: 'task_kept_local', why: 'task_kept_local' } } })
+          expect(r !== 'next' && String(r.body.error.message), label).toBe('that trigger is not this session\'s own: it belongs to a task kept local on your Mac, so this host does not show or change it. Nothing was done or saved; run it again once your Mac is back.')
+        }
+        expect(await run(h, { method: 'GET', path: `/v1/routines/${id}` }, away), label).toMatchObject({ status: 409, body: { error: { code: 'task_kept_local' } } })
+        expect(requests.some((x) => x.cmd === 'follower.trigger.test'), label).toBe(false)
+      }
+      expect(sent).toEqual([])
+    })
+
     it('a create for it is refused here, nothing sent', async () => {
       const sent: Sent[] = []
       const body = { run: 'a', prompt: 'p', description: 'd', every: '5m', session: 'mkept-task-01' }
