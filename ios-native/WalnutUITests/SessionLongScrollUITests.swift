@@ -47,7 +47,9 @@ final class SessionLongScrollUITests: XCTestCase {
         let list = app.collectionViews.firstMatch
         XCTAssertTrue(list.waitForExistence(timeout: 20), "no timeline on the session page")
         let loadEarlier = element(app, "timeline.loadEarlier")
-        let probe = try XCTUnwrap(try await state(stub).firstProbe, "the stub's session has no text row")
+        // Read before the assertion: its autoclosure cannot await.
+        let opened = try await state(stub)
+        let probe = try XCTUnwrap(opened.firstProbe, "the stub's session has no text row")
         // The row's cell, never its text view: one scrolled above the screen reports no frame.
         let first = list.cells.containing(NSPredicate(format: "value CONTAINS %@", probe)).firstMatch
         // Up toward the session's first row, which only an older page brings: each drag goes about a
