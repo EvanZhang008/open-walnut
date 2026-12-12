@@ -143,6 +143,37 @@ async function still(locator: Locator, name: string): Promise<void> {
   await locator.screenshot({ path: `${STILLS}/${name}.png` }).catch(() => undefined)
 }
 
+/** Two of the page's frames: what a press or key let go of is drawn by then. */
+const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+
+/**
+ * His press on the held card's Follow up field, then a key in it: the field's box at the press's start
+ * and when its click lands (read in the page, at each event), and the card's head and height before
+ * and right after.
+ */
+async function pressHeld(page: Page, own: Locator): Promise<{ moved: number; before: number[]; after: number[] }> {
+  const input = own.getByTestId('org-thread-follow-input')
+  const sizes = () => own.evaluate((c) => [Math.round(c.getBoundingClientRect().height), Math.round(c.querySelector('[data-testid="org-thread-head"]')?.getBoundingClientRect().height ?? -1)])
+  await input.evaluate((el) => {
+    const w = el.ownerDocument.defaultView as unknown as { __press: number[] }
+    w.__press = []
+    const top = () => w.__press.push(el.getBoundingClientRect().top)
+    el.addEventListener('pointerdown', top, { once: true })
+    el.addEventListener('click', top, { once: true })
+  })
+  const before = await sizes()
+  const box = (await input.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await twoFrames(page)
+  await page.mouse.up()
+  await twoFrames(page)
+  await page.keyboard.press('KeyB')
+  await twoFrames(page)
+  const tops = await page.evaluate(() => (window as unknown as { __press: number[] }).__press)
+  return { moved: tops.length === 2 ? Math.round(Math.abs(tops[1]! - tops[0]!)) : -1, before, after: await sizes() }
+}
+
 const ROOT = '[data-testid="session-threads-pane"]'
 
 const CASES: Array<{ shape: typeof SHAPES[number]; layout: typeof LAYOUTS[number]; end: End }> = [
@@ -245,6 +276,14 @@ for (const { shape, layout, end } of CASES) {
     if (summary.swap && layout === 'boxes' && shape === 'his-message') {
       expect.soft(Math.abs(summary.swap.stored! - summary.swap.live!), 'the swap keeps the card\'s height (within 1 px)').toBeLessThanOrEqual(1)
       expect.soft(summary.swap.storedHead, 'the swap keeps the head\'s height').toBe(summary.swap.liveHead)
+    }
+    // His press and key in the held card after the swap move nothing of it (2026-12-12 review 2,
+    // finding 1: the room let go at pointerdown, so his Follow up box moved 21 px before his click).
+    if (end === 'ends working') {
+      const press = await pressHeld(page, own)
+      console.log(`[stays-open] ${slug} press: ${JSON.stringify(press)}`)
+      expect.soft(press.moved, 'the pressed control\'s box at the press\'s start equals its box when the click lands').toBe(0)
+      expect.soft(press.after, 'the card\'s head and height right after his press and key').toEqual(press.before)
     }
     expect(pageErrors).toEqual([])
   })

@@ -92,6 +92,35 @@ export function inTurn(t: { closed?: unknown; state?: string; messages: Readonly
   return live || (running && t.state === 'working' && t.messages.some((m) => m.via !== 'letter' && !m.answer));
 }
 
+/** The stored thread's fields `nodeChangeOf` reads. */
+export interface NodeChangeOf {
+  state?: string; replyAt?: string; latest_at?: string; doneAt?: string;
+  messages: ReadonlyArray<{ via?: string; answer?: { at?: string } }>;
+  closed?: { at: string; by: string }; mergedInto?: { at: string }; movedTo?: unknown;
+}
+
+/**
+ * What the node changed on a stored card, as one key: its words (summary, latest line, each answer's
+ * time), its state, its close, merge or move. His own writes (his Acknowledge's read marks, his close,
+ * a snooze or Watching) leave it as it is: what a card keeps past its turn so nothing moves at the
+ * swap (thread-fold.tsx useKeptRoom, turn-groups.ts) goes with the node's next change, never with his
+ * press on the card (2026-12-12 review, the rule that nothing moves under a press of his). Pure.
+ */
+export function nodeChangeOf(t: NodeChangeOf): string {
+  const closed = t.closed && t.closed.by !== 'human' ? t.closed.at : '';
+  return [t.state ?? '', t.replyAt ?? '', t.latest_at ?? '', t.doneAt ?? '', closed, t.mergedInto?.at ?? '', t.movedTo ? 'moved' : '', t.messages.map((m) => m.answer?.at ?? '').join(',')].join('|');
+}
+
+/**
+ * Whether the node changed card `t` since `kept` (its nodeChangeOf then). A card his own Follow up
+ * turned Working (a message of his waits for its answer) has not: the node's change comes with that
+ * answer, or with its close. Pure.
+ */
+export function nodeChanged(kept: string, t: NodeChangeOf): boolean {
+  if (nodeChangeOf(t) === kept) return false;
+  return !!t.closed || !t.messages.some((m) => m.via !== 'letter' && !m.answer);
+}
+
 /** A short token for one unread thing: FNV-1a over its key, base 36. Pure. */
 function token(key: string): string {
   let h = 0x811c9dc5;

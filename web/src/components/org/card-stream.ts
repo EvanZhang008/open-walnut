@@ -144,6 +144,20 @@ export function useLiveFor(t: OrgThread): LiveFor | null {
   return storedTookOver(live, t, store.turnAt, store.readAtStart(read), read) ? null : live;
 }
 
+/**
+ * Whether thread `t`'s stored card has taken its live words' place (storedTookOver), while the store
+ * still holds them: what tells a swap from words that went with no stored write (an error, his stop,
+ * the END_WAIT_MS drop), where the card keeps nothing of them (thread-fold.tsx useKeptRoom).
+ */
+export function useLiveSwapped(t: OrgThread): boolean {
+  const { store, sid } = useContext(CardStreamContext);
+  return useSyncExternalStore(store?.subscribe ?? noSub, () => {
+    const c = cardOf(store, t);
+    const read = cardsReadOf(t, sid);
+    return !!c && !!store && storedTookOver(c, t, store.turnAt, store.readAtStart(read), read);
+  });
+}
+
 /** The threads whose words are being written now, as one sorted key (LiveStore idsKey); `held`: every thread the turn holds words for, until the stored card takes them (heldKey). Never the words. */
 export function useLiveIdsKey(held = false): string {
   const { store } = useContext(CardStreamContext);

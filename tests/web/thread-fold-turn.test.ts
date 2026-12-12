@@ -21,7 +21,12 @@
  *    unread reply, Acknowledged, Done), or the hold hangs on whether his message filed or "running"
  *    came first (2026-12-12 review F1, F2), or is kept over a reload as if it were his Show;
  *  - the head's latest line's room goes at the swap rather than at his next input in a list or the
- *    card's next stored change, or a card's group is let go of by itself after its turn (useTurnGroups);
+ *    node's next change of the card, or a card's group is let go of by itself after its turn
+ *    (useTurnGroups); or either is let go at a press's start (before its click lands), by an input
+ *    inside that card, or by his own Acknowledge; or a card keeps the room when its words went with no
+ *    stored write (an error, his stop); or a card the node closes after answering waits for his input
+ *    to leave its old group; or a place that draws the thread folded ends another place's hold
+ *    (2026-12-12 review 2: findings 1 to 4);
  *  - inTurn misreads a card: its live words, or his message waiting while the session runs a turn, is
  *    a turn; his message waiting with no turn running (his Follow up keeps its Followed up stay and
  *    leaves, task-threads-groups.spec.ts), a letter, an answered message or a closed card is not.
@@ -38,6 +43,9 @@ const store = new Map<string, string>()
 /** The page's switches: threads_card_stream in force for the room's cases (cardStreamIn reads them). */
 const STREAM_ON = { threads_kept_by_walnut: true, threads_reply_tag: true, threads_one_matter: true, threads_reply_is_card: true, threads_card_stream: true }
 const page = vi.hoisted(() => ({ flags: {} as Record<string, boolean>, running: false }))
+/** The page's frames, run by hand: what lets go "the frame after" a press runs only at flush(). */
+const frames: Array<() => void> = []
+const flush = () => { for (const f of frames.splice(0)) f() }
 vi.mock('../../web/src/hooks/useExperimental', () => ({
   useExperimental: (id: string) => id === 'threads_fold_by_state',
   useExperimentalFlags: () => page.flags,
@@ -53,6 +61,9 @@ const { OPENED } = await import('../../web/src/components/actions/AskFold')
 const { viewKey } = await import('../../web/src/utils/view-memory')
 const { drawnAt, keepTurnGroups, useTurnGroups } = await import('../../web/src/components/org/turn-groups')
 const { CardStreamContext, LiveStore } = await import('../../web/src/components/org/card-stream')
+const { NONE } = await import('../../web/src/components/org/card-stream-model')
+/** The live store the fold's cards read (none by default): the room's cases draw a real swap through it. */
+let fctx: { sid?: string; store?: InstanceType<typeof LiveStore> } = {}
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 beforeAll(() => {
@@ -61,12 +72,16 @@ beforeAll(() => {
   g.window = dom.window
   g.document = dom.document
   g.IS_REACT_ACT_ENVIRONMENT = true
+  g.requestAnimationFrame = (f: () => void) => frames.push(f)
+  g.cancelAnimationFrame = (n: number) => { if (n > 0) frames[n - 1] = () => {} }
 })
 beforeEach(() => {
   store.clear()
   forgetTurnHolds()
   page.flags = {}
   page.running = false
+  frames.length = 0
+  fctx = {}
   ;(globalThis as { localStorage?: unknown }).localStorage = {
     getItem: (k: string) => store.get(k) ?? null,
     setItem: (k: string, v: string) => { store.set(k, v) },
@@ -97,7 +112,7 @@ const answered = { ...card, state: 'answered', messages: [{ id: 'tm-1', text: 'A
 type TF = ReturnType<typeof useThreadFold>
 let got: TF
 const Probe = ({ b, turn, th }: { b: ThreadBadge; turn: boolean; th: Thread }) => { got = useThreadFold(th, b, true, { live: turn, sid: 's1' }); return null }
-const at = async (b: ThreadBadge, turn: boolean, th: Thread = card): Promise<TF> => { await act(async () => { root!.render(h(Probe, { b, turn, th })) }); return got }
+const at = async (b: ThreadBadge, turn: boolean, th: Thread = card): Promise<TF> => { await act(async () => { root!.render(h(CardStreamContext.Provider, { value: fctx }, h(Probe, { b, turn, th }))) }); return got }
 const run = async (f: () => void) => { await act(async () => { f() }) }
 /** A reload: the page's memory goes, what is stored stays. */
 const reload = async () => {
@@ -212,37 +227,149 @@ describe('the hold does not hang on which comes first, his message filed or "run
   })
 })
 
+/** The turn's live words of card t1 in a real store: being written, then done (their end line came). */
+const liveWords = () => {
+  const store = new LiveStore()
+  store.begin(Date.parse('2026-12-11T09:01:30.000Z'))
+  fctx = { sid: 's1', store }
+  return {
+    writing: () => run(() => store.put(new Map([['t1', { thread: 't1', words: 'Tied at', writing: true }]]))),
+    done: () => run(() => store.put(new Map([['t1', { thread: 't1', words: 'Tied at the top.', writing: false }]]))),
+    gone: () => run(() => store.put(NONE)),
+  }
+}
+/** A Threads list with cards t1 (the held one, a button in it) and t2: returns each card's button. */
+const listOf = () => {
+  const l = document.createElement('div'); l.setAttribute('data-testid', 'org-threads')
+  const cardEl = (id: string) => { const li = document.createElement('li'); li.setAttribute('data-testid', 'org-thread'); li.setAttribute('data-thread-id', id); const b = document.createElement('button'); li.appendChild(b); l.appendChild(li); return b }
+  const own = cardEl('t1'), other = cardEl('t2')
+  document.body.appendChild(l)
+  return { own, other, list: l }
+}
+const fire = (el: Element, type: string) => run(() => { const W = el.ownerDocument.defaultView as unknown as { Event: typeof Event }; el.dispatchEvent(new W.Event(type, { bubbles: true })) })
+/** His press: its start, its end, then the frame after it. */
+const pressOn = async (el: Element) => { await fire(el, 'pointerdown'); await fire(el, 'pointerup'); await run(flush) }
+/** The swap: the stored answer, with no latest line of its own, takes the live words' place. */
+const swapped = async () => {
+  const w = liveWords()
+  await at(READ, false)
+  await w.writing()
+  expect((await at(WORKING, true, asked)).room).toBe(true)
+  await w.done()
+  expect((await at(WORKING, false, answered)).room).toBe(true)
+  return w
+}
+
 describe('the head\'s latest line keeps its room past the turn, until his next input', () => {
-  const list = () => { const l = document.createElement('div'); l.setAttribute('data-testid', 'org-threads'); const row = document.createElement('span'); l.appendChild(row); document.body.appendChild(l); return row }
-  const press = (el: Element, type = 'pointerdown') => run(() => { const W = el.ownerDocument.defaultView as unknown as { Event: typeof Event }; el.dispatchEvent(new W.Event(type, { bubbles: true })) })
-  it('kept through the swap, let go by his press in a Threads list', async () => {
+  it('kept through the swap, let go by his wheel in a Threads list, never by input outside one', async () => {
     page.flags = STREAM_ON
-    expect((await at(READ, false)).room).toBe(false)
-    expect((await at(WORKING, true, asked)).room).toBe(true)
-    // The swap: a stored answer that writes no latest line of its own.
-    expect((await at(WORKING, false, answered)).room).toBe(true)
+    await swapped()
     expect((await at(WORKING, false, answered)).room).toBe(true)
     // A press outside every Threads list is not his reading of it.
     const out = document.createElement('p')
     document.body.appendChild(out)
-    await press(out)
+    await pressOn(out)
     expect((await at(WORKING, false, answered)).room).toBe(true)
-    await press(list(), 'wheel')
+    await fire(listOf().list, 'wheel')
     expect((await at(WORKING, false, answered)).room).toBe(false)
   })
 
-  it('kept through the swap, let go by the card\'s next stored change', async () => {
+  it('a press lets go at its end and the frame after, never at its start (finding 1)', async () => {
     page.flags = STREAM_ON
-    await at(READ, false)
-    await at(WORKING, true, asked)
+    await swapped()
+    const { other } = listOf()
+    await fire(other, 'pointerdown')
     expect((await at(WORKING, false, answered)).room).toBe(true)
-    expect((await at(WORKING, false, { ...answered, updatedAt: '2026-12-11T09:03:00.000Z' })).room).toBe(false)
+    await fire(other, 'pointerup')
+    // The click lands in this task: nothing moved yet.
+    expect((await at(WORKING, false, answered)).room).toBe(true)
+    await run(flush)
+    expect((await at(WORKING, false, answered)).room).toBe(false)
+  })
+
+  it('a key lets go when it comes up, never as it goes down', async () => {
+    page.flags = STREAM_ON
+    await swapped()
+    const { other } = listOf()
+    await fire(other, 'keydown')
+    expect((await at(WORKING, false, answered)).room).toBe(true)
+    await fire(other, 'keyup')
+    expect((await at(WORKING, false, answered)).room).toBe(false)
+  })
+
+  it('an input inside the held card lets nothing of it go; one in another card does (decision 2)', async () => {
+    page.flags = STREAM_ON
+    await swapped()
+    const { own, other } = listOf()
+    await pressOn(own)
+    await fire(own, 'keydown')
+    await fire(own, 'keyup')
+    await fire(own, 'wheel')
+    expect((await at(WORKING, false, answered)).room).toBe(true)
+    await pressOn(other)
+    expect((await at(WORKING, false, answered)).room).toBe(false)
+  })
+
+  it('his own Acknowledge keeps the room; the node\'s next change lets it go (decision 3)', async () => {
+    page.flags = STREAM_ON
+    await swapped()
+    // His press writes the card: its answer read, his close, a later updatedAt. Not the node's change.
+    const read = { ...answered, messages: answered.messages.map((m) => ({ ...m, readAt: '2026-12-11T09:03:00.000Z' })), closed: { how: 'acked', at: '2026-12-11T09:03:00.000Z', by: 'human' }, updatedAt: '2026-12-11T09:03:00.000Z' } as unknown as Thread
+    expect((await at(WORKING, false, read)).room).toBe(true)
+    // The node writes a new latest line on it.
+    const news = { ...answered, latest: 'Canes tied, peas next.', latest_at: '2026-12-11T09:04:00.000Z', updatedAt: '2026-12-11T09:04:00.000Z' } as unknown as Thread
+    expect((await at(WORKING, false, news)).room).toBe(false)
+  })
+
+  it('a turn whose words go with no stored write (an error, his stop) keeps no room (decision 4)', async () => {
+    page.flags = STREAM_ON
+    const w = liveWords()
+    await at(READ, false)
+    await w.writing()
+    expect((await at(WORKING, true, asked)).room).toBe(true)
+    // The error: the words go at once, the stored card is still the Working one.
+    await w.gone()
+    expect((await at(WORKING, false, asked)).room).toBe(false)
+    expect((await at(WORKING, false, asked)).room).toBe(false)
+  })
+
+  it('words done whose answer is not stored yet keep the room only while they stand', async () => {
+    page.flags = STREAM_ON
+    const w = liveWords()
+    await at(READ, false)
+    await w.writing()
+    await at(WORKING, true, asked)
+    await w.done()
+    // Still the live card (no stored answer yet): its words stand.
+    expect((await at(WORKING, true, asked)).room).toBe(true)
+    // END_WAIT_MS later they are dropped, nothing stored.
+    await w.gone()
+    expect((await at(WORKING, false, asked)).room).toBe(false)
   })
 
   it('his message waiting with no turn running keeps no room (the room is the turn\'s, as the groups read it)', async () => {
     page.flags = STREAM_ON
     await at(READ, false)
     expect((await at(WORKING, false, asked)).room).toBe(false)
+  })
+})
+
+describe('two places drawing one thread: only his fold ends the hold (finding 4)', () => {
+  let a: TF | null = null
+  let b: TF | null = null
+  const A = ({ bd, turn, th }: { bd: ThreadBadge; turn: boolean; th: Thread }) => { a = useThreadFold(th, bd, true, { live: turn }); return null }
+  const B = ({ bd, turn, th }: { bd: ThreadBadge; turn: boolean; th: Thread }) => { b = useThreadFold(th, bd, true, { live: turn }); return null }
+  const both = (bd: ThreadBadge, turn: boolean, th: Thread, withA: boolean) => act(async () => { root!.render(h('div', null, h(B, { bd, turn, th }), withA ? h(A, { bd, turn, th }) : null)) })
+  it('a place that draws it folded in the turn leaves the open place its hold through the swap', async () => {
+    await both(READ, false, card, false)
+    expect(b!.folded).toBe(false)
+    // The other place first draws it in the turn, folded by its word: it was never open there.
+    await both(WORKING, true, asked, true)
+    await both(WORKING, true, asked, true)
+    expect(a!.folded).toBe(true)
+    expect(b!.folded).toBe(false)
+    await both(ENDS.waiting, false, answered, true)
+    expect(b!.folded).toBe(false)
   })
 })
 
@@ -309,6 +436,39 @@ describe('useTurnGroups: the same live input as the fold, and a card let go of o
     expect(await draw({ read: [peas], working: [beans(ended)] }, [peas, beans(ended)])).toEqual({ read: ['peas', 'beans'] })
     await wheel()
     expect(await draw({ read: [peas], working: [beans(ended)] }, [peas, beans(ended)])).toEqual({ read: ['peas'], working: ['beans'] })
+  })
+
+  /** Beans' turn, then its end with the stored card Working: held in Read, drawn by the store in Working. */
+  const endedWorking = async () => {
+    ctx = {}
+    await draw({ read: [peas, beans(card)] }, [peas, beans(card)])
+    page.running = true
+    await draw({ read: [peas], working: [beans(asked)] }, [peas, beans(asked)])
+    page.running = false
+    const ended = { ...answered, state: 'working' } as unknown as Thread
+    expect(await draw({ read: [peas], working: [beans(ended)] }, [peas, beans(ended)])).toEqual({ read: ['peas', 'beans'] })
+    return ended
+  }
+
+  it('a press in another card lets the held card go at its end, the frame after; one inside the held card never (findings 1, decision 2)', async () => {
+    const ended = await endedWorking()
+    const { own, other } = listOf()
+    own.parentElement!.setAttribute('data-thread-id', 'beans')
+    await pressOn(own)
+    expect(await draw({ read: [peas], working: [beans(ended)] }, [peas, beans(ended)])).toEqual({ read: ['peas', 'beans'] })
+    await fire(other, 'pointerdown')
+    expect(await draw({ read: [peas], working: [beans(ended)] }, [peas, beans(ended)])).toEqual({ read: ['peas', 'beans'] })
+    await fire(other, 'pointerup')
+    await run(flush)
+    expect(await draw({ read: [peas], working: [beans(ended)] }, [peas, beans(ended)])).toEqual({ read: ['peas'], working: ['beans'] })
+  })
+
+  it('his own Acknowledge keeps it in place; the node closing it after its answer moves it at once (decision 3)', async () => {
+    const ended = await endedWorking()
+    const read = { ...ended, messages: ended.messages.map((m) => ({ ...m, readAt: '2026-12-11T09:03:00.000Z' })), updatedAt: '2026-12-11T09:03:00.000Z' } as unknown as Thread
+    expect(await draw({ read: [peas], working: [beans(read)] }, [peas, beans(read)])).toEqual({ read: ['peas', 'beans'] })
+    const closed = { ...read, closed: { how: 'acked', at: '2026-12-11T09:04:00.000Z', by: 'node', why: 'The canes are tied.' } } as unknown as Thread
+    expect(await draw({ read: [peas], done: [beans(closed)] }, [peas, beans(closed)])).toEqual({ read: ['peas'], done: ['beans'] })
   })
 
   it('a merged thread is in its turn by the live words of the thread it was (`was`), as the fold reads them', async () => {

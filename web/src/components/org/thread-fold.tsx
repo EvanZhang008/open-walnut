@@ -17,8 +17,9 @@ import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { ThreadState } from './ThreadState';
 import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
-import { cardStartsFolded, foldGroupOf, inTurn, unreadNewsOf, type FoldPlace } from './thread-fold-default';
+import { cardStartsFolded, foldGroupOf, inTurn, nodeChanged, nodeChangeOf, unreadNewsOf, type FoldPlace } from './thread-fold-default';
 import { cardStreamIn } from './card-stream-model';
+import { useLiveSwapped } from './card-stream';
 import { useSessionStatusOf } from '@/hooks/useSessionStatus';
 import type { StoredSessionStatus } from '@/stores/session-status-store';
 
@@ -52,9 +53,25 @@ const holdFor = (id: string, sig: string) => { turnHolds.delete(id); turnHolds.s
 /** A reload, as the tests draw one: every card the hold kept follows its rule again. */
 export const forgetTurnHolds = (): void => turnHolds.clear();
 
-/** The inputs of his that let a kept room go: a press, the wheel, a finger's scroll, a key, in a Threads list. */
-const LET_GO_ON = ['pointerdown', 'wheel', 'touchmove', 'keydown'] as const;
+/**
+ * The inputs of his that let a kept room go, in a Threads list: the END of a press and of a key, the
+ * wheel, a finger's scroll. Never a press's start: what moves then moves under his pointer before his
+ * click lands (2026-12-12 review: the held card's buttons moved 21 px between his pointerdown and the click).
+ */
+const AT_END = ['pointerup', 'pointercancel'] as const;
+const AT_ONCE = ['wheel', 'touchmove', 'keyup'] as const;
 const THREADS_LIST = '[data-testid="org-threads"]';
+const THREAD_CARD = '[data-testid="org-thread"]';
+
+/** The threads whose cards hold `target` (a card nested in another counts for both). */
+function cardsHolding(target: Partial<Element> | null): ReadonlySet<string> {
+  const out = new Set<string>();
+  for (let el = target?.closest?.(THREAD_CARD) ?? null; el; el = el.parentElement?.closest(THREAD_CARD) ?? null) {
+    const id = el.getAttribute('data-thread-id');
+    if (id) out.add(id);
+  }
+  return out;
+}
 
 /**
  * The card's fold, kept per thread until its group, its held ask or the decision it asks changes
@@ -76,8 +93,9 @@ const THREADS_LIST = '[data-testid="org-threads"]';
  * (inTurn with `running` true). His own fold or Show still wins, and a card folded before stays one line.
  *
  * `room`: with threads_card_stream in force, the head keeps its latest line's room while the session
- * runs the turn (inTurn as the groups read it), and past the turn until his next input in a Threads
- * list (LET_GO_ON) or the card's next stored change (`updatedAt`): a stored answer with no latest
+ * runs the turn (inTurn as the groups read it), and past it when the stored card took the live
+ * card's place, until his next input in a Threads list outside this card (useLetGoOnInput) or the
+ * node's next change of the card (nodeChanged): a stored answer with no latest
  * line of its own (one that ends Working, or with none) then moves nothing at the swap
  * (card-live-words.tsx LiveLatestRoom; a stored latest line takes the room's place). `cardRef` (the
  * card's own element): kept as long, the card keeps at least the height its live words last drew, so
@@ -100,34 +118,51 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   const held = !!id && byDefault && (holding ? !was : bound === '' || (bound !== undefined && bound === sig));
   const drawnFolded = folded && !held;
   useEffect(() => { if (!holding && was !== drawnFolded) setWas(drawnFolded); }, [holding, drawnFolded, was]);
+  // Only his fold or a change of word ends a hold: a place that draws this thread folded, or open by
+  // its word, never ends another place's (2026-12-12 review: two lists drawing it differently fought).
   useEffect(() => {
     if (!id) return;
-    if (holding) { if (!drawnFolded) { if (bound !== '') holdFor(id, ''); } else if (bound !== undefined) turnHolds.delete(id); return; }
-    // Past the turn: kept for the word it ended on when that word would fold it, until the word changes.
-    if (bound === '') { if (byDefault) holdFor(id, sig); else turnHolds.delete(id); } else if (bound !== undefined && bound !== sig) turnHolds.delete(id);
-  }, [id, holding, drawnFolded, bound, byDefault, sig]);
+    if (holding) { if (!drawnFolded && bound !== '') holdFor(id, ''); return; }
+    // Past the turn: kept for the word it ended on, until the word changes.
+    if (bound === '') holdFor(id, sig); else if (bound !== undefined && bound !== sig) turnHolds.delete(id);
+  }, [id, holding, drawnFolded, bound, sig]);
   useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
   const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); }, [id]);
   const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, useSessionRunning(sid));
-  const room = useKeptRoom(t, roomNow);
+  const room = useKeptRoom(t, roomNow, useLiveSwapped(t));
   const cardRef = useKeptHeight(roomNow, room && !roomNow);
   return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, cardRef };
 }
 
 /**
- * Calls `letGo` at his next input in a Threads list (LET_GO_ON) while `on`: what the list keeps past a
- * turn so nothing moves at its end (the head's room here, a card's group: turn-groups.ts) moves at
- * his own action, never by itself.
+ * Calls `letGo` at his next input in a Threads list (AT_END, AT_ONCE) while `on`, with the threads
+ * whose cards the input was in (`inside`): what the list keeps past a turn so nothing moves at its end
+ * (the head's room here, a card's group: turn-groups.ts) moves at his own action, never by itself,
+ * and never under it: a press lets go the frame after it ends, once its click was delivered, and
+ * nothing of the card he acts in goes (his Acknowledge, Reply or Show on the held card).
  */
-export function useLetGoOnInput(on: boolean, letGo: () => void): void {
+export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>) => void): void {
   const go = useLeanCallback(letGo, []);
   useEffect(() => {
     if (!on) return;
+    let frame = 0;
     // Read by shape, not instanceof: a target from another window (a popped-out list) counts too.
-    const onInput = (e: Event) => { if ((e.target as Partial<Element> | null)?.closest?.(THREADS_LIST)) go(); };
-    for (const x of LET_GO_ON) document.addEventListener(x, onInput, { capture: true, passive: true });
-    return () => { for (const x of LET_GO_ON) document.removeEventListener(x, onInput, true); };
+    const listed = (e: Event) => { const el = e.target as Partial<Element> | null; return el?.closest?.(THREADS_LIST) ? cardsHolding(el) : null; };
+    const now = (e: Event) => { const inside = listed(e); if (inside) go(inside); };
+    const after = (e: Event) => {
+      const inside = listed(e);
+      if (!inside) return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => go(inside));
+    };
+    for (const x of AT_END) document.addEventListener(x, after, { capture: true, passive: true });
+    for (const x of AT_ONCE) document.addEventListener(x, now, { capture: true, passive: true });
+    return () => {
+      cancelAnimationFrame(frame);
+      for (const x of AT_END) document.removeEventListener(x, after, true);
+      for (const x of AT_ONCE) document.removeEventListener(x, now, true);
+    };
   }, [on, go]);
 }
 
@@ -158,17 +193,22 @@ function useKeptHeight(now: boolean, past: boolean) {
 }
 
 /**
- * The head's latest line's room (useThreadFold `room`): on while `now`, then kept past it until his
- * next input in a Threads list or the card's next stored change. '' while on, the card's `updatedAt`
+ * The head's latest line's room (useThreadFold `room`): on while `now`, then kept past it only when the
+ * stored card took the live card's place (`swapped`): words that went with no stored write (an error,
+ * his stop) take the room and the kept height with them. Kept until his next input in a Threads list
+ * outside this card, or the node's next change of the card (nodeChanged; his own Acknowledge is no
+ * such change, so it greys the card in place at its height). '' while on, the card's nodeChangeOf
  * once kept past it, null when let go.
  */
-function useKeptRoom(t: Pick<OrgThread, 'updatedAt'>, now: boolean): boolean {
+function useKeptRoom(t: OrgThread, now: boolean, swapped: boolean): boolean {
   const [kept, setKept] = useState<string | null>(null);
+  const changed = kept ? nodeChanged(kept, t) : false;
+  const mark = nodeChangeOf(t);
   useEffect(() => {
-    if (now) { if (kept !== '') setKept(''); } else if (kept === '') setKept(t.updatedAt); else if (kept !== null && kept !== t.updatedAt) setKept(null);
-  }, [now, kept, t.updatedAt]);
-  useLetGoOnInput(!now && !!kept, () => setKept(null));
-  return now || kept !== null;
+    if (now) { if (kept !== '') setKept(''); } else if (kept === '') setKept(swapped ? mark : null); else if (changed) setKept(null);
+  }, [now, kept, swapped, mark, changed]);
+  useLetGoOnInput(!now && !!kept, (inside) => { if (!inside.has(t.id)) setKept(null); });
+  return now || (kept === '' ? swapped : kept !== null);
 }
 
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';
