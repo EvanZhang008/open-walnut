@@ -220,7 +220,7 @@ describe('the iOS job in ci.yml', () => {
       .filter((text) => /\btests\/ui\/[\w-]+-server\.(?:mjs|ts)\b/.test(text) && /\brun-ui-tests\.sh\b/.test(text))
     const fixture = testClasses('WalnutUITests').filter((c) => TALKS_TO_FIXTURE.test(c.body)).map((c) => c.name)
     const left = skipped(job.env?.IOS_CI_SKIP_UI, 'WalnutUITests').filter((name) => fixture.includes(name))
-    const runs = (name: string) => runners.some((text) => new RegExp(`WalnutUITests/${name}\\b`).test(text))
+    const runs = (name: string) => runners.some((text) => new RegExp(`-only-testing:WalnutUITests/${name}\\b`).test(text))
     for (const name of left) {
       if (FIXTURE_CLASSES_WITHOUT_A_RUNNER.includes(name)) continue
       expect(runs(name), `${name} is left out for its fixture and no runner in ios-native/tests/ui starts one and runs it`).toBe(true)

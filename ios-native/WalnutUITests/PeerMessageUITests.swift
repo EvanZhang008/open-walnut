@@ -256,7 +256,8 @@ final class PeerMessageUITests: XCTestCase {
     @MainActor func testImageCaptionAfterDescriptionKeepsItsImageRow() throws {
         let app = try open("image")
         let caption = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Normal image caption'")).firstMatch
-        let picture = app.images.matching(NSPredicate(format: "label == %@", "Photo you sent")).firstMatch
+        // The drawn picture, not its loading place (the two share their spoken label).
+        let picture = element(app, "attachment.image")
         XCTAssertTrue(caption.waitForExistence(timeout: 20))
         XCTAssertTrue(picture.waitForExistence(timeout: 20))
         // Walnut's note in front of the person's words is hidden until the bubble asks for it.

@@ -28,16 +28,15 @@ PY
 PEER_HTTP_ROOT="$OUT" "$RUNTIME" "$ROOT/ios-native/tests/ui/peer-message-server.mjs" "$OUT" > "$OUT/server.log" 2>&1 &
 FIXTURE_PID=$!
 cleanup() { kill -TERM "$FIXTURE_PID" 2>/dev/null || true; wait "$FIXTURE_PID" 2>/dev/null || true; }
-trap cleanup EXIT INT TERM HUP
-python3 - "$OUT/http-ready.json" "$FIXTURE_PID" <<'PY'
-import os, pathlib, sys, time
-ready, pid = pathlib.Path(sys.argv[1]), int(sys.argv[2])
-deadline = time.monotonic() + 30
-while not ready.exists():
-    os.kill(pid, 0)
-    if time.monotonic() > deadline: raise SystemExit('fixture startup timed out')
-    time.sleep(0.2)
-PY
+trap cleanup EXIT
+trap 'exit 143' INT TERM HUP
+# Ready, or the fixture's own words: a server that died at startup ends the wait at once.
+for _ in $(seq 150); do
+  [ -e "$OUT/http-ready.json" ] && break
+  kill -0 "$FIXTURE_PID" 2>/dev/null && [ "$(ps -o stat= -p "$FIXTURE_PID" 2>/dev/null | cut -c1)" != Z ] || break
+  sleep 0.2
+done
+[ -e "$OUT/http-ready.json" ] || { echo "run-peer-message-ui: the fixture did not start:" >&2; tail -20 "$OUT/server.log" >&2; exit 69; }
 field() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$OUT/http-ready.json" "$1"; }
 echo "run-peer-message-ui: fixture $(field server), evidence in $OUT"
 if [ "$#" -gt 0 ]; then ONLY=("$@"); else ONLY=(-only-testing:WalnutUITests/PeerMessageUITests); fi
