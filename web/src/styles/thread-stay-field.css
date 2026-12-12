@@ -25,8 +25,12 @@
 .thread-stay-under .org-answer-words { margin-block: 0; }
 /* The field's own box (styles/input-box.css .wn-input.is-line): his words where he typed them, the stay's
    word and "Sent" where the keys were; words longer than the kept room are cut at its edge. Its size is
-   the room it lies over and the standard box's own (never under the composer it covers, which is one). */
-.thread-stay-over { position: absolute; inset: 0; box-sizing: border-box; overflow: hidden; visibility: visible; }
+   the room it lies over and the standard box's own (never under the composer it covers, which is one).
+   It cuts with `clip`, never `hidden`: a hidden box is a scroll container, and the engine cuts a key's
+   scroll-margin to that box when the stay's reveal (stay-label.tsx) scrolls the list, so an Undo cut
+   2.5 px by the list's top edge was taken as in view and stayed under the tab bar (2026-12-12, 390 px
+   Snooze; tests/web/stay-reveal-clip-guard.test.ts). */
+.thread-stay-over { position: absolute; inset: 0; box-sizing: border-box; overflow: clip; visibility: visible; }
 .thread-stay-said {
   flex: 1 1 auto; align-self: stretch; min-width: 0; overflow: hidden;
   padding-top: var(--input-pad); padding-bottom: var(--input-pad); line-height: 20px;
