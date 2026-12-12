@@ -59,7 +59,7 @@ const READERS: Record<string, string> = {
   'src/replica/dispatch.ts': 'a replica mints or forwards the id to the leader, whose middleware takes it; the replica journals a lost forward under it',
 }
 
-const READ_RE = /headers\[\s*(?:'x-walnut-op-id'|"x-walnut-op-id"|OP_ID_HEADER)\s*\]|\bopIdOf\(\s*req\s*\)|\bbody\.opId\b/
+const READ_RE = /headers\[\s*(?:'x-walnut-op-id'|"x-walnut-op-id"|OP_ID_HEADER)\s*\]|\breq\.(?:get|header)\(\s*(?:'x-walnut-op-id'|"x-walnut-op-id"|OP_ID_HEADER)|\bopIdOf\(\s*req\s*\)|\bbody\.opId\b|\{[^}]*\bopId\b[^}]*\}\s*=\s*(?:req\.)?body\b/
 
 describe('every route that takes an op id goes through the shared path', () => {
   const files = sourceFiles(SRC)
@@ -75,7 +75,8 @@ describe('every route that takes an op id goes through the shared path', () => {
   it('reserveOp is taken only by the shared path, and every direct write names its route (the stop marks only those)', () => {
     const callers = files.flatMap((f) => {
       const text = code(fs.readFileSync(f, 'utf8'))
-      return [...text.matchAll(/\breserveOp\(([^)]*)\)/g)].map((m) => ({ file: rel(f), args: m[1]! }))
+      // The rest of the line: a call's own arguments may hold parentheses (keyOf(req), { route }).
+      return [...text.matchAll(/\breserveOp\((.*)$/gm)].map((m) => ({ file: rel(f), args: m[1]! }))
     }).filter((c) => !/^key: LedgerKey/.test(c.args))
     expect(callers.map((c) => c.file).sort()).toEqual([
       'src/core/offline-merge/ledger.ts', // reserveJournaled: a drain's record, recorded after its apply

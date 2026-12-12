@@ -229,7 +229,7 @@ describe('timeouts count awake time, not sleep', () => {
     const daemon = read('src/providers/daemon-standalone.ts')
     const follower = daemon.slice(daemon.indexOf('attemptMs: (deadline) => relayAttemptMs('), daemon.indexOf('stopping: () => daemonCommands.closed'))
     expect(follower).toMatch(/setTimer: \(fn, ms\) => setAwakeTimeout\(fn, ms, /)
-    expect(read('src/web/middleware/op-id.ts')).toMatch(/orphan = setAwakeTimeout\(\(\) => held\.finish\(null\), ORPHAN_RELEASE_MS\)/)
+    expect(read('src/web/middleware/op-id.ts')).toMatch(/orphan = setAwakeTimeout\(\(\) => held\.release\(\), ORPHAN_RELEASE_MS\)/)
     expect(read('src/core/session-hooks/dispatcher.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(new Error\(`Hook "\$\{hook\.id\}" timed out/)
     expect(read('src/core/hosts/host-exec.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(new Error\('dial timeout'\)\)/)
     // The fetch's signal is that awake one (named, so a cut by the client's own limit is told apart).

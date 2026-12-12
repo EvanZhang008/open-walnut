@@ -152,6 +152,26 @@ describe('a write cut by its server\'s stop', () => {
     }
   });
 
+  it('a write whose id the orphan timer freed (its client gone) is still marked while its handler runs; once it ends, it is not', () => {
+    const key = { hostKey: LOCAL_HOST, home: HOME, opId: 'op-orphaned', rev: 1 };
+    const held = reserveOp(key, { route: 'POST /api/tasks' });
+    if (!held.owner) throw new Error('expected the owner');
+    held.release();
+    // Freed: a copy may run now.
+    const copy = reserveOp(key);
+    expect(copy.owner).toBe(true);
+    if (copy.owner) copy.finish(null);
+    expect(markOpsCutByStop()).toBe(1);
+    expect(lookupApplied(key)?.outcome).toBe('cut');
+    const other = { hostKey: LOCAL_HOST, home: HOME, opId: 'op-orphaned-ended', rev: 1 };
+    const ended = reserveOp(other, { route: 'POST /api/tasks' });
+    if (!ended.owner) throw new Error('expected the owner');
+    ended.release();
+    ended.finish(null);
+    expect(markOpsCutByStop()).toBe(0);
+    expect(lookupApplied(other)).toBeNull();
+  });
+
   it('a host drain\'s reservation (no route) is never marked: the drain records only after it applied, and acks the record only then', () => {
     const key = { hostKey: 'old-box', home: HOME, opId: 'op-drain', rev: 1 };
     const held = reserveJournaled(key);

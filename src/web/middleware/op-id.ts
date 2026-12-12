@@ -280,7 +280,8 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       if (res.writableEnded) return;
       // Counted awake (lib/awake-deadline.ts): a sleep longer than this must not free the id of a
       // handler that still runs, or a retry under the same op id would apply the write a second time.
-      orphan = setAwakeTimeout(() => held.finish(null), ORPHAN_RELEASE_MS).unref();
+      // Freed, a stop still marks it cut while it runs (ledger.ts release).
+      orphan = setAwakeTimeout(() => held.release(), ORPHAN_RELEASE_MS).unref();
     });
     next();
   };

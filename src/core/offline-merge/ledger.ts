@@ -424,6 +424,12 @@ interface Reservation {
   route?: string;
 }
 const inFlight = new Map<string, Reservation>();
+/**
+ * Direct writes whose id was freed while their handler still runs (`release`: the op-id middleware's
+ * orphan timer, a client gone for ORPHAN_RELEASE_MS): a copy may run now, but a stop still marks this
+ * one cut, unless a copy's answer was recorded first.
+ */
+const freedRunning = new Set<Reservation>();
 
 function flightKey(k: LedgerKey): string {
   return JSON.stringify([k.hostKey, k.home, k.opId]);
@@ -435,7 +441,12 @@ function flightKey(k: LedgerKey): string {
  * the same id is running; `wait` resolves with its outcome (null when it applied nothing).
  */
 export type Reserved =
-  | { owner: true; finish: (outcome: LedgerOutcome | null) => void }
+  | {
+    owner: true;
+    finish: (outcome: LedgerOutcome | null) => void;
+    /** Free the id for a copy while the handler still runs (waiters hear null); `finish` still ends it. */
+    release: () => void;
+  }
   | { owner: false; wait: Promise<LedgerOutcome | null> };
 
 export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserved {
@@ -447,13 +458,22 @@ export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserv
   const res: Reservation = { done, resolve, key: { ...key }, ...(opts.route ? { route: opts.route } : {}) };
   inFlight.set(k, res);
   let finished = false;
+  let released = false;
   return {
     owner: true,
     finish: (outcome) => {
+      freedRunning.delete(res);
       if (finished) return;
       finished = true;
       if (inFlight.get(k) === res) inFlight.delete(k);
       resolve(outcome);
+    },
+    release: () => {
+      if (finished || released) return;
+      released = true;
+      if (inFlight.get(k) === res) inFlight.delete(k);
+      if (res.route) freedRunning.add(res);
+      resolve(null);
     },
   };
 }
@@ -492,7 +512,7 @@ export const CUT_BY_STOP_DETAIL = 'the server stopped while this write was still
  */
 export function markOpsCutByStop(now = Date.now()): number {
   let marked = 0;
-  for (const r of inFlight.values()) {
+  for (const r of [...inFlight.values(), ...freedRunning]) {
     if (!r.route) continue;
     try {
       // Never over an answer the same id already recorded (a finished copy under the same key).
@@ -590,6 +610,7 @@ export function _setLedgerFileForTesting(file: string | null): void {
   ledgerGeneration++;
   for (const r of inFlight.values()) r.resolve(null);
   inFlight.clear();
+  freedRunning.clear();
   journalGroups.clear();
 }
 
@@ -651,5 +672,5 @@ export function reserveJournaled(key: LedgerKey): Reserved {
     }
     taken.push(r);
   }
-  return { owner: true, finish: (outcome) => { for (const t of taken) t.finish(outcome); } };
+  return { owner: true, finish: (outcome) => { for (const t of taken) t.finish(outcome); }, release: () => { for (const t of taken) t.release(); } };
 }
