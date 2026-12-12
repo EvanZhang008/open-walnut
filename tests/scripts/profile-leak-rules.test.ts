@@ -109,6 +109,19 @@ describe('the profile phrases', () => {
     expect(scanText(loaded, 'deploys through zorblatt').map((h) => h.label)).toEqual(['internal-tool'])
   })
 
+  it('are cleared by a later allow phrase, which takes out the terms already there', () => {
+    const rules = JSON.parse(fs.readFileSync(rulesFile, 'utf8'))
+    const text = 'every parcel to marigold lane goes out'
+    const cleared = addProfileRules(rules, profilePhrases(PROFILE), { allow: ['Every parcel to Marigold Lane goes out by the blue van'] })
+    expect(cleared.removed).toBeGreaterThan(0)
+    expect(scanText(loadRules(cleared.rules, { scope: 'source' }), text)).toEqual([])
+    expect(scanText(loadRules(cleared.rules, { scope: 'source' }), 'one jug for each shelf in a row').map((h) => h.label)).toContain(PROFILE_LABEL)
+  })
+
+  it('leave out front matter written with CRLF line ends', () => {
+    expect(profilePhrases(PROFILE.replace(/\n/g, '\r\n')).some((p) => p.includes('description'))).toBe(false)
+  })
+
   it('match only in the source scope: a build artifact is never judged by them', () => {
     const text = 'every parcel to marigold lane goes out'
     expect(scanText(loadRules(JSON.parse(fs.readFileSync(rulesFile, 'utf8')), { scope: 'source' }), text).map((h) => h.label)).toContain(PROFILE_LABEL)
