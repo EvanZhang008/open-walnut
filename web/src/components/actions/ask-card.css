@@ -215,7 +215,9 @@
    guard caught it mid fade). Only a key whose kind has a fill: a quiet kind (.btn-ghost, .btn-icon, .btn-link:
    the Watch eye, the layer key) stays without one when off, as anywhere (buttons.css). The stay's own keys
    there (Clear all) are live. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-tools .btn:is(:disabled, [aria-disabled='true']):not(.thread-ack-stay-key):not(.btn-ghost):not(.btn-icon):not(.btn-link) { background: var(--btn-off-fill); transition: none; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-tools .btn:is(:disabled, [aria-disabled='true']):not(.thread-ack-stay-key):not(.btn-ghost):not(.btn-icon):not(.btn-link) { background: var(--btn-off-fill); }
+/* A tool turned off takes its off look at once, never a fade through a look he could press (as an option row). */
+.ask-card-tools .btn:is(:disabled, [aria-disabled='true']) { transition: none; }
 /* A tool that opens something (Snooze ▾'s menu, the model picker's Cost / Speed / Details) reads
    pressed while what it opened is shown. */
 .ask-card-tools .btn[aria-expanded='true'] { background: var(--bg-hover); color: var(--fg); }
