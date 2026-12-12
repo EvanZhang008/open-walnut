@@ -1,13 +1,15 @@
 /**
  * The Mac is back: an ask of its own that a command asked again on the cloud companion while it was
  * away ends withdrawn here, bound to the companion's ask (src/core/approvals/supersedes.ts
- * cancelSupersededByLedAsk, called from led-mirror-effects.ts when the companion's state arrives).
+ * settleAskedAgain, called from led-mirror-effects.ts when the companion's state arrives).
  *
  * On two real stores (tests/helpers/led-handback-world.ts): the Mac's ask X is made in the Mac's
  * store, the companion's ask Y in the companion's with its claim, and the Mac's own drain of the
  * companion's journal carries the claim over.
  *
- *   - the good claim withdraws X, names Y on it, and leaves one ask open on his devices;
+ *   - the good claim of a Y its command waits on withdraws X, names Y on it, and leaves one ask
+ *     open on his devices (which of the two stays when nobody waits on Y, and what his answer to
+ *     one of them does to the other: led-asked-again-settle.test.ts);
  *   - each forged claim withdraws nothing: a wrong proof, another task, another session of a host's
  *     word, another step, another kind of ask, an ask of another task named with X's own proof;
  *   - an X he answered before the claim arrived is never undone;
@@ -77,6 +79,11 @@ const macAsk = (o: { what?: string; singleUse?: true; requester?: Asker } = {}) 
 })
 const macRecord = async (id: string) => (await w.mac.store.getApproval(id))!
 const open = async () => ((await request(w.macApp).get('/api/v1/approvals')).body.approvals as Array<Record<string, any>>).map((a) => a.id)
+/** The command took the companion's ask: its first wait with that ask's token reached the companion's store, which marks it. */
+async function commandWaitsOn(made: { approval: { id: string }; waitToken: string }) {
+  await w.companion.store.waitApproval(made.approval.id, made.waitToken, 0)
+  await w.journaled(made.approval.id, (v) => !!v.askerWaitedAt, 'the companion\'s ask says its command waits on it')
+}
 /** The Mac takes the companion's journal, and what follows a state of `id` has run (it never holds the drain). */
 async function macHearsOf(id: string) {
   expect(await w.drain()).toMatchObject({ failed: 0 })
@@ -89,9 +96,10 @@ describe('the Mac is back: its ask that was asked again on the companion', () =>
   it('ends withdrawn, bound to the companion\'s ask, and one ask is open on his devices', async () => {
     const x = await macAsk()
     expect(ownerOfApprovalId(x.approval.id)).toBe('mac')
-    const y = (await w.ask(WHAT, { plain: true, supersedes: { id: x.approval.id, proof: supersedesProofOf(x.waitToken) } })).approval
+    const made = await w.ask(WHAT, { plain: true, supersedes: { id: x.approval.id, proof: supersedesProofOf(x.waitToken) } })
+    const y = made.approval
     expect(y.supersedes).toBe(x.approval.id)
-    await w.journaled(y.id, (v) => v.status === 'pending')
+    await commandWaitsOn(made)
     // Before the Mac hears of it, its own ask is the one it lists.
     expect(await open()).toEqual([x.approval.id])
     expect(await w.drain()).toMatchObject({ failed: 0 })
@@ -110,8 +118,9 @@ describe('the Mac is back: its ask that was asked again on the companion', () =>
 
   it('a single-use ask the same way: the context inside each ask\'s own envelope is the step', async () => {
     const x = await macAsk({ singleUse: true })
-    const y = (await w.ask(WHAT, { supersedes: { id: x.approval.id, proof: supersedesProofOf(x.waitToken) } })).approval
-    await w.journaled(y.id, (v) => v.status === 'pending')
+    const made = await w.ask(WHAT, { supersedes: { id: x.approval.id, proof: supersedesProofOf(x.waitToken) } })
+    const y = made.approval
+    await commandWaitsOn(made)
     await macHearsOf(y.id)
     expect(await macRecord(x.approval.id)).toMatchObject({ status: 'canceled', supersededBy: y.id })
     expect(await open()).toEqual([y.id])
@@ -121,6 +130,8 @@ describe('the Mac is back: its ask that was asked again on the companion', () =>
     const x = await macAsk({ singleUse: true })
     const made = await w.ask(WHAT, { supersedes: { id: x.approval.id, proof: supersedesProofOf(x.waitToken) } })
     await w.answer(made.approval)
+    // As the command does: it reads the answer by its wait, then spends it.
+    await commandWaitsOn(made)
     expect((await w.companionConsume(made.approval, made.waitToken)).used).toBe(true)
     await w.journaled(made.approval.id, (v) => !!v.consumedAt)
     await macHearsOf(made.approval.id)
@@ -136,6 +147,8 @@ describe('the Mac is back: its ask that was asked again on the companion', () =>
     await macHearsOf(y.id)
     expect(await macRecord(x.approval.id)).toMatchObject({ status: 'approved' })
     expect((await macRecord(x.approval.id)).supersededBy).toBeUndefined()
+    // Nobody approves the companion's ask in his place.
+    expect((await w.companion.store.getApproval(y.id))!.status).toBe('pending')
   })
 })
 
@@ -151,8 +164,10 @@ describe('a forged claim withdraws nothing', () => {
   ]
   it.each(forged)('%s', async (_name, claimOf) => {
     const x = await macAsk()
-    const y = (await w.ask(...claimOf(x))).approval
-    await w.journaled(y.id, (v) => v.status === 'pending')
+    const made = await w.ask(...claimOf(x))
+    const y = made.approval
+    // Its command waits on it: a claim that held would withdraw the Mac's ask now.
+    await commandWaitsOn(made)
     const mirror = await macHearsOf(y.id)
     // The claim did arrive: it was read, and refused.
     expect(mirror.supersedes?.id).toBe(x.approval.id)
@@ -165,9 +180,9 @@ describe('a forged claim withdraws nothing', () => {
   it('an ask of another task, named with the proof of the asker\'s own ask', async () => {
     const mine = await macAsk()
     const theirs = await macAsk({ requester: { host: HOST, taskId: 't-acme-docs', sessionId: 's-acme-docs', identity: 'verified' } })
-    const y = (await w.ask(WHAT, { plain: true, supersedes: { id: theirs.approval.id, proof: supersedesProofOf(mine.waitToken) } })).approval
-    await w.journaled(y.id, (v) => v.status === 'pending')
-    await macHearsOf(y.id)
+    const made = await w.ask(WHAT, { plain: true, supersedes: { id: theirs.approval.id, proof: supersedesProofOf(mine.waitToken) } })
+    await commandWaitsOn(made)
+    await macHearsOf(made.approval.id)
     expect((await macRecord(theirs.approval.id)).status).toBe('pending')
     expect((await macRecord(mine.approval.id)).status).toBe('pending')
   })
@@ -214,8 +229,9 @@ describe('what crosses, and when nothing does', () => {
 
   it('with the experiment off the Mac takes no state of the companion\'s: its own ask stays as it is', async () => {
     const x = await macAsk()
-    const y = (await w.ask(WHAT, { plain: true, supersedes: { id: x.approval.id, proof: supersedesProofOf(x.waitToken) } })).approval
-    await w.journaled(y.id, (v) => v.status === 'pending')
+    const made = await w.ask(WHAT, { plain: true, supersedes: { id: x.approval.id, proof: supersedesProofOf(x.waitToken) } })
+    const y = made.approval
+    await commandWaitsOn(made)
     await w.setExperiment(false)
     await w.drain()
     expect(await w.mac.mirrors.ledMirror(y.id)).toBeUndefined()

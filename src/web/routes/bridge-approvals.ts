@@ -18,6 +18,10 @@
  * told, here or through the host this box leads (led-state.ts), and false once it was read or told.
  * A `cancel` with `duplicateOf: { id, askKeyHash }` and no token withdraws an ask whose asking
  * write also reached the Mac (its answer from here was lost): only when the hash is the ask's own.
+ * A `cancel` with `earlier: { id, how }` and no token withdraws an ask that was asked again for the
+ * Mac's own ask `id` (core/approvals/supersedes.ts): only an ask that names that one; `kept` (its
+ * command waits on the Mac's ask) only while no wait with this ask's token was seen, `denied` (the
+ * person denied the step on the Mac) whoever waits, marked so its command ends "denied".
  *
  * A refusal is `{ error, code }` with the store's own status; one made before the store was touched
  * carries `notRun: true`. The store's 404 `not_found` (no such ask here) carries none: the Mac
@@ -87,6 +91,14 @@ async function run(op: LedDoorOp, id: string, body: Record<string, unknown>): Pr
         if (!rec) throw new store.ApprovalError(404, 'not_found', 'No such approval.')
         if (!rec.askKeyHash || rec.askKeyHash !== dup.askKeyHash) throw new store.ApprovalError(409, 'not_duplicate', 'This approval was not asked by that write; it is not withdrawn.')
         return hostAnswer({ approval: await store.cancelInternal(id, reason) })
+      }
+      const earlier = !token && body.earlier && typeof body.earlier === 'object' ? body.earlier as Record<string, unknown> : null
+      if (earlier) {
+        // This ask was asked again for one the Mac holds, and the Mac says which of the two stays
+        // (core/approvals/supersedes.ts): the store withdraws only an ask that names that one, and
+        // one its command kept to the other for only while nothing waited on this one.
+        if (typeof earlier.id !== 'string' || ownerOfApprovalId(earlier.id) !== 'mac') throw new store.ApprovalError(409, 'not_asked_again', 'This approval was not asked again for that one; it is not withdrawn.')
+        return hostAnswer({ approval: await store.withdrawAskedAgain(id, { id: earlier.id, how: earlier.how === 'denied' ? 'denied' : 'kept' }, reason) })
       }
       return hostAnswer({ approval: await store.cancelApproval(id, token, reason, token ? undefined : requesterOf(body.requester)) })
     }

@@ -11,7 +11,12 @@
  *     manager): exactly as before, the run waits the outage out on the ask it has;
  *   - the seam with the host's note of an ask nobody can take: an ask made again that nothing took
  *     (either answer a host gives) leaves the run waiting on the one ask it has; asked again at
- *     most once in a run.
+ *     most once in a run;
+ *   - no server took the ask made again (a host with no Walnut server of its own to answer for the
+ *     leader hears `hub_unreachable`): the run goes back to its wait at once, with no second copy;
+ *   - the new ask withdrawn because the old one stands (the leader's word, `earlierStands`): the run
+ *     goes back to the old ask in the same run and reads its answer, never "withdrawn";
+ *   - an ask withdrawn because the person denied the same step as the other ask: "denied", exit 1.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -84,7 +89,7 @@ function world(w: World) {
   const args: ApproveArgs = { what: 'Push the marina release', detail: DETAIL, timeoutMs: 60_000, json: false, askerSession: SESSION, command: 'git push', cwd: '/home/user/repo', ...(w.singleUse ? { singleUse: true } : {}) }
   const run = () => runApprove(args, { call, say: (l) => { said.push(l) }, out: () => undefined, sleep: async () => undefined, tokenDir: dir })
   const names = () => calls.map((c) => `${c.name}${c.name === 'approval_request' ? (c.args.supersedes ? ':again' : '') : `:${String(c.args.id)}`}`)
-  return { x, y, calls, said, run, names }
+  return { x, y, calls, said, run, names, call }
 }
 
 const approvedRead = (a: ReturnType<typeof ask>): OpCallResult => ({ ok: true, result: { approval: { ...a, status: 'approved', answer: tap }, used: true } })
@@ -205,6 +210,21 @@ describe('the seam: one step, one ask', () => {
     expect(w.names()).toEqual(['approval_request', `approval_wait:${X}`, 'approval_request:again', `approval_wait:${X}`])
   })
 
+  it('no server took the ask made again (hub_unreachable): the run is back on its wait at once, and the ask is not sent a second time', async () => {
+    // What a host's CLI reads of `hub_unreachable` (wn-cli.ts gatewayOpCall): nothing was sent.
+    const noServer = (): OpCallResult => ({ ok: false, message: '"approval_request" needs the Walnut server, which is not answering this host right now', unreachable: true })
+    let now = Date.now()
+    const w = world({ waitX: [askAgain, xApproved], again: noServer })
+    // A clock that moves with every reading: a run that kept sending the ask would stop only at its deadline.
+    const code = await runApprove(
+      { what: 'Push the marina release', detail: DETAIL, timeoutMs: 60_000, json: false, askerSession: SESSION },
+      { call: w.call, say: (l) => { w.said.push(l) }, out: () => undefined, sleep: async () => undefined, tokenDir: dir, now: () => (now += 1_000) },
+    )
+    expect(code).toBe(APPROVE_EXIT.approved)
+    expect(w.names()).toEqual(['approval_request', `approval_wait:${X}`, 'approval_request:again', `approval_wait:${X}`])
+    expect(w.calls.filter((c) => c.name === 'approval_cancel')).toEqual([])
+  })
+
   it('a new ask that fails its checks is withdrawn, and the run waits on the one it has', async () => {
     // Single-use, and the answer lost its envelope on the way.
     const cut = (): OpCallResult => ({ ok: true, result: { approval: { ...ask(Y, 'b'.repeat(64), true), detail: 'cut' }, waitToken: 'tok-y' } })
@@ -213,5 +233,56 @@ describe('the seam: one step, one ask', () => {
     expect(await w.run()).toBe(APPROVE_EXIT.denied)
     expect(w.names()).toEqual(['approval_request', `approval_wait:${X}`, 'approval_request:again', `approval_cancel:${Y}`, `approval_wait:${X}`])
     expect(w.said.join('\n')).toContain(`Still waiting on ${X}`)
+  })
+})
+
+describe('the leader says which of the two asks stays', () => {
+  const yWithdrawn = (over: Record<string, unknown>) => (y: ReturnType<typeof ask>): OpCallResult => ({ ok: true, result: { approval: { ...y, status: 'canceled', ...over }, used: false } })
+
+  it('the new ask is withdrawn because the old one stands: the run goes back to the old ask in the same run and reads its answer', async () => {
+    let seen: { x: unknown; y: unknown } | undefined
+    const xApproved = (): OpCallResult => { seen = { x: loadToken(X, dir), y: loadToken(Y, dir) }; return approvedRead(ask(X, 'a'.repeat(64), false)) }
+    const w = world({ waitX: [askAgain, xApproved], again: 'made', waitY: yWithdrawn({ earlierStands: true }) })
+    expect(await w.run()).toBe(APPROVE_EXIT.approved)
+    expect(w.names()).toEqual(['approval_request', `approval_wait:${X}`, 'approval_request:again', `approval_wait:${Y}`, `approval_wait:${X}`])
+    // By the old ask's own token, with its saved request back and the new one's gone; nothing is withdrawn by the run.
+    expect(w.calls[4]!.args).toMatchObject({ id: X, token: 'tok-x' })
+    expect(seen!.x).toMatchObject({ id: X, waitToken: 'tok-x' })
+    expect(seen!.y).toBeUndefined()
+    expect(w.calls.filter((c) => c.name === 'approval_cancel')).toEqual([])
+    expect(w.said.join('\n')).toContain(`the ask made again (${Y}) was withdrawn: the one on your Mac (${X}) decides this step`)
+    expect(w.said.join('\n')).not.toMatch(/not approved/)
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+
+  it('he denied the old ask on the Mac: the new ask is withdrawn so, and the run ends "denied" by the old ask\'s own answer', async () => {
+    const xDenied = (): OpCallResult => ({ ok: true, result: { approval: { ...ask(X, 'a'.repeat(64), false), status: 'denied', answer: { ...tap, decision: 'deny', device: { name: 'Test Mac', kind: 'mac-app' } } }, used: true } })
+    const w = world({ waitX: [askAgain, xDenied], again: 'made', waitY: yWithdrawn({ earlierStands: true }) })
+    expect(await w.run()).toBe(APPROVE_EXIT.denied)
+    expect(w.said.join('\n')).toContain('Denied on Test Mac.')
+  })
+
+  it('a new ask withdrawn any other way is the end, as before', async () => {
+    const w = world({ waitX: [askAgain], again: 'made', waitY: yWithdrawn({}) })
+    expect(await w.run()).toBe(APPROVE_EXIT.timeout)
+    expect(w.names()).toEqual(['approval_request', `approval_wait:${X}`, 'approval_request:again', `approval_wait:${Y}`])
+    expect(w.said.join('\n')).toContain('The approval was withdrawn: not approved.')
+  })
+
+  it('the ask the run waits on was withdrawn because he denied the same step as the other ask: "denied", for a rerun that found it too', async () => {
+    const xDeniedElsewhere = (): OpCallResult => ({ ok: true, result: { approval: { ...ask(X, 'a'.repeat(64), false), status: 'canceled', deniedElsewhere: true }, used: false } })
+    const w = world({ waitX: [xDeniedElsewhere] })
+    expect(await w.run()).toBe(APPROVE_EXIT.denied)
+    expect(w.said.join('\n')).toContain('Denied: the person denied this same step, asked as another approval.')
+    // The same command run again, which finds the saved ask by itself: a no, never a new ask.
+    const pending = (): OpCallResult => ({ ok: true, result: { approval: ask(X, 'a'.repeat(64), false) } })
+    let now = Date.now()
+    const first = world({ waitX: [pending] })
+    const io = { say: () => undefined, out: () => undefined, sleep: async () => undefined, tokenDir: dir, now: () => (now += 20_000) }
+    const args: ApproveArgs = { what: 'Push the marina release', detail: DETAIL, timeoutMs: 60_000, json: false, askerSession: SESSION }
+    expect(await runApprove(args, { ...io, call: first.call })).toBe(APPROVE_EXIT.pending)
+    const rerun = world({ waitX: [xDeniedElsewhere] })
+    expect(await runApprove(args, { ...io, call: rerun.call })).toBe(APPROVE_EXIT.denied)
+    expect(rerun.names()).toEqual([`approval_wait:${X}`])
   })
 })

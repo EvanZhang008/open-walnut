@@ -39,7 +39,8 @@ import type { SessionProc } from '../../core/approvals/caller-proof.js'
 import { clause } from '../../utils/format.js'
 import { notSeenInsideWhy } from '../../core/approvals/seen-inside.js'
 import { LEADER_ONLY_WORDS, hostAnswer, ledAskFor } from '../../core/approvals/led-asks.js'
-import { ASK_IS_HERE, ASK_IS_HERE_WORDS, supersedesOf } from '../../core/approvals/supersedes.js'
+import { ASK_IS_HERE, ASK_IS_HERE_WORDS, noteAskIsHere, supersedesOf } from '../../core/approvals/supersedes.js'
+import { askedAgainSeenHere, askerWaitsHere } from '../../core/approvals/led-mirror-effects.js'
 import { approvalOwnerRule, header, identityFromProof, ledAsker, ledContext, macAwayField } from './approvals-led.js'
 import { answerOf, cancelOf, consumeOf, str, waitOf } from './approvals-body.js'
 import { answerByRelay, relayAnswer, relayCancel, relayConsume, relayGet, relayWait, type RelayChecks, type RelayPlan } from './approvals-relay.js'
@@ -259,7 +260,7 @@ async function terminalShell(terminalKey: string): Promise<SessionProc | undefin
 approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFunction) => {
   owned(res, next, undefined, async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
-    const { createApproval, getApproval, ApprovalError } = await import('../../core/approvals/store.js')
+    const { createApproval, getApproval, cleanWhat, wellFormed, ApprovalError } = await import('../../core/approvals/store.js')
     const singleUse = body.single_use === true
     // On a box that keeps led asks, only its backup gateway's relay of a host's call asks (approvals-led.ts).
     const asker = led ? await ledAsker(req, body) : null
@@ -278,7 +279,19 @@ approvalsV1Router.post('/approvals', (req: Request, res: Response, next: NextFun
     const supersedes = supersedesOf(body.supersedes, body.supersedes_proof)
     if (supersedes === 'bad') throw new ApprovalError(400, 'bad_request', 'supersedes names an approval of the Mac\'s own, with supersedes_proof (64 hex characters): the walnut approve command sends both.')
     // The leader holds that ask itself and answers again: no second ask of the step, its command waits on the one it has.
-    if (supersedes && !led && await getApproval(supersedes.id)) throw new ApprovalError(409, ASK_IS_HERE, ASK_IS_HERE_WORDS)
+    const kept = supersedes && !led ? await getApproval(supersedes.id) : undefined
+    if (supersedes && kept) {
+      // The companion may have made an ask from this same write, its answer lost on the way: nobody waits on that one (supersedes.ts).
+      const { opIdOf } = await import('../middleware/op-id.js')
+      const detail = typeof body.detail === 'string' && body.detail.trim() ? wellFormed(body.detail) : undefined
+      const testRun = ambientTestRun()
+      // The step as the store would keep it; words it would refuse name no step, and note nothing.
+      let what = ''
+      try { what = cleanWhat(body.what) } catch { /* no step named */ }
+      const by = { what, ...(detail ? { detail } : {}), ...(singleUse ? { singleUse: true } : {}), requester, ...(testRun ? { testRun } : {}) }
+      if (what && await noteAskIsHere(kept, supersedes, by, opIdOf(req))) void askedAgainSeenHere(kept.id)
+      throw new ApprovalError(409, ASK_IS_HERE, ASK_IS_HERE_WORDS)
+    }
     const { readAskerContext } = await import('../../core/approvals/asker-context.js')
     const context = led ? ledContext(body, str(body.what, 300) ?? '') : await readAskerContext({
       ...(requester.sessionId ? { sessionId: requester.sessionId } : {}),
@@ -349,6 +362,8 @@ approvalsV1Router.post('/approvals/:id/wait', (req: Request, res: Response, next
     const body = (req.body ?? {}) as Record<string, unknown>
     const { waitApproval } = await import('../../core/approvals/store.js')
     const { token, waitMs, reader } = waitOf(body)
+    // Its command waits on this ask of the leader's own: an ask asked again for it on the companion that nobody waits on goes (supersedes.ts).
+    if (!led) void askerWaitsHere(param(req.params.id), token)
     const read = await waitApproval(param(req.params.id), token, waitMs, reader)
     return led ? hostAnswer(read) : read
   }, { relay: () => relayWait(req, param(req.params.id)) })
@@ -377,6 +392,7 @@ approvalsV1Router.post('/approvals/:id/cancel', (req: Request, res: Response, ne
     // No token: the asking task's own session withdraws a step Walnut asked about for it (core/approvals/withdraw.ts).
     const caller = token ? undefined : led ? (await ledAsker(req, body))?.requester : await requesterOf(req, body)
     const approval = await cancelApproval(param(req.params.id), token, reason, caller)
+    if (!led) void askedAgainSeenHere(param(req.params.id))
     return led ? hostAnswer({ approval }) : { approval }
   }, { relay: () => relayCancel(req, param(req.params.id), relayChecks) })
 })
@@ -396,7 +412,7 @@ async function passwordJustTypedHere(req: Request): Promise<boolean> {
 approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, next: NextFunction) => {
   // The one condition: a person, on any device they are signed in on (see the header). The same
   // check on a box that keeps led asks: no session, agent or host reaches an answer there either.
-  owned(res, next, param(req.params.id), async () => {
+  owned(res, next, param(req.params.id), async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const { answerApproval, getApproval, visibleTo, ApprovalError } = await import('../../core/approvals/store.js')
     // A test run answers only its own approvals, and the person never answers a test run's by accident.
@@ -410,6 +426,8 @@ approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, ne
     }
     // An older iPhone app's keyId and signature are not read: its tap counts like any other (approvals-body.ts).
     const approval = await answerApproval(param(req.params.id), answerOf(body, (req as Request & { deviceName?: string }).deviceName))
+    // His answer to an ask of the leader's own is his answer to the step: an ask asked again for it on the companion follows (supersedes.ts).
+    if (!led) void askedAgainSeenHere(param(req.params.id))
     return { approval }
   }, { gate: () => personOnly(req, res, 'answers an approval'), relay: () => relayAnswer(req, param(req.params.id)) })
 })

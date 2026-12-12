@@ -190,6 +190,11 @@ export async function ledMirror(id: string): Promise<LedMirror | undefined> {
   return (await mirrors()).find((m) => m.id === id)
 }
 
+/** The mirrors of the asks that say they were asked again for this ask of the leader's own (supersedes.ts): a claim each, not yet checked. */
+export async function ledMirrorsClaiming(earlierId: string): Promise<LedMirror[]> {
+  return (await mirrors()).filter((m) => m.supersedes?.id === earlierId)
+}
+
 /** The mirrors a viewer sees (its test-run label, or none for the person), newest first; pending only by default. */
 export async function listLedMirrors(opts: { status?: 'pending' | 'all'; viewer?: string } = {}): Promise<ApprovalView[]> {
   return (await mirrors())

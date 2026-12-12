@@ -637,6 +637,7 @@ export const DAEMON_SOURCE_FILES = [
   // What the daemon and its CLI load with await import(): bundled all the same (2026-11-25: none of
   // these moved the version, so an edit to one of them, as to the no-answer spool, reached no host).
   'src/core/approvals/cli-core.ts',
+  'src/core/approvals/cli-ask-again.ts',
   'src/core/approvals/cli-token.ts',
   'src/core/approvals/digest.ts',
   'src/core/approvals/types.ts',

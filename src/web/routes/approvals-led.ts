@@ -49,7 +49,8 @@ export interface OwnerRefusal { status: 503; body: { error: string; code: 'leade
 const LEADER_ONLY: OwnerRefusal = { status: 503, body: { error: LEADER_ONLY_WORDS, code: 'leader_only' } }
 
 /** What a box that keeps led asks says of an ask the leader made: it is the leader's, and nothing here reads or answers it. */
-export const LEADER_OWNS_WORDS = 'This approval was asked on your Mac, which keeps it and does not answer right now. The cloud companion cannot read or answer it; it is answered on your Mac once it is back.'
+export const LEADER_OWNS_WORDS = 'This approval was asked on your Mac, which keeps it and does not answer right now. The cloud companion cannot read or answer it; it is answered on your Mac once it is back. '
+  + 'The command that waits on it may have asked the step again meanwhile: that new ask is then in your list of approvals, and it is the one to answer.'
 
 /** The same code as every follower's refusal (a waiting command reads it as "no answer now", never as a refusal), with `owner: 'leader'` for a client that tells the two apart. */
 const LEADER_OWNS: OwnerRefusal = { status: 503, body: { error: LEADER_OWNS_WORDS, code: 'leader_only', owner: 'leader' } }

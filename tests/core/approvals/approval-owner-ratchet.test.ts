@@ -273,6 +273,8 @@ describe('every approvals route answers by the one owner rule', () => {
       expect(mac.body).toEqual({ error: LEADER_OWNS_WORDS, code: 'leader_only', owner: 'leader' })
     }
     expect(LEADER_OWNS_WORDS).toMatch(/asked on your Mac, which keeps it/)
+    // The person who reads it on the phone is told where the step may be by now: asked again, in his list.
+    expect(LEADER_OWNS_WORDS).toMatch(/may have asked the step again meanwhile: that new ask is then in your list of approvals, and it is the one to answer\.$/)
     expect(NO_ANSWER_NOW_CODES).toContain('leader_only')
     // No id: the list is its own; a new ask comes only through the backup gateway's hold.
     expect((await call(ROUTES[1]!, '')).status).toBe(200)
@@ -409,7 +411,7 @@ describe('every approvals route answers by the one owner rule', () => {
     expect(handlers.find((h) => h.startsWith("'/approvals/:id/answer'"))).toMatch(/gate: \(\) => personOnly\(req, res, 'answers an approval'\), relay: \(\) => relayAnswer\(/)
     expect(text).toMatch(/if \(on\.gate && !on\.gate\(\)\) return undefined\n    return rule\.own \? answer\(res, next, \(\) => work\(rule\.led\)\) : answerByRelay\(res, next, on\.relay\)/)
     // Nothing on the relay's path touches a store: authority never moves to the leader.
-    const STORE_CALLS = /\b(createApproval|answerApproval|waitApproval|waitApprovalByTokenHash|consumeApproval|cancelApproval|cancelInternal|noteAskerRead|markAskerTold|setApprovalSummary|getApproval|listApprovals|updateJsonFile|writeJsonFile)\(/
+    const STORE_CALLS = /\b(createApproval|answerApproval|waitApproval|waitApprovalByTokenHash|consumeApproval|cancelApproval|cancelInternal|withdrawAskedAgain|noteAskedAgain|noteAskerRead|markAskerTold|setApprovalSummary|getApproval|listApprovals|updateJsonFile|writeJsonFile)\(/
     for (const file of ['src/web/routes/approvals-relay.ts', 'src/core/approvals/led-relay.ts']) {
       expect(fs.readFileSync(path.join(ROOT, file), 'utf8'), file).not.toMatch(STORE_CALLS)
     }
@@ -757,7 +759,7 @@ describe('the leader\'s copy of a led ask is a mirror nobody here decides', () =
   const EFFECTS = 'src/core/approvals/led-mirror-effects.ts'
   const APPLY = 'src/core/offline-merge/apply-approval-state.ts'
   /** Every store call that decides, reads for an asker, or writes an approval. */
-  const DECIDES = /\b(createApproval|answerApproval|waitApproval|waitApprovalByTokenHash|consumeApproval|cancelApproval|cancelInternal|noteAskerRead|markAskerTold|releaseAskerTold|setApprovalSummary)\(/
+  const DECIDES = /\b(createApproval|answerApproval|waitApproval|waitApprovalByTokenHash|consumeApproval|cancelApproval|cancelInternal|withdrawAskedAgain|noteAskedAgain|noteAskerRead|markAskerTold|releaseAskerTold|setApprovalSummary)\(/
 
   it('a mirror\'s view is written by one function, called only where the companion\'s journal is applied', async () => {
     const src = await loadSources(ROOT, ['src', 'web/src'])
@@ -801,8 +803,10 @@ describe('the leader\'s copy of a led ask is a mirror nobody here decides', () =
     // What the effects do to the ask itself is a call to the companion's door, and only these two.
     // (and a read of one open ask, which decides nothing: whether the companion answers now).
     const sent = [...read(EFFECTS).matchAll(/relayLedAsk\(\{ op: '([a-z]+)'/g)].map((m) => m[1])
-    expect(sent.sort()).toEqual(['cancel', 'get', 'tell'])
+    expect(sent.sort()).toEqual(['cancel', 'cancel', 'get', 'tell'])
     expect(read(EFFECTS)).toMatch(/relayLedAsk\(\{ op: 'cancel', id, duplicateOf: \{ id: hereId, askKeyHash \}/)
+    // The second withdrawal: an ask asked again for one of the leader's own, which the leader says stays (supersedes.ts).
+    expect(read(EFFECTS)).toMatch(/relayLedAsk\(\{ op: 'cancel', id, earlier: \{ id: earlierId, how \}, reason \}\)/)
     // The store of the leader names a mirror only to count it and to find a copy of its asking write.
     const store = read('src/core/approvals/store.ts')
     expect([...store.matchAll(/\b(ledMirrorRows|mirrorsOnHisDevices|askedHereToo|rearmMirrorNotices|ledMirror|listLedMirrors)\b/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).sort()).toEqual(['askedHereToo', 'mirrorsOnHisDevices', 'rearmMirrorNotices'])
@@ -823,6 +827,16 @@ describe('the leader\'s copy of a led ask is a mirror nobody here decides', () =
     const door = read('src/web/routes/bridge-approvals.ts')
     expect(door).toMatch(/if \(!rec\.askKeyHash \|\| rec\.askKeyHash !== dup\.askKeyHash\) throw new store\.ApprovalError\(409, 'not_duplicate'/)
     expect(door.indexOf("'not_duplicate'")).toBeLessThan(door.indexOf('store.cancelInternal(id, reason)'))
+    // The other one, for an ask asked again, is bound to the ask it names and to nobody waiting on it: both judged
+    // inside the store's locked write (withdrawAskedAgain), which only the door calls.
+    expect(src.filesWith(/\bearlier: \{ id: earlierId\b/)).toEqual([EFFECTS])
+    expect(src.filesWith(/\bwithdrawAskedAgain\(/).sort()).toEqual(['src/core/approvals/store.ts', 'src/web/routes/bridge-approvals.ts'])
+    const store = read('src/core/approvals/store.ts')
+    const withdraw = store.slice(store.indexOf('export async function withdrawAskedAgain('), store.indexOf('\n}\n', store.indexOf('export async function withdrawAskedAgain(')))
+    expect(withdraw).toMatch(/refuse: \(rec\) => \(rec\.supersedes !== earlier\.id \? new ApprovalError\(409, 'not_asked_again'/)
+    expect(withdraw).toMatch(/earlier\.how === 'kept' && rec\.askerWaitedAt \? new ApprovalError\(409, 'asker_waits'/)
+    // The mark an ask's command sets by waiting on it is never set on one already withdrawn: one of the two holds.
+    expect(store).toMatch(/if \(!r\?\.owner \|\| !r\.supersedes \|\| r\.askerWaitedAt \|\| r\.status === 'canceled'\) return file\n\s*r\.askerWaitedAt = /)
   })
 })
 
@@ -902,8 +916,8 @@ describe('a led ask\'s count of its changes is kept with it', () => {
     const store = read('src/core/approvals/store.ts')
     const writes = store.split('updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, ').slice(1)
     // A write added to the store is red here until it counts what it changes (or is listed with its reason).
-    expect(writes).toHaveLength(11)
-    expect(store.match(/updateJsonFile</g)).toHaveLength(11)
+    expect(writes).toHaveLength(13)
+    expect(store.match(/updateJsonFile</g)).toHaveLength(13)
     for (const w of writes) {
       // The write and the rest of its function: it stamps the record itself, or settles the clock, which stamps what it expires.
       const fn = w.slice(0, w.indexOf('\n}\n'))

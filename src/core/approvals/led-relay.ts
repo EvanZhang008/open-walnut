@@ -68,6 +68,14 @@ export interface LedRelayCall {
    * when the hash is the ask's own.
    */
   duplicateOf?: { id: string; askKeyHash: string }
+  /**
+   * A `cancel` with no token and no asker: this ask was asked again for the leader's own ask `id`
+   * (core/approvals/supersedes.ts), and the leader, which holds that ask and checked the claim,
+   * says which of the two stays. `kept`: the asking command waits on the leader's ask; the
+   * companion's store withdraws this one only while no wait with its token was seen. `denied`: the
+   * person denied the step on the leader. The store withdraws only an ask that names that very ask.
+   */
+  earlier?: { id: string; how: 'kept' | 'denied' }
   /** The viewer's test-run label (core/test-run.ts): a test run reads and answers only its own asks. */
   viewer?: string
 }

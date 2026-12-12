@@ -171,9 +171,15 @@ describe('a wait on an approval whose leader is away is waited out, and asked ag
 
   it('the loop asks only through askOnce, the first time and again; only a host\'s CLI sets the word, beside its one reading of a failure', () => {
     const loop = read('src/core/approvals/cli-core.ts')
-    expect(loop).not.toMatch(/\.call\(\s*'approval_request'/)
-    expect(loop.match(/name: 'approval_request'/g)).toHaveLength(2)
-    expect(loop.match(/\baskOnce\(\{/g)).toHaveLength(2)
+    // The asking half of the loop (the same step asked again) lives beside it.
+    const asking = read('src/core/approvals/cli-ask-again.ts')
+    for (const text of [loop, asking]) {
+      expect(text).not.toMatch(/\.call\(\s*'approval_request'/)
+      expect(text.match(/name: 'approval_request'/g)).toHaveLength(1)
+      expect(text.match(/\baskOnce\(\{/g)).toHaveLength(1)
+    }
+    // An ask made again that nobody takes now, or that no server took, ends the try at once: the run is back on its wait.
+    expect(asking).toMatch(/settled: \(r\) => r\.noAnswerNow !== undefined \|\| r\.unreachable === true,/)
     // Asked again at most once in a run, and never for a run that was not told to.
     expect(loop).toMatch(/if \(r\.askAgain === true && !askedAgain\) \{\n\s*askedAgain = true/)
     const setters = grepFiles('askAgain: true').filter((f) => !f.startsWith('src/core/leader/'))

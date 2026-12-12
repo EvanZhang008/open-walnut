@@ -69,7 +69,7 @@ const TABLES: Array<[string, Readonly<Record<string, ToHost>>, string[]]> = [
 
 describe('what of a led ask goes back to its host', () => {
   it('the types are read: the record, its requester, its answer and the device have the fields this guard walks', () => {
-    expect(HIDDEN.sort()).toEqual(['askKeyHash', 'moreWaitTokenHashes', 'stateRev', 'supersedesProof', 'waitTokenHash'])
+    expect(HIDDEN.sort()).toEqual(['askKeyHash', 'hereKeyHashes', 'moreWaitTokenHashes', 'stateRev', 'supersedesProof', 'waitTokenHash'])
     for (const f of ['id', 'what', 'requester', 'context', 'owner', 'led']) expect(VIEW_FIELDS).toContain(f)
     for (const f of ['host', 'taskId', 'taskTitle', 'sessionId', 'hostWord']) expect(REQUESTER_FIELDS).toContain(f)
     expect(ANSWER_FIELDS).toEqual(expect.arrayContaining(['decision', 'at', 'mode', 'device']))

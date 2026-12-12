@@ -169,6 +169,36 @@ export interface ApprovalRecord {
   /** The asker's proof that it held the earlier ask's wait token (cli-token.ts supersedesProofOf): in no view. */
   supersedesProof?: string
   /**
+   * On an ask asked again for an earlier one (`supersedes`): when its store first saw a wait with
+   * one of its wait tokens, so its command took it and waits on it. The leader withdraws the
+   * earlier ask only on this (supersedes.ts): an ask its command never waited on withdraws nothing.
+   */
+  askerWaitedAt?: string
+  /**
+   * On the leader's own ask he approved while the same step, asked again on the cloud companion, is
+   * the ask its command waits on: that ask's id, the one to answer (supersedes.ts).
+   */
+  askedAgainAs?: string
+  /**
+   * On the leader's own ask, withdrawn because the person denied the same step as the ask asked
+   * again for it, which nobody waited on (supersedes.ts; `supersededBy` names that ask): its
+   * command ends "denied", never "withdrawn".
+   */
+  deniedElsewhere?: true
+  /**
+   * On an ask asked again for an earlier one, withdrawn on the leader's word because the earlier ask
+   * stands and decides the step (its command waits there, or he denied it there; store.ts
+   * withdrawAskedAgain, `supersededBy` names that ask): a command that waits on this one goes back
+   * to the earlier ask and reads its answer (cli-ask-again.ts), never "withdrawn".
+   */
+  earlierStands?: true
+  /**
+   * On the leader's own ask: the hashes of the asking writes it answered "this ask is kept here"
+   * (409 ask_is_here, supersedes.ts noteAskIsHere), so an ask the cloud companion made from the
+   * same write is known to have nobody waiting on it. In no view.
+   */
+  hereKeyHashes?: string[]
+  /**
    * A led ask only: the count of its changes, set in the same locked write that makes each change
    * (led-state.ts stampLedRev), so it only grows for one ask, across restarts and clock steps. The
    * Mac's mirror keeps the state with the highest count. Absent on a record from before it was kept
@@ -177,8 +207,8 @@ export interface ApprovalRecord {
   stateRev?: number
 }
 
-/** What clients see: never the wait tokens' hashes, nor the asking write's, nor a led ask's count of its changes, nor the proof of an ask asked again. */
-export type ApprovalView = Omit<ApprovalRecord, 'waitTokenHash' | 'askKeyHash' | 'moreWaitTokenHashes' | 'stateRev' | 'supersedesProof'>
+/** What clients see: never the wait tokens' hashes, nor the asking writes', nor a led ask's count of its changes, nor the proof of an ask asked again. */
+export type ApprovalView = Omit<ApprovalRecord, 'waitTokenHash' | 'askKeyHash' | 'moreWaitTokenHashes' | 'stateRev' | 'supersedesProof' | 'hereKeyHashes'>
 
 export interface ApprovalsFile {
   version: 1

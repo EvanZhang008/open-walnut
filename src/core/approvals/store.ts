@@ -30,7 +30,7 @@ import { log } from '../../logging/index.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { approvalDigest } from './digest.js'
 import { notAskerWhy, type WithdrawCaller } from './withdraw.js'
-import { askKeyHashOf, askedBefore, takeWaitToken, waitTokenHashes } from './ask-again.js'
+import { MORE_WAIT_TOKENS_MAX, askKeyHashOf, askedBefore, takeWaitToken, waitTokenHashes } from './ask-again.js'
 import { deviceLabel } from './device-name.js'
 import { approvalIdBytes, approvalIdFor, type ApprovalOwner } from './approval-owner.js'
 import { LEADER_ONLY_WORDS, LED_NOT_NOW, ledActivity, ledAsksBox, ledAsksFile } from './led-asks.js'
@@ -74,7 +74,7 @@ export class ApprovalError extends Error {
 }
 
 export function viewOf(rec: ApprovalRecord): ApprovalView {
-  const { waitTokenHash: _hidden, askKeyHash: _key, moreWaitTokenHashes: _more, consumedBy: _reader, stateRev: _rev, supersedesProof: _proof, ...view } = rec
+  const { waitTokenHash: _hidden, askKeyHash: _key, hereKeyHashes: _here, moreWaitTokenHashes: _more, consumedBy: _reader, stateRev: _rev, supersedesProof: _proof, ...view } = rec
   // What an older Walnut wrote may name a device by a generated id (device-name.ts): the answer's
   // device, and the title of its "Let … sign your approvals" asks, still in the history (a decided
   // one only: the title is in the record's digest, and none of them stays pending past boot).
@@ -709,6 +709,8 @@ async function waitFor(id: string, matches: (rec: ApprovalRecord) => boolean, wa
   const first = await getApproval(id)
   if (!first) throw new ApprovalError(404, 'not_found', 'No such approval.')
   if (!matches(first)) throw new ApprovalError(403, 'bad_token', 'Only the process that asked reads this approval\'s answer.')
+  // An ask asked again for an earlier one: its command waits on it from here on (supersedes.ts).
+  if (first.owner && first.supersedes && !first.askerWaitedAt && first.status !== 'canceled') await noteAskerWaits(id)
   if (first.status === 'pending' && waitMs > 0) {
     await new Promise<void>((resolve) => {
       const ms = Math.min(APPROVAL_WAIT_MAX_MS, waitMs)
@@ -761,6 +763,26 @@ async function waitFor(id: string, matches: (rec: ApprovalRecord) => boolean, wa
   ledChanged(spent)
   if (refused) throw new ApprovalError(409, 'approval_used', 'This approval\'s answer was already used; ask again.')
   return { approval: viewOf({ ...rec, consumedAt }), used }
+}
+
+/**
+ * A led ask asked again for an earlier one of the leader's (`supersedes`): its command holds its wait
+ * token and waits on it, noted once (types.ts askerWaitedAt), so the leader knows which of the two
+ * asks its command took (supersedes.ts). Never on one already withdrawn: an ask withdrawn because
+ * its command kept to the earlier one stays "not taken", in the same locked write that decides
+ * between the two (withdrawAskedAgain).
+ */
+async function noteAskerWaits(id: string): Promise<void> {
+  let taken: ApprovalRecord | undefined
+  await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
+    const r = file.approvals.find((a) => a.id === id)
+    if (!r?.owner || !r.supersedes || r.askerWaitedAt || r.status === 'canceled') return file
+    r.askerWaitedAt = new Date().toISOString()
+    stampLedRev(r)
+    taken = r
+    return file
+  }))
+  ledChanged(taken)
 }
 
 export interface ConsumeInput {
@@ -880,6 +902,36 @@ export async function releaseAskerTold(id: string): Promise<void> {
   ledChanged(freed)
 }
 
+/** The ask, when `token` is one of its wait tokens: its asker's own call (supersedes.ts reads it for a wait that reached the leader). */
+export async function askOfWaitToken(id: string, token: string | undefined): Promise<ApprovalRecord | undefined> {
+  const rec = await getApproval(id)
+  return rec && tokenMatches(rec, token) ? rec : undefined
+}
+
+/**
+ * What the leader notes on an ask of its own that was asked again on the cloud companion
+ * (supersedes.ts): the asking write it answered "this ask is kept here" (types.ts hereKeyHashes),
+ * or, once he approved it, the companion's ask that is the one to answer (askedAgainAs).
+ */
+export async function noteAskedAgain(id: string, note: { hereKeyHash: string } | { askedAgainAs: string }): Promise<void> {
+  let changed: ApprovalRecord | undefined
+  await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
+    const r = file.approvals.find((a) => a.id === id)
+    if (!r) return file
+    if ('hereKeyHash' in note) {
+      if (r.hereKeyHashes?.includes(note.hereKeyHash)) return file
+      r.hereKeyHashes = [...(r.hereKeyHashes ?? []), note.hereKeyHash].slice(-MORE_WAIT_TOKENS_MAX)
+    } else {
+      if (r.askedAgainAs) return file
+      r.askedAgainAs = note.askedAgainAs
+    }
+    stampLedRev(r)
+    changed = r
+    return file
+  }))
+  ledChanged(changed)
+}
+
 /** The ask a write with this hash made here, if any (ask-again.ts askKeyHashOf): led-mirror-effects.ts reads it for a copy the companion also took. */
 export async function askOfKeyHash(keyHash: string): Promise<ApprovalRecord | undefined> {
   return (await readJsonFile<ApprovalsFile>(approvalsFile(), EMPTY)).approvals.find((a) => a.askKeyHash === keyHash)
@@ -909,28 +961,55 @@ export async function cancelApproval(id: string, token: string | undefined, reas
 }
 
 /**
+ * A led ask asked again for an ask of the leader's is withdrawn on the leader's word (the door,
+ * web/routes/bridge-approvals.ts): the leader holds the earlier ask and checked the claim
+ * (supersedes.ts). Only an ask that names that very ask. `kept`: its command kept to the earlier
+ * ask, so only while no wait with this ask's token was seen (asker_waits otherwise: the command
+ * took this one, and the leader withdraws its own instead); the same locked write as that mark, so
+ * exactly one of the two holds. `denied`: he denied the step on the leader, whoever waits. Either
+ * way the record says the earlier ask stands (types.ts earlierStands), which its command reads.
+ */
+export async function withdrawAskedAgain(id: string, earlier: { id: string; how: 'kept' | 'denied' }, reason: string): Promise<ApprovalView> {
+  return cancelInternal(id, reason, earlier.id, {
+    mark: 'earlierStands',
+    refuse: (rec) => (rec.supersedes !== earlier.id ? new ApprovalError(409, 'not_asked_again', 'This approval was not asked again for that one; it is not withdrawn.')
+      : earlier.how === 'kept' && rec.askerWaitedAt ? new ApprovalError(409, 'asker_waits', 'The asking command waits on this approval; it is not withdrawn.')
+        : null),
+  })
+}
+
+/**
  * Cancel without the asker's token: for Walnut's own approvals (one whose step ended, an old
  * device-key ask). `supersededBy`: the ask its own asker made in its place (supersedes.ts), so it
- * is not one he left unanswered.
+ * is not one he left unanswered. `how.refuse`: judged on the record inside the locked write; what
+ * it returns is thrown and nothing is withdrawn. `how.mark`: what the withdrawn record says of the
+ * other ask of the same step (types.ts).
  */
-export async function cancelInternal(id: string, reason: string, supersededBy?: string): Promise<ApprovalView> {
+export async function cancelInternal(
+  id: string, reason: string, supersededBy?: string,
+  how: { mark?: 'deniedElsewhere' | 'earlierStands'; refuse?: (rec: ApprovalRecord) => ApprovalError | null } = {},
+): Promise<ApprovalView> {
   let out: ApprovalRecord | undefined
+  let refused: ApprovalError | null = null
   let settled: ApprovalRecord[] = []
   await serial(() => updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, (file) => {
     settled = settleClock(file, Date.now())
     const rec = file.approvals.find((a) => a.id === id)
     if (!rec) return file
-    if (rec.status === 'pending') {
+    refused = how.refuse?.(rec) ?? null
+    if (!refused && rec.status === 'pending') {
       rec.status = 'canceled'
       rec.canceledReason = reason.slice(0, 200)
       rec.canceledAt = new Date().toISOString()
       if (supersededBy) rec.supersededBy = supersededBy
+      if (how.mark) rec[how.mark] = true
       stampLedRev(rec)
       out = rec
     }
     return file
   }))
   announce(out ? [...settled, out] : settled)
+  if (refused) throw refused
   const now = await getApproval(id)
   if (!now) throw new ApprovalError(404, 'not_found', 'No such approval.')
   return viewOf(now)

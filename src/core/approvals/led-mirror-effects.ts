@@ -41,17 +41,22 @@
  *         that goes through.
  *
  *  5. An ask of the leader's own that the companion's ask was asked again for (the leader went away
- *     while its command waited; the companion said to ask again): the leader's ask is withdrawn
- *     here, bound to the companion's, only when the claim the mirror carries holds (supersedes.ts:
- *     the same asker, the same step, a proof made from the leader's ask's own wait token). This is
- *     a write of the leader's own ask in its own store; the companion's ask is not touched.
+ *     while its command waited; the companion said to ask again). Only when the claim the mirror
+ *     carries holds (supersedes.ts: the same asker, the same step, a proof made from the leader's
+ *     ask's own wait token), exactly one of the two stays open, the one its command waits on
+ *     (supersedes.ts settleOf). The leader's ask is withdrawn in its own store once the companion's
+ *     says its command waits on it; the companion's ask nobody waits on, or the one whose step he
+ *     denied on the leader, is withdrawn by a relay to the companion's store, which decides
+ *     (withdrawAskedAgainOnCompanion). Settled when the mirror's state arrives (afterLedAskState) and when the
+ *     leader's own ask is waited on, withdrawn or decided, or answered "kept here" to the asking
+ *     write (askedAgainSeenHere, askerWaitsHere).
  */
 import { log } from '../../logging/index.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { kick as kickHeld } from './held-asks.js'
-import { ledMirror, ledMirrorRows, noteLedAskLost, type LedMirror } from './led-mirrors.js'
+import { ledMirror, ledMirrorRows, ledMirrorsClaiming, noteLedAskLost, type LedMirror } from './led-mirrors.js'
 import { ASK_LOST_CODE, ledOwnerReach, relayLedAsk } from './led-relay.js'
-import { cancelSupersededByLedAsk } from './supersedes.js'
+import { deniedElsewhereReason, keptHereReason, settleAskedAgain } from './supersedes.js'
 import { ASKER_GRACE_MS, REARM_WITHIN_MS, askerNoticeFor, decidedAtMs, namedSessionNotHeldYet, sendAskerNotice, targetSession } from './tell-asker.js'
 import type { ApprovalRecord, ApprovalView } from './types.js'
 
@@ -74,7 +79,7 @@ export async function afterLedAskState(mirror: LedMirror, before?: LedMirror): P
     if (v.singleUse && v.status !== 'pending' && (!before || before.view.status === 'pending')) kickHeld()
     tellMirrorAskerLater(mirror)
     // Step 5: before anything else that may wait on the companion, so he never has both asks open here.
-    await cancelSupersededByLedAsk(mirror)
+    await settleMirror(mirror)
     if (v.status === 'pending') await withdrawIfAskedHere(mirror)
   } catch (err) {
     log.web.warn('led ask: what follows its state failed', { approvalId: mirror.id, error: err instanceof Error ? err.message : String(err) })
@@ -191,18 +196,75 @@ export async function askedHereToo(rec: ApprovalRecord): Promise<void> {
 function withdrawDuplicate(id: string, hereId: string, askKeyHash: string, tries = 0): void {
   if (withdrawing.has(id)) return
   withdrawing.add(id)
-  void relayLedAsk({ op: 'cancel', id, duplicateOf: { id: hereId, askKeyHash }, reason: `Asked again on the Mac (${hereId})` }).then((out) => {
-    withdrawing.delete(id)
-    if (out.status === 200) { log.web.info('led ask: withdrawn on the companion, the same step was asked again here', { approvalId: id, here: hereId }); return }
-    if (out.status === 410) { void noteLedAskLost(id); return }
-    if (out.status === 503 && tries < retryMs.length) {
-      // A leader switch's stop ends the tries: a lost answer would write the mirror's mark in a home being handed over.
-      const t = setTimeout(() => { if (!homeWritesStopped()) withdrawDuplicate(id, hereId, askKeyHash, tries + 1) }, retryMs[tries])
-      t.unref?.()
-      return
-    }
-    log.web.warn('led ask: the companion did not withdraw the copy asked again here', { approvalId: id, here: hereId, status: out.status, code: out.body.code })
-  }).catch(() => { withdrawing.delete(id) })
+  void relayLedAsk({ op: 'cancel', id, duplicateOf: { id: hereId, askKeyHash }, reason: `Asked again on the Mac (${hereId})` })
+    .then((out) => afterWithdrawal(out, id, hereId, tries, () => withdrawDuplicate(id, hereId, askKeyHash, tries + 1)))
+    .catch(() => { withdrawing.delete(id) })
+}
+
+/** What a relayed withdrawal met: done, the ask lost, the companion not reached (`again` later, a few times), or its store's refusal. */
+function afterWithdrawal(out: { status: number; body: Record<string, unknown> }, id: string, hereId: string, tries: number, again: () => void): void {
+  withdrawing.delete(id)
+  if (out.status === 200) { log.web.info('led ask: withdrawn on the companion in favour of the ask here', { approvalId: id, here: hereId }); return }
+  if (out.status === 410) { void noteLedAskLost(id); return }
+  if (out.status === 503 && tries < retryMs.length) {
+    // A leader switch's stop ends the tries: a lost answer would write the mirror's mark in a home being handed over.
+    const t = setTimeout(() => { if (!homeWritesStopped()) again() }, retryMs[tries])
+    t.unref?.()
+    return
+  }
+  // `asker_waits`: its command took it meanwhile; its next state withdraws the ask here instead (settleMirror).
+  log.web.warn('led ask: the companion did not withdraw the ask in favour of the one here', { approvalId: id, here: hereId, status: out.status, code: out.body.code })
+}
+
+/**
+ * Step 5: the companion's ask `id` was asked again for this leader's own ask `earlierId`, and the
+ * leader's stays (supersedes.ts settleOf): the companion's store withdraws its own, only one that
+ * names that ask, and `kept` only while its command never waited on it.
+ */
+function withdrawAskedAgainOnCompanion(id: string, earlierId: string, how: 'kept' | 'denied', tries = 0): void {
+  if (withdrawing.has(id)) return
+  withdrawing.add(id)
+  const reason = how === 'denied' ? deniedElsewhereReason('on your Mac', earlierId) : keptHereReason(earlierId)
+  void relayLedAsk({ op: 'cancel', id, earlier: { id: earlierId, how }, reason })
+    .then((out) => afterWithdrawal(out, id, earlierId, tries, () => withdrawAskedAgainOnCompanion(id, earlierId, how, tries + 1)))
+    .catch(() => { withdrawing.delete(id) })
+}
+
+/** Step 5 for one mirror: the leader's own writes are done in supersedes.ts, the companion's is relayed. */
+async function settleMirror(m: LedMirror, seen: { waited?: boolean } = {}): Promise<void> {
+  if (!m.supersedes) return
+  const s = await settleAskedAgain(m, seen)
+  if (s.do === 'withdraw_again') withdrawAskedAgainOnCompanion(m.id, m.supersedes.id, s.how)
+}
+
+/**
+ * Something changed on an ask of this leader's own that may have been asked again on the companion
+ * (he decided it, its asker withdrew it, its asking write was told it is kept here): every ask that
+ * claims it is settled again. Nothing unless this server keeps mirrors. Never throws.
+ */
+export async function askedAgainSeenHere(earlierId: string, seen: { waited?: boolean } = {}): Promise<void> {
+  try {
+    for (const m of await ledMirrorsClaiming(earlierId)) await settleMirror(m, seen)
+  } catch (err) {
+    log.web.warn('led ask: settling the asks asked again for an ask here failed', { approvalId: earlierId, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/**
+ * A wait on an ask of this leader's own reached it. With the ask's own token it is its command's:
+ * the command waits here, so an open ask on the companion that claims this one and that nobody
+ * waits on is withdrawn there. The token is read only when such an ask exists. Never throws.
+ */
+export async function askerWaitsHere(id: string, token: string | undefined): Promise<void> {
+  try {
+    const open = (await ledMirrorsClaiming(id)).filter((m) => !m.lost && m.view.status === 'pending' && !m.view.askerWaitedAt)
+    if (!open.length) return
+    const { askOfWaitToken } = await import('./store.js')
+    if (!(await askOfWaitToken(id, token))) return
+    for (const m of open) await settleMirror(m, { waited: true })
+  } catch (err) {
+    log.web.warn('led ask: settling the asks asked again for an ask waited on here failed', { approvalId: id, error: err instanceof Error ? err.message : String(err) })
+  }
 }
 
 /** How old this leader's knowledge of the companion may be when an open mirror is counted, before it asks again. */

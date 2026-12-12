@@ -12,9 +12,10 @@
  * ended "not approved"): a wait that nobody can answer is waited out, as a dropped link. When the
  * box that leads the host meanwhile says it cannot answer this ask and takes a new one (a host's
  * call only: OpCallResult.askAgain), this run asks the same step again, once, naming the ask it
- * stands in for with a proof that it held its wait token (askAgainFor, core/approvals/supersedes.ts),
+ * stands in for with a proof that it held its wait token (cli-ask-again.ts, core/approvals/supersedes.ts),
  * and waits on the new ask alone: the person answers it on the phone, and the leader withdraws the
- * old one when it is back. Not taken there, the run goes on waiting on the ask it has.
+ * old one when it is back. Not taken there, the run goes on waiting on the ask it has; and a new
+ * ask withdrawn because the old one stands sends the run back to the old one.
  *
  * Two ways to use it in a script:
  *  - pause: the script runs `walnut approve …` and blocks until a person answers, at most its
@@ -44,7 +45,8 @@ import { askOnce, definiteRefusal, waitThroughRestart } from '../../lib/wait-thr
 import { approvalDigest } from './digest.js'
 import { randomBytes } from 'node:crypto'
 import { ANSWER_TAKE_MS } from './types.js'
-import { findSavedAsk, isApprovalId, loadToken, removeToken, saveToken, sha256Hex, supersedesProofOf, sweepTokens, tokenDir, type SavedApproval } from './cli-token.js'
+import { findSavedAsk, isApprovalId, loadToken, removeToken, saveToken, sha256Hex, sweepTokens, tokenDir, type SavedApproval } from './cli-token.js'
+import { approvalOf, asking, envelopeOf, type Ask } from './cli-ask-again.js'
 
 export const APPROVE_EXIT = { approved: 0, denied: 1, timeout: 2, error: 3, pending: 4, interrupted: 130 } as const
 
@@ -80,6 +82,8 @@ export interface OpCallResult {
   code?: string
   /** The code of a failure that says Walnut could not answer now (the leader away): no refusal (wait-through-restart.ts opFailure). */
   noAnswerNow?: string
+  /** No server took the call, so nothing was sent (a host's CLI: `hub_unreachable`); a call that may have run never says so. */
+  unreachable?: boolean
   /**
    * On a failed approval_wait: the leader that keeps the ask is away, and the box that leads this
    * host meanwhile takes the same step asked again (core/leader/led-asks-gateway.ts askAgainRefusal,
@@ -247,7 +251,7 @@ export function parseApproveArgv(argv: readonly string[]): ParsedApprove | { ok:
   }
 }
 
-interface ApprovalLite {
+export interface ApprovalLite {
   id: string
   status: string
   what: string
@@ -261,25 +265,10 @@ interface ApprovalLite {
   untilBack?: boolean
   requester?: { host?: string; taskId?: string; sessionId?: string }
   answer?: { decision: string; mode: string; at: string; device?: { name?: string; kind?: string } }
-}
-
-interface Envelope { version: string; sessionId?: string; taskId?: string; host?: string; nonce: string; context: string }
-
-function approvalOf(r: OpCallResult): ApprovalLite | undefined {
-  const body = (r.result ?? {}) as { approval?: ApprovalLite }
-  return body.approval && typeof body.approval.id === 'string' ? body.approval : undefined
-}
-
-function envelopeOf(detail: string | undefined): Envelope | undefined {
-  if (typeof detail !== 'string') return undefined
-  try {
-    const v = JSON.parse(detail) as Envelope
-    if (!v || typeof v !== 'object' || v.version !== 'walnut-single-use-v1') return undefined
-    if (typeof v.nonce !== 'string' || !/^[0-9a-f]{64}$/.test(v.nonce) || typeof v.context !== 'string') return undefined
-    return v
-  } catch {
-    return undefined
-  }
+  /** Withdrawn because the person denied this same step as the other ask of this command (types.ts). */
+  deniedElsewhere?: boolean
+  /** An ask made again, withdrawn because the earlier one stands and decides the step (types.ts): the run goes back to that one. */
+  earlierStands?: boolean
 }
 
 function how(a: ApprovalLite): string {
@@ -319,20 +308,6 @@ export function onProcessInterrupt(fn: (signal?: 'SIGINT' | 'SIGTERM') => void):
   process.on('SIGINT', int)
   process.on('SIGTERM', term)
   return () => { process.off('SIGINT', int); process.off('SIGTERM', term) }
-}
-
-/** What a run waits on: the ask it made now, or one an earlier run saved (cli-token.ts). */
-interface Ask {
-  id: string
-  token: string
-  first: ApprovalLite
-  nonce?: string
-  /** The ask's own end (epoch ms) when it stays open until the person answers (store.ts untilBack). */
-  openUntil?: number
-  /** The saved request this run holds, if any: removed once the ask has reached its end. */
-  kept?: SavedApproval
-  /** Asked by an earlier run: stopping this one always leaves it open. */
-  resumed: boolean
 }
 
 /** waitLoop's answer for an earlier run's ask found ended (expired, withdrawn, used): ask anew. */
@@ -389,16 +364,6 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
     if (ask.kept && code !== APPROVE_EXIT.pending) removeToken(ask.kept.id, dir)
     return code
   }
-  const saveOf = (asked: ApprovalLite, token: string): SavedApproval => ({
-    id: asked.id, waitToken: token, what: args.what, ...(args.detail !== undefined ? { detail: args.detail } : {}),
-    detailSha256: sha256Hex(args.detail), singleUse,
-    createdAt: asked.createdAt ?? new Date(now()).toISOString(),
-    expiresAt: asked.expiresAt ?? new Date(now() + args.timeoutMs).toISOString(),
-    ...(singleUse && asked.detail ? { envelope: asked.detail } : {}),
-    ...(asked.untilBack ? { untilBack: true as const } : {}),
-    ...(session ? { session } : {}),
-  })
-
   /** What an ask is made with: the first one, and the same step asked again (askAgainFor). */
   const askArgs: Record<string, unknown> = {
     what: args.what,
@@ -410,83 +375,7 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
     ...(args.command ? { command: args.command } : {}),
     ...(args.terminalSession ? { terminal_session: args.terminalSession } : {}),
   }
-  /** The answer of an asking call Ctrl-C left running came back after all: the ask it made is withdrawn, as a stopped run's is. */
-  const withdrawLate = (r: OpCallResult): void => {
-    const a = approvalOf(r)
-    const token = ((r.result ?? {}) as { waitToken?: string }).waitToken
-    if (a && token) void io.call('approval_cancel', { id: a.id, token, reason: 'the script was stopped' }).catch(() => undefined)
-  }
-  /**
-   * The ask Walnut answered with, checked before this run waits on it: a problem in words (the ask
-   * is withdrawn), else its nonce when it is single-use.
-   */
-  const checkAsked = async (asked: ApprovalLite, tok: string): Promise<{ problem: string } | { nonce?: string }> => {
-    if (!isApprovalId(asked.id)) {
-      await io.call('approval_cancel', { id: asked.id, token: tok, reason: 'the asker could not read its id' }).catch(() => undefined)
-      return { problem: 'Walnut answered with an id this CLI cannot use; not asked.' }
-    }
-    if (!singleUse) return {}
-    const env = envelopeOf(asked.detail)
-    // Which check failed, in the record and to the script: one reason for all three read as "not
-    // single-use" while the record said single-use (2026-11-23, apr-kCUkpVWwmbBH: a cut answer).
-    const problem = asked.singleUse !== true ? 'Walnut did not mark it single-use (an older Walnut?)'
-      : !env ? `the answer did not carry its single-use record whole (${typeof asked.detail === 'string' ? asked.detail.length : 0} characters of detail)`
-        : env.context !== args.detail ? 'the context Walnut kept differs from this run\'s'
-          : null
-    if (problem || !env) {
-      await io.call('approval_cancel', { id: asked.id, token: tok, reason: `not checked as single-use: ${problem}` }).catch(() => undefined)
-      return { problem: `${problem}; withdrawn, not approved.` }
-    }
-    return { nonce: env.nonce }
-  }
-  /** An ask open until the person answers is saved, so this same command run again picks it up after this run stops waiting. */
-  const keep = (asked: ApprovalLite, tok: string, openUntil: number | undefined): SavedApproval | undefined => {
-    if (openUntil === undefined || !session) return undefined
-    try {
-      const kept = saveOf(asked, tok)
-      saveToken(kept, dir)
-      return kept
-    } catch (err) {
-      io.say(`walnut approve: could not save the request (${err instanceof Error ? err.message : String(err)}); it is withdrawn if this command stops waiting.`)
-      return undefined
-    }
-  }
-  const openUntilOf = (asked: ApprovalLite): number | undefined => {
-    const expires = Date.parse(asked.expiresAt ?? '')
-    return asked.untilBack && Number.isFinite(expires) ? expires : undefined
-  }
-
-  /**
-   * The leader that keeps `ask` is away, and the box that leads this host meanwhile said it cannot
-   * answer it and takes the step asked again (OpCallResult.askAgain). The same step is asked there,
-   * as one call however often its answer is lost (askOnce), naming `ask` and proving this run held
-   * its wait token (supersedes.ts): the leader withdraws `ask` on that proof when it is back.
-   * The new ask, which this run then waits on in place of `ask`; or null when nothing took it (the
-   * lead moved on, the leader is back and holds `ask` itself, the new ask failed its checks): the
-   * run goes on waiting on the ask it has, as before.
-   */
-  const askAgainFor = async (ask: Ask, deadline: number, stop: { interrupted: boolean; wake: Promise<unknown> }): Promise<Ask | null> => {
-    const made = await askOnce({
-      call: io.call, name: 'approval_request', who: 'walnut approve', say: io.say, sleep, now, deadline, stop, late: withdrawLate,
-      // "Nobody takes it now" ends the try at once: only an answer lost on the way is sent again.
-      settled: (r) => r.noAnswerNow !== undefined,
-      args: { ...askArgs, supersedes: ask.id, supersedes_proof: supersedesProofOf(ask.token) },
-    })
-    const asked = made ? approvalOf(made) : undefined
-    const tok = made ? ((made.result ?? {}) as { waitToken?: string }).waitToken : undefined
-    if (!made || !made.ok || !asked || !tok || keptOnHost(made) !== null) return null
-    const checked = await checkAsked(asked, tok)
-    if ('problem' in checked) {
-      io.say(`walnut approve: this step was asked again while your Mac does not answer, but ${checked.problem} Still waiting on ${ask.id}.`)
-      return null
-    }
-    const openUntil = openUntilOf(asked)
-    const kept = keep(asked, tok, openUntil)
-    // The old ask's saved request is no use any more: this run holds the new one.
-    if (ask.kept) removeToken(ask.kept.id, dir)
-    io.say(`walnut approve: your Mac does not answer, so this step was asked again on the cloud companion (id ${asked.id}, in place of ${ask.id}). Answer it on your phone.`)
-    return { id: asked.id, token: tok, first: asked, ...(checked.nonce ? { nonce: checked.nonce } : {}), ...(openUntil !== undefined ? { openUntil } : {}), ...(kept ? { kept } : {}), resumed: false }
-  }
+  const { saveOf, withdrawLate, checkAsked, keep, openUntilOf, askAgainFor, backToEarlier } = asking({ io, args, dir, sleep, now, session, askArgs })
 
   const finishSingleUse = async (ask: Ask, rec: ApprovalLite): Promise<number> => {
     const problem = singleUseProblem(rec, { id: ask.id, detail: args.detail!, nonce: ask.nonce, now: now() })
@@ -510,12 +399,15 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
 
   /**
    * `auto`: an earlier run's ask this run found by itself; one found ended answers ENDED, and this run asks anew.
-   * `ask` is changed in place when this run asks the step again (askAgainFor): the caller's `finish` then ends the new one.
+   * `ask` is changed in place when this run asks the step again (cli-ask-again.ts askAgainFor), and
+   * back when that ask is withdrawn because the earlier one stands: the caller's `finish` ends the one it holds at the end.
    */
   const waitLoop = async (ask: Ask, deadline: number, found = false): Promise<number> => {
     let auto = found
     // Asked again at most once in a run: a second "ask again" is waited out like any lost answer.
     let askedAgain = false
+    // The ask this run held before it asked again, and whether it had found it by itself.
+    let before: { ask: Ask; auto: boolean } | undefined
     let interrupted = false
     let signal: string | undefined
     let wake: () => void = () => undefined
@@ -561,6 +453,20 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
             if (args.json) io.out(record(a))
             return APPROVE_EXIT.denied
           }
+          if (a.status === 'canceled' && a.earlierStands === true && before) {
+            // Withdrawn on the leader's word: the ask this run asked again for stands, and its answer is this step's.
+            backToEarlier(ask, before.ask)
+            auto = before.auto
+            before = undefined
+            last = ask.first
+            continue
+          }
+          if (a.status === 'canceled' && a.deniedElsewhere === true) {
+            // He said no to this same step, as the other ask of this command: a no, never "ask anew".
+            io.say('Denied: the person denied this same step, asked as another approval.')
+            if (args.json) io.out(record(a))
+            return APPROVE_EXIT.denied
+          }
           if (a.status === 'expired' || a.status === 'canceled') {
             if (auto) return ENDED
             io.say(a.status === 'expired' ? 'No answer in time: not approved.' : 'The approval was withdrawn: not approved.')
@@ -581,6 +487,7 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
             if (interrupted) break
             if (next) {
               // This run's own ask from here on: found ended it is the end, and Ctrl-C withdraws it.
+              before = { ask: { ...ask }, auto }
               delete ask.nonce; delete ask.openUntil; delete ask.kept
               Object.assign(ask, next)
               last = next.first

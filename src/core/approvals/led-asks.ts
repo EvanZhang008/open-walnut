@@ -107,6 +107,9 @@ export interface HostApprovalView {
   untilBack?: true
   requester: { host: string; taskId?: string; sessionId?: string }
   answer?: { decision: string; mode: string; at: string; device: { name: string; kind: string } }
+  /** Withdrawn because the other ask of the same step decides it (core/approvals/supersedes.ts): the command acts on these, never on the words. */
+  deniedElsewhere?: true
+  earlierStands?: true
 }
 
 /** `true`: the field goes back to the asking host (its CLI reads it). A string: why it stays on this box. */
@@ -146,6 +149,9 @@ export const HOST_VIEW_FIELDS: Readonly<Record<keyof ApprovalView, ToHost>> = {
   owner: 'which box keeps the ask is read from its id\'s shape (approval-owner.ts), never from a field',
   led: 'the lead this box asked it under: its own word, for the Mac',
   supersedes: 'the earlier ask its command asked again for: the command sent that id itself, and waits on this ask alone',
+  askerWaitedAt: BOOKKEEPING,
+  askedAgainAs: 'set only on an ask of the leader\'s own, which is never read as a host view',
+  deniedElsewhere: true, earlierStands: true,
 }
 
 /** The same for the asker (types.ts ApprovalRequester): the host reads back only the three names it sent. */

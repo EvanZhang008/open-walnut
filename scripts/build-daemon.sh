@@ -454,6 +454,7 @@ SOURCES=(
   # The rule that keeps a code or a password out of a snippet, a title or a summary the daemon makes.
   src/core/credential-text.ts
   src/core/approvals/cli-core.ts
+  src/core/approvals/cli-ask-again.ts
   src/core/approvals/cli-token.ts
   src/core/approvals/digest.ts
   src/core/approvals/types.ts

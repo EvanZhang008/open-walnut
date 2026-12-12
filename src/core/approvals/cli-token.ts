@@ -47,11 +47,19 @@ export function sha256Hex(text: string | undefined): string {
 
 /**
  * The proof an asking command sends with an ask that takes the place of an earlier one of its own
- * (cli-core.ts: the leader went away mid-wait and the box that leads meanwhile said to ask again;
- * core/approvals/supersedes.ts reads it). Made from the earlier ask's wait token, which only its
- * asker holds, through the hash the store keeps of it (types.ts waitTokenHash), so the store that
- * made the earlier ask can check it and nobody else can make it. It is neither the token nor the
- * stored hash: what crosses the boxes that carry it reads no answer and spends nothing.
+ * (cli-ask-again.ts: the leader went away mid-wait and the box that leads meanwhile said to ask
+ * again; core/approvals/supersedes.ts reads it). Made from the earlier ask's wait token through the
+ * hash the store keeps of it (types.ts waitTokenHash), so the store that made the earlier ask can
+ * check it. The proof itself is neither the token nor the stored hash: a box that only carries the
+ * proof (the journal record of the new ask's state) reads no answer and spends nothing with it.
+ *
+ * Who can make it: whoever holds the token. That is the asking command, and every Walnut server
+ * its waits pass through: each `approval_wait` carries the token in the clear through the host's
+ * own Walnut server to the leader, and to the cloud companion while it leads the host (so before
+ * asks were asked again too). The companion could therefore make this proof. It gains nothing by
+ * it: the proof only withdraws the earlier ask, for the same asker and the same step, in favour of
+ * an ask the companion keeps, and a box that leads a host already takes that host's asks and has
+ * them answered in the leader's place, by design.
  */
 export function supersedesProofOfHash(waitTokenHash: string): string {
   return sha256Hex(`walnut-supersedes-v1\0${waitTokenHash}`)

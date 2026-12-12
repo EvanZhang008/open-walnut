@@ -158,7 +158,8 @@ describe('every ask is asked once, its answer lost or not', () => {
     }
     expect(problems).toEqual([])
     for (const k of Object.keys(ONCE)) { const [f, op] = k.split(':'); expect(read(f!), `${k} is listed in ONCE but no longer sent once`).toMatch(new RegExp(`\\.call\\(\\s*'${op}'`)) }
-    expect(loops.filter((f) => /askOnce\(\{/.test(read(f))).sort()).toEqual(['src/core/approvals/cli-core.ts', 'src/core/vault/pass-cli.ts'])
+    // (cli-ask-again.ts: the asking half of `walnut approve`, the same step asked again.)
+    expect(loops.filter((f) => /askOnce\(\{/.test(read(f))).sort()).toEqual(['src/core/approvals/cli-ask-again.ts', 'src/core/approvals/cli-core.ts', 'src/core/vault/pass-cli.ts'])
     // askOnce sends every copy under one call id.
     expect(read('src/lib/wait-through-restart.ts')).toMatch(/const sent = \{ \.\.\.o\.args, \[CALL_ID_ARG\]: newCallId\(\) \}/)
   })

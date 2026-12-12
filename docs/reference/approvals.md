@@ -603,7 +603,8 @@ host: walnut approve ── approval_wait X ─► its Walnut server ─► comp
         ◄── needs_leader { why: ask_on_mac, ask_again: true } ── passed on as it is ◄──┘
       ── approval_request { the same step, supersedes: X, supersedes_proof } ─► companion: ask Y (apr-C1…)
       ── approval_wait Y / approval_consume Y ─► companion          phone: answers Y
-Mac back: takes Y's state (its claim and proof) ─► withdraws X, bound to Y
+                          (the first wait marks Y "its command waits on it")
+Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, bound to Y
 ```
 
 - **The companion says "ask again"** (`src/core/leader/led-asks-gateway.ts` `askAgainRefusal`) to
@@ -616,25 +617,51 @@ Mac back: takes Y's state (its claim and proof) ─► withdraws X, bound to Y
 - **The host's Walnut server passes it on as it is** (`src/providers/follower-gateway-core.ts`
   `ASK_AGAIN_CAPABILITY`): every other `needs_leader` of the companion's still means "it took
   nothing". An older one never names the capability, so the companion never says the word to it.
-- **The command asks the same step again, once in a run** (`src/core/approvals/cli-core.ts`
+- **The command asks the same step again, once in a run** (`src/core/approvals/cli-ask-again.ts`
   `askAgainFor`): the same words, as one call however often its answer is lost, with
   `supersedes: X` and `supersedes_proof`, a hash made from X's wait token through the hash the
-  Mac's store keeps of it (`cli-token.ts` `supersedesProofOf`). Neither the token nor that stored
-  hash leaves the command. It then waits on Y alone, saves Y in place of X for a rerun, and spends
-  Y as any led ask. Nothing took the new ask (the lead moved on, a refusal): it goes on waiting on
-  X, as before.
+  Mac's store keeps of it (`cli-token.ts` `supersedesProofOf`). The proof is neither the token nor
+  that stored hash, so a box that only carries it reads no answer with it. It is not a secret from
+  the servers on the command's own path: every `approval_wait` carries the wait token in the clear
+  through the host's Walnut server to the leader, and to the companion while it leads the host, so
+  each of them could make the proof. That gives the companion nothing new: the proof only withdraws
+  X, for the same asker and the same step, in favour of an ask the companion keeps, and a box that
+  leads a host already has that host's asks answered in the Mac's place. The command then waits on
+  Y alone, saves Y in place of X for a rerun, and spends Y as any led ask. Nothing took the new ask
+  (the lead moved on, no server took the call, a refusal): it goes back to waiting on X at once.
 - **Y is a led ask like any other**, with the claim on its record (`supersedes`) and the proof
   beside it, in no view. The companion cannot check the claim (it does not hold X), so it never
   shows Y in X's place: a read of X on the companion is the refusal above.
-- **The Mac withdraws X when it takes Y's state** (`src/core/approvals/supersedes.ts`, called from
-  `led-mirror-effects.ts`), only when X is still waiting, Y's asker is X's own (`sameAsker`: the
-  task, and for a session known only by its host's word that very session on that host), the step
-  is the same (request line, context, kind of ask) and the proof is made from one of X's own wait
-  tokens. Any other claim withdraws nothing and is logged. X then reads "Asked again by its own
-  command while your Mac was away (Y)" and names Y; the person has one ask of the step open.
+- **A claim counts only when it is proven** (`src/core/approvals/supersedes.ts` `claimProblem`),
+  whatever state either ask is in: Y's asker is X's own (`sameAsker`: the task, and for a session
+  known only by its host's word that very session on that host), the step is the same (request
+  line, context, kind of ask) and the proof is made from one of X's own wait tokens. Any other
+  claim changes nothing and is logged.
+- **One of the two stays open: the one the command waits on** (`settleOf`). Each store knows that
+  only of its own ask. The companion's store marks Y at the first wait that carries Y's token
+  (`askerWaitedAt`): the command took Y. Only then does the Mac withdraw X, which reads "Asked
+  again by its own command while your Mac was away (Y)" and names Y. A Y its command never waited
+  on (its answer was lost on the way, or the command withdrew it after a failed check) withdraws
+  nothing: the command still waits on X, and X stays.
+- **A Y nobody waits on is withdrawn once the Mac knows the command waits on X**: a wait with X's
+  token reached the Mac, or the Mac answered the asking call itself (below). The Mac relays the
+  withdrawal, and the companion's store decides it (`store.ts` `withdrawAskedAgain`): only an ask
+  that names X, and only while no wait with Y's token was seen. That mark and the withdrawal are one
+  locked write, so exactly one of them holds. Both orders at the Mac's return end the same: Y's
+  state before the wait on X (X stays, then Y goes at that wait), or after it (Y goes when its
+  state arrives). A command that holds Y's token and reads Y withdrawn this way (`earlierStands`)
+  goes back to X in the same run, never "not approved".
 - **The Mac came back as the command asked again.** The asking call then reaches the Mac, which
   holds X: it makes no second ask and answers 409 `ask_is_here`; the command waits on X, which
-  answers again.
+  answers again. For a proven claim the Mac notes the call's hash on X (`hereKeyHashes`), so a Y the
+  companion made from that same call, its answer lost on the way, is withdrawn as its state arrives.
+- **His answer to one of the two is his answer to the step.** He denied X on the Mac (in the
+  moment it is back, or while the Mac is alive and split from the host): an open Y is withdrawn on
+  the companion whoever waits on it ("Denied on your Mac as the same step (X)"), its command goes
+  back to X and ends "denied", and a later yes to Y cannot run the step. He denied a Y nobody waits
+  on: X is withdrawn the same way and its command ends "denied". He approved X while the command
+  waits on Y: nobody approves Y in his place, so Y stays and X names it (`askedAgainAs` on X, in
+  `GET /api/v1/approvals/X` and the list): he is asked the step once more, on Y. Never two spends.
 - **The note a host keeps is never written for such a step.** The host's note of an ask nobody
   can take (`offline-host-core.ts` `holdAwayAsk`) is not written for an ask that names
   `supersedes`: that step has its ask on the Mac and its command still waits on it. So one step is
@@ -643,9 +670,14 @@ Mac back: takes Y's state (its claim and proof) ─► withdraws X, bound to Y
 
 Not built, and what happens instead:
 
-- **An answer to X on the Mac in the moment it is back, before Y's state arrives.** X then reads
-  approved and nobody spends it (the command holds only Y's token), Y still waits on his devices,
-  and the Mac does not undo his answer. He is asked the step once more. Never two spends.
+- **No screen draws `askedAgainAs`.** An ask he approved on the Mac while its command waits on the
+  companion's ask names that ask in the API only; the web card of a settled ask shows its outcome
+  and no such line yet.
+- **A yes to a Y nobody waits on.** Its answer was lost on the way and he approved it on the phone
+  before the Mac was back: nobody holds Y's token, so nothing spends it, X stays open for the
+  command that waits on it, and he is asked the step once more, on X. Never two spends.
+- **A wait on X at most 12 s after Y's state.** When Y's state reaches the Mac before the command's
+  next wait on X does, X and Y are both open until that wait (the command sends one every 12 s).
 - **The Mac and the companion naming one host differently.** For a session known only by its
   host's word the two asks match by the host's name too; names that differ leave X open beside Y
   until its command or its task ends it.

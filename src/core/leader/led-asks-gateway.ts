@@ -104,8 +104,15 @@ function hostNamesOf(c: LedAskCall, known: boolean, proof: unknown): { taskId: s
 /** Why a wait on an ask of the Mac's is refused here, in `detail.why` beside `ask_again`. */
 export const ASK_ON_MAC = 'ask_on_mac'
 
-export const ASK_AGAIN_WORDS = 'This approval was asked on your Mac, which is away: the cloud companion, which leads meanwhile, cannot read or answer it. '
-  + 'Ask the same step again and the cloud companion keeps the new ask, which the person answers on their phone.'
+/**
+ * A state, never an instruction: an agent reads these words as they are, inside the line the
+ * waiting command says when a wait got no answer (lib/wait-through-restart.ts: an older command,
+ * one whose step was not taken again, a second such answer in one run), and one that stopped the
+ * command to run it again itself would make a second ask of the step.
+ */
+export const ASK_AGAIN_WORDS = 'This approval was asked on your Mac, which is away, and the cloud companion that leads meanwhile cannot read or answer it. '
+  + 'The command that waits on it keeps waiting and, where it can, asks the step again on the cloud companion by itself, for the person to answer on their phone. '
+  + 'There is nothing to do: leave the command running, and do not run it again.'
 
 /**
  * The answer to a wait on an ask the Mac keeps (see the header): the code every "no leader now"
