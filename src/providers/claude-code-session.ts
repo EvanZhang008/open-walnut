@@ -13788,6 +13788,8 @@ export class SessionRunner {
 
         case EventNames.SESSION_SEND: {
           const sendData = eventData<'session:send'>(event)
+          // Which life of this runner took the send (destroy moves it): see stoppedSince.
+          const takenIn = this.acpLifecycleEpoch
           // Provenance rides the bus envelope, not the payload: it decides whether
           // this send may reopen a COMPLETE task (phase.ts sendSourceReopensTerminal).
           const sendSource = event.source
@@ -13795,6 +13797,7 @@ export class SessionRunner {
           // and every send but a person's while it is held: not made here, its messages wait
           // (sessions/mac-resume-hold.ts).
           if (await (await import('../core/sessions/mac-resume-hold.js')).macToolsResumeHeld(sendData.sessionId, sendSource)) break
+          if (this.stoppedSince(takenIn, sendData.sessionId)) break
           // The send is what a waiting task waited for (a reply, a finished subtask): task-wait-resume.ts.
           const endsWait = sendData.endsWait === true
           // `?? ''`: a kick that carries no text (the queue holds it) once crashed this whole handler right here.
@@ -13836,7 +13839,7 @@ export class SessionRunner {
             // Route to SDK if this session is tracked as an SDK session
             await this.handleSendSdk(sendData.sessionId, sendData.message, sendData.mode as SessionMode | undefined, sendData.interrupt, sendSource, endsWait)
           } else {
-            await this.handleSend({ ...sendData, source: sendSource })
+            await this.handleSend({ ...sendData, source: sendSource, takenIn })
           }
         }
           break
@@ -16464,6 +16467,19 @@ export class SessionRunner {
     return pending
   }
 
+  /**
+   * This runner stopped (destroy, destroyAndKill) since `takenIn`, read when a send reached it: the
+   * send delivers nothing, and its rows stay queued for the next runner (a server's next start).
+   * A send's handler awaits before it delivers (the Mac hold's import, an interrupt), and a stop in
+   * that wait used to let it deliver from a runner already stopped (2026-12-11: a Retry's send,
+   * handled after its test's runner stopped, took the next test's rows).
+   */
+  private stoppedSince(takenIn: number, sessionId: string): boolean {
+    if (takenIn === this.acpLifecycleEpoch) return false
+    log.session.info('session send dropped: this runner stopped while the send waited; its rows stay queued', { sessionId })
+    return true
+  }
+
   private async handleSend(data: {
     sessionId: string
     message: string
@@ -16473,11 +16489,15 @@ export class SessionRunner {
     source?: string
     /** SessionSendEvent.endsWait — see syncPhaseAfterSend. */
     endsWait?: boolean
+    /** The runner's lifecycle epoch when the send reached it (stoppedSince). */
+    takenIn?: number
   }): Promise<void> {
     const { sessionId, mode, interrupt, source } = data
+    const takenIn = data.takenIn ?? this.acpLifecycleEpoch
 
     if (interrupt) await this.interruptNativeSession(sessionId, 'send-now')
     else await this.nativeInterrupts.get(sessionId)
+    if (this.stoppedSince(takenIn, sessionId)) return
 
     // Model/mode switches no longer come through here — both are applied live at
     // the RPC/route layer (applyModel via apply_flag_settings; applyPermissionMode
