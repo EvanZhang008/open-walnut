@@ -5,9 +5,12 @@
 //!   {"op":"forward","to":"<id>"}       -> {"ok":true, "port"}   (127.0.0.1; each connection = a stream to that member's daemon)
 //!   {"op":"probe","to":"<id>"}         -> {"ok":true, "link": {"path": "direct"|"relay", "rttMs", ...}}
 //!   {"op":"reload"}                    -> {"ok":true, "restart": bool}  (re-read the config; restart: the endpoint must be rebuilt)
+//!   {"op":"network-change"}            -> {"ok":true, "refreshed": n}  (this machine's network changed: every member dialled fresh; protocol 4)
 //!   {"op":"invites","invites":[{"id","codeHash","expiresAt","name"}]} -> {"ok":true}  (replaces the pending invites)
 //!   {"op":"join","to","code","hostname","platform","addrs","relay"}   -> {"ok":true,"name"} | {"ok":false,"error"}
 //!
+//! Each `status.peers[].link` of a daemon connection also says `live` (it heard its peer within
+//! `quietBoundMs`, liveness.rs) and `quietMs`; a link that is not live is not linked.
 //! `status.web` is {"door": the connect door or null, "phones": [{"id","name","connections","link"?}]} (web.rs).
 //! `status.invites` is [{"id","expiresAt","used": null | {"memberId","hostname","platform","name","at"}}].
 //! A join's error is "invalid_code", "rate_limited", "no_answer" (no dial, no stream, or refused) or a text.
@@ -106,6 +109,10 @@ pub async fn handle(line: &str, node: &Arc<Node>, events: &mpsc::Sender<Event>) 
             let restart = rx.await.map_err(|_| anyhow!("shutting down"))??;
             log::info("config reloaded", json!({"restart": restart}));
             Ok(json!({"ok": true, "restart": restart}))
+        }
+        "network-change" => {
+            let refreshed = node.network_changed().await;
+            Ok(json!({"ok": true, "refreshed": refreshed}))
         }
         "invites" => {
             node.joins.set(req.get("invites").unwrap_or(&Value::Null))?;

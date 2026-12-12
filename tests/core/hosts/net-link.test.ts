@@ -9,25 +9,29 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const net = vi.hoisted(() => ({ status: null as unknown, throws: false }))
+const net = vi.hoisted(() => ({ status: null as unknown, throws: false, caps: [] as string[], sent: [] as string[], recheck: { sent: true, refreshed: 1 } as unknown }))
 vi.mock('../../../src/core/hosts/link.js', () => ({
   link: async () => ({
+    hasCapability: (c: string) => net.caps.includes(c),
     send: async (cmd: string) => {
-      if (cmd !== 'net.status') throw new Error(`unexpected ${cmd}`)
+      net.sent.push(cmd)
       if (net.throws) throw new Error('daemon not answering')
+      if (cmd === 'net.recheck') return net.recheck
+      if (cmd !== 'net.status') throw new Error(`unexpected ${cmd}`)
       return net.status
     },
   }),
 }))
 
-import { explainNetDialFailure, netPeerLinked } from '../../../src/core/hosts/net-link.js'
+import { explainNetDialFailure, netNetworkChanged, netPeerLinked } from '../../../src/core/hosts/net-link.js'
+import { netLinkUp } from '../../../src/core/net/net-link-up.js'
 import { classifyHostConnectError } from '../../../src/core/sessions/host-connect-hint.js'
 
 const ME = '9eff3d7c349c234826b2ac2449a0ba93335b2cfa'
 const RESET = new Error('WebSocket connection failed: ECONNRESET (host=home-pc, url=ws://127.0.0.1:59788)')
 const peer = (link?: Record<string, unknown>) => ({ node: { peers: [{ id: 'someone-else', link: { path: 'direct' } }, { id: ME, ...(link ? { link } : {}) }] } })
 
-beforeEach(() => { net.status = null; net.throws = false })
+beforeEach(() => { net.status = null; net.throws = false; net.caps = []; net.sent = []; net.recheck = { sent: true, refreshed: 1 } })
 
 describe('netPeerLinked', () => {
   it('a live link (direct or through a relay) is true; no link, path none or no peer row is false', async () => {
@@ -41,6 +45,34 @@ describe('netPeerLinked', () => {
     expect(await netPeerLinked(ME)).toBe(false)
     net.status = { node: { peers: [] } }
     expect(await netPeerLinked(ME)).toBe(false)
+  })
+
+  // 2026-12-11, a shuttle's Wi-Fi: a link whose path had died read as linked for about 30 s (QUIC's
+  // idle timeout), so a dial that failed over it was explained as "reachable, but the Walnut server
+  // there did not answer". walnut-net 0.3.3 says `live: false` once the connection hears nothing.
+  it('a link that went quiet (live: false) is not linked; an older walnut-net that says no live is judged by its path', async () => {
+    net.status = peer({ path: 'relay', live: false, quietMs: 6100, quietBoundMs: 5350 })
+    expect(await netPeerLinked(ME)).toBe(false)
+    net.status = peer({ path: 'relay', live: true, quietMs: 300 })
+    expect(await netPeerLinked(ME)).toBe(true)
+    net.status = peer({ path: 'relay' })
+    expect(await netPeerLinked(ME)).toBe(true)
+  })
+
+  it('every reader of a link uses the one rule (net-link-up.ts)', async () => {
+    expect(netLinkUp({ path: 'direct' })).toBe(true)
+    expect(netLinkUp({ path: 'relay', live: false })).toBe(false)
+    expect(netLinkUp({ path: 'none' })).toBe(false)
+    expect(netLinkUp({})).toBe(false)
+    expect(netLinkUp(null)).toBe(false)
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const root = path.resolve(__dirname, '../../..')
+    for (const f of ['src/core/hosts/net-link.ts', 'src/core/net/net-seen.ts', 'src/web/routes/hosts-net.ts']) {
+      const src = fs.readFileSync(path.join(root, f), 'utf8')
+      expect(src, f).toContain('netLinkUp(')
+      expect(src, `${f} judges a link by its path by hand`).not.toMatch(/path !== 'none'/)
+    }
   })
 
   it('walnut-net not running, or the daemon not answering, says nothing (null)', async () => {
@@ -81,5 +113,25 @@ describe('explainNetDialFailure', () => {
   it('a host named like a pattern word is no evidence: "daemon-box" offline is still unreachable', async () => {
     const err = await explainNetDialFailure(RESET, ME, 'daemon-box', async () => false)
     expect(classifyHostConnectError(err.message, '', ['daemon-box']).kind).toBe('unreachable')
+  })
+})
+
+describe('netNetworkChanged', () => {
+  it('tells this machine\'s walnut-net through its daemon when the daemon takes net.recheck', async () => {
+    net.caps = ['net-v1', 'net-recheck-v1']
+    expect(await netNetworkChanged()).toBe(true)
+    expect(net.sent).toEqual(['net.recheck'])
+    // An older walnut-net there is left alone by the daemon: not sent.
+    net.recheck = { sent: false, why: 'walnut-net is older than the network-change op' }
+    expect(await netNetworkChanged()).toBe(false)
+  })
+
+  it('an older daemon (no net-recheck-v1) is never sent a command it does not know, and a failure is no throw', async () => {
+    net.caps = ['net-v1']
+    expect(await netNetworkChanged()).toBe(false)
+    expect(net.sent).toEqual([])
+    net.caps = ['net-v1', 'net-recheck-v1']
+    net.throws = true
+    expect(await netNetworkChanged()).toBe(false)
   })
 })

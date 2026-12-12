@@ -131,7 +131,7 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
   'src/core/session-channel/host-boot.ts': { calls: 3, kind: 'local', why: 'a host\'s service asks the runtime in its own process (the own-sessions link) whether a session\'s CLI is alive, under a 3 s deadline; no answer keeps the row the host\'s' },
   'src/core/hosts/host-fixture.ts': { calls: 2, kind: 'local', why: 'a test fixture daemon on a loopback URL' },
   'src/core/hosts/local-readiness.ts': { calls: 2, kind: 'local', why: 'this machine\'s own preflight and fixes' },
-  'src/core/hosts/net-link.ts': { calls: 2, kind: 'local', why: 'walnut-net\'s forward and status, in this machine\'s daemon' },
+  'src/core/hosts/net-link.ts': { calls: 3, kind: 'local', why: 'walnut-net\'s forward, status and network-change cue, in this machine\'s daemon' },
   'src/core/projection-cache.ts': { calls: 4, kind: 'local', why: 'the phone feed relayed by this machine\'s daemon; a lost push is resent by its sweep' },
   'src/providers/engine-model-probe.ts': { calls: 1, kind: 'local', why: 'a model catalog read over loopback' },
   'src/providers/oneshot-client.ts': { calls: 2, kind: 'local', why: 'one-shot claude children run by this machine\'s daemon' },

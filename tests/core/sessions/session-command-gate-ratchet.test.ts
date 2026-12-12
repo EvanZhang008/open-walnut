@@ -78,7 +78,7 @@ const NOT_SESSION: Record<string, string> = {
     cron.metadata leader.claim leader.configure leader.spawnTemplate leader.stopping leader.witness replica.drop replica.put replica.status
     replica.sync attachments.drop attachments.put attachments.status attachments.sync secrets.list secrets.put secrets.remove
     secrets.sync server.configure server.status net.configure net.forward net.identity net.invites net.join net.probe
-    net.status hub.status offline.ack offline.blob offline.drain stream.accept stream.ack stream.close stream.data
+    net.recheck net.status hub.status offline.ack offline.blob offline.drain stream.accept stream.ack stream.close stream.data
     stream.end stream.lane stream.open stream.resize mobile-event feature.request feature.result`,
   // The cloud companion's and the follower's own protocols to a daemon (session-channel/host-judged-direct.ts
   // refuses the companion's direct paths for a host-judged session); never sent by this leader to a host.

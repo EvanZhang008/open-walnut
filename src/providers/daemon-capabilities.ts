@@ -748,6 +748,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // the door, never to the daemon; `net.status` says the running walnut-net's `protocol`.
   // Not bridge- or follower-reachable. Sidecar-gated in the source twin (net-core.cjs).
   'net-web-v1',
+  // 'net-recheck-v1' — `net.recheck {}`: this machine's network changed (the server saw its
+  // addresses change), so walnut-net looks at the network again and dials every member fresh at
+  // once (protocol 4, walnut-net 0.3.3; an older walnut-net is left alone: `{sent: false}`).
+  // Not bridge- or follower-reachable.
+  'net-recheck-v1',
   // 'host-mcp-v1' — a task on another host calling an MCP server configured here
   // (host-mcp-core.ts): `mcp.list {cwd}` names the servers Claude Code would see,
   // `mcp.tools {callId, taskId, server, cwd, wait}` and `mcp.call {..., tool,

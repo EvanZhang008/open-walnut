@@ -20,6 +20,7 @@ import { NetError, netState, relayNow, removeMachine, setRelay, syncNet } from '
 import { cancelInvite, inviteStatus, makeInvite } from '../../core/net/net-invites.js'
 import { joinedTwins } from '../../core/hosts/joined-twins.js'
 import { netEndpointDialled } from '../../providers/service-set-leader.js'
+import { netLinkUp } from '../../core/net/net-link-up.js'
 
 export const hostsNetRouter = Router()
 
@@ -50,7 +51,7 @@ async function peerLinks(): Promise<Map<string, PeerLink & { connected: boolean 
     const local = await link('__local__')
     if (!local.hasCapability('net-v1')) return out
     const s = await local.send('net.status', {}, STATUS_DEADLINE_MS - 1_000) as { node?: { peers?: Array<{ id: string; link?: PeerLink }> } | null }
-    for (const p of s.node?.peers ?? []) out.set(p.id, { ...(p.link ?? {}), connected: !!p.link && p.link.path !== 'none' })
+    for (const p of s.node?.peers ?? []) out.set(p.id, { ...(p.link ?? {}), connected: netLinkUp(p.link) })
   } catch { /* shown as unknown */ }
   return out
 }

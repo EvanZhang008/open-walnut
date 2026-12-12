@@ -17,6 +17,8 @@ const SOCKET_PATH_MAX = 100
 
 /** The control protocol that has `invites` and `join` (and reads `relayMode`). */
 export const JOIN_PROTOCOL = 2
+/** The control protocol that takes `network-change` and says `live` on each link (walnut-net 0.3.3). */
+export const NETWORK_CHANGE_PROTOCOL = 4
 export const OLD_NET = "This host's walnut-net is older than this Walnut and cannot take a machine in yet; it moves to the new version once that is downloaded."
 export const OLD_NET_RELAY = "This host's walnut-net is older than this Walnut and cannot use public relays or no relay yet; it moves to the new version once that is downloaded."
 export const OLD_NET_RELAY_RETRY = "This host's walnut-net is older than this Walnut and cannot use public relays or no relay; the new version is downloading, so try again in a minute."

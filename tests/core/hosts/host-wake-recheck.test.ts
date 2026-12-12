@@ -19,6 +19,11 @@ vi.mock('../../../src/core/hosts/host-credential-signal.js', () => ({
   startHostCredentialSignal: () => ({ stop: () => {} }),
   newestLoginFileMtime: async () => null,
 }))
+const told = vi.hoisted(() => ({ n: 0 }))
+vi.mock('../../../src/core/hosts/net-link.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/core/hosts/net-link.js')>()),
+  netNetworkChanged: async () => { told.n++; return true },
+}))
 vi.mock('../../../src/providers/daemon-connection.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/providers/daemon-connection.js')>()),
   recheckQuietLinks: async (o: unknown) => { seen.asked.push(o); return {} },
@@ -36,6 +41,21 @@ describe('the wake redial', () => {
     await vi.waitFor(() => expect(seen.asked).toHaveLength(1))
     // host-wake-signal.ts counted it already (noteHostSignal): the recheck must not count it again.
     expect(seen.asked[0]).toEqual({ quietMs: 0, deadlineMs: 3_000, signalNoted: true })
+    stop()
+  })
+
+  // 2026-12-11, a shuttle's Wi-Fi: the server saw the network change at 17:46:40 and walnut-net
+  // never heard of it; the link it held read as linked until QUIC's 30 s idle timeout.
+  it('a network change also reaches this machine\'s walnut-net; a wake does not (walnut-net sees its own sleep)', async () => {
+    seen.asked = []
+    told.n = 0
+    const stop = await startHostWakeRedial(() => ({}))
+    seen.deps!.recheck!('wake')
+    await vi.waitFor(() => expect(seen.asked).toHaveLength(1))
+    expect(told.n).toBe(0)
+    seen.deps!.recheck!('network')
+    await vi.waitFor(() => expect(told.n).toBe(1))
+    await vi.waitFor(() => expect(seen.asked).toHaveLength(2))
     stop()
   })
 })

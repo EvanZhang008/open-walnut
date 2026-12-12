@@ -25,6 +25,9 @@ mod invites;
 mod join;
 #[cfg(test)]
 mod join_tests;
+mod liveness;
+#[cfg(test)]
+mod liveness_tests;
 mod log;
 mod node;
 mod web;
@@ -42,8 +45,8 @@ use control::Event;
 use node::Node;
 
 /// Bumped when the control socket or the config changes shape (2: relayMode, invites, join;
-/// 3: phones and webSocket, Walnut Connect).
-const PROTOCOL: u32 = 3;
+/// 3: phones and webSocket, Walnut Connect; 4: the network-change op, and `live` on each link).
+const PROTOCOL: u32 = 4;
 /// Exit code asking the supervisor to start this again (the config changed what the endpoint is).
 const EXIT_RESTART: i32 = 75;
 /// Exit code saying the config cannot be read (EX_CONFIG): the supervisor puts back the last one that worked.

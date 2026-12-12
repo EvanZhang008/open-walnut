@@ -90,6 +90,8 @@ const WAITS_FOR: Record<string, string> = {
   ]),
   ...group('answered at once, never open when a pause looks (a handshake, a result handed back)', [
     'hello', 'ping', 'client.role', 'gateway-result', 'control-result', 'launch-result', 'message-result', 'stt-result',
+    // A network-change cue: answered at once, its fresh dials run in walnut-net.
+    'net.recheck',
   ]),
   ...group('the update itself: run in the drain, the one asking', ['service.handover', 'service.update']),
   ...READ_SHAPED_WORK,

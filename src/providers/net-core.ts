@@ -27,7 +27,7 @@ import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { fetchNetBinary } from './net-binary.js'
 import { netChildEnv, netConfigFileText, parseNetConfig, previousNetBinary, pruneNetBinaries, type NetConfigureRequest } from './net-config-core.js'
 import {
-  endpointArg, ensurePrivateDir, inviteList, JOIN_PROTOCOL, joinRequest, NetConfigRefused, netControlCall, netControlPath, netKeyId,
+  endpointArg, ensurePrivateDir, inviteList, JOIN_PROTOCOL, joinRequest, NETWORK_CHANGE_PROTOCOL, NetConfigRefused, netControlCall, netControlPath, netKeyId,
   OLD_NET, OLD_NET_RELAY, OLD_NET_RELAY_RETRY, writeFileAtomic, type JoinAsk, type NetStatus,
 } from './net-control.js'
 
@@ -445,6 +445,21 @@ export function createNetSupervisor(deps: NetDeps) {
     async probe(req: { to?: unknown }): Promise<Record<string, unknown>> {
       const res = await call({ op: 'probe', to: endpointArg(req.to) })
       return (res.link ?? {}) as Record<string, unknown>
+    },
+
+    /**
+     * `net.recheck`: this machine's network changed (the server saw its addresses change,
+     * host-wake-signal.ts), so walnut-net looks at the network again and dials every member
+     * fresh at once, instead of riding a connection whose path is gone until QUIC's 30 s
+     * idle timeout. Never waits for a walnut-net that is not up, and an older one (no
+     * `network-change`) is left alone: either way `sent: false`.
+     */
+    async networkChange(): Promise<{ sent: boolean; refreshed?: number; why?: string }> {
+      if (!child || !ready) return { sent: false, why: 'walnut-net is not running' }
+      if (protocol < NETWORK_CHANGE_PROTOCOL) return { sent: false, why: 'walnut-net is older than the network-change op' }
+      const res = await netControlCall(control, { op: 'network-change' }, 5_000)
+      if (res.ok !== true) throw new Error(typeof res.error === 'string' ? res.error : 'walnut-net refused')
+      return { sent: true, refreshed: typeof res.refreshed === 'number' ? res.refreshed : 0 }
     },
 
     /**

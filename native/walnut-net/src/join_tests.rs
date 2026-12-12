@@ -1,5 +1,6 @@
 //! Endpoints in relayMode none over loopback, driven through the control ops: the join protocol,
-//! and the member check on daemon connections that must not loosen because of it.
+//! and the member check on daemon connections that must not loosen because of it. `host` and
+//! `cfg` are shared with liveness_tests.rs.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -24,14 +25,14 @@ const CODE2: &str = "NPQRSTUVWXYZ";
 const CODE3: &str = "23456789ABCD";
 const WRONG: &str = "ZZZZ-ZZZZ-ZZZZ";
 
-struct Host {
-    node: Arc<Node>,
-    dir: PathBuf,
+pub(crate) struct Host {
+    pub(crate) node: Arc<Node>,
+    pub(crate) dir: PathBuf,
     events: mpsc::Sender<Event>,
     _rx: mpsc::Receiver<Event>,
 }
 
-fn cfg(dir: &std::path::Path, members: Value) -> Config {
+pub(crate) fn cfg(dir: &std::path::Path, members: Value) -> Config {
     serde_json::from_value(json!({
         "version": 1, "relayMode": "none", "bindPort": 0, "members": members,
         "key": dir.join("net.key"), "daemonPortFile": dir.join("daemon.port"), "control": dir.join("control.sock"),
@@ -39,7 +40,7 @@ fn cfg(dir: &std::path::Path, members: Value) -> Config {
     .unwrap()
 }
 
-async fn host() -> Host {
+pub(crate) async fn host() -> Host {
     let dir = std::env::temp_dir().join(format!("walnut-net-join-{}-{}", std::process::id(), rand::random::<u32>()));
     std::fs::create_dir_all(&dir).unwrap();
     let node = Node::bind(&cfg(&dir, json!([]))).await.unwrap();
@@ -49,18 +50,18 @@ async fn host() -> Host {
 }
 
 impl Host {
-    async fn op(&self, req: Value) -> Value {
+    pub(crate) async fn op(&self, req: Value) -> Value {
         match handle(&req.to_string(), &self.node, &self.events).await {
             Ok(v) => v,
             Err(e) => json!({"ok": false, "error": format!("{e:#}")}),
         }
     }
 
-    fn id(&self) -> String {
+    pub(crate) fn id(&self) -> String {
         self.node.ep.id().to_string()
     }
 
-    fn addr(&self) -> std::net::SocketAddr {
+    pub(crate) fn addr(&self) -> std::net::SocketAddr {
         let port = self.node.ep.bound_sockets().iter().find(|a| a.is_ipv4()).expect("an IPv4 socket").port();
         std::net::SocketAddr::from(([127, 0, 0, 1], port))
     }
@@ -88,7 +89,7 @@ impl Host {
         conn
     }
 
-    async fn done(self) {
+    pub(crate) async fn done(self) {
         self.node.ep.close().await;
         let _ = std::fs::remove_dir_all(&self.dir);
     }

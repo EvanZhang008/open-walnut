@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
-use iroh::endpoint::{BindOpts, Connection, QuicTransportConfig, presets};
+use iroh::endpoint::{BindOpts, ConnectOptions, Connection, QuicTransportConfig, presets};
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayMode, RelayUrl, Watcher};
 use noq_proto::congestion::{Bbr3Config, ControllerFactory, CubicConfig};
 use serde_json::{Value, json};
@@ -40,6 +40,8 @@ const WATCH_EVERY: Duration = Duration::from_secs(2);
 const SLEEP_GAP: Duration = Duration::from_secs(5);
 /// The relay-first dial (see `Node::connection`); after it, the known addresses get DIAL_TIMEOUT.
 const RELAY_DIAL_TIMEOUT: Duration = Duration::from_secs(10);
+/// Network changes closer together than this dial the members fresh once (`network_changed`).
+pub(crate) const NETWORK_CHANGE_EVERY: Duration = Duration::from_secs(5);
 
 pub struct Node {
     pub ep: Endpoint,
@@ -62,6 +64,8 @@ pub struct Node {
     open_streams: std::sync::Mutex<HashMap<usize, usize>>,
     /// Local forwards: peer -> (port, accept task).
     forwards: Mutex<HashMap<EndpointId, (u16, tokio::task::JoinHandle<()>)>>,
+    /// When the last network change dialled the members fresh (`network_changed`).
+    last_network_change: std::sync::Mutex<Option<std::time::Instant>>,
 }
 
 /// Which iroh preset the endpoint starts from, and the relay mode set over it.
@@ -114,6 +118,13 @@ pub(crate) fn congestion_for(choice: Option<&str>) -> Arc<dyn ControllerFactory 
 /// endpoint gives it to every connection, the ones it dials and the ones it accepts.
 pub fn transport_config() -> QuicTransportConfig {
     QuicTransportConfig::builder().congestion_controller_factory(congestion()).build()
+}
+
+/// `transport_config()` for the daemon connections this host dials: a keep-alive after
+/// DAEMON_KEEP_ALIVE of silence, so a peer gone quiet is seen in seconds (liveness.rs). Only these:
+/// a phone's connection keeps iroh's 5 s, so its radio is not woken every second.
+pub fn daemon_transport_config() -> QuicTransportConfig {
+    QuicTransportConfig::builder().congestion_controller_factory(congestion()).keep_alive_interval(crate::liveness::DAEMON_KEEP_ALIVE).build()
 }
 
 /// One of iroh's public relays (n0's, production or staging). An endpoint on the user's own
@@ -267,6 +278,7 @@ impl Node {
             dialing: Mutex::new(HashMap::new()),
             open_streams: std::sync::Mutex::new(HashMap::new()),
             forwards: Mutex::new(HashMap::new()),
+            last_network_change: std::sync::Mutex::new(None),
         }))
     }
 
@@ -344,6 +356,7 @@ impl Node {
                 }
                 log::info("member connected", json!({"peer": peer.to_string(), "path": selected_kind(&conn), "conn": conn.stable_id()}));
                 log_paths(conn.clone(), peer, "server");
+                crate::liveness::watch(conn.clone(), peer, "server");
                 while let Ok((send, recv)) = conn.accept_bi().await {
                     let port_file = node.daemon_port_file.clone();
                     tokio::spawn(async move {
@@ -489,19 +502,59 @@ impl Node {
         }
     }
 
-    /// The live connection to a member, dialled when there is none.
-    pub async fn connection(&self, peer: EndpointId) -> Result<Connection> {
+    /// The live connection to a member, dialled when there is none. A cached one that has heard
+    /// nothing from its peer for its quiet bound (liveness.rs) is not handed out: a stream put on
+    /// it waited for QUIC's 30 s idle timeout (2026-12-11, a shuttle's Wi-Fi). A fresh one is
+    /// dialled instead and the quiet one retired, so its open streams finish where they are; when
+    /// the fresh dial fails and the quiet one was heard meanwhile, that one is used after all.
+    pub async fn connection(self: &Arc<Self>, peer: EndpointId) -> Result<Connection> {
         let gate = self.dialing.lock().await.entry(peer).or_default().clone();
         let _one = gate.lock().await;
-        if let Some(c) = self.outgoing.lock().await.get(&peer)
-            && c.close_reason().is_none()
-        {
-            return Ok(c.clone());
-        }
+        let cached = self.outgoing.lock().await.get(&peer).filter(|c| c.close_reason().is_none()).cloned();
+        let quiet = match cached {
+            Some(c) => match crate::liveness::look(&c) {
+                Some(q) if !q.live() => {
+                    log::warn("the connection to a member is quiet: dialling a fresh one for a new stream", json!({"peer": peer.to_string(), "conn": c.stable_id(), "quietMs": q.quiet.as_millis() as u64, "boundMs": q.bound.as_millis() as u64}));
+                    Some(c)
+                }
+                _ => return Ok(c),
+            },
+            None => None,
+        };
         let member = self.members.read().await.get(&peer).cloned().ok_or_else(|| anyhow!("{peer} is not a member"))?;
-        let conn = self.dial(peer, &member).await?;
+        let conn = match self.dial(peer, &member).await {
+            Ok(conn) => conn,
+            Err(e) => {
+                return match quiet {
+                    Some(old) if old.close_reason().is_none() && !crate::liveness::is_quiet(&old) => Ok(old),
+                    _ => Err(e),
+                };
+            }
+        };
         self.outgoing.lock().await.insert(peer, conn.clone());
+        if let Some(old) = quiet {
+            self.retire(peer, old);
+        }
         Ok(conn)
+    }
+
+    /// This machine's network changed (the Walnut server saw its addresses change, control op
+    /// `network-change`): iroh looks at the interfaces again, and every member's connection is
+    /// dialled fresh (refresh_outgoing) unless a change came less than NETWORK_CHANGE_EVERY ago.
+    /// Answers how many were dialled fresh.
+    pub async fn network_changed(self: &Arc<Self>) -> usize {
+        {
+            let mut last = self.last_network_change.lock().unwrap_or_else(|e| e.into_inner());
+            let now = std::time::Instant::now();
+            if last.is_some_and(|t| now.saturating_duration_since(t) < NETWORK_CHANGE_EVERY) {
+                return 0;
+            }
+            *last = Some(now);
+        }
+        self.ep.network_change().await;
+        let n = self.refresh_outgoing("the network changed").await;
+        log::info("the network changed: members are dialled fresh", json!({"members": n}));
+        n
     }
 
     /// One dial to a member (its caller holds the member's dial gate): through the relay first,
@@ -529,10 +582,11 @@ impl Node {
         // ways is validated and used. The known addresses are the fallback when the relay does
         // not get through.
         if self.choice == RelayChoice::Public || (self.choice == RelayChoice::Custom && addr.relay_urls().next().is_some()) {
-            match tokio::time::timeout(RELAY_DIAL_TIMEOUT, self.ep.connect(addr.clone(), ALPN_DAEMON)).await {
+            match tokio::time::timeout(RELAY_DIAL_TIMEOUT, self.connect_daemon(addr.clone())).await {
                 Ok(Ok(conn)) => {
                     log::info("connected to member", json!({"peer": peer.to_string(), "name": member.name, "path": selected_kind(&conn), "conn": conn.stable_id(), "dial": "relay-first"}));
                     log_paths(conn.clone(), peer, "client");
+                    crate::liveness::watch(conn.clone(), peer, "client");
                     return Ok(conn);
                 }
                 Ok(Err(e)) => log::warn("dial through the relay failed; trying the known addresses", json!({"peer": peer.to_string(), "error": format!("{e:#}")})),
@@ -544,13 +598,20 @@ impl Node {
                 addr = addr.with_ip_addr(sa);
             }
         }
-        let conn = tokio::time::timeout(DIAL_TIMEOUT, self.ep.connect(addr, ALPN_DAEMON))
+        let conn = tokio::time::timeout(DIAL_TIMEOUT, self.connect_daemon(addr))
             .await
             .map_err(|_| anyhow!("{} did not answer in {}s", label(member, peer), DIAL_TIMEOUT.as_secs()))?
             .with_context(|| format!("connect to {}", label(member, peer)))?;
         log::info("connected to member", json!({"peer": peer.to_string(), "name": member.name, "path": selected_kind(&conn), "conn": conn.stable_id()}));
         log_paths(conn.clone(), peer, "client");
+        crate::liveness::watch(conn.clone(), peer, "client");
         Ok(conn)
+    }
+
+    /// One daemon connection on `daemon_transport_config()` (its keep-alive).
+    async fn connect_daemon(&self, addr: EndpointAddr) -> Result<Connection> {
+        let opts = ConnectOptions::new().with_transport_config(daemon_transport_config());
+        Ok(self.ep.connect_with_opts(addr, ALPN_DAEMON, opts).await?.await?)
     }
 
     /// A 127.0.0.1 port whose every connection is a stream to that member's daemon. One per member.
@@ -603,7 +664,7 @@ impl Node {
     }
 
     /// Dial (if needed) and say how the link to a member goes.
-    pub async fn probe(&self, peer: EndpointId) -> Result<Value> {
+    pub async fn probe(self: &Arc<Self>, peer: EndpointId) -> Result<Value> {
         let conn = self.connection(peer).await?;
         // Give hole punching a moment when the link is only on the relay.
         if selected_kind(&conn) != "direct" {
@@ -633,8 +694,16 @@ impl Node {
                 "forwardPort": forwards.get(id).filter(|(_, t)| !t.is_finished()).map(|(p, _)| *p),
             });
             // The newest live one: while a link flaps, the oldest entry is often a connection
-            // that is about to time out, and its paths say nothing about the current one.
-            let conn = out.or_else(|| incoming.get(id).and_then(|v| v.iter().rev().find(|c| c.close_reason().is_none()).or(v.last())));
+            // that is about to time out, and its paths say nothing about the current one. One
+            // that still hears its peer comes before a quiet one (liveness.rs), whichever side
+            // dialled it.
+            let open_in = |c: &&Connection| c.close_reason().is_none();
+            let heard_in = incoming.get(id).and_then(|v| v.iter().rev().find(|c| open_in(c) && !crate::liveness::is_quiet(c)));
+            let conn = out
+                .filter(|c| !crate::liveness::is_quiet(c))
+                .or(heard_in)
+                .or(out)
+                .or_else(|| incoming.get(id).and_then(|v| v.iter().rev().find(open_in).or(v.last())));
             if let Some(c) = conn {
                 p["link"] = link_json(c);
             }
@@ -693,16 +762,24 @@ fn cc_json(s: &iroh::endpoint::PathStats) -> Value {
     })
 }
 
+/// How a connection goes. A daemon connection also says whether it still hears its peer
+/// (liveness.rs): `live`, and `quietMs` since it last did; a quiet one is not linked.
 pub(crate) fn link_json(conn: &Connection) -> Value {
     let paths = conn.paths();
     let sel = paths.iter().find(|p| p.is_selected());
-    json!({
+    let mut v = json!({
         "path": selected_kind(conn),
         "rttMs": sel.map(|p| ms(p.rtt())),
         "side": if conn.side().is_client() { "client" } else { "server" },
         "conn": conn.stable_id(),
         "paths": paths.iter().map(|p| path_json(&p)).collect::<Vec<_>>(),
-    })
+    });
+    if let Some(q) = crate::liveness::look(conn) {
+        v["live"] = json!(q.live());
+        v["quietMs"] = json!(q.quiet.as_millis() as u64);
+        v["quietBoundMs"] = json!(q.bound.as_millis() as u64);
+    }
+    v
 }
 
 /// One log line each time a connection's open paths or its selected path change, on both

@@ -314,6 +314,9 @@ export async function startHostWakeRedial(hosts: () => Record<string, HostDef>):
     // Every link, however lately heard: bytes in flight at the sleep are read on waking (review 4).
     // host-wake-signal.ts counted the signal (noteHostSignal) right before this call: counted once.
     recheck: (signal) => {
+      // A network change reaches this machine's walnut-net too: it dials every member fresh at
+      // once (a wake it sees itself, native/walnut-net node.rs watch_sleep).
+      if (signal === 'network') void import('./net-link.js').then((m) => m.netNetworkChanged()).catch(() => { /* never breaks the signal */ })
       void import('../../providers/daemon-connection.js')
         .then((dc) => dc.recheckQuietLinks({ quietMs: 0, deadlineMs: 3_000, signalNoted: true }))
         .then((seen) => { if (Object.keys(seen).length) log.session.info('host links rechecked after a signal', { signal, seen }) })

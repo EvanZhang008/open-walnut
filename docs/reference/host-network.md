@@ -513,6 +513,25 @@ when it is removed is not told, but it can no longer reach anything.
   as the server (`net-link.ts` `explainNetDialFailure`). A reconnect whose last failed dial began
   before this machine woke reads "This Mac just woke and is reconnecting" instead of that failure
   (`daemon-reconnect-cause.ts` `wokeSinceAttempt`, `host-problem.ts` `lastAttemptLine`).
+- A daemon connection says whether it still hears its peer (0.3.3, control protocol 4,
+  `liveness.rs`). The machine that dials sends a keep-alive after 1 s of silence (iroh's default
+  is 5 s; a phone's connection keeps it), so a healthy path hears something every second plus a
+  round trip. One that has heard nothing for `max(4 s, 1 s + 4 round trips)` (6.8 s at the 1.45 s
+  round trips of a shuttle's Wi-Fi, room for a lost keep-alive and its retransmission on a jittery
+  path) is quiet; the side that accepted it counts on 6 s instead of 1 s, since an older machine
+  that dialled it keeps iroh's 5 s keep-alive. Only what arrives is measured: a path whose uplink
+  alone died while the peer still sends reads as live a while longer. A quiet one's link in `net.status` says `live: false` (with
+  `quietMs` and `quietBoundMs`), which every reader takes as not linked (`net-link-up.ts`), and a
+  new stream is not put on it (`node.rs` `connection`): a fresh connection is dialled, and the
+  quiet one is retired as after a sleep. Nothing is closed for being quiet, so a slow path that is
+  only late loses no stream; the bound leaves room for a lost keep-alive and its retransmission.
+  Before this QUIC's 30 s idle timeout was the only judge: on 2026-12-11, in upstream outages of
+  7 to 28 s, the Mac's walnut-net reported a dead link as linked for about 30 s three times, and a
+  Walnut dial put on it hung its full 30 s.
+- A network change the Walnut server sees (its addresses changed, `host-wake-signal.ts`) reaches
+  walnut-net: `net.recheck` (capability `net-recheck-v1`) sends the control op `network-change`,
+  and walnut-net tells iroh and dials every member fresh as after a sleep, once per 5 s burst. An
+  older walnut-net (protocol 3) is left alone.
 
 ## Limits
 

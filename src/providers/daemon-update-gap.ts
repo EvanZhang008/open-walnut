@@ -89,7 +89,7 @@ export function capabilityNeedWhy(cap: string): string {
  * inside a server's process does not claim (daemon-standalone.ts DOOR_CAPABILITIES;
  * tests/providers/daemon-update-gap.test.ts keeps the two lists equal).
  */
-export const DOOR_CAPABILITIES: ReadonlySet<string> = new Set(['net-v1', 'net-join-v1', 'net-web-v1', 'host-server-v1', 'hub-forward-v1'])
+export const DOOR_CAPABILITIES: ReadonlySet<string> = new Set(['net-v1', 'net-join-v1', 'net-web-v1', 'net-recheck-v1', 'host-server-v1', 'hub-forward-v1'])
 const BY_BUILD: ReadonlySet<string> = new Set(ADVERTISED_DAEMON_CAPABILITIES.filter((c) => !HOST_DEPENDENT_CAPABILITIES.has(c) && !DOOR_CAPABILITIES.has(c)))
 
 /** This build's daemon has `cap` wherever it runs: a daemon that lacks it lacks it by its build. */

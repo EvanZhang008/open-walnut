@@ -8,6 +8,7 @@ import { socketAddr } from '../../providers/net-config-core.js'
 import type { Daemon } from './net-local.js'
 import { choiceOfMode, directAddr, PUBLIC_RELAYS, type MachineLink, type RelayChoice } from './net-relay.js'
 import { netRows, type HostRows } from './net-rows.js'
+import { netLinkUp } from './net-link-up.js'
 import { noteWhere } from './net-where.js'
 
 /**
@@ -83,7 +84,7 @@ export async function machineLinks(local: Daemon): Promise<MachineLink[]> {
         own = Array.isArray(st.node?.addrs) ? st.node.addrs.filter(socketAddr) as string[] : []
       } catch { /* treated as a router in between */ }
     }
-    const connected = !!link && link.path !== undefined && link.path !== 'none'
+    const connected = netLinkUp(link)
     return { name: typeof h.label === 'string' && h.label ? h.label : alias, connected, path: link?.path, at: directAddr(link), own }
   }))
 }

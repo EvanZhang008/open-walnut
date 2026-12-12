@@ -160,7 +160,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
     transcript.restore transcript.rewindProbe usage.codexOutside usage.costState usage.scan
     usage.sessionCost usage.budget.get usage.budget.list history.readyKeys history.readyView
     read-history markers.find changes.compute changes.file cli.holder caller.check host.facts host.fix
-    host.preflight host.vitals host.load host.endpoint hello ping list net.status net.identity net.probe
+    host.preflight host.vitals host.load host.endpoint hello ping list net.status net.identity net.probe net.recheck
     hub.status server.status bridge.status vscode.status mcp.list mcp.result turns.list turns.diff
     transfer.pack transfer.reach transfer.realpath transfer.scan transfer.clear transfer.recent
     workspace.detect workspace.job workspace.status workspace.repos workspace.remove workspace.pruneBuilds
