@@ -19,7 +19,7 @@ import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
-import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX } from '../../src/lib/readback-kinds.js'
+import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_BARE_WORDS, CAUSE_HOLD_MAX } from '../../src/lib/readback-kinds.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
@@ -513,17 +513,68 @@ const CAUSES_TOLD: string[] = [
   '\u6700\u6709\u53ef\u80fd\u662f\u4ee3\u7406\u3002', '\u5927\u6982\u7387\u662f\u4ee3\u7406\u6302\u4e86\u3002', '\u591a\u534a\u662f\u4ee3\u7406\u6302\u4e86\u3002',
   // the problem lies in; that is where the cause is; the cause lies in; the chief culprit
   '\u95ee\u9898\u51fa\u5728\u4f60\u7684\u7535\u8111\u5408\u76d6\u7761\u7720\u4e86\u3002', '\u4f60\u5e38\u770b\u5230\u7684\u65ad\u7ebf\uff0c\u539f\u56e0\u5c31\u5728\u8fd9\u91cc\u3002', '\u539f\u56e0\u5728\u4e8e\u4ee3\u7406\u3002', '\u7f6a\u9b41\u7978\u9996\u662f\u91cd\u8fde\u5faa\u73af\u3002',
+  // the lock was never freed, that is why it stalls
+  '\u9501\u6ca1\u91ca\u653e\uff0c\u8fd9\u5c31\u662f\u4e3a\u4ec0\u4e48\u5361\u3002',
+  // What review found passing (2026-12-12): a past check, a found cause, a word inside another ("lies in the query cache"),
+  // "that is why" after a cause, an unknown thing that is the cause itself.
+  'I investigated it: the root cause is the stale lock.', 'Now I know why: it is because the lock is stale.', '\u95ee\u9898\u51fa\u5728\u67e5\u8be2\u7f13\u5b58\u3002', '\u539f\u56e0\u662f\u7f13\u5b58\u8fc7\u671f\uff0c\u8fd9\u5c31\u662f\u4e3a\u4ec0\u4e48\u5931\u8d25\u3002',
+  'The root cause is an unknown host error.', 'The reason is an unverified certificate.', 'The root cause is the cache, so if you clear it the page loads.',
+  // More of them: that's why, which is why, the issue is that, X caused Y, failed due to; the problem is that; the cause is
+  // just; it caused.
+  'The lock is stale, that\u2019s why it hangs.', 'The lock is stale, which is why it hangs.', 'The issue is that the server never started.', 'The deploy caused the outage.',
+  'The build failed due to a missing module.', 'The reason was a stale lock.',
+  '\u95ee\u9898\u5728\u4e8e\u670d\u52a1\u6ca1\u542f\u52a8\u3002', '\u539f\u56e0\u5c31\u662f\u670d\u52a1\u6ca1\u8d77\u6765\u3002', '\u78c1\u76d8\u6ee1\u4e86\uff0c\u5bfc\u81f4\u4e86\u90e8\u7f72\u5931\u8d25\u3002',
+  // What the word review found passing (2026-12-12). An ask or a question word inside what the cause says: the root cause
+  // is that the code does not check whether the token expired; after looking into it the cause is a full disk; found
+  // the root cause: the cache expired; made the cause clear, it is because the certificate expired; cause analysis:
+  // the disk is full; located the cause as an exhausted pool; the root cause is that the store must be queried twice.
+  '\u6839\u56e0\u662f\u4ee3\u7801\u6ca1\u68c0\u67e5 token \u662f\u5426\u8fc7\u671f\u3002', '\u7ecf\u6392\u67e5\u539f\u56e0\u662f\u78c1\u76d8\u6ee1\u4e86\u3002', '\u5df2\u627e\u51fa\u6839\u56e0\uff1a\u7f13\u5b58\u8fc7\u671f\u3002', '\u5f04\u6e05\u539f\u56e0\u4e86\uff0c\u662f\u56e0\u4e3a\u8bc1\u4e66\u8fc7\u671f\u3002', '\u5206\u6790\u539f\u56e0\uff1a\u78c1\u76d8\u6ee1\u4e86\u3002', '\u5b9a\u4f4d\u539f\u56e0\u662f\u8fde\u63a5\u6c60\u8017\u5c3d\u3002', '\u6839\u56e0\u662f\u9700\u8981\u67e5\u4e24\u6b21\u5e93\u3002',
+  'The root cause is that the code never checks whether the token expired.', 'It is because the scripts look for the old path.', 'After some research, the root cause is the DNS TTL.',
+  'The outage was caused by the deploy, I will look into the logs next.',
+  // A question after the cause is about something else: it is because the cache expired, shall I clear it?; the cause is
+  // that the server did not start, right?
+  '\u662f\u56e0\u4e3a\u7f13\u5b58\u8fc7\u671f\u4e86\uff0c\u8981\u6211\u6e05\u6389\u5417\uff1f', '\u539f\u56e0\u662f\u670d\u52a1\u6ca1\u8d77\u6765\uff0c\u5bf9\u5427\uff1f', 'The root cause is the stale lock - should I remove it?',
+  // "because" is no cause named as a thing: a label after it passes nothing.
+  'It is because the server did not start, not verified.', 'Most likely because of the token, not confirmed.',
+  // An unknown thing that is the cause, and a take-back before a new cause, tell one.
+  'The root cause is unknown host keys on the new box.', 'The cause is unverified input reaching the parser.', 'I was wrong earlier: the root cause is actually the token.',
+  // The 12-11 sentence without its "is", and in English: a bare "because" after a thing that failed. More bare ones: the
+  // disk filled up and caused the deploy to fail; owing to a full disk the deploy failed.
+  '\u5b83\u73b0\u5728\u8fde\u4e0d\u4e0a\uff0c\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\u3002', 'It cannot connect because the server on it did not start.', 'It failed because the token expired.', '\u78c1\u76d8\u6ee1\u4e86\u5bfc\u81f4\u90e8\u7f72\u5931\u8d25\u3002', '\u7531\u4e8e\u78c1\u76d8\u6ee1\u4e86\uff0c\u90e8\u7f72\u5931\u8d25\u4e86\u3002',
+  // the reason it hangs; the bug is in; is causing; triggered by; to blame; the root lies in; the sticking point; in the end it
+  // is; the reason why it is slow; set off by; X's fault
+  'The reason it hangs is a stale lock.', 'The bug is in the reconnect loop.', 'The stale lock is causing the hang.', 'It was triggered by the 3 pm deploy.', 'The cache is to blame.',
+  '\u6839\u6e90\u5728\u4e8e\u8fde\u63a5\u6c60\u592a\u5c0f\u3002', '\u75c7\u7ed3\u5728\u91cd\u8fde\u5faa\u73af\u3002', '\u5f52\u6839\u7ed3\u5e95\u662f\u9501\u6ca1\u653e\u3002', '\u4e4b\u6240\u4ee5\u6162\uff0c\u662f\u9501\u6ca1\u653e\u3002', '\u8fd9\u662f\u65e7\u7f13\u5b58\u5f15\u53d1\u7684\u3002', '\u662f\u4ee3\u7406\u7684\u9505\u3002',
 ]
 
 /** A cause asked for, called unknown or unchecked, taken back, or a question: nothing the session gives as its own. */
 const CAUSES_NOT_TOLD: string[] = [
   'Please find the root cause and fix it.', 'I will investigate the root cause.', 'What is the root cause?', 'Is it because the token expired?',
   'The root cause is not known yet; a task looks into it.', 'The cause is unknown.', 'I have not checked the cause.', 'I said it is because the proxy is down: I take that back.',
-  'Why it hangs is unclear, the cause is still unverified.',
+  'Why it hangs is unclear, the cause is still unverified.', 'The root cause of the red build is not known yet.', 'If the cause is on the leader side, talk to that task directly.',
+  'Please read the log and find the root cause.', 'I am still investigating the root cause.', '**Is it because the token expired?**',
+  'Restore it and send me the root cause with the log path.', 'We do not yet know the root cause.', 'I am not sure what the root cause is.', 'No root cause yet.',
+  'I do not know what it was caused by.', 'The culprit is not known yet.',
+  'The root cause needs investigation.', 'Root cause: TBD.', 'I asked the task for the root cause.', 'I have not looked at the root cause yet.',
+  // A bare "because" about the session's own steps, or a warning, tells no cause.
+  'I did not merge because the tests still run.', 'I only ran the focused tests because the time box is short.',
   // urgent: restore it and find the root cause; the root cause has not been found yet; the cause is not known yet
   '\u7d27\u6025\uff1a\u8bf7\u9a6c\u4e0a\u6062\u590d\u5e76\u67e5\u6839\u56e0\u3002', '\u6839\u56e0\u8fd8\u6ca1\u67e5\u5230\u3002', '\u4e3a\u4ec0\u4e48\u4e0d\u7a33\uff0c\u8fd9\u4e2a\u7684\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\u3002',
   // is it because the server restarted?; go and find out the cause of the stall; the cause is to be checked
   '\u662f\u56e0\u4e3a\u670d\u52a1\u91cd\u542f\u4e86\u5417\uff1f', '\u53bb\u67e5\u6e05\u5361\u987f\u7684\u539f\u56e0\u3002', '\u5361\u987f\u7684\u539f\u56e0\u5f85\u67e5\u3002',
+  // he also asked whether it cannot be done now because there is no message id; if the cause is on the leader side, talk to it directly
+  '\u4ed6\u8fd8\u95ee\uff0c\u73b0\u5728\u505a\u4e0d\u5230\u662f\u4e0d\u662f\u56e0\u4e3a\u6ca1\u6709\u6d88\u606f id\u3002', '\u5982\u679c\u539f\u56e0\u5728\u53ef\u5207\u6362 leader \u90a3\u8fb9\uff0c\u76f4\u63a5\u548c\u5b83\u5bf9\u3002',
+  // send me the root cause once it is back; please report the cause of the failure; the root cause is still being looked
+  // for; the root cause is to be decided; I have not looked at the root cause yet; the cause is being looked into; it
+  // has not reported the root cause yet; for the root cause analysis see the report; what caused it is not known yet;
+  // where the problem lies is not known yet; the chief culprit is not found yet
+  '\u6062\u590d\u540e\u628a\u6839\u56e0\u53d1\u7ed9\u6211\u3002', '\u8bf7\u6c47\u62a5\u5931\u8d25\u7684\u539f\u56e0\u3002', '\u6839\u56e0\u8fd8\u5728\u6392\u67e5\u3002', '\u6839\u56e0\u5f85\u5b9a\u3002', '\u6839\u56e0\u6211\u8fd8\u6ca1\u770b\u3002', '\u539f\u56e0\u5728\u6392\u67e5\u4e2d\u3002', '\u5b83\u8fd8\u6ca1\u56de\u62a5\u6839\u56e0\u3002', '\u6839\u56e0\u5206\u6790\u89c1\u62a5\u544a\u3002',
+  '\u8fd8\u4e0d\u77e5\u9053\u662f\u4ec0\u4e48\u5bfc\u81f4\u7684\u3002', '\u95ee\u9898\u51fa\u5728\u54ea\u91cc\u8fd8\u4e0d\u77e5\u9053\u3002', '\u7f6a\u9b41\u7978\u9996\u8fd8\u6ca1\u627e\u5230\u3002',
+  // the cause is waiting on the logs; the root cause is the subtask's to find; the cause of the change is in the design
+  // doc; please explain the cause, with the log path; fix it and write the root cause into the report; it will most
+  // likely be done tomorrow; I did not merge since the tests still run; otherwise it will cause a failure
+  '\u5177\u4f53\u539f\u56e0\u5728\u7b49\u65e5\u5fd7\u3002', '\u6839\u56e0\u7531\u5b50\u4efb\u52a1\u8d1f\u8d23\uff0c\u6211\u7b49\u5b83\u56de\u62a5\u3002', '\u4fee\u6539\u7684\u539f\u56e0\u548c\u65b9\u6848\u89c1\u8bbe\u8ba1\u6587\u6863\u3002', '\u8bf7\u8bf4\u660e\u8fde\u4e0d\u4e0a\u7684\u539f\u56e0\uff0c\u5e76\u9644\u65e5\u5fd7\u8def\u5f84\u3002', '\u4fee\u597d\u5b83\uff0c\u6839\u56e0\u5199\u8fdb\u62a5\u544a\u3002', '\u5927\u6982\u7387\u660e\u5929\u80fd\u5b8c\u6210\u3002',
+  '\u6211\u6ca1\u6709\u5408\u5e76\uff0c\u56e0\u4e3a\u6d4b\u8bd5\u8fd8\u5728\u8dd1\u3002', '\u5148\u522b\u5220\uff0c\u5426\u5219\u4f1a\u5bfc\u81f4\u90e8\u7f72\u5931\u8d25\u3002',
   ZH_1211_BACK,
 ]
 
@@ -538,7 +589,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
     // 17:50:34Z, the real session: one thread line. The cause was still his answer; it is asked again.
     const again = s.stop(CARD_LINE, { active: true })
     expect(again?.decision).toBe('block')
-    expect(again?.reason).toMatch(/earlier this turn \("\u662f\u56e0\u4e3a"\) is still the person's answer.*nothing was read at the source since.*Held 2 of 3/)
+    expect(again?.reason).toMatch(/the words "\u662f\u56e0\u4e3a" of an earlier reply.*Nothing was read at the source since.*Held 2 of 3/)
     // A read alone, with only a thread line after it, writes nothing again.
     s.post('mcp__walnut__host_get', { host: 'devbox' }, { host: { daemon: { startedAt: 1797004066572 } } })
     expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/does not write it again.*Held 3 of 3/)
@@ -562,6 +613,43 @@ describe('readback check: a cause told with nothing read stays on the turn until
     expect(t.stop('The cause is not known yet: I have not checked it. The stability task looks into it.', { active: true })).toBeNull()
   })
 
+  it('a read after the hold is kept through a thread line: the reply written again from it goes (2026-12-12 review)', () => {
+    const s = session()
+    s.ask('why can it not connect?')
+    expect(s.stop(ZH_1211)?.decision).toBe('block')
+    s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/does not write it again.*Held 2 of 3/)
+    expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
+  })
+
+  it("the person's next message ends the hold: his answer to it is checked as a new one (2026-12-12 review)", () => {
+    const s = session()
+    s.ask('why can it not connect?')
+    expect(s.stop(ZH_1211)?.decision).toBe('block')
+    // The turn was cut off with the hold open, and he wrote again.
+    s.ask('thanks, never mind. what time is it there?')
+    expect(s.stop('It is 10:05 here.')).toBeNull()
+    // A cause told to his new message with nothing read is held as its own, from the first time.
+    s.ask('and why did the build go red?')
+    expect(s.stop(ZH_CAUSE)?.reason).toMatch(/gives a cause .*since the person's last message/)
+    // A notice in between ends nothing.
+    const t = session()
+    t.ask('why can it not connect?')
+    expect(t.stop(ZH_1211)?.decision).toBe('block')
+    t.ask('<walnut-message kind="notification">a task finished</walnut-message>')
+    expect(t.stop(CARD_LINE, { active: true })?.reason).toMatch(/Held 2 of 3/)
+  })
+
+  it('a long text of causes it only asks for is read about as fast as a short one (2026-12-12 review)', async () => {
+    const s = session()
+    s.ask('why?')
+    const base = await timeBase(() => s.stop('Fine.'))
+    const t = session()
+    t.ask('why?')
+    const took = await timeBase(() => t.stop('Please find the root cause. '.repeat(2200)))
+    expect(took).toBeLessThan(15 * base)
+  })
+
   it('is let go after CAUSE_HOLD_MAX times: a hook never holds a turn for good', () => {
     const s = session()
     s.ask('why can it not connect?')
@@ -576,7 +664,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
     expect(s.stop('I will look.')).toBeNull()
     expect(s.stop(ZH_1211, { active: true })?.decision).toBe('block')
     s.post('Write', { file_path: '/tmp/draft.md', content: 'x' })
-    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/nothing was read at the source since.*Held 2 of 3/)
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/Nothing was read at the source since.*Held 2 of 3/)
     s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
     expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
   })
@@ -607,7 +695,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
     }
     // Every pattern of the list has an example above: a new cause word is added with one.
     const low = CAUSES_TOLD.map((t) => t.toLowerCase())
-    for (const word of CAUSE_WORDS) expect(low.some((t) => new RegExp(word).test(t)), `no example in CAUSES_TOLD for the cause pattern ${word}`).toBe(true)
+    for (const word of [...CAUSE_WORDS, ...CAUSE_BARE_WORDS]) expect(low.some((t) => new RegExp(word).test(t)), `no example in CAUSES_TOLD for the cause pattern ${word}`).toBe(true)
   })
 
   it('a cause asked for, called unknown or unchecked, taken back, or a question is none it gives (2026-12-11)', () => {
@@ -621,6 +709,48 @@ describe('readback check: a cause told with nothing read stays on the turn until
     const s = session()
     s.ask('why?')
     expect(s.stop('The root cause of the red build is not known yet. The stall is because the lock is never freed.')?.reason).toMatch(/gives a cause \("is because"\)/)
+    // "Not known" counts next to a cause named as a thing, never inside what a cause says (a replay of the user's
+    // own chats, 2026-12-12): "it is listed there because the thread holds replies you have not confirmed"; "the root
+    // cause is that the thread holds replies you have not confirmed"; a label or a hedge passes nothing: "it cannot
+    // connect because the server did not start (not verified)"; "the cause is not known yet, probably because the
+    // server did not start".
+    for (const told of ['\u5b83\u51fa\u73b0\u5728\u90a3\u4e00\u7ec4\u91cc\uff0c\u662f\u56e0\u4e3a\u7ebf\u7a0b\u91cc\u6709\u4f60\u8fd8\u6ca1\u786e\u8ba4\u7684\u56de\u590d\u3002', '\u6839\u56e0\u662f\u7ebf\u7a0b\u91cc\u6709\u4f60\u8fd8\u6ca1\u786e\u8ba4\u7684\u56de\u590d\u3002', '\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\uff08\u672a\u6838\u5b9e\uff09\u3002', '\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\uff0c\u5927\u6982\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\u3002', 'It cannot connect because of the proxy (not verified).', '\u4e3b\u8981\u662f\u56e0\u4e3a\u4ee3\u7406\u6302\u4e86\u3002']) {
+      const u = session()
+      u.ask('why?')
+      expect(u.stop(told)?.reason ?? '', told).toMatch(/gives a cause/)
+    }
+    // Once a cause was sent back, a reply that gives none and says what the earlier one was takes it back: "that
+    // sentence was my own guess, not something I found; why it is slow is known only once the stability task has
+    // read the logs"; "I have not read that code myself: below are two leads"; in English.
+    for (const back of ['\u4e0a\u4e00\u6761\u91cc\u300c\u539f\u56e0\u662f\u2026\u2026\u300d\u90a3\u53e5\uff0c\u662f\u6211\u81ea\u5df1\u7684\u63a8\u6d4b\uff0c\u4e0d\u662f\u67e5\u51fa\u6765\u7684\u7ed3\u8bba\u3002\u4e3a\u4ec0\u4e48\u6162\uff0c\u8981\u7b49\u7a33\u5b9a\u6027\u4efb\u52a1\u8bfb\u5b8c\u8fde\u63a5\u65e5\u5fd7\u624d\u77e5\u9053\u3002', '\u4e3a\u4ec0\u4e48\u4f1a\u8fd9\u6837\uff0c\u6211\u8fd8\u6ca1\u6709\u81ea\u5df1\u8bfb\u4ee3\u7801\u6838\u5bf9\uff0c\u4e0b\u9762\u662f\u4e24\u6761\u7ebf\u7d22\u3002', 'To explain why, I am having the code read first so I do not guess. I will answer once that is done.',
+      // "the first answer is stored as interim, so it is drawn with no button. Why the screen draws it only then: I did not read that code, I worked it out from the store."
+      '\u7b2c\u4e00\u4e2a\u56de\u7b54\u5b58\u7684\u662f interim\uff0c\u6240\u4ee5\u753b\u6210\u6ca1\u6709\u6309\u94ae\u7684\u6837\u5b50\u3002\u81f3\u4e8e\u754c\u9762\u4e3a\u4ec0\u4e48\u53ea\u5728\u8fd9\u65f6\u624d\u753b\u6309\u94ae\uff0c\u90a3\u6bb5\u4ee3\u7801\u6211\u6ca1\u8bfb\uff0c\u662f\u4ece\u5b58\u50a8\u63a8\u51fa\u6765\u7684\u3002']) {
+      const u = session()
+      u.ask('why?')
+      expect(u.stop(ZH_1211)?.decision).toBe('block')
+      expect(u.stop(back, { active: true }), back).toBeNull()
+    }
+    // The natural take-back in two sentences settles it ("I just said it is because the server there did not start. That
+    // sentence I did not check, the cause is not known yet"), in English too; the same cause again with a label, or a
+    // thread line with a note about something else, does not (word review, 2026-12-12): "it cannot connect because the
+    // server there did not start (not verified)"; "also, I do not know the port number".
+    for (const back of ['\u6211\u521a\u624d\u8bf4\u662f\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\u3002\u8fd9\u4e00\u53e5\u6ca1\u67e5\u8fc7\uff0c\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\u3002', 'Earlier I said it is because the server did not start. I have not checked that, so the cause is not known yet.']) {
+      const u = session()
+      u.ask('why?')
+      expect(u.stop(ZH_1211)?.decision).toBe('block')
+      expect(u.stop(back, { active: true }), back).toBeNull()
+    }
+    for (const still of ['\u5b83\u73b0\u5728\u8fde\u4e0d\u4e0a\uff0c\u662f\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\uff08\u672a\u9a8c\u8bc1\uff09\u3002', `${CARD_LINE} \u53e6\u5916\u7aef\u53e3\u53f7\u6211\u4e0d\u77e5\u9053\u3002`, `${CARD_LINE} Also, the config file was not found on that host.`]) {
+      const u = session()
+      u.ask('why?')
+      expect(u.stop(ZH_1211)?.decision).toBe('block')
+      expect(u.stop(still, { active: true })?.reason ?? '', still).toMatch(/Held 2 of 3/)
+    }
+    // An op's title is no part of its text's sentence: "look into the red build" / "the root cause is the expired certificate".
+    const v = session()
+    v.ask('why?')
+    expect(v.pre('mcp__walnut__task_send', { to: 'Main', title: 'Investigate the red build', text: 'The root cause is the expired certificate.' })?.permissionDecision).toBe('deny')
+    expect(session().pre('mcp__walnut__task_send', { to: 'Main', title: '\u67e5\u4e00\u4e0b\u7ea2\u7684\u6784\u5efa', text: '\u6839\u56e0\u662f\u8bc1\u4e66\u8fc7\u671f\u3002' })?.permissionDecision).toBe('deny')
     // "I went and checked: it is because ..." tells it, though it holds a word that asks.
     const t = session()
     t.ask('why?')

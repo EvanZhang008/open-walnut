@@ -30,8 +30,9 @@
  *   A cause stays on the turn (2026-12-11: asked once, a lead answered with one thread line and "it
  *   cannot connect because the server there did not start" stayed the user's answer): each later Stop
  *   is held until a source was read since and the reply is written again, or the reply gives no cause
- *   of its own and says the cause is not known or not checked; at most CAUSE_HOLD_MAX times a turn.
- *   A cause its own sentence asks for, calls unknown, takes back or puts as a question is none.
+ *   of its own and takes the earlier one back; at most CAUSE_HOLD_MAX times a turn, and the person's
+ *   next message ends it. What a cause of the session's own is: readback-kinds.ts, above CAUSE_NOT_KNOWN
+ *   (not one it asks for, calls unknown next to its name, takes back or puts as a question).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
  *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write; a
  *   cause is refused on each call that still gives it until a source is read (CAUSE_HOLD_MAX times).
@@ -47,7 +48,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_NOT_KNOWN, CAUSE_ASKED, CAUSE_FOUND, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BARE, CAUSE_BARE_NOT, CAUSE_FAILURE, CAUSE_NOT_KNOWN, CAUSE_TAKEN_BACK, CAUSE_NO_FINDING, CAUSE_SAID, CAUSE_ASKED, CAUSE_QUESTION_WORD, CAUSE_IF, CAUSE_OPEN_AFTER, CAUSE_MATCH_MAX, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_NOT_ASSERTED, CAUSE_NEAR_BYTES, CAUSE_NOUN, CAUSE_QUESTION_BREAK, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -184,7 +185,8 @@ function load(   line, f) {
   # late (READBACK_PROMPT_COMMAND): their place in the file is not their time, so a read after one is by time.
   # RTS: the checkable things the reads of the last day named (rtoks), oldest first in RL; EK: the k holds.
   # Per site (s the reply, p a report op), a cause told with nothing read: HC how often it was sent back this turn,
-  # RH a source read came after the last time, HS it is settled, HW its words; EHC, ERH, EHS, EHW: before the last turn end.
+  # RH a source read came after the first time, HS it is settled, HW its words; EHC, ERH, EHS, EHW: before the last turn end.
+  # The person's next message ends them and what was asked once for his last one (c s, c p): his answer to it is a new one.
   hzero(); hsave()
   NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""
   while ((getline line < F) > 0) {
@@ -194,7 +196,7 @@ function load(   line, f) {
     else if (f[1] == "d") DN[f[2]] = 1
     else if (f[1] == "x") TOLD[f[2], f[3]] = 1
     else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1; hread() }
-    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0 }
+    else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0; delete CT["s"]; delete CT["p"]; hzero() }
     else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { NA = 1; if (length(NT) < 3000) NT = NT f[3] " " } }
     else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
@@ -362,25 +364,41 @@ function nums(t,   out, n, r, k, a, b) {
 }
 # A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
 function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
-# The sentence around the span at a (b long) in t; SQ: it ends as a question.
-function sentence(t, a, b,   x, y, e) {
-  x = substr(t, a > 300 ? a - 300 : 1, a > 300 ? 300 : a - 1)
-  while (match(x, CENDRE)) x = substr(x, RSTART + RLENGTH)
-  y = substr(t, a + b, 300); e = ""
-  if (match(y, CENDRE)) { e = substr(y, RSTART, RLENGTH); y = substr(y, 1, RSTART - 1) }
-  SQ = (e ~ /[?]/ || index(e, QM) > 0)
-  return x substr(t, a, b) y
+# The sentence around the span at a (b long) in t; SPRE and SPOST: its words before and after the span; SQ: it is a
+# question about the span (it ends in a question mark, with no comma or dash after the span).
+function sentence(t, a, b,   e) {
+  SPRE = substr(t, a > 300 ? a - 300 : 1, a > 300 ? 300 : a - 1)
+  while (match(SPRE, CENDRE)) SPRE = substr(SPRE, RSTART + RLENGTH)
+  SPOST = substr(t, a + b, 300); e = ""
+  if (match(SPOST, CENDRE)) { e = substr(SPOST, RSTART, RLENGTH); SPOST = substr(SPOST, 1, RSTART - 1) }
+  SQ = ((e ~ /[?]/ || index(e, QM) > 0) && SPOST !~ QBREAKRE)
+  return SPRE substr(t, a, b) SPOST
 }
-# The first cause the prose gives as its own ("" when none): not one its sentence asks for, calls unknown or
-# unchecked, or takes back (a hedge is none of these).
-function causeof(p,   r, off, a, b, s) {
+# The last near bytes of t.
+function tail(t, near,   n) { n = length(t) - near + 1; return substr(t, n > 1 ? n : 1) }
+# The first cause the prose gives as its own ("" when none, or past its first MATCHMAX cause words), by where the
+# words stand in its sentence (src/lib/readback-kinds.ts, above CAUSE_NOT_KNOWN). With back (a cause was sent back):
+# nor one in a sentence that reports the session's earlier words.
+function causeof(p, back,   r, off, a, b, s, w, c, pw, noun) {
   r = p; off = 0
-  while (match(r, CAUSERE)) {
-    a = RSTART; b = RLENGTH; s = sentence(p, off + a, b)
-    if (!SQ && s !~ UNKRE && (s !~ ASKRE || s ~ FOUNDRE)) return substr(r, a, b)
+  while (c++ < MATCHMAX && match(r, CAUSERE)) {
+    a = RSTART; b = RLENGTH; w = substr(r, a, b); s = sentence(p, off + a, b); pw = SPRE w
+    noun = (w ~ NOUNRE && !(SPOST ~ ASSERTRE && SPOST !~ NOASSERTRE))
+    # (A bare "because" tells a cause only of a thing that failed, named in its sentence.)
+    if (!((w ~ BARERE && (s !~ FAILRE || SPRE ~ BARENOTRE)) || SQ || SPOST ~ TOOKRE || pw ~ QWORDRE || SPRE ~ IFRE || SPOST ~ OPENRE || (noun && (pw ~ ASKRE || substr(SPOST, 1, NEAR) ~ UNKRE || tail(SPRE, NEAR) ~ UNKRE)) || (back && s ~ SAIDRE))) { sub(/^[ ,.;:(]/, "", w); return w }
     off += a + b - 1; r = substr(r, a + b)
   }
   return ""
+}
+# The prose says a cause is not known: "not known" within NEAR bytes of a word for a cause.
+function unknownsaid(p,   r, a, b, c, pre) {
+  r = p; pre = ""
+  while (c++ < MATCHMAX && match(r, CNOUNRE)) {
+    a = RSTART; b = RLENGTH
+    if (substr(r, a + b, NEAR) ~ UNKRE || tail(pre substr(r, 1, a - 1), NEAR) ~ UNKRE) return 1
+    pre = tail(pre substr(r, 1, a + b - 1), NEAR); r = substr(r, a + b)
+  }
+  return 0
 }
 function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
@@ -438,26 +456,28 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last
   # READSECS; an older read is no source for this answer. A turn only a Walnut notice or another task's
   # note started relays that report, and is not held for its causes or numbers. Code is not prose.
-  prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = causeof(prose)
+  # (The cause is read only where it can hold: a hold of it is open, or nothing was read since his message.)
+  a = HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); m = ""
+  if (a || b) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = causeof(prose, 0) }
   # A cause this turn already told with nothing read stays on the turn (2026-12-11: asked once, the session wrote
   # one thread line and the cause stayed the person's answer). The reply: until a source was read since and the
   # reply is written again (more than Walnut's tags), or it gives no cause of its own and says the cause is not
-  # known or not checked. A report op: until a source was read since, and each call that still gives the cause.
-  if (HC[site] > 0 && !HS[site]) {
-    if (site == "s") { r = prose; gsub(/<\/?(walnut-[a-z-]+|task-ref)[^>]*>/, " ", r); gsub(/[ \t\r\n]+/, "", r); i = RH[site] ? length(r) >= AGAINMIN : (m == "" && prose ~ UNKRE) }
+  # known (next to a word for a cause), takes it back or calls it a guess: a note about something else settles nothing. A report op: until a source was read since, and each call that still gives the cause.
+  if (a) {
+    if (site == "s") { r = prose; gsub(/<\/?(walnut-[a-z-]+|task-ref)[^>]*>/, " ", r); gsub(/[ \t\r\n]+/, "", r); i = RH[site] ? length(r) >= AGAINMIN : (causeof(prose, 1) == "" && (prose ~ TOOKRE || prose ~ SOFTRE || unknownsaid(prose))) }
     else i = RH[site] || m == ""
     if (i || HC[site] >= HOLDMAX) { if (site == "s" || RH[site] || !i) { print "g\t" site >> F; HS[site] = 1 } }
     else {
-      HC[site]++; print "h\t" site "\t" NOW "\t" HC[site] "\t0\t0\t" HW[site] >> F
-      if (site == "p") return "Walnut readback: " who " still gives a cause (\"" m "\"), and nothing was read at the source since it was refused. Read the source now (log, code, the service's own state) and " again ", or call it again without the cause, or saying the cause is not checked and not known yet. Refused " HC[site] " of " HOLDMAX "."
-      return "Walnut readback: the cause your reply gave earlier this turn (\"" HW[site] "\") is still the person's answer on his screen, and " (RH[site] ? "this reply does not write it again. Write your reply again, whole, from what you read since" : "nothing was read at the source since. Read it now (log, code, the service's own state) and write your reply again, whole, from what you read, or write it again saying that cause is not checked and not known yet") ". A thread line or a short note alone takes nothing back. Held " HC[site] " of " HOLDMAX "."
+      HC[site]++; print "h\t" site "\t" NOW "\t" HC[site] "\t" RH[site] "\t0\t" HW[site] >> F
+      if (site == "p") return "Walnut readback: " who " still gives a cause (\"" m "\"), and nothing was read at the source since it was refused. Read the source now (log, code, the service's own state) and " again ", or call it again without the cause, or saying only that the cause is not known yet. Refused " HC[site] " of " HOLDMAX "."
+      return "Walnut readback: the words \"" HW[site] "\" of an earlier reply read as a cause nothing backs, and they are still on the person's screen as your answer. " (RH[site] ? "This reply does not write it again: write your reply again, whole, from what you read since" : "Nothing was read at the source since. Read it now (log, code, the service's own state) and write your reply again, whole, from what you read; or write it again without that cause, saying it was not checked and the cause is not known yet") ". A thread line or a note about something else takes nothing back. Held " HC[site] " of " HOLDMAX "."
     }
   }
-  if ((PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT)) {
+  if (b) {
     why = ""
     if (m != "") {
       print "c\t" site >> F; CT[site] = 1; HC[site] = 1; HW[site] = m; print "h\t" site "\t" NOW "\t1\t0\t0\t" m >> F
-      return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". The person reads it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read, or write it again saying the cause is not checked and not known yet" : again ", or call it again without the cause, or saying the cause is not checked and not known yet") ". It is sent back until one of them, at most " HOLDMAX " times."
+      return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". The person reads it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") ". It is sent back until one of them, at most " HOLDMAX " times."
     }
     else if (match(prose, NUMRE)) why = "gives a number (\"" numtext(prose, RSTART, RLENGTH) "\")"
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
@@ -559,9 +579,24 @@ ${PATTERNS}
   READSECS = ${SOURCE_READ_MINUTES * 60}
   NUMRE = ${str(NUMBER_CLAIM)}
   CAUSERE = ${str(CAUSE_CLAIM)}
+  BARERE = ${str(CAUSE_BARE)}
+  BARENOTRE = ${str(CAUSE_BARE_NOT)}
+  FAILRE = ${str(CAUSE_FAILURE)}
   UNKRE = ${str(CAUSE_NOT_KNOWN)}
+  TOOKRE = ${str(CAUSE_TAKEN_BACK)}
+  SOFTRE = ${str(CAUSE_NO_FINDING)}
+  SAIDRE = ${str(CAUSE_SAID)}
   ASKRE = ${str(CAUSE_ASKED)}
-  FOUNDRE = ${str(CAUSE_FOUND)}
+  QWORDRE = ${str(CAUSE_QUESTION_WORD)}
+  IFRE = ${str(CAUSE_IF)}
+  OPENRE = ${str(CAUSE_OPEN_AFTER)}
+  NOUNRE = ${str(CAUSE_NOUN_END)}
+  ASSERTRE = ${str(CAUSE_ASSERTED)}
+  NOASSERTRE = ${str(CAUSE_NOT_ASSERTED)}
+  CNOUNRE = ${str(CAUSE_NOUN)}
+  QBREAKRE = ${str(CAUSE_QUESTION_BREAK)}
+  NEAR = ${CAUSE_NEAR_BYTES}
+  MATCHMAX = ${CAUSE_MATCH_MAX}
   CENDRE = ${str(CAUSE_SENTENCE_END)}
   QM = ${str('\uff1f')}
   HOLDMAX = ${CAUSE_HOLD_MAX}
