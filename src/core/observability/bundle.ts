@@ -44,9 +44,9 @@ interface BundleMeta {
 
 /**
  * Capture an all-layer evidence bundle for a session into
- * `LOG_DIR/incidents/<sessionId>-<ts>` and return that absolute dir path.
- * Lives under LOG_DIR (/tmp/open-walnut) — same place as the source logs it
- * copies — NOT under WALNUT_HOME, which git-sync commits every 30s. An evidence
+ * `<kept log dir>/incidents/<sessionId>-<ts>` and return that absolute dir path.
+ * Lives in the kept log dir (src/lib/kept-log-dir.ts), so a reboot keeps it, and
+ * pruned there after 30 days — NOT under WALNUT_HOME, which git-sync commits every 30s. An evidence
  * bundle is an ephemeral forensic dump; it must never enter version control.
  * Defensive: a missing/unreadable source is recorded in meta.notesIfMissing
  * rather than thrown — the bundle is best-effort by design.
@@ -57,7 +57,9 @@ export async function captureBundle(
 ): Promise<string> {
   const windowMins = opts?.windowMins ?? DEFAULT_WINDOW_MINS;
   const ts = Date.now();
-  const dir = path.join(LOG_DIR, 'incidents', `${sessionId}-${ts}`);
+  const { keptLogFolder } = await import('./kept-logs.js');
+  const { KEPT_LOG_KINDS, keptEntryName } = await import('../../lib/kept-log-dir.js');
+  const dir = path.join(await keptLogFolder(KEPT_LOG_KINDS.incidents), `${keptEntryName(sessionId)}-${ts}`);
 
   const meta: BundleMeta = {
     sessionId,
@@ -287,7 +289,7 @@ async function captureClientEvidence(
 ): Promise<{ content: string; uploadedAtMs: number } | null> {
   try {
     const { latestClientEvidence } = await import('../../web/routes/client-evidence.js');
-    return latestClientEvidence(sessionId);
+    return await latestClientEvidence(sessionId);
   } catch {
     return null;
   }

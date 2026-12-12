@@ -5,7 +5,7 @@
  * exit removes, so a task whose server went away could not tell why (2026-11-09: a server held
  * for an iOS recording ended after 97 minutes with nothing left to read). Every exit now appends
  * one line to the machine's exit log (/tmp/open-walnut-exit.log, `exitTraceFileFor` of the
- * production daemon dir), naming the rule that ended it, and the reaper adds one for a server
+ * production daemon dir, a link to the production server's kept exit.log), naming the rule that ended it, and the reaper adds one for a server
  * that died without writing its own (a SIGKILL, a crash, the memory killer).
  *
  * tests/commands/ephemeral-exit-reason-guard.test.ts fails on an exit path of the child that

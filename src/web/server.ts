@@ -92,7 +92,8 @@ import { createSkillsRouter } from './routes/skills.js'
 import { createSlashCommandsRouter } from './routes/slash-commands.js'
 import { CronService } from '../core/cron/index.js'
 import os from 'node:os'
-import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
+import { CRON_FILE, IS_DEMO, IS_EPHEMERAL, KEPT_LOG_DIR, LOG_DIR, PLUGIN_STORES_DIR, WALNUT_HOME } from '../constants.js'
+import { keptExitTrace } from '../lib/kept-log-dir.js'
 import { ownPlatform, SERVER_PLATFORM_HEADER, setFollowerLeaderPlatform } from '../core/own-machine.js'
 import { exitTraceFileFor, localDaemonDirChoice, localLogDirChoice, localProductionLogDir } from '../lib/daemon-dir.js'
 import { isCompanion, isFollower, isHostReplica, leaderPresence, onLeaderPresence, placement, role, serviceRuntime } from '../core/server-role.js'
@@ -1081,11 +1082,33 @@ function installExitDiagnostics(): void {
 }
 
 /**
- * Where the exit trace goes: a host replica or a test server keeps it in its own run dir, never in a shared /tmp file.
- * Any other server writes /tmp/open-walnut-exit.log, or the exit.log in its own ~/.cache/open-walnut when another
- * user on this machine owns /tmp/open-walnut (src/lib/daemon-dir.ts).
+ * Where the exit trace goes: the kept log dir's exit.log, so a reboot that empties /tmp keeps the
+ * trace of the exit before it. Its old place, /tmp/open-walnut-exit.log (or the exit.log in this
+ * account's ~/.cache/open-walnut when another user on this machine owns /tmp/open-walnut,
+ * src/lib/daemon-dir.ts), is moved in and left a link to the kept file. An isolated server keeps
+ * its own run dir's exit.log, never a shared /tmp file: a test or ephemeral server (gone with it),
+ * a host replica (its run dir is under $HOME, src/replica/boot-guard.ts), so a reboot keeps it.
  */
 export function exitTraceFile(): string {
+  const scratch = scratchExitTraceFile()
+  const kept = keptExitTrace(scratch, LOG_DIR, KEPT_LOG_DIR)
+  if (kept === scratch) return scratch
+  // Every exit line is a sync append with its error dropped (the process is ending): a kept dir
+  // that is gone or cannot be made must never lose them, so its folder is made here, and when it
+  // cannot be, the old place takes the line as before.
+  try {
+    fs.mkdirSync(path.dirname(kept), { recursive: true, mode: 0o700 })
+    return kept
+  } catch {
+    return scratch
+  }
+}
+
+/** The boot's move of an older release's exit trace into the kept dir (kept-logs.ts startKeptLogsUpkeep). */
+let keptExitTraceMoved: Promise<unknown> = Promise.resolve()
+
+/** Where the exit trace was written before the kept log dir (src/lib/kept-log-dir.ts keptExitTrace). */
+function scratchExitTraceFile(): string {
   if (IS_EPHEMERAL) return path.join(LOG_DIR, 'exit.log')
   try { if (isHostReplica()) return path.join(LOG_DIR, 'exit.log') } catch { /* undecidable role: the default */ }
   return exitTraceFileFor(localProductionLogDir())
@@ -2024,7 +2047,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // scratch dir is moved in now, and each kind is bounded by age and size every 6 h.
   try {
     const { startKeptLogsUpkeep } = await import('../core/observability/kept-logs.js')
-    startKeptLogsUpkeep()
+    keptExitTraceMoved = startKeptLogsUpkeep({ exitTrace: { from: scratchExitTraceFile(), to: exitTraceFile() } })
   } catch (err) {
     log.web.warn('kept logs upkeep failed to start', { error: err instanceof Error ? err.message : String(err) })
   }
@@ -2858,7 +2881,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
 
   // ── Walnut's own health alarms, CloudWatch style (src/core/health-monitor/), off the boot path.
   if (bootPolicy('health-monitor')) {
-    void import('../core/health-monitor/index.js').then((m) => m.startHealthMonitor({
+    // It reads the exit trace once, at its start: after the move of an older release's trace in.
+    void keptExitTraceMoved.then(() => import('../core/health-monitor/index.js')).then((m) => m.startHealthMonitor({
       exitTraceFile: exitTraceFile(),
       notify: (alarmId, title, body) => {
         // An alarm Walnut could not fix itself. The disk one needs the person (only they can

@@ -134,8 +134,9 @@ describe('prepareKeptFolder', () => {
     expect(fs.existsSync(to)).toBe(true)
   })
 
-  it('leaves a scratch folder with something other than files in it as it is', async () => {
-    await fsp.mkdir(path.join(from, 'sub'), { recursive: true })
+  it('leaves a scratch folder with something other than files and folders in it as it is', async () => {
+    await fsp.mkdir(from, { recursive: true })
+    await fsp.symlink('/nowhere', path.join(from, 'a-link'))
     await fsp.writeFile(path.join(from, 'a.log'), 'a\n')
     await prepareKeptFolder(from, to)
     expect((await fsp.lstat(from)).isDirectory()).toBe(true)

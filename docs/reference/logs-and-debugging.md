@@ -16,22 +16,27 @@ Use the structured logger (`log.info('subsystem', 'message', { sessionId, taskId
 | Every HTTP request (method/path/status/ms/reqId) | same file, `subsystem=web` (request-logger middleware) |
 | Uncaught JS exceptions / unhandled rejections / React render crashes | forwarded as `subsystem=browser` `[uncaught]` / `[unhandledrejection]` / `[react]` / `[error-boundary]` entries. Delivery: WS RPC when connected; REST `POST /api/browser-logs` fallback when WS is down (e.g. crash before mount) |
 | Daemon logs | `~/.cache/open-walnut/daemon-d-*.log` (the daemon's own dir; `/tmp/open-walnut` on an install whose daemon still runs from there). `scripts/walnut-logs.sh daemon <sid>` reads both |
-| Server exit trace | `/tmp/open-walnut-exit.log` |
+| Server exit trace | `~/.local/state/open-walnut/logs/exit.log` (the kept log dir, 8 MB at most); `/tmp/open-walnut-exit.log` links to it, so a writer of the old path (an ephemeral server's exit record) adds to it. A host replica keeps its run dir's `exit.log` (under `$HOME`, which a reboot keeps) |
+| Incidents (`/api/incidents`, the bell) and their evidence | `~/.local/state/open-walnut/logs/incidents.json`, the bundles in `incidents/<sessionId>-<ms>/` and the browser's evidence in `client-evidence/` (30 days and 1 GB per folder); their old places under `/tmp/open-walnut` link to them |
 | Phone app logs (`POST /api/v1/client-logs`) | `~/.local/state/open-walnut/logs/ios-client/<device>-<day>.log` on the box the phone talks to (the cloud companion, or the Mac): the kept log dir, which a reboot does not empty, 30 days and 1 GB at most (`src/lib/kept-log-dir.ts`). `/tmp/open-walnut/ios-client` links to it |
 
 Besides them, the **kept log dir** `${XDG_STATE_HOME:-~/.local/state}/open-walnut/logs` holds the logs that must
 outlive a reboot (`src/lib/kept-log-dir.ts`): on a cloud host /tmp is a tmpfs, and the companion's
 reboot for a kernel update on 2026-12-10 emptied every phone log it held. An isolated server keeps them
-in its own log dir.
+in its own log dir. On a Mac the server excludes the kept dir from Time Machine (`tmutil addexclusion`,
+the sticky kind): its day logs are hundreds of MB, and a backup of logs restores nothing anyone needs.
+`tests/core/kept-logs-class-ratchet.test.ts` fails when a new name under the log dir is not classified
+as scratch or kept.
 
 Two dirs, chosen apart (`src/lib/daemon-dir.ts`; `scripts/lib/daemon-dir.sh`, which
 `walnut-logs.sh` sources, is its sh twin, and `tests/scripts/daemon-dir-sh.test.ts` runs both on
 the same cases):
 
-- **The log dir**, the server's scratch (logs, pasted pictures, incident bundles, terminal
-  sockets): `/tmp/open-walnut`, where the system's temp cleanup removing what nobody touched for
+- **The log dir**, the server's scratch (pasted pictures, live streams, terminal sockets, and
+  links to the kept logs): `/tmp/open-walnut`, where the system's temp cleanup removing what nobody touched for
   days is wanted. It belongs to the first Unix user who starts Walnut on a machine; anyone else's
-  Walnut uses `~/.cache/open-walnut` (the exit trace is `exit.log` inside it).
+  Walnut uses `~/.cache/open-walnut` (its old exit trace place is `exit.log` inside it, now a link
+  to the kept one).
 - **The daemon's dir**, the local session daemon's own files (`daemon.port`, `daemon.pid`,
   `daemon.instance`, `sessions.json`, its sockets, programs, trigger state and logs):
   `~/.cache/open-walnut`, which no temp cleanup empties. It was `/tmp/open-walnut` until

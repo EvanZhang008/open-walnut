@@ -12,8 +12,8 @@
  *   POST /api/client-evidence { sessionId, kind, flightTrace, unmatched,
  *                               blocksSummary, messagesSummary }
  * and:
- *   1. writes it verbatim to LOG_DIR/client-evidence/<sessionId>-<ts>.json
- *      (same ephemeral home as the logs; never enters version control);
+ *   1. writes it verbatim to <kept log dir>/client-evidence/<sessionId>-<ts>.json
+ *      (src/lib/kept-log-dir.ts: a reboot keeps it; never enters version control);
  *   2. opens a durable incident (trigger 'client', deduped per sid+kind within
  *      the store's window) so divergences surface on the bell and in
  *      /api/incidents WITHOUT anyone grepping — the user's "emit issue data
@@ -26,12 +26,14 @@
  */
 
 import { Router, type Request, type Response } from 'express'
-import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
-import { LOG_DIR } from '../../constants.js'
+import { keptLogFolder } from '../../core/observability/kept-logs.js'
+import { KEPT_LOG_KINDS, keptEntryName } from '../../lib/kept-log-dir.js'
 import { log } from '../../logging/index.js'
 
-export const CLIENT_EVIDENCE_DIR = path.join(LOG_DIR, 'client-evidence')
+/** The evidence folder, in the kept log dir; an older release's /tmp one is moved in on the first call. */
+export const clientEvidenceDir = (): Promise<string> => keptLogFolder(KEPT_LOG_KINDS.clientEvidence)
 
 /** Keep the most recent N evidence files per session (storms are deduped at the
  *  incident layer, but the raw files are per-fire — cap them). */
@@ -57,18 +59,20 @@ export interface ClientEvidencePayload {
 function isValid(p: unknown): p is ClientEvidencePayload {
   if (!p || typeof p !== 'object') return false
   const o = p as Record<string, unknown>
-  return typeof o.sessionId === 'string' && o.sessionId.length > 0
+  // The session id names the file: one that is not a plain name (`../x`) would write outside the folder.
+  return typeof o.sessionId === 'string' && o.sessionId.length > 0 && o.sessionId.length < 200
+    && keptEntryName(o.sessionId) === o.sessionId
     && typeof o.kind === 'string' && o.kind.length > 0 && o.kind.length < 100
 }
 
 /** Prune old evidence files for a session, newest kept. Best-effort. */
-function pruneSession(sessionId: string): void {
+async function pruneSession(dir: string, sessionId: string): Promise<void> {
   try {
-    const files = fs.readdirSync(CLIENT_EVIDENCE_DIR)
+    const files = (await fsp.readdir(dir))
       .filter(f => f.startsWith(`${sessionId}-`) && f.endsWith('.json'))
       .sort() // ts suffix → lexicographic = chronological
     for (const f of files.slice(0, Math.max(0, files.length - MAX_FILES_PER_SESSION))) {
-      fs.unlinkSync(path.join(CLIENT_EVIDENCE_DIR, f))
+      await fsp.unlink(path.join(dir, f))
     }
   } catch { /* prune is best-effort */ }
 }
@@ -89,10 +93,11 @@ clientEvidenceRouter.post('/', async (req: Request, res: Response) => {
     }
 
     // 1. Persist verbatim — the forensic artifact.
-    fs.mkdirSync(CLIENT_EVIDENCE_DIR, { recursive: true })
-    const file = path.join(CLIENT_EVIDENCE_DIR, `${payload.sessionId}-${Date.now()}.json`)
-    fs.writeFileSync(file, raw)
-    pruneSession(payload.sessionId)
+    const dir = await clientEvidenceDir()
+    await fsp.mkdir(dir, { recursive: true, mode: 0o700 })
+    const file = path.join(dir, `${payload.sessionId}-${Date.now()}.json`)
+    await fsp.writeFile(file, raw)
+    await pruneSession(dir, payload.sessionId)
 
     // 2. Open a durable incident (deduped per sid+kind). Failure here must not
     //    fail the evidence write — the file is already on disk.
@@ -135,11 +140,12 @@ clientEvidenceRouter.post('/', async (req: Request, res: Response) => {
  *  regression because the bundle attached a 7.5-minute-old evidence file
  *  under a meta.json whose capturedAt was the BUNDLE's clock, so the payload
  *  read as a snapshot of the wrong instant. */
-export function latestClientEvidence(
+export async function latestClientEvidence(
   sessionId: string,
-): { content: string; uploadedAtMs: number } | null {
+): Promise<{ content: string; uploadedAtMs: number } | null> {
   try {
-    const files = fs.readdirSync(CLIENT_EVIDENCE_DIR)
+    const dir = await clientEvidenceDir()
+    const files = (await fsp.readdir(dir))
       .filter(f => f.startsWith(`${sessionId}-`) && f.endsWith('.json'))
       .sort()
     const last = files[files.length - 1]
@@ -147,7 +153,7 @@ export function latestClientEvidence(
     const tsRaw = last.slice(sessionId.length + 1, -'.json'.length)
     const uploadedAtMs = Number(tsRaw)
     return {
-      content: fs.readFileSync(path.join(CLIENT_EVIDENCE_DIR, last), 'utf-8'),
+      content: await fsp.readFile(path.join(dir, last), 'utf-8'),
       uploadedAtMs: Number.isFinite(uploadedAtMs) ? uploadedAtMs : 0,
     }
   } catch {

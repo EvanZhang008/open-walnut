@@ -538,7 +538,7 @@ PY
     # observability module is inlined into the big cli.js/server.js bundles —
     # there's no standalone dist/core/observability/bundle.js to import.
     sid="${1:?usage: bundle <sid> [mins]}"; mins="${2:-60}"
-    # Bundles live under LOG_DIR ($LOG_DIR/incidents), next to the source
+    # Bundles live in the kept log dir; $LOG_DIR/incidents links to it (bundle.ts), next to the source
     # logs — NOT under OPEN_WALNUT_HOME, which git-sync commits. Matches bundle.ts.
     ts="$(date +%s)000"   # epoch ms (matches Date.now() in the in-process version)
     dir="$LOG_DIR/incidents/$sid-$ts"

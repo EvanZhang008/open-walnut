@@ -374,13 +374,13 @@ async function runHostReplica(options: { port?: string; dev?: boolean }): Promis
   // keeps three days of logs like every other Walnut.
   const { initLogging } = await import('../logging/index.js')
   initLogging()
-  const { startServer, stopServer, armGracefulSignalExit, shutdownStepSuffix } = await import('../web/server.js')
+  const { startServer, stopServer, armGracefulSignalExit, shutdownStepSuffix, exitTraceFile } = await import('../web/server.js')
   let shuttingDown = false
   const shutdown = async (signal?: unknown) => {
     if (shuttingDown) return
     shuttingDown = true
     const bail = setTimeout(() => {
-      try { fs.appendFileSync(path.join(LOG_DIR, 'exit.log'), `[${new Date().toISOString()}] SERVER EXIT: shutdown bail after ${SHUTDOWN_BAIL_MS}ms pid=${process.pid}${shutdownStepSuffix()}\n`) } catch { /* best-effort */ }
+      try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: shutdown bail after ${SHUTDOWN_BAIL_MS}ms pid=${process.pid}${shutdownStepSuffix()}\n`) } catch { /* best-effort */ }
       process.exit(1)
     }, SHUTDOWN_BAIL_MS)
     try { await stopServer({ reason: typeof signal === 'string' ? signal : undefined, bailMs: SHUTDOWN_BAIL_MS, endsProcess: true }) } catch { /* a failed teardown must still terminate */ } finally { clearTimeout(bail) }

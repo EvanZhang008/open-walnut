@@ -20,7 +20,10 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-client-ev
 import express from 'express';
 import request from 'supertest';
 import { LOG_DIR, WALNUT_HOME } from '../../../src/constants.js';
-import { clientEvidenceRouter, CLIENT_EVIDENCE_DIR, latestClientEvidence } from '../../../src/web/routes/client-evidence.js';
+import { clientEvidenceRouter, latestClientEvidence } from '../../../src/web/routes/client-evidence.js';
+
+/** The kept log dir is the LOG dir under the test constants, so the evidence folder is LOG_DIR/client-evidence. */
+const CLIENT_EVIDENCE_DIR = path.join(LOG_DIR, 'client-evidence');
 
 function createApp() {
   const app = express();
@@ -54,7 +57,7 @@ describe('POST /api/client-evidence', () => {
     expect(res.status).toBe(200);
     expect(res.body.ok).toBe(true);
 
-    const stored = JSON.parse(latestClientEvidence('sid-full-trace')!.content);
+    const stored = JSON.parse((await latestClientEvidence('sid-full-trace'))!.content);
     expect(stored.flightTrace).toHaveLength(200);
     expect(stored.unmatched).toHaveLength(78);
     // Verbatim: the deepest field round-trips exactly.
@@ -138,7 +141,7 @@ describe('POST /api/client-evidence', () => {
     const files = fs.readdirSync(CLIENT_EVIDENCE_DIR).filter(f => f.startsWith('sid-prune-'));
     expect(files.length).toBeLessThanOrEqual(5);
     // The newest survives.
-    const newest = JSON.parse(latestClientEvidence('sid-prune')!.content);
+    const newest = JSON.parse((await latestClientEvidence('sid-prune'))!.content);
     expect(newest.unmatched[0].seq).toBe(7);
   });
 
@@ -147,5 +150,7 @@ describe('POST /api/client-evidence', () => {
     expect((await request(app).post('/api/client-evidence').send({ kind: 'x' })).status).toBe(400);
     expect((await request(app).post('/api/client-evidence').send({ sessionId: 's' })).status).toBe(400);
     expect((await request(app).post('/api/client-evidence').send({})).status).toBe(400);
+    // A session id names the file: one that is not a plain name could write outside the folder.
+    expect((await request(app).post('/api/client-evidence').send({ sessionId: '../../escape', kind: 'x' })).status).toBe(400);
   });
 });

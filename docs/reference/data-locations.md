@@ -360,7 +360,7 @@ for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.
 | `$XDG_STATE_HOME/open-walnut/tasks/` | machine | no | Task working folders of sessions that ran on this machine: on purpose, they belong to the host a session runs on, and a leader switch does not move sessions |
 | `$XDG_STATE_HOME/open-walnut/leader-instance/` | machine | no | The instance lock of a switchable leader: one leader server per machine id holds the write permission; beside it a handed-over home's standby pid file and the last readiness check's verdict for a stopped switch's resume (`readiness-<hash>.json`) |
 | `$XDG_STATE_HOME/open-walnut/leader-witness/` | machine | yes | The records this machine keeps as a witness of another machine's write permission (one per Walnut), each with its witness key: a witness that lost its record never starts over, so it never travels with a copy |
-| `$XDG_STATE_HOME/open-walnut/logs/` | machine | no | Logs that must outlive a reboot (lib/kept-log-dir.ts), one folder per kind: `ios-client/` the phone app's uploaded logs, bounded to 30 days and 1 GB; `server/` the server's dated logs, 3 days, linked from the log dir |
+| `$XDG_STATE_HOME/open-walnut/logs/` | machine | no | Logs that must outlive a reboot (lib/kept-log-dir.ts), one folder per kind: `ios-client/` the phone app's uploaded logs, `incidents/` the incident evidence bundles and `client-evidence/` the browser's divergence evidence, each bounded to 30 days and 1 GB; `server/` the server's dated logs, 3 days; beside them `incidents.json`, the incident list, and `exit.log`, the server's exit trace (8 MB at most). Each is linked from its old place in the log dir (the exit trace from /tmp/open-walnut-exit.log). Excluded from Time Machine on a Mac |
 | `$XDG_STATE_HOME/open-walnut/approvals/` | machine | yes | Wait tokens of approval asks made from this machine's shell |
 | `$XDG_STATE_HOME/open-walnut/net/` | machine | yes | This machine's host network identity (always under ~/.local/state) |
 | `$XDG_STATE_HOME/open-walnut/console/` | machine | yes | The console of this machine after it handed the leader over (always under ~/.local/state): the address its leader served, the switch and the console device's token, written at the handover; and which replica holds that address now |
@@ -387,7 +387,7 @@ for both (`WALNUT_DAEMON_DIR`). The rule is in `src/lib/daemon-dir.ts`.
 | `<daemon dir>/daemon.stamp` | machine | no | The pid `daemon.pid` names and its start time, so a leader tells the Walnut server from a reused pid |
 | `<daemon dir>/net/` | machine | no | Host network identity of a throwaway Walnut server |
 | `<daemon dir>/external-scan-verdicts.json` | rebuildable | no | What the outside-session scan found in each engine transcript; lost, it reads their heads once |
-| `<log dir>/` | machine | no | The server's scratch: logs, pasted pictures, incident bundles, terminal sockets |
+| `<log dir>/` | machine | no | The server's scratch: pasted pictures, live session streams, terminal sockets, and links to the logs kept in the kept log dir (its dated logs, phone logs, incident bundles and list) |
 | `<log dir>/` (and names matching `^open-walnut-[^/]+\.log$`) | rebuildable | no | Server and browser logs: links to the kept files in $XDG_STATE_HOME/open-walnut/logs/server (an older release wrote the files here) |
 | `<log dir>/streams/` | machine | no | Live session output streams |
 | `<log dir>/term/` | machine | no | Terminal sockets |

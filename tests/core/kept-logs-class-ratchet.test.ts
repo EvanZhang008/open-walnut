@@ -9,14 +9,14 @@
  * What it reads: `join(LOG_DIR, '<name>'`, `resolve(LOG_DIR, '<name>'` (also on localProductionLogDir())
  * and `${LOG_DIR}/<name>` in src/, and the server's dated log. What it cannot see: a path built from
  * LOG_DIR held in another variable first, a name computed at run time, and the places beside LOG_DIR
- * (the production server's exit trace /tmp/open-walnut-exit.log, a daemon's own logs when its dir is
- * /tmp/open-walnut): those are the same class and wait with NOT_YET_KEPT's members. The server's dated
- * log is written in the kept folder and linked under LOG_DIR (LINKS_TO_KEPT).
+ * (a daemon's own logs when its dir is /tmp/open-walnut). The server's dated log is written in the
+ * kept folder and linked under LOG_DIR (LINKS_TO_KEPT); the production server's exit trace beside
+ * LOG_DIR (/tmp/open-walnut-exit.log) is held by its own case below.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { KEPT_LOG_KINDS } from '../../src/lib/kept-log-dir.js'
+import { KEPT_LOG_FILES, KEPT_LOG_KINDS, keptExitTrace } from '../../src/lib/kept-log-dir.js'
 
 const SRC = path.resolve(__dirname, '../../src')
 
@@ -29,25 +29,21 @@ const SCRATCH: Record<string, string> = {
   'heap-snapshots': 'heap snapshots, hundreds of MB each, taken for a live look',
   'stall-samples': 'stack samples of one slow call, read while the stall is fresh',
   'stall-profiles': 'CPU profiles held around a stall, read while the stall is fresh',
+  'exit.log': 'the exit trace of an isolated server (server.ts scratchExitTraceFile): a test or ephemeral server\'s ends with it; a host replica\'s LOG dir is its run dir under $HOME (replica/boot-guard.ts), not /tmp',
 }
 
 /**
  * Logs someone reads later that are still in the LOG dir. Each is a known gap of the same class
  * as the phone logs, to move into KEPT_LOG_KINDS; the list only shrinks.
  */
-const NOT_YET_KEPT: Record<string, string> = {
-  'exit.log': 'the exit trace of an isolated or replica server',
-  incidents: 'incident bundles, which copy the logs around an incident',
-  'incidents.json': 'the incident list the bell and /api/incidents read',
-  'client-evidence': 'the browser\'s divergence evidence for an incident',
-}
+const NOT_YET_KEPT: Record<string, string> = {}
 
 /** Names under LOG_DIR that are links into the kept log dir: readers keep their path, the file outlives a reboot. */
 const LINKS_TO_KEPT: Record<string, string> = {
   'open-walnut-<date>.log': 'the server\'s own daily log: written in SERVER_LOG_DIR (logger.ts writePath), linked here',
 }
 
-const KEPT = new Set<string>(Object.values(KEPT_LOG_KINDS))
+const KEPT = new Set<string>([...Object.values(KEPT_LOG_KINDS), KEPT_LOG_FILES.incidentIndex])
 
 function sources(): Array<{ file: string; text: string }> {
   const out: Array<{ file: string; text: string }> = []
@@ -96,7 +92,32 @@ describe('what the server keeps in its LOG dir may be lost at a reboot', () => {
 
   it('the not-yet-kept list only shrinks', () => {
     // Lower this number when a member moves to KEPT_LOG_KINDS; never raise it.
-    expect(Object.keys(NOT_YET_KEPT).length).toBeLessThanOrEqual(4)
+    expect(Object.keys(NOT_YET_KEPT).length).toBeLessThanOrEqual(0)
+  })
+
+  it('the exit trace is written in the kept dir and every exit line goes through exitTraceFile()', () => {
+    // An account server writes the kept exit.log, whatever its old place was.
+    for (const old of ['/tmp/open-walnut-exit.log', '/tmp/open-walnut/exit.log', '/home/u/.cache/open-walnut/exit.log']) {
+      expect(keptExitTrace(old, '/tmp/open-walnut', '/home/u/.local/state/open-walnut/logs')).toBe('/home/u/.local/state/open-walnut/logs/exit.log')
+    }
+    const server = fs.readFileSync(path.join(SRC, 'web', 'server.ts'), 'utf8')
+    expect(server).toMatch(/const kept = keptExitTrace\(scratch, LOG_DIR, KEPT_LOG_DIR\)/)
+    // No exit line is appended to a place of its own: in a file that writes exit lines, every
+    // append names exitTraceFile(), and the old places are named only where the trace is chosen.
+    let appends = 0
+    for (const { file, text } of sources()) {
+      if (!/SERVER EXIT/.test(text)) continue
+      for (const m of text.matchAll(/\bappendFile(?:Sync)?\(\s*([^,]+?)\s*,/g)) {
+        appends++
+        expect(m[1].trim(), `${file} appends to ${m[1]}, not exitTraceFile()`).toMatch(/^(o\.)?exitTraceFile\(\)$/)
+      }
+      for (const m of text.matchAll(/join\(\s*LOG_DIR\s*,\s*['"`]exit\.log/g)) {
+        const before = text.slice(0, m.index)
+        const fn = [...before.matchAll(/^(?:export )?function (\w+)/gm)].at(-1)?.[1]
+        expect(`${file} ${fn}`, 'the scratch exit trace is named only where the trace is chosen').toBe(`${path.join('web', 'server.ts')} scratchExitTraceFile`)
+      }
+    }
+    expect(appends, 'the scan sees the exit writers (web.ts, web-restart.ts, server.ts)').toBeGreaterThanOrEqual(6)
   })
 
   it('the server log is written in the kept folder, never straight into LOG_DIR', () => {
@@ -105,6 +126,16 @@ describe('what the server keeps in its LOG dir may be lost at a reboot', () => {
     expect(logger).toMatch(/appendFileSync\(writePathSync\(\)/)
     expect(logger).toMatch(/symlink\(path\.join\(kept, name\), scratch\)/)
     expect(logger).not.toMatch(/appendFile(Sync)?\(logFilePath\(\)/)
+  })
+
+  it('each kept log is read and written through its kept place', () => {
+    // Under the test constants the kept dir is the LOG dir, so a route that went back to LOG_DIR
+    // would still pass its own tests: the wiring is held here.
+    const read = (f: string) => fs.readFileSync(path.join(SRC, f), 'utf8')
+    expect(read('core/observability/incidents.ts')).toMatch(/keptLogFile\(KEPT_LOG_FILES\.incidentIndex\)/)
+    expect(read('core/observability/bundle.ts')).toMatch(/keptLogFolder\(KEPT_LOG_KINDS\.incidents\)/)
+    expect(read('web/routes/client-evidence.ts')).toMatch(/keptLogFolder\(KEPT_LOG_KINDS\.clientEvidence\)/)
+    expect(read('web/server.ts')).toMatch(/startKeptLogsUpkeep\(\{ exitTrace: \{ from: scratchExitTraceFile\(\), to: exitTraceFile\(\) \} \}\)/)
   })
 
   it('has no stale entry', () => {

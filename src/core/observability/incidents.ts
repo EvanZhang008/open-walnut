@@ -9,25 +9,26 @@
  *
  * recorder.ts owns the hot path and the IncidentSink contract; this module
  * implements the sink (via initIncidentSink → registerIncidentSink) and the CRUD
- * over WALNUT_HOME/incidents.json. The sink is fire-and-forget: every async step
+ * over incidents.json in the kept log dir. The sink is fire-and-forget: every async step
  * is wrapped so a slow disk / missing bundle module never affects turn completion.
  */
 
 import fs from 'node:fs';
-import path from 'node:path';
-import { LOG_DIR } from '../../constants.js';
+import { KEPT_LOG_FILES } from '../../lib/kept-log-dir.js';
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js';
 import { log } from '../../logging/index.js';
+import { keptLogFile } from './kept-logs.js';
 import { registerIncidentSink } from './recorder.js';
 import type { Incident, IncidentStatus, InvariantViolation, TurnEvent } from './types.js';
 
 /**
- * incidents.json lives under LOG_DIR (/tmp/open-walnut), next to the evidence
- * bundles it indexes — NOT under WALNUT_HOME (git-sync commits that every 30s).
- * The index and its bundles are ephemeral forensic state; keeping them together
- * in /tmp avoids dangling bundlePath refs and keeps them out of version control.
+ * incidents.json lives in the kept log dir (src/lib/kept-log-dir.ts), next to the
+ * evidence bundles it indexes, so a reboot that empties /tmp keeps both: NOT under
+ * WALNUT_HOME (git-sync commits that every 30s). The first call of a process moves
+ * an older release's /tmp/open-walnut/incidents.json in; a bundlePath it recorded
+ * there still resolves through the link left in its place.
  */
-const INCIDENTS_FILE = path.join(LOG_DIR, 'incidents.json');
+const incidentsFile = (): Promise<string> => keptLogFile(KEPT_LOG_FILES.incidentIndex);
 /** Keep the store bounded — most-recent N. Older incidents drop off the tail. */
 const MAX_INCIDENTS = 200;
 /** Don't open a second incident for the same sid+rule within this window. */
@@ -51,9 +52,8 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
 
 // ── Read / Write ──
 //
-// incidents.json lives in LOG_DIR (/tmp/open-walnut), which is SHARED by any
-// server process that doesn't override WALNUT_DAEMON_DIR — a second/ephemeral
-// server writing here would revert this process's incidents from a stale
+// incidents.json is SHARED by any server process of this account that doesn't
+// override WALNUT_DAEMON_DIR — a second server writing here would revert this process's incidents from a stale
 // snapshot. All read-modify-write cycles therefore go through updateJsonFile
 // (cross-process lock + fresh read + atomic write); the in-process writeLock
 // stays on top to keep same-process callers FIFO.
@@ -68,7 +68,7 @@ function normalizeStore(raw: unknown): IncidentsStore {
 /** Read-only snapshot. Unparseable file → empty (matches previous behavior). */
 async function readStore(): Promise<IncidentsStore> {
   try {
-    return normalizeStore(await readJsonFile<unknown>(INCIDENTS_FILE, null));
+    return normalizeStore(await readJsonFile<unknown>(await incidentsFile(), null));
   } catch (err) {
     log.obs.warn('incidents: failed to read store', { error: errMsg(err) });
     return { version: 1, incidents: [] };
@@ -90,15 +90,16 @@ async function withStore<R>(fn: (store: IncidentsStore) => R): Promise<R> {
     }
     return store;
   };
+  const file = await incidentsFile();
   try {
-    await updateJsonFile<unknown>(INCIDENTS_FILE, null, apply);
+    await updateJsonFile<unknown>(file, null, apply);
   } catch (err) {
     if (!(err instanceof Error) || !/Failed to parse/.test(err.message)) throw err;
     // Corrupt store file — previous behavior was reset-to-empty. Move the bad
     // file aside (forensics) and retry once against the fresh fallback.
     log.obs.warn('incidents: corrupt store — resetting', { error: errMsg(err) });
-    try { fs.renameSync(INCIDENTS_FILE, `${INCIDENTS_FILE}.corrupt`); } catch { /* already gone */ }
-    await updateJsonFile<unknown>(INCIDENTS_FILE, null, apply);
+    try { await fs.promises.rename(file, `${file}.corrupt`); } catch { /* already gone */ }
+    await updateJsonFile<unknown>(file, null, apply);
   }
   return out;
 }
