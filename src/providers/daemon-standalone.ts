@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { withoutCredentials } from '../core/credential-text.js'
 import { createFeatureRelay } from './feature-relay-core.js'
+import { installSignalAudit } from './daemon-signal-audit.js'
 'use strict'
 
 /**
@@ -7251,6 +7252,9 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   if (SERVICE_MODE) {
     await consumeDaemonServiceHandover({ stateDir: DAEMON_STATE_DIR!, uid: os.userInfo().uid, platform: process.platform as 'linux' | 'darwin', childProcess: childUse })
   }
+  // Every signal this process sends is logged with its target (daemon-signal-audit.ts): a CLI that
+  // ends on a signal no line names was signalled by another process.
+  installSignalAudit(process as unknown as { kill: (pid: number, signal?: string | number) => boolean }, { readFileSync: fs.readFileSync as (p: string, enc: 'utf-8') => string, platform: process.platform, log: logMsg })
   loadDaemonHooksAtBoot()
   // Armed triggers survive a daemon restart on their own: the next
   // triggers.configure replaces the set, but until it arrives the checks keep
