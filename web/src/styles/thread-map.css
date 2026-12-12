@@ -332,7 +332,7 @@
   max-height: var(--thread-map-maxh, 60vh);
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--overlay-radius);
   background: var(--bg-elevated);
   box-shadow: var(--thread-drawer-shadow);
   animation: thread-map-in 0.1s ease-out;

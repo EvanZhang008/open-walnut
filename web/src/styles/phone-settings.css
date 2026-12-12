@@ -65,7 +65,7 @@
     min-height: 48px;
     gap: 12px;
     padding: 0 8px 0 4px;
-    border-radius: 10px;
+    border-radius: var(--radius-sm);
     font-size: var(--font-size-xl);
     line-height: 22px;
     -webkit-tap-highlight-color: transparent;

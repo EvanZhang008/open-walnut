@@ -343,7 +343,7 @@
   padding: 0 10px;
   height: 32px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--field-radius);
   background: var(--bg);
   color: var(--fg-muted);
 }

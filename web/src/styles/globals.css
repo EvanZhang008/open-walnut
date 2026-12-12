@@ -12203,7 +12203,7 @@ body.walnut-dragging {
   height: 20px;
   min-width: 20px;
   padding: 0 5px;
-  border-radius: 10px;
+  border-radius: var(--radius-full);
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
   text-decoration: none;
@@ -19198,7 +19198,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
 .notes-save-status {
   font-size: var(--font-size-xs);
   padding: 2px 8px;
-  border-radius: 10px;
+  border-radius: var(--radius-full);
   /* Reserve a constant slot: swapping Saving.../Saved/(idle) must not reflow
      the header row — that reflow on every keystroke read as a page flash. */
   min-width: 64px;
@@ -24948,7 +24948,7 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
   /* Its edge is there, unseen, so the title's focus edge (below) moves nothing. */
   padding: 1px 10px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--field-radius);
   background: color-mix(in srgb, var(--fg) 4.5%, transparent);
 }
 
@@ -26913,7 +26913,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   padding: 4px;
   background: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--overlay-radius);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
   animation: session-toc-in 0.1s ease-out;
 }

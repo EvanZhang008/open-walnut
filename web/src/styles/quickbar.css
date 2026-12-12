@@ -290,7 +290,7 @@ html .qb-section-label.wn-menu-heading {
   /* At least one line's height: a name too long for its column wraps and the row grows. */
   min-height: 42px;
   padding: 4px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 
@@ -303,7 +303,7 @@ html .qb-section-label.wn-menu-heading {
   gap: 10px;
   min-height: 46px;
   padding: 4px 10px;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
 }
 .qb-mode-row-icon {
@@ -442,7 +442,7 @@ html.qb-panel-doc #root {
   min-height: 42px;
   padding: 5px 10px;
   border: none;
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--qb-fg);
   font: inherit;
