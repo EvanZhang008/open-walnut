@@ -24,8 +24,8 @@ import { resetReadMarks } from '../../../src/core/org/reply-turn-read.js'
 import { emptyThreads, fileMessage, setAnswers, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { poppedIndex } from '../../../src/core/org/thread-popup.js'
-import { ABOVE_REASONS, DONE_TASK_REASONS, aboveOn, listedAbove, mayListAbove } from '../../../src/core/org/thread-view.js'
-import { threadCounts } from '../../../src/core/org/thread-groups.js'
+import { ABOVE_REASONS, DONE_TASK_REASONS, aboveOn, decidesHere, forHimInList, listedAbove, listedForHim, mayListAbove } from '../../../src/core/org/thread-view.js'
+import { groupThreads, threadCounts, threadGroupOf } from '../../../src/core/org/thread-groups.js'
 import { ackAnswersOn, owedCardAck } from '../../../src/core/org/thread-answer-ack.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
@@ -42,7 +42,8 @@ afterEach(() => { inForce(false); resetReadMarks() })
 
 const RESULT = 'Moved the tomato trays to the south bed; the morning sun reaches them first there.'
 const VP = 'vp-orchard', LEAD = 'lead-beds', SUB = 'sub-trays'
-const task = (id: string, parent?: string, done = false): Task => ({ id, title: id, phase: done ? 'COMPLETE' : 'IN_PROGRESS', status: done ? 'done' : 'todo', threads_on: true, ...(parent ? { parent_task_id: parent } : {}) } as unknown as Task)
+// A completed one completed just before (inside thread-popup.ts DONE_LISTED_MS).
+const task = (id: string, parent?: string, done = false): Task => ({ id, title: id, phase: done ? 'COMPLETE' : 'IN_PROGRESS', status: done ? 'done' : 'todo', threads_on: true, ...(done ? { completed_at: at(0) } : {}), ...(parent ? { parent_task_id: parent } : {}) } as unknown as Task)
 const tasks = (subDone = false): Task[] => [task(VP), task(LEAD, VP), task(SUB, LEAD, subDone)]
 
 /** His reply typed on the subtask's card in `typedIn`'s list ('' : in the subtask's own list), delivered, then answered with a result for him. */
@@ -119,6 +120,30 @@ describe('his reply on a subtask\'s card in a lead\'s list, answered', () => {
     expect(await lists(true)).toEqual({ lead: [], vp: [] })
     expect(await lists(false)).toEqual({ lead: [asks.id], vp: [asks.id] })
   })
+
+  it('a completed subtask\'s decision holding his unread answer: in the lead\'s To read, never Needs you, by the reasons its row carries', async () => {
+    // Review F2's probe: the thread still reads needs, his Follow up typed in the lead's list, a part answer unread.
+    const { t } = answeredReply(LEAD)
+    const asks = { ...t, state: 'needs' as const }
+    await store(asks)
+    expect(await lists(true)).toEqual({ lead: [asks.id], vp: [] })
+    const lead = (await poppedIndex({ all: tasks(true), onlyViewer: LEAD, now: NOW })).byViewer.get(LEAD) ?? []
+    const row = lead[0]!
+    expect(row.above).toEqual([...DONE_TASK_REASONS])
+    // Every reader judges the row by that one fact: listed, drawn for him, in To read, no decision.
+    expect(listedForHim(lead, NOW)).toEqual([row])
+    expect(forHimInList(lead, NOW)).toEqual([row])
+    expect(threadGroupOf(row, true, NOW)).toBe('read')
+    expect(groupThreads(lead, NOW).read).toEqual([row])
+    expect(decidesHere(row)).toBe(false)
+    expect(threadCounts(lead, NOW)).toMatchObject({ shown: 1, needs: 0, below: 1 })
+    // The same thread of an OPEN subtask waits on him above: Needs you, every node.
+    expect(await lists(false)).toEqual({ lead: [asks.id], vp: [asks.id] })
+    const open = (await poppedIndex({ all: tasks(false), onlyViewer: LEAD, now: NOW })).byViewer.get(LEAD) ?? []
+    expect(open[0]!.above).toBeUndefined()
+    expect(threadGroupOf(open[0]!, true, NOW)).toBe('needs')
+    expect(decidesHere(open[0]!)).toBe(true)
+  })
 })
 
 describe('his choice on a subtask\'s decision in a lead\'s list, a box of the card still unread', () => {
@@ -185,12 +210,21 @@ describe('guard: poppedIndex\'s prefilter and listedAbove are one rule', () => {
   })
 
   it('each reason\'s `may` holds wherever its `on` lists the thread (the prefilter never skips one)', () => {
+    // The choice shapes list only with a box his choice left unread in force (choiceLeftUnread).
+    setChoiceReads(true); setHoldingAck(false, true)
+    try { everyShape() } finally { forgetChoiceReads(); forgetHoldingAck() }
+  })
+
+  function everyShape(): void {
     const shapes: OrgThread[] = []
     for (const typedIn of [LEAD, VP, '']) for (const via of ['follow-up', 'chat'] as const) {
       const { t } = answeredReply(typedIn, via)
       for (const state of ['answered', 'needs', 'working', 'pending'] as const) {
         shapes.push({ ...t, state }, { ...t, state, carries: 'th-own' } as OrgThread)
         shapes.push({ ...t, state, messages: t.messages.map((m) => ({ ...m, delivery: { state: 'pending', at: at(1), via: LEAD } })) } as OrgThread)
+        // His choice on its decision, typed in a list above or its own, after the answer (review F5c).
+        const chose = { id: 'tm-guard-chose', at: at(3), text: 'Bamboo canes', via: 'follow-up', chose: true, notLive: true, readsNothing: true, ...(typedIn ? { delivery: { state: 'delivered', at: at(3), via: typedIn, seen: at(3) } } : {}) }
+        shapes.push({ ...t, state, messages: [...t.messages, chose] } as OrgThread)
       }
     }
     let listedSome = 0
@@ -205,6 +239,8 @@ describe('guard: poppedIndex\'s prefilter and listedAbove are one rule', () => {
       }
     }
     expect(listedSome).toBeGreaterThan(0)
+    // A choice shape is listed by its reason somewhere, so the guard reads it and not only a skip.
+    expect(shapes.some((t) => t.messages.some((m) => m.chose) && ABOVE_REASONS.reply_unread.on(t, new Set(), NOW) !== false && (ABOVE_REASONS.reply_unread.on(t, new Set(), NOW) as readonly string[]).length > 0)).toBe(true)
     for (const t of shapes) if (aboveOn(t, new Set(), NOW, DONE_TASK_REASONS)) expect(mayListAbove(t, DONE_TASK_REASONS)).toBe(true)
-  })
+  }
 })

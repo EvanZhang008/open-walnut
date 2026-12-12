@@ -84,7 +84,11 @@ const changes = new Map<string, number>()
 const inflight = new Set<{ node: string; done: Promise<unknown> }>()
 const writesOf = (node?: string) => [...inflight].filter((w) => node === undefined || w.node === node).map((w) => w.done)
 
+/** Moves at every forget(): a version mark (dbThreadsVersion) from before it never matches one after. */
+let changesEpoch = 0
+
 function forget(): void {
+  changesEpoch++
   for (const t of timers.values()) clearTimeout(t)
   timers.clear(); lastAt.clear(); chains.clear(); writing.clear(); changes.clear(); inflight.clear(); cache.clear(); cacheChars = 0
   if (viewSweep) clearTimeout(viewSweep)
@@ -443,6 +447,15 @@ export const _threadViewParsesForTesting = (): number => viewParses
  * The node's threads, shared by every reader until the node changes: read only. A caller that
  * changes threads builds new objects (`{ ...t }`, `[...threads]`) or copies what it changes.
  */
+/**
+ * A mark of the node's stored version with no parse (threads-store.ts threadsVersion): its count of
+ * changes here, after a file changed outside was taken in. Equal marks: the same threads.
+ */
+export async function dbThreadsVersion(node: string): Promise<string> {
+  await syncFromJson(node)
+  return `db:${threadsDbGeneration()}:${changesEpoch}:${changes.get(node) ?? 0}`
+}
+
 export async function dbReadThreads(node: string): Promise<ThreadsFile> {
   await syncFromJson(node)
   return sharedView(node)

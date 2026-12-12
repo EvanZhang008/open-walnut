@@ -15,7 +15,7 @@ import type { Task } from '../types.js';
 import { walnutLetterLanguage } from '../human-inbox/walnut-letters/languages.js';
 import {
   fileMessage, FOLLOW_UP_REOPENS_MS, isOpen, lastUserAt, movedAway, SAME_CONVERSATION_MS, newThreadId, newThreadMessageId, reactedSince, sortedThreads,
-  type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadsFile, type ThreadState, type ThreadVia, type ThreadWriter,
+  type FileMessageInput, type OrgThread, type ThreadCloseHow, type ThreadDelivery, type ThreadsFile, type ThreadState, type ThreadVia, type ThreadWriter,
 } from './threads-model.js';
 import { exchangesOf, snoozedNow, watchedNow, summaryBehindHim, summaryOwed } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -273,8 +273,12 @@ export async function prepareThreadCapture(input: {
       hint: { threadId: below.thread.id, title: below.thread.title, created: false, duplicate: false, followUp: true, open: [], closed: [], movedTo: { task: below.node, title }, popped: true },
       async commit() {
         // Filed only: on the owner's thread with no delivery waiting, so nothing wakes the owner to send it.
+        // It says the list he typed it in (`via`, as thread-reply.ts writes), so an answer to it he has
+        // not read keeps the card listed there (thread-view.ts unreadReplyLists); delivered and told: the
+        // words reached a session already, and nothing about it is told again (review F4).
+        const typedHere: ThreadDelivery = { state: 'delivered', at, via: task.id, told: true };
         const filing = input.fileOnly
-          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, ...(draft.re ? { re: draft.re } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
+          ? store.fileThreadMessage(below.node, { text: words.text, images: words.images, via: 'follow-up', threadId: below.thread.id, at, key: draft.key!, notLive: true, delivery: typedHere, ...(draft.re ? { re: draft.re } : {}), ...(input.filedLate ? { filedLate: {} } : {}) })
           : import('./thread-reply.js').then(({ replyOnThread }) => replyOnThread({ viewer: task.id, node: below.node, threadId: below.thread.id, text: words.text, images: words.images, by: 'human', at, key: draft.key!, ...(draft.re ? { re: draft.re } : {}) }));
         await filing.catch((err) => log.session.warn('org threads: reply below not filed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
       },

@@ -129,6 +129,8 @@ export interface OrgThread {
   askedIn?: { task: string; title: string; ask: string; via: 'owner' | 'words' | 'thread'; thread?: string; decision?: string; answered?: true; result?: true };
   /** A thread of a task below this node, listed here while it waits on him (experiment threads_pop_up, src/core/org/thread-popup.ts). */
   owner?: { task_id: string; title: string };
+  /** With `owner`: the only reasons it may be listed here for (a completed task's: core/org/thread-view.ts aboveReasonsOf); absent: every reason. Additive. */
+  above?: Array<'his' | 'carried' | 'on_its_way' | 'reply_unread'>;
   /** With `owner`: its result answers the subject of this node's own thread of this id (core/org/thread-subject-pairs.ts). */
   carries?: string;
   /** Its owner takes a reply now; false: the reply is kept and goes when the task is back. */

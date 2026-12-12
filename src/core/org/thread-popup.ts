@@ -21,11 +21,12 @@
  * (thread-capture.ts, the PATCH route), so its list, its count and its buttons agree.
  */
 import type { SessionRecord, Task } from '../types.js';
+import { log } from '../../logging/index.js';
 import { keepsThreads } from './keeps-threads.js';
 import { orgNodesAbove, orgPlaces, type OrgPlaces } from './thread-follow.js';
 import { orgDisplayTitle } from './org-tree.js';
 import { movedAway, type OrgThread } from './threads-model.js';
-import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers } from './thread-view.js';
+import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers, type AboveReasonName } from './thread-view.js';
 
 export { setThreadsPopUp, stampAskIds, threadsPopUpNow, threadsPopUpOn } from './thread-popup-rules.js';
 
@@ -41,6 +42,24 @@ export type PoppedThread = OrgThread & {
 };
 
 export const openTask = (t: Pick<Task, 'phase' | 'status'>): boolean => t.phase !== 'COMPLETE' && t.status !== 'done';
+
+/**
+ * How long after it completed a task's threads are still read for a list above it (DONE_TASK_REASONS:
+ * an unread answer to his reply typed there): the status pass reads every owner about once a second,
+ * so a completed task is read only this long, never for the rest of the board's history (review F1).
+ */
+export const DONE_LISTED_MS = 3 * 24 * 60 * 60_000;
+
+/**
+ * The tasks whose threads are read for the lists above them, the ONE test (poppedIndex with and
+ * without a viewer, findThreadOwner): an open task, or one completed within DONE_LISTED_MS (one with
+ * no completed_at is not read). Pure.
+ */
+export function readForAbove(t: Pick<Task, 'phase' | 'status' | 'completed_at'>, now: number): boolean {
+  if (openTask(t)) return true;
+  const at = t.completed_at ? Date.parse(t.completed_at) : NaN;
+  return Number.isFinite(at) && now - at <= DONE_LISTED_MS;
+}
 
 /** The tasks that read `owner`'s threads above it. Pure. */
 export function viewersOf(owner: Task, byId: ReadonlyMap<string, Task>, places: OrgPlaces | null): Set<string> {
@@ -60,7 +79,7 @@ export function ownersBelow(viewerId: string, all: readonly Task[], places: OrgP
   return keepersBelow(viewerId, all, places, among).filter(openTask);
 }
 
-/** ownersBelow, the completed ones too (poppedIndex: a completed task's unread answer to his reply in a list above, DONE_TASK_REASONS). Pure. */
+/** The tasks that keep Threads whose threads `viewerId` reads, the completed ones too (readForAbove picks which are read). Pure. */
 function keepersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>): Task[] {
   const byId = new Map(all.map((t) => [t.id, t] as const));
   const pool = among ? [...among].map((id) => byId.get(id)).filter((t): t is Task => !!t) : all;
@@ -98,6 +117,54 @@ export async function viewerIdsOf(ownerId: string, all?: readonly Task[]): Promi
 /** How many owners' files poppedIndex reads at once. */
 const READ_AT_ONCE = 32;
 
+/**
+ * Completed owners whose stored version (threads-store.ts threadsVersion) has nothing listable
+ * (mayListAbove, DONE_TASK_REASONS: pure on the stored threads): not read again while that version
+ * holds. Bounded: an owner leaves it when it leaves the window (readForAbove) or reopens.
+ */
+const doneNothing = new Map<string, string>();
+/** A completed owner whose file failed to read, per version: logged once. */
+const doneFailed = new Map<string, string>();
+
+/** Tests only. */
+export function _forgetDoneOwnersForTesting(): void { doneNothing.clear(); doneFailed.clear(); }
+
+type ThreadsRead = Awaited<ReturnType<typeof import('./threads-store.js')['readThreads']>>;
+
+/**
+ * One owner's file for poppedIndex, or null: nothing of it can be listed. A completed one is read
+ * only when its version changed since it had nothing listable, and a failed read of it skips it
+ * (logged once per owner and version); an open one reads and fails as before.
+ */
+async function ownerFile(store: typeof import('./threads-store.js'), owner: Task): Promise<ThreadsRead | null> {
+  if (openTask(owner)) return store.readThreads(owner.id);
+  const version = await store.threadsVersion(owner.id).catch(() => null);
+  if (version !== null && doneNothing.get(owner.id) === version) return null;
+  let file: ThreadsRead;
+  try {
+    file = await store.readThreads(owner.id);
+  } catch (err) {
+    const mark = version ?? 'unknown';
+    if (doneFailed.get(owner.id) !== mark) {
+      doneFailed.set(owner.id, mark);
+      log.task.warn('threads above: a completed task\'s threads did not read; left out of the lists above it', { taskId: owner.id, version: mark, error: err instanceof Error ? err.message : String(err) });
+    }
+    return null;
+  }
+  doneFailed.delete(owner.id);
+  if (file.threads.some((t) => mayListAbove(t, DONE_TASK_REASONS))) { doneNothing.delete(owner.id); return file; }
+  if (version !== null) doneNothing.set(owner.id, version);
+  return null;
+}
+
+/** The memos keep only completed owners still in the window. */
+function pruneDone(byId: ReadonlyMap<string, Task>, now: number): void {
+  for (const memo of [doneNothing, doneFailed]) for (const id of memo.keys()) {
+    const t = byId.get(id);
+    if (!t || openTask(t) || !readForAbove(t, now)) memo.delete(id);
+  }
+}
+
 export interface PoppedIndex {
   /** Viewer id → the threads of tasks below it, newest change first. */
   byViewer: Map<string, PoppedThread[]>;
@@ -117,19 +184,20 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
   const c = await context(opts.all);
   const store = await import('./threads-store.js');
   const held = new Set(await store.threadTaskIds());
-  const owners = opts.onlyViewer
-    ? keepersBelow(opts.onlyViewer, c.all, c.places, held)
-    : [...held].map((id) => c.byId.get(id)).filter((t): t is Task => !!t && keepsThreads(t));
   const now = opts.now ?? Date.now();
+  const owners = (opts.onlyViewer
+    ? keepersBelow(opts.onlyViewer, c.all, c.places, held)
+    : [...held].map((id) => c.byId.get(id)).filter((t): t is Task => !!t && keepsThreads(t))).filter((t) => readForAbove(t, now));
+  pruneDone(c.byId, now);
   const byViewer = new Map<string, PoppedThread[]>();
   // The owners' files read READ_AT_ONCE at a time (each a shared parse): the waits overlap instead of
   // queueing one after another, and a cold start never opens every file at once.
-  const files: Awaited<ReturnType<typeof store.readThreads>>[] = [];
-  for (let i = 0; i < owners.length; i += READ_AT_ONCE) files.push(...await Promise.all(owners.slice(i, i + READ_AT_ONCE).map((o) => store.readThreads(o.id))));
+  const files: Array<ThreadsRead | null> = [];
+  for (let i = 0; i < owners.length; i += READ_AT_ONCE) files.push(...await Promise.all(owners.slice(i, i + READ_AT_ONCE).map((o) => ownerFile(store, o))));
   for (const [i, owner] of owners.entries()) {
     const reasons = openTask(owner) ? undefined : DONE_TASK_REASONS;
-    const file = files[i]!;
-    if (!file.threads.some((t) => mayListAbove(t, reasons))) continue;
+    const file = files[i];
+    if (!file || !file.threads.some((t) => mayListAbove(t, reasons))) continue;
     // A completed task's reason (an unread answer) reads no ask of it: its threads as stored.
     const read = reasons ? file.threads : await store.withTaskAsks(owner.id, file.threads, c.all as Task[], { carry: false });
     const shared = sharedAnswers(read);
@@ -142,7 +210,7 @@ export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: st
       if (!here.length) continue;
       if (opts.answerable && answerable === undefined) answerable = await canAnswerNow(owner);
       const list = byViewer.get(v) ?? [];
-      for (const { t } of here) list.push(poppedRow(t, owner, answerable));
+      for (const { t } of here) list.push(poppedRow(t, owner, answerable, reasons));
       byViewer.set(v, list);
     }
   }
@@ -173,10 +241,15 @@ export async function poppedThreadsFor(viewerId: string, opts: { answerable?: bo
   return (await poppedIndex({ onlyViewer: viewerId, ...opts })).byViewer.get(viewerId) ?? [];
 }
 
-/** One thread of `owner` as a node above it lists it (also a handed thread, thread-one-id.ts). */
-export function poppedRow(t: OrgThread, owner: Task, answerable: boolean | undefined): PoppedThread {
+/**
+ * One thread of `owner` as a node above it lists it (also a handed thread, thread-one-id.ts).
+ * `reasons`: the only ones it may be listed for (a completed task's, DONE_TASK_REASONS), carried on
+ * the row (`above`) so every reader of it judges it by them (thread-view.ts aboveReasonsOf).
+ */
+export function poppedRow(t: OrgThread, owner: Task, answerable: boolean | undefined, reasons?: readonly AboveReasonName[]): PoppedThread {
   return {
     ...t, owner: { task_id: owner.id, title: orgDisplayTitle(owner) },
+    ...(reasons ? { above: [...reasons] } : {}),
     ...(answerable !== undefined ? { can_answer_now: answerable } : {}),
     ...(t.askId ? { ask_id: t.askId } : {}),
   };
@@ -205,7 +278,9 @@ export async function findThreadOwner(viewerId: string, threadId: string): Promi
   const store = await import('./threads-store.js');
   const holders = new Set(await store.threadTaskIds());
   const tried = new Set<string>();
-  for (const owner of ownersBelow(viewerId, c.all, c.places, holders)) {
+  // The owners poppedIndex lists (readForAbove), so a press on a completed task's card listed here finds it.
+  const now = Date.now();
+  for (const owner of keepersBelow(viewerId, c.all, c.places, holders).filter((t) => readForAbove(t, now))) {
     tried.add(owner.id);
     const t = (await store.readThreads(owner.id)).threads.find((x) => x.id === threadId && !movedAway(x));
     if (t) return { node: owner.id, task: owner, thread: t };

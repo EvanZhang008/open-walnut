@@ -19,7 +19,7 @@ import { oneCardOn } from './one-card.js';
 import { filingsSettled } from './thread-filings.js';
 import { answeredEmpty, nothingToReadText } from './thread-answered-readable.js';
 import { updateJsonFile } from '../../utils/fs.js';
-import { forgetKeptJson, readJsonFileShaped } from '../../utils/json-kept.js';
+import { forgetKeptJson, keptStampOf, readJsonFileShaped } from '../../utils/json-kept.js';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import type { OrgThreadsChangedEvent } from '../event-types.js';
@@ -49,7 +49,7 @@ import { ackAnswersOn, ackClosesCard, ackPatchNow, ackSeenOf, cardCloseNow, card
 import { cardView, sharedAnswers } from './thread-view.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
-import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
+import { dbDropExpired, dbMutateThreads, dbReadThreads, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, threadsJsonFile as threadsFile, VIEW_KEEP_MS } from './threads-sync.js';
 import { freezeReadForTests, rethrowFrozenWrite } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, askPointerView, pointerTaskIds } from './thread-task-ask.js';
 import { heldCandidate, ownThreadTaskIds } from './thread-subject-pairs.js';
@@ -116,6 +116,19 @@ export async function threadTaskIds(): Promise<string[]> {
 export async function readThreads(taskId: string): Promise<ThreadsFile> {
   if (isFollower()) return emptyThreads(taskId);
   return askThreadsView(await readStoredThreads(taskId));
+}
+
+/**
+ * A mark of the node's stored version, with no parse (the JSON mode: the file's stamp, json-kept.ts;
+ * the database: its count of changes, threads-sync.ts): equal marks, the same threads for readThreads.
+ * null: it cannot tell (a file changed a moment ago, or unreadable): read it. A reader that keeps a
+ * verdict per node keys it on this (thread-popup.ts poppedIndex, a completed task with nothing listable).
+ */
+export async function threadsVersion(taskId: string): Promise<string | null> {
+  if (isFollower()) return null;
+  if (await useThreadsDb()) return dbThreadsVersion(taskId);
+  const stamp = await keptStampOf(threadsFile(taskId));
+  return stamp && `json:${stamp}`;
 }
 
 /** A file as a reader gets it: each record of his presses only its time and boxes, and only in reach (thread-ack-undo.ts recordsShown). */

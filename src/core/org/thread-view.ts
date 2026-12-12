@@ -178,6 +178,12 @@ export interface ViewThread<M extends ViewMessage = ViewMessage> {
   /** Projected on read (thread-popup.ts): a thread of a task below, listed on this node's Threads. */
   owner?: { task_id: string; title: string };
   /**
+   * Projected on read (thread-popup.ts poppedRow), with `owner`: the only reasons (ABOVE_REASONS) it
+   * may be listed above for, a completed task's (DONE_TASK_REASONS); absent: every reason. Every
+   * reader of such a row asks aboveReasonsOf, never the reasons over again.
+   */
+  above?: readonly AboveReasonName[];
+  /**
    * Projected on read (thread-task-ask.ts carriedResults): with `owner`, this result of a task below
    * answers the subject of the listing node's own thread `carries`, which waits behind it.
    */
@@ -1173,13 +1179,27 @@ const EVERY_REASON = Object.keys(ABOVE_REASONS) as AboveReasonName[];
  */
 export const DONE_TASK_REASONS: readonly AboveReasonName[] = ['reply_unread'];
 
+/** The reasons a row may be listed above for: the ones it carries (`above`, a completed task's), else every reason. Pure. */
+export function aboveReasonsOf(t: { above?: readonly AboveReasonName[] }): readonly AboveReasonName[] {
+  return t.above ?? EVERY_REASON;
+}
+
+/**
+ * The thread asks him a decision in this list: a node's own in needs, or a row of a task below in
+ * needs that may be listed for that (`his`): a completed task's is drawn in To read with its answer,
+ * never in Needs you, with no options (2026-12-12, review F2). Pure.
+ */
+export function decidesHere(t: { state?: string; above?: readonly AboveReasonName[] }): boolean {
+  return t.state === 'needs' && aboveReasonsOf(t).includes('his');
+}
+
 /** Some reason may list this stored thread above its task (ABOVE_REASONS `may`): poppedIndex's prefilter. Pure. */
-export function mayListAbove(t: AboveThread, reasons: readonly AboveReasonName[] = EVERY_REASON): boolean {
+export function mayListAbove(t: AboveThread, reasons: readonly AboveReasonName[] = aboveReasonsOf(t)): boolean {
   return !t.closed && reasons.some((r) => ABOVE_REASONS[r].may(t));
 }
 
 /** Where a thread of a task below is listed above it: on `every` node above, else in `lists` (unreadReplyLists); null: nowhere. Pure but for the switches. */
-export function aboveOn<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now(), reasons: readonly AboveReasonName[] = EVERY_REASON): { every: boolean; lists: string[] } | null {
+export function aboveOn<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now(), reasons: readonly AboveReasonName[] = aboveReasonsOf(t)): { every: boolean; lists: string[] } | null {
   if (t.closed) return null;
   const lists = new Set<string>();
   for (const name of reasons) {
@@ -1209,7 +1229,12 @@ export function listedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: s
  * task's Threads: "why this is working but still show in the up there"). Pure.
  */
 export function forHimInList<T extends ViewThread & { state: string }>(listed: readonly T[], now: number = Date.now()): T[] {
-  return listed.filter((t) => !t.owner || aboveForHim(t, NONE, now) || carriedAbove(t, NONE, now) || unreadReplyAbove(t, now, NONE));
+  return listed.filter((t) => {
+    if (!t.owner) return true;
+    // Only for the reasons the row may be listed for (aboveReasonsOf): a completed task's decision is never his here.
+    const may = aboveReasonsOf(t);
+    return (may.includes('his') && aboveForHim(t, NONE, now)) || (may.includes('carried') && carriedAbove(t, NONE, now)) || (may.includes('reply_unread') && unreadReplyAbove(t, now, NONE));
+  });
 }
 
 /** The answers shared among a node's own threads (sharedAnswers), the set its listing reads them by; the threads of tasks below read none (listedAbove). Pure. */

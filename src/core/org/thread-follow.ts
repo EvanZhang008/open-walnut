@@ -291,8 +291,12 @@ export async function deliverMovedFollowUp(input: {
     if (input.filed) return;
     const { userWordsOf } = await import('./thread-capture.js');
     const words = userWordsOf(input.message, { inChat: true });
-    // A filing only (its words reached a session already): not live from his card (threads-model.ts ThreadMessage.notLive).
-    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at: input.at ?? new Date().toISOString(), ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}), ...(input.box ? { re: input.box.re } : {}) });
+    // A filing only (its words reached a session already): not live from his card (threads-model.ts ThreadMessage.notLive),
+    // and typed in the list of `from` (`via`, as thread-reply.ts writes): where the thread is a card of a
+    // task below `from`, an answer he has not read keeps it listed there (review F4). Delivered and told.
+    const at = input.at ?? new Date().toISOString();
+    const typedIn = input.fileOnly ? { delivery: { state: 'delivered' as const, at, via: input.from, told: true } } : {};
+    if (words) await store.fileThreadMessage(input.node, { text: words.text, images: words.images, via: 'follow-up', threadId: input.threadId, key: input.key, at, ...typedIn, ...(input.fileOnly ? { notLive: true as const } : {}), ...(input.fileOnly && input.filedLate ? { filedLate: {} } : {}), ...(input.box ? { re: input.box.re } : {}) });
   };
   if (input.fileOnly) {
     await fileOnly().catch((err) => log.task.warn('org threads: moved follow-up not filed', { threadId: input.threadId, node: input.node, error: err instanceof Error ? err.message : String(err) }));

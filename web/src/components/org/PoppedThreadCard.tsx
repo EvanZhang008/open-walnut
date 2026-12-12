@@ -60,7 +60,7 @@ import { CardAckAll } from './CardAckAll';
 import { poppedCardAck } from './thread-card-ack';
 import { DECISION_FIELD, heldDecisionOf } from './thread-decision-words';
 import type { DecisionParts } from './thread-decision-box';
-import { cardView, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
+import { cardView, decidesHere, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
@@ -118,7 +118,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const boxed = useExperimental('threads_card_boxes') && !!boxCard;
   // A result it carries for his thread here: the card's own Acknowledge closes it on its task, as without boxes, so no box carries one.
   // Waiting on his decision, the decision is one box among them, by when it was asked (thread-decision-box.tsx; 2026-12-08, round 2, B1).
-  const decides = boxed && t.state === 'needs';
+  // A completed task's needs is no decision here (decidesHere: the reasons its row may be listed for): its answer, in To read.
+  const decides = boxed && decidesHere(t);
   const letter = answersLetter(t);
   const boxes = useCardBoxes(boxThread, boxed ? boxCard : null, NO_SHARED, decides ? (t.heldAsk || letter ? 'after' : true) : false, now, carriedAck);
   // His reply this card sent, from the server's answer: shown at once, until the thread's record
@@ -197,7 +198,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         detail={boxed
           ? <ThreadCardBoxes t={t} boxes={boxes} name={below.title} now={now} state={state} leave={leave} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && card && ((card.entries?.length ?? 0) > 0 || card.waiting.some(isInterim) || card.summary.whole)
-          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={t.state === 'needs'} tasks={tasks} />
+          ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} state={state} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detail?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detail} shortLinks testId="org-thread-popped-summary" /> : undefined}
         status={(<>
           {until && <SnoozedUntil until={until} now={now} />}

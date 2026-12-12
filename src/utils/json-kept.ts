@@ -56,6 +56,11 @@ function touch(store: Map<string, Kept>, filePath: string, k: Kept, keepMs: numb
  */
 export const RACY_MS = 100;
 
+/** The stamp a kept value is held for (inode, size, mtime, ctime; 'none': missing), with no read: null when it cannot tell (racy, unreadable). */
+export async function keptStampOf(filePath: string): Promise<string | null> {
+  return stampOf(filePath);
+}
+
 async function stampOf(filePath: string): Promise<string | null> {
   try {
     const s = await fs.stat(filePath);

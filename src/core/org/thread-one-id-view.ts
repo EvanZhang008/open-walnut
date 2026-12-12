@@ -129,7 +129,8 @@ export async function handedRows(viewerId: string, ownThreads: readonly OrgThrea
     }
     const read = await store.withTaskAsks(holder.task.id, holder.threads, all as Task[], { carry: false });
     const shared = sharedAnswers(read);
-    const listed = read.filter((t) => ids.has(t.id) && listedAbove({ ...t, carries: t.id }, shared, now));
+    // An unread answer lists it here only when he typed his reply here (listedAbove's viewer: review F5a).
+    const listed = read.filter((t) => ids.has(t.id) && listedAbove({ ...t, carries: t.id }, shared, now, viewerId));
     if (!listed.length) continue;
     const answerable = opts.answerable ? await popup.canAnswerNow(holder.task) : undefined;
     for (const t of listed) rows.push({ ...popup.poppedRow(t, holder.task, answerable), carries: t.id });

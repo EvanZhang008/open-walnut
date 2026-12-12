@@ -32,8 +32,8 @@ import { setAnswers, type OrgThread } from '../../src/core/org/threads-model.js'
 import { byMessage, partAnswers } from '../../src/core/org/reply-part-answers.js'
 import { readCardTags } from '../../src/lib/card-tag.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
-import { listedForHim } from '../../src/core/org/thread-view.js'
-import { threadGroupOf } from '../../src/core/org/thread-groups.js'
+import { DONE_TASK_REASONS, listedForHim } from '../../src/core/org/thread-view.js'
+import { threadCounts, threadGroupOf } from '../../src/core/org/thread-groups.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 
 let base = ''
@@ -124,6 +124,37 @@ describe('his reply on a subtask\'s card in the lead\'s list, answered', () => {
       const { rows, count } = await leadList()
       expect(rows).toEqual([])
       expect(count).toBe(0)
+    }, { timeout: 10_000, interval: 300 })
+  })
+})
+
+describe('the same on a subtask that completed, its decision still reading needs (review F2)', () => {
+  it('the lead lists it in To read, counted, never Needs you, its row naming the reasons it may be listed for', async () => {
+    const asked = new Date(Date.now() - 5_000).toISOString()
+    const now = new Date().toISOString()
+    await updateTaskRaw(ids.sub, { phase: 'COMPLETE', status: 'done', completed_at: now } as never, { emitEvent: true })
+    const id = 'th-e9b7a5100002', reply = 'tm-e9b7a5100003'
+    await writeThreadsFor(ids.sub, (cur) => {
+      const t = {
+        id, title: 'Basil labels', titled: true, state: 'needs', createdAt: asked, updatedAt: asked, ask: 'Which labels go on the trays?', needsAt: asked,
+        messages: [{ id: reply, at: asked, text: 'Slate labels, please', via: 'follow-up', delivery: { state: 'delivered', at: asked, via: ids.lead, seen: asked } }],
+      } as unknown as OrgThread
+      const file = { ...cur, threads: [...cur.threads, t] }
+      const card = `Slate labels are on the south trays now.\n<walnut-card thread="${id}" state="answered" summary="Slate labels on."/>`
+      const answered = setAnswers(file, byMessage(partAnswers(file, readCardTags(card, { reply: true }).cards, () => true, { after: new Date(Date.parse(asked) - 1000).toISOString(), upTo: now }, now), { sid: 'S1', host: '__local__' })).file
+      // Its state as the task left it when it completed: still asking him.
+      return { file: { ...answered, threads: answered.threads.map((x) => (x.id === id ? { ...x, state: 'needs' as const } : x)) }, out: undefined }
+    })
+    await vi.waitFor(async () => {
+      const read = await api<{ threads: Listed[]; shown_count: number }>('GET', `/tasks/${ids.lead}/threads`)
+      expect(read.status).toBe(200)
+      const below = read.json.threads.filter((t) => !!t.owner)
+      const row = below.find((t) => t.id === id)
+      expect(row, JSON.stringify({ below: below.map((t) => t.id), stored: (await readThreads(ids.sub)).threads.find((t) => t.id === id) })).toBeDefined()
+      expect(row).toMatchObject({ state: 'needs', owner: { task_id: ids.sub }, above: [...DONE_TASK_REASONS], shown: true, counted: true })
+      expect(threadGroupOf(row!, listedForHim(below).includes(row!))).toBe('read')
+      expect(threadCounts(below)).toMatchObject({ needs: 0, below: 1 })
+      expect(read.json.shown_count).toBe(1)
     }, { timeout: 10_000, interval: 300 })
   })
 })

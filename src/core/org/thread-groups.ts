@@ -9,7 +9,7 @@
  * on the card for him). A thread's task being at work moves it between Working and Waiting only, so
  * the counts never take the `working` lookup (tests/core/org/thread-groups-working.test.ts).
  */
-import { changedForHimAt, choiceLeftUnread, hasUnreadReply, inOneRead, listedForHim, nodeShared, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
+import { changedForHimAt, choiceLeftUnread, decidesHere, hasUnreadReply, inOneRead, listedForHim, nodeShared, orderedForHim, snoozedNow, threadAskText, watchingOf, watchedNow, type ThreadCounts, type ViewThread } from './thread-view.js';
 import { USER_STATE_LABELS } from '../user-status.js';
 import { inAcknowledged, isKnown, placedSinceAck } from './thread-known.js';
 import { FOR_INFO_LABEL } from './thread-group-label.js';
@@ -102,6 +102,7 @@ export const WAIT_REASONS = {
   snoozed: 'he put it aside until a time he chose',
   asked_in_task: 'its decision is asked in a task: he answers it there',
   below_needs: 'a thread of a task below that reads needs but is not listed for him: his reply is on its way',
+  done_task_needs: 'a completed task\'s thread that reads needs: listed above only for an unread answer to his reply, never his decision there',
   result_read: 'a result he has already read, nothing at work now',
   placed_waiting: 'the node placed it in Waiting after his Acknowledge and said what it waits on',
   placed_closed: 'the node placed it out of Acknowledged to close it, nothing at work now',
@@ -204,7 +205,8 @@ function stateGroupWhy(t: GroupedThread, listed: boolean, now: number, working?:
     if (isKnown(t) && placedSinceAck(t)?.to === 'working') return works('placed_working');
     return live ? works('task_working') : waits('below_not_listed');
   }
-  if (t.state === 'needs') return only('needs');
+  // A completed task's row (aboveReasonsOf: never `his`) is listed for his unread answer: To read, never Needs you.
+  if (t.state === 'needs') return decidesHere(t) ? only('needs') : waits('done_task_needs');
   // The finished kind waits on nothing of his (thread-done-kind.ts): never counted.
   if (t.state === 'answered') return !listed ? (live ? works('task_working') : waits('result_read')) : (doneKindCounts() && doneKind(t) ? only('finished') : reads('result_in'));
   if (inAcknowledged(t)) return only('known');

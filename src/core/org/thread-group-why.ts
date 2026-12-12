@@ -31,6 +31,7 @@ const REASON_WORDS: Record<WaitReason | WorkReason, string> = {
   snoozed: 'he snoozed it',
   asked_in_task: 'asked in a task',
   below_needs: 'his reply goes to a task below',
+  done_task_needs: 'its task completed: his answer to read',
   result_read: 'result read, nothing at work',
   placed_waiting: 'he placed it in Waiting',
   placed_closed: 'acknowledged, to close',

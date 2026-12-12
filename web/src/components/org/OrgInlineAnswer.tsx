@@ -38,6 +38,7 @@ import { openLetterFor } from './org-answer-shape';
 import { AckStayContext } from './useAckStay';
 import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { pickedOf } from './stay-sent';
+import { decidesHere } from '@open-walnut/thread-view';
 import { answerMessage, formOptions, inlineShape, type AskOption } from './org-ask-form';
 import type { OrgAlertView } from './org-channels-model';
 import '@/styles/inline-answer.css';
@@ -108,12 +109,13 @@ const kept = Promise.resolve(false);
  * working), so a second click never answers twice; a failed send turns them on again.
  */
 export function ThreadOptions({ thread, onAnswer }: {
-  thread: { id: string; state: string; options?: ReadonlyArray<AskOption> };
+  thread: { id: string; state: string; options?: ReadonlyArray<AskOption>; above?: Parameters<typeof decidesHere>[0]['above'] };
   onAnswer: (label: string) => Promise<boolean>;
 }) {
   // Buttons only with threads_one_card on (core/org/one-card.ts): off, a card as before it.
   const oneCard = useExperimental('threads_one_card');
-  const options = oneCard && thread.state === 'needs' ? thread.options ?? [] : [];
+  // Only a decision asked in this list (decidesHere): a completed task's card below offers none.
+  const options = oneCard && decidesHere(thread) ? thread.options ?? [] : [];
   const sig = `${thread.id}:${options.map((o) => `${o.id}=${o.label}`).join('|')}`;
   const [busy, setBusy] = useState<string | null>(null);
   // Held greyed by his choice or reply (useAckStay.tsx): drawn, the option he clicked marked, none after typed words.
