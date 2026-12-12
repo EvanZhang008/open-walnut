@@ -8,7 +8,7 @@
  * socket without SO_REUSEPORT refuses every second bind before the kernel compares users, and Linux
  * never lets another user share a port, so a bind this account cannot make, no other account can.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import http from 'node:http'
 import net from 'node:net'
@@ -155,5 +155,41 @@ describe('a swap that cannot take the kind it wants', () => {
     expect(await front.unshare()).toBe(true)
     expect(front.shared).toBe(false)
     expect(await coBind(port)).toBe('EADDRINUSE')
+  })
+
+  it('with no listener left it never stays off the port: it keeps binding until it holds it again', async () => {
+    const { bindFront } = await import('../../../src/web/handover/front.js')
+    const port = await freePort()
+    const logs: Array<{ level: string; msg: string }> = []
+    const front = await bindFront({ port, host: '127.0.0.1', open: true, swapRetryMs: 300, log: (level, msg) => { logs.push({ level, msg }) } })
+    cleanup.push(() => front.closeListener())
+    front.attach(http.createServer((_q, s) => s.end('front')))
+    // Every bind of this port fails for now, as when another socket took it in the swap's gap.
+    let refuse = true
+    const realListen = net.Server.prototype.listen
+    const spy = vi.spyOn(net.Server.prototype, 'listen').mockImplementation(function (this: net.Server, ...args: unknown[]) {
+      if (refuse && (args[0] as { port?: number } | undefined)?.port === port) {
+        setImmediate(() => this.emit('error', Object.assign(new Error('listen EADDRINUSE'), { code: 'EADDRINUSE' })))
+        return this
+      }
+      return (realListen as (...a: unknown[]) => net.Server).apply(this, args)
+    })
+    cleanup.push(() => spy.mockRestore())
+    expect(await front.share()).toBe(false)
+    expect(front.listening).toBe(false)
+    expect(logs.some((l) => l.level === 'error' && /could not bind its port again; it keeps trying/.test(l.msg))).toBe(true)
+    // Still trying after the swap itself gave up.
+    const afterSwap = spy.mock.calls.length
+    await new Promise((r) => setTimeout(r, 700))
+    expect(spy.mock.calls.length).toBeGreaterThan(afterSwap)
+    // The port is free again: the front holds it, of the kind it wanted, and answers on it.
+    refuse = false
+    await until(() => front.listening, 'the front to hold its port again', 10_000)
+    expect(front.shared).toBe(true)
+    expect(logs.some((l) => l.level === 'info' && /holds its port again/.test(l.msg))).toBe(true)
+    const body = await new Promise<string>((resolve, reject) => {
+      http.get({ host: '127.0.0.1', port, path: '/', agent: false }, (res) => { let b = ''; res.on('data', (d) => { b += d }); res.on('end', () => resolve(b)) }).on('error', reject)
+    })
+    expect(body).toBe('front')
   })
 })
