@@ -30,8 +30,8 @@
  *  - a download that ends in not-found → a prompt 404, and a later replay can
  *    start a fresh download (nothing stays stuck as "pending");
  *  - a slot already on disk → served straight from disk, no daemon read;
- *  - the phone's snapshot read names the slot while it is on its way, and
- *    /api/v1/media waits for it the same way.
+ *  - a slot's own path (a row an older build named by it) whose fetch is on its way:
+ *    /api/local-image and /api/v1/media both wait for it.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -166,8 +166,6 @@ const getImage = (p: string) => fetch(`${baseUrl}/api/local-image?path=${encodeU
 /** The request the chat makes for a path a row names as written: on the session's host, and (a strip's bare name) by the session. */
 const getHostImage = (p: string, session?: string) =>
   fetch(`${baseUrl}/api/local-image?path=${encodeURIComponent(p)}&host=remotehost${session ? `&session=${session}` : ''}`)
-/** The phone's snapshot read of the same rows: it alone names a picture by its slot. */
-const snapshotOf = (rows: SessionHistoryMessage[], cwd?: string) => rewriteHistoryRemoteImages(rows, 'remotehost', SID, cwd, { snapshotWaitMs: 15_000 })
 
 function makeManager(): RemoteSessionManager {
   const target: SshTarget = { hostname: 'remote.example.com', user: 'admin', use_daemon: true }
@@ -223,11 +221,10 @@ describe('GET /api/local-image for a picture whose fetch is still on its way', (
     // One read of the host for the read and the request together, into the session's slot.
     expect(readsOf(UPLOADED)).toBe(1)
     expect(fs.existsSync(slot)).toBe(true)
-    // The file is here now, and a browser's row still reads as written (a reply reads the same
-    // on every read); the phone's snapshot names the slot.
+    // The file is here now, and the row still reads as written (a reply reads the same on
+    // every read, for every reader).
     const rows = userBubble()
     expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID)).toBe(rows)
-    expect((await snapshotOf(userBubble()))[0].text).toContain(slot)
   })
 
   it('waits for the live stream rewrite download too', async () => {
@@ -302,26 +299,24 @@ describe('GET /api/local-image for a picture whose fetch is still on its way', (
     const res = await getImage(slot)
     expect(res.status).toBe(200)
     expect(readsOf(UPLOADED)).toBe(0)
-    // A browser's row names the path as written; the phone's snapshot names the slot.
+    // The row names the path as written, and its read asks the host for nothing: the file is here.
     const rows = userBubble()
     expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID)).toBe(rows)
-    const [msg] = await snapshotOf(userBubble())
-    expect(msg.text).toContain(slot)
-    expect(msg.text).not.toContain(UPLOADED)
     expect(readsOf(UPLOADED)).toBe(0)
   })
 
-  it('the phone\'s snapshot read names the slot while its file is on its way, and the phone route waits for it', async () => {
+  it('a slot\'s own path (a row an older build named by it) whose fetch is on its way: the phone\'s route and the browser\'s both wait for it', async () => {
     sendMock.mockImplementation(slowDaemon(150))
-    const [msg] = await rewriteHistoryRemoteImages(userBubble(), 'remotehost', SID, undefined, { snapshotWaitMs: 20 })
-    const slot = sessionMirrorPath(SID, UPLOADED)
-    expect(msg.text).toContain(slot)
+    // No read writes a slot into a row any more; a client that still holds one asks for it.
+    const slot = await replayHistory()
+    expect(fs.existsSync(slot)).toBe(false)
 
     const res = await fetch(`${baseUrl}/api/v1/media?path=${encodeURIComponent(slot)}&session=${SID}`)
     expect(res.status).toBe(200)
     expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
+    // The slot's own path is this machine's: the host was never asked for it.
     expect(readsOf(slot)).toBe(0)
-    // The browser's route waits for a slot the same way (a row a snapshot or an older build named by it).
+    expect(readsOf(UPLOADED)).toBe(1)
     expect((await getImage(slot)).status).toBe(200)
   })
 })
@@ -597,10 +592,8 @@ describe('a relative image name: the row keeps its words, and its picture comes 
     expect(await read(rows)).toBe(rows)
     const later = reply('again chart.png', { msgId: 'a3' })
     expect(await read(later)).toBe(later)
-    // Only the phone's snapshot names the slot, in the reply and in the tool's output.
-    const [msg, tool] = await snapshotOf(rows, CWD)
-    expect(msg.text).toBe(`see \`${slot}\` now`)
-    expect(tool.tools![0].result).toBe(`-rw-r--r-- 1 dev staff 9 Dec 9 ${slot}`)
+    // No text of theirs names the slot: not the reply, not the tool's output.
+    expect(JSON.stringify([...rows, ...later])).not.toContain(REMOTE_IMAGES_DIR)
   })
 
   it('a name whose file is where a tool put it: the request for the cwd guess, by the session, has it', async () => {
@@ -680,36 +673,43 @@ describe('a relative image name: the row keeps its words, and its picture comes 
     expect(readsOf(HERE)).toBe(1)
   })
 
-  it('the phone\'s snapshot read takes no later correction: it alone gives the host a moment, and has the picture in its answer', async () => {
-    sendMock.mockImplementation(hostWith({ [HERE]: PNG }, 100))
-    const [msg] = await snapshotOf(reply('see chart.png'), CWD)
-    expect(msg.text).toBe(`see ${slot}`)
+  it('a whole path and a bare name: the same rows come back whether the file is missing, on its way or here', async () => {
+    const ABS = '/home/dev/shots/result.png'
+    // (One kind of row at a time, so one download at a time: see the note above.)
+    const KINDS: Array<{ kind: string; text: string; onHost: string; slot: string }> = [
+      { kind: 'a whole path', text: `Saved it to ${ABS} now`, onHost: ABS, slot: sessionMirrorPath(SID, ABS) },
+      { kind: 'a bare name', text: 'see chart.png', onHost: HERE, slot },
+    ]
+    for (const { kind, text, onHost, slot: at } of KINDS) {
+      // Missing: the host says it has no such file.
+      sendMock.mockImplementation(hostWith({}))
+      const missing = reply(text)
+      expect(await read(missing), `${kind}, missing`).toBe(missing)
+      await vi.waitFor(() => expect(fetchRecentlyMissing('remotehost', onHost)).toBe(true), { timeout: 10_000 })
+      await idle()
+      expect(await read(missing), `${kind}, known missing`).toBe(missing)
+      expect(fs.existsSync(at)).toBe(false)
+
+      // On its way: the host has it now, and answers slowly.
+      clearFailedFetches()
+      _resetPlannedPicturesForTesting()
+      sendMock.mockImplementation(hostWith({ [onHost]: PNG }, 150))
+      const coming = reply(text)
+      expect(await read(coming), `${kind}, on its way`).toBe(coming)
+      expect(fs.existsSync(at)).toBe(false)
+      expect(await read(coming), `${kind}, still on its way`).toBe(coming)
+
+      // Here: the same rows, and rows read for the first time, as written.
+      await vi.waitFor(() => expect(fs.existsSync(at)).toBe(true), { timeout: 10_000 })
+      await idle()
+      expect(await read(coming), `${kind}, here`).toBe(coming)
+      const fresh = reply(text, { msgId: 'a9' })
+      expect(await read(fresh), `${kind}, here, first read`).toBe(fresh)
+      expect(readsOf(onHost), kind).toBe(2)
+    }
   })
 
-  it('the snapshot read waits for a fetch a browser\'s read started before it, too', async () => {
-    sendMock.mockImplementation(hostWith({ [HERE]: PNG }, 150))
-    const rows = reply('see chart.png')
-    // The browser's read: back at once, as written.
-    expect(await read(rows)).toBe(rows)
-    // The phone's read of the same rows a moment later: nothing left for it to start.
-    const [msg] = await snapshotOf(rows, CWD)
-    expect(msg.text).toBe(`see ${slot}`)
-    expect(readsOf(HERE)).toBe(1)
-    // Each kind of reader keeps its own answer for the same rows.
-    expect(await read(rows)).toBe(rows)
-  })
-
-  it('a host slower than the snapshot\'s moment: the snapshot reads the slot, and its picture request waits for the bytes', async () => {
-    sendMock.mockImplementation(hostWith({ [HERE]: PNG }, 400))
-    const rows = reply('see chart.png')
-    const [slow] = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD, { snapshotWaitMs: 20 })
-    expect(slow.text).toBe(`see ${slot}`)
-    const res = await getImage(slot)
-    expect(res.status).toBe(200)
-    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
-  })
-
-  it('a slot named by a row an older build or a snapshot read, its file never fetched: the request gets it by the plan', async () => {
+  it('a slot named by a row an older build read, its file never fetched: the request gets it by the plan', async () => {
     sendMock.mockImplementation(linkDown)
     await read(reply('see chart.png'))
     await vi.waitFor(() => expect(readsOf(HERE)).toBe(1), { timeout: 10_000 })

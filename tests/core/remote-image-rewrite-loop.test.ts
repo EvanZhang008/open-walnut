@@ -47,7 +47,7 @@ vi.mock('../../src/core/config-manager.js', () => ({
   }),
 }))
 
-import { WALNUT_HOME, REMOTE_IMAGES_DIR } from '../../src/constants.js'
+import { WALNUT_HOME, REMOTE_IMAGES_DIR, IMAGES_DIR } from '../../src/constants.js'
 import {
   looksAlreadyMirrored,
   isMirrorPath,
@@ -55,6 +55,7 @@ import {
   downloadToMirror,
   clearFailedFetches,
   sessionMirrorPath,
+  readMirrorSidecar,
 } from '../../src/core/remote-image-mirror.js'
 import { rewriteHistoryRemoteImages } from '../../src/core/session-history.js'
 import { _resetPlannedPicturesForTesting } from '../../src/core/planned-pictures.js'
@@ -315,9 +316,6 @@ describe('rewriteHistoryRemoteImages: already-rewritten text is left alone', () 
     expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).toBe(rows)
     await vi.waitFor(() => expect(fs.existsSync(sessionMirrorPath(SID, remote))).toBe(true))
     expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).toBe(rows)
-    // The phone's snapshot read names the local copy.
-    const [shown] = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD, { snapshotWaitMs: 15_000 })
-    expect(shown!.text).toBe(`See ${sessionMirrorPath(SID, remote)} here.`)
     expect(readPaths()).toEqual([remote])
   })
 
@@ -365,40 +363,58 @@ describe('rewriteHistoryRemoteImages: cached messages are scanned once', () => {
     // The host has first.png and second.png, and nothing else.
     const onHost = new Set(['/workspace/marina/first.png', '/workspace/marina/second.png'])
     sendMock.mockImplementation(async (_cmd: string, params: { path: string }) => (onHost.has(params.path) ? bytes() : enoent))
+    // A sent picture of this machine's own store, named by its file name: the one text the
+    // rewrite writes anew (the name reads as that picture), so the one row answered as a copy.
+    const NAME = '1796951018835-993e0152bda6.jpg'
+    const own = path.join(IMAGES_DIR, NAME)
+    fs.mkdirSync(IMAGES_DIR, { recursive: true })
+    fs.writeFileSync(own, 'jpg')
     const messages = [
-      msg('see /workspace/marina/first.png'),
+      msg(`copied to \`${NAME}\` just now`),
       { role: 'assistant', timestamp: '', text: 'ran a tool',
         tools: [{ name: 'Bash', input: 'cp /workspace/marina/hint.png out/', result: 'ok' }] } as unknown as SessionHistoryMessage,
       msg('no image here at all'),
+      msg('see /workspace/marina/first.png'),
     ]
-    // The phone's snapshot read is the one that writes a row anew (a picture's local copy in its
-    // text); it gives the host a moment, so the file is here when the rows are written.
-    const read = () => rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD, { snapshotWaitMs: 15_000 })
+    const read = () => rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)
+    /** The picture at `hostPath` is in its slot with its origin recorded: its fetch is over. */
+    const fetched = (hostPath: string) => vi.waitFor(async () => {
+      expect(await readMirrorSidecar(sessionMirrorPath(SID, hostPath))).toBeTruthy()
+    }, { timeout: 10_000 })
     const exists = vi.spyOn(fs, 'existsSync')
     const shown = await read()
-    expect(shown[0]!.text).toBe(`see ${sessionMirrorPath(SID, '/workspace/marina/first.png')}`)
+    expect(shown[0]!.text).toBe(`copied to \`${own}\` just now`)
+    // (The fetch the read started behind itself is over, its origin recorded, before the looks
+    // at the disk are counted.)
+    await fetched('/workspace/marina/first.png')
     const settledAt = exists.mock.calls.length
     expect(settledAt).toBeGreaterThan(0)
-    // Copy on write: the rows handed in stay as they were (a host's kept answer is hashed by them).
-    expect(messages[0].text).toContain('/workspace/marina/first.png')
+    // Copy on write: the rows handed in stay as they were (a host's kept answer is hashed by
+    // them), and a row whose words stand is the same object: a host's picture too, as written.
+    expect(messages[0].text).toBe(`copied to \`${NAME}\` just now`)
+    expect(shown).not.toBe(messages)
     expect(shown[2]).toBe(messages[2])
+    expect(shown[3]).toBe(messages[3])
+    expect(readPaths()).toContain('/workspace/marina/first.png')
 
     const again = await read()
     expect(exists.mock.calls.length).toBe(settledAt)
     expect(again[0]).toBe(shown[0])
 
     // A message whose content changed (a tool result streamed in) is scanned again,
-    // and its new reference is mirrored.
+    // and its new reference is asked of the host; the row reads as written.
     messages[2].text = 'now see /workspace/marina/second.png'
     const third = await read()
     expect(exists.mock.calls.length).toBeGreaterThan(settledAt)
-    expect(third[2]!.text).toBe(`now see ${sessionMirrorPath(SID, '/workspace/marina/second.png')}`)
+    expect(third[2]).toBe(messages[2])
+    expect(third[0]).toBe(shown[0])
+    await fetched('/workspace/marina/second.png')
+    expect(readPaths()).toContain('/workspace/marina/second.png')
 
-    // A browser's read of the same objects: the rows as they are, and the second one looks at nothing.
-    expect(await rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)).toBe(messages)
-    const browserAt = exists.mock.calls.length
-    expect(await rewriteHistoryRemoteImages(messages, 'remotehost', SID, CWD)).toBe(messages)
-    expect(exists.mock.calls.length).toBe(browserAt)
+    // Read again: the rows' answers come from their memos, and nothing is looked at.
+    const settledAgain = exists.mock.calls.length
+    expect((await read())[0]).toBe(shown[0])
+    expect(exists.mock.calls.length).toBe(settledAgain)
     exists.mockRestore()
   })
 })

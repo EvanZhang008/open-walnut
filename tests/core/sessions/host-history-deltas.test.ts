@@ -303,41 +303,54 @@ describe('a live session\'s poll moves only what changed', () => {
 
   it('remote images: the rewrite copies the rows it changes, the kept answer stays the host\'s, and deltas stay right', async () => {
     const shot = '/workspace/acme/charts/result-shot.png'
+    // A picture a person sent is in this machine's own store; a row that names it by its file
+    // name reads as that picture. It is the one text the rewrite writes anew (a host's picture
+    // keeps the words written, for every reader), so the one row it answers as a copy.
+    const NAME = '1796951018835-993e0152bda6.jpg'
+    const { IMAGES_DIR } = await import('../../../src/constants.js')
+    const own = path.join(IMAGES_DIR, NAME)
+    await fsp.mkdir(IMAGES_DIR, { recursive: true })
+    await fsp.writeFile(own, 'jpg')
     await writeTurns(6, 200)
-    await append([line({ type: 'assistant', uuid: 'di1', parentUuid: 'da5', timestamp: '2026-12-08T11:00:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: `Saved the chart to ${shot}` }] } })])
+    // One reply names both: a picture of the host by its path, and the sent picture by its name.
+    const said = `Saved the chart to ${shot} and copied \`${NAME}\` beside it`
+    await append([line({ type: 'assistant', uuid: 'di1', parentUuid: 'da5', timestamp: '2026-12-08T11:00:00.000Z', message: { role: 'assistant', content: [{ type: 'text', text: said }] } })])
     const first = await whole()
     const imageRow = first.findIndex((m) => m.text.includes(shot))
     expect(imageRow).toBeGreaterThanOrEqual(0)
-    // (The picture's file is on this disk already: no read here asks the host for it.)
+    expect(first[imageRow]!.text).toContain(NAME)
+    // (The host picture's file is on this disk already: no read here asks the host for it.)
     const { sessionMirrorPath } = await import('../../../src/core/remote-image-mirror.js')
     await fsp.mkdir(path.dirname(sessionMirrorPath(SID, shot)), { recursive: true })
     await fsp.writeFile(sessionMirrorPath(SID, shot), 'png')
-    // A browser's read keeps every row as the host sent it (its picture is drawn from the words
-    // by a request of its own): the same array, nothing to copy.
-    expect(await rewriteHistoryRemoteImages(first, HOST, SID, CWD)).toBe(first)
-    // The phone's snapshot read names a picture by its local copy: that read is the one that
-    // writes a row anew.
-    const snapshot = { snapshotWaitMs: 20 }
-    const shown = await rewriteHistoryRemoteImages(first, HOST, SID, CWD, snapshot)
+    const shown = await rewriteHistoryRemoteImages(first, HOST, SID, CWD)
+    // The row is answered as a copy, in a new array: the name reads as the picture here, and
+    // the host's path stays as written, its file here or not (its picture is drawn from the
+    // words by a request of its own).
     expect(shown).not.toBe(first)
-    expect(shown[imageRow]!.text).not.toContain(shot)
-    // The kept rows are untouched, and the rows with no image are the same objects.
-    expect(first[imageRow]!.text).toContain(shot)
+    expect(shown[imageRow]).not.toBe(first[imageRow])
+    expect(shown[imageRow]!.text).toContain(own)
+    expect(shown[imageRow]!.text).toContain(shot)
+    expect(shown[imageRow]!.text).not.toContain(sessionMirrorPath(SID, shot))
+    // The kept rows are untouched, and the rows the rewrite leaves alone are the same objects.
+    expect(first[imageRow]!.text).not.toContain(own)
+    expect(first[imageRow]!.text).toContain(`\`${NAME}\``)
     expect(shown[0]).toBe(first[0])
-    // A second rewrite of the same rows answers the same copies.
-    expect((await rewriteHistoryRemoteImages(first, HOST, SID, CWD, snapshot))[imageRow]).toBe(shown[imageRow])
+    // A second rewrite of the same rows answers the same copy.
+    expect((await rewriteHistoryRemoteImages(first, HOST, SID, CWD))[imageRow]).toBe(shown[imageRow])
     await append(turn(7, 200))
     const warns: string[] = []
     vi.spyOn(log.session, 'warn').mockImplementation(((m: string) => { warns.push(m) }) as never)
     const second = await whole()
     expect(reads()[1]!.kind).toBe('delta')
     expect(warns.filter((m) => m.startsWith('host history delta did not rebuild'))).toEqual([])
+    // The delta was built on the host's own rows: the row does not carry the rewrite.
     expect(second[imageRow]!.text).toContain(shot)
+    expect(second[imageRow]!.text).not.toContain(own)
     _resetHistoryCacheForTesting()
     expect(second).toEqual(await local())
-    const shownAgain = await rewriteHistoryRemoteImages(second, HOST, SID, CWD, snapshot)
+    const shownAgain = await rewriteHistoryRemoteImages(second, HOST, SID, CWD)
     expect(shownAgain[imageRow]!.text).toBe(shown[imageRow]!.text)
-    expect(await rewriteHistoryRemoteImages(second, HOST, SID, CWD)).toBe(second)
   })
 
   it('a delta larger than a page answers in pages, whole, as before', async () => {

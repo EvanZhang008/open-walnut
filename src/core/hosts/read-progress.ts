@@ -151,7 +151,7 @@ export interface PageTally {
   /** Pictures the rows name, first seen by this read: each a check for its file on this side. */
   imageChecks: number
   /** Of those, the ones asked of the host behind the read (started, or joined when a fetch of the
-   *  same picture runs). No older page waits for them: only the phone's snapshot read does. */
+   *  same picture runs). No read waits for them. */
   imageAsks: number
 }
 

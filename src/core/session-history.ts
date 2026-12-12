@@ -31,8 +31,8 @@ import type { PersistedHistoryInc } from './history-disk-cache.js';
 import type { SessionBackgroundTasksPayload, WorkflowPhaseInfo, WorkflowAgentInfo } from './event-types.js';
 import path from 'node:path';
 import { findImagePaths, findRelativeImageNames } from '../providers/session-io.js';
-import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, isThisMachinesPath, ownPictureNamed, hasPendingMirror, awaitPendingMirror } from './remote-image-mirror.js';
-import { askHostForPicture, pictureKnownMissing, pictureMayBeAsked, planPicture, PICTURE_TRIES, type PlannedPicture } from './planned-pictures.js';
+import { backfillMirrorSidecar, resolveSessionMirrorPath, looksAlreadyMirrored, isThisMachinesPath, ownPictureNamed } from './remote-image-mirror.js';
+import { askHostForPicture, pictureKnownMissing, pictureMayBeAsked, planPicture, type PlannedPicture } from './planned-pictures.js';
 import { noteMessageBlockTypes, noteTranscriptLineType } from './transcript-line-types.js';
 import { BudgetLru } from './budget-lru.js';
 import { setParsedWindowsShedding } from './history-window-parsed.js';
@@ -2972,23 +2972,18 @@ export async function readSessionHistoryPaginated(
 
 /**
  * Plan the pictures a remote session's rows name (planned-pictures.ts) and start their fetches
- * from the host behind the read. The rows a browser reads keep the words written; only the
- * phone's snapshot read gets a picture's local copy in the text (the rule is above NamePlan below).
+ * from the host behind the read. The rows keep the words written, for every reader (the note
+ * below the row memos says why); the read never waits for the host.
  */
 export async function rewriteHistoryRemoteImages(
   messages: SessionHistoryMessage[],
   host: string,
   sessionId: string,
   cwd?: string,
-  /**
-   * `snapshotWaitMs`: only the phone's snapshot read, whose app shows a picture only by a path of this server and takes no later correction: a picture reads as its slot when the file is here or on its way, and the fetches get that long before the rows are written.
-   * `shownBy`: another session whose panel shows these rows (a fork, for its ancestors' rows) and the machine it runs on (`''`: this one): its browser's requests for the pictures find the plans too.
-   */
-  opts: { snapshotWaitMs?: number; shownBy?: { sessionId: string; host: string } } = {},
+  /** `shownBy`: another session whose panel shows these rows (a fork, for its ancestors' rows) and the machine it runs on (`''`: this one): its browser's requests for the pictures find the plans too. */
+  opts: { shownBy?: { sessionId: string; host: string } } = {},
 ): Promise<SessionHistoryMessage[]> {
-  const snapshot = !!opts.snapshotWaitMs
-  // (A row reads differently for the two kinds of reader: each keeps its own.)
-  const memos = snapshot ? snapshotImages : rewrittenImages
+  const memos = rewrittenImages
   // Copy on write: a row whose paths change is answered as a copy, and the array as a new one with
   // the same marks; the rows handed in are never edited. They are the parse cache's rows, or the
   // answer a session's host sent, kept by the version the host hashed (host-history-delta.ts): a
@@ -2996,9 +2991,8 @@ export async function rewriteHistoryRemoteImages(
   // Each row's rewrite is memoized by the row (memos): every request (cache hits and
   // 400-row deltas included) used to run the image regexes and an existsSync per path over the
   // WHOLE history again.
-  /** Rows to plan anew, and (a snapshot's) rows whose plan has a fetch still on its way (written again on every read until it settled). */
+  /** Rows to plan anew. */
   const fresh: SessionHistoryMessage[] = []
-  const waiting: Array<{ msg: SessionHistoryMessage; plan: RowPlan }> = []
   const asker = opts.shownBy ? { shownBy: opts.shownBy } : {}
   for (const msg of messages) {
     const memo = memos.get(msg)
@@ -3007,9 +3001,8 @@ export async function rewriteHistoryRemoteImages(
     // newest again (one unseen longest leaves when there are too many), is made anew when it
     // left, and learns of this reader: a fork that shows rows another read already answered.
     for (const seen of memo?.pictures ?? []) planPicture({ ...seen, host, sessionId, ...asker })
-    if (memo?.pending) waiting.push({ msg, plan: memo.pending })
   }
-  if (fresh.length === 0 && waiting.length === 0) return rewrittenRows(messages, memos)
+  if (fresh.length === 0) return rewrittenRows(messages, memos)
 
   const cache = new Map<string, string>()
   const fs = await import('node:fs')
@@ -3025,7 +3018,7 @@ export async function rewriteHistoryRemoteImages(
     if (arr) { if (!arr.includes(p)) arr.push(p) }
     else filePathHints.set(bn, [p])
   }
-  if (fresh.length > 0) for (const msg of messages) {
+  for (const msg of messages) {
     if (!msg.tools) continue
     const signature = imageRewriteSignature(msg)
     const memo = imageHints.get(msg)
@@ -3034,11 +3027,9 @@ export async function rewriteHistoryRemoteImages(
     for (const p of hints) addHint(p)
   }
 
-  /** The fetches this call started or joined (a snapshot reader gives them a moment, below). */
-  const asked: Array<Promise<boolean>> = []
   const startGuess = (picture: PlannedPicture): void => {
     countForPage((t) => { t.imageAsks++ })
-    asked.push(askHostForPicture(picture))
+    void askHostForPicture(picture).catch(() => {})
   }
   /**
    * A picture on its first sight in this call: its file is here (its origin is recorded, so
@@ -3062,12 +3053,11 @@ export async function rewriteHistoryRemoteImages(
 
   /**
    * Plan one text: every path and name of a picture on the host gets its plan and, when the file
-   * is not here, a fetch. What each reads as is decided when the row is written (nameReads); the
-   * read never waits for the host.
+   * is not here, a fetch. The text is answered as written (a sent picture of this machine named
+   * by its file name reads as that picture); the read never waits for the host.
    */
-  const planText = (text: string): TextPlan => {
+  const planText = (text: string): string => {
     let rewritten = text
-    const names: NamePlan[] = []
 
     // Pass 1: absolute remote paths
     const remotePaths = findImagePaths(text)
@@ -3087,7 +3077,6 @@ export async function rewriteHistoryRemoteImages(
       cache.set(remotePath, slot)
       const picture = planOf(slot, [remotePath], remotePath, false)
       if (first) firstSight(picture)
-      names.push({ picture, put: (t) => t.split(remotePath).join(picture.slot) })
     }
 
     // Pass 2: relative image filenames, guessed under the remote cwd.
@@ -3128,74 +3117,18 @@ export async function rewriteHistoryRemoteImages(
         cache.set(`rel:${relName}`, slot)
         const picture = planOf(slot, candidates, cwdPath, true)
         if (first) firstSight(picture)
-        names.push({ picture, put: (t) => t.replace(nameRe, () => picture.slot) })
       }
     }
 
-    return { text: rewritten, names }
+    return rewritten
   }
 
-  /**
-   * What a path or a name reads as in the row. For a browser: always the words written (its
-   * request for the picture finds the plan). For the snapshot reader: its slot when the file is
-   * here or on its way (its request waits for the bytes), else the words; `soon`: the answer may
-   * still change, so the row is written again on the next snapshot read.
-   */
-  const nameReads = ({ picture }: NamePlan): { slot: boolean; soon: boolean } => {
-    if (!snapshot) return { slot: false, soon: false }
-    // (A fetch on its way first: it costs no look at the disk.)
-    if (hasPendingMirror(picture.slot)) return { slot: true, soon: true }
-    if (fs.existsSync(picture.slot)) return { slot: true, soon: false }
-    // The host answered that it has no such file under any guess: the words stand.
-    if (pictureKnownMissing(picture)) return { slot: false, soon: false }
-    // The host did not answer (its link was down, the read ran out of time): asked again by a
-    // later snapshot read, a few times; then the words stand.
-    if (picture.retry.tries >= PICTURE_TRIES) return { slot: false, soon: false }
-    if (Date.now() >= picture.retry.at) startGuess(picture)
-    return { slot: false, soon: true }
-  }
-  const applyNames = (plan: TextPlan): { text: string; soon: boolean } => {
-    let text = plan.text
-    let soon = false
-    for (const name of plan.names) {
-      const reads = nameReads(name)
-      if (reads.slot) text = name.put(text)
-      soon ||= reads.soon
-    }
-    return { text, soon }
-  }
-
-  // Plan every fresh row (this starts each picture's fetch), then write the rows as they read now.
-  const plans = fresh.map((msg) => {
+  // Plan every fresh row (this starts each picture's fetch) and answer it as written.
+  for (const msg of fresh) {
     rowPictures = []
-    const plan: RowPlan = {
-      text: msg.text ? planText(msg.text) : null,
-      tools: msg.tools?.map((tool) => (tool.result ? planText(tool.result) : null)) ?? null,
-    }
-    return { msg, plan, pictures: rowPictures }
-  })
-  // A browser's read does not wait here: its rows keep their words and its picture requests do
-  // the waiting. The phone's read is a snapshot its app never revises: it alone gives the host
-  // a moment, as every read did once.
-  if (opts.snapshotWaitMs) {
-    // (Fetches an earlier read started count too: their rows wait in `waiting`.)
-    for (const { plan } of waiting) {
-      for (const text of [plan.text, ...(plan.tools ?? [])]) {
-        for (const name of text?.names ?? []) {
-          if (hasPendingMirror(name.picture.slot)) asked.push(awaitPendingMirror(name.picture.slot).then(Boolean, () => false))
-        }
-      }
-    }
-    if (asked.length > 0) await settledWithin(asked, opts.snapshotWaitMs)
-  }
-
-  for (const { msg, plan, pictures } of [...plans, ...waiting.map((w) => ({ ...w, pictures: memos.get(w.msg)?.pictures ?? [] }))]) {
-    let soon = false
     let row: SessionHistoryMessage = msg
-    if (msg.text && plan.text) {
-      const applied = applyNames(plan.text)
-      soon ||= applied.soon
-      const next = applied.text
+    if (msg.text) {
+      const next = planText(msg.text)
       if (next !== msg.text) {
         // The raw view's tail is what follows the text as parsed: only a row whose text really
         // changes keeps the whole written reply instead (the rest stay a few bytes).
@@ -3204,25 +3137,19 @@ export async function rewriteHistoryRemoteImages(
         if (rawTail !== undefined) row.rawText = msg.text + rawTail
       }
     }
-    if (msg.tools && plan.tools?.some((p) => p)) {
+    if (msg.tools) {
       let changed = false
-      const toolPlans = plan.tools
-      const tools = msg.tools.map((tool, i) => {
-        const toolPlan = toolPlans[i]
-        if (!tool.result || !toolPlan) return tool
-        const applied = applyNames(toolPlan)
-        soon ||= applied.soon
-        const result = applied.text
+      const tools = msg.tools.map((tool) => {
+        if (!tool.result) return tool
+        const result = planText(tool.result)
         if (result === tool.result) return tool
         changed = true
         return { ...tool, result }
       })
       if (changed) row = { ...row, tools }
     }
-    // (A snapshot's row with a fetch still on its way keeps its plan and is written again on
-    // the next snapshot read; nothing is planned or asked twice.)
     if (row !== msg && aboutChildRows.has(msg)) aboutChildRows.add(row)
-    memos.set(msg, { signature: imageRewriteSignature(msg), row, ...(pictures.length > 0 ? { pictures } : {}), ...(soon ? { pending: plan } : {}) })
+    memos.set(msg, { signature: imageRewriteSignature(msg), row, ...(rowPictures.length > 0 ? { pictures: rowPictures } : {}) })
   }
 
   return rewrittenRows(messages, memos)
@@ -3244,23 +3171,13 @@ function rewrittenRows(messages: SessionHistoryMessage[], memos: RowMemos): Sess
 }
 
 /**
- * Each row's image rewrite, by the row as handed in: its content size then, and the row to answer
- * (a copy, or itself). `pending` (a snapshot's rows only): a picture the row names has a fetch
- * still on its way; the row is written again from this kept plan on every snapshot read until
- * none has. A browser's rows and the snapshot's read differently, so each kind keeps its own.
+ * Each row's image rewrite, by the row as handed in: its content size then, the row to answer
+ * (a copy, or itself), and the pictures it names.
  */
-type RowMemos = WeakMap<SessionHistoryMessage, { signature: string; row: SessionHistoryMessage; pictures?: SeenPicture[]; pending?: RowPlan }>
+type RowMemos = WeakMap<SessionHistoryMessage, { signature: string; row: SessionHistoryMessage; pictures?: SeenPicture[] }>
 /** A picture a row names, as its read planned it: what a later read of the same row plans it with again. */
 interface SeenPicture { slot: string; candidates: string[]; askedAs: string; bare: boolean }
 const rewrittenImages: RowMemos = new WeakMap()
-const snapshotImages: RowMemos = new WeakMap()
-
-/** One picture a text names, by a whole path or a bare name: its plan (planned-pictures.ts), and how its slot is written where the words stand. */
-interface NamePlan { picture: PlannedPicture; put: (text: string) => string }
-/** A text as written (a sent picture of this machine named by its file name reads as that picture), and the pictures it names. */
-interface TextPlan { text: string; names: NamePlan[] }
-/** A row's texts, planned: its own, and each tool's output (null: none, or nothing to plan). */
-interface RowPlan { text: TextPlan | null; tools: Array<TextPlan | null> | null }
 
 /*
  * A picture in a host session's text is the host's to answer for, and no history read waits for
@@ -3274,23 +3191,13 @@ interface RowPlan { text: TextPlan | null; tools: Array<TextPlan | null> | null 
  * Putting the slot in once the file had come changed a reply's words and its picture's address
  * between the stream and the history, which redrew the picture (the same day).
  *
- * So a row a browser reads keeps the words written, always. The read plans each picture and
- * starts its fetch; the browser draws the picture from the words by asking for the path as
- * written on the session's host, and that request is answered from the plan (planned-pictures.ts):
- * it may wait for the host, the read does not. Only the phone's snapshot read still gets a slot
- * in the text (its app shows a picture only by a path of this server): when the file is here or
- * on its way, after a moment's wait.
+ * So a row keeps the words written, always, for every reader: the browser's routes and the
+ * /api/v1 history route alike (the phone's app reads the transcript, which was never rewritten,
+ * and asks /api/v1/media for the path as written with the session's id). The read plans each
+ * picture and starts its fetch; the browser draws the picture from the words by asking for the
+ * path as written on the session's host, and that request is answered from the plan
+ * (planned-pictures.ts): it may wait for the host, the read does not.
  */
-
-/** Resolves when every fetch settled, or after `ms`, whichever is first. */
-async function settledWithin(fetches: Array<Promise<unknown>>, ms: number): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  await Promise.race([
-    Promise.allSettled(fetches),
-    new Promise<void>((resolve) => { timer = setTimeout(resolve, ms); timer.unref?.() }),
-  ])
-  clearTimeout(timer)
-}
 
 /** Absolute image paths found in a message's tool inputs and results, under the same signature. */
 const imageHints = new WeakMap<SessionHistoryMessage, { signature: string; paths: string[] }>()

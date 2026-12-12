@@ -27,7 +27,7 @@ const MAX_FORK_DEPTH = 5 // backstop against pathological/cyclic chains
  * The ancestors' history, root first, cut at a rewind point. The pointer walk is serial (a local
  * lookup); the transcripts are read in parallel (the expensive host part).
  */
-export async function readForkPrefix(record: SessionRecord, sessionId: string, opts: { snapshotWaitMs?: number } = {}): Promise<ForkPrefix> {
+export async function readForkPrefix(record: SessionRecord, sessionId: string): Promise<ForkPrefix> {
   // Lazy: session-lifecycle reads forks through this module.
   const { readProviderSessionHistory } = await import('./session-lifecycle.js')
   const ancestors: SessionRecord[] = []
@@ -54,7 +54,7 @@ export async function readForkPrefix(record: SessionRecord, sessionId: string, o
     const messages = sourceRecord.host
       // The fork's panel draws these rows: its browser asks for their pictures on the fork's
       // machine and by the fork's id, and those requests are answered from the ancestor's host.
-      ? await rewriteHistoryRemoteImages(src.messages, sourceRecord.host, sourceRecord.claudeSessionId, sourceRecord.cwd, { shownBy: { sessionId, host: normalizeHost(record.host) === normalizeHost(undefined) ? '' : record.host! }, ...(opts.snapshotWaitMs ? { snapshotWaitMs: opts.snapshotWaitMs } : {}) })
+      ? await rewriteHistoryRemoteImages(src.messages, sourceRecord.host, sourceRecord.claudeSessionId, sourceRecord.cwd, { shownBy: { sessionId, host: normalizeHost(record.host) === normalizeHost(undefined) ? '' : record.host! } })
       : src.messages
     return { messages, windowed: !!src.windowed, finishedAgentIds: src.finishedAgentIds ?? [] }
   }))

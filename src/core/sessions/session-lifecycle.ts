@@ -1942,9 +1942,6 @@ export function isHistoryStartupWindow(record: SessionRecord, nowMs = Date.now()
 }
 
 
-/** How long the snapshot read gives a session's host to hand over the pictures its rows name. */
-const SNAPSHOT_IMAGE_WAIT_MS = 1_000
-
 /**
  * Full rich-block history for a session (tool detail/results, subagent-lane
  * markers, fork-ancestor prefix), tail-windowed. This is the mobile parity
@@ -1999,11 +1996,10 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
 
   const { rewriteHistoryRemoteImages } = await import('../session-history.js');
   if (record.host) {
-    // A snapshot read: the phone's app takes no later correction and shows a picture only by a
-    // path of this server, so its rows name a picture by its local copy, and a file still being
-    // fetched gets a moment here (a browser's reads never wait and keep the words written: its
-    // picture requests find the file, planned-pictures.ts).
-    messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd, { snapshotWaitMs: SNAPSHOT_IMAGE_WAIT_MS });
+    // As every reader of a session's rows: the words written are kept and the read never waits
+    // for the host; a picture is asked for by its path as written, with the session's id
+    // (/api/v1/media for a phone, /api/local-image for a browser; planned-pictures.ts).
+    messages = await rewriteHistoryRemoteImages(messages, record.host, sessionId, record.cwd);
   }
 
   // Fork-aware: the ancestors go above the fork's own rows only when the own read holds the
@@ -2015,8 +2011,7 @@ export async function readSessionRichHistory(sessionId: string, tail?: number): 
     if (!historyWindowed) {
       try {
         const { readForkPrefix, joinForkPrefix } = await import('./fork-prefix.js');
-        // (The same snapshot read for the ancestors' rows: the phone shows their pictures by this server's paths too.)
-        const prefix = await readForkPrefix(record, sessionId, { snapshotWaitMs: SNAPSHOT_IMAGE_WAIT_MS });
+        const prefix = await readForkPrefix(record, sessionId);
         if (prefix.windowed) historyWindowed = true;
         const joined = joinForkPrefix(prefix.messages, messages);
         messages = joined.messages;

@@ -232,7 +232,8 @@ describe.each([
       ['slash palette', `/api/slash-commands?host=${host}&cwd=${e(dir)}&fresh=1`, undefined, (s, b) => { expect(s).toBe(200); expect(b.degraded).toBe(true) }],
       ['session slash palette', `/api/sessions/${sid}/slash-commands?fresh=1`, undefined, (s, b) => { expect(s).toBe(200); expect(b.degraded).toBe(true) }],
       ['v1 media', `/api/v1/media?path=${e(`${dir}/pic.png`)}&session=${sid}`, undefined, (s) => expect(s).toBe(404)],
-      ['local-image', `/api/local-image?path=${e(`${dir}/shot.png`)}&host=${host}`, undefined, (s) => expect(s).toBe(404)],
+      // (A host that cannot be reached has not said whether it has the file: the chat asks again.)
+      ['local-image', `/api/local-image?path=${e(`${dir}/shot.png`)}&host=${host}`, undefined, (s, b) => { expect(s).toBe(503); expect(b.code).toBe('host_reconnecting') }],
       ['v1 plan', `/api/v1/sessions/${sid}/plan`, undefined, (s, b) => { expect(s).toBe(503); expect(v1Code(b)).toBe('host_reconnecting') }],
       // A lane the session never had: empty, or the degraded answer.
       ['v1 subagent history', `/api/v1/sessions/${sid}/subagent/abc123/history`, undefined, (s, b) => { expect([200, 503]).toContain(s); if (s === 503) expect(v1Code(b)).toBe('host_reconnecting') }],

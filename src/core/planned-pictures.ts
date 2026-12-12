@@ -22,8 +22,8 @@
  * PICTURE_RETRY_MS apart), or the host's link is back (hostAnswersAgain). They then ask again
  * for the pictures of that host that did not load (web/src/utils/missed-pictures.ts).
  *
- * Only the phone's snapshot read still names a picture by its slot (its app shows a picture only
- * by an absolute path of this server and takes no later correction).
+ * No reader gets a slot in its text: the /api/v1 history route keeps the words too, and a phone
+ * asks /api/v1/media for the path as written with the session's id.
  */
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
@@ -126,7 +126,7 @@ export function plannedPictureFor(host: string, hostPath: string, sessionId?: st
   return (slot && bySlot.get(slot)) || null
 }
 
-/** The plan whose file goes to `slot`: a request that names the slot itself (a row the phone's snapshot or an older build read by it). */
+/** The plan whose file goes to `slot`: a request that names the slot itself (a row an older build read by it). */
 export function plannedPictureInSlot(slot: string): PlannedPicture | null {
   return bySlot.get(slot) ?? null
 }

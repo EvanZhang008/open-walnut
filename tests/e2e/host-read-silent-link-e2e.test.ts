@@ -212,7 +212,8 @@ function routes(waveName: string): Route[] {
       expect: (r) => { expect(r.status, r.route).toBe(200); expect(r.json?.degraded, r.route).toBe(true) },
     },
     { name: 'v1 media', path: `/api/v1/media?path=${enc(`${dir}/pic.png`)}&session=${sid}`, expect: (r) => expect(r.status, r.route).toBe(404) },
-    { name: 'local-image', path: `/api/local-image?path=${enc(`${dir}/shot.png`)}&host=${A}`, expect: (r) => expect(r.status, r.route).toBe(404) },
+    // (A host that does not answer has not said whether it has the file: the chat asks again.)
+    { name: 'local-image', path: `/api/local-image?path=${enc(`${dir}/shot.png`)}&host=${A}`, expect: reconnecting },
     { name: 'v1 sessions/:id/plan', path: `/api/v1/sessions/${sid}/plan`, expect: reconnecting },
     { name: 'v1 sessions/:id/subagent history', path: `/api/v1/sessions/${sid}/subagent/abc123/history`, expect: (r) => expect([200, 503], r.route).toContain(r.status) },
     { name: 'service-preview', method: 'POST', path: `/api/sessions/${sid}/service-preview`, body: { url: 'http://localhost:8080/' }, expect: reconnecting },

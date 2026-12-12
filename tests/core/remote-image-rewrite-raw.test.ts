@@ -7,6 +7,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fsp from 'node:fs/promises'
+import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants())
@@ -19,10 +20,9 @@ vi.mock('../../src/core/config-manager.js', () => ({
   getConfig: async () => ({ hosts: { remotehost: { hostname: 'remote.example.com', user: 'admin' } } }),
 }))
 
-import { WALNUT_HOME, REMOTE_IMAGES_DIR } from '../../src/constants.js'
+import { WALNUT_HOME, REMOTE_IMAGES_DIR, IMAGES_DIR } from '../../src/constants.js'
 import { rewriteHistoryRemoteImages } from '../../src/core/session-history.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
-import { sessionMirrorPath } from '../../src/core/remote-image-mirror.js'
 import { _resetPlannedPicturesForTesting } from '../../src/core/planned-pictures.js'
 import { withWholeAssistantRawText } from '../../src/lib/raw-reply.js'
 
@@ -33,16 +33,18 @@ const CARD = '<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>'
 const para = 'The beds along the fence are watered and the second row of seedlings is sorted by height, so the next pass only needs the path swept. '
 const settle = () => new Promise((r) => setTimeout(r, 50))
 
-const written = (i: number) => i === PICTURE_AT
-  ? `See ${CWD}/diagram.png for the layout.\n${CARD}`
+/** A picture a person sent, as this machine's own store names it. */
+const SENT = '1796951018835-993e0152bda6.jpg'
+const written = (i: number, picture = `${CWD}/diagram.png`) => i === PICTURE_AT
+  ? `See ${picture} for the layout.\n${CARD}`
   : `${para.repeat(4)}\n\nFOR_USER_STATE: answered\nFOR_USER_NOW: reply ${i}`
 
-function remoteRows() {
+function remoteRows(picture?: string) {
   const base = { sessionId: SID, cwd: CWD, version: '2.1.0' }
   const lines: object[] = []
   for (let i = 0; i < 60; i++) {
     lines.push({ type: 'user', uuid: `u-${i}`, parentUuid: i ? `a-${i - 1}` : null, timestamp: new Date(Date.UTC(2026, 11, 5, 0, 0, i * 2)).toISOString(), ...base, message: { role: 'user', content: `ask ${i}` } })
-    lines.push({ type: 'assistant', uuid: `a-${i}`, parentUuid: `u-${i}`, timestamp: new Date(Date.UTC(2026, 11, 5, 0, 0, i * 2 + 1)).toISOString(), ...base, message: { id: `msg_${i}`, role: 'assistant', content: [{ type: 'text', text: written(i) }] } })
+    lines.push({ type: 'assistant', uuid: `a-${i}`, parentUuid: `u-${i}`, timestamp: new Date(Date.UTC(2026, 11, 5, 0, 0, i * 2 + 1)).toISOString(), ...base, message: { id: `msg_${i}`, role: 'assistant', content: [{ type: 'text', text: written(i, picture) }] } })
   }
   return parseSessionMessages(lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
 }
@@ -71,14 +73,26 @@ describe('a remote host\'s rows through the image path rewrite', () => {
     expect((JSON.stringify(out).length - without) / without).toBeLessThan(0.1)
   })
 
-  it('a row whose picture path is rewritten still shows exactly the reply as written in the raw view', async () => {
-    const rows = remoteRows()
-    // Only the phone's snapshot read rewrites a path (a browser's row keeps the words written).
-    const out = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD, { snapshotWaitMs: 15_000 })
+  it('a row whose text the rewrite changes still shows exactly the reply as written in the raw view', async () => {
+    // The one text the rewrite writes anew: a sent picture of this machine's own store named by
+    // its file name reads as that picture (a host's picture keeps the words written).
+    const own = path.join(IMAGES_DIR, SENT)
+    await fsp.writeFile(own, 'jpg')
+    const said = `\`${SENT}\``
+    const rows = remoteRows(said)
+    const out = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)
     const row = out.filter((r) => r.role === 'assistant')[PICTURE_AT]!
-    expect(row.text).toContain(sessionMirrorPath(SID, `${CWD}/diagram.png`))
-    expect(withWholeAssistantRawText([row])[0]!.rawText).toBe(written(PICTURE_AT))
-    // A browser's read of the same rows: every row as the parse holds it, its tail included.
-    expect(await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).toBe(rows)
+    expect(row.text).toContain(own)
+    expect(withWholeAssistantRawText([row])[0]!.rawText).toBe(written(PICTURE_AT, said))
+    // The row handed in is not edited: its words and its short tail are the parse's.
+    const before = rows.filter((r) => r.role === 'assistant')[PICTURE_AT]!
+    expect(before).not.toBe(row)
+    expect(before.text).not.toContain(own)
+    expect(before).toHaveProperty('rawTail')
+    // A second read answers the same copy.
+    expect((await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD)).filter((r) => r.role === 'assistant')[PICTURE_AT]).toBe(row)
+    // Rows that name a host's picture by its path: every row as the parse holds it, its tail included.
+    const plain = remoteRows()
+    expect(await rewriteHistoryRemoteImages(plain, 'remotehost', SID, CWD)).toBe(plain)
   })
 })

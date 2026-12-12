@@ -4327,11 +4327,11 @@ an id outside `[A-Za-z0-9_-]`.
   tail for full parity chat rendering; `transcript` remains frozen and
   untouched. Snapshot API: no delta cursors — live rendering rides the SSE
   stream. Rows whose content can still change carry `unsettled: true`. A
-  picture path in a host session's row is the local mirror's path when the
-  file is on the server or on its way there (this read gives the fetch up to
-  a second, then answers); a path the host has no file for, or has not
-  answered for, stays as written (ask `/api/v1/media?path=&session=` for
-  either). When
+  picture path in a host session's row stays as its writer wrote it, as in
+  every other read of a session's rows, and the read never waits for the
+  host (2026-12: it no longer names the local mirror's path, nor gives the
+  fetch a moment); ask `/api/v1/media?path=&session=` for the path as
+  written. When
   the JSONL/journal is unreachable, `200` with `messages: []` +
   `historyUnavailable` (a human-readable reason) rather than an error.
   User rows (additive, 2026-10): `text` is what the person wrote; `hints`

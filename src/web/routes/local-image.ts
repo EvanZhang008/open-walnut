@@ -20,6 +20,8 @@
  * planned (planned-pictures.ts): the file there, the fetch on its way, or a fetch started now
  * with every host path the read guessed. 404 means no such file; 503 means the host has not
  * said yet, and the chat asks again when the server says it may (`pictures:may-load`).
+ * A request for a host's path that no read planned (the server started since the row was read)
+ * plans the picture itself, so it is answered and asked for again the same way.
  *
  * Freshness: responses carry `Cache-Control: no-cache` + a strong ETag. The
  * browser revalidates each render and gets a bodyless 304 unless the bytes
@@ -49,11 +51,16 @@ import {
   hasPendingMirror,
   inOwnPictureStore,
   ownPictureOfSlot,
+  resolveSessionMirrorPath,
+  backfillMirrorSidecar,
 } from '../../core/remote-image-mirror.js'
 import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
-import { plannedPictureBytes, plannedPictureFor, plannedPictureInSlot, pictureUndecided, type PlannedPicture } from '../../core/planned-pictures.js'
+import { planPicture, plannedPictureBytes, plannedPictureFor, plannedPictureInSlot, pictureUndecided, type PlannedPicture } from '../../core/planned-pictures.js'
 
 export const localImageRouter = Router()
+
+/** A session id as a request may name it: it becomes a folder name of the mirror. */
+const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
 
 const EXT_TO_MIME: Record<string, string> = {
   png: 'image/png',
@@ -164,7 +171,7 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
     // A picture a row of a host session names. Asked for as written (the words a browser's row
     // keeps), it is found by the machine asked (none named: this one, where a fork shows the rows
     // of an ancestor on a host), the path, and for a bare name the session. Asked for by its slot
-    // (a row the phone's snapshot read, or an older build, named by it) whose file is not here and
+    // (a row an older build named by it) whose file is not here and
     // not on its way, it is found by the slot.
     let planned: PlannedPicture | null = null
     if (!buffer && !waitedOnPending) {
@@ -177,6 +184,19 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
     // (revalidated). Not for a bare name's guess: its file may be at another path of the host
     // (where a tool wrote it), which only the plan knows.
     const cachePath = remote && !waitedOnPending ? hostCachePath(host, filePath) : null
+    // No read planned it (the server started since the row was read, or the path is in no row):
+    // the request plans it. A host that is away is then "not said yet" (503), never "no such
+    // file", and the browser that asked is told when to ask again, as for a picture a row's read
+    // planned. Its slot is the one a read of the session's row gives it (that read then finds
+    // this plan and asks the host for nothing more); with no session named, the host mirror's
+    // place for the path.
+    if (!buffer && !planned && cachePath && !isMirrorPath(filePath)) {
+      const sid = typeof session === 'string' && SESSION_ID.test(session) ? session : ''
+      const slot = sid ? resolveSessionMirrorPath(sid, filePath) : cachePath
+      planned = planPicture({ host: host as string, sessionId: sid, slot, candidates: [filePath], askedAs: filePath, bare: false })
+      // (A copy left there with no record of where it came from is checked against the host before it is served.)
+      if (await fsp.stat(slot).then((s) => s.isFile(), () => false)) backfillMirrorSidecar(slot, host as string, filePath)
+    }
     if (!buffer && cachePath && (!planned || planned.candidates.every((c) => c === filePath))) {
       const hasCache = await fsp.stat(cachePath).then((s) => s.isFile()).catch(() => false)
       if (hasCache && (await readMirrorSidecar(cachePath))) {
@@ -189,7 +209,7 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
     // host path the read guessed.
     if (!buffer && planned) buffer = await plannedPictureBytes(planned)
 
-    // No plan (the server started since the row was read): the host is asked for the path as written.
+    // A slot's own path asked of a host, with no plan for the slot: the host is asked for it as written.
     if (!buffer && !planned && cachePath) buffer = await downloadToMirror(host as string, filePath, cachePath)
 
     // Auto-detect remote session images: /tmp/open-walnut/images/remote/<sessionId>/file.png
@@ -209,8 +229,6 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
     if (!buffer) {
       // The host has not said whether it has the file (it was away, the fetch ran out of time):
       // not "no such file". The chat asks again for such a picture, and gives up on a 404.
-      // (Only a planned picture: a path nobody planned keeps the answer every reader of this
-      // route knows, and its row plans it on the next read.)
       if (planned && pictureUndecided(planned)) res.status(503).json({ error: 'The host did not answer', code: HOST_RECONNECTING })
       else res.status(404).json({ error: 'File not found' })
       return

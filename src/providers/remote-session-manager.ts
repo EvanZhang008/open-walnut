@@ -1618,7 +1618,7 @@ export class RemoteSessionManager implements SessionManager {
    * The text of a host's session as its stream sends it on: the words as written. A picture it
    * names is planned and its fetch started (planned-pictures.ts), so the browser's request for
    * the path as written finds the file here or on its way; the text is not given a mirror slot,
-   * as a row of the history a browser reads is not (session-history.ts, above NamePlan): a reply
+   * as a row of the history a browser reads is not (session-history.ts, the note below the row memos): a reply
    * reads the same while it streams and once it is history, and a path the host has no file for
    * is never an address nothing can fill. Only a sent picture of this machine's own store named
    * by its file name is written as that picture's path.

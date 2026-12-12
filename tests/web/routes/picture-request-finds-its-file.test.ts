@@ -299,9 +299,76 @@ describe('a whole path the host has no file for keeps the words written', () => 
     expect(await read(rows)).toBe(rows)
     await vi.waitFor(() => expect(fetchRecentlyMissing('remotehost', GONE)).toBe(true), { timeout: 10_000 })
     expect(await read(rows)).toBe(rows)
-    // The phone's snapshot read keeps the words too: the host said it has no such file.
-    const snapshot = await rewriteHistoryRemoteImages(rows, 'remotehost', SID, CWD, { snapshotWaitMs: 15_000 })
-    expect(JSON.stringify(snapshot)).not.toContain(REMOTE_IMAGES_DIR)
+    // The same words read for the first time by another reader (the /api/v1 history route reads
+    // through the same rewrite): as written too, and the host is not asked again.
+    const again = [{ ...rows[0]! } as SessionHistoryMessage]
+    expect(await read(again)).toBe(again)
+    expect(JSON.stringify(again)).not.toContain(REMOTE_IMAGES_DIR)
     expect(readsOf(GONE)).toBe(1)
+  })
+})
+
+describe('a request for a host\'s path that no read planned (the server started since the row was read)', () => {
+  const SHOT = '/home/dev/shots/after-restart.png'
+
+  it('a host that is away: "not said yet" (503 with the reconnecting code), never "no such file"; told when the link is back, and the picture comes', async () => {
+    sendMock.mockImplementation(linkDown)
+    expect(plannedPictureFor('remotehost', SHOT, SID)).toBeNull()
+    const res = await getHostImage(SHOT)
+    expect(res.status).toBe(503)
+    expect((await res.json() as { code?: string }).code).toBe('host_reconnecting')
+    // The request planned it: the browser that asked is who is told.
+    expect(plannedPictureFor('remotehost', SHOT, SID)?.askers).toEqual([{ host: 'remotehost', sessionId: SID }])
+    await idle()
+    _dropPicturesMayLoadForTesting()
+    hostAnswersAgain('remotehost')
+    expect(_picturesMayLoadPendingForTesting()).toEqual([SID])
+
+    sendMock.mockImplementation(hostWith({ [SHOT]: PNG }))
+    const again = await getHostImage(SHOT)
+    expect(again.status).toBe(200)
+    expect(Buffer.from(await again.arrayBuffer()).equals(PNG)).toBe(true)
+  })
+
+  it('a request that names no session is planned and told the same way (a picture outside a session\'s panel)', async () => {
+    sendMock.mockImplementation(linkDown)
+    const res = await fetch(`${baseUrl}/api/local-image?path=${encodeURIComponent(SHOT)}&host=remotehost`)
+    expect(res.status).toBe(503)
+    await idle()
+    _dropPicturesMayLoadForTesting()
+    hostAnswersAgain('remotehost')
+    expect(_picturesMayLoadPendingForTesting()).toEqual([''])
+  })
+
+  it('a host that answers it has no such file: a plain 404, and the host is asked once', async () => {
+    sendMock.mockImplementation(hostWith({}))
+    expect((await getHostImage(SHOT)).status).toBe(404)
+    expect((await getHostImage(SHOT)).status).toBe(404)
+    expect(readsOf(SHOT)).toBe(1)
+    await idle()
+    _dropPicturesMayLoadForTesting()
+    hostAnswersAgain('remotehost')
+    expect(_picturesMayLoadPendingForTesting()).toEqual([])
+  })
+
+  it('the row\'s read after it finds the same file: one read of the host for the picture', async () => {
+    sendMock.mockImplementation(hostWith({ [SHOT]: PNG }))
+    expect((await getHostImage(SHOT)).status).toBe(200)
+    const rows = [{ role: 'assistant', text: `Saved ${SHOT} now`, timestamp: 'x', msgId: 'a1' } as SessionHistoryMessage]
+    expect(await read(rows)).toBe(rows)
+    await idle()
+    expect((await getHostImage(SHOT)).status).toBe(200)
+    // The request planned it at the slot the row's read gives it: the read asked for nothing more.
+    expect(plannedPictureFor('remotehost', SHOT, SID)?.slot).toBe(sessionMirrorPath(SID, SHOT))
+    expect(readsOf(SHOT)).toBe(1)
+  })
+
+  it('a session id that could not be a folder name plans at the host mirror\'s place, never under a path it names', async () => {
+    sendMock.mockImplementation(hostWith({ [SHOT]: PNG }))
+    const res = await fetch(`${baseUrl}/api/local-image?path=${encodeURIComponent(SHOT)}&host=remotehost&session=${encodeURIComponent('../../escape')}`)
+    expect(res.status).toBe(200)
+    const slot = plannedPictureFor('remotehost', SHOT)?.slot ?? ''
+    expect(slot.startsWith(REMOTE_IMAGES_DIR + '/remotehost/')).toBe(true)
+    expect(fs.existsSync(slot)).toBe(true)
   })
 })
