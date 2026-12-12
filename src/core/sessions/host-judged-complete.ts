@@ -35,6 +35,7 @@
 import { log } from '../../logging/index.js'
 import type { SessionRecord, Task } from '../types.js'
 import { judgedByHost, rowOwnedHere, thisHostKey } from './session-row-owner.js'
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js'
 
 export interface HostCompletionAsk {
   /** Leader time of the decision (the turn-end wait's deadline counts from it). */
@@ -86,11 +87,7 @@ export function stopHostRunForCompletion(stops: readonly HostCompletionStop[]): 
 const asking = new Set<Promise<void>>()
 
 function askOne(s: HostCompletionStop): Promise<void> {
-  const p = askOneNow(s)
-  asking.add(p)
-  const done = () => { asking.delete(p) }
-  void p.then(done, done)
-  return p
+  return trackInFlight(asking, askOneNow(s))
 }
 
 /** The newer decision wins, except that a `now` never undoes a `turn_end` (as on the host). */
@@ -435,7 +432,7 @@ export function _awaitingLeaderSummaryForTest(): string[] {
 
 /** Test-only: resolves once no ask is on its way, the ones those set off included. */
 export async function _completionAsksSettledForTesting(): Promise<void> {
-  while (asking.size > 0) await Promise.allSettled([...asking])
+  await inFlightSettled(asking)
 }
 
 export function _completionStopsWaitingForTesting(host: string): string[] {

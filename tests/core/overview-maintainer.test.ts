@@ -31,6 +31,7 @@ import {
 } from '../../src/core/overview-log.js';
 import {
   maybeRunForTaskEvent,
+  overviewMaintainerIdle,
   buildMaintainerPrompt,
   resetMaintainerState,
   startOverviewMaintainer,
@@ -431,7 +432,8 @@ describe('bus wiring', () => {
     startOverviewMaintainer();
     const task = makeTask({ id: 'bus-task', project: 'no-skill-project' });
     bus.emit(EventNames.TASK_CREATED, { task }, ['web-ui'], { source: 'api' });
-    await new Promise((r) => setTimeout(r, 50));
+    await bus.handlersSettled();
+    await overviewMaintainerIdle();
     // Handler ran and recorded the dedup key → a replay with a runner is deduped.
     const runner = logOnly();
     const ran = await maybeRunForTaskEvent(EventNames.TASK_CREATED, task, 'api', runner);

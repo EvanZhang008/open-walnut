@@ -18,7 +18,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const wire = vi.hoisted(() => ({
   file: Buffer.alloc(0),
-  gate: [] as Array<() => void>,
+  /** Each asked fs.readRange: `release` lets it answer; `answered` settles once its bytes are credited. */
+  gate: [] as Array<{ release: () => void; answered: Promise<void> }>,
 }))
 
 vi.mock('../../src/providers/daemon-connection.js', async () => {
@@ -27,10 +28,13 @@ vi.mock('../../src/providers/daemon-connection.js', async () => {
     if (cmd !== 'fs.readRange') return { ok: false, error: `unexpected ${cmd}` }
     let reached = 0
     creditCurrentRead(() => reached)
-    await new Promise<void>((resolve) => wire.gate.push(resolve))
+    let answered!: () => void
+    const done = new Promise<void>((r) => { answered = r })
+    await new Promise<void>((resolve) => wire.gate.push({ release: resolve, answered: done }))
     const start = args.start as number
     const slice = wire.file.subarray(start, Math.min(start + (args.length as number), wire.file.length))
     reached = slice.length
+    answered()
     return { ok: true, data: slice.toString('base64'), bytesRead: slice.length, fileSize: wire.file.length, eof: start + slice.length >= wire.file.length }
   }
   return { getDaemonConnection: async () => ({ send }) }
@@ -42,13 +46,13 @@ import { ReadProgress, runWithReadProgress } from '../../src/core/hosts/read-pro
 const CHUNK_SIZE = (DaemonFileReader as unknown as { CHUNK_SIZE: number }).CHUNK_SIZE
 const TRANSCRIPT = '~/.claude/projects/-p/s.jsonl'
 
-/** Let the next fs.readRange answer, once it has been asked. */
+/** Let the next fs.readRange answer, once it has been asked, and wait until its bytes are credited. */
 async function releaseChunk(): Promise<void> {
   for (let i = 0; i < 200 && wire.gate.length === 0; i++) await new Promise((r) => setTimeout(r, 1))
   const next = wire.gate.shift()
   expect(next, 'a chunk was asked for').toBeTruthy()
-  next!()
-  await new Promise((r) => setTimeout(r, 5))
+  next!.release()
+  await next!.answered
 }
 
 describe('DaemonFileReader: a joiner counts the shared transfer', () => {

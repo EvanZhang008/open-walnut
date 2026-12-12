@@ -36,6 +36,7 @@ import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-mes
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { SendOutcomeUnknownError } from '../../src/providers/delivery-failure.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
 
 const SID = '10000000-0000-4000-8000-000000000a01'
 
@@ -66,7 +67,7 @@ function harness(opts: { reportsLifecycle?: boolean } = {}) {
     fileSize: 0,
     pid: 12345,
   }
-  const session = new ClaudeCodeSession('once-task', 'test', '/bin/true')
+  const session = trackSession(new ClaudeCodeSession('once-task', 'test', '/bin/true'))
   Object.assign(session, {
     claudeSessionId: SID, _transport: transport, _processStatus: 'running', _active: true, pid: 12345,
     _sawCommandLifecycle: opts.reportsLifecycle !== false,
@@ -93,7 +94,6 @@ function harness(opts: { reportsLifecycle?: boolean } = {}) {
 }
 
 const rows = async () => (await getQueue(SID)).map((m) => ({ id: m.id, status: m.status }))
-const settle = () => new Promise((r) => setTimeout(r, 50))
 
 beforeEach(async () => {
   closeDb()
@@ -116,6 +116,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  endStallTimers()
   bus.unsubscribe('line-delivery-once-test')
   bus.clear()
   resetLineConsumption()
@@ -133,10 +134,10 @@ describe('C1: a line queued behind a running turn', () => {
     await enqueueMessage(SID, 'second')
     await h.internals.injectMidTurn(SID)
     expect(h.writes.map((w) => w.message)).toEqual(['second'])
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect((await rows()).map((r) => r.status)).toEqual(['processing'])
     h.lifecycle(h.writes[0].uuid!, 'queued')
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(await rows()).toHaveLength(1)
     h.lifecycle(h.writes[0].uuid!, 'started')
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
@@ -199,7 +200,7 @@ describe('C1: a line queued behind a running turn', () => {
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
     ;(h.session as unknown as { handleRemoteProcessExit(code: number, stderr?: string): void })
       .handleRemoteProcessExit(0)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(await rows()).toEqual([])
     expect(h.writes).toHaveLength(1)
   })

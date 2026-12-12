@@ -41,8 +41,6 @@ function connection(): { c: DaemonConnection; frames: Frame[]; open: (sid: strin
   return { c, frames, open }
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 30))
-
 beforeEach(() => { seen.permit = null; seen.relay.length = 0 })
 const closes = (frames: Frame[]) => frames.filter((f) => f.cmd === 'stream.close').map((f) => [f.sid, f.error])
 afterEach(() => setRevokedHosts([]))
@@ -52,7 +50,7 @@ describe('a stream of the relay purpose from a host\'s own service', () => {
     seen.permit = { machine: 'machine-a', trial: false }
     const { open, frames } = connection()
     open('r1', LEADER_RELAY_PURPOSE)
-    await settle()
+    await vi.waitFor(() => { expect(frames.map((f) => f.cmd)).toEqual(['stream.accept']); expect(seen.relay).toHaveLength(1) })
     expect(frames.map((f) => f.cmd)).toEqual(['stream.accept'])
     expect(seen.relay.map((r) => r.from)).toEqual([{ hostKey: 'devbox-b', machineId: 'hello-b' }])
   })

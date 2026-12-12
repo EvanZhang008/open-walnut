@@ -299,7 +299,8 @@ describe('a cold --resume whose first line the daemon already settled, so nothin
   it('ran: reported delivered once, also for a row the user was told was unconfirmed (r6 gate L2, probe PD2)', async () => {
     const { row, runner, only } = await resumeWithFate({ fate: 'ran', state: 'completed' }, (id) => markUnconfirmed(SID, [id]))
     await vi.waitFor(async () => expect(await rows()).toEqual([]), { timeout: 10_000 })
-    await settle()
+    const { runnerQuiet } = await import('../helpers/runner-quiet.js')
+    await runnerQuiet(runner)
     expect(only.sent.filter((s) => s.cmd === 'send')).toHaveLength(1)
     expect(delivered).toEqual([[row.id]])
     runner.destroyAndKill()
@@ -726,8 +727,8 @@ describe('every cancellation return waits for durable deletion', () => {
     inner.settleLineFate(stopped.uuid, stopped.batch, stopped.markers, { fate: 'cancelled' })
     await vi.waitFor(async () => expect(await getQueue(SID)).toEqual([]))
     await vi.waitFor(() => expect(inner._cancelReturnsInFlight.size).toBe(0))
-    await settle()
-    expect(stopped.cancelled).toEqual([stopped.batch.map((r) => r.id)])
+    // The composer event follows the durable deletion on a timer turn of its own.
+    await vi.waitFor(() => expect(stopped.cancelled).toEqual([stopped.batch.map((r) => r.id)]))
     inner.handleStreamLine(JSON.stringify({ type: 'command_lifecycle', command_uuid: stopped.uuid, state: 'started' }))
     if (duplicate) await inner.returnCancelledLines([stopped.uuid])
     await vi.waitFor(async () => expect((await getQueue(SID)).map((r) => [r.id, r.status, r.lineUuid])).toEqual(stopped.batch.map((r) => [r.id, 'processing', stopped.uuid])))

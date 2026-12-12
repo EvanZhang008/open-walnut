@@ -178,7 +178,8 @@ describe('after a self-update reload the agent keeps what it had', () => {
     await keep.keepForReload(api)
     reload()
     await keep.startKeep(api)
-    await new Promise((r) => setTimeout(r, keep.MIRROR_MS + 100))
+    // The restore removed the stamp; the next thing in storage.local is the mirror written after it.
+    await vi.waitFor(() => expect(b.local[keep.KEPT]).toBeDefined(), { timeout: 5000 })
     expect((b.local[keep.KEPT] as { reloading?: number }).reloading).toBeUndefined()
     expect((b.local[keep.KEPT] as { values: Record<string, unknown> }).values.agentWindow).toBe(3)
   })
@@ -204,7 +205,7 @@ describe('after a self-update reload the agent keeps what it had', () => {
     working()
     await keep.startKeep(api)
     await agentTabs.set(31, { owner: 'task:c', grant: 'g9' })
-    await new Promise((r) => setTimeout(r, keep.MIRROR_MS + 100))
+    await vi.waitFor(() => expect((b.local[keep.KEPT] as { values?: { agentTabs?: Record<string, { owner: string }> } } | undefined)?.values?.agentTabs?.['31']?.owner).toBe('task:c'), { timeout: 5000 })
     const kept = b.local[keep.KEPT] as { values: Record<string, Record<string, { owner: string }>>; tabs: Record<string, { windowId: number }> }
     expect(kept.values.agentTabs['31'].owner).toBe('task:c')
     expect(kept.tabs['31']).toEqual({ windowId: 3, origin: 'https://github.com' })

@@ -54,7 +54,7 @@ function touch(store: Map<string, Kept>, filePath: string, k: Kept, keepMs: numb
  * (a few ms on Linux) with the same size and inode, an in-place rewrite the stamp cannot tell
  * apart: such a file is read, never kept (git's rule for a racy index entry).
  */
-const RACY_MS = 100;
+export const RACY_MS = 100;
 
 async function stampOf(filePath: string): Promise<string | null> {
   try {

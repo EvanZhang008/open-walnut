@@ -343,7 +343,10 @@ describe('foreign DB-holder detection (lsof layer)', () => {
     fs.writeFileSync(DB_FILE, '');
     const { spawn } = await import('node:child_process');
     const holder = spawn('tail', ['-f', DB_FILE], { stdio: 'ignore' });
-    await new Promise((r) => setTimeout(r, 300));
+    // The tail holds the file (a probe sees it) before the probes start.
+    await vi.waitFor(async () => {
+      expect((await listForeignDbHolders()).some((h) => h.pid === holder.pid)).toBe(true);
+    }, { timeout: 10_000, interval: 50 });
     // Dies between the two probes — like an on-stop hook child.
     setTimeout(() => holder.kill('SIGKILL'), 100);
     const persistent = await listPersistentForeignDbHolders(600);

@@ -25,6 +25,7 @@ import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-mes
 import { markUnconfirmed, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { SendOutcomeUnknownError } from '../../src/providers/delivery-failure.js'
+import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
 
 const SID = '10000000-0000-4000-8000-000000000c01'
 
@@ -70,7 +71,7 @@ function harness(opts: { reportsLifecycle?: boolean } = {}) {
     fileSize: 0,
     pid: 12345,
   }
-  const session = new ClaudeCodeSession('cut-task', 'test', '/bin/true')
+  const session = trackSession(new ClaudeCodeSession('cut-task', 'test', '/bin/true'))
   Object.assign(session, {
     claudeSessionId: SID, _transport: transport, _processStatus: 'idle', _active: true, pid: 12345,
     resultEmitted: true, _turnResultEmitted: true, _sawCommandLifecycle: opts.reportsLifecycle === true,
@@ -90,7 +91,6 @@ function harness(opts: { reportsLifecycle?: boolean } = {}) {
 }
 
 const rows = async () => (await getQueue(SID)).map((m) => ({ id: m.id, status: m.status }))
-const settle = () => new Promise((r) => setTimeout(r, 50))
 
 beforeEach(async () => {
   closeDb()
@@ -113,6 +113,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  endStallTimers()
   bus.clear()
   resetLineConsumption()
   resetCache()
@@ -129,7 +130,7 @@ describe('a line written behind a cut copy of it (r4c F1)', () => {
     await enqueueMessage(SID, 'first message')
     h.daemonNext({ cut: true })
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     // Not removed on the write: the CLI is about to exit on the cut copy.
     expect((await rows()).map((r) => r.status)).toEqual(['processing'])
     const uuid = h.writes[0].uuid!
@@ -158,7 +159,7 @@ describe('a line written behind a cut copy of it (r4c F1)', () => {
     await h.internals.processNext(SID)
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
     h.cliExits()
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(await rows()).toEqual([])
     expect(h.writes).toHaveLength(1)
   })
@@ -168,7 +169,7 @@ describe('a line written behind a cut copy of it (r4c F1)', () => {
     await enqueueMessage(SID, 'tracked message')
     h.daemonNext({ cut: true })
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect((await rows()).map((r) => r.status)).toEqual(['processing'])
     h.cliExits()
     await vi.waitFor(async () => expect((await rows()).map((r) => r.status)).toEqual(['pending']))
@@ -181,10 +182,10 @@ describe('a line written behind a cut copy of it (r4c F1)', () => {
     await enqueueMessage(SID, 'first message')
     h.daemonNext({ cut: true })
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     await enqueueMessage(SID, 'second message')
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     // Both went into the process that holds the cut copy; neither leaves on its write.
     expect(h.writes.map((w) => w.message)).toEqual(['first message', 'second message'])
     expect((await rows()).map((r) => r.status)).toEqual(['processing', 'processing'])
@@ -206,7 +207,7 @@ describe('a line written behind a cut copy of it (r4c F1)', () => {
     h.cliExits()
     h.respawn(12346)
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(h.writes.map((w) => w.message)).toEqual(['first message', 'second message'])
   })
 
@@ -219,7 +220,7 @@ describe('a line written behind a cut copy of it (r4c F1)', () => {
     const [row] = await getQueue(SID)
     h.daemonNext({ cut: true })
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(delivered()).toEqual([])
     // The cut was not real: the CLI read past it and names the line as it takes it.
     h.lifecycle(h.writes[0].uuid!, 'started')
@@ -234,7 +235,7 @@ describe('a line written behind a cut copy of it (r4c F1)', () => {
     const [row] = await getQueue(SID)
     h.daemonNext({ cut: true })
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     h.cliExits()
     await vi.waitFor(async () => expect((await rows()).map((r) => r.status)).toEqual(['pending']))
     expect(delivered()).toEqual([])
@@ -250,7 +251,7 @@ describe('a line written behind a cut copy of it (r4c F1)', () => {
     await h.internals.processNext(SID)
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
     h.cliExits()
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(await rows()).toEqual([])
     expect(h.writes).toHaveLength(1)
   })
@@ -267,7 +268,7 @@ describe('delivered exactly once', () => {
       h.daemonNext({ cut: true, before: () => h.lifecycle(h.writes[0].uuid!, 'started') })
       await h.internals.processNext(SID)
       await vi.waitFor(async () => expect(await rows()).toEqual([]))
-      await settle()
+      await runnerQuiet(h.internals, h.session)
       expect(delivered()).toEqual([[row.id]])
     })
   }
@@ -279,7 +280,7 @@ describe('delivered exactly once', () => {
     const [row] = await getQueue(SID)
     h.daemonNext({ cut: true })
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(delivered()).toEqual([])
     h.lifecycle(h.writes[0].uuid!, 'started')
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
@@ -295,7 +296,7 @@ describe('delivered exactly once', () => {
     h.daemonNext({ fate: { fate: 'ran', state: 'completed' } })
     await h.internals.processNext(SID)
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(delivered()).toEqual([[row.id]])
   })
 
@@ -306,10 +307,10 @@ describe('delivered exactly once', () => {
     const [row] = await getQueue(SID)
     markUnconfirmed(SID, [row.id])
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     h.lifecycle(h.writes[0].uuid!, 'started')
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(delivered()).toEqual([[row.id]])
   })
 
@@ -319,12 +320,12 @@ describe('delivered exactly once', () => {
     await enqueueMessage(SID, 'first message')
     h.daemonNext({ cut: true })
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     await enqueueMessage(SID, 'second message')
     // Already in that process's pipe (an earlier attempt), behind the cut copy.
     h.daemonNext({ fate: { fate: 'waiting' } })
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect((await rows()).map((r) => r.status)).toEqual(['processing', 'processing'])
     expect(delivered()).toEqual([])
     h.cliExits()
@@ -348,7 +349,7 @@ describe('delivered exactly once', () => {
     await enqueueMessage(SID, 'tracked message')
     const [row] = await getQueue(SID)
     await h.internals.processNext(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     h.cliExits()
     await vi.waitFor(async () => expect((await rows()).map((r) => r.status)).toEqual(['pending']))
     h.respawn(12346)

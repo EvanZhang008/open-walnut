@@ -115,7 +115,7 @@ describe('the old daemon kept to go back to', () => {
     fs.chmodSync(running, 0o755)
     const child = spawn(running, ['30'], { stdio: 'ignore' })
     try {
-      await new Promise((r) => setTimeout(r, 200))
+      await vi.waitFor(() => expect(fs.readlinkSync(`/proc/${child.pid}/exe`)).toBe(running), { timeout: 5_000, interval: 20 })
       // An npm update replaced it on disk.
       fs.rmSync(running)
       const kept = await previousDaemon({ daemonDir: dir, binaryPath: path.join(dir, 'walnut'), compiledSelf: true, pid: child.pid!, version: 'walnut-daemon-old' })

@@ -17,7 +17,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeUsageWatchStore, readHours, readToolErrors, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
 import { BAD_ARGS_CODE, _resetUsageRecorderForTesting, flushUsage, recordToolError } from '../../../src/core/usage-watch/record.js'
-import { NO_SESSION_SID, recordGatewayCall } from '../../../src/core/usage-watch/gateway-record.js'
+import { NO_SESSION_SID, badArgsKeptSettled, recordGatewayCall } from '../../../src/core/usage-watch/gateway-record.js'
 import { toolErrorsReport } from '../../../src/core/usage-watch/tool-errors.js'
 import { handleGatewayCapability, type CapabilityRouterDeps } from '../../../src/core/peers/capability-router.js'
 import { PeerThrottle } from '../../../src/core/peers/peer-throttle.js'
@@ -27,7 +27,8 @@ const SID = '5f852e1b-0000-4ebb-b45f-05ed25fdefb9'
 const TASK = 'mtaskaaa-0001'
 
 const deps = (): CapabilityRouterDeps => ({ throttle: new PeerThrottle(), cloudMode: false, taskOfCaller: async (sid) => (sid === SID ? TASK : undefined) })
-const settle = () => new Promise((r) => setTimeout(r, 20))
+/** The rows are written after the caller's task is looked up: wait for those writes. */
+const settle = badArgsKeptSettled
 
 async function badCall(sid: string, host: string, client: 'cli' | 'mcp' = 'cli'): Promise<void> {
   const r = await handleGatewayCapability('tools.call', sid, { name: 'skill_read', args: { dirName: 'walnut', offset: 0, lmt: 12_000 }, client }, host, deps())

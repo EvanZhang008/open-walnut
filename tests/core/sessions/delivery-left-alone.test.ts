@@ -30,7 +30,7 @@ import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTestin
 import { addTask, updateTask } from '../../../src/core/task-manager.js'
 import { COLD_HOLD_REASON, STOP_PARKED_REASON } from '../../../src/core/relay-fates.js'
 import { RETIRE_AFTER_MS, retiresWhenLeftAlone, stopDeliveryRetry, sweepDeliveryRetries } from '../../../src/core/sessions/delivery-retry.js'
-import { GONE_GRACE_MS, readDeliveryLines, settleGone, startDeliveryLedger, trailsOf, type DeliveryLine } from '../../../src/core/sessions/delivery-ledger.js'
+import { GONE_GRACE_MS, deliveryLedgerWritten, readDeliveryLines, settleGone, startDeliveryLedger, trailsOf, type DeliveryLine } from '../../../src/core/sessions/delivery-ledger.js'
 import { _clearHeldNotices } from '../../../src/core/sessions/held-notices.js'
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js'
 import { _resetHeldStoreForTesting, held } from '../../../src/core/sessions/held-notices-store.js'
@@ -38,7 +38,8 @@ import { FIRST_LAP_MS, startHeldNotices, stopHeldNotices, sweepHeldNotices } fro
 import { RIDER_DROP_AFTER_MS } from '../../../src/core/sessions/hold-limits.js'
 
 const SID = 'eeeeeeee-1111-4222-8333-555555555555'
-const settle = () => new Promise((r) => setTimeout(r, 80))
+/** Every step the queue's writes and the bus told the ledger is written (a write resolves only after its exit events are out). */
+const settle = deliveryLedgerWritten
 let ledger: { stop: () => void } | null = null
 
 const trail = async (id: string) => trailsOf(await readDeliveryLines(1)).find((t) => t.id === id)
@@ -153,7 +154,7 @@ describe('an agent\'s row parked for a session left alone is retired', () => {
     const stopped = await parkedRow('another peer note', STOP_PARKED_REASON, 'agent')
     const person = await parkedRow('his own words', 'Not sent: the working directory no longer exists (/gone)', 'person')
     const cold = await parkedRow('held for a wake', COLD_HOLD_REASON, 'agent')
-    const later = Date.parse(agent.parkedAt!) + RETIRE_AFTER_MS
+    const later = Math.max(Date.parse(agent.parkedAt!), Date.parse(stopped.parkedAt!)) + RETIRE_AFTER_MS
     // Still open: nothing is retired, however old.
     await sweepDeliveryRetries(later + 1000)
     expect((await getQueue(SID)).length).toBe(4)
@@ -207,8 +208,8 @@ describe('Walnut\'s own notices held for a completed task\'s session', () => {
     expect(held.get(SID)?.size).toBe(1)
     await sweepHeldNotices(at + RIDER_DROP_AFTER_MS + 1000)
     expect(held.get(SID)).toBeUndefined()
-    await settle()
-    expect((await trail('qm-title-topic-1'))?.state).toBe('dropped')
+    // The hold records the drop after a module import it starts and does not wait for.
+    await vi.waitFor(async () => expect((await trail('qm-title-topic-1'))?.state).toBe('dropped'))
   })
 })
 
@@ -225,8 +226,7 @@ describe('the held notices\' first lap comes soon after boot', () => {
     } finally {
       vi.useRealTimers()
     }
-    for (let i = 0; i < 40 && held.get(SID); i++) await settle()
-    expect(held.get(SID)).toBeUndefined()
+    await vi.waitFor(() => expect(held.get(SID)).toBeUndefined(), { timeout: 3_200 })
     await stopHeldNotices()
   })
 })

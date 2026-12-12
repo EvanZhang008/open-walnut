@@ -41,6 +41,7 @@ import { registerHostHandOffWait } from './host-handoff-wait.js';
 import { getSessionByClaudeIdSync } from './session-tracker.js';
 import { noteDrainEnded, runAskedStarts } from './offline-merge/asked-starts.js';
 import { heldCloseTask, isHeldClose, replayHeldClose } from './offline-merge/held-close.js';
+import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 
 /** What the handover needs from a daemon connection. */
 export interface HandoverConnection {
@@ -225,6 +226,14 @@ export function hostHandOffWait(sessionId: string, maxMs = HANDOVER_WAIT_MS): Pr
 }
 registerHostHandOffWait((sid) => hostHandOffWait(sid));
 
+/** Every resend of unsent conflict letters started so far: each drain starts one beside itself, never inside it. */
+const resending = new Set<Promise<void>>();
+
+/** Resolves once every resend of unsent conflict letters started so far has finished (sent, or failed and logged). */
+export function conflictLetterResendsSettled(): Promise<void> {
+  return inFlightSettled(resending);
+}
+
 /**
  * One handover per host at a time; a call while one runs joins it. Not one that rides a
  * connection already gone: its commands fail "not connected", and a new connection that joined
@@ -245,9 +254,10 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
   // Every drain first letters what an earlier one left unsent (a drain that threw after a
   // conflict was durable, a letter that failed, a crash): its redrain acks from the ledger
   // with nothing new to letter, so waiting for the next boot kept the away text unseen.
-  void import('./offline-merge/letter.js').then((m) => m.resendUnsentConflictLetters()).catch((err) => {
+  const resend = import('./offline-merge/letter.js').then((m) => m.resendUnsentConflictLetters()).then(() => undefined, (err: unknown) => {
     log.session.warn('offline handover: unsent conflict letters were not resent', { error: err instanceof Error ? err.message : String(err) });
   });
+  trackInFlight(resending, resend);
   const startedAt = Date.now();
   const job = handover(conn).finally(() => {
     if (running.get(journal)?.job === job) running.delete(journal);
@@ -273,6 +283,8 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
 
 /** Tests only. */
 export function _resetOfflineHandoverForTesting(): void {
+  // A resend left hanging by one test never holds a later test's wait.
+  resending.clear();
   running.clear();
   letterFailing.clear();
   logDiskErrorHosts.clear();

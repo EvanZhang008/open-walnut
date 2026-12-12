@@ -67,6 +67,10 @@ export interface SilentLinkProxy {
   accepted: () => number
   /** Bytes the link took in all, toward the target (`up`) and back (`down`), counted as they arrive, whatever the mode. */
   carried: () => { up: number; down: number }
+  /** Resolves once every chunk already queued toward the clients has been handed to their sockets (or dropped by the mode). */
+  downFlushed: () => Promise<void>
+  /** Bytes handed to the sockets of the clients connected now: a client that read all it was sent has read this many. */
+  deliveredDown: () => number
   /** Far-end sockets a severed link left open after their near end went away. */
   orphans: () => number
   /** Close every connection that has carried more than `bytes` toward the target (null: no cap). */
@@ -78,7 +82,7 @@ export interface SilentLinkProxy {
   close: () => Promise<void>
 }
 
-interface Pair { client: net.Socket; upstream: net.Socket | null; severed: boolean; upBytes: number; exempt: boolean }
+interface Pair { client: net.Socket; upstream: net.Socket | null; severed: boolean; upBytes: number; exempt: boolean; downIdle?: () => Promise<void> }
 
 export interface SilentLinkOptions {
   /** A connection whose first chunk this accepts passes in every mode (see the top of the file). */
@@ -115,7 +119,7 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
   const writer = (to: net.Socket, dir: 'up' | 'down', from: net.Socket, pair: Pair) => {
     let tail = Promise.resolve()
     let waiting = 0
-    return (chunk: Buffer) => {
+    const write = (chunk: Buffer) => {
       if (!pair.exempt && (silent(mode) || pair.severed || oneWay === dir)) return
       if (mode !== 'slow' || pair.exempt) { tail = tail.then(() => { if (!to.destroyed) to.write(chunk) }); return }
       const { delayMs, bytesPerSec, shared, queueBytes, latencyOnly } = slow
@@ -181,6 +185,7 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
       if (shared) { tail = sharedTail[dir] = Promise.all([tail, sharedTail[dir]]).then(step) }
       else tail = tail.then(step)
     }
+    return Object.assign(write, { idle: () => tail })
   }
 
   /** The near end went away: a severed pair's far end stays open, every other one closes with it. */
@@ -208,6 +213,7 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
     up.on('close', () => client.destroy())
     const toUp = writer(up, 'up', client, pair)
     const toClient = writer(client, 'down', up, pair)
+    pair.downIdle = toClient.idle
     const fromClient = (b: Buffer) => {
       pair.upBytes += b.length
       carriedUp += b.length
@@ -255,6 +261,8 @@ export async function startSilentLinkProxy(targetPort: number | (() => number), 
     drain: () => { drains++; for (const release of [...held]) release() },
     accepted: () => accepted,
     carried: () => ({ up: carriedUp, down: carriedDown }),
+    downFlushed: async () => { await Promise.all([...pairs].map((p) => p.downIdle?.())) },
+    deliveredDown: () => [...pairs].reduce((n, p) => n + p.client.bytesWritten, 0),
     orphans: () => orphaned.size,
     closeOrphans,
     capUpBytes: (bytes) => { cap = bytes },

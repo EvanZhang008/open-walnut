@@ -65,12 +65,12 @@ import {
   createSessionRecord, emitSessionStatusChanged, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js'
 import {
-  addTask, completeTask, linkSession, migrateCompletedTaskSessions, updateTask, _resetForTesting,
+  addTask, completeTask, linkSession, migrateCompletedTaskSessions, taskFollowUpsSettled, updateTask, _resetForTesting,
 } from '../../../src/core/task-manager.js'
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js'
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js'
 import {
-  __setSelfCompleteSettleMs, _pendingSelfCompleteStopsForTest, _resetSelfCompleteStopsForTest,
+  __setSelfCompleteSettleMs, _pendingSelfCompleteStopsForTest, _resetSelfCompleteStopsForTest, _selfCompleteStopsSettledForTest,
 } from '../../../src/core/sessions/self-complete-stop.js'
 import {
   _completionAsksSettledForTesting, _completionStopsWaitingForTesting, _resetHostJudgedCompleteForTesting, noteHostCompleteStop,
@@ -110,7 +110,14 @@ function restart() {
   _resetForTesting()
 }
 
-const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms))
+/** The work a write set off has ended: the task's follow-ups, the asks to the host, the turn-end wait's looks (each may start the next, hence the repeat). */
+async function settle(): Promise<void> {
+  for (let round = 0; round < 2; round++) {
+    await taskFollowUpsSettled()
+    await _completionAsksSettledForTesting()
+    await _selfCompleteStopsSettledForTest()
+  }
+}
 
 beforeAll(async () => {
   await loadTurnRetriers()

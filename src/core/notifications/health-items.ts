@@ -94,6 +94,10 @@ export function healthConditions(source: string) {
     forget(key: string): void { told.delete(key) },
     /** What this process told for the key (undefined: nothing yet). */
     toldOf: (key: string) => told.get(key),
+    /** Every write queued so far (a raise or recover started before the call) has ended, so a test waits on the work, not a clock. */
+    async settled(): Promise<void> {
+      while (queues.size > 0) await Promise.allSettled([...queues.values()])
+    },
     /** Tests only. */
     reset(): void { told.clear(); queues.clear() },
   }

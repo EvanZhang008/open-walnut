@@ -34,7 +34,7 @@ vi.mock('../../src/integrations/git-sync.js', async (orig) => {
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import {
-  getBridgeConfigForHost, machineProofHeaders, machineTokenRefusal, resetMachineTokenStateForTest, TOKEN_CACHE_HEALTH_KEY,
+  getBridgeConfigForHost, adoptionsSettledForTesting, machineProofHeaders, machineTokenRefusal, resetMachineTokenStateForTest, TOKEN_CACHE_HEALTH_KEY,
 } from '../../src/integrations/cloud-bridge-config.js'
 import { findNotification } from '../../src/core/notifications/store.js'
 import { MACHINE_PROOF_HEADER } from '../../src/core/machine-credentials.js'
@@ -72,7 +72,6 @@ async function writeCache(cache: Record<string, string>): Promise<void> {
   await fs.mkdir(path.dirname(cacheFile()), { recursive: true })
   await fs.writeFile(cacheFile(), JSON.stringify(cache))
 }
-const settle = () => new Promise((r) => setTimeout(r, 100))
 
 beforeAll(async () => {
   await new Promise<void>((r) => companion.listen(0, '127.0.0.1', () => r()))
@@ -104,7 +103,7 @@ describe('the Mac proves it owns its companion', () => {
     const devbox = await getBridgeConfigForHost('devbox')
     expect(devbox).toMatchObject({ enabled: true, token: expect.stringMatching(/^minted-/) })
     for (let i = 0; i < 3; i++) expect(await getBridgeConfigForHost('__local__')).toMatchObject({ enabled: true, token: 'the-local-token' })
-    await settle()
+    await adoptionsSettledForTesting()
     expect(box.seen.map((s) => `${s.method} ${s.url} proof=${s.proof ?? '-'}`)).toEqual([
       'POST /api/devices proof=the-local-token',
       'POST /api/devices/bridge-local/adopt proof=the-local-token',
@@ -157,7 +156,7 @@ describe('the Mac proves it owns its companion', () => {
     box.answer = (s) => (s.url.endsWith('/adopt') ? { status: 409, body: { code: 'other_mac_connected', error: 'x' } } : null)
     expect(await getBridgeConfigForHost('__local__')).toMatchObject({ enabled: true, token: 'the-local-token' })
     expect(await getBridgeConfigForHost('__local__')).toMatchObject({ enabled: true, token: 'the-local-token' })
-    await settle()
+    await adoptionsSettledForTesting()
     expect(box.seen.filter((s) => s.url.endsWith('/adopt'))).toHaveLength(1)
   })
 
@@ -173,14 +172,14 @@ describe('the Mac proves it owns its companion', () => {
       await expect(getBridgeConfigForHost('devbox')).rejects.toThrow('Bridge credential unavailable')
       await writeCache({ 'bridge-local': 'the-local-token' })
       expect(await getBridgeConfigForHost('__local__')).toMatchObject({ enabled: true, token: 'the-local-token' })
-      await settle()
+      await adoptionsSettledForTesting()
       expect(box.seen).toEqual([])
       expect(asked).toEqual(['companion-upload bridge-token:bridge-devbox', 'companion-upload bridge-adopt:bridge-local'])
       // The permission arrives: the same calls mint and offer, once each.
       open = true
       expect(await getBridgeConfigForHost('devbox')).toMatchObject({ enabled: true, token: expect.stringMatching(/^minted-/) })
       expect(await getBridgeConfigForHost('__local__')).toMatchObject({ enabled: true, token: 'the-local-token' })
-      await settle()
+      await adoptionsSettledForTesting()
       expect(box.seen.map((s) => `${s.method} ${s.url}`)).toEqual(['POST /api/devices', 'POST /api/devices/bridge-local/adopt'])
     } finally {
       doors.setOutwardDoorChecker(null)

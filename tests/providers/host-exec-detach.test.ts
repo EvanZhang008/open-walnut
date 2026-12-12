@@ -165,7 +165,8 @@ describe('a detached host_exec run across daemon restarts', () => {
     await a.ask('run', detachReq('hx-no-start-01', 'sleep 3; exit 5'))
     const started = { pid: await wrapperPid(stateDir, 'hx-no-start-01') }
     groups.add(started.pid)
-    await new Promise((r) => setTimeout(r, 300))
+    // The daemon has recorded the run (its registry entry) before it dies.
+    expect(await until(() => fs.existsSync(registryFile(path.join(stateDir, 'detached'), 'host-exec', 'hx-no-start-01')), (v) => v, 5_000), 'the run is recorded').toBe(true)
     await a.kill()
     const b = core(stateDir)
     // Its reads say a stop cannot reach it (2026-11-21 review R2-3).

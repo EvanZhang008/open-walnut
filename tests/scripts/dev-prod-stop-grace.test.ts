@@ -12,7 +12,7 @@
  * stand-in servers: one that frees the port and exits 1.5 s later, and one that
  * frees the port and never exits. Nothing here touches a real port or server.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -41,12 +41,17 @@ afterEach(() => {
   if (dir) fs.rmSync(dir, { recursive: true, force: true })
 })
 
+/** The stand-ins have their SIGTERM trap installed (each writes a ready marker after it). */
+function ready(...servers: ChildProcess[]): Promise<void> {
+  return vi.waitFor(() => { for (const s of servers) expect(fs.existsSync(path.join(dir, `ready-${s.pid}`))).toBe(true) })
+}
+
 /** A stand-in server: SIGTERM frees its "port" (a marker file), then it exits after `exitAfter` s, or never. */
 function fakeServer(exitAfter: number | null): ChildProcess {
   const onTerm = exitAfter === null
     ? 'touch "$D/closed-$$"'
     : `touch "$D/closed-$$"; sleep ${exitAfter}; touch "$D/done-$$"; exit 0`
-  const child = spawn('bash', ['-c', `trap '${onTerm}' TERM; while :; do sleep 0.1; done`], {
+  const child = spawn('bash', ['-c', `trap '${onTerm}' TERM; touch "$D/ready-$$"; while :; do sleep 0.1; done`], {
     env: { ...process.env, D: dir },
     stdio: 'ignore',
   })
@@ -80,7 +85,7 @@ describe('dev-prod.sh stop grace', () => {
   it('lets a server that frees the port and is still tearing down exit on its own', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-stop-grace-'))
     const slow = fakeServer(1.5)
-    await new Promise((r) => setTimeout(r, 200))
+    await ready(slow)
 
     const out = await runBlock([slow.pid!], 8)
     await exited(slow)
@@ -96,7 +101,7 @@ describe('dev-prod.sh stop grace', () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-stop-grace-'))
     const immune = fakeServer(null)
     const slow = fakeServer(1)
-    await new Promise((r) => setTimeout(r, 200))
+    await ready(immune, slow)
 
     const out = await runBlock([immune.pid!, slow.pid!], 3)
     await Promise.all([exited(immune), exited(slow)])

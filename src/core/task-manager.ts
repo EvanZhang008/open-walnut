@@ -85,6 +85,7 @@ import {
   resolveProjectWrite,
   type ProjectWriteResolution,
 } from './project-tombstones.js';
+import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 
 // CJK detection regex — used only for log enrichment so that "plugin not loaded"
 // warnings flag the cases that an external sync plugin's validateContent would
@@ -1865,7 +1866,7 @@ function emitPhaseChanged(task: Task, oldPhase: TaskPhase, source: string, actor
   if (task.phase === oldPhase) return;
   // Reopened: a host that waits to stop the task's session at its turn's end is told to keep it.
   if (oldPhase === 'COMPLETE') {
-    void import('./sessions/host-judged-complete.js').then((m) => m.cancelHostCompletionStops(task)).catch(() => {});
+    trackFollowUp(import('./sessions/host-judged-complete.js').then((m) => m.cancelHostCompletionStops(task)).catch(() => {}));
   }
   bus.emit(EventNames.TASK_PHASE_CHANGED, {
     task,
@@ -2879,8 +2880,7 @@ function pushInBackground(task: Task, what: string | null): void {
       error: err instanceof Error ? err.message : String(err),
     });
   });
-  backgroundPushes.add(work);
-  void work.finally(() => backgroundPushes.delete(work));
+  trackInFlight(backgroundPushes, work);
 }
 
 /**
@@ -2888,7 +2888,7 @@ function pushInBackground(task: Task, what: string | null): void {
  * ended. A shutdown or a test teardown that removes the data dir awaits this first.
  */
 export async function settleBackgroundPushes(): Promise<void> {
-  while (backgroundPushes.size > 0) await Promise.allSettled([...backgroundPushes]);
+  await inFlightSettled(backgroundPushes);
 }
 
 /**
@@ -3228,7 +3228,7 @@ function autoCompleteTaskSessions(task: Task, actorSid: string | undefined, deci
   // one is gentle, so a session its host runs is never cut mid-turn by it.
   const sessionIds = (task.session_ids ?? []).filter((sid) => !isAwaitingTurnEnd(sid));
   if (!sessionIds.length) return;
-  import('./session-tracker.js')
+  const run = import('./session-tracker.js')
     .then(({ completeTaskSessions }) => completeTaskSessions(sessionIds, { ...(actorSid ? { actorSid } : {}), ...(decided ? {} : { gentle: true }) }))
     .then((count) => {
       if (count > 0) {
@@ -3242,6 +3242,18 @@ function autoCompleteTaskSessions(task: Task, actorSid: string | undefined, deci
         error: err instanceof Error ? err.message : String(err),
       });
     });
+  trackFollowUp(run);
+}
+
+/** Follow-ups of a task write nobody awaits (a completed task's sessions, a reopen's cancel to a host). */
+const followUps = new Set<Promise<unknown>>();
+function trackFollowUp(run: Promise<unknown>): void {
+  trackInFlight(followUps, run);
+}
+
+/** Tests only: every follow-up a task write started has ended, so a test waits on the work, not a clock. */
+export async function taskFollowUpsSettled(): Promise<void> {
+  await inFlightSettled(followUps);
 }
 
 /**
@@ -5567,7 +5579,7 @@ export async function updateTask(
     const capturedOldCwd = oldCwd;
     const capturedNewCwd = task.cwd;
     const capturedTaskId = task.id;
-    (async () => {
+    trackFollowUp((async () => {
       try {
         const { getSessionsForTask } = await import('./session-tracker.js');
         const { migrateSessionJsonlForCwd } = await import('./session-jsonl-migration.js');
@@ -5598,7 +5610,7 @@ export async function updateTask(
           error: err instanceof Error ? err.message : String(err),
         });
       }
-    })();
+    })());
   }
 
   return { task };

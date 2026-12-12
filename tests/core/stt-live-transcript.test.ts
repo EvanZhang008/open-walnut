@@ -16,7 +16,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('stt-live'))
 const engine = vi.hoisted(() => vi.fn())
 vi.mock('../../src/core/stt/index.js', () => ({ transcribeAudio: engine }))
 
-import { appendLive, finishLive, finishLiveFromSamples, dropLive, hasLiveTake, _resetLiveTakesForTest, LIVE_CUT_AT_SEC, LIVE_CUT_MIN_SEC, LIVE_CUT_MAX_SEC, LIVE_MAX_HELD_SEC } from '../../src/core/stt/live-transcript.js'
+import { appendLive, finishLive, finishLiveFromSamples, dropLive, hasLiveTake, liveQueueSettled, _resetLiveTakesForTest, LIVE_CUT_AT_SEC, LIVE_CUT_MIN_SEC, LIVE_CUT_MAX_SEC, LIVE_MAX_HELD_SEC } from '../../src/core/stt/live-transcript.js'
 import { cafToWav, cafDataLayout } from '../../src/core/stt/caf-to-wav.js'
 import { wavPcm, SAMPLE_RATE } from '../../src/core/stt/wav-segment.js'
 import { voiceArchive } from '../../src/core/stt/voice-archive.js'
@@ -32,9 +32,6 @@ function talk(seconds: number, every = 4, seed = 1): Int16Array {
   for (let t = every; t < seconds - 1; t += every + 1) pauses.push(t)
   return speech(seconds, pauses, seed)
 }
-
-/** Let queued pieces finish. */
-const settle = () => new Promise((r) => setTimeout(r, 20))
 
 /** SHA-256 of the samples, as the companion sends it to the Mac. */
 const pcmSha = (pcm: Int16Array) => createHash('sha256').update(Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength)).digest('hex')
@@ -102,7 +99,7 @@ describe('live transcript', () => {
     const id = randomUUID()
     // The phone's pieces: about 4 s of audio each.
     sendAll(id, live, fn, 128 * 1024)
-    await settle()
+    await liveQueueSettled(id)
     const during = calls.length
     expect(during).toBeGreaterThanOrEqual(4)
     // Every live piece ends in a silence, past the minimum and within the longest.
@@ -124,7 +121,7 @@ describe('live transcript', () => {
     const { fn, calls } = fakeEngine()
     const id = randomUUID()
     sendAll(id, caf(speech(50), false), fn)
-    await settle()
+    await liveQueueSettled(id)
     expect(calls.length).toBeGreaterThanOrEqual(2)
     // No pause anywhere: each cut is made only once the longest piece had
     // gathered, and never past it, even from 8 s pieces.
@@ -184,7 +181,7 @@ describe('live transcript', () => {
     for (let from = half; from < live.length; from += PIECE) appendLive(id, from, live.subarray(from, from + PIECE), fn, { eager: true, wake })
     // The Mac left mid-take: the engine woke once and caught up on what was held.
     expect(wake).toHaveBeenCalledTimes(1)
-    await settle()
+    await liveQueueSettled(id)
     const during = calls.length
     expect(during).toBeGreaterThanOrEqual(4)
     const text = await finishLive(id, wavPcm(cafToWav(caf(pcm, true))!), fn)
@@ -252,7 +249,7 @@ describe('live transcript', () => {
     const { fn, calls } = fakeEngine()
     const id = randomUUID()
     sendAll(id, caf(pcm, false), fn, 128 * 1024)
-    await settle()
+    await liveQueueSettled(id)
     const during = calls.length
     const final = wavPcm(cafToWav(caf(pcm, true))!)
     const text = await finishLiveFromSamples(id, final.byteLength, pcmSha(final), fn)

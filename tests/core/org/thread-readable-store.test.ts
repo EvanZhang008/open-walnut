@@ -33,7 +33,7 @@ import * as store from '../../../src/core/org/threads-store.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setThreadsReadable } from '../../../src/core/org/thread-readable-switch.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
-import { _resetReadableForTesting, makeReadable } from '../../../src/core/org/thread-readable-write.js'
+import { _readableSettledForTesting, _resetReadableForTesting, makeReadable } from '../../../src/core/org/thread-readable-write.js'
 import { wordsMark, type ReadableVersion } from '../../../src/core/org/thread-readable.js'
 
 let NODE = 'node-readable'
@@ -42,7 +42,7 @@ const LONG = 'so i was thinking maybe we move the tomatos to the south bed but o
 const DRAFT = 'TITLE: Move the tomatoes to the south bed?\nSUMMARY: Only if its soil drains; ideally before the 15th; at most 12 plants, the rest go to the neighbours.'
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const head = async (threadId: string) => (await store.readThreads(NODE)).threads.find((t) => t.id === threadId)!.messages[0]! as { text: string; readable?: ReadableVersion }
-const settled = () => new Promise((r) => setTimeout(r, 120))
+const settled = _readableSettledForTesting
 
 afterAll(async () => {
   setThreadsRequests(false)

@@ -20,6 +20,7 @@ import type { Task } from '../types.js';
 import { matchPrivateWords } from './private-words.js';
 import { acceptedWords, checkPushText, isNeutralText, type PushText } from './push-check.js';
 import { carryPluginWrites, exitMaskedTask, exitMaskedText, exitMasksFor } from './sync-exit-mask.js';
+import { trackInFlight } from '../../utils/in-flight.js';
 
 export class PrivateTaskBlockedError extends Error {
   readonly code = 'private_task';
@@ -110,8 +111,7 @@ export const startingStops = new Set<Promise<unknown>>();
 const defaultOnStop: OnStop = (task, stop) => {
   const p = import('./edit-stop.js').then((m) => m.stopSyncedTask(task.id, stop)).catch((err) =>
     log.task.warn('private tasks: edit stop failed', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
-  startingStops.add(p);
-  void p.finally(() => startingStops.delete(p));
+  trackInFlight(startingStops, p);
 };
 let onStop: OnStop = defaultOnStop;
 let modelCheck = true;

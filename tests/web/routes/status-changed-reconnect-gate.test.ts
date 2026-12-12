@@ -33,14 +33,14 @@ let server: HttpServer
 const streamingSet = (): Set<string> =>
   (sessionStreamBuffer as unknown as { streaming: Set<string> }).streaming
 
-/** Emit and give the async bus handler a tick to run. */
+/** Emit and wait until the async bus handlers it set off have run. */
 async function emitStatus(sid: string, ps: string, source: string): Promise<void> {
   bus.emit(EventNames.SESSION_STATUS_CHANGED, {
     sessionId: sid,
     taskId: `task-${sid}`,
     process_status: ps,
   }, ['*'], { source: source as never, urgency: 'urgent' })
-  await new Promise(r => setTimeout(r, 50))
+  await bus.handlersSettled()
 }
 
 describe('session:status-changed running — source gating', () => {

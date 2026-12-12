@@ -66,6 +66,7 @@ async function oneExchange(conversationId: string): Promise<void> {
   )
 }
 
+/** A quiet window for the negative checks only: nothing may be called within it. */
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 30))
 
 beforeEach(() => {
@@ -86,7 +87,7 @@ describe('conversation auto title', () => {
     const conv = await createConversation('general')
     await asProduction(async () => {
       await oneExchange(conv.id)
-      await settle()
+      await vi.waitFor(() => expect(generateConversationTitle).toHaveBeenCalled())
     })
     expect(generateConversationTitle).toHaveBeenCalledWith('general', conv.id)
   })
@@ -124,7 +125,7 @@ describe('task ledger label', () => {
   it('is scheduled on a production server', async () => {
     await asProduction(async () => {
       scheduleLedgerDesc('task-abc')
-      await settle()
+      await vi.waitFor(() => expect(getTask).toHaveBeenCalled())
     })
     expect(getTask).toHaveBeenCalledWith('task-abc')
   })

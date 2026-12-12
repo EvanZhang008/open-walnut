@@ -65,6 +65,7 @@ import { actionSendId, withOutwardSend } from '../../core/plugins/outward-send.j
 import { MAIL_UNSUBSCRIBE_SEND } from './counted-write.js'
 import { holdDurablyUntilDoorsOpen, registerDeferredReplay } from '../../core/deferred-door-work.js'
 import { unsubscribeSentence, unsubscribeVerdict } from './unsubscribe-verdict.js'
+import { trackInFlight } from '../../utils/in-flight.js'
 
 export { UNSUBSCRIBE_DEADLINE_MS, UNSUBSCRIBE_RECLAIM_MS }
 
@@ -764,8 +765,7 @@ export class MailUnsubscribe {
         error: reasonOf(error).slice(0, 200),
       })
     })
-    this.sending.add(settled)
-    void settled.then(() => { this.sending.delete(settled) })
+    trackInFlight(this.sending, settled)
   }
 
   /**

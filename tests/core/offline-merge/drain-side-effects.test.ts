@@ -57,8 +57,8 @@ vi.mock('../../../src/core/human-inbox/store.js', async (importOriginal) => ({
   }),
 }))
 
-import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting, _setReservationWaitForTesting } from '../../../src/core/offline-handover.js'
-import { addTask, getTask, updateTask, updateTaskRaw, setPinTierBulk } from '../../../src/core/task-manager.js'
+import { runOfflineHandover, conflictLetterResendsSettled, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting, _setReservationWaitForTesting } from '../../../src/core/offline-handover.js'
+import { addTask, getTask, taskFollowUpsSettled, updateTask, updateTaskRaw, setPinTierBulk } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { _resetHostClocksForTesting } from '../../../src/core/offline-merge/host-clock.js'
 import { unsentConflictLogs } from '../../../src/core/offline-merge/conflict-log.js'
@@ -98,7 +98,17 @@ function journal(hostKey: string, records: Array<Record<string, unknown>>, ackTh
   }
 }
 
-const settle = (ms = 80) => new Promise((r) => setTimeout(r, ms))
+const settle = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/**
+ * What a drain starts beside itself: the resend of unsent conflict letters, the bus handlers its
+ * events set off, and the task follow-ups its writes start (a completion ends the task's sessions
+ * through a dynamic import, not the bus: task-manager.ts autoCompleteTaskSessions).
+ */
+async function drainEffectsSettled(): Promise<void> {
+  await conflictLetterResendsSettled()
+  await bus.handlersSettled()
+  await taskFollowUpsSettled()
+}
 
 beforeEach(() => {
   _resetOfflineHandoverForTesting()
@@ -117,7 +127,7 @@ describe('a completion replayed through v2 ends the task\'s sessions', () => {
     await updateTaskRaw(id, { session_ids: [OTHER_SID, SID], session_id: SID } as never)
     const j = journal('marina', [fieldsRec(id, { phase: { base: 'TODO', value: 'COMPLETE' } }, { at: Date.now() - 3_600_000 })])
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect((await getTask(id)).phase).toBe('COMPLETE')
     expect(completeSpy).toHaveBeenCalledTimes(1)
     expect(completeSpy.mock.calls[0][0]).toEqual([OTHER_SID, SID])
@@ -129,14 +139,14 @@ describe('a completion replayed through v2 ends the task\'s sessions', () => {
     const id = (await addTask({ title: 'Closed earlier', project: 'Acme' } as never)).task.id
     await updateTaskRaw(id, { session_ids: [OTHER_SID], session_id: OTHER_SID } as never)
     await runOfflineHandover(journal('marina', [fieldsRec(id, { phase: { base: 'TODO', value: 'COMPLETE' } })]).conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(completeSpy).toHaveBeenCalledTimes(1)
     completeSpy.mockClear()
     await runOfflineHandover(journal('acme-box', [fieldsRec(id, { title: { base: 'Closed earlier', value: 'Closed, renamed' } })]).conn as never)
     const open = (await addTask({ title: 'Still open', project: 'Acme' } as never)).task.id
     await updateTaskRaw(open, { session_ids: [OTHER_SID], session_id: OTHER_SID } as never)
     await runOfflineHandover(journal('marina', [fieldsRec(open, { phase: { base: 'TODO', value: 'IN_PROGRESS' } })]).conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect((await getTask(id)).title).toBe('Closed, renamed')
     expect((await getTask(open)).phase).toBe('IN_PROGRESS')
     expect(completeSpy).not.toHaveBeenCalled()
@@ -193,7 +203,7 @@ describe('a drain that throws still letters what it made durable', () => {
     expect(j.pending).toHaveLength(1)
     // The reconnect: the same record, acked from the ledger, no second letter.
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(0)
     expect(inbox.letters).toHaveLength(1)
     expect(unsentConflictLogs().filter((l) => l.hostKey === 'marina')).toEqual([])
@@ -204,7 +214,7 @@ describe('a drain that throws still letters what it made durable', () => {
     await updateTaskRaw(id, { description: 'mac words 2\n' } as never)
     inbox.failNext = 1
     await runOfflineHandover(journal('marina', [fieldsRec(id, { description: { base: 'one\n', value: 'away words two\n' } }, { at: Date.now() - 600_000 })]).conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(inbox.letters).toHaveLength(0)
     expect(unsentConflictLogs().filter((l) => l.hostKey === 'marina')).toHaveLength(1)
     await Promise.all([runOfflineHandover(journal('acme-box', []).conn as never), runOfflineHandover(journal('marina', []).conn as never)])
@@ -329,7 +339,7 @@ describe('a drained pinned / focus_tier write is the pin write the online PATCH 
     await updateTask(id, { phase: 'COMPLETE' })
     const j = journal('marina', [fieldsRec(id, { pinned: { base: false, value: true }, title: { base: 'Closed', value: 'Closed and renamed' } }, NOT_SESSION)])
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     const t = await getTask(id)
     expect({ pinned: t.pinned ?? false, title: t.title }).toEqual({ pinned: false, title: 'Closed' })
     expect(j.pending).toHaveLength(0)
@@ -344,7 +354,7 @@ describe('the session that made a refused away write is told once, also when the
     const first = await runOfflineHandover(j.conn as never).then(() => 'ok', (e: unknown) => String(e))
     expect(first).toContain('daemon connection closed')
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(0)
     expect(told.filter((t) => t.sid === TELL_SID)).toHaveLength(1)
     expect(told[0].text).toContain('priority must be one of')
@@ -361,7 +371,7 @@ describe('drain order and bounds (WP9 re-review round 2)', () => {
     await runOfflineHandover(j.conn as never)
     await settle(20)
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(0)
     expect((await getTask(minted)).parent_task_id ?? '').toBe('')
     const mentions = inbox.letters.reduce((n, l) => n + (l.markdown.match(/parent link was not applied/g)?.length ?? 0), 0)
@@ -374,7 +384,7 @@ describe('drain order and bounds (WP9 re-review round 2)', () => {
     recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId, rev: 1 }, { outcome: 'applied', status: 200, body: `{"task":{"id":"${id}"}}`, source: 'http', route: `PATCH /api/v1/tasks/${id}` })
     const j = journal('marina', [fieldsRec(id, { title: { base: 'Forwarded from a phone', value: 'Renamed on the phone' } }, { opId, actor: { kind: 'device', deviceId: 'phone-unpaired-1', name: 'Old phone' } })])
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(0)
     expect(inbox.letters).toHaveLength(0)
     expect(lookupApplied({ hostKey: 'marina', home: WALNUT_HOME, opId, rev: 1 })).toMatchObject({ source: 'http', outcome: 'applied' })

@@ -12,7 +12,7 @@
  * MACHINE SAFETY: every home and target is a temp dir; the writers are a child process of this
  * test that stops when its stop file appears (and is killed in afterEach), plus a timer here.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -202,8 +202,11 @@ describe('a batch while the leader keeps writing', () => {
     seedFiller(sb.home, 40)
     const stop = startGitWriter(sb.root, sb.home)
     startStoreWriter(sb.home)
-    // Let the writers make an object store with packs before the first batch.
-    await new Promise((r) => setTimeout(r, 600))
+    // Let the writers make an object store with packs before the first batch: the git writer packs on its 25th tick.
+    const packDir = path.join(sb.home, '.git/objects/pack')
+    await vi.waitFor(() => {
+      expect(fs.existsSync(packDir) && fs.readdirSync(packDir).some((f) => f.endsWith('.idx'))).toBe(true)
+    }, { timeout: 5_000, interval: 25 })
 
     const first = await snapshotTo(sb.home, sb.target, { hooks: { afterCopy: slowRead } })
     report('fake-git first', first)

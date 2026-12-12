@@ -57,13 +57,13 @@ import {
   _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js'
 import {
-  addTask, completeTask, linkSession, migrateCompletedTaskSessions, updateTask, _resetForTesting,
+  addTask, completeTask, linkSession, migrateCompletedTaskSessions, taskFollowUpsSettled, updateTask, _resetForTesting,
 } from '../../../src/core/task-manager.js'
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js'
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import {
-  __setSelfCompleteSettleMs, _pendingSelfCompleteStopsForTest, _resetSelfCompleteStopsForTest,
+  __setSelfCompleteSettleMs, _pendingSelfCompleteStopsForTest, _resetSelfCompleteStopsForTest, _selfCompleteStopsSettledForTest,
 } from '../../../src/core/sessions/self-complete-stop.js'
 import { flushTaskCompleteStops, TASK_COMPLETE_STOP_UNDELIVERED_MAX_MS } from '../../../src/core/sessions/task-complete-stop.js'
 // Loaded up front: the turn-end wait imports these on its first look, and two first imports of a
@@ -101,7 +101,13 @@ function restart() {
   _resetForTesting()
 }
 
-const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms))
+/** The work a write or an event set off has ended: bus handlers, the task's follow-ups, the turn-end wait's looks (a look's stop may start a follow-up, hence the last one). */
+async function settle(): Promise<void> {
+  await taskFollowUpsSettled()
+  await bus.handlersSettled()
+  await _selfCompleteStopsSettledForTest()
+  await taskFollowUpsSettled()
+}
 
 // The retry rows load at the server's start (triage/runs.ts); loaded here too, so a wait's first
 // look does not import them inside the timed window (2026-11-24: about a second on a busy host).

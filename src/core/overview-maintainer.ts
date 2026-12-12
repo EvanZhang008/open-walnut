@@ -44,6 +44,7 @@ import type { UsageSource } from './usage/index.js';
 import { log } from '../logging/index.js';
 import { fastCallText } from './cheap-model.js';
 import { WALNUT_HOME } from '../constants.js';
+import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 
 const SUBSCRIBER = 'overview-maintainer';
 /** Sources that bulk-import tasks — a hook storm, not real lifecycle events. */
@@ -501,16 +502,27 @@ export async function maybeRunForTaskEvent(
   }
 }
 
+/**
+ * The runs a task event set off. The handler returns nothing, so the bus's per-handler timing and
+ * memory meter (bus-handler-memory.ts) never counts a whole model run as the handler's own work.
+ */
+const eventRuns = new Set<Promise<void>>();
+
+/** Every run a task event set off so far has ended: tests wait on this, never on a clock. */
+export function overviewMaintainerIdle(): Promise<void> {
+  return inFlightSettled(eventRuns);
+}
+
 /** Subscribe to task lifecycle events. Call once at server startup. */
 export function startOverviewMaintainer(): void {
   bus.subscribe(SUBSCRIBER, (event: BusEvent) => {
     if (event.name !== EventNames.TASK_CREATED && event.name !== EventNames.TASK_COMPLETED) return;
     const task = (event.data as { task?: Task } | undefined)?.task;
-    void maybeRunForTaskEvent(event.name, task, event.source).catch((err) => {
+    trackInFlight(eventRuns, maybeRunForTaskEvent(event.name, task, event.source).then(() => undefined, (err: unknown) => {
       log.agent.warn('overview-maintainer: handler error', {
         error: err instanceof Error ? err.message : String(err),
       });
-    });
+    }));
   }, { global: true, interest: ['task:created', 'task:completed'] });
   log.agent.info('overview-maintainer: started');
 }

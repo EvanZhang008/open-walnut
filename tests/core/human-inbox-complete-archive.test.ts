@@ -16,10 +16,12 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-inbox-complete-archive'))
 
 import { WALNUT_HOME } from '../../src/constants.js'
+import { bus } from '../../src/core/event-bus.js'
 import { addTask, completeTask, updateTask } from '../../src/core/task-manager.js'
 import { getLetter, listLetters, sendLetter, setArchived, setPinned, setRead, agentReply } from '../../src/core/human-inbox/store.js'
 import {
   archivesOnCompletion,
+  completeArchiveIdle,
   completedByPerson,
   startCompleteArchive,
   stopCompleteArchive,
@@ -53,8 +55,8 @@ async function settled(id: string, archived: boolean): Promise<LetterRecord> {
   return (await getLetter(id)) as LetterRecord
 }
 
-/** Long enough for an archive that should NOT happen to have happened. */
-const quiet = () => new Promise((r) => setTimeout(r, 300))
+/** Every archive a completion set off has finished, so one that should NOT happen would have happened. */
+const quiet = async () => { await bus.handlersSettled(); await completeArchiveIdle() }
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })

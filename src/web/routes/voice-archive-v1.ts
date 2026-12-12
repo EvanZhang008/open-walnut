@@ -70,7 +70,7 @@ async function acceptLive(raw: string, body: Record<string, unknown> | undefined
   if (!role.takes) return { accepted: false, receivedBytes: 0, segments: 0, reason: 'not-transcribed-here' }
   const { appendLive } = await import('../../core/stt/live-transcript.js')
   // While the Mac looks there, every piece checks that it still answers.
-  if (!role.now) probeMacForTake(id)
+  if (!role.now) void probeMacForTake(id)
   const ack = appendLive(id, from as number, bytes, localTranscribe, {
     language: language as string | undefined, eager: role.now, wake: wakeLocalEngine,
   })

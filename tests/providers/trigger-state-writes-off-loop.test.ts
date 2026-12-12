@@ -40,14 +40,16 @@ function slowDisk(dir: string) {
   let open: () => void = () => {}
   const gate = new Promise<void>((r) => { open = r })
   const syncWrites: string[] = []
+  const held: string[] = []
   const under = (p: unknown) => String(p).startsWith(dir)
   for (const name of ['writeFileSync', 'renameSync', 'utimesSync', 'appendFileSync'] as const) {
     const real = fs[name] as (...a: unknown[]) => unknown
     vi.spyOn(fs, name).mockImplementation(((...a: unknown[]) => { if (under(a[0])) syncWrites.push(`${name} ${path.basename(String(a[a.length > 1 && name === 'renameSync' ? 1 : 0]))}`); return real.apply(fs, a) }) as never)
   }
   const realRename = fs.promises.rename.bind(fs.promises)
-  vi.spyOn(fs.promises, 'rename').mockImplementation(async (a, b) => { if (under(b)) await gate; return realRename(a, b) })
-  return { syncWrites, release: () => open() }
+  vi.spyOn(fs.promises, 'rename').mockImplementation(async (a, b) => { if (under(b)) { held.push(String(b)); await gate }; return realRename(a, b) })
+  // atGate: the tick's write has made its temp file and is waiting for the disk to answer the rename.
+  return { syncWrites, release: () => open(), atGate: (n = 1) => vi.waitFor(() => expect(held).toHaveLength(n)) }
 }
 
 function rig() {
@@ -90,8 +92,6 @@ function dueClock(r: ReturnType<typeof rig>, id: string) {
   return entry
 }
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 20))
-
 describe('the trigger tick writes no file on the event loop', () => {
   it('a due clock fires: the tick returns before its state is on disk, with no synchronous write; the fire waits for the write', async () => {
     const r = rig()
@@ -100,7 +100,7 @@ describe('the trigger tick writes no file on the event loop', () => {
     const file = r.store.triggerStatePath(HOME, 'clock-one')
 
     r.tick()
-    await flush()
+    await disk.atGate()
     expect(disk.syncWrites, 'the tick wrote synchronously on the event loop').toEqual([])
     expect(fs.existsSync(file), 'the tick waited for the disk').toBe(false)
     expect(entry.state.pendingFires).toHaveLength(1)
@@ -111,7 +111,7 @@ describe('the trigger tick writes no file on the event loop', () => {
 
     disk.release()
     await r.store.triggerWritesLanded()
-    await flush()
+    await vi.waitFor(() => expect(r.sent.some((e) => e.ev === 'trigger.fired')).toBe(true))
     const onDisk = JSON.parse(fs.readFileSync(file, 'utf8')) as { pendingFires: Array<{ seq: number }> }
     expect(onDisk.pendingFires.map((f) => f.seq)).toEqual([entry.state.pendingFires[0]!.seq])
     expect(r.sent.filter((e) => e.ev === 'trigger.fired').map((e) => e.seq)).toEqual([entry.state.pendingFires[0]!.seq])
@@ -123,7 +123,7 @@ describe('the trigger tick writes no file on the event loop', () => {
     const disk = slowDisk(r.dir)
     const old = dueClock(r, 'clock-rearm')
     r.tick()
-    await flush()
+    await disk.atGate()
     const seq = old.state.pendingFires[0]!.seq
     // A push that briefly dropped the trigger and brought it back: a new entry, armed from the unsaved state.
     const key = r.store.triggerKey(HOME, 'clock-rearm')
@@ -133,12 +133,12 @@ describe('the trigger tick writes no file on the event loop', () => {
     r.store.armedTriggers.set(key, again)
     expect(again.state.pendingFires.map((f) => f.seq)).toEqual([seq])
     // The next tick's replay holds it back: its state is not on disk yet.
+    // The replay runs inside the tick itself, so nothing is left to wait for before this check.
     r.tick()
-    await flush()
     expect(r.sent.filter((e) => e.ev === 'trigger.fired')).toEqual([])
     disk.release()
     await r.store.triggerWritesLanded()
-    await flush()
+    await vi.waitFor(() => expect(r.sent.some((e) => e.ev === 'trigger.fired')).toBe(true))
     expect(r.sent.filter((e) => e.ev === 'trigger.fired').map((e) => e.seq)).toEqual([seq])
   })
 
@@ -174,7 +174,7 @@ describe('a stop writes what is still queued', () => {
     const entry = dueClock(r, 'clock-stop')
     const file = r.store.triggerStatePath(HOME, 'clock-stop')
     r.tick()
-    await flush()
+    await disk.atGate()
     expect(fs.existsSync(file)).toBe(false)
 
     // The runtime's stop (daemon-standalone.ts cleanup): the clock stops, then the queued writes go now.
@@ -184,12 +184,13 @@ describe('a stop writes what is still queued', () => {
     expect(saved.epoch).toBe(entry.state.epoch)
     expect(saved.pendingFires.map((f) => f.seq)).toEqual(entry.state.pendingFires.map((f) => f.seq))
     // A stopping daemon sends nothing it saved at the stop: the next daemon replays it.
-    await flush()
+    // The save answered at the stop: the fire's callback has run once the fire is no longer marked as being saved.
+    await vi.waitFor(() => expect(r.store.fireBeingSaved(HOME, 'clock-stop', entry.state.pendingFires[0]!.seq)).toBe(false))
     expect(r.sent.filter((e) => e.ev === 'trigger.fired')).toEqual([])
 
     // The disk answers the async write now: given up for the synchronous one, it moves nothing.
     disk.release()
-    await flush()
+    await vi.waitFor(() => expect(r.store.pendingTriggerWrites()).toBe(0))
     expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual(saved)
     expect(fs.readdirSync(path.dirname(file)).filter((f) => f.endsWith('.tmp'))).toEqual([])
   })

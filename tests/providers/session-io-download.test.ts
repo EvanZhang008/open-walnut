@@ -26,7 +26,7 @@ vi.mock('../../src/constants.js', () => createMockConstants())
 
 import { findImagePaths, findRemoteImagePaths, findRelativeImageNames } from '../../src/providers/session-io.js'
 import { RemoteSessionManager } from '../../src/providers/remote-session-manager.js'
-import { sessionMirrorPath, clearFailedFetches } from '../../src/core/remote-image-mirror.js'
+import { sessionMirrorPath, clearFailedFetches, _mirrorDownloadsSettledForTesting } from '../../src/core/remote-image-mirror.js'
 import { plannedPictureFor, _resetPlannedPicturesForTesting } from '../../src/core/planned-pictures.js'
 import { WALNUT_HOME, SESSION_STREAMS_DIR, REMOTE_IMAGES_DIR } from '../../src/constants.js'
 import type { SshTarget } from '../../src/providers/session-io.js'
@@ -56,9 +56,6 @@ function injectConn(mgr: RemoteSessionManager, conn: unknown): void {
 function readPaths(conn: ReturnType<typeof makeConn>): string[] {
   return conn.send.mock.calls.filter((c) => c[0] === 'fs.read').map((c) => (c[1] as { path: string }).path)
 }
-
-/** Let the fire-and-forget downloadRemoteFile() promise settle. */
-const settle = () => new Promise((r) => setTimeout(r, 10))
 
 /** The slot the stream planned for a path of the host: what the browser's request for that path is answered from. */
 const plannedSlot = (remotePath: string): string | undefined => plannedPictureFor('remotehost', remotePath)?.slot
@@ -118,7 +115,7 @@ describe('RemoteSessionManager download (daemon fs.read)', () => {
     injectConn(mgr, conn)
 
     mgr.processInbound('Screenshot at /tmp/open-walnut-images/abc/screenshot.png', 'session-abc')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
 
     expect(readPaths(conn)).toEqual(['/tmp/open-walnut-images/abc/screenshot.png'])
     expect(conn.send.mock.calls[0][1]).toMatchObject({ encoding: 'base64' })
@@ -135,7 +132,7 @@ describe('RemoteSessionManager download (daemon fs.read)', () => {
     expect(fs.existsSync(localDir)).toBe(false)
 
     mgr.processInbound('See /tmp/remote.png', 'session-nested')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
 
     expect(fs.existsSync(localDir)).toBe(true)
   })
@@ -149,7 +146,7 @@ describe('RemoteSessionManager download (daemon fs.read)', () => {
     // and that request waits for this fetch or starts its own.
     expect(mgr.processInbound('See /tmp/broken.png', 'session-fail')).toBe('See /tmp/broken.png')
 
-    await expect(settle()).resolves.toBeUndefined()
+    await expect(_mirrorDownloadsSettledForTesting()).resolves.toBeUndefined()
     expect(fs.existsSync(sessionMirrorPath('session-fail', '/tmp/broken.png'))).toBe(false)
     expect(mgr.processInbound('See /tmp/broken.png', 'session-fail')).toBe('See /tmp/broken.png')
   })
@@ -159,7 +156,7 @@ describe('RemoteSessionManager download (daemon fs.read)', () => {
     injectConn(mgr, makeConn(async () => ({ ok: false, error: 'fs.read failed: ENOENT' })))
 
     mgr.processInbound('See /tmp/missing.png', 'session-notok')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
 
     expect(fs.existsSync(sessionMirrorPath('session-notok', '/tmp/missing.png'))).toBe(false)
   })
@@ -182,13 +179,13 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     injectConn(mgr, conn)
 
     mgr.processInbound('/tmp/img.png appears here', 'sess')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     expect(readPaths(conn)).toHaveLength(1)
 
     // Second pass over the same path: served from _imageCache, no second read.
     conn.send.mockClear()
     mgr.processInbound('/tmp/img.png appears here', 'sess')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     expect(readPaths(conn)).toHaveLength(0)
   })
 
@@ -221,7 +218,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     injectConn(mgr, conn)
 
     mgr.processInbound('/tmp/cached.png is already local', 'session-exists')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
 
     expect(readPaths(conn)).toHaveLength(0)
   })
@@ -257,7 +254,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     const text = `See ${already}`
 
     expect(mgr.processInbound(text, 'sess-idem')).toBe(text)
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     expect(readPaths(conn)).toHaveLength(0)
   })
 
@@ -272,7 +269,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
 
     const rel = 'repo-part/team/proj/docs/images/onboarding.png'
     const out = mgr.processInbound(` M ${rel}`, 'sess-invent', '/workspace/proj')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
 
     // The corruption's signature: the repo prefix survives and the mirror path is
     // glued onto it. `REMOTE_IMAGES_DIR` is absolute, so the corrupted string is the
@@ -298,7 +295,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     const text = `See ${glued}`
 
     expect(mgr.processInbound(text, sid, '/workspace/marina/docs')).toBe(text)
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     expect(readPaths(conn)).toHaveLength(0)
   })
 
@@ -311,7 +308,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     injectConn(mgr, conn)
 
     mgr.processInbound('See /tmp/never-there.png', 'sess-neg-a')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     expect(readPaths(conn)).toHaveLength(1)
 
     // A DIFFERENT session: its own _imageCache is empty, so only the shared
@@ -319,7 +316,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     const mgr2 = new RemoteSessionManager('sid-negcache2', 'remotehost', REMOTE_TARGET)
     injectConn(mgr2, conn)
     mgr2.processInbound('See /tmp/never-there.png', 'sess-neg-b')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     expect(readPaths(conn)).toHaveLength(1)
   })
 
@@ -331,11 +328,11 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     injectConn(mgr, conn)
 
     mgr.processInbound('See /tmp/flaky.png', 'sess-flaky-a')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     const mgr2 = new RemoteSessionManager('sid-flaky2', 'remotehost', REMOTE_TARGET)
     injectConn(mgr2, conn)
     mgr2.processInbound('See /tmp/flaky.png', 'sess-flaky-b')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
 
     expect(readPaths(conn)).toHaveLength(2)
   })
@@ -349,7 +346,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     const spy = vi.spyOn(fs, 'writeFileSync').mockImplementation(() => { throw new Error('EACCES') })
     try {
       mgr.processInbound('See /tmp/writefail.png', 'sess-wf-a')
-      await settle()
+      await _mirrorDownloadsSettledForTesting()
     } finally {
       spy.mockRestore()
     }
@@ -357,7 +354,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     const mgr2 = new RemoteSessionManager('sid-writefail2', 'remotehost', REMOTE_TARGET)
     injectConn(mgr2, conn)
     mgr2.processInbound('See /tmp/writefail.png', 'sess-wf-b')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     expect(readPaths(conn)).toHaveLength(2)
   })
 
@@ -373,7 +370,7 @@ describe('RemoteSessionManager.processInbound (a host picture is planned and fet
     const text = `See ${rel} here`
 
     expect(mgr.processInbound(text, sid, '/workspace/marina/docs')).toBe(text)
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
     expect(readPaths(conn)).toHaveLength(0)
   })
 
@@ -618,7 +615,7 @@ describe('mirror sidecars (stale-image revalidation bookkeeping)', () => {
     injectConn(mgr, conn)
 
     mgr.processInbound('see /tmp/chart.png', 'sess-sc')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
 
     const mirror = sessionMirrorPath('sess-sc', '/tmp/chart.png')
     const sidecar = JSON.parse(fs.readFileSync(mirror + '.src.json', 'utf-8'))
@@ -640,7 +637,7 @@ describe('mirror sidecars (stale-image revalidation bookkeeping)', () => {
     fs.writeFileSync(mirror, 'stale-bytes')
 
     mgr.processInbound('see /tmp/old.png', 'sess-bf')
-    await settle()
+    await _mirrorDownloadsSettledForTesting()
 
     const sidecar = JSON.parse(fs.readFileSync(mirror + '.src.json', 'utf-8'))
     // Backfill marks size -1 (unknown) so the first revalidation re-downloads.

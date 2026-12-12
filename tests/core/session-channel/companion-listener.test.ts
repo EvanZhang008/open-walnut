@@ -52,8 +52,8 @@ import { _resetSavedPicturesForTesting, checkMacAway, hostOperated, hostRoute, i
 const WALNUT = 'ab'.repeat(16)
 const row = (sid: string, over: Record<string, unknown> = {}) => ({ claudeSessionId: sid, taskId: 't1', judge: 'host', host: 'devbox', process_status: 'idle', startedAt: 'a', lastActiveAt: 'b', ...over })
 let current: { idle(): Promise<void> } | null = null
-/** The link's frames are applied (its serial chain), and a call frame went out. */
-const settle = async () => { await current?.idle(); await new Promise((r) => setTimeout(r, 10)) }
+/** The link's frames are applied (its serial chain ends). */
+const settle = async () => { await current?.idle() }
 
 function link(alias = 'devbox') {
   const sent: any[] = []
@@ -62,6 +62,25 @@ function link(alias = 'devbox') {
   current = h
   const frame = (f: unknown) => h.onText(JSON.stringify(f))
   return { h, sent, closed, frame }
+}
+
+/** A link's call frames: take the next one once it went out (waits on the frame, never on a clock). */
+function callsOf(l: { sent: any[]; frame: (f: unknown) => void }) {
+  const calls = () => l.sent.filter((f) => f.op === 'call')
+  let taken = 0
+  const next = async () => {
+    await vi.waitFor(() => expect(calls().length).toBeGreaterThan(taken), { timeout: 10_000 })
+    return calls()[taken++]
+  }
+  /** Answer the next call frame. */
+  const answer = async (status: number, body: unknown) => {
+    const call = await next()
+    l.frame({ ch: 'door', op: 'reply', id: call.id, status, body })
+    return call
+  }
+  /** Leave the next call frame unanswered (its sender times out). */
+  const skip = async () => { await next() }
+  return { calls, next, answer, skip }
 }
 
 /** What the phone's streams of these sessions got: one fake SSE response each, its frames parsed. */
@@ -170,19 +189,13 @@ describe('operating a host\'s session through its link', () => {
     const l = link()
     l.frame({ ch: 'sf', op: 'rows', rows: [row('s1', { process_status: 'running' })], upTo: 1, rowsAt: 1, logId: 'L' })
     await settle()
-    const answer = (status: number, body: unknown) => {
-      const call = l.sent.filter((f) => f.op === 'call').pop()
-      l.frame({ ch: 'door', op: 'reply', id: call.id, status, body })
-      return call
-    }
-    return { l, t: listenedRow('s1')!, answer }
+    return { l, t: listenedRow('s1')!, answer: callsOf(l).answer }
   }
 
   it('a send is queued on the host under the phone\'s id, sent by the person', async () => {
     const { t, answer } = await operated()
     const p = sendViaHost(t, { text: 'hi', messageId: 'qm-mobile-abc', timeoutMs: 1000 })
-    await settle()
-    const call = answer(200, { ok: true })
+    const call = await answer(200, { ok: true })
     expect(call).toMatchObject({ method: 'POST', path: '/host-api/sessions/send', body: { sessionId: 's1', message: 'hi', taskId: 't1', busSource: 'mobile', queued: [{ id: 'qm-mobile-abc', message: 'hi', sentBy: 'person' }] } })
     expect(await p).toEqual({ status: 202, body: { messageId: 'qm-mobile-abc', viaHost: true } })
   })
@@ -197,20 +210,17 @@ describe('operating a host\'s session through its link', () => {
   it('an interrupt is the host\'s own, and says whether a turn ran', async () => {
     const { t, answer } = await operated()
     const p = interruptViaHost(t, 1000)
-    await settle()
-    expect(answer(200, { ok: true })).toMatchObject({ path: '/host-api/sessions/interrupt', body: { sessionId: 's1' } })
+    expect(await answer(200, { ok: true })).toMatchObject({ path: '/host-api/sessions/interrupt', body: { sessionId: 's1' } })
     expect(await p).toEqual({ status: 200, body: { status: 'interrupted', sessionId: 's1', wasRunning: true, viaHost: true } })
   })
 
   it('a prompt\'s answer calls the session\'s own resolvePermissionRequest; a stale one is 404', async () => {
     const { t, answer } = await operated()
     const p = permissionViaHost(t, { requestId: 'r1', allow: true, answers: { 'When?': 'Friday' } }, 1000)
-    await settle()
-    expect(answer(200, { ok: true, value: true })).toMatchObject({ path: '/host-api/sessions/call', body: { sid: 's1', target: 'session', member: 'resolvePermissionRequest', args: ['r1', true, null, { answers: { 'When?': 'Friday' } }], unset: [2] } })
+    expect(await answer(200, { ok: true, value: true })).toMatchObject({ path: '/host-api/sessions/call', body: { sid: 's1', target: 'session', member: 'resolvePermissionRequest', args: ['r1', true, null, { answers: { 'When?': 'Friday' } }], unset: [2] } })
     expect(await p).toEqual({ status: 200, body: { status: 'resolved', requestId: 'r1', allow: true, viaHost: true } })
     const q = permissionViaHost(t, { requestId: 'r0', allow: false }, 1000)
-    await settle()
-    expect(answer(200, { ok: false, error: 'not_pending' }).body.args).toEqual(['r0', false])
+    expect((await answer(200, { ok: false, error: 'not_pending' })).body.args).toEqual(['r0', false])
     expect((await q).status).toBe(404)
     expect((await permissionViaHost(t, { requestId: 'r1' })).status).toBe(400)
   })
@@ -218,13 +228,11 @@ describe('operating a host\'s session through its link', () => {
   it('a stop is the host\'s own terminateSession, answered with the stop it recorded; its refusal keeps the host\'s code', async () => {
     const { t, answer } = await operated()
     const p = stopViaHost(t, { force: true, by: 'human' }, 1000)
-    await settle()
     const stopRequest = { id: 'st1', requestedAt: 'x', state: 'confirmed' }
-    expect(answer(200, { ok: true, value: { status: 'terminated', sessionId: 's1', stopRequest } })).toMatchObject({ path: '/host-api/sessions/call', body: { sid: 's1', target: 'lifecycle', member: 'terminateSession', args: [{ force: true, by: 'human' }] } })
+    expect(await answer(200, { ok: true, value: { status: 'terminated', sessionId: 's1', stopRequest } })).toMatchObject({ path: '/host-api/sessions/call', body: { sid: 's1', target: 'lifecycle', member: 'terminateSession', args: [{ force: true, by: 'human' }] } })
     expect(await p).toEqual({ ok: true, result: { status: 'terminated', sessionId: 's1', stopRequest, viaHost: true } })
     const q = stopViaHost(t, { force: false, by: 'human' }, 1000)
-    await settle()
-    answer(409, { ok: false, error: 'Session has armed crons', code: 'crons_armed' })
+    await answer(409, { ok: false, error: 'Session has armed crons', code: 'crons_armed' })
     const refused = await q
     expect(refused.ok).toBe(false)
     expect(!refused.ok && refused.answer).toMatchObject({ status: 409, body: { error: { code: 'crons_armed' } } })
@@ -235,7 +243,6 @@ describe('operating a host\'s session through its link', () => {
     // What an older host's listener answers for a call its LISTENER_CALLS does not list (companion-dialer.ts).
     const old = { ok: false, error: 'not_callable' }
     const stop = stopViaHost(t, { force: false, by: 'human' }, 1000)
-    await settle()
     await answer(403, old)
     const refused = await stop
     expect(refused.ok).toBe(false)
@@ -243,7 +250,6 @@ describe('operating a host\'s session through its link', () => {
     expect(a?.status).toBe(503)
     expect(a?.body.error).toEqual({ code: 'needs_upgrade', message: 'The Walnut on devbox needs an update before the phone can do this while the Mac is away; it updates with its next deploy.' })
     const mode = modeViaHost(t, 'plan', 1000)
-    await settle()
     await answer(403, old)
     const m = await mode
     expect(!m.ok && m.answer).toMatchObject({ status: 503, body: { error: { code: 'needs_upgrade' } } })
@@ -252,8 +258,7 @@ describe('operating a host\'s session through its link', () => {
   it('a mode change is the host\'s own changeSessionModeOf, answered with the mode it kept', async () => {
     const { t, answer } = await operated()
     const p = modeViaHost(t, 'accept', 1000)
-    await settle()
-    expect(answer(200, { ok: true, value: { mode: 'accept' } })).toMatchObject({ path: '/host-api/sessions/call', body: { sid: 's1', target: 'lifecycle', member: 'changeSessionModeOf', args: ['accept'] } })
+    expect(await answer(200, { ok: true, value: { mode: 'accept' } })).toMatchObject({ path: '/host-api/sessions/call', body: { sid: 's1', target: 'lifecycle', member: 'changeSessionModeOf', args: ['accept'] } })
     expect(await p).toEqual({ ok: true, mode: 'accept' })
   })
 })
@@ -267,17 +272,7 @@ describe('pictures for a host\'s session go as a legacy send\'s do (land 8 and i
     l.frame({ ch: 'sf', op: 'rows', rows: [row('s1')], upTo: 1, rowsAt: 1, logId: 'L' })
     if (live) l.frame({ ch: 'sf', op: 'facts', recs: [{ seq: 2, sid: 's1', name: 'live', data: { state: live } }] })
     await settle()
-    const calls = () => l.sent.filter((f) => f.op === 'call')
-    let answered = 0
-    /** Answer the next call frame once it went out (waits on the frame, not on a clock). */
-    const answer = async (status: number, body: unknown) => {
-      await vi.waitFor(() => expect(calls().length).toBeGreaterThan(answered), { timeout: 10_000 })
-      const call = calls()[answered++]
-      l.frame({ ch: 'door', op: 'reply', id: call.id, status, body })
-      return call
-    }
-    /** Leave the next call frame unanswered (its sender times out). */
-    const skip = async () => { await vi.waitFor(() => expect(calls().length).toBeGreaterThan(answered), { timeout: 10_000 }); answered++ }
+    const { answer, skip, calls } = callsOf(l)
     return { l, t: listenedRow('s1')!, answer, skip, calls }
   }
 
@@ -480,18 +475,19 @@ describe('the phone\'s retry while the host is not linked (review M6)', () => {
     expect(route.kind).toBe('operated')
     const t = (route as { t: Parameters<typeof sendViaHost>[0] }).t
     // The host as its send route does (host-routes.ts, handed-holds.ts): queue the lines under their id.
+    const sentCalls = callsOf(l)
     const hostTakes = async (reply: boolean) => {
-      const call = l.sent.filter((f) => f.op === 'call').pop()
+      const call = await sentCalls.next()
       await queueLinesOnHost('s1', call.body.queued, 'mobile')
       if (reply) l.frame({ ch: 'door', op: 'reply', id: call.id, status: 200, body: { ok: true } })
     }
     // The first try is queued on the host, its answer lost: a 503 the phone retries.
     const first = sendViaHost(t, { text: 'hi', messageId: 'qm-mobile-m6', timeoutMs: 100 })
-    await settle(); await hostTakes(false)
+    await hostTakes(false)
     expect(await first).toMatchObject({ status: 503, body: { error: { code: 'bridge_offline' } }, maybeTaken: true })
     // The retry, the same id: answered, and on the host one line.
     const again = sendViaHost(t, { text: 'hi', messageId: 'qm-mobile-m6', timeoutMs: 1000 })
-    await settle(); await hostTakes(true)
+    await hostTakes(true)
     expect((await again).status).toBe(202)
     expect((await getQueue('s1')).filter((m) => m.id === 'qm-mobile-m6')).toHaveLength(1)
     // The link drops under a call: the same retryable code, for a send, a Stop and an answer.

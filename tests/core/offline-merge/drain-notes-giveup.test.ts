@@ -52,7 +52,7 @@ vi.mock('../../../src/core/offline-merge/note-merge-worker.js', async (importOri
   }
 })
 
-import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
+import { runOfflineHandover, conflictLetterResendsSettled, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { _resetHostClocksForTesting } from '../../../src/core/offline-merge/host-clock.js'
 import { conflictDir, readConflictLog, type ConflictEntry } from '../../../src/core/offline-merge/conflict-log.js'
@@ -134,7 +134,9 @@ function entriesOnDisk(): ConflictEntry[] {
   return names.filter((n) => n.endsWith('.json')).sort().flatMap((n) => readConflictLog(n.slice(0, -5))?.entries ?? [])
 }
 
-const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms))
+const settle = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** What a drain starts beside itself: the resend of unsent conflict letters. */
+const drainEffectsSettled = () => conflictLetterResendsSettled()
 
 beforeEach(() => {
   _resetOfflineHandoverForTesting()
@@ -163,7 +165,7 @@ describe('note records the Mac does not apply keep their text', () => {
     const ours = note('n-plan', 'title\n\none\ntwo host\nthree\nfour\nfive\n')
     const j = journal([noteRec(blobs, rel, BASE, ours), noteRec(blobs, longest, BASE, ours)], blobs)
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(0)
     // The host saved later: its line is the note; the Mac's version is the copy.
     expect(readNote(rel)).toBe(ours)
@@ -191,7 +193,7 @@ describe('note records the Mac does not apply keep their text', () => {
     const j = journal([r1, r2], blobs)
     merge.failNext = 1
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     // Both acked (the host freed their bodies), the Mac's note untouched.
     expect(j.pending).toHaveLength(0)
     expect(j.blobs.size).toBe(0)
@@ -215,7 +217,7 @@ describe('note records the Mac does not apply keep their text', () => {
     const j = journal([r], blobs)
     j.refuse.add(r.oursBlob)
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(1)
     expect(entriesOnDisk()).toEqual([])
     expect(inbox.letters).toHaveLength(0)
@@ -223,7 +225,7 @@ describe('note records the Mac does not apply keep their text', () => {
     // The host hands it over again: the record applies (a fast-forward), no letter.
     j.refuse.clear()
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(0)
     expect(readNote(rel)).toBe(ours)
     expect(inbox.letters).toHaveLength(0)
@@ -241,7 +243,7 @@ describe('note records the Mac does not apply keep their text', () => {
     j.goneAfterRead.add(r.oursBlob)
     merge.failNext = 1
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(0)
     expect(readNote(rel)).toBe(macText)
     const entries = entriesOnDisk()
@@ -262,7 +264,7 @@ describe('note records the Mac does not apply keep their text', () => {
     recordApplied({ hostKey: HOST, home: WALNUT_HOME, opId: r.opId, rev: 1 }, { outcome: 'refused', status: 409, detail: 'conflict', source: 'http' })
     const j = journal([r], blobs)
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     expect(j.pending).toHaveLength(0)
     expect(readNote(rel)).toBe(BASE)
     expect(entriesOnDisk()).toMatchObject([{ kind: 'refused', seq: r.seq, notePath: rel, base: BASE, replica: ours }])

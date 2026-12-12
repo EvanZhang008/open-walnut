@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import { createMockConstants } from '../helpers/mock-constants.js';
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-org-node-edit'));
 import { WALNUT_HOME } from '../../src/constants.js';
-import { addTask, deleteProject, getTask, listTasks, updateTask, updateTaskRaw } from '../../src/core/task-manager.js';
+import { addTask, deleteProject, getTask, listTasks, taskFollowUpsSettled, updateTask, updateTaskRaw } from '../../src/core/task-manager.js';
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js';
 import { buildSessionContext, defaultInstructions } from '../../src/core/sessions/session-context.js';
 import { instructionNoticeForSession, noteInstructionNoticeDelivered } from '../../src/core/sessions/instruction-notice.js';
@@ -114,7 +114,15 @@ describe('a lead made here reaches every open page', () => {
     });
     return { created, last: (id) => all.filter((t) => t.id === id).at(-1), stop: () => bus.unsubscribe('web-ui') };
   }
-  const settle = () => new Promise((r) => setTimeout(r, 20));
+  /**
+   * Before a check that something was NOT announced: every async bus handler and task follow-up the
+   * write started has ended, so a late announcement would already be heard (the writes emit inside
+   * the awaited call; these are the only work they leave running).
+   */
+  async function announced(): Promise<void> {
+    await bus.handlersSettled();
+    await taskFollowUpsSettled();
+  }
 
   it('a new project\'s lead, a new VP and a project\'s first VP are announced as created', async () => {
     // Subscribed where the browser listens: addTask announces nothing, so a page never saw a lead
@@ -125,14 +133,13 @@ describe('a lead made here reaches every open page', () => {
       const vp = await createOrgNode({ name: 'Harvest' }, true);
       await addTask({ title: 'Stack the hay', project: 'Barn' });
       const first = await editProjectVp('Barn', { name: 'Hay' });
-      await settle();
       expect(heard.created.find((t) => t.id === plain.id)).toMatchObject({ org_role: 'lead' });
       expect(heard.created.find((t) => t.id === vp.id)).toMatchObject({ org_role: 'lead', org_vp_only: true });
       expect(heard.created.find((t) => t.id === first.id)).toMatchObject({ org_role: 'lead' });
       expect(heard.last(first.id)).toMatchObject({ org_name: 'Hay' });
       // An edit of a lead that exists is an update, not a second create.
       await editProjectVp('Barn', { instructions: 'Dry first.' });
-      await settle();
+      await announced();
       expect(heard.created.filter((t) => t.id === first.id)).toHaveLength(1);
     } finally {
       heard.stop();
@@ -147,12 +154,11 @@ describe('a lead made here reaches every open page', () => {
     const heard = listen();
     try {
       await createOrgNode({ name: 'Grain' }, false);
-      await settle();
+      await announced();
       expect(heard.last(old.id)?.org_leads ?? []).not.toContain('Grain');
       // Brought back for an edit that writes nothing (its project's own name), it starts clean,
       // and the page hears the clean slate, not the old name.
       const back = await editProjectVp('Silo', { name: 'Silo' });
-      await settle();
       expect(back).toMatchObject({ id: old.id, phase: 'TODO' });
       expect(back.org_name).toBeUndefined();
       expect(heard.last(old.id)).toMatchObject({ id: old.id });

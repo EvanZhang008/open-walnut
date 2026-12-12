@@ -183,7 +183,7 @@ describe('a pending permission prompt and the messages queued behind it', () => 
     promptPending(h)
     await enqueueMessage(SID, 'peer message')
     await h.internals.injectMidTurn(SID)
-    await settle()
+    await vi.waitFor(() => expect(heldRows(SID)?.size).toBe(1))
     expect(heldRows(SID)?.size).toBe(1)
     ;(h.session as unknown as { _pendingPermissionRequests: Map<string, unknown> })._pendingPermissionRequests.clear()
     bus.emit(EventNames.SESSION_PERMISSION_RESOLVED, { sessionId: SID, requestId: PROMPT, allowed: false, expired: true } as never, ['*'], { source: 'test' })

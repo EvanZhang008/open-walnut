@@ -19,6 +19,7 @@ import { RETRY_OVER_SUBSCRIBER, type HeldErrorCard } from '../sessions/held-erro
 import { createLateGather, type LateGather } from './late-gather.js'
 import type { SessionRetryOverEvent } from '../event-types.js'
 import type { SessionRecord } from '../types.js'
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js'
 
 let card: HeldErrorCard | null = null
 
@@ -94,14 +95,25 @@ export async function onRetryOver(event: BusEvent): Promise<void> {
 
 let gather: LateGather | null = null
 let lateOnes: BusEvent[] = []
+/** Give-ups being acted on (the bus does not wait for them): retryOverSettled waits on these. */
+const acting = new Set<Promise<void>>()
+function track(run: Promise<void>): void {
+  trackInFlight(acting, run)
+}
+
+/** Tests only: the late gather fires now, and every give-up taken so far has been acted on (a test waits on the work, not a clock). */
+export async function retryOverSettled(): Promise<void> {
+  gather?.flush()
+  await inFlightSettled(acting)
+}
 
 export function startLeaderRetryOver(o: { lateQuietMs?: number; lateMaxMs?: number } = {}): () => void {
   gather = createLateGather(() => {
     const events = lateOnes
     lateOnes = []
-    void (async () => { for (const e of events) await act(e) })()
+    track((async () => { for (const e of events) await act(e) })())
   }, { quietMs: o.lateQuietMs, maxMs: o.lateMaxMs })
-  bus.subscribe(RETRY_OVER_SUBSCRIBER, (e) => { if (e.name === EventNames.SESSION_RETRY_OVER) void onRetryOver(e) })
+  bus.subscribe(RETRY_OVER_SUBSCRIBER, (e) => { if (e.name === EventNames.SESSION_RETRY_OVER) track(onRetryOver(e)) })
   bus.subscribe(TURNS_SUBSCRIBER, noteTurnEnd, { global: true, interest: [EventNames.SESSION_RESULT] })
   return () => {
     bus.unsubscribe(RETRY_OVER_SUBSCRIBER)

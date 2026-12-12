@@ -431,6 +431,8 @@ function noteBusSubscriberSuccess(subscriber: string, eventName: string): void {
 
 export class EventBus {
   private subscribers = new Map<string, Subscriber>();
+  /** Async handler runs not finished yet (handlersSettled waits for them). */
+  private runs = new Set<Promise<void>>();
 
   /**
    * Register a named subscriber.
@@ -526,9 +528,10 @@ export class EventBus {
         const result = outside ? outside(() => subscriber.handler(event)) : subscriber.handler(event);
         // If handler returns a promise, catch async errors too
         if (result && typeof result.then === 'function') {
-          result.then(
-            () => { endHandlerMark(mark); noteBusSubscriberSuccess(subscriber.name, name); },
+          const run: Promise<void> = result.then(
+            () => { this.runs.delete(run); endHandlerMark(mark); noteBusSubscriberSuccess(subscriber.name, name); },
             (err: unknown) => {
+              this.runs.delete(run);
               endHandlerMark(mark);
               noteBusSubscriberFailure(subscriber.name, name);
               log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}" (async)`, {
@@ -542,6 +545,7 @@ export class EventBus {
               });
             },
           );
+          this.runs.add(run);
         } else {
           endHandlerMark(mark);
           // Sync handler that returned: the dispatch is already complete here.
@@ -600,6 +604,14 @@ export class EventBus {
    */
   has(name: string): boolean {
     return this.subscribers.has(name);
+  }
+
+  /**
+   * Resolves once every async handler run started so far has finished (a test waits on the work
+   * an emit set off, not on a clock). Runs started after the call are not waited for.
+   */
+  handlersSettled(): Promise<void> {
+    return Promise.all([...this.runs]).then(() => undefined);
   }
 
   /**

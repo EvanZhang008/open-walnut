@@ -644,7 +644,11 @@ describe.skipIf(!BUN)('C1 snapshot wiring: real daemon, real tailer, real WS', (
       // Settle a turn so we have a stable baseline snapshot (and one push).
       appendLines(sid, [userLine('baseline turn'), resultLine(), stateLine('idle')])
       await waitFor(() => snapshotsOf(rec.events).at(-1)?.snapshot.cliState === 'idle', 10_000)
-      await new Promise((r) => setTimeout(r, 200))
+      // The tailer has consumed everything written: no push of the baseline turn is still to come.
+      await waitFor(async () => {
+        const st = await rpc(ws, { cmd: 'getState', sid })
+        return ((st.snapshot as SessionSnapshot | undefined)?.v ?? 0) >= fs.statSync(jsonlPath).size
+      }, 10_000)
       const baselineCount = snapshotsOf(rec.events).length
       expect(baselineCount).toBeGreaterThan(0)
       const baselineV = snapshotsOf(rec.events).at(-1)!.snapshot.v

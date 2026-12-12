@@ -434,8 +434,10 @@ describe('Error handling', () => {
   });
 
   it('server handles client disconnect mid-RPC gracefully', async () => {
+    let finished = false;
     registerMethod('slow-disconnect', async () => {
       await delay(200);
+      finished = true;
     });
 
     const ws = await connectClient();
@@ -446,7 +448,7 @@ describe('Error handling', () => {
     ws.close();
 
     // Wait for the RPC to finish — server should not crash
-    await delay(300);
+    await vi.waitFor(() => expect(finished).toBe(true), { timeout: 5_000 });
 
     // Verify server is still alive by connecting a new client
     const ws2 = await connectClient();

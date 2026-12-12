@@ -51,6 +51,8 @@ process.on('message', (msg) => {
     return;
   }
   active++;
+  // A separate file from the marks (tests assert those exactly): a job has reached this worker.
+  if (opts.startFile) fs.appendFileSync(opts.startFile, 'start ' + id + '\n');
   const slow = texts.some((t) => t.includes('slow'));
   if (slow && opts.dieOnSlow) setTimeout(() => process.kill(process.pid, 'SIGKILL'), 50);
   const hold = slow ? (opts.holdMs || 300) : 0;

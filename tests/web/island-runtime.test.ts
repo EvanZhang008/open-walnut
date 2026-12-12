@@ -45,8 +45,6 @@ function frame(key: string, seed: Record<string, string>): Frame {
   };
 }
 
-const flushTimers = () => new Promise((r) => setTimeout(r, 200));
-
 describe('island runtime', () => {
   it('a page reads its saved state on its first line', () => {
     const f = frame('k1', { q: '7', score: '5' });
@@ -60,7 +58,10 @@ describe('island runtime', () => {
     const f = frame('k2', {});
     f.run('localStorage.setItem("q", 1); localStorage.setItem("q", 2); localStorage.setItem("picked", JSON.stringify(["B"]))');
     expect(f.posts).toHaveLength(0);
-    await flushTimers();
+    // The runtime posts once per burst of writes, from a microtask (or a 0 ms timer without one).
+    await vi.waitFor(() => expect(f.posts).toHaveLength(1));
+    // One more timer turn: a second post of this burst, by either schedule, would be in by now.
+    await new Promise((r) => setTimeout(r, 0));
     expect(f.posts).toEqual([{ t: ISLAND_STATE_MSG, k: 'k2', items: { q: '2', picked: '["B"]' } }]);
   });
 
@@ -75,12 +76,10 @@ describe('island runtime', () => {
     const f = frame('k4', { a: '1' });
     expect(f.run('localStorage.a')).toBe('1');
     f.run('localStorage.b = 2; delete localStorage.a');
-    await flushTimers();
-    expect(f.posts.at(-1)).toEqual({ t: ISLAND_STATE_MSG, k: 'k4', items: { b: '2' } });
+    await vi.waitFor(() => expect(f.posts.at(-1)).toEqual({ t: ISLAND_STATE_MSG, k: 'k4', items: { b: '2' } }));
     expect(f.run('Object.keys(localStorage).join(",")')).toBe('b');
     f.run('localStorage.clear()');
-    await flushTimers();
-    expect(f.posts.at(-1)).toEqual({ t: ISLAND_STATE_MSG, k: 'k4', items: {} });
+    await vi.waitFor(() => expect(f.posts.at(-1)).toEqual({ t: ISLAND_STATE_MSG, k: 'k4', items: {} }));
   });
 
   it('walnut.report posts a string as written and anything else as pretty JSON', () => {

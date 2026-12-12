@@ -35,7 +35,7 @@ import {
   _resetHistoryCacheForTesting,
   _historyCacheGetForTesting,
 } from '../../src/core/session-history.js';
-import { armStreamConvergenceCheck } from '../../src/core/observability/stream-convergence.js';
+import { armStreamConvergenceCheck, _settleStreamConvergenceChecksForTesting } from '../../src/core/observability/stream-convergence.js';
 
 const CWD = '/tmp/convergence-inc-project';
 
@@ -67,9 +67,9 @@ async function runSentinel(sessionId: string, streamed: string[]): Promise<void>
   } finally {
     vi.useRealTimers();
   }
-  // The check's dynamic imports and real file reads settle on real timers.
-  await vi.waitFor(() => expect(mocks.getSessionByClaudeId).toHaveBeenCalled());
-  await new Promise((r) => setTimeout(r, 200));
+  // The timer fired the check; its dynamic imports and real file reads settle on real timers.
+  await _settleStreamConvergenceChecksForTesting();
+  expect(mocks.getSessionByClaudeId).toHaveBeenCalled();
 }
 
 describe('stream-convergence sentinel read after a turn', () => {

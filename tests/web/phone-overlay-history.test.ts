@@ -67,6 +67,9 @@ class FakeHistory {
   entries: { state: unknown; url: string }[] = [{ state: { key: 'home', idx: 0 }, url: 'https://w.test/' }]
   index = 0
   pushes = 0
+  /** back/go calls whose popstate has not fired yet. */
+  inFlight = 0
+  private idle: Array<() => void> = []
   constructor(private fire: (state: unknown) => void) {}
   get state() { return this.entries[this.index].state }
   get length() { return this.entries.length }
@@ -81,14 +84,22 @@ class FakeHistory {
   }
   back() { this.go(-1) }
   go(n: number) {
+    this.inFlight += 1
     setTimeout(() => {
-      this.index = Math.max(0, Math.min(this.entries.length - 1, this.index + n))
-      this.fire(this.state)
+      try {
+        this.index = Math.max(0, Math.min(this.entries.length - 1, this.index + n))
+        this.fire(this.state)
+      } finally {
+        this.inFlight -= 1
+        if (this.inFlight === 0) for (const resolve of this.idle.splice(0)) resolve()
+      }
     }, 0)
   }
+  /** Resolves once no back/go is in flight (a popstate may start another: callers loop). */
+  landed(): Promise<void> {
+    return this.inFlight === 0 ? Promise.resolve() : new Promise<void>((resolve) => { this.idle.push(resolve) })
+  }
 }
-
-const tick = () => new Promise((r) => setTimeout(r, 5))
 
 describe('store against an async history', () => {
   let history: FakeHistory
@@ -121,6 +132,14 @@ describe('store against an async history', () => {
   })
   afterEach(() => { delete g.window })
 
+  /** Every back/go has landed and the store has nothing in flight (no release, back or unwind owed). */
+  const settled = async () => {
+    do {
+      await history.landed()
+      await new Promise<void>((resolve) => afterPhoneOverlayBacks(resolve))
+    } while (history.inFlight > 0)
+  }
+
   const open = (id: string, extra: Record<string, unknown> = {}) => store.open({
     id, kind: 'session', open: true, onClose: ({ fromHistory }) => closes.push(`${id}:${fromHistory}`), ...extra,
   })
@@ -130,11 +149,11 @@ describe('store against an async history', () => {
     open('task-detail:t')
     expect(history.length).toBe(3)
     history.back()
-    await tick()
+    await settled()
     expect(closes).toEqual(['task-detail:t:true'])
     expect(phoneOverlayIds()).toEqual(['session:a'])
     history.back()
-    await tick()
+    await settled()
     expect(closes).toEqual(['task-detail:t:true', 'session:a:true'])
     expect(isPhoneOverlayOpen()).toBe(false)
   })
@@ -142,7 +161,7 @@ describe('store against an async history', () => {
   it('a UI close goes through history and leaves no empty back', async () => {
     const e = open('chat')
     store.close(e)
-    await tick()
+    await settled()
     expect(closes).toEqual(['chat:true'])
     expect(history.index).toBe(0)
     // The next open reuses the forward slot: the stack never grows.
@@ -154,7 +173,7 @@ describe('store against an async history', () => {
     const e = open('session:a')
     store.release(e)
     open('session:a')
-    await tick()
+    await settled()
     expect(history.pushes).toBe(1)
     expect(history.index).toBe(1)
     expect(isPhoneOverlayOpen('session:a')).toBe(true)
@@ -164,7 +183,7 @@ describe('store against an async history', () => {
     const drawer = open('drawer')
     store.close(drawer) // back() is now in flight
     open('chat')
-    await tick()
+    await settled()
     expect(closes).toEqual(['drawer:true'])
     expect(markerId(history.state)).toBe('chat')
     expect(markerDepth(history.state)).toBe(1)
@@ -180,13 +199,13 @@ describe('store against an async history', () => {
     const ran: string[] = []
     afterPhoneOverlayBacks(() => { ran.push('nav'); history.pushState({ key: 'app', idx: 1 }, '', 'https://w.test/apps/x') })
     expect(ran).toEqual([])
-    await tick()
+    await settled()
     expect(closes).toEqual(['task-detail:t:true'])
     expect(ran).toEqual(['nav'])
     expect(history.entries[history.index].url).toBe('https://w.test/apps/x')
     // Nothing pending: it runs at once, and only once.
     afterPhoneOverlayBacks(() => ran.push('now'))
-    await tick()
+    await settled()
     expect(ran).toEqual(['nav', 'now'])
   })
 
@@ -196,7 +215,7 @@ describe('store against an async history', () => {
     open('session:a', mark('session:a'))
     open('viewer:web:a', mark('viewer:web:a'))
     store.leavePhone()
-    await tick()
+    await settled()
     // A session's view keeps itself open on this flag (it becomes the desktop split).
     expect(infos).toEqual(['viewer:web:a:true:true', 'session:a:true:true'])
     expect(isPhoneOverlayOpen()).toBe(false)
@@ -204,14 +223,14 @@ describe('store against an async history', () => {
     // A back is never the breakpoint.
     open('viewer:files:a', mark('viewer:files:a'))
     history.back()
-    await tick()
+    await settled()
     expect(infos.at(-1)).toBe('viewer:files:a:true:false')
   })
 
   it('open flipping false pops only its own entry and never calls onClose', async () => {
     const e = open('note:a.md')
     store.release(e)
-    await tick()
+    await settled()
     expect(closes).toEqual([])
     expect(history.index).toBe(0)
   })
@@ -234,7 +253,7 @@ describe('store against an async history', () => {
       // The stack is empty at once; only the sheet's owner heard a close.
       expect(phoneOverlayIds()).toEqual([])
       expect(closes).toEqual(['sheet:phase:true'])
-      await tick()
+      await settled()
       expect(history.index).toBe(0)
       noGhost()
       expect(closes).toEqual(['sheet:phase:true'])
@@ -244,11 +263,11 @@ describe('store against an async history', () => {
       const s = keep('session:a')
       const f = keep('file:/r/a.ts')
       setPhone(false)
-      await tick()
+      await settled()
       const at = history.index
       store.release(f)
       store.release(s)
-      await tick()
+      await settled()
       expect(closes).toEqual([])
       expect(history.index).toBe(at)
       noGhost()
@@ -265,8 +284,8 @@ describe('store against an async history', () => {
       const f = keep('file:/r/a.ts')
       store.close(f) // back in flight
       setPhone(false)
-      await tick()
-      await tick()
+      await settled()
+      await settled()
       expect(closes).toEqual(['file:/r/a.ts:true'])
       expect(history.index).toBe(0)
       noGhost()
@@ -279,9 +298,9 @@ describe('store against an async history', () => {
       expect(history.index).toBe(3)
       store.close(f) // back(-1) in flight
       setPhone(false) // a go(-2) counted now would end on 'prev'
-      await tick()
-      await tick()
-      await tick()
+      await settled()
+      await settled()
+      await settled()
       expect(history.index).toBe(1)
       expect((history.state as { key?: string }).key).toBe('home')
       noGhost()
@@ -295,9 +314,9 @@ describe('store against an async history', () => {
       keep('file:/r/a.ts')
       store.close(s) // go(-3) in flight
       setPhone(false)
-      await tick()
-      await tick()
-      await tick()
+      await settled()
+      await settled()
+      await settled()
       expect(history.index).toBe(1)
       noGhost()
       // The go closed all three: every one of them still hears it.
@@ -312,9 +331,9 @@ describe('store against an async history', () => {
       setPhone(false)
       phoneNow = true
       keep('session:a') // rotated straight back
-      await tick()
-      await tick()
-      await tick()
+      await settled()
+      await settled()
+      await settled()
       expect(phoneOverlayIds()).toEqual(['session:a'])
       expect(markerId(history.state)).toBe('session:a')
       expect(markerDepth(history.state)).toBe(1)
@@ -331,7 +350,7 @@ describe('store against an async history', () => {
       phoneNow = true
       keep('session:a')
       expect(markerDepth(history.state)).toBe(2) // nothing pushed on the entry being left
-      await tick()
+      await settled()
       expect(phoneOverlayIds()).toEqual(['session:a'])
       expect(markerId(history.state)).toBe('session:a')
       expect(markerDepth(history.state)).toBe(1)
@@ -345,10 +364,10 @@ describe('store against an async history', () => {
         keep('viewer:files:a')
         open('sheet:x')
         setPhone(false)
-        await tick()
+        await settled()
         noGhost()
         setPhone(true)
-        await tick()
+        await settled()
       }
       expect(closes).toEqual(['sheet:x:true', 'sheet:x:true', 'sheet:x:true'])
       expect(history.length).toBeLessThanOrEqual(4)
@@ -366,7 +385,6 @@ describe('store against an async history', () => {
       history.entries = [{ state: { key: 'prev', idx: 0 }, url: 'https://w.test/prev' }, { state: { key: 'home', idx: 1 }, url: 'https://w.test/' }]
       history.index = 1
     }
-    const settle = async () => { for (let i = 0; i < 4; i += 1) await tick() }
     const keyNow = () => (history.state as { key?: string }).key
     const markersAbove = () => history.entries.slice(2, history.index + 1).map((x) => markerId(x.state))
 
@@ -376,7 +394,7 @@ describe('store against an async history', () => {
       expect(history.index).toBe(4)
       store.release(s); store.release(v); store.release(f)
       keep('session:new')
-      await settle()
+      await settled()
       expect(phoneOverlayIds()).toEqual(['session:new'])
       expect(history.index).toBe(2)
       expect(markersAbove()).toEqual(['session:new'])
@@ -384,7 +402,7 @@ describe('store against an async history', () => {
       expect(history.length).toBe(3)
       expect(closes).toEqual([])
       // Back from the new session lands home and closes it: no ghost in between.
-      history.back(); await settle()
+      history.back(); await settled()
       expect(keyNow()).toBe('home')
       expect(closes).toEqual(['session:new:true'])
     })
@@ -394,7 +412,7 @@ describe('store against an async history', () => {
       const s = keep('session:old')
       store.release(s)
       keep('session:new')
-      await settle()
+      await settled()
       expect(history.index).toBe(2)
       expect(markersAbove()).toEqual(['session:new'])
     })
@@ -403,7 +421,7 @@ describe('store against an async history', () => {
       withPreviousRoute()
       keep('session:a'); const v = keep('viewer:files:a'); keep('file:/r/a.ts')
       store.release(v)
-      await settle()
+      await settled()
       expect(phoneOverlayIds()).toEqual(['session:a', 'file:/r/a.ts'])
       expect(markersAbove()).toEqual(['session:a', 'file:/r/a.ts'])
       expect(markerDepth(history.state)).toBe(2)
@@ -416,7 +434,7 @@ describe('store against an async history', () => {
       const pushes = history.pushes
       store.release(s); store.release(v)
       keep('viewer:files:a'); keep('session:a') // child effects remount first
-      await settle()
+      await settled()
       expect(history.pushes).toBe(pushes)
       expect(phoneOverlayIds()).toEqual(['session:a', 'viewer:files:a'])
       expect(history.index).toBe(3)
@@ -428,7 +446,7 @@ describe('store against an async history', () => {
       store.close(f) // back(-1) in flight
       store.release(s); store.release(v); store.release(f)
       keep('session:new')
-      await settle()
+      await settled()
       expect(history.index).toBe(2)
       expect(keyNow()).not.toBe('prev')
       expect(markersAbove()).toEqual(['session:new'])
@@ -439,7 +457,7 @@ describe('store against an async history', () => {
       keep('session:a'); const v = keep('viewer:files:a')
       store.release(v)
       setPhone(false)
-      await settle()
+      await settled()
       expect(history.index).toBe(1)
       expect(keyNow()).toBe('home')
       expect(closes).toEqual([])
@@ -452,7 +470,7 @@ describe('store against an async history', () => {
       const ran: number[] = []
       afterPhoneOverlayBacks(() => ran.push(history.index))
       expect(ran).toEqual([])
-      await settle()
+      await settled()
       expect(ran).toEqual([2])
     })
 
@@ -461,7 +479,7 @@ describe('store against an async history', () => {
       const s = keep('session:a')
       history.replaceState({ key: 'replaced' }, '')
       store.release(s)
-      await settle()
+      await settled()
       expect(history.index).toBe(2)
       expect(keyNow()).toBe('replaced')
     })
@@ -475,7 +493,7 @@ describe('store against an async history', () => {
       store.release(s)
       const t = open('sheet:x')
       store.close(t)
-      await settle()
+      await settled()
       expect(closes).toEqual(['sheet:x:false'])
       expect(phoneOverlayIds()).toEqual([])
     })

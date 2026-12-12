@@ -40,7 +40,7 @@ vi.mock('../../../src/core/offline-merge/note-merge-worker.js', async (importOri
   }
 })
 
-import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
+import { runOfflineHandover, conflictLetterResendsSettled, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { _resetHostClocksForTesting } from '../../../src/core/offline-merge/host-clock.js'
 import { conflictDir, readConflictLog, type ConflictEntry } from '../../../src/core/offline-merge/conflict-log.js'
@@ -112,7 +112,9 @@ function entriesOnDisk(): ConflictEntry[] {
   try { names = fs.readdirSync(conflictDir()) } catch { return [] }
   return names.filter((n) => n.endsWith('.json')).sort().flatMap((n) => readConflictLog(n.slice(0, -5))?.entries ?? [])
 }
-const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms))
+const settle = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** What a drain starts beside itself: the resend of unsent conflict letters. */
+const drainEffectsSettled = () => conflictLetterResendsSettled()
 const BASE = note('n-adv', 'title\n\none\ntwo\nthree\nfour\nfive\n')
 
 beforeEach(() => {
@@ -139,7 +141,7 @@ describe('a note record is never applied twice, nor acked without its text', () 
     recordApplied({ hostKey: HOST, home: WALNUT_HOME, opId: r.opId as string, rev: 1 }, { outcome: 'applied', status: 200, source: 'http' })
     const j = journal([r], blobs)
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     const text = readNote(rel)
     expect(j.pending).toHaveLength(0)
     expect(count(text, 'new line')).toBe(1)
@@ -155,7 +157,7 @@ describe('a note record is never applied twice, nor acked without its text', () 
     const r = noteRec(blobs, rel, BASE, note('n-adv', 'title\n\none\ntwo\nthree\nfour\nfive\nfirst new line\nsecond new line\n'), { noteId: 'n-adv' })
     const j = journal([r], blobs)
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     const text = readNote(rel)
     expect(j.pending).toHaveLength(0)
     expect(count(text, 'first new line')).toBe(1)
@@ -192,7 +194,7 @@ describe('a note record is never applied twice, nor acked without its text', () 
     j.goneAfterRead.add(r.baseBlob as string)
     merge.failNext = 1
     await runOfflineHandover(j.conn as never)
-    await settle()
+    await drainEffectsSettled()
     const entries = entriesOnDisk()
     const everywhere = [JSON.stringify(entries), ...fs.readdirSync(path.join(NOTES_DIR, 'adv')).map((n) => fs.readFileSync(path.join(NOTES_DIR, 'adv', n), 'utf8'))].join('\n')
     expect(j.pending.length === 1 || everywhere.includes('five the only copy of this line')).toBe(true)

@@ -203,6 +203,7 @@ function heldByHostSetting(host: string): HoldNews {
 export class NetDaemonUpdater {
   private timer: ReturnType<typeof setTimeout> | null = null
   private inFlight: Promise<NetUpdateState> | null = null
+  private ended = 0
   private lastAttempt: { expected: string; at: number } | null = null
   /** Failed tries of one build, counted per build. */
   private failed: { expected: string; count: number } | null = null
@@ -401,10 +402,15 @@ export class NetDaemonUpdater {
     return this.state
   }
 
+  /** Checks that have ended so far, each with its decision set (a test waits for the next one instead of a clock). */
+  get checksEnded(): number {
+    return this.ended
+  }
+
   private check(trigger: 'auto' | 'request', gate?: () => void): Promise<NetUpdateState> {
     if (this.inFlight) return this.inFlight
     const run = this.attempt(trigger, gate).catch((err) => this.set('failed', err instanceof Error ? err.message : String(err)))
-      .finally(() => { this.inFlight = null })
+      .finally(() => { this.inFlight = null; this.ended++ })
     this.inFlight = run
     return run
   }

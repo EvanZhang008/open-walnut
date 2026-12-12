@@ -94,10 +94,8 @@ describe('a server under test without isolateFromRealSsh()', () => {
   })
 
   it('runs no ssh at startup: the terminal sweep is skipped, not sent', async () => {
-    const end = Date.now() + 30_000
-    while (Date.now() < end && !infos.includes(SWEEP_SKIPPED) && sshCalls().length === 0) {
-      await new Promise((r) => setTimeout(r, 200))
-    }
+    // The sweep has said it was skipped, or ssh was reached (the check below tells which).
+    await vi.waitFor(() => expect(infos.includes(SWEEP_SKIPPED) || sshCalls().length > 0).toBe(true), { timeout: 30_000, interval: 200 }).catch(() => {})
     // A sweep that did start would have reached ssh within this grace.
     await new Promise((r) => setTimeout(r, 3_000))
     expect(sshCalls(), 'a server under test ran ssh without the isolation').toEqual([])

@@ -458,18 +458,20 @@ describe('a teardown that never finishes stays contained', () => {
   it('waits for a late disposable that is itself still disposing', async () => {
     setWebPluginActivationTimeoutForTesting(10)
     let finishDisposal = () => {}
+    let disposing = false
     let restarts = 0
     build('sample', 'hash-one', () => ({
       activate: () => new Promise<Disposable>((resolve) => {
         setTimeout(() => resolve({
-          dispose: () => new Promise<void>((done) => { finishDisposal = done }),
+          dispose: () => new Promise<void>((done) => { disposing = true; finishDisposal = done }),
         }), 20)
       }),
     }))
     build('sample', 'hash-two', () => ({ activate() { restarts++ } }))
     serve([['sample', 'hash-one']])
     await refreshWebPlugins()
-    await new Promise((resolve) => setTimeout(resolve, 40))
+    // The late activation resolves and its resource is handed over: disposing has started.
+    await vi.waitFor(() => expect(disposing).toBe(true))
 
     serve([['sample', 'hash-two']])
     await refreshWebPlugins()

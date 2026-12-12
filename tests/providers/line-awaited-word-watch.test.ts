@@ -31,6 +31,7 @@ import { RemoteSessionManager } from '../../src/providers/remote-session-manager
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { onLinesReclaimed, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { runnerQuiet } from '../helpers/runner-quiet.js'
 
 const SID = '10000000-0000-4000-8000-000000000c04'
 const PID = 12345
@@ -42,7 +43,6 @@ const saved: Knobs = { ...knobs }
 
 let delivered: string[][] = []
 let held: string[][] = []
-const settle = () => new Promise((r) => setTimeout(r, 80))
 const rows = async () => (await getQueue(SID)).map((m) => `${m.message}:${m.status}`)
 
 beforeEach(async () => {
@@ -126,7 +126,7 @@ function liveSession() {
     type: 'control_response', response: { subtype: 'success', request_id: requestId, response: { effort: 'high', model: 'test-model' } },
   })
   const deliverNext = () => (internals.activeProcessing.has(SID) ? internals.injectMidTurn(SID) : internals.processNext(SID))
-  return { runner, internals, sends, plan, lifecycle, probes, answer, deliverNext }
+  return { runner, internals, session, sends, plan, lifecycle, probes, answer, deliverNext }
 }
 
 /**
@@ -154,7 +154,6 @@ async function waitedLineKeptForTheWord() {
   answerConfirm({ ok: true })
   await first
   await second
-  await settle()
   // The first row leaves the disk queue on its own write after it started; a fixed
   // 80 ms was not always enough on a loaded CI runner (2026-10-13, run 38441396838).
   await vi.waitFor(async () => expect((await rows()).filter((r) => r.startsWith('first message:'))).toEqual([]), { timeout: 10_000 })
@@ -170,7 +169,7 @@ describe('a line kept for the CLI\'s word by the r7 rule (r7 gate N1)', () => {
     await enqueueMessage(SID, 'third message')
     const idC = (await getQueue(SID)).find((m) => m.message === 'third message')!.id
     await l.deliverNext()
-    await settle()
+    await runnerQuiet(l.runner, l.session)
     const uuidC = l.sends.find((s) => s.message === 'third message')!.uuid!
     expect(await rows()).toEqual(['second message:processing', 'third message:processing'])
 
@@ -189,7 +188,7 @@ describe('a line kept for the CLI\'s word by the r7 rule (r7 gate N1)', () => {
     // The CLI takes them now.
     for (const uuid of [uuidB, uuidC]) { l.lifecycle(uuid, 'queued'); l.lifecycle(uuid, 'started') }
     await vi.waitFor(async () => expect(await rows()).toEqual([]), { timeout: 5_000 })
-    await settle()
+    await runnerQuiet(l.runner, l.session)
 
     // Each written again exactly once (a later probe of the line behind finds it rewritten).
     expect(l.sends.map((s) => s.message)).toEqual([

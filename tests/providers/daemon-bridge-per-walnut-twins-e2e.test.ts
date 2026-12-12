@@ -530,7 +530,8 @@ describe.skipIf(!bunPath)('one bridge link per Walnut (standalone daemon, bun)',
     const pusher = await server(d.port, null)
     await configure(pusher, cloud.url, HOME_A)
     const link = await cloud.link()
-    await sleep(400)
+    // A round trip over the link proves the daemon has taken it up.
+    expect(await link.rpc({ cmd: 'ping' })).toMatchObject({ ok: true })
     link.send({ cmd: 'session.message', sessionId: 'sid-a', message: 'hello', messageId: 'qm-mobile-unbound-1' })
     await waitFor(() => pusher.events('message-request').length === 1, 10_000, 'the pusher got the relay')
     expect(bystander.events('message-request')).toHaveLength(0)

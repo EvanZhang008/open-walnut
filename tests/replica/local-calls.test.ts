@@ -28,8 +28,7 @@ function setup(o: { leader?: boolean; hostKey?: string | null; caps?: string[] }
     capabilities: () => o.caps ?? ['caller-proof-v1'],
     leaderAnswers: () => o.leader === true,
   })
-  const settled = () => new Promise((r) => setTimeout(r, 20))
-  return { handle, sent, settled }
+  return { handle, sent }
 }
 
 const event = (over: Record<string, unknown> = {}) => ({
@@ -46,8 +45,7 @@ beforeEach(() => {
 describe('local calls', () => {
   it('runs the call through the capability router as this host\'s, and answers with gateway-result', async () => {
     const s = setup()
-    s.handle(event())
-    await s.settled()
+    await s.handle(event())
     expect(router.calls).toHaveLength(1)
     expect(router.calls[0]!.slice(0, 4)).toEqual(['tools.call', 'sess-1', { name: 'task_update', args: { id: 't1', tags: ['team:acme'] } }, 'devbox'])
     expect(s.sent).toEqual([{ cmd: 'gateway-result', relayId: 7, result: { done: 1 } }])
@@ -55,10 +53,8 @@ describe('local calls', () => {
 
   it('a plugin job is named to the router; a relay asked again runs once', async () => {
     const s = setup()
-    s.handle(event({ callerSid: 'external', caller: { kind: 'plugin-job', plugin: 'acme', job: 'sync' } }))
-    await s.settled()
-    s.handle(event({ callerSid: 'external', caller: { kind: 'plugin-job', plugin: 'acme', job: 'sync' } }))
-    await s.settled()
+    await s.handle(event({ callerSid: 'external', caller: { kind: 'plugin-job', plugin: 'acme', job: 'sync' } }))
+    await s.handle(event({ callerSid: 'external', caller: { kind: 'plugin-job', plugin: 'acme', job: 'sync' } }))
     expect(router.calls).toHaveLength(1)
     expect(router.calls[0]![5]).toEqual({ pluginJob: { plugin: 'acme', job: 'sync' } })
     expect(s.sent).toHaveLength(2)
@@ -69,8 +65,7 @@ describe('local calls', () => {
     // the router's anonymous `external` caller, the same op catalog and refusals the leader applies.
     router.outcome = { ok: true, result: { task: { id: 't1' } } }
     const s = setup()
-    s.handle(event({ callerSid: 'external', payload: { name: 'task_get', args: { id: 't1' } } }))
-    await s.settled()
+    await s.handle(event({ callerSid: 'external', payload: { name: 'task_get', args: { id: 't1' } } }))
     expect(router.calls).toHaveLength(1)
     expect(router.calls[0]!.slice(0, 4)).toEqual(['tools.call', 'external', { name: 'task_get', args: { id: 't1' } }, 'devbox'])
     expect(router.calls[0]![5]).toEqual({})
@@ -80,28 +75,23 @@ describe('local calls', () => {
   it('a route\'s needs_leader goes back with that code, final: the caller\'s answer, never the daemon\'s own away answer', async () => {
     router.outcome = { ok: false, error: { code: 'internal', message: 'This needs your Mac', api: { status: 503, code: 'needs_leader' }, detail: { error: { why: 'fields' } } }, opStatus: 503 }
     const s = setup()
-    s.handle(event())
-    await s.settled()
+    await s.handle(event())
     expect(s.sent[0]).toMatchObject({ cmd: 'gateway-result', relayId: 7, errorCode: 'needs_leader', error: 'This needs your Mac', detail: { final: true } })
     // A plugin job's answer is final too (the daemon never hands it back).
     resetRelayedCallsForTest()
     const job = setup()
-    job.handle(event({ callerSid: 'external', caller: { kind: 'plugin-job', plugin: 'acme', job: 'sync' } }))
-    await job.settled()
+    await job.handle(event({ callerSid: 'external', caller: { kind: 'plugin-job', plugin: 'acme', job: 'sync' } }))
     expect(job.sent[0]).toMatchObject({ errorCode: 'needs_leader', detail: { final: true } })
   })
 
   it('while the Mac answers, a same-host send the daemon marked online runs (follower-peer-v1); nothing else does', async () => {
     const s = setup({ leader: true })
     const send = { name: 'task_send', args: { to: 't2', text: 'hi', messageId: 'qm-host-x' } }
-    s.handle(event({ online: true, payload: send }))
-    await s.settled()
+    await s.handle(event({ online: true, payload: send }))
     expect(router.calls).toHaveLength(1)
     expect(s.sent[0]).toEqual({ cmd: 'gateway-result', relayId: 7, result: { done: 1 } })
     // Another op marked online, or a send not marked: refused before anything runs.
-    s.handle(event({ relayId: 8, online: true }))
-    s.handle(event({ relayId: 9, payload: send }))
-    await s.settled()
+    await Promise.all([s.handle(event({ relayId: 8, online: true })), s.handle(event({ relayId: 9, payload: send }))])
     expect(router.calls).toHaveLength(1)
     expect(s.sent.slice(1)).toEqual([expect.objectContaining({ relayId: 8, errorCode: 'needs_leader' }), expect.objectContaining({ relayId: 9, errorCode: 'needs_leader' })])
   })
@@ -117,35 +107,30 @@ describe('local calls', () => {
       resetRelayedCallsForTest()
       router.outcome = outcome
       const s = setup({ leader: true })
-      s.handle(event({ online: true, payload: send }))
-      await s.settled()
+      await s.handle(event({ online: true, payload: send }))
       expect(s.sent[0]).toMatchObject({ cmd: 'gateway-result', relayId: 7, errorCode: 'needs_leader', detail: { why: 'server_delivers' } })
     }
     // Too little time left: refused before it runs, and the Mac's too.
     resetRelayedCallsForTest()
     const late = setup({ leader: true })
-    late.handle(event({ online: true, payload: send, answerInMs: CALL_LEFT_MS }))
-    await late.settled()
+    await late.handle(event({ online: true, payload: send, answerInMs: CALL_LEFT_MS }))
     expect(late.sent[0]).toMatchObject({ relayId: 7, errorCode: 'needs_leader', detail: { why: 'server_delivers' } })
     // The daemon's brake is final, as handleLocal answered it; away, a failure stays what it is.
     resetRelayedCallsForTest()
     router.outcome = { ok: false, error: { code: 'internal', message: 'peer send throttled', api: { status: 429, code: 'throttled' }, retryAfterMs: 5_000 }, opStatus: 429 }
     const brake = setup({ leader: true })
-    brake.handle(event({ online: true, payload: send }))
-    await brake.settled()
+    await brake.handle(event({ online: true, payload: send }))
     expect(brake.sent[0]).toMatchObject({ errorCode: 'throttled' })
     resetRelayedCallsForTest()
     router.outcome = outcomes[0]!
     const away = setup()
-    away.handle(event({ payload: send }))
-    await away.settled()
+    await away.handle(event({ payload: send }))
     expect(away.sent[0]).toMatchObject({ errorCode: 'internal' })
   })
 
   it('while the Mac answers nothing runs: needs_leader', async () => {
     const s = setup({ leader: true })
-    s.handle(event())
-    await s.settled()
+    await s.handle(event())
     expect(router.calls).toEqual([])
     // Meant for the Mac: not final, so the daemon relays it there.
     expect(s.sent[0]).toMatchObject({ relayId: 7, errorCode: 'needs_leader', detail: { why: 'leader_answers' } })
@@ -157,8 +142,7 @@ describe('local calls', () => {
       resetRelayedCallsForTest()
       router.outcome = { ok: false, error: { code: 'internal', message: `Walnut API error (${code}): this host already holds 5000 records`, api: { status, code }, retryAfterMs: 60_000 }, opStatus: status }
       const s = setup()
-      s.handle(event())
-      await s.settled()
+      await s.handle(event())
       expect(s.sent[0]).toMatchObject({ cmd: 'gateway-result', relayId: 7, errorCode: code, detail: { retryAfterMs: 60_000 } })
     }
   })
@@ -167,14 +151,12 @@ describe('local calls', () => {
     const big = { rows: Array.from({ length: 2000 }, (_, i) => ({ id: `task-${i}`, title: 'Sync the acme board' })) }
     router.outcome = { ok: true, result: big }
     const s = setup({ caps: ['caller-proof-v1', 'gateway-result-gz-v1'] })
-    s.handle(event())
-    await s.settled()
+    await s.handle(event())
     expect(s.sent[0]).not.toHaveProperty('result')
     expect(JSON.parse(gunzipSync(Buffer.from(String(s.sent[0]!.resultGz), 'base64')).toString('utf8'))).toEqual(big)
     resetRelayedCallsForTest()
     const old = setup()
-    old.handle(event())
-    await old.settled()
+    await old.handle(event())
     expect(old.sent[0]).toMatchObject({ result: big })
     expect(old.sent[0]).not.toHaveProperty('resultGz')
   })
@@ -182,8 +164,7 @@ describe('local calls', () => {
   it('with no host key nothing runs: an empty key would act as the Mac\'s own origin', async () => {
     for (const hostKey of [null, '']) {
       const s = setup({ hostKey })
-      s.handle(event())
-      await s.settled()
+      await s.handle(event())
       expect(router.calls).toEqual([])
       expect(s.sent[0]).toMatchObject({ relayId: 7, errorCode: 'needs_leader', detail: { why: 'no_host_key' } })
       expect((s.sent[0]!.detail as { final?: unknown }).final).toBeUndefined()
@@ -197,8 +178,7 @@ describe('local calls', () => {
       resetRelayedCallsForTest()
       router.calls = []
       const s = setup()
-      s.handle(event({ payload: { name, args }, answerInMs: START_LEFT_MS - 1_000 }))
-      await s.settled()
+      await s.handle(event({ payload: { name, args }, answerInMs: START_LEFT_MS - 1_000 }))
       expect(router.calls, name).toEqual([])
       expect(s.sent[0]).toMatchObject({ relayId: 7, errorCode: 'hub_unreachable', detail: { why: 'too_little_time', retryAfterMs: 1_000 } })
       expect(String(s.sent[0]!.error)).toContain('nothing was done')
@@ -208,14 +188,12 @@ describe('local calls', () => {
       resetRelayedCallsForTest()
       router.calls = []
       const s = setup()
-      s.handle(event({ payload, answerInMs: START_LEFT_MS - 1_000 }))
-      await s.settled()
+      await s.handle(event({ payload, answerInMs: START_LEFT_MS - 1_000 }))
       expect(router.calls, payload.name).toHaveLength(1)
     }
     // Under the plain call's own need: refused too.
     const s = setup()
-    s.handle(event({ relayId: 8, answerInMs: CALL_LEFT_MS }))
-    await s.settled()
+    await s.handle(event({ relayId: 8, answerInMs: CALL_LEFT_MS }))
     expect(s.sent[0]).toMatchObject({ relayId: 8, errorCode: 'hub_unreachable' })
   })
 
@@ -223,12 +201,10 @@ describe('local calls', () => {
     router.answerBy = []
     const at = Date.now()
     const s = setup()
-    s.handle(event({ payload: { name: 'task_start', args: { id: 't1' } }, answerInMs: 15_000 }))
-    await s.settled()
+    await s.handle(event({ payload: { name: 'task_start', args: { id: 't1' } }, answerInMs: 15_000 }))
     resetRelayedCallsForTest()
     const old = setup()
-    old.handle(event({ relayId: 9, payload: { name: 'task_start', args: { id: 't1' } } }))
-    await old.settled()
+    await old.handle(event({ relayId: 9, payload: { name: 'task_start', args: { id: 't1' } } }))
     expect(router.calls).toHaveLength(2)
     // Answered before the daemon's own timer: what is left, less a margin; the hub timeout (20 s) otherwise.
     expect(router.answerBy[0]! - at).toBeGreaterThan(13_000)
@@ -246,24 +222,19 @@ describe('local calls', () => {
       localTasks: async () => ({ tasks: new Set(['kept-task-0001']), sessions: new Set() }),
       keptTrigger: async (id) => { asked.push(id); return id === 'trig-kept-1' },
     })
-    const settled = () => new Promise((r) => setTimeout(r, 20))
-    handle(event({ payload: { name: 'trigger_delete', args: { id: 'trig-kept-1' } } }))
-    await settled()
+    await handle(event({ payload: { name: 'trigger_delete', args: { id: 'trig-kept-1' } } }))
     expect(router.calls).toEqual([])
     expect(sent[0]).toMatchObject({ relayId: 7, errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } })
-    handle(event({ relayId: 8, payload: { name: 'trigger_delete', args: { id: 'trig-open-1' } } }))
-    await settled()
+    await handle(event({ relayId: 8, payload: { name: 'trigger_delete', args: { id: 'trig-open-1' } } }))
     expect(router.calls).toHaveLength(1)
     leader = true
-    handle(event({ relayId: 9, payload: { name: 'trigger_pause', args: { id: 'trig-kept-1' } } }))
-    await settled()
+    await handle(event({ relayId: 9, payload: { name: 'trigger_pause', args: { id: 'trig-kept-1' } } }))
     expect(asked).toEqual(['trig-kept-1', 'trig-open-1'])
   })
 
   it('an event that is no relay is ignored', async () => {
     const s = setup()
-    s.handle({ ev: 'gateway-request', relayId: 'x' })
-    await s.settled()
+    await s.handle({ ev: 'gateway-request', relayId: 'x' })
     expect(s.sent).toEqual([])
   })
 })

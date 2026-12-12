@@ -27,7 +27,7 @@ beforeEach(() => { root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 
 afterEach(() => { fs.rmSync(root, { recursive: true, force: true }) })
 
 /** A pace the test holds: `allow(n)` lets n more bytes through; every take is recorded. */
-function heldPace(rate: number | null): { pace: LinkPace & UploadYield; takes: number[]; allow(n: number): void; let: () => number } {
+function heldPace(rate: number | null): { pace: LinkPace & UploadYield; takes: number[]; allow(n: number): void; let: () => number; reached(n: number): Promise<void> } {
   let budget = 0
   const takes: number[] = []
   const waiters: Array<{ n: number; go: () => void }> = []
@@ -43,11 +43,13 @@ function heldPace(rate: number | null): { pace: LinkPace & UploadYield; takes: n
     drop: () => {},
   }
   const pace = { pacer, rate, firstLook: Promise.resolve(), stop: () => {} }
-  return { pace, takes, allow(n) { budget += n; drain() }, let: () => budget }
+  // reached(n): the code under test has asked the pace `n` times, so it is waiting at the held pace.
+  return { pace, takes, allow(n) { budget += n; drain() }, let: () => budget, reached: (n) => vi.waitFor(() => expect(takes.length).toBeGreaterThanOrEqual(n)) }
 }
 
 const core = () => createTransferCore({ fs, path, crypto, spawn: spawn as unknown as TransferCoreDeps['spawn'], env: process.env, home: root })
-const flush = () => new Promise((r) => setTimeout(r, 20))
+// One turn of the event loop: a rejection nobody handled is reported before the next one starts.
+const nextLoopTurn = () => new Promise((r) => setImmediate(r))
 const sha = (b: Buffer) => crypto.createHash('sha256').update(b).digest('hex')
 
 describe('a file part written over a host link goes as paced slices', () => {
@@ -66,11 +68,11 @@ describe('a file part written over a host link goes as paced slices', () => {
     const g = heldPace(64 * 1024)
     const send = async (p: Record<string, unknown>) => { frames.push(p); return { ok: true, ...(await t.writePart(p)) } as Record<string, unknown> }
     const done = sendWritePartPaced({ path: target, offset: 0, data, final: true, size: data.length, sha256: sha(data) }, send, g.pace)
-    await flush()
+    await g.reached(1)
     expect(frames).toHaveLength(0)
     // One slice's worth: exactly one frame of 16 KB, not final.
     g.allow(LINK_SLICE_MIN_BYTES)
-    await flush()
+    await g.reached(2)
     expect(frames).toHaveLength(1)
     expect((frames[0]!.data as Buffer).length).toBe(LINK_SLICE_MIN_BYTES)
     expect(frames[0]!.final).toBe(false)
@@ -211,10 +213,10 @@ describe('a file part written over a host link goes as paced slices', () => {
     try {
       const done = sendWritePartPaced({ path: '/x/y', offset: 0, data: crypto.randomBytes(100_000), final: true },
         async () => { throw new Error('link dropped') }, g.pace).then(() => null, (e: unknown) => e)
-      await flush()
+      await g.reached(2)
       g.allow(1 << 30)
       expect(String(await done)).toMatch(/link dropped/)
-      await flush()
+      await nextLoopTurn()
       expect(unhandled).toEqual([])
     } finally { process.off('unhandledRejection', onUnhandled) }
   })
@@ -224,7 +226,7 @@ describe('a file part written over a host link goes as paced slices', () => {
     const frames: Array<Record<string, unknown>> = []
     const data = crypto.randomBytes(100_000)
     const done = sendWritePartPaced({ path: '/x/y', offset: 0, data, final: true, private: true }, async (p) => { frames.push(p); return { ok: true } }, g.pace)
-    await flush()
+    await g.reached(1)
     expect(frames).toHaveLength(0)
     g.allow(data.length)
     await done
@@ -288,7 +290,7 @@ describe('the other bulk uploads go on the same pace', () => {
     const g = heldPace(64 * 1024)
     const frames: Array<Record<string, unknown>> = []
     const done = sendWholePaced({ files: [{ k: 'a.md', body: 'x'.repeat(1000) }] }, async (p) => { frames.push(p); return { ok: true } }, g.pace, 1100)
-    await flush()
+    await g.reached(1)
     expect(frames).toHaveLength(0)
     g.allow(1100)
     await done
@@ -313,7 +315,7 @@ describe('DaemonConnection paces a host network machine\'s file parts, and only 
     const { conn, frames } = connection('net', () => g.pace)
     const data = crypto.randomBytes(200_000)
     const done = conn.send('fs.writePart', { path: '/tmp/x', offset: 0, data, final: true, size: data.length })
-    await flush()
+    await g.reached(1)
     expect(frames).toHaveLength(0)
     // This host takes no binary part: base64 on the wire, a third more against the pace.
     g.allow(Math.ceil(data.length * 4 / 3) + 16)
@@ -332,7 +334,7 @@ describe('DaemonConnection paces a host network machine\'s file parts, and only 
         : cmd === 'attachments.put' ? { home: '/h', k: 'a.png', h: 'x', offset: 0, data: data.toString('base64') }
           : { path: '/tmp/x', offset: 0, data, final: true, size: data.length }
     const done = conn.send(cmd, params)
-    await flush()
+    await g.reached(1)
     expect(frames).toHaveLength(0)
     g.allow(1 << 30)
     await done
@@ -355,10 +357,10 @@ describe('DaemonConnection paces a host network machine\'s file parts, and only 
       expect(beside.isBusySending()).toBe(false)
       // A small part waiting for the pace is below the bar, as its bytes sent at once would be.
       const small = up.send('fs.writePart', part(2_000))
-      await flush()
+      await g.reached(1)
       expect(beside.isBusySending()).toBe(false)
       const big = up.send('fs.writePart', part(DaemonConnection.PROBE_SENDING_BYTES + 1_000))
-      await flush()
+      await g.reached(2)
       expect(up.isBusySending()).toBe(true)
       expect(beside.isBusySending()).toBe(true)
       // A link silent past the bound is not held up by another's upload, nor is an uploading one silent that long.
@@ -378,7 +380,7 @@ describe('DaemonConnection paces a host network machine\'s file parts, and only 
       ;(up as unknown as Record<string, unknown>).uploadYieldFactory = () => g2.pace
       const backlog = vi.spyOn(up as unknown as { unconfirmedOnLink(): number }, 'unconfirmedOnLink').mockReturnValue(200_000)
       const mid = up.send('fs.writePart', part(150_000))
-      await flush()
+      await g2.reached(1)
       expect((up as unknown as { pacedBytes: number }).pacedBytes).toBe(200_000)
       expect(up.isBusySending()).toBe(false)
       g2.allow(1 << 30)

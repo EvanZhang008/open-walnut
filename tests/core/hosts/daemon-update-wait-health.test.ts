@@ -15,13 +15,14 @@ vi.mock('../../../src/core/notifications/store.js', () => ({
   recoverNotifications: async (keys: string[]) => { recovered.push(keys); return { recovered: [] } },
 }))
 
-import { RECOVER_AFTER_SWEEPS, _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitItem, daemonUpdateWaitKey, forgetDaemonUpdateWaits, noteDaemonUpdateWait } from '../../../src/core/hosts/daemon-update-wait-health.js'
+import { RECOVER_AFTER_SWEEPS, daemonUpdateWaitHealthSettled, _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitItem, daemonUpdateWaitKey, forgetDaemonUpdateWaits, noteDaemonUpdateWait } from '../../../src/core/hosts/daemon-update-wait-health.js'
 import { BEHIND_HEALTH_MS, LONG_POSTPONE_MS, LONG_SKIP_MS, WAIT_CLOCKS, endUpdateWait, noteUpdateWait, type DaemonUpdateWait, type DaemonUpdateWaitKind } from '../../../src/providers/daemon-update-wait.js'
 import { audienceOf } from '../../../src/core/notifications/audience.js'
 import { setAcpUpgradeHoldFileForTest } from '../../../src/providers/acp-upgrade-hold.js'
 
 const T = new Date(2026, 10, 24, 9, 0).getTime()
-const settle = () => new Promise((r) => setTimeout(r, 300))
+/** Every Health write the sweeps started has ended (the writes queue behind the host's label). */
+const settle = daemonUpdateWaitHealthSettled
 const postponed: DaemonUpdateWait = { kind: 'postponed', why: 'waiting: service.handover: active ACP workers or relay requests must finish first', since: T, expected: 'build-new' }
 
 beforeEach(() => {

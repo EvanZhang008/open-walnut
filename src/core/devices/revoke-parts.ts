@@ -10,6 +10,7 @@ import { getSelfApiRoot } from '../../lib/self-api-root.js'
 import { ownsMachineCredentials } from '../device-actor.js'
 import type { DeviceRecord } from '../device-store.js'
 import type { PushRevokeOutcome } from '../push/device-revoke.js'
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js'
 
 
 /**
@@ -102,13 +103,12 @@ export async function dropRevokeIntent(intent: { plan: RevokePlan | null }): Pro
 
 const revokeWork = new Set<Promise<unknown>>()
 export function trackRevokeWork(p: Promise<unknown>): void {
-  revokeWork.add(p)
-  void p.finally(() => revokeWork.delete(p))
+  trackInFlight(revokeWork, p)
 }
 
 /** Tests: wait for the parts a rotation started in the background. */
 export async function _settleRevokeWorkForTesting(): Promise<void> {
-  while (revokeWork.size > 0) await Promise.allSettled([...revokeWork])
+  await inFlightSettled(revokeWork)
 }
 
 /** Run a revoke's parts now; each finished part's queue entry is cleared. Never throws. */

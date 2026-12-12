@@ -8,7 +8,7 @@
  *
  * The real handler (attachWss) on a real HTTP server; real `ws` clients.
  */
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import { createServer, type Server as HttpServer } from 'node:http'
 import { WebSocket } from 'ws'
 import { attachWss, closeWss, setConnectEvent, broadcastEvent } from '../../../src/web/ws/handler.js'
@@ -29,7 +29,8 @@ function client(): Promise<{ ws: WebSocket; frames: Array<Record<string, unknown
     ws.on('error', reject)
   })
 }
-const settle = (ms = 300) => new Promise((r) => setTimeout(r, ms))
+/** A window in which a frame that must not be sent would have arrived. */
+const quietWindow = (ms = 300) => new Promise((r) => setTimeout(r, ms))
 
 beforeAll(async () => {
   server = createServer()
@@ -51,7 +52,7 @@ afterAll(async () => {
 describe('replica:presence on connect', () => {
   it('a server that sets nothing (the Mac, the companion) sends no frame at connect', async () => {
     const { frames } = await client()
-    await settle()
+    await quietWindow()
     expect(frames).toEqual([])
   })
 
@@ -60,15 +61,14 @@ describe('replica:presence on connect', () => {
     setConnectEvent(() => ({ name: 'replica:presence', data: presence }))
     const a = await client()
     const b = await client()
-    await settle()
+    await vi.waitFor(() => { for (const c of [a, b]) expect(c.frames).toHaveLength(1) })
     for (const c of [a, b]) {
       expect(c.frames[0]).toEqual({ type: 'event', name: 'replica:presence', data: presence, seq: 1 })
       expect(c.frames).toHaveLength(1)
     }
     // A later broadcast follows it, in order.
     broadcastEvent('replica:presence', { ...presence, answers: true, why: 'answers' })
-    await settle()
-    expect(a.frames.map((f) => (f.data as { answers: boolean }).answers)).toEqual([false, true])
+    await vi.waitFor(() => expect(a.frames.map((f) => (f.data as { answers: boolean }).answers)).toEqual([false, true]))
     expect(a.frames[1]!.seq).toBe(2)
   })
 
@@ -78,7 +78,7 @@ describe('replica:presence on connect', () => {
     const first = await client()
     answers = true
     const second = await client()
-    await settle()
+    await vi.waitFor(() => { for (const c of [first, second]) expect(c.frames).toHaveLength(1) })
     expect((first.frames[0]!.data as { answers: boolean }).answers).toBe(false)
     expect((second.frames[0]!.data as { answers: boolean }).answers).toBe(true)
   })
@@ -88,7 +88,7 @@ describe('replica:presence on connect', () => {
     const quiet = await client()
     setConnectEvent(() => { throw new Error('front stopped') })
     const failing = await client()
-    await settle()
+    await quietWindow()
     expect(quiet.frames).toEqual([])
     expect(failing.frames).toEqual([])
     expect(failing.ws.readyState).toBe(WebSocket.OPEN)

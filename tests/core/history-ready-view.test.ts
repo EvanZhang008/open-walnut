@@ -292,7 +292,8 @@ describe('an answer', () => {
     const held = new Promise<void>((r) => { release = r; });
     const conn = fakeConn(async () => { await held; return readyAnswer([row(0)]); });
     const fetching = fetchReadyView(record(), { interactive: false, deps: deps(conn) });
-    await new Promise((r) => setTimeout(r, 10));
+    // The host has the ask in hand (its answer is the one held back).
+    await vi.waitFor(() => expect(conn.calls).toHaveLength(1));
     await deleteHistoryView('rv-session');
     release();
     // Not kept, and not shown either: the rows may hold the branch the rewind cut.

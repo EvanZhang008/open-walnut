@@ -158,8 +158,11 @@ afterEach(() => {
   expect(rec.unexpected).toEqual([])
 })
 
-/** The init chain awaits module imports, so give it real turns of the loop (bounded). */
+/** The init chain awaits module imports, so give a later init real turns of the loop (bounded). */
 const settle = () => new Promise((r) => setTimeout(r, 50))
+
+// sessionReady resolves in the init chain's finally, after the chain's announce (or its failure),
+// so awaiting it is awaiting the whole chain.
 
 describe('a transfer fork spawn', () => {
   it('resumes from the staged file with --fork-session and the pre-assigned --session-id', async () => {
@@ -191,11 +194,11 @@ describe('TRANSFER_FORK_INIT', () => {
     const s = sessionAwaitingInit(PRE, XF)
     s.handleStreamLine(init(ACTUAL))
     expect(await s.sessionReady).toBe(ACTUAL)
-    await settle()
     expect(rec.order.filter((x) => !x.startsWith('transport-'))).toEqual([`rename:${PRE}->${ACTUAL}`, `migrate:${PRE}->${ACTUAL}`, `model:${ACTUAL}`, 'fork-init'])
     expect(forkInits).toEqual([{ attemptId: XF, preassignedId: PRE, actualId: ACTUAL, renamed: true }])
     // A later init (the next turn) is not the transfer's.
     s.handleStreamLine(init(ACTUAL))
+    // The announce is gated on transferAttemptId, which the first init cleared; the chain has no idle signal.
     await settle()
     expect(forkInits).toHaveLength(1)
   })
@@ -204,7 +207,6 @@ describe('TRANSFER_FORK_INIT', () => {
     const s = sessionAwaitingInit(PRE, XF)
     s.handleStreamLine(init(PRE))
     await s.sessionReady
-    await settle()
     expect(rec.order.filter((x) => !x.startsWith('transport-'))).toEqual([`create:${PRE}`, `model:${PRE}`, 'fork-init'])
     expect(forkInits).toEqual([{ attemptId: XF, preassignedId: PRE, actualId: PRE, renamed: false }])
   })
@@ -214,7 +216,6 @@ describe('TRANSFER_FORK_INIT', () => {
     const s = sessionAwaitingInit(PRE, XF)
     s.handleStreamLine(init(PRE))
     expect(await s.sessionReady).toBe(PRE)
-    await settle()
     expect(forkInits).toEqual([])
   })
 
@@ -222,7 +223,6 @@ describe('TRANSFER_FORK_INIT', () => {
     const s = sessionAwaitingInit(PRE)
     s.handleStreamLine(init(PRE))
     await s.sessionReady
-    await settle()
     expect(forkInits).toEqual([])
   })
 })

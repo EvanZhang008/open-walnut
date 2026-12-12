@@ -21,7 +21,7 @@ import { _resetSessionTrackerForTesting, createSessionRecord } from '../../../sr
 import { applyHanded } from '../../helpers/handed-rows.js'
 import { _resetJudgeOfForTesting } from '../../../src/core/sessions/judge-of.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
-import { setRetryOverCard, startLeaderRetryOver } from '../../../src/core/session-channel/leader-retry-over.js'
+import { retryOverSettled, setRetryOverCard, startLeaderRetryOver } from '../../../src/core/session-channel/leader-retry-over.js'
 import { RETRY_OVER_SUBSCRIBER } from '../../../src/core/sessions/held-error.js'
 
 const HOST_SID = 'eeeeeeee-5555-4555-8555-eeeeeeeeeeee'
@@ -48,7 +48,8 @@ beforeEach(async () => {
 
 afterEach(() => { stop(); setRetryOverCard(null); closeDb(); _resetSessionTrackerForTesting(); _resetJudgeOfForTesting() })
 
-const settle = () => new Promise((r) => setTimeout(r, 100))
+/** Every give-up emitted so far has been acted on (the late ones read at once, not after their quiet window). */
+const settle = retryOverSettled
 
 describe('the leader raises what a host\'s retrier held', () => {
   it('the card and the phase edge of a host-judged session, as the host sent them (late too)', async () => {

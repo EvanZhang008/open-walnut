@@ -41,7 +41,7 @@ vi.mock('../../../src/core/task-manager.js', async (importOriginal) => {
   return { ...real, getTask: async (id: string) => { if (!id.startsWith('task-')) throw new Error(`no task ${id}`); return { id, title: id } } }
 })
 
-import { _resetCheckCallRefusalsForTesting, noteCheckCallRefused, REPEAT_RUNS, REPEAT_SPAN_MS, testRunRefusals } from '../../../src/core/routines/check-call-refused.js'
+import { _resetCheckCallRefusalsForTesting, checkCallTellingsSettled, noteCheckCallRefused, REPEAT_RUNS, REPEAT_SPAN_MS, testRunRefusals } from '../../../src/core/routines/check-call-refused.js'
 import { _resetTriggerCallersForTesting, noteTestRun } from '../../../src/core/hosts/trigger-caller.js'
 import { _resetTriggerNoticesForTest } from '../../../src/core/routines/trigger-health.js'
 import { handleGatewayCapability } from '../../../src/core/peers/capability-router.js'
@@ -61,8 +61,8 @@ const relay = (payload: Record<string, unknown>, host = HOST) => handleGatewayCa
 const armed = (id: string, extra: Record<string, unknown> = {}) => {
   routines[id] = { id, name: 'iOS touch fleet run window', enabled: true, check: { run: 'bash check.sh', host: HOST }, checkActsFor: 'task-42', executor: { type: 'session', config: { target: 'task-42' } }, ...extra }
 }
-/** Let the relay's hand-off (started, not awaited) run: its first run loads its modules. */
-const settle = () => new Promise((r) => setTimeout(r, 300))
+/** The relay's hand-off (started, not awaited) has ended. */
+const settle = checkCallTellingsSettled
 
 beforeEach(() => {
   told.length = 0

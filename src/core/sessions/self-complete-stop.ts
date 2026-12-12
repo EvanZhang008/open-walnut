@@ -161,6 +161,9 @@ async function stopIfStillComplete(sessionId: string, wait: Wait): Promise<void>
   }
 }
 
+/** Tests only: every look of the turn-end wait started or due within a settle has ended. */
+export const _selfCompleteStopsSettledForTest = (): Promise<void> => waiter.settled();
+
 export function _pendingSelfCompleteStopsForTest(): string[] {
   return [...new Set([...waiter.keys(), ...stopping])];
 }

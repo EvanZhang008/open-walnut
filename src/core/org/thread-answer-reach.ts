@@ -87,8 +87,11 @@ export function loadRowsReach(): Promise<void> {
 }
 
 /**
- * The file's writes, one after another: two atomic writes in flight could rename in either order,
- * and an older count would then be the one kept. `rowsReachSaved` is the end of the last one queued.
+ * The file's writes, one after another. writeTextFile orders one file's writes (utils/fs.ts inTurn)
+ * only once they pass the standby write gate (utils/write-gate.ts gated): while the gate is closed
+ * they wait in front of it, and when it opens a newer write can reach inTurn before an older one, so
+ * an older count would be the one kept. This chain keeps the order through the gate too, and its
+ * end is the end of every write queued so far (rowsReachSaved).
  */
 let saving: Promise<void> = Promise.resolve();
 

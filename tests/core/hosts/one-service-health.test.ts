@@ -15,12 +15,12 @@ vi.mock('../../../src/core/notifications/store.js', () => ({
 }))
 
 import {
-  _resetServiceOfferHealthForTesting, noServiceOfferItem, noteServiceOffer, noteServiceOfferOff, serviceOfferKey,
+  _resetServiceOfferHealthForTesting, serviceOfferHealthSettled, noServiceOfferItem, noteServiceOffer, noteServiceOfferOff, serviceOfferKey,
 } from '../../../src/core/hosts/one-service-health.js'
 import { fleetHostLine, type FleetHost } from '../../../src/core/hosts/fleet-model.js'
 
-/** The writes go one at a time behind the host's label (a config read): wait for the store to see them. */
-const settle = () => new Promise((r) => setTimeout(r, 300))
+/** The writes go one at a time behind the host's label (a config read): wait until the queue has run them all. */
+const settle = serviceOfferHealthSettled
 
 beforeEach(() => {
   raised.length = 0

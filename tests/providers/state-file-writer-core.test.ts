@@ -25,6 +25,7 @@ function slowFs(opts: { gateUnlink?: boolean } = {}) {
   let gate = new Promise<void>((r) => { open = r })
   const sync: string[] = []
   const renames: string[] = []
+  const gatedUnlinks: string[] = []
   const fs = {
     ...realFs,
     writeFileSync: ((...a: Parameters<typeof realFs.writeFileSync>) => { sync.push('writeFileSync'); return realFs.writeFileSync(...a) }) as typeof realFs.writeFileSync,
@@ -32,18 +33,23 @@ function slowFs(opts: { gateUnlink?: boolean } = {}) {
     promises: {
       ...realFs.promises,
       rename: async (a: realFs.PathLike, b: realFs.PathLike) => { renames.push(String(b)); await gate; return realFs.promises.rename(a, b) },
-      unlink: async (a: realFs.PathLike) => { if (opts.gateUnlink && !String(a).endsWith('.tmp')) await gate; return realFs.promises.unlink(a) },
+      unlink: async (a: realFs.PathLike) => { if (opts.gateUnlink && !String(a).endsWith('.tmp')) { gatedUnlinks.push(String(a)); await gate }; return realFs.promises.unlink(a) },
     },
   } as unknown as typeof realFs
   return {
-    fs, sync, renames,
+    fs, sync, renames, gatedUnlinks,
     release: () => { open(); },
     reclose: () => { gate = new Promise<void>((r) => { open = r }) },
   }
 }
 
 const noDeadline = (() => () => {}) as unknown as typeof armFilePoolDeadline
-const settle = () => new Promise((r) => setTimeout(r, 20))
+/** Waits until `n` renames are held at the gate (each one has made its dir and temp file first). */
+const atGate = (slow: { renames: string[] }, n: number) => vi.waitFor(() => expect(slow.renames).toHaveLength(n))
+/** Waits until the removal's unlink is held at the gate. */
+const atUnlink = (slow: { gatedUnlinks: string[] }) => vi.waitFor(() => expect(slow.gatedUnlinks).toHaveLength(1))
+/** Waits until no write is queued or still running in the pool (a given-up write included). */
+const drained = (files: { pending(): number }) => vi.waitFor(() => expect(files.pending()).toBe(0))
 
 function writer(fs: typeof realFs, logs: Array<{ msg: string; meta: Record<string, unknown> }> = [], armDeadline = noDeadline, now?: () => number) {
   return createStateFileWriter({ fs, dirname: path.dirname, armDeadline, log: (_l, msg, meta) => { logs.push({ msg, meta }) }, ...(now ? { now } : {}) })
@@ -60,7 +66,7 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs)
     const file = path.join(dir, 'a.json')
     const done = files.write(file, w('{"v":1}'))
-    await settle()
+    await atGate(slow, 1)
     expect(slow.sync).toEqual([])
     expect(realFs.existsSync(file), 'still in flight: nothing renamed yet').toBe(false)
     expect(files.unsaved(file)).toBe('{"v":1}')
@@ -77,7 +83,7 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs)
     const file = path.join(dir, 'b.json')
     const first = files.write(file, w('1'))
-    await settle()
+    await atGate(slow, 1)
     const later = [files.write(file, w('2')), files.write(file, w('3'))]
     expect(files.unsaved(file), 'the newest wins over what is in flight').toBe('3')
     slow.release()
@@ -107,7 +113,7 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs)
     const file = path.join(dir, 'd.json')
     const old = files.write(file, w('old'))
-    await settle()
+    await atGate(slow, 1)
     const newer = files.write(file, w('new'))
     expect(files.pending()).toBe(1)
     expect(files.flushSync()).toBe(1)
@@ -116,7 +122,7 @@ describe('state files are written off the thread, newest content only', () => {
     expect(files.unsaved(file)).toBeUndefined()
     // The disk answers the old write now: it was given up (its temp is gone), so nothing moves.
     slow.release()
-    await settle()
+    await drained(files)
     expect(read(file)).toBe('new')
     expect(temps(dir)).toEqual([])
     expect(files.flushSync(), 'nothing left to write').toBe(0)
@@ -130,7 +136,7 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs, logs)
     const file = path.join(dir, 'k.json')
     const old = files.write(file, w('old'))
-    await settle()
+    await atGate(slow, 1)
     void files.write(file, w('new'))
     // A full disk: the sync temp cannot be written.
     const failing = vi.spyOn(slow.fs, 'writeFileSync').mockImplementation(() => { throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }) })
@@ -139,7 +145,7 @@ describe('state files are written off the thread, newest content only', () => {
     expect(logs.map((l) => l.msg)).toContain('state persist failed')
     expect(await old).toBe(false)
     slow.release()
-    await settle()
+    await drained(files)
     expect(realFs.existsSync(file), 'the given-up write moved nothing').toBe(false)
     // The next change writes again, in the same queue.
     expect(await files.write(file, w('later'))).toBe(true)
@@ -180,7 +186,7 @@ describe('state files are written off the thread, newest content only', () => {
     void files.write(path.join(dir, 'g2.json'), w('2'))
     let landed = false
     const wait = files.landed().then(() => { landed = true })
-    await settle()
+    await atGate(slow, 2)
     expect(landed).toBe(false)
     slow.release()
     await wait
@@ -198,7 +204,7 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs, [], armDeadline, () => clock)
     const file = path.join(dir, 'h.json')
     const stuck = files.write(file, w('stuck'))
-    await settle()
+    await atGate(slow, 1)
     const newer = files.write(file, w('newer'))
     expect(wedge).not.toBeNull()
     // No call of this writer came back for longer than the deadline: wedged.
@@ -213,7 +219,7 @@ describe('state files are written off the thread, newest content only', () => {
     expect(read(other)).toBe('other')
     expect(files.stats().sync).toBe(syncBefore + 1)
     slow.release()
-    await settle()
+    await drained(files)
     expect(read(file)).toBe('newer')
     expect(temps(dir)).toEqual([])
     // The stuck one ended: writes go off the thread again.
@@ -231,7 +237,7 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs, [], armDeadline, () => clock)
     const names = ['w0', 'w1', 'w2', 'w3'].map((n) => path.join(dir, `${n}.json`))
     const done = names.map((f) => files.write(f, w(path.basename(f))))
-    await settle()
+    await atGate(slow, 2)
     expect(slow.renames).toHaveLength(2)
     clock += 10_000
     wedges[0]!()
@@ -240,7 +246,7 @@ describe('state files are written off the thread, newest content only', () => {
     for (const i of [0, 2, 3]) expect(read(names[i]!)).toBe(path.basename(names[i]!))
     slow.release()
     expect(await done[1]).toBe(true)
-    await settle()
+    await drained(files)
     names.forEach((f) => expect(read(f)).toBe(path.basename(f)))
     expect(temps(dir)).toEqual([])
   })
@@ -255,7 +261,7 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs, [], armDeadline, () => clock)
     const file = path.join(dir, 'p.json')
     const done = files.write(file, w('busy'))
-    await settle()
+    await atGate(slow, 1)
     const before = armed
     wedge!()
     expect(files.stats().sync).toBe(0)
@@ -272,7 +278,7 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs)
     const names = Array.from({ length: 11 }, (_, i) => path.join(dir, `t${i}.json`))
     const done = names.map((f, i) => files.write(f, w(String(i))))
-    await settle()
+    await atGate(slow, 2)
     expect(slow.renames, 'two at the gate, nine waiting').toHaveLength(2)
     expect(slow.sync).toEqual([])
     expect(files.pending()).toBe(11)
@@ -288,7 +294,7 @@ describe('state files are written off the thread, newest content only', () => {
     const file = path.join(dir, 'r.json')
     realFs.writeFileSync(file, 'stale')
     const removed = files.remove(file)
-    await settle()
+    await atUnlink(slow)
     void files.write(file, w('re-armed'))
     files.flushSync()
     expect(read(file)).toBe('re-armed')
@@ -296,7 +302,7 @@ describe('state files are written off the thread, newest content only', () => {
     // The unlink lands now and deletes it; the writer puts it back.
     slow.release()
     await removed
-    await settle()
+    await drained(files)
     expect(read(file)).toBe('re-armed')
     expect(files.unsaved(file)).toBeUndefined()
   })
@@ -307,12 +313,12 @@ describe('state files are written off the thread, newest content only', () => {
     const files = writer(slow.fs)
     const file = path.join(dir, 'z.json')
     const inFlight = files.write(file, w('zombie'))
-    await settle()
+    await atGate(slow, 1)
     files.abandon()
     expect(await inFlight).toBe(false)
     expect(await files.write(file, w('after'))).toBe(false)
     slow.release()
-    await settle()
+    await drained(files)
     expect(realFs.existsSync(file)).toBe(false)
     expect(files.flushSync()).toBe(0)
   })

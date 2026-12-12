@@ -25,6 +25,7 @@
  */
 import type { MachinePlace } from './settings.js'
 import type { SwitchServiceRun } from '../../host-server/switch-held.js'
+import { trackInFlight } from '../../../utils/in-flight.js'
 
 export type HostStepResult = { ok: true } | { ok: false; why: string }
 /** `service`: the host service set up on this machine, as the ticket carries it to the new leader (switch-held.ts). */
@@ -213,8 +214,7 @@ async function afterRecordSteps(c: HostStepsContext, h: NonNullable<ReturnType<t
     if (!stillOurs()) return { ok: false, why: TAKEN_BACK }
     let timer: ReturnType<typeof setTimeout> | undefined
     const call = h.s.retellNetMembers({ target: c.target }).catch((err: unknown): HostStepResult => ({ ok: false, why: err instanceof Error ? err.message : String(err) }))
-    lateRetells.add(call)
-    void call.finally(() => lateRetells.delete(call))
+    trackInFlight(lateRetells, call)
     told = await Promise.race([
       call,
       new Promise<HostStepResult>((r) => { timer = setTimeout(() => r({ ok: false, why: `no answer within the ${Math.round(waitMs / 1000)} s wait` }), Math.max(1, left)) }),

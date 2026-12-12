@@ -173,8 +173,16 @@ describe('resolveAttachmentPath — index freshness', () => {
     // The notes tree snapshot is checked against directory mtimes, which Linux
     // stamps with the kernel's coarse clock (10 ms on an HZ=100 kernel): a vault
     // rebuilt inside the jiffy of the last scan (the previous test's) reads as
-    // unchanged. Let the clock tick before each change.
-    const fileClockTick = () => new Promise((r) => setTimeout(r, 25));
+    // unchanged. Wait until a fresh file's stamp is past the one before: the clock has ticked.
+    const fileClockTick = async () => {
+      const probe = path.join(WALNUT_HOME, 'clock-probe');
+      await fs.writeFile(probe, '');
+      const before = (await fs.stat(probe)).mtimeMs;
+      await vi.waitFor(async () => {
+        await fs.writeFile(probe, '');
+        expect((await fs.stat(probe)).mtimeMs).toBeGreaterThan(before);
+      }, { interval: 5 });
+    };
     await fileClockTick();
     await writeFile('_attachment/first.png');
     expect(await resolve('first.png')).toBe('_attachment/first.png');

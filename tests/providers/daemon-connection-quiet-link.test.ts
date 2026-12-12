@@ -10,6 +10,7 @@
  * MACHINE SAFETY: loopback sockets only; the mock daemon and the proxies are this test's own.
  */
 import fs from 'node:fs'
+import type net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -21,7 +22,7 @@ import { DaemonConnection, recheckQuietLinks, setPooledConnectionForTest } from 
 import { noteHostSignal, resetHostSignalForTest } from '../../src/providers/daemon-reconnect-cause.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { log } from '../../src/logging/index.js'
-import { startSilentLinkProxy } from '../helpers/silent-link-proxy.js'
+import { startSilentLinkProxy, type SilentLinkProxy } from '../helpers/silent-link-proxy.js'
 import { resetMetrics, snapshot } from '../../src/core/observability/metrics.js'
 import { LINK_LOST_METRIC } from '../../src/providers/link-lost-metric.js'
 import { claimDaemonUpdate, daemonUpdateUnderWay, noteUpdateRunnerAtWork, resetDaemonUpdateClaims } from '../../src/providers/daemon-update-claim.js'
@@ -55,14 +56,25 @@ async function wireQuiet(conn: DaemonConnection, ms = 600): Promise<void> {
   throw new Error('the link never went quiet')
 }
 
+/** Bytes `conn` has read on its sockets to `port` (the session socket, and a bulk socket on the same path). */
+function bytesReadFrom(conn: DaemonConnection, port: number): number {
+  type Raw = { _socket?: net.Socket } | null | undefined
+  const c = conn as unknown as { ws: Raw; bulkWs: Raw }
+  return [c.ws, c.bulkWs]
+    .map((ws) => ws?._socket)
+    .filter((s): s is net.Socket => !!s && !s.destroyed && s.remotePort === port)
+    .reduce((n, s) => n + s.bytesRead, 0)
+}
+
 /**
  * Make the proxy a black hole and let what was already on its way land first: the daemon's pushes
  * right after a connect could otherwise arrive inside the probe and read as an answer (a test that
- * flaked under a loaded run).
+ * flaked under a loaded run). Landed means `conn` has read every byte the proxy handed toward it.
  */
-async function blackhole(proxy: { setMode: (m: 'blackhole') => void }): Promise<void> {
+async function blackhole(conn: DaemonConnection, proxy: SilentLinkProxy): Promise<void> {
   proxy.setMode('blackhole')
-  await sleep(300)
+  await proxy.downFlushed()
+  await vi.waitFor(() => expect(bytesReadFrom(conn, proxy.port)).toBe(proxy.deliveredDown()), { timeout: 5_000 })
 }
 
 describe('a quiet link, asked again', () => {
@@ -78,7 +90,7 @@ describe('a quiet link, asked again', () => {
   it('a silent one with no SSH (a host network machine) is closed, and what waits on it fails now', async () => {
     const { conn, proxy, done } = await linked('pcbox', true)
     try {
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       // Its own timeout is ten minutes away, longer than the test may run: only the close ends it.
       const waiting = conn.send('fs.ls', { path: '/' }, 600_000).then(() => null, (e: Error) => e)
       // Written on the link before the check starts: on a busy machine the send's first steps can
@@ -236,7 +248,7 @@ describe('a quiet link, asked again', () => {
       await wireQuiet(conn)
       void conn.send('fs.writePart', { path: '/tmp/q', offset: 0, data: 'A'.repeat(1024 * 1024) }, 60_000).catch(() => null)
       await sleep(200)
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       noteHostSignal(Date.now())
       expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
       expect(conn.connected).toBe(false)
@@ -253,7 +265,7 @@ describe('a quiet link, asked again', () => {
         await wireQuiet(conn)
         // The lane (another stream of the same walnut-net connection) hears its daemon all along.
         c.lane = { ready: true, get lastHeardAt() { return Date.now() }, stop() {} }
-        await blackhole(proxy)
+        await blackhole(conn, proxy)
         if (wake) noteHostSignal(Date.now())
         // Not an answer: the session socket said nothing, so the call is refused; the link stays.
         expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('silent')
@@ -273,7 +285,7 @@ describe('a quiet link, asked again', () => {
     try {
       await wireQuiet(conn)
       c.lane = { ready: true, get lastHeardAt() { return Date.now() }, stop() {} }
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       expect(await conn.probeLiveness(600)).toBe(true)
       expect(conn.connected).toBe(true)
       // The probe that answered lets go of its place once its own settle ran (a later turn): only then is the next one new.
@@ -287,7 +299,7 @@ describe('a quiet link, asked again', () => {
   it('a silent SSH host is only reported silent and left to its ping loop: a busy daemon can hold a pong there', async () => {
     const { conn, proxy, done } = await linked()
     try {
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('silent')
       expect(conn.connected).toBe(true)
     } finally { await done() }
@@ -321,7 +333,7 @@ describe('a quiet link, asked again', () => {
   it('a recheck never counts as a missed pong: checks asked often leave an SSH link to its ping loop (2026-11-05 review)', async () => {
     const { conn, proxy, done } = await linked()
     try {
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       for (let i = 0; i < 3; i++) expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 200 })).toBe('silent')
       expect((conn as unknown as { _missedPongs: number })._missedPongs).toBe(0)
       expect(conn.connected).toBe(true)
@@ -331,7 +343,7 @@ describe('a quiet link, asked again', () => {
   it('a link a probe just found silent is not "heard" from its last byte; it is asked again (2026-11-05 review)', async () => {
     const { conn, proxy, done } = await linked()
     try {
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 200 })).toBe('silent')
       // Its last byte came well within 60 s, but the verdict since says it has not answered.
       expect(await conn.recheckQuiet({ quietMs: 60_000, deadlineMs: 200 })).toBe('silent')
@@ -422,7 +434,7 @@ describe('a quiet link, asked again', () => {
   it('a link that closed by itself during the check is down: Walnut did not close it (review 3)', async () => {
     const { conn, proxy, done } = await linked('pcbox', true)
     try {
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       const verdict = conn.recheckQuiet({ quietMs: 0, deadlineMs: 2_000 })
       await sleep(100)
       proxy.setMode('drop-hold')
@@ -586,7 +598,7 @@ describe('what a silent link writes to the log', () => {
       // The connect's own pushes answered first: one still in flight when a link closes fails, as
       // any command on a closed link does, and that is not the recheck's line.
       for (const l of [net, ssh]) await wireQuiet(l.conn)
-      for (const l of [net, ssh]) await blackhole(l.proxy)
+      for (const l of [net, ssh]) await blackhole(l.conn, l.proxy)
       const info = vi.spyOn(log.session, 'info').mockImplementation(() => {})
       let seen: Record<string, string> = {}
       expect(await warnsNaming(['pcbox', 'devbox'], async () => { seen = await recheckQuietLinks({ quietMs: 0, deadlineMs: 300 }) })).toEqual([])
@@ -604,7 +616,7 @@ describe('what a silent link writes to the log', () => {
     const { conn, proxy, done } = await linked()
     try {
       await wireQuiet(conn)
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       expect(await warnsNaming(['devbox'], () => conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })))
         .toEqual(['devbox: DaemonConnection: no answer to a liveness probe'])
     } finally { await done() }
@@ -622,7 +634,7 @@ describe('which link losses the alarm counts', () => {
     const { conn, proxy, done } = await linked('lossbox', true)
     try {
       await wireQuiet(conn)
-      await blackhole(proxy)
+      await blackhole(conn, proxy)
       expect(await conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
       expect(lostFor('lossbox')).toBe(1)
     } finally { await done() }
@@ -644,7 +656,7 @@ describe('which link losses the alarm counts', () => {
         const claim = await claimDaemonUpdate('lossbox-ssh', async () => ['lossbox-ssh', 'lossbox-net'])
         expect('heldBy' in claim).toBe(false)
         const info = vi.spyOn(log.session, 'info')
-        await blackhole(net.proxy)
+        await blackhole(net.conn, net.proxy)
         expect(await net.conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
         expect(lostFor('lossbox-net')).toBe(0)
         const lost = info.mock.calls.find(([m, meta]) => m === 'DaemonConnection: connection lost, scheduling reconnect' && (meta as { host?: string })?.host === 'lossbox-net')?.[1]
@@ -674,7 +686,7 @@ describe('which link losses the alarm counts', () => {
         await wireQuiet(net.conn)
         noteUpdateRunnerAtWork('lossbox-run')
         const info = vi.spyOn(log.session, 'info')
-        await blackhole(net.proxy)
+        await blackhole(net.conn, net.proxy)
         expect(await net.conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
         expect(lostFor('lossbox-run')).toBe(0)
         const lost = info.mock.calls.find(([m, meta]) => m === 'DaemonConnection: connection lost, scheduling reconnect' && (meta as { host?: string })?.host === 'lossbox-run')?.[1]
@@ -699,7 +711,7 @@ describe('which link losses the alarm counts', () => {
       await wireQuiet(net.conn)
       const claim = await claimDaemonUpdate('lossbox-far', async () => ['lossbox-far'])
       expect('heldBy' in claim).toBe(false)
-      await blackhole(net.proxy)
+      await blackhole(net.conn, net.proxy)
       expect(await net.conn.recheckQuiet({ quietMs: 0, deadlineMs: 300 })).toBe('dropped')
       expect(lostFor('lossbox-own')).toBe(1)
     } finally {
@@ -715,7 +727,7 @@ describe('which link losses the alarm counts', () => {
     setPooledConnectionForTest('__local__', local.conn)
     try {
       await wireQuiet(net.conn)
-      await blackhole(net.proxy)
+      await blackhole(net.conn, net.proxy)
       const info = vi.spyOn(log.session, 'info')
       noteHostSignal(Date.now())
       expect(await recheckQuietLinks({ quietMs: 0, deadlineMs: 300 })).toMatchObject({ 'lossbox-wake': 'dropped' })

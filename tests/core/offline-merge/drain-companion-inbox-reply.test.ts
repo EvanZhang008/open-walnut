@@ -71,6 +71,7 @@ async function loadMac() {
     ingest: await import('../../../src/core/cloud-ingest.js'),
     sessions: await import('../../../src/core/session-tracker.js'),
     inbox: await import('../../../src/core/human-inbox/store.js'),
+    bus: await import('../../../src/core/event-bus.js'),
   }
 }
 
@@ -116,7 +117,12 @@ afterAll(async () => {
 
 beforeEach(() => { delivered.sends.length = 0; delivered.delayMs = 0 })
 
-const settle = (ms = 50) => new Promise((r) => setTimeout(r, ms))
+const settle = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** What a drain starts beside itself on the Mac: the conflict-letter resend and the bus handlers its events set off. */
+async function drainEffectsSettled(): Promise<void> {
+  await mac.handover.conflictLetterResendsSettled()
+  await mac.bus.bus.handlersSettled()
+}
 async function ask(subject: string): Promise<string> {
   return (await mac.inbox.sendLetter({
     subject, type: 'action_required', markdown: '# Two layouts',
@@ -154,7 +160,7 @@ async function drainHanded(records: Array<Record<string, unknown>>, dropAcks: nu
   for (let round = 0; round <= dropAcks; round++) {
     mac.handover._resetOfflineHandoverForTesting()
     await mac.handover.runOfflineHandover(conn as never)
-    await settle()
+    await drainEffectsSettled()
   }
   return acked
 }
@@ -170,7 +176,7 @@ describe('a reply taken on the companion while the Mac was away', () => {
     expect(companion.journal.companionJournalRecords().filter((r) => r.kind === 'inbox-reply')).toHaveLength(1)
 
     const result = await mac.drain.drainCompanionJournalNow()
-    await settle()
+    await drainEffectsSettled()
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
     expect(companion.journal.companionJournalRecords()).toEqual([])
     const turns = await humanTurns(id)
@@ -198,7 +204,7 @@ describe('an answer taken on the companion while the Mac was away', () => {
     const id = await ask('Pick a footer for the marina page')
     expect(companion.journal.journalInboxReply({ letterId: id, op: 'answer', actionId: 'b', freeText: 'with the links', madeAt: Date.now() - 30_000 })).toMatchObject({ ok: true })
     const result = await mac.drain.drainCompanionJournalNow()
-    await settle()
+    await drainEffectsSettled()
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
     const letter = await letterOf(id)
     expect(letter.answered).toMatchObject({ actionId: 'b', label: 'Layout B', freeText: 'with the links' })
@@ -357,7 +363,7 @@ describe('a reply with pictures taken on the companion while the Mac was away', 
     // The companion's own files are on the companion, not here: the Mac has none of them yet.
     expect(fs.existsSync(path.join(IMAGES, names[0]))).toBe(false)
     const result = await mac.drain.drainCompanionJournalNow()
-    await settle()
+    await drainEffectsSettled()
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
     expect(companion.journal.companionJournalRecords()).toEqual([])
     expect(fs.readFileSync(path.join(IMAGES, names[0])).equals(PNG_A)).toBe(true)

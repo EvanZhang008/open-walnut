@@ -31,6 +31,7 @@
  * trigger, so its refusal is the script's to show (the skill says to let it fail).
  */
 import { log } from '../../logging/index.js'
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js'
 
 export interface RefusedCall { op: string; message: string }
 
@@ -39,6 +40,17 @@ const MESSAGE_MAX = 600
 const TEST_KEPT_MS = 15 * 60_000
 const TESTS_MAX = 200
 const PER_TEST_MAX = 5
+
+/** The tellings under way: the relay starts them and does not wait (a test waits on them, never on a clock). */
+const running = new Set<Promise<void>>()
+function inFlight(run: Promise<void>): Promise<void> {
+  trackInFlight(running, run)
+  return run
+}
+/** Tests only: every telling started so far has ended. */
+export async function checkCallTellingsSettled(): Promise<void> {
+  await inFlightSettled(running)
+}
 
 const testRefusals = new Map<string, { at: number; calls: RefusedCall[] }>()
 
@@ -68,7 +80,11 @@ export function testRunRefusals(testId: string | undefined, now = Date.now()): R
  * A call Walnut refused as written, from a check the daemon vouched for: told to whoever can fix
  * the check. Never throws; the caller's own answer is unchanged.
  */
-export async function noteCheckCallRefused(raw: unknown, host: string, named: string, message: string, now = Date.now()): Promise<void> {
+export function noteCheckCallRefused(raw: unknown, host: string, named: string, message: string, now = Date.now()): Promise<void> {
+  return inFlight(tellRefused(raw, host, named, message, now))
+}
+
+async function tellRefused(raw: unknown, host: string, named: string, message: string, now: number): Promise<void> {
   // The op as its client named it (a check's own report names it too): a name, never words.
   const op = named.replace(/[^\w.:-]/g, '').substring(0, 80) || 'a walnut call'
   try {
@@ -117,7 +133,11 @@ export const TELL_AGAIN_MS = 7 * 24 * 60 * 60_000
  * A designed refusal (`answer`: providers/check-call-report.ts answerKey's) of a vouched check's call:
  * counted, and told to the task that wrote the check once the same one keeps coming. Never throws.
  */
-export async function noteCheckCallAnsweredAgain(raw: unknown, host: string, named: string, answer: string, message: string, now = Date.now()): Promise<void> {
+export function noteCheckCallAnsweredAgain(raw: unknown, host: string, named: string, answer: string, message: string, now = Date.now()): Promise<void> {
+  return inFlight(tellAnsweredAgain(raw, host, named, answer, message, now))
+}
+
+async function tellAnsweredAgain(raw: unknown, host: string, named: string, answer: string, message: string, now: number): Promise<void> {
   const op = named.replace(/[^\w.:-]/g, '').substring(0, 80) || 'a walnut call'
   try {
     const { vouchedCheckCaller } = await import('../hosts/trigger-caller.js')

@@ -18,14 +18,15 @@ import { DROP_WHY, _clearHeldNotices, dropParts, pendingHeldNotices } from '../.
 import { _resetHeldStoreForTesting } from '../../../src/core/sessions/held-notices-store.js'
 import { holdQuietNote } from '../../../src/core/sessions/quiet-notes.js'
 import {
-  DELIVERY_LEDGER_DIR, START_LINE_PREFIX, onDeliveryEvent, pruneDeliveryLedger, readDeliveryLines, recordDelivery, setDeliveryTaskResolver, trailsOf, withStartLine,
+  DELIVERY_LEDGER_DIR, START_LINE_PREFIX, deliveryLedgerWritten, onDeliveryEvent, pruneDeliveryLedger, readDeliveryLines, recordDelivery, setDeliveryTaskResolver, trailsOf, withStartLine,
   type DeliveryLine,
 } from '../../../src/core/sessions/delivery-ledger.js'
 
 const ev = (name: string, data: unknown) => ({ name, data, timestamp: Date.now() }) as never
 const t = (min: number) => new Date(Date.parse('2026-11-23T10:00:00Z') + min * 60_000).toISOString()
 
-const settle = () => new Promise((r) => setTimeout(r, 50))
+/** Nothing is recorded in this window: a negative check (the code path that would record it never starts). */
+const quietWindow = () => new Promise((r) => setTimeout(r, 50))
 
 beforeEach(async () => {
   await _resetHeldStoreForTesting()
@@ -91,7 +92,12 @@ describe('the ledger file', () => {
     const taken = await pendingHeldNotices('s2')
     taken!.markTold('qm-c')
     dropParts('s3', [{ at: Date.now(), text: 'x', mid: 'mid-z' }], DROP_WHY.age)
-    await settle()
+    // Both steps are recorded after a module import the hold starts and does not wait for.
+    await vi.waitFor(async () => {
+      const seen = await readDeliveryLines(1)
+      expect(seen.some((l) => l.step === 'carried')).toBe(true)
+      expect(seen.some((l) => l.step === 'dropped')).toBe(true)
+    })
     const lines = await readDeliveryLines(1)
     expect(lines.find((l) => l.step === 'carried')).toMatchObject({ id: 'qm-c', sessionId: 's2', ids: ['mid-a', 'mid-b'] })
     expect(lines.find((l) => l.step === 'dropped')).toMatchObject({ id: 'mid-z', sessionId: 's3', why: DROP_WHY.age })
@@ -101,7 +107,7 @@ describe('the ledger file', () => {
     await holdQuietNote('s4', { key: 'k', label: 'K' }, { at: Date.now(), text: 'n', mid: 'mid-p' })
     const taken = await pendingHeldNotices('s4')
     taken!.release()
-    await settle()
+    await quietWindow()
     expect((await readDeliveryLines(1)).filter((l) => l.step === 'carried')).toEqual([])
   })
 
@@ -171,7 +177,7 @@ describe('every way into a session has its row, with its task', () => {
     // As the send held behind a permission prompt and a letter's answer queue it: no bus event.
     const raw = await enqueueMessage('s-perm', 'his words', { sentBy: 'person' })
     const sent = await enqueueMessage('s-ui', 'more words', { source: 'ui', taskId: 'task-ui' })
-    await settle()
+    await deliveryLedgerWritten()
     const by = Object.fromEntries(trailsOf(await readDeliveryLines(1)).map((x) => [x.id, x]))
     expect(by[raw.id]).toMatchObject({ state: 'queued', sessionId: 's-perm' })
     expect(by[raw.id].steps[0].source).toBe('person')
@@ -206,7 +212,8 @@ describe('every way into a session has its row, with its task', () => {
     await withStartLine(base, { message: 'hi', taskId: 't-acp' }, 'ui', true).commit('s-acp')
     await withStartLine(base, { message: '  ', taskId: 't-init' }, 'ui', false).commit('s-init')
     expect(commits).toEqual(['s-new', 's-two', 's-acp', 's-init'])
-    await settle()
+    // The two start lines are recorded after a module import the commit starts and does not wait for.
+    await vi.waitFor(async () => expect((await readDeliveryLines(1)).filter((l) => l.id.startsWith(START_LINE_PREFIX))).toHaveLength(2))
     await onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: 's-new', uuid: 'u-first', taskId: 'mtaskfirst-1' }))
     await onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: 's-two', uuid: 'u-cli', taskId: 'mtasktwo-1' }))
     // A later line with no row of the same session is not that first line again.

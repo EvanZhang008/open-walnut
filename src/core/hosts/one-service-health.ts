@@ -66,6 +66,9 @@ export function noteServiceOfferOff(hostKey: string): void {
   }
 }
 
+/** Tests only: every Health write started so far has ended. */
+export const serviceOfferHealthSettled = (): Promise<void> => conditions.settled()
+
 /** Tests only. */
 export function _resetServiceOfferHealthForTesting(): void {
   conditions.reset()

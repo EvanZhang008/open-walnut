@@ -20,6 +20,7 @@ import { closeDb } from '../../src/core/session-db.js'
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { bus } from '../../src/core/event-bus.js'
+import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
 
 let seq = 0
 
@@ -42,7 +43,7 @@ function runningSession(sid: string) {
     fileSize: 0,
     pid: 4321,
   }
-  const session = new ClaudeCodeSession(`held-task-${sid}`, 'test', '/bin/true')
+  const session = trackSession(new ClaudeCodeSession(`held-task-${sid}`, 'test', '/bin/true'))
   // A CLI that reports its command queue (it already printed a command_lifecycle
   // frame): only its word can say a queued line was taken. A CLI that never
   // reports lifecycle keeps the base rule, see line-delivery-once.test.ts (G8).
@@ -60,7 +61,6 @@ function runningSession(sid: string) {
 }
 
 const statuses = async (sid: string) => (await getQueue(sid)).map((m) => m.status)
-const settle = () => new Promise((r) => setTimeout(r, 100))
 
 let SID = ''
 beforeEach(async () => {
@@ -73,6 +73,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  endStallTimers()
   bus.clear()
   resetCache()
   closeDb()
@@ -88,7 +89,7 @@ describe('C1: a message queued behind a running turn', () => {
     expect(s.writes.map((w) => w.message)).toEqual(['second message'])
     expect(s.writes[0].uuid).toBeTruthy()
     s.lifecycle(s.writes[0].uuid!, 'queued')
-    await settle()
+    await runnerQuiet(s.internals, s.session)
     expect(await statuses(SID)).toEqual(['processing'])
     s.lifecycle(s.writes[0].uuid!, 'started')
     await vi.waitFor(async () => expect(await statuses(SID)).toEqual([]))
@@ -99,7 +100,7 @@ describe('C1: a message queued behind a running turn', () => {
     await enqueueMessage(SID, 'second message')
     await s.internals.injectMidTurn(SID)
     s.lifecycle(s.writes[0].uuid!, 'queued')
-    await settle()
+    await runnerQuiet(s.internals, s.session)
     s.crash()
     await vi.waitFor(async () => expect(await statuses(SID)).toEqual(['pending']))
   })

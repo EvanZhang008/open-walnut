@@ -28,6 +28,7 @@ import { withRpcCaller } from './rpc-caller.js'
 import { hostAnswerCode, hostAnswerHost, rpcErrorLevel } from './rpc-error-level.js'
 import { authenticateFeatureNode, upgradeFeatureNode, startFeatureNodes, closeFeatureNodes } from './feature-node-runtime.js'
 import { BRIDGE_SESSION_STREAM_PATH, closeAllBridgeSessionStreams, handleBridgeSessionStreamUpgrade } from './bridge-session-stream.js'
+import { trackInFlight } from '../../utils/in-flight.js'
 
 export type RpcHandler = (payload: unknown, client: WebSocket) => unknown | Promise<unknown>
 
@@ -776,8 +777,7 @@ export function attachWss(server: HttpServer): WebSocketServer {
         })
       })
       // A handover answers the RPCs in flight before it closes the sockets (closeWssForHandover).
-      inflightRpcs.add(handled)
-      void handled.finally(() => inflightRpcs.delete(handled))
+      trackInFlight(inflightRpcs, handled)
     })
 
     ws.on('close', () => {

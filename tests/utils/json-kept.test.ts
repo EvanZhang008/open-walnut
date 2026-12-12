@@ -7,15 +7,18 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { readJsonFileKept, _resetJsonKeptForTesting } from '../../src/utils/json-kept.js';
+import { readJsonFileKept, _resetJsonKeptForTesting, RACY_MS } from '../../src/utils/json-kept.js';
 import { writeJsonFile } from '../../src/utils/fs.js';
 import { _resetJsonIoForTesting, jsonIoTop } from '../../src/core/observability/json-io.js';
 
 let dir: string;
 let file: string;
 const reads = () => jsonIoTop(50).find((r) => r.file === file)?.reads ?? 0;
-/** Past the racy window: a file changed this moment is read, never kept (json-kept.ts RACY_MS). */
-const settle = () => new Promise((r) => setTimeout(r, 150));
+/** Waits until `target` was last changed more than RACY_MS ago: a file changed this moment is read, never kept (json-kept.ts RACY_MS). */
+const pastRacyWindow = (target: string) => vi.waitFor(async () => {
+  const s = await fs.stat(target);
+  expect(Date.now() - Math.max(s.mtimeMs, s.ctimeMs)).toBeGreaterThanOrEqual(RACY_MS);
+});
 
 beforeEach(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'json-kept-'));
@@ -28,7 +31,7 @@ afterEach(async () => { await fs.rm(dir, { recursive: true, force: true }); });
 describe('readJsonFileKept', () => {
   it('parses the file once while it is unchanged, and every reader gets the same value', async () => {
     await writeJsonFile(file, { rows: [{ id: 'a' }] });
-    await settle();
+    await pastRacyWindow(file);
     const first = await readJsonFileKept(file, { rows: [] as { id: string }[] });
     for (let i = 0; i < 10; i += 1) expect(await readJsonFileKept(file, { rows: [] as { id: string }[] })).toBe(first);
     expect(reads()).toBe(1);
@@ -43,7 +46,7 @@ describe('readJsonFileKept', () => {
 
   it('a file that exists and cannot be read is never kept, and a caller that asked for errors gets one', async () => {
     await writeJsonFile(file, { rows: [{ id: 'a' }] });
-    await settle();
+    await pastRacyWindow(file);
     await fs.chmod(file, 0o000);
     try {
       expect(await readJsonFileKept(file, { rows: [] as { id: string }[] })).toEqual({ rows: [] });
@@ -60,7 +63,7 @@ describe('readJsonFileKept', () => {
     await writeJsonFile(file, { rows: [{ id: 'b' }] });
     expect((await readJsonFileKept(file, { rows: [] as { id: string }[] })).rows[0]!.id).toBe('b');
     // Same size, same inode: the mtime and ctime still move.
-    await settle();
+    await pastRacyWindow(file);
     expect((await readJsonFileKept(file, { rows: [] as { id: string }[] })).rows[0]!.id).toBe('b');
     await fs.writeFile(file, (await fs.readFile(file, 'utf-8')).replace('"b"', '"c"'));
     expect((await readJsonFileKept(file, { rows: [] as { id: string }[] })).rows[0]!.id).toBe('c');
@@ -74,7 +77,7 @@ describe('readJsonFileKept', () => {
 
   it('the shared value is frozen all the way down: a caller that changes it throws, others never see it', async () => {
     await writeJsonFile(file, { rows: [{ id: 'a', tags: ['x'] }] });
-    await settle();
+    await pastRacyWindow(file);
     const v = await readJsonFileKept(file, { rows: [] as { id: string; tags: string[] }[] }) as { rows: { id: string; tags: string[] }[] };
     expect(() => { v.rows[0]!.id = 'changed'; }).toThrow(TypeError);
     expect(() => { v.rows[0]!.tags.push('y'); }).toThrow(TypeError);
@@ -84,7 +87,7 @@ describe('readJsonFileKept', () => {
 
   it('keepMs: a burst of reads shares one parse, and the value is let go that long after the last read', async () => {
     await writeJsonFile(file, { rows: [{ id: 'a' }] });
-    await settle();
+    await pastRacyWindow(file);
     // The let-go clock is a timer: drive it, so a loaded machine cannot move the result.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
@@ -134,7 +137,7 @@ describe('router areas: a looking reader parses the file once per version', () =
     const areas = routerAreasPath(home);
     await fs.mkdir(path.dirname(areas), { recursive: true });
     await writeJsonFile(areas, { version: 1, areas: [], routers: [], items: [] });
-    await settle();
+    await pastRacyWindow(areas);
     for (let i = 0; i < 5; i += 1) expect((await readRouterAreas(home)).areas).toEqual([]);
     expect(jsonIoTop(50).find((r) => r.file === areas)?.reads).toBe(1);
   });

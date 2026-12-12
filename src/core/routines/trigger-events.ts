@@ -47,6 +47,7 @@ import { buildScheduledMessage, buildTriggerMessage } from './trigger-envelope.j
 import { findTriggerDaemon } from './trigger-daemon.js';
 import { promptOf } from './trigger-push.js';
 import { HOST_TRIGGER_ID_RE } from './host-trigger-id.js';
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
 
 export { promptOf };
 
@@ -852,8 +853,7 @@ export function handleTriggerEvent(host: string, event: TriggerEvent): void {
       error: err instanceof Error ? err.message : String(err),
     });
   });
-  inFlight.add(handling);
-  void handling.finally(() => inFlight.delete(handling));
+  trackInFlight(inFlight, handling);
 }
 
 /**
@@ -861,5 +861,5 @@ export function handleTriggerEvent(host: string, event: TriggerEvent): void {
  * on it; a test does, instead of sleeping a while and hoping the store has caught up.
  */
 export async function triggerEventsHandled(): Promise<void> {
-  while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
+  await inFlightSettled(inFlight);
 }

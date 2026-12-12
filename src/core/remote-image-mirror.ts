@@ -566,6 +566,11 @@ export function startMirrorDownload(host: string, mirrorPath: string, download: 
   return p
 }
 
+/** Test seam: resolves once every mirror download started so far (and any started meanwhile) has settled. */
+export async function _mirrorDownloadsSettledForTesting(): Promise<void> {
+  while (pendingDownloads.size) await Promise.all([...pendingDownloads.values()])
+}
+
 /** A slot still waiting for its turn starts now: someone is looking at it. */
 function promoteMirrorDownload(key: string): void {
   for (const lane of hostLanes.values()) {

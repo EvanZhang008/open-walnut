@@ -48,6 +48,19 @@ async function waitFor(check: () => boolean, ms = 3000): Promise<void> {
 
 let handle: { stop: () => void } | null = null;
 
+/**
+ * The notes watch hears writes. A write made before the platform armed it is lost, so a probe note
+ * is rewritten until the indexer is told of one; then the probe's calls are forgotten.
+ */
+async function watchIsLive(probeFile: string): Promise<void> {
+  let n = 0;
+  await vi.waitFor(async () => {
+    await fsp.writeFile(probeFile, `probe ${n++}`);
+    expect(mocks.scheduleNotesIndexUpdate).toHaveBeenCalled();
+  }, { timeout: 10_000, interval: 50 });
+  mocks.scheduleNotesIndexUpdate.mockClear();
+}
+
 beforeEach(async () => {
   vi.clearAllMocks();
   await fsp.mkdir(NOTES_DIR, { recursive: true });
@@ -63,17 +76,16 @@ afterEach(async () => {
 describe('startNotesWatcher structural-only mode', () => {
   it('semantic:false still feeds NOTES_DIR changes to the structural reconciler', async () => {
     handle = startNotesWatcher({ semantic: false });
-    // fs.watch registration is synchronous, but give the platform a beat.
-    await new Promise((r) => setTimeout(r, 100));
+    await watchIsLive(path.join(NOTES_DIR, 'armed-probe.md'));
     await fsp.writeFile(path.join(NOTES_DIR, 'synced-note.md'), '# from git-sync\n');
-    await waitFor(() => mocks.scheduleNotesIndexUpdate.mock.calls.length > 0);
+    await waitFor(() => mocks.scheduleNotesIndexUpdate.mock.calls.some((c) => c[0] === 'synced-note.md'));
     const paths = mocks.scheduleNotesIndexUpdate.mock.calls.map((c) => c[0]);
     expect(paths).toContain('synced-note.md');
   });
 
   it('semantic:false never registers the MEMORY_DIR (index) leg', async () => {
     handle = startNotesWatcher({ semantic: false });
-    await new Promise((r) => setTimeout(r, 100));
+    await watchIsLive(path.join(NOTES_DIR, 'armed-probe.md'));
     await fsp.writeFile(path.join(MEMORY_DIR, 'mem.md'), 'memory change\n');
     // The memory leg coalesces for 2s before upserting; wait past it.
     await new Promise((r) => setTimeout(r, 2500));
@@ -82,7 +94,7 @@ describe('startNotesWatcher structural-only mode', () => {
 
   it('default mode keeps the memory leg (guard the fix did not regress it)', async () => {
     handle = startNotesWatcher();
-    await new Promise((r) => setTimeout(r, 100));
+    await watchIsLive(path.join(NOTES_DIR, 'armed-probe.md'));
     const memFile = path.join(MEMORY_DIR, 'mem.md');
     await fsp.writeFile(memFile, 'memory change\n');
     await waitFor(() => mocks.upsertSearchV2File.mock.calls.length > 0, 5000);
@@ -113,7 +125,8 @@ describe('tree shape announcements', () => {
     await fsp.writeFile(path.join(NOTES_DIR, 'a.md'), 'v1');
     await getNotesTree(); // an open page holds the tree with a.md
     handle = startNotesWatcher({ semantic: false });
-    await new Promise((r) => setTimeout(r, 200));
+    // Rewriting a note announces nothing (the premise below), so the probe is a rewrite of a.md.
+    await watchIsLive(path.join(NOTES_DIR, 'a.md'));
 
     await fsp.writeFile(path.join(NOTES_DIR, 'a.md'), 'v2: an autosave');
     await new Promise((r) => setTimeout(r, TREE_CHANGED_DEBOUNCE_MS + 700));

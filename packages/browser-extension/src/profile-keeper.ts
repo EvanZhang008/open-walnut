@@ -200,10 +200,13 @@ export async function noteWindowGone(api: KeeperApi, id: number): Promise<void> 
   await api.storage.session.set({ keeperDeclined: true })
 }
 
-/** Runs the keeper on every change that matters, one pass at a time. */
-export function initProfileKeeper(api: KeeperApi, agentsOn: () => Promise<boolean>, isChrome: boolean): void {
+/**
+ * Runs the keeper on every change that matters, one pass at a time. `settled` resolves once every
+ * pass and window close queued so far is done (the listeners it reacts to start work nobody waits for).
+ */
+export function initProfileKeeper(api: KeeperApi, agentsOn: () => Promise<boolean>, isChrome: boolean): { settled(): Promise<void> } {
   // Without getContexts (Chrome before 116) a keeper could not be told apart after a reload: none is made.
-  if (!isChrome || !api.runtime.getContexts) return
+  if (!isChrome || !api.runtime.getContexts) return { settled: async () => undefined }
   let mac: Promise<boolean> | null = null
   const onMac = () => (mac ??= Promise.resolve(api.runtime.getPlatformInfo()).then((p) => (p as { os?: string })?.os === 'mac', () => false))
   let chain: Promise<unknown> = Promise.resolve()
@@ -230,4 +233,10 @@ export function initProfileKeeper(api: KeeperApi, agentsOn: () => Promise<boolea
   pass()
   // A browser Walnut opened (WAKE_PATH) may load its page only after this start: looked at again.
   for (const ms of [3000, 10_000]) setTimeout(pass, ms)
+  return {
+    settled: async () => {
+      let seen: Promise<unknown>
+      do { seen = chain; await seen } while (seen !== chain)
+    },
+  }
 }

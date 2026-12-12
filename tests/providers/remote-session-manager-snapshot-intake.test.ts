@@ -76,7 +76,6 @@ describe('RemoteSessionManager snapshot intake (real handleDaemonEvent via MockD
 
   it('maps a _prevSid event to the CURRENT sid during a rename transition', async () => {
     mgr.renameForSession('sid-snap-renamed')
-    await new Promise((r) => setTimeout(r, 30))
     // The daemon may still emit events tagged with the OLD sid while the
     // rename is in flight — they must land on the NEW record.
     daemon.emitEvent('snapshot', { sid: 'sid-snap', snapshot: SNAP })

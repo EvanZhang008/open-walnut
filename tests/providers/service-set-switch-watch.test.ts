@@ -11,8 +11,8 @@ vi.mock('../../src/providers/daemon-connection.js', () => ({ lookAtServiceSetsOn
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { watchServiceSetsSwitch } from '../../src/providers/service-set-leader.js'
 
-const settle = () => new Promise((r) => setTimeout(r, 30))
-const changed = async () => { bus.emit(EventNames.CONFIG_CHANGED, { key: 'experimental' }, ['web-ui'], { source: 'test' }); await settle() }
+// The watcher's handler has run to its end (its switch read and its dynamic import included).
+const changed = async () => { bus.emit(EventNames.CONFIG_CHANGED, { key: 'experimental' }, ['web-ui'], { source: 'test' }); await bus.handlersSettled() }
 
 describe('the service sets switch', () => {
   const prior = process.env.WALNUT_HOST_SERVICE_SETS
@@ -25,7 +25,8 @@ describe('the service sets switch', () => {
   it('off to on looks at every host once; on again, other config edits and off look at nothing', async () => {
     process.env.WALNUT_HOST_SERVICE_SETS = '0'
     const stop = watchServiceSetsSwitch()
-    await settle()
+    // The watcher subscribes after a dynamic import.
+    await vi.waitFor(() => expect(bus.has('service-sets-switch')).toBe(true))
     await changed()
     expect(looks).not.toHaveBeenCalled()
     process.env.WALNUT_HOST_SERVICE_SETS = '1'

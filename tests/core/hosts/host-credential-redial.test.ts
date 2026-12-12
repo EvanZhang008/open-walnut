@@ -71,7 +71,8 @@ const PROXY_LOGIN = [
   'Connection closed by UNKNOWN port 65535',
 ].join('\n')
 type Internals = { _disconnectedSince: number | null; _connected: boolean; scheduleReconnect: (d: number) => void }
-const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms))
+/** The dial ended: no attempt is in flight (a failed one has recorded its cause and armed the next). */
+const dialEnded = () => vi.waitFor(() => expect(conn.reconnectInFlight).toBeNull())
 
 let conn: InstanceType<typeof dc.DaemonConnection>
 let reconnect: ReturnType<typeof vi.spyOn>
@@ -94,7 +95,7 @@ async function devboxWaitingOnCredential(failure = CERT_EXPIRED, kind = 'cert_ex
   }) as never)
   vi.spyOn(conn, 'connect').mockImplementation(async () => { throw new Error('connect() must not run: it would ssh for real') })
   ;(conn as unknown as Internals).scheduleReconnect(1)
-  await settle()
+  await vi.waitFor(() => expect(dc.getDaemonConnectState('devbox').phase).toBe('failed'))
   expect(conn.reconnectPending).toBe(true)
   const st = dc.getDaemonConnectState('devbox')
   expect(st.phase).toBe('failed')
@@ -141,8 +142,8 @@ describe('a renewed credential redials the waiting host', () => {
     dial = 'ok'
     newest = Date.now()                            // the login command wrote the new certificate
     expect(await sig.poll()).toEqual(['devbox'])
-    await settle()
-    expect(reconnect).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(reconnect).toHaveBeenCalledTimes(2))
+    await dialEnded()
     expect(dc.isDaemonConnected('devbox')).toBe(true)
     // Connected: it waits on nothing any more.
     expect(credentialWaiters(() => true)).toEqual([])
@@ -173,8 +174,8 @@ describe('a renewed credential redials the waiting host', () => {
     dial = 'ok'
     newest = Date.now()                            // the proxy's login command rewrote its cookie file
     expect(await sig.poll()).toEqual(['devbox'])
-    await settle()
-    expect(reconnect).toHaveBeenCalledTimes(2)
+    await vi.waitFor(() => expect(reconnect).toHaveBeenCalledTimes(2))
+    await dialEnded()
     expect(dc.isDaemonConnected('devbox')).toBe(true)
   })
 
@@ -267,7 +268,7 @@ describe('retrySession on a remote session dials its host like Connect now', () 
     expect(res).toMatchObject({ status: 'resuming' })
     expect(sends).toHaveLength(1)
     endHang()                                        // let the hanging dial finish before teardown
-    await settle()
+    await dialEnded()
   })
 
   it('a connected host is not dialled again', async () => {

@@ -37,6 +37,7 @@ import { deleteMessage, enqueueMessage, getQueue, resetCache, unparkMessage } fr
 import { awaitLine, noteLineState, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { parkMeansNeverRan, parkByStop } from '../../src/core/sessions/undelivered-requests.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
 
 const SID = '10000000-0000-4000-8000-000000000b01'
 
@@ -67,7 +68,7 @@ function harness(opts: { judges?: boolean } = {}) {
     pid: 12345,
     judgesAnswers: opts.judges !== false,
   }
-  const session = new ClaudeCodeSession('hold-task', 'test', '/bin/true')
+  const session = trackSession(new ClaudeCodeSession('hold-task', 'test', '/bin/true'))
   Object.assign(session, {
     claudeSessionId: SID, _transport: transport, _processStatus: 'running', _active: true, pid: 12345,
     _sawCommandLifecycle: true,
@@ -94,7 +95,6 @@ function harness(opts: { judges?: boolean } = {}) {
 }
 
 const rows = async () => (await getQueue(SID)).map((m) => ({ id: m.id, status: m.status }))
-const settle = () => new Promise((r) => setTimeout(r, 50))
 
 beforeEach(async () => {
   closeDb()
@@ -106,6 +106,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  endStallTimers()
   bus.unsubscribe('line-answer-hold-test')
   bus.clear()
   resetLineConsumption()
@@ -122,14 +123,14 @@ describe('a line the CLI took waits for its answer', () => {
     const id = (await getQueue(SID))[0].id
     await h.internals.injectMidTurn(SID)
     h.lifecycle(h.writes[0].uuid!, 'started')
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(await rows()).toEqual([{ id, status: 'processing' }])
     expect(h.events.some((e) => e.name === EventNames.SESSION_MESSAGES_DELIVERED && (e.data.messageIds as string[])?.includes(id))).toBe(true)
     // Not answers: a subagent's message, an API error, thinking only, a replayed frame of history.
     h.answer({ parent_tool_use_id: 'toolu_1' })
     h.answer({ error: 'server_error' })
     h.line({ type: 'assistant', parent_tool_use_id: null, message: { role: 'assistant', content: [{ type: 'thinking', thinking: 'hm' }] } })
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(await rows()).toEqual([{ id, status: 'processing' }])
     h.answer()
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
@@ -142,7 +143,7 @@ describe('a line the CLI took waits for its answer', () => {
       await h.internals.injectMidTurn(SID)
       const uuid = h.writes[h.writes.length - 1].uuid!
       h.lifecycle(uuid, 'started')
-      await settle()
+      await runnerQuiet(h.internals, h.session)
       expect(await rows()).toHaveLength(1)
       if (end === 'result') h.line({ type: 'result', subtype: 'success', is_error: false, result: 'ok' })
       else h.lifecycle(uuid, 'completed')
@@ -196,7 +197,7 @@ describe('a line the CLI took waits for its answer', () => {
       await vi.waitFor(async () => expect((await rows())[0]?.status).toBe('pending'))
       h.respawn(pid)
       await h.internals.injectMidTurn(SID)
-      await settle()
+      await runnerQuiet(h.internals, h.session)
       if (pid === 12346) {
         await vi.waitFor(async () => expect((await getQueue(SID))[0]).toMatchObject({ status: 'pending', unansweredResent: true }))
       }
@@ -232,17 +233,17 @@ describe('a line the CLI took waits for its answer', () => {
     h.respawn(12347)
     h.daemonKnows({ fate: 'ran', state: 'started', answer: 'pending' })
     await h.internals.injectMidTurn(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     // Held for the answer of the process that has it, not counted delivered yet.
     expect((await rows())[0]?.status).toBe('processing')
     // Read lag: the daemon's word is not ordered against the stream this object
     // reads. An answer read before the line's own started frame is an earlier
     // turn's, never this line's.
     h.answer()
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect((await rows())[0]?.status).toBe('processing')
     h.lifecycle(h.writes[h.writes.length - 1].uuid!, 'started')
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect((await rows())[0]?.status).toBe('processing')
     h.answer()
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
@@ -258,7 +259,7 @@ describe('a line the CLI took waits for its answer', () => {
     h.respawn(12346)
     h.daemonKnows({ fate: 'ran', state: 'started', answer: 'pending' })
     await h.internals.injectMidTurn(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect((await rows())[0]?.status).toBe('processing')
     h.lifecycle(uuid, 'completed')
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
@@ -272,7 +273,7 @@ describe('a line the CLI took waits for its answer', () => {
     h.respawn(12347)
     h.daemonKnows({ fate: 'ran', state: 'started', answer: 'pending' })
     await h.internals.injectMidTurn(SID)
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     h.crash()
     // Back to pending for the daemon, never counted delivered on its own.
     await vi.waitFor(async () => expect(await rows()).toEqual([{ id, status: 'pending' }]))
@@ -287,7 +288,7 @@ describe('a line the CLI took waits for its answer', () => {
     expect(h.writes).toHaveLength(2)
     h.lifecycle(h.writes[0].uuid!, 'started')
     h.lifecycle(h.writes[1].uuid!, 'started')
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     expect(await rows()).toHaveLength(2)
     h.answer()
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
@@ -310,7 +311,7 @@ describe('a line the CLI took waits for its answer', () => {
     await enqueueMessage(SID, 'stopped mid-turn')
     await h.internals.injectMidTurn(SID)
     h.lifecycle(h.writes[0].uuid!, 'started')
-    await settle()
+    await runnerQuiet(h.internals, h.session)
     await h.session.interrupt().catch(() => {})
     await vi.waitFor(async () => expect(await rows()).toEqual([]))
     expect(h.events.some((e) => e.name === EventNames.SESSION_QUEUED_CANCELLED)).toBe(false)
@@ -356,7 +357,7 @@ describe('a line the CLI took waits for its answer', () => {
       await vi.waitFor(async () => expect((await rows())[0]?.status).toBe('pending'))
       h.respawn(pid)
       await h.internals.injectMidTurn(SID)
-      await settle()
+      await runnerQuiet(h.internals, h.session)
       if (pid === 12346) await vi.waitFor(async () => expect((await getQueue(SID))[0]).toMatchObject({ unansweredResent: true }))
     }
     await vi.waitFor(async () => expect(await rows()).toEqual([{ id, status: 'parked' }]))

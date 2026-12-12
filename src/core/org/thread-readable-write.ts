@@ -12,6 +12,7 @@ import { log } from '../../logging/index.js';
 import { checkPassed, checkPrompt, isHisMessage, numbersKept, parseRewrite, readableLanguage, requestWords, rewritePrompt, wantsReadable, wordsMark, WRITTEN_LANGUAGE, type ReadableVersion } from './thread-readable.js';
 import { requestKey } from './thread-requests.js';
 import { threadsReadableNow } from './thread-readable-switch.js';
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
 
 
 /** His next line on the same request within this time joins it before the version is made. */
@@ -26,7 +27,9 @@ const CHECK_TOKENS = 1_200;
 let settleMs = READABLE_SETTLE_MS;
 // By node and request only (a request keeps its number when a Branch out moves it), never by thread:
 // his next line in the sub-thread resets the same wait, and one version is made, not two.
-const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+const waiting = new Map<string, { timer: ReturnType<typeof setTimeout>; fire: () => void }>();
+/** Makes started by a timer and not finished yet (the test seam waits for them). */
+const running = new Set<Promise<void>>();
 let day = '';
 let made = 0;
 
@@ -44,11 +47,11 @@ export function noteNewWords(node: string, threadId: string, req: number, reqNod
   if (posted.size > POSTED_MAX) posted.delete(posted.values().next().value!);
   const key = `${node}\u0001${requestKey(req, reqNode)}`;
   const was = waiting.get(key);
-  if (was) clearTimeout(was);
-  const timer = setTimeout(() => {
+  if (was) clearTimeout(was.timer);
+  const fire = (): void => {
     waiting.delete(key);
     // The thread of his newest line on it: a hint (requestWords follows the request wherever it is now).
-    void makeReadable(node, threadId, req, reqNode)
+    const run: Promise<void> = makeReadable(node, threadId, req, reqNode)
       .then((r) => {
         if (typeof r !== 'string') return;
         // His every short line reads as typed: that is no news for the log.
@@ -56,9 +59,11 @@ export function noteNewWords(node: string, threadId: string, req: number, reqNod
         else log.task.info('readable version not made', { node, threadId, req, why: r });
       })
       .catch((err) => log.task.warn('readable version not made', { node, threadId, req, error: err instanceof Error ? err.message : String(err) }));
-  }, settleMs);
+    trackInFlight(running, run);
+  };
+  const timer = setTimeout(fire, settleMs);
   timer.unref?.();
-  waiting.set(key, timer);
+  waiting.set(key, { timer, fire });
 }
 
 /**
@@ -125,8 +130,17 @@ async function reasonNone(words: { text: string; messages: import('./threads-mod
 export function _resetReadableForTesting(settle = READABLE_SETTLE_MS): void {
   settleMs = settle;
   posted.clear();
-  for (const t of waiting.values()) clearTimeout(t);
+  for (const w of waiting.values()) clearTimeout(w.timer);
   waiting.clear();
   day = '';
   made = 0;
+}
+
+/**
+ * Test seam: ends every wait for his next line now and resolves once every make started so far has
+ * finished, so a test waits on the work, not on a clock (call it after the last line is filed).
+ */
+export async function _readableSettledForTesting(): Promise<void> {
+  for (const w of [...waiting.values()]) { clearTimeout(w.timer); w.fire(); }
+  await inFlightSettled(running);
 }

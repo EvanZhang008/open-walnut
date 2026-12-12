@@ -22,10 +22,10 @@ const live = (pid: number): RegistrySessionLike => ({ state: 'running', pid, sta
 const onDisk = (): string[] => Object.keys(JSON.parse(fs.readFileSync(file, 'utf8')).sessions).sort()
 
 /** fs whose promises.rename (and optionally open) waits for `gate` before it runs. */
-function slowFs(gate: { rename?: Promise<void>; failSync?: boolean }) {
+function slowFs(gate: { rename?: Promise<void>; failSync?: boolean; entered?: number; finished?: number }) {
   const promises = new Proxy(fs.promises, {
     get(target, prop, receiver) {
-      if (prop === 'rename' && gate.rename) return async (a: string, b: string) => { await gate.rename; return target.rename(a, b) }
+      if (prop === 'rename' && gate.rename) return async (a: string, b: string) => { gate.entered = (gate.entered ?? 0) + 1; try { await gate.rename; return await target.rename(a, b) } finally { gate.finished = (gate.finished ?? 0) + 1 } }
       if (prop === 'open' && gate.failSync) {
         return async (...args: Parameters<typeof fs.promises.open>) => {
           const fh = await target.open(...args)
@@ -96,18 +96,19 @@ describe('registry writer', () => {
   it('a synchronous write is never overwritten by an older async write already in flight', async () => {
     const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
     let release!: () => void
-    const gate = { rename: new Promise<void>((r) => { release = r }) }
+    const gate = { rename: new Promise<void>((r) => { release = r }), entered: 0, finished: 0 }
     const { w } = writer(sessions, { fs: slowFs(gate) })
     w.request()
     const first = w.durable()
-    await new Promise((r) => setTimeout(r, 20))
+    await vi.waitFor(() => expect(gate.entered).toBe(1))
     // The async write took {a}; the exit's synchronous write holds {a, b}.
     sessions.set('b', live(2))
     w.writeSync()
     expect(onDisk()).toEqual(['a', 'b'])
     release()
     await first
-    await new Promise((r) => setTimeout(r, 20))
+    // The old write's rename has run to its end (it was given up, so it moves nothing).
+    await vi.waitFor(() => expect(gate.finished).toBe(1))
     expect(onDisk()).toEqual(['a', 'b'])
     expect(fs.readdirSync(dir).filter((f) => f.endsWith('.tmp'))).toEqual([])
   })
@@ -285,7 +286,7 @@ describe('registry writer', () => {
     const sessions = new Map<string, RegistrySessionLike>([['a', live(1)]])
     writer(sessions).w.writeSync()
     let release!: () => void
-    const gate = { rename: new Promise<void>((r) => { release = r }) }
+    const gate = { rename: new Promise<void>((r) => { release = r }), entered: 0, finished: 0 }
     const failing = { on: false }
     const base = slowFs(gate)
     const flaky = new Proxy(base, { get(t, p, r) {
@@ -296,7 +297,7 @@ describe('registry writer', () => {
     sessions.set('b', live(2))
     let resolved = false
     const ahead = w.durable(true).then(() => { resolved = true })
-    await new Promise((r) => setTimeout(r, 20))
+    await vi.waitFor(() => expect(gate.entered).toBe(1))
     failing.on = true
     w.writeSync({ strict: false })
     // Not told it is on disk, and the exit's unlessClean write is not skipped.

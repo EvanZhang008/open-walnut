@@ -39,6 +39,7 @@ import { noteStoreWrite } from './replication/store-writes.js';
 import { log } from '../logging/index.js';
 import { followerKind, isHostReplicaProgram } from './server-role.js';
 import { NeedsLeaderError } from './replication/needs-leader.js';
+import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 
 const MAX_TITLE_LEN = 60;
 
@@ -864,11 +865,20 @@ export async function deleteConversation(agentId: string, conversationId: string
  * an ask, so a chat without one never loads the module.
  */
 function askLink(fn: (m: typeof import('./sessions/lane-ask-link.js')) => Promise<unknown>): void {
-  void import('./sessions/lane-ask-link.js').then(fn).catch((err) => {
+  const run = import('./sessions/lane-ask-link.js').then(fn).catch((err) => {
     log.agent.warn('conversation: updating its ask failed', {
       error: err instanceof Error ? err.message : String(err),
     });
   });
+  trackInFlight(askLinks, run);
+}
+
+/** The hand-offs to asks under way (askLink does not wait for them). */
+const askLinks = new Set<Promise<unknown>>();
+
+/** Tests only: every hand-off started so far has ended, so a test waits on the work, not a clock. */
+export async function askLinksSettled(): Promise<void> {
+  await inFlightSettled(askLinks);
 }
 
 /** A chat's title moved: its ask follows (see conversationTitleChanged).

@@ -20,7 +20,7 @@
  * abort itself needs the real model and onnxruntime, so it was reproduced by
  * hand; a worker killing itself mid-run stands in for it.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,9 +41,15 @@ function marks(): string[] {
   return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
 }
 
+/** The jobs that have reached the worker (it writes one line when a job arrives). */
+function started(): string[] {
+  const file = path.join(dir, 'starts.txt');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+}
+
 function make(workerData: Record<string, unknown>, options: { stopGraceMs?: number; passageIdleMs?: number } = {}): Embedder {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-embed-stop-'));
-  const knobs = { markerFile: path.join(dir, 'marks.txt'), ...workerData };
+  const knobs = { markerFile: path.join(dir, 'marks.txt'), startFile: path.join(dir, 'starts.txt'), ...workerData };
   embedder = createEmbedder(
     { modelId: 'fake/busy:' + JSON.stringify(knobs), dims: 4, workerPath: BUSY_WORKER },
     (level, msg) => { logs.push({ level, msg }); },
@@ -64,7 +70,7 @@ describe('embed worker stop', () => {
     const e = make({ holdMs: 400 });
     const run = e.embedPassages(['a slow passage']);
     run.catch(() => {});
-    await new Promise((r) => setTimeout(r, 100));
+    await vi.waitFor(() => expect(started()).toHaveLength(1), { timeout: 10_000 });
     await e.dispose();
     // By the time dispose resolves the run has finished and the thread ended
     // itself; a terminate() would have cut it off with neither mark written.

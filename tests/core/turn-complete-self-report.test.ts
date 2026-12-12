@@ -330,7 +330,7 @@ USER_INTENT: autonomous`;
     const fake = registerFakeSession(SID_OK, () => gate);
 
     const first = runTriage(makePayload(SID_OK));
-    await new Promise((r) => setTimeout(r, 20)); // let the first ask reach askSideQuestion
+    await vi.waitFor(() => expect(fake.askSideQuestion).toHaveBeenCalledOnce()); // the first ask has reached askSideQuestion
 
     __clearTriageCooldown(); // bypass the 5s cooldown so ONLY single-flight gates
     await runTriage(makePayload(SID_OK)); // must skip — previous ask still pending

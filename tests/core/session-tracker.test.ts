@@ -570,21 +570,28 @@ describe('updateSessionRecord', () => {
   });
 
   it('skips writes when every field already equals current (no-op guard)', async () => {
-    const created = await createSessionRecord('noop-1', 'task-1', 'proj');
-    const firstActive = created.lastActiveAt;
+    // Only the clock's date is driven: a later write must read as later, whatever the host's speed.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'));
+      const created = await createSessionRecord('noop-1', 'task-1', 'proj');
+      const firstActive = created.lastActiveAt;
 
-    // Small delay — if the update path ran, lastActiveAt would be bumped
-    await new Promise((r) => setTimeout(r, 15));
+      // Time has passed — if the update path ran, lastActiveAt would be bumped
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.015Z'));
 
-    // Same value as created — should be a no-op
-    const result = await updateSessionRecord('noop-1', { process_status: 'running' });
-    expect(result.lastActiveAt).toBe(firstActive);
+      // Same value as created — should be a no-op
+      const result = await updateSessionRecord('noop-1', { process_status: 'running' });
+      expect(result.lastActiveAt).toBe(firstActive);
 
-    // Real change after no-op still works
-    await new Promise((r) => setTimeout(r, 15));
-    const changed = await updateSessionRecord('noop-1', { process_status: 'stopped' });
-    expect(changed.lastActiveAt).not.toBe(firstActive);
-    expect(changed.process_status).toBe('stopped');
+      // Real change after no-op still works
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.030Z'));
+      const changed = await updateSessionRecord('noop-1', { process_status: 'stopped' });
+      expect(changed.lastActiveAt).not.toBe(firstActive);
+      expect(changed.process_status).toBe('stopped');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('increments the status revision exactly once for a canonical projection change', async () => {
@@ -1005,16 +1012,23 @@ describe('a change of the session task is a status change', () => {
 
 describe('getRecentSessions', () => {
   it('returns sessions sorted by lastActiveAt descending', async () => {
-    await createSessionRecord('first', 'task-1', 'proj');
-    await new Promise((r) => setTimeout(r, 10));
-    await createSessionRecord('second', 'task-2', 'proj');
-    await new Promise((r) => setTimeout(r, 10));
-    await createSessionRecord('third', 'task-3', 'proj');
+    // Only the clock's date is driven: each session must read as created later than the one before.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'));
+      await createSessionRecord('first', 'task-1', 'proj');
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.010Z'));
+      await createSessionRecord('second', 'task-2', 'proj');
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.020Z'));
+      await createSessionRecord('third', 'task-3', 'proj');
 
-    const recent = await getRecentSessions(10);
-    expect(recent).toHaveLength(3);
-    expect(recent[0].claudeSessionId).toBe('third');
-    expect(recent[2].claudeSessionId).toBe('first');
+      const recent = await getRecentSessions(10);
+      expect(recent).toHaveLength(3);
+      expect(recent[0].claudeSessionId).toBe('third');
+      expect(recent[2].claudeSessionId).toBe('first');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('respects limit parameter', async () => {

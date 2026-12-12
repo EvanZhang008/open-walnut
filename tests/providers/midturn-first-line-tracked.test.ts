@@ -25,6 +25,7 @@ import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-cod
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus } from '../../src/core/event-bus.js'
+import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
 
 let seq = 0
 
@@ -49,7 +50,7 @@ function freshProcess(sid: string, opts: { initSeen?: boolean } = {}) {
     fileSize: 0,
     pid: 5151,
   }
-  const session = new ClaudeCodeSession(`first-line-task-${sid}`, 'test', '/bin/true')
+  const session = trackSession(new ClaudeCodeSession(`first-line-task-${sid}`, 'test', '/bin/true'))
   Object.assign(session, {
     claudeSessionId: sid, _transport: transport, _processStatus: 'running', _active: true, pid: 5151,
     _sawCommandLifecycle: false, _initSeenThisProcess: opts.initSeen === true,
@@ -72,7 +73,6 @@ function freshProcess(sid: string, opts: { initSeen?: boolean } = {}) {
 const CAPS = ['interrupt_receipt_v1', 'interrupt_cancel_queued_v1', 'msg_lifecycle_v1', 'mcp_read_resource_v1']
 
 const statuses = async (sid: string) => (await getQueue(sid)).map((m) => m.status)
-const settle = () => new Promise((r) => setTimeout(r, 100))
 
 let SID = ''
 beforeEach(async () => {
@@ -86,6 +86,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  endStallTimers()
   bus.clear()
   resetCache()
   resetLineConsumption()
@@ -100,7 +101,7 @@ describe('the first mid-turn line of a fresh process', () => {
     await enqueueMessage(SID, 'first question')
     await p.internals.injectMidTurn(SID)
     expect(p.writes.map((w) => w.message)).toEqual(['first question'])
-    await settle()
+    await runnerQuiet(p.internals, p.session)
     expect(await statuses(SID)).toEqual(['processing'])
     p.crash()
     await vi.waitFor(async () => expect(await statuses(SID)).toEqual(['pending']))
@@ -111,7 +112,7 @@ describe('the first mid-turn line of a fresh process', () => {
     await enqueueMessage(SID, 'first question')
     await p.internals.injectMidTurn(SID)
     p.init(CAPS)
-    await settle()
+    await runnerQuiet(p.internals, p.session)
     expect(await statuses(SID)).toEqual(['processing'])
     expect(p.session.reportsLineLifecycle).toBe(true)
     p.lifecycle(p.writes[0].uuid!, 'queued')
@@ -123,13 +124,13 @@ describe('the first mid-turn line of a fresh process', () => {
     const p = freshProcess(SID)
     await enqueueMessage(SID, 'first question')
     await p.internals.injectMidTurn(SID)
-    await settle()
+    await runnerQuiet(p.internals, p.session)
     expect(await statuses(SID)).toEqual(['processing'])
     p.init()
     await vi.waitFor(async () => expect(await statuses(SID)).toEqual([]))
     // Settled: a later exit hands nothing back and writes nothing again.
     p.crash()
-    await settle()
+    await runnerQuiet(p.internals, p.session)
     expect(await statuses(SID)).toEqual([])
     expect(p.writes).toHaveLength(1)
   })
@@ -140,7 +141,7 @@ describe('the first mid-turn line of a fresh process', () => {
     await p.internals.injectMidTurn(SID)
     p.lifecycle(p.writes[0].uuid!, 'queued')
     p.init()
-    await settle()
+    await runnerQuiet(p.internals, p.session)
     expect(await statuses(SID)).toEqual(['processing'])
     p.crash()
     await vi.waitFor(async () => expect(await statuses(SID)).toEqual(['pending']))
@@ -151,7 +152,7 @@ describe('the first mid-turn line of a fresh process', () => {
     p.init(CAPS)
     await enqueueMessage(SID, 'first question')
     await p.internals.injectMidTurn(SID)
-    await settle()
+    await runnerQuiet(p.internals, p.session)
     expect(await statuses(SID)).toEqual(['processing'])
     p.crash()
     await vi.waitFor(async () => expect(await statuses(SID)).toEqual(['pending']))
@@ -171,7 +172,7 @@ describe('the first mid-turn line of a fresh process', () => {
     await p.internals.injectMidTurn(SID)
     Object.assign(p.session, { _isReplayedByOffset: () => true })
     p.init()
-    await settle()
+    await runnerQuiet(p.internals, p.session)
     expect(await statuses(SID)).toEqual(['processing'])
     p.crash()
     await vi.waitFor(async () => expect(await statuses(SID)).toEqual(['pending']))

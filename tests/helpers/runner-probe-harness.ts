@@ -18,6 +18,7 @@ import { getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { _settleRecentTouchesForTesting } from '../../src/core/recent-task-touch.js'
+import { endStallTimers, trackSession } from './runner-quiet.js'
 
 export const SID = '30000000-0000-4000-8000-0000000000a1'
 
@@ -50,7 +51,7 @@ export function harness(opts: { transport?: unknown; script?: Script; running?: 
     fileSize: 0,
     pid: 12345,
   }
-  const session = new ClaudeCodeSession(task, 'test', '/bin/true')
+  const session = trackSession(new ClaudeCodeSession(task, 'test', '/bin/true'))
   const running = opts.running !== false
   Object.assign(session, {
     claudeSessionId: sid, _transport: opts.transport ?? fake, _active: true, pid: 12345,
@@ -128,7 +129,9 @@ export async function probeTeardown(): Promise<void> {
   // A person's queued line saves its Recent touch in the background (recent-task-touch.ts): it
   // reads the session store and writes ui-prefs.json, so it ends before the store goes.
   // A save that never ends still fails the test, after the store went (try/finally).
+  // The 30 s stall diagnostic of a fake-transport session never outlives its test.
   try {
+    endStallTimers()
     await _settleRecentTouchesForTesting()
   } finally {
     bus.clear()

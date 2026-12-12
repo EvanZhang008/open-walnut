@@ -124,8 +124,8 @@ export interface LocalCallsDeps {
   keptTrigger?(id: string): Promise<boolean>
 }
 
-/** The handler for the daemon's `gateway-request` events. */
-export function createLocalCalls(deps: LocalCallsDeps): (event: Record<string, unknown>) => void {
+/** The handler for the daemon's `gateway-request` events; its promise ends when the call's answer is sent (the link ignores it, a test awaits it). */
+export function createLocalCalls(deps: LocalCallsDeps): (event: Record<string, unknown>) => Promise<void> {
   // Never a stand-in name: '__local__' is the Mac's own origin, so a call would act as the Mac's.
   const hostKey = deps.hostKey ?? ''
   /** What the daemon advertised (its own capabilities, not this server's). */
@@ -150,13 +150,13 @@ export function createLocalCalls(deps: LocalCallsDeps): (event: Record<string, u
   return (event) => {
     const receivedAt = Date.now()
     const call = relayedCallOf(event)
-    if (!call) return
+    if (!call) return Promise.resolve()
     const online = isOnlineSend(event, call)
     // Within what the daemon still waits for (an older daemon names none: the hub timeout).
     const left = call.answerInMs === undefined ? gatewayHubTimeoutMs() : Math.min(gatewayHubTimeoutMs(), call.answerInMs - ANSWER_MARGIN_MS)
     // A trigger call naming one trigger, away: whether that trigger is a kept-local task's (kept-local-calls.ts).
     const triggerId = !online && deps.keptTrigger ? triggerIdOf(call) : null
-    void Promise.all([
+    return Promise.all([
       (deps.localTasks ?? refreshLocalTasksHere)().catch(() => ({ tasks: new Set<string>(), sessions: new Set<string>() })),
       triggerId && !deps.leaderAnswers() ? deps.keptTrigger!(triggerId).catch(() => false) : false,
     ]).then(([here, triggerKept]) => serveRelayedCall(call, {

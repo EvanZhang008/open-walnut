@@ -169,7 +169,8 @@ describe('ensureCodeServer lifecycle', () => {
       path.join(tempHome, '.open-walnut', 'code-server', 'instance.json'), 'utf-8',
     )) as { pid: number }
     try { process.kill(-rec.pid, 'SIGKILL') } catch { process.kill(rec.pid, 'SIGKILL') }
-    await new Promise((r) => setTimeout(r, 200))
+    // Gone: signal 0 finds no such process.
+    await vi.waitFor(() => expect(() => process.kill(rec.pid, 0)).toThrow(), { timeout: 5_000, interval: 20 })
 
     // Fresh module: the in-module start cooldown must not block the restart.
     const core2 = await loadCore()

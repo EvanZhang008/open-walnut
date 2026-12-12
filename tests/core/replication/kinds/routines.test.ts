@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../../helpers/mock-constants.js'
+import { RACY_MS } from '../../../../src/utils/json-kept.js'
 import { startCopyHarness, stepsSince, type CopyHarness } from '../../../helpers/copy-kind-harness.js'
 
 vi.mock('../../../../src/constants.js', () => createMockConstants('walnut-copy-routines', { CLOUD_MODE: false }))
@@ -441,7 +442,7 @@ describe('a routine with something secret-shaped in it never reaches a host', ()
 describe('the leader reads its rows again only for what changed', () => {
   // Every cron write reads the rows again (2026-11-24: about 70 times in 10 minutes), and nearly
   // every write moves one trigger's check log only: an unchanged routine hands back its row.
-  const settle = () => new Promise((r) => setTimeout(r, 120)) // past the kept reader's racy window
+  const settle = () => new Promise((r) => setTimeout(r, RACY_MS + 20)) // past the kept reader's racy window (a file stamp is trusted only once this old)
   const jobs = Array.from({ length: 8 }, (_, i) => job(i))
 
   it('a write that moves no projected status hands back the same rows', async () => {

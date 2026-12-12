@@ -9,7 +9,8 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { followMainReply, MID_TURN_NEXT_MS, type FollowLine } from '../../src/web/routes/quick-main-follow.js'
 
 const SID = '11111111-2222-3333-4444-555555555555'
-const tick = () => new Promise((r) => setTimeout(r, 5))
+/** The follower reads the bus in its handlers: wait for every handler run an emit started. */
+const settled = () => bus.handlersSettled()
 const emit = (name: string, data: Record<string, unknown>) => bus.emit(name, { sessionId: SID, ...data }, [])
 
 function follow() {
@@ -37,7 +38,7 @@ describe('quick input: Main reply follow', () => {
     emit(EventNames.SESSION_RESULT, { result: 'late', turnGen: 4 })
     expect(f.ended()).toBe(false)
     emit(EventNames.SESSION_RESULT, { result: 'MANGO', turnGen: 5 })
-    await tick()
+    await settled()
     expect(f.ended()).toBe(true)
     expect(f.lines).toEqual([
       { type: 'delivered' },
@@ -54,7 +55,7 @@ describe('quick input: Main reply follow', () => {
     emit(EventNames.SESSION_TEXT_DELTA, { delta: 'quick' })
     emit(EventNames.SESSION_RESULT, { result: 'quick', turnGen: 2 })
     f.follower.bind(SID, { messageId: 'qm-fast' })
-    await tick()
+    await settled()
     expect(f.lines).toEqual([{ type: 'delivered' }, { type: 'text', delta: 'quick' }, { type: 'result', text: 'quick' }])
     expect(f.ended()).toBe(true)
   })
@@ -79,7 +80,7 @@ describe('quick input: Main reply follow', () => {
       emit(EventNames.SESSION_TEXT_DELTA, { delta: ' Late held words.', msgId: 'm1' })
       emit(EventNames.SESSION_TEXT_DELTA, { delta: zh, msgId: 'm2' })
       emit(EventNames.SESSION_RESULT, { result: zh })
-      await tick()
+      await settled()
       expect(f.lines).toEqual([
         { type: 'activity', detail: expect.stringContaining('List') },
         { type: 'text', delta: zh },
@@ -102,7 +103,7 @@ describe('quick input: Main reply follow', () => {
       emit(EventNames.SESSION_TEXT_DELTA, { delta: 'The deploy went out and every check passed on production today.', msgId: 'm1' })
       expect(f.lines).toEqual([])
       emit(EventNames.SESSION_RESULT, { result: 'The deploy went out and every check passed on production today.' })
-      await tick()
+      await settled()
       expect(f.lines).toEqual([
         { type: 'text', delta: 'The deploy went out and every check passed on production today.' },
         { type: 'result', text: 'The deploy went out and every check passed on production today.' },
@@ -118,7 +119,7 @@ describe('quick input: Main reply follow', () => {
     emit(EventNames.SESSION_TEXT_DELTA, { delta: 'hello' })
     f.follower.bind(SID, { fresh: true })
     emit(EventNames.SESSION_RESULT, { result: 'hello there' })
-    await tick()
+    await settled()
     expect(f.lines).toEqual([{ type: 'text', delta: 'hello' }, { type: 'result', text: 'hello' }])
   })
 
@@ -129,7 +130,7 @@ describe('quick input: Main reply follow', () => {
     const b = follow()
     b.follower.bind(SID, { fresh: true })
     emit(EventNames.SESSION_ERROR, { error: 'CLI exited' })
-    await tick()
+    await settled()
     expect(a.lines).toEqual([{ type: 'result', text: 'done quietly' }])
     expect(b.lines).toEqual([{ type: 'error', code: 'session_error', message: 'CLI exited' }])
     expect(b.ended()).toBe(true)
@@ -141,12 +142,12 @@ describe('quick input: Main reply follow', () => {
     emit(EventNames.SESSION_MESSAGES_DELIVERED, { count: 1, messageIds: ['qm-mid'], turnGen: 3 })
     emit(EventNames.SESSION_TEXT_DELTA, { delta: 'thirty-nine forty' })
     emit(EventNames.SESSION_RESULT, { result: 'forty', turnGen: 3 })
-    await tick()
+    await settled()
     expect(f.ended()).toBe(false)
     bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: SID, process_status: 'running' }, [], { source: 'session-runner' })
     emit(EventNames.SESSION_TEXT_DELTA, { delta: 'KIWI' })
     emit(EventNames.SESSION_RESULT, { result: 'KIWI', turnGen: 4 })
-    await tick()
+    await settled()
     expect(f.lines).toEqual([
       { type: 'delivered' },
       { type: 'text', delta: 'thirty-nine forty' },
@@ -173,7 +174,7 @@ describe('quick input: Main reply follow', () => {
     f.follower.bind(SID, { fresh: true })
     f.follower.stop()
     emit(EventNames.SESSION_TEXT_DELTA, { delta: 'after' })
-    await tick()
+    await settled()
     expect(f.lines).toEqual([])
     expect(f.ended()).toBe(true)
   })

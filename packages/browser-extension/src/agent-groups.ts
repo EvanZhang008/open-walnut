@@ -75,6 +75,12 @@ export function inGroupChain<T>(work: () => Promise<T>, fallback: T): Promise<T>
   return run
 }
 
+/** Resolves once every group change queued so far (and any queued while waiting) is done: tests wait on this, not on a clock. */
+export async function groupChainSettled(): Promise<void> {
+  let seen: Promise<unknown>
+  do { seen = chain; await seen } while (seen !== chain)
+}
+
 /**
  * Put an agent's tab into its task's group in the agent window, made (and named) the first time.
  * Best effort: a refusal leaves the tab where it is.

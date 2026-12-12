@@ -59,9 +59,15 @@ function fake(os = 'mac', initial: Array<string[]> = [['https://example.com/']],
       onChanged: { addListener: (f) => { listeners.changed.push(f) } },
     },
   }
-  const settle = () => new Promise((r) => setTimeout(r, 20))
+  // The keeper started with `start`: its queued passes are what a test waits for, not a clock.
+  let started: { settled(): Promise<void> } | undefined
+  const settle = async () => { await started?.settled() }
   return {
-    api, wins, created, local, settle, states,
+    api, wins, created, local, states,
+    start: (agentsOn: () => Promise<boolean> = async () => true, chrome = true) => {
+      started = initProfileKeeper(api, agentsOn, chrome)
+      return settle()
+    },
     keepers: () => [...wins.values()].filter((u) => u.length === 1 && u[0] === PAGE).length,
     /** The person (or a page) closes a window. */
     close: async (id: number) => { wins.delete(id); for (const f of listeners.removed) f(id); await settle() },
@@ -85,8 +91,7 @@ describe('profile keeper', () => {
     expect(await keepProfile(f.api, true)).toBe('made')
     expect(f.created).toEqual([{ url: PAGE, type: 'normal', focused: false, state: 'minimized' }])
     // To the Dock on its own (toDock), right after.
-    await f.settle()
-    expect([...f.states.values()]).toEqual(['minimized'])
+    await vi.waitFor(() => expect([...f.states.values()]).toEqual(['minimized']))
     expect(await keepProfile(f.api, true)).toBe('none')
     await f.open(['https://example.org/'])
     expect(await keepProfile(f.api, true)).toBe('dropped')
@@ -109,8 +114,7 @@ describe('profile keeper', () => {
 
   it('follows the windows as they open and close, so the last one is never alone (the 2026-11-21 case)', async () => {
     const f = fake()
-    initProfileKeeper(f.api, async () => f.local.agentControl === true, true)
-    await f.settle()
+    await f.start(async () => f.local.agentControl === true)
     expect(f.keepers()).toBe(1)
     // The person opens a window of their own: two windows, no keeper.
     const theirs = await f.open(['https://example.org/'])
@@ -126,8 +130,7 @@ describe('profile keeper', () => {
 
   it('a keeper the person closed is not made again until another window opens', async () => {
     const f = fake()
-    initProfileKeeper(f.api, async () => f.local.agentControl === true, true)
-    await f.settle()
+    await f.start(async () => f.local.agentControl === true)
     const keeper = [...f.wins].find(([, u]) => u[0] === PAGE)![0]
     await f.close(keeper)
     expect(f.keepers()).toBe(0)
@@ -138,8 +141,7 @@ describe('profile keeper', () => {
 
   it('goes with the agents switch', async () => {
     const f = fake()
-    initProfileKeeper(f.api, async () => f.local.agentControl === true, true)
-    await f.settle()
+    await f.start(async () => f.local.agentControl === true)
     await f.switchAgents(false)
     expect(f.keepers()).toBe(0)
     await f.switchAgents(true)
@@ -148,34 +150,27 @@ describe('profile keeper', () => {
 
   it('closing the last real window leaves one keeper, never a second (the URL is hidden, the tab is not)', async () => {
     const f = fake()
-    initProfileKeeper(f.api, async () => true, true)
-    await f.settle()
+    await f.start()
     await f.close(100)
-    await f.settle()
     expect([...f.wins.values()]).toEqual([[PAGE]])
   })
 
   it('a keeper the person closes after the background restarted is still theirs to close', async () => {
     const f = fake()
-    initProfileKeeper(f.api, async () => true, true)
-    await f.settle()
+    await f.start()
     f.restart()
-    initProfileKeeper(f.api, async () => true, true)
-    await f.settle()
+    await f.start()
     expect(f.keepers()).toBe(1)
     const keeper = [...f.wins].find(([, u]) => u[0] === PAGE)![0]
     await f.close(keeper)
-    await f.settle()
     expect(f.keepers()).toBe(0)
   })
 
   it('a keeper whose page has not loaded, or no page list at all, is still known: never a second one', async () => {
     for (const pages of ['loading', 'broken'] as const) {
       const f = fake('mac', [['https://example.com/']], pages)
-      initProfileKeeper(f.api, async () => true, true)
-      await f.settle()
+      await f.start()
       await f.close(100)
-      await f.settle()
       expect([...f.wins.values()]).toEqual([[PAGE]])
     }
   })
@@ -200,34 +195,29 @@ describe('profile keeper', () => {
     expect(isWakeUrl(`http://localhost:3456${WAKE_PATH}/x`)).toBe(false)
     // The browser started with the person's tabs restored and the wake page beside them.
     const g = fake('mac', [['https://example.com/', WAKE], ['https://example.org/']])
-    initProfileKeeper(g.api, async () => true, true)
-    await g.settle()
+    await g.start()
     expect([...g.wins.values()]).toEqual([['https://example.com/'], ['https://example.org/']])
     // A cold start put the keeper page it restored and the woke page in one window (Chrome for
     // Testing, 2026-11-28): that window is the keeper, in the Dock, with the keeper page only.
     const h = fake('mac', [[PAGE, WAKE]])
-    initProfileKeeper(h.api, async () => true, true)
-    await h.settle()
+    await h.start()
     expect([...h.wins.values()]).toEqual([[PAGE]])
-    expect([...h.states.values()]).toEqual(['minimized'])
+    await vi.waitFor(() => expect([...h.states.values()]).toEqual(['minimized']))
     expect(h.created).toEqual([])
     // A woke page a web page opened (window.open: it has an opener) is never taken.
     const k = fake('mac', [[WAKE]])
     const q = k.api.tabs!.query
     k.api.tabs!.query = async (o) => (await q(o)).map((t) => ({ ...t, openerTabId: 1 }))
-    initProfileKeeper(k.api, async () => true, true)
-    await k.settle()
+    await k.start()
     expect([...k.wins.values()]).toContainEqual([WAKE])
   })
 
   it('does nothing off a Mac or in Firefox', async () => {
     const linux = fake('linux')
-    initProfileKeeper(linux.api, async () => true, true)
-    await linux.settle()
+    await linux.start()
     expect(linux.created).toEqual([])
     const firefox = fake('mac')
-    initProfileKeeper(firefox.api, async () => true, false)
-    await firefox.settle()
+    await firefox.start(undefined, false)
     expect(firefox.created).toEqual([])
   })
 })

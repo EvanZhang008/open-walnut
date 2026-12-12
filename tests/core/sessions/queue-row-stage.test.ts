@@ -75,7 +75,6 @@ function harness() {
 
 type Row = { id: string; status: string; stage: string; delivered: boolean; message: string; words?: string; rawMessage?: string; images?: unknown; files?: unknown }
 const payload = async () => (await getSessionQueuePayload(SID)).messages as Row[]
-const settle = () => new Promise((r) => setTimeout(r, 50))
 
 beforeEach(async () => {
   closeDb()
@@ -108,8 +107,7 @@ describe('a queued row says how far it got', () => {
 
     // The CLI read it: the model has it, only the answer is to come. Still in the queue.
     h.lifecycle(h.writes[0].uuid!, 'started')
-    await settle()
-    expect(await payload()).toMatchObject([{ id: row.id, status: 'processing', stage: 'taken', delivered: true }])
+    await vi.waitFor(async () => expect(await payload()).toMatchObject([{ id: row.id, status: 'processing', stage: 'taken', delivered: true }]))
 
     h.answer()
     await vi.waitFor(async () => expect(await payload()).toEqual([]))

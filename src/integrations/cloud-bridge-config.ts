@@ -36,6 +36,7 @@ import { homeWritesStopped } from '../lib/leader-clocks.js'
 import { BridgeCredentialUnavailable, forgetCompanionEndpoint } from '../core/companion-endpoint.js'
 import { trialDialRefusal } from '../providers/daemon-dial-gate.js'
 import { thisMachineLabel } from '../core/own-machine.js'
+import { inFlightSettled, trackInFlight } from '../utils/in-flight.js'
 
 export interface BridgeConfigPayload {
   enabled: boolean
@@ -201,6 +202,13 @@ export function machineTokenConflict(hostAlias: string): boolean {
 
 /** Names already offered for adoption by this process (once per start is enough). */
 const adoptionsSent = new Set<string>()
+/** Offers still in flight (fire-and-forget); a test waits on them through adoptionsSettledForTesting. */
+const adoptionsInFlight = new Set<Promise<void>>()
+
+/** Test seam: resolves once every adoption offer started so far has been answered or has failed. */
+export async function adoptionsSettledForTesting(): Promise<void> {
+  await inFlightSettled(adoptionsInFlight)
+}
 
 /**
  * Offer the first bridge-local token as proof that this Mac is the companion's
@@ -215,7 +223,7 @@ function adoptOnce(localToken: string | undefined, cloud: { domain: string; toke
   if (accountDoorsGuarded() && outwardDoorRefusal('companion-upload', `bridge-adopt:${PRIMARY_DEVICE_NAME}`)) return
   adoptionsSent.add(PRIMARY_DEVICE_NAME)
   const base = `${cloud.secure ? 'https' : 'http'}://${cloud.domain}`
-  void fetch(`${base}/api/devices/${encodeURIComponent(PRIMARY_DEVICE_NAME)}/adopt`, {
+  const offer = fetch(`${base}/api/devices/${encodeURIComponent(PRIMARY_DEVICE_NAME)}/adopt`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${cloud.token}`, [MACHINE_PROOF_HEADER]: localToken },
     signal: AbortSignal.timeout(10_000),
@@ -224,6 +232,7 @@ function adoptOnce(localToken: string | undefined, cloud: { domain: string; toke
     if (res.status === 200 && body.outcome === 'adopted') log.session.info('bridge: the companion recorded this Mac as its owner', { deviceName: PRIMARY_DEVICE_NAME })
     else if (res.status === 403 || res.status === 409) log.session.warn('bridge: the companion did not take this Mac as its owner', { status: res.status, error: body.error })
   }).catch(() => { /* offline or an older companion: try again next start */ })
+  trackInFlight(adoptionsInFlight, offer)
 }
 
 /** A refusal by the companion's ownership rules (not a network or server failure), read from its answer. */

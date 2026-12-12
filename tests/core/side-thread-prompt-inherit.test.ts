@@ -72,12 +72,6 @@ async function startSideThread(): Promise<void> {
   })
 }
 
-/** Let handleStart's fire-and-forget persist land. */
-async function settle(): Promise<void> {
-  for (let i = 0; i < 50; i++) await Promise.resolve()
-  await new Promise((r) => setTimeout(r, 25))
-}
-
 describe('side-thread system-prompt inheritance (real handleStart)', () => {
   it('re-sends the parent stored prompt VERBATIM as --append-system-prompt', async () => {
     await createSessionRecord(PARENT, 'task-1', 'proj', '/repo/walnut', {})
@@ -94,9 +88,11 @@ describe('side-thread system-prompt inheritance (real handleStart)', () => {
     await createSessionRecord(PARENT, 'task-1', 'proj', '/repo/walnut', {})
     await updateSessionRecord(PARENT, { appliedAppendSystemPrompt: PARENT_PROMPT })
     await startSideThread()
-    await settle()
 
-    expect((await getSessionByClaudeId(THREAD))?.appliedAppendSystemPrompt).toBe(PARENT_PROMPT)
+    // handleStart's persist is fire-and-forget: wait for the record it leaves.
+    await vi.waitFor(async () => {
+      expect((await getSessionByClaudeId(THREAD))?.appliedAppendSystemPrompt).toBe(PARENT_PROMPT)
+    })
   })
 
   it('spawns with NO append prompt when the parent has no stored prompt (never a fresh build)', async () => {

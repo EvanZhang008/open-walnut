@@ -89,6 +89,9 @@ export function forgetDaemonUpdateWaits(listed: ReadonlySet<string>): void {
   }
 }
 
+/** Tests only: every Health write started so far has ended. */
+export const daemonUpdateWaitHealthSettled = (): Promise<void> => conditions.settled()
+
 /** Tests only. */
 export function _resetDaemonUpdateWaitHealthForTesting(): void {
   conditions.reset()

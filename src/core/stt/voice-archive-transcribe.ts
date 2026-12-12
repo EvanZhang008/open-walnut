@@ -109,12 +109,13 @@ function askMac(id: string): Promise<'answered' | 'quiet'> {
  * seconds). Two left unanswered in a row (one can queue behind a large copy on
  * a slow link) and the take's pieces are this box's to transcribe from the next
  * one on, so a Mac that falls asleep mid-take still leaves only the end.
+ * Resolves once this probe is judged; a call while one runs resolves at once.
  */
-export function probeMacForTake(id: string): void {
-  if (!FOLLOWER || probing) return
+export function probeMacForTake(id: string): Promise<void> {
+  if (!FOLLOWER || probing) return Promise.resolve()
   probing = true
   const asked = Date.now()
-  void askMac(id).then((heard) => {
+  return askMac(id).then((heard) => {
     probing = false
     if (heard === 'quiet' && ++probesQuiet >= 2) noteMacQuiet(asked)
   })

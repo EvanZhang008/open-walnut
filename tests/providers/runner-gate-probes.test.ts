@@ -23,6 +23,7 @@ import { EventNames } from '../../src/core/event-bus.js'
 import {
   SID, crash, harness, named, probeSetup, probeTeardown, rows, settle, turnEnds, turnStarts, type Harness,
 } from '../helpers/runner-probe-harness.js'
+import { runnerQuiet } from '../helpers/runner-quiet.js'
 
 beforeEach(probeSetup)
 afterEach(probeTeardown)
@@ -62,7 +63,7 @@ describe('G2 (B3): a teardown Walnut asked for, with a human line queued in the 
     await h.internals.injectMidTurn(SID)
     const [row] = await getQueue(SID)
     h.lifecycle(h.writes[0].uuid!, 'queued')
-    await settle()
+    await runnerQuiet(h.runner, h.session)
     // The agent completes its own task mid-turn: completeTaskSessions marks the teardown and stops the CLI.
     h.session.markExpectedTeardown('task_completed')
     ;(h.session as unknown as { handleRemoteProcessExit(code: number, stderr?: string): void }).handleRemoteProcessExit(143)

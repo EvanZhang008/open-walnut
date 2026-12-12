@@ -377,6 +377,11 @@ export function takeLiveStats(id: string): { livePieces: number; leftSeconds: nu
   return found
 }
 
+/** Resolves once every piece handed to the engine for `id` so far is done (a test waits on this, not a clock). */
+export async function liveQueueSettled(id: string): Promise<void> {
+  await takes.get(id)?.queue
+}
+
 /** Test hook. */
 export function _resetLiveTakesForTest(): void {
   takes.clear()

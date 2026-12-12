@@ -410,16 +410,16 @@ describe('single-timeline real pipeline — evidence contract', () => {
     await publishStreamsFile(sid)
     let messages: SessionHistoryMessage[] = []
     let hidden = new Set<number>()
-    for (let i = 0; i < 30; i++) {
+    // The same bound as before: 30 reads, 300 ms apart.
+    await vi.waitFor(async () => {
       messages = await fetchHistory(sid)
       const r = computeRenderFilter({
         blocks, messages, watermark: 0, isStreaming: false,
         historyEvidence: buildHistoryEvidence(messages),
       })
       hidden = r.hidden
-      if (hidden.has(noticeIdx)) break
-      await new Promise((r2) => setTimeout(r2, 300))
-    }
+      expect(hidden.has(noticeIdx)).toBe(true)
+    }, { timeout: 9_000, interval: 300 })
 
     // The parser's row: same uuid as the streamed notice, and the SAME two
     // display pieces, so the surviving row reads identically to the live one.

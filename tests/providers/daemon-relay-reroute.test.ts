@@ -151,7 +151,9 @@ describe.skipIf(!bunPath)('relay re-route and markers.find', () => {
     const dying = await trusted(daemon.port, false)
     const live = await trusted(daemon.port, true)
     open.push(dying.ws, live.ws)
-    await sleep(200)
+    // A round trip on each socket, in connect order, proves the daemon has registered both.
+    await rpc(dying.ws, 'hello')
+    await rpc(live.ws, 'hello')
     // Not the 45 s relay timeout: that outlasts this rpc's 15 s and the test's 30 s, so only the
     // reroute at the close can answer it.
     const res = await phoneSend('qm-mobile-reroute-1')

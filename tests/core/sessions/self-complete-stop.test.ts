@@ -50,13 +50,14 @@ import {
   updateSessionRecord,
   _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js'
-import { addTask, completeTask, linkSession, updateTask, _resetForTesting } from '../../../src/core/task-manager.js'
+import { addTask, completeTask, linkSession, taskFollowUpsSettled, updateTask, _resetForTesting } from '../../../src/core/task-manager.js'
 import { closeDb as closeTaskDb } from '../../../src/core/task-db.js'
 import { closeDb as closeSessionDb } from '../../../src/core/session-db.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 import {
   __setSelfCompleteSettleMs,
   _pendingSelfCompleteStopsForTest,
+  _selfCompleteStopsSettledForTest,
   _resetSelfCompleteStopsForTest,
 } from '../../../src/core/sessions/self-complete-stop.js'
 import { loadTurnRetriers } from '../../../src/core/sessions/turn-run.js'
@@ -96,6 +97,14 @@ function statusEvent(sid: string, process_status: 'running' | 'idle') {
   bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: sid, process_status }, ['*'], { source: 'test' })
 }
 
+/** The work a write or an event set off has ended: bus handlers, the task's follow-ups, the turn-end wait's looks (a look's stop may start a follow-up, hence the last one). */
+async function workDone(): Promise<void> {
+  await taskFollowUpsSettled()
+  await bus.handlersSettled()
+  await _selfCompleteStopsSettledForTest()
+  await taskFollowUpsSettled()
+}
+/** A real wait: the tests of the settle window below measure time itself. */
 const settle = (ms = 150) => new Promise((r) => setTimeout(r, ms))
 
 const stoppedSids = () => ownerStops.map((s) => s.sid).sort()
@@ -143,7 +152,7 @@ describe('a session completing its own task', () => {
     await completeTask(task.id, { actorSid: 'self' })
 
     await vi.waitFor(() => expect(_pendingSelfCompleteStopsForTest()).toEqual(['self']), { timeout: 5_000 })
-    await settle()
+    await workDone()
     expect(ownerStops).toEqual([])
     expect(await getSessionByClaudeId('self')).toMatchObject({ process_status: 'running', pid: BASE + 1 })
 
@@ -176,7 +185,7 @@ describe('a session completing its own task', () => {
 
     await turnEnds('self', 'error')
     await vi.waitFor(() => expect(_pendingSelfCompleteStopsForTest()).toEqual([]))
-    await settle()
+    await workDone()
     // completeTaskSessions skips an 'error' record (isTerminalSession) for any caller.
     expect(ownerStops).toEqual([])
     expect(await getSessionByClaudeId('self')).toMatchObject({ process_status: 'error' })
@@ -188,7 +197,7 @@ describe('a session completing its own task', () => {
     await vi.waitFor(() => expect(_pendingSelfCompleteStopsForTest()).toEqual(['self']))
 
     bus.emit(EventNames.SESSION_RESULT, { sessionId: 'self', taskId: task.id, result: 'Done.' }, ['session-runner'], { source: 'session-runner' })
-    await settle()
+    await workDone()
     expect(ownerStops).toEqual([])
 
     await turnEnds('self')
@@ -205,7 +214,7 @@ describe('a session completing its own task', () => {
     bus.emit(EventNames.SESSION_ERROR, { sessionId: 'self', taskId: task.id, error: 'send failed', errorKind: 'delivery_failed' }, ['session-runner'], { source: 'session-runner' })
     // The background title refine and the cwd-rename detector write the complete task mid-turn.
     await updateTask(task.id, { title: 'Ship the fix, refined' })
-    await settle()
+    await workDone()
 
     expect(ownerStops).toEqual([])
     expect(await getSessionByClaudeId('self')).toMatchObject({ process_status: 'running', pid: BASE + 1 })
@@ -220,7 +229,7 @@ describe('a session completing its own task', () => {
 
     await turnEnds('self')
     // The check reads the task store; give it every chance to (wrongly) stop.
-    await settle(250)
+    await workDone()
     expect(ownerStops).toEqual([])
     expect(await getSessionByClaudeId('self')).toMatchObject({ process_status: 'idle' })
     expect(_pendingSelfCompleteStopsForTest()).toEqual([])
@@ -233,7 +242,7 @@ describe('a session completing its own task', () => {
 
     // The turn ended and a new one began before the stop ran: the record says running.
     statusEvent('self', 'idle')
-    await settle()
+    await workDone()
     expect(ownerStops).toEqual([])
     expect(_pendingSelfCompleteStopsForTest()).toEqual(['self'])
 
@@ -257,7 +266,7 @@ describe('a session completing its own task', () => {
     await turnEnds('self')
     statusEvent('self', 'idle')
     await vi.waitFor(() => expect(stoppedSids()).toEqual(['self']))
-    await settle(100)
+    await workDone()
     expect(stoppedSids()).toEqual(['self'])
   })
 
@@ -267,7 +276,7 @@ describe('a session completing its own task', () => {
     await vi.waitFor(() => expect(_pendingSelfCompleteStopsForTest()).toEqual(['self']))
 
     statusEvent('someone-else', 'idle')
-    await settle(50)
+    await workDone()
     expect(_pendingSelfCompleteStopsForTest()).toEqual(['self'])
     expect(ownerStops).toEqual([])
   })

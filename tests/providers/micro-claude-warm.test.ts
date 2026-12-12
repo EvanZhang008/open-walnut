@@ -249,7 +249,7 @@ describe('warm micro-claude pool', () => {
       const procs: FakeProc[] = [];
       spawnMock.mockImplementation(() => { const p = fakeProc(); procs.push(p); return p; });
       const done = runWarmMicroClaude({ ...SPEC, prompt: 'q', timeoutMs: 5_000, toolUseId: 'tu-w7' });
-      await new Promise((r) => setTimeout(r, 10));
+      await prompted(procs);
       feedInit(procs[0], 'sess-cold-1'); // no cwd in the init line
       feedResult(procs[0]);
       const run = await done;
@@ -268,7 +268,7 @@ describe('warm micro-claude pool', () => {
       const procs: FakeProc[] = [];
       spawnMock.mockImplementation(() => { const p = fakeProc(); procs.push(p); return p; });
       const done = runWarmMicroClaude({ ...SPEC, prompt: 'q', timeoutMs: 5_000, toolUseId: 'tu-w8' });
-      await new Promise((r) => setTimeout(r, 10));
+      await prompted(procs);
       feedResult(procs[0]);
       // Undefined, never invented: an adopter must degrade to starting a fresh
       // session rather than resume an id that no transcript belongs to.

@@ -106,6 +106,8 @@ export function setDeliveryTaskResolver(fn: ((sessionId: string) => Promise<stri
 
 const fileOf = (at: string) => path.join(DELIVERY_LEDGER_DIR(), `${at.slice(0, 10)}.ndjson`);
 let chain: Promise<unknown> = Promise.resolve();
+/** Resolves once every step recorded so far is written (tests wait on it, not on a clock). */
+export const deliveryLedgerWritten = (): Promise<unknown> => chain;
 
 /**
  * The last step recorded per message id, in this process: a park two ways say at once (the queue's

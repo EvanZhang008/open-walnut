@@ -13,7 +13,7 @@
  * daemon this file started, SIGKILL to it after each test, and SIGKILL to the process group of a
  * run this file started (its pid recorded by the run itself) when that run still lives at the end.
  */
-import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { WebSocket } from 'ws'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
@@ -119,7 +119,7 @@ describe.skipIf(!BUN)('standalone daemon (bun)', () => {
     // A command of the server still running (an admitted one, as fs, git and exec are).
     const taskId = 'handover-busy-task'
     const running = rpc({ cmd: 'exec.run', jobId: 'hx-handover-busy', taskId, command: 'sleep 2', cwd: '~', caller: { task: taskId, host: 'devbox' } })
-    await new Promise((r) => setTimeout(r, 200))
+    await vi.waitFor(async () => expect(await rpc({ cmd: 'hello' })).toMatchObject({ ok: true, execRunning: 1 }), { timeout: 10_000 })
 
     const notes: string[] = []
     const started = Date.now()

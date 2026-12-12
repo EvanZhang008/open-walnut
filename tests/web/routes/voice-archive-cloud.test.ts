@@ -53,10 +53,9 @@ import { createHash, randomUUID } from 'node:crypto'
 import express from 'express'
 import request from 'supertest'
 import { updateConfig } from '../../../src/core/config-manager.js'
-/** One probe of a held take that the Mac leaves unanswered. */
+/** One probe of a held take that the Mac leaves unanswered: it is judged quiet after the silence budget. */
 async function unansweredProbe(id: string): Promise<void> {
-  probeMacForTake(id)
-  await new Promise((r) => setTimeout(r, MAC_SILENCE_MS + 200))
+  await probeMacForTake(id)
 }
 // Its engine is mocked, but the live-piece routing asks the voice gate first.
 optInToVoice()
@@ -425,10 +424,10 @@ describe('durable voice cloud copies', () => {
     await unansweredProbe(record.id)
     bridge.mockReset()
     bridge.mockResolvedValue({ ok: true, result: { status: 404, body: { error: 'not found' } } })
-    probeMacForTake(record.id)
+    const answered = probeMacForTake(record.id)
     await vi.waitFor(() => expect(bridge).toHaveBeenCalledTimes(1))
     expect(bridge.mock.calls[0][2].params).toMatchObject({ operation: 'get', id: record.id })
-    await new Promise((r) => setTimeout(r, 50))
+    await answered
     bridge.mockImplementation(holdBridge)
     await unansweredProbe(record.id)
     // Unanswered, answered, unanswered: never two in a row.

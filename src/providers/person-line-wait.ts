@@ -151,6 +151,8 @@ export class PersonLineWait {
   private asked = new Set<string>();
   private timer: unknown;
   private checking = false;
+  /** The check the timer started last (for checkEnded). */
+  private lastCheck: Promise<void> = Promise.resolve();
   private readonly sink: CallSink = {
     open: (c) => this.openCall(c.id, c.tool, c.msgId, c.startedAt),
     close: (id) => this.toolClosed(id),
@@ -258,6 +260,12 @@ export class PersonLineWait {
     this.schedule();
   }
 
+  /** Resolves once every check a timer started has ended (a test waits on it instead of a pause). */
+  async checkEnded(): Promise<void> {
+    let run: Promise<void>;
+    do { run = this.lastCheck; await run; } while (run !== this.lastCheck);
+  }
+
   /** The process is gone: nothing waits in it. */
   dispose(): void {
     this.turnSeq++;
@@ -333,7 +341,7 @@ export class PersonLineWait {
     const now = this.deps.now();
     const due = this.nextDue(now);
     if (due === undefined) return;
-    this.timer = this.deps.setTimer(() => { this.timer = undefined; void this.check(); }, Math.max(0, due - now));
+    this.timer = this.deps.setTimer(() => { this.timer = undefined; this.lastCheck = this.check(); }, Math.max(0, due - now));
   }
 
   private async check(): Promise<void> {

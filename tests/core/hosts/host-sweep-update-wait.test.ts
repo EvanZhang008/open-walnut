@@ -23,10 +23,11 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
 
 import { hostDownEvidence, reportHostDownGauges, stopHostDownWatch } from '../../../src/core/hosts/host-down-gauge.js'
 import { setGaugeSink } from '../../../src/core/health-monitor/gauges.js'
-import { _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitKey } from '../../../src/core/hosts/daemon-update-wait-health.js'
+import { _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitHealthSettled, daemonUpdateWaitKey } from '../../../src/core/hosts/daemon-update-wait-health.js'
 import { LONG_POSTPONE_MS, endUpdateWait } from '../../../src/providers/daemon-update-wait.js'
 
-const settle = () => new Promise((r) => setTimeout(r, 300))
+/** Every Health write the sweeps started has ended. */
+const settle = daemonUpdateWaitHealthSettled
 
 beforeEach(() => {
   raised.length = 0

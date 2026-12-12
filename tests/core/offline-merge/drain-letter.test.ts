@@ -27,7 +27,7 @@ vi.mock('../../../src/ops/executor.js', async (importOriginal) => ({
   executeOp: vi.fn(async () => { throw new Error('Draining a letter must not execute its item actions') }),
 }))
 
-import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
+import { runOfflineHandover, conflictLetterResendsSettled, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask } from '../../../src/core/task-manager.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { closeDb } from '../../../src/core/task-db.js'
@@ -111,7 +111,11 @@ function hostWithLetters(opts: { journalV2?: boolean; dropAcks?: number; skew?: 
   return { ...h, journalDir, clock, conn, calls, gone, write, handed: () => handed }
 }
 
-const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms))
+/** What a drain starts beside itself: the conflict-letter resend and the bus handlers its events set off. */
+async function settle(): Promise<void> {
+  await conflictLetterResendsSettled()
+  await bus.handlersSettled()
+}
 async function drain(conn: unknown): Promise<void> {
   await runOfflineHandover(conn as never)
   await settle()

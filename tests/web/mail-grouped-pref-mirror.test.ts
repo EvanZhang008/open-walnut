@@ -27,7 +27,12 @@ function installStorage(): Map<string, string> {
   return map;
 }
 
-const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+/** The server mirror is answered and remembered: the stored mirror names `on`. */
+const mirroredAs = (on: boolean) => vi.waitFor(() => {
+  expect(JSON.parse(kept.get(GROUPED_MIRRORED_KEY) ?? 'null')?.on).toBe(on);
+});
+/** A window in which a PUT that must not be sent would have been sent. */
+const quietWindow = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 beforeEach(() => {
   puts = [];
@@ -47,26 +52,26 @@ describe('grouped preference mirror across page loads', () => {
     resetGroupedPrefForTests({ fromStorage: true });
     expect(readGroupedPref()).toBe(true);
     readGroupedPref();
-    await settle();
+    await mirroredAs(true);
     expect(puts.map((p) => p.body)).toEqual([{ on: true }]);
     expect(JSON.parse(kept.get(GROUPED_MIRRORED_KEY)!).on).toBe(true);
     // A new page in the same browser.
     resetGroupedPrefForTests({ fromStorage: true });
     expect(readGroupedPref()).toBe(true);
-    await settle();
+    await quietWindow();
     expect(puts).toHaveLength(1);
   });
 
   it('a change is sent at once, and the next load does not repeat it', async () => {
     resetGroupedPrefForTests({ fromStorage: true });
     readGroupedPref();
-    await settle();
+    await mirroredAs(true);
     writeGroupedPref(false);
-    await settle();
+    await mirroredAs(false);
     expect(puts.map((p) => p.body)).toEqual([{ on: true }, { on: false }]);
     resetGroupedPrefForTests({ fromStorage: true });
     expect(readGroupedPref()).toBe(false);
-    await settle();
+    await quietWindow();
     expect(puts).toHaveLength(2);
   });
 
@@ -75,8 +80,7 @@ describe('grouped preference mirror across page loads', () => {
     kept.set(GROUPED_MIRRORED_KEY, JSON.stringify({ on: false, at: Date.now() - 25 * 60 * 60_000 }));
     resetGroupedPrefForTests({ fromStorage: true });
     expect(readGroupedPref()).toBe(false);
-    await settle();
-    expect(puts.map((p) => p.body)).toEqual([{ on: false }]);
+    await vi.waitFor(() => expect(puts.map((p) => p.body)).toEqual([{ on: false }]));
   });
 
   it('a stored mirror of the other value does not stop the load from sending this one', async () => {
@@ -84,7 +88,6 @@ describe('grouped preference mirror across page loads', () => {
     kept.set(GROUPED_MIRRORED_KEY, JSON.stringify({ on: true, at: Date.now() }));
     resetGroupedPrefForTests({ fromStorage: true });
     readGroupedPref();
-    await settle();
-    expect(puts.map((p) => p.body)).toEqual([{ on: false }]);
+    await vi.waitFor(() => expect(puts.map((p) => p.body)).toEqual([{ on: false }]));
   });
 });

@@ -8,7 +8,7 @@ import { createMockConstants } from '../helpers/mock-constants.js';
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-task-cwd-migration'));
 
-import { addTask, updateTask } from '../../src/core/task-manager.js';
+import { addTask, taskFollowUpsSettled, updateTask } from '../../src/core/task-manager.js';
 import { createSessionRecord, getSessionByClaudeId } from '../../src/core/session-tracker.js';
 import { canonicalJsonlPath } from '../../src/core/session-file-reader.js';
 import { WALNUT_HOME, CLAUDE_HOME } from '../../src/constants.js';
@@ -102,8 +102,8 @@ describe('updateTask cwd change', () => {
 
     await updateTask(task.id, { cwd: newCwd });
 
-    // Give fire-and-forget a chance to run (or not, in this case)
-    await new Promise(r => setTimeout(r, 200));
+    // The fire-and-forget migration has run (or not, in this case)
+    await taskFollowUpsSettled();
 
     // For remote sessions the local JSONL (a test artifact) should NOT be moved —
     // the real one lives on the remote host and we don't touch it.

@@ -28,7 +28,7 @@ vi.mock('../../../src/core/human-inbox/store.js', () => ({
   },
 }))
 
-import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
+import { runOfflineHandover, conflictLetterResendsSettled, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, updateTask } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { ConflictLog, conflictDir, newDrainId, readConflictLog, unsentConflictLogs, type ConflictEntry } from '../../../src/core/offline-merge/conflict-log.js'
@@ -70,8 +70,8 @@ async function drain(records: Array<Record<string, unknown> & { seq: number }>, 
       return { ok: true }
     },
   })
-  // The boot resend runs in the background of the first drain.
-  await new Promise((r) => setTimeout(r, 50))
+  // The boot resend runs beside the drain, not inside it: wait for it to finish.
+  await conflictLetterResendsSettled()
 }
 
 beforeEach(() => {

@@ -754,10 +754,12 @@ describe('NetDaemonUpdater', () => {
     const nextAuto = async (u: NetDaemonUpdater) => {
       resetBusyRetryForTest()
       resetDaemonUpdateClaims()
+      const before = u.checksEnded
       u.schedule(0)
+      // The try it scheduled has ended (the phase before it may already read as a decision).
+      await vi.waitFor(() => expect(u.checksEnded).toBeGreaterThan(before))
       // Every phase a decision ends in (an automatic try never sets 'running' without a swap).
-      await vi.waitFor(() => expect(['skipped', 'postponed', 'updated', 'running', 'failed']).toContain(u.state.phase))
-      await new Promise((r) => setTimeout(r, 20))
+      expect(['skipped', 'postponed', 'updated', 'running', 'failed']).toContain(u.state.phase)
     }
 
     it('once the asked build runs there: the host back on another build later is an automatic decision, never forced', async () => {

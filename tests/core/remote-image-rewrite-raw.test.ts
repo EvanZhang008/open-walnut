@@ -23,6 +23,7 @@ vi.mock('../../src/core/config-manager.js', () => ({
 import { WALNUT_HOME, REMOTE_IMAGES_DIR, IMAGES_DIR } from '../../src/constants.js'
 import { rewriteHistoryRemoteImages } from '../../src/core/session-history.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
+import { _mirrorDownloadsSettledForTesting } from '../../src/core/remote-image-mirror.js'
 import { _resetPlannedPicturesForTesting } from '../../src/core/planned-pictures.js'
 import { withWholeAssistantRawText } from '../../src/lib/raw-reply.js'
 
@@ -31,7 +32,8 @@ const CWD = '/workspace/marina/docs'
 const PICTURE_AT = 30
 const CARD = '<walnut-card thread="th-a1b2c3d4e5f6" state="answered"/>'
 const para = 'The beds along the fence are watered and the second row of seedlings is sorted by height, so the next pass only needs the path swept. '
-const settle = () => new Promise((r) => setTimeout(r, 50))
+/** The rewrite downloads in the background: wait for the downloads it started. */
+const settle = _mirrorDownloadsSettledForTesting
 
 /** A picture a person sent, as this machine's own store names it. */
 const SENT = '1796951018835-993e0152bda6.jpg'

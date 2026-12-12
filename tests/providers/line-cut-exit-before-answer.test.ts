@@ -42,6 +42,7 @@ import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-mes
 import { onLinesReclaimed, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { warmColdResume } from '../helpers/cold-resume-warm-up.js'
+import { runnerQuiet } from '../helpers/runner-quiet.js'
 
 const SID = '10000000-0000-4000-8000-000000000c05'
 
@@ -212,7 +213,7 @@ describe('a process holding a cut copy exits while the next line\'s write is una
     await vi.waitFor(() => expect(next.lines()).toHaveLength(2), { timeout: 10_000 })
     next.init()
     await vi.waitFor(async () => expect(await rows()).toEqual([]), { timeout: 10_000 })
-    await settle()
+    await runnerQuiet(runner)
     expect(next.lines().map((l) => [l.message, l.dedupe])).toEqual([['first message', true], ['second message', true]])
     expect(next.lines()[1].uuid).toBe(uuidB)
     expect(delivered).toEqual([[ids.get('first message')], [ids.get('second message')]])

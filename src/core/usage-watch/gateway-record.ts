@@ -11,6 +11,7 @@ import { PROGRAM_CLIENT, answerSize, isToolClient } from '../../lib/tool-answer-
 import { failureClass } from './normalize.js'
 import { BAD_ARGS_CODE, NO_SESSION_SID, recordOpCall, recordToolError } from './record.js'
 import { SHORT_LIST_OP } from './counters.js'
+import { trackInFlight } from '../../utils/in-flight.js'
 
 /**
  * Who made a gateway call: its session (none for a bare `walnut`), the host it came from and how to
@@ -35,8 +36,18 @@ export function recordGatewayCall(op: string, client: unknown, r: { ok: boolean;
     const f = failureClass(r)
     const size = (r.message?.length ?? 0) + (r.result === undefined ? 0 : (JSON.stringify(r.result)?.length ?? 0))
     recordOpCall({ op, client: c, cls: f.cls, code: f.code, size, overLimit: false, ms })
-    if (f.cls === 'bad_args' && who) void keepBadArgs(op, c, f.code === 'invalid_args' ? BAD_ARGS_CODE : f.code, who)
+    if (f.cls === 'bad_args' && who) {
+      const kept = keepBadArgs(op, c, f.code === 'invalid_args' ? BAD_ARGS_CODE : f.code, who)
+      trackInFlight(keeping, kept)
+    }
   } catch { /* recording never fails a call */ }
+}
+
+/** Bad-argument rows being written (the caller's task is looked up first); never rejects. */
+const keeping = new Set<Promise<void>>()
+/** Resolves once every bad-argument call recorded so far is kept as a row (a test waits on this, not a clock). */
+export async function badArgsKeptSettled(): Promise<void> {
+  while (keeping.size) await Promise.all([...keeping])
 }
 
 async function keepBadArgs(op: string, client: string, code: string, who: GatewayCaller): Promise<void> {

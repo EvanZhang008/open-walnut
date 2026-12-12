@@ -29,6 +29,7 @@ import { guardPluginNetworkOnCopy } from '../core/plugins/copy-network-guard.js'
 import { parsePluginSendOpId } from '../lib/plugin-backend-names.js'
 import { LeaderAway, type BackendLeaderClient } from './backend-leader-client.js'
 import { openSendJournal, type SendJournal } from './send-journal.js'
+import { trackInFlight } from '../utils/in-flight.js'
 
 type Outcome = 'sent' | 'not-sent' | 'unknown'
 
@@ -72,7 +73,7 @@ export function installReplicaLeaderSends(
   let removed = false
   let leftoverTimer: ReturnType<typeof setTimeout> | null = null
 
-  const track = (p: Promise<void>): void => { pending.add(p); void p.finally(() => pending.delete(p)) }
+  const track = (p: Promise<void>): void => { trackInFlight(pending, p) }
   /** One step at a time per op id: a begin and the leftover looks never interleave on one entry. */
   const opLocks = new Map<string, Promise<unknown>>()
   function underOp<T>(opId: string, fn: () => Promise<T>): Promise<T> {

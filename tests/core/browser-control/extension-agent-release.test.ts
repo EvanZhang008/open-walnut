@@ -122,7 +122,7 @@ const copy = (t: FTab) => ({ ...t })
 ;(globalThis as any).fetch = async () => { throw new Error('no network in this test') }
 
 const agent = await import('../../../packages/browser-extension/src/agent')
-const { agentTabs, mark, walnutCheck } = await import('../../../packages/browser-extension/src/agent-shared')
+const { agentTabs, mark, walnutCheck, groupingsSettled } = await import('../../../packages/browser-extension/src/agent-shared')
 const { foldIdleGroup, noteGroupUse, _resetGroupsForTesting } = await import('../../../packages/browser-extension/src/agent-groups')
 const { cursorUp, frameHelloBox, _resetCursorRelayForTesting } = await import('../../../packages/browser-extension/src/agent-cursor')
 const { RESTORE_RETRY_MS, restoreLeftPersonTabs, restorePersonTab } = await import('../../../packages/browser-extension/src/agent-groups-person')
@@ -132,7 +132,6 @@ const api = (globalThis as any).chrome
 const OWNER = 'task:paper'
 const WHO = 'Order printer paper'
 const allow = { any: true, sites: [] }
-const idle = () => new Promise((r) => setTimeout(r, 30))
 
 /**
  * The person's window 5: Work (tabs 1 and 2, blue), tab 3 alone, Solo (tab 4 alone, red), tab 6
@@ -156,7 +155,7 @@ function browser(): void {
 async function hand(tabId: number, owner = OWNER, who = WHO): Promise<void> {
   await agentTabs.set(tabId, { owner, who, history: [fake.tabs.get(tabId)!.url], handed: 'example.test' })
   await mark(tabId, true, who)
-  await idle()
+  await groupingsSettled()
 }
 const place = (id: number) => { const t = fake.tabs.get(id)!; return { index: t.index, group: t.groupId >= 0 ? fake.groups.get(t.groupId)?.title : undefined } }
 const walnutGroups = () => [...fake.groups.values()].filter((g) => g.title?.startsWith('walnut-'))
@@ -187,7 +186,7 @@ describe('a tab the agent holds in the person\'s window joins its task\'s group 
     await hand(1, 'task:table', 'Book a table')
     await agentTabs.set(9, { owner: OWNER, who: WHO })
     await mark(9, true, WHO)
-    await idle()
+    await groupingsSettled()
     const titles = walnutGroups().map((g) => `${g.windowId}:${g.title}`).sort()
     expect(titles).toEqual(['3:walnut-order-printer-paper', '5:walnut-book-a-table', '5:walnut-order-printer-paper', '7:walnut-order-printer-paper'])
     expect(fake.shown).toEqual([])
@@ -198,7 +197,7 @@ describe('a tab the agent holds in the person\'s window joins its task\'s group 
     await mark(4, true, WHO)
     await agentTabs.set(1, { owner: OWNER, who: WHO, popup: true, viaHanded: true })
     await mark(1, true, WHO)
-    await idle()
+    await groupingsSettled()
     expect(place(4).group).toBe('Solo')
     expect(place(1).group).toBe('Work')
     expect(walnutGroups()).toEqual([])
@@ -209,7 +208,7 @@ describe('a tab the agent holds in the person\'s window joins its task\'s group 
     await hand(3, 'task:table', 'Book a table')
     expect(place(3).group).toBe('walnut-book-a-table')
     await agent.releaseTab(3)
-    await idle()
+    await groupingsSettled()
     expect(place(3)).toEqual({ index: 2, group: undefined })
     expect(walnutGroups()).toEqual([])
   })
@@ -224,7 +223,7 @@ describe('let go, it goes back where it was', () => {
     await drift(3)
     expect(place(3)).toEqual({ index: 4, group: 'walnut-order-printer-paper' })
     await agent.releaseTab(3)
-    await idle()
+    await groupingsSettled()
     expect(place(3)).toEqual({ index: 2, group: undefined })
     expect(walnutGroups()).toEqual([])
   })
@@ -233,7 +232,7 @@ describe('let go, it goes back where it was', () => {
     await hand(2)
     await drift(2)
     await agent.releaseTab(2)
-    await idle()
+    await groupingsSettled()
     expect(place(2)).toEqual({ index: 1, group: 'Work' })
     expect(inWindow(5).map((t) => t.id)).toEqual([1, 2, 3, 4, 6])
   })
@@ -243,7 +242,7 @@ describe('let go, it goes back where it was', () => {
     await drift(4)
     expect([...fake.groups.values()].some((g) => g.title === 'Solo')).toBe(false)
     await agent.releaseTab(4)
-    await idle()
+    await groupingsSettled()
     expect(place(4)).toEqual({ index: 3, group: 'Solo' })
     expect([...fake.groups.values()].find((g) => g.title === 'Solo')).toMatchObject({ color: 'red', windowId: 5 })
   })
@@ -253,7 +252,7 @@ describe('let go, it goes back where it was', () => {
     fake.tabs.get(3)!.groupId = -1
     const before = place(3)
     await agent.releaseTab(3)
-    await idle()
+    await groupingsSettled()
     expect(place(3)).toEqual(before)
   })
 
@@ -262,11 +261,11 @@ describe('let go, it goes back where it was', () => {
     fake.hold = { type: 'agent-mark', wait: new Promise<void>((r) => { go = r }) }
     await agentTabs.set(3, { owner: OWNER, who: WHO, handed: 'example.test' })
     const marking = mark(3, true, WHO)
-    await idle()
+    await vi.waitFor(() => expect(fake.sent.some((x) => x.tab === 3 && x.msg.type === 'agent-mark' && x.msg.on === true)).toBe(true))
     await agent.releaseTab(3)
     go()
     await marking
-    await idle()
+    await groupingsSettled()
     expect(place(3)).toEqual({ index: 2, group: undefined })
     expect(walnutGroups()).toEqual([])
   })
@@ -276,7 +275,7 @@ describe('let go, it goes back where it was', () => {
     await drift(3)
     fake.ungroupRefusals = 1
     await agent.releaseTab(3)
-    await idle()
+    await groupingsSettled()
     expect(place(3).group).toBe('walnut-order-printer-paper')
     // Tried once more after RESTORE_RETRY_MS: waited on the tab going back, not on a clock.
     await vi.waitFor(() => expect(place(3)).toEqual({ index: 2, group: undefined }), { timeout: RESTORE_RETRY_MS + 5000, interval: 20 })
@@ -287,7 +286,7 @@ describe('let go, it goes back where it was', () => {
     await drift(3)
     fake.joinOnMove = 50
     await agent.releaseTab(3)
-    await idle()
+    await groupingsSettled()
     expect(place(3).group).toBeUndefined()
   })
 
@@ -302,7 +301,7 @@ describe('let go, it goes back where it was', () => {
     await hand(3)
     fake.tabs.delete(1); fake.tabs.delete(2); fake.tabs.delete(4); fake.tabs.delete(6)
     await agent.releaseTab(3)
-    await idle()
+    await groupingsSettled()
     expect(place(3).group).toBeUndefined()
     await hand(6 in fake.tabs ? 6 : 3)
     fake.tabs.delete(3)
@@ -328,7 +327,7 @@ describe('every release path takes the cursor away and puts the tab back (enumer
     await api.tabs.move(3, { index: 4 })
     fake.sent = []
     await paths[name](3)
-    await idle()
+    await groupingsSettled()
     expect(await agentTabs.get(3)).toBeUndefined()
     expect(cursorOffSent(3)).toBe(true)
     expect(place(3)).toEqual({ index: 2, group: undefined })
@@ -395,7 +394,7 @@ describe('a step in a frame: the cursor in the top document', () => {
     fake.frameBoxes = { 0: { 4: { x: 100, y: 200 } } }
     fake.sent = []
     const placing = up(4)
-    await idle()
+    await vi.waitFor(() => expect(fake.sent.some((x) => x.tab === 3 && x.msg.type === 'agent-frame-box')).toBe(true))
     await agent.releaseTab(3)
     go()
     expect(await placing).toEqual({ ok: true, placed: true })

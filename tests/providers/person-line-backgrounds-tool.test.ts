@@ -22,6 +22,9 @@ import { enqueueMessage, resetCache } from '../../src/core/session-message-queue
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { bus } from '../../src/core/event-bus.js'
+import { trackSession, endStallTimers } from '../helpers/runner-quiet.js'
+import { mutateStore } from '../../src/core/session-queue-store.js'
+import { _settleRecentTouchesForTesting } from '../../src/core/recent-task-touch.js'
 import { PERSON_LINE_GRACE_MS } from '../../src/providers/person-line-wait.js'
 
 let seq = 0
@@ -49,7 +52,7 @@ function runningProcess(sid: string, o: { sawLifecycle?: boolean } = {}) {
     fileSize: 0,
     pid: 6161,
   }
-  const session = new ClaudeCodeSession(`bg-task-${sid}`, 'test', '/bin/true')
+  const session = trackSession(new ClaudeCodeSession(`bg-task-${sid}`, 'test', '/bin/true'))
   Object.assign(session, {
     claudeSessionId: sid, _transport: transport, _processStatus: 'running', _active: true, pid: 6161,
     _sawCommandLifecycle: o.sawLifecycle ?? true, _initSeenThisProcess: true, _turnResultEmitted: false,
@@ -73,8 +76,13 @@ function runningProcess(sid: string, o: { sawLifecycle?: boolean } = {}) {
   const line = (o: Record<string, unknown>, v?: number) => (session as unknown as { handleStreamLine(l: string, v?: number): void })
     .handleStreamLine(JSON.stringify(o), v)
   let msgSeq = 0
+  const wait = (session as unknown as { _personLineWait: { checkEnded(): Promise<void>; calls: Map<string, unknown> } })._personLineWait
   return {
     internals, session, writes, raw, advance,
+    // Every check the timers started has ended: a request the clock made due is on the wire by now, or none is.
+    checkEnded: () => wait.checkEnded(),
+    // The wait knows the open call (the attach's read-on handed it over).
+    adopted: (id: string) => vi.waitFor(() => expect(wait.calls.has(id)).toBe(true)),
     toolResult: (id: string) => line({
       type: 'user', session_id: sid, parent_tool_use_id: null,
       message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
@@ -94,7 +102,6 @@ function runningProcess(sid: string, o: { sawLifecycle?: boolean } = {}) {
 
 const bgRequests = (raw: Array<Record<string, unknown>>) => raw
   .filter((r) => r.type === 'control_request' && (r.request as { subtype?: string })?.subtype === 'background_tasks')
-const flush = () => new Promise((r) => setTimeout(r, 50))
 
 let SID = ''
 beforeEach(async () => {
@@ -109,12 +116,21 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  bus.clear()
-  resetCache()
-  resetLineConsumption()
-  closeDb()
-  _resetSessionTrackerForTesting()
-  await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
+  endStallTimers()
+  // A person's queued line saves its Recent touch in the background (it reads the session store);
+  // that, the queue's writes and the bus handlers end before the store and its home go.
+  try {
+    await _settleRecentTouchesForTesting()
+    await mutateStore(() => undefined)
+    await bus.handlersSettled()
+  } finally {
+    bus.clear()
+    resetCache()
+    resetLineConsumption()
+    closeDb()
+    _resetSessionTrackerForTesting()
+    await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
+  }
 })
 
 describe('a person line behind a foreground call', () => {
@@ -132,7 +148,7 @@ describe('a person line behind a foreground call', () => {
     p.answer(req.request_id as string, { backgrounded: true })
     p.lifecycle(p.writes[0].uuid!, 'started')
     p.advance(60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(1)
   })
 
@@ -154,7 +170,7 @@ describe('a person line behind a foreground call', () => {
     await p.internals.injectMidTurn(SID)
     expect(p.writes).toHaveLength(1)
     p.advance(10 * 60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(0)
   })
 
@@ -165,9 +181,9 @@ describe('a person line behind a foreground call', () => {
     await enqueueMessage(SID, 'quick question', { sentBy: 'person' })
     await p.internals.injectMidTurn(SID)
     p.advance(PERSON_LINE_GRACE_MS)
-    await flush()
+    await p.checkEnded()
     p.advance(10 * 60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(0)
   })
 
@@ -179,7 +195,7 @@ describe('a person line behind a foreground call', () => {
     p.advance(PERSON_LINE_GRACE_MS / 2)
     p.lifecycle(p.writes[0].uuid!, 'started')
     p.advance(10 * 60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(0)
   })
 
@@ -191,7 +207,7 @@ describe('a person line behind a foreground call', () => {
     p.advance(PERSON_LINE_GRACE_MS / 2)
     p.toolResult('toolu-ls')
     p.advance(10 * 60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(0)
   })
 })
@@ -211,7 +227,7 @@ describe('a person line behind a foreground call, right after a restart', () => 
     const s = p.session as unknown as Adopt
     s.adoptOpenCallsAfterAttach({ claudeSessionId: SID, host: null },
       { fold: { openCalls: [{ id: 'toolu-before', tool: 'Bash', msgId: 'msg-before' }], openCallsAt: 4096 }, fileSize: 4096 }, 4096, s._personLineWait.turn)
-    await flush()
+    await p.adopted('toolu-before')
     await enqueueMessage(SID, 'did the restart lose my build?', { sentBy: 'person' })
     await p.internals.injectMidTurn(SID)
     p.lifecycle(p.writes[0].uuid!, 'queued')
@@ -225,7 +241,7 @@ describe('a person line behind a foreground call, right after a restart', () => 
     const s = p.session as unknown as Adopt
     s.adoptOpenCallsAfterAttach({ claudeSessionId: SID, host: null },
       { fold: { openCalls: [{ id: 'toolu-before', tool: 'Bash', msgId: 'msg-before' }], openCallsAt: 4096 }, fileSize: 4096 }, 4096, s._personLineWait.turn)
-    await flush()
+    await p.adopted('toolu-before')
     // An attached object has seen no turn edge: the CLI's next {running} (an answered prompt, a
     // background agent's result) used to read as a new turn and drop the call.
     p.state('running')
@@ -242,13 +258,13 @@ describe('a person line behind a foreground call, right after a restart', () => 
     const s = p.session as unknown as Adopt
     s.adoptOpenCallsAfterAttach({ claudeSessionId: SID, host: null },
       { fold: { openCalls: [{ id: 'toolu-before', tool: 'Bash' }], openCallsAt: 4096 }, fileSize: 4096 }, 4096, s._personLineWait.turn)
-    await flush()
+    await p.adopted('toolu-before')
     p.init()
     p.state('running')
     await enqueueMessage(SID, 'quick question', { sentBy: 'person' })
     await p.internals.injectMidTurn(SID)
     p.advance(10 * 60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(0)
   })
 
@@ -259,12 +275,12 @@ describe('a person line behind a foreground call, right after a restart', () => 
     p.toolResult('toolu-gone')
     s.adoptOpenCallsAfterAttach({ claudeSessionId: SID, host: null },
       { fold: { openCalls: [{ id: 'toolu-gone', tool: 'Bash' }, { id: 'toolu-ends', tool: 'Bash' }], openCallsAt: 10 }, fileSize: 10 }, 10, turn)
-    await flush()
+    await p.adopted('toolu-ends')
     p.toolResult('toolu-ends')
     await enqueueMessage(SID, 'quick question', { sentBy: 'person' })
     await p.internals.injectMidTurn(SID)
     p.advance(10 * 60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(0)
   })
 
@@ -281,8 +297,10 @@ describe('a person line behind a foreground call, right after a restart', () => 
     p.advance(PERSON_LINE_GRACE_MS)
     await vi.waitFor(() => expect(bgRequests(p.raw)).toHaveLength(1))
     expect((bgRequests(p.raw)[0].request as { tool_use_id: string }).tool_use_id).toBe('toolu-caught-up')
+    // The CLI answers the request, so the check has ended when the clock moves on.
+    p.answer(bgRequests(p.raw)[0].request_id as string, { backgrounded: true })
     p.advance(10 * 60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(1)
   })
 
@@ -293,7 +311,7 @@ describe('a person line behind a foreground call, right after a restart', () => 
     await p.internals.injectMidTurn(SID)
     expect(p.writes).toHaveLength(1)
     p.advance(PERSON_LINE_GRACE_MS)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(0)
     // The CLI's first frame since the restart: it holds the line, which has waited since its write.
     p.lifecycle(p.writes[0].uuid!, 'queued')
@@ -309,7 +327,7 @@ describe('a person line behind a foreground call, right after a restart', () => 
     await p.internals.injectMidTurn(SID)
     p.lifecycle(p.writes[0].uuid!, 'queued')
     p.advance(10 * 60_000)
-    await flush()
+    await p.checkEnded()
     expect(bgRequests(p.raw)).toHaveLength(0)
   })
 })

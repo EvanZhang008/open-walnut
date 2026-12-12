@@ -219,18 +219,25 @@ describe('getDashboardData', () => {
   });
 
   it('returns recent done tasks sorted by updated_at', async () => {
-    const { task: t1 } = await addTask({ title: 'Done first' });
-    await new Promise((r) => setTimeout(r, 10));
-    const { task: t2 } = await addTask({ title: 'Done second' });
+    // Only the clock's date is driven: each write must read as later than the one before.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.000Z'));
+      const { task: t1 } = await addTask({ title: 'Done first' });
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.010Z'));
+      const { task: t2 } = await addTask({ title: 'Done second' });
 
-    await completeTask(t1.id);
-    await new Promise((r) => setTimeout(r, 10));
-    await completeTask(t2.id);
+      await completeTask(t1.id);
+      vi.setSystemTime(new Date('2026-12-11T10:00:00.020Z'));
+      await completeTask(t2.id);
 
-    const data = await getDashboardData();
-    expect(data.recent_tasks).toHaveLength(2);
-    expect(data.recent_tasks[0].title).toBe('Done second');
-    expect(data.recent_tasks[1].title).toBe('Done first');
+      const data = await getDashboardData();
+      expect(data.recent_tasks).toHaveLength(2);
+      expect(data.recent_tasks[0].title).toBe('Done second');
+      expect(data.recent_tasks[1].title).toBe('Done first');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

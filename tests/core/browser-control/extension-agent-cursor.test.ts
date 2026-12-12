@@ -440,8 +440,7 @@ describe('motion', () => {
     expect(Date.now() - t).toBeGreaterThanOrEqual(cur.MOVE_MIN_MS - 15)
     expect(delays).toContain(Math.min(cur.MOVE_MAX_MS, cur.MOVE_MIN_MS + 500 * 0.2))
     expect(cur._cursorForTesting()!.rippling).toBe(true)
-    await new Promise((r) => setTimeout(r, cur.RIPPLE_MS + 30))
-    expect(cur._cursorForTesting()!.rippling).toBe(false)
+    await vi.waitFor(() => expect(cur._cursorForTesting()!.rippling).toBe(false), { timeout: cur.RIPPLE_MS + 5000 })
   })
 
   it('with prefers-reduced-motion it jumps there and waits for nothing, and is still shown', async () => {

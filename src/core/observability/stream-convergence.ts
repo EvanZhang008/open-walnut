@@ -32,6 +32,7 @@
  */
 
 import { log } from '../../logging/index.js'
+import { trackInFlight } from '../../utils/in-flight.js'
 
 /** Streamed text msgIds that have no persisted twin. */
 export interface ConvergenceDiff {
@@ -117,15 +118,24 @@ export function armStreamConvergenceCheck(sessionId: string, streamedTextMsgIds:
   scheduleCheck(sessionId, streamedTextMsgIds, CHECK_DELAY_MS, false)
 }
 
+/** Checks whose timer fired and whose read and judgement are still running. */
+const runningChecks = new Set<Promise<void>>()
+
 function scheduleCheck(sessionId: string, streamedTextMsgIds: string[], delayMs: number, confirming: boolean): void {
   const timer = setTimeout(() => {
-    void runCheck(sessionId, streamedTextMsgIds, confirming).catch((err) => {
+    const check = runCheck(sessionId, streamedTextMsgIds, confirming).catch((err) => {
       log.obs.warn('stream-convergence check failed', {
         sessionId, error: err instanceof Error ? err.message : String(err),
       })
     })
+    trackInFlight(runningChecks, check)
   }, delayMs)
   timer.unref?.()
+}
+
+/** Tests only: resolves once every check whose timer has fired so far has finished. */
+export function _settleStreamConvergenceChecksForTesting(): Promise<void> {
+  return Promise.all([...runningChecks]).then(() => undefined)
 }
 
 async function runCheck(sessionId: string, streamedTextMsgIds: string[], confirming: boolean): Promise<void> {

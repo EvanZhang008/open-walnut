@@ -56,6 +56,7 @@ import {
   clearFailedFetches,
   sessionMirrorPath,
   readMirrorSidecar,
+  _mirrorDownloadsSettledForTesting,
 } from '../../src/core/remote-image-mirror.js'
 import { rewriteHistoryRemoteImages } from '../../src/core/session-history.js'
 import { _resetPlannedPicturesForTesting } from '../../src/core/planned-pictures.js'
@@ -82,10 +83,10 @@ const readPaths = () =>
 
 /**
  * The rewrite returns synchronously and downloads in the background on purpose
- * (downstream events must never carry a remote path), so the reads only exist a
- * few ticks after the call returns.
+ * (downstream events must never carry a remote path), so the reads only exist once
+ * the downloads it started have settled.
  */
-const settle = () => new Promise((r) => setTimeout(r, 50))
+const settle = _mirrorDownloadsSettledForTesting
 
 /** Run body with Date.now shifted forward, then restore it. */
 async function atTimeOffset(ms: number, body: () => Promise<void>): Promise<void> {

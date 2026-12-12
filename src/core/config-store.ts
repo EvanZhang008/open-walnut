@@ -30,6 +30,7 @@ import {
   type ConfigSnapshot,
 } from './config-file-io.js';
 import { CONFIG_RESTORE_HINT, configHistorySeed, pruneConfigHistory, recordConfigVersion, type ConfigHistorySeed } from './config-history.js';
+import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
 
 export { CONFIG_FILE_MODE, writeFileAtomic } from './config-file-io.js';
 
@@ -259,8 +260,7 @@ export async function modifyConfigDoc<T>(
 /** Restores, late-write merges and history prunes still running (tests wait for them). */
 const backgroundWork = new Set<Promise<void>>();
 function inBackground(work: Promise<void>): void {
-  backgroundWork.add(work);
-  void work.finally(() => backgroundWork.delete(work));
+  trackInFlight(backgroundWork, work);
 }
 
 /**
@@ -342,7 +342,7 @@ function repairWhenQuiet(key: string): void {
 
 /** Settles when the restores, late-write merges and history prunes running now (and any they start) are over. */
 export async function _configRepairIdleForTest(): Promise<void> {
-  while (backgroundWork.size > 0) await Promise.allSettled([...backgroundWork]);
+  await inFlightSettled(backgroundWork);
 }
 
 /** Called after every write of config.yaml (the config and prefs copy kinds start a round). */

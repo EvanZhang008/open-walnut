@@ -23,6 +23,7 @@ import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import type { SessionRecord } from '../types.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
 
 export const TURN_END_POLL_MS = 30_000;
 
@@ -123,6 +124,8 @@ interface Entry<T> {
   data: T;
   backgroundSince?: number;
   timer?: ReturnType<typeof setTimeout>;
+  /** Ends the promise `settled()` holds for a look due within a settle (set with `timer`). */
+  release?: () => void;
   checking?: boolean;
   /** A status change came while a look was reading: that look's answer is older than it. */
   changedDuringLook?: boolean;
@@ -151,11 +154,29 @@ export class TurnEndWait<T> {
   /** Wait for `sessionId`'s turn to end (a new wait for the same session replaces the old one). */
   watch(sessionId: string, data: T): void {
     const prev = this.entries.get(sessionId);
-    if (prev?.timer) clearTimeout(prev.timer);
+    if (prev) this.disarm(prev);
     this.entries.set(sessionId, { data });
-    void this.subscribe().then(() => this.look(sessionId, this.spec.firstLookMs ?? 0)).catch((err: unknown) => log.session.warn(`${this.spec.name}: watching the turn failed`, {
+    this.track(this.subscribe().then(() => this.look(sessionId, this.spec.firstLookMs ?? 0)).catch((err: unknown) => log.session.warn(`${this.spec.name}: watching the turn failed`, {
       sessionId, error: err instanceof Error ? err.message : String(err),
-    }));
+    })));
+  }
+
+  /** Looks under way and looks due within a settle: what `settled()` waits for. */
+  private readonly work = new Set<Promise<unknown>>();
+  private track(run: Promise<unknown>): void {
+    trackInFlight(this.work, run);
+  }
+
+  /** Tests only: every look started or due within a settle has ended (a wait still held by its turn stays; its poll is not waited for). */
+  async settled(): Promise<void> {
+    await inFlightSettled(this.work);
+  }
+
+  private disarm(e: Entry<T>): void {
+    if (e.timer) clearTimeout(e.timer);
+    e.timer = undefined;
+    e.release?.();
+    e.release = undefined;
   }
 
   has(sessionId: string): boolean { return this.entries.has(sessionId); }
@@ -166,7 +187,7 @@ export class TurnEndWait<T> {
   cancel(sessionId: string): boolean {
     const e = this.entries.get(sessionId);
     if (!e) return false;
-    if (e.timer) clearTimeout(e.timer);
+    this.disarm(e);
     this.entries.delete(sessionId);
     return true;
   }
@@ -192,8 +213,16 @@ export class TurnEndWait<T> {
 
   /** `settled`: the look comes a settle after the session was seen free, so a free reading may act. */
   private schedule(sessionId: string, e: Entry<T>, ms: number, settled = false): void {
-    if (e.timer) clearTimeout(e.timer);
-    e.timer = setTimeout(() => { e.timer = undefined; if (homeWritesStopped()) return; void this.look(sessionId, 0, settled); }, ms);
+    this.disarm(e);
+    // A look due within a settle is part of the work a test waits on (settled()); a poll is not.
+    if (ms <= (this.spec.settleMs ?? TURN_END_SETTLE_MS)) this.track(new Promise<void>((r) => { e.release = r }));
+    e.timer = setTimeout(() => {
+      e.timer = undefined;
+      const release = e.release;
+      e.release = undefined;
+      if (!homeWritesStopped()) this.track(this.look(sessionId, 0, settled));
+      release?.();
+    }, ms);
     e.timer.unref?.();
   }
 
@@ -244,7 +273,7 @@ export class TurnEndWait<T> {
   }
 
   private drop(sessionId: string, e: Entry<T>): void {
-    if (e.timer) clearTimeout(e.timer);
+    this.disarm(e);
     if (this.entries.get(sessionId) === e) this.entries.delete(sessionId);
   }
 }

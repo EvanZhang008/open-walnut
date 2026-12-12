@@ -29,6 +29,7 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { LetterRecord } from './types.js';
 import path from 'node:path';
+import { inFlightSettled, trackInFlight } from '../../utils/in-flight.js';
 
 const SUBSCRIBER = 'human-inbox-complete-archive';
 
@@ -129,14 +130,27 @@ export async function sweepCompletedTasks(nowMs = Date.now()): Promise<string[]>
   return ids;
 }
 
+/**
+ * The archiving and settling a completion set off. The handler returns nothing, so the bus's
+ * per-handler timing and memory meter (bus-handler-memory.ts) never counts this work as its own.
+ */
+const completing = new Set<Promise<void>>();
+
+/** Every archive and settle a completion set off so far has ended: tests wait on this, never on a clock. */
+export function completeArchiveIdle(): Promise<void> {
+  return inFlightSettled(completing);
+}
+
 function onEvent(event: BusEvent): void {
   if (event.name !== EventNames.TASK_PHASE_CHANGED) return;
   const data = event.data as { task?: Task; newPhase?: string; oldPhase?: string; source?: string; actorSid?: string } | undefined;
   if (!data?.task || data.newPhase !== 'COMPLETE' || data.oldPhase === 'COMPLETE') return;
-  void onTaskCompleted(data.task, { byPerson: completedByPerson(data) })
-    .catch((err) => log.notif.warn('human-inbox: archiving a completed task\'s letters failed', { taskId: data.task!.id, error: String(err) }));
-  void settleOnCompletion(data.task)
-    .catch((err) => log.notif.warn('human-inbox: settling a completed task\'s decision letters failed', { taskId: data.task!.id, error: String(err) }));
+  trackInFlight(completing, Promise.all([
+    onTaskCompleted(data.task, { byPerson: completedByPerson(data) })
+      .catch((err) => log.notif.warn('human-inbox: archiving a completed task\'s letters failed', { taskId: data.task!.id, error: String(err) })),
+    settleOnCompletion(data.task)
+      .catch((err) => log.notif.warn('human-inbox: settling a completed task\'s decision letters failed', { taskId: data.task!.id, error: String(err) })),
+  ]).then(() => undefined));
 }
 
 let live = false;

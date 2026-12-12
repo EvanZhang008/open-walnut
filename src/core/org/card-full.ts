@@ -38,6 +38,7 @@ import { splitEarlier } from './thread-reply-view.js';
 import { keepFullTold, sameGap, TOLD_WINDOW_MS } from './card-full-told.js';
 import { ANSWERED_VOTES, outOfScopeOnAnswered } from './card-full-confirm.js';
 import { THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from './threads-model.js';
+import { trackInFlight } from '../../utils/in-flight.js';
 
 /** The experiment threads_card_full (card-full-switch.ts holds it, light enough for the ops). */
 export { askIsNeedsOn, cardFullOn, summaryLengthHint } from './card-full-switch.js';
@@ -274,8 +275,7 @@ function askLater(read: Promise<AskRead>, c: { key: string; sig: string; after: 
     if (!sid) { log.task.info('card full: no session to tell', { taskId: c.taskId, threads: [c.after.id] }); return; }
     await tellNotes(c.taskId, sid, [{ kind: 'ask', thread: c.after.id, note: t.note, sig: t.sig, gap: t.gap, stored: c.after.fullTold }]);
   })().catch((err: unknown) => { log.task.warn('card full: ask not told', { taskId: c.taskId, threadId: c.after.id, error: err instanceof Error ? err.message : String(err) }); });
-  pending.add(run);
-  void run.finally(() => pending.delete(run));
+  trackInFlight(pending, run);
 }
 
 /**
@@ -314,8 +314,7 @@ function noteTold(taskId: string, threadId: string, sig: string, gap: string, st
   tellings.set(key, next);
   if (sig) readNow(key, sig);
   const kept = keepFullTold(taskId, threadId, next).catch((err: unknown) => { log.task.warn('card full: telling not kept on the card', { taskId, threadId, error: err instanceof Error ? err.message : String(err) }); });
-  pending.add(kept);
-  void kept.finally(() => pending.delete(kept));
+  trackInFlight(pending, kept);
 }
 
 /**
@@ -343,8 +342,7 @@ export function readLinesLater(input: { taskId: string; sessionId?: string; befo
     if (!sid) { log.task.info('card full: no session to tell', { taskId: input.taskId, threads: notes.map((n) => n.thread) }); return; }
     await tellNotes(input.taskId, sid, notes);
   })().catch((err: unknown) => { log.task.warn('card full: lines not read', { taskId: input.taskId, door: input.door, error: err instanceof Error ? err.message : String(err) }); });
-  pending.add(run);
-  void run.finally(() => pending.delete(run));
+  trackInFlight(pending, run);
 }
 
 /**
@@ -434,8 +432,7 @@ export async function opCardRead(input: { taskId: string; by: string; sessionId?
       if (sid) await tellNotes(input.taskId, sid, notes);
       else log.task.info('card full: no session to tell', { taskId: input.taskId, threads: [after.id] });
     }).catch((err: unknown) => { log.task.warn('card full: a late read not told', { taskId: input.taskId, door: input.door, error: err instanceof Error ? err.message : String(err) }); });
-    pending.add(late);
-    void late.finally(() => pending.delete(late));
+    trackInFlight(pending, late);
     return {};
   }
   // The call's own answer carries it: told, each in its own record.
