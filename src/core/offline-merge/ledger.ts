@@ -55,9 +55,13 @@ export interface LedgerKey {
   rev?: number;
 }
 
-/** What happened to an op: applied (or a no-op that equals applied), refused by this server, or given up. */
+/**
+ * What happened to an op: applied (or a no-op that equals applied), refused by this server, given up,
+ * or cut: its request was still running when this server stopped (markOpsCutByStop), so it may have
+ * applied in part, in full or not at all, and it is never run again under its id.
+ */
 export interface LedgerOutcome {
-  outcome: 'applied' | 'refused' | 'given-up' | 'noop';
+  outcome: 'applied' | 'refused' | 'given-up' | 'noop' | 'cut';
   /** The HTTP answer a direct write got, so a duplicate gets the same one. */
   status?: number;
   body?: string;
@@ -415,6 +419,9 @@ function lookupRemapUnder(hostKey: string, home: string, minted: string): string
 interface Reservation {
   done: Promise<LedgerOutcome | null>;
   resolve: (o: LedgerOutcome | null) => void;
+  key: LedgerKey;
+  /** A direct write's `METHOD /path` (the op-id middleware, a plugin backend's write): marked cut at a stop. */
+  route?: string;
 }
 const inFlight = new Map<string, Reservation>();
 
@@ -431,13 +438,13 @@ export type Reserved =
   | { owner: true; finish: (outcome: LedgerOutcome | null) => void }
   | { owner: false; wait: Promise<LedgerOutcome | null> };
 
-export function reserveOp(key: LedgerKey): Reserved {
+export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserved {
   const k = flightKey(key);
   const running = inFlight.get(k);
   if (running) return { owner: false, wait: running.done };
   let resolve!: (o: LedgerOutcome | null) => void;
   const done = new Promise<LedgerOutcome | null>((r) => { resolve = r; });
-  const res: Reservation = { done, resolve };
+  const res: Reservation = { done, resolve, key: { ...key }, ...(opts.route ? { route: opts.route } : {}) };
   inFlight.set(k, res);
   let finished = false;
   return {
@@ -465,6 +472,55 @@ export async function settleOpsInFlight(ms: number): Promise<number> {
   ])
   if (timer) clearTimeout(timer)
   return inFlight.size
+}
+
+/** What a write still running when this server stopped is answered on every later copy of its id. */
+export const CUT_BY_STOP_DETAIL = 'the server stopped while this write was still running: it may have been applied in part, in full or not at all, and it is not run again under this op id';
+
+/**
+ * Record every direct write still running in this process as `cut` (the process is about to end:
+ * markOpsCutOnExit calls it in an exit listener, after the stop's settle). Its handler may already have changed
+ * the home, and its answer was never recorded: without this row a resend of its op id to the next
+ * server (a client's retry after the reset, a replica's journaled copy) would run it a second time.
+ * Only reservations that name a route (the op-id middleware, a plugin backend's write) are marked:
+ * a host drain records its op after the apply and acks the record only then, and every drained kind
+ * is idempotent on its own (section 5). Synchronous, so it can run in an exit listener; never throws.
+ * Not covered: a process killed outright (SIGKILL, a crash of the runtime) runs no exit listener.
+ * Marked also after a stop that stopped the home's clocks (homeWritesStopped: a handover's quiesce,
+ * a leader switch's stop): this runs after that stop's last pass over the home, and the row is only
+ * this home's own cache, so a later server of this home never runs the write again.
+ */
+export function markOpsCutByStop(now = Date.now()): number {
+  let marked = 0;
+  for (const r of inFlight.values()) {
+    if (!r.route) continue;
+    try {
+      // Never over an answer the same id already recorded (a finished copy under the same key).
+      if (lookupApplied(r.key, now)) continue;
+      recordApplied(r.key, { outcome: 'cut', source: 'http', route: r.route, detail: CUT_BY_STOP_DETAIL }, now);
+      marked++;
+    } catch { /* recordApplied never throws; lookupApplied reads defensively */ }
+  }
+  return marked;
+}
+
+let cutOnExit = false;
+
+/**
+ * Mark the writes still running as cut when this process ends, on every exit path (a handover's stop
+ * past its settle, a stop's bail, any process.exit): an exit listener runs synchronously before the
+ * process is gone, and the next server serves only after that (a handover with a write still running
+ * sends no `released`, and takeover.ts waits for this process to exit). Installed once per process by
+ * startServer (web/server.ts); `onMarked` hears how many were marked (the exit trace), when any were.
+ */
+export function markOpsCutOnExit(onMarked?: (n: number) => void): void {
+  if (cutOnExit) return;
+  cutOnExit = true;
+  process.on('exit', () => {
+    let n = 0;
+    try { n = markOpsCutByStop(); } catch { /* an exit never fails on it */ }
+    if (n > 0) { try { onMarked?.(n); } catch { /* best-effort */ } }
+  });
 }
 
 /** Is a request with this op id running right now? */

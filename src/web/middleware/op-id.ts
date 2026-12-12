@@ -19,7 +19,11 @@
  *     and the replica may already have journaled its retry. With no measured offset for
  *     that host it is never refused on age (the ledger still dedupes). The ledger is read
  *     first: a late copy of a write already applied answers its first answer;
- *   - the same id on another route answers `409 op_id_reused` and runs nothing there.
+ *   - the same id on another route answers `409 op_id_reused` and runs nothing there;
+ *   - an id whose request was still running when the server that took it stopped (a restart, a
+ *     handover that cut it past its settle) answers `409 op_cut_by_restart` and runs nothing: that
+ *     server marked it on its way out (ledger.ts markOpsCutByStop), and the write may have applied in
+ *     part, so running it again could apply it twice. The answer says to check, then send a new id.
  *
  * The host a request came through is known from its socket, never from a header a
  * client could send: the forward lane registers the loopback connection it splices a
@@ -105,6 +109,11 @@ function refuse(res: Response, status: number, code: string, message: string, ex
 /** Answer a duplicate with the first attempt's answer. */
 function replay(res: Response, entry: LedgerOutcome | LedgerEntry, opId: string): void {
   res.setHeader('x-walnut-op-replayed', '1');
+  if (entry.outcome === 'cut') {
+    // No answer was ever recorded: the write ran when its server stopped (ledger.ts markOpsCutByStop).
+    refuse(res, 409, 'op_cut_by_restart', 'This write was still running when Walnut restarted, so it may have been saved in part or in full. It was not run again. Check what it changed, then send it again as a new action if something is missing.', { opId, duplicate: true });
+    return;
+  }
   // A write the drain refused or gave up (no HTTP answer stored) did not land: never a 200.
   const notLanded = entry.outcome === 'refused' || entry.outcome === 'given-up';
   res.status(entry.status ?? (notLanded ? 409 : 200));
@@ -245,7 +254,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       }
     }
     if (!opId) return next();
-    const held = reserveOp(key);
+    const held = reserveOp(key, { route });
     if (!held.owner) {
       log.web.info('op id: the same write is still running; waiting for its answer', { method: req.method, path: req.originalUrl, hostKey, opId });
       void held.wait.then((first) => {
@@ -266,6 +275,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       // A waiter gets this answer either way; only a settled one is kept for later retries.
       held.finish(recorded);
     });
+    holdAnswerForTest(req, res);
     res.once('close', () => {
       if (res.writableEnded) return;
       // Counted awake (lib/awake-deadline.ts): a sleep longer than this must not free the id of a
@@ -273,5 +283,27 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       orphan = setAwakeTimeout(() => held.finish(null), ORPHAN_RELEASE_MS).unref();
     });
     next();
+  };
+}
+
+/** A test server's env that lets a request ask for its answer to be held (holdAnswerForTest). */
+export const TEST_HOLD_ANSWERS_ENV = 'WALNUT_TEST_HOLD_ANSWERS';
+export const TEST_HOLD_ANSWER_HEADER = 'x-walnut-test-hold-answer-ms';
+
+/**
+ * Tests only (a server started with WALNUT_TEST_HOLD_ANSWERS=1): a write asking for it with
+ * `x-walnut-test-hold-answer-ms` ends its answer that much later, after its handler made its change,
+ * so it is still running (its op id reserved, no answer recorded) when a restart stops the server
+ * (tests/e2e/op-id-cut-by-restart-e2e.test.ts). Off in every other process: the header is ignored.
+ */
+function holdAnswerForTest(req: Request, res: Response): void {
+  if (process.env[TEST_HOLD_ANSWERS_ENV] !== '1') return;
+  const raw = req.headers[TEST_HOLD_ANSWER_HEADER];
+  const ms = Math.min(120_000, Number(typeof raw === 'string' ? raw : ''));
+  if (!Number.isFinite(ms) || ms <= 0) return;
+  const end = res.end.bind(res) as (...a: unknown[]) => Response;
+  (res as unknown as { end: (...a: unknown[]) => Response }).end = (...args: unknown[]) => {
+    setTimeout(() => { if (!res.destroyed) end(...args); }, ms);
+    return res;
   };
 }

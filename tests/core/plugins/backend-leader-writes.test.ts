@@ -171,6 +171,35 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
     expect(status.json).toMatchObject({ state: 'done' })
   })
 
+  it('a write still running when the leader stopped is marked cut: the resend to the next leader is refused, its status says so, and the note is appended once', async () => {
+    const { markOpsCutByStop } = await import('../../../src/core/offline-merge/ledger.js')
+    const { task } = await addTask({ title: 'Invoice 9', project: 'Mail' })
+    const table = PLUGIN_WRITES as unknown as Record<string, (...a: unknown[]) => Promise<unknown>>
+    const original = table['tasks.appendNote']!
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    // It appends, then waits before it answers: the stop cuts it there.
+    table['tasks.appendNote'] = async (...a: unknown[]) => { const out = await original(...a); await held; return out }
+    try {
+      const body = { pluginId: PLUGIN, call: 'tasks.appendNote', args: [task.id, 'Paid in cash'], opId: 'op-cut' }
+      void door(body)
+      await vi.waitFor(async () => expect((await getTask(task.id)).note ?? '').toContain('Paid in cash'))
+      expect(markOpsCutByStop()).toBe(1)
+      // The next leader: nothing of this one's memory.
+      _resetBackendWritesForTesting()
+      table['tasks.appendNote'] = original
+      const again = await door(body)
+      expect(again.status).toBe(409)
+      expect(again.json).toMatchObject({ code: 'op_cut_by_restart' })
+      const status = await answerBackendLeader(HOST, 'POST', '/plugin-backend/write/status', async () => ({ pluginId: PLUGIN, call: 'tasks.appendNote', opId: 'op-cut' }))
+      expect(status.json).toMatchObject({ state: 'done', answer: { status: 409, json: { code: 'op_cut_by_restart' } } })
+      expect(((await getTask(task.id)).note ?? '').split('Paid in cash').length - 1).toBe(1)
+    } finally {
+      table['tasks.appendNote'] = original
+      release()
+    }
+  })
+
   it('config.patch writes the plugin\'s section of the leader\'s config and tells the windows', async () => {
     const heard: unknown[] = []
     bus.subscribe('test-observer', (e) => { heard.push(e.source) }, { global: true, interest: [EventNames.CONFIG_CHANGED] })

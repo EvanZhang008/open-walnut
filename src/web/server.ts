@@ -2688,6 +2688,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // answer, and a stale forwarded write is refused (docs/plan/walnut-replica-servers-impl.md section 3).
   const { opIdMiddleware } = await import('./middleware/op-id.js')
   app.use('/api', opIdMiddleware())
+  // A write still running when this process ends is marked cut, so the next server refuses a resend
+  // of its op id instead of running it again (offline-merge/ledger.ts markOpsCutByStop).
+  ;(await import('../core/offline-merge/ledger.js')).markOpsCutOnExit((n) => {
+    try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: ${n} write(s) with an op id still running were marked cut; a resend of one is refused pid=${process.pid}\n`) } catch { /* best-effort */ }
+  })
   // A test run's writes make test objects, kept off the user's board and swept (src/core/test-run.ts).
   app.use('/api', await (await import('./middleware/test-run.js')).testRunMiddleware())
   // A browser under automation is never the person (src/core/sessions/automated-client.ts).

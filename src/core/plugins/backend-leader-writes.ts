@@ -13,12 +13,15 @@
  * run twice. The answer is kept in memory for a while, and every write that went through is also kept
  * in the applied-ops ledger (offline-merge/ledger.ts, 30 days), so a resend after this leader
  * restarted is answered from there too (an answer too large or too secret to keep says that it went
- * through, and is never run again); a create is also idempotent on its own key.
+ * through, and is never run again); a create is also idempotent on its own key. A write still running
+ * when this leader stops holds its op id in the ledger's reservations (reserveOp, the shared path
+ * the HTTP op-id middleware takes), so the stop marks it cut (ledger.ts markOpsCutByStop) and a resend
+ * to the next leader is refused, never run a second time.
  * Route `write/status` says what became of an op id (`running`, `done` with its answer, or
  * `unknown`): the replica asks it before any resend, and while a long write runs past its wait.
  */
 import { WALNUT_HOME } from '../../constants.js'
-import { lookupApplied, recordApplied, type LedgerKey } from '../offline-merge/ledger.js'
+import { CUT_BY_STOP_DETAIL, lookupApplied, recordApplied, reserveOp, type LedgerKey, type LedgerOutcome } from '../offline-merge/ledger.js'
 import { registerBackendLeaderRoute, type BackendCaller, type BackendLeaderAnswer, type BackendLeaderRoute } from './backend-leader-door.js'
 import { PLUGIN_WRITES, type PluginWriteScope } from './plugin-walnut-writes.js'
 import { SYNC_WRITES } from './plugin-sync-writes.js'
@@ -61,6 +64,8 @@ const ledgerKey = (from: BackendCaller, pluginId: string, call: string, opId: st
 /** What the ledger says a write that went through answered (after a restart of this leader), or null. */
 function fromLedger(key: LedgerKey): BackendLeaderAnswer | null {
   const row = lookupApplied(key)
+  // Still running when the leader stopped: it may have applied in part; never run again.
+  if (row?.outcome === 'cut') return { status: 409, json: { error: row.detail ?? CUT_BY_STOP_DETAIL, code: 'op_cut_by_restart' } }
   if (!row || row.outcome !== 'applied') return null
   if (row.body !== undefined) {
     try { return { status: 200, json: JSON.parse(row.body) as Record<string, unknown> } } catch { /* below */ }
@@ -68,10 +73,14 @@ function fromLedger(key: LedgerKey): BackendLeaderAnswer | null {
   return { status: 409, json: { error: 'this write went through on the leader already; its answer was not kept, and it is never run again', code: 'applied_answer_not_kept' } }
 }
 
+const routeOf = (call: string) => `plugin-backend ${call}`
+
 /** Keep a write that went through in the ledger, so a resend after a restart is never run again. */
-function keepApplied(key: LedgerKey, call: string, answer: BackendLeaderAnswer): void {
-  if (answer.status !== 200) return
-  recordApplied(key, { outcome: 'applied', status: 200, body: JSON.stringify(answer.json), source: 'http', route: `plugin-backend ${call}` })
+function keepApplied(key: LedgerKey, call: string, answer: BackendLeaderAnswer): LedgerOutcome | null {
+  if (answer.status !== 200) return null
+  const outcome: LedgerOutcome = { outcome: 'applied', status: 200, body: JSON.stringify(answer.json), source: 'http', route: routeOf(call) }
+  recordApplied(key, outcome)
+  return outcome
 }
 const opIdOf = (v: unknown): string | null => (typeof v === 'string' && v.length > 0 && v.length <= 200 ? v : null)
 
@@ -186,9 +195,12 @@ export const backendWriteRoute: BackendLeaderRoute = async ({ from, pluginId, bo
   try { args = argsOf(pluginId, opId, body) } catch { args = 'bad' }
   if (args === 'bad') return { status: 400, json: { error: 'args must be a list' } }
   if (args === null) return { status: 409, json: { error: 'some of this write\'s staged parts are not here (sent too long ago, or the leader restarted)', code: 'parts_missing' } }
+  // Held in the ledger's reservations while it runs (a copy in this process is answered from `done`).
+  const held = ledger ? reserveOp(ledger, { route: routeOf(call) }) : null
+  if (held && !held.owner) return held.wait.then((first) => (first ? fromLedger(ledger!) : null) ?? { status: 409, json: { error: 'this write is still running on the leader', code: 'running' } })
   const answer = execute(pluginId, call, decodeArgs(call, args), claim)
   if (key) remember(key, answer)
-  if (ledger) void answer.then((a) => keepApplied(ledger, call, a))
+  if (ledger && held?.owner) void answer.then((a) => held.finish(keepApplied(ledger, call, a)), () => held.finish(null))
   return answer
 }
 

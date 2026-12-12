@@ -420,12 +420,16 @@ a deploy) another user of the Mac may bind the port beside it on the all-interfa
 `in_pcbbind` reads, a second user may share a wildcard port that has SO_REUSEPORT (not measured: it
 needs a second account; Linux never lets another user share one). The iOS app does not ask a reset
 call again, and each swap leaves about a millisecond with no listener (a connection then is refused or
-reset). A write with an op id can run twice: one still running 1 s after the old server's stop
-(`SETTLE_WORK_MS`, `src/web/handover/server-glue.ts` finishHandover) keeps it from saying `released`,
-and the old server then exits at once (`src/commands/web.ts`), which cuts that write where it is. The
-new server waits for that exit and takes over; the write never recorded its op id, so the client's
-resend of it (`web/src/api/client.ts`) runs again on the new server, on top of whatever part of it the
-old one had written. `POST /api/pastes` is answered before
+reset). A write with an op id still running 1 s after the old server's stop (`SETTLE_WORK_MS`,
+`src/web/handover/server-glue.ts` finishHandover) keeps it from saying `released`, and the old server
+then exits, which cuts that write where it is: it may have written part of its change, all of it or
+none. On its way out (an exit listener, so on every exit path, `src/core/offline-merge/ledger.ts`
+markOpsCutOnExit) the old server records each such op id as `cut`, and the new server serves only
+after that exit, so the client's resend of it (`web/src/api/client.ts`), a replica's journaled copy and
+a placed plugin's resend are all refused with `409 op_cut_by_restart` (the drain letters it), never run
+a second time; the user checks what it changed and sends a new action if something is missing
+(`tests/e2e/op-id-cut-by-restart-e2e.test.ts`). Not covered: a process killed outright (SIGKILL,
+the launcher's kill after 60 s) runs no exit listener. `POST /api/pastes` is answered before
 the op-id check (`src/web/server.ts`): a resend of it stores the same paste twice, harmless.
 
 ## Launch dev:prod from a non-niced shell

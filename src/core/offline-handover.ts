@@ -962,6 +962,7 @@ async function noteBodies(batch: Batch, record: OfflineRecord): Promise<NoteBodi
 
 /**
  * The ledger already holds the op: an apply (a forward, an earlier drain) acks silently.
+ * A direct write cut by a restart (it may have applied in part) is lettered and never applied.
  * A direct write this Mac REFUSED, whose answer the client never got (the stream died,
  * the replica answered 504, the client retried and the replica journaled it), is the
  * user's change that did not land: it is lettered with the Mac's answer, never dropped.
@@ -971,7 +972,15 @@ async function ledgerHit(
 ): Promise<'ack' | 'stop'> {
   const host = batch.conn.hostKey;
   const opId = recordOpId(record);
-  if ((hit.outcome === 'refused' || hit.outcome === 'given-up') && hit.source !== 'drain') {
+  if (hit.outcome === 'cut') {
+    // Its direct write was still running when a server stopped (ledger.ts markOpsCutByStop): it may
+    // have applied in part, so this copy is never applied; the letter says to check it.
+    const reason = 'the Mac restarted while this write was still running there: it may have been saved in part, in full or not at all, and it was not applied again';
+    if (!(await st.letter('refused', reason))) return 'stop';
+    batch.result.failed++;
+    if (st.callerSid) batch.unapplied.push({ callerSid: st.callerSid, op: st.opName, taskId: st.taskId ?? '', reason });
+    log.session.warn('offline handover: a journaled copy of a write cut by a restart is lettered, not applied', { host, seq: record.seq, opId });
+  } else if ((hit.outcome === 'refused' || hit.outcome === 'given-up') && hit.source !== 'drain') {
     const answer = hit.detail ?? (hit.body ? hit.body.slice(0, 500) : '');
     const reason = `the Mac refused this write when it first reached it${hit.status ? ` (HTTP ${hit.status})` : ''}${answer ? `: ${answer}` : ''}`;
     if (!(await st.letter('refused', reason))) return 'stop';
