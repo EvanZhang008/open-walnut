@@ -505,6 +505,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_branch_keeps_parent',
+    name: 'A card with open work under it stays open',
+    description: 'With "Say which thread a thread belongs to" on, a card with an open sub-card under it (a separate piece of work the agent put under it) stays open while that work runs: Walnut does not close it by itself as settled or a day after its answer, and an agent closing it is told which sub-card is still open. When the agent puts a new sub-card under a card Walnut closed by itself within the last day, that card opens again with it. A card you closed yourself stays closed. Off: a card closes by itself whatever is open under it, and a sub-card put under a card Walnut closed leaves that card closed, as before. "Every experiment on" does not turn this on: it changes which cards close, so it keeps its own switch.',
+    summary: 'A card with an open sub-card under it stays open, and opens again for a new one.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_apart_own_card',
     name: 'A new subject right after your last message gets its own card',
     description: 'A chat message of yours sent within minutes of your last one is filed on that one\'s card. When the agent\'s reply then says it is another matter (a card line for that card with a new title and a reason to keep it apart), your message moves to a card of its own with that title, under the thread the line names if it names one, and the reply\'s line, its answer and the chat\'s card all go there. A line that only repeats the card\'s title or reason moves nothing. Off: your message stays on the card it was filed on, as before. "Every experiment on" does not turn this on: it moves your messages between cards, so it keeps its own switch.',

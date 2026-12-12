@@ -44,6 +44,8 @@ import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMess
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { wordsOverOrigin } from './thread-words-over.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
+import { branchKeepsParentNow } from './thread-layers-switch.js';
+import { hasOpenSubCard, openSubCards } from './thread-layers-view.js';
 
 const flag = experimentCache('threads_close_settled');
 /** The switch as last read (sync, for the model's close check); `settleOn` reads the config now. */
@@ -157,7 +159,8 @@ function endsAsking(text: string): boolean {
  * (the settled rule, a done thread's day; tests/core/org/thread-settle-ratchet.test.ts). He watches
  * or snoozed it, it is in Acknowledged, it holds a decision (a letter, an ask, a Board choice, one
  * asked in a task: `extras`), a word or reply of his is open, a task it lists still runs or asks
- * him, or what he read is not plainly its answer (answerUnseen). Pure.
+ * him, an open sub-card hangs under it (threads_branch_keeps_parent), or what he read is not plainly
+ * its answer (answerUnseen). Pure but for that switch.
  */
 export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<SettleOpts, 'now' | 'tasks' | 'extras'>): SettleStay | null {
   const x = opts.extras?.get(stored.id);
@@ -171,6 +174,10 @@ export function waitsOnHim(stored: OrgThread, file: ThreadsFile, opts: Pick<Sett
   if (held || t.messages.some((m) => uncheckedJoin(m, opts.now) || heldOpen(t, m))) return 'unanswered';
   const linked = (t.tasks ?? []).filter((id) => id !== file.taskId);
   if (opts.tasks && linked.some((id) => { const k = opts.tasks!.get(id); return k?.phase !== 'COMPLETE' || k.user_status?.state === 'needs'; })) return 'running';
+  // threads_branch_keeps_parent: a matter card with an open sub-card under it stays while that work
+  // runs (2026-12-12, r27: a card a session's sub-card opened again was settled in the same turn end;
+  // review r27 M1: the day clock closed it too).
+  if (branchKeepsParentNow() && hasOpenSubCard(file.threads, t.id)) return 'running';
   return answerUnseen(t, file);
 }
 
@@ -210,9 +217,6 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   if (t.closed || t.movedTo || t.mergedInto) return stay('closed');
   // 4. His own request.
   if (t.opener || !t.messages.length) return stay('node_opened');
-  // A matter card with an open sub-card under it stays while that work runs (2026-12-12, r27: a card a
-  // session's sub-card opened again was settled in the same turn end, the sub-card under a closed card).
-  if (file.threads.some((x) => x.branchOf?.id === t.id && !x.closed && !x.mergedInto)) return stay('running');
   // 1. Nothing unanswered or running; 2. no decision.
   if (t.state === 'needs' || t.options?.length) return stay('needs');
   if (t.state !== 'answered') return stay('not_answered');
@@ -303,6 +307,19 @@ export function settleFile(file: ThreadsFile, opts: SettleOpts & { except?: Read
  */
 export function closeSettles(file: ThreadsFile, t: OrgThread, at: string): boolean {
   return settleNow() && settleVerdict(t, file, { now: Date.parse(at), replyIsCard: replyIsCardNow() }).closes;
+}
+
+/**
+ * A node's close of `t` that its check refused (not_reacted) while an open sub-card hangs under it,
+ * with threads_branch_keeps_parent on: the refusal names that sub-card, the reason the settled rule
+ * did not let the close through (review r27 M4). Any other error as it is. Pure but for the switch.
+ */
+export function namingOpenSubCards(file: Pick<ThreadsFile, 'threads'>, t: Pick<OrgThread, 'id'>, err: unknown): unknown {
+  if (!(err instanceof ThreadError) || err.code !== 'not_reacted' || !branchKeepsParentNow()) return err;
+  const open = openSubCards(file.threads, t.id);
+  if (!open.length) return err;
+  const named = open.map((id) => `${id} ${JSON.stringify(file.threads.find((x) => x.id === id)?.title ?? '')}`).join(', ');
+  return new ThreadError(err.code, err.status, `${err.message} Also, ${t.id} has an open sub-card under it (${named}): a card with open work under it never closes without his reaction while that work runs. Finish or close the sub-card first.`);
 }
 
 /** Closed by Walnut as settled (this rule, or the day clock of a done thread): his words may open it again. The one rule of who closed a thread: thread-closed-by.ts. */

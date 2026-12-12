@@ -39,7 +39,7 @@ import { REPLY_NAME } from './box-ref.js';
 
 export { branchViaOf, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchFrom, type BranchVia, type ThreadBranchOf };
 
-import { threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-layers-switch.js';
+import { branchKeepsParentNow, threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-layers-switch.js';
 import { oneMatterOpenNow } from './thread-one-object-switch.js';
 import { sharedObject } from './thread-one-object.js';
 import { opensForLine, reopened, settledByWalnut } from './thread-closed-by.js';
@@ -155,16 +155,18 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
 }
 
 /**
- * A session's thread just hung under a card Walnut closed by itself as settled, within the day of its
- * close (thread-closed-by.ts opensForLine): that card opens again in the same write (the one reopen
+ * threads_branch_keeps_parent: a session's thread just hung under a card Walnut closed by itself as
+ * settled, within the day of its close (thread-closed-by.ts opensForLine): that card opens again in the same write (the one reopen
  * write, `reopened`), so the new sub-card never hangs hidden under a closed one. 2026-12-12, a walk
  * with threads_followup_joins on: a second piece of work of his matter, put under its card by the
  * line's under= with apart=, became a sub-card while the matter card stayed closed. Only a session's
  * placement (`via` said) on an open thread; a card he closed himself never gets here (branchFor
- * refuses it); past the day the branch stands and the card stays closed, as its line is told. Returns
- * the file and the card opened, or null. Pure.
+ * refuses it); past the day the branch stands and the card stays closed (nothing is told: the
+ * line was written as asked). Off: the branch stands under the closed card, as before. Returns the
+ * file and the card opened, or null. Pure but for the switch.
  */
 export function openedForBranch(file: ThreadsFile, threadId: string, at: string): { file: ThreadsFile; opened: string | null } {
+  if (!branchKeepsParentNow()) return { file, opened: null };
   const t = file.threads.find((x) => x.id === threadId);
   const parent = t && !t.closed && t.branchOf?.via === 'said' ? file.threads.find((x) => x.id === t.branchOf!.id) : undefined;
   if (!parent?.closed || !opensForLine(parent, Date.parse(at))) return { file, opened: null };

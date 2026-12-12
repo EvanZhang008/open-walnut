@@ -5,7 +5,8 @@
  *
  * 2026-12-12, a walk with threads_followup_joins on: a second piece of work of his matter, put under its
  * card by the line's under= with apart=, became a sub-card th-2d1c939a1ff9 while the matter card
- * th-5e5a9d9ddba5 (closed by the settle rule) stayed closed. The rule now:
+ * th-5e5a9d9ddba5 (closed by the settle rule) stayed closed. The rule now, with threads_branch_keeps_parent on
+ * (off: as before, tests/e2e/thread-closed-lines.test.ts):
  *   - closed by Walnut, within the day: the card opens again in the same write, the new sub-card under
  *     it, with the joins switch on (a line with apart=) and off (a plain under= line);
  *   - closed by him (acked by his own hand): it stays closed, the line refused and told as before;
@@ -28,7 +29,7 @@ vi.mock('../../src/core/org/thread-layers-auto.js', async (orig) => ({
 
 import { readThreads, writeThreadsFor, BRANCH_OPENED_PARENT_LOG } from '../../src/core/org/threads-store.js'
 import { closedBy, REOPEN_WINDOW_MS } from '../../src/core/org/thread-closed-by.js'
-import { followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
+import { branchKeepsParentNow, followUpJoinsNow, threadsLayersNow } from '../../src/core/org/thread-layers-switch.js'
 import { setAuditReadOverride } from '../../src/core/org/thread-audit.js'
 import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { settleNode } from '../../src/core/org/thread-settle-run.js'
@@ -46,8 +47,8 @@ const PROD = ['task_threads', 'threads_sqlite', 'threads_pop_up', 'letters_as_th
   'threads_ack_stays', 'threads_box_input', 'threads_feed_stable', 'threads_holding_ack', 'threads_card_reasons', 'threads_reply_said']
 
 async function switches(joins: boolean): Promise<void> {
-  await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_followup_joins: joins })
-  await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins) }, { timeout: 5000 })
+  await setTag(true, { ...Object.fromEntries(PROD.map((k) => [k, true])), threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_followup_joins: joins, threads_branch_keeps_parent: true })
+  await vi.waitFor(() => { expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins); expect(branchKeepsParentNow()).toBe(true) }, { timeout: 5000 })
 }
 
 const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString()

@@ -109,7 +109,7 @@ import type { CompleteCloseFields } from './thread-complete-close.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
 export { answerShareable, personsReply } from './thread-answer-facts.js';
-import { closeSettles, reopenSettled, settledByWalnut } from './thread-settle.js';
+import { closeSettles, namingOpenSubCards, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { closedByHim, opensForLine, reopened, reopenedState, settledUpdate } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
@@ -2215,7 +2215,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
     if (by !== 'human' && !ownUnseen) refuseOwedKnownClose(file, cur, patch.user_words, opts.unseen, opts.closeAsked);
     const ackCovers = ackHoldsResult(cur);
     // Nothing left on it for him, by the settled rule (thread-settle.ts): no reaction of his is needed.
-    if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, opts.unseen, opts.closeAsked);
+    // threads_branch_keeps_parent: a refusal says which open sub-card kept it (thread-settle.ts namingOpenSubCards).
+    try {
+      if (!ownUnseen && !ackCovers && !closeSettles(file, cur, at)) checkClose(file, cur, by, patch.user_words, opts.unseen, opts.closeAsked);
+    } catch (err) { throw namingOpenSubCards(file, cur, err); }
     // A close that rests on his word: his words it quotes, or his Acknowledge of its result (thread-report-ask.ts closedOnHisWord).
     const onHisWord = by !== 'human' && (ackCovers || (typeof patch.user_words === 'string' && !!patch.user_words.trim()));
     next.closed = { how: patch.close, at, by, ...(onHisWord ? { onHisWord: true } : {}) };

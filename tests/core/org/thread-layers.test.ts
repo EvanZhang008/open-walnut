@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { branchFor, branchesAfterMerge, LayerRefusal, nameParent, normalizeBranchOf, openedForBranch, renameParent, splitBranch, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
-import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
+import { setBranchKeepsParent, threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { moveTargets, parentLines, parentTarget, threadParents } from '../../../src/core/org/thread-layers-view.js'
 import { NO_OTHER_UNDER_PARENT } from '../../../src/core/org/thread-card-words.js'
 import { groupThreads, threadCounts } from '../../../src/core/org/thread-groups.js'
@@ -30,7 +30,7 @@ const under = (p: { id: string; title?: string }, by = 'human', via: ThreadBranc
 const file = (threads: OrgThread[]): ThreadsFile => ({ version: 1, taskId: 'garden-lead', threads })
 const NOW = Date.parse(AT)
 
-afterEach(() => { threadsLayersFlag.forget() })
+afterEach(() => { threadsLayersFlag.forget(); setBranchKeepsParent(false) })
 
 describe('rule 1: one level only', () => {
   it('a branch of a branch hangs under the same parent, at write and at read', () => {
@@ -246,7 +246,7 @@ describe('the store', () => {
     expect(moveTargets([old, soil, fresh, beds, me, mid], me.id).map((t) => t.title)).toEqual(['Raised beds', 'Rain barrel', 'Seed order', 'Fence paint'])
   })
 
-  it('a session\'s sub-card under a card Walnut closed opens that card again within the day; his own close, his own move and an old close stay', () => {
+  it('threads_branch_keeps_parent on: a session\'s sub-card under a card Walnut closed opens that card again within the day; his own close, his own move and an old close stay', () => {
     const closedAt = (min: number) => new Date(NOW - min * 60_000).toISOString()
     const walnutShut = (min: number) => thread('Raised beds', 'answered', 40, { closed: { how: 'acked', at: closedAt(min), by: 'agent', settled: 'chat' } })
     const hang = (p: OrgThread, by: string, via: ThreadBranchOf['via']) => {
@@ -254,6 +254,9 @@ describe('the store', () => {
       const f = withBranch(file([p, edging]), edging.id, branchFor(file([p, edging]), edging.id, { id: p.id, via }, by, AT), { by, at: AT })
       return { edging, out: openedForBranch(f, edging.id, AT) }
     }
+    // threads_branch_keeps_parent off: the branch stands under the closed card, as on main.
+    expect(hang(walnutShut(5), 'task:garden-lead', 'said').out.opened).toBeNull()
+    setBranchKeepsParent(true)
     const beds = walnutShut(5)
     const { edging, out } = hang(beds, 'task:garden-lead', 'said')
     expect(out.opened).toBe(beds.id)

@@ -116,6 +116,17 @@ export function parentName(threads: readonly Linked[], parentId: string): string
   return parentNames(threads).get(parentId) ?? null;
 }
 
+/**
+ * `id` has an open sub-card under it: a thread hung under it (branchOf), not closed and not merged
+ * (a moved one is closed by its move). The one check of it: his follow-up never joins such a card
+ * (thread-followup-joins.ts followUpThread), and with threads_branch_keeps_parent on, Walnut never
+ * closes one by itself (thread-settle.ts waitsOnHim). Pure.
+ */
+export function openSubCards(threads: ReadonlyArray<{ id: string; branchOf?: { id: string } | undefined; closed?: unknown; mergedInto?: unknown }>, id: string): string[] {
+  return threads.filter((x) => x.branchOf?.id === id && !x.closed && !x.mergedInto).map((x) => x.id);
+}
+export const hasOpenSubCard = (threads: Parameters<typeof openSubCards>[0], id: string): boolean => openSubCards(threads, id).length > 0;
+
 /** What the layers read of a thread. */
 export interface LayerThread extends Linked {
   title: string;

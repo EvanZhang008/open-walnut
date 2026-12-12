@@ -39,6 +39,7 @@ import { followUpJoinsFlag, threadsLayersOn } from './thread-layers-switch.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
 import { apartOf, joinCandidates } from './thread-for-now.js';
 import { splitBackWords } from './thread-audit-merge.js';
+import { hasOpenSubCard } from './thread-layers-view.js';
 import { threadIdNow, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import type { ReplyTurn } from './thread-question.js';
 import type { CardTag } from '../../lib/card-tag.js';
@@ -65,7 +66,7 @@ export function followUpThread(file: Pick<ThreadsFile, 'threads'>, t: OrgThread 
   // A card split out (splitOut) is its own matter by someone's word: the told undo (thread_split) rests on it never joining again.
   if (!t || t.closed || t.movedTo || t.mergedInto || t.foldedUnder || t.opener || t.splitOut || !t.messages.length) return false;
   if (t.messages.some((m) => m.chose) || waitsOnHisDecision(t)) return false;
-  return !file.threads.some((x) => x.branchOf?.id === t.id && !x.mergedInto && !x.closed);
+  return !hasOpenSubCard(file.threads, t.id);
 }
 
 /**

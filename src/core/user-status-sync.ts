@@ -1894,6 +1894,8 @@ async function experimentSwitched(): Promise<boolean> {
   layers.setThreadsLayers(experimentalEnabled(flags, 'threads_layers'));
   // His follow-ups join the card they are about (org/thread-followup-joins.ts): the prompt's under= clause and the Stop hold.
   layers.setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'));
+  // A card with an open sub-card under it stays open (org/thread-layers-switch.ts): the settle rules and the branch write.
+  layers.setBranchKeepsParent(experimentalEnabled(flags, 'threads_branch_keeps_parent'));
   if (briefOffMoved || (threadsMoved && briefOff)) dropSlow('choices');
   return moved || threadsMoved || popMoved || lettersMoved || oneCardMoved || briefOffMoved || oneIdMoved || askThreadsMoved;
 }

@@ -8,7 +8,9 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, mergeThreads, updateThread, ThreadError, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { patchForLine } from '../../../src/core/sessions/status-threads.js'
-import { beforeHisOpenWord, closeSettles, reopenSettled, setSettle, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
+import { setBranchKeepsParent } from '../../../src/core/org/thread-layers-switch.js'
+import { setDoneKindRead } from '../../../src/core/org/thread-done-kind.js'
+import { beforeHisOpenWord, closeSettles, doneDayFile, reopenSettled, setSettle, settleFile, settleVerdict, settledByWalnut, settledThread } from '../../../src/core/org/thread-settle.js'
 import { newestAnswerAt, touchedSince } from '../../../src/core/org/thread-settle-run.js'
 import { exchangesOf, shownToHim } from '../../../src/core/org/thread-view.js'
 import { hisWordOpen } from '../../../src/core/org/thread-ended.js'
@@ -42,7 +44,7 @@ const stays = (f: { file: ThreadsFile; id: string }, opts?: Parameters<typeof se
   return v.closes ? 'closes' : v.why
 }
 
-afterEach(() => setSettle(false))
+afterEach(() => { setSettle(false); setBranchKeepsParent(false); setDoneKindRead(() => ({ counts: false, group: false })) })
 
 describe('a thread with nothing left for him closes', () => {
   it('closes when its chat answer came while he was there and he wrote again in that chat', () => {
@@ -60,12 +62,24 @@ describe('a thread with nothing left for him closes', () => {
     expect(r.file.threads.find((x) => x.id === f.next)!.closed).toBeUndefined()
   })
 
-  it('a matter card with an open sub-card under it stays while that work runs; a closed or merged sub-card does not hold it (r27)', () => {
+  it('threads_branch_keeps_parent on: a matter card with an open sub-card under it stays while that work runs; a closed or merged sub-card does not hold it; off, it closes as on main (r27)', () => {
     const f = asked()
     const hung = (extra: Partial<OrgThread>) => ({ ...f, file: { ...f.file, threads: f.file.threads.map((t) => (t.id === f.next ? { ...t, branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const }, ...extra } : t)) } })
+    expect(stays(hung({}))).toBe('closes')
+    setBranchKeepsParent(true)
     expect(stays(hung({}))).toBe('running')
     expect(stays(hung({ closed: { how: 'acked', at: at(12), by: 'human' } }))).toBe('closes')
     expect(stays(hung({ mergedInto: { id: 'th-cccc03', title: 'Fence', at: at(12), by: 'human' } }))).toBe('closes')
+  })
+
+  it('threads_branch_keeps_parent on: the day clock never closes a done card with an open sub-card under it (review r27 M1)', () => {
+    const f = asked()
+    const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.id ? { ...t, doneAt: at(2) } : t.id === f.next ? { ...t, branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const } } : t)) }
+    setDoneKindRead(() => ({ counts: true, group: false }))
+    const day = { now: T0 + 30 * 3600_000 }
+    expect(doneDayFile(file, day).closed).toContain(f.id)
+    setBranchKeepsParent(true)
+    expect(doneDayFile(file, day).closed).not.toContain(f.id)
   })
 
   it('3. at a turn\'s end only his words up to that end count: his next message is the next turn\'s', () => {
@@ -194,6 +208,20 @@ describe('a node\'s own close of a settled thread', () => {
     expect(closeSettles(f.file, f.file.threads.find((t) => t.id === f.id)!, at(20))).toBe(true)
     const r = updateThread(f.file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen })
     expect(r.thread.closed).toMatchObject({ how: 'acked', by: `task:${TASK}` })
+  })
+
+  it('threads_branch_keeps_parent on: refused while an open sub-card hangs under it, the refusal naming that sub-card (review r27 M4)', () => {
+    setSettle(true)
+    const f = asked()
+    const file = { ...f.file, threads: f.file.threads.map((t) => (t.id === f.next ? { ...t, title: 'Fence paint', branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const } } : t)) }
+    const unseen = new Set([f.id])
+    expect(updateThread(file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen }).thread.closed).toBeTruthy()
+    setBranchKeepsParent(true)
+    let err: unknown
+    try { updateThread(file, f.id, { close: 'acked' }, `task:${TASK}`, at(20), undefined, { unseen }) } catch (e) { err = e }
+    expect(err).toBeInstanceOf(ThreadError)
+    expect((err as ThreadError).code).toBe('not_reacted')
+    expect((err as ThreadError).message).toContain(`${f.next} "Fence paint"`)
   })
 
   it('stays refused on a thread the rule keeps', () => {
