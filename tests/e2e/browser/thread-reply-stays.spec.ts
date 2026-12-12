@@ -24,6 +24,10 @@
  * (the leader's notice, server side), threads_feed_stable, threads_card_stream (no session writes
  * here), threads_close_motion and threads_done_group (no card leaves during the walk), threads_layers,
  * threads_decision_one_card.
+ * The grouped walk (GROUPED) holds production's grouped Threads list on the server instead (every
+ * experiment on, the threads kept in their files): there the answer to his reply took the card from Needs
+ * you to the For your information group at the list's end, 7,870 px under him (2026-12-12; useAckStay.tsx
+ * letPlacesGo, turn-groups.ts `placed`). It asserts the card's offset in its scroller and its group.
  * Never production.
  */
 import fs from 'node:fs'
@@ -46,6 +50,15 @@ const PROJECT = `Rose garden ${STAMP}`
 const SHOTS = process.env.REPLY_STAY_SHOTS ?? 'test-results/reply-stays'
 const PAGE_FLAGS = ['threads_ack_stays', 'threads_card_boxes', 'threads_reply_tag', 'threads_choice_reads_box', 'threads_one_card', 'threads_reply_is_card', 'threads_leave_at_once', 'threads_one_matter']
 const SERVER_FLAGS = ['threads_reply_is_card', 'threads_reply_tag', 'threads_one_card', 'threads_one_matter', 'threads_pop_up', 'threads_ack_stays', 'threads_choice_reads_box']
+/** A walk whose title holds this runs under production's grouped Threads list, held on the server. */
+const GROUPED = 'grouped list'
+/**
+ * Production's switches: every experiment on (the grouped list, its folds and modes with it), the threads
+ * kept in their files as the fixture writes them, and Clear all off: its key sits in the greyed card's
+ * tools row, above the screen once the card is scrolled to its decision, where the dead-key probe
+ * (stay-ink.ts deadControls, elementFromPoint) cannot reach it (thread-ack-clear-fit.spec.ts walks that key).
+ */
+const GROUPED_SERVER = { every_experiment: true, threads_sqlite: false, threads_ack_clear: false }
 const made: string[] = []
 let releaseServer: RestoreServerFlags | undefined
 let walnutHomeOfRun = ''
@@ -57,6 +70,8 @@ const REPLY_LIGHT = 'b1'
 const REPLY_DARK = 'd1'
 /** A card whose reply is one short line (the field never grew). */
 const REPLY_LINE = 'e1'
+/** The three-line reply walked under the grouped list. */
+const REPLY_GROUPED = 'a7'
 const CHOICE = 'c1'
 /** Cards the guard walks the other kinds of stay on: two answers unread (each its own box), one answer unread (ids are hex). */
 const TWO_BOXES = 'f2'
@@ -114,15 +129,15 @@ test.beforeAll(async ({ request }) => {
   ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Mulch the beds ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(ids.below)
   await send(request, 'patch', `/api/tasks/${ids.below}`, { threads_on: true })
-  const below = [...[REPLY_LIGHT, REPLY_DARK, REPLY_LINE, CHOICE].map(decisionCard), resultCard(TWO_BOXES, 2), resultCard(ONE_BOX, 1)]
+  const below = [...[REPLY_LIGHT, REPLY_DARK, REPLY_LINE, CHOICE, REPLY_GROUPED].map(decisionCard), resultCard(TWO_BOXES, 2), resultCard(ONE_BOX, 1)]
   fs.writeFileSync(`${walnutHome}/org/threads/${ids.below}.json`, JSON.stringify({ version: 1, taskId: ids.below, threads: below }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${ids.below}/threads`)).json()) as { threads?: unknown[] }).threads?.length ?? 0, { timeout: 30_000 }).toBe(below.length)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
 })
 
-test.beforeEach(async ({ request }) => {
-  releaseServer = await holdServerFlags(request, walnutHomeOfRun, Object.fromEntries(SERVER_FLAGS.map((f) => [f, true])))
+test.beforeEach(async ({ request }, info) => {
+  releaseServer = await holdServerFlags(request, walnutHomeOfRun, info.title.includes(GROUPED) ? GROUPED_SERVER : Object.fromEntries(SERVER_FLAGS.map((f) => [f, true])))
 })
 test.afterEach(async ({ request }) => { await releaseServer?.(request); releaseServer = undefined })
 test.afterAll(async ({ request }) => { for (const id of made) await removeTask(request, id) })
@@ -202,10 +217,19 @@ async function heldWell(page: Page, card: Locator, before: number, when: string)
 
 const numbers: Record<string, unknown> = {}
 
+/** Where the card stands in the list: its offset in its scroller (the nearest ancestor that scrolls) and the group section it is drawn in ('' in the flat list). */
+const placeOf = (card: Locator) => card.evaluate((el) => {
+  let p = el.parentElement
+  while (p && !(p.scrollHeight > p.clientHeight + 1 && getComputedStyle(p).overflowY !== 'visible')) p = p.parentElement
+  const offset = p ? el.getBoundingClientRect().top - p.getBoundingClientRect().top + p.scrollTop : el.getBoundingClientRect().top + window.scrollY
+  return { offset: Math.round(offset * 10) / 10, group: el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? '' }
+})
+
 const REPLY_WALKS = [
   { theme: 'light', k: REPLY_LIGHT, words: TYPED, lines: 'three lines' },
   { theme: 'dark', k: REPLY_DARK, words: TYPED, lines: 'three lines' },
   { theme: 'light', k: REPLY_LINE, words: TYPED_LINE, lines: 'one line' },
+  { theme: 'light', k: REPLY_GROUPED, words: TYPED, lines: `three lines, ${GROUPED}` },
 ] as const
 for (const { theme, k, words, lines } of REPLY_WALKS) {
   test(`${STAY_KINDS.reply!.walk} (${theme}, ${lines}): his words at once in the field as he left it, the height to the pixel, no dead key, the answer when it comes`, async ({ page, request }) => {
@@ -227,7 +251,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     const fieldLines = await field.evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)))
     if (lines === 'one line') expect(fieldLines, 'one line in the field').toBeLessThanOrEqual(2)
     else expect(fieldLines, 'the field grew to three lines or more').toBeGreaterThanOrEqual(3)
-    const shotName = lines === 'one line' ? `${theme}-line` : theme
+    const shotName = lines === 'one line' ? `${theme}-line` : lines.includes(GROUPED) ? `${theme}-grouped` : theme
     // Where his words show in the field at his press: the textarea's text box in its card, and its scroll.
     const atPress = await field.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left + el.clientLeft - c.left, top: r.top + el.clientTop - c.top, width: el.clientWidth, height: el.clientHeight, scrollTop: el.scrollTop } })
     await shot(card, `${shotName}-1-before`)
@@ -273,6 +297,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await expect(said).toBeVisible()
     // C: the answer to his reply comes: the grey ends at once, the card in its place, his words and the answer on it.
     const top = (await card.boundingBox())!.y
+    const placeBefore = await placeOf(card)
     reads.answered()
     await touchLead(request)
     await expect(card, 'the grey ends with the answer').not.toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
@@ -281,6 +306,11 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await framesDrawn(page, 4)
     const after = (await card.boundingBox())!
     expect(Math.abs(after.y - top), 'the card keeps its place').toBeLessThanOrEqual(1)
+    // Its place in the list, not only on the screen: the same offset in its scroller, the same group.
+    const placeAfter = await placeOf(card)
+    expect(placeAfter.group, 'the group it was drawn in').toBe(placeBefore.group)
+    expect(Math.abs(placeAfter.offset - placeBefore.offset), `its offset in its scroller (${placeBefore.offset} px, now ${placeAfter.offset} px)`).toBeLessThanOrEqual(1)
+    if (lines.includes(GROUPED)) expect(placeBefore.group, 'drawn in Needs you under the grouped list').toBe('needs')
     await shot(card, `${shotName}-3-after-answer`)
     numbers[shotName] = { heightBefore: Math.round(before.height), afterReply: Math.round(reply.height), blankAfterReply: reply.blank, afterAnswer: Math.round(after.height) }
     fs.mkdirSync(SHOTS, { recursive: true })
