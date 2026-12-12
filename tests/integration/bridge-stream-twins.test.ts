@@ -120,9 +120,10 @@ afterAll(async () => {
 const closeOf = (frames: Array<Record<string, any>>, sid: string) => frames.find((f) => f.ev === 'stream-close' && f.sid === sid)
 // What the daemon tells the companion in the bridge hello (BRIDGE_CAPABILITIES; the send
 // and permission relays joined bridge-stream-v1 in 5408d5875, the feature-node relay in d4c4e3a63,
-// the live-draft flag of the stt relay with the phone's hands-free voice mode, the Follow up's box;
+// the live-draft flag of the stt relay with the phone's hands-free voice mode, the Follow up's box,
+// the pass-through of the companion's "ask again" for an approval the leader keeps;
 // caller-proof-v1 where the trusted hello says it too, as under bun where libc loads).
-const BRIDGE_CAPS = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1']
+const BRIDGE_CAPS = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'ask-again-v1']
 /** What the bridge hello says for a daemon whose trusted hello is `trusted`. */
 const bridgeCapsFor = (trusted: Record<string, any>): string[] => {
   const caps: unknown = trusted.capabilities ?? trusted.result?.capabilities
