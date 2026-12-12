@@ -115,7 +115,7 @@ import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
 import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
-import { shapeTurns, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
+import { shapeTurns, turnReadAt, watchedTurn, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, stripTurnMarker } from '@/utils/turn-end-marker';
 import { detectOutboundCalls, hasOutboundCalls, walnutToolView, type OutboundSend } from './session-outbound';
 import { isFailedCall, isRoutedQuestion } from './tool-run-phrase';
@@ -4571,15 +4571,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       settledShapes.current = new Map(shapes.map((t) => [keyOf(t), t.kind]));
       const last = shapes[li];
       const answerId = last && last.kind === 'answered' ? messages[last.answer]?.msgId : undefined;
-      // `watchedStepsTo`: its last row with calls before the answer. Words up to there folded
-      // while it streamed (a step came after them) and stay in the fold; words after the last
-      // step showed live and still show (2026-11-12: the folded ones showed once it ended).
-      if (answerId && watchedReplies.current.ids.has(answerId)) {
-        let stepsTo = -1;
-        const rows = last.rows ?? Array.from({ length: last.answer - Math.max(last.start, 0) }, (_, k) => Math.max(last.start, 0) + k);
-        for (const g of rows) if (g < last.answer && (messages[g].tools?.length ?? 0) > 0) stepsTo = g;
-        shapes[li] = { ...last, kind: 'open', answer: -1, watchedStepsTo: stepsTo };
-      }
+      // Its rows up to its last step read as the answered turn a reload shows (turn-shape.ts
+      // watchedTurn, turnReadAt); words after the last step showed live and still show
+      // (2026-11-12: the folded ones showed once it ended).
+      if (answerId && watchedReplies.current.ids.has(answerId)) shapes[li] = watchedTurn(last, messages);
       return shapes;
     }
     const last = shapes[li];
@@ -6099,12 +6094,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const place = (item: Item) => {
     const g = headOf(item.part).globalIndex;
     const t = turnOfIndex.get(g);
+    // The one read of a row's turn, live and after a reload alike (turn-shape.ts turnReadAt).
+    const read = t ? turnReadAt(t, g) : null;
     const quietRow = joinsQuiet({
       role: rowRoleOf(item),
-      turn: !t || askedTurns.has(t) || answerGoesOn(t) ? 'open' : t.kind,
+      turn: !t || !read || askedTurns.has(t) || answerGoesOn(t) ? 'open' : read.turn,
       personStart: !!t && t.byPerson && g === t.start,
       labelled: isLabelledRow(item.part),
-      beforeAnswer: !!t && t.kind === 'answered' && g < t.answer,
+      beforeAnswer: !!read && read.beforeAnswer,
       afterPerson: !!t && personAt.has(t) && g >= personAt.get(t)!,
       narration: isWordsPart(item.part) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
       // Only the turn running now has words on the way; a finished turn's last words show.

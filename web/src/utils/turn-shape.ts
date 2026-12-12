@@ -210,3 +210,35 @@ function shapeRun(
     return { ...base, kind: 'answered' as TurnKind, answer: last };
   });
 }
+
+/**
+ * A finished turn whose answer the reader watched stream, as the view that watched it keeps it until a
+ * later turn begins (SessionChatHistory `watchedReplies`): `open`, so the answer keeps the row it
+ * streamed in, with `watchedStepsTo` its last row before the answer that shows the turn went on past
+ * words: a call, or a line the CLI put in (a Stop hook's note that sent the reply back to be checked).
+ * A reload, which watched nothing, reads the same turn `answered`; `turnReadAt` reads the rows up to
+ * there as that answered turn does, so live and reload fold them alike.
+ */
+export function watchedTurn<T extends TurnShape & { rows?: readonly number[] }>(t: T, messages: readonly MarkerTurnMessage[]): T {
+  if (t.kind !== 'answered') return t;
+  const rows = t.rows ?? Array.from({ length: t.answer - Math.max(t.start, 0) }, (_, k) => Math.max(t.start, 0) + k);
+  let stepsTo = -1;
+  for (const g of rows) {
+    if (g >= t.answer) continue;
+    const m = messages[g];
+    if ((m.tools?.length ?? 0) > 0 || (m.role === 'user' && m.injected)) stepsTo = g;
+  }
+  return { ...t, kind: 'open', answer: -1, watchedStepsTo: stepsTo };
+}
+
+/**
+ * How the fold rule (fold-rows.ts joinsQuiet) reads row `g` of turn `t`: its turn's kind and whether
+ * the row comes before the turn's answer. The one read the live view and a reload share: a watched
+ * turn's rows up to its last step read as the answered turn a reload sees (2026-12-12 QA: a reply a
+ * Stop hook sent back to be checked, then answered again after a read, kept its own row live and
+ * folded into the turn's steps after a reload).
+ */
+export function turnReadAt(t: TurnShape, g: number): { turn: TurnKind; beforeAnswer: boolean } {
+  if (t.watchedStepsTo !== undefined && g <= t.watchedStepsTo) return { turn: 'answered', beforeAnswer: true };
+  return { turn: t.kind, beforeAnswer: t.kind === 'answered' && g < t.answer };
+}
