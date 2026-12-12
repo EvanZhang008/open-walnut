@@ -12,6 +12,7 @@ import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/r
 import { handedByWrite, handedOnFor, handOffHold, holdsHandOff, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { markAnswered, markAnsweredGroup } from '../../../src/core/org/thread-answered-check.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
+import { carrierOf, withCarriers } from '../../../src/core/org/reply-card-merged.js'
 import { isQuestionThread, setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { cardView, overdueLine, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
@@ -453,6 +454,17 @@ describe('a part whose line says no state (a merge line\'s words, review handed-
       const { f, id, q } = asked('working')
       handOff(f, id, 2)
       expect(parts(f, [{ thread: id, part: 'Which latch for the gate?', carriedState }]), carriedState).toEqual([{ thread: id, messages: [q], answer: { text: 'Which latch for the gate?', at: turn.upTo, part: true } }])
+      resetHandedOn()
+    }
+  })
+  it('a decision line\'s words joined onto the target\'s wordless working line: the hand-off\'s row, as with words of its own (review r2 F1)', () => {
+    for (const own of ['', 'The fence task has the gate.']) {
+      const { f, id, q } = asked('working')
+      handOff(f, id, 2)
+      const needs = { thread: 'th-0000000b0b0b', state: 'needs' as const, ask: 'Which latch?', options: ['Brass', 'Steel'], part: 'Two latches are in stock.' }
+      const kept = { thread: id, state: 'working' as const, ...(own ? { part: own } : {}) }
+      const { cards } = withCarriers([{ c: kept, at: 0 }], [{ c: carrierOf(needs, id), at: 1, from: needs.thread }])
+      expect(parts(f, cards)[0]?.answer, own || 'no words').toMatchObject({ interim: true, handedTo: [WORKER] })
       resetHandedOn()
     }
   })

@@ -46,7 +46,8 @@ function withWordsOf(into: CardTag, from: CardTag): CardTag {
   const { part, turnTotal, summary, continues, replaces, latest, carriedState } = from;
   const { part: _p, turnTotal: _t, summary: _s, continues: _c, replaces: _r, ...own } = into;
   return {
-    ...own, ...(carriedState ? { carriedState } : {}),
+    // The left-behind line's reading goes only onto a kept line that says no state of its own (review r2 F1).
+    ...own, ...(carriedState && !own.state ? { carriedState } : {}),
     ...(part !== undefined ? { part } : {}), ...(turnTotal !== undefined ? { turnTotal } : {}), ...(summary !== undefined ? { summary } : {}),
     ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}),
     ...(into.latest ?? latest ? { latest: into.latest ?? latest } : {}),

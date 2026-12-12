@@ -137,7 +137,7 @@ function partHandOff(t: OrgThread, s: Pick<PartLine, 'state' | 'carriedState'>, 
   if (!to) return undefined;
   // The reply requests that hand-off made: the result of one fills this question later (thread-handed-result.ts).
   const asks = holding ? handedAsksOf([m], turn?.upTo, turn?.after) : handedAsksOf([m], turn?.upTo);
-  return { to: to.length ? to : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX), asks };
+  return { to: (to.length ? to : [...(t.tasks ?? [])]).slice(0, HANDED_TO_MAX), asks };
 }
 
 /**
