@@ -75,7 +75,10 @@ async function serverAs(page: Page, mode: { now: Mode }): Promise<{ firstAnswerA
   })
   await page.routeWebSocket(/\/ws/, (ws) => {
     const m = mode.now
-    if (m === 'down' || m === 'refuse' || m === 'refuse-late') { void ws.close({ code: 1011 }); return }
+    if (m === 'down' || m === 'refuse') { void ws.close({ code: 1011 }); return }
+    // A slow server that refuses: its socket answers as late as its requests, with the
+    // signed-out close (api/ws.ts WS_SIGNED_OUT), as a server that removed this browser does.
+    if (m === 'refuse-late') { setTimeout(() => { void ws.close({ code: 4401, reason: 'signed out' }).catch(() => {}) }, LATE_MS); return }
     setTimeout(() => {
       try {
         const server = ws.connectToServer()
