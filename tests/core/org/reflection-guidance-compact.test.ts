@@ -106,7 +106,9 @@ describe('the answer is checked before two lines become one', () => {
     expect(COMPACT_SYSTEM).toContain('drop the incident\'s detail, examples, dates, names and numbers')
     expect(COMPACT_SYSTEM).not.toMatch(/losing nothing|Every point/)
     expect(COMPACT_CHECK_SYSTEM).toContain('would act AGAINST what an old line tells them to do')
-    expect(COMPACT_CHECK_SYSTEM).toContain('nor is a lesser rule of an old line that the general line no longer states')
+    expect(COMPACT_CHECK_SYSTEM).toContain('nor is one lesser rule of an old line that the general line no longer states')
+    // 2026-12-12 audit: a line said shorter dropped five steps of one rule (who sees it first, one screen at a time).
+    expect(COMPACT_CHECK_SYSTEM).toContain('drops two or more of the steps, orders or limits that line sets')
   })
 
   it('several edits of one answer are each checked, and a line is in one edit only', () => {

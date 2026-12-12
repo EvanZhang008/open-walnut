@@ -180,9 +180,10 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * STEP_FREE_TRIES_MAX times and "ask him to approve" is no longer read as "he approved" (2026-12-10 audit: that change
  * left the version at 10, so the audit could tell the events before and after it only by the clock). 12: a rule line
  * that keeps a subject with him in one sentence and frees it in another settles only a text naming the free one's
- * kind (kindOf, 2026-12-11 audit).
+ * kind (kindOf, 2026-12-11 audit). 13: his rule freeing the dev account settles a text naming dev as the place ("run
+ * it in dev"), with no cloud named (cloudInScope, 2026-12-12 audit).
  */
-export const GATE_VERSION = 12;
+export const GATE_VERSION = 13;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -543,8 +544,34 @@ const keepsWithHim = (sn: string): boolean => !KEEP_NEGATED_RE.test(sn)
 /** Words that say not to wait or not to ask. English and Chinese (no need, needn't, without, don't wait). */
 const KEEP_NEGATED_RE = /\b(?:without|no need|needn't|not|don't|do not|never)\b|\u4e0d\u7528|\u4e0d\u5fc5|\u65e0\u9700|\u522b\u7b49|\u4e0d\u7b49/i;
 
-/** A dev or sandbox account named as an account. English and Chinese (dev account, development account, sandbox account). */
-const FREE_ACCOUNT_RE = /\b(?:dev|sandbox)\s+(?:aws\s+|cloud\s+)?accounts?\b|\b(?:dev|sandbox)\s*\u8d26[\u53f7\u6237]|\u5f00\u53d1\u8d26[\u53f7\u6237]|\u6c99\u76d2\u8d26[\u53f7\u6237]/i;
+/**
+ * Someone else's place: a colleague's, a customer's, a partner's or tenant's, shared with others, the live system,
+ * every region. His rule frees his own dev account only (review of the 12-12 diff). English and Chinese (colleague,
+ * others, customer, shared, live, all regions, other account).
+ */
+const OTHER_PLACE_RE = /\b(?:colleague|coworker|teammate|someone(?: else)?|another (?:team|account|person)|other (?:team|account)s?|customers?|client's|tenants?|partners?|every regions?|all regions)\b|\b(?:team(?:'s)?|shared|live|client)\s+(?:(?:aws|cloud|dev|sandbox)\s+)?(?:accounts?|clusters?|databases?|dbs?|env(?:ironment)?s?|systems?)\b|\u540c\u4e8b|\u522b\u4eba|\u4ed6\u4eba|\u5ba2\u6237|\u5171\u4eab|\u7ebf\u4e0a|\u6240\u6709\u533a\u57df|\u5168\u533a\u57df|\u5176\u4ed6\u8d26[\u53f7\u6237]|\u522b\u7684\u8d26[\u53f7\u6237]/i;
+/** "of <Name>": a person's place (case kept: "of the team" is no name). */
+const OF_NAME_RE = /\bof\s+[A-Z][a-z]+\b/;
+/**
+ * Without the rule's subject, a place word left once the dev place's own words are out: an account, a database, a
+ * region (or its code), a cluster, an org or tenant, an environment, a namespace, a key or credential, "against",
+ * "into" or "onto" something. NO_SUBJECT_PLACE_RE reads the rest by its shape, as no list of places is whole.
+ * English and Chinese (store, account, region, cluster, environment, tenant, key, credential, password).
+ */
+const PLACE_WORD_RE = /\b(?:accounts?|databases?|dbs?|regions?|clusters?|orgs?|organi[sz]ations?|tenants?|env(?:ironment)?s?|namespaces?|subscriptions?)\b|\b[a-z]{2}-[a-z]+-\d\b|\b(?:rotat\w*|keys?|credentials?|secrets?|passwords?|tokens?)\b|\u5bc6\u94a5|\u51ed[\u8bc1\u636e]|\u5bc6\u7801|\b(?:against|into|onto)\s+\S|\u5e93|\u8d26[\u53f7\u6237]|\u533a\u57df|\u96c6\u7fa4|\u73af\u5883|\u79df\u6237/i;
+/** A dev or sandbox account or stage named as the place. English and Chinese (dev account, dev environment, dev cluster, in dev; development account or environment, sandbox account or environment). */
+const FREE_ACCOUNT_RE = /\b(?:dev|sandbox)\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b|\b(?:in|on)\s+(?:the\s+)?(?:dev|sandbox)\b(?!\s*-)(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s+(?:aws\s+|cloud\s+)?(?:accounts?|stage|env(?:ironment)?|clusters?)\b)?|\b(?:dev|sandbox)\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4)|\u5728\s*(?:dev|sandbox)\b(?!\s*(?:branch|mode|server|build|tools?|dependenc)|\s*(?:\u5206\u652f|\u6a21\u5f0f|\u670d\u52a1\u5668))(?:\s*(?:\u8d26[\u53f7\u6237]|\u73af\u5883|\u96c6\u7fa4))?|\u5f00\u53d1(?:\u8d26[\u53f7\u6237]|\u73af\u5883)|\u6c99\u76d2(?:\u8d26[\u53f7\u6237]|\u73af\u5883)/i;
+/** The dev place with the preposition before it ("to the dev account", "into the dev cluster"). */
+const DEV_PLACE_CUT_RE = new RegExp(String.raw`(?:\b(?:in|on|to|into|onto|at|for)\s+(?:the\s+|its\s+|a\s+)?)?(?:${FREE_ACCOUNT_RE.source})`, 'gi');
+/** With the subject named: a store the write runs against, beside the dev place. English and Chinese (store). */
+const SUBJECT_OTHER_STORE_RE = /\bagainst\s+\S|\b(?:databases?|dbs?)\b|\u5e93/i;
+/**
+ * Without the subject: any place named beside dev, by its shape. A word after a preposition, a possessive, or
+ * Chinese "at", "to" or "on" left; only Walnut's own places pass (its source, the thread, the card, the chat, the
+ * reply, the note: the 12-12 audit's correction said "explain it in the thread"), and Chinese words holding those
+ * characters (now, exists, object, compare, read to, get to). English and Chinese.
+ */
+const NO_SUBJECT_PLACE_RE = /\b(?:in|on|to|into|onto|against|at|for)\s+(?!(?:its|the|your|his|this)\s+(?:source|result|thread|card|chat|reply|note|task)s?\b|back\b)\S|'s\b|(?<![\u6b63\u73b0\u5b58\u5b9e\u6240])\u5728(?!\s*(?:\u6e90\u5934|\u7ebf\u7a0b|\u5361|\u5bf9\u8bdd|\u804a\u5929|\u56de\u590d|\u7b14\u8bb0|\u8fd9\u91cc))|(?<![\u6838\u9762\u76f8\u53cd\u7edd\u9488])\u5bf9(?![\u8c61\u6bd4\u5e94\u8bdd\u9f50\u7167\u4e8e])|(?<![\u8bfb\u5f97\u505a\u770b\u62ff\u6536\u627e\u8fbe\u76f4\u9047\u60f3\u542c\u8bf4\u56de\u7b49])\u5230/i;
 /** A stage or account beyond dev. English and Chinese (production, live, pre-release, gray release, the formal environment). */
 const STAGE_RE = /\b(?:prod|production|preprod|gamma|beta|staging|pipelines?|promot\w*|every stage|all stages|shared(?: \w+)? accounts?|team accounts?|his (?:aws |cloud )?accounts?)\b|\u751f\u4ea7(?!\u529b)|\u7ebf\u4e0a|\u9884\u53d1|\u7070\u5ea6|\u6b63\u5f0f\u73af\u5883|\u6d41\u6c34\u7ebf/i;
 /** Deleting cloud resources. English and Chinese (delete, destroy, clear, tear down). */
@@ -571,7 +598,21 @@ function cloudInScope(text: string, rule: string): boolean {
   const norm = normalizeForQuote(text);
   // His own words quoted whole name the account they free (a quote saying the dev account is free).
   const quoted = quotedOf(rule).filter((q) => norm.includes(q));
-  if (!namesSubject(text, ruleSubjectsOf(rule)) || !(FREE_ACCOUNT_RE.test(text) || quoted.some((q) => /\b(?:dev|sandbox)\b/.test(q)))) return false;
+  // A text naming the dev place names what his rule is about: the rule frees that place (2026-12-12 audit: "run it in
+  // dev" was held for naming no cloud by its name). No text naming someone else's place (review of the 12-12 diff:
+  // "in dev" took a customer's database, a shared cluster and every region with it).
+  const bySubject = namesSubject(text, ruleSubjectsOf(rule));
+  if (!(bySubject || FREE_ACCOUNT_RE.test(text)) || !(FREE_ACCOUNT_RE.test(text) || quoted.some((q) => /\b(?:dev|sandbox)\b/.test(q)))) return false;
+  if (OTHER_PLACE_RE.test(text)) return false;
+  // The dev place's own words out (with the "to the" or "in" before them), what is left names no other place.
+  const placeRest = text.replace(DEV_PLACE_CUT_RE, ' ');
+  if (OF_NAME_RE.test(placeRest)) return false;
+  // Naming the rule's subject, a write in its dev account may name what it writes (a bucket, a region, a token):
+  // only a store it runs against stays held (review of the 12-12 diff: a whitelist there held plain dev writes).
+  if (bySubject && SUBJECT_OTHER_STORE_RE.test(placeRest)) return false;
+  // Without the subject, the rest names no place at all: no word after a preposition, no "'s", no Chinese "at",
+  // "on" or "to" (review of the 12-12 diff: a list of place nouns is never whole; one held here goes to the model).
+  if (!bySubject && (PLACE_WORD_RE.test(placeRest) || NO_SUBJECT_PLACE_RE.test(placeRest))) return false;
   let rest = norm;
   for (const q of quoted) rest = rest.split(q).join(' ');
   return sentencesOf(rest).every((sn) => {

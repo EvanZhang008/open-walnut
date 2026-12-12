@@ -22,7 +22,7 @@
  * with it (so an edit naming six lines that restates one is a deletion, refused); same language; the
  * injection screen; and the new line reads as no other line of the file. Then by the check call
  * (guidance-check.ts), which refuses only a new line a reader would follow against an old one, or one that
- * joins rules of no common subject; dropped examples and lesser rules are no loss. The old lines are kept
+ * joins rules of no common subject, or drops two or more steps of one rule; dropped examples and one lesser rule are no loss. The old lines are kept
  * in the day record, the undo; waiting lessons then go in by the backfill. At most
  * COMPACT_CALLS_PER_DAY_MAX edit calls a day, each with one check call. A new line passes the step check
  * as any line the reflection writes.

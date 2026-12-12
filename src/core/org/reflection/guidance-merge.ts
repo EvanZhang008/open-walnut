@@ -286,6 +286,21 @@ const QUOTED_RE = new RegExp(`"[^"\\n]{${QUOTED_MIN},}"|\u201c[^\u201d\\n]{${QUO
 /** A lesson the day records hold as not added: its text, its day, and the user's words it quotes with where and when he wrote them. */
 export interface DroppedLesson { text: string; date: string; own: boolean; said?: { quote: string; at?: string; task: string; thread?: string } }
 
+/**
+ * The user's own words the node's day records quote, each checked against his record when it was judged (judge.ts
+ * quoteHolds), over BACKFILL_OWN_WORDS_DAYS days: what a guidance line's quote can be checked against.
+ */
+export async function hisRecordedWords(nodeId: string, nowMs: number): Promise<string[]> {
+  const out = new Set<string>();
+  for (let i = 0; i < BACKFILL_OWN_WORDS_DAYS; i++) {
+    for (const e of (await readDayEntries(nodeId, localDate(nowMs - i * 24 * 3600_000))) ?? []) {
+      const q = e.finding?.user_quote?.trim();
+      if (q) out.add(q);
+    }
+  }
+  return [...out];
+}
+
 export async function droppedLessons(nodeId: string, nowMs: number): Promise<DroppedLesson[]> {
   const out: DroppedLesson[] = [];
   const push = (text: string, date: string, own: boolean, said?: DroppedLesson['said']) => {

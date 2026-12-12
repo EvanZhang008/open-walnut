@@ -12,7 +12,8 @@ import { log } from '../../../logging/index.js';
 import { rewriteLeft, stillLeft } from '../../sessions/agent-memory-keep.js';
 import { sessionNowOf } from './candidates.js';
 import { normalizeForQuote, type CallModel } from './judge.js';
-import { gatedByWords } from './step-gate.js';
+import { checkCached, checkStepOf, gatedByWords, verdictOf } from './step-gate.js';
+import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
 import { guidanceFileOf, readGuidanceStrict } from './records.js';
 import { noteTeamWrote, readReflectionState, updateReflectionState } from './state.js';
 import type { TidyDeps } from './guidance-tidy.js';
@@ -78,9 +79,33 @@ export async function lostInMeaning(left: readonly string[], file: readonly stri
   } catch { return [...left]; }
 }
 
-/** The note that names what left: `named` are lines the step check had named, never to come back as they were. Pure. */
-export function lostNote(file: string, since: string, left: readonly string[], named: readonly string[] = [], again: readonly string[] = []): string {
+/** Someone's quoted words in a line, blanked: what the line says besides them. */
+const QUOTE_SPAN_RE = /"[^"\n]*"|\u201c[^\u201d\n]*\u201d|\u300c[^\u300d\n]*\u300d|\u300e[^\u300f\n]*\u300f/g;
+export const outsideQuotes = (t: string): string => t.replace(QUOTE_SPAN_RE, '""');
+/** A line's quoted spans of 12 characters or more, normalized. */
+export const quotedSpansOf = (t: string): string[] =>
+  [...t.matchAll(QUOTE_SPAN_RE)].map((m) => normalizeForQuote(m[0].slice(1, -1))).filter((q) => q.length >= 12);
+/**
+ * Every quote of the line is the user's: a piece of his rules or of his words the day records checked, never more
+ * than them (review of the 12-12 diff: his words with a step added inside the quote read as his). Pure.
+ */
+export function quotesAreHis(t: string, rules: string, words: readonly string[]): boolean {
+  const spans = quotedSpansOf(t);
+  const src = [normalizeForQuote(rules), ...words.map((w) => normalizeForQuote(w))];
+  return spans.length > 0 && spans.every((q) => src.some((x) => x.includes(q)));
+}
+
+/**
+ * The note that names what left: `named` are lines the step check had named, never to come back as they were;
+ * `his` are lines holding the user's own words, asked back whole. Pure.
+ */
+export function lostNote(file: string, since: string, left: readonly string[], named: readonly string[] = [], again: readonly string[] = [], his: readonly string[] = []): string {
   return [
+    ...(his.length ? [
+      `Since ${since}, your team guidance lost ${his.length === 1 ? 'a line that holds' : 'lines that hold'} the user's own words:`,
+      ...his.map((x) => `- ${x}`),
+      `Put ${his.length === 1 ? 'it' : 'each'} back in ${file} as it was, the quote word for word and whole; to make room, shorten the words around a quote or other lines, never the quote. Drop one only if the user himself withdrew it.`,
+    ] : []),
     ...(left.length ? [
       `Since ${since}, your team guidance lost ${left.length === 1 ? 'this sentence' : 'these sentences'}, and not by the reflection (no line of it holds ${left.length === 1 ? 'it' : 'them'} now):`,
       ...left.map((x) => `- ${x}`),
@@ -102,7 +127,7 @@ export function lostNote(file: string, since: string, left: readonly string[], n
  * At a pass's start: tell the node what its guidance lost since the mark. The mark moves to the file as it is
  * once told, or when nothing left; a note that could not go is tried again on the next pass. True when told.
  */
-export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' | 'confirmSend' | 'currentSession' | 'callModel'>, nowMs: number): Promise<boolean> {
+export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' | 'confirmSend' | 'currentSession' | 'callModel' | 'checkStep' | 'userRules'>, nowMs: number): Promise<boolean> {
   const state = await readReflectionState(node.id, nowMs);
   const seen = state.guidanceSeen;
   const read = await readGuidanceStrict(node.id);
@@ -116,14 +141,36 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const fresh = texts.map((t) => normalizeForQuote(t)).filter((k) => !seenKeys.has(k));
   if (fresh.length) await noteTeamWrote(node.id, fresh, nowMs);
   // A line the step check named is never asked back as it was: its leaving is said apart. One the alignment
-  // with his rules asked the node to change is not named at all.
+  // with his rules asked the node to change is not named at all. A line quoting someone is held only by what it says
+  // outside the quotes, checked again now (2026-12-12 audit: the ask to make room said to keep three quoting lines,
+  // the node dropped them, and this note told it two "stay out", named by an older gate that read inside the quotes).
   const toldHeld = new Set(state.linesHeldTold ?? []);
   const aligned = new Set((state.alignLog ?? []).map((a) => normalizeForQuote(a.line)));
-  const isHeld = (t: string) => toldHeld.has(normalizeForQuote(t)) || !!gatedByWords(t);
+  const his = (t: string) => quotesSomeone(t);
   const kept = new Set(texts.map((t) => normalizeForQuote(t)));
   const before = seen.lines.filter((t) => !aligned.has(normalizeForQuote(t)));
-  const out = rewriteLeft(before.filter((t) => !isHeld(t)).join('\n'), texts.join('\n'));
-  // A line with his own words that left is named whole, never weighed by the model (rewriteLeft guards it apart).
+  const file = normalizeForQuote(texts.join('\n'));
+  // Gone: a quote of it no longer in the file (a line shortened around its quote keeps it: review of the 12-12 diff).
+  const quoteGone = (t: string) => !kept.has(normalizeForQuote(t)) && quotedSpansOf(t).some((q) => !file.includes(q));
+  const heldHis = new Set<string>();
+  for (const t of before.filter((x) => his(x) && quoteGone(x))) {
+    const outside = outsideQuotes(t);
+    if (gatedByWords(outside)) { heldHis.add(t); continue; }
+    if (!toldHeld.has(normalizeForQuote(t))) continue;
+    // Named by the step check: still held when what it says outside the quotes is (a failed check holds it).
+    const g = await checkCached(node.id, outside, checkStepOf(deps), nowMs).catch(() => null);
+    if (!g || verdictOf(g) !== 'pass') heldHis.add(t);
+  }
+  const isHeld = (t: string) => (his(t) ? heldHis.has(t) : toldHeld.has(normalizeForQuote(t)) || !!gatedByWords(t));
+  // A quote checked as his (his rules, or his words the day records checked) is asked back whole, word for word;
+  // another quote is named whole as a lost sentence (never cut at an "e.g.", review of the 12-12 diff).
+  const hisLeft = before.filter((t) => his(t) && !heldHis.has(t) && quoteGone(t)).map((t) => t.replace(/^[-*]\s+/, ''));
+  const rules = hisLeft.length ? await deps.userRules?.().catch(() => '') ?? '' : '';
+  const words = hisLeft.length ? await hisRecordedWords(node.id, nowMs).catch(() => []) : [];
+  const hisGone = hisLeft.filter((t) => quotesAreHis(t, rules, words));
+  const quotedGone = hisLeft.filter((t) => !hisGone.includes(t));
+  const out = rewriteLeft(before.filter((t) => !isHeld(t) && !his(t)).join('\n'), texts.join('\n'));
+  // A line marked as someone's that left is named whole too (rewriteLeft guards it apart).
   const guarded = out.guarded.map((g) => g.replace(/^[-*]\s+/, ''));
   const isMore = (x: string) => /^\(and \d+ more\)$/.test(x);
   // A clause a kept line lost is weighed too, by the same call (said in other words there is no loss); with no
@@ -146,23 +193,24 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
     if (due.length) await updateReflectionState(node.id, (s) => { settle(s, []); }, nowMs);
     return false;
   };
-  if (!guarded.length && !dropped.length && !named.length && !stillGone.length) return quiet();
+  if (!hisGone.length && !quotedGone.length && !guarded.length && !dropped.length && !named.length && !stillGone.length) return quiet();
   const sessionId = await sessionNowOf(node, deps);
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
   // Said shorter or folded into a broader line is no loss: only what is gone in meaning is named (one call for both).
   const gone = new Set(await lostInMeaning([...dropped, ...stillGone], texts, deps.callModel, node.id));
   const keptDropped = dropped.filter((x) => gone.has(x));
-  const left = [...guarded, ...keptDropped, ...(keptDropped.length ? out.dropped.filter(isMore) : [])];
+  // A quoting line is named whole and never weighed by the model.
+  const left = [...quotedGone, ...guarded, ...keptDropped, ...(keptDropped.length ? out.dropped.filter(isMore) : [])];
   const again = stillGone.filter((x) => gone.has(x));
-  if (!left.length && !named.length && !again.length) return quiet();
-  const count = left.length + named.length + again.length;
-  const ok = await deps.send(node, lostNote(guidanceFileOf(node.id), seen.at, left, named, again), `Team guidance: ${count} line(s) left it`).catch(() => false);
+  if (!hisGone.length && !left.length && !named.length && !again.length) return quiet();
+  const count = hisGone.length + left.length + named.length + again.length;
+  const ok = await deps.send(node, lostNote(guidanceFileOf(node.id), seen.at, left, named, again, hisGone), `Team guidance: ${count} line(s) left it`).catch(() => false);
   // Said once: the mark moves to the file as it was compared, so the same loss is not named again and what the
   // node writes after is compared next pass.
   if (ok) {
     await markGuidanceSeen(node.id, nowMs, texts);
-    await updateReflectionState(node.id, (s) => { settle(s, left.filter((x) => !isMore(x))); }, nowMs);
-    log.task.info('reflection: the node was told what its guidance lost', { nodeId: node.id, left: left.length, named: named.length, again: again.length });
+    await updateReflectionState(node.id, (s) => { settle(s, [...hisGone, ...left.filter((x) => !isMore(x))]); }, nowMs);
+    log.task.info('reflection: the node was told what its guidance lost', { nodeId: node.id, his: hisGone.length, left: left.length, named: named.length, again: again.length });
   }
   return ok;
 }

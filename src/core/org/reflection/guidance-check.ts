@@ -9,7 +9,7 @@
 
 export const EDIT_CHECK_SYSTEM = [
   'Each numbered edit below replaces one or more rules of a team\'s guidance with one new line, usually shorter and more general. The list is kept short on purpose: every session reads it, so it holds the few rules that matter most, and the old lines stay in the day\'s record.',
-  'An edit LOSES only when a reader following the new line would act AGAINST what an old line tells them to do, or when it joins rules that share no subject (a reader looking for one would not find the other). A dropped example, detail, name, date or number is no loss; nor is a lesser rule of an old line that the general line no longer states, nor a rule said in more general words.',
+  'An edit LOSES only when a reader following the new line would act AGAINST what an old line tells them to do, when it joins rules that share no subject (a reader looking for one would not find the other), or when it keeps an old line\'s aim but drops two or more of the steps, orders or limits that line sets (who must see or approve it first, which option comes first, one at a time, what must be walked or recorded): a reader following it would skip them. A dropped example, detail, name, date or number is no loss; nor is one lesser rule of an old line that the general line no longer states, nor a rule said in more general words.',
   'Answer only JSON: {"lost": [<edit numbers>], "why": {"<edit number>": "<what the new line contradicts or wrongly joins>"}}',
 ].join('\n');
 
