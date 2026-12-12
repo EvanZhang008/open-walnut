@@ -379,16 +379,28 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   asker", and the asker or the ask carries `hostWord`, they match only as the same session on the
   same host under the same task (`src/core/approvals/same-asker.ts` `sameAsker`, the one function
   of every such place: a newer single-use ask replacing its task's older one, a withdrawal with no
-  token, a consume, the fence's "this task already has" and a step's own history, the count of a
-  task's asks waiting). A session named by its host alone replaces and withdraws only its own ask,
-  and no other session of the task, on that host or another, replaces or withdraws that one. From
-  the fence such a session hears only that another single-use approval is pending: no id, no task
-  and no end of an ask that is not its own. After the Mac is back, the answer of such an ask is
-  told to the named session only, when the Mac's own record places it on that host under that
-  task, else to nobody (`tell-asker.ts` `targetSession`): the task's other sessions never asked.
+  token, a consume, the fence's "this task already has", the count of a task's asks waiting, a
+  kept step asked since). Those are the places that act on an ask: the match lets the caller
+  replace it, withdraw it, spend it or learn its id. A session named by its host alone replaces
+  and withdraws only its own ask, and no other session of the task, on that host or another,
+  replaces or withdraws that one. From the fence such a session hears only that another single-use
+  approval is pending: no id, no task and no end of an ask that is not its own. After the Mac is
+  back, the answer of such an ask is told to the named session only, when the Mac's own record
+  places it on that host under that task (`tell-asker.ts` `targetSession`): the task's other
+  sessions never asked. While the Mac holds no record of that session yet, the telling is tried
+  again on the few waits of a companion not reached, then given up.
   Neither side carrying the mark, the task speaks, as before.
+- **A step's memory is the task's, for every asker.** What became of a step (the person denied it,
+  or left it unanswered twice) is matched by the task alone, a host's word or not (`sameAsker`
+  with `memory`, used only by the fence's `stepHistory`): the place only remembers and can only
+  refuse the new ask, so the most a host gets by naming a task is that its own step is refused. A
+  step he denied to one session of a task is refused for good to every session of that task, and
+  never goes back to its host as "nothing taken" to be asked again on the Mac. A session named by
+  its host alone reads that he denied the step, and the id of the denied ask only when it is its
+  own session's.
   `tests/core/approvals/same-asker-ratchet.test.ts` lists every place in the approvals source that
-  compares a task id, each with its reason; a new one is red until it calls the function.
+  compares a task id, each with its reason; a new one is red until it calls the function, and a
+  new place that matches by `memory` is red until it is listed as one that only remembers.
 - **Not built yet: no card draws the mark.** No screen (web, Mac app, phone) reads
   `requester.hostWord`, so the person cannot yet see that an ask's session and task are its host's
   word. The capability `lead-approvals` must stay off on every box until a card does.

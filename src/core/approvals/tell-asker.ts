@@ -238,6 +238,20 @@ export async function targetSession(rec: Pick<ApprovalRecord, 'requester'>): Pro
   return picked ? { sessionId: picked.claudeSessionId, taskId } : null
 }
 
+/**
+ * An ask taken on its host's word whose named session this server holds no record of at all: its
+ * host started it while this server was away, and this server may take it from that host later.
+ * targetSession answers nobody for it now; a caller with tries left asks again
+ * (led-mirror-effects.ts tellMirrorAsker). False once any record of the session is here, whatever
+ * it says: a session held under another task or on another host is never the one the host named.
+ */
+export async function namedSessionNotHeldYet(rec: Pick<ApprovalRecord, 'requester'>): Promise<boolean> {
+  const sid = rec.requester.sessionId
+  if (!rec.requester.hostWord || !sid) return false
+  const { getSessionByClaudeId } = await import('../session-tracker.js')
+  return !(await getSessionByClaudeId(sid).catch(() => null))
+}
+
 export function _resetToldForTesting(grace = ASKER_GRACE_MS): void {
   pending.clear()
   graceMs = grace

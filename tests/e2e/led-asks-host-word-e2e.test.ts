@@ -231,14 +231,15 @@ describe('a kept-local task\'s session the copy lacks asks while the companion l
   }, 60_000)
 })
 
+const single = (what: string) => ({ what, detail: DETAIL, single_use: true })
+/** The open task's session the copy holds on the other host; on this host; and one this host alone names under that task. */
+const plain = () => ({ sid: OTHER_HOST_SID, taskId: openTaskId })
+const known = () => ({ sid: KNOWN_SID, taskId: openTaskId })
+const word = () => ({ sid: NEW_SID_2, taskId: openTaskId })
+const rec = async (id: string) => (await asks()).find((a) => a.id === id)!
+
 describe('a host\'s word speaks for its own session only, never for the task (same-asker.ts)', () => {
   const VERIFIED = { v: 1, verified: true, pid: 4242, process: 'zsh', ranBy: 'walnut approve' }
-  const single = (what: string) => ({ what, detail: DETAIL, single_use: true })
-  /** The open task's session the copy holds on the other host; on this host; and one this host alone names under that task. */
-  const plain = () => ({ sid: OTHER_HOST_SID, taskId: openTaskId })
-  const known = () => ({ sid: KNOWN_SID, taskId: openTaskId })
-  const word = () => ({ sid: NEW_SID_2, taskId: openTaskId })
-  const rec = async (id: string) => (await asks()).find((a) => a.id === id)!
   const NOT_ASKER = { status: 403, code: 'not_asker' }
   let approved: { id: string; digest: string; token: string }
 
@@ -329,6 +330,56 @@ describe('a host\'s word speaks for its own session only, never for the task (sa
     const own = await host.call('approval_cancel', { id, reason: 'went another way' }, { ...word(), proof: VERIFIED })
     expect(own.ok, JSON.stringify(own)).toBe(true)
     expect(await rec(id)).toMatchObject({ status: 'canceled', canceledReason: 'went another way' })
+  }, 90_000)
+})
+
+describe('a step the person denied is the task\'s memory, whichever session asked it and whichever asks next (same-asker.ts)', () => {
+  const STEP = 'Publish the acme docs'
+  /** Final: the step is not taken, not kept by the host for the Mac, and the person is not asked again. */
+  const DENIED = { status: 409, code: 'unanswered_retry' }
+  let deniedId = ''
+  let made = 0
+
+  it('a session this host alone names asks a step, and the person says no on the phone', async () => {
+    const asked = await host.call('approval_request', single(STEP), word())
+    expect(asked.ok, JSON.stringify(asked)).toBe(true)
+    deniedId = asked.result!.approval.id
+    expect((await rec(deniedId)).requester).toMatchObject({ host: HOST, sessionId: NEW_SID_2, taskId: openTaskId, hostWord: true })
+    const no = await phoneCall('POST', `/api/v1/approvals/${deniedId}/answer`, { decision: 'deny', digest: asked.result!.approval.digest, device: { name: 'Test iPhone', kind: 'iphone' } })
+    expect(no.status, JSON.stringify(no.body)).toBe(200)
+    expect(no.body.approval.status).toBe('denied')
+    made = (await asks()).length
+  }, 60_000)
+
+  it('then a session of the task the copy knows asks the same step, on another host and on this one: refused for good, never "nothing taken"', async () => {
+    for (const again of [await other.call('approval_request', single(STEP), plain()), await host.call('approval_request', single(STEP), known())]) {
+      expect(again.ok, JSON.stringify(again)).toBe(false)
+      expect(again.api, JSON.stringify(again)).toMatchObject(DENIED)
+      expect(again.code).not.toBe('hub_unreachable')
+      expect(again.message).toContain('The user denied this same step and has done nothing in Walnut since.')
+      expect(again.message).toContain('Walnut does not hold it')
+      // The task's own session, as this box's copy places it: the denied ask by its id, as before the mark existed.
+      expect(again.message).toContain(`The user denied this same step (${deniedId})`)
+    }
+    expect(await asks()).toHaveLength(made)
+  }, 90_000)
+
+  it('then another session this host alone names under the task asks it: refused for good too, with no id and no name of the session that was denied', async () => {
+    const again = await host.call('approval_request', single(STEP), { taskId: openTaskId })
+    expect(again.ok, JSON.stringify(again)).toBe(false)
+    expect(again.api, JSON.stringify(again)).toMatchObject(DENIED)
+    expect(again.code).not.toBe('hub_unreachable')
+    expect(again.message).toContain('The user denied this same step: ask again only if something changed.')
+    const text = JSON.stringify(again)
+    for (const secret of [deniedId, NEW_SID_2, OPEN_TITLE, 'Test iPhone']) expect(text, secret).not.toContain(secret)
+    // The session that was denied asks again: its own ask, so its id is told to it.
+    const own = await host.call('approval_request', single(STEP), word())
+    expect(own.api, JSON.stringify(own)).toMatchObject(DENIED)
+    expect(own.message).toContain(`The user denied this same step (${deniedId})`)
+    // Another step of the task is not that step: not final (he did nothing since the no, so it is not asked now either).
+    expect(await host.call('approval_request', single('Publish the acme changelog'), { taskId: openTaskId })).toMatchObject(NOT_TAKEN())
+    expect(await asks()).toHaveLength(made)
+    expect(await rec(deniedId)).toMatchObject({ status: 'denied' })
   }, 90_000)
 })
 

@@ -45,7 +45,7 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { kick as kickHeld } from './held-asks.js'
 import { ledMirror, ledMirrorRows, noteLedAskLost, type LedMirror } from './led-mirrors.js'
 import { ASK_LOST_CODE, ledOwnerReach, relayLedAsk } from './led-relay.js'
-import { ASKER_GRACE_MS, REARM_WITHIN_MS, askerNoticeFor, decidedAtMs, sendAskerNotice, targetSession } from './tell-asker.js'
+import { ASKER_GRACE_MS, REARM_WITHIN_MS, askerNoticeFor, decidedAtMs, namedSessionNotHeldYet, sendAskerNotice, targetSession } from './tell-asker.js'
 import type { ApprovalRecord, ApprovalView } from './types.js'
 
 /**
@@ -98,7 +98,8 @@ export function tellMirrorAskerLater(m: LedMirror, delayMs = graceMs, tries = 0)
     if (homeWritesStopped()) { telling.delete(m.id); return }
     void tellMirrorAsker(m.id).catch(() => 'none' as const).then((out) => {
       telling.delete(m.id)
-      // The companion did not answer: its store still decides who tells, so ask it again later.
+      // The companion did not answer (its store still decides who tells), or the session a host
+      // named is not held here yet: again later, retryMs.length times at most, then nobody is told.
       if (out === 'later' && tries < retryMs.length) void ledMirror(m.id).then((now) => { if (now) tellMirrorAskerLater(now, retryMs[tries], tries + 1) })
     })
   }, delayMs)
@@ -107,7 +108,8 @@ export function tellMirrorAskerLater(m: LedMirror, delayMs = graceMs, tries = 0)
 
 /**
  * Tell the session that asked, when the companion's store gives this leader the telling.
- * `later`: the companion was not reached, nothing was sent.
+ * `later`: nothing was sent, and a later try may tell: the companion was not reached, or the ask
+ * was taken on its host's word and this server does not hold the named session yet.
  */
 export async function tellMirrorAsker(id: string): Promise<'told' | 'read' | 'none' | 'later'> {
   const m = await ledMirror(id)
@@ -120,8 +122,12 @@ export async function tellMirrorAsker(id: string): Promise<'told' | 'read' | 'no
   if (!recentDecision(v)) return 'none'
   const target = await targetSession(m.view)
   if (!target) {
-    log.web.info('led ask answered: no open task session of the asker to tell', { approvalId: id, taskId: m.view.requester.taskId })
-    return 'none'
+    // A session its host alone named, which this server holds no record of yet (its host started it
+    // while this server was away, and the ask's state came before the session did): tried again,
+    // on the same few waits as a companion not reached (tellMirrorAskerLater ends the tries).
+    const notYet = await namedSessionNotHeldYet(m.view)
+    log.web.info('led ask answered: no open task session of the asker to tell', { approvalId: id, taskId: m.view.requester.taskId, ...(notYet ? { later: 'the session its host named is not held here yet' } : {}) })
+    return notYet ? 'later' : 'none'
   }
   const claim = await relayLedAsk({ op: 'tell', id })
   if (claim.status === 410 && claim.body.code === ASK_LOST_CODE) { await noteLedAskLost(id); return 'none' }

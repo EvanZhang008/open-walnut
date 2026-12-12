@@ -292,6 +292,33 @@ describe('the asking session hears an answer nothing read, once', () => {
     expect(macTold.sends).toEqual([])
   })
 
+  it('an ask taken on its host\'s word, whose session the Mac does not hold yet: tried again later with nothing taken, and the named session is told once the Mac holds it', async () => {
+    // Started on the host while the Mac was away: the Mac has no record of it when the ask's answer arrives.
+    const NAMED = '11111111-2222-4333-8444-555555555529'
+    // Its own task (a task has one active session at a time, and w.taskId has SID).
+    const namedTask = (await w.mac.tasks.addTask({ title: 'Survey the marina berths', project: 'Acme' })).task.id
+    const y = (await w.ask('Push the release', { sessionId: NAMED, taskId: namedTask, hostWord: true })).approval
+    await w.answer(y)
+    await hears()
+    expect((await mirror(y.id))?.view.requester).toMatchObject({ sessionId: NAMED, hostWord: true })
+    expect(await w.mac.effects.tellMirrorAsker(y.id)).toBe('later')
+    // Nobody else of the task is told meanwhile, and the telling is still the companion's store's to give.
+    expect(macTold.sends).toEqual([])
+    expect((await w.companion.store.getApproval(y.id))?.askerToldAt).toBeUndefined()
+    // The Mac takes the session from its host, under the task and on the host the ask names.
+    await w.mac.sessions.createSessionRecord(NAMED, namedTask, 'Acme', '/tmp', { title: 'Survey the marina berths', host: HOST })
+    expect(await w.mac.effects.tellMirrorAsker(y.id)).toBe('told')
+    expect(macTold.sends.map((s) => s.sid)).toEqual([NAMED])
+    expect(macTold.sends[0]!.opts).toMatchObject({ taskId: namedTask })
+    expect(await w.mac.effects.tellMirrorAsker(y.id)).toBe('read')
+    // A session the Mac holds under another task is not the one the host named: nobody, and no later try.
+    const z = (await w.ask('Push the release notes', { sessionId: SID, taskId: namedTask, hostWord: true })).approval
+    await w.answer(z)
+    await hears()
+    expect(await w.mac.effects.tellMirrorAsker(z.id)).toBe('none')
+    expect(macTold.sends).toHaveLength(1)
+  })
+
   it('an ask still open, or withdrawn by its asker, has no telling to give', async () => {
     const { approval: y, waitToken } = await w.ask('Push the release')
     expect(await w.mac.relay.relayLedAsk({ op: 'tell', id: y.id })).toMatchObject({ status: 200, body: { first: false } })

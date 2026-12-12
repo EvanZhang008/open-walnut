@@ -167,10 +167,10 @@ export async function makeWorld(o: WorldOpts) {
     HOME, companion, mac, macApp, door, taskId, asker,
     setExperiment,
     /** A led ask of the session on HOST, as the companion's store makes one while it leads the host. */
-    ask: (what: string, opts: { plain?: true; askKey?: string; taskId?: string; sessionId?: string } = {}) => companion.store.createApproval({
+    ask: (what: string, opts: { plain?: true; askKey?: string; taskId?: string; sessionId?: string; hostWord?: true } = {}) => companion.store.createApproval({
       what, detail: DETAIL, detailRole: 'technical', outsideSwitch: true, untilBack: true,
       ...(opts.plain ? {} : { singleUse: true }),
-      requester: { host: HOST, taskId: opts.taskId ?? taskId, sessionId: opts.sessionId ?? SID, taskTitle: TASK_TITLE, identity: 'verified' },
+      requester: { host: HOST, taskId: opts.taskId ?? taskId, sessionId: opts.sessionId ?? SID, taskTitle: TASK_TITLE, identity: 'verified', ...(opts.hostWord ? { hostWord: true as const } : {}) },
       context: { why: 'The checks passed.', whyFrom: 'asker', summary: 'The checks passed.' },
       led: { host: HOST, epoch: 2 },
       ...(opts.askKey ? { askKey: opts.askKey } : {}),

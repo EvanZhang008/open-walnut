@@ -12,13 +12,16 @@
  *   3. every other comparison of a task id in the approvals source is listed with its reason: a
  *      new one is red until it calls the function or is listed;
  *   4. the single-use fence tells a session known by its host's word nothing of an ask that is
- *      not its own.
+ *      not its own;
+ *   5. a step's memory (its denials, its misses) is the task's for every asker: the one kind of
+ *      place that matches by the task alone, because it only remembers and never acts. The places
+ *      that ask for it are listed; a new one is red until it is listed as one that only remembers.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { sameAsker } from '../../../src/core/approvals/same-asker.js'
-import { fenceRefusal, ownPending } from '../../../src/core/approvals/single-use-fence.js'
+import { fenceRefusal, notHeldNow, ownPending } from '../../../src/core/approvals/single-use-fence.js'
 import { notAskerWhy } from '../../../src/core/approvals/withdraw.js'
 import type { ApprovalRecord, ApprovalsFile } from '../../../src/core/approvals/types.js'
 
@@ -55,6 +58,15 @@ describe('the one rule', () => {
     expect(sameAsker(copyKnown, { ...copyKnown, host: 'build-box' }, 'session')).toBe(false)
     expect(sameAsker({ taskId: TASK, host: 'h' }, { taskId: TASK, host: 'h' }, 'session')).toBe(false)
     expect(sameAsker(hostWord, { ...hostWord }, 'session')).toBe(true)
+  })
+
+  it('a place that only remembers gets the task alone for every asker, a host\'s word or not', () => {
+    for (const [a, b] of [[hostWord, copyKnown], [copyKnown, hostWord], [hostWord, copyKnownOther], [copyKnown, copyKnownOther]] as const) expect(sameAsker(a, b, 'memory')).toBe(true)
+    expect(sameAsker(hostWord, { ...hostWord, sessionId: 'sess-new-2' }, 'memory')).toBe(true)
+    expect(sameAsker({ taskId: TASK, hostWord: true }, { taskId: TASK }, 'memory')).toBe(true)
+    // Never across tasks, and never with no task.
+    expect(sameAsker(hostWord, { ...hostWord, taskId: 'task-acme' }, 'memory')).toBe(false)
+    expect(sameAsker({ sessionId: 's' }, { sessionId: 's' }, 'memory')).toBe(false)
   })
 })
 
@@ -97,27 +109,68 @@ describe('the places that match an asker to an ask', () => {
     expect(refusal.holdable).toBe(true)
   })
 
-  it('the fence names its own session\'s ask to a host\'s word, and another session\'s denials are not its history', () => {
+  it('the fence names its own session\'s ask to a host\'s word', () => {
     const own = fenceRefusal(file(ask('apr-mine', hostWord)), { singleUse: true, requester: hostWord, what: 'Deploy the acme docs', ring: false }, NOW, HERE)!
     expect(own.message).toContain('This task already has a single-use approval pending on the person\'s devices (apr-mine')
     expect(own.notHeld).toBe('same_pending')
-    const denied = ask('apr-denied', copyKnown, { status: 'denied', answer: { decision: 'deny', at: new Date(NOW - 10_000).toISOString(), mode: 'tap', device: { name: 'Phone', kind: 'iphone' } } })
-    // He did nothing since that no.
-    const BEFORE = { lastSeenAt: NOW - 20_000, streaming: false }
-    const step = { singleUse: true, what: 'Deploy the acme docs', ring: false as const }
-    // Without the mark, as before: the task's own denial is its history, named and final.
-    const task = fenceRefusal(file(denied), { ...step, requester: copyKnownOther }, NOW, BEFORE)!
-    expect(task.notHeld).toBe('denied')
-    expect(task.message).toContain('apr-denied')
-    // His no to the task's real session is not a no to the session a host named, and its id is not told to it.
-    const named = fenceRefusal(file(denied), { ...step, requester: hostWord }, NOW, BEFORE)!
-    expect(named.holdable).toBe(true)
-    expect(named.message).not.toContain('apr-denied')
-    // The other way: a host's word denied a step does not close that step for the task's real sessions.
-    const hostDenied = ask('apr-host-denied', hostWord, { status: 'denied', answer: denied.answer })
-    const real = fenceRefusal(file(hostDenied), { ...step, requester: copyKnown }, NOW, BEFORE)!
-    expect(real.holdable).toBe(true)
-    expect(real.message).not.toContain('apr-host-denied')
+  })
+})
+
+describe('a step\'s denials and misses are the task\'s, for every asker', () => {
+  const no = { decision: 'deny' as const, at: new Date(NOW - 10_000).toISOString(), mode: 'tap' as const, device: { name: 'Phone', kind: 'iphone' as const } }
+  const denied = (id: string, requester: ApprovalRecord['requester']) => ask(id, requester, { status: 'denied', answer: no })
+  const missed = (id: string, requester: ApprovalRecord['requester'], ago: number) => ask(id, requester, { status: 'expired', untilBack: undefined, expiresAt: new Date(NOW - ago).toISOString() })
+  // He did nothing since that no.
+  const BEFORE = { lastSeenAt: NOW - 20_000, streaming: false }
+  const step = { singleUse: true, what: 'Deploy the acme docs', ring: false as const }
+  const hostWordOther = { ...hostWord, sessionId: 'sess-new-2' }
+  /** Every kind of session of the task: two the copy knows, the one a host named, another one that host names. */
+  const everyone = { copyKnown, copyKnownOther, hostWord, hostWordOther }
+
+  it('a denial by any session of the task, host-named or known, closes the step for every session of the task', () => {
+    for (const [by, denier] of Object.entries(everyone)) {
+      for (const [to, asker] of Object.entries(everyone)) {
+        const refusal = fenceRefusal(file(denied('apr-denied', denier)), { ...step, requester: asker }, NOW, BEFORE)!
+        expect(refusal, `${by} denied, ${to} asks`).toMatchObject({ code: 'unanswered_retry', notHeld: 'denied', holdable: false })
+        expect(refusal.message, `${by} denied, ${to} asks`).toMatch(/^The user denied this same step and has done nothing in Walnut since\. .*Walnut does not hold it/)
+      }
+    }
+    // Another task's denial of the same words is not this task's, and another step of the task is not this step.
+    expect(fenceRefusal(file(denied('apr-denied', { ...copyKnown, taskId: 'task-acme' })), { ...step, requester: hostWord }, NOW, BEFORE)!.holdable).toBe(true)
+    expect(fenceRefusal(file(denied('apr-denied', hostWord)), { ...step, what: 'Rotate the marina key', requester: copyKnown }, NOW, BEFORE)!.holdable).toBe(true)
+  })
+
+  it('a host\'s word reads the denial, never the id of an ask that is not its own session\'s; the task\'s own sessions read the id', () => {
+    const told = (denier: ApprovalRecord['requester'], asker: ApprovalRecord['requester']) => fenceRefusal(file(denied('apr-denied', denier)), { ...step, requester: asker }, NOW, BEFORE)!
+    for (const denier of [copyKnown, copyKnownOther, hostWordOther]) {
+      const refusal = told(denier, hostWord)
+      expect(refusal.message).toContain('The user denied this same step: ask again only if something changed.')
+      for (const secret of ['apr-denied', TASK, 'sess-plain', 'sess-build', 'sess-new-2', 'plain-box', 'Phone']) expect(refusal.message, secret).not.toContain(secret)
+      expect(refusal.owner).toBeUndefined()
+    }
+    // Its own session's denied ask, by its id.
+    expect(told(hostWord, hostWord).message).toContain('The user denied this same step (apr-denied): ask again only if something changed.')
+    // Without the mark on the asker, as before the mark existed: the task's denial, named.
+    for (const denier of [copyKnown, hostWord]) expect(told(denier, copyKnownOther).message).toContain('The user denied this same step (apr-denied)')
+    // Behind another ask on his devices too: the denial is said, the id is not.
+    const behind = fenceRefusal(file(denied('apr-denied', copyKnown), ask('apr-theirs', { ...copyKnown, taskId: 'task-acme' }, { what: 'Rotate the marina key' })), { ...step, requester: hostWord }, NOW, HERE)!
+    expect(behind).toMatchObject({ code: 'biometric_pending', notHeld: 'denied' })
+    for (const secret of ['apr-denied', 'apr-theirs', 'task-acme']) expect(behind.message, secret).not.toContain(secret)
+  })
+
+  it('unanswered MAX_UNANSWERED times counts every session of the task, and his later yes to any of them starts the count again', () => {
+    const misses = [missed('apr-miss-1', hostWord, 40_000), missed('apr-miss-2', copyKnown, 30_000)]
+    for (const [to, asker] of Object.entries(everyone)) {
+      const subject = { ...step, requester: asker }
+      expect(notHeldNow(file(...misses), subject, NOW), to).toBe('unanswered')
+      expect(notHeldNow(file(misses[0]!), subject, NOW), to).toBeUndefined()
+      const yes = ask('apr-yes', hostWordOther, { status: 'approved', answer: { ...no, decision: 'approve', at: new Date(NOW - 5_000).toISOString() } })
+      expect(notHeldNow(file(...misses, yes), subject, NOW), to).toBeUndefined()
+    }
+    // He did nothing since the last miss.
+    const refusal = fenceRefusal(file(...misses), { ...step, requester: hostWordOther }, NOW, { lastSeenAt: NOW - 60_000, streaming: false })!
+    expect(refusal).toMatchObject({ code: 'unanswered_retry', notHeld: 'unanswered' })
+    for (const secret of ['apr-miss', TASK, 'sess-plain', 'plain-box']) expect(refusal.message, secret).not.toContain(secret)
   })
 })
 
@@ -181,7 +234,7 @@ const KNOWN: Record<string, Array<{ has: string; why: string }>> = {
 /** The places that match an asker to an ask, and how often each calls the rule. */
 const CALLS: Record<string, number> = {
   'src/core/approvals/store.ts': 2, // the count of a task's asks waiting, a consume
-  'src/core/approvals/single-use-fence.ts': 3, // ownPending (replace, the held sweep), a step's history, "this task already has"
+  'src/core/approvals/single-use-fence.ts': 4, // ownPending (replace, the held sweep), a step's history, "this task already has", whose denied ask's id a host's word reads
   'src/core/approvals/withdraw.ts': 2, // a withdrawal with no token, and its words
   'src/core/approvals/away-asks.ts': 1, // a kept step asked since
 }
@@ -201,6 +254,19 @@ describe('no place matches an asker to an ask by the task alone', () => {
       .map((file) => [file, (fs.readFileSync(path.join(ROOT, file), 'utf8').match(/\bsameAsker\(/g) ?? []).length] as const)
       .filter(([file, n]) => n > 0 && file !== 'src/core/approvals/same-asker.ts'))
     expect(calls).toEqual(CALLS)
+  })
+
+  it('only a place that remembers, and never acts on an ask, matches by the task for every asker', () => {
+    // Each one listed with what it remembers: a place that replaces, withdraws, spends or names an ask never belongs here.
+    const REMEMBERS: Record<string, { calls: number; what: string }> = {
+      'src/core/approvals/single-use-fence.ts': { calls: 1, what: 'stepHistory: what became of the task\'s earlier asks of this step (denied, unanswered how often, approved since); it can only refuse the new ask' },
+    }
+    // The quoted word itself is counted, wherever it stands in the code of a file: held in a variable it is still seen.
+    const found = Object.fromEntries(approvalsSource()
+      .map((file) => [file, (fs.readFileSync(path.join(ROOT, file), 'utf8').match(/(['"])memory\1/g) ?? []).length] as const)
+      .filter(([file, n]) => n > 0 && file !== 'src/core/approvals/same-asker.ts'))
+    expect(found, 'a new place matches an asker by the task\'s memory: list it in REMEMBERS with what it remembers, or match as a place that acts').toEqual(Object.fromEntries(Object.entries(REMEMBERS).map(([file, r]) => [file, r.calls])))
+    for (const r of Object.values(REMEMBERS)) expect(r.what.length).toBeGreaterThan(20)
   })
 
   it('the guard sees a comparison written any of the usual ways', () => {

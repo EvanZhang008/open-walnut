@@ -145,10 +145,14 @@ export function ownPending(file: ApprovalsFile, input: Pick<FenceSubject, 'reque
   return file.approvals.filter((a) => a.status === 'pending' && sameClass(a) && sameAsker(a.requester, input.requester))
 }
 
-/** What became of this task's earlier asks of the same step: denied, or unanswered how often. Pure. */
+/**
+ * What became of this task's earlier asks of the same step: denied, or unanswered how often. Pure.
+ * The task's memory, whichever of its sessions asked and however that session is known
+ * (same-asker.ts `memory`): a step he denied to one session is not asked again by the next.
+ */
 function stepHistory(file: ApprovalsFile, input: FenceSubject, now: number) {
   const sameClass = classOf(input)
-  const sameStep = (a: ApprovalRecord) => sameAsker(a.requester, input.requester) && input.what !== undefined && a.what === input.what
+  const sameStep = (a: ApprovalRecord) => sameAsker(a.requester, input.requester, 'memory') && input.what !== undefined && a.what === input.what
   const endedAsks = file.approvals
     .filter((a) => sameClass(a)).map((a) => ({ a, at: endedUnused(a) }))
     .filter((e): e is { a: ApprovalRecord; at: number } => e.at !== null && Number.isFinite(e.at) && now - e.at < RETRY_FENCE_MS)
@@ -181,8 +185,11 @@ export function fenceRefusal(
 ): FenceRefusal | null {
   const sameClass = classOf(input)
   const { endedAsks, denied, ignored, notHeld } = stepHistory(file, input, now)
+  // The denied ask's id goes to the task's own sessions. A session known by its host's word alone
+  // reads the id of its own session's ask only: the denial closes the step for it all the same.
+  const deniedId = denied && (!input.requester.hostWord || sameAsker(denied.a.requester, input.requester)) ? ` (${denied.a.id})` : ''
   const tail = (n: NotHeld | undefined) => !n ? NOT_NOW
-    : n === 'denied' ? `${DONT} The user denied this same step (${denied!.a.id}): ask again only if something changed.`
+    : n === 'denied' ? `${DONT} The user denied this same step${deniedId}: ask again only if something changed.`
       : n === 'unanswered' ? `${DONT} This step reached the user ${ignored} times and got no answer: say in your report that it waits for his approval.`
         : `${DONT} Wait for that one's answer: it is this same step.`
 
