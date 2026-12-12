@@ -271,7 +271,7 @@ describe('the pieces the verdict and the stderr mark stand on', () => {
   it('the tailer takes the stderr size before it reads, and marks through stderrMarkAfterRead', () => {
     const tailer = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-session-tailer.ts'), 'utf-8')
     expect(tailer).toMatch(/beforeRead: async \(\{ capped \}\) => \{[\s\S]*?s\.stderrSizeBeforeRead = await stderrSizeWithin\(stderrPath/)
-    expect(tailer).toMatch(/s\.stderrAtLastResult = stderrMarkAfterRead\(s\.stderrAtLastResult, resultBefore, s\.foldState\.lastResult, s\.stderrSizeBeforeRead\)/)
+    expect(tailer).toMatch(/const mark = stderrMarkAfterRead\(s\.stderrAtLastResult, resultBefore, s\.foldState\.lastResult, s\.stderrSizeBeforeRead\)/)
     // pushStderrTail (after the result, after an async stat) no longer moves it.
     const push = tailer.slice(tailer.indexOf('async function pushStderrTail('), tailer.indexOf('function ensureWatcher('))
     expect(push).not.toContain('stderrAtLastResult')
