@@ -1130,19 +1130,39 @@ the host's copy of the tasks, so a task that copy does not hold yet stays a bare
 host's side as a follower through its own route). The host builds one page per session and page at
 a time: a second ask joins the build that runs, so a build slower than the companion's wait is not
 started again by each poll. On the companion the page waits on the listener link's own permits
-(four per host), never on the two of the host's bridge. A host that gives no page for a reason of
-its own (no answer in time, its link dropped under the call, a Walnut server older than the call,
-its session side off) is not asked again for 45 s or until it links anew: its sessions' reads go
-straight to the tail meanwhile, so such a host costs one wait, not one per poll. A reason about one
-session (not that host's own, a refusal, an empty newest page) is kept only for the read cache's
-few seconds. The host's page says `pageable`, and its older pages are asked of the host the same
-way (2026-12-12; before, an older page was read from the stream file's tail, a second builder
-whose rows and times are its own, and a row where the two pages met could be in neither). An older
-page is the leader's answer for the same cursor: rows strictly older than it, and no rows when
-nothing is older. When a host that builds pages does not give an older one (no answer inside the
-deadline, a build that threw, or the 45 s it is not asked), the answer is `503 page_unavailable`
-to retry, never the tail in its place: the phone asked with the cursor of a row the host built,
-and a page of another builder filed against it can repeat a row or leave one out; a retry cannot.
+(four per host), never on the two of the host's bridge. A host that gives a newest page no answer
+for a reason of its own (no answer in time, its link dropped under the call, a Walnut server older
+than the call, its session side off) is not asked again for 45 s or until it links anew: its
+sessions' reads go straight to the tail meanwhile, so such a host costs one wait, not one per poll.
+A reason about one session (not that host's own, a refusal, an empty newest page) is kept only for
+the read cache's few seconds. The host's page says `pageable`, and its older pages are asked of the
+host the same way (2026-12-12; before, an older page was read from the stream file's tail, a second
+builder whose rows and times are its own, and a row where the two pages met could be in neither).
+An older page is the leader's answer for the same cursor: rows strictly older than it, and no rows
+when nothing is older. When a host that builds pages does not give an older one (no answer inside
+the deadline, a build that threw), the answer is `503 page_unavailable` to retry, never the tail in
+its place: the phone asked with the cursor of a row the host built, and a page of another builder
+filed against it can repeat a row or leave one out; a retry cannot.
+
+An older page is a person's click, not a poll, so two rules of the 45 s do not hold for it
+(2026-12-12 review: one older page slower than the host's wait sent every session of that host to
+its tail for 45 s, and every older page answered a 503 that no retry could fix). It is asked of a
+host that gave a poll no answer lately, on what the request has left; only a host that builds no
+pages at all (a Walnut server older than the call, its session side off) is not asked. And an
+older page that gets no answer is that page's miss alone: nothing is recorded about the host.
+
+An older page the host built empty is "nothing older" only where the host reads the session's
+transcript. A host that cannot read it (the stream file is there, the CLI's own transcript is not)
+builds every page empty, the newest too, which is why that session's newest page comes from the
+tail. So the companion settles an empty older page by the host's own newest page of the session,
+asked like any newest page (shared, reused when asked a moment ago, inside the request's deadline)
+and as part of the same click: with rows there, the empty page stands; empty there too, the older
+page is read from the stream file's tail, where the newest came from; with no answer, the 503 to
+retry (2026-12-12 review: the empty page passed as "nothing older", and the phone's Load earlier
+was gone for good with 40 rows above its page). The tail is not read with the same cursor in place
+of that second ask: the two builders can give one message times that differ inside the same
+second, so a short session paged to its start would get its first message a second time
+(`web/routes/session-host-page.ts`, `tests/web/routes/companion-host-page-polls.test.ts`).
 
 For a session whose pages no host builds (no linked host, a host whose Walnut server is older than
 the call or whose session side is off, a session the host refuses), newest and older pages alike,

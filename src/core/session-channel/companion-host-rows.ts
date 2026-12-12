@@ -108,22 +108,50 @@ function hostWideNoPage(answer: HostAnswer): HostWideNoPage | null {
 const noPageSaidAt = new Map<string, number>()
 const NO_PAGE_SAY_MS = 60_000
 
-/** The page a phone asks for (web/routes/session-transcript-relay.ts TranscriptPageParams): the newest, or with `before` an older one. */
-export interface HostTranscriptPage { rich: boolean; ids?: boolean; since?: string; visible?: number; before?: string; beforeId?: string }
+/**
+ * The page a phone asks for (web/routes/session-transcript-relay.ts TranscriptPageParams): the
+ * newest, or with `before` an older one. `settles`: this newest page is asked for an older page
+ * the host built empty (web/routes/session-host-page.ts), so it is part of that page's ask.
+ */
+export interface HostTranscriptPage { rich: boolean; ids?: boolean; since?: string; visible?: number; before?: string; beforeId?: string; settles?: true }
+
+/** Is `page` asked by a person's click (an older page, or the newest page that settles an empty one) and not by a poll? */
+const askedByAClick = (page: { before?: string; settles?: true }): boolean => page.before !== undefined || page.settles === true
 
 /**
  * What a host answered for a page: the page, or why there is none.
  *   `tail`    the host does not build this session's pages: it is older than the call, its session
  *             side is off, or it refused the session (not its own); and a newest page it built
  *             empty (the builder's answer for a transcript it cannot read). The session's newest
- *             page comes from the stream file's tail, so its older pages do too
+ *             page comes from the stream file's tail, so its older pages do too (an older page
+ *             such a host built empty is settled by its newest page: web/routes/session-host-page.ts)
  *   `missed`  a host that builds pages gave none this time: no answer in time, its link dropped
  *             under the call, a build that threw, or an answer that is not the page asked
  */
 export type HostPageAnswer = Record<string, unknown> | 'tail' | 'missed'
 
 /** A host that gave no page for `why`: does it build no pages at all (so the tail is its sessions' one source)? */
-export const hostBuildsNoPages = (why: HostWideNoPage | null): boolean => why === 'older' || why === 'sessions off'
+const hostBuildsNoPages = (why: HostWideNoPage | null): boolean => why === 'older' || why === 'sessions off'
+
+/**
+ * The answer for `page` of a session on `alias` that needs no ask, from what the host gave lately
+ * (hostNoPageWhy); null: the host is asked. The one rule of everything that reads that record
+ * (transcriptViaHost, and the route before it takes a permit for the ask):
+ *   a host that builds no pages (`older`, `sessions off`)   `tail`, for every page
+ *   a host that gave `no answer`                            `missed` for a newest page: a phone
+ *                                                           polls it, and the tail answers each
+ *                                                           poll at once. An older page is asked
+ * An older page is a person's click, once, and the person waits for it: it is asked on what its
+ * request has left, whatever a poll met a moment ago (2026-12-12 review: inside the 45 s every
+ * older page of the host's sessions answered a 503 that said "retry", and no retry could work).
+ * The newest page that settles an empty older page is part of that click (askedByAClick).
+ */
+export function hostPageUnasked(alias: string, page: { before?: string; settles?: true }, now = Date.now()): 'tail' | 'missed' | null {
+  const why = hostNoPageWhy(alias, now)
+  if (!why) return null
+  if (hostBuildsNoPages(why)) return 'tail'
+  return askedByAClick(page) ? null : 'missed'
+}
 
 /**
  * A transcript page of the session as its host builds it: the rows the Mac's own answer has, in
@@ -137,16 +165,20 @@ export const hostBuildsNoPages = (why: HostWideNoPage | null): boolean => why ==
  * An older page (`before`) is asked the same way (2026-12-12 review: it was read from the stream
  * file's tail, whose rows and times are another builder's, so the two pages could miss or repeat a
  * row where they meet). Its answer is the Mac's for the same cursor: an empty one says nothing is
- * older. One whose rows are newer than the cursor is not the page asked (a host that does not
- * read `before` yet answers its newest page): `missed`, never rows a phone would file as older.
+ * older, where the host reads the session's transcript at all (the caller settles that:
+ * web/routes/session-host-page.ts). One whose rows are newer than the cursor is not the page asked
+ * (a host that does not read `before` yet answers its newest page): `missed`, never rows a phone
+ * would file as older.
  *
  * No page: HostPageAnswer says which kind. A host that gave none for a reason of its own
- * (hostWideNoPage) is not asked again for HOST_NO_PAGE_MS: the answer comes at once, and no frame
- * goes out.
+ * (hostWideNoPage) is not asked again for HOST_NO_PAGE_MS, but for an older page of a host that
+ * only did not answer (hostPageUnasked): the answer comes at once, and no frame goes out. A page
+ * a click asked that gets no answer is a miss of that page alone and records nothing about the
+ * host (2026-12-12 review: one slow older page sent every session of its host to the tail for 45 s).
  */
 export async function transcriptViaHost(t: OperatedSession, page: HostTranscriptPage, timeoutMs = hostTranscriptMs): Promise<HostPageAnswer> {
-  const lately = hostNoPageWhy(t.alias)
-  if (lately) return hostBuildsNoPages(lately) ? 'tail' : 'missed'
+  const unasked = hostPageUnasked(t.alias, page)
+  if (unasked) return unasked
   const sid = t.row.claudeSessionId
   const link = listenerLinkOf(t.alias)
   const asked = {
@@ -156,7 +188,8 @@ export async function transcriptViaHost(t: OperatedSession, page: HostTranscript
   const r = await call(t, '/host-api/sessions/call', { sid, target: 'lifecycle', member: 'readTranscriptPage', args: [asked] }, timeoutMs)
   if (!r.ok) {
     const hostWide = hostWideNoPage(r.answer)
-    if (hostWide) {
+    // No answer to a page a click asked: that page's miss, said below like any reason about the one session.
+    if (hostWide && !(hostWide === 'no answer' && askedByAClick(page))) {
       noPageUntil.set(t.alias, { until: Date.now() + HOST_NO_PAGE_MS, link, why: hostWide })
       // Said once per window (every read of the host's sessions skips it until then); an older host is not news.
       if (hostWide !== 'older') {

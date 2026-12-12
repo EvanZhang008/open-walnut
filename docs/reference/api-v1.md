@@ -3330,8 +3330,14 @@ directory on that host.
     `before`, and no rows when nothing is older. When that host does not give
     an older page in time the answer is `503 page_unavailable` with
     `retryAfter: 1` and a message that does not start "Older messages are read
-    from the Mac" (a retry asks the host again; the stream file is not read in
-    its place, since its rows are another builder's). Two fields differ from
+    from the Mac" (a retry asks the host again, also right after a newest read
+    that host did not answer; the stream file is not read in its place, since
+    its rows are another builder's). An empty older page ends the history only
+    for a session whose newest page that host builds: where the host cannot
+    read the session's own transcript, so its newest page came from the stream
+    file (`rich: false`), the older page is answered from that file too, like
+    the `before` read of a session read from its file, above (2026-12-12). Two
+    fields differ from
     the primary's own answer: **no row has a `thread`** (only the primary
     keeps Threads, so a missing `thread` there does not say the row has
     none), and a `sentTo` entry is named from the host's copy of the tasks, so

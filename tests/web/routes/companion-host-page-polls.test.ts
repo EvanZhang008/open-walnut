@@ -86,6 +86,7 @@ import { _resetBridgeReadHistoryForTesting, noteSessionContentChanged, HOST_PAGE
 import { _resetCompanionListenerForTesting, attachHostListener } from '../../../src/core/session-channel/companion-listener.js'
 import { _setHostTranscriptMsForTesting, _resetHostNoPageForTesting, hostGivesNoPage, HOST_NO_PAGE_MS, HOST_TRANSCRIPT_MS } from '../../../src/core/session-channel/companion-host-rows.js'
 import { listenerCallRefusal } from '../../../src/core/session-channel/listener-wire.js'
+import { HOST_SESSIONS_OFF } from '../../../src/core/session-channel/host-api.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
 import * as relay from '../../../src/web/routes/session-transcript-relay.js'
@@ -129,14 +130,22 @@ function daemonRead(cmd: Record<string, unknown>): Promise<Record<string, unknow
 const host = {
   /** A host whose Walnut does not take the transcript call yet. */
   older: false,
+  /** A host whose session side is not up. */
+  sessionsOff: false,
   /** Sessions whose page call the host never answers. */
   hang: new Set<string>(),
+  /** Sessions whose newest page the host never answers (it answers their older pages). */
+  hangNewest: new Set<string>(),
+  /** Sessions whose older pages the host never answers (it answers their newest page). */
+  hangOlder: new Set<string>(),
   /** Sessions whose page the builder answers empty (a transcript it cannot read). */
   empty: new Set<string>(),
   /** How long the host takes to answer a page. */
   delayMs: 0,
   /** The call frames that reached the host. */
   frames: 0,
+  /** The page each of those frames asked: the session's first four letters, and `older` (with a cursor) or `newest`. */
+  pages: [] as string[],
 }
 
 const hostRoutes = createHostSessionRoutes({
@@ -149,10 +158,13 @@ const pageCall = (sid: string, rich: boolean) => hostRoutes.call('POST', '/host-
 /** The host's answer to a call frame (companion-dialer.ts answerCall), or none for a call it hangs on. */
 async function hostReply(f: Record<string, unknown>): Promise<{ status: number; body: unknown } | null> {
   host.frames++
+  const { sid, args } = f.body as { sid: string; args?: Array<{ before?: unknown }> }
+  const older = args?.[0]?.before !== undefined
+  host.pages.push(`${sid.slice(0, 4)}:${older ? 'older' : 'newest'}`)
   const refusal = host.older ? 'not_callable' : listenerCallRefusal(f.method, f.path, f.body)
   if (refusal) return { status: 403, body: { ok: false, error: refusal } }
-  const sid = (f.body as { sid: string }).sid
-  if (host.hang.has(sid)) return null
+  if (host.sessionsOff) return { status: 503, body: { ok: false, error: HOST_SESSIONS_OFF } }
+  if (host.hang.has(sid) || (older ? host.hangOlder : host.hangNewest).has(sid)) return null
   if (host.delayMs > 0) await sleep(host.delayMs)
   if (host.empty.has(sid)) return { status: 200, body: { ok: true, value: { version: 1, sessionId: sid, exportedAt: '2026-12-11T17:00:06.000Z', truncated: false, messages: [] } } }
   return hostRoutes.call(String(f.method), String(f.path), f.body)
@@ -222,8 +234,11 @@ afterAll(() => {
 })
 
 beforeEach(async () => {
-  Object.assign(host, { older: false, delayMs: 0, frames: 0 })
+  Object.assign(host, { older: false, sessionsOff: false, delayMs: 0, frames: 0 })
+  host.pages.length = 0
   host.hang.clear()
+  host.hangNewest.clear()
+  host.hangOlder.clear()
   host.empty.clear()
   Object.assign(k, { bridgeHangs: false, hangsPast: 0, gate: null, failBuild: false, dropsBefore: false })
   _resetTailWindowForTesting()
@@ -487,34 +502,134 @@ describe('an older page of a session whose pages its host builds', () => {
   const older = (sid: string, before: string) => buildTranscriptViaBridge(sid, { rich: true, before, visible: 20 })
   const tailReads = () => k.bridgeCalls.filter((c) => c.startsWith('read-history'))
 
-  it('is asked of the host with its cursor and is the host\'s build: the rows before the cursor, and no rows when nothing is older', async () => {
+  /** The page is not here now: the route's 503 that says retry. */
+  const MISS = { ok: false, why: 'host_page', missed: 'slow_source' }
+  const rowsOf = (page: { transcript: Record<string, unknown> }) => (page.transcript.messages as Array<{ text: string; timestamp: string }>).map((m) => [m.text, m.timestamp])
+
+  it('is asked of the host with its cursor and is the host\'s build: the rows before the cursor, and no rows when nothing is older, which the host\'s own newest page of the session settles', async () => {
     const page = await older(A, REPLY_AT)
     if (!page.ok) throw new Error(`no older page: ${page.why}`)
-    expect((page.transcript.messages as Array<{ text: string; timestamp: string }>).map((m) => [m.text, m.timestamp])).toEqual([['ask of aaaa', ASK_AT]])
+    expect(rowsOf(page)).toEqual([['ask of aaaa', ASK_AT]])
     expect(page.rich).toBe(true)
-    // Nothing is older than the first row: an empty page, as the leader answers it, not a miss and not the tail.
+    expect(host.pages).toEqual(['aaaa:older'])
+    // Nothing is older than the first row: an empty page, as the leader answers it, not a miss and
+    // not the tail. It stands because the host builds rows for the session's newest page (it
+    // reads the transcript), which is asked once for it.
     const none = await older(A, ASK_AT)
-    expect(none).toMatchObject({ ok: true, transcript: { messages: [] } })
-    expect(host.frames).toBe(2)
+    expect(none).toMatchObject({ ok: true, rich: true, transcript: { messages: [], truncated: false } })
+    expect(host.pages).toEqual(['aaaa:older', 'aaaa:older', 'aaaa:newest'])
     expect(tailReads()).toEqual([])
   }, 60_000)
 
-  it('a host that does not give it in time: the page is not here now (a retry asks the host again), the tail is not read in its place, also while the host is not asked', async () => {
-    host.hang.add(A)
-    expect(await older(A, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
-    await vi.waitFor(() => expect(hostGivesNoPage('devbox')).toBe(true), { timeout: 10_000 })
-    // Inside the window the host is not asked: still no tail in its place, for this session and its others.
-    expect(await older(A, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
-    expect(await older(B, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
-    expect(host.frames).toBe(1)
+  it('the newest page that settles an empty older page is the one asked a moment ago, where the read cache holds it: the host builds nothing twice', async () => {
+    const newest = await buildTranscriptViaBridge(A, { rich: true, visible: 20 })
+    expect(newest.ok && (newest.transcript.messages as unknown[]).length).toBe(2)
+    expect(await older(A, ASK_AT)).toMatchObject({ ok: true, transcript: { messages: [], truncated: false } })
+    expect(host.pages).toEqual(['aaaa:newest', 'aaaa:older'])
     expect(tailReads()).toEqual([])
-    // Its newest page has the tail meanwhile, as before.
+  }, 60_000)
+
+  // 2026-12-12 review (C1): a host that cannot read the session's transcript answers every page
+  // empty. Its empty older page passed as "nothing older", and the phone's Load earlier was gone.
+  it('an empty older page of a session whose newest page the host builds empty too is not "nothing older": the host builds no page of that session, so the older page comes from the stream file\'s tail', async () => {
+    host.empty.add(A)
+    // Its newest page comes from the tail.
     expect(await poll(A)).toMatchObject({ page: false, rows: 2 })
+    // The session moved since (nothing read a moment ago is reused below).
+    noteSessionContentChanged(A)
+    k.bridgeCalls.length = 0
+    host.pages.length = 0
+    const page = await older(A, REPLY_AT)
+    if (!page.ok) throw new Error(`no older page: ${page.why}`)
+    expect(rowsOf(page)).toEqual([['ask of aaaa', ASK_AT]])
+    // The tail's page is a slim build of its own.
+    expect(page.rich).toBeUndefined()
+    expect(host.pages).toEqual(['aaaa:older', 'aaaa:newest'])
+    expect(tailReads()).toEqual(['read-history:aaaa'])
+    // A reason about the one session: the host's other sessions get their pages from it.
+    expect(hostGivesNoPage('devbox')).toBe(false)
+    expect(await older(B, REPLY_AT)).toMatchObject({ ok: true, rich: true })
+  }, 60_000)
+
+  it('an empty older page whose host does not give the session\'s newest page in time is a miss: never "nothing older", never the tail, and a retry asks the host again', async () => {
+    host.hangNewest.add(A)
+    expect(await older(A, ASK_AT)).toEqual(MISS)
+    expect(host.pages).toEqual(['aaaa:older', 'aaaa:newest'])
+    // The retry asks both again and misses again while the newest page does not come. Its second
+    // ask starts behind the first one's, so the first one's wait has ended when this answers.
+    noteSessionContentChanged(A)
+    expect(await older(A, ASK_AT)).toEqual(MISS)
+    expect(tailReads()).toEqual([])
+    // That ask belongs to a person's click: its miss says nothing about the host.
+    expect(hostGivesNoPage('devbox')).toBe(false)
+    expect(await poll(B)).toMatchObject({ page: true, rows: 2 })
+    // The host gives the newest page again: the retry gets the empty page, which stands.
+    host.hangNewest.clear()
+    noteSessionContentChanged(A)
+    expect(await older(A, ASK_AT)).toMatchObject({ ok: true, transcript: { messages: [], truncated: false } })
+    expect(tailReads()).toEqual([])
+  }, 60_000)
+
+  // 2026-12-12 review (b): one older page past the host's wait recorded the whole host as giving
+  // no answer: for 45 s every session of it was read from its tail, and every older page said 503.
+  it('a host that does not give an older page in time: the page is not here now and the tail is not read in its place; nothing is recorded about the host, so its sessions\' newest pages are still its own, and a retry asks it again', async () => {
+    host.hangOlder.add(A)
+    expect(await older(A, REPLY_AT)).toEqual(MISS)
+    // The retry is asked of the host again (behind the first ask, whose wait has ended when this answers).
+    noteSessionContentChanged(A)
+    expect(await older(A, REPLY_AT)).toEqual(MISS)
+    expect(host.pages).toEqual(['aaaa:older', 'aaaa:older'])
+    expect(tailReads()).toEqual([])
+    expect(hostGivesNoPage('devbox')).toBe(false)
+    // Another session's newest page, and this session's own, are still the host's.
+    expect(await poll(B)).toMatchObject({ page: true, rows: 2 })
+    expect(await poll(A)).toMatchObject({ page: true, rows: 2 })
+    expect(tailReads()).toEqual([])
+    // The host answers the older page again: the retry has it.
+    host.hangOlder.clear()
+    noteSessionContentChanged(A)
+    const page = await older(A, REPLY_AT)
+    expect(page.ok && rowsOf(page)).toEqual([['ask of aaaa', ASK_AT]])
+  }, 60_000)
+
+  it('inside the window a newest page that got no answer opened, an older page is still asked of the host and its answer is used; the polls keep the tail until the window ends', async () => {
+    host.hang.add(B)
+    expect(await poll(B)).toMatchObject({ page: false, rows: 2 })
+    await vi.waitFor(() => expect(hostGivesNoPage('devbox')).toBe(true), { timeout: 10_000 })
+    host.pages.length = 0
+    k.bridgeCalls.length = 0
+    // A person's click: a frame goes out, and the page is the host's build.
+    const page = await older(A, REPLY_AT)
+    if (!page.ok) throw new Error(`no older page: ${page.why}`)
+    expect(rowsOf(page)).toEqual([['ask of aaaa', ASK_AT]])
+    expect(page.rich).toBe(true)
+    expect(host.pages).toEqual(['aaaa:older'])
+    // The end of the history too: the newest page that settles the empty one is part of the click.
+    expect(await older(A, ASK_AT)).toMatchObject({ ok: true, rich: true, transcript: { messages: [], truncated: false } })
+    expect(host.pages).toEqual(['aaaa:older', 'aaaa:older', 'aaaa:newest'])
+    expect(tailReads()).toEqual([])
+    // The window stands for what a phone polls: no frame, the tail at once.
+    expect(hostGivesNoPage('devbox')).toBe(true)
+    _setHostTranscriptMsForTesting(OUTLASTS_THE_CASE_MS)
+    expect(await poll(C)).toMatchObject({ page: false, rows: 2 })
+    expect(host.pages).toHaveLength(3)
+  }, 60_000)
+
+  it('a host whose session side is off builds no pages: after the one ask that learned it, neither a newest page nor an older one is asked of it, and both come from the tail', async () => {
+    host.sessionsOff = true
+    expect(await poll(A)).toMatchObject({ page: false, rows: 2 })
+    expect(hostGivesNoPage('devbox')).toBe(true)
+    const page = await older(B, REPLY_AT)
+    if (!page.ok) throw new Error(`no older page: ${page.why}`)
+    expect(rowsOf(page)).toEqual([['ask of bbbb', ASK_AT]])
+    expect(page.rich).toBeUndefined()
+    expect(host.pages).toEqual(['aaaa:newest'])
+    expect(tailReads()).toEqual(['read-history:aaaa', 'read-history:bbbb'])
   }, 60_000)
 
   it('a build that threw on the host is a miss too, and the next ask builds it', async () => {
     k.failBuild = true
-    expect(await older(A, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
+    expect(await older(A, REPLY_AT)).toEqual(MISS)
     expect(hostGivesNoPage('devbox')).toBe(false)
     expect(tailReads()).toEqual([])
     noteSessionContentChanged(A)
@@ -523,7 +638,7 @@ describe('an older page of a session whose pages its host builds', () => {
 
   it('a host that answers its newest page for an older one (it does not read the cursor yet) is not taken for the older page: none of its rows is filed as older', async () => {
     k.dropsBefore = true
-    expect(await older(A, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
+    expect(await older(A, REPLY_AT)).toEqual(MISS)
     expect(tailReads()).toEqual([])
   }, 60_000)
 
@@ -534,8 +649,9 @@ describe('an older page of a session whose pages its host builds', () => {
     expect((page.transcript.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['ask of aaaa'])
     expect(page.rich).toBeUndefined()
     expect(tailReads()).toEqual(['read-history:aaaa'])
-    // The next one sends the host no frame.
+    // The next one sends the host no frame, and inside the window neither does a newest page.
     await older(B, REPLY_AT)
+    expect(await poll(C)).toMatchObject({ page: false, rows: 2 })
     expect(host.frames).toBe(1)
   }, 60_000)
 })

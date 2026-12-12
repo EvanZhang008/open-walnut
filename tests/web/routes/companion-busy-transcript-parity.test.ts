@@ -26,7 +26,9 @@
  *
  * A second copy of the same session (NOTIME) has a stream file whose CLI lines carry no
  * `timestamp` (an older CLI, another writer; only Walnut's markers are stamped): the tail's rows
- * then take their times from the stamped lines around them, never from the clock.
+ * then take their times from the stamped lines around them, never from the clock. A third (LOST)
+ * has its stream file on the host and no CLI transcript there: the host builds every page of it
+ * empty, so its newest page and its older pages both come from the tail.
  *
  * Real: both readers, the companion's listener view with a stand-in socket that answers a call
  * frame as the host's dialer does (the listener's own allowlist, then the host's own route table,
@@ -142,6 +144,8 @@ import { TAIL_WINDOW_STEPS, _resetTailWindowForTesting } from '../../../src/core
 const SID = 'aaaaaaaa-7777-4777-8777-777777777777'
 /** The same busy session, its stream file written without a time on the CLI's own lines (an older CLI, another writer). */
 const NOTIME = 'dddddddd-6666-4666-8666-666666666666'
+/** The same busy session, its CLI transcript not on the host: the host's builder answers every page of it empty. */
+const LOST = 'eeeeeeee-5555-4555-8555-555555555555'
 /** A short session of the same host: its whole stream file fits the window. */
 const SMALL = 'bbbbbbbb-8888-4888-8888-888888888888'
 /** A short session of a task that keeps Threads. */
@@ -189,7 +193,7 @@ const host = {
   older: false,
   answered: true,
   /** The sessions this host runs (host-boot.ts `owns`: its emitter's sessions and its own rows). */
-  owns: new Set<string>([SID, NOTIME, SMALL, THREADED]),
+  owns: new Set<string>([SID, NOTIME, LOST, SMALL, THREADED]),
   /** Each call frame the host's route table answered. */
   calls: [] as Array<{ member: unknown; args: unknown; ms: number; bytes: number; status: number; follower: boolean }>,
 }
@@ -234,7 +238,7 @@ async function linkHost(): Promise<void> {
     close: () => {},
   })
   const row = (sid: string) => ({ claudeSessionId: sid, taskId: 't1', judge: 'host', host: 'devbox', process_status: 'running', startedAt: '2026-12-11T16:00:00.000Z', lastActiveAt: '2026-12-11T17:43:00.000Z', mode: 'accept' })
-  h.onText(JSON.stringify({ ch: 'sf', op: 'rows', rows: [row(SID), row(NOTIME), row(SMALL), row(THREADED)], upTo: 1, rowsAt: 1, logId: 'L' }))
+  h.onText(JSON.stringify({ ch: 'sf', op: 'rows', rows: [row(SID), row(NOTIME), row(LOST), row(SMALL), row(THREADED)], upTo: 1, rowsAt: 1, logId: 'L' }))
   await h.idle()
 }
 
@@ -259,6 +263,9 @@ beforeAll(async () => {
   made = writeBusySession({ sid: SID, streamFile: streamFile(SID), cliFile: cliFile(SID) })
   await createSessionRecord(NOTIME, '', '', CWD, { title: 'Busy session, no times on the CLI\'s stream lines', initialProcessStatus: 'running' })
   writeBusySession({ sid: NOTIME, streamFile: streamFile(NOTIME), cliFile: cliFile(NOTIME), cliTimestamps: false })
+  await createSessionRecord(LOST, '', '', CWD, { title: 'Busy session, its CLI transcript not on the host', initialProcessStatus: 'running' })
+  writeBusySession({ sid: LOST, streamFile: streamFile(LOST), cliFile: cliFile(LOST) })
+  fs.rmSync(cliFile(LOST))
   writeSmallSession()
   // A task that keeps Threads, the thread line on: the leader's rows of its session get their thread.
   const { task } = await addTask({ title: 'Acme import' })
@@ -284,7 +291,7 @@ beforeEach(async () => {
   k.bridgeCalls.length = 0
   host.older = false
   host.answered = true
-  host.owns = new Set([SID, NOTIME, SMALL, THREADED])
+  host.owns = new Set([SID, NOTIME, LOST, SMALL, THREADED])
   host.calls.length = 0
   k.thread = null
   _setHostTranscriptMsForTesting(null)
@@ -462,6 +469,78 @@ describe('a busy session on a dev host, read by the Mac and by the companion whi
       expectRunOfTheConversation([...rowsOf(older2.transcript), ...both])
     })
   }
+
+  /** The `before` of each page the host was asked since `host.calls` was emptied (undefined: a newest page). */
+  const hostPagesAsked = (): Array<string | undefined> => host.calls.map((c) => (c.args as Array<{ before?: string }>)[0].before)
+
+  // 2026-12-12 review (C1): the host answered the older page of such a session empty, which passed
+  // as "nothing older": the phone's Load earlier was gone for good, with 40 rows above its page.
+  it('a session whose CLI transcript is not on the host: its newest page comes from the stream file\'s tail, and so does the older page asked with that page\'s first row, with rows, saying more exist above it', async () => {
+    const newest = await companionRead(LOST, true, { visible: PHONE_VISIBLE })
+    // The host built the newest page empty, so the tail answered it.
+    expect(host.calls.map((c) => [c.member, c.status])).toEqual([['readTranscriptPage', 200]])
+    expect(newest.rich).toBe(false)
+    expect(newest.transcript.truncated).toBe(true)
+    const newestRows = rowsOf(newest.transcript)
+    expectRunOfTheConversation(newestRows)
+    const cursor = newestRows[0].timestamp
+
+    host.calls.length = 0
+    const older = await buildTranscriptViaBridge(LOST, { rich: true, before: cursor, visible: PHONE_VISIBLE })
+    if (!older.ok) throw new Error(`no older page: ${older.why}`)
+    const rows = rowsOf(older.transcript)
+    // Rows, all older than the cursor, ending right before the newest page: no row twice, none left out.
+    expect(textRows(rows).length).toBeGreaterThanOrEqual(10)
+    for (const m of rows) expect(m.timestamp < cursor, m.timestamp).toBe(true)
+    expectRunOfTheConversation([...rows, ...newestRows])
+    // More rows exist above it (the conversation has 60 turns before the busy one), and it says so.
+    expect(rows.length + newestRows.length).toBeLessThan(busyConversation().length)
+    expect(older.transcript.truncated).toBe(true)
+    // The tail's page: a slim build.
+    expect(older.rich).toBeUndefined()
+    // The host was asked the older page, which it built empty, and at most once more for its newest
+    // page of the session (not when the one asked a moment ago is still held).
+    const asked = hostPagesAsked()
+    expect(asked[0]).toBe(cursor)
+    expect(asked.slice(1).every((before) => before === undefined) && asked.length <= 2, JSON.stringify(asked)).toBe(true)
+
+    // It is the page the tail alone gives for that cursor (a host that takes no transcript call).
+    host.older = true
+    _resetHostNoPageForTesting()
+    _resetBridgeReadHistoryForTesting()
+    _resetTailWindowForTesting()
+    const viaTail = await buildTranscriptViaBridge(LOST, { rich: true, before: cursor, visible: PHONE_VISIBLE })
+    if (!viaTail.ok) throw new Error(`no older page from the tail: ${viaTail.why}`)
+    expect(rows).toEqual(rowsOf(viaTail.transcript))
+    expect(older.transcript.truncated).toBe(viaTail.transcript.truncated)
+  })
+
+  it('a session the host reads, paged to its start: every page is the host\'s, the last one is empty and not truncated, and the stream file is never read for it', async () => {
+    const newest = await companionRead(SID, true, { visible: PHONE_VISIBLE })
+    const all = [...rowsOf(newest.transcript)]
+    let last: { rows: Row[]; truncated: unknown; rich: unknown } = { rows: all, truncated: newest.transcript.truncated, rich: newest.rich }
+    let pages = 0
+    while (last.rows.length > 0) {
+      // More pages than the conversation has rows: a page that never empties fails here, not at the case's timeout.
+      expect(++pages).toBeLessThan(busyConversation().length)
+      host.calls.length = 0
+      const older = await buildTranscriptViaBridge(SID, { rich: true, before: all[0].timestamp, visible: PHONE_VISIBLE })
+      if (!older.ok) throw new Error(`no older page ${pages}: ${older.why}`)
+      last = { rows: rowsOf(older.transcript), truncated: older.transcript.truncated, rich: older.rich }
+      all.unshift(...last.rows)
+    }
+    // The page at the start: no rows, nothing more above it, the host's own word.
+    expect(last).toEqual({ rows: [], truncated: false, rich: true })
+    // What settled it is the host's newest page of the session, which has rows: asked after the
+    // empty page (or still held from a moment ago), never the tail.
+    const asked = hostPagesAsked()
+    expect(asked[0]).toBe(all[0].timestamp)
+    expect(asked.slice(1).every((before) => before === undefined) && asked.length <= 2, JSON.stringify(asked)).toBe(true)
+    expect(k.bridgeCalls).toEqual([])
+    // The pages together are the whole conversation, every row once.
+    expect(all).toHaveLength(busyConversation().length)
+    expectRunOfTheConversation(all)
+  })
 
   it('a host that takes no transcript call: an older page of the tail\'s page is read from the stream file too, only rows strictly older than the page\'s first row, ending right before it', async () => {
     host.older = true
