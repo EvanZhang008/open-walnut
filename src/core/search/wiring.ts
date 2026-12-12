@@ -38,7 +38,7 @@ import { log } from '../../logging/index.js';
 import { utilityQosForkExec } from '../../lib/background-qos.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { createIncrementalQueue, type IncrementalQueue } from './incremental-queue.js';
-import { clearTaskSearchRequeue, setTaskSearchRequeue } from './task-requeue.js';
+import { clearTaskSearchRequeue, requeueTaskSearch, setTaskSearchRequeue } from './task-requeue.js';
 import { listPersonWordsTasks } from '../sessions/user-asks.js';
 import { EventNames, type EventBus } from '../event-bus.js';
 import { memoryPressureShedding, onMemoryPressureChange } from '../memory-pressure.js';
@@ -48,7 +48,7 @@ import { listSessionsForTasks } from '../session-tracker.js';
 import { markdownToDoc, sessionToDoc } from './serializers.js';
 import { semanticLaneDecision, type SemanticLaneDecision } from './semantic-default.js';
 import { ensureComponent, resolveComponent } from '../components/index.js';
-import { iterateAllDocs, readSessionBody, refixPersonWords, taskDocForIndex } from './build.js';
+import { iterateAllDocs, readSessionBody, taskDocForIndex } from './build.js';
 import { backfillBatchLogFields, crossedProgressMilestone } from './backfill-log.js';
 import { startThreadIndexing } from './thread-index.js';
 import { lendSharedSearchIndex } from './thread-search-index.js';
@@ -615,6 +615,19 @@ async function syncTasks(taskIds: string[]): Promise<void> {
   }
 }
 
+/**
+ * After a full build: the tasks he wrote in go through the task queue again, now that the
+ * vocabulary is in (a build writes them before it is, so his typos found no right spelling then).
+ * The queue is the one writer of task documents, in one order: a pass of its own that wrote each
+ * document from a copy read before its spelling lookup (which awaits a worker) put back an edit's
+ * old words, or a deleted task, until that task's next write (review of 2026-12-12).
+ */
+async function requeuePersonWordsTasks(): Promise<number> {
+  const ids = await listPersonWordsTasks();
+  for (const id of ids) requeueTaskSearch(id);
+  return ids.length;
+}
+
 async function syncSessions(sessionIds: string[]): Promise<void> {
   const index = getSearchV2Index();
   // The named sessions only and the store's own task rows, both read only: this ran on
@@ -797,7 +810,7 @@ export async function rebuildSearchIndex(): Promise<{ inserted: number }> {
     const index = getSearchV2Index();
     const result = await index.rebuildAll(iterateAllDocs({}));
     fullBuilds++;
-    await refixPersonWords(index, (doc) => upsertDoc(index, doc));
+    await requeuePersonWordsTasks();
     log.memory.info('search index manual rebuild complete', { inserted: result.inserted });
     return { inserted: result.inserted };
   } catch (err) {
@@ -1191,7 +1204,7 @@ export function startSearchV2Wiring(bus: EventBus): SearchV2Wiring {
           const { inserted } = await index.rebuildAll(iterateAllDocs({}));
           fullBuilds++;
           builtNow = true;
-          await refixPersonWords(index, (doc) => upsertDoc(index, doc));
+          await requeuePersonWordsTasks();
           // Same reason as rebuildSearchIndex: docs came back with their own
           // timestamps and zero vectors, so the first pass must walk everything.
           vectorPass.requireFullPass();

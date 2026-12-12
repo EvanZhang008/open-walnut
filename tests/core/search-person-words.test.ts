@@ -8,9 +8,9 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EventBus, EventNames } from '../../src/core/event-bus.js';
-import { addTask, updateTask } from '../../src/core/task-manager.js';
+import { addTask, deleteTask, updateTask } from '../../src/core/task-manager.js';
 import { prepareUserAskCapture } from '../../src/core/sessions/user-asks.js';
-import { getSearchV2Index, resetSearchV2IndexForTests, startSearchV2Wiring, type SearchV2Wiring } from '../../src/core/search/wiring.js';
+import { getSearchV2Index, rebuildSearchIndex, resetSearchV2IndexForTests, startSearchV2Wiring, type SearchV2Wiring } from '../../src/core/search/wiring.js';
 import { search } from '../../src/core/search.js';
 import { refixPersonWords } from '../../src/core/search/build.js';
 import type { SearchIndex } from '../../src/lib/hybrid-search/index.js';
@@ -132,26 +132,74 @@ describe('a task is found by what the user wrote in it', () => {
   }, 45_000);
 
   // Review of 2026-12-12: the pass after a full build looks his words' fixes up on a worker, and it
-  // wrote each task from a copy read before; a task edited meanwhile went back to the old words.
-  it('the refix pass writes a task edited while its spellings were looked up as edited', async () => {
+  // wrote each task from a copy read before; a task edited meanwhile went back to its old words, and
+  // one deleted meanwhile came back.
+  it('the one-shot build\'s refix pass writes a task edited meanwhile as edited, and not one deleted meanwhile', async () => {
     wiring = startSearchV2Wiring(new EventBus());
     const index = getSearchV2Index();
-    const [before, after] = [runWord('lark'), runWord('wren')];
+    const [before, after, gone] = [runWord('lark'), runWord('wren'), runWord('tern')];
     const { task } = await addTask({ title: `${before} ledger watch`, project: 'marina' });
-    await (await prepareUserAskCapture({ task, message: `check the ${before} ledger`, inChat: true }))?.commit();
-    await waitFor(() => (getSearchV2Index().getDoc('task', task.id)?.note ?? '').includes(before));
+    const { task: doomed } = await addTask({ title: `${gone} ledger watch`, project: 'marina' });
+    for (const t of [task, doomed]) await (await prepareUserAskCapture({ task: t, message: `check the ${before} ledger`, inChat: true }))?.commit();
+    await waitFor(() => (index.getDoc('task', task.id)?.note ?? '').includes(before) && (index.getDoc('task', doomed.id)?.note ?? '').includes(before));
     let open!: () => void;
     const gate = new Promise<void>((resolve) => { open = resolve; });
     let asked = false;
-    // The index as the pass sees it, its spelling lookup held until the task was edited.
+    // The index as the pass sees it, its spelling lookups held until the tasks changed.
     const held: SearchIndex = { ...index, spellingCorrections: async (text) => { asked = true; await gate; return index.spellingCorrections(text); } };
     const pass = refixPersonWords(held);
     await waitFor(() => asked);
     await updateTask(task.id, { title: `${after} ledger watch` });
+    await deleteTask(doomed.id);
+    index.remove('task', doomed.id);
     open();
     expect(await pass).toBeGreaterThanOrEqual(1);
     expect(index.getDoc('task', task.id)?.title ?? '').toContain(after);
+    expect(index.getDoc('task', doomed.id)).toBeNull();
   }, 45_000);
+
+  // The server's pass after a full build goes through the task queue, the one writer of task docs.
+  it('after a rebuild, a task edited or deleted while its spellings were looked up is indexed as it is now', async () => {
+    const bus = new EventBus();
+    wiring = startSearchV2Wiring(bus);
+    const index = getSearchV2Index();
+    const [before, after, gone] = [runWord('lark'), runWord('wren'), runWord('tern')];
+    const { task } = await addTask({ title: `${before} ledger watch`, project: 'marina' });
+    const { task: doomed } = await addTask({ title: `${gone} ledger watch`, project: 'marina' });
+    for (const t of [task, doomed]) await (await prepareUserAskCapture({ task: t, message: `check the ${before} ledger`, inChat: true }))?.commit();
+    await waitFor(() => (index.getDoc('task', task.id)?.note ?? '').includes(before) && (index.getDoc('task', doomed.id)?.note ?? '').includes(before));
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    let held = true;
+    let asked = false;
+    const own = index.spellingCorrections;
+    // The first lookup after the rebuild is held until both tasks changed; the rest answer.
+    index.spellingCorrections = async (text) => {
+      if (held) { held = false; asked = true; await gate; }
+      return own(text);
+    };
+    try {
+      const rebuilt = rebuildSearchIndex();
+      await waitFor(() => asked, 20_000);
+      await updateTask(task.id, { title: `${after} ledger watch` });
+      const { task: deleted } = await deleteTask(doomed.id);
+      bus.emit(EventNames.TASK_UPDATED, { task: { id: task.id } }, ['*'], { source: 'test' });
+      bus.emit(EventNames.TASK_DELETED, { task: deleted }, ['*'], { source: 'test' });
+      // A writer outside the queue would have its copy written after the queue took the change;
+      // the queue (one writer) takes it after its held sync. Either way, wait for the change first.
+      await waitFor(() => (index.getDoc('task', task.id)?.title ?? '').includes(after) && index.getDoc('task', doomed.id) === null, 3_000).catch(() => {});
+      open();
+      await rebuilt;
+      await waitFor(() => (index.getDoc('task', task.id)?.title ?? '').includes(after) && index.getDoc('task', doomed.id) === null, 20_000);
+      // And it stays so once every sync ran.
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(index.getDoc('task', task.id)?.title ?? '').toContain(after);
+      expect(index.getDoc('task', doomed.id)).toBeNull();
+    } finally {
+      index.spellingCorrections = own;
+      open();
+    }
+  }, 60_000);
 
   // 2026-11-19: a two-word search spelled right matched dozens of older tasks as fully as the one
   // he had worked in the day before; his touch puts it first among them, never above a better match.
