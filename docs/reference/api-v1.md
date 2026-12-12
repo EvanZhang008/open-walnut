@@ -3326,7 +3326,14 @@ directory on that host.
     copy: the synced copy is served, marked `degraded` (with no copy, the
     answer has no rows and `truncated: true`). A row's `timestamp` in such a
     page is never the time of the read: a line of the file without a time
-    takes it from the stamped lines around it, the same on every read.
+    takes it from the stamped lines around it, the same on every read. An
+    assistant text row's `text` in such a page is the reply as the primary's
+    row gives it (2026-12-12; before, it was the reply as written, longer than
+    the same row on every other read): Walnut's own lines are out of it, the
+    `<walnut-about>` line is off `text` and its ids are `about` with
+    `aboutTagged: true`, and a reply of nothing but such lines is no row. A
+    row whose reply named no task carries no `about` there (the primary's
+    fallback from the turn is not derived).
   - A `fresh=1` read of a session its own host runs and judges, that host
     linked to the companion, is asked of that host first, the newest page and
     every older one (`before`, `beforeId`) (additive, 2026-12-12): the

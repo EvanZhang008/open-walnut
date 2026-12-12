@@ -14,6 +14,21 @@
  *
  * A row's time is never the time of the read (RowTimes below): a line without a `timestamp` (an
  * older CLI, another writer) takes its time from the stamped lines around it, the same on every read.
+ *
+ * A reply's row is the reply as a person reads it, the primary's row text for text (2026-12-12; the
+ * rule and the phone bug behind it: reply-as-read.ts; tests/core/sessions/reply-as-read-parity.test.ts
+ * reads one conversation with both parsers): Walnut's own lines are out of it, the about line is the
+ * row's `about` and `aboutTagged`, and a text block of nothing but such lines gives no row. Such a
+ * block changes nothing else: the turn it would have opened opens on the next row (stampTurnStart),
+ * a reply-language note still drops the rows its API message did give (lastReply), and it takes no
+ * time of the window. What stays different from the primary's row:
+ *   `about` without a tag   the primary names the turn's asker and the tasks the turn sent to when
+ *                           the reply named none (core/org/message-about.ts); that is not derived
+ *                           here, so such a row has no `about`
+ *   one row per text block  the primary joins the text blocks of one API message into one row
+ *   `hidden`, `thread`      the lines taken out ride the primary's rich rows only (a page from a
+ *                           tail is a slim answer, as the primary's slim rows carry none), and
+ *                           the thread a row is filed under is the primary's to say
  */
 
 import { toolDetail, toolResultPreview, toolResultText } from '../tool-summary.js'
@@ -28,6 +43,7 @@ import { cliErrorRowText } from './cli-error-reply.js'
 import { queuedCommandText, transformInjectedUserText } from '../history-parse.js'
 import { sentBackForLanguage } from '../../lib/hidden-from-chat.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
+import { replyAsRead } from './reply-as-read.js'
 
 export const TRANSCRIPT_TAIL_ROWS = 200
 // Tail-only read: ~200 rendered rows fit comfortably in the last 512KB even
@@ -43,6 +59,9 @@ export type TranscriptRow = InjectedCarrier & {
   walnutMessageId?: string
   /** The first row of a turn the CLI began on a hidden line (the primary's projection says the same). */
   opensTurn?: true
+  /** A reply's row: the tasks its about line named (the line is off `text`), as the primary's row carries them. */
+  about?: string[]
+  aboutTagged?: true
 }
 
 export function transcriptFromJsonl(sessionId: string, main: string): Record<string, unknown> {
@@ -305,8 +324,11 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
       if (!lastReply || lastReply.id !== id || id === undefined) lastReply = { id: typeof id === 'string' ? id : undefined, start: messages.length }
       for (const block of content) {
         const b = block as { type?: string; text?: string; name?: string; id?: string; input?: Record<string, unknown> }
-        if (b.type === 'text' && b.text?.trim()) {
-          messages.push({ role: 'assistant', text: clip(b.text.trim()), timestamp: times.of(i) })
+        // The reply as a person reads it, as the primary's parse gives it (reply-as-read.ts): a block
+        // of nothing but Walnut's lines gives no row, and takes no time of the window (RowTimes).
+        const reply = b.type === 'text' && typeof b.text === 'string' ? replyAsRead(b.text) : undefined
+        if (reply) {
+          if (reply.text) messages.push({ role: 'assistant', text: clip(reply.text), timestamp: times.of(i), ...(reply.about ? { about: reply.about, aboutTagged: true as const } : {}) })
         } else if (b.type === 'tool_use') {
           const detail = toolDetail(b.name ?? '', b.input)
           const result = typeof b.id === 'string' ? resultsById.get(b.id) : undefined

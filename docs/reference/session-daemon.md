@@ -1198,7 +1198,15 @@ every read: a line with a `timestamp` keeps it; a line without one (an older CLI
 takes the time of the nearest stamped line before it in the window plus 1 ms per row, never past
 the next stamped line; a cut window begins at its first stamped line (the lines before it are
 older rows not reached, and a cut window with no stamped line holds no row, so a larger one is
-read); in a whole file the rows before the first stamped line count back from it. And on the
+read); in a whole file the rows before the first stamped line count back from it. A reply's row
+is the reply as a person reads it, the leader's row text for text (2026-12-12: the tail's row held
+the reply as written, two thread card lines longer, so a phone did not recognise the row as the
+reply it had drawn while it streamed, kept its temporary row and drew the person's next message
+above it): Walnut's own lines are out of it, the about line leaves the text and is the row's
+`about` with `aboutTagged`, and a text block of nothing but such lines is no row
+(`core/sessions/reply-as-read.ts`; `tests/core/sessions/reply-as-read-parity.test.ts` reads one
+conversation with both parsers and lists every file that writes an assistant row). Only the
+`about` the leader derives from the turn when the reply named no task is not on a tail's row. And on the
 companion a newest page whose windows were cut and hold no row (a scan that met only token deltas)
 is no answer while there is a copy: the synced copy is served marked `degraded`, never unmarked.
 Only with no copy at all is the window's own answer given: no rows, `truncated`.

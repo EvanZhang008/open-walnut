@@ -11,6 +11,7 @@ import { HELD_ELSEWHERE, sentenceCount, stripInternalLines } from '../../src/lib
 import { LEGACY_NO_ACTION_TAG, NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { parseSessionMessages } from '../../src/core/history-parse.js'
 import { shownAcpMessages } from '../../src/providers/acp-journal-projector.js'
+import { transcriptRowsFromJsonl } from '../../src/core/sessions/transcript-from-jsonl.js'
 
 /** The reply in the screenshot of 2026-11-20 (mulhj6ie-48d5), in its shape: words, then the report. */
 const LEAKED = [
@@ -33,12 +34,18 @@ const viaHistory = (t: string) => {
   ].map((l) => JSON.stringify(l)).join('\n') + '\n'
   return parseSessionMessages(jsonl).filter((m) => m.role === 'assistant').map((m) => m.text).join('\n')
 }
+const viaTail = (t: string) => {
+  const line = { type: 'assistant', timestamp: '2026-11-20T01:00:01.000Z', parent_tool_use_id: null, message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: t }] } }
+  return transcriptRowsFromJsonl(JSON.stringify(line) + '\n').filter((m) => m.role === 'assistant').map((m) => m.text).join('\n')
+}
 const SHOWN: Array<[string, (t: string) => string]> = [
   ['stripInternalLines', (t) => stripInternalLines(t)],
   ['stripTurnMarker', (t) => stripTurnMarker(t)],
   ['stripTurnMarker while streaming', (t) => stripTurnMarker(t, true)],
   ['the session history (history-parse.ts)', viaHistory],
   ['an ACP engine\'s history', (t) => shownAcpMessages([{ role: 'assistant', text: t, timestamp: '2026-11-20T01:00:01.000Z' }])[0].text],
+  // The phone's rows while the leader machine is away (2026-12-12: this parser gave the reply as written).
+  ['the tail of a stream file (transcript-from-jsonl.ts)', viaTail],
 ]
 
 describe('the text as the screen shows it leaves Walnut\'s lines out', () => {

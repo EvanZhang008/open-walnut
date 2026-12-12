@@ -202,6 +202,9 @@ describe('2. every call of a raw tasks-line reader is given text with the card l
   /** Calls that read rows the server's history parse already took the line off: file, the call as written, why. */
   const ALREADY_OFF: Array<[string, string, string]> = [
     ['src/core/history-parse.ts', 'const tag = readAboutTag(row.text);', 'row.text is splitInternalLines\' text (the same pass, above)'],
+    // The two parsers that give a row the history parse's text from another file (2026-12-12).
+    ['src/core/sessions/reply-as-read.ts', 'const tag = readAboutTag(reply.text)', 'reply is splitInternalLines\' answer (the line above): the tail of a stream file'],
+    ['src/providers/acp-journal-projector.ts', 'const tag = readAboutTag(reply.text)', 'reply is splitInternalLines\' answer (the line above): an ACP engine\'s rows'],
   ]
   const calls = [...walk('src', /\.ts$/), ...walk('web/src', /\.tsx?$/)]
     .filter((f) => f !== 'src/core/org/message-about.ts')
@@ -230,6 +233,15 @@ describe('2. every call of a raw tasks-line reader is given text with the card l
     expect(split).toBeGreaterThan(0)
     expect(parse.indexOf('text: reply ? reply.text : text,')).toBeGreaterThan(split)
     expect(parse.indexOf('const tag = readAboutTag(row.text);')).toBeGreaterThan(split)
+    // The tail of a stream file and an ACP engine's rows: `reply` is the split's answer, read before the tasks line.
+    for (const [file, splitLine] of [
+      ['src/core/sessions/reply-as-read.ts', 'const reply = splitInternalLines(written.trim())'],
+      ['src/providers/acp-journal-projector.ts', 'const reply = splitInternalLines(m.text)'],
+    ]) {
+      const source = read(file)
+      expect(source.indexOf(splitLine), file).toBeGreaterThan(0)
+      expect(source.indexOf('const tag = readAboutTag(reply.text)'), file).toBeGreaterThan(source.indexOf(splitLine))
+    }
   })
 })
 

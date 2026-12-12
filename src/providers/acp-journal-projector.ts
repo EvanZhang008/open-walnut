@@ -3,6 +3,7 @@ import { projectUserText } from '../core/sessions/reference-cards.js'
 import { redactAiOnly } from '../lib/ai-only-envelope.js'
 import { rawFields } from '../lib/raw-reply.js'
 import { splitInternalLines } from '../lib/internal-lines.js'
+import { readAboutTag } from '../core/org/message-about.js'
 import type {
   SessionHistoryMessage,
   SessionHistoryTool,
@@ -701,13 +702,28 @@ export function projectAcpJournalHistory(
   return shownAcpMessages(fold.messages)
 }
 
-/** The rows as a person reads them: a reply without Walnut's own lines (a status report, an old version tag). */
+/**
+ * The rows as a person reads them, as the transcript parse gives them (history-parse.ts): a reply
+ * without Walnut's own lines (a thread card line, a status report, an old version tag), and without
+ * its about line, whose tasks are the row's `about` (until 2026-12-12 the line stayed in the row's
+ * text, the one producer of a phone transcript row that kept it). The turn's fallback `about`
+ * (core/org/message-about.ts) is not derived for an ACP engine.
+ */
 export function shownAcpMessages(messages: SessionHistoryMessage[]): SessionHistoryMessage[] {
   return messages.map((m) => {
     if (m.role !== 'assistant' || !m.text) return m
     const reply = splitInternalLines(m.text)
+    // Read off text the split already took the card lines from; a reply without the line keeps its text.
+    const tag = readAboutTag(reply.text)
+    const text = tag.text
+    if (text === m.text) return m
     // The raw view keeps the reply as the session wrote it (rawText), as the transcript parse does.
-    return reply.text === m.text ? m : { ...m, text: reply.text, ...(reply.hidden ? { hidden: reply.hidden } : {}), ...rawFields(reply.text, redactAiOnly(m.text)) }
+    return {
+      ...m, text,
+      ...(reply.hidden ? { hidden: reply.hidden } : {}),
+      ...(tag.tagged ? { aboutTagged: true, ...(tag.ids.length ? { about: tag.ids } : {}) } : {}),
+      ...rawFields(text, redactAiOnly(m.text)),
+    }
   })
 }
 

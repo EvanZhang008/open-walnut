@@ -77,6 +77,23 @@ export function sessionSteps(sid: string, shape: StreamShape = {}) {
     }
   }
 
+  /** One API message that says `text` and then calls a tool: its words and its call are two rows. */
+  function proseAndCall(id: string, text: string, command: string): Step {
+    const [useAt, resultAt] = [at(), at()]
+    const message = { id: `msg-${id}`, role: 'assistant', content: [{ type: 'text', text }, { type: 'tool_use', id: `tu-${id}`, name: 'Bash', input: { command } }] }
+    const result = { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tu-${id}`, content: `ok ${command}` }] }
+    return {
+      cli: [
+        { type: 'assistant', uuid: `pc-${id}`, timestamp: useAt, message },
+        { type: 'user', uuid: `pr-${id}`, timestamp: resultAt, message: result },
+      ],
+      stream: [
+        { type: 'assistant', message, parent_tool_use_id: null, session_id: sid, ...printedAt(useAt) },
+        { type: 'user', message: result, parent_tool_use_id: null, session_id: sid, ...printedAt(resultAt) },
+      ],
+    }
+  }
+
   /** About `bytes` of what a streaming turn prints between its lines: token deltas, a `thinking_tokens` counter after every fourth. */
   function streaming(bytes: number): string {
     const delta = L({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'tidying the next batch of records, ' } }, session_id: sid, parent_tool_use_id: null, uuid: 'c0ffee00-0000-4000-8000-000000000000' })
@@ -85,7 +102,7 @@ export function sessionSteps(sid: string, shape: StreamShape = {}) {
     return block.repeat(Math.max(1, Math.round(bytes / block.length)))
   }
 
-  return { ask, toolCall, prose, streaming }
+  return { ask, toolCall, prose, proseAndCall, streaming }
 }
 
 /** The busy session's conversation in order, one entry per row a reader gets: a message's words, or a tool call's command. */
@@ -137,4 +154,24 @@ export function writeBusySession(o: { sid: string; streamFile: string; cliFile: 
   fs.writeFileSync(o.cliFile, cli.join(''))
   made.cliSize = cli.join('').length
   return made
+}
+
+/** A reply as its session wrote it; with `command`, the same API message goes on to call a tool. */
+export interface WrittenReply { written: string; command?: string }
+
+/**
+ * A short conversation, one turn per reply (the person asks, the session answers `written`), as both
+ * files a host keeps of it: for a test that reads the same replies with two parsers
+ * (tests/core/sessions/reply-as-read-parity.test.ts).
+ */
+export function writeRepliesSession(o: { sid: string; streamFile: string; cliFile: string; replies: readonly WrittenReply[] } & StreamShape): void {
+  const { ask, prose, proseAndCall } = sessionSteps(o.sid, o)
+  const steps = o.replies.flatMap((r, n) => [
+    ask(`reply-${n}`, `Ask ${n} about the marina records.`),
+    r.command ? proseAndCall(`reply-${n}`, r.written, r.command) : prose(`reply-${n}`, r.written),
+  ])
+  for (const [file, lines] of [[o.streamFile, steps.flatMap((s) => s.stream)], [o.cliFile, steps.flatMap((s) => s.cli)]] as const) {
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, lines.map(L).join(''))
+  }
 }
