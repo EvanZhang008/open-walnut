@@ -151,15 +151,17 @@ const twoFrames = (page: Page) => page.evaluate(() => new Promise<void>((r) => r
  * and when its click lands (read in the page, at each event), and the card's head and height before
  * and right after.
  */
-async function pressHeld(page: Page, own: Locator): Promise<{ moved: number; before: number[]; after: number[] }> {
+async function pressHeld(page: Page, own: Locator): Promise<{ moved: number; seen: string[]; before: number[]; after: number[] }> {
   const input = own.getByTestId('org-thread-follow-input')
   const sizes = () => own.evaluate((c) => [Math.round(c.getBoundingClientRect().height), Math.round(c.querySelector('[data-testid="org-thread-head"]')?.getBoundingClientRect().height ?? -1)])
-  await input.evaluate((el) => {
-    const w = el.ownerDocument.defaultView as unknown as { __press: number[] }
+  // Read at the page's own pointerdown and click (capture), the field found again each time: the click
+  // may land on an ancestor, and the field may be drawn anew on focus.
+  await own.evaluate((c) => {
+    const w = c.ownerDocument.defaultView as unknown as { __press: string[] }
     w.__press = []
-    const top = () => w.__press.push(el.getBoundingClientRect().top)
-    el.addEventListener('pointerdown', top, { once: true })
-    el.addEventListener('click', top, { once: true })
+    const top = (e: Event) => w.__press.push(`${e.type}:${c.querySelector('[data-testid="org-thread-follow-input"]')?.getBoundingClientRect().top ?? 'none'}`)
+    c.ownerDocument.addEventListener('pointerdown', top, { capture: true, once: true })
+    c.ownerDocument.addEventListener('click', top, { capture: true, once: true })
   })
   const before = await sizes()
   const box = (await input.boundingBox())!
@@ -170,8 +172,10 @@ async function pressHeld(page: Page, own: Locator): Promise<{ moved: number; bef
   await twoFrames(page)
   await page.keyboard.press('KeyB')
   await twoFrames(page)
-  const tops = await page.evaluate(() => (window as unknown as { __press: number[] }).__press)
-  return { moved: tops.length === 2 ? Math.round(Math.abs(tops[1]! - tops[0]!)) : -1, before, after: await sizes() }
+  const seen = await page.evaluate(() => (window as unknown as { __press: string[] }).__press)
+  const top = (type: string) => Number(seen.find((x) => x.startsWith(`${type}:`))?.slice(type.length + 1))
+  const moved = Math.round(Math.abs(top('click') - top('pointerdown')))
+  return { moved: Number.isNaN(moved) ? -1 : moved, seen, before, after: await sizes() }
 }
 
 const ROOT = '[data-testid="session-threads-pane"]'
