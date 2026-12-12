@@ -145,6 +145,14 @@ async function holdAnswers(): Promise<() => void> {
   answersHeld = new Promise<void>((r) => { release = r })
   return release
 }
+/** Until `n` host reads were asked (on the link, held or not). */
+async function untilAsked(n = 1): Promise<void> {
+  const until = Date.now() + 10_000
+  while (asks().length < n) {
+    if (Date.now() > until) throw new Error(`${asks().length} host read(s) asked after 10 s, not ${n}`)
+    await sleep(5)
+  }
+}
 async function untilHeld(n = 1): Promise<void> {
   const until = Date.now() + 10_000
   while (asks().filter((s) => s.at + LINK_MS * 2 + 20 <= Date.now()).length < n) {
@@ -201,7 +209,8 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS).join('\n') + '\n')
     bus.emit(EventNames.SESSION_RESULT, { sessionId: sid }, ['*'])
     const delta = request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', since: String(total), anchorMsgId: anchor, anchorTail: '0' }).then((r) => r)
-    await sleep(LINK_MS * 3)
+    // It asks the host itself (joined to the read under way, no second ask would ever come).
+    await untilAsked(2)
     release()
     const [, d] = await Promise.all([before, delta])
     expect(texts(d.body)).toContain(`answer ${TURNS}`)
@@ -221,7 +230,7 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS).join('\n') + '\n')
     noteHostReadsHistory(HOST, 'answers')
     const after = request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', turns: '10' }).then((r) => r)
-    await sleep(LINK_MS * 3)
+    await untilAsked(2)
     release()
     const [, a] = await Promise.all([before, after])
     expect(texts(a.body)).toContain(`answer ${TURNS}`)
@@ -301,7 +310,8 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     sent.length = 0
     const release = await holdAnswers()
     const left = request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', turns: '10' }).timeout(LINK_MS * 2 + 50).then(() => 'answered', () => 'left')
-    await sleep(20)
+    // The shared read is under way before the second ask comes.
+    await untilAsked()
     const stays = request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', turns: '10' }).then((r) => r)
     expect(await left).toBe('left')
     release()

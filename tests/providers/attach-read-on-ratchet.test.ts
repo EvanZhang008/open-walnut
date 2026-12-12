@@ -137,6 +137,7 @@ describe('each event the runner emits is classed for a line read again', () => {
 /** A reader that does not draw a session's stream or add its words to an answer, and why. */
 const NOT_A_DRAWING_READER: Record<string, string> = {
   'src/core/session-channel/stand-down-held.ts': 'a host\'s held flows: a catch-up opens only on a leader',
+  'src/core/sessions/host-history-inflight.ts': 'counts a session\'s changes so a history read never joins a host read begun before one; a line read again costs one more host read, never a wrong answer',
   'src/core/sessions/missing-walnut-tool.ts': 'acts on a live tool result only, by `late` (every event of a line read on but a turn end is late) and `replayed`',
 }
 
