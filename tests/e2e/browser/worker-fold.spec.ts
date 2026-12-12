@@ -86,10 +86,11 @@ test.describe('worker fold', () => {
     await expect(tip).toBeVisible({ timeout: 500 })
     await expect(tip).toHaveText('Show on its own row (stays in this team)')
     await takeOut.click()
-    // The new row pushes the line down, out from under the pointer: no hint stays behind.
-    await expect(tip).toBeHidden()
-    // React keeps the same button, now the put-back arrow: its hint has the new words.
-    await item1.getByTestId('worker-fold-back').hover()
+    // The line keeps its place in the tree, so no other worker's take-out slides under the still
+    // pointer, and React keeps the same button, now the put-back arrow: its hint has the new words
+    // without a move of the pointer.
+    await expect(tree.getByTestId('worker-fold-item').first()).toHaveAttribute('data-fold-task-id', w1)
+    await expect(item1.getByTestId('worker-fold-back')).toBeVisible()
     await expect(tip).toHaveText(/^Put back into Ship the fold leader/)
     await page.mouse.move(1, 1)
     await expect(tip).toBeHidden()

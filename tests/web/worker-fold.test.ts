@@ -103,6 +103,22 @@ describe('foldSections', () => {
     expect(off.trees.size).toBe(0);
   });
 
+  it('keeps a worker\'s line in its place in the tree when it is shown separately', () => {
+    // The take-out arrow stays under the pointer that pressed it: no other worker's line slides
+    // up into its place (2026-12-11: w2's take-out hint showed under the still pointer).
+    const a = task({ id: 'a', parent_task_id: 'lead' });
+    const b = task({ id: 'b', parent_task_id: 'lead' });
+    const c = task({ id: 'c', parent_task_id: 'lead' });
+    const t = [lead, a, b, c];
+    const sections: [K, Task[]][] = [['working', [lead, a, b, c]]];
+    const before = foldSections<K>(t, sections, view(), KEEP).trees.get('lead')?.map((e) => e.task.id);
+    expect(before).toEqual(['a', 'b', 'c']);
+    for (const out of ['a', 'b', 'c']) {
+      const f = foldSections<K>(t, sections, view({ separate: [out] }), KEEP);
+      expect(f.trees.get('lead')?.map((e) => [e.task.id, e.out])).toEqual(before!.map((id) => [id, id === out]));
+    }
+  });
+
   it('folds a worker of a folded leader into the top host, one level deeper', () => {
     const sub = task({ id: 'sub', parent_task_id: 'w1' });
     const t = [lead, w1, sub];

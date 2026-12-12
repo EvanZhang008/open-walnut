@@ -148,6 +148,10 @@ export function foldSections<K extends string>(
   for (const [k, list] of sections) for (const t of list) if (!at.has(t.id)) at.set(t.id, k);
   const folded = new Map<string, Task[]>();
   const shown = new Map<string, Task[]>();
+  // Each host's workers in the order the sections draw them, folded or shown: the tree keeps a
+  // worker's line where it was when it is shown separately, so no other worker's line slides
+  // under the pointer that just took it out.
+  const members = new Map<string, Task[]>();
   const firstAt = new Map<string, { k: K; before: string }>();
   const push = (m: Map<string, Task[]>, id: string, t: Task) => {
     const l = m.get(id);
@@ -158,6 +162,7 @@ export function foldSections<K extends string>(
       if (at.get(t.id) !== k) continue;
       const host = foldHostOf(tasks, t, view);
       if (!host) continue;
+      push(members, host.id, t);
       if (!keep.has(k) && isFoldedWorker(tasks, t, view)) {
         push(folded, host.id, t);
         if (!firstAt.has(host.id)) firstAt.set(host.id, { k, before: t.id });
@@ -194,7 +199,7 @@ export function foldSections<K extends string>(
     // A host neither drawn nor carrying a folded worker has no row to hang a tree on.
     if (!at.has(hostId) && !quiet.has(hostId)) continue;
     const outIds = new Set((shown.get(hostId) ?? []).map((t) => t.id));
-    const entries = treeOf(tasks, hostId, [...(folded.get(hostId) ?? []), ...(shown.get(hostId) ?? [])], view, outIds);
+    const entries = treeOf(tasks, hostId, members.get(hostId) ?? [], view, outIds);
     if (entries.length) trees.set(hostId, entries);
   }
   return { rows, trees, quiet, movedFrom };
