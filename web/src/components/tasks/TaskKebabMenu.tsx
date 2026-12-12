@@ -708,7 +708,7 @@ export function TaskKebabMenu({ task, isFocused, isDetailOpen, isPinned, pinnedT
         </div>,
         document.body,
       )}
-      {memoryOpen && <AgentMemoryPanel task={task} onClose={() => setMemoryOpen(false)} />}
+      {memoryOpen && <AgentMemoryPanel task={task} onClose={() => setMemoryOpen(false)} opener={() => btnRef.current} />}
       {orgRules.dialog}
     </div>
   );

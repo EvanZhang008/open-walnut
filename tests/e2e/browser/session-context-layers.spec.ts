@@ -3,23 +3,28 @@
  * session_context_layers; 2026-12-11, the user: "能不能ui上面也能显示要不我都不知道是啥"). Against the
  * fixture's real server, with sessions started for real (its mock CLI answers; the worker's first
  * turn is a big-context-turn, so its transcript holds a real first request's usage):
- *  1. flag on, by keyboard: the session menu has "What it reads"; the dialog takes the focus; Tab
- *     reaches a fold's summary (the shared focus trap counts native summaries), Enter opens it, Tab
- *     reaches its reading box and the keys scroll it to its last line, which reads whole; the keys
- *     at its end go on scrolling the dialog; Tab goes on to the next group; Escape gives the focus
- *     back to the menu's button. "At its start" names its first launch and its time; every size
- *     has its unit; the foot is one line with the measured first request;
- *  2. a wheel reads a layer to its end and the next wheel goes on scrolling the dialog; "With its
- *     messages" is a preview of the next message: an ORG rule added after the start is due on it,
- *     and what only a message calls for is one named line;
+ *  1. flag on, by keyboard: the session menu has "What it reads"; the dialog takes the focus and its
+ *     pinned subtitle names the task; Tab reaches a fold's summary (the shared focus trap counts native
+ *     summaries) with the shared disclosure ring, scrolled clear of the body's fades; Enter opens it,
+ *     Tab reaches its reading box and the keys scroll it to its last line, which reads whole; the keys
+ *     at its end go on scrolling the body (head and foot are outside it, its fades inside); Tab goes
+ *     on to the next group; Escape gives the focus back to the menu's button. "Recorded start prompt"
+ *     names its first launch and its time; every size has its unit, in one trailing column; the foot
+ *     is one line with the measured first request's input tokens;
+ *  2. a wheel reads a layer to its end and the next wheel goes on scrolling the body; "With its
+ *     messages" is a preview of the next message read whole: an ORG rule added after the start is due
+ *     on it, the changed-instructions notice is a row when due or "none due", and what only a message
+ *     calls for is one named line;
  *  3. after a real compaction of the mock CLI, "After a compaction" says when, and still a preview;
- *  4. both flags on: the Director's Memory & instructions reads its own MEMORY.md only, takes the
- *     focus, reaches its fold by Tab, and is closed by its X;
+ *  4. both flags on: the Director's Memory & instructions reads its own MEMORY.md only, in the shared
+ *     reading box: Tab reaches its fold and its box, the keys read the long file to its end, and Escape
+ *     gives the focus back to the menu's button;
  *  5. flag off: neither row is in the menus;
  *  6. a phone, by touch: the row is on the phone's session menu; a swipe reads a layer to its end and
- *     the next swipe from inside it goes on scrolling the dialog; the foot is one line;
- *  7. keyboard and touch in one walk on a desktop with touch (CONTEXT_LAYERS_VIDEO=1 records it, paced:
- *     the proof video).
+ *     the next swipe from inside it goes on scrolling the body; the foot is one line; the Director's
+ *     panel is a phone layer with 44 px targets;
+ *  7. keyboard and touch in one walk on a desktop with emulated touch, and a touch walk at a phone's
+ *     width (CONTEXT_LAYERS_VIDEO=1 records both, paced: the proof videos).
  * The fixture is shared: this file makes its own project and tasks, and pins the flags on its page only.
  */
 import fs from 'node:fs'
@@ -28,7 +33,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { openKebabGroup } from './kebab-group-helpers'
 import { removeTask, send, startSession } from './lead-threads-helpers'
 import { pinPageFlags } from './page-flags'
-import { PHONE } from './phone-helpers'
+import { PHONE, findSmallTargets } from './phone-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -37,6 +42,8 @@ const SHOTS = process.env.CONTEXT_LAYERS_SHOTS ?? `${process.env.WALNUT_TASK_DIR
 const RULE = `Water the seed trays before noon ${STAMP}.`
 const LATE_RULE = `Label each tray with its sowing date ${STAMP}.`
 const MEMORY = `Seed library notes ${STAMP}: the tomato seeds are on shelf 2.`
+/** Long enough to scroll in its reading box: the Director's panel is read to its last line. */
+const MEMORY_FILE = [MEMORY, ...Array.from({ length: 40 }, (_, i) => `- Tray ${i + 1}: sown in week ${(i % 12) + 1}, water every ${(i % 3) + 1} days.`), `Last line of the seed notes ${STAMP}.`].join('\n')
 const ids = { director: '', worker: '', directorSid: '', workerSid: '' }
 const FIRST_REQUEST = 70_715
 
@@ -140,6 +147,25 @@ async function swipeUp(page: Page, target: Locator, distance: number): Promise<v
 }
 
 const scrollTopOf = (el: Locator) => el.evaluate((n) => n.scrollTop)
+/** The dialog's scrolling body: its head and foot are outside it (MemoryFold.tsx ScrollBody). */
+const bodyOf = (dialog: Locator) => dialog.locator('.am-body')
+
+/** The focused element sits clear of the body's fades (24 px) at both edges, and the head is not over it. */
+async function focusClearOfEdges(page: Page, dialog: Locator): Promise<{ clear: boolean; detail: string }> {
+  return dialog.evaluate((dlg) => {
+    const body = dlg.querySelector('.am-body')!.getBoundingClientRect()
+    const head = dlg.querySelector('.am-head')!.getBoundingClientRect()
+    const a = (document.activeElement as HTMLElement).getBoundingClientRect()
+    const clear = a.top >= body.top + 24 - 0.5 && Math.min(a.bottom, a.top + 44) <= body.bottom - 24 + 0.5 && head.bottom <= body.top + 0.5
+    return { clear, detail: JSON.stringify({ body: [body.top, body.bottom], head: head.bottom, focus: [a.top, a.bottom] }) }
+  })
+}
+
+/** The shared disclosure ring (choice-controls.css .wn-disclosure:focus-visible), never the browser's outline. */
+const ringOf = (page: Page) => page.evaluate(() => {
+  const cs = getComputedStyle(document.activeElement as HTMLElement)
+  return { style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset }
+})
 
 const layersOf = async (request: import('@playwright/test').APIRequestContext, sid: string) =>
   (await (await request.get(`/api/context/layers?sessionId=${sid}`)).json()) as { start?: { split?: string }; compaction?: { lastAt?: string }; firstRequest?: { tokens: number } }
@@ -151,7 +177,7 @@ test.beforeAll(async ({ request }) => {
   // The Director's own ORG rule and memory reach the session of the task below it.
   await send(request, 'post', `/api/v1/org/rules/${ids.director}`, { kind: 'rule', text: RULE })
   await send(request, 'post', `/api/v1/org/rules/${ids.director}`, { kind: 'memory', text: 'The greenhouse door sticks in the cold.', source: 'notes/greenhouse.md' })
-  const put = await request.put(`/api/v1/tasks/${ids.director}/agent-memory`, { data: { content: MEMORY, mode: 'replace' } })
+  const put = await request.put(`/api/v1/tasks/${ids.director}/agent-memory`, { data: { content: MEMORY_FILE, mode: 'replace' } })
   expect(put.ok(), await put.text()).toBe(true)
   const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
   // The worker's first turn reads 70,715 tokens and the mock files its usage in the transcript, as Claude Code does.
@@ -185,16 +211,21 @@ test.describe('desktop', () => {
     await expect(dialog.getByTestId('scl-start')).toBeVisible({ timeout: 20_000 })
     await expect.poll(() => focusIn(page, 'session-context-layers')).toBe(true)
     const start = dialog.getByTestId('scl-start')
-    // Every size has its unit, rows and group totals alike.
-    for (const id of ['opening', 'place', 'charter']) await expect(start.getByTestId(`scl-layer-${id}`).locator('summary')).toContainText(/· \d+(\.\d)?k? characters$/)
-    await expect(start.locator('.scl-group-head .am-count')).toHaveText(/^\d+(\.\d)?k characters$/)
-    // Which start: its first launch, and when.
-    await expect(start.getByTestId('scl-start-when')).toContainText('The prompt of its latest start: its first launch, ')
-    await expect(start.getByTestId('scl-start-when')).toContainText('Split where Walnut built each part')
+    // The pinned subtitle names the session's task.
+    await expect(dialog.getByTestId('scl-task')).toHaveText(`Sort the seed list ${STAMP}`)
+    // Every size has its unit, rows and group totals alike, in one trailing column.
+    for (const id of ['opening', 'place', 'charter']) await expect(start.getByTestId(`scl-layer-${id}`).locator('summary .scl-size')).toHaveText(/^\d+(\.\d)?k? characters$/)
+    await expect(start.getByTestId('scl-recorded').locator('.am-count')).toHaveText(/^\d+(\.\d)?k characters$/)
+    const rights = await start.locator('.scl-list > .am-fold > summary .scl-size').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)))
+    expect(rights.length).toBeGreaterThan(2)
+    expect(new Set(rights).size, rights.join(',')).toBe(1)
+    // The recorded start prompt says where it is from: its first launch, and when.
+    await expect(start.getByTestId('scl-recorded')).toContainText('Recorded start prompt')
+    await expect(start.getByTestId('scl-start-when')).toHaveText(/^First launch, .+\. Split where Walnut built each part\.$/)
     await expect(start.locator('[data-testid^="scl-layer-unmatched-"]')).toHaveCount(0)
     // The foot: one line, the measured first request; what it counts opens under it.
     const foot = dialog.getByTestId('scl-first-request')
-    await expect(foot).toHaveText('First request: 70,715 tokens, measured.')
+    await expect(foot).toHaveText('First request: 70,715 input tokens')
     await shot(dialog, '1-what-it-reads')
     await windowShot(page, '9-desktop-window')
 
@@ -203,6 +234,10 @@ test.describe('desktop', () => {
     const before = await height()
     const charter = start.getByTestId('scl-layer-charter')
     await tabTo(page, charter.locator('summary'))
+    // The shared disclosure ring, and the focused row scrolled clear of the body's edges.
+    expect(await ringOf(page)).toEqual({ style: 'solid', width: '2px', offset: '-2px' })
+    const clear = await focusClearOfEdges(page, dialog)
+    expect(clear.clear, clear.detail).toBe(true)
     await page.keyboard.press('Enter')
     await expect(charter).toHaveAttribute('open', '')
     const words = charter.getByTestId('scl-text')
@@ -218,17 +253,22 @@ test.describe('desktop', () => {
     await shot(dialog, '2-how-we-work-open')
     // Tab into its reading box; the keys scroll it to its end, where the last line reads whole.
     await tabTo(page, words, 3)
-    const outer = await scrollTopOf(dialog)
+    const body = bodyOf(dialog)
+    const outer = await scrollTopOf(body)
     for (let i = 0; i < 40 && await charter.locator('.am-read').getAttribute('data-more-below'); i++) await page.keyboard.press('PageDown')
     await expect(charter.locator('.am-read')).not.toHaveAttribute('data-more-below', 'true')
     expect(await lastLineFits(words)).toBe(true)
+    // The body has more above now: its fade is inside it, the heading is outside and untouched.
+    await expect(dialog.locator('.am-body-wrap')).toHaveAttribute('data-more-above', 'true')
     await shot(dialog, '3-how-we-work-end')
-    // The keys at its end go on scrolling the dialog: no trap.
+    // The keys at its end go on scrolling the body: no trap.
     await page.keyboard.press('PageDown')
-    await expect.poll(() => scrollTopOf(dialog)).toBeGreaterThan(outer)
-    // Tab goes on to the next group's rows.
+    await expect.poll(() => scrollTopOf(body)).toBeGreaterThan(outer)
+    // Tab goes on to the next group's rows, each scrolled clear of the body's edges.
     const messages = dialog.getByTestId('scl-messages')
     await tabTo(page, messages.locator('summary').first(), 12)
+    const next = await focusClearOfEdges(page, dialog)
+    expect(next.clear, next.detail).toBe(true)
 
     // Escape closes it and gives the focus back to the menu's button.
     await page.keyboard.press('Escape')
@@ -248,13 +288,15 @@ test.describe('desktop', () => {
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     for (let i = 0; i < 20 && await charter.locator('.am-read').getAttribute('data-more-below'); i++) await page.mouse.wheel(0, 200)
     await expect(charter.locator('.am-read')).not.toHaveAttribute('data-more-below', 'true')
-    const outer = await scrollTopOf(dialog)
-    await expect.poll(async () => { await page.mouse.wheel(0, 200); return scrollTopOf(dialog) }).toBeGreaterThan(outer)
+    const outer = await scrollTopOf(bodyOf(dialog))
+    await expect.poll(async () => { await page.mouse.wheel(0, 200); return scrollTopOf(bodyOf(dialog)) }).toBeGreaterThan(outer)
     await charter.locator('summary').click()
     const messages = dialog.getByTestId('scl-messages')
     await expect(messages.getByTestId('scl-messages-preview')).toContainText('Preview of the next message')
     await expect(messages.getByTestId('scl-conditional')).toContainText('Added only when a message calls for it: ')
-    await expect(messages.getByTestId('scl-conditional')).toContainText('Changed default instructions')
+    // Read whole: no partial or unavailable line; the changed-instructions notice is its own row when due, else "none due".
+    await expect(messages.getByTestId('scl-messages-state')).toHaveCount(0)
+    await expect(messages.getByTestId('scl-notice-none').or(messages.getByTestId('scl-msg-notice'))).toBeVisible()
     // The rule added after the start rides its next message.
     const rules = messages.getByTestId('scl-msg-hint-org-rules')
     await rules.scrollIntoViewIfNeeded()
@@ -278,6 +320,7 @@ test.describe('desktop', () => {
     const compaction = dialog.getByTestId('scl-compaction')
     await expect(compaction.getByTestId('scl-compaction-preview')).toContainText('Last compacted')
     await expect(compaction.getByTestId('scl-compaction-preview')).toContainText('If it compacted now')
+    await expect(compaction.getByTestId('scl-compaction-state')).toHaveCount(0)
     const note = compaction.getByTestId('scl-compact-hook')
     await note.scrollIntoViewIfNeeded()
     await note.locator('summary').click()
@@ -297,16 +340,28 @@ test.describe('desktop', () => {
     await row.click()
     const dlg = page.getByTestId('agent-memory-panel')
     await expect(dlg).toHaveAttribute('data-director', 'true')
-    await expect(dlg.getByTestId('am-own-memory-text')).toContainText(MEMORY)
-    // It takes the focus, and Tab reaches its fold's summary (the shared trap).
-    await expect.poll(() => focusIn(page, 'agent-memory-panel')).toBe(true)
-    await tabTo(page, dlg.getByTestId('am-own-memory').locator('summary'), 6)
+    const words = dlg.getByTestId('am-own-memory-text')
+    await expect(words).toContainText(MEMORY)
     // No ORG rules editor inside it (its own menu row has them), and no footer: its X closes it.
     await expect(dlg.getByTestId('org-rules')).toHaveCount(0)
     await expect(dlg.getByRole('button', { name: 'Close' })).toHaveCount(1)
     await shot(dlg, '6-director-memory-both-flags')
-    await dlg.getByRole('button', { name: 'Close' }).click()
+    // By keyboard: it takes the focus, Tab reaches its fold's summary and then its reading box (the
+    // shared ReadingArea), and the keys read the long file to its last line, which reads whole.
+    await expect.poll(() => focusIn(page, 'agent-memory-panel')).toBe(true)
+    await tabTo(page, dlg.getByTestId('am-own-memory').locator('summary'), 6)
+    await tabTo(page, words, 3)
+    const read = dlg.locator('.am-read')
+    await expect(read).toHaveAttribute('data-more-below', 'true')
+    for (let i = 0; i < 40 && await read.getAttribute('data-more-below'); i++) await page.keyboard.press('PageDown')
+    await expect(read).not.toHaveAttribute('data-more-below', 'true')
+    await expect(words).toContainText(`Last line of the seed notes ${STAMP}.`)
+    expect(await lastLineFits(words)).toBe(true)
+    await shot(dlg, '6b-director-memory-end')
+    // Escape closes it and the focus goes back to the menu's button that opened it.
+    await page.keyboard.press('Escape')
     await expect(dlg).toHaveCount(0)
+    await expect.poll(() => page.evaluate((sid) => !!document.activeElement?.closest(`.session-panel[data-session-id="${sid}"] .task-kebab-btn`), ids.directorSid)).toBe(true)
   })
 
   test('flag off: neither row is in the menus', async ({ page }) => {
@@ -345,7 +400,7 @@ test.describe('phone', () => {
     await expect.poll(() => focusIn(page, 'session-context-layers')).toBe(true)
     // The foot is one short line.
     const foot = dialog.getByTestId('scl-first-request')
-    await expect(foot).toHaveText('First request: 70,715 tokens, measured.')
+    await expect(foot).toHaveText('First request: 70,715 input tokens')
     // One line of text (the row itself is a phone's full touch height): its text's line boxes share one top.
     const lines = await foot.evaluate((el) => {
       const range = document.createRange()
@@ -370,17 +425,36 @@ test.describe('phone', () => {
     await expect(charter.locator('.am-read')).not.toHaveAttribute('data-more-below', 'true')
     expect(await lastLineFits(words)).toBe(true)
     // The next swipe from inside it goes on scrolling the dialog, toward the next group.
-    const outer = await scrollTopOf(dialog)
+    const body = bodyOf(dialog)
+    const outer = await scrollTopOf(body)
     await swipeUp(page, words, 300)
-    await expect.poll(() => scrollTopOf(dialog)).toBeGreaterThan(outer)
+    await expect.poll(() => scrollTopOf(body)).toBeGreaterThan(outer)
     // A tap while a swipe's glide still runs only stops the glide, as on a phone: tap once it rests.
     await expect.poll(async () => {
-      const a = await scrollTopOf(dialog)
+      const a = await scrollTopOf(body)
       await page.waitForTimeout(200)
-      return a === await scrollTopOf(dialog)
+      return a === await scrollTopOf(body)
     }).toBe(true)
     await dialog.getByRole('button', { name: 'Close' }).tap()
     await expect(dialog).toHaveCount(0)
+  })
+  test('both flags on, on a phone: the Director\'s panel is a phone layer, its fold a full touch row', async ({ page }) => {
+    await flags(page, true, true)
+    await page.goto(`/?s1=${ids.directorSid}`)
+    const overlay = page.locator(`.main-page-session-column.is-mobile-active .session-panel[data-session-id="${ids.directorSid}"]`)
+    await expect(overlay).toBeVisible({ timeout: 30_000 })
+    await page.locator('.phone-topbar').getByRole('button', { name: 'More actions' }).tap()
+    const row = page.getByTestId('kebab-memory-instructions')
+    await expect(row).toBeVisible({ timeout: 30_000 })
+    await row.tap()
+    const dlg = page.getByTestId('agent-memory-panel')
+    await expect(dlg.getByTestId('am-own-memory-text')).toContainText(MEMORY)
+    // The shared phone layer: its fold's summary and its X take the 44 px touch targets.
+    await expect(page.locator('.app-modal-overlay.is-phone-layer').filter({ has: dlg })).toHaveCount(1)
+    expect((await dlg.getByTestId('am-own-memory').locator('summary').boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    expect((await findSmallTargets(page, '[data-testid="agent-memory-panel"]')).map((t) => t.label)).toEqual([])
+    await dlg.getByRole('button', { name: 'Close' }).tap()
+    await expect(dlg).toHaveCount(0)
   })
 })
 
@@ -401,7 +475,7 @@ test.describe('keyboard and touch in one walk', () => {
       await beat()
       await menu.getByTestId('session-kebab-context-layers').click()
       const dialog = page.getByTestId('session-context-layers')
-      await expect(dialog.getByTestId('scl-first-request')).toHaveText('First request: 70,715 tokens, measured.', { timeout: 20_000 })
+      await expect(dialog.getByTestId('scl-first-request')).toHaveText('First request: 70,715 input tokens', { timeout: 20_000 })
       await beat()
       // By keyboard: Tab to How we work, Enter, Tab into its box, the keys to its last line.
       const charter = dialog.getByTestId('scl-layer-charter')
@@ -432,6 +506,53 @@ test.describe('keyboard and touch in one walk', () => {
       await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)
       await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.task-kebab-btn'))).toBe(true)
+      await beat()
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('a phone, by touch: opens from the phone menu, reads a layer to its end, goes on, closes', async ({ browser }) => {
+    // CONTEXT_LAYERS_VIDEO=1: recorded at the phone's width and paced, under 30 s (the phone proof video).
+    const video = !!process.env.CONTEXT_LAYERS_VIDEO
+    const context = await browser.newContext({
+      viewport: PHONE.viewport, screen: PHONE.screen, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: PHONE.userAgent,
+      ...(video ? { recordVideo: { dir: `${SHOTS}/video-phone`, size: PHONE.viewport } } : {}),
+    })
+    const page = await context.newPage()
+    const beat = async () => { if (video) await page.waitForTimeout(600) }
+    try {
+      await flags(page, true)
+      await page.goto(`/?s1=${ids.workerSid}`)
+      await expect(page.locator(`.main-page-session-column.is-mobile-active .session-panel[data-session-id="${ids.workerSid}"]`)).toBeVisible({ timeout: 30_000 })
+      await beat()
+      await page.locator('.phone-topbar').getByRole('button', { name: 'More actions' }).tap()
+      await beat()
+      await page.getByTestId('phone-row-context-layers').tap()
+      const dialog = page.getByTestId('session-context-layers')
+      await expect(dialog.getByTestId('scl-first-request')).toHaveText('First request: 70,715 input tokens', { timeout: 20_000 })
+      await beat()
+      const user = dialog.getByTestId('scl-layer-user')
+      await user.locator('summary').tap()
+      const words = user.getByTestId('scl-text')
+      await words.scrollIntoViewIfNeeded()
+      await beat()
+      for (let i = 0; i < 10 && await user.locator('.am-read').getAttribute('data-more-below'); i++) { await swipeUp(page, words, 300); await beat() }
+      await expect(user.locator('.am-read')).not.toHaveAttribute('data-more-below', 'true')
+      expect(await lastLineFits(words)).toBe(true)
+      // The next swipes from inside it go on scrolling the body, to the next group.
+      for (let i = 0; i < 3 && !(await dialog.getByTestId('scl-messages').evaluate((el) => el.getBoundingClientRect().top < innerHeight * 0.6)); i++) { await swipeUp(page, words, 300); await beat() }
+      await expect(dialog.getByTestId('scl-messages')).toBeInViewport()
+      await beat()
+      // A tap while a swipe's glide still runs only stops the glide: tap once it rests.
+      const body = bodyOf(dialog)
+      await expect.poll(async () => {
+        const a = await scrollTopOf(body)
+        await page.waitForTimeout(200)
+        return a === await scrollTopOf(body)
+      }).toBe(true)
+      await dialog.getByRole('button', { name: 'Close' }).tap()
+      await expect(dialog).toHaveCount(0)
       await beat()
     } finally {
       await context.close()

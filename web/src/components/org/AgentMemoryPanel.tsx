@@ -32,10 +32,11 @@ import { log } from '@/utils/log';
 import { instructionsSource } from './instructions-source';
 import { NodeDuties } from './NodeDuties';
 import { NodeOrgRules } from './NodeOrgRules';
-import { Fold, kChars } from './MemoryFold';
+import { Fold, ReadingArea, ScrollBody, kChars } from './MemoryFold';
 import { useConfirm } from '@/hooks/useConfirm';
 import { useScrollEdges } from '@/hooks/useScrollEdges';
 import { useExperimental } from '@/hooks/useExperimental';
+import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { useDialogFocus } from '@/hooks/useDialogFocus';
 import { EmptyState, LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import '@/styles/agent-memory.css';
@@ -52,7 +53,8 @@ const ROOM = createAgentMemoryRoom();
 type Load<T> = { state: 'loading' } | { state: 'ready'; value: T } | { state: 'error'; message: string };
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-function OwnMemory({ load, open }: { load: Load<AgentMemory>; open?: boolean }) {
+/** `reading`: its words in the shared reading box (a Director's panel, behind its flag); else the panel's own look. */
+function OwnMemory({ load, open, reading }: { load: Load<AgentMemory>; open?: boolean; reading?: boolean }) {
   if (load.state === 'loading') return <LoadingState size="row" title="Reading its memory…" />;
   if (load.state === 'error') return <UnavailableState size="row" title="Could not read its memory" detail={load.message} />;
   const { memory, chars, limit, own_chars: own = chars, kept_chars: kept = 0 } = load.value;
@@ -67,7 +69,9 @@ function OwnMemory({ load, open }: { load: Load<AgentMemory>; open?: boolean }) 
         <p className="am-hint am-error">Its last write was refused: {kChars(memory.refused.chars)} characters is over the limit.</p>
       )}
       {memory?.text.trim()
-        ? <pre className="am-text" data-testid="am-own-memory-text">{memory.text}</pre>
+        ? reading
+          ? <ReadingArea text={memory.text} testId="am-own-memory-text" label="Its own MEMORY.md" />
+          : <pre className="am-text" data-testid="am-own-memory-text">{memory.text}</pre>
         : <p className="am-hint">Empty: it has written nothing yet.</p>}
       <p className="am-hint">It writes this itself; read-only here.</p>
     </Fold>
@@ -120,18 +124,20 @@ function WalnutMemory({ onOpen, held }: { onOpen: (path: string) => void; held: 
 
 /**
  * A Director's panel (experiment session_context_layers): it has no core instructions or duties of its
- * own, so the panel is its own MEMORY.md, open and read-only, closed by its X (or Escape). Its ORG
- * rules and memory stay on their own row of its menu (OrgRulesDialog.tsx).
+ * own, so the panel is its own MEMORY.md, open and read-only, in the shared reading box (keys and touch
+ * scroll it), closed by its X (or Escape). Its head stays outside the scrolling body (ScrollBody); on a
+ * phone it is a phone layer, so its controls take the 44 px targets. Its ORG rules and memory stay on
+ * their own row of its menu (OrgRulesDialog.tsx).
  */
-function DirectorMemoryPanel({ task, onClose }: { task: Task; onClose: () => void }) {
+function DirectorMemoryPanel({ task, onClose, opener }: { task: Task; onClose: () => void; opener?: () => HTMLElement | null }) {
   const [own, setOwn] = useState<Load<AgentMemory>>({ state: 'loading' });
   const name = orgDisplayTitle(task);
-  const [scrollBox, edges] = useScrollEdges();
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
+  const phone = usePhoneLayout();
   useModalOverlay(onClose);
-  // Focus moves in, Tab stays inside (its fold's summary too), and goes back to the menu's button on close.
-  useDialogFocus(panel, `Memory: ${name}`);
-  useEffect(() => { scrollBox(panel); }, [panel, scrollBox]);
+  // Focus moves in, Tab stays inside (its fold's summary and reading box too), and goes back to the
+  // menu's button on close (its row went with its menu).
+  useDialogFocus(panel, `Memory: ${name}`, opener);
   useEffect(() => {
     let live = true;
     fetchAgentMemory(task.id)
@@ -140,11 +146,10 @@ function DirectorMemoryPanel({ task, onClose }: { task: Task; onClose: () => voi
     return () => { live = false; };
   }, [task.id]);
   return createPortal(
-    <div className="app-modal-overlay wn-scrim" onMouseDown={onClose}
+    <div className={`app-modal-overlay wn-scrim${phone ? ' is-phone-layer' : ''}`} onMouseDown={onClose}
       onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()} onKeyDown={keepKeysInside}>
-      <div className="app-modal am-modal wn-dialog" role="dialog" aria-modal="true" aria-label={`Memory: ${name}`}
-        data-testid="agent-memory-panel" data-director="true" tabIndex={-1} ref={setPanel}
-        data-more-above={edges.above || undefined} data-more-below={edges.below || undefined} onMouseDown={(e) => e.stopPropagation()}>
+      <div className="app-modal am-modal am-split wn-dialog" role="dialog" aria-modal="true" aria-label={`Memory: ${name}`}
+        data-testid="agent-memory-panel" data-director="true" tabIndex={-1} ref={setPanel} onMouseDown={(e) => e.stopPropagation()}>
         <div className="am-head wn-dialog-head" data-fit-header="" data-testid="am-head">
           <div className="am-head-text">
             <div className="app-modal-title" data-fit-title="">Memory &amp; instructions</div>
@@ -152,16 +157,19 @@ function DirectorMemoryPanel({ task, onClose }: { task: Task; onClose: () => voi
           </div>
           <button type="button" className="btn btn-icon wn-dialog-close" onClick={onClose} aria-label="Close">{ICON_CLOSE}</button>
         </div>
-        <p className="am-hint am-director-hint">A Director has no core instructions of its own. Its MEMORY.md below is what it keeps for itself; its session reads it again after each compaction.</p>
-        <OwnMemory load={own} open />
+        <ScrollBody testId="am-body">
+          <p className="am-hint am-director-hint">A Director has no core instructions of its own. Its MEMORY.md below is what it keeps for itself; its session reads it again after each compaction.</p>
+          <OwnMemory load={own} open reading />
+        </ScrollBody>
       </div>
     </div>,
     document.body,
   );
 }
 
-export function AgentMemoryPanel({ task, onClose }: { task: Task; onClose: () => void }) {
-  if (!hasMemoryAndInstructions(task)) return <DirectorMemoryPanel task={task} onClose={onClose} />;
+/** `opener`: the menu's button that opened it, where the focus goes back once its menu row is gone. */
+export function AgentMemoryPanel({ task, onClose, opener }: { task: Task; onClose: () => void; opener?: () => HTMLElement | null }) {
+  if (!hasMemoryAndInstructions(task)) return <DirectorMemoryPanel task={task} onClose={onClose} opener={opener} />;
   return <OrgAgentMemoryPanel task={task} onClose={onClose} />;
 }
 

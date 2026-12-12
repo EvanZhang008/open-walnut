@@ -70,16 +70,24 @@ export interface SessionContextPart {
   source: string;
   chars: number;
   text: string;
+  /** Some of what makes it up could not be read: which, and why. */
+  partial?: string;
 }
 
+/** A read a preview needed that did not finish (session-context-layers.ts ReadGap). */
+export interface SessionReadGap { what: string; why: 'timed out' | 'failed' }
+
 /** Why a session's first request size is not shown (src/core/sessions/session-context-layers.ts FirstRequestUnread). */
-export type FirstRequestUnread = 'remote' | 'no-path' | 'missing' | 'archived' | 'not-yet' | 'bounded' | 'timeout';
+export type FirstRequestUnread = 'engine' | 'remote' | 'no-path' | 'missing' | 'archived' | 'no-usage' | 'bounded' | 'timeout' | 'failed';
 
 /** GET /api/context/layers (src/core/sessions/session-context-layers.ts). */
 export interface SessionContextLayers {
   sessionId: string;
   taskId?: string;
+  /** Its task's title, for the pinned subtitle. */
+  taskTitle?: string;
   engine: string;
+  engineName: string;
   /** At its start: a record, with which start stored it and when (absent when not recorded). */
   start: {
     stored: boolean; promptChars: number; split: 'recorded' | 'matched' | 'whole'; layers: SessionPromptLayer[];
@@ -88,11 +96,18 @@ export interface SessionContextLayers {
     notRecorded?: string;
     /** What the startup hook would read back if it started now (no copy of a past start is kept). */
     startup?: SessionContextPart;
+    startupHooked: boolean;
+    gaps: SessionReadGap[];
   };
   /** With its messages: a preview of the next message, when each hint was last told, and what only a message calls for. */
-  messages: { parts: SessionContextPart[]; told: Array<{ kind: string; name: string; at: string }>; conditional: string[] };
-  /** After a compaction: a preview of now; `hooked` false when the engine gets no note after one. */
-  compaction: { lastAt?: string; hooked: boolean; parts: SessionContextPart[] };
+  messages: {
+    parts: SessionContextPart[]; told: Array<{ kind: string; name: string; at: string }>; conditional: string[];
+    /** The changed-instructions notice: due (its row is in parts, id `notice`), none due, or not read. */
+    notice: 'due' | 'none' | 'unread';
+    gaps: SessionReadGap[];
+  };
+  /** After a compaction: a preview of now; `hooked` false when it gets no note after one (`off`: hooks switched off). */
+  compaction: { lastAt?: string; hooked: boolean; off: string[]; parts: SessionContextPart[]; gaps: SessionReadGap[] };
   /** Its first request's input tokens, measured. */
   firstRequest?: { tokens: number };
   firstRequestUnread?: FirstRequestUnread;

@@ -66,6 +66,24 @@
 .am-read::before { top: 0; border-radius: var(--radius-sm) var(--radius-sm) 0 0; background: linear-gradient(to bottom, var(--bg-secondary), transparent); }
 .am-read::after { bottom: 0; border-radius: 0 0 var(--radius-sm) var(--radius-sm); background: linear-gradient(to top, var(--bg-secondary), transparent); }
 .am-read[data-more-above]::before, .am-read[data-more-below]::after { display: block; }
+/* A dialog split into a head, a scrolling body and a foot (MemoryFold.tsx ScrollBody; What it reads and a
+   Director's panel): only the body scrolls, so nothing scrolls under the head or the foot, and its fades
+   are drawn inside it at its own edges (2026-12-12 design review: the fade under a sticky head washed
+   through the title). The body keeps 32 px at both edges for a focused row to scroll clear of the fades. */
+.app-modal.am-modal.am-split { display: flex; flex-direction: column; overflow: hidden; }
+.app-modal.am-modal.am-split > .am-head { position: static; flex: none; margin: 0; padding: 0 0 8px; }
+.app-modal.am-modal.am-split > .wn-dialog-foot { position: static; flex: none; margin: 0 -22px -16px; }
+.am-split > .am-body-wrap { position: relative; flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; margin: 0 -22px; }
+.am-split > .am-body-wrap > .am-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 22px 16px; scroll-padding-block: 32px; }
+.am-split > .am-body-wrap::before, .am-split > .am-body-wrap::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 24px; pointer-events: none; z-index: 1; display: none;
+}
+.am-split > .am-body-wrap::before { top: 0; background: linear-gradient(to bottom, var(--bg-elevated, var(--card-bg)), transparent); }
+.am-split > .am-body-wrap::after { bottom: 0; background: linear-gradient(to top, var(--bg-elevated, var(--card-bg)), transparent); }
+.am-split > .am-body-wrap[data-more-above]::before, .am-split > .am-body-wrap[data-more-below]::after { display: block; }
+/* Its folds and reading boxes take the shared disclosure ring (choice-controls.css .wn-disclosure), never the browser's outline. */
+.am-split :is(.am-fold > summary, .am-read-text, .scl-foot-more > summary):focus { outline: none; }
+.am-split :is(.am-fold > summary, .am-read-text, .scl-foot-more > summary):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius-sm); }
 .am-doc { display: flex; flex-direction: column; gap: 4px; }
 .am-doc-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); }
 /* Edit in Memory and Restore Walnut's default are the family's small link key (buttons.css);

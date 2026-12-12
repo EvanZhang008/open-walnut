@@ -65,9 +65,13 @@ export function nextTabStop(stops: readonly HTMLElement[], current: Element | nu
  * aria-modal + its label, focus moved in on open, every Tab kept inside, focus
  * back to what had it (the bell) when it goes. The notification panel applies
  * it to its own root.
+ * `opener`: where the focus goes back when what had it is gone, as a menu's row is once its menu
+ * closes: that menu's own button (a dialog opened from a session's menu, 2026-12-12).
  */
-export function useDialogFocus(panel: HTMLElement | null, label: string): void {
+export function useDialogFocus(panel: HTMLElement | null, label: string, opener?: () => HTMLElement | null): void {
   const returnTo = useRef<HTMLElement | null>(null);
+  const openerRef = useRef(opener);
+  openerRef.current = opener;
   useEffect(() => {
     if (!panel) return;
     const attrs: Array<[string, string]> = [['role', 'dialog'], ['aria-modal', 'true'], ['aria-label', label], ['tabindex', '-1']];
@@ -104,8 +108,9 @@ export function useDialogFocus(panel: HTMLElement | null, label: string): void {
       panel.removeEventListener('focusout', onFocusOut);
       document.removeEventListener('keydown', onKey, true);
       for (const [k, v] of before) { if (v === null) panel.removeAttribute(k); else panel.setAttribute(k, v); }
-      const back = returnTo.current;
+      const had = returnTo.current;
       returnTo.current = null;
+      const back = had && had.isConnected && had !== document.body ? had : openerRef.current?.() ?? null;
       // Back to the bell, unless the close moved focus somewhere on purpose (a navigation).
       if (back && back.isConnected && (!document.activeElement || document.activeElement === document.body || panel.contains(document.activeElement))) {
         back.focus({ preventScroll: true });

@@ -492,7 +492,7 @@ export function TaskQuickActions({ taskId, task: externalTask, isPinned, pinnedT
         </div>,
         document.body,
       )}
-      {memoryOpen && task && <AgentMemoryPanel task={task} onClose={() => setMemoryOpen(false)} />}
+      {memoryOpen && task && <AgentMemoryPanel task={task} onClose={() => setMemoryOpen(false)} opener={() => kebabBtnRef.current} />}
       {orgRules.dialog}
       {detailOpen && task && <Suspense fallback={null}><OutsideTaskDetail task={task} onClose={closeDetail} /></Suspense>}
     </div>

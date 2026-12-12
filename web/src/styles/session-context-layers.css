@@ -1,18 +1,24 @@
 /* "What it reads" (components/context/SessionContextLayers.tsx): Memory & instructions' dialog and its
-   folds (agent-memory.css). The dialog keeps one height whatever opens in it: a long part scrolls in its
-   own box, the head with its X and the pinned foot stay. A group is its heading and its rows, no frame. */
-.app-modal.am-modal.scl-modal { height: min(720px, calc(100vh - 64px)); display: flex; flex-direction: column; }
-.app-modal.am-modal.scl-modal > * { flex-shrink: 0; }
-.app-modal.am-modal.scl-modal > .scl-foot { margin-top: auto; display: block; }
+   folds (agent-memory.css), split into a head, a scrolling body and a foot (`am-split`). The dialog
+   keeps one height whatever opens in it: a long part scrolls in its own box, the head with its X and
+   the pinned foot stay. A group is its heading and its rows, no frame. */
+.app-modal.am-modal.scl-modal { height: min(720px, calc(100vh - 64px)); }
+.scl-modal .scl-task { min-height: 1.45em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scl-group { margin-top: 16px; display: flex; flex-direction: column; gap: 4px; }
-.scl-group-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.scl-group:first-child { margin-top: 4px; }
+.scl-group-head, .scl-sub-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.scl-sub-head { margin-top: 8px; }
+.scl-sub-title { font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); }
 .scl-list { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 .scl-list > .am-fold { margin-top: 0; }
-/* The size after a row's name: its own room, since a phone lays a summary out as a flex line, which
-   drops a plain space between its name and the size (choice-controls.css). Here only: Memory &
-   instructions keeps its own look. */
-.scl-modal .am-fold > summary > .am-count { margin-inline-start: 0.35em; }
-.scl-sub { margin-top: 8px; }
+/* A row: its chevron, its name, and its size in a trailing column that lines up down the list; on a
+   screen too narrow for both, the size goes on the line below a long name, still at the right. Here
+   only: Memory & instructions keeps its own look. */
+.scl-modal .am-fold > summary { display: flex; align-items: center; }
+.scl-modal .am-fold > summary::before { flex: none; }
+.scl-row-line { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
+.scl-name { min-width: 0; overflow-wrap: anywhere; }
+.scl-size { margin-inline-start: auto; white-space: nowrap; }
 /* The pinned foot is one short line; what the number counts opens under it (a phone gave it four lines). */
 .scl-foot-more > summary { font-size: var(--font-size-sm); line-height: 1.45; color: var(--fg-muted); cursor: pointer; }
 .scl-foot-more > .am-hint { margin-top: 4px; }
