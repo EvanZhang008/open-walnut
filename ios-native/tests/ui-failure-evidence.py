@@ -195,7 +195,8 @@ def screen_text(text):
 
 def apply_cap(items, max_bytes):
     """Keep items (dicts with 'size' and 'failure') under max_bytes: drop the largest first,
-    a failure's own attachment after any other. Returns (kept, dropped)."""
+    a failure's own attachment after any other, then take back each dropped one that fits again.
+    Returns (kept, dropped)."""
     order = sorted(items, key=lambda it: (it["failure"], -it["size"]))
     total = sum(it["size"] for it in items)
     dropped = []
@@ -204,6 +205,13 @@ def apply_cap(items, max_bytes):
             break
         dropped.append(it)
         total -= it["size"]
+    # One that went before a larger one did comes back when it fits beside what is kept: a recording
+    # over the cap alone must not take the small files with it (2026-12-12, a 13-minute run's
+    # 439 MB left the artifact with nothing, its summary.json included).
+    for it in sorted(dropped, key=lambda it: it["size"]):
+        if total + it["size"] <= max_bytes:
+            dropped.remove(it)
+            total += it["size"]
     # by identity: two attachments with equal fields are two files, and only one may go
     gone = {id(it) for it in dropped}
     kept = [it for it in items if id(it) not in gone]

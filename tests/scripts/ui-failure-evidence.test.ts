@@ -268,9 +268,20 @@ describe('the size cap', () => {
     expect(dropped.map((i: { name: string }) => i.name)).toEqual(['b'])
     expect(kept.map((i: { name: string }) => i.name)).toEqual(['a', 'c', 'd'])
     const [kept2, dropped2] = call('apply_cap', items, 30)
-    expect(dropped2.map((i: { name: string }) => i.name)).toEqual(['b', 'a', 'c'])
-    expect(kept2.map((i: { name: string }) => i.name)).toEqual(['d'])
+    // a went before c; once c is out, a fits again beside d.
+    expect(dropped2.map((i: { name: string }) => i.name)).toEqual(['b', 'c'])
+    expect(kept2.map((i: { name: string }) => i.name)).toEqual(['a', 'd'])
     expect(call('apply_cap', items, 1000)[1]).toEqual([])
+  })
+
+  it('a recording over the cap by itself never takes the small files with it', () => {
+    const run = [
+      { name: 'shot', size: 3, failure: false }, { name: 'stub.log', size: 2, failure: false },
+      { name: 'summary.json', size: 1, failure: false }, { name: 'run.mp4', size: 439, failure: true },
+    ]
+    const [kept, dropped] = call('apply_cap', run, 400)
+    expect(dropped.map((i: { name: string }) => i.name)).toEqual(['run.mp4'])
+    expect(kept.map((i: { name: string }) => i.name)).toEqual(['shot', 'stub.log', 'summary.json'])
   })
 
   it('drops one of two equal attachments, not both', () => {
