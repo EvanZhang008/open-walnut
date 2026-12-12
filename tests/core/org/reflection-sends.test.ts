@@ -16,7 +16,7 @@ import type { Task } from '../../../src/core/types.js'
 import { confirmSendCheck, reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
 import { readDayEntries } from '../../../src/core/org/reflection/records.js'
-import { DAILY_CALLS_MAX, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_RESERVED, CHAT_SENDS_PER_DAY_MAX, localDate, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
+import { DAILY_CALLS_MAX, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_RESERVED, CHAT_SENDS_PER_DAY_MAX, localDate, pacedCalls, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 const NOW = Date.parse('2026-11-19T20:00:00Z')
 const iso = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
@@ -181,6 +181,36 @@ describe('the day\'s judge budget', () => {
     expect(s.day.budgetLeft).toContain('msg:w-1:mid')
     expect(s.day.budgetDropped).toBe(1)
     expect(s.seen['msg:w-1:old']?.verdict).toBe('skipped_dropped')
+  })
+
+  // 2026-12-12 audit: a node spent its day's calls by 08:00 and judged nothing for 16 hours.
+  it('opens the day\'s calls by the hour: early in the day anger waits once the hour\'s share is spent, an ask keeps the reserve, the evening has them all', async () => {
+    const general = DAILY_CALLS_MAX - DAILY_CALLS_RESERVED
+    const at = (h: number) => new Date(2026, 10, 19, h, 0).getTime()
+    const open = pacedCalls(general, at(1))
+    expect(open).toBeGreaterThan(0)
+    expect(open).toBeLessThan(general)
+    expect(pacedCalls(general, at(18))).toBe(general)
+    const pass = async (now: number, id: string, text: string) => {
+      await updateReflectionState(vp.id, (s) => {
+        s.since = new Date(now - 6 * 3600_000).toISOString()
+        s.day = { date: localDate(now), calls: open }
+        s.callsFrom = new Date(now - (DAILY_CALLS_EASE_DAYS + 1) * 24 * 3600_000).toISOString()
+      }, now)
+      const msgAt = new Date(now - 10 * 60_000).toISOString()
+      const { d } = deps({
+        messages: [{ id, at: msgAt, text }],
+        readTranscript: async () => [
+          { role: 'assistant', text: BEFORE, timestamp: new Date(now - 60 * 60_000).toISOString() },
+          { role: 'user', text, timestamp: msgAt, sentBy: 'person' },
+        ] as never,
+        nowMs: () => now,
+      })
+      return (await reflectForNode(vp, 'Marina VP', [vp, worker], d)).judged
+    }
+    expect(await pass(at(1), 'a1', 'this is stupid')).toBe(0)
+    expect(await pass(at(1), 'b1', 'the reply used to show under the card')).toBe(1)
+    expect(await pass(at(20), 'a2', 'this is stupid')).toBe(1)
   })
 })
 

@@ -17,7 +17,7 @@ import { judge, callModelDefault, normalizeForQuote, PRODUCT_DEFECT_KINDS, type 
 import { readTranscriptDefault, renderTurns, splitCardAnswers, turnsAround, turnsSince, type TurnText } from './context.js';
 import { parseCardAnswer, type ReflectionSignal, type SpokenMessage } from './signals.js';
 import { addGuidance, appendDayEntry, appendDayNote, dayNoteSaid, deletedSince, nearlySame, recordDayPass, readGuidance, readGuidanceStrict, writeFindingSkill, type DayEntry, type DayRule } from './records.js';
-import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, dailyCallsMax, DAILY_CALLS_RESERVED, localDate, markSeen, readReflectionState, recordBudgetLeft, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
+import { CARD_CORRECTION_GAP_MS, CARD_CORRECTIONS_MAX, claimCandidate, dailyCallsMax, DAILY_CALLS_RESERVED, localDate, pacedCalls, markSeen, readReflectionState, recordBudgetLeft, takeChatSend, takeSkillWrite, updateReflectionState } from './state.js';
 import { screenSkillWrite } from '../../memory-safety.js';
 import { managedTasks } from './team.js';
 import { collectCandidates, sessionNowOf, type Candidate, type CandidateDeps } from './candidates.js';
@@ -400,6 +400,8 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
   // a new "now" at every pass (2026-11-19 on production: a node with no guidance file saved nothing).
   const state = await updateReflectionState(node.id, (s) => { s.callsFrom ??= new Date(now).toISOString(); return structuredClone(s); }, now);
   const callsMax = dailyCallsMax(state.callsFrom, now);
+  // The calls anger and long talks may spend open by the hour; the reserved ones stay above them all day.
+  const generalMax = pacedCalls(callsMax - DAILY_CALLS_RESERVED, now);
   const since = reflectionSince(node, state.since);
   const lines = await readGuidance(node.id);
   const result: ReflectResult = { candidates: 0, judged: 0, skipped: 0, findings: [] };
@@ -416,7 +418,7 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     // The language check calls no model: it spends nothing of the day's budget. Anger and long
     // talks alone never take the day's last calls: those stay for the asks, defects and words that
     // say a question was not his (11-20: 120 angry messages would have spent the day by noon).
-    const max = c.signal === 'frustration' || c.signal === 'many_rounds' ? callsMax - DAILY_CALLS_RESERVED : callsMax;
+    const max = c.signal === 'frustration' || c.signal === 'many_rounds' ? generalMax : generalMax + DAILY_CALLS_RESERVED;
     const claim = await claimCandidate(node.id, c.key, now, max, { free: c.signal === 'wrong_language' });
     // Left for a later pass (today or the next days) while it can still be judged then; only a moment
     // that will be past MOMENT_MAX_AGE_MS by tomorrow's budget is dropped.
@@ -447,7 +449,8 @@ export async function reflectForNode(node: Task, nodeName: string, all: readonly
     // Read from the record, not only the state's flag: a flag an older build spent left a day unsaid (2026-11-24 audit).
     if (first || dropped.length || !(await dayNoteSaid(node.id, today, 'Judge budget'))) {
       const used = (await readReflectionState(node.id, now)).day.calls;
-      const kind = used < callsMax ? `the judge calls anger and long talks may use (${used} of ${callsMax}; the last ${DAILY_CALLS_RESERVED} are kept for asks and defects)` : `the day's ${callsMax} judge calls`;
+      const paced = generalMax < callsMax - DAILY_CALLS_RESERVED ? `, more open each hour` : '';
+      const kind = used >= callsMax ? `the day's ${callsMax} judge calls` : used >= generalMax + DAILY_CALLS_RESERVED ? `the judge calls open so far today (${used} of ${callsMax}${paced})` : `the judge calls anger and long talks may use (${used} of ${callsMax}; the last ${DAILY_CALLS_RESERVED} are kept for asks and defects${paced})`;
       await appendDayNote(node.id, nodeName, today, `Judge budget: ${kind} were spent at ${new Date(now).toISOString().slice(11, 16)} UTC; ${left.length} moment${left.length === 1 ? '' : 's'} wait for a later pass${dropped.length ? `, ${dropped.length} too old to wait were dropped unjudged` : ''}.`, now)
         .catch(() => {});
     }

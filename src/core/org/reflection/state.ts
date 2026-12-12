@@ -136,6 +136,19 @@ export function dailyCallsMax(fromIso: string | undefined, nowMs: number): numbe
 /** Of those, the calls only the specific signals (asks, defects, not his to answer, overrules) may spend. */
 export const DAILY_CALLS_RESERVED = 15;
 /**
+ * The day's calls open by the hour, not all at midnight: by local hour h, the share (h + 1 + PACE_AHEAD_HOURS) / 24 of
+ * them (2026-12-12 audit: one node spent its day's calls by 08:00 and judged nothing for 16 hours; the next day 13 of
+ * the 14 moments it judged were fixed already). A quiet night leaves room to catch up, a busy morning no longer takes
+ * the evening's calls.
+ */
+export const PACE_AHEAD_HOURS = 6;
+/** Of `full` calls a day, those open by `nowMs` on the server's clock. Pure. */
+export function pacedCalls(full: number, nowMs: number): number {
+  const d = new Date(nowMs);
+  const hours = d.getHours() + d.getMinutes() / 60;
+  return Math.max(0, Math.min(full, Math.ceil(full * (hours + 1 + PACE_AHEAD_HOURS) / 24)));
+}
+/**
  * Corrections a Main or lead task's chat (the user's own) may get a day from reflections, at most one
  * an hour; what waits is held and goes with the next one (held-corrections.ts). 2026-11-24 audit: at
  * 2 a day, 14 of 16 different corrections about the lead's own chat in 35 minutes were never sent.
