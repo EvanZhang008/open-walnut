@@ -16,8 +16,9 @@
  *   2. while it streams its top in the list never moves, a card below it never moves up and one
  *      above it never moves;
  *   3. the live words are drawn, and their length never drops;
- *   4. for his card answered once before, in boxes: at the swap its height changes by at most 1 px
- *      (the other shapes' swap is logged; why each still moves is said at the check).
+ *   4. for his card answered once before, in boxes: at the swap its height changes by at most 1 px and
+ *      its head's not at all, for every way the end line leaves it (with a latest line, Working, no
+ *      latest line, Waiting: ENDS); the other shapes' swap is logged (why each still moves is said at the check).
  * Invented garden data.
  */
 import fs from 'node:fs'
@@ -69,17 +70,30 @@ test.afterAll(async ({ request }) => {
   }
 })
 
+/**
+ * How the turn's end line leaves the card: answered with a latest line (the usual), Working (a reply that
+ * goes on), answered with no latest line, or Waiting (a word that starts folded: 2026-12-12 review, the
+ * card folded at the swap). Each but the first is drawn for his card answered once before, in boxes.
+ */
+const ENDS = {
+  'with latest': (latest: string) => `state="answered" title="Bean row ${STAMP}" latest="${latest}"`,
+  'ends working': () => 'state="working"',
+  'no latest line': () => 'state="answered"',
+  'ends waiting': () => 'state="waiting"',
+} as const
+type End = keyof typeof ENDS
+
 /** The words the session says for one turn on the thread his message went to (`{thread}`), read by the mock CLI from a file. */
-async function say(name: string, lines: readonly string[], latest: string, delayMs: number): Promise<string> {
+async function say(name: string, lines: readonly string[], latest: string, delayMs: number, end: End = 'with latest'): Promise<string> {
   const file = `${(await discoverBrowserFixture(TEST_PORT)).fixtureRoot}/card-stays-${STAMP}-${name}.txt`
-  fs.writeFileSync(file, ['<walnut-card open="{thread}"/>', ...lines, `<walnut-card thread="{thread}" state="answered" title="Bean row ${STAMP}" latest="${latest}"/>`].join('\n'))
+  fs.writeFileSync(file, ['<walnut-card open="{thread}"/>', ...lines, `<walnut-card thread="{thread}" ${ENDS[end](latest)}/>`].join('\n'))
   said.push(file)
   return `chunk-delay:${delayMs} stream-partial-sayfile:${file}`
 }
 const rowsOf = (mark: string, n: number): string[] =>
   Array.from({ length: n }, (_, i) => `- ${i === 0 ? mark : `Row ${i + 1}`} of the bean bed takes a cane, tied loose, watered at dusk.`)
 
-interface Frame { present: boolean; folded: boolean; top: number | null; height: number | null; live: number; stored: number; others: Record<string, number>; order: string }
+interface Frame { present: boolean; folded: boolean; top: number | null; height: number | null; headH: number | null; live: number; stored: number; others: Record<string, number>; order: string }
 
 /** Every frame from now: card `id` under `root`, the words holding `mark` in it, and the tops of the other cards. */
 async function watch(page: Page, root: string, id: string, mark: string): Promise<void> {
@@ -101,6 +115,7 @@ async function watch(page: Page, root: string, id: string, mark: string): Promis
       w.__frames.push({
         present: !!card, folded: card?.getAttribute('data-user-folded') === 'true',
         top: r ? Math.round(r.top - base) : null, height: r ? Math.round(r.height) : null,
+        headH: card ? Math.round(card.querySelector('[data-testid="org-thread-head"]')?.getBoundingClientRect().height ?? 0) : null,
         live: live && (live.textContent ?? '').includes(mark!) ? (live.textContent ?? '').length : 0,
         stored: (stored?.textContent ?? '').length,
         others: Object.fromEntries(cards.filter((c) => c !== card).map((c) => [c.getAttribute('data-thread-id') ?? '', Math.round(c.getBoundingClientRect().top - base)])),
@@ -129,12 +144,19 @@ async function still(locator: Locator, name: string): Promise<void> {
 
 const ROOT = '[data-testid="session-threads-pane"]'
 
-for (const shape of SHAPES) for (const layout of LAYOUTS) {
-  test(`${shape}, ${layout}: a card open when its answer is written stays open in place and its words grow`, async ({ page, request }) => {
+const CASES: Array<{ shape: typeof SHAPES[number]; layout: typeof LAYOUTS[number]; end: End }> = [
+  ...SHAPES.flatMap((shape) => LAYOUTS.map((layout) => ({ shape, layout, end: 'with latest' as End }))),
+  ...(Object.keys(ENDS) as End[]).filter((end) => end !== 'with latest').map((end) => ({ shape: 'his-message' as const, layout: 'boxes' as const, end })),
+]
+
+for (const { shape, layout, end } of CASES) {
+  const named = end === 'with latest' ? `${shape}, ${layout}` : `${shape}, ${layout}, a reply that ${end}`
+  const slug = `${shape}-${layout}${end === 'with latest' ? '' : `-${end.replace(/\W+/g, '-')}`}`
+  test(`${named}: a card open when its answer is written stays open in place and its words grow`, async ({ page, request }) => {
     const pageErrors: string[] = []
     page.on('pageerror', (e) => pageErrors.push(e.message))
     await pinPageFlags(page, layout === 'boxes' ? [...PAGE_ON, 'threads_card_boxes'] : PAGE_ON, layout === 'boxes' ? [] : ['threads_card_boxes'])
-    const { panel, pane, sessionId, taskId } = await helperWithThreads(page, made, `Bean helper ${STAMP} ${shape} ${layout}`)
+    const { panel, pane, sessionId, taskId } = await helperWithThreads(page, made, `Bean helper ${STAMP} ${slug}`)
     const cards = pane.locator('[data-testid="org-thread"]:not([data-copy])')
     const url = `/api/v1/tasks/${taskId}/threads`
     let id: string
@@ -144,8 +166,8 @@ for (const shape of SHAPES) for (const layout of LAYOUTS) {
       id = thread.id
     } else {
       // He asks once in the chat; its answer lands on the card.
-      const OLD = `The bean bed ${STAMP} ${layout} was dug last week.`
-      await mainComposer(panel).fill(await say(`old-${layout}`, [OLD, ...rowsOf('Dug row', 8).slice(1)], 'Bed dug', 5))
+      const OLD = `The bean bed ${STAMP} ${slug} was dug last week.`
+      await mainComposer(panel).fill(await say(`old-${slug}`, [OLD, ...rowsOf('Dug row', 8).slice(1)], 'Bed dug', 5))
       await mainComposer(panel).press('Enter')
       const card = cards.filter({ hasText: OLD })
       await expect(card).toHaveCount(1, { timeout: 60_000 })
@@ -163,20 +185,20 @@ for (const shape of SHAPES) for (const layout of LAYOUTS) {
       await expect(cards).toHaveCount(2, { timeout: 3_000 })
     }).toPass({ timeout: 30_000 })
 
-    const MARK = `Bean rows ${STAMP} ${shape} ${layout}`
+    const MARK = `Bean rows ${STAMP} ${slug}`
     await watch(page, ROOT, id, MARK)
-    test.info().annotations.push({ type: 'frames', description: `${shape}-${layout}` })
-    await followUp(pane, id, await say(`new-${shape}-${layout}`, rowsOf(MARK, 40), 'Canes tied', 20))
+    test.info().annotations.push({ type: 'frames', description: slug })
+    await followUp(pane, id, await say(`new-${slug}`, rowsOf(MARK, 40), 'Canes tied', 20, end))
     // Its words on the card, live or stored (judged from the frames below, so a fold that hides them is measured, not timed out).
     await expect.poll(async () => (await framesOf(page)).some((f) => f.live > 0 || f.stored > 0), { timeout: 90_000 }).toBe(true)
-    await still(own, `${shape}-${layout}-1-written`)
+    await still(own, `${slug}-1-written`)
     await expect(own).toContainText('Row 40', { timeout: 90_000 })
     await expect(pane.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 90_000 })
     // Well after the end, in frames: count them, never a clock.
     const ended = (await framesOf(page)).length
     await expect.poll(async () => (await framesOf(page)).length, { timeout: 30_000 }).toBeGreaterThan(ended + 120)
     await page.evaluate(() => { (window as unknown as { __stop: boolean }).__stop = true })
-    await still(own, `${shape}-${layout}-2-stored`)
+    await still(own, `${slug}-2-stored`)
     const frames = await framesOf(page)
 
     const present = frames.filter((f) => f.present)
@@ -198,11 +220,11 @@ for (const shape of SHAPES) for (const layout of LAYOUTS) {
       topMoved: spread(streamed.map((f) => f.top)), firstLive, lastLive, storedAt,
       liveDrops: liveRun.filter((f, i) => i > 0 && f.live < liveRun[i - 1]!.live).length,
       othersMoved, others: start ? Object.keys(start.others).length : 0,
-      swap: storedAt < 0 || lastLive < 0 ? null : { live: frames[lastLive]!.height, stored: frames[storedAt]!.height },
+      swap: storedAt < 0 || lastLive < 0 ? null : { live: frames[lastLive]!.height, stored: frames[storedAt]!.height, liveHead: frames[lastLive]!.headH, storedHead: frames[storedAt]!.headH },
       orders: [...new Set(frames.map((f) => f.order))],
       heights: [...new Set(present.map((f) => f.height))].slice(0, 40),
     }
-    console.log(`[stays-open] ${shape} ${layout}: ${JSON.stringify(summary)}`)
+    console.log(`[stays-open] ${slug}: ${JSON.stringify(summary)}`)
     expect.soft(summary.absent, 'the card is drawn in every frame').toBe(0)
     expect.soft(summary.folded, 'the card is never the folded row').toBe(0)
     expect.soft(firstLive, 'the live words were drawn').toBeGreaterThanOrEqual(0)
@@ -217,7 +239,12 @@ for (const shape of SHAPES) for (const layout of LAYOUTS) {
     // (+42 px, thread-card-actions.ts entryAcks: a state the live side cannot know before the end line);
     // on the node's own card the stored answer takes its summary's box off (-78 px), which the live rows
     // (card-live-thread.ts liveRowsThread) keep open.
-    if (summary.swap && layout === 'boxes' && shape === 'his-message') expect.soft(Math.abs(summary.swap.stored! - summary.swap.live!), 'the swap keeps the card\'s height (within 1 px)').toBeLessThanOrEqual(1)
+    // Every ending in that layout: the head keeps its latest line's room past the turn when the stored
+    // answer writes none (thread-fold.tsx useKeptRoom), so the head moves nothing either.
+    if (summary.swap && layout === 'boxes' && shape === 'his-message') {
+      expect.soft(Math.abs(summary.swap.stored! - summary.swap.live!), 'the swap keeps the card\'s height (within 1 px)').toBeLessThanOrEqual(1)
+      expect.soft(summary.swap.storedHead, 'the swap keeps the head\'s height').toBe(summary.swap.liveHead)
+    }
     expect(pageErrors).toEqual([])
   })
 }

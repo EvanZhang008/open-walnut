@@ -150,6 +150,20 @@ export function useLiveIdsKey(held = false): string {
   return useSyncExternalStore(store?.subscribe ?? noSub, () => (held ? store?.heldKey() : store?.idsKey()) ?? '');
 }
 
+/**
+ * The threads of `all` whose live words stand now as useLiveFor reads each card (a merged thread by its
+ * `was`; none once its stored card took over), as one key: the list's groups ask what each card's fold
+ * asks (turn-groups.ts), so a card is let go of at the swap, not END_WAIT_MS after it.
+ */
+export function useLiveForKey(all: readonly OrgThread[] | null): string {
+  const { store, sid } = useContext(CardStreamContext);
+  return useSyncExternalStore(store?.subscribe ?? noSub, () => (store && all ? all.filter((t) => {
+    const c = cardOf(store, t);
+    const read = cardsReadOf(t, sid);
+    return !!c && !storedTookOver(c, t, store.turnAt, store.readAtStart(read), read);
+  }).map((t) => t.id).join(' ') : ''));
+}
+
 /** Whether thread `t`'s words are being written now: its "Writing" mark's own slice, never the words (a delta redraws no mark). */
 export function useLiveWriting(t: Pick<OrgThread, 'id' | 'was'>): boolean {
   const { store } = useContext(CardStreamContext);

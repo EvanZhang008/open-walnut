@@ -456,10 +456,14 @@ describe('every kind of thread card folds through the one fold', () => {
   // nothing else folds a card by its word.
   it('the one fold asks whether the card\'s answer is on its way (inTurn), and only it reads the default', () => {
     const fold = read(`${ORG}/thread-fold.tsx`)
-    expect(fold).toMatch(/const turn = inTurn\(t, live, useSessionRunning\(sid\)\)/)
+    // The fold holds from his message filed, running or not (2026-12-12 review F2); the head's room is the turn's, as the groups read it.
+    expect(fold).toMatch(/const holding = inTurn\(t, live, true\)/)
+    expect(fold).toMatch(/useKeptRoom\(t, cardStreamIn\(useExperimentalFlags\(\)\) && inTurn\(t, live, useSessionRunning\(sid\)\)\)/)
     // One field of the status, so a card never draws again for every status write of a turn.
     for (const f of [`${ORG}/thread-fold.tsx`, `${ORG}/turn-groups.ts`]) expect(read(f), f).not.toMatch(/\buseSessionStatus\(/)
-    expect(fold).toMatch(/turn && byDefault && !was/)
+    expect(fold).toMatch(/byDefault && \(holding \? !was : /)
+    // The hold lives in the page's memory, never as his Show (2026-12-12 review: kept over a reload as if he had opened it).
+    expect(fold).not.toMatch(/\bkept\) show\(\)/)
     // A card kind that reads its live words (useLiveFor) hands them to its fold.
     for (const f of cards.filter((x) => /\buseLiveFor\(/.test(read(x)))) expect(read(f), f).toMatch(/useThreadFold\([^;]*live: !!\w+, sid: \w+/)
     expect(web('web/src').filter((f) => /\bcardStartsFolded\(/.test(read(f))).sort()).toEqual([`${ORG}/thread-fold-default.ts`, `${ORG}/thread-fold.tsx`])

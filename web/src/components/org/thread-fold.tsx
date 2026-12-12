@@ -10,6 +10,7 @@
  * unread (the unread dot) with the newest words.
  */
 import { useEffect, useState } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
@@ -39,6 +40,23 @@ export const THREAD_FOLDS_MAX = 240;
 keepAskFolds('org-thread', THREAD_FOLDS_MAX);
 
 /**
+ * The cards the turn hold keeps open (useThreadFold), for this page's life only: never stored as his
+ * Show, so a reload or another tab draws each by its word's rule again (2026-12-12 review: the hold's
+ * Show was kept as if he had opened the card). '' while its answer is on its way, then the signature
+ * the turn ended on: the hold lasts while the card keeps that word, and goes with its next change.
+ */
+const turnHolds = new Map<string, string>();
+/** At most this many held cards: the oldest go first (a page open for days follows many turns). */
+const TURN_HOLDS_MAX = 500;
+const holdFor = (id: string, sig: string) => { turnHolds.delete(id); turnHolds.set(id, sig); if (turnHolds.size > TURN_HOLDS_MAX) turnHolds.delete(turnHolds.keys().next().value!); };
+/** A reload, as the tests draw one: every card the hold kept follows its rule again. */
+export const forgetTurnHolds = (): void => turnHolds.clear();
+
+/** The inputs of his that let a kept room go: a press, the wheel, a finger's scroll, a key, in a Threads list. */
+const LET_GO_ON = ['pointerdown', 'wheel', 'touchmove', 'keydown'] as const;
+const THREADS_LIST = '[data-testid="org-threads"]';
+
+/**
  * The card's fold, kept per thread until its group, its held ask or the decision it asks changes
  * (useAskFold drops it then, so a thread back in Needs you with a new question opens). A card the
  * user opened from a chat's thread link (`focused`) opens too, so its focus mark shows on the card.
@@ -48,30 +66,78 @@ keepAskFolds('org-thread', THREAD_FOLDS_MAX);
  * threads_holding_ack in force his fold holds only for the words it showed when he folded it: newer
  * words he has not read open it again (useAskFold `news`).
  *
- * While the card's answer is on its way (inTurn: its words written now, `live`, the card's own read of
- * the stream, or its session `sid` in a turn while his message on it waits), the default of the word
- * the turn gives it (Working) never folds a card he had open: it stays as it was drawn before the
- * turn, and is kept open as his Show is kept, until its word changes again (2026-12-11: a card he followed up folded to its one
- * line for 12.5 s while its words were written). His own fold and Show still win; a card folded
- * before the turn stays one line. `room`: with threads_card_stream in force, the card keeps its
- * head's latest line's room through the turn (card-live-words.tsx LiveLatestRoom).
+ * The hold (2026-12-11: a card he followed up folded to its one line for 12.5 s while its words were
+ * written): a card drawn open when its answer starts on its way stays open, whatever word the turn
+ * and its end give it, until that word changes again after the turn (turnHolds; 2026-12-12 review:
+ * a turn ending Waiting or Acknowledged folded the card at the swap). Its answer is on its way while
+ * its words are written (`live`, the card's own read of the stream) or while his message on it waits
+ * on its Working card, whether or not its session `sid` runs yet: his message filed and "running"
+ * come by two channels in either order, and a message queued to a stopped session starts later
+ * (inTurn with `running` true). His own fold or Show still wins, and a card folded before stays one line.
+ *
+ * `room`: with threads_card_stream in force, the head keeps its latest line's room while the session
+ * runs the turn (inTurn as the groups read it), and past the turn until his next input in a Threads
+ * list (LET_GO_ON) or the card's next stored change (`updatedAt`): a stored answer with no latest
+ * line of its own (one that ends Working, or with none) then moves nothing at the swap
+ * (card-live-words.tsx LiveLatestRoom; a stored latest line takes the room's place).
  */
 export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid }: { focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string } = {}) {
   const byState = useExperimental('threads_fold_by_state');
   const group = byState ? foldGroupOf(badge) : badge.group;
   const starts = byState ? !line && cardStartsFolded(badge, place) : undefined;
+  const sig = `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`;
   // threads_holding_ack in force: his fold holds for the words the card showed then (unreadNewsOf).
-  const fold = useAskFold('org-thread', on ? t.id : '', `${group}|${t.heldAsk?.id ?? ''}|${t.ask_id ?? ''}`, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
+  const fold = useAskFold('org-thread', on ? t.id : '', sig, undefined, starts, holdingAckRead() ? unreadNewsOf(t) : undefined);
   const { folded, byDefault, show } = fold;
-  const turn = inTurn(t, live, useSessionRunning(sid));
-  // How it was drawn before the turn: read only in a turn, when the rule would fold it anew.
-  const [was, setWas] = useState(folded);
-  useEffect(() => { if (!turn && was !== folded) setWas(folded); }, [turn, folded, was]);
-  const kept = turn && byDefault && !was;
-  useEffect(() => { if ((focused && folded) || kept) show(); }, [focused, folded, kept, show]);
-  // threads_card_stream in force: the head keeps its latest line's room through the turn.
-  const room = cardStreamIn(useExperimentalFlags()) && turn;
-  return { ...fold, folded: folded && !kept, byDefault: byDefault && !kept, byState, room };
+  const id = on ? t.id : '';
+  const holding = inTurn(t, live, true);
+  const bound = id ? turnHolds.get(id) : undefined;
+  // How it was drawn before its answer was on its way: read only while it is.
+  const [was, setWas] = useState(() => folded && bound === undefined);
+  const held = !!id && byDefault && (holding ? !was : bound === '' || (bound !== undefined && bound === sig));
+  const drawnFolded = folded && !held;
+  useEffect(() => { if (!holding && was !== drawnFolded) setWas(drawnFolded); }, [holding, drawnFolded, was]);
+  useEffect(() => {
+    if (!id) return;
+    if (holding) { if (!drawnFolded) { if (bound !== '') holdFor(id, ''); } else if (bound !== undefined) turnHolds.delete(id); return; }
+    // Past the turn: kept for the word it ended on when that word would fold it, until the word changes.
+    if (bound === '') { if (byDefault) holdFor(id, sig); else turnHolds.delete(id); } else if (bound !== undefined && bound !== sig) turnHolds.delete(id);
+  }, [id, holding, drawnFolded, bound, byDefault, sig]);
+  useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
+  // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
+  const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); }, [id]);
+  const room = useKeptRoom(t, cardStreamIn(useExperimentalFlags()) && inTurn(t, live, useSessionRunning(sid)));
+  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room };
+}
+
+/**
+ * Calls `letGo` at his next input in a Threads list (LET_GO_ON) while `on`: what the list keeps past a
+ * turn so nothing moves at its end (the head's room here, a card's group: turn-groups.ts) moves at
+ * his own action, never by itself.
+ */
+export function useLetGoOnInput(on: boolean, letGo: () => void): void {
+  const go = useLeanCallback(letGo, []);
+  useEffect(() => {
+    if (!on) return;
+    // Read by shape, not instanceof: a target from another window (a popped-out list) counts too.
+    const onInput = (e: Event) => { if ((e.target as Partial<Element> | null)?.closest?.(THREADS_LIST)) go(); };
+    for (const x of LET_GO_ON) document.addEventListener(x, onInput, { capture: true, passive: true });
+    return () => { for (const x of LET_GO_ON) document.removeEventListener(x, onInput, true); };
+  }, [on, go]);
+}
+
+/**
+ * The head's latest line's room (useThreadFold `room`): on while `now`, then kept past it until his
+ * next input in a Threads list or the card's next stored change. '' while on, the card's `updatedAt`
+ * once kept past it, null when let go.
+ */
+function useKeptRoom(t: Pick<OrgThread, 'updatedAt'>, now: boolean): boolean {
+  const [kept, setKept] = useState<string | null>(null);
+  useEffect(() => {
+    if (now) { if (kept !== '') setKept(''); } else if (kept === '') setKept(t.updatedAt); else if (kept !== null && kept !== t.updatedAt) setKept(null);
+  }, [now, kept, t.updatedAt]);
+  useLetGoOnInput(!now && !!kept, () => setKept(null));
+  return now || kept !== null;
 }
 
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';

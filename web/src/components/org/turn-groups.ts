@@ -10,15 +10,19 @@
  *
  *   each commit: every card not in a turn --> where it is drawn (group, index), kept
  *   a card in a turn whose group moved   --> back in the group it was drawn in, at its index
- *   the turn ends                         --> the groups as the store says (its answer is for him: the
- *                                             same group, so nothing moves)
+ *   the turn ends (its stored card took   --> still where it was drawn, until his next input in a
+ *   over, useLiveForKey as the fold reads)     Threads list (useLetGoOnInput): a stored group that
+ *                                             differs (a reply that ends Working) moves at his action,
+ *                                             never by itself (2026-12-12 review)
  */
 import { useEffect, useMemo, useState } from 'react';
 import { THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
-import { useCardStreamSession, useLiveIdsKey } from './card-stream';
+import { useCardStreamSession, useLiveForKey } from './card-stream';
 import { inTurn } from './thread-fold-default';
-import { useSessionRunning } from './thread-fold';
+import { useLetGoOnInput, useSessionRunning } from './thread-fold';
+
+const NO_IDS: ReadonlySet<string> = new Set();
 
 /** Where a card was drawn: its group and its index there. */
 export interface DrawnAt { group: ThreadGroup; index: number }
@@ -53,12 +57,17 @@ export function keepTurnGroups<T extends { id: string }>(groups: Groups<T>, was:
 
 /** The node's groups as the list draws them, each card in a turn kept in the group it was drawn in (keepTurnGroups). */
 export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null): Groups<OrgThread> | null {
-  const liveKey = useLiveIdsKey(true);
+  const liveKey = useLiveForKey(all);
   const running = useSessionRunning(useCardStreamSession());
-  const turn = useMemo(() => {
+  const now = useMemo(() => {
     const live = new Set(liveKey ? liveKey.split(' ') : []);
     return new Set((all ?? []).filter((t) => inTurn(t, live.has(t.id), running)).map((t) => t.id));
   }, [all, liveKey, running]);
+  // Every card in a turn since his last input in a list: one whose turn ended stays held until then.
+  const [past, setPast] = useState<ReadonlySet<string>>(NO_IDS);
+  useEffect(() => { if ([...now].some((id) => !past.has(id))) setPast(new Set([...past, ...now])); }, [now, past]);
+  useLetGoOnInput(past.size > 0, () => setPast(NO_IDS));
+  const turn = useMemo(() => (past.size ? new Set([...now, ...past]) : now), [now, past]);
   const [was, setWas] = useState<ReadonlyMap<string, DrawnAt>>(() => new Map());
   const kept = useMemo(() => (groups ? keepTurnGroups(groups, was, turn) : null), [groups, was, turn]);
   // After each commit: where every card not in a turn is drawn; a card in a turn keeps where it was.
