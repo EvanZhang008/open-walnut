@@ -30,6 +30,8 @@ const NAMED_ELSEWHERE: Record<string, string> = {
   // daemon-skills.ts "2b. v2.0 migration": it removes a SKILL.md an older daemon put in the
   // user's skill store, only when that file carries the daemon's own marker; it writes nothing there.
   'skills/walnut': 'a one-time removal of the file an older daemon wrote there',
+  // daemon-standalone.ts at its start: the sleeps the server recorded, read and never written.
+  'cache/sleep-ledger.json': 'read only: the server\'s own file (lib/sleep-ledger.ts readSleepsFrom)',
 }
 
 /** Where a definition starts (`const X =` / `var X =`) to the next top-level statement. */
