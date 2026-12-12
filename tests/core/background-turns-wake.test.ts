@@ -382,10 +382,18 @@ describe('the first requests after a wake are answered first (real loop time, th
     const open: string[] = []
     let overlap = 0
     let ran = 0
+    // What the loop did, in order: a job's start, or a request answered. Judged by its order, not by
+    // how many milliseconds a busy machine took (tests/helpers/wall-clock-bound.ts).
+    let started = 0
+    let answeredSinceStart = 0
+    const answeredBeforeStart: number[] = []
     for (const [name] of PERIODIC) {
       handles.push(runPeriodic(name, 60 * 60_000, 60_000, async () => {
         if (open.length) overlap++
         open.push(name)
+        answeredBeforeStart.push(answeredSinceStart)
+        answeredSinceStart = 0
+        started++
         try {
           hold(120)
           await new Promise((r) => setTimeout(r, 20))
@@ -395,14 +403,15 @@ describe('the first requests after a wake are answered first (real loop time, th
     }
     // A request every 20 ms: how late the loop ran it after it was due (a probe of the loop, as
     // GET /api/v1/health every 250 ms is in the real-size measurement).
-    const latencies: Array<{ dueAfterWakeMs: number; ms: number }> = []
+    const latencies: Array<{ dueAfterWakeMs: number; ms: number; started: number }> = []
     let wakeAt = Infinity
     let sending = true
     const send = () => {
       if (!sending) return
       const due = performance.now() + 20
       setTimeout(() => {
-        latencies.push({ dueAfterWakeMs: due - wakeAt, ms: Math.max(0, performance.now() - due) })
+        latencies.push({ dueAfterWakeMs: due - wakeAt, ms: Math.max(0, performance.now() - due), started })
+        answeredSinceStart++
         send()
       }, 20)
     }
@@ -420,13 +429,15 @@ describe('the first requests after a wake are answered first (real loop time, th
 
     const first = latencies.find((l) => l.dueAfterWakeMs >= 0)!
     // On the code before the turns: every job's first hold ran before this answer (about 7 x 120 ms).
-    expect(first.ms).toBeLessThan(80)
-    // In the quiet period, no request waited on a job at all.
+    expect(first.started).toBe(0)
+    // In the quiet period, no request waited on a job at all: none had started.
     const inQuiet = latencies.filter((l) => l.dueAfterWakeMs >= 0 && l.dueAfterWakeMs < 500)
     expect(inQuiet.length).toBeGreaterThan(5)
-    expect(Math.max(...inQuiet.map((l) => l.ms))).toBeLessThan(80)
-    // After it, one job's hold at a time: never two holds back to back.
-    expect(Math.max(...latencies.map((l) => l.ms))).toBeLessThan(200)
+    expect(inQuiet.filter((l) => l.started > 0)).toEqual([])
+    // After it, one job at a time: the loop answered a request between one job's start and the next
+    // (before the turns every job started in one timer phase, no request between them).
+    expect(answeredBeforeStart.length).toBe(PERIODIC.length)
+    expect(answeredBeforeStart.slice(1).filter((n) => n === 0)).toEqual([])
     expect(overlap).toBe(0)
     // Every job had its turn.
     expect(latencies.filter((l) => l.ms >= 60).length).toBeGreaterThanOrEqual(PERIODIC.length)
