@@ -237,13 +237,14 @@ export function startRealUse(): void {
   timer.unref?.()
 }
 
-export function stopRealUse(): void {
+/** Stops at once; the promise ends once the loaded-tools store's last save did, so a stop that tracks it waits for that write. */
+export function stopRealUse(): Promise<void> {
   if (timer) clearInterval(timer)
   timer = null
   rejudged = false
   void import('../event-bus.js').then(({ bus }) => bus.unsubscribe(CLOSE_SUBSCRIBER)).catch(() => { /* never subscribed */ })
   stopUsageRecorder()
-  void import('../sessions/loaded-tools.js').then((m) => m.stopLoadedToolsStore()).catch(() => {})
+  return import('../sessions/loaded-tools.js').then((m) => m.stopLoadedToolsStore()).catch(() => {})
 }
 
 export { flushUsage }

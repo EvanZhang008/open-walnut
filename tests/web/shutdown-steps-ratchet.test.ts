@@ -104,6 +104,15 @@ describe('stopServer waits only through bounded steps', () => {
     expect(unawaitedWork(src)).toEqual([])
   })
 
+  it('names every step and every piece of stop work once (a handover\'s released waits for each by name)', () => {
+    const body = functionBody(stripComments(src), 'stopServer')
+    for (const call of ['shutdownStep', 'shutdownWork']) {
+      const names = [...body.matchAll(new RegExp(`\\b${call}\\(\\s*'([^']+)'`, 'g'))].map((m) => m[1]!)
+      expect(names.length, call).toBeGreaterThan(5)
+      expect(names.filter((n, i) => names.indexOf(n) !== i), `${call} names used twice`).toEqual([])
+    }
+  })
+
   it('the scan finds unawaited stop work (the instance lock\'s release and a module stop, as they were)', () => {
     const before = `export async function stopServer(opts = {}) {
   beginShutdownSteps()

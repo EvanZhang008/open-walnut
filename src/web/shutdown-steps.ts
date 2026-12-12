@@ -198,8 +198,11 @@ export async function shutdownStep(
       new Promise<'overran'>((resolve) => { timer = setTimeout(() => resolve('overran'), budget) }),
     ])
     if (out === 'overran') {
-      stillRunning.set(name, work)
-      void work.then(() => { if (stillRunning.get(name) === work) stillRunning.delete(name) })
+      // Keyed uniquely: two overran steps of one name are both waited for (the ratchet keeps names unique too).
+      let key = name
+      for (let i = 2; stillRunning.has(key); i++) key = `${name} #${i}`
+      stillRunning.set(key, work)
+      void work.then(() => { if (stillRunning.get(key) === work) stillRunning.delete(key) })
       log.web.warn('shutdown step overran its budget; shutdown goes on without it', {
         step: name, budgetMs: budget, stepsLeftMs: Math.max(0, left ?? 0),
       })

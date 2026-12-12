@@ -8974,7 +8974,7 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   // A follower's copy has no wiring, but the same rule: an embed run still
   // in flight at exit aborts the process (libc++abi, exit 134).
   if (isFollower()) {
-    await shutdownStep('search index', async () => (await import('../core/search/wiring.js')).closeSearchV2Index(), { budgetMs: 2_500 })
+    await shutdownStep('search index copy', async () => (await import('../core/search/wiring.js')).closeSearchV2Index(), { budgetMs: 2_500 })
   }
   bus.unsubscribe('task-ledger')
   if (notesWatcherHandle) {
@@ -9204,8 +9204,10 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   }
   // Release the single-instance lock so the next startServer() (tests restart
   // in-process; dev:prod restarts across processes) can acquire it cleanly. A step: a handover's
-  // `released` follows it, never the other way round.
-  await shutdownStep('instance lock', async () => (await import('../core/instance-lock.js')).releaseInstanceLock(), { budgetMs: 500 })
+  // `released` follows it, never the other way round. Synchronous when this process took the lock (the
+  // usual case), so a step budget already spent never reports it as overran.
+  const releaseLock = releaseInstanceLockSync
+  await shutdownStep('instance lock', () => releaseLock ? releaseLock() : import('../core/instance-lock.js').then((m) => m.releaseInstanceLock()), { budgetMs: 500 })
 
   try {
     if (httpServer) {
