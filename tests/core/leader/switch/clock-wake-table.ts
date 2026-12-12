@@ -197,7 +197,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/core/session-hooks/builtins.ts': [UNREAD],
   'src/core/org/thread-audit-outstanding.ts': [UNREAD],
   'src/core/org/card-owed.ts': [UNREAD],
-  'src/core/approvals/led-mirror-effects.ts': [UNREAD, UNREAD],
+  'src/core/approvals/led-mirror-effects.ts': [UNREAD, UNREAD, ['light', 'the retry of one relayed withdrawal (an ask asked again whose earlier ask stays): one call to the companion for one ask, a network wait off the loop; only a "lost" answer writes one mark']],
   'src/core/org/threads-sync.ts': [UNREAD],
   'src/providers/appended-lines-cache.ts': [UNREAD],
   'src/lib/hybrid-search/embedder.ts': [UNREAD, UNREAD],

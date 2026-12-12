@@ -196,24 +196,26 @@ export async function askedHereToo(rec: ApprovalRecord): Promise<void> {
 function withdrawDuplicate(id: string, hereId: string, askKeyHash: string, tries = 0): void {
   if (withdrawing.has(id)) return
   withdrawing.add(id)
-  void relayLedAsk({ op: 'cancel', id, duplicateOf: { id: hereId, askKeyHash }, reason: `Asked again on the Mac (${hereId})` })
-    .then((out) => afterWithdrawal(out, id, hereId, tries, () => withdrawDuplicate(id, hereId, askKeyHash, tries + 1)))
-    .catch(() => { withdrawing.delete(id) })
+  void relayLedAsk({ op: 'cancel', id, duplicateOf: { id: hereId, askKeyHash }, reason: `Asked again on the Mac (${hereId})` }).then((out) => {
+    if (!tryWithdrawalLater(out, id, hereId, tries)) return
+    // A leader switch's stop ends the tries: a lost answer would write the mirror's mark in a home being handed over.
+    const t = setTimeout(() => { if (!homeWritesStopped()) withdrawDuplicate(id, hereId, askKeyHash, tries + 1) }, retryMs[tries])
+    t.unref?.()
+  }).catch(() => { withdrawing.delete(id) })
 }
 
-/** What a relayed withdrawal met: done, the ask lost, the companion not reached (`again` later, a few times), or its store's refusal. */
-function afterWithdrawal(out: { status: number; body: Record<string, unknown> }, id: string, hereId: string, tries: number, again: () => void): void {
+/**
+ * What a relayed withdrawal met. True: the companion was not reached and a try is left, for its
+ * caller to arm. Else it is over: done, the ask lost, or the companion's store refused.
+ */
+function tryWithdrawalLater(out: { status: number; body: Record<string, unknown> }, id: string, hereId: string, tries: number): boolean {
   withdrawing.delete(id)
-  if (out.status === 200) { log.web.info('led ask: withdrawn on the companion in favour of the ask here', { approvalId: id, here: hereId }); return }
-  if (out.status === 410) { void noteLedAskLost(id); return }
-  if (out.status === 503 && tries < retryMs.length) {
-    // A leader switch's stop ends the tries: a lost answer would write the mirror's mark in a home being handed over.
-    const t = setTimeout(() => { if (!homeWritesStopped()) again() }, retryMs[tries])
-    t.unref?.()
-    return
-  }
+  if (out.status === 200) { log.web.info('led ask: withdrawn on the companion in favour of the ask here', { approvalId: id, here: hereId }); return false }
+  if (out.status === 410) { void noteLedAskLost(id); return false }
+  if (out.status === 503 && tries < retryMs.length) return true
   // `asker_waits`: its command took it meanwhile; its next state withdraws the ask here instead (settleMirror).
   log.web.warn('led ask: the companion did not withdraw the ask in favour of the one here', { approvalId: id, here: hereId, status: out.status, code: out.body.code })
+  return false
 }
 
 /**
@@ -225,9 +227,12 @@ function withdrawAskedAgainOnCompanion(id: string, earlierId: string, how: 'kept
   if (withdrawing.has(id)) return
   withdrawing.add(id)
   const reason = how === 'denied' ? deniedElsewhereReason('on your Mac', earlierId) : keptHereReason(earlierId)
-  void relayLedAsk({ op: 'cancel', id, earlier: { id: earlierId, how }, reason })
-    .then((out) => afterWithdrawal(out, id, earlierId, tries, () => withdrawAskedAgainOnCompanion(id, earlierId, how, tries + 1)))
-    .catch(() => { withdrawing.delete(id) })
+  void relayLedAsk({ op: 'cancel', id, earlier: { id: earlierId, how }, reason }).then((out) => {
+    if (!tryWithdrawalLater(out, id, earlierId, tries)) return
+    // A leader switch's stop ends the tries, as for the other withdrawal.
+    const t = setTimeout(() => { if (!homeWritesStopped()) withdrawAskedAgainOnCompanion(id, earlierId, how, tries + 1) }, retryMs[tries])
+    t.unref?.()
+  }).catch(() => { withdrawing.delete(id) })
 }
 
 /** Step 5 for one mirror: the leader's own writes are done in supersedes.ts, the companion's is relayed. */

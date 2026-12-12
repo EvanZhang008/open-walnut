@@ -21,7 +21,8 @@
  * A `cancel` with `earlier: { id, how }` and no token withdraws an ask that was asked again for the
  * Mac's own ask `id` (core/approvals/supersedes.ts): only an ask that names that one; `kept` (its
  * command waits on the Mac's ask) only while no wait with this ask's token was seen, `denied` (the
- * person denied the step on the Mac) whoever waits, marked so its command ends "denied".
+ * person denied the step on the Mac) whoever waits. Either way the ask then says the Mac's ask
+ * stands (`earlierStands`), so a command that waits on this one goes back to that one.
  *
  * A refusal is `{ error, code }` with the store's own status; one made before the store was touched
  * carries `notRun: true`. The store's 404 `not_found` (no such ask here) carries none: the Mac
