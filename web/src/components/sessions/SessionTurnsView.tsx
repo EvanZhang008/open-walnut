@@ -212,7 +212,7 @@ export function SessionTurnsView({ sessionId, sessionCwd, sessionHost, onComment
         {loading && data && <span className="session-diff-refreshing wn-text-icon" title="Refreshing">{ICON_REFRESH}</span>}
       </span>
       <div className="session-diff-toolbar-actions" data-fit-actions="">
-        <button type="button" className="session-diff-refresh" onClick={() => load()} title="Refresh the turn list" aria-label="Refresh the turn list">
+        <button type="button" className="btn btn-icon btn-ghost session-diff-refresh" onClick={() => load()} title="Refresh the turn list" aria-label="Refresh the turn list">
           {ICON_REFRESH}
         </button>
       </div>

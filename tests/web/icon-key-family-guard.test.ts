@@ -11,6 +11,8 @@
  *   open (a grey, the accent tint, nothing). The family's key says "my menu is open" one way.
  * - the "+" that adds to a tier or a project (2026-12-12: a 24 by 20 px capsule on Home, a 20 px
  *   circle on the Tasks page beside a 24 px family key, both muted with their own hover grey).
+ * - a Refresh key (2026-12-12: the Turns view's had no rule at all, a bare 14 px glyph, beside the
+ *   Changed view's 28 px family key).
  *
  * The class, in web/src: a `<button>` outside the family whose only child is one of these icons,
  * written `{ICON_X}` or through a namespace (`{ICONS.ICON_X}`). The list of keys still drawn by
@@ -22,7 +24,7 @@ import path from 'node:path'
 import { walk } from './css-scan'
 import { WEB_SRC, isBareButton } from './ui-standard-scan'
 
-const FAMILY_ICON = /^\{(?:[A-Za-z_$][\w$]*\.)?ICON_(?:CHEVRON_(?:LEFT|RIGHT|DOWN)|ARROW_(?:LEFT|RIGHT|UP|DOWN)|MINUS|PLUS|MORE)\}$/
+const FAMILY_ICON = /^\{(?:[A-Za-z_$][\w$]*\.)?ICON_(?:CHEVRON_(?:LEFT|RIGHT|DOWN)|ARROW_(?:LEFT|RIGHT|UP|DOWN)|MINUS|PLUS|MORE|REFRESH)\}$/
 // An opening <button ...> (its attributes may hold braces three deep), one child, the closing tag.
 const KEY = /<button\b((?:[^<>{}]|\{(?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*\})*)>\s*(\{[\w$.]+\})\s*<\/button>/g
 
@@ -50,11 +52,12 @@ export function handMadeIconKeys(files: [string, string][], familyConstants = ne
 /** Keys still drawn by hand: none. Never add a line: a new key is `btn btn-icon btn-sm` and its own class for its place. */
 const STILL_HAND_MADE = new Set<string>([])
 
-describe("a step, back, fold or More key is the family's icon key", () => {
-  it('finds a chevron, an arrow, a minus, a plus or the three dots alone on a button outside the family', () => {
+describe("a step, back, fold, More or Refresh key is the family's icon key", () => {
+  it('finds a chevron, an arrow, a minus, a plus, the three dots or the refresh arrows alone on a button outside the family', () => {
     expect(handMadeIconKeys([['a.tsx', '<button type="button" className="my-step" onClick={() => go(-1)}>{ICON_CHEVRON_LEFT}</button>']])).toEqual(['a.tsx:1 my-step'])
     expect(handMadeIconKeys([['a.tsx', '<div>\n<button\n  className="my-fold"\n  onClick={fold}\n>\n  {ICON_MINUS}\n</button></div>']])).toEqual(['a.tsx:2 my-fold'])
     expect(handMadeIconKeys([['a.tsx', '<button className="my-more" aria-haspopup="menu" onClick={(e) => menu.open(e, { id })}>{ICON_MORE}</button>']])).toEqual(['a.tsx:1 my-more'])
+    expect(handMadeIconKeys([['a.tsx', '<button type="button" className="my-refresh" onClick={() => load()}>\n  {ICON_REFRESH}\n</button>']])).toEqual(['a.tsx:1 my-refresh'])
   })
 
   it('finds an icon read through a namespace', () => {

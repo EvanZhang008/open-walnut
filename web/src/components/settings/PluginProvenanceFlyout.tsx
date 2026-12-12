@@ -175,7 +175,7 @@ export function PluginProvenanceFlyout(props: PluginProvenanceFlyoutProps) {
       <button
         ref={triggerRef}
         type="button"
-        className="plugin-provenance-trigger"
+        className="btn btn-icon btn-sm plugin-provenance-trigger"
         aria-label="Where this plugin runs from"
         aria-haspopup="dialog"
         aria-expanded={open}
