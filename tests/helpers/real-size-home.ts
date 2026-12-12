@@ -15,13 +15,20 @@ import path from 'node:path'
 
 /**
  * Drop `files` from the OS cache (Linux), as a start on a loaded Mac finds them: the next read of
- * each page is fetched from storage. Flushed first: a dirty page stays cached. False where it
- * cannot (another OS, no libc).
+ * each page is fetched from storage. Flushed first: a dirty page stays cached. True only when a
+ * read of each file afterwards was fetched from storage; false where it cannot (another OS, no
+ * glibc or bun:ffi, a filesystem that keeps its pages, such as tmpfs).
  */
 export async function evictFromOsCache(files: readonly string[]): Promise<boolean> {
   if (process.platform !== 'linux') return false
-  const { dlopen, FFIType } = await import('bun:ffi')
-  const libc = dlopen('libc.so.6', { posix_fadvise: { args: [FFIType.i32, FFIType.i64, FFIType.i64, FFIType.i32], returns: FFIType.i32 } })
+  let libc: { symbols: { posix_fadvise: (...a: number[]) => number }; close: () => void }
+  try {
+    const { dlopen, FFIType } = await import('bun:ffi')
+    libc = dlopen('libc.so.6', { posix_fadvise: { args: [FFIType.i32, FFIType.i64, FFIType.i64, FFIType.i32], returns: FFIType.i32 } }) as never
+  } catch {
+    return false
+  }
+  const fetched = (): number => Number(/\nread_bytes:\s*(\d+)/.exec(fs.readFileSync('/proc/thread-self/io', 'utf8'))?.[1] ?? NaN)
   try {
     const POSIX_FADV_DONTNEED = 4
     for (const file of files) {
@@ -30,6 +37,12 @@ export async function evictFromOsCache(files: readonly string[]): Promise<boolea
       try {
         fs.fsyncSync(fd)
         if (libc.symbols.posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED) !== 0) return false
+        if (fs.fstatSync(fd).size === 0) continue
+        // Its last page, read now, must come from storage (and is the one page left cached).
+        const at = Math.max(0, Math.floor((fs.fstatSync(fd).size - 1) / 4096) * 4096)
+        const before = fetched()
+        fs.readSync(fd, Buffer.alloc(4096), 0, 4096, at)
+        if (!(fetched() > before)) return false
       } finally {
         fs.closeSync(fd)
       }

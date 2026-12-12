@@ -178,7 +178,9 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     // The prune's batches, as its timer runs them, until no row is due. Its first pass comes a minute
     // after a start, and the rows it deletes are a month old: their pages are not in the OS cache
     // (production 2026-12-12: 104 to 114 ms of wall time after each start, for about 3 ms of CPU here).
-    expect(await evictFromOsCache([file, `${file}-wal`])).toBe(true)
+    // The drive runs the steps itself: the module's own first pass (armed by the open) must not race it.
+    ledger._stopPruneTimerForTesting()
+    expect(await evictFromOsCache([file, `${file}-wal`]), 'the OS cache could not be emptied on this filesystem (tmpfs?)').toBe(true)
     _setLoopSqliteStorageClockForTesting()
     let steps = 0
     try {

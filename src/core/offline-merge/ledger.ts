@@ -93,8 +93,9 @@ const memoryRows = new Map<string, LedgerEntry>();
  *
  * Those pages are a month old, so the OS no longer caches them: the first batches after a start
  * held the Mac 104 to 114 ms (2026-12-12), where the same batch spends 3 ms of CPU on a copy of his
- * ledger whose pages are cached; it waits for the disk, one page at a time. So a worker thread reads the next batches' rows first (runPruneStep), and the
- * DELETE on the loop finds its pages in the OS cache. The DELETE still picks its rows itself: the
+ * ledger whose pages are cached; it waits for the disk, one page at a time. So a worker thread
+ * reads the next batches' rows first (runPruneStep), and the DELETE on the loop finds its pages in
+ * the OS cache. The DELETE still picks its rows itself: the
  * read ahead is a hint, and a row it missed is only fetched the slow way.
  */
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
@@ -115,6 +116,8 @@ const PRUNE_READ_AHEAD_NEIGHBOURS = 8;
 const PRUNE_READ_AHEAD_DEADLINE_MS = 30_000;
 /** Rows of the pass the last read ahead covered that no batch has deleted yet. */
 let readAheadRows = 0;
+/** A read ahead of this pass failed: the rest of the pass reads none (a hung read would hold each batch for its deadline). */
+let readAheadOff = false;
 /** Bumped when the file changes (tests): a step that awaited across it stops. */
 let ledgerGeneration = 0;
 /** The step the timer runs now, for tests to await. */
@@ -252,15 +255,21 @@ function armPrune(delayMs: number): void {
   if (pruneTimer) clearTimeout(pruneTimer);
   pruneTimer = setTimeout(() => {
     pruneTimer = null;
-    if (!pruneInPass) { pruneBatch = PRUNE_BATCH_FIRST; readAheadRows = 0; }
+    if (!pruneInPass) { pruneBatch = PRUNE_BATCH_FIRST; readAheadRows = 0; readAheadOff = false; }
     const generation = ledgerGeneration;
-    pruneRunning = runPruneStep().then((left) => {
+    const run = runPruneStep().catch((err): 'failed' => {
+      // An open that threw (a wiped file's reopen): pruning tries again later, never stops for good.
+      log.web.warn('applied-ops ledger: a prune step failed; it runs again later', { error: err instanceof Error ? err.message : String(err) });
+      return 'failed';
+    }).then((left) => {
       if (generation !== ledgerGeneration) return;
       // A leader switch stopped this home's writes: the prune waits for the next hour (or the next open).
       if (left === 'stopped') { pruneInPass = false; armPrune(PRUNE_EVERY_MS); return; }
       pruneInPass = left === 'more';
       armPrune(left === 'more' ? PRUNE_STEP_GAP_MS : left === 'failed' ? PRUNE_RETRY_MS : PRUNE_EVERY_MS);
-    }).finally(() => { pruneRunning = null; });
+    });
+    pruneRunning = run;
+    void run.finally(() => { if (pruneRunning === run) pruneRunning = null; });
   }, delayMs);
   pruneTimer.unref?.();
 }
@@ -292,19 +301,38 @@ export async function runPruneStep(): Promise<'more' | 'done' | 'failed' | 'stop
   if (homeWritesStopped()) return 'stopped';
   const handle = open();
   if (!handle) return 'failed';
-  if (readAheadRows < pruneBatch) {
+  if (readAheadRows < pruneBatch && !readAheadOff) {
     const generation = ledgerGeneration;
     try {
-      await readOffThread(handle, [{ sql: READ_AHEAD_SQL, args: [Date.now() - LEDGER_TTL_MS, PRUNE_READ_AHEAD_ROWS] }], { deadlineMs: PRUNE_READ_AHEAD_DEADLINE_MS });
+      readAheads++;
+      await readAhead(handle, Date.now() - LEDGER_TTL_MS);
       readAheadRows = PRUNE_READ_AHEAD_ROWS;
     } catch (err) {
-      // The batch fetches its own pages, as before.
+      // This batch and the rest of the pass fetch their own pages, as before.
       readAheadRows = 0;
-      log.web.debug('applied-ops ledger: the prune\'s read ahead failed', { error: err instanceof Error ? err.message : String(err) });
+      readAheadOff = true;
+      log.web.warn('applied-ops ledger: the prune\'s read ahead failed; this pass reads none', { error: err instanceof Error ? err.message : String(err) });
     }
     if (generation !== ledgerGeneration || homeWritesStopped()) return 'stopped';
   }
   return pruneLedgerStep();
+}
+
+const readAheadOffThread = (handle: DatabaseType, cutoff: number): Promise<unknown> =>
+  readOffThread(handle, [{ sql: READ_AHEAD_SQL, args: [cutoff, PRUNE_READ_AHEAD_ROWS] }], { deadlineMs: PRUNE_READ_AHEAD_DEADLINE_MS });
+let readAhead = readAheadOffThread;
+let readAheads = 0;
+
+/** Tests: replace the read ahead (null: the worker's), and how many ran. */
+export function _setPruneReadAheadForTesting(fn: ((handle: DatabaseType, cutoff: number) => Promise<unknown>) | null): void {
+  readAhead = fn ?? readAheadOffThread;
+}
+export const _pruneReadAheadsForTesting = (): number => readAheads;
+
+/** Tests: cancel the prune's timer (a drive that runs the steps itself). */
+export function _stopPruneTimerForTesting(): void {
+  if (pruneTimer) clearTimeout(pruneTimer);
+  pruneTimer = null;
 }
 
 /** Tests: the prune step the timer runs now, settled. */
@@ -486,6 +514,7 @@ export function _setLedgerFileForTesting(file: string | null): void {
   pruneBatch = PRUNE_BATCH_FIRST;
   pruneInPass = false;
   readAheadRows = 0;
+  readAheadOff = false;
   ledgerGeneration++;
   for (const r of inFlight.values()) r.resolve(null);
   inFlight.clear();

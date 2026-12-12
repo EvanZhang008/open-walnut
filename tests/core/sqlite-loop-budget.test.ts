@@ -59,7 +59,7 @@ describe('the loop budget of a synchronous SQLite call', () => {
 
   // 2026-12-12: the ledger prune's batch spends 3 ms of CPU and reads 130 KB here, under both
   // budgets, and held production 104 to 114 ms after each start: its pages were not in the OS cache.
-  it.skipIf(process.platform !== 'linux')('judges a call by the pages it fetched from storage, where a drive asks for that clock', async () => {
+  it.skipIf(process.platform !== 'linux')('judges a call by the pages it fetched from storage, where a drive asks for that clock', async (ctx) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-storage-clock-'))
     const file = path.join(dir, 'cold.sqlite')
     const setup = new Database(file)
@@ -76,7 +76,8 @@ describe('the loop budget of a synchronous SQLite call', () => {
     const readAll = () => (db.prepare('SELECT sum(length(v)) AS n FROM t').get() as { n: number }).n
     try {
       // About 100 pages (400 KB), cold: under the CPU and read budgets, far over the storage one.
-      expect(await evictFromOsCache([file])).toBe(true)
+      // A filesystem that keeps its pages in memory (tmpfs) has no storage clock to judge.
+      if (!await evictFromOsCache([file])) { ctx.skip(); return }
       expect(readAll()).toBe(400_000)
       expect(takeLoopSqliteOverBudget().filter((o) => o.n > 0)).toEqual([])
       expect(await evictFromOsCache([file])).toBe(true)
@@ -92,6 +93,17 @@ describe('the loop budget of a synchronous SQLite call', () => {
     } finally {
       db.close()
       fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  // Review of 2026-12-12: on tmpfs the advice does nothing, and the helper said it had emptied the cache.
+  it.skipIf(process.platform !== 'linux' || !fs.existsSync('/dev/shm'))('the cache eviction says so when a filesystem keeps its pages (tmpfs)', async () => {
+    const file = path.join(fs.mkdtempSync(path.join('/dev/shm', 'walnut-evict-')), 'kept.bin')
+    try {
+      fs.writeFileSync(file, Buffer.alloc(64 * 1024, 1))
+      expect(await evictFromOsCache([file])).toBe(false)
+    } finally {
+      fs.rmSync(path.dirname(file), { recursive: true, force: true })
     }
   })
 

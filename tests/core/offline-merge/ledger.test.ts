@@ -18,7 +18,10 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
   deliverToSession: vi.fn(async () => ({ delivery: 'queued' })),
 }))
 
-import { LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, reserveOp, _pruneSettledForTesting, _setLedgerFileForTesting } from '../../../src/core/offline-merge/ledger.js'
+import {
+  LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, reserveOp, runPruneStep, _pruneReadAheadsForTesting, _pruneSettledForTesting,
+  _setLedgerFileForTesting, _setPruneReadAheadForTesting, _stopPruneTimerForTesting,
+} from '../../../src/core/offline-merge/ledger.js'
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, getTask } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
@@ -146,6 +149,29 @@ describe('applied-ops ledger', () => {
       expect(count()).toBe(11)
       for (let i = 40; i <= 50; i++) expect(lookupApplied(key(i), now)).not.toBeNull()
     } finally {
+      _setLedgerFileForTesting(null)
+    }
+  })
+
+  // Review of 2026-12-12: a read ahead that kept failing started a worker before every batch, and
+  // a hung one held each batch for its 30 s deadline.
+  it('after a read ahead fails, the rest of the pass reads none and still deletes every due row', async () => {
+    const now = Date.now()
+    const file = path.join(WALNUT_HOME, 'cache', 'applied-ops-read-ahead.sqlite')
+    _setLedgerFileForTesting(file)
+    try {
+      for (let i = 0; i < 30; i++) recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-ahead-${i}`, rev: 1 }, { outcome: 'applied' }, now - LEDGER_TTL_MS - 60_000)
+      _stopPruneTimerForTesting()
+      _setPruneReadAheadForTesting(async () => { throw new Error('the worker did not start') })
+      const before = _pruneReadAheadsForTesting()
+      let steps = 0
+      while (await runPruneStep() === 'more') steps++
+      expect(steps).toBeGreaterThan(1)
+      expect(_pruneReadAheadsForTesting() - before).toBe(1)
+      const db = new Database(file, { readonly: true })
+      try { expect((db.prepare('SELECT count(*) AS n FROM applied_ops').get() as { n: number }).n).toBe(0) } finally { db.close() }
+    } finally {
+      _setPruneReadAheadForTesting(null)
       _setLedgerFileForTesting(null)
     }
   })
