@@ -209,7 +209,7 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed', pin: v1 })
     const first = live('v1')[0]!
     process.kill(first.pid, 'SIGKILL')
-    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== first.pid, 'restart')
+    await until(() => { const l = live('v1'); return l.length === 1 && l[0]!.pid !== first.pid }, 'restart')
     expect(live().length).toBe(1)
     // Brought back because it exited (seen on its exit, then the first, 1 s backoff), not ended later
     // as a stalled heartbeat.
@@ -344,7 +344,7 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     // The launcher removes the mark, then logs it: the wait is for both.
     await until(() => !fs.existsSync(path.join(L, 'putback')) && /the put-back version .*v1 is ready/.test(read(path.join(L, 'launcher.log'))), 'the put-back mark cleared at ready')
     process.kill(pid, 'SIGKILL')
-    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== pid, 'v1 started again')
+    await until(() => { const l = live('v1'); return l.length === 1 && l[0]!.pid !== pid }, 'v1 started again')
     expect(envOf(live('v1')[0]!.pid).WALNUT_LAUNCHER_PUTBACK).toBeUndefined()
     const v4 = stub('v4')
     const id4 = request(v4)
@@ -602,7 +602,7 @@ describe.each(SHELLS)('the service launcher under %s', (_label, bin) => {
     expect(live('v1').map((r) => r.pid)).toEqual([pid])
     // It still keeps it: killed, it comes back under the new launcher.
     process.kill(pid, 'SIGKILL')
-    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== pid, 'restart by the new launcher')
+    await until(() => { const l = live('v1'); return l.length === 1 && l[0]!.pid !== pid }, 'restart by the new launcher')
   })
 
   it('watches its running service on where ps pads its columns (macOS), never starting a second one', async () => {

@@ -221,7 +221,7 @@ describe.each(SHELLS)('the service launcher\'s handover under %s', (_label, bin)
     await until(() => result().id === id, 'an answer')
     expect(result()).toMatchObject({ outcome: 'rolledback' })
     expect(alive(old.pid)).toBe(false)
-    await until(() => live('v1').length === 1 && live('v1')[0]!.pid !== old.pid, 'v1 started again')
+    await until(() => { const l = live('v1'); return l.length === 1 && l[0]!.pid !== old.pid }, 'v1 started again')
     expect(launcherState()).toMatchObject({ current: v1, phase: 'committed' })
   }, 60_000)
 
