@@ -17,7 +17,8 @@
  *      above it never moves;
  *   3. the live words are drawn, and their length never drops;
  *   4. for his card answered once before, in boxes: at the swap its height changes by at most 1 px and
- *      its head's not at all, for every way the end line leaves it (with a latest line, Working, no
+ *      its head's not at all (the head's room and the card's live height are kept past the turn until
+ *      his next input in the list: thread-fold.tsx), for every way the end line leaves it (with a latest line, Working, no
  *      latest line, Waiting: ENDS); the other shapes' swap is logged (why each still moves is said at the check).
  * Invented garden data.
  */

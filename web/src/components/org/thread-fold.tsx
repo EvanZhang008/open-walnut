@@ -9,7 +9,7 @@
  * (thread-fold-default.ts): his Show or × wins and is kept, and its line says when a reply waits
  * unread (the unread dot) with the newest words.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { OrgThread } from '@/api/org-threads';
 import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/actions/AskFold';
@@ -79,7 +79,10 @@ const THREADS_LIST = '[data-testid="org-threads"]';
  * runs the turn (inTurn as the groups read it), and past the turn until his next input in a Threads
  * list (LET_GO_ON) or the card's next stored change (`updatedAt`): a stored answer with no latest
  * line of its own (one that ends Working, or with none) then moves nothing at the swap
- * (card-live-words.tsx LiveLatestRoom; a stored latest line takes the room's place).
+ * (card-live-words.tsx LiveLatestRoom; a stored latest line takes the room's place). `cardRef` (the
+ * card's own element): kept as long, the card keeps at least the height its live words last drew, so
+ * a stored answer that draws fewer controls than the live rooms kept (an Acknowledge a reply that
+ * ends Working or Waiting does not bring: 46 px, 2026-12-12) shrinks nothing at the swap either.
  */
 export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid }: { focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string } = {}) {
   const byState = useExperimental('threads_fold_by_state');
@@ -106,8 +109,10 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
   const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); }, [id]);
-  const room = useKeptRoom(t, cardStreamIn(useExperimentalFlags()) && inTurn(t, live, useSessionRunning(sid)));
-  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room };
+  const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, useSessionRunning(sid));
+  const room = useKeptRoom(t, roomNow);
+  const cardRef = useKeptHeight(roomNow, room && !roomNow);
+  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, cardRef };
 }
 
 /**
@@ -124,6 +129,32 @@ export function useLetGoOnInput(on: boolean, letGo: () => void): void {
     for (const x of LET_GO_ON) document.addEventListener(x, onInput, { capture: true, passive: true });
     return () => { for (const x of LET_GO_ON) document.removeEventListener(x, onInput, true); };
   }, [on, go]);
+}
+
+/**
+ * The card's element, and its height as its live words last drew it (`now`), kept as its min-height
+ * while `past` (useThreadFold `cardRef`). Written on the element itself, before paint, so the swap's
+ * first frame already has it; the card's own style is never React's here (a Watching copy's is: it
+ * passes its own ref).
+ */
+function useKeptHeight(now: boolean, past: boolean) {
+  const ref = useRef<HTMLLIElement>(null);
+  const live = useRef(0);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (now) live.current = el.offsetHeight;
+    el.style.minHeight = past && live.current ? `${live.current}px` : '';
+  });
+  // Its live words grow without drawing the card again (StreamWords): their last height is read as it changes.
+  useEffect(() => {
+    const el = ref.current;
+    if (!now || !el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => { live.current = el.offsetHeight; });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [now]);
+  return ref;
 }
 
 /**
