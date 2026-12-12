@@ -9,7 +9,7 @@
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
  * written before its first read; the history route answers windowed, and its older page reaches
- * the start.
+ * the start. Cards are a Threads mode of the + menu ("On, as cards"), picked once the chat is open.
  */
 import fs from 'node:fs'
 import { expect, test, type Route } from '@playwright/test'
@@ -17,6 +17,7 @@ import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-ha
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { pickCards } from './chat-cards-mode-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -26,7 +27,7 @@ const SHOTS = process.env.CHAT_CARDS_SHOTS ?? 'test-results/chat-cards-shots'
 const made: string[] = []
 const lead = { task: '' }
 const T_ID = 'th-00000000cd02'
-const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']
+const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']
 
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
@@ -93,6 +94,8 @@ test('a reply an older page brought draws its card with its words, and no card t
   const hist = await open(page)
   await waitForWs(page)
   await expect(hist).toContainText('CO_NEW_REPLY 3', { timeout: 60_000 })
+  // Cards are a Threads mode of the + menu, plain until picked.
+  await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
   await expect(hist).not.toContainText('CO_TOMATO')
 
   const earlier = hist.locator('.session-show-earlier-btn', { hasText: 'Load earlier turns' }).first()
