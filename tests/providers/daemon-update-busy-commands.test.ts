@@ -67,7 +67,7 @@ const WAITS_FOR: Record<string, string> = {
     'attachments.put', 'attachments.drop', 'attachments.sync', 'replica.put', 'replica.drop', 'replica.sync',
     'transfer.apply', 'transfer.clear', 'transfer.fetch', 'transfer.pack', 'secrets.put', 'secrets.remove', 'secrets.sync', 'skills.sync',
     'git.commitJob', 'git.commitPlan', 'git.commitStart', 'git.ensureExcluded',
-    'taskdir.ensure', 'taskdir.prune', 'taskdir.pruneBuilds', 'taskdir.pruneCaches', 'taskdir.remove',
+    'taskdir.ensure', 'taskdir.prune', 'taskdir.pruneBuilds', 'taskdir.pruneCaches', 'taskdir.pruneRepos', 'taskdir.remove',
     'workspace.create', 'workspace.remove', 'workspace.pruneBuilds', 'workspace.runScript', 'workspace.scriptsFile',
     'triggers.run', 'triggers.ack', 'triggers.claim', 'triggers.test', 'triggers.state.seed',
   ]),

@@ -28,6 +28,11 @@
  * GB of task directories on the Mac, which filled to 99%, because only a
  * finished task was ever pruned. Once per use too (`buildsPrunedAt`).
  *
+ * An open task loses the clones it no longer uses (a day untouched, 6 hours while this machine's
+ * disk is low; WALNUT_TASK_DIR_REPO_IDLE_DAYS, 0 = off) on a host with task-dir-prune-repos-v1:
+ * never its latest clone, one with work of its own, or one a process has a file in
+ * (task-dir-core.ts pruneOpenTaskRepos).
+ *
  * While the disk is low, an open task whose own directory is over a limit is
  * told to clear it (task-dir-size-notice.ts): run folders and data copies are
  * the task's to judge, so nothing of them is deleted here.
@@ -42,7 +47,7 @@
 import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../logging/index.js'
-import { taskDirBuildIdleDays, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays } from '../lib/task-dir.js'
+import { taskDirBuildIdleDays, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays, taskDirRepoIdleDays } from '../lib/task-dir.js'
 import type { TaskDirEntry, RemoveResult, PruneResult } from '../providers/task-dir-core.js'
 
 const DAY_MS = 86_400_000
@@ -130,9 +135,34 @@ export function pickBuildPrunable(
   return out
 }
 
+/**
+ * The OPEN tasks whose idle clones the host should look at now (task-dir-prune-repos-v1): known
+ * to this Walnut, not complete (a finished task's clones go by pickPrunable), not removed this
+ * round. The host keeps the task's latest clone, any with work of its own, one touched since
+ * idleBefore and one a process has a file in (task-dir-core.ts pruneOpenTaskRepos). 2026-12-12:
+ * open tasks held 70 clones, about 18 GB, on the Mac, and only a finished task's were removed.
+ */
+export function pickRepoPrunable(
+  dirs: TaskDirEntry[],
+  tasks: Map<string, TaskStateForSweep>,
+  opts: { now: number; idleDays: number; skip: ReadonlySet<string> },
+): string[] {
+  if (!(opts.idleDays > 0)) return []
+  // Looked at once per idle period: a clone kept for its work is not checked again every round.
+  const since = opts.now - opts.idleDays * DAY_MS
+  return dirs.filter((d) => !opts.skip.has(d.taskId) && tasks.has(d.taskId) && tasks.get(d.taskId)!.phase !== 'COMPLETE'
+    && ms(d.reposPrunedAt) <= since).map((d) => d.taskId)
+}
+
+/** The folders the task's recorded sessions work in, any host (one on another host matches no path here). */
+async function sessionFolders(taskId: string): Promise<string[]> {
+  const { getSessionsForTask } = await import('./session-tracker.js')
+  return [...new Set((await getSessionsForTask(taskId)).map((r) => r.cwd).filter((c): c is string => typeof c === 'string' && c.length > 0))]
+}
+
 type SweepConn = { host: string; hasCapability?: (c: string) => boolean; send: (cmd: string, p?: Record<string, unknown>, t?: number) => Promise<unknown> }
 
-type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; toldSize?: string[]; cachesPruned?: { files: number; bytes: number } }
+type SweepRow = { host: string } & Partial<RemoveResult> & { pruned?: PruneResult['pruned']; buildsPruned?: PruneResult['pruned']; reposPruned?: PruneResult['pruned']; toldSize?: string[]; cachesPruned?: { files: number; bytes: number } }
 
 /**
  * The highest built-in line of an alarm on free space whose auto-fix is this sweep (disk.free:
@@ -195,6 +225,8 @@ export async function sweepTaskDirsOnce(deps?: {
   tellTask?: (task: TaskStateForSweep, text: string, messageId: string) => Promise<void>
   noticeFile?: string
   orgOn?: boolean
+  /** The folders a task's recorded sessions work in (tests); default the session store. */
+  sessionFolders?: (taskId: string) => Promise<string[]>
 }): Promise<SweepRow[]> {
   const { WALNUT_HOME, IS_EPHEMERAL } = await import('../constants.js')
   let conns = deps?.conns
@@ -263,6 +295,22 @@ export async function sweepTaskDirsOnce(deps?: {
         row.buildsPruned = (res?.pruned ?? []).filter((p) => p.builds.length > 0)
         log.session.info('task dir builds pruned', { host: conn.host, pruned: row.buildsPruned, kept: res?.kept ?? [] })
       })
+      // An open task's idle clones that hold nothing unique: every fix opened a new one and none went while the task stayed open.
+      const repoIdleDays = taskDirRepoIdleDays(process.env, lowDisk && local)
+      const repoPrunable = conn.hasCapability?.('task-dir-prune-repos-v1')
+        ? pickRepoPrunable(dirs, tasks, { now, idleDays: repoIdleDays, skip: removed })
+        : []
+      if (repoPrunable.length > 0) await step('pruneRepos', async () => {
+        const folders = deps?.sessionFolders ?? sessionFolders
+        const taskIds = await Promise.all(repoPrunable.map(async (taskId) => ({ taskId, keepPaths: await folders(taskId).catch(() => null) })))
+        // A task whose sessions could not be read is left for the next round: its own tree might be among the clones.
+        const items = taskIds.filter((t) => t.keepPaths !== null)
+        if (items.length === 0) return
+        const res = await conn.send('taskdir.pruneRepos', { taskIds: items, idleBefore: now - repoIdleDays * DAY_MS }, 300_000) as PruneResult & { ok?: boolean; error?: string }
+        if (res?.ok === false) throw new Error(res.error || 'taskdir.pruneRepos refused')
+        row.reposPruned = (res?.pruned ?? []).filter((p) => p.repos.length > 0)
+        if (row.reposPruned.length > 0) log.session.info('task dir idle repos removed', { host: conn.host, pruned: row.reposPruned })
+      })
       // Rebuildable tool caches that never evict: bun's transcompiled files while this machine's disk is
       // low, and bun's package cache on every host every round (14 days; 3 here while the disk is low).
       const hurry = lowDisk && local
@@ -284,7 +332,7 @@ export async function sweepTaskDirsOnce(deps?: {
           ...(deps?.orgOn !== undefined ? { orgOn: deps.orgOn } : {}),
         }).catch((err) => { log.session.warn('task dir size check failed', { host: conn.host, error: (err as Error).message }); return [] })
       }
-      if (removable.length > 0 || prunable.length > 0 || buildPrunable.length > 0 || (row.toldSize?.length ?? 0) > 0 || (row.cachesPruned?.files ?? 0) > 0) results.push(row)
+      if (removable.length > 0 || prunable.length > 0 || buildPrunable.length > 0 || repoPrunable.length > 0 || (row.toldSize?.length ?? 0) > 0 || (row.cachesPruned?.files ?? 0) > 0) results.push(row)
     } catch (err) {
       log.session.warn('task dir sweep failed', { host: conn.host, error: (err as Error).message })
     }

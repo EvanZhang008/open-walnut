@@ -151,7 +151,7 @@ import { createClockSchedule } from './clock-schedule-core.js'
 import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
-import { archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -1956,6 +1956,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     case 'taskdir.remove': return cmdTaskDirRemove(ws, id as number, cmd)
     case 'taskdir.prune': return cmdTaskDirPrune(ws, id as number, cmd)
     case 'taskdir.pruneBuilds': return cmdTaskDirPrune(ws, id as number, cmd, true)
+    case 'taskdir.pruneRepos': return cmdTaskDirPruneRepos(ws, id as number, cmd)
     case 'workspace.pruneBuilds': return cmdWorkspacePruneBuilds(ws, id as number, cmd)
     case 'taskdir.sizes': return cmdTaskDirSizes(ws, id as number, cmd)
     case 'transcript.archive': return cmdTranscriptArchive(ws, id as number, cmd)
@@ -6257,6 +6258,30 @@ async function cmdTaskDirPrune(ws: ServerWebSocket<WsData>, id: number, cmd: Rec
     sendOk(ws, id, result)
   } catch (err) {
     sendError(ws, id, 'taskdir.prune failed: ' + (err as Error).message)
+  }
+}
+
+/**
+ * `taskdir.pruneRepos {taskIds: [{taskId, keepPaths}], idleBefore}` (task-dir-prune-repos-v1): an
+ * open task's idle clones that hold nothing unique, never its latest, one holding a folder its
+ * sessions work in, or one a process has a file in (task-dir-core.ts pruneOpenTaskRepos).
+ */
+async function cmdTaskDirPruneRepos(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
+  const ids = Array.isArray(cmd.taskIds) ? cmd.taskIds : []
+  if (typeof cmd.idleBefore !== 'number' || !Number.isFinite(cmd.idleBefore)) return sendError(ws, id, 'taskdir.pruneRepos needs idleBefore')
+  const idleBefore = Math.min(cmd.idleBefore, Date.now() - 3_600_000)
+  // Read anew right before each removal (pruneOpenTaskRepos asks once per clone it is about to delete).
+  const openPaths = async (): Promise<string[] | null> => {
+    const o = await readOpenPaths(TASK_DIR_ROOT, childUse)
+    return o && [...o, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
+  }
+  try {
+    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { busy: taskDirBusy, idleBefore, openPaths, git: taskDirGit })
+    const pruned = result.pruned.filter((p) => p.repos.length > 0)
+    if (pruned.length > 0) logMsg('info', 'task dir idle repos removed', { pruned })
+    sendOk(ws, id, result)
+  } catch (err) {
+    sendError(ws, id, 'taskdir.pruneRepos failed: ' + (err as Error).message)
   }
 }
 

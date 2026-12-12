@@ -156,7 +156,7 @@ export const REVOKED_REACH: Readonly<Record<string, Reach>> = {
   ...rows(AIM, words(`exec.list exec.read exec.kill fs.find fs.grep fs.ls fs.read fs.readBounded fs.readImage fs.readRange
     fs.resolvePath fs.stat git.commitJob git.commitPlan git.diff git.ensureExcluded git.fileLog
     git.fileShow git.refs git.status logs.tail ports.list ports.stop taskdir.list taskdir.prune
-    taskdir.pruneBuilds taskdir.pruneCaches taskdir.remove taskdir.sizes transcript.archive
+    taskdir.pruneBuilds taskdir.pruneCaches taskdir.pruneRepos taskdir.remove taskdir.sizes transcript.archive
     transcript.restore transcript.rewindProbe usage.codexOutside usage.costState usage.scan
     usage.sessionCost usage.budget.get usage.budget.list history.readyKeys history.readyView
     read-history markers.find changes.compute changes.file cli.holder caller.check host.facts host.fix

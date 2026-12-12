@@ -633,6 +633,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // pruneTaskBuilds). A new command, never a flag on taskdir.prune: an older
   // daemon refuses it instead of reading it as a full prune of an open task.
   'task-dir-prune-builds-v1',
+  // 'task-dir-prune-repos-v1' — `taskdir.pruneRepos {taskIds: [{taskId, keepPaths}], idleBefore}`: the
+  // clones of an open task that hold nothing unique, are untouched since idleBefore, have no file open,
+  // hold no folder its sessions work in (keepPaths) and are not the task's latest (task-dir-core.ts pruneOpenTaskRepos). A new command: an older daemon refuses it
+  // and keeps every clone of an open task, as before.
+  'task-dir-prune-repos-v1',
   // 'workspace-prune-builds-v1' — `workspace.pruneBuilds {roots, idleBefore}`: the build output
   // alone of kept task workspaces (git worktrees under this host's worktrees folder that a cleanup
   // kept for their commits or changes), by the task directory's rules and always behind the

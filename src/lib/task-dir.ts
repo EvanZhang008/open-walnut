@@ -78,6 +78,23 @@ export const TASK_DIR_BUILD_IDLE_DAYS = 2
 /** The same while this machine's disk is low (under taskDirLowDiskFloorBytes, or disk-watermark.ts warn or critical). */
 export const TASK_DIR_BUILD_IDLE_DAYS_LOW_DISK = 0.25
 
+/**
+ * Days a clone of an OPEN task stays untouched before the host removes it, when it holds nothing
+ * unique and is not the task's latest (task-dir-core.ts pruneOpenTaskRepos); 0 turns it off. A day:
+ * clones come and go within days (2026-12-12: 43 of the Mac's 52 were under 3 days old), and one
+ * that holds nothing unique is cloned again in a minute.
+ */
+export const TASK_DIR_REPO_IDLE_DAYS = 1
+/** The same while this machine's disk is low. */
+export const TASK_DIR_REPO_IDLE_DAYS_LOW_DISK = 0.25
+
+export function taskDirRepoIdleDays(env: Env, lowDisk = false): number {
+  const raw = env.WALNUT_TASK_DIR_REPO_IDLE_DAYS
+  const n = raw === undefined || raw === '' ? TASK_DIR_REPO_IDLE_DAYS : Number(raw)
+  const days = Number.isFinite(n) && n >= 0 ? n : TASK_DIR_REPO_IDLE_DAYS
+  return days > 0 && lowDisk ? Math.min(days, TASK_DIR_REPO_IDLE_DAYS_LOW_DISK) : days
+}
+
 /** taskDirLowDiskFloorBytes' default (GiB). */
 export const TASK_DIR_LOW_DISK_GB = 20
 

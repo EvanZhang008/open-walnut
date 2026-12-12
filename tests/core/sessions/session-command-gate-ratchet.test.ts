@@ -61,7 +61,7 @@ const NOT_SESSION: Record<string, string> = {
     git.commitJob git.commitPlan git.commitStart git.diff git.ensureExcluded git.fileLog git.fileShow git.refs git.status
     changes.compute changes.file exec.kill exec.list exec.read exec.run exec.script http.request
     mcp.call mcp.list mcp.result mcp.tools ports.list ports.stop vscode.ensure vscode.status
-    taskdir.ensure taskdir.list taskdir.prune taskdir.pruneBuilds taskdir.pruneCaches taskdir.remove taskdir.sizes
+    taskdir.ensure taskdir.list taskdir.prune taskdir.pruneBuilds taskdir.pruneCaches taskdir.pruneRepos taskdir.remove taskdir.sizes
     transfer.apply transfer.clear transfer.fetch transfer.pack transfer.reach transfer.realpath transfer.recent transfer.scan
     host.load host.endpoint workspace.create workspace.detect workspace.job workspace.pruneBuilds workspace.remove workspace.repos
     workspace.runScript workspace.scriptsFile workspace.status usage.budget.get usage.budget.list usage.codexOutside

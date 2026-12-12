@@ -38,7 +38,7 @@ export { archiveTranscripts, liveTranscriptIdsFromPs, restoreSessionAnywhere, re
 export { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 
 /** `home` is the data home of the Walnut that first made it: a host two Walnuts share keeps each one's dirs apart. */
-interface Marker { taskId: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string }
+interface Marker { taskId: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string }
 
 function readMarker(dir: string): Marker | null {
   try {
@@ -72,6 +72,11 @@ function writeMarker(dir: string, marker: Marker): void {
 function stampMarker(dir: string, stamp: Partial<Marker>): void {
   const m = readMarker(dir)
   if (m && Object.keys(stamp).length > 0) writeMarker(dir, { ...m, ...stamp })
+}
+
+/** The same stamp on many markers, each read and written in one turn (stampMarker); a failed one is left for the next round. */
+function stampMarkers(dirs: string[], stamp: Partial<Marker>): void {
+  for (const d of dirs) try { stampMarker(d, stamp) } catch { /* the next round looks again */ }
 }
 
 /**
@@ -111,7 +116,7 @@ export function ensureTaskDir(root: string, taskId: unknown, home?: unknown, now
   }
 }
 
-export interface TaskDirEntry { taskId: string; path: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; mtimeMs: number }
+export interface TaskDirEntry { taskId: string; path: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string; mtimeMs: number }
 
 export async function listTaskDirs(root: string): Promise<TaskDirEntry[]> {
   let names: string[]
@@ -124,7 +129,7 @@ export async function listTaskDirs(root: string): Promise<TaskDirEntry[]> {
     if (!marker || marker.taskId !== name) continue
     let mtimeMs = 0
     try { mtimeMs = (await fsp.stat(dir)).mtimeMs } catch { continue }
-    out.push({ taskId: name, path: dir, home: marker.home, createdAt: marker.createdAt, lastUsedAt: marker.lastUsedAt, prunedAt: marker.prunedAt, buildsPrunedAt: marker.buildsPrunedAt, mtimeMs })
+    out.push({ taskId: name, path: dir, home: marker.home, createdAt: marker.createdAt, lastUsedAt: marker.lastUsedAt, prunedAt: marker.prunedAt, buildsPrunedAt: marker.buildsPrunedAt, reposPrunedAt: marker.reposPrunedAt, mtimeMs })
   }
   return out
 }
@@ -156,12 +161,15 @@ const isDerivedData = (entries: fs.Dirent[]): boolean =>
 const DERIVED_PARTS = new Set(['Build', 'ModuleCache.noindex', 'Index.noindex', 'CompilationCache.noindex', 'SDKStatCaches.noindex'])
 
 /**
- * git with a clean env: an inherited GIT_DIR outranks cwd (src/lib/git-env.ts). `use`: the daemon
+ * git with a clean env: an inherited GIT_DIR outranks cwd (src/lib/git-env.ts), and no optional lock. `use`: the daemon
  * runtime's execFile and the env it is cleaned from; default node's and process.env.
  */
 export const gitRunnerWith = (use: ChildProcessUse<'execFile'> = {}): GitRunner => (cwd, args, input) => new Promise((resolve, reject) => {
   const env = { ...(use.env ?? process.env) }
   for (const k of Object.keys(env)) if (k.startsWith('GIT_')) delete env[k]
+  // A check never writes the repo it reads: `git status` refreshes the index otherwise, which reads
+  // as a use and kept every idle clone young (pruneOpenTaskRepos judges a repo by its index time).
+  env.GIT_OPTIONAL_LOCKS = '0'
   const child = (use.execFile ?? execFile)('git', args, { cwd, env, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 << 20 }, (err, stdout) => {
     if (err) reject(err); else resolve(String(stdout))
   })
@@ -515,6 +523,10 @@ const IGNORED_BUILD_DIRS = new Set(['dist', 'playwright-report', 'test-results']
 const isDisposableIgnored = (rel: string): boolean =>
   rel.split('/').some((seg) => BUILD_DIRS.has(seg) || IGNORED_BUILD_DIRS.has(seg)) || /(^|\/)\.DS_Store$|\.tsbuildinfo$/.test(rel)
 
+/** Stricter, for an open task's clone: only folders a build makes again and OS litter, never a report or a dist. */
+const isRebuildableIgnored = (rel: string): boolean =>
+  rel.split('/').some((seg) => BUILD_DIRS.has(seg)) || /(^|\/)\.DS_Store$|\.tsbuildinfo$/.test(rel)
+
 export interface PruneResult {
   pruned: Array<{ taskId: string; repos: string[]; builds: string[] }>
   kept: Array<{ taskId: string; reasons: string[] }>
@@ -831,6 +843,42 @@ async function pruneBuildsUnder(dir: string, ctx: BuildPruneCtx): Promise<{ remo
   return { removed, deferred }
 }
 
+/** The repos under `dir` that no other repo found there holds (a clone kept inside a clone goes with it). */
+const topRepos = (repos: FoundRepo[], dir: string): FoundRepo[] =>
+  repos.filter((r) => r.dir !== dir && !repos.some((o) => o !== r && within(r.dir, o.dir) && o.dir !== r.dir))
+
+/**
+ * Remove one repo of a task directory when it holds nothing unique (inspectTaskDir), no ignored
+ * file but build output and OS litter, and no other repo under the root borrows its objects.
+ * `unused` is asked right before the removal: false stops the caller's pass ('stop').
+ */
+async function removeCleanRepo(repoDir: string, ctx: {
+  git: GitRunner; root: string; volatile?: string[]; borrowed: Set<string>; dryRun?: boolean
+  unused: () => boolean | Promise<boolean>
+  /** Which ignored files a removable repo may hold (default isDisposableIgnored). */
+  disposable?: (rel: string) => boolean
+}): Promise<'removed' | 'kept' | 'stop'> {
+  const { git } = ctx
+  const { reasons, worktreeOwners } = await inspectTaskDir(repoDir, git, { root: ctx.root, volatile: ctx.volatile })
+  if (reasons.length > 0) return 'kept'
+  // Stricter than the whole-directory rule, which runs days later: an ignored file that is not build output keeps the repo.
+  try {
+    const ignored = (await git(repoDir, ['status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=normal'])).split('\0')
+      .filter((e) => e.startsWith('!! ')).map((e) => e.slice(3).replace(/\/$/, ''))
+    if (ignored.some((rel) => !(ctx.disposable ?? isDisposableIgnored)(rel))) return 'kept'
+  } catch { return 'kept' }
+  let objects = ''
+  try { objects = await real(path.resolve(repoDir, (await git(repoDir, ['rev-parse', '--git-path', 'objects'])).trim())) } catch { return 'kept' }
+  const repoReal = await real(repoDir)
+  if ([...ctx.borrowed].some((b) => within(b, repoReal) || b === objects)) return 'kept'
+  if (!(await ctx.unused())) return 'stop'
+  try {
+    if (!ctx.dryRun) await fsp.rm(repoDir, { recursive: true, force: true })
+    for (const owner of worktreeOwners) await git(path.dirname(owner), ['--git-dir', owner, 'worktree', 'prune']).catch(() => {})
+    return 'removed'
+  } catch { return 'kept' /* left for the whole-directory removal */ }
+}
+
 /**
  * Prune the named task directories. Never the directory itself, never a repo
  * the removal rule keeps, never a repo another repo under the root borrows
@@ -873,26 +921,10 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
     const done = { taskId: id, repos: [] as string[], builds: [] as string[] }
     const repos: FoundRepo[] = []
     if (!opts.buildsOnly) await findRepos(dir, 0, repos, { dirs: MAX_DIRS })
-    const top = repos.filter((r) => r.dir !== dir && !repos.some((o) => o !== r && within(r.dir, o.dir) && o.dir !== r.dir))
-    for (const repo of top) {
-      const { reasons, worktreeOwners } = await inspectTaskDir(repo.dir, git, { root: realRoot, volatile: opts.volatile })
-      if (reasons.length > 0) continue
-      // Stricter than the whole-directory rule, which runs days later: an ignored file that is not build output keeps the repo.
-      try {
-        const ignored = (await git(repo.dir, ['status', '--porcelain', '-z', '--ignored=matching', '--untracked-files=normal'])).split('\0')
-          .filter((e) => e.startsWith('!! ')).map((e) => e.slice(3).replace(/\/$/, ''))
-        if (ignored.some((rel) => !isDisposableIgnored(rel))) continue
-      } catch { continue }
-      let objects = ''
-      try { objects = await real(path.resolve(repo.dir, (await git(repo.dir, ['rev-parse', '--git-path', 'objects'])).trim())) } catch { continue }
-      const repoReal = await real(repo.dir)
-      if ([...borrowed!].some((b) => within(b, repoReal) || b === objects)) continue
-      if (!(await unused())) break
-      try {
-        if (!opts.dryRun) await fsp.rm(repo.dir, { recursive: true, force: true })
-        done.repos.push(path.relative(dir, repo.dir))
-        for (const owner of worktreeOwners) await git(path.dirname(owner), ['--git-dir', owner, 'worktree', 'prune']).catch(() => {})
-      } catch { /* left for the whole-directory removal */ }
+    for (const repo of topRepos(repos, dir)) {
+      const gone = await removeCleanRepo(repo.dir, { git, root: realRoot, volatile: opts.volatile, borrowed: borrowed!, dryRun: opts.dryRun, unused })
+      if (gone === 'stop') break
+      if (gone === 'removed') done.repos.push(path.relative(dir, repo.dir))
     }
     const pass = await pruneBuildsUnder(dir, {
       git, idleBefore: opts.idleBefore, live, inUse, openPaths: opts.openPaths, dryRun: opts.dryRun, unused,
@@ -919,6 +951,106 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
  */
 export function pruneTaskBuilds(root: string, items: unknown[], opts: Omit<PruneOptions, 'buildsOnly'> = {}): Promise<PruneResult> {
   return pruneTaskDirs(root, items, { ...opts, buildsOnly: true })
+}
+
+export interface RepoPruneOptions {
+  busy?: (dir: string, taskId: string) => boolean | Promise<boolean>
+  git?: GitRunner
+  volatile?: string[]
+  dryRun?: boolean
+  /** A repo touched at or after this time (ms) stays: its work tree, its git dir's HEAD, index and reflog. */
+  idleBefore: number
+  /** Every path a process has open (cwd, open or mapped file); null = could not tell, so nothing goes. Read before each removal. */
+  openPaths: () => Promise<string[] | null>
+  now?: Date
+}
+
+/** A task id, or the id with the folders its recorded sessions work in (each keeps the clone holding it). */
+export type RepoPruneItem = string | { taskId: string; keepPaths?: unknown[] }
+
+/** The newest time anything near the top of a repo changed: its own entries, and its git dir's (HEAD, index, logs, refs). */
+async function repoTouchedAt(repoDir: string, git: GitRunner): Promise<number> {
+  let newest = await newestMtime(repoDir)
+  try {
+    const gitDir = await real(path.resolve(repoDir, (await git(repoDir, ['rev-parse', '--git-dir'])).trim()))
+    newest = Math.max(newest, await newestMtime(gitDir), await newestMtime(path.join(gitDir, 'logs')))
+  } catch { return Number.POSITIVE_INFINITY }
+  return newest
+}
+
+/**
+ * The idle clones of a task that is still open (task-dir-prune-repos-v1). Every experiment or fix
+ * opened a fresh checkout and none was ever removed while the task stayed open (2026-12-12: 70
+ * checkouts, about 18 GB, in the Mac's task directories; one task held 11). A repo goes only when
+ * it holds nothing unique (the removal rule: no uncommitted or untracked file, no stash, no commit
+ * missing from its remotes, by the same checks a finished task's prune makes), nothing touched it
+ * since `idleBefore`, no process has a file or working directory inside it, and it is not the
+ * task's most recently touched repo, which stays for the task to come back to. A directory a live
+ * session or host command of its task works in is skipped whole. Files that are not a repo stay.
+ */
+export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: RepoPruneOptions): Promise<PruneResult> {
+  const res: PruneResult = { pruned: [], kept: [], missing: [] }
+  const realRoot = path.resolve(root)
+  if (realRoot.split(path.sep).filter(Boolean).length < 2) return res
+  const git = opts.git ?? defaultGitRunner
+  let borrowed: Set<string> | null | undefined
+  const looked: Array<{ dir: string; before: fs.Stats | null }> = []
+  for (const raw of items.slice(0, 200)) {
+    const item = raw as RepoPruneItem
+    const id = typeof item === 'string' ? item : item && typeof item === 'object' ? item.taskId : undefined
+    if (!isTaskDirId(id)) continue
+    const dir = taskDirPath(realRoot, id)!
+    const marker = await readMarkerAsync(dir)
+    if (!marker) { res.missing.push(id); continue }
+    if (marker.taskId !== id) { res.kept.push({ taskId: id, reasons: ['marker names another task'] }); continue }
+    if (await opts.busy?.(dir, id)) { res.kept.push({ taskId: id, reasons: ['a live session works in it'] }); continue }
+    // Where the task's sessions work (their recorded folders): that clone is the task's own tree, idle or not.
+    const keepPaths = typeof item === 'object' && Array.isArray(item.keepPaths)
+      ? await realAll(item.keepPaths.filter((p): p is string => typeof p === 'string' && path.isAbsolute(p)))
+      : []
+    let before: fs.Stats | null = null
+    try { before = await fsp.stat(dir) } catch { /* gone */ }
+    const repos: FoundRepo[] = []
+    await findRepos(dir, 0, repos, { dirs: MAX_DIRS })
+    const touched: Array<{ dir: string; real: string; at: number }> = []
+    for (const r of topRepos(repos, dir)) touched.push({ dir: r.dir, real: await real(r.dir), at: await repoTouchedAt(r.dir, git) })
+    // The task's latest checkout stays whatever its age: an open task comes back to it. A repo
+    // whose time cannot be read is never "the latest" (it would shield nothing) and never goes.
+    const known = touched.filter((r) => Number.isFinite(r.at)).sort((a, b) => b.at - a.at)
+    const idle = known.slice(1).filter((r) => r.at < opts.idleBefore
+      && !keepPaths.some((k) => within(k, r.real) || within(r.real, k)))
+    const done = { taskId: id, repos: [] as string[], builds: [] as string[] }
+    if (idle.length > 0) {
+      if (borrowed === undefined) borrowed = await borrowedObjectDirs(realRoot)
+      if (!borrowed) { res.kept.push({ taskId: id, reasons: ['could not check which repos borrow objects'] }); continue }
+      for (const r of idle) {
+        // Read right before the removal: a session, a command, a write or a file opened while the checks ran wins.
+        const unused = async (): Promise<boolean> => {
+          if (await opts.busy?.(dir, id)) return false
+          if ((await repoTouchedAt(r.dir, git)) >= opts.idleBefore) return false
+          try { if (await hasLocalChanges(r.dir, git)) return false } catch { return false }
+          const open = await opts.openPaths().catch(() => null)
+          if (open === null) return false
+          const paths = await realAll(open)
+          return !paths.some((o) => within(o, r.real))
+        }
+        const gone = await removeCleanRepo(r.dir, {
+          git, root: realRoot, volatile: opts.volatile, borrowed, dryRun: opts.dryRun, unused,
+          // An open task's test reports and dist may be its proof (a recording under test-results): only rebuildable folders count.
+          disposable: isRebuildableIgnored,
+        })
+        if (gone === 'removed') done.repos.push(path.relative(dir, r.dir))
+        else if (gone === 'stop' && await opts.busy?.(dir, id)) break
+      }
+    }
+    if (!opts.dryRun) looked.push({ dir, before })
+    res.pruned.push(done)
+  }
+  // Each marker says when its clones were looked at, then the directory's time goes back: a prune is
+  // not a use, so the other rules do not read it as new. The stamps are one sync burst (stampMarker).
+  stampMarkers(looked.map((l) => l.dir), { reposPrunedAt: (opts.now ?? new Date()).toISOString() })
+  for (const l of looked) if (l.before) await fsp.utimes(l.dir, l.before.atime, l.before.mtime).catch(() => { /* left new: harmless */ })
+  return res
 }
 
 export interface WorkspaceBuildPrune {

@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, it, expect } from 'vitest'
-import { localDiskLow, pickBuildPrunable, pickPrunable, pickRemovable, sweepTaskDirsOnce, type TaskStateForSweep } from '../../src/core/task-dir-sweep.js'
+import { localDiskLow, pickBuildPrunable, pickPrunable, pickRemovable, pickRepoPrunable, sweepTaskDirsOnce, type TaskStateForSweep } from '../../src/core/task-dir-sweep.js'
 import { PHASE_ORDER } from '../../src/core/phase.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import type { TaskDirEntry } from '../../src/providers/task-dir-core.js'
@@ -42,6 +42,25 @@ describe('pickRemovable', () => {
   it('falls back to phase_changed_at when completed_at is missing', () => {
     const t = { id: 'a', phase: 'COMPLETE', phase_changed_at: iso(9) }
     expect(pickRemovable([dir('a', 9)], new Map([['a', t]]), opts)).toEqual(['a'])
+  })
+})
+
+describe('pickRepoPrunable', () => {
+  it('picks every open task this Walnut knows, whatever its phase but complete; never one removed this round, an unknown task, or any at 0 days', () => {
+    const phases = PHASE_ORDER.filter((p) => p !== 'COMPLETE')
+    const tasks = new Map([...phases.map((p) => [p, task(p, p)] as const), ['done', task('done', 'COMPLETE', 1)] as const])
+    const dirs = [...phases.map((p) => dir(p, 0)), dir('done', 5), dir('stranger', 40, '/data/home')]
+    // A new open phase is covered by itself: only COMPLETE is left to the finished task's prune.
+    const opts = { now: NOW, idleDays: 1, skip: new Set<string>() }
+    expect(pickRepoPrunable(dirs, tasks, opts)).toEqual(phases)
+    expect(pickRepoPrunable(dirs, tasks, { ...opts, skip: new Set(phases) })).toEqual([])
+    expect(pickRepoPrunable(dirs, tasks, { ...opts, idleDays: 0 })).toEqual([])
+  })
+
+  it('looks at a task once per idle period: one looked at 2 hours ago waits, one a day and more ago goes again', () => {
+    const tasks = new Map([['a', task('a', 'IN_PROGRESS')], ['b', task('b', 'IN_PROGRESS')]])
+    const dirs = [{ ...dir('a', 0), reposPrunedAt: iso(2 / 24) }, { ...dir('b', 0), reposPrunedAt: iso(1.5) }]
+    expect(pickRepoPrunable(dirs, tasks, { now: NOW, idleDays: 1, skip: new Set() })).toEqual(['b'])
   })
 })
 
@@ -116,6 +135,7 @@ describe('sweepTaskDirsOnce', () => {
           if (cmd === 'taskdir.list') return { ok: true, dirs }
           if (cmd === 'taskdir.remove') return { ok: true, removed: (p!.taskIds as Array<{ taskId: string }>).slice(0, 1).map((i) => i.taskId), kept: [{ taskId: 'x', reasons: ['r'] }], missing: [] }
           if (cmd === 'taskdir.pruneBuilds') return { ok: true, pruned: (p!.taskIds as Array<{ taskId: string }>).map((i) => ({ taskId: i.taskId, repos: [], builds: ['node_modules'] })), kept: [], missing: [] }
+          if (cmd === 'taskdir.pruneRepos') return { ok: true, pruned: (p!.taskIds as Array<{ taskId: string }>).map((i) => ({ taskId: i.taskId, repos: ['probe'], builds: [] })), kept: [], missing: [] }
           if (cmd === 'taskdir.pruneCaches') return { ok: true, removedFiles: 1, removedBytes: 10, dirs: [] }
           if (cmd === 'taskdir.prune') return { ok: true, pruned: (p!.taskIds as Array<{ taskId: string }>).map((i) => ({ taskId: i.taskId, repos: ['clone'], builds: [] })), kept: [], missing: [] }
           return { ok: false }
@@ -172,6 +192,26 @@ describe('sweepTaskDirsOnce', () => {
     expect(both.calls[1][1]).toEqual({ taskIds: [{ taskId: 'lead', usedBefore: Date.parse(iso(3)) }], idleBefore: NOW - 2 * DAY })
     expect(older.calls.map((c) => c[0])).toEqual(['taskdir.list'])
     expect(res).toEqual([{ host: '__local__', buildsPruned: [{ taskId: 'lead', repos: [], builds: ['node_modules'] }] }])
+  })
+
+  it("asks a host with task-dir-prune-repos-v1 for every open task's idle clones, a day idle or 6 hours on this machine's low disk; an older host never", async () => {
+    const dirs = [dir('open', 0.1), dir('waiting', 5), dir('done', 0.1)]
+    const both = fakeConn('__local__', ['task-dir-v1', 'task-dir-prune-repos-v1'], dirs)
+    const older = fakeConn('cloud', ['task-dir-v1'], dirs)
+    const loadTasks = async () => [task('open', 'IN_PROGRESS'), task('waiting', 'WAITING'), task('done', 'COMPLETE', 0.1)]
+    // Each task carries the folders its sessions work in: the clone holding one is the task's own tree.
+    const sessionFolders = async (id: string) => (id === 'open' ? ['/r/open/walnut'] : [])
+    const res = await sweepTaskDirsOnce({ conns: [both.conn, older.conn], loadTasks, now: NOW, lowDisk: false, sessionFolders })
+    expect(both.calls.find((c) => c[0] === 'taskdir.pruneRepos')?.[1]).toEqual({ taskIds: [{ taskId: 'open', keepPaths: ['/r/open/walnut'] }, { taskId: 'waiting', keepPaths: [] }], idleBefore: NOW - DAY })
+    expect(older.calls.some((c) => c[0] === 'taskdir.pruneRepos')).toBe(false)
+    expect(res.find((r) => r.host === '__local__')?.reposPruned).toEqual([{ taskId: 'open', repos: ['probe'], builds: [] }, { taskId: 'waiting', repos: ['probe'], builds: [] }])
+    both.calls.length = 0
+    await sweepTaskDirsOnce({ conns: [both.conn], loadTasks, now: NOW, lowDisk: true, sessionFolders })
+    expect(both.calls.find((c) => c[0] === 'taskdir.pruneRepos')?.[1]).toEqual({ taskIds: [{ taskId: 'open', keepPaths: ['/r/open/walnut'] }, { taskId: 'waiting', keepPaths: [] }], idleBefore: NOW - 0.25 * DAY })
+    // A task whose sessions could not be read waits for the next round.
+    both.calls.length = 0
+    await sweepTaskDirsOnce({ conns: [both.conn], loadTasks, now: NOW, lowDisk: false, sessionFolders: async (id) => { if (id === 'open') throw new Error('store busy'); return [] } })
+    expect(both.calls.find((c) => c[0] === 'taskdir.pruneRepos')?.[1]).toEqual({ taskIds: [{ taskId: 'waiting', keepPaths: [] }], idleBefore: NOW - DAY })
   })
 
   it('a low disk shortens the wait to 6 hours on this machine only', async () => {

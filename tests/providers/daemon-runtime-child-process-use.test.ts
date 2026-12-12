@@ -65,11 +65,11 @@ describe('a module of the daemon runtime starts its children the way its caller 
     expect(calls.map((c) => c.file)).toEqual(['lsof'])
   })
 
-  it('task-dir-core: git with the given env less every GIT_ var, lsof through the given execFile', async () => {
+  it('task-dir-core: git with the given env less every GIT_ var (and no optional lock), lsof through the given execFile', async () => {
     const { fn, calls } = fakeExecFile('')
     await gitRunnerWith({ execFile: fn, env: ENV })(tempDir(), ['status'])
     expect(calls[0]!.file).toBe('git')
-    expect(calls[0]!.opts.env).toEqual({ PATH: ENV.PATH, RUNTIME_MARK: 'rt' })
+    expect(calls[0]!.opts.env).toEqual({ PATH: ENV.PATH, RUNTIME_MARK: 'rt', GIT_OPTIONAL_LOCKS: '0' })
     await readOpenPaths(tempDir(), { execFile: fn })
     expect(calls[1]!.file).toBe('lsof')
   })

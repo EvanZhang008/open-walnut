@@ -121,6 +121,8 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/stt/take-ahead.ts': 2,
   'src/core/stt/voice-archive-transcribe.ts': 2,
   'src/core/test-run-prefs.ts': 1,
+  // When an open task's clones were last looked at (task-dir-sweep pickRepoPrunable): a record's grace, it stops nothing.
+  'src/core/task-dir-sweep.ts': 1,
   'src/lib/hybrid-search/index.ts': 1,
   // Trusted clients' quiet (2) and a test server's isolated process manager with no server (1).
   'src/providers/daemon-standalone.ts': 3,
