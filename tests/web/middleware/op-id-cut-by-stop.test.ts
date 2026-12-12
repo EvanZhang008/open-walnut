@@ -194,14 +194,13 @@ describe('a write cut by its server\'s stop', () => {
     const before = process.env.WALNUT_TEST_HOLD_ANSWERS;
     process.env.WALNUT_TEST_HOLD_ANSWERS = '1';
     try {
-      const t0 = Date.now();
+      // A hold longer than the test's own timeout: a write the hook held would fail the test by timing out.
       const r = await fetch(`${base}/api/tasks`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-walnut-op-id': 'op-no-hold', 'x-walnut-test-hold-answer-ms': '3000' },
+        headers: { 'content-type': 'application/json', 'x-walnut-op-id': 'op-no-hold', 'x-walnut-test-hold-answer-ms': '120000' },
         body: JSON.stringify({ title: 'Answered at once' }),
       });
       expect(r.status).toBe(201);
-      expect(Date.now() - t0).toBeLessThan(1500);
     } finally {
       if (before === undefined) delete process.env.WALNUT_TEST_HOLD_ANSWERS; else process.env.WALNUT_TEST_HOLD_ANSWERS = before;
     }

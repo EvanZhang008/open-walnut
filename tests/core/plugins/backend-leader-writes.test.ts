@@ -207,8 +207,12 @@ describe('the leader runs a placed plugin\'s write as that plugin', () => {
     // The first copy holds the op id (its answer kept nowhere else: this leader's memory of it is gone).
     const first = reserveOp({ hostKey: HOST.hostKey, home: WALNUT_HOME, opId: `plugin-backend:${PLUGIN}:tasks.appendNote:op-waited` }, { route: 'plugin-backend tasks.appendNote' })
     if (!first.owner) throw new Error('expected the owner')
+    const { log } = await import('../../../src/logging/index.js')
+    const info = vi.spyOn(log.web, 'info')
     const copy = door(body)
-    await new Promise((r) => setTimeout(r, 50))
+    // The copy is waiting on the first one.
+    await vi.waitFor(() => expect(info.mock.calls.some(([m]) => String(m).includes('a copy waits for its first copy'))).toBe(true))
+    info.mockRestore()
     // It failed: nothing applied.
     first.finish(null)
     const answer = await copy

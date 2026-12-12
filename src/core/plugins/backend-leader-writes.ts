@@ -21,6 +21,7 @@
  * `unknown`): the replica asks it before any resend, and while a long write runs past its wait.
  */
 import { WALNUT_HOME } from '../../constants.js'
+import { log } from '../../logging/index.js'
 import { CUT_BY_STOP_DETAIL, lookupApplied, recordApplied, reserveOp, type LedgerKey, type LedgerOutcome } from '../offline-merge/ledger.js'
 import { registerBackendLeaderRoute, type BackendCaller, type BackendLeaderAnswer, type BackendLeaderRoute } from './backend-leader-door.js'
 import { PLUGIN_WRITES, type PluginWriteScope } from './plugin-walnut-writes.js'
@@ -200,6 +201,7 @@ export const backendWriteRoute: BackendLeaderRoute = async ({ from, pluginId, bo
   // A copy whose first is still running here: its answer once it ends; a first that applied nothing
   // (it failed, so `done` let it run again) leaves this copy to run.
   if (held && !held.owner) {
+    log.web.info('plugin backend write: a copy waits for its first copy, still running here', { pluginId, call, opId })
     return held.wait.then((first) => first
       ? fromLedger(ledger!) ?? { status: 409, json: { error: 'this write went through on the leader already; its answer was not kept, and it is never run again', code: 'applied_answer_not_kept' } }
       : backendWriteRoute({ from, pluginId, body }))

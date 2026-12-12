@@ -11,7 +11,7 @@
  * (and again on a second resend), exactly one task with that title exists, and a write that finished
  * before the handover is answered its first answer, also once.
  */
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { makeMachine } from '../../scripts/leader-switch/world.js'
@@ -66,13 +66,8 @@ describe('a write a restart cut in the middle, real servers', () => {
     const send = () => request(port, { method: 'POST', path: '/api/tasks', body: { title }, opId: 'op-e2e-cut' })
     const held = request(port, { method: 'POST', path: '/api/tasks', body: { title }, opId: 'op-e2e-cut', headers: { 'x-walnut-test-hold-answer-ms': '25000' } })
       .then((r) => ({ status: r.status, error: undefined as string | undefined }), (e: NodeJS.ErrnoException) => ({ status: undefined as number | undefined, error: e.code ?? e.message }))
-    let made = false
-    const until = Date.now() + 30_000
-    while (!made && Date.now() < until) {
-      made = (await tasksTitled(port, title)) === 1
-      if (!made) await new Promise((r) => setTimeout(r, 100))
-    }
-    expect(made, a.text().slice(-3000)).toBe(true)
+    // Its handler made the task; its answer is still held.
+    await vi.waitFor(async () => expect(await tasksTitled(port, title), a.text().slice(-3000)).toBe(1), { timeout: 30_000, interval: 100 })
 
     // The restart by handover, while that write still runs.
     const b = run(m, 'b', { WALNUT_HANDOVER_FROM: String(a.pid) })
