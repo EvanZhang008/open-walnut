@@ -485,12 +485,15 @@ test.describe('keyboard and touch in one walk', () => {
       await beat()
       const words = charter.getByTestId('scl-text')
       await tabTo(page, words, 3)
-      for (let i = 0; i < 40 && await charter.locator('.am-read').getAttribute('data-more-below'); i++) {
+      // Arrow keys scroll a line at a time and their smooth scrolls can merge when pressed fast: as many
+      // presses as it takes, then the end is checked once the scroll has settled.
+      for (let i = 0; i < 200 && await charter.locator('.am-read').getAttribute('data-more-below'); i++) {
         await page.keyboard.press('ArrowDown')
         await page.keyboard.press('ArrowDown')
         if (video) await page.waitForTimeout(120)
       }
-      expect(await lastLineFits(words)).toBe(true)
+      await expect(charter.locator('.am-read')).not.toHaveAttribute('data-more-below', 'true')
+      await expect.poll(() => lastLineFits(words)).toBe(true)
       await beat()
       // By touch: USER.md's box read to its end, then the next swipe goes on to the next group.
       const user = dialog.getByTestId('scl-layer-user')
