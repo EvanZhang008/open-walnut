@@ -428,9 +428,10 @@ function cachePeek(sessionId: string, host?: string): ParsedHistoryCacheEntry | 
  * Serving yesterday's conversation beats a blank "Failed to load history"
  * screen (inc-1783406628291). Returns undefined when never read this process.
  */
-export function getCachedSessionHistory(sessionId: string, host?: string): SessionHistoryMessage[] | undefined {
-  // A host-judged session is never parsed here: its copy is the last whole history its host answered.
-  return cacheGet(sessionId, host)?.messages ?? (host ? keptHostHistoryOf(sessionId) : undefined);
+export function getCachedSessionHistory(sessionId: string, host?: string, o: { confirmed?: boolean } = {}): SessionHistoryMessage[] | undefined {
+  // A host-judged session is never parsed here: its copy is the last whole history its host answered
+  // (`confirmed`: in this run, not a copy loaded back from disk).
+  return cacheGet(sessionId, host)?.messages ?? (host ? keptHostHistoryOf(sessionId, o) : undefined);
 }
 
 function cacheDelete(key: string): void {

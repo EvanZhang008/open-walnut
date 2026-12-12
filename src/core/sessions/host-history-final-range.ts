@@ -97,6 +97,20 @@ function rangeCopyOf(value: unknown, epoch: string): RangeCopy | undefined {
 }
 
 /**
+ * Whether rows parsed from an older end of the file are what a parse of it now makes of them: none
+ * still in the CLI's queue (it moves to where the CLI takes it), no tool still waiting for its result,
+ * no background agent run not yet proven stopped (a later line, its result or its task notification,
+ * changes the row; session-history.ts treats the same as not final in its own prefix). Rows that
+ * pass are the same however far the file grew.
+ */
+/** The agent tools whose background run ends only with a later task notification (history-parse.ts GROUPABLE_TOOL_NAMES). */
+const AGENT_TOOLS: ReadonlySet<string> = new Set(['Task', 'Agent'])
+export function rowsFrozen(rows: readonly SessionHistoryMessage[]): boolean {
+  return rows.every((m) => !m.queued && (m.tools ?? []).every((t) =>
+    (t.toolUseId === undefined || t.result !== undefined) && (!AGENT_TOOLS.has(t.name) || t.bgTaskFinished === true)))
+}
+
+/**
  * The kept answer of the range [start, end] of `sid` of any age, for a page whose size probe the host
  * answered now or moments ago (`probe`, host-confirmed): the copy the host answered this run, or its
  * copy on disk whose side record vouches for it (host-history-kept.ts vouchedCopy). The file only grows
@@ -105,7 +119,8 @@ function rangeCopyOf(value: unknown, epoch: string): RangeCopy | undefined {
  * (2026-12-12 on the Mac, after restarts: a first older page asked the window still being written,
  * 687 and 1399 ms, though its copy on disk held every row the page showed). Not one of another
  * incarnation, nor one longer than the file is now (cut since and written again), nor of a session
- * rewound in place. The caller checks that it holds the row.
+ * rewound in place. The caller checks that it holds the row, and that the rows before it are frozen
+ * (rowsFrozen): a row a later line still changes is read fresh.
  */
 export async function heldRangeCopy(host: string, sid: string, start: number, end: number, probe: { fileSize: number; epoch?: string }): Promise<RangeCopy | undefined> {
   if (probe.epoch === undefined) return undefined

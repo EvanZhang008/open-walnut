@@ -197,11 +197,15 @@ export async function fromWire(wire: HistoryWire): Promise<unknown> {
   return wire.k === 'rows' ? rows : { ...wire.value, messages: rows }
 }
 
-/** The newest whole history the host answered for `sid` (a stale copy for a failed read's caller), if kept. */
-export function keptHostHistoryOf(sid: string): SessionHistoryMessage[] | undefined {
+/**
+ * The newest whole history the host answered for `sid` (a stale copy for a failed read's caller), if
+ * kept. `confirmed`: only one the host answered in this run, never a copy loaded back from disk.
+ */
+export function keptHostHistoryOf(sid: string, o: { confirmed?: boolean } = {}): SessionHistoryMessage[] | undefined {
   let found: SessionHistoryMessage[] | undefined
   for (const k of kept.keys()) {
     const e = kept.peek(k)!
+    if (o.confirmed && e.diskUsedAt !== undefined) continue
     if (e.sid === sid && e.member === 'readSessionHistory' && Array.isArray(e.value) && servesWhileAway(e)) found = e.value as SessionHistoryMessage[]
   }
   return found

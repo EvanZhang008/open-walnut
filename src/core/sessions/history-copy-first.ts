@@ -19,18 +19,24 @@ export function providerHistoryOptions(skipSubagents: boolean, opts?: { maxColdR
 }
 
 /**
- * The rows of the copy kept for readProviderSessionHistory(sessionId, record, host, skipSubagents,
- * opts) that may be shown before its host answers, or undefined: none, a session its host does not
- * judge (read here), a journal session, or a copy its side record does not vouch for.
+ * The rows a page's open of readProviderSessionHistory(sessionId, record, host, skipSubagents, opts)
+ * may be shown before its host answers, or undefined. A copy held in memory that the host answered in
+ * this run (or this side's own parse), else the kept copy of that very read loaded back from disk,
+ * when its side record vouches for it and it was used as lately as a copy in memory is still held
+ * (servesWhileAway). None for a journal session, a read that runs here, or a copy refused: a refused
+ * copy stays in memory for its read's ask, and every later ask checks it again.
  */
-export async function heldProviderHistoryCopy(
+export async function historyCopyToShow(
   sessionId: string, record: SessionRecord | null | undefined, host: string, skipSubagents: boolean, opts?: { maxColdReadBytes?: number },
 ): Promise<SessionHistoryMessage[] | undefined> {
+  const { getCachedSessionHistory } = await import('../session-history.js')
+  const held = getCachedSessionHistory(sessionId, host, { confirmed: true })
+  if (held && held.length > 0) return held
   if (!record || engineCaps(record.engine).historySource === 'acp-journal') return undefined
-  const { judgingHostOf } = await import('./judge-of.js')
-  if (judgingHostOf(sessionId) !== host) return undefined
-  const { hostReadKey, vouchedCopy } = await import('./host-history-kept.js')
   const extra = [providerHistoryOptions(skipSubagents, opts)]
-  const held = await vouchedCopy(host, sessionId, 'readSessionHistory', hostReadKey(sessionId, 'readSessionHistory', extra))
-  return Array.isArray(held?.value) && held.value.length > 0 ? held.value as SessionHistoryMessage[] : undefined
+  const { readGoesToHost } = await import('./host-history-reads.js')
+  if (!(await readGoesToHost(sessionId, host, extra))) return undefined
+  const { hostReadKey, servesWhileAway, vouchedCopy } = await import('./host-history-kept.js')
+  const copy = await vouchedCopy(host, sessionId, 'readSessionHistory', hostReadKey(sessionId, 'readSessionHistory', extra))
+  return servesWhileAway(copy) && Array.isArray(copy.value) && copy.value.length > 0 ? copy.value as SessionHistoryMessage[] : undefined
 }

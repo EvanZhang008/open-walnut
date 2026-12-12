@@ -42,10 +42,13 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
   waitDaemonHandover: async () => false,
 }))
 /** The request's whole ceiling, shortened (the real one is 4.5 s): a read that waits for its host answers at it. */
-const CEILING_MS = vi.hoisted(() => 2_500)
+const CEILING_MS = 2_500
+/** A ceiling that outlasts the test: a read that should answer its copy and waits for its host instead fails on the test's timeout. */
+const OUTLASTS_TEST_MS = 10 * 60_000
+const ceiling = vi.hoisted(() => ({ ms: 2_500 }))
 vi.mock('../../../src/core/hosts/polled-read-wait.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/core/hosts/polled-read-wait.js')>()),
-  requestReadWait: (at: number) => ({ answerByMs: Math.max(0, at + CEILING_MS - Date.now()) }),
+  requestReadWait: (at: number) => ({ answerByMs: Math.max(0, at + ceiling.ms - Date.now()) }),
 }))
 
 import express from 'express'
@@ -62,6 +65,7 @@ import { hostReadKey } from '../../../src/core/sessions/host-history-kept.js'
 import { providerHistoryOptions } from '../../../src/core/sessions/history-copy-first.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
+import { COPY_HELD_READ_MS } from '../../../src/core/hosts/polled-read-wait.js'
 import { _resetHistoryViewsForTesting } from '../../../src/core/history-view-snapshot.js'
 import { _resetProbeKeepsForTesting } from '../../../src/core/sessions/host-history-probe-keep.js'
 import { _setFreshAnswerMsForTesting, FRESH_ANSWER_MS } from '../../../src/core/sessions/host-history-inflight.js'
@@ -197,6 +201,7 @@ describe('after a leader restart, a session whose copies are on disk', () => {
     await _resetHostHistoryReadsForTesting()
     resetSharedHostReadsForTest()
     link.reset()
+    ceiling.ms = CEILING_MS
     noteHostReadsHistory(HOST, 'answers')
     setHostHistoryCaller((h, b) => link.call(h, b))
   })
@@ -216,13 +221,12 @@ describe('after a leader restart, a session whose copies are on disk', () => {
     // Mid-turn at the restart: the turn's question is written, its answer comes after.
     await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS)[0] + '\n')
     await restart(sid)
+    // Waiting for its host instead of its copy, the request outlasts the test.
+    ceiling.ms = OUTLASTS_TEST_MS
     const release = link.holdAnswers()
-    const startedAt = Date.now()
     const first = await request(app).get(`/api/sessions/${sid}/history`).query(NEWEST)
-    const ms = Date.now() - startedAt
     // Nothing the host answered came before it: the copy, as a copy in memory is answered.
     expect(link.asks().filter((s) => s.answeredAt !== undefined)).toEqual([])
-    expect(ms).toBeLessThan(CEILING_MS - 500)
     expect(first.body).toMatchObject({ stale: true, loading: { from: expect.any(String) } })
     expect(texts(first.body)).toEqual(texts(newest))
     // The host is asked once, with the copy's version: its delta is the next ask's answer.
@@ -238,10 +242,9 @@ describe('after a leader restart, a session whose copies are on disk', () => {
     const sid = nextSid()
     const { newest } = await readBefore(app, sid)
     await restart(sid)
+    ceiling.ms = OUTLASTS_TEST_MS
     const release = link.holdAnswers()
-    const startedAt = Date.now()
     const both = await Promise.all([0, 1].map(() => request(app).get(`/api/sessions/${sid}/history`).query(NEWEST)))
-    expect(Date.now() - startedAt).toBeLessThan(CEILING_MS - 500)
     expect(link.asks().filter((s) => s.answeredAt !== undefined)).toEqual([])
     for (const r of both) {
       expect(r.body).toMatchObject({ stale: true, loading: { from: expect.any(String) } })
@@ -349,6 +352,13 @@ describe('after a leader restart, a session whose copies are on disk', () => {
       const first = await request(app).get(`/api/sessions/${sid}/history`).query(NEWEST)
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(CEILING_MS - 100)
       expect(first.body.loading).toBeDefined()
+      // Asked again while the host still has not answered: the copy, now in memory, is still refused
+      // (the ask joins a read known slow, so it waits a joiner's ceiling, never COPY_HELD_READ_MS).
+      if (what === 'no side record') {
+        const againAt = Date.now()
+        await request(app).get(`/api/sessions/${sid}/history`).query(NEWEST)
+        expect(Date.now() - againAt).toBeGreaterThan(2 * COPY_HELD_READ_MS)
+      }
       release()
       await restart(sid)
       const lines = vi.spyOn(log.web, 'info')

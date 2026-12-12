@@ -228,9 +228,11 @@ async function pageBefore(
     // Answered longer ago (after a restart, only on disk): still exact for the rows before the held one,
     // under a probe the host answered now (host-history-final-range.ts heldRangeCopy). Only the window
     // still being written as the probe says: a window below it has a final copy of its own.
-    else if (want.beforeId !== undefined && host && finalRanges && confirmed && probe.fileSize <= end) {
+    // Only rows no later line still changes (a tool waiting for its result, a background agent's run).
+    else if (!copy && want.beforeId !== undefined && host && finalRanges && confirmed && probe.fileSize <= end) {
       const kept = await finalRanges.heldRangeCopy(host, sessionId, n * WINDOW_BYTES, end, probe);
-      if (holds(kept)) { copy = kept; fromCopy = true; countForPage((t) => { t.heldCopies++; }); }
+      const at = kept ? rowPlace(kept.messages, want.beforeId, before) : -1;
+      if (at >= 0 && finalRanges.rowsFrozen(kept!.messages.slice(0, at))) { copy = kept; fromCopy = true; countForPage((t) => { t.heldCopies++; }); }
     }
     const got = fromCopy ? copy : await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
     if (!got || got.epoch !== idx.epoch) return null; // unreadable, or replaced mid-page

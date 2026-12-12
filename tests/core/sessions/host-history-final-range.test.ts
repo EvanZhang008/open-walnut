@@ -35,6 +35,7 @@ import {
 } from './final-range-fixture.js'
 
 useFinalRangeFixture(hostRows)
+const line = (o: Record<string, unknown>) => JSON.stringify(o)
 
 describe('a range inside the file is answered from the copy the leader keeps', () => {
   it('asked again after a fresh size probe, it makes no call and answers the same rows', async () => {
@@ -208,6 +209,27 @@ describe('an older page asks the host only for what it does not already hold', (
     expect(reads().map((s) => s.args)).toEqual([[0, 0]])
     expect(ids(page1)).toEqual(ids(first))
     expect(ids(page2)).toEqual(ids(second))
+  })
+
+  // A row a later line still changes is not frozen in the copy: a background agent started before
+  // the held row whose task notification comes later, a tool still waiting for its result.
+  it('after a leader restart, a window copy with a background agent run before the held row is not taken: the window is asked', async () => {
+    const at = (ms: number) => new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + 2400 * 2000 + ms).toISOString()
+    const agent = [
+      line({ type: 'assistant', uuid: 'fbg-a', parentUuid: 'fa2400', timestamp: at(1500), message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_bg1', name: 'Agent', input: { description: 'look around', prompt: 'look' } }] } }),
+      line({ type: 'user', uuid: 'fbg-u', parentUuid: 'fbg-a', timestamp: at(1600), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_bg1', content: 'Async agent launched' }] } }),
+    ].join('\n') + '\n'
+    await fsp.writeFile(transcriptPath(), turns(0, 2401) + agent + turns(2401, TURNS))
+    await probe()
+    const first = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    expect(first?.messages.some((m) => m.tools?.some((t) => t.toolUseId === 'toolu_bg1' && !t.bgTaskFinished))).toBe(true)
+    await restartLeader()
+    await probe()
+    sent.length = 0
+    const tally = newPageTally()
+    await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`)))
+    expect(reads().map((s) => s.args)).toEqual([[2 * WINDOW, 3 * WINDOW]])
+    expect(tally.heldCopies).toBe(0)
   })
 
   // 2026-12-11 on the Mac: the page after the first asked its host again for the window still being

@@ -223,6 +223,12 @@ async function wayOf(sid: string, host: string, extra: unknown[]): Promise<'host
   return caller && answering.has(host) ? 'host' : 'stale'
 }
 
+/** Whether a read of `sid` on `host` with these arguments goes to its host (or answers its kept copy while the host is away): never read here. */
+export async function readGoesToHost(sid: string, host: string, extra: unknown[]): Promise<boolean> {
+  if (!isRemote(host) || !sid || thisHostKey()) return false
+  return (await wayOf(sid, host, extra)) !== 'here'
+}
+
 /**
  * A host's refusal that means "read it where you are" (not a failure of the read): it does not hold
  * the session, or its session routes are not up (host-api.ts hostHoldsNone), or the read is not one it takes.
