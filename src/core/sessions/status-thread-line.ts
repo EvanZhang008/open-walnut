@@ -146,12 +146,14 @@ const lineWrite = (p: ThreadPatch): boolean => p.title === undefined && p.known 
  * whose own write the store did not make is `store_refused`, with the store's reason. Pure.
  */
 export function withStoreRefusals(outcomes: readonly LineOutcome[], refused: readonly OwnWriteRefused[]): LineOutcome[] {
+  // A new subject the store opened working, as it had nothing to read answered: its line is told so.
+  const opened = refused.filter((r) => r.code === 'nothing_to_read' && !outcomes.some((o) => o.id === r.id)).map((r): LineOutcome => ({ id: r.id, why: 'nothing_to_read', news: true }));
   const by = new Map(refused.filter((r) => lineWrite(r.patch)).map((r) => [r.id, r]));
-  if (!by.size) return [...outcomes];
-  return outcomes.map((o) => {
+  if (!by.size) return [...outcomes, ...opened];
+  return [...outcomes.map((o) => {
     const r = o.why === 'written' ? by.get(o.id) : undefined;
     return r ? { ...o, why: 'store_refused' as const, store: { code: r.code, text: r.text } } : o;
-  });
+  }), ...opened];
 }
 
 /** A subject the task opened itself, not his request. */
@@ -501,7 +503,13 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     note('written', plan.room, plan.lost);
   }
   // A new subject's words that ask him, or say nothing on their own, are not its first post either: it opens with its title (status-thread-asked.ts).
-  const opens = opened.map((n) => ({ title: n.title, text: n.progress && !asksHimNow(n.progress) ? lineWords(undefined, n.progress) ?? n.title : n.title, state: n.state === 'waiting' ? 'pending' : 'working' } satisfies OwnThreadOpen));
+  // It keeps its line's state; answered, its words that read on their own are its description, and the
+  // store opens it answered only with something to read (threads-store.ts writeOwnThreads).
+  const opens = opened.map((n): OwnThreadOpen => {
+    const words = n.progress && !asksHimNow(n.progress) ? lineWords(undefined, n.progress) : undefined;
+    const state = TARGET[n.state];
+    return { title: n.title, text: words ?? n.title, state, ...(state === 'answered' && words ? { reply: words } : {}) };
+  });
   const kept = side ? withoutRestated(file.threads, writes) : { writes, restated: [] };
   // A line whose write the restated brake took off wrote nothing: said so.
   const left = new Set(kept.writes.filter((w) => lineWrite(w.patch)).map((w) => w.id));

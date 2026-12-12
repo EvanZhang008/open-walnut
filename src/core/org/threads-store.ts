@@ -16,6 +16,7 @@ import { entryInputsFor } from './thread-group-fields.js';
 import { feedStableNow } from './thread-feed-switch.js';
 import { oneCardOn } from './one-card.js';
 import { filingsSettled } from './thread-filings.js';
+import { answeredEmpty, nothingToReadText } from './thread-answered-readable.js';
 import { updateJsonFile } from '../../utils/fs.js';
 import { forgetKeptJson, readJsonFileShaped } from '../../utils/json-kept.js';
 import { bus, EventNames } from '../event-bus.js';
@@ -1595,11 +1596,12 @@ const OWN_HANDS_TO_USER = 'a status line neither reopens a closed thread nor han
 /** What writeOwnThreads says of the writes it did not make (`refused`, set by each run of the write), and the places of the lines' words it refused (`said`, WriteOpts.saidOut). */
 export interface OwnWritesOut { refused: OwnWriteRefused[]; said?: SaidRefusal[] }
 /**
- * A subject the task opens itself, in its own state (a hidden one too). Never answered: its first
- * post is only what reached the task, nothing for him to read (thread-answered-readable.ts), and a
- * status line opens no thread that waits on him.
+ * A subject the task opens itself, in the state its line says (a hidden one too). `reply`: the line's
+ * own words that read on their own, its description. writeOwnThreads checks at run time: it opens
+ * none in needs (a status line hands no thread to him), and one answered only with something to read
+ * (thread-answered-readable.ts); with nothing, it opens working and says so (nothing_to_read).
  */
-export interface OwnThreadOpen { title: string; text: string; state: 'working' | 'pending' }
+export interface OwnThreadOpen { title: string; text: string; state: ThreadState; reply?: string }
 
 /**
  * A task's own writes on its threads from its status answer (sessions/status-threads.ts), in one
@@ -1665,11 +1667,15 @@ export async function writeOwnThreads(
     if (out) out.refused = refused;
     const open = new Set(file.threads.filter((t) => !t.closed).map((t) => t.title.trim().toLowerCase()));
     for (const o of opens) {
-      if (open.has(o.title.trim().toLowerCase())) continue;
+      if (o.state === 'needs' || open.has(o.title.trim().toLowerCase())) continue;
       try {
         // A thread a node opens starts in his sight (openThread); it takes the task's state in the same write.
-        const r = openThread(file, { title: o.title, text: o.text, from: 'node', state: 'answered' }, by, at);
-        file = updateThread(r.file, r.thread.id, { state: o.state }, by, at, undefined, { line: true }).file;
+        const r = openThread(file, { title: o.title, text: o.text, from: 'node', state: 'answered', ...(o.reply?.trim() ? { reply: o.reply } : {}) }, by, at);
+        // Answered only with something to read (thread-answered-readable.ts): else working, and the line is told.
+        const empty = o.state === 'answered' && answeredEmpty(r.thread);
+        if (empty) refused.push({ id: r.thread.id, patch: { state: 'answered' }, code: 'nothing_to_read', text: nothingToReadText(r.thread.id) });
+        const state = empty ? 'working' : o.state;
+        file = state === 'answered' ? r.file : updateThread(r.file, r.thread.id, { state }, by, at, undefined, { line: true }).file;
         open.add(o.title.trim().toLowerCase());
         done.push(r.thread.id);
         opened++;

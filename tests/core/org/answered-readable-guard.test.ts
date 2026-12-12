@@ -293,7 +293,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/thread-reply-rows.ts': [1, 'a reply row\'s view, never stored'],
   'src/core/org/threads-held.ts': [1, 'a held row, never stored'],
   'src/core/org/threads-model.ts': [10, 'updateThread itself (the rule runs before its return: patch.state, a reopen, a hidden card with new words), the normalizer, openThread (whose callers check: openNodeThreadChecks) and mergeThreads, which raises a card only with the joined words carried in'],
-  'src/core/org/threads-store.ts': [4, 'openNodeThreadChecks (the rule\'s open half) and its model read; a status answer\'s new subject, opened answered and moved to its own state in the same write (OwnThreadOpen: working or pending only, never answered)'],
+  'src/core/org/threads-store.ts': [5, 'openNodeThreadChecks (the rule\'s open half) and its model read; a status answer\'s new subject, opened answered and moved to its own state in the same write, answered only with something to read (writeOwnThreads checks answeredEmpty, else working), and the refused record of that answered write (nothing_to_read, never written)'],
   'src/core/sessions/status-thread-line.ts': [6, 'a line\'s patch (TARGET, the done path, linePatch\'s shorthand `{ state }`), checked by readablePlan, where it fills or refuses; and readablePlan\'s own read of the state the patch leaves'],
   'src/core/sessions/status-thread-split.ts': [2, 'a status answer line as parsed, written through the line plan'],
   'src/core/sessions/status-threads.ts': [6, 'the status question\'s rows and words, never stored; the status answer\'s parsed lines and new subjects, written through the line plan; and a task\'s report state'],
@@ -328,9 +328,9 @@ describe('(b) every writer of state answered is listed', () => {
     expect(code('src/core/org/threads-model.ts')).toMatch(/'refuse' in answeredReadable\(cur, next, undefined\)\) throw new ThreadError\('nothing_to_read'[\s\S]{0,80}\n  return \{ file: replace\(file, next, at\), thread: next \};\n\}/)
     expect(code('src/core/org/threads-store.ts')).toMatch(/export async function openNodeThreadChecks\([^\n]*\n[\s\S]{0,400}'refuse' in answeredReadable\(undefined, \{ state: input\.state \?\? 'needs'/)
     expect(code('src/core/org/threads-store.ts')).toMatch(/export async function openNodeThread\([^\n]*\n  const \{[^}]*\} = await openNodeThreadChecks\(/)
-    // A status line's new subject never stays answered: its first post is only what reached the task (writeOwnThreads).
-    expect(code('src/core/org/threads-store.ts')).toMatch(/export interface OwnThreadOpen \{ title: string; text: string; state: 'working' \| 'pending' \}/)
-    expect(code('src/core/org/threads-store.ts')).toMatch(/state: 'answered' \}, by, at\);\n        file = updateThread\(r\.file, r\.thread\.id, \{ state: o\.state \}/)
+    // A status line's new subject stays answered only with something to read, checked at run time by the store (writeOwnThreads), never by type alone.
+    expect(code('src/core/org/threads-store.ts')).toMatch(/export interface OwnThreadOpen \{ title: string; text: string; state: ThreadState; reply\?: string \}/)
+    expect(code('src/core/org/threads-store.ts')).toMatch(/const empty = o\.state === 'answered' && answeredEmpty\(r\.thread\);\n        if \(empty\) refused\.push\(\{ id: r\.thread\.id, patch: \{ state: 'answered' \}, code: 'nothing_to_read'/)
     expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/const plan = readablePlan\(t, line, [^\n]*\n    if \(plan === 'nothing_to_read'\) \{ outcomes\.push\(\{ id: t\.id, why: 'nothing_to_read', news: true \}\)/)
   })
 })
