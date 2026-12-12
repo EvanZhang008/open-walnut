@@ -18,7 +18,8 @@
  *
  * A new ask on such a box comes only through its backup gateway while it leads the asking host
  * (core/leader/led-asks-gateway.ts): the asker is named by the gateway's own hold (relay-proof.ts
- * holdLedAsk), never by a header alone, and its session by this box's copy of the sessions.
+ * holdLedAsk), never by a header alone, and its session by this box's copy of the sessions; a
+ * session the copy does not hold, by the host's own word in that hold, marked as such (ledAsker).
  */
 import type { Request } from 'express'
 import { isFollower, leaderAnswers } from '../../core/server-role.js'
@@ -75,6 +76,13 @@ export async function identityFromProof(out: ApprovalRequester, proof: CallerPro
  * the session and its task are this box's copy of the sessions (the same copy the gateway reads),
  * counted only when the copy places the session on that host; the task's title is this box's own
  * and stays here (led-asks.ts hostViewOf).
+ *
+ * A session the copy does not hold (its host started it while the Mac was away) is named by the
+ * host's word: the task its Walnut server's frame gave, which the gateway kept in the hold
+ * (`led.hostNames`, set only for such a session), and only when that host saw the asking process
+ * inside the session (a verified proof), which stands in for the copy's "it runs". The requester is
+ * marked `hostWord`, for the card. A session the copy holds on another host, or with no task, is
+ * never named, whatever the hold says.
  */
 export async function ledAsker(req: Request, body: Record<string, unknown>): Promise<{ requester: ApprovalRequester; led: { host: string; epoch: number } } | null> {
   const sid = header(req, 'x-walnut-caller-sid')
@@ -94,9 +102,18 @@ export async function ledAsker(req: Request, body: Record<string, unknown>): Pro
     requester.sessionId = sid
     requester.taskId = session.task_id
     live = LIVE_STATUSES.has(session.process_status)
+  } else if (!session && held.led.hostNames && held.proof.verified) {
+    requester.sessionId = sid
+    requester.taskId = held.led.hostNames.taskId
+    requester.hostWord = true
+    live = true
+  }
+  if (requester.taskId) {
     try {
       const { getTask } = await import('../../core/task-manager.js')
-      requester.taskTitle = (await getTask(session.task_id)).title
+      const task = await getTask(requester.taskId)
+      // The whole id only: a prefix the host named is not this box's task.
+      if (task.id === requester.taskId) requester.taskTitle = task.title
     } catch { /* a task this box's copy lacks: the id is enough */ }
   }
   const cwd = str(body.cwd, 400)

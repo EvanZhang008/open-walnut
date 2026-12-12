@@ -32,7 +32,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { hasCapability } from '../capabilities.js'
 import { isFollower } from '../server-role.js'
-import type { ApprovalView } from './types.js'
+import type { ApprovalAnswer, ApprovalRequester, ApprovalView } from './types.js'
 import type { UserActivity } from './single-use-fence.js'
 
 /** The experiment that turns led asks on (core/experimental.ts), beside the capability. */
@@ -109,6 +109,70 @@ export interface HostApprovalView {
   answer?: { decision: string; mode: string; at: string; device: { name: string; kind: string } }
 }
 
+/** `true`: the field goes back to the asking host (its CLI reads it). A string: why it stays on this box. */
+export type ToHost = true | string
+
+const SCREEN = 'only a screen that shows the ask reads it; the asking command does not'
+const BOOKKEEPING = 'this store\'s own bookkeeping of the ask; the asking command reads its answer from the route (used, stale), never from here'
+
+/**
+ * Every field of an ask's view (types.ts ApprovalView) and whether it goes back to the asking
+ * host. The host view is built from this table alone (hostViewOf), and a field with no row is
+ * left out, so a field added to the record reaches no host until it is given a row here:
+ * tests/core/approvals/host-view.test.ts walks the record's fields and fails on one without a row,
+ * and holds the rows that say `true` to what the CLI reads (cli-core.ts ApprovalLite).
+ */
+export const HOST_VIEW_FIELDS: Readonly<Record<keyof ApprovalView, ToHost>> = {
+  id: true, status: true, what: true, mode: true, detail: true, digest: true, createdAt: true, expiresAt: true,
+  singleUse: true, untilBack: true,
+  requester: true,
+  answer: true,
+  detailRole: SCREEN,
+  context: 'the asker context holds the task\'s goal, its last steps and a summary: a task kept local on the Mac is not on its host, so its words stay here',
+  consumedAt: BOOKKEEPING,
+  consumedBy: BOOKKEEPING,
+  readAt: BOOKKEEPING,
+  askerToldAt: BOOKKEEPING,
+  requestOnly: 'the asker said it itself; its command does not read it back',
+  unasked: 'a led ask is always asked: the Approvals switch is the leader\'s',
+  outsideSwitch: SCREEN,
+  needsPasswords: SCREEN,
+  supersededBy: 'names another ask of the same task, which its own command reads by its own id',
+  taskEnded: 'says what became of the task, which this box knows and its host may not hold',
+  enrollsKey: 'only in records an older Walnut wrote on the leader',
+  canceledReason: 'words this box or the person\'s device wrote; the command reads the status',
+  canceledAt: BOOKKEEPING,
+  testRun: 'which test run asked: a label of this box\'s own',
+  owner: 'which box keeps the ask is read from its id\'s shape (approval-owner.ts), never from a field',
+  led: 'the lead this box asked it under: its own word, for the Mac',
+}
+
+/** The same for the asker (types.ts ApprovalRequester): the host reads back only the three names it sent. */
+export const HOST_VIEW_REQUESTER_FIELDS: Readonly<Record<keyof ApprovalRequester, ToHost>> = {
+  host: true, taskId: true, sessionId: true,
+  taskTitle: 'this box\'s own copy of the task: a task kept local on the Mac has no title on its host',
+  cwd: SCREEN, command: SCREEN,
+  identity: 'what this box made of the asker\'s proof: shown to the person, and judged here again at a consume',
+  check: 'why this box could not verify the asker: shown to the person', via: SCREEN, relayClaimed: SCREEN, process: SCREEN, ranBy: SCREEN, user: SCREEN, local: SCREEN,
+  hostWord: 'this box\'s mark that it took the session and the task on the host\'s word: for the person who answers',
+}
+
+/** The same for the answer (types.ts ApprovalAnswer) and its device. */
+export const HOST_VIEW_ANSWER_FIELDS: Readonly<Record<keyof ApprovalAnswer, ToHost>> = {
+  decision: true, mode: true, at: true, device: true,
+  keyId: 'only in records an older Walnut wrote', signature: 'only in records an older Walnut wrote',
+}
+export const HOST_VIEW_DEVICE_FIELDS: Readonly<Record<keyof ApprovalAnswer['device'], ToHost>> = {
+  name: true, kind: true,
+  id: 'the answering device\'s id is the person\'s: the command prints its name',
+}
+
+/** `v`'s fields that `fields` sends to a host, in the table's order; a field with no row, an unset one and a flag that is off are left out. */
+function toHost(v: object, fields: Readonly<Record<string, ToHost>>): Record<string, unknown> {
+  const from = v as Record<string, unknown>
+  return Object.fromEntries(Object.keys(fields).filter((k) => fields[k] === true && from[k] !== undefined && from[k] !== false).map((k) => [k, from[k]]))
+}
+
 /**
  * The host view of a led ask. A task kept local on the Mac is in this box's copy and not on its
  * host, so its title, the asker context and any summary stay here. None of them is in the digest
@@ -116,23 +180,24 @@ export interface HostApprovalView {
  */
 export function hostViewOf(a: ApprovalView): HostApprovalView {
   return {
-    id: a.id, status: a.status, what: a.what, mode: a.mode,
-    ...(a.detail !== undefined ? { detail: a.detail } : {}),
-    digest: a.digest, createdAt: a.createdAt, expiresAt: a.expiresAt,
-    ...(a.singleUse ? { singleUse: true } : {}),
-    ...(a.untilBack ? { untilBack: true as const } : {}),
-    requester: {
-      host: a.requester.host,
-      ...(a.requester.taskId ? { taskId: a.requester.taskId } : {}),
-      ...(a.requester.sessionId ? { sessionId: a.requester.sessionId } : {}),
-    },
-    ...(a.answer ? { answer: { decision: a.answer.decision, mode: a.answer.mode, at: a.answer.at, device: { name: a.answer.device.name, kind: a.answer.device.kind } } } : {}),
-  }
+    ...toHost(a, HOST_VIEW_FIELDS),
+    requester: toHost(a.requester, HOST_VIEW_REQUESTER_FIELDS),
+    ...(a.answer ? { answer: { ...toHost(a.answer, HOST_VIEW_ANSWER_FIELDS), device: toHost(a.answer.device ?? {}, HOST_VIEW_DEVICE_FIELDS) } } : {}),
+  } as unknown as HostApprovalView
 }
 
 /** A route's answer for a host: its `approval` as the host view, the rest (waitToken, used, stale) as it is. */
 export function hostAnswer<T extends { approval: ApprovalView }>(body: T): Omit<T, 'approval'> & { approval: HostApprovalView } {
   return { ...body, approval: hostViewOf(body.approval) }
+}
+
+/**
+ * A led ask as its reader gets it where one route answers the person and a host alike (a read of
+ * one ask, the list). `forHost`: the caller is on a host, so it gets the host view; anyone else gets
+ * the view as it is. An ask of the leader's own (no `owner`) is not a led ask: as before.
+ */
+export function ledAskFor(a: ApprovalView, forHost: boolean): ApprovalView {
+  return forHost && a.owner ? hostViewOf(a) as unknown as ApprovalView : a
 }
 
 /**

@@ -570,7 +570,11 @@ Auto asks for.
   (the companion unreachable, restarted, or behind its own store), `tests/core/offline-merge/drain-approval-state.test.ts`
   (the journal kind), `tests/core/offline-merge/drain-kinds-confirmed.test.ts` (the kind is named only
   to a companion that said it writes it), `tests/e2e/led-asks-mac-e2e.test.ts` (a real Mac-mode
-  server against a stand-in companion).
+  server against a stand-in companion); a task kept local on the Mac and a session the companion's
+  copy does not hold: `tests/e2e/led-asks-host-word-e2e.test.ts` (the ask taken on its host's word,
+  nothing of the task back to the host), `tests/replica/kept-local-calls.test.ts` (the asker ops
+  leave the host's kept-local check), `tests/core/approvals/host-view.test.ts` (every field of the
+  record is sent to a host or says why it stays).
 - The host's copy: `tests/providers/host-replica-core.test.ts` (the daemon
   core), `tests/core/host-replica.test.ts` (the Mac's rounds against the real
   core), `tests/providers/host-replica-twins.test.ts` (both twins),

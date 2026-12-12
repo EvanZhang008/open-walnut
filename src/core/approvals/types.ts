@@ -48,6 +48,15 @@ export interface ApprovalRequester {
   user?: string
   /** It asked from the machine Walnut runs on (not through a host's gateway): shown as "this computer", never its host name. */
   local?: boolean
+  /**
+   * A led ask only (led-asks.ts): the box that made it held no record of the asking session (its
+   * host started it while the Mac was away), so `sessionId` and `taskId` are the asking host's own
+   * word, taken from its Walnut server's frame over that host's link, with the asking process seen
+   * inside the session by that host (web/routes/approvals-led.ts ledAsker). The card says so. Absent:
+   * the box's own records place the session on that host under that task. An older Walnut and an
+   * older app ignore it.
+   */
+  hostWord?: true
 }
 
 export interface ApprovalAnswer {

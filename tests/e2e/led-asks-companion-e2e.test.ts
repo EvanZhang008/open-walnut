@@ -16,7 +16,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { WebSocket } from 'ws'
+import type { WebSocket } from 'ws'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('led-asks-companion', { CLOUD_MODE: true }))
@@ -34,17 +34,15 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { createDevice } from '../../src/core/device-auth.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { addTask } from '../../src/core/task-manager.js'
-import { addBridgeConnectedHandler, closeAllBridges } from '../../src/web/ws/bridge-registry.js'
+import { closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { LEADER_OPS } from '../../src/core/leader/backup-gateway.js'
-import { _resetCompanionJournalForTesting, companionJournalDir } from '../../src/core/companion-journal.js'
 import { LED_ASK_JOURNAL_KIND, ledAsksFile } from '../../src/core/approvals/led-asks.js'
 import { _resetLedStateForTesting, tellLedAsker, toldMessageId } from '../../src/core/approvals/led-state.js'
 import { ownerOfApprovalId } from '../../src/core/approvals/approval-owner.js'
 import { CALLER_PROOF_CAPABILITY } from '../../src/providers/gateway-core.js'
-import { PROGRAM_CLIENT } from '../../src/lib/tool-answer-size.js'
-import { newCallId } from '../../src/lib/op-call-id.js'
 import { singleUseProblem } from '../../src/core/approvals/cli-core.js'
+import { deviceCall, fakeLedHost, macDrains, type FakeLedHost as FakeHost } from '../helpers/led-asks-host.js'
 
 const WALNUT = 'walnut-led-asks'
 const HOST = 'build-box'
@@ -65,96 +63,15 @@ let otherTaskId = ''
 const sockets = new Set<WebSocket>()
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-type Reply = { ok: boolean; result?: Record<string, any>; code?: string; message?: string; api?: { status?: number; code?: string }; detail?: unknown }
+const fakeHost = (alias: string, capabilities: string[]): Promise<FakeHost> => fakeLedHost({
+  port, walnutId: WALNUT, sockets,
+  callerOf: (a) => ({ sid: a === HOST ? SID : PLAIN_SID, taskId, title: TASK_TITLE }),
+}, alias, capabilities)
 
-/** A host's Walnut server as the companion sees it: its bridge, its leader book, the calls it relays. */
-interface FakeHost {
-  alias: string
-  book: { epoch: number; holder: 'primary' | 'backup' }
-  /** Every `leader.deliver` the companion sent this host. */
-  delivered: Array<Record<string, any>>
-  /** One relayed call, as follower-gateway-core.ts sends it; the companion's `gateway-result`. */
-  call: (name: string, args: Record<string, unknown>, opts?: { sid?: string; taskId?: string; epoch?: number; proof?: unknown; noProof?: true }) => Promise<Reply>
-}
-
-async function fakeHost(alias: string, capabilities: string[]): Promise<FakeHost> {
-  const token = (await createDevice(`bridge-${alias}`, { kind: 'machine' })).token
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/bridge`, { headers: { Authorization: `Bearer ${token}` }, handshakeTimeout: 20_000 })
-  sockets.add(ws)
-  ws.on('error', () => {})
-  const book: FakeHost['book'] = { epoch: 1, holder: 'primary' }
-  const delivered: FakeHost['delivered'] = []
-  const results = new Map<number, (r: Reply) => void>()
-  const send = (frame: Record<string, unknown>) => ws.send(JSON.stringify(frame))
-  ws.on('message', (data) => {
-    const cmd = JSON.parse(data.toString()) as Record<string, any>
-    if (cmd.cmd === 'leader.witness') {
-      // The host has not heard its primary for a long time: it lets the companion lead.
-      send({ id: cmd.id, ok: true, walnuts: [{ walnutId: WALNUT, epoch: book.epoch, holder: book.holder, primaryConnected: false, primaryHeardAgoMs: 3_600_000 }] })
-    } else if (cmd.cmd === 'leader.claim') {
-      book.epoch = cmd.epoch
-      book.holder = 'backup'
-      send({ id: cmd.id, ok: true, epoch: cmd.epoch })
-    } else if (cmd.cmd === 'gateway-result') {
-      send({ id: cmd.id, ok: true })
-      const done = results.get(cmd.relayId)
-      results.delete(cmd.relayId)
-      // The reply's fields as every server writes them (gateway-core.ts gatewayErrorReplyFields).
-      done?.(cmd.error !== undefined
-        ? { ok: false, code: cmd.errorCode, message: cmd.error, api: cmd.api, detail: cmd.detail }
-        : { ok: true, result: cmd.result })
-    } else if (cmd.cmd === 'leader.deliver') {
-      // A note for a session here, from the box that leads this host (offline-host-core.ts deliverFromLeader).
-      delivered.push(cmd)
-      send({ id: cmd.id, ok: true, result: { delivered: true, targetSessionId: cmd.delivery?.toSid, messageId: cmd.delivery?.messageId } })
-    } else send({ id: cmd.id, ok: true })
-  })
-  const registered = new Promise<void>((resolve) => {
-    const off = addBridgeConnectedHandler((a) => { if (a === alias) { off(); resolve() } })
-  })
-  await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject) })
-  send({ ev: 'hello', hostAlias: alias, sids: [], capabilities })
-  await registered
-  let relayId = 0
-  return {
-    alias, book, delivered,
-    call: (name, args, opts = {}) => new Promise<Reply>((resolve, reject) => {
-      const id = ++relayId
-      const timer = setTimeout(() => { results.delete(id); reject(new Error(`no gateway-result for ${name}`)) }, 30_000)
-      results.set(id, (r) => { clearTimeout(timer); resolve(r) })
-      const sid = opts.sid ?? (alias === HOST ? SID : PLAIN_SID)
-      // The host's Walnut server writes the proof for the two ops whose route reads it (gateway-core.ts CALLER_PROOF_OPS).
-      const proves = name === 'approval_request' || name === 'approval_consume'
-      send({
-        ev: 'gateway-request', relayId: id, capability: 'tools.call', callerSid: sid,
-        payload: {
-          name, args, callId: newCallId(), client: PROGRAM_CLIENT,
-          ...(proves && !opts.noProof ? { callerProof: opts.proof ?? { v: 1, verified: true, pid: 4242, process: 'zsh', ranBy: 'walnut approve --single-use' } } : {}),
-        },
-        walnutId: WALNUT, epoch: opts.epoch ?? book.epoch, answerInMs: 25_000,
-        caller: { taskId: opts.taskId ?? taskId, title: TASK_TITLE, host: alias },
-      })
-    }),
-  }
-}
-
-async function phoneCall(method: string, p: string, body?: unknown, headers: Record<string, string> = {}) {
-  const res = await fetch(`http://127.0.0.1:${port}${p}`, {
-    method, headers: { 'content-type': 'application/json', authorization: `Bearer ${phone}`, ...headers },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  })
-  return { status: res.status, body: await res.json().catch(() => ({})) as Record<string, any> }
-}
+const phoneCall = (method: string, p: string, body?: unknown, headers: Record<string, string> = {}) => deviceCall(port, phone, method, p, body, headers)
 
 async function setExperiment(on: boolean): Promise<void> {
   await updateConfig({ experimental: { companion_owns_asks: on } })
-}
-
-/** What the Mac said it drains (companion-journal.ts drains.json), as its last drain would leave it. */
-async function macDrains(kinds: string[]): Promise<void> {
-  await fs.mkdir(companionJournalDir(), { recursive: true })
-  await fs.writeFile(path.join(companionJournalDir(), 'drains.json'), JSON.stringify({ v: 1, kinds, at: Date.now() }))
-  _resetCompanionJournalForTesting()
 }
 
 const needsPrimaryWords = (op: string) => `"${op}" needs the Walnut server, which is away. The cloud companion leads meanwhile and answers: messages to sessions on other hosts, ${LEADER_OPS.join(', ')}.`
@@ -308,9 +225,15 @@ describe('what the companion does not take', () => {
     expect(none).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords('approval_request') })
   }, 60_000)
 
-  it('a session its copy does not hold, and a call from no session', async () => {
-    const unknown = await host.call('approval_request', { what: 'Unknown session', detail: DETAIL, single_use: true }, { sid: UNKNOWN_SID })
-    expect(unknown).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords('approval_request') })
+  it('a session its copy does not hold that its host does not vouch for, another host\'s session, and a call from no session', async () => {
+    // Such a session is taken only on its host's whole word (tests/e2e/led-asks-host-word-e2e.test.ts):
+    // the task named in its frame and the asking process seen inside the session.
+    const noTask = await host.call('approval_request', { what: 'Unknown session, no task named', detail: DETAIL, single_use: true }, { sid: UNKNOWN_SID, taskId: null })
+    expect(noTask).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords('approval_request') })
+    const unseen = await host.call('approval_request', { what: 'Unknown session, not seen inside it' }, { sid: UNKNOWN_SID, proof: { v: 1, verified: false, pid: 77 } })
+    expect(unseen).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords('approval_request') })
+    const noLinkWord = await plain.call('approval_request', { what: 'Unknown session, a link without caller-proof-v1' }, { sid: UNKNOWN_SID })
+    expect(noLinkWord).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords('approval_request') })
     // A session the copy places on another host is never named by this host.
     const other = await host.call('approval_request', { what: 'Another host\'s session', detail: DETAIL, single_use: true }, { sid: PLAIN_SID })
     expect(other).toMatchObject({ ok: false, code: 'hub_unreachable', message: needsPrimaryWords('approval_request') })

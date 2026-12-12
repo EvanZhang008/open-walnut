@@ -38,7 +38,7 @@ import { ambientTestRun } from '../../core/test-run.js'
 import type { SessionProc } from '../../core/approvals/caller-proof.js'
 import { clause } from '../../utils/format.js'
 import { notSeenInsideWhy } from '../../core/approvals/seen-inside.js'
-import { LEADER_ONLY_WORDS, hostAnswer } from '../../core/approvals/led-asks.js'
+import { LEADER_ONLY_WORDS, hostAnswer, ledAskFor } from '../../core/approvals/led-asks.js'
 import { approvalOwnerRule, header, identityFromProof, ledAsker, ledContext, macAwayField } from './approvals-led.js'
 import { answerOf, cancelOf, consumeOf, str, waitOf } from './approvals-body.js'
 import { answerByRelay, relayAnswer, relayCancel, relayConsume, relayGet, relayWait, type RelayChecks, type RelayPlan } from './approvals-relay.js'
@@ -332,7 +332,8 @@ approvalsV1Router.get('/approvals/:id', (req: Request, res: Response, next: Next
     const { getApproval, viewOf, visibleTo, ApprovalError } = await import('../../core/approvals/store.js')
     const rec = await getApproval(param(req.params.id))
     if (!rec || !visibleTo(rec, ambientTestRun())) throw new ApprovalError(404, 'not_found', 'No such approval.')
-    return { approval: viewOf(rec) }
+    // A led ask read by a host's caller is its host view, as through the leader's relay (approvals-relay.ts relayGet).
+    return { approval: ledAskFor(viewOf(rec), requestOrigin(req).startsWith('host:')) }
   }, { relay: () => relayGet(req, param(req.params.id)) })
 })
 

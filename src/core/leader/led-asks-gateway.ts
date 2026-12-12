@@ -8,7 +8,12 @@
  *   - the Mac it stands in for drains the journal kind the hand-back uses, so a Mac that comes
  *     back can see the ask and reach it;
  *   - a session asks, one this box's copy places on that host, under the task its host names,
- *     and running (a session the copy lacks is not taken yet);
+ *     and running;
+ *   - or a session this box's copy does not hold (its host started it while the Mac was away),
+ *     taken on the host's word: its Walnut server's frame names the session's task, its link said
+ *     caller-proof-v1, and it saw the asking process inside the session (hostNamesOf). The ask's
+ *     record marks the session and the task as the host's word (types.ts `hostWord`). A session the
+ *     copy places on another host, or under another task than the frame names, is never taken;
  *   - for a single-use ask: the host's link said caller-proof-v1, and its Walnut server saw the
  *     asking process inside the session (the proof is verified).
  * Anything missing: this box takes nothing and answers as it always did (`needsPrimary`), so the
@@ -39,8 +44,11 @@ export interface LedAskDeps {
   macTakesBack: () => Promise<boolean>
   /** What the host's link said in its hello (bridge-registry.ts bridgeHasCapability). */
   linkHas: (host: string, capability: string) => boolean
-  /** The hold the op's own calls carry (relay-proof.ts holdLedAsk), or undefined when none could be kept. */
-  hold: (proof: unknown, sid: string, host: string, epoch: number) => string | undefined
+  /**
+   * The hold the op's own calls carry (relay-proof.ts holdLedAsk), or undefined when none could be
+   * kept. `hostNames`: the task the host's frame names for a session this box's copy lacks.
+   */
+  hold: (proof: unknown, sid: string, host: string, epoch: number, hostNames?: { taskId: string }) => string | undefined
 }
 
 export interface LedAskCall {
@@ -65,6 +73,19 @@ export async function ownsLedAskCall(deps: LedAskDeps, name: LedAskOp, args: Rec
   return name !== 'approval_request' && ownerOfApprovalId(args.id) === 'companion' && await deps.takes()
 }
 
+const verified = (proof: unknown): boolean => !!proof && typeof proof === 'object' && (proof as { verified?: unknown }).verified === true
+
+/**
+ * What the host alone names of the caller: the task its frame gives for a session this box's copy
+ * of the sessions does not hold, or undefined. Only with the host's own word that the asking process
+ * runs inside that session (a verified proof over a link that says caller-proof-v1): the copy
+ * cannot say the session runs, so the host's Walnut server must have seen it. A session the copy
+ * holds is never named this way, whatever host or task the copy gives it.
+ */
+function hostNamesOf(c: LedAskCall, known: boolean, proof: unknown): { taskId: string } | undefined {
+  return !known && c.namedTaskId && verified(proof) ? { taskId: c.namedTaskId } : undefined
+}
+
 /**
  * Whether this box takes the call: the hold its op carries (`callerProof`, absent for a wait or a
  * cancel by token from no session), or why not (logged; the caller hears `needsPrimary`).
@@ -81,22 +102,31 @@ export async function planLedAsk(deps: LedAskDeps, c: LedAskCall): Promise<{ tak
     // Only a consume, and a withdrawal with no token, name an asker: a wait reads by its token alone.
     const namesAsker = c.name === 'approval_consume' || (c.name === 'approval_cancel' && !c.args.token)
     const epoch = c.leadEpoch ?? c.frameEpoch
-    const token = namesAsker && session && epoch !== undefined ? deps.hold(proof, c.callerSid, c.host, epoch) : undefined
+    if (!namesAsker || !session || epoch === undefined) return { take: true }
+    const known = (await c.sessions()).some((x) => x.id === c.callerSid)
+    const token = deps.hold(proof, c.callerSid, c.host, epoch, hostNamesOf(c, known, proof))
     return { take: true, ...(token ? { callerProof: token } : {}) }
   }
   if (c.leadEpoch === undefined) return no('no_lead')
   if (!(await deps.macTakesBack())) return no('mac_does_not_take_back')
   if (!session) return no('no_session')
   const s = (await c.sessions()).find((x) => x.id === c.callerSid)
-  if (!s) return no('session_not_in_copy')
-  if (c.aliasOf(s.host) !== c.host) return no('session_on_another_host')
-  if (!s.task_id || (c.namedTaskId && c.namedTaskId !== s.task_id)) return no('session_task_differs')
-  if (!c.live(s.process_status)) return no('session_not_running')
+  const hostNames = hostNamesOf(c, !!s, proof)
+  if (!s) {
+    // The host's word alone names this session: its frame must name the task and its proof must hold.
+    if (!c.namedTaskId) return no('session_not_in_copy_and_host_names_no_task')
+    if (!vouched) return no('session_not_in_copy_and_link_without_caller_proof')
+    if (!hostNames) return no('session_not_in_copy_and_proof_not_verified')
+  } else {
+    if (c.aliasOf(s.host) !== c.host) return no('session_on_another_host')
+    if (!s.task_id || (c.namedTaskId && c.namedTaskId !== s.task_id)) return no('session_task_differs')
+    if (!c.live(s.process_status)) return no('session_not_running')
+  }
   if (c.args.single_use === true) {
     if (!vouched) return no('link_without_caller_proof')
-    if (!proof || typeof proof !== 'object' || (proof as { verified?: unknown }).verified !== true) return no('proof_not_verified')
+    if (!verified(proof)) return no('proof_not_verified')
   }
-  const token = deps.hold(proof, c.callerSid, c.host, c.leadEpoch)
+  const token = deps.hold(proof, c.callerSid, c.host, c.leadEpoch, hostNames)
   return token ? { take: true, callerProof: token } : no('hold_full')
 }
 

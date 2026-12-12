@@ -475,7 +475,7 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
         return macDrains(LED_ASK_JOURNAL_KIND)
       },
       linkHas: (h, capability) => registry.bridgeHasCapability(h, capability),
-      hold: (proof, sid, h, epoch) => relayProof.holdLedAsk(proof, sid, h, epoch),
+      hold: (proof, sid, h, epoch, hostNames) => relayProof.holdLedAsk(proof, sid, h, epoch, hostNames),
     },
     executeOp: async (name, args, ctx) => {
       const [{ executeOp }, { hostOrigin }, { withAnswerBy }, { gatewayHubTimeoutMs }] = await Promise.all([

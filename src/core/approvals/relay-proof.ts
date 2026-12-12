@@ -11,8 +11,13 @@ export const CALLER_PROOF_HEADER = 'x-walnut-caller-proof'
 
 interface Held {
   proof: CallerProof; sid: string; host: string
-  /** Set only by holdLedAsk: the backup gateway took this call from `host`'s link while it led it at this epoch. */
-  led?: { epoch: number }
+  /**
+   * Set only by holdLedAsk: the backup gateway took this call from `host`'s link while it led it at
+   * this epoch. `hostNames`: the task the host's Walnut server named for the caller in its own frame,
+   * kept only for a session this box's copy of the sessions does not hold (led-asks-gateway.ts
+   * hostNamesOf). Read by the asker resolution of a led ask alone (web/routes/approvals-led.ts ledAsker).
+   */
+  led?: { epoch: number; hostNames?: { taskId: string } }
 }
 const held = createRelayHold<Held>({ ttlMs: 60_000, max: 500 })
 
@@ -43,11 +48,13 @@ export function holdRelayProof(proof: unknown, sid: string, host: string, now = 
  * The approvals routes of a box that keeps led asks name an asker only by this token
  * (web/routes/approvals-led.ts), so no other caller can make or spend a led ask. The daemon's
  * proof rides with it (the gateway hands it over only from a link that says caller-proof-v1);
- * with none, the asker reads not checked.
+ * with none, the asker reads not checked. `hostNames`: what the frame named of a session this box's
+ * copy lacks (see Held.led); it rides in this hold and nowhere else, so no header can name it.
  */
-export function holdLedAsk(proof: unknown, sid: string, host: string, epoch: number, now = Date.now()): string | undefined {
+export function holdLedAsk(proof: unknown, sid: string, host: string, epoch: number, hostNames?: { taskId: string }, now = Date.now()): string | undefined {
   if (!sid || sid === 'external' || !host || !Number.isInteger(epoch)) return undefined
-  return held.hold({ proof: cleanProof(proof) ?? { v: 1, verified: false, unchecked: true }, sid, host, led: { epoch } }, now)
+  const named = hostNames && typeof hostNames.taskId === 'string' && hostNames.taskId ? { hostNames: { taskId: hostNames.taskId.slice(0, 200) } } : {}
+  return held.hold({ proof: cleanProof(proof) ?? { v: 1, verified: false, unchecked: true }, sid, host, led: { epoch, ...named } }, now)
 }
 
 /** The proof a self-call's token names, while it is held. */

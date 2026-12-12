@@ -357,11 +357,30 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   with the experiment on in its own settings, a build that relays (below), and after this
   companion said it writes the kind (the roll-out brake, below), so for any other
   Mac it takes nothing; a session asks, one its copy of the
-  sessions places on that host and running; and, for a single-use ask, the host's link said
+  sessions places on that host and running, or one its copy does not hold, on the host's word
+  (next point); and, for a single-use ask, the host's link said
   `caller-proof-v1` and its Walnut server saw the asking process inside the session. Anything
   missing, a cap, and a refusal of the fence that is only "not now" (another single-use ask is on
   his devices; the Mac would hold such an ask, the companion holds none): it takes nothing and
   answers as before, so the host keeps its note of the step.
+- **A session the companion's copy does not hold** (its host started it while the Mac was away)
+  is taken on the host's word: the host's Walnut server names the session's task in its own frame
+  (`caller.taskId`), its link said `caller-proof-v1`, and it saw the asking process inside the
+  session, which stands in for the copy's "it runs". This holds for a plain ask too. The gateway
+  keeps the named task in the same in-memory hold as the caller proof
+  (`relay-proof.ts` `holdLedAsk`, `led.hostNames`), and only the asker resolution of a led ask
+  reads it (`approvals-led.ts` `ledAsker`): no header and no argument can name it. The record
+  marks it (`requester.hostWord: true`), so a card can say the session was named by its host; the
+  task's title, when the companion's copy holds the task, is the companion's own. A session the
+  copy places on another host, or under another task than the frame names, is never taken, and a
+  consume is still compared with the ask's own asker (session, task and host).
+- **A task kept local on the Mac** is in the companion's copy and not on its host. On the host, a
+  call that names such a task (a working directory under a folder named after it is enough) is
+  refused as `task_kept_local` and waits for the Mac alone (`src/replica/kept-local-calls.ts`).
+  With the experiment on in the host's copy of the settings, the four asker ops leave that check
+  (`KEPT_LOCAL_EXEMPT_OPS`, each with its reason): the host's server answers their route's plain
+  final `needs_leader`, which its process manager relays to a companion that leads the host, as
+  for any other task. With the experiment off they are refused as before.
 - **His no stays his no.** A refusal the Mac would not hold either (he denied this same step and
   did nothing since, it went unanswered, the same step is already pending, or his list is full
   and the step is one he denied) goes back to the host as a final 409. Answered "nothing taken", the host would keep a note of the step and the Mac
@@ -370,7 +389,13 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   session, agent or host reaches the answer route, and no op answers.
 - **What goes back to the host** is the host view (`hostViewOf`): what its CLI reads. The task's
   title, the asker context and the summary stay on the companion, so a task kept local on the Mac
-  never reaches its host by this way.
+  never reaches its host by this way. The view is built from one table of every field of the ask,
+  its asker and its answer (`HOST_VIEW_FIELDS` and its three siblings in `led-asks.ts`): a field
+  is sent, or says why it stays, and a field with no row is left out. A read of one led ask and
+  the list answer a host's caller with the host view too, on the companion as through the Mac.
+  `tests/core/approvals/host-view.test.ts` reads the record's fields from the types and fails on a
+  new one without a row. A single-use ask's detail is its envelope, which repeats the asker's own
+  why; on the companion the context is only what the asker sent.
 - **Its own ids, whoever leads.** A wait, consume or cancel of a led ask is answered by the
   companion also after the Mac took the host back, and the phone's read and answer of one stay on
   the companion (`ownAskCall`, `src/web/v1-forward/policy.ts`).

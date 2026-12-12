@@ -451,7 +451,7 @@ describe('every approvals op is the gateway\'s by the same rule', () => {
   function gateway(o: { takes?: boolean; macTakesBack?: boolean; linkHas?: boolean; leads?: boolean; hold?: string | undefined; op?: BackupGatewayDeps['executeOp'] } = {}) {
     const ran: Array<{ name: string; ctx: Record<string, unknown> }> = []
     const sent: Array<Record<string, any>> = []
-    const held: Array<{ proof: unknown; sid: string; host: string; epoch: number }> = []
+    const held: Array<{ proof: unknown; sid: string; host: string; epoch: number; hostNames?: { taskId: string } }> = []
     const gw = createBackupGateway({
       leader: { leadFor: (h: string) => (o.leads !== false && h === 'build-box' ? { walnutId: W, epoch: 2 } : null), lostHost: () => {} } as unknown as BackupLeader,
       request: async (_h, cmd, params) => { if (cmd === 'gateway-result') sent.push(params); return { ok: true } },
@@ -466,7 +466,7 @@ describe('every approvals op is the gateway\'s by the same rule', () => {
         takes: async () => o.takes !== false,
         macTakesBack: async () => o.macTakesBack !== false,
         linkHas: () => o.linkHas !== false,
-        hold: (proof, sid, host, epoch) => { held.push({ proof, sid, host, epoch }); return 'hold' in o ? o.hold : 'f'.repeat(48) },
+        hold: (proof, sid, host, epoch, hostNames) => { held.push({ proof, sid, host, epoch, ...(hostNames ? { hostNames } : {}) }); return 'hold' in o ? o.hold : 'f'.repeat(48) },
       },
     })
     const frame = (name: string, args: Record<string, unknown>, over: Partial<GatewayRequestFrame> & { proof?: unknown } = {}): GatewayRequestFrame => {
@@ -530,6 +530,60 @@ describe('every approvals op is the gateway\'s by the same rule', () => {
       expect(r.error).toContain('does not lead this host')
       expect(g.ran).toEqual([])
     }
+  })
+
+  it('a session the copy does not hold is taken on its host\'s word alone: the task its frame names, a verified proof over a link that says caller-proof-v1', async () => {
+    const UNKNOWN = 'dddddddd-1111-4111-8111-111111111111'
+    const named = { callerSid: UNKNOWN, caller: { taskId: 't-kept-07', host: 'build-box' }, proof: VERIFIED }
+    for (const args of [{ what: 'Push', detail: 'd', single_use: true }, { what: 'Send the note' }]) {
+      const g = gateway()
+      const taken = await g.answer(g.frame('approval_request', args, named))
+      expect(taken.result, JSON.stringify(taken)).toMatchObject({ viaLeader: true })
+      expect(g.ran.map((r) => r.name)).toEqual(['approval_request'])
+      // The frame's task rides in the hold and nowhere else: not in the op's arguments, not in its context.
+      expect(g.held).toEqual([{ proof: VERIFIED, sid: UNKNOWN, host: 'build-box', epoch: 2, hostNames: { taskId: 't-kept-07' } }])
+      expect(JSON.stringify(g.ran[0])).not.toContain('t-kept-07')
+    }
+    const refused: Array<[string, Parameters<typeof gateway>[0], Parameters<ReturnType<typeof gateway>['frame']>[2]]> = [
+      ['its frame names no task', {}, { ...named, caller: { host: 'build-box' } }],
+      ['its proof is not verified', {}, { ...named, proof: { v: 1, verified: false, pid: 7 } }],
+      ['it carries no proof', {}, { callerSid: UNKNOWN, caller: named.caller }],
+      ['its link does not say caller-proof-v1', { linkHas: false }, named],
+    ]
+    for (const [label, o, over] of refused) {
+      const g = gateway(o)
+      const r = await g.answer(g.frame('approval_request', { what: 'Send the note' }, over))
+      expect(g.ran, label).toEqual([])
+      expect(g.held, label).toEqual([])
+      expect(r.error, label).toBe(needsPrimary('approval_request'))
+    }
+    // A session the copy holds is never named by the host: on another host, or under another task, it stays refused, proof or not.
+    for (const [label, over] of [
+      ['another host\'s session', { callerSid: 'bbbbbbbb-1111-4111-8111-111111111111', caller: { taskId: 't-acme-02' }, proof: VERIFIED }],
+      ['another task than the copy gives it', { caller: { taskId: 't-kept-07' }, proof: VERIFIED }],
+    ] as const) {
+      const g = gateway()
+      const r = await g.answer(g.frame('approval_request', { what: 'Push', detail: 'd', single_use: true }, over))
+      expect(g.ran, label).toEqual([])
+      expect(r.error, label).toBe(needsPrimary('approval_request'))
+    }
+    // A known session's hold never carries the host's naming, whatever its frame says.
+    const known = gateway()
+    await known.answer(known.frame('approval_request', { what: 'Push', detail: 'd', single_use: true }, { proof: VERIFIED }))
+    expect(known.held[0]).not.toHaveProperty('hostNames')
+    // Its consume, and a withdrawal with no token, name the asker the same way; a wait names nobody.
+    const spend = gateway()
+    await spend.answer(spend.frame('approval_consume', { id: LED_ID, token: 't', digest: 'd', detail: 'd' }, named))
+    await spend.answer(spend.frame('approval_cancel', { id: LED_ID }, named))
+    await spend.answer(spend.frame('approval_wait', { id: LED_ID, token: 't' }, named))
+    await spend.answer(spend.frame('approval_consume', { id: LED_ID, token: 't', digest: 'd', detail: 'd' }, { ...named, proof: { v: 1, verified: false } }))
+    await spend.answer(spend.frame('approval_consume', { id: LED_ID, token: 't', digest: 'd', detail: 'd' }, { proof: VERIFIED }))
+    expect(spend.held).toEqual([
+      { proof: VERIFIED, sid: UNKNOWN, host: 'build-box', epoch: 2, hostNames: { taskId: 't-kept-07' } },
+      { proof: VERIFIED, sid: UNKNOWN, host: 'build-box', epoch: 2, hostNames: { taskId: 't-kept-07' } },
+      { proof: { v: 1, verified: false }, sid: UNKNOWN, host: 'build-box', epoch: 2 },
+      { proof: VERIFIED, sid: SID, host: 'build-box', epoch: 2 },
+    ])
   })
 
   it('wait, consume and cancel: an id this box made is answered whoever leads; the Mac\'s id never', async () => {

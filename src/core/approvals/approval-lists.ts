@@ -8,20 +8,23 @@
  * (web/routes/approvals-relay.ts). With the experiment off, or on a follower, this is the store's
  * own list, as before.
  */
-import { hostViewOf } from './led-asks.js'
+import { ledAskFor } from './led-asks.js'
 import { listLedMirrors } from './led-mirrors.js'
 import { listApprovals } from './store.js'
 import type { ApprovalView } from './types.js'
 
 /**
- * `forHost`: the list goes to a caller on a host. A mirror is then its host view (led-asks.ts
+ * `forHost`: the list goes to a caller on a host. A led ask is then its host view (led-asks.ts
  * hostViewOf), as everything of a led ask that reaches a host: the task's title, the asker context
- * and the summary of an ask the companion keeps never reach a host through the leader either.
+ * and the summary of an ask the companion keeps never reach a host, through the leader (its
+ * mirrors) or from the box that keeps the ask (its own). The leader's own asks are listed as before.
  */
 export async function listApprovalsWithMirrors(opts: { status?: 'pending' | 'all'; limit?: number; viewer?: string; forHost?: boolean } = {}): Promise<ApprovalView[]> {
   const [own, mirrors] = await Promise.all([listApprovals(opts), listLedMirrors({ status: opts.status, viewer: opts.viewer })])
-  if (!mirrors.length) return own
-  const shown = opts.forHost ? mirrors.map((m) => hostViewOf(m) as unknown as ApprovalView) : mirrors
+  const forHost = opts.forHost === true
+  const owned = forHost ? own.map((a) => ledAskFor(a, true)) : own
+  if (!mirrors.length) return owned
+  const shown = forHost ? mirrors.map((m) => ledAskFor({ ...m, owner: 'companion' }, true)) : mirrors
   // Newest first, as the store lists its own.
-  return [...own, ...shown].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit ?? 200)
+  return [...owned, ...shown].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, opts.limit ?? 200)
 }

@@ -80,7 +80,9 @@ describe('no device keys and no signatures in approvals', () => {
     expect(hits(files, /signing_?[kK]ey_?[iI]ds?\b|signingKeyIds?\b/).map((h) => h.split(':')[0]).filter((f) => !['src/ops/approvals.ts', 'src/web/routes/approvals-v1.ts'].includes(f!))).toEqual([])
     // Asks an older Walnut left pending (enroll a key, remove one, turn approvals off with a signature):
     // the store withdraws them at boot (store.ts withdrawDeviceKeyAsks), and nothing else reads them.
-    expect(hits(files, /enrollsKey|removesKey|turnsAskMeOff/).map((h) => h.split(':')[0]).filter((f) => !['src/core/approvals/store.ts', 'src/core/approvals/types.ts'].includes(f!))).toEqual([])
+    // led-asks.ts names `enrollsKey` once, in the table of what never goes back to a host (HOST_VIEW_FIELDS): a row, never a read.
+    expect(hits(files, /enrollsKey|removesKey|turnsAskMeOff/).map((h) => h.split(':')[0]).filter((f) => !['src/core/approvals/store.ts', 'src/core/approvals/types.ts', 'src/core/approvals/led-asks.ts'].includes(f!))).toEqual([])
+    expect(hits(['src/core/approvals/led-asks.ts'], /enrollsKey|removesKey|turnsAskMeOff/).map((h) => h.split(':').slice(2).join(':').trim())).toEqual(["enrollsKey: 'only in records an older Walnut wrote on the leader',"])
     // A Passwords guard on an approval (unlock in this window, or a signed proof) is gone.
     expect(hits(approvalCode, /vault_unlock_needed|proof_needed|biometric_required|signature_needed|signer_too_new|first_key_from_phone|guard: '(vault|vault-sensitive|person)'/)).toEqual([])
   })
