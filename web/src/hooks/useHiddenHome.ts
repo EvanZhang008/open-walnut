@@ -180,7 +180,10 @@ function guardAway(home: HTMLElement, lift: (el: HTMLElement) => void): () => vo
     box.append(range.cloneContents());
     for (const el of box.querySelectorAll('.main-page-wrapper')) el.remove();
     // Its text as drawn (line breaks from the layout) needs it in the page, for the moment.
-    box.style.cssText = 'position:fixed;left:-100000px;top:0';
+    // A helper node off the screen, never a floating surface (tests/web/overlay-family-scan.ts HELPER_NODE).
+    box.style.position = 'fixed';
+    box.style.left = '-100000px';
+    box.style.top = '0';
     document.body.append(box);
     const text = box.innerText;
     const html = box.innerHTML;
