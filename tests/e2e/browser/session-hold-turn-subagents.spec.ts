@@ -439,8 +439,11 @@ test('a late session hint cannot erase a red task row, but committed task change
   expect(read.ok()).toBe(true)
   await expect(card).toHaveClass(/todo-pinned-card-needs-action/)
   await page.screenshot({ path: `${SCREENSHOT_DIR}/red-retained-after-read.png` })
+  // Mark complete draws at once and writes after (useTasks setPhase): read the server once it took it.
+  const closed = page.waitForResponse((r) => r.request().method() !== 'GET' && new URL(r.url()).pathname.startsWith(`/api/tasks/${taskId}`) && r.ok())
   await card.getByRole('button', { name: 'Mark complete', exact: true }).click()
   await expect(card).toHaveClass(/todo-pinned-card-done/)
+  await closed
   const completed = await page.request.get(`/api/tasks/${taskId}`)
   expect(completed.ok()).toBe(true)
   socket!.send(JSON.stringify({

@@ -16,6 +16,12 @@ test.afterEach(async ({ request }) => {
   for (const id of made.splice(0)) await request.delete(`/api/tasks/${id}?force=true`)
 })
 
+/** The page's own PATCH of the task's Background mark, once the server took it: the menu moves the
+ *  row at once (an optimistic update) and writes after, so a read of the server waits for this. */
+function backgroundSaved(page: Page, id: string) {
+  return page.waitForResponse((r) => r.request().method() === 'PATCH' && new URL(r.url()).pathname === `/api/tasks/${id}` && r.ok())
+}
+
 async function menuRow(page: Page, card: ReturnType<typeof statusSectionCard>, testId: string) {
   await card.hover()
   await card.locator('.task-kebab-btn').first().click()
@@ -47,6 +53,7 @@ for (const design of ['status', 'project'] as PanelDesign[]) {
     await expect(before).toBeVisible({ timeout: 30_000 })
     const move = await menuRow(page, before, 'task-kebab-background')
     await expect(move).toHaveText('Move to Background')
+    const moved = backgroundSaved(page, id)
     await move.click()
 
     await expect(statusSection(page, 'background')).toBeVisible()
@@ -55,6 +62,7 @@ for (const design of ['status', 'project'] as PanelDesign[]) {
     await setStatusSectionOpen(page, 'background', true)
     const card = statusSectionCard(page, 'background', id)
     await expect(card).toBeVisible()
+    await moved
     expect((await (await page.request.get(`/api/tasks/${id}`)).json()).task.background_at).toBeTruthy()
 
     await selectSection(page, 'All')
@@ -69,9 +77,11 @@ for (const design of ['status', 'project'] as PanelDesign[]) {
     await expect(after).toBeVisible({ timeout: 30_000 })
     const out = await menuRow(page, after, 'task-kebab-background')
     await expect(out).toHaveText('Take out of Background')
+    const takenOut = backgroundSaved(page, id)
     await out.click()
     await expect(page.locator(`[data-testid="status-section-background-rows"] [data-task-id="${id}"]`)).toHaveCount(0)
     await expect(page.locator(`.todo-panel [data-task-id="${id}"]`).first()).toBeVisible()
+    await takenOut
     expect((await (await page.request.get(`/api/tasks/${id}`)).json()).task.background_at).toBeFalsy()
   })
 }

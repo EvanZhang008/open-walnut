@@ -30,6 +30,11 @@ test.beforeAll(async ({ request }) => {
   }
 });
 
+/** The page's own write of one letter action (POST /api/v1/human-inbox/:id/<action>), once the server took it. */
+function letterSaved(page: Page, id: string, action: 'pin' | 'read' | 'archive') {
+  return page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/human-inbox/${id}/${action}` && r.ok());
+}
+
 async function inbox(page: Page) {
   await home(page);
   await page.getByRole('button', { name: /^Notifications/ }).click();
@@ -66,10 +71,15 @@ test('dense cards stay short and expand formatted letters in place without losin
   await row.getByRole('button', { name: 'Read letter', exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(row.getByRole('button', { name: 'Collapse', exact: true })).toHaveAttribute('aria-expanded', 'true');
+  // Pin and Mark read draw at once and write after (letter-store applyLetterChange): the server
+  // read below waits for both writes.
+  const pinned = letterSaved(page, id, 'pin');
   await row.getByRole('button', { name: 'Pin', exact: true }).click();
   await expect(row).toHaveClass(/hib-pinned/);
+  const marked = letterSaved(page, id, 'read');
   await row.getByRole('button', { name: 'Mark read', exact: true }).click();
   await expect(row.getByRole('button', { name: 'Mark unread', exact: true })).toBeVisible();
+  await Promise.all([pinned, marked]);
   const detail = await (await request.get(`/api/v1/human-inbox/${id}`)).json();
   expect(detail.letter ?? detail).toMatchObject({ pinned: true, read: true });
   await row.getByRole('button', { name: 'Open full letter', exact: true }).click();
@@ -117,8 +127,10 @@ test('phone width, reduced motion and sandboxed HTML remain usable', async ({ pa
   await expect(html.frameLocator('iframe').getByRole('heading')).toHaveText('Parking change');
   expect(await html.locator('iframe').getAttribute('sandbox')).not.toContain('allow-scripts');
   expect(await html.frameLocator('iframe').locator('body').evaluate((el) => (el.ownerDocument.defaultView as Window & { cardScriptRan?: boolean }).cardScriptRan)).toBeUndefined();
+  const archiveSaved = letterSaved(page, id, 'archive');
   await row.getByRole('button', { name: 'Archive', exact: true }).click();
   await expect(row).toHaveCount(0);
+  await archiveSaved;
   const detail = await (await request.get(`/api/v1/human-inbox/${id}`)).json();
   expect(detail.letter ?? detail).toMatchObject({ archived: true });
   await panel.getByRole('button', { name: 'Archived', exact: true }).click();
