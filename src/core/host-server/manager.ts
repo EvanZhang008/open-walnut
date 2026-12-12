@@ -54,7 +54,7 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
-import { linkFailureFields, linkFailureKind } from '../../providers/link-failure.js'
+import { linkFailureFields, linkFailureKind, markLinkFailure } from '../../providers/link-failure.js'
 import { execNeedsBunBeBun } from '../../lib/runtime.js'
 import type { HostServerStatus } from '../../providers/host-server-core.js'
 import { getExposeProvider } from '../expose/registry.js'
@@ -84,7 +84,9 @@ import type {
   HostServerHost, HostServerSettings, HostServerPhase, HostServerView, HostCopyTarget, ManagerDeps, WorkingProgram, HostRecord, HostProgram,
 } from './manager-types.js'
 import { HOST_SERVER_POLL_MS } from './manager-types.js'
-import { configureKeepsProcess, keepsRunningUnanswered } from './status-unanswered.js'
+import { configureKeepsProcess, keepsRunningUnanswered, unansweredMessage, type Unanswered } from './status-unanswered.js'
+import { lastHostWakeAt, WAKE_GRACE_MS } from '../../providers/daemon-reconnect-cause.js'
+import { thisMachineLabel } from '../own-machine.js'
 import { HOST_SERVICE_PORT_BASE, HOST_SERVICE_PORT_SPAN } from './service-ports.js'
 import { clause } from '../../utils/format.js'
 
@@ -143,7 +145,17 @@ export function createHostServerManager(deps: ManagerDeps) {
   /** A host row that is another name of a daemon kept under another name: that keeper (followerFact reads its follower). */
   const keeperOf = new Map<string, string>()
   /** The host's setup failed in this pass: why, and whether it tries again by itself (Walnut Health is told once per pass). */
-  const failedNow = new Map<string, { message: string; triesAgain: boolean }>()
+  const failedNow = new Map<string, { message: string; triesAgain: boolean; unanswered?: Unanswered }>()
+  /** Hosts whose last first-report wait ran out with its status reads unanswered: the link's failure, not the new process's. */
+  const missedSlowLink = new Set<string>()
+  /** A first-report wait that ran out, as the error a reconcile throws (tagged no-answer when its reads got none). */
+  const missError = (hostKey: string, missed: string): Error =>
+    missedSlowLink.delete(hostKey) ? markLinkFailure(new Error(missed), 'no-answer') : new Error(missed)
+  /** This machine's label when it woke within the grace (a link failure then is its network coming back). */
+  const wokeJustNow = (): string | null => {
+    const at = lastHostWakeAt()
+    return at > 0 && deps.now() - at < WAKE_GRACE_MS ? thisMachineLabel() : null
+  }
   /** A setup that runs again by itself, later and later (try-later.ts: a refused login, a failed start, a gate). */
   const tryLater = createTryLater({
     ...(deps.tryLaterMs ? { schedules: deps.tryLaterMs } : {}),
@@ -255,6 +267,8 @@ export function createHostServerManager(deps: ManagerDeps) {
     // Each says something of one phase only.
     if (v.phase !== 'not-eligible') delete v.gate
     if (v.phase !== 'error') delete v.retryAt
+    // Only the patch that set this error says it was the link's: any other phase or error is a verdict.
+    if (v.phase !== 'error' || (patch.phase !== undefined && patch.unanswered === undefined)) delete v.unanswered
     if (v.phase !== 'installing' && v.phase !== 'waiting-for-host') delete v.upload
     deps.changed?.({ ...v })
     // The copy target is registered while the server still starts; its first
@@ -472,10 +486,20 @@ export function createHostServerManager(deps: ManagerDeps) {
     // Only the command's own deadline passing with no answer (a 'no-answer' link failure) is "no
     // answer": a refusal made here before anything was sent is a verdict as before.
     let unanswered = false
-    const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch((err: unknown) => { unanswered = linkFailureKind(err) === 'no-answer'; return null })
+    // The link's failure, when that is why there is no status: the view then says no answer, not stopped.
+    let linkDown = undefined as Unanswered | undefined
+    const daemon = await host.send('server.status', { home: deps.home }, 10_000).catch((err: unknown) => {
+      linkDown = linkFailureKind(err) ?? (host.connected ? undefined : 'lost')
+      unanswered = linkDown === 'no-answer'
+      return null
+    })
     // No answer on a slow link is no verdict on a server that answered moments ago (status-unanswered.ts).
     if (daemon) statusAnsweredAt.set(host.hostKey, deps.now())
     else if (unanswered) statusUnansweredAt.set(host.hostKey, deps.now())
+    // A read the link's drop cut off, after the drop set the view (disconnected): that view says what is
+    // known, and the failed read nothing more (2026-12-11 17:47Z: such a read set "error" during an
+    // outage, and host_get said the server there was not running while it ran all along).
+    if (!daemon && !host.connected && view(host.hostKey).phase === 'waiting-for-host') return undefined
     if (!daemon && unanswered && keepsRunningUnanswered(view(host.hostKey), { connected: host.connected, connectionEpoch: host.connectionEpoch, answeredAt: statusAnsweredAt.get(host.hostKey), now: deps.now() })) return undefined
     const status = (daemon?.status ?? undefined) as HostServerStatus | undefined
     const server = reportFresh(status) ? (status!.report as HostServerView['server']) : null
@@ -491,12 +515,13 @@ export function createHostServerManager(deps: ManagerDeps) {
       : held ? 'Set up on the host; it starts once that machine\'s Walnut service stops leading this Walnut (a leader switch\'s hand-off restarts it as the follower).'
       : status?.state === 'retrying' ? `The server on the host stopped (${status.lastError ?? 'no reason given'}); Walnut there starts it again shortly.`
         : status?.state === 'off' ? 'Walnut on the host is not running the server.'
-          : 'Waiting for the server on the host to answer.'
+          : !daemon && linkDown ? unansweredMessage(linkDown, { woke: wokeJustNow() })
+            : 'Waiting for the server on the host to answer.'
     const e = server?.expose
     const exposeSince = e && typeof e.since === 'number' && typeof status?.reportedAt === 'number' && typeof status.reportAgeMs === 'number'
       ? asked - status.reportAgeMs - Math.max(0, status.reportedAt - e.since)
       : undefined
-    set(host.hostKey, { phase, message, daemon: status, daemonEpoch, server, exposeSince, program: programOf(host.hostKey, status), notice: server ? notices.get(host.hostKey) : undefined, ...keptReport(host.hostKey, status, server, asked) })
+    set(host.hostKey, { phase, message, ...(phase === 'error' && !daemon && linkDown ? { unanswered: linkDown } : {}), daemon: status, daemonEpoch, server, exposeSince, program: programOf(host.hostKey, status), notice: server ? notices.get(host.hostKey) : undefined, ...keptReport(host.hostKey, status, server, asked) })
     return status
   }
 
@@ -582,7 +607,11 @@ export function createHostServerManager(deps: ManagerDeps) {
       // on for one more window (a thin link must not refuse a build that works, status-unanswered.ts).
       const unanswered = (statusUnansweredAt.get(host.hostKey) ?? -Infinity) >= askedAt
       if (deps.now() > until && !(unanswered && host.connected && deps.now() <= until + windowMs)) {
-        const within = deps.now() > until + windowMs ? `${inWords(2 * windowMs)} (its status reads got no answer on a slow link)` : 'a minute'
+        const slow = deps.now() > until + windowMs
+        const within = slow ? `${inWords(2 * windowMs)} (its status reads got no answer on a slow link)` : 'a minute'
+        // Its status reads got no answer: the link's failure, no word of the new process (missError tags it).
+        if (slow && unanswered) missedSlowLink.add(host.hostKey)
+        else missedSlowLink.delete(host.hostKey)
         return `the server on the host did not answer within ${within}${status?.lastError ? ` (${status.lastError})` : ''}; its log is ${logFile} on the host`
       }
       await new Promise((r) => setTimeout(r, deps.installPollMs ?? 2_000))
@@ -1015,7 +1044,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         if (heldRuns !== held.working) updateRecord(hostKey, (r) => { r.working = heldRuns })
         await afterConfigure(host, isReplica(heldRuns), copyless)
         const missed = await firstReport(host, heldRuns.log)
-        if (missed && missed !== 'held') throw new Error(missed)
+        if (missed && missed !== 'held') throw missError(hostKey, missed)
         startPoll(hostKey)
         return
       }
@@ -1064,7 +1093,7 @@ export function createHostServerManager(deps: ManagerDeps) {
           startPoll(hostKey)
           return
         }
-        if (!working) throw new Error(missed)
+        if (!working) throw missError(hostKey, missed)
         // Back to the program that worked; this build waits for Retry.
         log.session.warn('host server: the new build did not answer, running the one before it', { host: hostKey, build: fresh.id, previous: working.id, error: missed })
         updateRecord(hostKey, (r) => { r.refused = { id: fresh.id, message: missed } })
@@ -1074,7 +1103,7 @@ export function createHostServerManager(deps: ManagerDeps) {
       }
       await afterConfigure(host, isReplica(runs), copyless)
       const missed = await firstReport(host, runs.log)
-      if (missed && missed !== 'held') throw new Error(missed)
+      if (missed && missed !== 'held') throw missError(hostKey, missed)
       startPoll(hostKey)
     } catch (err) {
       if (err instanceof StoppingHere) return
@@ -1087,7 +1116,10 @@ export function createHostServerManager(deps: ManagerDeps) {
         log.session.info('host server: the follower\'s port was taken on the host; the next try picks another', { host: hostKey })
       }
       const refused = err instanceof Error && err.name === 'SshLoginRefusedError'
-      failedNow.set(hostKey, { message, triesAgain: !(err instanceof UntilRetry) })
+      // The link failed, not the server (no word from the host): said so, never "stopped" or "did not start".
+      const linkDown: Unanswered | undefined = err instanceof UntilRetry || refused ? undefined
+        : linkFailureKind(err) ?? (hosts.get(hostKey)?.connected === false ? 'lost' : undefined)
+      failedNow.set(hostKey, { message, triesAgain: !(err instanceof UntilRetry), ...(linkDown ? { unanswered: linkDown } : {}) })
       // The host's one service is this Walnut's follower (2026-11-24: a first report a lossy link
       // delayed past a minute took it down, and the host came back as two programs for good): a
       // failure leaves it running, never reads as "no follower there", and is only checked again.
@@ -1121,9 +1153,10 @@ export function createHostServerManager(deps: ManagerDeps) {
       if (byDefault) await takeDown(hostKey, hosts.get(hostKey), 'failed', { keepWait: true })
       // Its status is still read meanwhile: a report that comes late shows as running at once.
       if (service) startPoll(hostKey)
-      const later = retryingLater(hostKey, refused ? 'login' : 'failed', service ? `${message.replace(/\.$/, '')}; the Walnut server on the host is left running` : message, { stopAtEnd: byDefault })
-      failedNow.set(hostKey, { message, triesAgain: later.at !== undefined })
-      set(hostKey, { phase: 'error', message: later.message, retryAt: later.at })
+      const said = linkDown ? unansweredMessage(linkDown, { during: 'setup', woke: wokeJustNow(), detail: message }) : message
+      const later = retryingLater(hostKey, refused ? 'login' : 'failed', service ? `${said.replace(/\.$/, '')}; the Walnut server on the host is left running` : said, { stopAtEnd: byDefault })
+      failedNow.set(hostKey, { message: said, triesAgain: later.at !== undefined, ...(linkDown ? { unanswered: linkDown } : {}) })
+      set(hostKey, { phase: 'error', message: later.message, retryAt: later.at, ...(linkDown ? { unanswered: linkDown } : {}) })
     }
   }
 
@@ -1281,7 +1314,9 @@ export function createHostServerManager(deps: ManagerDeps) {
         return
       }
     } catch (err) {
-      set(hostKey, { phase: 'error', message: err instanceof Error ? err.message : String(err) })
+      const linkDown = linkFailureKind(err) ?? undefined
+      const raw = err instanceof Error ? err.message : String(err)
+      set(hostKey, { phase: 'error', message: linkDown ? unansweredMessage(linkDown, { woke: wokeJustNow() }) : raw, ...(linkDown ? { unanswered: linkDown } : {}) })
     }
     // A report that came late (a slow link after a failed setup): it runs, so the setup waits no more
     // and Walnut Health hears it settled, as a reconcile that ends running says.
@@ -1371,7 +1406,7 @@ export function createHostServerManager(deps: ManagerDeps) {
         // settled. A refused login is the person's sign-in, which the host's own problem line carries.
         const failed = failedNow.get(hostKey)
         failedNow.delete(hostKey)
-        if (phase === 'error' && failed && tryLater.pending(hostKey) !== 'login') deps.health?.failed(hostKey, failed.message, failed.triesAgain)
+        if (phase === 'error' && failed && tryLater.pending(hostKey) !== 'login') deps.health?.failed(hostKey, failed.message, failed.triesAgain, failed.unanswered)
         else if (phase === 'running' || phase === 'off' || phase === 'not-eligible') deps.health?.settled(hostKey)
         // This Walnut's follower there is known now: the host's mode may be due a switch (one-service-mode.ts).
         // Its other names read this host's follower (followerFact): they are told too.

@@ -9,6 +9,7 @@ import type { HostStats, HostVitals, VitalsBucket, VitalsOutage, VitalsRecent, V
 import type { HostProfile } from './host-profile.js'
 import type { HostLoadView } from './host-loads.js'
 import type { HostServerPhase } from '../host-server/manager.js'
+import { unansweredPhaseWords, type Unanswered } from '../host-server/status-unanswered.js'
 import { capabilityWords, hostCapabilities, type HostCapabilities } from './capabilities.js'
 import { bootStartWords } from '../../providers/remote-boot-start.js'
 import { daemonUpdateWaitSentence, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
@@ -78,7 +79,11 @@ export interface FleetHost {
    * The Walnut server the host runs for this Mac (replica or plain host server); null for the
    * Mac and the cloud box, whose line says why (CLOUD_BOX_HOST_SERVER_NOTE).
    */
-  server: { enabled: boolean; program: string | null; phase: HostServerPhase; phaseLabel: string; build: string | null; phone: string | null; message: string | null; byDefault?: boolean } | null
+  server: {
+    enabled: boolean; program: string | null; phase: HostServerPhase; phaseLabel: string; build: string | null; phone: string | null; message: string | null; byDefault?: boolean
+    /** Phase `error` from a link failure with no word from the host (that kind): nothing is known of the server, which may run on. */
+    unanswered?: Unanswered
+  } | null
   /**
    * `startup` is what the daemon reports ('service' or 'on-demand'). `bootStart` is the
    * host's own answer (src/providers/remote-boot-start.ts: which service, linger, the
@@ -176,6 +181,37 @@ export const SERVER_PHASE_WORDS: Record<HostServerPhase, string> = {
   'not-eligible': 'not run here: the host lacks what it needs',
 }
 
+/** The phase in words: an error that is only a check with no answer says so, never "stopped" (status-unanswered.ts). */
+export function serverPhaseLabel(s: { phase: HostServerPhase; unanswered?: Unanswered }): string {
+  if (s.phase === 'error' && s.unanswered) return unansweredPhaseWords(s.unanswered)
+  return SERVER_PHASE_WORDS[s.phase] ?? 'in a state this Walnut does not know'
+}
+
+/**
+ * Why its Walnut server does not count for a long job, saying only what Walnut knows: a check with no
+ * answer, or a link that is down, is no word that the server stopped (2026-12-11 17:47Z: this read
+ * "Its Walnut server is not running (stopped on an error)" while that server ran all along).
+ */
+function serverReason(s: NonNullable<FleetHost['server']>): string {
+  const said = s.message?.trim().replace(/\.$/, '')
+  if (s.phase === 'error' && s.unanswered) {
+    return s.unanswered === 'no-answer'
+      ? 'Its Walnut server did not answer Walnut\'s last check in time; that does not mean it stopped.'
+      : 'Walnut cannot reach its Walnut server now; that does not mean it stopped.'
+  }
+  switch (s.phase) {
+    case 'off': return 'Its Walnut server is off.'
+    case 'waiting-for-host': return 'Walnut cannot tell whether its Walnut server runs until the host connects.'
+    case 'unsupported': return 'Its Walnut server needs a Walnut update on the host.'
+    case 'checking': return 'Walnut is still checking the host for its Walnut server.'
+    case 'installing': return 'Its Walnut server is being installed.'
+    case 'starting': return 'Its Walnut server is starting and has not answered yet.'
+    case 'not-eligible': return `No Walnut server runs on it: ${SERVER_PHASE_WORDS['not-eligible'].replace(/^not run here: /, '')}.`
+    case 'error': return `Walnut's last start or check of its Walnut server failed${said ? `: ${said}` : ''}.`
+    default: return `Its Walnut server is ${serverPhaseLabel(s)}.`
+  }
+}
+
 /** Words for how a host connects. */
 export const CONNECTION_KIND_WORDS: Record<FleetConnectionKind, string> = { local: 'this computer', 'ssh-tunnel': 'SSH tunnel', 'host-network': 'the host network', bridge: 'bridge', door: 'its door (it dials in)' }
 
@@ -208,7 +244,7 @@ export function longRunningReasons(h: Pick<FleetHost, 'local' | 'connection' | '
   if (h.local && h.system?.kind === 'laptop') reasons.push('It is a laptop: a job here stops while it sleeps.')
   if (!h.local && h.connection.kind !== 'bridge') {
     if (!h.server?.enabled) reasons.push('No Walnut server runs on it (Settings, Remote Hosts, host servers).')
-    else if (h.server.phase !== 'running') reasons.push(`Its Walnut server is not running (${h.server.phaseLabel}).`)
+    else if (h.server.phase !== 'running') reasons.push(serverReason(h.server))
   }
   if (h.daemon && !h.daemon.startsAfterReboot && !h.daemon.throwaway && !h.local) reasons.push(`Walnut on it does not start by itself after a reboot (${rebootAdvice(h.daemon, h.system?.platform)}).`)
   const week = h.history?.windows.find((w) => w.days === 7)
@@ -315,7 +351,7 @@ export function buildFleetHost(i: FleetInputs): FleetHost {
       error: i.status.error ?? null,
       ...(flap ? { unstable: { drops: flap.drops, windowMin: flap.windowMin } } : {}),
     },
-    server: i.server ? { ...i.server, phaseLabel: SERVER_PHASE_WORDS[i.server.phase] ?? 'in a state this Walnut does not know' } : null,
+    server: i.server ? { ...i.server, phaseLabel: serverPhaseLabel(i.server) } : null,
     daemon: i.daemon ? fleetDaemon(i.daemon, i.kind) : null,
     history,
     system,

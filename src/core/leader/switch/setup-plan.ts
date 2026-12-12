@@ -32,8 +32,12 @@ export interface SetupHostFacts {
   label: string
   /** The machine id its daemon gave (live or remembered); null: not known yet. */
   machine: string | null
-  /** Walnut on this host (its one service, which keeps a witness there). */
-  service: 'running' | 'off' | 'not-running'
+  /**
+   * Walnut on this host (its one service, which keeps a witness there). `unanswered`: no word from
+   * it now (the link is down, a check got no answer, or it is not checked yet), which is no word
+   * that it stopped (host-server/status-unanswered.ts).
+   */
+  service: 'running' | 'off' | 'not-running' | 'unanswered'
   /** It dialed this server's door for hosts: a way to it before this server leads. */
   dialed: boolean
 }
@@ -75,6 +79,7 @@ export function placesFor(f: PlaceFacts): SetupPlace[] {
       : same ? `the same machine as ${same}: two witnesses on one machine fail together, so they count as one`
       : h.service === 'off' ? `Walnut on this host is off: the witness is kept by that Walnut`
       : h.service === 'not-running' ? `Walnut on this host is not running now`
+      : h.service === 'unanswered' ? `Walnut on this host has not answered now: it can be picked once it does`
       : null
     if (h.machine && !same) byMachine.set(h.machine, h.label)
     out.push({ key: hostPlaceKey(h.alias), kind: 'host', label: h.label, host: h.alias, machine: h.machine, beforeLead: h.dialed, why })

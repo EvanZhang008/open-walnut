@@ -16,6 +16,8 @@
  * by its own path (waiting-for-host).
  */
 
+import type { LinkFailureKind } from '../../providers/link-failure.js'
+
 /** How long after its last answered status read a running server's view outlasts reads that get no answer: four polls. */
 export const STATUS_UNANSWERED_GRACE_MS = 120_000
 
@@ -57,4 +59,45 @@ export function keepsRunningUnanswered(v: UnansweredView, o: { connected: boolea
   // The process that reported is the one the daemon last said it runs (a configure that handed it
   // another, or a report that names no pid, has nothing to keep).
   return sameProcess(v.server, v.daemon)
+}
+
+/**
+ * A view's `unanswered` (HostServerView): its `error` came from a link failure (that kind), with no
+ * word from the host, so nothing is known of the server there: it may run on (2026-12-11 17:47Z:
+ * host_get said "Its Walnut server is not running (stopped on an error)" while that server ran all
+ * along, the link being in an outage just after this Mac woke). Every surface says no answer or not
+ * reachable then, never stopped, not running or did not start: those are said only when the host
+ * itself said so (its daemon's state `off` or `retrying`).
+ */
+export type Unanswered = LinkFailureKind
+
+/** What Walnut was doing when the host did not answer. */
+export type UnansweredDuring = 'check' | 'setup'
+
+/**
+ * The view's sentence for an `unanswered` error. `woke`: this machine's label when it had just woken
+ * (its link to the host was coming back); `detail`: the failure's own words (setup only).
+ */
+export function unansweredMessage(kind: Unanswered, o: { during?: UnansweredDuring; woke?: string | null; detail?: string } = {}): string {
+  const setup = o.during === 'setup'
+  const what = kind === 'no-answer'
+    ? (setup ? 'The host did not answer in time while Walnut set up its server there' : 'The host did not answer Walnut\'s check of its server in time')
+    : (setup ? 'The link to the host dropped while Walnut set up its server there' : 'The link to the host was down when Walnut checked its server')
+  const woke = o.woke ? `${o.woke} had just woken, so its link was still coming back. ` : ''
+  const detail = setup && o.detail ? ` (${o.detail.replace(/[.\s]+$/, '')})` : ''
+  // A setup's retry line follows (manager.ts retryingLater): it says when Walnut tries again.
+  return `${woke}${what}${detail}. That does not mean the server stopped${setup ? '.' : ': Walnut asks again.'}`
+}
+
+/** A host server phase in words for an `unanswered` error: they fit "Walnut server <words>" and "Its Walnut server is <words>". */
+export function unansweredPhaseWords(kind: Unanswered): string {
+  return kind === 'no-answer' ? 'not answering in time' : 'not reachable now'
+}
+
+/**
+ * The view gives no word of the server: the link is down (waiting for the host), the host is not
+ * checked yet, or a check got no answer. Not "not running": that is said only on the host's word.
+ */
+export function hostServerUnanswered(v: { phase: string; unanswered?: Unanswered }): boolean {
+  return v.phase === 'waiting-for-host' || v.phase === 'checking' || (v.phase === 'error' && !!v.unanswered)
 }

@@ -7,6 +7,8 @@
 import type { ExposeProviderInfo, ExposeStatus, StatusDot } from './cloud/browser-access-status';
 import { timeAgo } from '@/utils/time';
 import { localHostLabel, localHostWords } from '@/utils/host-display-label';
+/** No word of the server now (the link is down, not checked yet, a check got no answer): never "not running". */
+export { hostServerUnanswered } from '../../../../../src/core/host-server/status-unanswered';
 
 export type HostServerPhase = 'off' | 'waiting-for-host' | 'unsupported' | 'checking' | 'installing' | 'starting' | 'running' | 'error'
   /** On by default, but the host cannot run one well now (`gate` says why). */
@@ -31,6 +33,8 @@ export interface HostServerView {
   gate?: { reason: 'no-build' | 'memory' | 'disk' | 'this-computer' | 'another-name'; checkedAt: number; recheckAt?: number };
   /** Phase `error`: when Walnut tries again by itself. */
   retryAt?: number;
+  /** Phase `error` from a link failure with no word from the host: the server there may run on (an older server: absent). */
+  unanswered?: 'no-link' | 'lost' | 'no-answer';
   /** While the program goes up to the host: the bytes it holds so far. */
   upload?: { sent: number; total: number };
   /** It runs the host's service without a copy of your data (core/host-server/copyless.ts). */

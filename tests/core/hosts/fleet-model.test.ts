@@ -82,7 +82,7 @@ describe('the long-running verdict', () => {
     expect(h.placement.longRunning.ok).toBe(false)
     expect(h.placement.longRunning.reasons).toEqual([
       'Walnut is not connected to it now.',
-      'Its Walnut server is not running (stopped on an error).',
+      'Walnut\'s last start or check of its Walnut server failed: crashed.',
       'Walnut on it does not start by itself after a reboot (Walnut checks it once connected).',
       'It was up 90% of the last 7 days.',
     ])

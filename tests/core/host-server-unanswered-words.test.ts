@@ -1,0 +1,283 @@
+/**
+ * A host's Walnut server is said to be not running, stopped or not started only on the host's own
+ * word: a check that got no answer in time, or a link that was down, says only that
+ * (src/core/host-server/status-unanswered.ts). 2026-12-11 17:47:18Z: host_get for a dev host said
+ * "Its Walnut server is not running (stopped on an error)." while that server ran the whole time;
+ * this Mac had just woken and the link was in an outage, and the reader passed it on as "the server
+ * did not start".
+ *
+ * Each producer of the host server view's `error` is driven with a link failure of every kind, and
+ * every surface that reads the view (the fleet card behind host_get and host_list, its long-running
+ * reasons, Walnut Health's item, the leader switch's setup page) is checked for those words. A
+ * source ratchet makes a new producer of `phase: 'error'` in manager.ts say which it is.
+ */
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import fs from 'node:fs'
+import http from 'node:http'
+import net from 'node:net'
+import os from 'node:os'
+import path from 'node:path'
+import { createHostServerManager, type HostServerSettings, type HostServerView, type ManagerDeps } from '../../src/core/host-server/manager.js'
+import type { HostFile, HostFileSource } from '../../src/core/host-server/host-file.js'
+import { hostServerUnanswered, STATUS_UNANSWERED_GRACE_MS, unansweredMessage, unansweredPhaseWords } from '../../src/core/host-server/status-unanswered.js'
+import { hostServerHealthItem, hostServerHealthTitle } from '../../src/core/host-server/health-item.js'
+import { buildFleetHost, withPlacement, SERVER_PHASE_WORDS, type FleetInputs } from '../../src/core/hosts/fleet-model.js'
+import { placesFor } from '../../src/core/leader/switch/setup-plan.js'
+import { fakeHost as makeFakeHost, type FakeHost } from '../helpers/host-server-fake-host.js'
+import { LINK_FAILURE_KINDS, markLinkFailure, type LinkFailureKind } from '../../src/providers/link-failure.js'
+
+/** Words that say the server is not there: only the host's own word earns them. */
+const SAYS_DOWN = /not running|did not start|stopped on an error|has stopped|is down\b|isn't running/i
+
+const HOME = '/Users/me/.open-walnut'
+const NOW = 1_800_000_000_000
+let dir = ''
+let follower: http.Server
+let followerPort = 0
+let settings: HostServerSettings
+/** How far this test moved the manager's clock ahead of the real one. */
+let skew = 0
+
+function files(): HostFileSource {
+  return {
+    buildId: async () => ({ id: '0.6.7-abc1234', version: '0.6.7', commit: 'abc1234' }),
+    file: async (target) => ({ id: '0.6.7-abc1234', version: '0.6.7', commit: 'abc1234', target, gz: Buffer.alloc(1024), sha256: 'c'.repeat(64), gzSha256: 'd'.repeat(64) }) satisfies HostFile,
+  }
+}
+
+function deps(over: Partial<ManagerDeps> = {}): ManagerDeps {
+  return {
+    settingsOf: async () => settings,
+    label: async () => 'Dev box',
+    walnutId: async () => 'wmac01',
+    home: HOME,
+    holdTunnelPort: async () => 5555,
+    releaseTunnelPort: async () => {},
+    hostFile: files(),
+    stateFile: path.join(dir, 'host-servers.json'),
+    now: () => Date.now() + skew,
+    installPollMs: 1,
+    pollMs: 60_000,
+    servingSince: 0,
+    firstReportMs: 50,
+    ...over,
+  }
+}
+
+/** What the pool throws for each kind (daemon-connection.ts tags them where it raises them). */
+function linkError(kind: LinkFailureKind, cmd: string): Error {
+  const words = kind === 'no-answer' ? `daemon command timeout: ${cmd} (10000ms)`
+    : kind === 'lost' ? 'DaemonConnection not connected to devbox: the link stopped answering'
+      : 'the request did not reach the host devbox: the host devbox is not connected'
+  return markLinkFailure(new Error(words), kind)
+}
+
+/** The fleet card for this view, as fleet.ts serverOf builds its input (host_get, host_list). */
+function cardOf(v: HostServerView, status: FleetInputs['status'] = { connected: true, phase: 'connected', phaseLabel: 'Connected' }) {
+  return withPlacement(buildFleetHost({
+    host: 'devbox', label: 'Dev box', local: false, kind: 'host-network', status, rttMs: null, profile: null, vitals: null,
+    spendUsd: null, spendFrom: null, daemon: null, now: NOW,
+    server: {
+      enabled: v.enabled, program: v.program ?? null, phase: v.phase, build: v.build ?? null, phone: null, message: v.message ?? null,
+      ...(v.phase === 'error' && v.unanswered ? { unanswered: v.unanswered } : {}),
+    },
+  }))
+}
+
+/** Everything a person or an agent reads of the card's server. */
+function cardWords(c: ReturnType<typeof cardOf>): string {
+  return [c.server?.phaseLabel, c.server?.message, c.line, ...c.placement.longRunning.reasons].join('\n')
+}
+
+beforeEach(async () => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hsuw-'))
+  settings = { enabled: true, expose: { enabled: false, provider: null, options: {} } }
+  skew = 0
+  follower = http.createServer((_req, res) => { res.setHeader('content-type', 'application/json'); res.end('{"ok":true,"need":[]}') })
+  await new Promise<void>((r) => follower.listen(0, '127.0.0.1', () => r()))
+  followerPort = (follower.address() as net.AddressInfo).port
+})
+
+afterEach(() => {
+  follower.close()
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+/** A host whose server runs and reports as the process the daemon runs. */
+async function runningHost(over: Partial<ManagerDeps> = {}): Promise<{ h: FakeHost; m: ReturnType<typeof createHostServerManager> }> {
+  const h = makeFakeHost({ followerPort: () => followerPort })
+  h.reportPid = 4242
+  h.statusExtra = { pid: 4242 }
+  const m = createHostServerManager(deps(over))
+  await m.connected(h)
+  expect(m.view('devbox').phase).toBe('running')
+  return { h, m }
+}
+
+describe('every producer of the view\'s error, given a link failure, says no answer, never stopped', () => {
+  for (const kind of LINK_FAILURE_KINDS) {
+    it(`a status read that failed with ${kind} (a Retry's look, no answer for the whole grace)`, async () => {
+      const { h, m } = await runningHost()
+      // Within the grace a running view outlasts a read with no answer (status-unanswered.ts): past it, the verdict.
+      skew += STATUS_UNANSWERED_GRACE_MS + 1
+      const send = h.send.bind(h)
+      h.send = async (cmd, params, ms) => {
+        // The retry's configure starts another process, which nothing from before speaks for.
+        if (cmd === 'server.configure') { await send(cmd, params, ms); return { ok: true, status: { state: 'running', since: 0, restarts: 1, pid: 5151 } } }
+        if (cmd === 'server.status') throw linkError(kind, cmd)
+        return send(cmd, params, ms)
+      }
+      await m.retryExpose('devbox')
+      const v = m.view('devbox')
+      expect(v.phase).toBe('error')
+      expect(v.unanswered).toBe(kind)
+      expect(v.message).toBe(unansweredMessage(kind))
+      expect(v.message).not.toMatch(SAYS_DOWN)
+      const card = cardOf(v)
+      expect(card.server?.phaseLabel).toBe(unansweredPhaseWords(kind))
+      expect(cardWords(card)).not.toMatch(SAYS_DOWN)
+      m.stop()
+    })
+
+    it(`a setup whose configure failed with ${kind}: the view, its health item and the card`, async () => {
+      const failed: Array<{ message: string; unanswered?: string }> = []
+      const h = makeFakeHost({ followerPort: () => followerPort })
+      const send = h.send.bind(h)
+      h.send = async (cmd, params, ms) => {
+        if (cmd === 'server.configure') throw linkError(kind, cmd)
+        return send(cmd, params, ms)
+      }
+      const m = createHostServerManager(deps({ health: { failed: (_k, message, _r, unanswered) => { failed.push({ message, unanswered }) }, settled: () => {} } }))
+      await m.connected(h)
+      const v = m.view('devbox')
+      expect(v.phase).toBe('error')
+      expect(v.unanswered).toBe(kind)
+      expect(v.message).not.toMatch(SAYS_DOWN)
+      expect(cardWords(cardOf(v))).not.toMatch(SAYS_DOWN)
+      expect(failed).toHaveLength(1)
+      expect(failed[0]!.unanswered).toBe(kind)
+      expect(hostServerHealthItem('devbox', 'Dev box', failed[0]!.message, true, failed[0]!.unanswered as LinkFailureKind).title).not.toMatch(SAYS_DOWN)
+      m.stop()
+    })
+  }
+
+  it('a new process whose status reads all went unanswered for two windows: the link\'s failure, not "stopped"', async () => {
+    const failed: Array<string | undefined> = []
+    const h = makeFakeHost({ followerPort: () => followerPort })
+    const send = h.send.bind(h)
+    let configured = false
+    h.send = async (cmd, params, ms) => {
+      if (cmd === 'server.configure') configured = true
+      if (cmd === 'server.status' && configured) throw linkError('no-answer', cmd)
+      return send(cmd, params, ms)
+    }
+    const m = createHostServerManager(deps({ health: { failed: (_k, _m, _r, unanswered) => { failed.push(unanswered) }, settled: () => {} } }))
+    await m.connected(h)
+    const v = m.view('devbox')
+    expect(v.phase).toBe('error')
+    expect(v.unanswered).toBe('no-answer')
+    expect(cardWords(cardOf(v))).not.toMatch(SAYS_DOWN)
+    expect(failed).toEqual(['no-answer'])
+    m.stop()
+  })
+
+  it('a read the link\'s drop cut off leaves the drop\'s view as it is (the 17:47Z race: it set "error" after the drop)', async () => {
+    const { h, m } = await runningHost({ pollMs: 20 })
+    const send = h.send.bind(h)
+    let cut: ((e: Error) => void) | null = null
+    h.send = async (cmd, params, ms) => {
+      if (cmd === 'server.status') return new Promise((_resolve, reject) => { cut = reject })
+      return send(cmd, params, ms)
+    }
+    // The poll's read is in flight when the link drops.
+    await vi.waitFor(() => { expect(cut).not.toBeNull() }, { timeout: 5_000, interval: 5 })
+    h.connected = false
+    m.disconnected('devbox')
+    expect(m.view('devbox').phase).toBe('waiting-for-host')
+    cut!(linkError('lost', 'server.status'))
+    // The read's rejection and what refreshStatus does with it are microtasks: all of them run first.
+    await new Promise((r) => setImmediate(r))
+    expect(m.view('devbox').phase).toBe('waiting-for-host')
+    expect(cardWords(cardOf(m.view('devbox'), { connected: false, phase: 'reconnecting', phaseLabel: 'Reconnecting to Dev box' }))).not.toMatch(SAYS_DOWN)
+    m.stop()
+  })
+
+  it('the host\'s own word still says stopped: its daemon says the server is off', async () => {
+    const { h, m } = await runningHost()
+    const send = h.send.bind(h)
+    h.send = async (cmd, params, ms) => {
+      if (cmd === 'server.status') return { ok: true, status: { state: 'off', since: 0, restarts: 0 } }
+      return send(cmd, params, ms)
+    }
+    await m.retryExpose('devbox')
+    const v = m.view('devbox')
+    expect(v.phase).toBe('error')
+    expect(v.unanswered).toBeUndefined()
+    expect(v.message).toMatch(/not running the server/)
+    expect(cardOf(v).server?.phaseLabel).toBe(SERVER_PHASE_WORDS.error)
+    m.stop()
+  })
+})
+
+describe('the 2026-12-11 17:47:18Z card, as data', () => {
+  // The link was in an outage just after this Mac woke; the server there (pid 28924) ran all along.
+  const view: HostServerView = {
+    hostKey: 'devbox', enabled: true, phase: 'error', since: NOW - 30_000, program: 'replica',
+    unanswered: 'lost', message: unansweredMessage('lost', { woke: 'This Mac' }),
+  }
+  const status = { connected: false, phase: 'reconnecting', phaseLabel: 'Reconnecting to Dev box', error: 'Host network: Dev box is reachable, but its Walnut server did not answer in time' }
+
+  it('host_get says the server is not reachable now, and that this does not mean it stopped', () => {
+    const card = cardOf(view, status)
+    expect(card.server?.phaseLabel).toBe('not reachable now')
+    expect(card.line).toContain('Walnut server not reachable now')
+    expect(card.placement.longRunning.reasons).toContain('Walnut cannot reach its Walnut server now; that does not mean it stopped.')
+    expect(card.server?.message).toContain('This Mac had just woken')
+    expect(cardWords(card)).not.toMatch(SAYS_DOWN)
+  })
+
+  it('the leader switch\'s setup page does not call it not running', () => {
+    const places = placesFor({ me: 'mac-1', companion: { why: 'not paired' }, hosts: [{ alias: 'devbox', label: 'Dev box', machine: 'm-dev', service: hostServerUnanswered(view) ? 'unanswered' : 'not-running', dialed: true }] })
+    expect(places[0]!.why).not.toMatch(SAYS_DOWN)
+    expect(places[0]!.why).toContain('has not answered')
+  })
+})
+
+describe('words for every phase', () => {
+  it('no phase\'s long-running reason says not running unless Walnut knows it: a host not connected, checking or unanswered', () => {
+    for (const phase of ['waiting-for-host', 'checking', 'starting', 'installing'] as const) {
+      const card = cardOf({ hostKey: 'devbox', enabled: true, phase, since: NOW })
+      expect(card.placement.longRunning.reasons.join(' '), phase).not.toMatch(SAYS_DOWN)
+    }
+    for (const kind of LINK_FAILURE_KINDS) {
+      const card = cardOf({ hostKey: 'devbox', enabled: true, phase: 'error', since: NOW, unanswered: kind, message: unansweredMessage(kind, { during: 'setup', detail: 'x' }) })
+      expect(cardWords(card), kind).not.toMatch(SAYS_DOWN)
+    }
+  })
+
+  it('Walnut Health\'s title says did not start only for a failure that was not the link\'s', () => {
+    expect(hostServerHealthTitle('Dev box')).toBe('Walnut\'s server on Dev box did not start')
+    for (const kind of LINK_FAILURE_KINDS) expect(hostServerHealthTitle('Dev box', kind)).not.toMatch(SAYS_DOWN)
+  })
+})
+
+describe('ratchet: every error the manager sets says whether it was the link\'s', () => {
+  // Each `phase: 'error'` producer in manager.ts either carries `unanswered` (a link failure) or is
+  // listed here as a verdict that is not a link failure. A new producer fails here until it says.
+  const src = fs.readFileSync(path.join(__dirname, '../../src/core/host-server/manager.ts'), 'utf8')
+  const VERDICTS = [
+    // UntilRetry: the same file would fail the same way (no build for the system, a refused build).
+    `set(hostKey, { phase: 'error', message })`,
+  ]
+
+  it('names each producer', () => {
+    const lines = src.split('\n').filter((l) => /phase: 'error'|'starting' : 'error'/.test(l) && !/^\s*(\/\/|\*)/.test(l))
+    expect(lines.length).toBeGreaterThanOrEqual(4)
+    for (const line of lines) {
+      const said = /unanswered/.test(line) || VERDICTS.some((v) => line.includes(v))
+      // refreshStatus computes its phase in one line and sets it with `unanswered` in the next set().
+      const computed = /'starting' : 'error'/.test(line) && /\{ phase, message, \.\.\.\(phase === 'error' && !daemon && linkDown \? \{ unanswered: linkDown \}/.test(src)
+      expect(said || computed, line.trim()).toBe(true)
+    }
+  })
+})

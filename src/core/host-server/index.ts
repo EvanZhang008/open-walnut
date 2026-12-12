@@ -335,8 +335,8 @@ export function getHostServerManager(): HostServerManager | null {
     ownMachineId: async () => (await import('../machine-id.js')).readMachineId().catch(() => null),
     ownRows: async () => (await import('../hosts/this-machine-row.js')).ownRowsNow(),
     health: {
-      failed: (hostKey, message, retries) => {
-        void quietly(import('./health-item.js').then((m) => m.noteHostServerFailed(hostKey, message, retries)), 'raising the Walnut Health item', hostKey)
+      failed: (hostKey, message, retries, unanswered) => {
+        void quietly(import('./health-item.js').then((m) => m.noteHostServerFailed(hostKey, message, retries, unanswered)), 'raising the Walnut Health item', hostKey)
       },
       settled: (hostKey) => { void quietly(import('./health-item.js').then((m) => m.noteHostServerSettled(hostKey)), 'recovering the Walnut Health item', hostKey) },
     },

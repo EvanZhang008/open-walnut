@@ -10,6 +10,7 @@ import type { HostFileSource } from './host-file.js'
 import type { InstallState } from './install.js'
 import type { FollowerFloors, FollowerGateReason } from './eligibility.js'
 import type { TryLaterKind } from './try-later.js'
+import type { Unanswered } from './status-unanswered.js'
 import type { PluginBackendReport } from '../plugins/backend-placement.js'
 
 /**
@@ -203,6 +204,11 @@ export interface HostServerView {
   gate?: { reason: FollowerGateReason; checkedAt: number; recheckAt?: number }
   /** Phase `error`: when Walnut tries again by itself (none: it waits for Retry or the next connect). */
   retryAt?: number
+  /**
+   * Phase `error` from a link failure (its kind) with no word from the host: nothing is known of the
+   * server there, which may run on. Its words say no answer, never stopped (status-unanswered.ts).
+   */
+  unanswered?: Unanswered
   /** Phase `installing`, while the program goes up to the host: the bytes it holds so far. */
   upload?: { sent: number; total: number }
 }
@@ -287,7 +293,8 @@ export interface ManagerDeps {
    * Walnut Health (health-item.ts): a start that failed (it tries again by itself), and one that
    * settled (it runs, or none is meant to run). Never awaited.
    */
-  health?: { failed(hostKey: string, message: string, retries: boolean): void; settled(hostKey: string): void }
+  /** `unanswered`: the failure was the link's (that kind), not the server's. */
+  health?: { failed(hostKey: string, message: string, retries: boolean, unanswered?: Unanswered): void; settled(hostKey: string): void }
   /** How long a started server has to send its first report. */
   firstReportMs?: number
   /** When this server began serving its build (default: when the manager was made). */

@@ -11,6 +11,7 @@ import { withDeadline } from '../../../lib/with-deadline.js'
 import { hostWalnutLauncher, type PlaceFacts, type SetupHostFacts, type SetupSections } from './setup-plan.js'
 import type { SetupDeps } from './setup-run.js'
 import type { InitDeps, SetupFollowState, UndoDeps } from './setup-follow.js'
+import { hostServerUnanswered } from '../../host-server/status-unanswered.js'
 
 /** A host's `--version` through its daemon. */
 const WALNUT_PROBE_MS = 20_000
@@ -34,7 +35,7 @@ async function hostFacts(): Promise<SetupHostFacts[]> {
     const profile = await readHostProfile(alias).catch(() => null)
     const machine = pooledMachineIdOf(alias) ?? profile?.probed?.machineId ?? profile?.machine?.id ?? null
     const view = manager?.view(alias) ?? null
-    const service = !view?.enabled ? 'off' : view.phase === 'running' ? 'running' : 'not-running'
+    const service = !view?.enabled ? 'off' : view.phase === 'running' ? 'running' : hostServerUnanswered(view) ? 'unanswered' : 'not-running'
     const label = (h as { label?: string }).label?.trim() || alias
     return { alias, label, machine, service, dialed: !!dialedHostCall(alias) || (!!machine && !!dialedHostCall(machine)) }
   }))

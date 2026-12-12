@@ -11,6 +11,7 @@
 
 import type { NewNotification } from '../notifications/store.js'
 import { healthConditions, hostLabel } from '../notifications/health-items.js'
+import type { Unanswered } from './status-unanswered.js'
 
 const conditions = healthConditions('host-server')
 
@@ -18,11 +19,20 @@ export function hostServerHealthKey(hostKey: string): string {
   return `host-server:${hostKey}`
 }
 
-export function hostServerHealthItem(hostKey: string, label: string, message: string, retries: boolean): NewNotification {
+/**
+ * The item's title. `unanswered`: the setup failed on the link (that kind), with no word from the
+ * host: the server there may run on, so the title never says it did not start (status-unanswered.ts).
+ */
+export function hostServerHealthTitle(label: string, unanswered?: Unanswered): string {
+  if (!unanswered) return `Walnut's server on ${label} did not start`
+  return unanswered === 'no-answer' ? `${label} did not answer in time while Walnut set up its server` : `The link to ${label} dropped while Walnut set up its server`
+}
+
+export function hostServerHealthItem(hostKey: string, label: string, message: string, retries: boolean, unanswered?: Unanswered): NewNotification {
   return {
     kind: 'operation-error',
     severity: 'warning',
-    title: `Walnut's server on ${label} did not start`,
+    title: hostServerHealthTitle(label, unanswered),
     body: `${message} The sessions on ${label} keep running; ${retries ? 'Walnut tries again by itself.' : 'it is tried again on Retry, a reconnect or a newer build.'}`,
     detail: `host server setup on ${hostKey}: ${message}`,
     dedupKey: hostServerHealthKey(hostKey),
@@ -32,9 +42,9 @@ export function hostServerHealthItem(hostKey: string, label: string, message: st
   }
 }
 
-/** The host's follower did not start: raise (or count again) its item. `retries`: Walnut tries again by itself. */
-export function noteHostServerFailed(hostKey: string, message: string, retries: boolean): Promise<void> {
-  return conditions.raise(hostServerHealthKey(hostKey), async () => hostServerHealthItem(hostKey, await hostLabel(hostKey), message, retries))
+/** The host's follower did not start (or its setup met a link failure: `unanswered`): raise (or count again) its item. `retries`: Walnut tries again by itself. */
+export function noteHostServerFailed(hostKey: string, message: string, retries: boolean, unanswered?: Unanswered): Promise<void> {
+  return conditions.raise(hostServerHealthKey(hostKey), async () => hostServerHealthItem(hostKey, await hostLabel(hostKey), message, retries, unanswered))
 }
 
 /** The host's follower runs, or none is meant to run: its item, if any, recovers. */
