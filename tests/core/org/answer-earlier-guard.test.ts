@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { partAnswers, byMessage, type PartSkip } from '../../../src/core/org/reply-part-answers.js'
 import { setAnswers } from '../../../src/core/org/thread-answer-write.js'
-import { mergeThreads, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { mergeThreads, moveThreadIn, updateThread, type OrgThread, type ThreadMessage, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { owedPlain } from '../../../src/core/org/thread-answer-earlier.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -169,11 +169,25 @@ describe('a full answer leaves no earlier message of his owed one', () => {
     }
   })
 
-  it('node summary: a message of his sent to another session of the task is not one this session read (review r1, m2)', () => {
-    const file = fileOf([his('tm-s1', 3, 'And should they lean together?'), his('tm-s2', 4, 'Separately, which twine?', { sid: 'sess-other' })])
+  // Review r2, m-a: the summary door fills the messages the turn's end fills (reply-card.ts sawMessage has no check of
+  // whose session a message went to), so the two doors never disagree. Before, the summary door kept only messages with
+  // this session's sid: one sent to another session, one with no sid, and every message of a thread moved in from a
+  // subtask (moveThreadIn keeps the subtask's sid) stayed owed after the lead's full answer.
+  it('node summary: every message of his up to what the session read is owed, whatever session it went to, as at the turn\'s end', () => {
+    const file = fileOf([his('tm-s1', 3, 'And should they lean together?'), his('tm-s2', 4, 'Separately, which twine?', { sid: 'sess-other' }), his('tm-s3', 5, 'And how deep in the soil?', { sid: undefined })])
     const r = updateThread(file, 'th-bean00000001', { state: 'answered', reply: FULL_WORDS }, 'task:bean' as never, at(30), { sid: 'sess-bean' }, { readTo: at(10) })
-    expect(r.thread.messages.find((m) => m.id === 'tm-s1')?.answer?.text).toBe(FULL_WORDS)
-    expect(r.thread.messages.find((m) => m.id === 'tm-s2')?.answer).toBeUndefined()
+    for (const id of ['tm-s1', 'tm-s2', 'tm-s3']) expect(r.thread.messages.find((m) => m.id === id)?.answer?.text, id).toBe(FULL_WORDS)
+    expect(owedLeft(file.threads[0], r.thread, at(10))).toEqual([])
+  })
+
+  it('node summary: a lead\'s full answer on a thread moved in from a subtask fills the subtask\'s messages of his (review r2, m-a)', () => {
+    const sub = fileOf([his('tm-v1', 3, 'Which way should the row face?', { sid: 'sess-sub' })]).threads[0]
+    const lead = moveThreadIn({ version: 1, taskId: 'task-lead', threads: [] } as ThreadsFile, sub, { task: 'task-bean', title: 'Beans' }, 'task:bean' as never, at(6)).file
+    const before = lead.threads[0]
+    expect(before.messages[0].sid).toBe('sess-sub')
+    const r = updateThread(lead, before.id, { state: 'answered', reply: FULL_WORDS }, 'task:lead' as never, at(30), { sid: 'sess-lead' }, { readTo: at(10) })
+    expect(r.thread.messages.find((m) => m.id === 'tm-v1')?.answer?.text).toBe(FULL_WORDS)
+    expect(owedLeft(before, r.thread, at(10))).toEqual([])
   })
 
   // Review r1, M2 (r1-proof/merge-gap.ts): the thread a message joins had answered another question of his in full under

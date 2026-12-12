@@ -55,8 +55,12 @@ describe('the words of each thread so far', () => {
     for (const s of ['working', 'waiting', undefined]) expect(liveCardsOf([words(s)], false).get(A)?.ends, String(s)).toBeUndefined()
     // Words that only hold the work: never a full answer, whatever the line.
     expect(liveCardsOf([[cardOpenLine(A), 'On it, back shortly.', cardTagLine(A)].join('\n')], false).get(A)?.ends).toBeUndefined()
-    // The thread's first line decides, as partAnswers takes the first line of a thread spoken for twice.
-    expect(liveCardsOf([words('working'), cardTagLine(A)], true).get(A)?.ends).toBeUndefined()
+    // The thread's newest line decides, as the turn's end keeps the newest message's line for a thread two messages speak
+    // for (reply-card.ts) and files that one (review r2, M-a): working then answered ends it, answered then working does not.
+    expect(liveCardsOf([words('working'), cardTagLine(A)], true).get(A)?.ends).toBe(true)
+    expect(liveCardsOf([words('answered'), cardTagLine(A, 'working')], true).get(A)?.ends).toBeUndefined()
+    // Words and a working line in one message, the reply's answered line in the next, the turn still streaming: ends.
+    expect(liveCardsOf([words('working'), `Checked the bed.\n${cardTagLine(A)}`], false).get(A)?.ends).toBe(true)
   })
 
   it('a reply with no opening line streams no card, and an opening with no words yet shows none', () => {

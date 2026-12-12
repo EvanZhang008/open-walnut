@@ -79,15 +79,17 @@ function soFar(words: string): string {
 }
 
 /**
- * The threads whose first line in the turn that files words is answered or done (core/org/reply-part.ts endsMatter), read as the
- * turn's end reads them (core/org/reply-part-answers.ts partAnswers: a thread spoken for twice takes its first line; a merge
- * line and a close line, state done with words, reply-card-decision.ts closesNow, file none). For the live card's `ends`
- * (web card-stream-model.ts LiveCard): never part of cardStreamParts, so the phone's shared cases are unchanged. Pure.
+ * The threads whose newest line in the turn that files words is answered or done (core/org/reply-part.ts endsMatter), read as the
+ * turn's end reads them: of a thread several messages speak for, the newest message's line gives the state (core/org/reply-card.ts,
+ * the reply's lines over earlierLines, which keeps the newest of the earlier ones), and that one line is what partAnswers files
+ * (review r2, M-a: a working line then an answered one fills owed messages, so the live card is as wide as the stored one). A merge
+ * line and a close line (state done with words, reply-card-decision.ts closesNow) file none. For the live card's `ends` (web
+ * card-stream-model.ts LiveCard): never part of cardStreamParts, so the phone's shared cases are unchanged. Pure.
  */
 export function endLines(texts: readonly string[]): ReadonlySet<string> {
-  const first = new Map<string, string | undefined>();
+  const newest = new Map<string, string | undefined>();
   for (const r of streamReads(texts)) {
-    for (const c of r.cards) if (!c.merge && !(c.state === 'done' && c.words) && !first.has(c.thread)) first.set(c.thread, c.state);
+    for (const c of r.cards) if (!c.merge && !(c.state === 'done' && c.words)) newest.set(c.thread, c.state);
   }
-  return new Set([...first].filter(([, state]) => state === 'answered' || state === 'done').map(([thread]) => thread));
+  return new Set([...newest].filter(([, state]) => state === 'answered' || state === 'done').map(([thread]) => thread));
 }

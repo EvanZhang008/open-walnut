@@ -2115,9 +2115,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // A full answer of the node's own (answered, words that read on their own, never a status line's) also goes under
   // every message of his the session had read that is still owed one (thread-answer-earlier.ts owedPlain: no answer at
   // all, newer than the thread's last full reply before this write; `readTo`, what its last ended turn read). The one
-  // rule of the turn's end (reply-part.ts owedBefore), read only for his messages sent to this session (review r1, m2).
+  // rule of the turn's end (reply-part.ts owedBefore), over the same messages: no check of whose session a message went to,
+  // as the turn's end has none (reply-card.ts sawMessage), so a lead's full summary on a thread moved in from a subtask
+  // (moveThreadIn keeps the subtask's sid) or on messages with no sid fills them too (review r2, m-a).
   const owedTo = !part && by !== 'human' && !opts.line && opts.readTo && source?.sid && next.state === 'answered' && !!next.reply && next.reply !== cur.reply && fullAnswer({ text: next.reply }) ? opts.readTo : undefined;
-  const owedIds = new Set(owedTo ? owedBefore(cur, { after: owedTo, upTo: owedTo }, (m) => m.sid === source!.sid).map((m) => m.id) : []);
+  const owedIds = new Set(owedTo ? owedBefore(cur, { after: owedTo, upTo: owedTo }, () => true).map((m) => m.id) : []);
   const owed = (m: ThreadMessage) => owedIds.has(m.id);
   if (!part && by !== 'human' && next.reply && next.reply !== cur.reply && (next.state === 'answered' || next.state === 'needs') && next.messages.some((m) => heldOpen(cur, m) || owed(m))) {
     const said: ThreadAnswer = { text: next.reply, at, part: true, ...(verifiedSource(source) ?? {}) };
