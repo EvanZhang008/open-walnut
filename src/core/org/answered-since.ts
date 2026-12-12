@@ -14,7 +14,7 @@
  * sessions/user-asks-threads.ts threadWordsOf). What his card draws (a box that still
  * says it waits) keeps the record's reading. Pure.
  */
-import { asksAnswer, heldOpen, waitsForAnswer, type HoldThread } from './thread-answer-facts.js';
+import { asksAnswer, heldOpen, isInterim, waitsForAnswer, type HoldThread } from './thread-answer-facts.js';
 import { reachedAt } from './thread-reply-standing.js';
 
 /** The states that are the node's own word that the result is in (working, pending, needs and new are not). */
@@ -38,7 +38,7 @@ function nodeSummaryAt(t: AnsweredSinceThread): string {
   // answer, not the node's word on the whole thread: a question held beside it stays owed (review
   // round 3, M3: "a question held while another one was answered too").
   const words = flat(t.reply);
-  return t.messages.some((m) => !!m.answer && m.answer.interim !== true && flat(m.answer.text) === words) ? '' : t.replyAt;
+  return t.messages.some((m) => !!m.answer && !isInterim(m) && flat(m.answer.text) === words) ? '' : t.replyAt;
 }
 
 /**

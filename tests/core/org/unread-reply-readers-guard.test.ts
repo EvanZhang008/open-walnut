@@ -90,6 +90,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-card-entries.ts > cardEntriesOf': 'holding words are never an entry: the card draws them as the held row, whose key asks unreadReplyOf',
   'src/core/org/thread-done-kind.ts > doneKind': 'a card that owes an answer never reads finished',
   'src/core/org/thread-done-kind.ts > owesAnswer': 'the node still owes his question its answer',
+  'src/core/org/answered-since.ts > nodeSummaryAt': 'whether the summary only repeats the result filed under one message (holding words are no result): which summary answers the whole thread for the reminder, never his sight',
   'src/core/org/answered-since.ts > heldOwed': 'holding words the node still owes, less those it answered past after his last message: the reminder\'s and the close\'s, never his sight',
   'src/core/org/answered-since.ts > owesNothingSince': 'a thread that owes nothing: the reminder skips it, never his sight',
   'src/core/sessions/status-thread-pick.ts > resultDue': 'the node owes a handed question its result now that its tasks stopped: which threads the status question asks first, never his sight',
