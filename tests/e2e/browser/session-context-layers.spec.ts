@@ -365,7 +365,8 @@ test.describe('phone', () => {
     await windowShot(page, '10-phone-window')
     // A swipe inside the box reads it to its end, where the last line reads whole.
     await words.scrollIntoViewIfNeeded()
-    for (let i = 0; i < 8 && await charter.locator('.am-read').getAttribute('data-more-below'); i++) await swipeUp(page, words, 400)
+    // How we work is some 4,000 px of text at a phone's width: as many swipes as a person needs.
+    for (let i = 0; i < 30 && await charter.locator('.am-read').getAttribute('data-more-below'); i++) await swipeUp(page, words, 400)
     await expect(charter.locator('.am-read')).not.toHaveAttribute('data-more-below', 'true')
     expect(await lastLineFits(words)).toBe(true)
     // The next swipe from inside it goes on scrolling the dialog, toward the next group.
