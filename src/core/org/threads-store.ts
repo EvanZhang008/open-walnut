@@ -1395,6 +1395,20 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
   return res;
 }
 
+/**
+ * His tangent a reply line marks apart, out of `threadId` into a card of its own, with the record on
+ * `threadId` that names it for that session's line (reply-card-apart.ts splitApartFile, re-checked
+ * under the lock), in one locked write. Null when nothing leaves now.
+ */
+export async function splitApartOut(taskId: string, threadId: string, line: { title: string; apart: string; sid: string }, turn: import('./thread-question.js').ReplyTurn, by: ThreadWriter): Promise<string | null> {
+  const at = new Date().toISOString();
+  const lang = await letterLang();
+  const { splitApartFile } = await import('./reply-card-apart.js');
+  const id = await mutateThreads(taskId, (cur) => splitApartFile(cur, threadId, line, turn, by, at, lang), { move: {}, identityTold: true });
+  if (id) emit({ taskId, kind: 'split', threadId: id });
+  return id;
+}
+
 export interface MoveThreadInput {
   from: MoveEnd;
   to: MoveEnd;

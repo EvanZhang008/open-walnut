@@ -113,3 +113,16 @@ export function answerThreads<R extends CarryRow, T>(rows: readonly R[], threadO
 export function answerTasks(about: readonly string[] | undefined, own: string | undefined): string[] {
   return (about ?? []).filter((id) => id !== own);
 }
+
+/**
+ * The card a reply line names through the record its thread keeps of a tangent that left it
+ * (experiment threads_apart_own_card, OrgThread.apartOut, reply-card-apart.ts): a line with a reason
+ * to keep it apart and that title, newest first. Null for none. The one rule for the turn's end, the
+ * Stop check and the chat card (web hidden-card-lines-model.ts threadNow). Pure.
+ */
+export function apartOutTo(t: { apartOut?: ReadonlyArray<{ to: string; title: string }> } | undefined, line: { title?: string | undefined; apart?: string | undefined; merge?: string | undefined }): string | null {
+  const norm = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!t?.apartOut?.length || line.merge || !line.apart?.trim() || !norm(line.title)) return null;
+  for (let i = t.apartOut.length - 1; i >= 0; i--) if (norm(t.apartOut[i]!.title) === norm(line.title)) return t.apartOut[i]!.to;
+  return null;
+}

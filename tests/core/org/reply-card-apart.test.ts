@@ -1,0 +1,106 @@
+/**
+ * The pure rules of src/core/org/reply-card-apart.ts (experiment threads_apart_own_card): which line
+ * splits his tangent off the card it was filed on by timing, which of his messages leave, the record
+ * the card left keeps, and the rule every reader follows from it (reply-thread.ts apartOutTo). The
+ * server flow is tests/e2e/reply-apart-own-card.test.ts. Invented garden data.
+ */
+import { describe, it, expect } from 'vitest'
+import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { apartAsks, apartDue, apartOutOf, apartRunOf, linesViaApart, splitApartFile } from '../../../src/core/org/reply-card-apart.js'
+import { apartOutTo } from '../../../src/core/org/reply-thread.js'
+import type { ReplyTurn } from '../../../src/core/org/thread-question.js'
+
+const SID = 'sid-apart-1'
+const T0 = Date.parse('2026-12-12T08:00:00.000Z')
+const at = (min: number) => new Date(T0 + min * 60_000).toISOString()
+const MIN3 = 3 * 60_000
+
+/** M1 on its card in an earlier turn (titled by the node), then `more` filed after it, each a minute apart. */
+function seeded(more: Array<{ text: string; threadId?: true }>): { file: ThreadsFile; id: string; ids: string[] } {
+  let r = fileMessage(emptyThreads('task-apart'), { text: 'Order the carrot seed please.', via: 'chat', sid: SID, at: at(0), joinRecent: MIN3 })
+  const id = r.thread.id
+  let file: ThreadsFile = { ...r.file, threads: r.file.threads.map((t) => (t.id === id ? { ...t, title: 'Carrot seed order', titled: true } : t)) }
+  const ids = [r.message.id]
+  more.forEach((m, i) => {
+    r = fileMessage(file, { text: m.text, via: 'chat', sid: SID, at: at(i + 1), joinRecent: MIN3, ...(m.threadId ? { threadId: id } : {}) })
+    file = r.file
+    ids.push(r.message.id)
+  })
+  return { file, id, ids }
+}
+const card = (file: ThreadsFile, id: string): OrgThread => file.threads.find((t) => t.id === id)!
+/** This turn: what came after the minute-half mark, up to minute 10. */
+const turn: ReplyTurn = { sid: SID, after: at(0.5), upTo: at(10) }
+const tangentLine = (id: string) => ({ thread: id, title: 'Shed door paint', apart: 'painting the shed is its own job' })
+
+describe('apartAsks: only a line with a new title and reason asks (B1)', () => {
+  const { file, id } = seeded([{ text: 'Also the shed door wants paint.' }])
+  const t = card(file, id)
+  it('a new title with a real reason asks', () => expect(apartAsks(t, tangentLine(id))).toBe(true))
+  it('the card\'s own title again never asks, whatever the reason', () => expect(apartAsks(t, { ...tangentLine(id), title: ' carrot  seed ORDER ' })).toBe(false))
+  it('no title never asks', () => expect(apartAsks(t, { thread: id, apart: 'painting the shed is its own job' })).toBe(false))
+  it('the card\'s stored reason again never asks', () => expect(apartAsks({ ...t, apart: { reason: 'painting the shed is its own job', at: at(0), by: 'agent', from: [] } }, tangentLine(id))).toBe(false))
+  it('a placeholder or filler reason, or a merge, never asks', () => {
+    expect(apartAsks(t, { ...tangentLine(id), apart: '<why>' })).toBe(false)
+    expect(apartAsks(t, { ...tangentLine(id), merge: 'th-other' })).toBe(false)
+  })
+  it('a card the node never titled never asks (the title only names it)', () => expect(apartAsks({ ...t, titled: false }, tangentLine(id))).toBe(false))
+})
+
+describe('apartRunOf: only his messages this turn read leave (B1, M1)', () => {
+  it('the joined message and the joined run after it, of this turn', () => {
+    const { file, id, ids } = seeded([{ text: 'Also the shed door wants paint.' }, { text: 'Blue would be nice.' }])
+    expect(card(file, id).messages.map((m) => m.joined)).toEqual([undefined, 'recent', 'recent'])
+    expect(apartRunOf(card(file, id), turn)).toEqual(ids.slice(1))
+  })
+  it('one he sent on the card himself this turn before it: nothing leaves (the joined one follows his own word there)', () => {
+    const { file, id } = seeded([{ text: 'And make it the early variety.', threadId: true }, { text: 'Also the shed door wants paint.' }])
+    expect(apartRunOf(card(file, id), turn)).toEqual([])
+  })
+  it('a message still queued, or one after the turn\'s end, stays', () => {
+    const { file, id, ids } = seeded([{ text: 'Also the shed door wants paint.' }, { text: 'Blue would be nice.' }])
+    expect(apartRunOf(card(file, id), { ...turn, queued: [ids[2]!] })).toEqual([ids[1]])
+    expect(apartRunOf(card(file, id), { ...turn, upTo: at(1.5) })).toEqual([ids[1]])
+    expect(apartRunOf(card(file, id), { ...turn, queued: [ids[1]!] })).toEqual([])
+  })
+  it('no earlier turn\'s message before it: nothing leaves', () => {
+    const { file, id } = seeded([{ text: 'Also the shed door wants paint.' }])
+    expect(apartRunOf(card(file, id), { sid: SID, upTo: at(10) })).toEqual([])
+  })
+})
+
+describe('splitApartFile: one split, a record, and every later reading follows it (B3)', () => {
+  const { file, id, ids } = seeded([{ text: 'Also the shed door wants paint.' }, { text: 'Blue would be nice.' }])
+  const line = { title: 'Shed door paint', apart: 'painting the shed is its own job', sid: SID }
+  const r = splitApartFile(file, id, line, turn, 'task:task-apart', at(11))
+  it('his tangent leaves with its run, unmarked; the card keeps its subject and the record', () => {
+    expect(r.out).toBeTruthy()
+    const own = card(r.file, r.out!)
+    expect(own.messages.map((m) => m.id)).toEqual(ids.slice(1))
+    expect(own.messages.map((m) => m.joined)).toEqual([undefined, undefined])
+    const left = card(r.file, id)
+    expect(left.messages.map((m) => m.id)).toEqual([ids[0]])
+    expect(left.title).toBe('Carrot seed order')
+    expect(left.apartOut).toEqual([{ to: r.out, title: 'Shed door paint', sid: SID, at: at(11), by: 'task:task-apart' }])
+  })
+  it('applied again: nothing more splits, and the line names the new card', () => {
+    const again = splitApartFile(r.file, id, line, turn, 'task:task-apart', at(12))
+    expect(again.out).toBeNull()
+    expect(again.file).toBe(r.file)
+    expect(apartDue(r.file, tangentLine(id), SID, turn)).toBe(false)
+    expect(apartOutOf(r.file, tangentLine(id))).toBe(r.out)
+    expect(linesViaApart(r.file, [tangentLine(id), { thread: id, title: 'Carrot seed order' }], SID).map((c) => c.thread)).toEqual([r.out, id])
+  })
+  it('the chat card\'s rule (apartOutTo) is the same: only a line kept apart with that title follows it', () => {
+    const left = card(r.file, id)
+    expect(apartOutTo(left, { title: 'shed door  paint', apart: 'x' })).toBe(r.out)
+    expect(apartOutTo(left, { title: 'Shed door paint' })).toBeNull()
+    expect(apartOutTo(left, { title: 'Carrot seed order', apart: 'x' })).toBeNull()
+    expect(apartOutTo(left, { title: 'Shed door paint', apart: 'x', merge: 'th-x' })).toBeNull()
+  })
+  it('a line that restates the card: the file as it is', () => {
+    const same = splitApartFile(file, id, { ...line, title: 'Carrot seed order' }, turn, 'task:task-apart', at(11))
+    expect(same.out).toBeNull()
+    expect(same.file).toBe(file)
+  })
+})

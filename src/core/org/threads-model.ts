@@ -453,6 +453,8 @@ export interface ThreadWatched {
 
 /** Why a thread his message opened is another subject than the threads it could have joined. */
 export interface ThreadApart { reason: string; at: string; by: ThreadWriter; from: string[] }
+/** His tangent a reply line marked apart left this card for `to` (experiment threads_apart_own_card, reply-card-apart.ts): that session's line with this title names `to`. */
+export interface ThreadApartOut { to: string; title: string; sid: string; at: string; by: ThreadWriter }
 
 export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields, CompleteCloseFields {
   id: string;
@@ -524,6 +526,8 @@ export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, R
   forNow?: string;
   /** The node kept it apart from these threads, saying why (a card line's apart, thread-for-now.ts): no check flags those pairs. */
   apart?: ThreadApart;
+  /** His tangents that left it for a card of their own, newest last (reply-card-apart.ts): a line of theirs names that card. An older version keeps it unread. */
+  apartOut?: ThreadApartOut[];
   /** A join refused because its target waited on his decision, made once it does not (experiment threads_join_later, thread-join-due.ts). An older version keeps it unread. */
   joinAfter?: ThreadJoinAfter;
   /** Out of his sight under the new decision that superseded it, its answer kept on that card (experiment threads_decision_one_card, thread-decision-fold.ts). An older version keeps it unread. */
@@ -971,6 +975,7 @@ function normalizeThread(t: unknown): OrgThread | null {
   if (next.splitOut !== undefined && !isStr(next.splitOut)) delete next.splitOut;
   if (next.forNow !== undefined && !isStr(next.forNow)) delete next.forNow;
   if (next.apart !== undefined && !(next.apart && typeof next.apart === 'object' && isStr(next.apart.reason) && Array.isArray(next.apart.from))) delete next.apart;
+  if (next.apartOut !== undefined) { const o = Array.isArray(next.apartOut) ? next.apartOut.filter((e) => e && typeof e === 'object' && isStr(e.to) && isStr(e.title) && isStr(e.sid) && isStr(e.at)) : []; if (o.length) next.apartOut = o; else delete next.apartOut; }
   if (next.joinAfter !== undefined) { const j = normalizeJoinAfter(next.joinAfter); if (j) next.joinAfter = j; else delete next.joinAfter; }
   if (next.foldedUnder !== undefined) { const f = normalizeFoldedUnder(next.foldedUnder); if (f) next.foldedUnder = f; else delete next.foldedUnder; }
   if (next.wordsOver !== undefined) { const w = normalizeWordsOver(next.wordsOver); if (w) next.wordsOver = w; else delete next.wordsOver; }

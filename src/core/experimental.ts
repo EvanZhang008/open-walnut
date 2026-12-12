@@ -505,6 +505,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_apart_own_card',
+    name: 'A new subject right after your last message gets its own card',
+    description: 'A chat message of yours sent within minutes of your last one is filed on that one\'s card. When the agent\'s reply then says it is another matter (a card line for that card with a new title and a reason to keep it apart), your message moves to a card of its own with that title, under the thread the line names if it names one, and the reply\'s line, its answer and the chat\'s card all go there. A line that only repeats the card\'s title or reason moves nothing. Off: your message stays on the card it was filed on, as before. "Every experiment on" does not turn this on: it moves your messages between cards, so it keeps its own switch.',
+    summary: 'Your quick message on another subject leaves the card it was filed on when the agent says it is another matter.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_layers_auto',
     name: 'Walnut puts threads of one matter under one parent',
     description: 'With "Say which thread a thread belongs to" on, Walnut\'s small model reads a thread when it opens and puts it under the open thread it came out of, and reads the threads you already have for ones of one matter, which it puts under the first one you asked or under a short name. A thread Walnut placed says so on its "Parent:" line and has a one-click "Take out"; a thread you take out is never placed by Walnut again, and a thread an agent or you placed is never moved by it. When unsure it leaves threads apart, and a model that does not answer in time places nothing. Off: only agents and you put threads under a parent. "Every experiment on" does not turn this on: a model\'s reading changes your cards, so it keeps its own switch.',

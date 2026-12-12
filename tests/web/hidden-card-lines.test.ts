@@ -174,3 +174,20 @@ describe('where Walnut filed a message he only typed', () => {
     expect(filedRow(undefined, LIVE)).toBeNull()
   })
 })
+
+describe('a line whose tangent left its card opens the card it went to (experiment threads_apart_own_card)', () => {
+  const N = 'th-feedfacecafe'
+  const KEPT: LiveThread[] = [{ id: A, title: 'Garden bed layout', apartOut: [{ to: N, title: 'Shed door paint' }] }, { id: N, title: 'Shed door paint' }]
+  const tag = line(`thread="${A}" state="answered" title="Shed door paint" apart="painting the shed is its own job"`)
+  it('the line kept apart with that title opens the new card, in the chat card and in the hidden fold alike', () => {
+    expect(threadNow(A, KEPT, { title: 'Shed door paint', apart: 'painting the shed is its own job' })).toEqual({ thread: { id: N }, title: 'Shed door paint' })
+    const piece = ids(hiddenPieces(tag))[0] as { id: string; line?: { title?: string; apart?: string } }
+    expect(threadNow(piece.id, KEPT, piece.line).thread.id).toBe(N)
+  })
+  it('any other line of that card, and a line with no record, open the card itself', () => {
+    expect(threadNow(A, KEPT)).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
+    expect(threadNow(A, KEPT, { title: 'Garden bed layout', apart: 'its own reason here' })).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
+    expect(threadNow(A, KEPT, { title: 'Shed door paint' })).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
+    expect(threadNow(A, LIVE, { title: 'Shed door paint', apart: 'painting the shed is its own job' })).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
+  })
+})

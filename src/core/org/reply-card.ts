@@ -229,7 +229,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const stillWriting = await stopCheckDone(sessionId);
     const mine = takeHeld(sessionId, input.now ?? Date.now());
     // threads_reply_is_card: every message of the turn is read, oldest first, the reply last; an opening line's words may end in a later one (card-turn.ts).
-    const reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), cardReadNow(replyIsCardNow()));
+    let reads = readCardTurn(turnReplyTexts(input, replyIsCardNow()), cardReadNow(replyIsCardNow()));
     read = reads[reads.length - 1];
     pairsRow = turnPairsRow(reads);
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
@@ -238,7 +238,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     refuse(...readRefusals(reads)); if (input.earlierUnread) refuse(refusal.turnUnread(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
     const store = await import('./threads-store.js');
     // Each line as it names a thread now (an id a merge put under another thread names that one).
-    const nowFile = await store.readThreads(task.id);
+    let nowFile = await store.readThreads(task.id);
     // threads_reply_is_card: a thread two messages speak for has the turn's words, over lines named as threads are now (lib/card-turn.ts withTurnParts).
     const readsNow = turnLinesNow(nowFile, reads);
     pairsRow = { ...pairsRow, ...turnJoinsRow(readsNow) };
@@ -246,7 +246,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const saidNow = cardsNowRead(nowFile, read.cards);
     const said = joined(saidNow.cards);
     // A newer message's line gives the state and latest for a thread two name, the check's held lines lose to all (2026-12-03: a turn of two messages for one thread read the second only), over a line of its own kind only (lineSlot): a merge-only line keeps the earlier state line, written on the target after the merge (writeCards).
-    const blocks = reads.slice(0, -1).map((r) => r.cards);
+    let blocks = reads.slice(0, -1).map((r) => r.cards);
     // A pair that went wrong in the turn (lib/card-pairs.ts): its words are on no card, told once.
     refuse(...reads.flatMap((r) => r.faults ?? []).map((f) => refusal.opening(f.error, f.thread)));
     const last = new Set(said.map(lineSlot));
@@ -265,6 +265,11 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // What this reply answers, read before its own reading is noted (a merge line of his question).
     // His messages still queued are named on it, so no merge of this reply reads them answered (reply-queued.ts fenceTurn).
     const turn = fenceTurn(input.turn ?? replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now(), input.record), nowFile, saw.queued);
+    const newer = input.outrun && input.endedAt ? writtenSince(nowFile, input.endedAt) : undefined;
+    // threads_apart_own_card: his tangent a line marks apart leaves for its own card before any line is applied, never for an older end's line nor one the Stop check wrote; every line of the turn then names it (reply-card-apart.ts).
+    const apart = await (await import('./reply-card-apart.js')).apartFirst(task.id, sessionId, cards, turn, (c) => !!newer?.has(c.thread) || [needsKey(c), closeKey(c)].some((k) => mine.asked.has(k) || mine.refused.has(k) || stillWriting.has(k)));
+    // A held line its record named at the Stop check and the reply's own line for it now name one card: the reply's (the later) is kept, one line per slot.
+    if (apart) { cards = apart(cards).filter((c, i, all) => !all.slice(i + 1).some((d) => lineSlot(d) === lineSlot(c))); blocks = blocks.map(apart); reads = reads.map((r) => ({ ...r, cards: apart(r.cards) })); nowFile = await store.readThreads(task.id); }
     if (!input.wordless) {
       const moved = noteRead(sessionId, await store.readThreads(task.id), (t, m) => sawMessage(t, m, saw));
       // threads_reply_is_card: the mark is kept on the session's record too, for the turn after a restart (reply-turn-read.ts).
@@ -274,7 +279,6 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     refuse(...saidNow.dropped.map((d) => refusal.unread(`${d.thread} is under ${d.under} now, which another line of the reply names: one line per thread`, d.thread)));
     // The turn's own chat messages: an answer the Threads read filed from one of them is this turn's (thread-answer-write.ts earlierTurnAnswer).
     const own: TurnOwn = { ids: input.replyIds ?? [], texts: [...(input.replies ?? []), ...(input.reply ? [input.reply] : [])] };
-    const newer = input.outrun && input.endedAt ? writtenSince(nowFile, input.endedAt) : undefined;
     // reply_turn_threads: the threads these lines wrote are linked to the turn's reply (turn-wrote.ts), at the turn's end.
     // The mark names the turn's reply row (its last streamed message, else the transcript's row of its words: turn-lines-durable.ts endReplyRow), so no clock places it;
     // It replaces only a mark of the same row: the turn's op and Stop check marks and other replies' marks stay (turn-wrote.ts withMark).

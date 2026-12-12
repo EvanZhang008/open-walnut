@@ -32,7 +32,7 @@ function HiddenPieces({ text, unbroken }: { text: string; unbroken?: boolean }) 
     <>
       {pieces.map((p, i) => (p.kind === 'text'
         ? (unbroken ? tagNameRuns(p.text).map((r, j) => (r.name ? <span key={`${i}-${j}`} className="chat-hidden-mark-name">{r.text}</span> : r.text)) : p.text)
-        : <ThreadOpenLink key={i} bare thread={threadNow(p.id, threads).thread} title={p.id} attr={p.attr} testId="hidden-card-id" />))}
+        : <ThreadOpenLink key={i} bare thread={threadNow(p.id, threads, p.line).thread} title={p.id} attr={p.attr} testId="hidden-card-id" />))}
     </>
   );
 }

@@ -37,6 +37,7 @@ const WRITERS: Record<string, string> = {
   keepMergedIdsOn: 'writes the ids of records merged into a record onto that record, in place',
   rememberRefusedJoin: 'keeps a join refused for his waiting decision on its moving record, in place (threads_join_later)',
   splitThread: 'one message becomes a new record on the same node',
+  splitApartOut: 'his tangent a reply line marks apart becomes a new record on the same node, its record on the card it left, in place (threads_apart_own_card)',
   moveThread: 'under threads_pop_up the record leaves the old node whole (relocateThreadOut)',
   noteClosesTold: 'marks records in place',
   noteThreadsRechecked: 'marks records in place',

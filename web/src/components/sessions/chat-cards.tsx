@@ -45,7 +45,7 @@ export function useCardThreadIds(pieces: ChatPiece[] | null): ReadonlySet<string
   return useMemo(() => {
     if (!pieces) return null;
     const ids = new Set<string>();
-    for (const p of pieces) if (p.kind === 'card') { ids.add(p.thread); ids.add(threadNow(p.thread, threads).thread.id); }
+    for (const p of pieces) if (p.kind === 'card') { ids.add(p.thread); ids.add(threadNow(p.thread, threads, p.tag).thread.id); }
     return ids;
   }, [pieces, threads]);
 }

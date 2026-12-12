@@ -109,12 +109,13 @@ const PAIRING: Record<string, Record<string, string>> = {
   inReplyTurn: {
     'src/core/org/thread-answered-check.ts > answerCandidates': 'the answered check: a fenced turn, and a candidate also needs his own row before the reply in the transcript',
     'src/core/org/reply-queued.ts > fenceTurn': 'the fence itself: names only his queued messages inside the turn\'s window',
+    'src/core/org/reply-card-apart.ts > apartRunOf': 'his tangent a line marks apart leaves only with the messages the fenced turn read: one still queued first, and none leaves',
     'src/core/org/thread-question.ts > mergedState x2': 'a merge of a thread whose question this reply answers, and of one all of whose asks it answers: never one the fenced turn names as queued',
     'src/core/org/thread-question.ts > questionAnswered': 'his question answered by the reply that is ending (ownQuestionRefusal): never one still queued',
     'src/core/org/threads-model.ts > arrived': 'a merged message this reply answered keeps its time: never one still queued',
   },
   replyTurnOf: {
-    'src/core/org/reply-card-stop.ts > check': 'the Stop check\'s trial merge, fenced with the queue it read (fenceTurn)',
+    'src/core/org/reply-card-stop.ts > check x2': 'the Stop check\'s trial merge and its apart lines held for the turn\'s end, each fenced with the queue it read (fenceTurn x2)',
     'src/core/org/reply-card.ts > applyReplyCards': 'the turn the lines are written for, fenced with the queue it read (fenceTurn)',
     'src/core/org/reply-card.ts > turnEndedWith x2': 'the turn its end hands on (for-now settle, the answered check), each fenced before it is read (fencedTurn x2)',
     'src/web/routes/org-threads-v1.ts > callerTurn': 'a thread_update of the session\'s own turn, fenced (fencedTurn)',
@@ -131,7 +132,7 @@ const QUEUED_READERS: Record<string, Record<string, string>> = {
     'src/core/org/turn-queued.ts > queuedOnThreads': 'the live card\'s list of his messages still waiting per session, which the web skips (answeredByLive)',
   },
   fenceTurn: {
-    'src/core/org/reply-card-stop.ts > check': 'the trial merge\'s turn',
+    'src/core/org/reply-card-stop.ts > check x2': 'the trial merge\'s turn, and the turn whose apart lines are held for its end (reply-card-apart.ts apartAtStop)',
     'src/core/org/reply-card.ts > applyReplyCards': 'the turn the reply\'s lines and merges are written for',
     'src/core/org/reply-queued.ts > fencedTurn': 'the same, with the queue and threads read now',
   },

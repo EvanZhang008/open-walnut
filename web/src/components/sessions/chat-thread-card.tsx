@@ -86,7 +86,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const now = useMinuteNow();
   const working = useAtWork();
   const open = useOpenReplyThread();
-  const where = useMemo(() => threadNow(piece.thread, threads), [piece.thread, threads]);
+  const where = useMemo(() => threadNow(piece.thread, threads, piece.tag), [piece.thread, piece.tag, threads]);
   const at = where.thread;
   const t: OrgThread | undefined = !at.node && !at.gone ? threads?.find((x) => x.id === at.id) : undefined;
   const shared = useMemo(() => sharedAnswers(threads ?? []), [threads]);

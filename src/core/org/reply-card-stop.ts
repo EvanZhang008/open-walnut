@@ -275,7 +275,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     for (const r of rs) things.push({ key: saidNudgeKey(r), kind: 'said', thread: c.thread, line: CARD_STOP_LINES.said(r) });
     return rs.length > 0;
   };
-  const now = cardsNow(file, read.cards);
+  // threads_apart_own_card: a line its card's record names speaks for that card; one that would split its card is held for the turn's end unwritten, which splits first (reply-card-apart.ts).
+  const { now, due: apartDue } = await (await import('./reply-card-apart.js')).apartAtStop(file, cardsNow(file, read.cards), sid, fenceTurn(replyTurnOf(sid, task, nowMs, rec), file, queued));
   // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
   // With threads_reply_is_card on the card is the reply, which the shape does not hold: the turn's end reads it.
   const doneRead = startDoneRead(taskId, sid, file.threads, replyIsCard ? [] : now, turn);
@@ -283,6 +284,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     named.add(c.thread);
     const gone = notOpenReason(file, c.thread);
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
+    if (apartDue.has(c)) { good.push(c); continue; }
     // He asked to close it, in his own words on the line: closed here, by the store's own rules.
     if (closesNow(c)) {
       // Held for its place: written at the turn's end (its closeKey stays out of `asked`), which refuses the place and tells it.

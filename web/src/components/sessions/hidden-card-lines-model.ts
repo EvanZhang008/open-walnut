@@ -16,7 +16,7 @@
  * "Filed under", then the thread. A message he sent ON a thread has its thread line already.
  */
 import { CARD_SHOW_READ, cardSpans, readCardTags } from '@open-walnut/card-tag';
-import { sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
+import { apartOutTo, sentOnThread, threadOfHintText, type ReplyThread } from '@open-walnut/reply-thread';
 import { TRIAGE_MAX_MS } from '@open-walnut/thread-groups';
 
 /**
@@ -32,12 +32,17 @@ export interface LiveThread {
   was?: readonly string[];
   mergedInto?: { id: string; task?: string };
   forNow?: string;
+  /** His tangents that left it for a card of their own (experiment threads_apart_own_card): the line with that title opens that card. */
+  apartOut?: ReadonlyArray<{ to: string; title: string }>;
 }
 
 /** The hidden text in order: raw text (newlines included, character for character) and thread ids to link. */
 export type HiddenPiece =
   | { kind: 'text'; text: string }
-  | { kind: 'id'; id: string; attr: 'thread' | 'merge' | 'open' };
+  | { kind: 'id'; id: string; attr: 'thread' | 'merge' | 'open'; line?: LineNamed };
+
+/** What of a card line says which card it names, past its id (threadNow). */
+export type LineNamed = { title?: string | undefined; apart?: string | undefined; merge?: string | undefined };
 
 /** An id value of a card line: `thread="..."`, `merge="..."` or an opening line's `open="..."`, the value cut out. */
 const ID_ATTRIBUTE = /(\s(thread|merge|open)=")([^"]+)(?=")/gu;
@@ -63,7 +68,10 @@ export function hiddenPieces(text: string): HiddenPiece[] {
       const start = m.index + m[1].length;
       run += tag.slice(at, start);
       flush();
-      out.push({ kind: 'id', id: m[3], attr: m[2] as 'thread' | 'merge' | 'open' });
+      // Only a line kept apart may name another card than its id (threadNow): the rest carry no line.
+      const c = m[2] === 'thread' ? read.cards[0] : undefined;
+      const line = c?.apart ? { title: c.title, apart: c.apart } : undefined;
+      out.push({ kind: 'id', id: m[3], attr: m[2] as 'thread' | 'merge' | 'open', ...(line ? { line } : {}) });
       at = start + m[3].length;
     }
     run += tag.slice(at);
@@ -77,13 +85,16 @@ export function hiddenPieces(text: string): HiddenPiece[] {
  * else the thread it was merged into (`was`), else gone (no longer kept: the link is disabled). With
  * no list read yet the id is taken as it is. A thread that moved on opens where it went. Pure.
  */
-export function threadNow(id: string, threads: readonly LiveThread[] | null): { thread: ReplyThread; title?: string } {
-  return threadNowIn(id, threads, 0);
+export function threadNow(id: string, threads: readonly LiveThread[] | null, line?: LineNamed): { thread: ReplyThread; title?: string } {
+  return threadNowIn(id, threads, 0, line);
 }
 
-function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: number): { thread: ReplyThread; title?: string } {
+function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: number, line?: LineNamed): { thread: ReplyThread; title?: string } {
   if (!threads) return { thread: { id } };
   const own = threads.find((t) => t.id === id);
+  // The line's tangent left this card for its own (reply-thread.ts apartOutTo, the turn end's rule): that card.
+  const apart = line ? apartOutTo(own, line) : null;
+  if (apart && depth < 8 && threads.some((t) => t.id === apart)) return threadNowIn(apart, threads, depth + 1);
   // A merged record (thread-merged-record.ts) opens the thread it went into, here or on its node.
   if (own?.mergedInto && depth < 8) {
     if (own.mergedInto.task) return { thread: { id: own.mergedInto.id, node: own.mergedInto.task } };
