@@ -165,6 +165,13 @@ export interface SessionTailerOptions {
   onError(err: unknown, consecutive: number): void
   /** How long one stat or read may take before it counts as failed (default TAILER_READ_TIMEOUT_MS). */
   readTimeoutMs?: number
+  /**
+   * Runs once the stat found new bytes, before they are read: for a note of how something stood
+   * before the lines this read brings were written (the daemon's stderr mark, daemon-session-tailer.ts).
+   * `capped`: this read stops at maxReadBytes, short of the file's end (the tailer is catching up,
+   * so its lines were written well before now). It must settle by itself; what it throws is ignored.
+   */
+  beforeRead?: (read: { capped: boolean }) => Promise<void>
 }
 
 export const TAILER_READ_TIMEOUT_MS = 30_000
@@ -226,6 +233,8 @@ export function createSessionTailer(opts: SessionTailerOptions): SessionTailer {
       }
       const { size } = await withDeadline(io, opts.path, io.stat(opts.path), readTimeoutMs, 'stat')
       if (stopped || size <= lines.cursor) { consecutiveErrors = 0; return }
+      if (opts.beforeRead) { try { await opts.beforeRead({ capped: size - lines.cursor > opts.maxReadBytes }) } catch { /* a note, never the read */ } }
+      if (stopped || !opts.active()) return
       const buf = await withDeadline(io, opts.path, io.read(opts.path, lines.cursor, Math.min(size - lines.cursor, opts.maxReadBytes)), readTimeoutMs, 'read')
       if (stopped || !opts.active()) return
       consecutiveErrors = 0

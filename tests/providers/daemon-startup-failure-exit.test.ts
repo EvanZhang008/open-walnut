@@ -14,9 +14,12 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { buildDeps, makeTestSession, createDaemonCore } from '../helpers/daemon-core-fixtures.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { foldLines } from '../../src/providers/daemon-fold.js'
 
 const RESULT = JSON.stringify({ type: 'result', subtype: 'success', stop_reason: 'end_turn', is_error: false }) + '\n'
 const INIT = JSON.stringify({ type: 'system', subtype: 'init' }) + '\n'
+/** The idle line the CLI writes after a turn's result (Walnut runs it with session state events on); the fold settles a turn on it. */
+const IDLE = JSON.stringify({ type: 'system', subtype: 'session_state_changed', state: 'idle' }) + '\n'
 
 describe('a CLI exit reads as what this process did', () => {
   let ctx: Awaited<ReturnType<typeof buildDeps>>
@@ -26,19 +29,22 @@ describe('a CLI exit reads as what this process did', () => {
   /** A stream and stderr the previous process left: its turn ended, it printed an advisory. */
   function resumed(name: string) {
     const jsonlPath = path.join(ctx.tmpDir, `jsonl-${name}`)
-    fs.writeFileSync(jsonlPath, INIT + RESULT)
+    fs.writeFileSync(jsonlPath, INIT + RESULT + IDLE)
     fs.writeFileSync(jsonlPath + '.err', 'an advisory the previous process printed\n')
     const session = makeTestSession({ pid: 2000, jsonlPath })
     Object.assign(session, { outputStartOffset: fs.statSync(jsonlPath).size, stderrStartOffset: fs.statSync(jsonlPath + '.err').size })
     ctx.sessions.set(name, session)
     return session
   }
+  /** The daemon's fold of the stream as it stands (every daemon session has one; the reap judges by it). */
+  const foldNow = (session: { jsonlPath: string }) => Object.assign(session, { foldState: foldLines(fs.readFileSync(session.jsonlPath, 'utf-8')) })
   const deathPayload = () => ctx.spies.broadcastSessionStateFn.mock.calls[0][0] as Record<string, unknown>
 
   it('a resumed CLI that fails at startup keeps exit 1 and quotes only its own stderr', () => {
     const core = createDaemonCore(ctx.deps)
     const session = resumed('resume-fail')
     fs.appendFileSync(session.jsonlPath + '.err', 'Error: Invalid MCP configuration:\nMCP config is not a valid JSON\n')
+    foldNow(session)
 
     core.reapSession('resume-fail', 1, 'proc-exit')
 
@@ -50,7 +56,8 @@ describe('a CLI exit reads as what this process did', () => {
   it('a resumed CLI whose own turn ended is still clean', () => {
     const core = createDaemonCore(ctx.deps)
     const session = resumed('resume-ok')
-    fs.appendFileSync(session.jsonlPath, INIT + RESULT)
+    fs.appendFileSync(session.jsonlPath, INIT + RESULT + IDLE)
+    foldNow(session)
 
     core.reapSession('resume-ok', -1, 'orphan-poll-dead')
 
@@ -66,6 +73,7 @@ describe('a CLI exit reads as what this process did', () => {
     fs.writeFileSync(jsonlPath + '.err', "error: unknown option '--no-such-flag'\n")
     const session = makeTestSession({ pid: 2001, jsonlPath })
     Object.assign(session, { outputStartOffset: 0, stderrStartOffset: 0 })
+    foldNow(session)
     ctx.sessions.set('fresh', session)
 
     core.reapSession('fresh', 1, 'proc-exit')
@@ -74,11 +82,12 @@ describe('a CLI exit reads as what this process did', () => {
     expect(deathPayload()).toMatchObject({ exitCode: 1, stderr: "error: unknown option '--no-such-flag'" })
   })
 
-  it('an adopted process (start unknown) reads the whole tail, as before', () => {
+  it('an adopted process (start unknown) reads the whole stream as its own, as before', () => {
     const core = createDaemonCore(ctx.deps)
     const jsonlPath = path.join(ctx.tmpDir, 'jsonl-adopted')
-    fs.writeFileSync(jsonlPath, INIT + RESULT)
+    fs.writeFileSync(jsonlPath, INIT + RESULT + IDLE)
     const session = makeTestSession({ pid: 2002, jsonlPath })
+    foldNow(session)
     ctx.sessions.set('adopted', session)
 
     core.reapSession('adopted', -1, 'orphan-poll-dead')

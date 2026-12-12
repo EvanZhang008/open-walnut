@@ -21,7 +21,7 @@ import { NOTHING_HELD, createRowSetFollower, serialChain, type RowSetState } fro
 import { syncCopyKinds, type CopyKind, type CopyTarget } from '../../../src/core/replication/kinds/copy-kind.js'
 import { _resetReplicaStatusForTesting } from '../../../src/core/replication/replica-status.js'
 import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
-import { keptLocalRefusal, triggerIdOf } from '../../../src/replica/kept-local-calls.js'
+import { OWN_TRIGGER_OPS, keptLocalRefusal, triggerIdOf } from '../../../src/replica/kept-local-calls.js'
 import { namesKeptLocal } from '../../../src/core/replication/kinds/local-tasks.js'
 
 const HOLD = { target: 'acme', state: 'chosen', at: '2026-11-21T00:00:00.000Z' }
@@ -268,15 +268,33 @@ describe('the host\'s own answer to a call about a kept task', () => {
     expect(own('trigger_create', { run: 'a', prompt: 'p', session: 'open-task' })).toBeNull()
   })
 
-  it('a trigger call naming one of its triggers: refused, final, for any caller; another trigger runs', () => {
+  it('a trigger call naming one of its triggers: its own session\'s runs, every op of the table; any other caller\'s is refused, final; another trigger runs', () => {
     const call = relayed({ payload: { name: 'trigger_pause', args: { id: 'trig-kept-1' } } })
     expect(triggerIdOf(call)).toBe('trig-kept-1')
     expect(triggerIdOf(relayed({ payload: { name: 'trigger_list', args: {} } }))).toBeNull()
-    const r = keptLocalRefusal(call, here, false, { triggerKept: true })
-    expect(r).toMatchObject({ errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } })
-    expect(String(r!.error)).toMatch(/that trigger belongs to a task kept local.*Nothing was done or saved/)
-    expect(keptLocalRefusal(call, here, false, { triggerKept: false })).toBeNull()
-    expect(keptLocalRefusal(relayed({ payload: { name: 'trigger_list', args: {} } }), here, false, { triggerKept: true })).toBeNull()
+    const final = { errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } }
+    const r = keptLocalRefusal(call, here, false, { trigger: 'other' })
+    expect(r).toMatchObject(final)
+    // The words say whose it is not, and that nothing was left behind.
+    expect(String(r!.error)).toMatch(/^that trigger is not this session's own: it belongs to a task kept local.*Nothing was done or saved; run it again once your Mac is back\.$/)
+    expect(keptLocalRefusal(call, here, false, { trigger: 'no' })).toBeNull()
+    expect(keptLocalRefusal(call, here)).toBeNull()
+    expect(keptLocalRefusal(relayed({ payload: { name: 'trigger_list', args: {} } }), here, false, { trigger: 'other' })).toBeNull()
+    expect(Object.keys(OWN_TRIGGER_OPS).sort()).toEqual(['trigger_delete', 'trigger_pause', 'trigger_resume', 'trigger_test', 'trigger_update'])
+    for (const name of Object.keys(OWN_TRIGGER_OPS)) {
+      const args = name === 'trigger_test' ? { id: 'trig-kept-1', run: 'bash check.sh' } : name === 'trigger_update' ? { id: 'trig-kept-1', every: '10m' } : { id: 'trig-kept-1' }
+      const mine = relayed({ callerSid: 'kept-session-0001', payload: { name, args } })
+      expect(triggerIdOf(mine), name).toBe('trig-kept-1')
+      // The kept task's own session, its own trigger: the call runs.
+      expect(keptLocalRefusal(mine, here, false, { trigger: 'own' }), name).toBeNull()
+      // The same session naming another kept-local task's trigger, and a session of no kept task: refused.
+      expect(keptLocalRefusal(mine, here, false, { trigger: 'other' }), name).toMatchObject(final)
+      expect(keptLocalRefusal(relayed({ payload: { name, args } }), here, false, { trigger: 'other' }), name).toMatchObject(final)
+      // "own" said of a caller that is no session of a kept task is never taken.
+      expect(keptLocalRefusal(relayed({ payload: { name, args } }), here, false, { trigger: 'own' }), name).toMatchObject(final)
+      // A same-host send is the only call taken while the Mac answers: nothing of this rule is asked there.
+      expect(keptLocalRefusal(mine, here, true, { trigger: 'own' }), name).toMatchObject({ errorCode: 'needs_leader', detail: { why: 'task_kept_local' } })
+    }
   })
 
   it('a message to it runs: the host holds it for the Mac (away-sends.ts), whoever sends it', () => {

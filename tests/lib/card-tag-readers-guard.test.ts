@@ -110,6 +110,13 @@ const RAW = ['message-about.ts readAboutTag', 'message-about.ts stripAboutTag']
 const NOT_A_READER: Record<string, string> = {
   'card-tag.ts cardTagLine': 'writes the line',
   'card-tag.ts cardOpenLine': 'writes the opening line',
+  'card-merge-line.ts mergeLine': 'reads one merge tag\'s attributes (card-tag.ts parseCardLine): no text for a screen',
+  'card-merge-line.ts sameLine': 'compares two lines read',
+  'card-merge-line.ts addTailLines': 'adds a tag\'s lines read to the reader\'s list',
+  'card-merge-line.ts setParts': 'gives the lines read the parts readCardTags cut',
+  'card-merge-line.ts onePerThread': 'says which lines read are kept',
+  'card-merge-line.ts namedTwice': 'says why a thread two lines name was not read',
+  'card-said-places.ts saidPlaces': 'reads one tag\'s continues and replaces',
   'card-tag.ts partRanges': 'says which line numbers each tag\'s own words hold (the rule partsOf reads): no text for a screen',
   'card-stream.ts cardStreamParts': 'gives each thread\'s words for the live card, through readCardTurn (part 7): no tag in them',
   'card-pairs.ts openingOf': 'judges one whole tag',
@@ -152,7 +159,7 @@ const NOT_A_READER: Record<string, string> = {
   'message-about.ts sentToTasks': 'reads a tool call',
   'message-about.ts messageAbout': 'reads rows the history parse already stripped (part 2 covers its caller)',
 }
-const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
+const MODULES = ['src/lib/card-tag.ts', 'src/lib/card-merge-line.ts', 'src/lib/card-said-places.ts', 'src/lib/card-pairs.ts', 'src/lib/card-open-inline.ts', 'src/lib/card-stream.ts', 'src/lib/card-turn.ts', 'src/lib/internal-lines.ts', 'src/lib/turn-end-marker.ts', 'src/lib/walnut-control-text.ts', 'src/core/org/message-about.ts']
 
 describe('1. every reader of the shared text modules drops the card line, or is a raw tasks-line reader', () => {
   it('every exported function of those modules is classified', () => {
@@ -555,11 +562,19 @@ describe('7. the opening line is read by one rule, and every reader drops it', (
     expect([...new Set(callsOf('openingOf'))].sort()).toEqual(['src/lib/card-chat-pieces.ts', 'src/lib/card-tag.ts'])
     // By pairs, as the turn's end reads with the reply as the card; since stage 3d with every switched attribute too (card-stream.ts CARD_STREAM_READ).
     expect(read('src/lib/card-stream.ts')).toContain('readCardTurn(msgs, CARD_STREAM_READ)')
-    // Less underApart (threads_followup_joins) and mergeCloses (a merge line closing its target's pair, card-pairs.ts)
-    // until the phone's port of cardStreamParts reads them: cases.json is shared.
-    const { underApart: _awaitsPhonePort, mergeCloses: _awaitsPhonePortToo, ...shown } = CARD_SHOW_READ
+    // Less underApart (threads_followup_joins), mergeCloses (a merge line closing its target's pair, card-pairs.ts) and
+    // mergeRides (a merge line carrying a state, a decision, latest or title, card-merge-line.ts) until the phone's port of
+    // cardStreamParts reads them: cases.json is shared (ios-native CardLineCheck.swift).
+    const { underApart: _awaitsPhonePort, mergeCloses: _awaitsPhonePortToo, mergeRides: _awaitsPhonePortToo2, ...shown } = CARD_SHOW_READ
     expect(CARD_SHOW_READ.mergeCloses).toBe(true)
     expect(CARD_STREAM_READ.mergeCloses).toBeUndefined()
+    expect(CARD_SHOW_READ.mergeRides).toBe(true)
+    expect(CARD_STREAM_READ.mergeRides).toBeUndefined()
+    // The difference, read: a decision on a merge line is the merge and the target's decision to the server, and refused
+    // by the live card as by the phone's port, so the two draw the same words while the turn streams.
+    const rides = `${WORDS}\n\n<walnut-card thread="th-0a1b2c3d4e5f" merge="th-1b2c3d4e5f60" state="needs" ask="Wire or wood?" options="Wire; Wood"/>`
+    expect(readCardTags(rides, CARD_STREAM_READ).errors[0]).toMatch(/merge goes alone/)
+    expect(readCardTags(rides, { ...CARD_SHOW_READ, reply: true }).cards.map((c) => [c.thread, c.state])).toEqual([['th-0a1b2c3d4e5f', undefined], ['th-1b2c3d4e5f60', 'needs']])
     expect(CARD_STREAM_READ).toEqual({ ...shown, reply: true })
   })
 

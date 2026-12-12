@@ -1066,7 +1066,7 @@ export class RemoteSessionManager implements SessionManager {
           this._hasPipe = false
           // Pass the daemon's REAL exit code, not a hardcoded 1. When the CLI
           // exited cleanly at a turn boundary (daemon normalizes to exitCode 0
-          // via isTurnCompleteExit), this lets the onExit handler's `code !== 0`
+          // by its reap's fold verdict), this lets the onExit handler's `code !== 0`
           // gate short-circuit — _hasPipe cleanup still runs, but no bogus
           // session:error is emitted. The send still returns false so the
           // caller falls back to --resume and recovers the session. Hardcoding

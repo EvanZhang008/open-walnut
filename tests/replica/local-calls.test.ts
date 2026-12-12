@@ -212,24 +212,128 @@ describe('local calls', () => {
     expect(router.answerBy[1]! - at).toBeGreaterThan(19_000)
   })
 
-  it('a trigger call naming a kept-local task\'s trigger is refused before it runs, final; the check is asked only away', async () => {
-    const asked: string[] = []
+  it('a trigger call naming a kept-local task\'s trigger: its own session\'s runs, any other caller\'s is refused before it runs, final; asked only away', async () => {
+    const asked: Array<[string, string]> = []
     const sent: Array<Record<string, unknown>> = []
     let leader = false
     const handle = createLocalCalls({
       request: async (cmd, params) => { sent.push({ cmd, ...params }); return { ok: true } },
       hostKey: 'devbox', capabilities: () => ['caller-proof-v1'], leaderAnswers: () => leader,
-      localTasks: async () => ({ tasks: new Set(['kept-task-0001']), sessions: new Set() }),
-      keptTrigger: async (id) => { asked.push(id); return id === 'trig-kept-1' },
+      localTasks: async () => ({ tasks: new Set(['kept-task-0001']), sessions: new Set(['kept-session-0001']), taskOf: new Map([['kept-session-0001', 'kept-task-0001']]) }),
+      // As away-triggers.ts keptTrigger answers: whose the trigger is, for the session that calls.
+      keptTrigger: async (id, callerSid) => { asked.push([id, callerSid]); return id !== 'trig-kept-1' ? 'no' : callerSid === 'kept-session-0001' ? 'own' : 'other' },
     })
+    const REFUSED = { errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } }
     await handle(event({ payload: { name: 'trigger_delete', args: { id: 'trig-kept-1' } } }))
     expect(router.calls).toEqual([])
-    expect(sent[0]).toMatchObject({ relayId: 7, errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } })
+    expect(sent[0]).toMatchObject({ relayId: 7, ...REFUSED })
+    expect(String(sent[0]!.error)).toMatch(/^that trigger is not this session's own/)
     await handle(event({ relayId: 8, payload: { name: 'trigger_delete', args: { id: 'trig-open-1' } } }))
     expect(router.calls).toHaveLength(1)
+    // The kept task's own session: each op that names its own trigger runs through the router, as this host's.
+    const own = [
+      ['trigger_pause', { id: 'trig-kept-1' }], ['trigger_resume', { id: 'trig-kept-1' }], ['trigger_update', { id: 'trig-kept-1', every: '10m' }],
+      ['trigger_test', { id: 'trig-kept-1', run: 'bash check.sh' }], ['trigger_delete', { id: 'trig-kept-1' }],
+    ] as const
+    for (const [i, [name, args]] of own.entries()) {
+      await handle(event({ relayId: 20 + i, callerSid: 'kept-session-0001', payload: { name, args } }))
+      expect(router.calls, name).toHaveLength(2 + i)
+      expect(router.calls.at(-1)!.slice(0, 4), name).toEqual(['tools.call', 'kept-session-0001', { name, args }, 'devbox'])
+      expect(sent.at(-1), name).toEqual({ cmd: 'gateway-result', relayId: 20 + i, result: { done: 1 } })
+    }
+    // Its other calls are as before: one that falls back on its own task is refused, its trigger_create too (held by the process manager).
+    await handle(event({ relayId: 30, callerSid: 'kept-session-0001', payload: { name: 'trigger_create', args: { run: 'a', prompt: 'p', every: '5m', description: 'd' } } }))
+    expect(sent.at(-1)).toMatchObject({ relayId: 30, ...REFUSED })
+    expect(router.calls).toHaveLength(1 + own.length)
+    // The leader answers: nothing changes, the call goes to it and whose the trigger is is not asked.
+    const before = asked.length
     leader = true
-    await handle(event({ relayId: 9, payload: { name: 'trigger_pause', args: { id: 'trig-kept-1' } } }))
-    expect(asked).toEqual(['trig-kept-1', 'trig-open-1'])
+    for (const [i, callerSid] of ['sess-1', 'kept-session-0001'].entries()) {
+      await handle(event({ relayId: 50 + i, callerSid, payload: { name: 'trigger_pause', args: { id: 'trig-kept-1' } } }))
+      expect(sent.at(-1)).toMatchObject({ relayId: 50 + i, errorCode: 'needs_leader', detail: { why: 'leader_answers' } })
+    }
+    expect(asked).toHaveLength(before)
+    expect(asked.slice(0, 3)).toEqual([['trig-kept-1', 'sess-1'], ['trig-open-1', 'sess-1'], ['trig-kept-1', 'kept-session-0001']])
+    expect(router.calls).toHaveLength(1 + own.length)
+  })
+
+  // Review of 2026-12-12: a read that failed read as "no kept-local task's trigger", so the call ran
+  // and any session's pause, resume or delete could land on one. Not knowing is never "nobody's".
+  it('whose the trigger is could not be read while a task is kept local: every by-id trigger op is refused before it runs, to be tried again, not final', async () => {
+    const KEPT = { tasks: new Set(['kept-task-0001']), sessions: new Set(['kept-session-0001']), taskOf: new Map([['kept-session-0001', 'kept-task-0001']]) }
+    const ops = [
+      ['trigger_pause', { id: 'trig-kept-1' }], ['trigger_resume', { id: 'trig-kept-1' }], ['trigger_update', { id: 'trig-kept-1', every: '10m' }],
+      ['trigger_test', { id: 'trig-kept-1', run: 'bash check.sh' }], ['trigger_delete', { id: 'trig-kept-1' }],
+    ] as const
+    const failing: Array<[string, Partial<Parameters<typeof createLocalCalls>[0]>]> = [
+      ['the trigger read threw (the link went)', { keptTrigger: async () => { throw new Error('link down') } }],
+      ['the trigger read could not tell', { keptTrigger: async () => 'unread' }],
+      ['the list of kept ids could not be read', { localTasks: async () => { throw new Error('EIO: local-tasks.json') }, keptTrigger: async () => 'no' }],
+    ]
+    let relayId = 100
+    for (const [label, over] of failing) {
+      const sent: Array<Record<string, unknown>> = []
+      const handle = createLocalCalls({
+        request: async (cmd, params) => { sent.push({ cmd, ...params }); return { ok: true } },
+        hostKey: 'devbox', capabilities: () => ['caller-proof-v1'], leaderAnswers: () => false,
+        localTasks: async () => KEPT, ...over,
+      })
+      // Whoever calls: another session, and the kept task's own.
+      for (const callerSid of ['sess-1', 'kept-session-0001']) {
+        for (const [name, args] of ops) {
+          await handle(event({ relayId: ++relayId, callerSid, payload: { name, args } }))
+          const at = `${label}, ${callerSid}: ${name}`
+          expect(sent.at(-1), at).toMatchObject({ cmd: 'gateway-result', relayId, errorCode: 'hub_unreachable', detail: { why: 'kept_trigger_unread', retryAfterMs: 1_000 } })
+          expect((sent.at(-1)!.detail as { final?: unknown }).final, at).toBeUndefined()
+          expect(String(sent.at(-1)!.error), at).toMatch(/could not read whose trigger that is.*nothing was done or changed\. Try again/)
+        }
+      }
+      // Nothing ran: the router (the op and its route) was never reached.
+      expect(router.calls, label).toEqual([])
+      // A call that names no trigger by id is not held up by it.
+      await handle(event({ relayId: ++relayId, payload: { name: 'trigger_list', args: {} } }))
+      expect(sent.at(-1), label).toEqual({ cmd: 'gateway-result', relayId, result: { done: 1 } })
+      router.calls = []
+    }
+    // Nothing kept local: a trigger read that failed is as before, the call runs.
+    const sent: Array<Record<string, unknown>> = []
+    const none = createLocalCalls({
+      request: async (cmd, params) => { sent.push({ cmd, ...params }); return { ok: true } },
+      hostKey: 'devbox', capabilities: () => ['caller-proof-v1'], leaderAnswers: () => false,
+      localTasks: async () => ({ tasks: new Set<string>(), sessions: new Set<string>() }),
+      keptTrigger: async () => { throw new Error('link down') },
+    })
+    for (const [i, [name, args]] of ops.entries()) {
+      await none(event({ relayId: 200 + i, payload: { name, args } }))
+      expect(sent.at(-1), name).toEqual({ cmd: 'gateway-result', relayId: 200 + i, result: { done: 1 } })
+    }
+    expect(router.calls).toHaveLength(ops.length)
+  })
+
+  // The gateway keeps the session id of a caller whose process it could not read and marks the call
+  // `callerUnproven` (lib/caller-unproven.ts): it only claims the session, so it is never the task's own.
+  it('a caller its host could not prove, naming the kept task\'s own session: its "own" trigger is refused as anyone else\'s, final; proven, it runs', async () => {
+    const sent: Array<Record<string, unknown>> = []
+    const handle = createLocalCalls({
+      request: async (cmd, params) => { sent.push({ cmd, ...params }); return { ok: true } },
+      hostKey: 'devbox', capabilities: () => ['caller-proof-v1'], leaderAnswers: () => false,
+      localTasks: async () => ({ tasks: new Set(['kept-task-0001']), sessions: new Set(['kept-session-0001']), taskOf: new Map([['kept-session-0001', 'kept-task-0001']]) }),
+      keptTrigger: async (id, callerSid) => (id !== 'trig-kept-1' ? 'no' : callerSid === 'kept-session-0001' ? 'own' : 'other'),
+    })
+    const ops = [
+      ['trigger_pause', { id: 'trig-kept-1' }], ['trigger_resume', { id: 'trig-kept-1' }], ['trigger_update', { id: 'trig-kept-1', every: '10m' }],
+      ['trigger_test', { id: 'trig-kept-1', run: 'bash check.sh' }], ['trigger_delete', { id: 'trig-kept-1' }],
+    ] as const
+    for (const [i, [name, args]] of ops.entries()) {
+      await handle(event({ relayId: 300 + i, callerSid: 'kept-session-0001', payload: { name, args, callerUnproven: true } }))
+      expect(sent.at(-1), name).toMatchObject({ relayId: 300 + i, errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } })
+      expect(String(sent.at(-1)!.error), name).toMatch(/^that trigger is not this session's own/)
+    }
+    expect(router.calls).toEqual([])
+    // Only the literal mark counts, as everywhere (lib/caller-unproven.ts): the proven session's call runs.
+    await handle(event({ relayId: 310, callerSid: 'kept-session-0001', payload: { name: 'trigger_pause', args: { id: 'trig-kept-1' } } }))
+    expect(sent.at(-1)).toEqual({ cmd: 'gateway-result', relayId: 310, result: { done: 1 } })
+    expect(router.calls).toHaveLength(1)
   })
 
   it('an approval\'s asker op naming a kept-local task: refused here with led asks off, as before; with them on it runs and its route\'s plain needs_leader is the answer', async () => {

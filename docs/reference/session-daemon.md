@@ -464,6 +464,42 @@ lists and held by the real holdWrite however asked; every own-task write of a ke
 is held or has `cannotHold`). E2E: `tests/providers/daemon-gateway-held-setup-twins-e2e.test.ts` (a real
 daemon) and `tests/e2e/held-own-replay-e2e.test.ts` (each own-task write replayed by the real server).
 
+**A kept-local task's session runs its own trigger while the leader is away** (2026-12-12: a session of
+a task kept local on the Mac could not pause, change or delete its own trigger while the Mac slept; each
+call ended in a final `task_kept_local` refusal, and the trigger went on firing into it). A trigger of
+such a task whose check runs on a host is in that host's armed set (with its target and prompt when one
+of the task's sessions runs there) and in no copy. A call naming it by id is asked whose it is
+(`src/replica/away-triggers.ts` keptTrigger): its OWN when the caller is a session of the very task the
+trigger wakes, read from the host's list of kept ids, which holds each session under its task
+(`kinds/local-tasks.ts` isOwnKeptTask). `OWN_TRIGGER_OPS` in `src/replica/kept-local-calls.ts` is the
+one table of what each op does then: `trigger_pause`, `trigger_resume`, `trigger_delete` and
+`trigger_update` are made in the host's own set at once and journaled as the `op` record any trigger
+change on a host writes, which the leader replays through the op, as that session, when it drains the
+journal; until the ack the record holds the host's set (a deleted trigger stays off even when a set of
+the leader's that still carries it arrives first, a second delete answers "already deleted"). A change
+keeps the trigger's target, prompt and fire budget on the host, and only the fields changed go to the
+leader. `trigger_test` runs the check once here and writes nothing. Refused as before, final, with words
+that say the trigger is not the caller's: any other caller (another task's session, a session the list
+holds under no task, a caller the host's gateway could not prove and so marked `callerUnproven`, which
+only claims the session it names: `src/lib/caller-unproven.ts`) and a trigger the routines copy withheld,
+whose def names no task on this host. **Not knowing whose a trigger is is never "nobody's"**: the
+answer has a fourth value, `unread` (`KeptTrigger`), for a host that keeps a task local and could not
+read whose the named trigger is (`follower.triggers` did not answer in its 3 s, the routines copy or the
+list of kept ids could not be read). The call is then not done, at the check and at each route (the
+pause, the resume, the delete, the change, the test and the read of that one trigger), whoever calls:
+`hub_unreachable` with `why: 'kept_trigger_unread'` and a retry time at the check, a 503 with the same
+why at a route. It is not final, the caller tries again, and it is never a `needs_leader`: the process
+manager answers a `needs_leader` that is not final itself, and that answer would make the change. A
+host that keeps no task local is as before. Each reader of the four values is a `switch` with no
+default, so a fifth fails the type check. No
+list on the host shows such a trigger, its own session's neither. A `trigger_create` of that session is
+still held whole (above): it is not armed on the host and has no id until the leader is back, so there
+is nothing of it to pause meanwhile. While the leader answers, none of this is asked. Class guard:
+`tests/replica/kept-local-calls.test.ts` (every `trigger_*` op of the registry is in `OWN_TRIGGER_OPS`,
+or in `OTHER_TRIGGER_OPS` with why the rule does not reach it; every op of `OWN_TRIGGER_OPS` against the
+four values and an unproven caller). End to end in one process, over a real
+journal and the leader's drain: `tests/replica/kept-own-trigger-away.test.ts`.
+
 **An approval ask nothing can take while the leader is away is kept as a note of its step, never as
 the ask** (2026-12-11: a push's `walnut approve` on a host ended "not approved" while the Mac slept, a
 second run could not ask at all, and when the Mac was back nobody told the session). For a Mac that
@@ -654,6 +690,18 @@ file, with its way out); live: `tests/fleet/host-lost.fleet.ts`.
 ## Daemon restart
 
 **Daemon restart:** old `cleanup()` leaves CLI alive. New daemon reconciles sessions.json then scans `.pgid` files: scan MUST skip sids already adopted (`if (sessions.has(sid)) continue`). All death paths funnel into `reapSession()` in `daemon-core.ts`; it calls `isTurnCompleteExit()` to normalize code to 0 when JSONL tail shows clean turn completion (otherwise every turn-end shows "exit -1" in UI).
+
+**A CLI that ended with nothing in flight is not a crash** (`daemon-fold.ts settledTurnEnd`, read by
+`reapSession`). The reap drains the fold first and judges the death by it, the same reading the snapshot
+and the status use: the last turn THIS process ran (past its spawn offset, kept across a restart in the
+registry's spawn-time `cronMetadataOrigin`) ended with a result that is no failure, and no background
+task, team, cron, wakeup or permission prompt is left. Then an exit code that says nothing (-1: an
+adopted CLI nobody saw exit; 128 + n: a signal) reads 0; a CLI's own code (1 with its message) is kept.
+Until 2026-12-12 it read only the stream's last line, and Claude Code ends every turn with lines after
+its result, so every adopted CLI that ended while idle read Error. The stderr quoted as a death's cause
+is only what the CLI wrote after its last finished turn (`stderrAtLastResult`, set by the tailer at each
+result and kept in the registry): the user's shell start-up noise (a prompt theme's `tput` with no
+terminal) is written long before. Tests: `tests/providers/daemon-settled-exit.test.ts`.
 
 ## Work survives a daemon restart (experiment `work_survives_restart`)
 

@@ -273,8 +273,9 @@ function drainBeforeDeath(sid, session) {
   if (session.subscriber) pollJsonl(session.subscriber, sid, session)
 }
 
-/** reapSession's exit-code normalization (daemon-core isTurnCompleteExit): a CLI
- *  whose stream ends in a completed, non-error turn exited cleanly (0). */
+/** reapSession's exit-code normalization, simplified (daemon-core judges by its fold,
+ *  settledTurnEnd; this mock by the last line): a CLI whose stream ends in a completed,
+ *  non-error turn exited cleanly (0). */
 function reapExitCode(session) {
   const code = session.exitCode ?? -1
   if (code === 0) return 0

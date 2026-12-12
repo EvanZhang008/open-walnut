@@ -324,6 +324,7 @@ describe('no text Walnut gives a session tells it to write the report in a reply
   const NAMES_THE_CARD_LINE: Record<string, string> = {
     'src/lib/card-tag.ts': 'the reader, and the one place the line\'s form is written (the opening line\'s too)',
     'src/lib/card-pairs.ts': 'which words each opening line\'s pair holds, and what is told when one goes wrong (after the turn, with the switch on or a session that kept its rule)',
+    'src/lib/card-merge-line.ts': 'reads a merge line beside the reader and says why one is refused, in the reader\'s own words (card-tag.ts); asks for nothing new',
     'src/lib/card-stream.ts': 'the live card\'s reader of a reply as it streams; asks for nothing',
     'src/lib/card-open-inline.ts': 'puts an opening written inline on a line of its own before every reader reads it; asks for nothing',
     'src/lib/card-chat-pieces.ts': 'the chat\'s thread cards cut a reply where its card tags stand, through the shared readers; asks for nothing',

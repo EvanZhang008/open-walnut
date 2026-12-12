@@ -140,6 +140,9 @@ export interface SessionData<W = unknown> {
   // As in daemon-core.ts CoreSessionData, which reads them.
   outputStartOffset?: number
   stderrStartOffset?: number
+  stderrAtLastResult?: number
+  /** The `.err` size the tailer stat'ed before its current read (daemon-session-tailer.ts beforeRead). Not persisted. */
+  stderrSizeBeforeRead?: number
   budgetGracefulStop?: boolean
   ttftSendTs?: number | null
   ttftSawFirstLine?: boolean
