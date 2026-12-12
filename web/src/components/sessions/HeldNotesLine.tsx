@@ -3,12 +3,12 @@
  * (experiment held_notes_visible): notes sent with no reply wanted, a script's no-reply note,
  * Walnut's own notices. A note rides the next message or goes on its own once the oldest held for
  * the session waited 15 minutes or 10 wait (core/sessions/hold-limits.ts QUIET_NOTE_BATCH); each
- * says when, in the server's own words (held-notices.ts heldPartWhy). Before, no chat showed them
+ * says when, once under the list (heldNotesGoesWords, from held-notices.ts heldPartGoesAt). Before, no chat showed them
  * (2026-12-10: eight Slack digest notes for a task that waited on
  * the user sat 11 to 22 hours, unseen, one of them a meeting the next morning).
  *
  * Folded it is one line, "3 held notes"; open, each note's title in full, its sender and when it
- * came (and why it waits, when that is more than the next message). Open or folded is kept per
+ * came, and under them when the first goes on its own. Open or folded is kept per
  * session (usePageViewOf). Its × hides it until a note it has not shown comes (a note leaving
  * never brings it back). Nothing shows when the server confirmed nothing is held; a list that
  * cannot be read says so in one quiet line (with Retry when trying again may help), never nothing
@@ -37,6 +37,21 @@ export const HELD_NOTES_LEADER_CLOSED_ID = 'held-notes-leader-closed';
 
 export function heldNotesWords(n: number): string {
   return n === 1 ? '1 held note' : `${n} held notes`;
+}
+
+/**
+ * When the first of them goes on its own, said once under the list ("They go on their own today
+ * 7:14 PM, unless this session's next message carries them first."), never the server's sentence
+ * for agents (`why`, with its ISO time: 2026-12-12, the proof video on the user's data showed it
+ * under every note). Null when none has a time.
+ */
+export function heldNotesGoesWords(notes: readonly HeldNote[], now = Date.now()): string | null {
+  const times = notes.map((n) => (n.goesAt ? Date.parse(n.goesAt) : NaN)).filter((t) => Number.isFinite(t));
+  if (!times.length) return null;
+  const first = Math.min(...times);
+  const many = notes.length > 1;
+  const when = first <= now ? 'in a moment' : pointInTime(first, { now });
+  return `${many ? 'They go on their own' : 'It goes on its own'} ${when}, unless this session's next message carries ${many ? 'them' : 'it'} first.`;
 }
 
 type Unavailable = NonNullable<HeldNotesState['unavailable']>;
@@ -82,6 +97,7 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, s
       </div>
     );
   }
+  const goesWords = open ? heldNotesGoesWords(notes) : null;
   return (
     <div className="thread-queue-note session-msg-held-note held-notes-line" data-testid="held-notes-line">
       {/* The live region is the line's head (its count and its ×), never the list a click opens:
@@ -103,11 +119,11 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, s
                 <span className="wn-fixed" aria-hidden="true">·</span>
                 <time className="wn-fixed" dateTime={n.at} title={fullTime(n.at)}>{lineStart(pointInTime(n.at))}</time>
               </span>
-              {n.why && <span className="held-notes-why">{n.why}</span>}
             </li>
           ))}
         </ul>
       )}
+      {goesWords && <p className="held-notes-why" data-testid="held-notes-goes">{goesWords}</p>}
     </div>
   );
 }

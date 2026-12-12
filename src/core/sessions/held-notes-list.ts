@@ -16,7 +16,7 @@ import { parseWalnutMessage } from '../peers/walnut-message-tag.js';
 import { senderTitleOf } from '../peers/sender-name.js';
 import { cutEnd } from '../text-cut.js';
 import { withoutCredentials, writtenTitleWithoutCredentials } from '../credential-text.js';
-import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartWhy, heldStillRides, requestRowsOnce } from './held-notices.js';
+import { RIDES_WHY, WALNUT_RIDES_WHY, heldPartGoesAt, heldPartWhy, heldStillRides, requestRowsOnce } from './held-notices.js';
 import { DROP_TELL_KEY, QUIET_NOTE_KEY, held, metaOf, partTimes, storeLoading, storeOpened, storeUnread, type Held } from './held-notices-store.js';
 
 /** Most characters of a note's title the list sends; the chat wraps it in full, so a longer one is cut here. */
@@ -34,8 +34,10 @@ export interface HeldNoteView {
   by: string;
   /** When it was held (ISO). */
   at: string;
-  /** Why it still waits, when that is more than riding the next message (heldPartWhy). */
+  /** Why it still waits, when that is more than riding the next message (heldPartWhy): an agent's words. */
   why?: string;
+  /** When it goes on its own (ISO), for a person (heldPartGoesAt); absent when no time is known. */
+  goesAt?: string;
 }
 
 type Sender = { from: string; by: string };
@@ -180,9 +182,11 @@ export async function listHeldNotes(sessionId: string, now = Date.now()): Promis
       const { from, by } = await kind.sender(key, v, part, senders);
       const mid = typeof m.mid === 'string' && m.mid ? m.mid : undefined;
       const why = heldPartWhy(sessionId, key, part);
+      const goes = heldPartGoesAt(sessionId, key, part);
       out.push({
         key, ...(mid ? { mid } : {}), title, from, by, at: new Date(ms).toISOString(),
-        ...(why !== RIDES_WHY && why !== WALNUT_RIDES_WHY ? { why } : {}), ms,
+        ...(why !== RIDES_WHY && why !== WALNUT_RIDES_WHY ? { why } : {}),
+        ...(goes !== null ? { goesAt: new Date(goes).toISOString() } : {}), ms,
       });
     }
   }

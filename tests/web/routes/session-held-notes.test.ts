@@ -112,7 +112,7 @@ describe('GET /api/sessions/:id/held-notes', () => {
 
     const res = await request(app()).get(`/api/sessions/${SID}/held-notes`)
     expect(res.status).toBe(200)
-    const notes = res.body.notes as Array<{ key: string; title: string; from: string; by: string; at: string; why?: string; mid?: string }>
+    const notes = res.body.notes as Array<{ key: string; title: string; from: string; by: string; at: string; why?: string; goesAt?: string; mid?: string }>
     expect(notes.map((n) => [n.title, n.from, n.by, n.at])).toEqual([
       ['Alex: tomorrow 9am Efficiency Offsite, first session on capacity', 'CRON - Monitor Slack', 'script', '2026-12-10T04:22:00.000Z'],
       ['Sam wrote the handover note in DOC-1234', 'Lead: fleet cost cut', 'session', '2026-12-10T04:23:00.000Z'],
@@ -138,6 +138,9 @@ describe('GET /api/sessions/:id/held-notes', () => {
     const quiet = notes.filter((n) => n.by === 'script' || n.by === 'session')
     expect(quiet).toHaveLength(3)
     for (const n of quiet) expect(n.why).toContain(goes)
+    // The same time for a person, as a time (the chat says it in its own words, HeldNotesLine.tsx).
+    for (const n of quiet) expect(n.goesAt).toBe(new Date(T0 + QUIET_NOTE_BATCH.afterMs).toISOString())
+    expect(notes.filter((n) => n.by === 'walnut' && n.key !== BELOW_NOTICE_KEY).filter((n) => n.goesAt)).toEqual([])
     expect(notes.some((n) => /starts no turn|however late/.test(n.why ?? ''))).toBe(false)
     expect(notes.filter((n) => n.by === 'walnut' && n.key !== BELOW_NOTICE_KEY).filter((n) => n.why)).toEqual([])
   })

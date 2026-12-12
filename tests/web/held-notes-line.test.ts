@@ -13,7 +13,8 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 vi.mock('@/api/ws', () => ({ wsClient: { onEvent: () => {}, offEvent: () => {} } }))
 
-import { HeldNotesView, heldNotesWords } from '../../web/src/components/sessions/HeldNotesLine'
+import { HeldNotesView, heldNotesGoesWords, heldNotesWords } from '../../web/src/components/sessions/HeldNotesLine'
+import { pointInTime } from '../../src/core/time-words'
 import type { HeldNote } from '../../web/src/api/held-notes'
 
 const LONG = 'Alex: tomorrow 9am Efficiency Offsite, first session on capacity, then the review of the fleet plan for the 12/15 cut, all in the big room'
@@ -168,10 +169,24 @@ describe('HeldNotesView', () => {
     expect(host.querySelector('[data-testid="held-notes-toggle"]')?.classList.contains('wn-disclosure-inline')).toBe(false)
   })
 
-  it('a note that says why it waits beyond the next message shows that line', async () => {
-    await render(createElement(HeldNotesView, { sessionId: 's4', notes: [{ ...notes[0], why: 'it goes on its own with its batch at 05:26' }] }))
+  it('says once under the list, in plain words, when the first goes on its own, never the agents\' sentence', async () => {
+    const at = Date.now() + 10 * 60_000
+    const goesAt = new Date(at).toISOString()
+    const why = `it goes on its own at ${goesAt}, with every note held for its target`
+    await render(createElement(HeldNotesView, { sessionId: 's4', notes: notes.slice(0, 2).map((n, i) => ({ ...n, why, goesAt: new Date(at + i * 60_000).toISOString() })) }))
+    expect(host.querySelector('[data-testid="held-notes-goes"]')).toBeNull()
     await click(host.querySelector('[data-testid="held-notes-toggle"]'))
-    expect(host.querySelector('.held-notes-item')?.textContent).toContain('it goes on its own with its batch at 05:26')
+    const goes = host.querySelectorAll('[data-testid="held-notes-goes"]')
+    expect(goes).toHaveLength(1)
+    expect(goes[0].textContent).toBe(`They go on their own ${pointInTime(at)}, unless this session's next message carries them first.`)
+    expect(host.textContent).not.toContain(goesAt)
+    expect(host.textContent).not.toContain('it goes on its own at')
+  })
+
+  it('one note, or a time already past, reads that way; no time, no line', () => {
+    const past = new Date(Date.now() - 60_000).toISOString()
+    expect(heldNotesGoesWords([{ ...notes[0], goesAt: past }])).toBe('It goes on its own in a moment, unless this session\'s next message carries it first.')
+    expect(heldNotesGoesWords(notes.map(({ goesAt: _g, ...n }) => n))).toBeNull()
   })
 
   it('one note reads in the singular', async () => {

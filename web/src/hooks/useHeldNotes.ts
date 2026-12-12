@@ -51,7 +51,7 @@ let wired = false;
 
 function sameNotes(a: readonly HeldNote[], b: readonly HeldNote[]): boolean {
   return a.length === b.length && a.every((n, i) => n.key === b[i].key && n.mid === b[i].mid && n.title === b[i].title
-    && n.at === b[i].at && n.from === b[i].from && n.why === b[i].why);
+    && n.at === b[i].at && n.from === b[i].from && n.why === b[i].why && n.goesAt === b[i].goesAt);
 }
 
 async function read(sessionId: string, e: Entry): Promise<void> {

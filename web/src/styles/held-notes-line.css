@@ -31,4 +31,5 @@
 .held-notes-item { display: flex; flex-direction: column; min-width: 0; }
 .held-notes-title { color: var(--fg-secondary); font-size: var(--font-size-sm); }
 .held-notes-meta { display: flex; gap: 4px; min-width: 0; color: var(--fg-muted); font-size: var(--font-size-xs); }
-.held-notes-why { color: var(--fg-muted); font-size: var(--font-size-xs); }
+/* Once under the list, on the titles' left edge: when the first goes on its own. */
+.held-notes-why { margin: 8px 0 0; padding: 0 0 0 16px; max-width: 560px; color: var(--fg-muted); font-size: var(--font-size-xs); }

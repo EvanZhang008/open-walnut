@@ -563,6 +563,19 @@ export function heldPartWhy(sid: string, key: string, part: unknown): string {
   return quietWatched(key, part) ? quietWaitWhy(sid, !!metaOf(part).batch) : WALNUT_RIDES_WHY;
 }
 
+/**
+ * When one held part goes on its own (epoch ms), for a person's view (the chat's held-notes list):
+ * the time quietWaitWhy names, or null when it names none (it rides the next message, or the lap
+ * said it waits for something else: a task held for the user, a stopped or failing target).
+ */
+export function heldPartGoesAt(sid: string, key: string, part: unknown): number | null {
+  if (!key.startsWith(QUIET_NOTE_KEY) || !quietWatched(key, part)) return null;
+  const batch = !!metaOf(part).batch;
+  if (quietWaitWhyOf(sid, batch)) return null;
+  const due = batchDue(sid, batch ? 'batch' : 'notes') ?? (batch ? null : batchDue(sid));
+  return due && Number.isFinite(due.at) ? due.at : null;
+}
+
 /** A tell about this note still held for its sender: where it waits, and why. */
 function tellState(mid: string): string | undefined {
   const t = heldTellOf(mid);
