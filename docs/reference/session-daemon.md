@@ -480,12 +480,24 @@ the leader's that still carries it arrives first, a second delete answers "alrea
 keeps the trigger's target, prompt and fire budget on the host, and only the fields changed go to the
 leader. `trigger_test` runs the check once here and writes nothing. Refused as before, final, with words
 that say the trigger is not the caller's: any other caller (another task's session, a session the list
-holds under no task) and a trigger the routines copy withheld, whose def names no task on this host. No
+holds under no task, a caller the host's gateway could not prove and so marked `callerUnproven`, which
+only claims the session it names: `src/lib/caller-unproven.ts`) and a trigger the routines copy withheld,
+whose def names no task on this host. **Not knowing whose a trigger is is never "nobody's"**: the
+answer has a fourth value, `unread` (`KeptTrigger`), for a host that keeps a task local and could not
+read whose the named trigger is (`follower.triggers` did not answer in its 3 s, the routines copy or the
+list of kept ids could not be read). The call is then not done, at the check and at each route (the
+pause, the resume, the delete, the change, the test and the read of that one trigger), whoever calls:
+`hub_unreachable` with `why: 'kept_trigger_unread'` and a retry time at the check, a 503 with the same
+why at a route. It is not final, the caller tries again, and it is never a `needs_leader`: the process
+manager answers a `needs_leader` that is not final itself, and that answer would make the change. A
+host that keeps no task local is as before. Each reader of the four values is a `switch` with no
+default, so a fifth fails the type check. No
 list on the host shows such a trigger, its own session's neither. A `trigger_create` of that session is
 still held whole (above): it is not armed on the host and has no id until the leader is back, so there
 is nothing of it to pause meanwhile. While the leader answers, none of this is asked. Class guard:
 `tests/replica/kept-local-calls.test.ts` (every `trigger_*` op of the registry is in `OWN_TRIGGER_OPS`,
-or in `OTHER_TRIGGER_OPS` with why the rule does not reach it). End to end in one process, over a real
+or in `OTHER_TRIGGER_OPS` with why the rule does not reach it; every op of `OWN_TRIGGER_OPS` against the
+four values and an unproven caller). End to end in one process, over a real
 journal and the leader's drain: `tests/replica/kept-own-trigger-away.test.ts`.
 
 **An approval ask nothing can take while the leader is away is kept as a note of its step, never as

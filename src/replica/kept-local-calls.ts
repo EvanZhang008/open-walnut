@@ -15,7 +15,12 @@
  *                                   as OWN_TRIGGER_OPS says per op; this host runs the check, so a pause,
  *                                   a resume, a delete or a change is made in its own set at once and
  *                                   journaled as the op record the Mac replays. Anyone else's: refused the
- *                                   same way as the task, with words that say it is not the caller's
+ *                                   same way as the task, with words that say it is not the caller's.
+ *                                   A caller this host could not prove (lib/caller-unproven.ts) is nobody's
+ *                                   own session: anyone else. Whose it is could not be read (the list of
+ *                                   this host's triggers did not answer): nothing is done, and the caller
+ *                                   is told to try again (not final, and never `needs_leader`, which the
+ *                                   process manager would take on and answer itself)
  *   a message to it                 runs: away-sends.ts holds it for the Mac (the daemon's held op,
  *                                   the target named by id), delivered once when the Mac is back
  *   an approval's asker ops         leave this check while led asks are on in this host's copy of
@@ -32,6 +37,7 @@
 import type { RelayedCall } from '../core/peers/gateway-answer.js'
 import { namesKeptLocal, type LocalTasksHere } from '../core/replication/kinds/local-tasks.js'
 import type { LedAskOp } from '../core/leader/led-asks-gateway.js'
+import { relayedCallerUnproven } from '../lib/caller-unproven.js'
 
 /**
  * The ops that act on the caller's own task (or its team's board, its own session) when none of
@@ -124,8 +130,13 @@ export const OTHER_TRIGGER_OPS: Readonly<Record<string, string>> = {
 
 const isTriggerIdOp = (name: string): boolean => Object.prototype.hasOwnProperty.call(OWN_TRIGGER_OPS, name)
 
-/** Whose a trigger named by id is, as this host can tell (away-triggers.ts keptTrigger): no kept-local task's, the caller's own task's, or another's. */
-export type KeptTrigger = 'no' | 'own' | 'other'
+/**
+ * Whose a trigger named by id is, as this host can tell (away-triggers.ts keptTrigger): no kept-local
+ * task's, the caller's own task's, another's, or `unread`: this host keeps a task local and could not
+ * read whose the trigger is (the list of its triggers did not answer), which is never "nobody's".
+ * Every reader handles the four in a `switch` with no default, so a fifth fails the type check.
+ */
+export type KeptTrigger = 'no' | 'own' | 'other' | 'unread'
 
 /** The trigger a call names by id, when it is one of OWN_TRIGGER_OPS (local-calls.ts asks whose it is). */
 export function triggerIdOf(call: RelayedCall): string | null {
@@ -136,6 +147,12 @@ export function triggerIdOf(call: RelayedCall): string | null {
 
 /** What a session hears of a kept-local task's trigger that is not its own (away-triggers.ts answers its routes the same). */
 export const KEPT_TRIGGER_WORDS = 'that trigger is not this session\'s own: it belongs to a task kept local on your Mac, so this host does not show or change it.'
+
+/** Why, and the words, of a trigger call refused because whose the trigger is could not be read: retryable, nothing was done. */
+export const KEPT_TRIGGER_UNREAD_WHY = 'kept_trigger_unread'
+export const KEPT_TRIGGER_UNREAD_WORDS = 'this host could not read whose trigger that is (it may belong to a task kept local on your Mac), so nothing was done or changed. Try again in a moment.'
+/** How soon the caller may try again. */
+export const KEPT_TRIGGER_UNREAD_RETRY_MS = 1_000
 
 /** The messages away-sends.ts holds for the Mac when their target is kept. */
 const SEND_OPS = ['task_send', 'session_send']
@@ -180,23 +197,53 @@ function refusal(call: RelayedCall, about: 'own' | 'task' | 'trigger', final: bo
 }
 
 /**
+ * A trigger call whose trigger this host could not tell the owner of: not done, and not final. Its
+ * code is the retryable one of a call this server could not take (local-calls.ts, too little time),
+ * never `needs_leader`: the process manager answers a `needs_leader` that is not final itself, and
+ * its own answer would make the very change this refuses.
+ */
+function unreadRefusal(call: RelayedCall): Record<string, unknown> {
+  return { relayId: call.relayId, errorCode: 'hub_unreachable', error: KEPT_TRIGGER_UNREAD_WORDS, detail: { why: KEPT_TRIGGER_UNREAD_WHY, retryAfterMs: KEPT_TRIGGER_UNREAD_RETRY_MS } }
+}
+
+/**
+ * What the check does with a call naming a trigger by id, by whose the trigger is: 'next' (no
+ * kept-local task's: the rest of the check decides), 'runs' (its own, and `ownCaller`: a session of
+ * a kept task that its host proved), or its refusal.
+ */
+function triggerVerdict(call: RelayedCall, whose: KeptTrigger, ownCaller: boolean): 'next' | 'runs' | Record<string, unknown> {
+  switch (whose) {
+    case 'no': return 'next'
+    // Its own trigger: the call's subject is the caller's, and the route decides the rest (OWN_TRIGGER_OPS).
+    case 'own': return ownCaller ? 'runs' : refusal(call, 'trigger', true)
+    case 'other': return refusal(call, 'trigger', true)
+    case 'unread': return unreadRefusal(call)
+  }
+}
+
+/**
  * The refusal of a call about a task the Mac keeps local, or null (it runs). `online`: a same-host
  * send while the Mac answers. `trigger`: whose the trigger the call names (triggerIdOf) is; the
- * caller's own runs (OWN_TRIGGER_OPS), another kept-local task's is refused.
+ * caller's own runs (OWN_TRIGGER_OPS) unless its host could not prove the caller, another kept-local
+ * task's is refused, and one this host could not tell the owner of is refused to be tried again,
+ * whatever `here` holds (it may be this list that was not read).
  * `ledAsks`: led asks are on in this host's copy of the settings, so an approval's asker ops leave
  * this check (KEPT_LOCAL_EXEMPT_OPS); absent or false, they are checked as every call.
  */
 export function keptLocalRefusal(call: RelayedCall, here: LocalTasksHere, online = false, opts: { trigger?: KeptTrigger; ledAsks?: boolean } = {}): Record<string, unknown> | null {
-  if (here.tasks.size === 0 || call.capability === 'tools.list') return null
-  const byCaller = here.sessions.has(call.callerSid)
+  if (call.capability === 'tools.list') return null
   const { name, args } = opOf(call)
+  const whose: KeptTrigger = !online && isTriggerIdOp(name) ? opts.trigger ?? 'no' : 'no'
+  // Nothing kept, as far as this host can tell: nothing to protect.
+  if (here.tasks.size === 0 && whose !== 'unread') return null
+  const byCaller = here.sessions.has(call.callerSid)
   // The Mac answers: a send of the kept task's session, or naming it, is the Mac's, as before.
   if (online) return byCaller || namesKept(args, here) ? refusal(call, byCaller ? 'own' : 'task', false) : null
   if (opts.ledAsks === true && leavesKeptLocalCheck(call)) return null
-  if (isTriggerIdOp(name) && (opts.trigger === 'own' || opts.trigger === 'other')) {
-    // Its own trigger: the call's subject is the caller's, and the route decides the rest (OWN_TRIGGER_OPS).
-    return opts.trigger === 'own' && byCaller ? null : refusal(call, 'trigger', true)
-  }
+  // A caller its host could not prove (lib/caller-unproven.ts) only claims the session: never the task's own.
+  const verdict = triggerVerdict(call, whose, byCaller && !relayedCallerUnproven(call.payload))
+  if (verdict === 'runs') return null
+  if (verdict !== 'next') return verdict
   const send = SEND_OPS.includes(name)
   // A message's target is held (away-sends.ts), its words are words: only another field counts.
   if (namesKept(args, here, send ? new Set([...SEND_WORDS, 'to']) : undefined)) return refusal(call, 'task', true)

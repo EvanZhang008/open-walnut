@@ -12,12 +12,16 @@
  * trigger by id, and says what it does for a kept-local task's own session while the leader is away)
  * or in OTHER_TRIGGER_OPS with why that rule does not reach it, so a new trigger op is classified
  * when it is added.
+ *
+ * And the four answers to "whose is this trigger" (KeptTrigger), for every op of OWN_TRIGGER_OPS:
+ * not knowing (`unread`) is never "nobody's", and a caller its host could not prove is nobody's own.
  */
 import { describe, expect, it } from 'vitest'
 import { listOps } from '../../src/ops/index.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { KEPT_LOCAL_EXEMPT_OPS, OTHER_TRIGGER_OPS, OWN_TASK_OPS, OWN_TRIGGER_OPS, keptLocalRefusal, leavesKeptLocalCheck, triggerIdOf } from '../../src/replica/kept-local-calls.js'
+import { KEPT_LOCAL_EXEMPT_OPS, OTHER_TRIGGER_OPS, OWN_TASK_OPS, OWN_TRIGGER_OPS, keptLocalRefusal, leavesKeptLocalCheck, triggerIdOf, type KeptTrigger } from '../../src/replica/kept-local-calls.js'
+import { keptTriggerHere } from '../../src/replica/local-calls.js'
 import { isOwnKeptTask, keptTaskNamed } from '../../src/core/replication/kinds/local-tasks.js'
 import { LED_ASK_OPS } from '../../src/core/leader/led-asks-gateway.js'
 import { AWAY_OP_DECISIONS } from '../../src/replica/away-op-decisions.js'
@@ -220,5 +224,69 @@ describe('whose a kept-local task\'s trigger is (kinds/local-tasks.ts)', () => {
     expect(isOwnKeptTask('kept-session-0009', 'kept-task-0001', here)).toBe(false)
     expect(isOwnKeptTask('open-session', 'kept-task-0001', here)).toBe(false)
     expect(isOwnKeptTask('kept-session-0001', 'kept-task-0001', { tasks: here.tasks, sessions: here.sessions })).toBe(false)
+  })
+})
+
+describe('a call naming a trigger by id, by whose the trigger is (KeptTrigger), for every op of OWN_TRIGGER_OPS', () => {
+  const here = { tasks: new Set(['kept-task-0001']), sessions: new Set(['kept-session-0001']), taskOf: new Map([['kept-session-0001', 'kept-task-0001']]) }
+  const NONE = { tasks: new Set<string>(), sessions: new Set<string>() }
+  const call = (name: string, callerSid: string, over: Record<string, unknown> = {}) =>
+    ({ relayId: 5, capability: 'tools.call', callerSid, payload: { name, args: { id: 'trig-1', run: 'bash c.sh' }, ...over } })
+  const FINAL = { errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } }
+  const AGAIN = { relayId: 5, errorCode: 'hub_unreachable', detail: { why: 'kept_trigger_unread', retryAfterMs: 1_000 } }
+  const names = Object.keys(OWN_TRIGGER_OPS)
+
+  it('unread: refused to be tried again whoever calls, never final and never needs_leader (the process manager would answer that itself)', () => {
+    expect(names.length).toBeGreaterThanOrEqual(5)
+    for (const name of names) {
+      for (const sid of ['open-session', 'kept-session-0001']) {
+        // Whatever the list here holds: it may be the list itself that was not read.
+        for (const list of [here, NONE]) {
+          const r = keptLocalRefusal(call(name, sid), list, false, { trigger: 'unread' })
+          expect(r, `${name} ${sid}`).toMatchObject(AGAIN)
+          expect((r!.detail as Record<string, unknown>).final, name).toBeUndefined()
+          expect(String(r!.error), name).toBe('this host could not read whose trigger that is (it may belong to a task kept local on your Mac), so nothing was done or changed. Try again in a moment.')
+        }
+      }
+    }
+  })
+
+  it('no: runs; own: runs for the task\'s session, refused for any other; other: refused, final', () => {
+    for (const name of names) {
+      expect(keptLocalRefusal(call(name, 'open-session'), here, false, { trigger: 'no' }), name).toBeNull()
+      expect(keptLocalRefusal(call(name, 'open-session'), here, false, {}), name).toBeNull()
+      expect(keptLocalRefusal(call(name, 'kept-session-0001'), here, false, { trigger: 'own' }), name).toBeNull()
+      expect(keptLocalRefusal(call(name, 'open-session'), here, false, { trigger: 'own' }), name).toMatchObject(FINAL)
+      expect(keptLocalRefusal(call(name, 'kept-session-0001'), here, false, { trigger: 'other' }), name).toMatchObject(FINAL)
+      // Nothing kept: nothing to protect, whatever was answered but `unread`.
+      for (const whose of ['no', 'own', 'other'] as const) expect(keptLocalRefusal(call(name, 'kept-session-0001'), NONE, false, { trigger: whose }), name).toBeNull()
+    }
+  })
+
+  it('a caller its host could not prove is nobody\'s own session: its "own" trigger is refused as anyone else\'s', () => {
+    for (const name of names) {
+      const r = keptLocalRefusal(call(name, 'kept-session-0001', { callerUnproven: true }), here, false, { trigger: 'own' })
+      expect(r, name).toMatchObject(FINAL)
+      expect(String(r!.error), name).toMatch(/^that trigger is not this session's own/)
+      // Only the literal mark (lib/caller-unproven.ts).
+      expect(keptLocalRefusal(call(name, 'kept-session-0001', { callerUnproven: 'no' }), here, false, { trigger: 'own' }), name).toBeNull()
+    }
+  })
+
+  it('an op that names no trigger by id, a same-host send while the leader answers, and tools.list never read the answer', () => {
+    expect(keptLocalRefusal(call('trigger_list', 'open-session'), here, false, { trigger: 'unread' })).toBeNull()
+    expect(keptLocalRefusal(call('trigger_pause', 'open-session'), here, true, { trigger: 'unread' })).toBeNull()
+    expect(keptLocalRefusal({ relayId: 5, capability: 'tools.list', callerSid: 'open-session', payload: {} }, here, false, { trigger: 'unread' })).toBeNull()
+  })
+
+  it('the check\'s answer from what was read (local-calls.ts keptTriggerHere): the kept list not read is unread, nothing kept is no, else what the trigger read said', () => {
+    const all: KeptTrigger[] = ['no', 'own', 'other', 'unread']
+    for (const asked of all) {
+      expect(keptTriggerHere(null, here, true, asked), asked).toBe('no')
+      expect(keptTriggerHere('trig-1', NONE, false, asked), asked).toBe('unread')
+      expect(keptTriggerHere('trig-1', here, false, asked), asked).toBe('unread')
+      expect(keptTriggerHere('trig-1', NONE, true, asked), asked).toBe('no')
+      expect(keptTriggerHere('trig-1', here, true, asked), asked).toBe(asked)
+    }
   })
 })

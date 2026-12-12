@@ -457,6 +457,86 @@ describe('triggers here', () => {
       expect(sent).toEqual([])
     })
 
+    /** Every call that names one trigger by id: a pause, a resume, a change, a delete and a test. */
+    const byId = (id: string) => [
+      { method: 'PATCH', path: `/v1/routines/${id}`, body: { enabled: false } },
+      { method: 'PATCH', path: `/v1/routines/${id}`, body: { enabled: true } },
+      { method: 'PATCH', path: `/v1/routines/${id}`, body: { schedule: { kind: 'every', everyMs: 120_000 } } },
+      { method: 'DELETE', path: `/v1/routines/${id}`, body: {} },
+      { method: 'POST', path: '/v1/routines/check-test', body: { check: { run: 'bash k.sh' }, id } },
+    ]
+    const OWNED = { tasks: new Set(['mkept-task-01']), sessions: new Set(['mkept-sess-0001']), taskOf: new Map([['mkept-sess-0001', 'mkept-task-01']]) }
+
+    // Review of 2026-12-12: a read that failed read as "no kept-local task's trigger", so under load any
+    // session's pause, resume or delete could land on one. Not knowing whose it is is never "nobody's".
+    it('whose the trigger is could not be read while a task is kept local: every call naming it is refused to be tried again, nothing written', async () => {
+      const failing: Array<[string, Partial<AwayTriggersDeps>]> = [
+        ['the list of this host\'s triggers timed out', { request: async (cmd) => { if (cmd === 'follower.triggers') throw new Error('follower.triggers timed out after 3000ms'); return { ok: true } } }],
+        ['the list of this host\'s triggers answered a refusal', { request: async (cmd) => (cmd === 'follower.triggers' ? { ok: false, error: 'busy' } : { ok: true }) }],
+        ['the list of kept ids could not be read', { localTasks: async () => { throw new Error('EIO: local-tasks.json') } }],
+        ['the routines copy could not be read', { copyJobs: async () => { throw new Error('EIO: routines copy') } }],
+      ]
+      for (const [label, over] of failing) {
+        // Whoever calls: a session of no kept task, and the kept task's own session.
+        for (const sid of [SESSION.sid, 'mkept-sess-0001']) {
+          const sent: Sent[] = []
+          const asked: string[] = []
+          const inner = over.request
+          const { h } = kept({
+            localTasks: async () => OWNED, actorOf: () => ({ kind: 'session', sid }), ...over,
+            request: async (cmd, params, ms) => { asked.push(cmd); return inner ? inner(cmd, params, ms) : cmd === 'follower.triggers' ? { ok: true, triggers: OWN.filter((t) => t.id === params.triggerId) } : { ok: true } },
+          })
+          for (const req of byId('mkept-deliv-1')) {
+            const r = await run(h, { ...req, replicaWrite: write('op-ur', sent) })
+            const at = `${label}, ${sid}: ${req.method} ${req.path}`
+            expect(r, at).toMatchObject({ status: 503, body: { error: { code: 'internal', why: 'kept_trigger_unread', retryAfter: 1 } } })
+            expect(r !== 'next' && r.body.error.final, at).toBeUndefined()
+            expect(r !== 'next' && String(r.body.error.message), at).toMatch(/could not read whose trigger that is.*nothing was done or changed\. Try again/)
+          }
+          // Nothing written: no op submitted, and the process manager asked only for its list.
+          expect(sent, label).toEqual([])
+          expect(asked.filter((c) => c !== 'follower.triggers'), label).toEqual([])
+          // The read of that one trigger shows nothing either, and is not final.
+          const read = await run(h, { method: 'GET', path: '/v1/routines/mkept-deliv-1' }, away)
+          expect(read, `${label}, ${sid}: GET`).toMatchObject({ status: 503, body: { error: { code: 'internal' } } })
+          if (!over.copyJobs) expect(read, `${label}, ${sid}: GET`).toMatchObject({ body: { error: { why: 'kept_trigger_unread' } } })
+        }
+      }
+    })
+
+    it('nothing kept local: a read that failed is as before (the pause is made, the read falls through)', async () => {
+      const sent: Sent[] = []
+      const { h } = kept({
+        localTasks: async () => ({ tasks: new Set<string>(), sessions: new Set<string>() }),
+        request: async (cmd) => { if (cmd === 'follower.triggers') throw new Error('follower.triggers timed out after 3000ms'); return { ok: true } },
+      })
+      expect(await run(h, { method: 'PATCH', path: '/v1/routines/mabc-0001', body: { enabled: false }, replicaWrite: write('op-e1', sent) })).toMatchObject({ status: 200 })
+      expect(await run(h, { method: 'DELETE', path: '/v1/routines/mabc-0001', body: {}, replicaWrite: write('op-e2', sent) })).toMatchObject({ status: 200 })
+      expect(sent.map((x) => x.op)).toEqual(['trigger_pause', 'trigger_delete'])
+      expect(await run(h, { method: 'GET', path: '/v1/routines/mabc-0001' }, away)).toBe('next')
+    })
+
+    // The gateway keeps the session id of a caller whose process it could not read, marked unproven
+    // (lib/caller-unproven.ts): such a caller only claims the session, so it is never the task's own.
+    it('a caller its host could not prove, naming the kept task\'s own session: refused as anyone else, nothing sent; proven, it runs', async () => {
+      const sent: Sent[] = []
+      const mine = { actorOf: (): WriteActor => ({ kind: 'session', sid: 'mkept-sess-0001' }), localTasks: async () => OWNED }
+      const { h, requests } = kept(mine)
+      const unproven = { headers: { 'x-walnut-caller-unproven': '1' } }
+      for (const req of byId('mkept-deliv-1')) {
+        const r = await run(h, { ...req, ...unproven, replicaWrite: write('op-up', sent) })
+        expect(r, `${req.method} ${req.path}`).toMatchObject({ status: 409, body: { error: { code: 'task_kept_local', why: 'task_kept_local' } } })
+        expect(r !== 'next' && String(r.body.error.message)).toMatch(/^that trigger is not this session's own/)
+      }
+      expect(await run(h, { method: 'GET', path: '/v1/routines/mkept-deliv-1', ...unproven }, away)).toMatchObject({ status: 409, body: { error: { code: 'task_kept_local' } } })
+      expect(sent).toEqual([])
+      expect(requests.some((x) => x.cmd === 'follower.trigger.test')).toBe(false)
+      // The same session, proven: its own trigger is paused and read here.
+      expect(await run(h, { method: 'PATCH', path: '/v1/routines/mkept-deliv-1', body: { enabled: false }, replicaWrite: write('op-pr', sent) })).toMatchObject({ status: 200 })
+      expect(sent.map((x) => x.op)).toEqual(['trigger_pause'])
+      expect(await run(h, { method: 'GET', path: '/v1/routines/mkept-deliv-1' }, away)).toMatchObject({ status: 200, body: { job: { id: 'mkept-deliv-1' } } })
+    })
+
     it('a create for it is refused here, nothing sent', async () => {
       const sent: Sent[] = []
       const body = { run: 'a', prompt: 'p', description: 'd', every: '5m', session: 'mkept-task-01' }

@@ -28,7 +28,10 @@
  *                               the caller's answer, never the daemon's own away answer; a message to
  *                               it is held for the Mac (away-sends.ts); a pause, resume, delete, change
  *                               or test of its OWN trigger by one of its sessions runs here
- *                               (OWN_TRIGGER_OPS), another session's is refused; any other call of its
+ *                               (OWN_TRIGGER_OPS), another session's is refused, and so is a caller this
+ *                               host could not prove; whose the trigger is could not be read (the kept
+ *                               list is not empty, or was itself not read): not done, `hub_unreachable`
+ *                               {why:'kept_trigger_unread'}, the caller tries again; any other call of its
  *                               session runs here as any other. While the Mac answers, a same-host send that
  *                               touches it goes to the Mac (not final), as any other. With led asks on
  *                               (core/approvals/led-asks.ts) an approval's asker ops leave that check:
@@ -43,7 +46,7 @@ import { log } from '../logging/index.js'
 import { packRelayResult, relayedCallOf, serveRelayedCall, type KeptRelay, type RelayedCall } from '../core/peers/gateway-answer.js'
 import { gatewayHubTimeoutMs } from '../providers/gateway-core.js'
 import { DaemonFrameTooLargeError, tooLargeGatewayReply } from '../providers/daemon-frame-cap.js'
-import { refreshLocalTasksHere } from '../core/replication/kinds/local-tasks.js'
+import { refreshLocalTasksHere, type LocalTasksHere } from '../core/replication/kinds/local-tasks.js'
 import { keptLocalRefusal, leavesKeptLocalCheck, triggerIdOf, type KeptTrigger } from './kept-local-calls.js'
 import { leaderWords } from '../core/replication/needs-leader.js'
 import { ledAsksSwitchOn } from '../core/approvals/led-asks.js'
@@ -128,7 +131,8 @@ export interface LocalCallsDeps {
   localTasks?(): ReturnType<typeof refreshLocalTasksHere>
   /**
    * Whose trigger `id` of this host's set is (away-triggers.ts hostTriggers): no kept-local task's, the
-   * task's of session `callerSid` (its own), or another kept-local task's; absent: none is kept.
+   * task's of session `callerSid` (its own), another kept-local task's, or `unread` (it could not
+   * tell; a throw reads the same); absent: none is kept.
    */
   keptTrigger?(id: string, callerSid: string): Promise<KeptTrigger>
   /** Whether led asks are on in this host's copy of the settings (led-asks.ts ledAsksSwitchOn); absent: that copy. */
@@ -138,6 +142,17 @@ export interface LocalCallsDeps {
 /** Led asks in this host's copy of the settings: the experiment alone, as the leader reads it for a led ask's id. */
 function ledAsksOn(deps: LocalCallsDeps): Promise<boolean> {
   return (deps.ledAsks ?? ledAsksSwitchOn)()
+}
+
+/**
+ * Whose the trigger a call names is, for the check: not knowing is never "nobody's". The kept list
+ * itself not read: it could not tell. Nothing kept: no kept-local task's, whatever the trigger read
+ * said (nothing to protect, as before). Else what the trigger read answered (a failed one: `unread`).
+ */
+export function keptTriggerHere(triggerId: string | null, here: LocalTasksHere, listRead: boolean, asked: KeptTrigger): KeptTrigger {
+  if (!triggerId) return 'no'
+  if (!listRead) return 'unread'
+  return here.tasks.size === 0 ? 'no' : asked
 }
 
 /** The handler for the daemon's `gateway-request` events; its promise ends when the call's answer is sent (the link ignores it, a test awaits it). */
@@ -171,14 +186,17 @@ export function createLocalCalls(deps: LocalCallsDeps): (event: Record<string, u
     // Within what the daemon still waits for (an older daemon names none: the hub timeout).
     const left = call.answerInMs === undefined ? gatewayHubTimeoutMs() : Math.min(gatewayHubTimeoutMs(), call.answerInMs - ANSWER_MARGIN_MS)
     // A trigger call naming one trigger, away: whose that trigger is (kept-local-calls.ts OWN_TRIGGER_OPS).
-    const triggerId = !online && deps.keptTrigger ? triggerIdOf(call) : null
+    const triggerId = !online && deps.keptTrigger && !deps.leaderAnswers() ? triggerIdOf(call) : null
     return Promise.all([
-      (deps.localTasks ?? refreshLocalTasksHere)().catch(() => ({ tasks: new Set<string>(), sessions: new Set<string>() })),
-      // Not read (the list of this host's triggers did not answer): no kept-local task's, as before.
-      triggerId && !deps.leaderAnswers() ? deps.keptTrigger!(triggerId, call.callerSid).catch((): KeptTrigger => 'no') : 'no' as KeptTrigger,
+      (deps.localTasks ?? refreshLocalTasksHere)().then(
+        (list): { here: LocalTasksHere; read: boolean } => ({ here: list, read: true }),
+        (): { here: LocalTasksHere; read: boolean } => ({ here: { tasks: new Set<string>(), sessions: new Set<string>() }, read: false }),
+      ),
+      // Not read (the list of this host's triggers did not answer, the link went): it could not tell.
+      triggerId ? deps.keptTrigger!(triggerId, call.callerSid).catch((): KeptTrigger => 'unread') : 'no' as KeptTrigger,
       // Read only for an approval's asker ops, the calls that leave the kept-local check with it on.
       !online && leavesKeptLocalCheck(call) ? ledAsksOn(deps).catch(() => false) : false,
-    ]).then(([here, trigger, ledAsks]) => serveRelayedCall(call, {
+    ]).then(([{ here, read }, asked, ledAsks]) => serveRelayedCall(call, {
       hostKey,
       hasCapability: daemonHas,
       label: 'replica',
@@ -196,7 +214,7 @@ export function createLocalCalls(deps: LocalCallsDeps): (event: Record<string, u
                 error: `this call reached this host's Walnut server with ${Math.max(0, Math.round(left / 1000))}s of its time left, too little to do it; nothing was done, try again`,
                 detail: { why: 'too_little_time', retryAfterMs: 1_000 },
               }
-            : keptLocalRefusal(c, here, online, { trigger, ledAsks }),
+            : keptLocalRefusal(c, here, online, { trigger: keptTriggerHere(triggerId, here, read, asked), ledAsks }),
       send: (reply, kept) => send(online ? onlineReply(reply) : awayReply(reply), kept),
     }))
   }

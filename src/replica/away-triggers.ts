@@ -23,6 +23,9 @@
  * caller is a session of the very task the trigger wakes: its OWN trigger is read, paused, resumed,
  * deleted, changed and tested here as any trigger this host runs (kept-local-calls.ts
  * OWN_TRIGGER_OPS), through the same `follower.op` records, so the Mac's record agrees once it is back.
+ * A caller this host could not prove (lib/caller-unproven.ts) is no task's own session. While this host
+ * keeps any task local, a call naming a trigger whose owner it could not read (follower.triggers or the
+ * routines copy did not answer) is not done: it is told to try again (KeptTrigger `unread`).
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
@@ -37,7 +40,8 @@ import { FIRE_BUDGET_UNLIMITED } from '../providers/trigger-check-core.js'
 import { parseWaitUntil } from '../core/task-wait-clock.js'
 import { log } from '../logging/index.js'
 import { isOwnKeptTask, namesKeptLocal, refreshLocalTasksHere, type LocalTasksHere } from '../core/replication/kinds/local-tasks.js'
-import { KEPT_TRIGGER_WORDS, NOT_SAVED, type KeptTrigger } from './kept-local-calls.js'
+import { KEPT_TRIGGER_UNREAD_RETRY_MS, KEPT_TRIGGER_UNREAD_WHY, KEPT_TRIGGER_UNREAD_WORDS, KEPT_TRIGGER_WORDS, NOT_SAVED, type KeptTrigger } from './kept-local-calls.js'
+import { callerUnprovenOf } from '../lib/caller-unproven.js'
 import { rowWithHereChanges, updateHere } from './away-trigger-update.js'
 
 /** The daemon capability the reads and the test ride on. */
@@ -176,16 +180,31 @@ export function hostTriggers(deps: HostTriggerDeps) {
     return keptHereTriggerIds(here, all ? new Set(all.map((j) => String(j.id))) : null, kept)
   }
   /**
-   * Whose trigger `id` of this host's set is: no kept-local task's (no daemon list: not one), the
-   * OWN trigger of session `callerSid` (the trigger wakes the very kept task that session is of, by
-   * this host's list: isOwnKeptTask), or another's (a trigger the copy withheld names no task here,
-   * so it is never anyone's own).
+   * Whose trigger `id` of this host's set is: no kept-local task's (this host keeps none, or the
+   * trigger is not one), the OWN trigger of session `callerSid` (the trigger wakes the very kept task
+   * that session is of, by this host's list: isOwnKeptTask; pass none for a caller this host could
+   * not prove), another's (a trigger the copy withheld names no task here, so it is never anyone's
+   * own), or `unread`: the kept list could not be read, or this host keeps a task local and its
+   * triggers or the routines copy did not answer. Not knowing whose it is is never "nobody's".
+   * `read`: what the caller read already (`here` null: no answer; `copy` absent: read here).
    */
-  async function keptTrigger(id: string, callerSid?: string): Promise<KeptTrigger> {
-    const kept = await localTasksOf(deps)
+  async function keptTrigger(id: string, callerSid?: string, read?: { here: readonly HereTrigger[] | null; copy?: readonly Job[] | null }): Promise<KeptTrigger> {
+    let kept: LocalTasksHere
+    try { kept = await (deps.localTasks ?? refreshLocalTasksHere)() } catch (err) {
+      deps.log('warn', 'replica: the list of tasks kept local could not be read, so whose a trigger is is not known', { triggerId: id, error: err instanceof Error ? err.message : String(err) })
+      return 'unread'
+    }
     if (kept.tasks.size === 0) return 'no'
-    const t = (await hereTriggers(id))?.find((x) => x.id === id)
-    if (!t || !(await keptOf([t], undefined, kept)).has(id)) return 'no'
+    const here = read ? read.here : await hereTriggers(id)
+    if (!here) return 'unread'
+    const t = here.find((x) => x.id === id)
+    if (!t) return 'no'
+    let keptIds: Set<string>
+    try { keptIds = await keptOf([t], read?.copy, kept) } catch (err) {
+      deps.log('warn', 'replica: the routines copy could not be read, so whose a trigger is is not known', { triggerId: id, error: err instanceof Error ? err.message : String(err) })
+      return 'unread'
+    }
+    if (!keptIds.has(id)) return 'no'
     return callerSid && isOwnKeptTask(callerSid, t.def?.deliver?.taskId, kept) ? 'own' : 'other'
   }
   return { hereTriggers, keptOf, keptTrigger }
@@ -210,6 +229,23 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
 
   const localTasks = (): Promise<LocalTasksHere> => localTasksOf(deps)
   const keptAnswer = (): PortAnswer => refusalAnswer('task_kept_local', KEPT_TRIGGER_MESSAGE, { why: 'task_kept_local' })
+  /** A route's answer to a call naming a trigger, by whose it is: its refusal, or null (the call goes on). */
+  function keptRefusal(whose: KeptTrigger): PortAnswer | null {
+    switch (whose) {
+      case 'no': return null
+      case 'own': return null
+      case 'other': return keptAnswer()
+      // Not done and not final: a 503 the caller tries again, never `needs_leader` (kept-local-calls.ts unreadRefusal).
+      case 'unread': return refusalAnswer('internal', KEPT_TRIGGER_UNREAD_WORDS, { why: KEPT_TRIGGER_UNREAD_WHY }, KEPT_TRIGGER_UNREAD_RETRY_MS)
+    }
+  }
+  /**
+   * The session a call counts as for the own-trigger rule. None when its host could not prove the
+   * caller: the mark rides this host's own call beside the session id (lib/caller-unproven.ts, a
+   * header that only lowers trust, so anyone setting it only loses the rule).
+   */
+  const ownSid = (req: Request, actor: WriteActor | null): string | undefined =>
+    actor?.kind === 'session' && !callerUnprovenOf(req) ? actor.sid : undefined
 
   async function list(req: Request): Promise<PortAnswer | null> {
     const here = await hereTriggers()
@@ -223,12 +259,13 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
   }
 
   /** `sid`: the calling session, which reads its own kept-local task's trigger (the read before its pause). */
-  async function one(id: string, sid: string | null): Promise<PortAnswer | null> {
-    const t = (await hereTriggers(id))?.find((x) => x.id === id)
+  async function one(id: string, sid: string | undefined): Promise<PortAnswer | null> {
+    const here = await hereTriggers(id)
+    const t = here?.find((x) => x.id === id)
+    const copy = t ? await deps.copyJobs(true) : null
+    const refused = keptRefusal(await keptTrigger(id, sid, t ? { here, copy } : { here }))
+    if (refused) return refused
     if (!t) return null
-    const copy = await deps.copyJobs(true)
-    const kept = await localTasks()
-    if ((await keptOf([t], copy, kept)).has(id) && !(sid && isOwnKeptTask(sid, t.def?.deliver?.taskId, kept))) return keptAnswer()
     if (t.state === 'deleted') return refusalAnswer('not_found', `No trigger ${id}: it was deleted on this host`)
     const job = copy?.find((j) => j.id === id) ?? null
     return { answered: false, status: 200, body: { job: withHere(job, t, host, now()) } }
@@ -297,7 +334,8 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
 
   async function change(req: Request, w: ReplicaWrite, actor: WriteActor, id: string): Promise<PortAnswer> {
     if (actor.kind !== 'session') return needsMac('A trigger change by a plugin job')
-    if (await keptTrigger(id, actor.sid) === 'other') return keptAnswer()
+    const refused = keptRefusal(await keptTrigger(id, ownSid(req, actor)))
+    if (refused) return refused
     let op = 'trigger_delete'
     if (req.method.toUpperCase() === 'PATCH') {
       const b = bodyOf(req)
@@ -322,7 +360,8 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
     const cwd = str(check.cwd) || str(me?.cwd)
     const limit = check.timeoutSeconds
     const id = str(b.id)
-    if (id && await keptTrigger(id, actor.kind === 'session' ? actor.sid : undefined) === 'other') return keptAnswer()
+    const refused = id ? keptRefusal(await keptTrigger(id, ownSid(req, actor))) : null
+    if (refused) return refused
     let r: Record<string, unknown>
     try {
       r = await deps.request('follower.trigger.test', {
@@ -352,7 +391,7 @@ export function awayTriggers(deps: AwayTriggersDeps): RequestHandler {
       // Only a read this replica answers away (dispatch.ts set its offline header), for this host's own
       // call, with an actor or without one (a trigger check's list, 2026-12-11).
       if (!deps.ownCall(req) || !res.getHeader(OFFLINE_HEADER) || !hasCap() || (path !== '/v1/routines' && !id)) { next(); return }
-      ;(id ? one(id, actor?.kind === 'session' ? actor.sid : null) : list(req)).then((a) => (a ? writeAnswer(res, a) : next()), fail)
+      ;(id ? one(id, ownSid(req, actor)) : list(req)).then((a) => (a ? writeAnswer(res, a) : next()), fail)
       return
     }
     const w = req.replicaWrite
