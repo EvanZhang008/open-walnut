@@ -30,6 +30,8 @@ import { ackAnswersOn, owedCardAck } from '../../../src/core/org/thread-answer-a
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
+import { forgetChoiceReads, setChoiceReads } from '../../../src/core/org/choice-reads-switch.js'
+import { forgetHoldingAck, setHoldingAck } from '../../../src/core/org/holding-ack-switch.js'
 import type { Task } from '../../../src/core/types.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 9, min)).toISOString()
@@ -116,6 +118,46 @@ describe('his reply on a subtask\'s card in a lead\'s list, answered', () => {
     await store(asks)
     expect(await lists(true)).toEqual({ lead: [], vp: [] })
     expect(await lists(false)).toEqual({ lead: [asks.id], vp: [asks.id] })
+  })
+})
+
+describe('his choice on a subtask\'s decision in a lead\'s list, a box of the card still unread', () => {
+  // threads_choice_reads_box in force (with the card's boxes): a box his card drew at his choice that he
+  // has not read keeps the card listed (thread-view.ts choiceLeftUnread), in the list he chose in.
+  beforeEach(() => { setChoiceReads(true); setHoldingAck(false, true) })
+  afterEach(() => { forgetChoiceReads(); forgetHoldingAck() })
+
+  /** A thread of the subtask: his question in its chat answered and unread, then his choice on the decision, typed in `typedIn`'s list ('': the subtask's own). */
+  const chosen = (typedIn: string, state: 'needs' | 'working', read = false): OrgThread => ({
+    id: 'th-0000ch000001', title: 'Tomato stakes', titled: true, state, createdAt: at(0), updatedAt: at(10), needsAt: at(4),
+    ask: 'Which stakes go in?', options: [{ id: 'o-cane', label: 'Bamboo canes' }, { id: 'o-spiral', label: 'Spiral stakes' }],
+    messages: [
+      { id: 'tm-ch-asked', at: at(3), text: 'How tall do they get?', via: 'chat', readsNothing: true, answer: { text: 'About six feet by August.', at: at(5), part: true }, ...(read ? { readAt: at(12) } : {}) },
+      { id: 'tm-ch-chose', at: at(10), text: 'Bamboo canes', via: 'follow-up', chose: true, notLive: true, readsNothing: true, ...(typedIn ? { delivery: { state: 'delivered', at: at(10), via: typedIn, seen: at(10) } } : {}) },
+    ],
+  } as unknown as OrgThread)
+
+  it('is listed in the lead\'s list only, while that box is unread', async () => {
+    // The node took his choice up (working): only the box left unread lists it.
+    await store(chosen(LEAD, 'working'))
+    expect(await lists()).toEqual({ lead: ['th-0000ch000001'], vp: [] })
+    // Chosen in the VP's list: there, not the lead's.
+    await store(chosen(VP, 'working'))
+    expect(await lists()).toEqual({ lead: [], vp: ['th-0000ch000001'] })
+  })
+
+  it('before the node took it up (still needs) it is in the lead\'s list too', async () => {
+    // A choice reads nothing, so the decision still waits on him while the state is needs: listed on
+    // every node above for that (ABOVE_REASONS `his`), the lead's list among them.
+    await store(chosen(LEAD, 'needs'))
+    expect((await lists()).lead).toEqual(['th-0000ch000001'])
+  })
+
+  it('chosen in the subtask\'s own list, or the box read since: listed in no list above', async () => {
+    await store(chosen('', 'working'))
+    expect(await lists()).toEqual({ lead: [], vp: [] })
+    await store(chosen(LEAD, 'working', true))
+    expect(await lists()).toEqual({ lead: [], vp: [] })
   })
 })
 
