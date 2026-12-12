@@ -509,11 +509,11 @@ export async function copyBetweenHosts(input: CopyParams, callerSid: string | un
   const live = running()
   const mine = live.filter((j) => j.taskId === caller.taskId)
   if (mine.length >= MAX_COPIES_PER_TASK) {
-    throw new HostExecError(`This task already copies ${MAX_COPIES_PER_TASK} files between hosts (${copiesSaid(mine, caller.taskId)}); wait for one (host_copy_result).`, 429, 'busy', { copying: copiesOf(mine) })
+    throw new HostExecError(`This task already copies ${MAX_COPIES_PER_TASK} files between hosts (${copiesSaid(mine, caller.taskId)}); wait for one (host_copy_result).`, 429, 'busy', { cap: 'copies-task', copying: copiesOf(mine) })
   }
   if (live.length >= MAX_COPIES_RUNNING) {
     const wait = mine.length ? 'wait for one of this task\'s (host_copy_result), or try again in a minute' : 'try again in a minute'
-    throw new HostExecError(`Walnut already copies ${MAX_COPIES_RUNNING} files between hosts (${copiesSaid(live, caller.taskId)}); ${wait}.`, 429, 'busy', { copying: copiesOf(live) })
+    throw new HostExecError(`Walnut already copies ${MAX_COPIES_RUNNING} files between hosts (${copiesSaid(live, caller.taskId)}); ${wait}.`, 429, 'busy', { cap: 'copies-all', copying: copiesOf(live) })
   }
   const job: CopyJob = {
     id: asked ?? `hc-${randomUUID()}`, key, taskId: caller.taskId, fromHost, toHost, from, to,

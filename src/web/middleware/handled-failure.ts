@@ -16,6 +16,7 @@ import type { Request, Response } from 'express'
 import { createHash } from 'node:crypto'
 import { forgetFinalAnswer, noteFinalAnswer } from '../../core/hosts/repeat-answers.js'
 import { HOST_AWAY_CODES } from './host-unreachable-answer.js'
+import { countBusyCall } from '../../core/hosts/busy-count.js'
 import { requestOrigin } from './request-origin.js'
 import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
 
@@ -105,7 +106,8 @@ function requestPrint(body: unknown): string {
  *    waiting calls, resent under their op ids: 92 warn lines), 2026-12-06 (two calls under their own
  *    run ids: 39) and 2026-12-11 (clouddev's eight places full at load 90: 33 calls from the Mac's
  *    CLI in an hour, each a new call that waited 20 s) each rang the log-spike alarm. The cap refusal's own info line names who
- *    held the places (host-exec.ts takeSlot). Any other 429 stays a warn each;
+ *    held the places (host-exec.ts takeSlot), and every busy refusal is counted here, once per
+ *    call, for the host.busy alarm (core/hosts/busy-count.ts), so this quieting hides nothing from Health. Any other 429 stays a warn each;
  *  - any other refusal (may_prompt, makes_sound, cwd_missing, a grant refusal...): Walnut decided it
  *    from the request alone, so the same caller sending the same request (its body, less the run id
  *    each call picks) gets the same answer. 2026-11-30: a session's wait loop on another Mac asked
@@ -130,7 +132,9 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
     return
   }
   if (err.code === 'busy') {
-    const repeats = noteFinalAnswer(busyKey(req, typeof err.data.cap === 'string' ? err.data.cap : ''))
+    const cap = typeof err.data.cap === 'string' && err.data.cap ? err.data.cap : 'unnamed'
+    countBusyCall(hostOfCall(req), cap, busyCallId(req))
+    const repeats = noteFinalAnswer(busyKey(req, cap))
     if (repeats > 0) { err.data.repeats = repeats; markRepeatAnswer(res) }
     return
   }
@@ -140,6 +144,15 @@ export function markHostRefusalRepeat(req: HostCallRequest, res: Response, err: 
 }
 
 type HostCallRequest = Pick<Request, 'method' | 'path' | 'headers'> & { body?: unknown; params?: Record<string, unknown> }
+
+/** What a busy call's resends share, for counting it once: its op id, else the run or copy id its caller gave it. */
+function busyCallId(req: HostCallRequest): string | undefined {
+  const opId = req.headers['x-walnut-op-id']
+  if (typeof opId === 'string' && opId) return `op\u0000${opId.slice(0, 80)}`
+  const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body as Record<string, unknown> : {}
+  for (const f of ['job_id', 'copy_id']) if (typeof body[f] === 'string' && body[f]) return `run\u0000${String(body[f]).slice(0, 80)}`
+  return undefined
+}
 
 /** The host a host call names: the route's `:host`, else its body's `host`, else its path (a copy names no one host). */
 function hostOfCall(req: HostCallRequest): string {

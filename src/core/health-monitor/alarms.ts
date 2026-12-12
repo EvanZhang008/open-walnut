@@ -17,6 +17,7 @@ import { USAGE_ALARMS } from './usage-alarms.js'
 import { DISK_FULL_METRIC } from '../replication/disk-full.js'
 import { DISK_WRITTEN_DAY_METRIC } from './collect.js'
 import { DELIVERY_STUCK_METRIC, STUCK_LOG_LINE } from '../sessions/delivery-stuck-names.js'
+import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
 
 /**
  * The stalls the event-loop monitor logs. The probe line is the event the two stall
@@ -74,6 +75,17 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     metric: 'host.link.lost{host=*}', kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>', threshold: 6,
     evaluationPeriods: 2, datapointsToAlarm: 2, missing: 'notBreaching',
     unit: 'per hour', action: { autoFix: 'host-reconnect', then: 'fix-task', graceMin: 60 },
+  },
+  {
+    // Counted once per refused call and per cap (core/hosts/busy-count.ts), never from the request log's level:
+    // that log keeps one warn per caller, host and cap an hour, so it cannot say how often a cap
+    // stays full (2026-12-12: 1,301 refused calls in a day while log.spike read OK).
+    id: 'host.busy',
+    title: 'Host calls wait for a free place',
+    description: 'Calls to a host refused because a cap was full, so nothing ran (host_exec, host_copy, host_http, host_mcp_call). `cap` names which: task (the calling task\'s own places), host or host-waits (the host\'s places for all tasks), host-side (the host\'s own wait caps), copies-task, copies-all, http-task or mcp-task. For host_exec the log line "host exec: cap full, nothing ran" names who held them.',
+    metric: `${HOST_BUSY_METRIC}{cap=*,host=*}`, kind: 'counter', stat: 'sum', periodMin: 60, comparison: '>=', threshold: 30,
+    evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
+    unit: 'refused calls per hour', action: { then: 'fix-task' },
   },
   {
     id: 'eventloop.stall',

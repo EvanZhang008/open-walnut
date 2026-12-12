@@ -261,7 +261,8 @@ const DAEMON_STATUS: Record<string, number> = { cwd_missing: 400, bad_request: 4
 export function daemonError(reply: Record<string, unknown>, fallback: string): HostExecError {
   const code = typeof reply.code === 'string' ? reply.code : 'host_failed'
   const msg = typeof reply.error === 'string' ? reply.error.replace(/^exec\.\w+ failed: /, '') : fallback
-  return new HostExecError(msg, Object.hasOwn(DAEMON_STATUS, code) ? DAEMON_STATUS[code] : 502, code)
+  // A host's own busy (its wait caps, host-exec-core.ts) names its cap for the host.busy count.
+  return new HostExecError(msg, Object.hasOwn(DAEMON_STATUS, code) ? DAEMON_STATUS[code] : 502, code, code === 'busy' ? { cap: 'host-side' } : {})
 }
 
 /** A failed or timed-out send to the host: the host is away or slow (hostLostError), never a server error. */

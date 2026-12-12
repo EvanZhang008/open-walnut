@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { BUILTIN_ALARMS, logLineOwners } from '../../../src/core/health-monitor/alarms.js'
 import { healthSeriesNamesOf, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
 import { LINK_LOST_METRIC } from '../../../src/providers/link-lost-metric.js'
+import { HOST_BUSY_METRIC } from '../../../src/core/hosts/busy-count.js'
 import { parseSeriesKey } from '../../../src/core/health-monitor/evaluate.js'
 import { signatureKey } from '../../../src/core/health-monitor/signature.js'
 import * as stallCause from '../../../src/core/stall-cause.js'
@@ -54,6 +55,7 @@ const CONSTANTS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(stallCause).filter(([, v]) => typeof v === 'string')) as Record<string, string>,
   RESUME_MACHINE_METRIC,
   LINK_LOST_METRIC,
+  HOST_BUSY_METRIC,
   DELIVERY_STUCK_METRIC,
   STUCK_LOG_LINE,
 }

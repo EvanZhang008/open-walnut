@@ -66,7 +66,7 @@ async function daemonError(reply: Record<string, unknown>, fallback: string): Pr
   const msg = typeof reply.error === 'string' ? (await redact(reply.error.replace(/^mcp\.\w+ failed: /, ''))).text : fallback
   const status = code === 'bad_request' || code === 'cwd_missing' || code === 'unsupported_transport' ? 400
     : code === 'unknown_server' || code === 'unknown_call' ? 404 : code === 'busy' ? 429 : 502
-  return new HostExecError(msg, status, code)
+  return new HostExecError(msg, status, code, code === 'busy' ? { cap: 'host-side' } : {})
 }
 
 /** A kept call as the agent reads it: still running, or its answer with credential-looking text hidden and its images saved. */
@@ -114,7 +114,7 @@ export async function listHostMcp(params: { host: string; cwd?: string }, caller
 async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call', params: Record<string, unknown>, preview: string, deadlineMs: number, t0: number): Promise<Record<string, unknown>> {
   const grantId = await grantFor(caller, host, preview)
   if (countFor(caller.taskId) >= MAX_CALLS_PER_TASK) {
-    throw new HostExecError(`This task already has ${MAX_CALLS_PER_TASK} MCP calls running on other hosts; read one with host_mcp_result first.`, 429, 'busy')
+    throw new HostExecError(`This task already has ${MAX_CALLS_PER_TASK} MCP calls running on other hosts; read one with host_mcp_result first.`, 429, 'busy', { cap: 'mcp-task' })
   }
   const callId = `mc-${randomUUID()}`
   // The link first, then how long the host may hold the answer: a slow dial leaves less of the

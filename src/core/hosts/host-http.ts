@@ -71,7 +71,7 @@ export async function httpOnHost(params: HttpParams, callerSid: string | undefin
   const preview = `${method} ${params.url}`.slice(0, 1500)
   const grantId = await grantFor(caller, host, preview)
   if ((running.get(caller.taskId) ?? 0) >= MAX_REQUESTS_PER_TASK) {
-    throw new HostExecError(`This task already has ${MAX_REQUESTS_PER_TASK} requests running on other hosts; wait for one.`, 429, 'busy')
+    throw new HostExecError(`This task already has ${MAX_REQUESTS_PER_TASK} requests running on other hosts; wait for one.`, 429, 'busy', { cap: 'http-task' })
   }
   const left = budgetLeft(caller, t0) - 3_000
   const wanted = Math.min(typeof params.timeout_ms === 'number' && params.timeout_ms > 0 ? params.timeout_ms : DEFAULT_MS, MAX_MS)

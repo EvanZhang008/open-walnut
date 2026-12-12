@@ -1,0 +1,125 @@
+/**
+ * A host call refused busy (a full cap, nothing ran) is counted for the `host.busy` alarm, once per
+ * call and per cap, in one place every host route's refusal passes; the alarm reads that counter,
+ * never the request log.
+ *
+ * 2026-12-12: e0905e8649 logged a full cap once per caller, host and cap an hour, so log.spike read
+ * OK while 1,301 calls were refused in a day (627 of them one task's short commands behind its own
+ * four long test runs). The quieting was right for the log; the alarm had nothing else to read.
+ *   - B1: a call is counted once, however often its gateway asks again under its id;
+ *   - B2: a call with no id counts each refusal; another host or another cap is its own series;
+ *   - B3: the web layer's refusal mark counts each busy answer, once per op or run id;
+ *   - B4 (class guard): every busy a host call answers in src/core/hosts names its cap, the
+ *     host's own busy included, and only the refusal mark counts the metric;
+ *   - B5: the counter is collected for the health monitor and a built-in alarm reads it per host and cap.
+ * A plugin's file push (plugins/plugin-host-push.ts) is the plugin's own cap, not a host route: not counted.
+ */
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { EventEmitter } from 'node:events'
+import type { Request, Response } from 'express'
+import { afterEach, describe, expect, it } from 'vitest'
+import { HOST_BUSY_METRIC, countBusyCall, resetBusyCountForTest } from '../../../src/core/hosts/busy-count.js'
+import { resetMetrics, snapshot } from '../../../src/core/observability/metrics.js'
+import { BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
+import { healthSeriesNamesOf } from '../../../src/core/health-monitor/collect.js'
+import { parseSeriesKey } from '../../../src/core/health-monitor/evaluate.js'
+import { markHostRefusalRepeat } from '../../../src/web/middleware/handled-failure.js'
+import { resetFinalAnswersForTest } from '../../../src/core/hosts/repeat-answers.js'
+
+const ROOT = join(__dirname, '..', '..', '..')
+
+const busyFor = (host: string, cap: string) => snapshot().series.find((s) => s.name === HOST_BUSY_METRIC && s.labels?.host === host && s.labels?.cap === cap)?.count ?? 0
+
+afterEach(() => { resetBusyCountForTest(); resetMetrics(); resetFinalAnswersForTest() })
+
+/** One busy answer of a host route through the web layer's refusal mark. */
+function refuse(path: string, cap: string | undefined, headers: Record<string, string> = {}, body: unknown = { command: 'true' }): void {
+  const res = new EventEmitter() as unknown as Response
+  const sent: Record<string, string> = {}
+  ;(res as unknown as Record<string, unknown>).setHeader = (n: string, v: string) => { sent[n.toLowerCase()] = v; return res }
+  ;(res as unknown as Record<string, unknown>).getHeader = (n: string) => sent[n.toLowerCase()]
+  const host = path.split('/')[4]
+  const req = { method: 'POST', path, originalUrl: path, params: { host }, headers, body } as unknown as Request
+  markHostRefusalRepeat(req, res, { status: 429, code: 'busy', data: cap ? { cap } : {} })
+}
+
+describe('host.busy: refused calls counted', () => {
+  it('B1: a call is counted once, however often it is asked again, and again after the hour', () => {
+    const t0 = Date.UTC(2026, 11, 12, 9, 0, 0)
+    for (let i = 0; i < 9; i++) countBusyCall('clouddev', 'task', 'run\u0000hx-link-1', t0 + i * 7_000)
+    expect(busyFor('clouddev', 'task')).toBe(1)
+    countBusyCall('clouddev', 'task', 'run\u0000hx-link-2', t0)
+    expect(busyFor('clouddev', 'task')).toBe(2)
+    countBusyCall('clouddev', 'task', 'run\u0000hx-link-1', t0 + 61 * 60_000)
+    expect(busyFor('clouddev', 'task')).toBe(3)
+  })
+
+  it('B2: a call with no id counts each refusal; another host or another cap is its own series', () => {
+    countBusyCall('clouddev', 'host')
+    countBusyCall('clouddev', 'host')
+    countBusyCall('clouddev', 'task', 'run\u0000hx-1')
+    countBusyCall('olddev', 'host', 'run\u0000hx-1')
+    expect(busyFor('clouddev', 'host')).toBe(2)
+    expect(busyFor('clouddev', 'task')).toBe(1)
+    expect(busyFor('olddev', 'host')).toBe(1)
+  })
+
+  it('B3: the refusal mark counts each busy answer once per op or run id, under its host and cap', () => {
+    for (let i = 0; i < 5; i++) refuse('/api/v1/hosts/clouddev/exec', 'host', { 'x-walnut-op-id': 'oc-a-0' })
+    for (let i = 0; i < 5; i++) refuse('/api/v1/hosts/clouddev/exec', 'task', {}, { command: 'true', job_id: 'hx-link-9' })
+    refuse('/api/v1/hosts/clouddev/exec', 'host-side', { 'x-walnut-op-id': 'oc-b-0' })
+    refuse('/api/v1/hosts/olddev/mcp/call', undefined)
+    expect(busyFor('clouddev', 'host')).toBe(1)
+    expect(busyFor('clouddev', 'task')).toBe(1)
+    expect(busyFor('clouddev', 'host-side')).toBe(1)
+    expect(busyFor('olddev', 'unnamed')).toBe(1)
+  })
+
+  it('B4: every busy a host call answers in src/core/hosts names its cap, and only the refusal mark counts it (the class)', () => {
+    const dir = join(ROOT, 'src/core/hosts')
+    let sites = 0
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
+      const text = readFileSync(join(dir, f), 'utf8')
+      // Walnut's own refusal: each `new HostExecError(..., 429, 'busy', { cap: ... })`, over several lines too.
+      for (const m of text.matchAll(/new HostExecError\(/g)) {
+        const call = text.slice(m.index!, m.index! + 1200)
+        const end = call.indexOf(')\n')
+        const seg = call.slice(0, end < 0 ? undefined : end + 1)
+        if (!/,\s*429\s*,\s*'busy'/.test(seg)) continue
+        sites++
+        const busy = seg.match(/,\s*429\s*,\s*'busy'\s*(?:,\s*(\{[^}]*\}|\w+))?\s*\)/)
+        expect(busy, `${f}: a busy refusal the guard cannot read: ${seg.slice(-120)}`).toBeTruthy()
+        const data = busy![1] ?? ''
+        // Its data inline (`{ cap: 'task', ... }`), or a variable built with its cap first.
+        if (data.startsWith('{')) expect(data, `${f}: a busy refusal names no cap`).toMatch(/\bcap:\s*'[a-z-]+'/)
+        else expect(text, `${f}: a busy refusal names no cap (${data || 'no data'})`).toMatch(new RegExp(`const ${data || '\\$none'}: Record<string, unknown> = \\{ cap: `))
+      }
+      // The host's own busy, mapped to 429: named host-side where it is mapped.
+      if (/busy:\s*429\b|code === 'busy' \? 429/.test(text)) expect(text, f).toMatch(/code === 'busy' \? \{ cap: 'host-side' \}/)
+    }
+    expect(sites).toBeGreaterThanOrEqual(7)
+    // The one place it is counted.
+    const callers: string[] = []
+    const walk = (d: string): void => {
+      for (const e of readdirSync(d, { withFileTypes: true })) {
+        const p = join(d, e.name)
+        if (e.isDirectory()) walk(p)
+        else if (p.endsWith('.ts') && /countBusyCall\(/.test(readFileSync(p, 'utf8'))) callers.push(p.slice(ROOT.length + 1))
+      }
+    }
+    walk(join(ROOT, 'src'))
+    expect(callers.sort()).toEqual(['src/core/hosts/busy-count.ts', 'src/web/middleware/handled-failure.ts'])
+  })
+
+  it('B5: the counter is collected and a built-in alarm reads it per host and cap', () => {
+    expect(healthSeriesNamesOf(HOST_BUSY_METRIC)).toContain(HOST_BUSY_METRIC)
+    const def = BUILTIN_ALARMS.find((d) => d.id === 'host.busy')
+    expect(def).toBeTruthy()
+    const key = parseSeriesKey(def!.metric)
+    expect(key.name).toBe(HOST_BUSY_METRIC)
+    expect(key.labels).toEqual({ cap: '*', host: '*' })
+    expect(def!.kind).toBe('counter')
+    expect(def!.action.then).toBe('fix-task')
+  })
+})

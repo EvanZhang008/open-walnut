@@ -1,0 +1,42 @@
+/**
+ * The count of host calls refused `busy` (a full cap: nothing ran) for the health monitor's "Host
+ * calls wait for a free place" alarm (`host.busy`, core/health-monitor/alarms.ts). Its one caller is
+ * the web layer's refusal mark (web/middleware/handled-failure.ts markHostRefusalRepeat), which every
+ * host route's refusal passes, whether Walnut refused it (host-exec.ts takeSlot, host-copy, host-http,
+ * host-mcp) or the host did (its own wait caps, `cap: host-side`).
+ *
+ * The alarm reads this counter, never the request log's level: the log keeps one warn per caller,
+ * host and cap each hour (web/middleware/handled-failure.ts busyKey), so it says nothing of how
+ * often the cap stays full. 2026-12-12: that quieting held log.spike at OK while 1,301 calls were
+ * refused in a day, 627 of them one task's own short commands behind its four long test runs.
+ *
+ * A call is counted once, whichever attempt meets the cap: the host's gateway asks a waiting call
+ * again every few seconds under the same op or run id (`callId`), and each ask is refused again.
+ * `cap` says which cap was full (the task's own places, the host's, its waits, the host's own...),
+ * so a task that starved itself is its own alarm, never read as a full host.
+ */
+import { count } from '../observability/metrics.js'
+
+export const HOST_BUSY_METRIC = 'host.busy'
+
+const KEEP_MS = 60 * 60_000
+const MAX = 4_000
+const counted = new Map<string, number>()
+
+/** A call to `host` refused busy at `cap`: counted once per `callId` within the hour (no id: each refusal). */
+export function countBusyCall(host: string, cap: string, callId?: string, now = Date.now()): void {
+  if (callId) {
+    const key = `${host}\u0000${cap}\u0000${callId}`
+    const at = counted.get(key)
+    if (at !== undefined && now - at < KEEP_MS) return
+    counted.delete(key)
+    counted.set(key, now)
+    while (counted.size > MAX) counted.delete(counted.keys().next().value!)
+  }
+  count(HOST_BUSY_METRIC, 1, { host, cap })
+}
+
+/** Tests: forget the calls counted. */
+export function resetBusyCountForTest(): void {
+  counted.clear()
+}
