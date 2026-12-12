@@ -397,12 +397,14 @@ describe('a worded reply files its answer exactly once, whatever lines it carrie
     await say(question)
     const rows = await cliTakes()
     const x = filedUnder(rows[0])
-    await questionAfter(await turnEnds(rows, tag(`thread="${x}" merge="${target}" state="needs" ${NEEDS}`)))
+    // An ask of its own: the cases before put NEEDS's ask on threads of this node.
+    const ask = 'Lid or no lid on the leaf bin?'
+    await questionAfter(await turnEnds(rows, tag(`thread="${x}" merge="${target}" state="needs" ${NEEDS.replace(/ask="[^"]*"/, `ask="${ask}"`)}`)))
     await new Promise((r) => setTimeout(r, 3000))
     // His message went with the thread to the other task; no thread of either node waits on the decision.
     expect((await readThreads(sub)).threads.some((y) => y.messages.some((m) => m.text === question))).toBe(true)
     for (const task of [flow.taskId, sub]) {
-      expect((await readThreads(task)).threads.filter((y) => !y.movedTo && !y.mergedInto && y.ask === 'Open bin or closed bin for the leaves?').map((y) => y.id), 'the decision is put nowhere').toEqual([])
+      expect((await readThreads(task)).threads.filter((y) => !y.movedTo && !y.mergedInto && (y.ask === ask || (y.id === target && y.state === 'needs'))).map((y) => y.id), 'the decision is put nowhere').toEqual([])
     }
     // Told once, on the session's next message, naming the decision.
     await say('And how big should it be?')
