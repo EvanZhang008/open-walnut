@@ -76,12 +76,16 @@ const FEED_INTEREST = [
   'focus-space:changed',
   // A session's saved messages (Save for later) changed on any device: its phone strip reads again.
   'saved-messages:changed',
+  // Pictures of a session on another host that did not load may load now (core/planned-pictures.ts):
+  // the phone asks again for the ones it could not get. At most one per session every 2 s at the source.
+  'pictures:may-load',
 ]
 
 /** The frames a phone refetches on: `threads-changed` {task_id}, `inbox-changed` {},
- *  `focus-changed` {} (2026-11-21) and `saved-changed` {session_id} (2026-12-02). Additive: an
- *  older phone skips a frame it does not know. */
-const REFETCH_KINDS = new Set(['threads-changed', 'inbox-changed', 'focus-changed', 'saved-changed'])
+ *  `focus-changed` {} (2026-11-21), `saved-changed` {session_id} (2026-12-02) and
+ *  `pictures-may-load` {session_id} (2026-12-12). Additive: an older phone skips a frame it
+ *  does not know. */
+const REFETCH_KINDS = new Set(['threads-changed', 'inbox-changed', 'focus-changed', 'saved-changed', 'pictures-may-load'])
 
 /** The phone hears a task's live action at most this often (a turn's end goes at once). */
 const PHONE_ACTIVITY_MS = 15_000
@@ -284,6 +288,12 @@ async function handleBusEvent(name: string, data: unknown): Promise<void> {
     if (typeof sessionId === 'string' && sessionId) emitFeedEvent('saved-changed', { session_id: sessionId })
     return
   }
+  if (name === EventNames.PICTURES_MAY_LOAD) {
+    // Whichever machine the session's panel asks: the phone asks this server by the session alone.
+    const sessionId = (data as { sessionId?: unknown } | null)?.sessionId
+    if (typeof sessionId === 'string' && sessionId) emitFeedEvent('pictures-may-load', { session_id: sessionId })
+    return
+  }
   if (name.startsWith('task:')) {
     const d = (data ?? {}) as { task?: Task | null; id?: string }
     if (name === EventNames.TASK_DELETED) {
@@ -312,6 +322,27 @@ async function handleBusEvent(name: string, data: unknown): Promise<void> {
   const sessionId = (data as { sessionId?: string } | undefined)?.sessionId
   if (!sessionId) return
   scheduleSessionUpsert(sessionId)
+}
+
+// ── Cloud: a phone's picture whose host was off the bridge ───────────────────
+
+/** Per host: the sessions whose phone asked for a picture while that host had not answered
+ *  (media-v1.ts). They are told once, when the host's bridge is back. */
+const awayPictureSessions = new Map<string, Set<string>>()
+const MAX_AWAY_PICTURE_SESSIONS = 500
+
+export function notePictureHostAway(host: string, sessionId: string): void {
+  let sessions = awayPictureSessions.get(host)
+  if (!sessions) awayPictureSessions.set(host, sessions = new Set())
+  if (sessions.size < MAX_AWAY_PICTURE_SESSIONS) sessions.add(sessionId)
+}
+
+/** `host`'s bridge is back: the phones ask again for the pictures of its sessions that did not load. */
+export function tellPicturesMayLoadOnBridge(host: string): void {
+  const sessions = awayPictureSessions.get(host)
+  if (!sessions) return
+  awayPictureSessions.delete(host)
+  for (const sessionId of sessions) fanOut('pictures-may-load', { session_id: sessionId })
 }
 
 // ── Cloud inbound (bridge → this box) ───────────────────────────────────────
@@ -423,6 +454,7 @@ export function handleBridgeMobileEvent(kind: unknown, data: unknown): void {
 // ── Lifecycle (wired from server.ts) ────────────────────────────────────────
 
 let started = false
+let stopBridgeBack: (() => void) | null = null
 
 export function startMobileEventsFeed(): { stop: () => void } {
   if (started) return { stop: stopMobileEventsFeed }
@@ -439,8 +471,9 @@ export function startMobileEventsFeed(): { stop: () => void } {
     // seam and may not stub this export; the feed must not crash startup.
     void (async () => {
       try {
-        const { setMobileEventHandler } = await import('../ws/bridge-registry.js')
+        const { setMobileEventHandler, addBridgeConnectedHandler } = await import('../ws/bridge-registry.js')
         setMobileEventHandler?.(handleBridgeMobileEvent)
+        stopBridgeBack = addBridgeConnectedHandler?.(tellPicturesMayLoadOnBridge) ?? null
       } catch { /* bridge registry unavailable — feed degrades to snapshot */ }
     })()
   } else {
@@ -462,6 +495,8 @@ export function stopMobileEventsFeed(): void {
         const { setMobileEventHandler } = await import('../ws/bridge-registry.js')
         setMobileEventHandler?.(null)
       } catch { /* already torn down */ }
+      stopBridgeBack?.()
+      stopBridgeBack = null
     })()
   }
 }

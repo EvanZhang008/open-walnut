@@ -36,6 +36,14 @@ private final class CappedDownloadDelegate: NSObject, URLSessionDataDelegate, @u
     private var session: URLSession?
     private var dataTask: URLSessionDataTask?
     private var finished = false
+    private var markedHostAway = false
+
+    /// The answer was the server's "not here now, its machine has not answered" (`MediaRetry`).
+    var hostAway: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return markedHostAway
+    }
 
     /// Whole-fetch deadline. Independent of URLSession's per-hop timeouts: a
     /// server that trickles bytes forever resets those and never trips them.
@@ -102,6 +110,11 @@ private final class CappedDownloadDelegate: NSObject, URLSessionDataDelegate, @u
         completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
     ) {
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            if let http = response as? HTTPURLResponse, MediaRetry.saysHostAway(http) {
+                lock.lock()
+                markedHostAway = true
+                lock.unlock()
+            }
             completionHandler(.cancel)
             finish(nil)
             return
@@ -183,7 +196,7 @@ final class AttachmentLoader {
     static let shared = AttachmentLoader()
 
     private let memory = NSCache<NSString, UIImage>()
-    private var inflight: [String: Task<UIImage?, Never>] = [:]
+    private var inflight: [String: Task<AttachmentLoadResult, Never>] = [:]
 
     private init() {
         memory.totalCostLimit = AttachmentLimits.memoryBytes
@@ -257,13 +270,22 @@ final class AttachmentLoader {
     }
 
     func image(for raw: String) async -> UIImage? {
+        await load(for: raw).image
+    }
+
+    /// The picture, or why there is none: no such picture, or its machine is away (`MediaRetry`).
+    /// An answer without a picture is never kept: the next ask goes to the server again.
+    /// `context`: left out, what `MediaContext` says now; a view that asks again passes the one
+    /// of its first ask (`AttachmentContext`).
+    func load(for raw: String, context: AttachmentContext? = nil) async -> AttachmentLoadResult {
         // Snapshot the routing context HERE, on the MainActor, at request time.
-        let sessionID = MediaContext.currentSessionID
-        let notePath = MediaContext.currentNotePath
+        let context = context ?? AttachmentContext.current
+        let sessionID = context.sessionID
+        let notePath = context.notePath
         let scope = Self.scope(for: raw, sessionID: sessionID, notePath: notePath)
         let key = Self.cacheKey(raw, scope: scope)
 
-        if let cached = memory.object(forKey: key as NSString) { return cached }
+        if let cached = memory.object(forKey: key as NSString) { return .image(cached) }
         // Inflight dedup is scoped too: two sessions asking for the same path
         // concurrently are two DIFFERENT fetches, and sharing one task handed
         // the second session the first one's bytes.
@@ -275,12 +297,12 @@ final class AttachmentLoader {
             await Self.loadImage(resolved: resolved, token: token, diskURL: diskURL, diskDirectory: diskDirectory)
         }
         inflight[key] = task
-        let image = await task.value
+        let result = await task.value
         inflight[key] = nil
-        if let image {
+        if let image = result.image {
             memory.setObject(image, forKey: key as NSString, cost: Self.decodedCost(image))
         }
-        return image
+        return result
     }
 
     // MARK: - A file on a named machine
@@ -325,13 +347,13 @@ final class AttachmentLoader {
               let token = AppConfig.token else { return nil }
         let key = Self.fileImageKey(server: base.absoluteString, token: token, path: path, host: host)
         if let cached = memory.object(forKey: key as NSString) { return cached }
-        if let running = inflight[key] { return await running.value }
+        if let running = inflight[key] { return await running.value.image }
         let disk = diskDirectory.appendingPathComponent(Self.fileImageDiskName(key))
         let task = Task.detached(priority: .userInitiated) { [disk, diskDirectory] in
             await Self.loadImage(resolved: (url, true), token: token, diskURL: disk, diskDirectory: diskDirectory)
         }
         inflight[key] = task
-        let image = await task.value
+        let image = await task.value.image
         inflight[key] = nil
         if let image {
             memory.setObject(image, forKey: key as NSString, cost: Self.decodedCost(image))
@@ -357,25 +379,39 @@ final class AttachmentLoader {
         }
     }
 
-    private nonisolated static func loadImage(
-        resolved: (url: URL, needsAuth: Bool)?, token: String?, diskURL: URL, diskDirectory: URL
-    ) async -> UIImage? {
+    /// The copy on disk, else one download (`fetch`: the network, or a test's answer). Only a
+    /// picture is written to disk: "no such picture" and "its machine is away" are asked again.
+    nonisolated static func loadImage(
+        resolved: (url: URL, needsAuth: Bool)?, token: String?, diskURL: URL, diskDirectory: URL,
+        fetch: @Sendable (URLRequest) async -> ImageFetch = { await AttachmentLoader.network($0) }
+    ) async -> AttachmentLoadResult {
         if let data = try? Data(contentsOf: diskURL), let image = downsample(data) {
-            return image
+            return .image(image)
         }
-        guard let resolved else { return nil }
+        guard let resolved else { return .missing }
         var request = URLRequest(url: resolved.url)
         if resolved.needsAuth {
-            guard let token else { return nil }
+            guard let token else { return .missing }
             request.authorizeForWalnut(token: token)
         }
-        guard let (data, _) = await CappedDownloadDelegate(maxBytes: AttachmentLimits.networkBytes).fetch(request),
-              let image = downsample(data)
-        else { return nil }
-        try? FileManager.default.createDirectory(at: diskDirectory, withIntermediateDirectories: true)
-        try? data.write(to: diskURL, options: .atomic)
-        trimDiskCache(in: diskDirectory)
-        return image
+        switch await fetch(request) {
+        case .failed(let hostAway):
+            // Only this app's own server speaks of a machine being away.
+            return hostAway && resolved.needsAuth ? .hostAway : .missing
+        case .data(let data):
+            guard let image = downsample(data) else { return .missing }
+            try? FileManager.default.createDirectory(at: diskDirectory, withIntermediateDirectories: true)
+            try? data.write(to: diskURL, options: .atomic)
+            trimDiskCache(in: diskDirectory)
+            return .image(image)
+        }
+    }
+
+    /// One bounded download, and for none, whether the server marked it "its machine is away".
+    nonisolated static func network(_ request: URLRequest) async -> ImageFetch {
+        let download = CappedDownloadDelegate(maxBytes: AttachmentLimits.networkBytes)
+        if let (data, _) = await download.fetch(request) { return .data(data) }
+        return .failed(hostAway: download.hostAway)
     }
 
     private nonisolated static func downsample(_ data: Data) -> UIImage? {
@@ -457,6 +493,8 @@ struct AttachmentImageView: View {
     /// files (`fileImage`, host ""), never through the session on screen or the media route
     /// (`MarkdownImagePlan`).
     var onPrimary = false
+    /// The user's own photo is ONE VoiceOver element with this name (`SpokenImage`).
+    var spoken: String? = nil
 
     @State private var image: UIImage?
     @State private var failed = false
@@ -491,14 +529,18 @@ struct AttachmentImageView: View {
                     .overlay { ProgressView() }
             }
         }
-        .task(id: raw) {
-            let loaded: UIImage?
-            if onPrimary {
-                loaded = await AttachmentLoader.shared.fileImage(path: raw, host: "")
-            } else {
-                loaded = await AttachmentLoader.shared.image(for: raw)
-            }
-            if let loaded {
+        .modifier(SpokenImage(label: spoken))
+        // Set last, so it names the one element a spoken photo is, and each part of the others.
+        .accessibilityIdentifier(image != nil ? "attachment.image" : failed ? "attachment.unavailable" : "attachment.loading")
+        // A picture whose machine was away is asked for again by itself (PictureRetry.swift).
+        .loadsPicture(
+            key: raw,
+            load: { [raw, onPrimary] context in
+                guard onPrimary else { return await AttachmentLoader.shared.load(for: raw, context: context) }
+                let own = await AttachmentLoader.shared.fileImage(path: raw, host: "")
+                return own.map { AttachmentLoadResult.image($0) } ?? .missing
+            },
+            landed: { loaded in
                 // Forensic crumb: a remote image landing swaps a fixed-height
                 // placeholder for real content — a row-height change that can
                 // arrive many SECONDS after the page settled (cloud-bridge
@@ -508,10 +550,9 @@ struct AttachmentImageView: View {
                 // relayout path is the trigger.
                 FreezeContext.shared.note("img-landed", Int(loaded.size.width * loaded.size.height))
                 image = loaded
-            } else {
-                failed = true
-            }
-        }
+            },
+            failed: { failed = true }
+        )
     }
 }
 

@@ -18,6 +18,9 @@ enum EventsFeedMutation: Equatable {
     case inboxChanged
     /// `saved-changed` {session_id}: a session's saved messages (Save for later) changed (2026-12-02).
     case savedChanged(sessionId: String)
+    /// `pictures-may-load` {session_id}: pictures of a session on another machine that did not load
+    /// may load now; the ones on screen whose machine was away ask again (additive, 2026-12-12).
+    case picturesMayLoad
 }
 
 /// Pure list-merge logic for the events feed — kept out of the store so the
@@ -382,6 +385,9 @@ final class EventsFeedClient: @unchecked Sendable {
             return .inboxChanged
         case "saved-changed":
             return (try? decoder.decode(SavedFrame.self, from: payload)).map { .savedChanged(sessionId: $0.sessionId) }
+        case "pictures-may-load":
+            // No payload worth reading: every picture on screen whose machine was away asks again.
+            return .picturesMayLoad
         default:
             return nil
         }

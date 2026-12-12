@@ -145,9 +145,8 @@ enum TimelineHostedCell {
         case .image(let raw, let alt, let spoken, let mine):
             HStack {
                 if mine { Spacer(minLength: TimelineMetrics.bubbleLeadingGap) }
-                AttachmentImageView(raw: raw, alt: alt)
+                AttachmentImageView(raw: raw, alt: alt, spoken: spoken)
                     .frame(maxHeight: TimelineMetrics.imageSlotHeight - 8)
-                    .modifier(SpokenImage(label: spoken))
                 if !mine { Spacer(minLength: TimelineMetrics.assistantTrailingGap) }
             }
             .padding(.horizontal, TimelineMetrics.hMargin)
@@ -1858,7 +1857,7 @@ private struct TimelineNotificationView: View {
 
 /// The user's own photo as ONE VoiceOver element with its name and the image trait.
 /// No label, no change: other images keep what they had.
-private struct SpokenImage: ViewModifier {
+struct SpokenImage: ViewModifier {
     let label: String?
 
     @ViewBuilder

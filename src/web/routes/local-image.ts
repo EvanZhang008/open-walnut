@@ -51,16 +51,11 @@ import {
   hasPendingMirror,
   inOwnPictureStore,
   ownPictureOfSlot,
-  resolveSessionMirrorPath,
-  backfillMirrorSidecar,
 } from '../../core/remote-image-mirror.js'
 import { HOST_RECONNECTING } from '../../core/hosts/remote-read-bound.js'
-import { planPicture, plannedPictureBytes, plannedPictureFor, plannedPictureInSlot, pictureUndecided, type PlannedPicture } from '../../core/planned-pictures.js'
+import { planRequestedPicture, plannedPictureBytes, plannedPictureFor, plannedPictureInSlot, pictureUndecided, type PlannedPicture } from '../../core/planned-pictures.js'
 
 export const localImageRouter = Router()
-
-/** A session id as a request may name it: it becomes a folder name of the mirror. */
-const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
 
 const EXT_TO_MIME: Record<string, string> = {
   png: 'image/png',
@@ -185,18 +180,10 @@ localImageRouter.get('/', async (req: Request, res: Response, next: NextFunction
     // (where a tool wrote it), which only the plan knows.
     const cachePath = remote && !waitedOnPending ? hostCachePath(host, filePath) : null
     // No read planned it (the server started since the row was read, or the path is in no row):
-    // the request plans it. A host that is away is then "not said yet" (503), never "no such
-    // file", and the browser that asked is told when to ask again, as for a picture a row's read
-    // planned. Its slot is the one a read of the session's row gives it (that read then finds
-    // this plan and asks the host for nothing more); with no session named, the host mirror's
-    // place for the path.
-    if (!buffer && !planned && cachePath && !isMirrorPath(filePath)) {
-      const sid = typeof session === 'string' && SESSION_ID.test(session) ? session : ''
-      const slot = sid ? resolveSessionMirrorPath(sid, filePath) : cachePath
-      planned = planPicture({ host: host as string, sessionId: sid, slot, candidates: [filePath], askedAs: filePath, bare: false })
-      // (A copy left there with no record of where it came from is checked against the host before it is served.)
-      if (await fsp.stat(slot).then((s) => s.isFile(), () => false)) backfillMirrorSidecar(slot, host as string, filePath)
-    }
+    // the request plans it (planned-pictures.ts planRequestedPicture). A host that is away is
+    // then "not said yet" (503), never "no such file"; with no session named its slot is the
+    // host mirror's place for the path.
+    if (!buffer && !planned && cachePath && !isMirrorPath(filePath)) planned = await planRequestedPicture(host as string, filePath, session, cachePath)
     if (!buffer && cachePath && (!planned || planned.candidates.every((c) => c === filePath))) {
       const hasCache = await fsp.stat(cachePath).then((s) => s.isFile()).catch(() => false)
       if (hasCache && (await readMirrorSidecar(cachePath))) {

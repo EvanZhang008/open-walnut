@@ -29,6 +29,9 @@ export const scenarios = {
   partial: [row('user', '<walnut-message kind="reply" from="Build checks" title="Still arriving">\nINTERNAL_BODY')],
   fallback: [row('user', '<walnut-message kind="reply" host="local">\nINTERNAL_BODY\n</walnut-message>')],
   image: [row('user', envelope('app-state', 'Image context') + '\n\n[Images attached]\n- /tmp/fixture/photo.png\n\nNormal image caption')],
+  // A picture on another machine, one path per test: the app keeps a picture it got (PeerMessageUITests' host-away tests).
+  awayfeed: [row('assistant', 'The chart is ready.'), row('user', envelope('app-state', 'Chart context') + '\n\n[Images attached]\n- /tmp/fixture/away-feed.png\n\nChart from the other machine')],
+  awayclock: [row('assistant', 'The chart is ready.'), row('user', envelope('app-state', 'Chart context') + '\n\n[Images attached]\n- /tmp/fixture/away-clock.png\n\nChart from the other machine')],
   regression: [row('user', 'Normal user message.'), row('assistant', 'Normal assistant response.'),
     row('assistant', 'Bash', 'tool', { detail: 'fixture command', inputPreview: '{"command":"fixture command"}', resultPreview: 'Fixture tool output' }),
     row('user', envelope('reply', 'Final update'))],
@@ -62,6 +65,10 @@ export function fixtureApp(out) {
   let missing = false
   let sendFault = false
   let legacy = false
+  // The machine that has the session's pictures is away: /api/v1/media answers its 404 with the
+  // mark the real server puts on it (src/web/routes/media-v1.ts).
+  let hostAway = false
+  const feeds = new Set()
   const sent = []
   let closing = false
   const requests = []
@@ -82,6 +89,12 @@ export function fixtureApp(out) {
       if (url.pathname === '/__peer/state' && req.method === 'GET') { json(res, 200, { sessionId, taskId, scenario, fault, missing, sendFault, sent, requests, messages: snapshots().messages }); return }
       if (url.pathname === '/__peer/legacy' && req.method === 'POST') { legacy = url.searchParams.get('on') === '1'; json(res, 200, { ok: true }); return }
       if (url.pathname === '/__peer/send-fault' && req.method === 'POST') { sendFault = url.searchParams.get('on') === '1'; json(res, 200, { ok: true }); return }
+      if (url.pathname === '/__peer/host-away' && req.method === 'POST') {
+        hostAway = url.searchParams.get('on') === '1'
+        // Back, and the server says so on the phones' feed (tell=1); a server that sends no such frame says nothing.
+        if (!hostAway && url.searchParams.get('tell') === '1') for (const feed of feeds) feed.write(`event: pictures-may-load\ndata: ${JSON.stringify({ session_id: sessionId })}\n\n`)
+        json(res, 200, { ok: true }); return
+      }
       if (url.pathname === '/__peer/missing' && req.method === 'POST') { missing = url.searchParams.get('on') === '1'; json(res, 200, { ok: true }); return }
       if (url.pathname === '/__peer/arrive' && req.method === 'POST') { scenario = 'updated'; arrive(); json(res, 200, { ok: true }); return }
       if (url.pathname === '/__peer/close' && req.method === 'POST') {
@@ -114,6 +127,10 @@ export function fixtureApp(out) {
       }
       if (req.method !== 'GET') { json(res, 405, { error: { code: 'read_only_fixture', message: 'This fixture does not execute writes' } }); return }
       if (url.pathname === '/api/v1/media') {
+        if (hostAway) {
+          res.writeHead(404, { 'Content-Type': 'application/json', 'X-Walnut-Retry': 'host-away' })
+          res.end(JSON.stringify({ error: { code: 'not_found', message: 'Image not found' } })); return
+        }
         res.writeHead(200, { 'Content-Type': 'image/png' }); res.end(await fs.readFile(path.join(out, 'fixture-image.png'))); return
       }
       if (url.pathname === `/api/v1/sessions/${sessionId}/transcript`) {
@@ -140,8 +157,9 @@ export function fixtureApp(out) {
       if (url.pathname === '/api/v1/events' || url.pathname === `/api/v1/sessions/${sessionId}/stream`) {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' }); res.write(': fixture\n\n')
         streams.add(res)
+        if (url.pathname === '/api/v1/events') feeds.add(res)
         const ping = setInterval(() => { res.write(': ping\n\n') }, 25_000)
-        res.on('close', () => { clearInterval(ping); streams.delete(res) }); return
+        res.on('close', () => { clearInterval(ping); streams.delete(res); feeds.delete(res) }); return
       }
       json(res, 404, { error: { code: 'not_found', message: 'Fixture route not provided' } })
     } catch (error) { if (!res.headersSent) json(res, 500, { error: String(error) }); else res.destroy() }

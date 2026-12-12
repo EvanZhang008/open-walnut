@@ -119,7 +119,6 @@ const SENDERS: Record<string, { calls: number; kind: Kind; why: string }> = {
   'src/providers/remote-session-manager.ts': { calls: 4, kind: 'wake-recheck', why: 'session start, send and stop; an unanswered send is asked again with dedupe, so it lands once' },
   'src/providers/outbound-attachments.ts': { calls: 5, kind: 'wake-recheck', why: 'a message\'s pictures and files copied to its host before it goes, each under the command\'s own timeout: a copy lost on a dead link leaves the path with its reason on the line and the sender is told, or the line stays queued and goes again; and the local daemon\'s task directory root, read off its link, for the files a message ships' },
   'src/web/routes/files.ts': { calls: 1, kind: 'wake-recheck', why: 'file reads under boundHostRead; a lost read answers degraded' },
-  'src/web/routes/media-v1.ts': { calls: 1, kind: 'wake-recheck', why: 'image reads under boundHostRead; a miss answers none' },
   'src/web/routes/replicas-status.ts': { calls: 2, kind: 'wake-recheck', why: 'a log tail read; a dead link answers 504 after 10 s' },
   'src/web/routes/slash-commands.ts': { calls: 1, kind: 'wake-recheck', why: 'command list reads under boundHostRead, with a stale cache on a miss' },
 

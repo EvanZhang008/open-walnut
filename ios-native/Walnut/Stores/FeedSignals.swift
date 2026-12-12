@@ -12,6 +12,9 @@ import Observation
 ///   statusChanged   a `task-upsert` whose `user_status` moved: every server sends these, so an
 ///                   older server without the two frames above still moves the counts
 ///   resynced        a fresh snapshot (a reconnect): anything may have moved while away
+///
+/// And `pictures-may-load` {session_id} (server 2026-12-12): a picture view whose machine was away
+/// asks again (`picturesGeneration`, PictureRetry.swift).
 @Observable
 @MainActor
 final class FeedSignals {
@@ -28,6 +31,8 @@ final class FeedSignals {
     private(set) var nodeGeneration: [String: Int] = [:]
     /// Bumped per session on each `saved-changed` frame: its saved messages strip reads again.
     private(set) var savedGenerations: [String: Int] = [:]
+    /// Bumped on each `pictures-may-load` frame: the pictures whose machine was away are asked for again.
+    private(set) var picturesMayLoadCount = 0
     /// Observed, so a view keyed on `generation(of:)` follows a resync too.
     private(set) var resyncCount = 0
     @ObservationIgnored private var listeners: [Int: (Signal) -> Void] = [:]
@@ -57,6 +62,17 @@ final class FeedSignals {
     /// A view's key for one session's saved messages: moves on each change and on every resync.
     func savedGeneration(of sessionId: String) -> Int {
         (savedGenerations[sessionId] ?? 0) &+ resyncCount
+    }
+
+    /// Pictures of a session on another machine that did not load may load now (server 2026-12-12).
+    func postPicturesMayLoad() {
+        picturesMayLoadCount &+= 1
+    }
+
+    /// A view's key for asking again for a picture whose machine was away: moves on each such
+    /// frame and on every resync (a reconnect: the frame may have been missed while away).
+    var picturesGeneration: Int {
+        picturesMayLoadCount &+ resyncCount
     }
 
     func post(_ signal: Signal) {

@@ -40,7 +40,6 @@ const PLAIN_WARNS: Record<string, number> = {
   'src/web/routes/file-content-validator.ts': 0,
   'src/web/routes/file-content.ts': 5,
   'src/web/routes/files.ts': 0,
-  'src/web/routes/media-v1.ts': 0,
   'src/web/routes/session-lifecycle-v1.ts': 0,
   'src/web/routes/sessions.ts': 14,
   'src/web/routes/slash-commands.ts': 0,

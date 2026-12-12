@@ -40,6 +40,7 @@ vi.mock('../../../src/core/session-tracker.js', () => ({
 
 import { WALNUT_HOME, REMOTE_IMAGES_DIR } from '../../../src/constants.js'
 import { localImageRouter } from '../../../src/web/routes/local-image.js'
+import { mediaV1Router } from '../../../src/web/routes/media-v1.js'
 import { rewriteHistoryRemoteImages } from '../../../src/core/session-history.js'
 import { localImageSrc } from '../../../web/src/utils/agent-text-source'
 import type { SessionHistoryMessage } from '../../../src/core/session-history.js'
@@ -56,6 +57,7 @@ let server: http.Server
 beforeAll(async () => {
   const app = express()
   app.use('/api/local-image', localImageRouter)
+  app.use('/api/v1', mediaV1Router)
   server = http.createServer(app)
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -370,5 +372,86 @@ describe('a request for a host\'s path that no read planned (the server started 
     const slot = plannedPictureFor('remotehost', SHOT)?.slot ?? ''
     expect(slot.startsWith(REMOTE_IMAGES_DIR + '/remotehost/')).toBe(true)
     expect(fs.existsSync(slot)).toBe(true)
+  })
+})
+
+describe('the phone asks /api/v1/media for the path as written, with the session', () => {
+  const SHOT = '/home/dev/shots/on-the-phone.png'
+  const getMedia = (p: string, session = SID) => fetch(`${baseUrl}/api/v1/media?path=${encodeURIComponent(p)}&session=${session}`)
+
+  it('a host that is away: the 404 it always was, marked "the host has not answered"; the session is told when the link is back, and the picture comes', async () => {
+    sendMock.mockImplementation(linkDown)
+    const res = await getMedia(SHOT)
+    // What an app that knows nothing of the mark reads is unchanged: the status and the body.
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: { code: 'not_found', message: 'Image not found' } })
+    expect(res.headers.get('x-walnut-retry')).toBe('host-away')
+    // The request planned it, at the slot a read of the row gives it: the phone's session is who is told.
+    const planned = plannedPictureFor('remotehost', SHOT, SID)
+    expect(planned?.slot).toBe(sessionMirrorPath(SID, SHOT))
+    expect(planned?.askers).toEqual([{ host: 'remotehost', sessionId: SID }])
+    await idle()
+    _dropPicturesMayLoadForTesting()
+    hostAnswersAgain('remotehost')
+    expect(_picturesMayLoadPendingForTesting()).toEqual([SID])
+
+    sendMock.mockImplementation(hostWith({ [SHOT]: PNG }))
+    const again = await getMedia(SHOT)
+    expect(again.status).toBe(200)
+    expect(again.headers.get('x-walnut-retry')).toBeNull()
+    expect(Buffer.from(await again.arrayBuffer()).equals(PNG)).toBe(true)
+  })
+
+  it('a host that answers it has no such file: the 404 with no mark, the host asked once, and nobody told when the link is back', async () => {
+    sendMock.mockImplementation(hostWith({}))
+    const res = await getMedia(SHOT)
+    expect(res.status).toBe(404)
+    expect(res.headers.get('x-walnut-retry')).toBeNull()
+    expect((await getMedia(SHOT)).headers.get('x-walnut-retry')).toBeNull()
+    expect(readsOf(SHOT)).toBe(1)
+    await idle()
+    _dropPicturesMayLoadForTesting()
+    hostAnswersAgain('remotehost')
+    expect(_picturesMayLoadPendingForTesting()).toEqual([])
+  })
+
+  it('a picture the browser already has: the phone is answered from the same copy, the host is read once', async () => {
+    sendMock.mockImplementation(hostWith({ [SHOT]: PNG }))
+    const rows = [{ role: 'assistant', text: `Saved ${SHOT} now`, timestamp: 'x', msgId: 'a1' } as SessionHistoryMessage]
+    expect(await read(rows)).toBe(rows)
+    expect((await getHostImage(SHOT)).status).toBe(200)
+    const res = await getMedia(SHOT)
+    expect(res.status).toBe(200)
+    expect(Buffer.from(await res.arrayBuffer()).equals(PNG)).toBe(true)
+    expect(readsOf(SHOT)).toBe(1)
+  })
+
+  it('a copy this server has is served while the host is away, with no mark', async () => {
+    sendMock.mockImplementation(hostWith({ [SHOT]: PNG }))
+    expect((await getMedia(SHOT)).status).toBe(200)
+    await idle()
+    sendMock.mockImplementation(linkDown)
+    const res = await getMedia(SHOT)
+    expect(res.status).toBe(200)
+    expect(res.headers.get('x-walnut-retry')).toBeNull()
+  })
+
+  it('a picture another session\'s read planned: the phone\'s session is told too when the link is back', async () => {
+    sendMock.mockImplementation(linkDown)
+    const rows = [{ role: 'assistant', text: `Saved ${SHOT} now`, timestamp: 'x', msgId: 'a1' } as SessionHistoryMessage]
+    expect(await rewriteHistoryRemoteImages(rows, 'remotehost', 'b8d2e3f4-0000-4477-a79c-4ea1f636bbd9', CWD)).toBe(rows)
+    expect((await getMedia(SHOT)).headers.get('x-walnut-retry')).toBe('host-away')
+    await idle()
+    _dropPicturesMayLoadForTesting()
+    hostAnswersAgain('remotehost')
+    expect(_picturesMayLoadPendingForTesting().sort()).toEqual([SID, 'b8d2e3f4-0000-4477-a79c-4ea1f636bbd9'].sort())
+  })
+
+  it('a path asked with no session: no host is asked and nothing is marked', async () => {
+    sendMock.mockImplementation(linkDown)
+    const res = await fetch(`${baseUrl}/api/v1/media?path=${encodeURIComponent(SHOT)}`)
+    expect(res.status).toBe(404)
+    expect(res.headers.get('x-walnut-retry')).toBeNull()
+    expect(sendMock).not.toHaveBeenCalled()
   })
 })

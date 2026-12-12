@@ -588,6 +588,8 @@ final class TasksStore {
                 signals.append(.inboxChanged)
             case .savedChanged(let sessionId):
                 FeedSignals.shared.postSavedChanged(sessionId: sessionId)
+            case .picturesMayLoad:
+                FeedSignals.shared.postPicturesMayLoad()
             }
         }
         // One read of the focus spaces per batch, however many frames said so.

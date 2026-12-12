@@ -29,6 +29,7 @@ final class PeerMessageUITests: XCTestCase {
         _ = try request("missing?on=0", method: "POST")
         _ = try request("send-fault?on=0", method: "POST")
         _ = try request("legacy?on=0", method: "POST")
+        _ = try request("host-away?on=0", method: "POST")
     }
 
     override func tearDown() {
@@ -40,6 +41,7 @@ final class PeerMessageUITests: XCTestCase {
         _ = try? request("missing?on=0", method: "POST")
         _ = try? request("send-fault?on=0", method: "POST")
         _ = try? request("legacy?on=0", method: "POST")
+        _ = try? request("host-away?on=0", method: "POST")
         UITestLaunch.terminate()
         super.tearDown()
     }
@@ -263,6 +265,65 @@ final class PeerMessageUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(nil, loaded, timeout: 20))
         checkPrivateTextIsAbsent(app)
         try capture(app, "image-caption-regression")
+    }
+
+    // MARK: - A picture whose machine was away shows by itself once it is back
+
+    /// The answers to the media asks made while the fixture showed `scenario` (one per test), in order.
+    private func mediaAnswers(_ scenario: String) -> [Int] {
+        guard let data = try? request("state"), let state = try? JSONDecoder().decode(State.self, from: data) else { return [] }
+        return state.requests.filter { $0.path == "/api/v1/media" && $0.scenario == scenario }.compactMap(\.status)
+    }
+
+    /// Opens a conversation whose picture is on a machine that is away: the row is there, the
+    /// picture is not, and the server was asked and said so.
+    @MainActor private func openWhileTheMachineIsAway(_ scenario: String) throws -> XCUIApplication {
+        _ = try request("host-away?on=1", method: "POST")
+        let app = try open(scenario)
+        XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS 'Chart from the other machine'")).firstMatch.waitForExistence(timeout: 20))
+        XCTAssertTrue(element(app, "attachment.unavailable").waitForExistence(timeout: 20), "the picture's place did not say it is not there")
+        XCTAssertFalse(element(app, "attachment.image").exists)
+        XCTAssertEqual(Set(mediaAnswers(scenario)), [404])
+        return app
+    }
+
+    /// Nothing is tapped from here on: the picture takes the place of "not there" within `seconds`.
+    @MainActor private func thePictureShowsByItself(_ app: XCUIApplication, _ scenario: String, within seconds: TimeInterval) {
+        XCTAssertTrue(element(app, "attachment.image").waitForExistence(timeout: seconds), "the picture did not show by itself: \(mediaAnswers(scenario))")
+        XCTAssertFalse(element(app, "attachment.unavailable").exists)
+        let answers = mediaAnswers(scenario)
+        XCTAssertEqual(answers.last, 200)
+        // Once it is here nothing asks again: the same answers three seconds on, the picture still drawn.
+        let askedAgain = NSPredicate { _, _ in self.mediaAnswers(scenario) != answers }
+        XCTAssertFalse(waitToMatch(nil, askedAgain, timeout: 3), "asked again after the picture came: \(mediaAnswers(scenario))")
+        XCTAssertTrue(element(app, "attachment.image").exists)
+    }
+
+    // The server says on the feed that pictures may load: the app asks at once. The frame is
+    // sent after the clock's third ask (its fourth is 20 s later), and the picture is asked for
+    // within a few seconds of the frame, by the fixture's own clock: only the frame explains it.
+    @MainActor func testAPictureWhoseMachineWasAwayShowsWhenTheFeedSaysItIsBack() throws {
+        let app = try openWhileTheMachineIsAway("awayfeed")
+        let askedTwiceMore = NSPredicate { _, _ in self.mediaAnswers("awayfeed").count >= 3 }
+        XCTAssertTrue(waitToMatch(nil, askedTwiceMore, timeout: 40), "the app did not ask again on its own clock: \(mediaAnswers("awayfeed"))")
+        XCTAssertFalse(element(app, "attachment.image").exists)
+        try capture(app, "picture-machine-away")
+        _ = try request("host-away?on=0&tell=1", method: "POST")
+        thePictureShowsByItself(app, "awayfeed", within: 10)
+        let state = try JSONDecoder().decode(State.self, from: request("state"))
+        let told = try XCTUnwrap(state.requests.last { $0.path == "/__peer/host-away" }?.at)
+        let got = try XCTUnwrap(state.requests.first { $0.path == "/api/v1/media" && $0.scenario == "awayfeed" && $0.status == 200 }?.at)
+        XCTAssertEqual(mediaAnswers("awayfeed"), [404, 404, 404, 200], "an ask nobody expected: the clock started over")
+        XCTAssertLessThan(got - told, 8_000, "asked \(got - told) ms after the frame: that was the clock, not the frame")
+        try capture(app, "picture-machine-back")
+    }
+
+    // A server or a companion that sends no such frame: the app's own clock asks again.
+    @MainActor func testAPictureWhoseMachineWasAwayIsAskedAgainOnTheAppsOwnClock() throws {
+        let app = try openWhileTheMachineIsAway("awayclock")
+        _ = try request("host-away?on=0", method: "POST")
+        thePictureShowsByItself(app, "awayclock", within: 40)
+        try capture(app, "picture-machine-back-by-the-clock")
     }
 
     // An older server says nothing about who sent a row: the same descriptions, the old way.

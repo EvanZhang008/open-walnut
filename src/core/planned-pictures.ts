@@ -23,13 +23,16 @@
  * for the pictures of that host that did not load (web/src/utils/missed-pictures.ts).
  *
  * No reader gets a slot in its text: the /api/v1 history route keeps the words too, and a phone
- * asks /api/v1/media for the path as written with the session's id.
+ * asks /api/v1/media for the path as written with the session's id. That request is answered
+ * from the same plan (media-v1.ts), so the phone's session is told like a browser's: the event
+ * goes out on the phones' feed as `pictures-may-load` (events-v1.ts), and the app asks again.
  */
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import { bus, EventNames } from './event-bus.js'
 import {
-  awaitPendingMirror, downloadToMirror, fetchRecentlyMissing, hasPendingMirror, revalidateMirror, startMirrorDownload,
+  awaitPendingMirror, backfillMirrorSidecar, downloadToMirror, fetchRecentlyMissing, hasPendingMirror, resolveSessionMirrorPath,
+  revalidateMirror, startMirrorDownload,
 } from './remote-image-mirror.js'
 
 export interface PlannedPicture {
@@ -56,6 +59,8 @@ let retryMs = PICTURE_RETRY_MS
 
 /** Plans kept: the one unseen longest leaves first. A picture whose plan left is asked of its host by the path as written. */
 const MAX_PLANNED = 5_000
+/** A session id as a request may name it: it becomes a folder name of the mirror. */
+const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/
 const bySlot = new Map<string, PlannedPicture>()
 const slotByAsk = new Map<string, string>()
 /**
@@ -123,7 +128,31 @@ export function planPicture(plan: PicturePlan): PlannedPicture {
  */
 export function plannedPictureFor(host: string, hostPath: string, sessionId?: string): PlannedPicture | null {
   const slot = (sessionId && slotByAsk.get(requestKey(host, hostPath, sessionId))) || slotByAsk.get(requestKey(host, hostPath))
-  return (slot && bySlot.get(slot)) || null
+  const picture = (slot && bySlot.get(slot)) || null
+  // A path written whole is one file whoever asks: a session that asks for a picture another
+  // session's read planned is told with it when the picture may load.
+  if (picture && sessionId && SESSION_ID.test(sessionId) && !picture.askers.some((a) => a.sessionId === sessionId && a.host === host)) {
+    picture.askers.push({ sessionId, host })
+  }
+  return picture
+}
+
+/**
+ * The plan for a picture a request names by a whole path of `host` when no read planned it (the
+ * server started since the row was read, or the path is in no row): the request plans it. A
+ * host that is away is then "not said yet", never "no such file", and whoever asked is told
+ * when to ask again, as for a picture a row's read planned. Its slot is the one a read of the
+ * session's row gives it (that read then finds this plan and asks the host for nothing more);
+ * with no session named, `slotWithoutSession`. The browser's image route and the phone's media
+ * route both plan here.
+ */
+export async function planRequestedPicture(host: string, hostPath: string, session: unknown, slotWithoutSession: string): Promise<PlannedPicture> {
+  const sessionId = typeof session === 'string' && SESSION_ID.test(session) ? session : ''
+  const slot = sessionId ? resolveSessionMirrorPath(sessionId, hostPath) : slotWithoutSession
+  const picture = planPicture({ host, sessionId, slot, candidates: [hostPath], askedAs: hostPath, bare: false })
+  // (A copy left there with no record of where it came from is checked against the host before it is served.)
+  if (await fsp.stat(slot).then((s) => s.isFile(), () => false)) backfillMirrorSidecar(slot, host, hostPath)
+  return picture
 }
 
 /** The plan whose file goes to `slot`: a request that names the slot itself (a row an older build read by it). */
@@ -199,7 +228,8 @@ export async function plannedPictureBytes(picture: PlannedPicture): Promise<Buff
     if (pictureKnownMissing(picture)) return null
     void askHostForPicture(picture)
   }
-  return awaitPendingMirror(picture.slot)
+  // (A fetch that wrote the file and was still checking it with the host when the wait ran out: the file is here.)
+  return (await awaitPendingMirror(picture.slot)) ?? fsp.readFile(picture.slot).catch(() => null)
 }
 
 // ── Telling the browsers ──

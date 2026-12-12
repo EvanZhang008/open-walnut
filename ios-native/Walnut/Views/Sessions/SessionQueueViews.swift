@@ -367,13 +367,13 @@ private struct QueuedRowThumbnail: View {
         }
         .frame(width: QueuedRowThumbnails.side, height: QueuedRowThumbnails.side)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .task(id: path) {
-            if let loaded = await AttachmentLoader.shared.image(for: path) {
-                image = loaded
-            } else {
-                failed = true
-            }
-        }
+        // A picture whose machine was away is asked for again by itself (PictureRetry.swift).
+        .loadsPicture(
+            key: path,
+            load: { [path] context in await AttachmentLoader.shared.load(for: path, context: context) },
+            landed: { image = $0 },
+            failed: { failed = true }
+        )
     }
 }
 

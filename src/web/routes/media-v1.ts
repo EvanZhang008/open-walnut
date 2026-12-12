@@ -9,6 +9,15 @@
  *   fs.readImage command (extension allowlist + size cap on the daemon side).
  *   Host = the session's host from the projection, else the primary box.
  *
+ * A session's picture on another host is the one picture the browsers ask /api/local-image for:
+ * on the primary it is answered from the same plan (planned-pictures.ts), so one fetch and one
+ * copy serve both, and the session is told when a picture that did not load may load.
+ *
+ * A host that has not answered is not "no such file". The 404 then carries the header
+ * `X-Walnut-Retry: host-away` (additive: the status and the body are as they were), and the
+ * phones' feed says when to ask again (`pictures-may-load`, events-v1.ts). An app that knows
+ * neither shows what it showed before.
+ *
  * Security mirrors local-image.ts: absolute paths only, no '..', extension
  * allowlist (no SVG — XSS), 50MB cap. Auth inherited from /api middleware.
  */
@@ -57,39 +66,46 @@ async function hostForSession(sessionId: string): Promise<string | null> {
   return record?.host ?? null
 }
 
-/** Primary box: fetch via the trusted daemon channel (falls back to fs.read for old daemons). */
-async function fetchViaDaemon(host: string, remotePath: string): Promise<Buffer | null> {
-  try {
-    const { link } = await import('../../core/hosts/link.js')
-    const { getConfig } = await import('../../core/config-manager.js')
-    const config = await getConfig()
-    const hostDef = config.hosts?.[host]
-    if (!hostDef?.hostname) return null
-    // Within the host-read deadline, the connection and the read: a host still
-    // connecting gives no image now, and a connected link that stopped answering
-    // is noticed in seconds instead of after two 30s command timeouts (boundHostRead).
-    const { boundHostRead } = await import('../../core/hosts/remote-read-bound.js')
-    const result = await boundHostRead(host, async () => {
-      const conn = await link(host)
-      const image = await conn.send('fs.readImage', { path: remotePath }).catch(() => null)
-      if (image?.ok) return image
-      // Old daemon without fs.readImage — trusted SSH channel, fs.read is fine.
-      return conn.send('fs.read', { path: remotePath, encoding: 'base64' }).catch(() => null)
-    })
-    if (!result?.ok || typeof result.data !== 'string') return null
-    return Buffer.from(result.data, 'base64')
-  } catch { return null }
+/** What a host said about a picture: its bytes, or nothing, and then whether it answered at all. */
+interface HostPicture { bytes: Buffer | null; away: boolean }
+
+/** The header a 404 carries when a host that may have the file has not answered: ask again later. */
+export const MEDIA_RETRY_HEADER = 'X-Walnut-Retry'
+export const MEDIA_RETRY_HOST_AWAY = 'host-away'
+
+/**
+ * Primary box: the session's picture on its host, from the plan the browsers' image route
+ * answers from (a read of the row made it, or this request does). A mirror slot asked of the
+ * host by its own path has no plan of its own unless a row was read by it.
+ */
+async function fetchPlanned(host: string, remotePath: string, session: string | undefined): Promise<HostPicture> {
+  const mirror = await import('../../core/remote-image-mirror.js')
+  const plans = await import('../../core/planned-pictures.js')
+  const picture = mirror.isMirrorPath(remotePath)
+    ? plans.plannedPictureInSlot(remotePath)
+    : plans.plannedPictureFor(host, remotePath, session)
+      ?? await plans.planRequestedPicture(host, remotePath, session, cachePathFor(host, remotePath))
+  if (!picture) return { bytes: await mirror.downloadToMirror(host, remotePath, cachePathFor(host, remotePath)), away: false }
+  const bytes = await plans.plannedPictureBytes(picture)
+  return { bytes, away: !bytes && plans.pictureUndecided(picture) }
 }
 
-/** Cloud box: fetch over the bridge (fs.readImage is in BRIDGE_ALLOWED_COMMANDS). */
-async function fetchViaBridge(host: string, remotePath: string): Promise<Buffer | null> {
+/** A host's own "no" to an image read: its command's words, or a file error by its code. */
+const HOST_SAID_NO = /^fs\.readImage|\((ENOENT|ENOTDIR|EISDIR|EACCES|ENOTIMAGE|EFBIG)\)/
+
+/**
+ * Cloud box: fetch over the bridge (fs.readImage is in BRIDGE_ALLOWED_COMMANDS). The host said
+ * no only when the answer is its own (HOST_SAID_NO): no bridge, a request that ran out of time
+ * or any other failure is a host that has not answered.
+ */
+async function fetchViaBridge(host: string, remotePath: string): Promise<HostPicture> {
   try {
     const { bridgeRequest, bridgeForHost } = await import('../ws/bridge-registry.js')
-    if (!bridgeForHost(host).connected) return null
+    if (!bridgeForHost(host).connected) return { bytes: null, away: true }
     const res = await bridgeRequest(host, 'fs.readImage', { path: remotePath }, 20_000)
-    if (res.ok !== true || typeof res.data !== 'string') return null
-    return Buffer.from(res.data as string, 'base64')
-  } catch { return null }
+    if (res.ok === true && typeof res.data === 'string') return { bytes: Buffer.from(res.data, 'base64'), away: false }
+    return { bytes: null, away: !(typeof res.error === 'string' && HOST_SAID_NO.test(res.error)) }
+  } catch { return { bytes: null, away: true } }
 }
 
 mediaV1Router.get('/media', async (req: Request, res: Response, next: NextFunction) => {
@@ -133,8 +149,9 @@ mediaV1Router.get('/media', async (req: Request, res: Response, next: NextFuncti
       if (waitedOnPending) buffer = await awaitPendingMirror(filePath)
     }
 
-    // 2. The session's exec host (daemon channel on primary, bridge on cloud);
+    // 2. The session's exec host (the planned picture on the primary, the bridge on cloud);
     //    cloud also falls back to the primary box for personal-ai-chat images.
+    let hostAway = false
     if (!buffer && !waitedOnPending) {
       const hosts: string[] = []
       if (session) {
@@ -143,18 +160,28 @@ mediaV1Router.get('/media', async (req: Request, res: Response, next: NextFuncti
       }
       if (CLOUD_MODE && !hosts.includes('__local__')) hosts.push('__local__')
       for (const host of hosts) {
-        buffer = CLOUD_MODE
-          ? await fetchViaBridge(host, filePath)
-          : (host !== '__local__' ? await fetchViaDaemon(host, filePath) : null)
-        if (buffer) {
-          // Cache so scroll-backs don't re-ride the bridge/SSH.
-          try {
+        if (CLOUD_MODE) {
+          const got = await fetchViaBridge(host, filePath)
+          buffer = got.bytes
+          // Only the first host counts (the session's own; the primary when it has none): the
+          // primary asked second, for a file the session's host said it has not, decides nothing.
+          if (got.away && host === hosts[0]) {
+            hostAway = true
+            // The phones are told when that host's bridge is back (events-v1.ts).
+            if (session) (await import('./events-v1.js')).notePictureHostAway(host, session)
+          }
+          // Cache so scroll-backs don't re-ride the bridge.
+          if (buffer) try {
             const cachePath = cachePathFor(host, filePath)
             await fsp.mkdir(path.dirname(cachePath), { recursive: true })
             await fsp.writeFile(cachePath, buffer)
           } catch { /* cache is best-effort */ }
-          break
+        } else if (host !== '__local__') {
+          const got = await fetchPlanned(host, filePath, session)
+          buffer = got.bytes
+          hostAway ||= got.away
         }
+        if (buffer) break
       }
       // 3. Cache from a previous fetch (covers a bridge that has since dropped).
       if (!buffer) {
@@ -178,7 +205,9 @@ mediaV1Router.get('/media', async (req: Request, res: Response, next: NextFuncti
     }
 
     if (!buffer) {
-      log.web.debug('v1 media not found', { filePath, session: session ?? '', cloud: CLOUD_MODE })
+      log.web.debug('v1 media not found', { filePath, session: session ?? '', cloud: CLOUD_MODE, hostAway })
+      // A host that may have it has not answered: the answer is as it was, and says so beside it.
+      if (hostAway) res.setHeader(MEDIA_RETRY_HEADER, MEDIA_RETRY_HOST_AWAY)
       res.status(404).json({ error: { code: 'not_found', message: 'Image not found' } })
       return
     }

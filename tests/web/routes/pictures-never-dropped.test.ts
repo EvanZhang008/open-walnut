@@ -298,10 +298,12 @@ describe('guard: the drop sites stay closed', () => {
       'src/core/session-history.ts': 2,
       'src/providers/remote-session-manager.ts': 2,
     };
-    // The image route plans a picture a request names of a host when no read planned it (the
-    // server started since). It writes no row: its rule is that a file of this machine's own
-    // store was served from this disk before, so only a path that was not is given a slot.
-    const requestMints: Record<string, number> = { 'src/web/routes/local-image.ts': 1 };
+    // A request plans a picture it names of a host when no read planned it (the server started
+    // since): the browser's image route and the phone's media route, through the one place that
+    // gives it a slot (planned-pictures.ts planRequestedPicture). It writes no row: its rule is
+    // that a file of this machine's own disk was served before, so only a path that was not is
+    // given a slot.
+    const requestMints: Record<string, number> = { 'src/core/planned-pictures.ts': 1 };
     const code = (f: string) => read(f).replace(/^\s*(\/\/|\*).*$/gm, '');
     const MINT = /\b(?:resolveSessionMirrorPath|sessionMirrorPath)\(/g;
     const home = path.normalize('src/core/remote-image-mirror.ts');
@@ -310,7 +312,12 @@ describe('guard: the drop sites stay closed', () => {
       .map((f) => [f, (code(f).match(MINT) ?? []).length] as const)
       .filter(([, n]) => n > 0));
     expect(found).toEqual(Object.fromEntries(Object.entries({ ...mints, ...requestMints }).map(([f, n]) => [path.normalize(f), n])));
-    expect(code('src/web/routes/local-image.ts')).toMatch(/if \(!remote \|\| isMirrorPath\(filePath\) \|\| inOwnPictureStore\(filePath\)\) try \{[\s\S]+?if \(!buffer && !planned && cachePath && !isMirrorPath\(filePath\)\) \{[\s\S]+?resolveSessionMirrorPath\(sid, filePath\)/);
+    expect(code('src/web/routes/local-image.ts')).toMatch(/if \(!remote \|\| isMirrorPath\(filePath\) \|\| inOwnPictureStore\(filePath\)\) try \{[\s\S]+?if \(!buffer && !planned && cachePath && !isMirrorPath\(filePath\)\) planned = await planRequestedPicture\(host as string, filePath, session, cachePath\)/);
+    // The phone's route: this disk first (step 1), and a mirror slot's own path is never planned.
+    expect(code('src/web/routes/media-v1.ts')).toMatch(/buffer = await fsp\.readFile\(filePath\)[\s\S]+?const got = await fetchPlanned\(host, filePath, session\)/);
+    expect(code('src/web/routes/media-v1.ts')).toMatch(/mirror\.isMirrorPath\(remotePath\)\s+\? plans\.plannedPictureInSlot\(remotePath\)\s+: plans\.plannedPictureFor\(host, remotePath, session\)\s+\?\? await plans\.planRequestedPicture\(/);
+    // Nobody else plans a request's picture.
+    expect(sourceFiles('src').filter((f) => /\bplanRequestedPicture\(/.test(code(f))).sort()).toEqual(['src/core/planned-pictures.ts', 'src/web/routes/local-image.ts', 'src/web/routes/media-v1.ts'].map((f) => path.normalize(f)).sort());
     for (const file of Object.keys(mints)) {
       const src = code(file);
       // A path: skipped before its slot. A name: read as the store's picture before its slot.
@@ -443,7 +450,16 @@ describe('guard: the drop sites stay closed', () => {
     expect(route).toMatch(/if \(planned && pictureUndecided\(planned\)\) res\.status\(503\)/);
     // A request no read planned (the server started since) plans the picture itself: a host that
     // is away is "not said yet", and the browser is told when to ask again.
-    expect(route).toMatch(/if \(!buffer && !planned && cachePath && !isMirrorPath\(filePath\)\) \{\s+const sid = typeof session === 'string' && SESSION_ID\.test\(session\) \? session : ''\s+const slot = sid \? resolveSessionMirrorPath\(sid, filePath\) : cachePath\s+planned = planPicture\(\{ host: host as string, sessionId: sid, slot, candidates: \[filePath\], askedAs: filePath, bare: false \}\)/);
+    expect(route).toMatch(/if \(!buffer && !planned && cachePath && !isMirrorPath\(filePath\)\) planned = await planRequestedPicture\(host as string, filePath, session, cachePath\)/);
+    const plans = code('src/core/planned-pictures.ts');
+    expect(plans).toMatch(/export async function planRequestedPicture\([^)]*\): Promise<PlannedPicture> \{\s+const sessionId = typeof session === 'string' && SESSION_ID\.test\(session\) \? session : ''\s+const slot = sessionId \? resolveSessionMirrorPath\(sessionId, hostPath\) : slotWithoutSession\s+const picture = planPicture\(\{ host, sessionId, slot, candidates: \[hostPath\], askedAs: hostPath, bare: false \}\)/);
+    // The phone's request is answered from the same plan, and says "the host did not answer"
+    // beside its 404 (a header: the status and body an older app reads are as they were).
+    const media = code('src/web/routes/media-v1.ts');
+    expect(media).toMatch(/const bytes = await plans\.plannedPictureBytes\(picture\)\s+return \{ bytes, away: !bytes && plans\.pictureUndecided\(picture\) \}/);
+    expect(media).toMatch(/if \(hostAway\) res\.setHeader\(MEDIA_RETRY_HEADER, MEDIA_RETRY_HOST_AWAY\)\s+res\.status\(404\)\.json\(\{ error: \{ code: 'not_found', message: 'Image not found' \} \}\)/);
+    // And its session is told on the phones' feed when to ask again.
+    expect(code('src/web/routes/events-v1.ts')).toMatch(/if \(name === EventNames\.PICTURES_MAY_LOAD\) \{[\s\S]+?emitFeedEvent\('pictures-may-load', \{ session_id: sessionId \}\)/);
 
     // The browser: a strip's address names the session (a bare name is found by it), in the
     // streaming reply and the persisted row alike, and a picture whose request failed is asked

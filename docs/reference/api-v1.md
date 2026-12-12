@@ -5356,6 +5356,10 @@ One long-lived SSE stream that pushes slim updates so the app can keep its task 
    - `event: saved-changed` (added 2026-12-02) — `data: {session_id}`: that session's saved
      messages (Save for later, experiment `chat_save_for_later`) changed on some device. Read
      `GET /sessions/:id/saved` again; an older client ignores the frame.
+   - `event: pictures-may-load` (added 2026-12-12) — `data: {session_id}`: pictures of that
+     session on another host that did not load may load now (one came, the host is asked once
+     more, its link is back). Ask `GET /media` again for the ones that answered `404` with
+     `X-Walnut-Retry: host-away`; an older client ignores the frame.
 3. `: ping` comment every ~25s (heartbeat; ignore).
 
 **Client contract:** on (re)connect, apply the snapshot as a full replace, then apply live events incrementally. This feed keeps **no replay ring** and ignores `Last-Event-ID` — replaying pre-snapshot history would regress the fresh snapshot (a completed task flipping back to todo). Clients need no replay logic; every gap heals on the next snapshot.
@@ -5382,6 +5386,17 @@ through the cloud companion.
   no `..`, 50 MB cap. Auth: standard Bearer.
 - `200` image bytes with correct `Content-Type`; `404 not_found` when no
   source can produce the file; `400 bad_request` for disallowed paths/types.
+- Additive (2026-12-12): when a host that may have the file has not answered
+  (its link is down, the read ran out of time), the `404` also carries the
+  header `X-Walnut-Retry: host-away`; the status and the body are unchanged.
+  A `404` without it means no source has the file. The feed frame
+  `pictures-may-load` `{session_id}` on `GET /api/v1/events` then says when
+  the pictures of that session that did not load may be asked for again (one
+  came, the host is asked once more, its link is back; on a cloud companion:
+  that host's bridge is back). A client should also ask again a few times on
+  a clock of its own: a frame can be missed. On the primary the picture is
+  the one the web console's image route serves: one fetch and one copy for
+  both.
 
 ### POST /api/v1/client-logs
 

@@ -182,6 +182,11 @@ describe('GET /api/v1/events', () => {
       bus.emit('saved-messages:changed', { sessionId: 'sess-1' }, ['web-ui'], { source: 'saved-messages' })
       const saved = await sse.waitFor((e) => e.event === 'saved-changed')
       expect(saved.data).toEqual({ session_id: 'sess-1' })
+      // Pictures of a session on another host that did not load may load now (the host is back,
+      // one came): the phone asks again for the ones it could not get. The session alone goes out.
+      bus.emit(EventNames.PICTURES_MAY_LOAD, { sessionId: 'sess-1', host: 'remotehost' }, ['web-ui'], { source: 'planned-pictures' })
+      const pictures = await sse.waitFor((e) => e.event === 'pictures-may-load')
+      expect(pictures.data).toEqual({ session_id: 'sess-1' })
     } finally {
       sse.close()
     }
