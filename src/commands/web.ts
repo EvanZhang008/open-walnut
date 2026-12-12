@@ -283,7 +283,19 @@ export async function runWeb(options: {
     void shutdown('parent_gone')
   })
 
-  await startServer({ port, dev: !!options.dev })
+  try {
+    await startServer({ port, dev: !!options.dev })
+  } catch (err) {
+    // A handover that could not happen (web/handover/takeover.ts): nothing of the home was touched, and the
+    // launcher reads this code as the handover's failure, not the version's (service-launcher-script.ts).
+    if (err instanceof Error && err.name === 'HandoverError') {
+      const { HANDOVER_FAILED_EXIT } = await import('../providers/service-launcher-script.js')
+      try { fs.appendFileSync(exitTraceFile(), `[${new Date().toISOString()}] SERVER EXIT: ${err.message} pid=${process.pid}\n`) } catch { /* best-effort */ }
+      console.error(err.message)
+      process.exit(HANDOVER_FAILED_EXIT)
+    }
+    throw err
+  }
   // The standby of a handed-over home shares its port with this machine's console replica and
   // stays while it does (core/leader/switch/handed-over.ts); it ends when its home leads again.
   const { standbyEnded } = await import('../web/server.js')

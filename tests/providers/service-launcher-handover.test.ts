@@ -18,7 +18,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { renderLauncherScript } from '../../src/providers/service-launcher-script.js'
+import { HANDOVER_FAILED_EXIT, renderLauncherScript } from '../../src/providers/service-launcher-script.js'
 import { guardedPath } from '../setup/exec-guard.js'
 import { loadScaled } from '../helpers/load-timeout-scale.js'
 
@@ -42,7 +42,8 @@ function kv(file: string): Record<string, string> {
  * A stub server. As an old one (no WALNUT_HANDOVER_FROM): ready with handover=1 unless its mode says
  * `plain`; once `$d/go.<pid>` appears it writes its leaving mark and exits 0 (`linger`: it stays, TERM
  * ignored). As a new one, by its mode: `good` asks the old one to let go, waits for it to end, then is
- * ready; `early` exits 1 before asking; `late` asks, waits for the old one to end, then exits 1;
+ * ready; `early` exits 1 before asking; `refused` exits HANDOVER_FAILED_EXIT before asking (its takeover
+ * failed); `late` asks, waits for the old one to end, then exits 1;
  * `goexit` asks and exits 1 once the old one wrote its leaving mark (it is still stopping).
  */
 function stub(name: string, mode = 'good'): string {
@@ -58,6 +59,7 @@ function stub(name: string, mode = 'good'): string {
     'from=${WALNUT_HANDOVER_FROM:-}',
     'if [ -n "$from" ]; then',
     '  [ "$m" = early ] && { /bin/sleep 0.3; exit 1; }',
+    `  [ "$m" = refused ] && { /bin/sleep 0.3; exit ${HANDOVER_FAILED_EXIT}; }`,
     '  : > "$d/go.$from"',
     '  [ "$m" = goexit ] && { while [ ! -f "$d/left.$from" ]; do /bin/sleep 0.05; done; exit 1; }',
     '  while kill -0 "$from" 2>/dev/null && [ -d "$d" ]; do case $(ps -o stat= -p "$from" 2>/dev/null) in *Z*) break;; esac; beat; /bin/sleep 0.1; done',
@@ -180,13 +182,34 @@ describe.each(SHELLS)('the service launcher\'s handover under %s', (_label, bin)
     expect(alive(old.pid)).toBe(true)
     expect(launcherState()).toMatchObject({ current: v1, good: v1, phase: 'committed' })
     expect(read(path.join(L, 'service.pid')).split('\n')[0]).toBe(String(old.pid))
-    // Not refused for a day (it did not fail on its own data), and no second v1 was started.
-    expect(read(path.join(L, 'bad'))).toBe('')
+    // Refused for a day, as any version that dies in its trial (the next deploy does not hand over to it again),
+    // and no second v1 was started.
+    expect(result().reason).toMatch(/refused for a day/)
+    expect(read(path.join(L, 'bad'))).toContain(v2)
     await new Promise((r) => setTimeout(r, 1_500))
     expect(runs('v1').length).toBe(1)
     expect(alive(old.pid)).toBe(true)
     // Its ready mark is back: the next deploy can hand over again.
     expect(kv(path.join(L, 'ready'))).toMatchObject({ pid: String(old.pid), handover: '1' })
+  }, 60_000)
+
+  it('keep-old, the takeover itself failed (HANDOVER_FAILED_EXIT): the version is not refused, and the next switch to it runs', async () => {
+    const v1 = stub('v1'); const v2 = stub('v2', 'refused')
+    launch(writeLauncher(v1))
+    await until(() => kv(path.join(L, 'ready')).handover === '1', 'v1 ready')
+    const old = live('v1')[0]!
+    const id = request(v2)
+    await until(() => result().id === id, 'an answer')
+    expect(result()).toMatchObject({ outcome: 'failed' })
+    expect(result().reason).toMatch(new RegExp(`exited with ${HANDOVER_FAILED_EXIT} before the old one let go; the old version kept serving$`))
+    expect(read(path.join(L, 'bad'))).toBe('')
+    expect(alive(old.pid)).toBe(true)
+    // Asked again: a switch, not a refusal (it is not in bad).
+    await until(() => kv(path.join(L, 'ready')).handover === '1', 'v1 ready again')
+    const again = request(v2)
+    await until(() => result().id === again, 'the second answer')
+    expect(result().outcome).not.toBe('refused')
+    expect(alive(old.pid)).toBe(true)
   }, 60_000)
 
   it('put-back: a new version that ends after the old one let go: the good version starts again', async () => {

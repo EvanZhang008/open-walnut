@@ -70,6 +70,12 @@ export const BACKOFF_MAX_SECONDS = 30
 export const REQUEST_WAIT_SECONDS = 120
 /** How long the launcher waits for the registry's stop script on a put-back. */
 export const STOP_DETACHED_SECONDS = 60
+/**
+ * A handover's new version that could not take over (src/web/handover/takeover.ts HandoverError)
+ * exits with this, before it touched the home: the handover failed, not the version, so it is not
+ * refused for a day. Any other death in its trial is the version's.
+ */
+export const HANDOVER_FAILED_EXIT = 76
 const LOG_MAX_BYTES = 1024 * 1024
 
 export interface LauncherScriptOptions {
@@ -246,16 +252,19 @@ l_can_handback() {
   # h_cur: this launcher started the handover (one that came up since knows no state to go back to).
   [ -n "$c_prev" ] && [ -n "$h_cur" ] && [ "$s_phase" = trial ] && l_alive "$c_prev" && [ "$(l_get "$L/leaving" pid)" != "$c_prev" ]
 }
+# $2 = keep: the handover itself failed (the new one exited HANDOVER_FAILED_EXIT), not the version: not refused.
 l_handback() {
   l_log "the new version $1 before the old one let go: the old version (pid $c_prev) serves on"
-  hk_req=$s_req; hk_exe=$s_cur
+  hk_req=$s_req; hk_exe=$s_cur; hk_why="the new version $1 before the old one let go; the old version kept serving"
+  # It died in its trial: refused for a day like any version that fails here, so the next deploy does not hand over to it again.
+  if [ -z "${"$"}{2:-}" ]; then l_mark_bad "$s_cur" "$s_build" "the new version $1 before the old one let go"; hk_why="$hk_why; the new version is refused for a day"; fi
   s_cur=$h_cur; s_good=$h_good; s_build=$h_build; s_gbuild=$h_gbuild; s_phase=$h_phase; s_since=$h_since; s_crash=$h_crash; s_req=; l_write
   c_pid=$c_prev; c_own=$c_prev_own; c_exe=$s_cur; c_at=$c_prev_at; c_code=; c_adopt=0; c_prev=; c_prev_q=0
   printf '%s\n%s\n%s\n' "$c_pid" "$c_exe" "$(l_start_of "$c_pid")" > "$L/service.pid.tmp" && mv -f "$L/service.pid.tmp" "$L/service.pid"
   [ -f "$L/handover.ready" ] && mv -f "$L/handover.ready" "$L/ready"
   rm -f "$L/handover.prev"; fails=0
   # The answer goes last: whoever reads it finds the state, pid and ready marks already back.
-  [ -n "$hk_req" ] && l_result "$hk_req" failed "$hk_exe" "the new version $1 before the old one let go; the old version kept serving"
+  [ -n "$hk_req" ] && l_result "$hk_req" failed "$hk_exe" "$hk_why"
   return 0
 }
 # The old version of a handover: reaped once it ended, KILLed (its process group) K_STOP s after it let go.
@@ -309,7 +318,7 @@ l_bounded() {
 # fault (a switch cut off by a power loss), so it is not refused for a day.
 l_rollback() {
   lr_bad=$s_cur; lr_why=$1; lr_keep=${"$"}{2:-}
-  if l_can_handback; then l_stop "$K_STOP"; l_handback "$lr_why"; return 0; fi
+  if l_can_handback; then l_stop "$K_STOP"; l_handback "$lr_why" "$lr_keep"; return 0; fi
   if [ -z "$s_good" ] || [ "$s_good" = "$lr_bad" ]; then
     l_log "$lr_why; there is no earlier good version to go back to, so $lr_bad is started again"
     [ -n "$s_req" ] && l_result "$s_req" failed "$lr_bad" "$lr_why"
@@ -323,15 +332,21 @@ l_rollback() {
     l_bounded ${STOP_DETACHED_SECONDS} /bin/sh "$STATE/detached/stop-detached.sh" "$STATE/detached"
   fi
   lr_n=$(l_now)
-  [ -z "$lr_keep" ] && { [ -f "$L/bad" ] && tail -n 19 "$L/bad"; printf '%s %s\n' "$lr_n" "$lr_bad"; } > "$L/bad.tmp.$$" && mv -f "$L/bad.tmp.$$" "$L/bad"
-  # The hold an older update runner already reads (daemon-update-probation.ts PROBATION_FAILED_NAME).
-  [ -z "$lr_keep" ] && [ -n "$s_build" ] && printf '%s\n%s\n%s\n' "$s_build" "$lr_n" "$lr_why" > "$STATE/update-probation.failed.tmp" \
-    && mv -f "$STATE/update-probation.failed.tmp" "$STATE/update-probation.failed"
+  [ -z "$lr_keep" ] && l_mark_bad "$lr_bad" "$s_build" "$lr_why"
   printf 'at=%s\nfrom=%s\nto=%s\nbuild=%s\nreason=%s\n' "$lr_n" "$lr_bad" "$s_good" "$s_build" "$lr_why" > "$L/rollback.tmp" && mv -f "$L/rollback.tmp" "$L/rollback"
   [ -n "$s_req" ] && l_result "$s_req" "$([ -n "$lr_keep" ] && echo interrupted || echo rolledback)" "$lr_bad" "$lr_why"
   s_cur=$s_good; s_build=$s_gbuild; s_phase=committed; s_since=$lr_n; s_crash=0; s_req=; l_write
   printf '%s\n' "$s_cur" > "$L/putback.tmp" && mv -f "$L/putback.tmp" "$L/putback"
   fails=0; next_start=0
+}
+# A version that failed here (exe build why): refused for a day, and the hold an older update runner reads.
+l_mark_bad() {
+  mb_n=$(l_now)
+  { [ -f "$L/bad" ] && tail -n 19 "$L/bad"; printf '%s %s\n' "$mb_n" "$1"; } > "$L/bad.tmp.$$" && mv -f "$L/bad.tmp.$$" "$L/bad"
+  # The hold an older update runner already reads (daemon-update-probation.ts PROBATION_FAILED_NAME).
+  [ -n "$2" ] && printf '%s\n%s\n%s\n' "$2" "$mb_n" "$3" > "$STATE/update-probation.failed.tmp" \
+    && mv -f "$STATE/update-probation.failed.tmp" "$STATE/update-probation.failed"
+  return 0
 }
 # The service exited (or was ended for a stalled heartbeat) without being asked to.
 l_exited() {
@@ -346,7 +361,8 @@ l_exited() {
   fi
   l_log "$c_exe $le_why"
   case $s_phase in
-    trial) l_rollback "the new version $le_why, before it was ready"; return;;
+    # A handover that could not happen (HANDOVER_FAILED_EXIT) is not the version's failure.
+    trial) l_rollback "the new version $le_why, before it was ready" "$([ "$1" = ${HANDOVER_FAILED_EXIT} ] && echo keep)"; return;;
     probation)
       # Any exit it did not announce: a build that quits with 0 again and again is no better.
       s_crash=$((s_crash + 1)); l_write
@@ -496,7 +512,7 @@ while :; do
   if [ -f "$L/request" ]; then l_request || l_hold=1; fi
   if [ -n "$c_pid" ] && ! l_alive "$c_pid"; then
     l_reap
-    if l_can_handback; then l_handback "exited with $c_code"
+    if l_can_handback; then l_handback "exited with $c_code" "$([ "$c_code" = ${HANDOVER_FAILED_EXIT} ] && echo keep)"
     else
       [ "$l_hold" = 1 ] || l_selfcheck
       # An exit while a switch is being prepared is that switch's (the old service's update exit).

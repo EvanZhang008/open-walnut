@@ -259,7 +259,8 @@ describe('flag off: the default set\'s files are byte for byte what they were', 
   // when the launcher itself changed (its clock is read again before each verdict on elapsed time): the set's
   // render is still checked to be exactly renderLauncherScript's below. Recorded again on 2026-12-11, when the
   // launcher learned the handover switch (a request with mode=handover; every other request runs as before), and
-  // again when a switch began to wait for a handover's old version to end and a hand-back wrote its answer last.
+  // again when a switch began to wait for a handover's old version to end and a hand-back wrote its answer last,
+  // and again when a hand-back began to refuse a version that died in its trial (HANDOVER_FAILED_EXIT excepted).
   const GOLDEN = {
     unit: 'b8ff0f68dca72e2a7566f2b35cb1d85a92a7ea994248c54b28744f9082c19838',
     unitLauncher: 'fcc4edd6641c2dac43bfad5c60f6a67e06d852d90e48afcbd0e61b3a16d01fbc',
@@ -268,9 +269,9 @@ describe('flag off: the default set\'s files are byte for byte what they were', 
     plistLauncher: 'b758bb2e54d3b2e0774077686487b93c474debfc06011635b1954d5358e89c1d',
     bootScript: 'dfbcb9e426b60b1bf9124ddd487e618081610d286af2ac06f53c62293206b195',
     // The launcher script (createLauncherControl().render): systemd and launchd write the same text.
-    launcherSystemd: 'b4687d66f2747d3d07306e129356f4b1a8659083a3f35a8ec00e438979a67f92',
-    launcherLaunchd: 'b4687d66f2747d3d07306e129356f4b1a8659083a3f35a8ec00e438979a67f92',
-    launcherCron: '5c1b04506f787ecf11628e624c4c84b861f8d98c19fc1f69e383ac336b6fe53f',
+    launcherSystemd: '7225aaa3c03f7d28658721d5fe66776c9f2ab0e798dec381fb6487e76f6e6d23',
+    launcherLaunchd: '7225aaa3c03f7d28658721d5fe66776c9f2ab0e798dec381fb6487e76f6e6d23',
+    launcherCron: '1ac347e6cd9982e7329683858ea0a5c060e149cf7ca0458425295b91543d42c6',
   }
   const linux: DaemonServiceConfig = { platform: 'linux', home: '/home/walnut', executable: '/home/walnut/.local/share/open-walnut/daemon/versions/abc/daemon', args: ['--service'], runtimeDir: '/tmp/open-walnut', stateDir: '/home/walnut/.local/share/open-walnut/daemon', path: '/usr/local/bin:/usr/bin:/bin' }
   const mac: DaemonServiceConfig = { ...linux, platform: 'darwin', home: '/Users/walnut', stateDir: '/Users/walnut/Library/Application Support/Open Walnut/Daemon', executable: '/Users/walnut/Library/Application Support/Open Walnut/Daemon/versions/abc/daemon' }
