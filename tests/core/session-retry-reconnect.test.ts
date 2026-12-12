@@ -205,6 +205,24 @@ describe('retrySession — dead process with a NON-empty pending queue', () => {
   })
 })
 
+/**
+ * A spawn's preparation reads this machine through its Walnut server (claude-code-session.ts startSpawn):
+ * the launch mode (capped at 4 s), the transcript probe of a resume with a message (up to 10 s) and the
+ * restored cost. None of it is what a case here claims. On a loaded machine those reads took 7 to 9 s
+ * before the spawn reached its transport, past the case's wait (2026-12-11, red on trunk). Answered here
+ * at once; the returned spy is the local link, which such a case then asserts was never dialed, so a new
+ * read added to the preparation fails the case by name, never by the time it takes.
+ */
+async function spawnPrepAnsweredHere(sessionId: string) {
+  const launch = await import('../../src/providers/claude-launch-mode.js')
+  vi.spyOn(launch, 'resolveClaudeLaunchMode').mockResolvedValue({ mode: 'default', source: 'engine' })
+  const { DaemonFileReader } = await import('../../src/core/daemon-file-reader.js')
+  vi.spyOn(DaemonFileReader.prototype, 'probeSessionPath').mockResolvedValue(`/transcripts/${sessionId}.jsonl`)
+  vi.spyOn(DaemonFileReader.prototype, 'readCostState').mockResolvedValue(null)
+  const links = await import('../../src/core/hosts/link.js')
+  return vi.spyOn(links, 'link')
+}
+
 describe('Retry finishes a failed hard Stop cancellation without sending it again', () => {
   const SID = 'retry-stop-cancel'
   type Inner = {
@@ -827,6 +845,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const managerModule = await import('../../src/providers/session-manager.js')
     const manager = { ...h.transport, detach: vi.fn(), deletePipe: vi.fn(), flushTail: vi.fn(), pid: null, start: vi.fn(async () => { throw new Error('test spawn reached after recovered cancellation') }) }
     const factory = vi.spyOn(managerModule, 'createSessionManager').mockReturnValue(manager as unknown as ReturnType<typeof createSessionManager>)
+    const dialed = await spawnPrepAnsweredHere(SID)
     try {
       await retrySession(SID)
       expect((await getQueue(SID)).map((r) => r.id)).toEqual([pending.id])
@@ -834,6 +853,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
       // The start reaches the transport after the send's own queue writes settle.
       await vi.waitFor(() => expect(factory).toHaveBeenCalled(), { timeout: 8000 })
       await vi.waitFor(() => expect(manager.start).toHaveBeenCalled(), { timeout: 8000 })
+      expect(dialed).not.toHaveBeenCalled()
     } finally { factory.mockRestore() }
   })
 
@@ -1231,6 +1251,11 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
       vi.spyOn(managers, 'ensureLocalDaemon').mockResolvedValue(undefined as never)
       const factory = vi.spyOn(managers, 'createSessionManager').mockImplementation(() => { throw new Error('no transport in this test') })
       const built = vi.spyOn(ClaudeCodeSession, 'forResume')
+      // A cold resume builds the session's missing prompt before its send (claude-code-session.ts
+      // resumeOwedPrompt): real prompt work, about a second on a loaded machine, past the wait below
+      // (2026-12-11). No prompt is what this case claims; it is answered here at once.
+      const refresh = await import('../../src/core/sessions/prompt-refresh.js')
+      const owedPrompt = vi.spyOn(refresh, 'missingResumePrompt').mockResolvedValue(null)
       const runner = sessionRunner as unknown as {
         cancelRepairWrites: Map<string, Promise<void>>
         nativeResumeWrapper(record: unknown, key: string): Promise<unknown>
@@ -1264,6 +1289,7 @@ describe('Retry after a restart trusts the durable cancellation backup a Stop wr
         expect(built).toHaveBeenCalledOnce()
         expect(sent).toEqual([{ saved: undefined, owner: true }])
         expect(factory).not.toHaveBeenCalled()
+        if (entry === 'cold resume') expect(owedPrompt).toHaveBeenCalled()
         if (entry === 'cold resume') await running
       } finally {
         finishWrite()
