@@ -564,6 +564,8 @@ for (const width of WIDTHS) {
     // His next input elsewhere in the list (a wheel over another card in the list's view: the card below,
     // else one above; at 800 px the card below sits under the list's view, and a wheel at its place
     // landed in the chat under the panel, no input in the list at all): the card goes to its new group.
+    // The wheel turns toward that card's side: Chromium reads a wheel's target once the list has scrolled
+    // under the pointer, and a wheel down over a card 36 px above the held one was read in the held card.
     const at = await page.evaluate(([pressed, next, sel]) => {
       const held = document.querySelector<HTMLElement>(sel.replace('ID', pressed))!
       let box: HTMLElement = held.parentElement!
@@ -572,7 +574,7 @@ for (const width of WIDTHS) {
       const seen = (el: HTMLElement) => {
         const r = el.getBoundingClientRect()
         const top = Math.max(r.top, v.top), bottom = Math.min(r.bottom, v.bottom)
-        return bottom - top > 4 && !held.contains(el) && !el.contains(held) ? { x: r.left + r.width / 2, y: top + Math.min((bottom - top) / 2, 20) } : null
+        return bottom - top > 4 && !held.contains(el) && !el.contains(held) ? { x: r.left + r.width / 2, y: top + Math.min((bottom - top) / 2, 20), up: r.top < held.getBoundingClientRect().top } : null
       }
       const others = [...document.querySelectorAll<HTMLElement>(sel.replace('[data-thread-id="ID"]', '[data-thread-id]'))].filter((el) => el.dataset.threadId !== pressed)
       const below = document.querySelector<HTMLElement>(sel.replace('ID', next))
@@ -580,7 +582,7 @@ for (const width of WIDTHS) {
     }, [pressed, next, cardSel('ID')] as const)
     expect(at, 'another card in the list\'s view to wheel over').not.toBeNull()
     await page.mouse.move(at!.x, at!.y)
-    await page.mouse.wheel(0, 40)
+    await page.mouse.wheel(0, at!.up ? -40 : 40)
     await expect.poll(groupOf, { timeout: 10_000, message: 'his input lets it go: drawn in the group the news reads' }).not.toBe(from)
     await expect(card).toContainText('The frost spared the buds')
     await page.waitForTimeout(800)
