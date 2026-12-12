@@ -386,6 +386,8 @@ describe('inTurn: whether a card\'s answer is on its way', () => {
     expect(inTurn({ state: W, messages: [m()] }, false, false)).toBe(false)
     expect(inTurn({ state: W, messages: [m({ via: 'letter' })] }, false, true)).toBe(false)
     expect(inTurn({ state: W, messages: [m({ answer: { text: 'Tied.', at: '2026-12-11T09:05:00.000Z' } })] }, false, true)).toBe(false)
+    // Holding words are no answer (a hand-off's line): his message still waits, so the turn counts.
+    expect(inTurn({ state: W, messages: [m({ answer: { text: 'Passed to the fence task.', at: '2026-12-11T09:05:00.000Z', interim: true, part: true } })] }, false, true)).toBe(true)
     expect(inTurn({ closed: { at: '2026-12-11T10:00:00.000Z' }, messages: [m()] }, true, true)).toBe(false)
   })
 })

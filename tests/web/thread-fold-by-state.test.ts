@@ -458,7 +458,7 @@ describe('every kind of thread card folds through the one fold', () => {
     const fold = read(`${ORG}/thread-fold.tsx`)
     // The fold holds from his message filed, running or not (2026-12-12 review F2); the head's room is the turn's, as the groups read it.
     expect(fold).toMatch(/const holding = inTurn\(t, live, true\)/)
-    expect(fold).toMatch(/const roomNow = cardStreamIn\(useExperimentalFlags\(\)\) && inTurn\(t, live, useSessionRunning\(sid\)\)/)
+    expect(fold).toMatch(/const running = useSessionRunning\(sid\);\n\s*const roomNow = cardStreamIn\(useExperimentalFlags\(\)\) && inTurn\(t, live, running\)/)
     // The own card keeps its live height past the swap (a Watching copy passes its own ref).
     expect(read(`${ORG}/OrgThreads.tsx`)).toMatch(/<li ref=\{copy \? copy\.setNodeRef : fold\.cardRef\}/)
     // One field of the status, so a card never draws again for every status write of a turn.

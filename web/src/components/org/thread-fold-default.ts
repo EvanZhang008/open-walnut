@@ -8,7 +8,7 @@
  * (tests/web/thread-fold-by-state.test.ts reads threadBadge's returns). Pure.
  */
 import type { ThreadGroup } from '@open-walnut/thread-groups';
-import { holdingAckRead, summaryUnread, unreadReplies, type ViewThread } from '@open-walnut/thread-view';
+import { holdingAckRead, summaryUnread, unreadReplies, waitsForAnswer, type ViewThread } from '@open-walnut/thread-view';
 import type { ThreadBadge } from './thread-badge';
 import { TRIAGE_LABEL } from './thread-triage';
 
@@ -78,6 +78,15 @@ export function foldGroupOf(b: ThreadBadge): string {
 export const NEWS_MAX = 40;
 
 /**
+ * A message of his (never a letter's) still waits for its answer as the store holds it: none under it,
+ * or only holding words (core/org/thread-answer-facts.ts waitsForAnswer: a hand-off's "I passed it on"
+ * is no answer). Pure.
+ */
+type HeldRead = Parameters<typeof waitsForAnswer>;
+const hisWaits = (t: object, m: { via?: string }): boolean =>
+  m.via !== 'letter' && waitsForAnswer(t as unknown as HeldRead[0], m as unknown as HeldRead[1]);
+
+/**
  * Whether a card's answer is on its way (threads_card_stream; 2026-12-11, the user's rule: a card open
  * in his list when the writing starts stays open in place), on a card not closed: its session writes
  * its words now (`live`: the card's live words, held ones included, card-stream.ts useLiveFor /
@@ -89,7 +98,7 @@ export const NEWS_MAX = 40;
 export function inTurn(t: { closed?: unknown; state?: string; messages: ReadonlyArray<{ via?: string; answer?: unknown }> }, live: boolean, running = false): boolean {
   if (t.closed) return false;
   // Working: his message filed turned it so (a card whose summary answered him keeps its own state).
-  return live || (running && t.state === 'working' && t.messages.some((m) => m.via !== 'letter' && !m.answer));
+  return live || (running && t.state === 'working' && t.messages.some((m) => hisWaits(t, m)));
 }
 
 /** The stored thread's fields `nodeChangeOf` reads. */
@@ -118,7 +127,7 @@ export function nodeChangeOf(t: NodeChangeOf): string {
  */
 export function nodeChanged(kept: string, t: NodeChangeOf): boolean {
   if (nodeChangeOf(t) === kept) return false;
-  return !!t.closed || !t.messages.some((m) => m.via !== 'letter' && !m.answer);
+  return !!t.closed || !t.messages.some((m) => hisWaits(t, m));
 }
 
 /** A short token for one unread thing: FNV-1a over its key, base 36. Pure. */
