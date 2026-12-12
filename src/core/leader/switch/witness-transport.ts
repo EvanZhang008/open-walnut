@@ -135,9 +135,10 @@ export interface WitnessTransportOptions {
   /** A reply came by `way` (a witness kept by a machine), for the candidate's probe. */
   onAnswer?: (witness: string, way: WitnessWay) => void
   /**
-   * The client stopped: a request to a witness of this machine still waiting for its tick is dropped there, as a
-   * message lost on a network (openPermitClient: the client's stop). So nothing of a stopped client reaches a
-   * witness file after its last serve ended (WitnessTransport.settled).
+   * The client stopped: it sends nothing more, and a request to a witness of this machine still waiting for its tick
+   * (a `dir` one) or for this machine's id (way a) is dropped there, as a message lost on a network (openPermitClient:
+   * the client's stop). So nothing of a stopped client reaches a witness file after its last serve ended
+   * (WitnessTransport.settled).
    */
   stopped?: () => boolean
 }
@@ -301,13 +302,17 @@ export function createWitnessTransport(opts: WitnessTransportOptions): WitnessTr
   }
 
   function sendOn(ways: WitnessWay[], at: number, place: RemoteWitnessPlace, req: PermitRequest, home: number, onMiss?: () => void): void {
+    // A stopped client's request goes on to no next way (way a's miss after the stop included).
+    if (opts.stopped?.()) return
     const way = ways[at]!
     if (way === 'relay') { sendCall(opts.direct!, way, { ...place, url: place.relayUrl! }, req, at, home, onMiss); return }
-    sendCall(way === 'here' ? hereCall(opts.here!, opts.params, own) : way === 'direct' ? opts.direct! : way === 'host-link' ? opts.hostLink!.call : opts.remote!, way, place, req, at, home, onMiss)
+    sendCall(way === 'here' ? hereCall(opts.here!, opts.params, own, opts.stopped) : way === 'direct' ? opts.direct! : way === 'host-link' ? opts.hostLink!.call : opts.remote!, way, place, req, at, home, onMiss)
   }
 
   return {
     send(witness, req) {
+      // A stopped client sends nothing (a read or a renew its queue still held, on any way): as a message lost.
+      if (opts.stopped?.()) return
       // The rehearsal's cut, before any way is chosen: it silences every witness of this process alike.
       if (rehearsalCut()) return
       const place = opts.placeOf(witness)
@@ -333,12 +338,13 @@ export function createWitnessTransport(opts: WitnessTransportOptions): WitnessTr
  * its machine's route would answer (the same round, the same caps and drops as the other ways). No record:
  * NO_WITNESS_HERE_CODE only when the directory holds nothing of a witness, else a plain 404 (not reached).
  */
-function hereCall(here: HereMachine, params: PermitParams, own: (work: Promise<void>) => void): RemoteCall {
+function hereCall(here: HereMachine, params: PermitParams, own: (work: Promise<void>) => void, stopped?: () => boolean): RemoteCall {
   return (place, _path, body, done) => {
     let gone = false
     own(Promise.resolve(here.walnutId())
       .then(async (walnutId) => {
-        if (!walnutId) return null
+        // The client stopped while this machine's id was read: its record is not opened (no answer).
+        if (!walnutId || stopped?.()) return null
         const dir = witnessDir(here.root, walnutId, place.id)
         const reply = await serveLocalWitness({ id: place.id, dir }, (body as WitnessCall).request, params)
         const round = (body as WitnessCall).round

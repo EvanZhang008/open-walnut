@@ -213,11 +213,12 @@ describe('retrySession — dead process with a NON-empty pending queue', () => {
  * at once; the returned spy is the local link, which such a case then asserts was never dialed, so a new
  * read added to the preparation fails the case by name, never by the time it takes.
  */
-async function spawnPrepAnsweredHere(sessionId: string) {
+async function spawnPrepAnsweredHere() {
   const launch = await import('../../src/providers/claude-launch-mode.js')
   vi.spyOn(launch, 'resolveClaudeLaunchMode').mockResolvedValue({ mode: 'default', source: 'engine' })
   const { DaemonFileReader } = await import('../../src/core/daemon-file-reader.js')
-  vi.spyOn(DaemonFileReader.prototype, 'probeSessionPath').mockResolvedValue(`/transcripts/${sessionId}.jsonl`)
+  // What the real probe answers in this test's fresh home (no transcripts root): unknown, which keeps the resume.
+  vi.spyOn(DaemonFileReader.prototype, 'probeSessionPath').mockResolvedValue(undefined)
   vi.spyOn(DaemonFileReader.prototype, 'readCostState').mockResolvedValue(null)
   const links = await import('../../src/core/hosts/link.js')
   return vi.spyOn(links, 'link')
@@ -845,7 +846,7 @@ describe('Retry finishes a failed hard Stop cancellation without sending it agai
     const managerModule = await import('../../src/providers/session-manager.js')
     const manager = { ...h.transport, detach: vi.fn(), deletePipe: vi.fn(), flushTail: vi.fn(), pid: null, start: vi.fn(async () => { throw new Error('test spawn reached after recovered cancellation') }) }
     const factory = vi.spyOn(managerModule, 'createSessionManager').mockReturnValue(manager as unknown as ReturnType<typeof createSessionManager>)
-    const dialed = await spawnPrepAnsweredHere(SID)
+    const dialed = await spawnPrepAnsweredHere()
     try {
       await retrySession(SID)
       expect((await getQueue(SID)).map((r) => r.id)).toEqual([pending.id])

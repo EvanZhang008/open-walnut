@@ -56,9 +56,12 @@ function readText(file: string): string {
  * holds `<file>.lock` in the witness's directory until it ends. One that outlives the permit client
  * that asked would make that lock inside a directory being removed or set up again (2026-12-11: a
  * stand-down test's cleanup hit ENOENT on `permit-record.json.lock` of a request its stopped runtime
- * had sent). Read by localWitnessesIdle.
+ * had sent). Read by localWitnessesIdle, and by the test harness through this globalThis key (one set
+ * for every copy of this module), which fails a test that ends while one still runs
+ * (tests/setup/witness-serves-end.ts).
  */
-const serving = new Set<Promise<unknown>>()
+const SERVES_KEY = Symbol.for('open-walnut.localWitnessServes')
+const serving: Set<Promise<unknown>> = ((globalThis as { [k: symbol]: Set<Promise<unknown>> | undefined })[SERVES_KEY] ??= new Set())
 
 function tracked<T>(work: Promise<T>): Promise<T> {
   serving.add(work)

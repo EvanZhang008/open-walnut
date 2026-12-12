@@ -115,6 +115,8 @@ export default defineConfig({
       'tests/setup/host-slots-pin.ts',
       // Each file's time against the quick tier's budget (tests/setup/file-time-budget-rule.ts).
       'tests/setup/file-time-budget.ts', 'tests/setup/load-timeout-scale.ts',
+      // No serve of a local witness file outlives a test's cleanup: see the file.
+      'tests/setup/witness-serves-end.ts',
     ],
     include: ['tests/**/*.test.ts'],
     // notes-roundtrip runs under its own DOM-shimmed config (its deps live in

@@ -1,7 +1,8 @@
 /**
- * Nothing of a stopped permit client touches a witness of this machine after its stop: a request still waiting for
- * its tick is dropped there, a serve under way is waited for (runtime.ts stop, witness-transport.ts settled), and
- * localWitnessesIdle says when no serve of a witness file runs in this process.
+ * Nothing of a stopped permit client touches a witness of this machine after its stop: it sends nothing more, a
+ * request still waiting for its tick or for this machine's id (way a) is dropped there, a serve under way is waited
+ * for (runtime.ts stop, witness-transport.ts settled), and localWitnessesIdle says when no serve of a witness file
+ * runs in this process. A test whose serves outlive its cleanup fails (tests/setup/witness-serves-end.ts).
  *
  * The class (2026-12-11, stand-down.test.ts on a loaded machine): a stop's release stood at a majority while the
  * same release, sent again, still waited for its tick. It took `permit-record.json.lock` in a witness directory
@@ -14,6 +15,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { setUpLocalWitnesses, forgetLocalWitnesses, localWitnessesIdle, serveLocalWitness, witnessRecordFile } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { startPermitRuntime, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
+import { openPermitClient } from '../../../../src/core/leader/switch/permit-ops.js'
+import { witnessDir } from '../../../../src/core/leader/switch/witness-route.js'
+import { witnessServesStillRunning } from '../../../setup/witness-serves-end.js'
 import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { createWitnessTransport } from '../../../../src/core/leader/switch/witness-transport.js'
 import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
@@ -49,9 +53,9 @@ afterEach(async () => {
 })
 
 /** Every entry made or removed in the witness directories from now until `stop()` (a lock's folder included). */
-function watchWitnesses(): { seen: string[]; stop: () => void } {
+function watchWitnesses(places: readonly { id: string; dir: string }[] = settings.witnesses): { seen: string[]; stop: () => void } {
   const seen: string[] = []
-  const watchers = settings.witnesses.map((w) => fs.watch(w.dir, (_event, name) => { seen.push(`${w.id}/${String(name)}`) }))
+  const watchers = places.map((w) => fs.watch(w.dir, (_event, name) => { seen.push(`${w.id}/${String(name)}`) }))
   return { seen, stop: () => { for (const x of watchers) x.close() } }
 }
 
@@ -72,6 +76,35 @@ describe('a stopped permit runtime', () => {
   }, 30_000)
 })
 
+describe('a stopped permit client with witnesses this machine keeps (way a, `here`)', () => {
+  const ME = 'machine-here'
+  const WALNUT = 'walnut-here'
+
+  it('opens no record after its stop: a read waiting for this machine\'s id, a read and an ask again sent after it', async () => {
+    const hereRoot = path.join(root, 'witness-root')
+    const ids = ['h1', 'h2', 'h3']
+    const dirs = ids.map((id) => ({ id, dir: witnessDir(hereRoot, WALNUT, id) }))
+    setUpLocalWitnesses(dirs)
+    // This machine's id comes only when the test says: the first read waits for it while the client stops.
+    let giveId!: (id: string) => void
+    const id = new Promise<string>((r) => { giveId = r })
+    const h = openPermitClient(ME, ids.map((w) => ({ id: w, machine: ME })), params, undefined, { here: { machineId: ME, root: hereRoot, walnutId: () => id }, ways: ['here'] })
+    h.client.read()
+    h.client.stop('the test stopped it')
+    h.client.read()
+    h.client.askWitnessesAgain()
+    const w = watchWitnesses(dirs)
+    try {
+      giveId(WALNUT)
+      await h.settled()
+      // Room for a lock a serve would make after the id came.
+      await new Promise((r) => setTimeout(r, 200))
+    } finally { w.stop() }
+    expect(w.seen).toEqual([])
+    expect(h.client.readBack()).toEqual([])
+  })
+})
+
 describe('the transport to a witness of this machine', () => {
   const place = () => settings.witnesses[0]!
   const read = { type: 'read' } as const
@@ -84,7 +117,8 @@ describe('the transport to a witness of this machine', () => {
     t.send(place().id, read)
     let settled = false
     void t.settled().then(() => { settled = true })
-    await new Promise((r) => setTimeout(r, 20))
+    // A turn of the event loop: the request's tick is the test's to run, so nothing can settle it before.
+    await new Promise((r) => setImmediate(r))
     expect(settled).toBe(false)
     stopped = true
     const w = watchWitnesses()
@@ -119,7 +153,8 @@ describe('localWitnessesIdle', () => {
     const serve = serveLocalWitness(settings.witnesses[0]!, { type: 'read' }, params)
     let idle = false
     const waiting = localWitnessesIdle().then(() => { idle = true })
-    await new Promise((r) => setTimeout(r, 200))
+    // A turn of the event loop: the serve waits on the lock this test holds, so it cannot have ended.
+    await new Promise((r) => setImmediate(r))
     expect(idle).toBe(false)
     release()
     await holder
@@ -129,8 +164,29 @@ describe('localWitnessesIdle', () => {
   })
 })
 
+describe('the harness hook that fails a test whose witness serves outlive it (tests/setup/witness-serves-end.ts)', () => {
+  it('counts a serve still under way, waits it out, and then counts none', async () => {
+    const file = witnessRecordFile(settings.witnesses[0]!)
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    let locked!: () => void
+    const isLocked = new Promise<void>((r) => { locked = r })
+    const holder = withFileLock(file, async () => { locked(); await held }, { timeoutMs: 2_000 })
+    await isLocked
+    const serve = serveLocalWitness(settings.witnesses[0]!, { type: 'read' }, params)
+    const counted = witnessServesStillRunning()
+    release()
+    await holder
+    expect(await counted).toBe(1)
+    expect((await serve)?.witness).toBe('w1')
+    expect(await witnessServesStillRunning()).toBe(0)
+  })
+})
+
 describe('the tests that remove a tree of local witnesses', () => {
-  it('wait for its serves first, never a removal tried again until it passes', () => {
+  // A test whose serves outlive its cleanup fails at run time (tests/setup/witness-serves-end.ts); a removal retried
+  // until it passes could outlast the serve and so hide it there: this scan finds that shape.
+  it('never try a removal again until it passes', () => {
     const dir = path.resolve(__dirname, '../../..')
     const files: string[] = []
     const walk = (d: string): void => {
@@ -143,11 +199,10 @@ describe('the tests that remove a tree of local witnesses', () => {
     const offenders: string[] = []
     for (const f of files) {
       const src = fs.readFileSync(f, 'utf8')
-      if (!/setUpLocalWitnesses\(/.test(src) || !/\bremoveTree\(/.test(src)) continue
+      if (!/setUpLocalWitnesses\(|witnessDir\(|serveLocalWitness\(|startPermitRuntime\(|openPermitClient\(/.test(src)) continue
       const rel = path.relative(dir, f)
-      if (!/await localWitnessesIdle\(\)/.test(src)) offenders.push(`${rel}: removes a witness tree without awaiting localWitnessesIdle()`)
       // A removal retried on ENOENT is this race hidden, not ended.
-      if (/removeTree\([^)]*\)[\s\S]{0,200}?catch\s*\([^)]*\)\s*\{[\s\S]{0,200}?'ENOENT'/.test(src)) offenders.push(`${rel}: retries removeTree on ENOENT`)
+      if (/\b(?:removeTree|rmSync|rm)\([^)]*\)[\s\S]{0,200}?catch\s*(?:\([^)]*\))?\s*\{[\s\S]{0,200}?'ENOENT'/.test(src)) offenders.push(`${rel}: retries a removal on ENOENT`)
     }
     expect(offenders).toEqual([])
   })

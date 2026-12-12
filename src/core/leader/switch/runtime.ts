@@ -136,7 +136,10 @@ export type StandDownResult = { ok: true; record: number } | { ok: false; why: s
 /** How long a planned stop waits for its release to stand; past it the next process waits as after a crash. */
 export const RELEASE_CAP_MS = 3_000
 
-/** How long a stop waits for its requests to a witness of this machine to end (a serve waits at most 2 s for a lock). */
+/**
+ * How long a stop waits for its requests to a witness of this machine to end (a serve waits at most 2 s for a lock), and
+ * never past RELEASE_CAP_MS from the stop's start: the release and this wait share that cap.
+ */
 export const STOP_SETTLE_CAP_MS = 2_500
 
 /** The longest pause between two rounds of a runtime that does not lead (shorter with a short renewEveryMs). */
@@ -944,6 +947,8 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
     stop: async () => {
       if (stopped) return
       const wasLeading = state === 'leading' && h.client.mayAct()
+      // The whole stop, release and settle, within RELEASE_CAP_MS: the server's shutdown step gives it 3.5 s (server.ts).
+      const deadline = Date.now() + RELEASE_CAP_MS
       stopped = true
       stand?.settle({ ok: false, why: 'the server stopped' })
       state = 'stopped'
@@ -955,7 +960,6 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       closing = true
       setOutwardSender({ begin: async (_kind, opId) => { throw new PermitNotHeld(opId, 'the server is stopping') }, report: reportSend })
       if (wasLeading) {
-        const deadline = Date.now() + RELEASE_CAP_MS
         // Sends already on their way end first (up to a second), so the release carries their outcomes.
         while (inflight.size && Date.now() < deadline - 2_000) await tick(50)
         // A send still on its way has no outcome to carry: it is listed, so a leader that runs with no switch later (local-sends.ts) never sends it again.
@@ -978,9 +982,9 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
       h.client.stop('the server is stopping')
       // A request still on its way to a witness of this machine (a release sent again) ends before the stop does: once
       // it resolved, nothing of this server takes a witness's lock (witness-transport.ts settled). Bounded: a serve
-      // waits at most 2 s for a lock.
+      // waits at most 2 s for a lock, and the release's cap holds for both.
       await new Promise<void>((resolve) => {
-        const t = setTimeout(resolve, STOP_SETTLE_CAP_MS)
+        const t = setTimeout(resolve, Math.max(0, Math.min(STOP_SETTLE_CAP_MS, deadline - Date.now())))
         t.unref?.()
         void h.settled().finally(() => { clearTimeout(t); resolve() })
       })

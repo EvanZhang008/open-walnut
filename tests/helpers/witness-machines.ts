@@ -17,6 +17,7 @@ import { requestOver } from '../../src/core/host-server/request-over.js'
 import type { DeviceCopy } from '../../src/host-server/device-copy.js'
 import type { RemoteCall } from '../../src/core/leader/switch/witness-transport.js'
 import { WITNESS_DOOR_PATH } from '../../src/core/leader/switch/witness-wire.js'
+import { localWitnessesIdle } from '../../src/core/leader/switch/local-witnesses.js'
 
 export interface WitnessMachine {
   host: string
@@ -35,7 +36,9 @@ export async function startWitnessMachine(o: { host: string; root: string; walnu
   const m: WitnessMachine = {
     host: o.host, port: 0, root: o.root, enabled: o.enabled ?? true, walnutId: o.walnutId,
     setUp: (up) => { down = !up; if (down) for (const s of sockets) s.destroy() },
-    close: async () => { for (const s of sockets) s.destroy(); await new Promise<void>((r) => server.close(() => r())); await door.close() },
+    // Ends once no serve of a witness file runs here: a request this door took before its sockets went is still served
+    // in this process, and would take its lock in a tree the test removes next (tests/setup/witness-serves-end.ts).
+    close: async () => { for (const s of sockets) s.destroy(); await new Promise<void>((r) => server.close(() => r())); await door.close(); await localWitnessesIdle() },
   }
   let down = false
   const sockets = new Set<net.Socket>()
