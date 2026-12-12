@@ -172,6 +172,28 @@ describe('what is still owed stays owed, with its holding sentence', () => {
     ], day(11, 0)))
   })
 
+  it('on an answered thread the holding sentence never says to send the answer again, and a summary of the whole thread settles it', () => {
+    const t = thread('answered', [
+      msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1))),
+      msg('tm-2', day(9, 30), 'what colour should the gate be?', { text: SUMMARY, at: day(11, 0) }),
+    ], day(11, 0))
+    const now = ms(day(11, 0)) + REPLY_DUE_MS + 5 * 60_000
+    const due = threadsDueRecheck([t], now)
+    expect(due.map((d) => d.thread.id)).toEqual(['th-garden'])
+    const body = threadRecheckBody(due, now)
+    expect(body).toContain('only your holding words so far (state answered')
+    expect(body).toContain('do not send that answer again')
+    // The node's word on the whole thread (a summary that is no single message's answer), written later: nothing owed.
+    const settled = { ...t, reply: `${SUMMARY} The fence stays at five feet.`, replyAt: day(12, 0), updatedAt: day(12, 0) } as OrgThread
+    expect(threadsDueRecheck([settled], ms(day(12, 0)) + REPLY_DUE_MS + 5 * 60_000)).toEqual([])
+    // A thread in another state keeps the plain sentence.
+    const working = thread('working', [msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1)))], day(9, 1))
+    const at = ms(day(9, 1)) + REPLY_DUE_MS + 5 * 60_000
+    const plain = threadRecheckBody(threadsDueRecheck([working], at), at)
+    expect(plain).toContain('Give him the answer to it now')
+    expect(plain).not.toContain('do not send that answer again')
+  })
+
   it('the close of such a thread is still refused no_answer', () => {
     const t = thread('answered', [
       msg('tm-1', day(9, 0), 'which bed gets the roses?', { at: day(9, 2) }),

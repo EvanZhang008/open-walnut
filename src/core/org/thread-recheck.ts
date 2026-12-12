@@ -144,6 +144,8 @@ function q(s: string): string { return JSON.stringify(s); }
 /** How much of a held question the reminder quotes, and how many of them. */
 const HELD_WORDS_MAX = 160;
 const HELD_LISTED = 3;
+/** How a held question gets its answer: the same words for every state. */
+const HELD_ANSWER_HOW = 'the reply with its line, answered with the result (waiting if a team has it).';
 const cutWords = (s: string, max: number): string => (s.length > max ? `${s.slice(0, cutEnd(s, max - 1))}\u2026` : s);
 
 /**
@@ -164,7 +166,12 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number): str
     if (o.holding) {
       const held = t.messages.filter((m) => heldOwed(t, m)).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
       const asked = held.length > 1 ? `his questions ${held.slice(-HELD_LISTED).join(', ')} have` : `his question ${held[0] ?? q(t.title)} has`;
-      return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). Give him the answer to it now: the reply with its line, answered with the result (waiting if a team has it).`;
+      // On an answered thread the node's result is another question's answer (answered-since.ts): never
+      // "give him the answer" bare (2026-12-12: a node sent the same answer four times).
+      const how = t.state === 'answered'
+        ? `If an answer you already gave him covers it, do not send that answer again: write the thread's summary with thread_update (state answered) so it covers this question too. Else give him its answer now: ${HELD_ANSWER_HOW}`
+        : `Give him the answer to it now: ${HELD_ANSWER_HOW}`;
+      return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). ${how}`;
     }
     if (threadsKeptNow()) {
       return o.unanswered
