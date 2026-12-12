@@ -13,6 +13,8 @@
 import * as api from '@/api/routines';
 import type { CreateRoutineInput, Routine, UpdateRoutineInput } from '@/api/routines';
 import { log } from '@/utils/log';
+import { runWhenVisible } from '@/utils/page-visibility';
+import { pageRests } from '@/utils/page-rests';
 
 /** Coalesce a burst of cron events (each mount hears every one of them). */
 const REFRESH_DEBOUNCE_MS = 150;
@@ -145,6 +147,9 @@ function takeChanges(): Map<string, string> | null {
 }
 
 function flushChanges(): void {
+  // A resting page reads the pushed routines once, when shown: the pushes meanwhile wait in `changed`
+  // (many of them read as one list).
+  if (pageRests()) { runWhenVisible('routines-store:flush', flushChanges); return; }
   // During a list read, a push that names its job waits for the list and is then read on its own:
   // queueing another whole list behind it (1.5 MB) for every push of a busy minute was the
   // page's largest read left after the per-job reads (2026-11-10, the page memory soak).

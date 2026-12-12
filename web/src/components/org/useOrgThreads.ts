@@ -13,6 +13,8 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { threadCounts } from '@open-walnut/thread-groups';
 import { sharedAnswers } from '@open-walnut/thread-view';
 import { log } from '@/utils/log';
+import { runWhenVisible } from '@/utils/page-visibility';
+import { pageRests, runNowOrWhenShown } from '@/utils/page-rests';
 import { afterPaint } from '@/utils/after-paint';
 import { sameJson } from '@/utils/same-json';
 import { pageNow, isAfter } from './page-clock';
@@ -272,6 +274,9 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
 
 /** A task the node's threads list changed: one read for the whole node (every surface), at most every OWNER_READ_GAP_MS. */
 function ownerReadSoon(taskId: string): void {
+  // A resting page reads a node's threads once, when shown (2026-12-12: the Mac app's hidden Org
+  // page read two nodes' threads about every second for an hour).
+  if (pageRests()) { runWhenVisible(`org-threads:owner:${taskId}`, () => ownerReadSoon(taskId)); return; }
   const node = nodeOf(taskId);
   if (node.ownerTimer) return;
   const wait = Math.max(OWNER_READ_DELAY_MS, node.ownerReadAt + OWNER_READ_GAP_MS - Date.now());
@@ -287,6 +292,7 @@ function ownerReadSoon(taskId: string): void {
 export const threadsReadKey = (taskId: string | undefined): string | null => { const n = taskId ? nodes.get(taskId) : undefined; return n ? `${n.failed ? 1 : 0}${n.readSeen ?? ''}` : null; };
 /** One read of node `taskId` sent after `since` (page clock), unless one is drawn, on its way or asked already: an ask joins the read after the one on its way. */
 export function readThreadsAfter(taskId: string, since: number): void {
+  if (pageRests()) { runWhenVisible(`org-threads:after:${taskId}`, () => readThreadsAfter(taskId, since)); return; }
   const n = nodes.get(taskId);
   if (n && !n.trailing && !isAfter(n.readSeen, since) && !(n.inFlight && isAfter(n.flightSeen, since))) void readNode(taskId, 'live-words');
 }
@@ -358,7 +364,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   useEvent('org-threads:changed', (data) => {
     // A turn's marks only (src/lib/threads-change.ts): no card changed.
     if (!enabled || (data as { taskId?: string } | null)?.taskId !== taskId || marksOnly(data)) return;
-    void load('changed');
+    runNowOrWhenShown(`org-threads:changed:${taskId}`, () => { void load('changed'); });
   });
   // threads_card_stream: which of his messages the running turn does not answer, with no read (core/org/turn-queued.ts).
   useEvent('org-threads:queued', (data) => {

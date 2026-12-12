@@ -1,5 +1,6 @@
 /**
- * A hidden page holds no growing pile of frame callbacks (requestAnimationFrame).
+ * A hidden page holds no growing pile of frame callbacks (requestAnimationFrame), and draws and
+ * reads nothing per push (the budgets below).
  *
  * The Mac app's WKWebView draws no frame while its window is hidden or covered, and it keeps every
  * frame callback asked for meanwhile, with everything the callback closes over, until the window
@@ -26,6 +27,20 @@ import { reservePort } from './fixture-port'
 
 /** Frame callbacks the hidden page may hold at the end: the fixed page held 9 throughout. */
 const HELD_BUDGET = 25
+/**
+ * What the hidden page may draw and read over the replay (3 turns, 2,229 session events, 35 task
+ * writes, 110 routine pushes). Nothing on it is seen, so what it draws or reads per push is waste:
+ * 2026-12-12 the Mac app's page sat hidden on the Org page for an hour, every working chat drew
+ * each streamed delta, and a tool result, a turn's end or a routine's push each read the server
+ * again; its process grew from about 1.0 to 2.3 GB. Measured in this fixture (Chromium): before,
+ * 462 chat history draws, 1,075 commits and 218 requests; after, 25, 767 and 31. A drawer per
+ * session event adds about 2,000 commits, a reader per task write or routine push 35 or 110
+ * requests: a new one of either fails these (the commit budget leaves room for a loaded runner's batching).
+ */
+const COMMIT_BUDGET = Number(process.env.PW_HIDDEN_COMMIT_BUDGET ?? 1_300)
+const FETCH_BUDGET = Number(process.env.PW_HIDDEN_FETCH_BUDGET ?? 60)
+/** The chat draws once a turn (its end reads the history), never per streamed delta. */
+const HISTORY_DRAW_BUDGET = Number(process.env.PW_HIDDEN_HISTORY_DRAW_BUDGET ?? 60)
 const REPLAY_HOURS = 0.25
 
 interface Fixture { port: number; home: string; leadSessionId: string }
@@ -41,7 +56,8 @@ test.beforeAll(async () => {
   let output = ''
   child = spawn(bunRuntime(), ['tests/e2e/browser/page-memory-soak-server.ts'], {
     cwd: process.cwd(),
-    env: { ...process.env, PW_SOAK_PORT: String(port), PW_SOAK_ORG: '1', PW_SOAK_TASKS: '1227' },
+    // The budgets judge the page with hidden_page_rests on (the user's every_experiment config).
+    env: { ...process.env, PW_SOAK_PORT: String(port), PW_SOAK_ORG: '1', PW_SOAK_TASKS: '1227', PW_SOAK_EXPERIMENTS: 'hidden_page_rests' },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
   child.stdout.on('data', (c) => { output = `${output}${String(c)}`.slice(-20_000) })
@@ -79,7 +95,7 @@ async function replay(hours: number): Promise<Record<string, number> | null> {
   return null
 }
 
-test('the Org page, hidden, holds no more frame callbacks per tick or per push', async ({ page }) => {
+test('the Org page, hidden, holds no more frame callbacks, draws and reads per tick or per push', async ({ page }) => {
   test.setTimeout(30 * 60_000)
   await page.addInitScript(() => {
     // WebKit's shape: no requestIdleCallback, so "when idle" code falls back to a frame.
@@ -99,6 +115,25 @@ test('the Org page, hidden, holds no more frame callbacks per tick or per push',
       window.cancelAnimationFrame = (id) => { if (id > 0 && id <= held.length) held[id - 1] = null }
       document.dispatchEvent(new Event('visibilitychange'))
       window.dispatchEvent(new Event('blur'))
+      tally.hiddenAt = { commits: tally.commits, fetches: { ...tally.fetches }, draws: { ...draws } }
+    }
+    // Every commit React makes, the production build's included (react-dom calls this hook when it is there).
+    const tally = { commits: 0, fetches: {} as Record<string, number>, hiddenAt: null as null | { commits: number; fetches: Record<string, number>; draws: Record<string, number> } }
+    // The largest components' draws (web/src/utils/render-count.ts).
+    const draws: Record<string, number> = {}
+    ;(window as unknown as Record<string, unknown>).__walnutRenderCounts = draws
+    ;(window as unknown as Record<string, unknown>).__hiddenTally = tally
+    ;(window as unknown as Record<string, unknown>).__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      isDisabled: false, supportsFiber: true, renderers: new Map(),
+      inject: () => 1, checkDCE: () => {}, onScheduleFiberRoot: () => {},
+      onCommitFiberRoot: () => { tally.commits += 1 }, onCommitFiberUnmount: () => {}, onPostCommitFiberRoot: () => {},
+    }
+    const realFetch = window.fetch.bind(window)
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      const at = new URL(url, location.href).pathname.replace(/\/(sess|t|rt)-soak-[a-z0-9-]+/g, '/<id>')
+      tally.fetches[at] = (tally.fetches[at] ?? 0) + 1
+      return realFetch(input, init)
     }
   })
   await page.goto(`http://127.0.0.1:${fixture!.port}/org?open=session:${fixture!.leadSessionId}`)
@@ -118,6 +153,17 @@ test('the Org page, hidden, holds no more frame callbacks per tick or per push',
     for (const h of live) bySource[h.at] = (bySource[h.at] ?? 0) + 1
     return { n: live.length, top: Object.entries(bySource).sort((a, b) => b[1] - a[1]).slice(0, 5) }
   })
-  console.log(`[hidden-frames] pushes ${JSON.stringify(counts)}; held frame callbacks ${held.n}`)
+  const work = await page.evaluate(() => {
+    const w = window as unknown as { __walnutRenderCounts: Record<string, number>; __hiddenTally: { commits: number; fetches: Record<string, number>; hiddenAt: { commits: number; fetches: Record<string, number>; draws: Record<string, number> } } }
+    const t = w.__hiddenTally
+    const since = (now: Record<string, number>, then: Record<string, number>) => Object.entries(now).map(([k, v]) => [k, v - (then[k] ?? 0)] as const).filter(([, d]) => d > 0).sort((a, b) => b[1] - a[1])
+    const fetches = since(t.fetches, t.hiddenAt.fetches)
+    const draws = Object.fromEntries(since(w.__walnutRenderCounts, t.hiddenAt.draws))
+    return { commits: t.commits - t.hiddenAt.commits, fetchCount: fetches.reduce((n, [, d]) => n + d, 0), fetches, draws }
+  })
+  console.log(`[hidden-frames] pushes ${JSON.stringify(counts)}; held frame callbacks ${held.n}; commits ${work.commits}; requests ${work.fetchCount} ${JSON.stringify(work.fetches)}; draws ${JSON.stringify(work.draws)}`)
   expect(held.n, `frame callbacks a hidden page holds after ${REPLAY_HOURS} h of pushes; by who asked: ${JSON.stringify(held.top)}`).toBeLessThanOrEqual(HELD_BUDGET)
+  expect(work.draws.SessionChatHistory ?? 0, `chat history draws while hidden over ${counts!.turns} turns; draws: ${JSON.stringify(work.draws)}`).toBeLessThanOrEqual(HISTORY_DRAW_BUDGET)
+  expect(work.commits, `React commits a hidden page made over ${REPLAY_HOURS} h of pushes; draws: ${JSON.stringify(work.draws)}`).toBeLessThanOrEqual(COMMIT_BUDGET)
+  expect(work.fetchCount, `requests a hidden page made over ${REPLAY_HOURS} h of pushes, by path: ${JSON.stringify(work.fetches)}`).toBeLessThanOrEqual(FETCH_BUDGET)
 })

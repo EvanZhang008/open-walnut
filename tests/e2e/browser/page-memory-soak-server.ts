@@ -285,6 +285,8 @@ await fs.writeFile(path.join(tmpBase, 'config.yaml'), JSON.stringify({
   provider: { type: 'claude-code' },
   agent: { main_provider: 'soak-cli', main_model: 'soak-mock', triage: { debounce_minutes: 0 } },
   providers: { 'soak-cli': { api: 'claude-cli', claude_cli_command: mockMainAgent } },
+  // PW_SOAK_EXPERIMENTS=a,b: experiments on for the page (the hidden-page specs turn hidden_page_rests on).
+  ...(process.env.PW_SOAK_EXPERIMENTS ? { experimental: Object.fromEntries(process.env.PW_SOAK_EXPERIMENTS.split(',').map((id) => [id.trim(), true])) } : {}),
 }, null, 2))
 
 // ── The live session: stopped, with a short transcript ──
@@ -332,15 +334,44 @@ const transcriptLine = (type: 'user' | 'assistant', at: number, text: string) =>
     ? { role: 'user', content: text }
     : { role: 'assistant', content: [{ type: 'text', text }] },
 })
-await fs.writeFile(jsonlPath, Array.from({ length: 12 }, (_, i) => [
-  transcriptLine('user', startedAt + i * 60_000, `soak question ${i + 1}`),
-  transcriptLine('assistant', startedAt + i * 60_000 + 30_000, `soak answer ${i + 1}: ${words(2)}`),
-]).flat().concat('').join('\n'))
+/**
+ * PW_SOAK_LONG_TURNS=N: each seeded chat holds N working turns shaped like a real agent's (its
+ * question, reasoning, a markdown answer with a list and a code block, a tool call and its long
+ * result, a closing answer), about 6 KB a turn: a chat as long as the ones a person keeps open on
+ * the Org page (2026-12-12: six chats, about 1,950 messages and 9.7 MB of history between them).
+ * Unset: the short twelve-turn transcript the soak always had.
+ */
+const LONG_TURNS = Number(process.env.PW_SOAK_LONG_TURNS ?? 0)
+function longTurnLines(i: number, who: string): string[] {
+  const at = startedAt - (LONG_TURNS - i) * 60_000
+  const toolUseId = `toolu_seed_${who}_${i}`
+  const answer = [
+    `### ${who} step ${i + 1}`, '', words(3), '',
+    `- ${words(1)}`, `- ${words(1)}`, `- ${words(1)}`, '',
+    '```ts', `export function step${i}(input: string): string {`, `  return input.trim() // ${pick(SENTENCES)}`, '}', '```', '', words(2),
+  ].join('\n')
+  const result = `${words(20).slice(0, 1_500)}\n 12 passed (12)\n Duration 1.4s`
+  return [
+    JSON.stringify({ type: 'user', sessionId: LIVE_SESSION, uuid: `seed-${who}-u-${i}`, timestamp: new Date(at).toISOString(), message: { role: 'user', content: `${who} question ${i + 1}: ${words(1)}` } }),
+    JSON.stringify({ type: 'assistant', sessionId: LIVE_SESSION, uuid: `seed-${who}-a-${i}`, timestamp: new Date(at + 10_000).toISOString(), message: { id: `msg_seed_${who}_${i}_a`, role: 'assistant', content: [
+      { type: 'thinking', thinking: words(4) },
+      { type: 'text', text: answer },
+      { type: 'tool_use', id: toolUseId, name: 'Bash', input: { command: `bun run test:focus tests/core/area-${i}.test.ts`, description: 'Run the focused tests' } },
+    ] } }),
+    JSON.stringify({ type: 'user', sessionId: LIVE_SESSION, uuid: `seed-${who}-r-${i}`, timestamp: new Date(at + 20_000).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId, content: result }] } }),
+    JSON.stringify({ type: 'assistant', sessionId: LIVE_SESSION, uuid: `seed-${who}-b-${i}`, timestamp: new Date(at + 30_000).toISOString(), message: { id: `msg_seed_${who}_${i}_b`, role: 'assistant', content: [{ type: 'text', text: `${words(2)}\n\n${answer}` }] } }),
+  ]
+}
+const seededTranscript = (who: string): string[] => LONG_TURNS > 0
+  ? Array.from({ length: LONG_TURNS }, (_, i) => longTurnLines(i, who)).flat()
+  : Array.from({ length: 12 }, (_, i) => [
+    transcriptLine('user', startedAt + i * 60_000, `${who} question ${i + 1}`),
+    transcriptLine('assistant', startedAt + i * 60_000 + 30_000, `${who} answer ${i + 1}: ${words(2)}`),
+  ]).flat()
+await fs.writeFile(jsonlPath, seededTranscript('soak').concat('').join('\n'))
 if (ORG) {
-  await fs.writeFile(path.join(jsonlDir, `${LEAD_SESSION}.jsonl`), Array.from({ length: 12 }, (_, i) => [
-    transcriptLine('user', startedAt + i * 60_000, `lead question ${i + 1}`),
-    transcriptLine('assistant', startedAt + i * 60_000 + 30_000, `lead answer ${i + 1}: ${words(2)}`),
-  ]).flat().map((line) => line.replaceAll(LIVE_SESSION, LEAD_SESSION)).concat('').join('\n'))
+  await fs.writeFile(path.join(jsonlDir, `${LEAD_SESSION}.jsonl`), seededTranscript('lead')
+    .map((line) => line.replaceAll(LIVE_SESSION, LEAD_SESSION)).concat('').join('\n'))
 }
 
 // ── Server + Vite ──

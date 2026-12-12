@@ -66,8 +66,8 @@ describe('the reconnect paths use them', () => {
     // Every snapshot adoption (the subscribe and the resubscribe) keeps the same blocks and boundary.
     expect(stream).not.toMatch(/return foldCarriedThinking\(/)
     expect(stream.match(/return restoredBlocks\(prev, foldCarriedThinking\(snapshot\.blocks, carried, snapCompletedLen\) as StreamingBlock\[\], sameBoundary\);/g)?.length).toBe(2)
-    // An idle chat's empty list is kept, with no session and on a cache miss.
-    expect(stream.match(/setBlocks\(keptEmpty\)/g)?.length).toBe(2)
+    // An idle chat's empty list is kept, with no session, on a cache miss, and on a switch while the page rests.
+    expect(stream.match(/setBlocks\(keptEmpty\)/g)?.length).toBe(3)
     const saved = fs.readFileSync(path.join(WEB, 'useSavedMessages.ts'), 'utf8')
     expect(saved).not.toMatch(/setItems\(list\)/)
     expect(saved).toMatch(/setItems\(\(prev\) => keptJson\(prev, list\)\)/)

@@ -1,6 +1,9 @@
 import { useState, useCallback, useRef, useEffect, useLayoutEffect } from 'react';
 import { isFolderGoneReason } from '@/utils/folder-gone';
 import { useEvent } from './useWebSocket';
+import { usePageHidden } from './usePageHidden';
+import { useExperimental } from './useExperimental';
+import { pageRests } from '@/utils/page-rests';
 import { wsClient, type ConnectionState } from '@/api/ws';
 import { toolResultFailed } from '@/api/chat';
 import { log } from '@/utils/log';
@@ -205,7 +208,24 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   const isStreamingRef = useRef(false);
   useLayoutEffect(() => { isStreamingRef.current = isStreaming; }, [isStreaming]);
   const blocksLenRef = useRef(0);
-  useLayoutEffect(() => { blocksLenRef.current = blocks.length; }, [blocks]);
+  useLayoutEffect(() => { blocksLenRef.current = blocks.length; restoring.current = false; }, [blocks]);
+
+  // A resting page draws no stream (experiment hidden_page_rests; 2026-12-12: a hidden Mac app page
+  // drew every delta of each working chat, about 1,700 history draws an hour a chat, and grew past
+  // 2 GB). While it rests the handlers below stand aside (pageRests), the session cache's own
+  // listeners keep the session's blocks (session-cache.ts), and the page shown again takes them up
+  // in the subscribe effect. Off, every path is as before.
+  const restsOn = useExperimental('hidden_page_rests');
+  const hiddenNow = usePageHidden(restsOn);
+  const pageHidden = restsOn && hiddenNow;
+  /** A restore from the cache is queued and not drawn yet: no reset may act on the blocks before it. */
+  const restoring = useRef(false);
+  /** The session this hook last subscribed to on the connection it has now (null: none, or the socket dropped since). */
+  const subscribedTo = useRef<string | null>(null);
+  /** Stood aside while hidden and not taken up again yet: the blocks drawn are older than the cache's. */
+  const stoodAside = useRef(false);
+  const processStatusRef = useRef(processStatusNow);
+  processStatusRef.current = processStatusNow;
 
   // Track WS connection state to re-subscribe on reconnect
   const [wsConnected, setWsConnected] = useState(wsClient.state === 'connected');
@@ -276,6 +296,8 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   // answered on another device leaves within the 2 s budget (C62), not after the
   // 3 s ping deadline and the reconnect.
   useEvent('_ws:reconnected', (data) => {
+    // Events may have been lost on the way: the next subscribe asks the server, hidden or not.
+    subscribedTo.current = null;
     const sid = activeSessionId.current;
     // Only a resync's events (a plain reconnect reruns the subscribe effect itself).
     if (!sid || !(data as { resync?: string } | undefined)?.resync) return;
@@ -287,10 +309,28 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   useEffect(() => {
     // A session switch forgets the old session's unflushed reasoning; a
     // reconnect on the same session lands it (it is still this session's).
-    if (activeSessionId.current !== sessionId) { dropPendingThinking(); letGoRecordRead(); }
+    const switched = activeSessionId.current !== sessionId;
+    if (switched) { dropPendingThinking(); letGoRecordRead(); }
     else flushPendingThinking();
     activeSessionId.current = sessionId;
 
+    // A dropped socket loses events the cache never saw: the next subscribe asks the server.
+    if (!wsConnected || !sessionId) subscribedTo.current = null;
+    if (sessionId && pageHidden) {
+      // Resting: the cache goes on taking this session's events, and showing the page runs this again.
+      trackSession(sessionId);
+      stoodAside.current = true;
+      // Moved to another session while resting: the old one's blocks are not this one's.
+      if (switched) {
+        completedLen.current = 0;
+        setBlocks(keptEmpty);
+        setIsStreaming(false);
+        streamBuffer.current = '';
+        currentTextMsgId.current = undefined;
+        lastAdoptedSeq.current = null;
+      }
+      return;
+    }
     if (!sessionId || !wsConnected) {
       if (!sessionId) {
         setBlocks(keptEmpty);
@@ -309,7 +349,15 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     // The cache may be stale (missed events during WS disconnect), so the RPC
     // subscribe always runs as authoritative correction.
     const cached = getStreamState(sessionId);
-    if (cached) {
+    // The page shown again on the same connection: the cache saw every event this hook let pass
+    // while hidden, so its state is the session's and no server read is needed. A cache shorter
+    // than the blocks drawn (a snapshot only this hook adopted, an evicted entry) is not: the
+    // blocks stay and the server's snapshot corrects them.
+    const again = restsOn && subscribedTo.current === sessionId;
+    const usable = !!cached && (!again || cached.blocks.length >= blocksNowRef.current.length);
+    const showOnly = again && usable;
+    stoodAside.current = false;
+    if (cached && usable) {
       log.info('stream', `cache hit: blocks=${cached.blocks.length} isStreaming=${cached.isStreaming}`, { sessionId });
       // The blocks on screen when the cache holds the same ones and the same turn boundary (a
       // reconnect's restore): nothing draws. Read now, not in the updater: the cache's listeners
@@ -317,17 +365,29 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
       const cachedBlocks = cached.blocks;
       const sameBoundary = completedLen.current === cached.completedLen;
       setBlocks((prev) => restoredBlocks(prev, cachedBlocks, sameBoundary));
+      // Until it is drawn (the blocks' layout effect), unless it keeps the blocks on screen.
+      restoring.current = restsOn && restoredBlocks(blocksNowRef.current, cachedBlocks, sameBoundary) !== blocksNowRef.current;
       setIsStreaming(cached.isStreaming);
       const cachedText = lastMainLaneText(cached.blocks, cached.completedLen);
       streamBuffer.current = cachedText ? cached.textBuffer : '';
       currentTextMsgId.current = cachedText?.msgId;
       completedLen.current = cached.completedLen;
-    } else {
+    } else if (!again) {
       setBlocks(keptEmpty);
       setIsStreaming(false);
       streamBuffer.current = '';
       currentTextMsgId.current = undefined;
       completedLen.current = 0;
+    }
+    if (showOnly) {
+      // The cache's turn state follows results and errors only: the status says the rest (a turn
+      // stopped with no result, one started with no delta yet), as its own effect does when live.
+      const ps = processStatusRef.current;
+      if (ps === 'running') doResubscribe(sessionId);
+      else if (ps) setIsStreaming(false);
+      // A prompt the server let go of with no event: read the pending ones, only when one shows.
+      if (cached!.blocks.some(isPendingPermissionBlock)) refetchPendingRef.current(sessionId, null);
+      return;
     }
     // Session switch OR reconnect: the server buffer may be a new generation —
     // forget the adopted seq so the next snapshot falls back to legacy rules.
@@ -353,6 +413,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
       .then((snapshot) => {
         // Guard: session may have changed during the async RPC
         if (activeSessionId.current !== sessionId) return;
+        subscribedTo.current = sessionId;
         if (!snapshot) return;
         log.info('stream', `subscribe snapshot: blocks=${snapshot.blocks.length} isStreaming=${snapshot.isStreaming}`, { sessionId });
         // Snapshot's own boundary, computed BEFORE the deferred updater runs
@@ -401,7 +462,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     // Fallback: fetch pending permissions from REST (covers cases where buffer was pruned)
     refetchPendingRef.current(sessionId, null);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, wsConnected]);
+  }, [sessionId, wsConnected, pageHidden]);
 
   // ── Re-fetch snapshot on session:status-changed → in_progress ──
   // When a session transitions to in_progress (e.g., after WS reconnect or
@@ -576,6 +637,8 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
       return;
     }
 
+    // Resting: a turn starting is the cache's to follow; showing the page restores it (no read then).
+    if (pageRests()) return;
     doResubscribe(sessionId);
     if (safetyTimerRef.current) clearTimeout(safetyTimerRef.current);
     safetyTimerRef.current = setTimeout(() => {
@@ -607,7 +670,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
       sessionId: string; delta: string; taskId: string; msgId?: string; parentToolUseId?: string;
       subagentType?: string; taskDescription?: string;
     };
-    if (!sessionId || sid !== sessionId) return; // defensive client-side check
+    if (!sessionId || sid !== sessionId || pageRests()) return; // defensive client-side check
 
     setIsStreaming((prev) => {
       if (!prev) log.info('stream', 'text-delta → isStreaming false→true', { sessionId: sid });
@@ -673,7 +736,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
       input?: Record<string, unknown>; taskId: string; planContent?: string; parentToolUseId?: string;
       subagentType?: string; taskDescription?: string; msgId?: string;
     };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
 
     setIsStreaming(true);
     // A MAIN-lane tool call interrupts the main text flow — flush and reset the
@@ -705,7 +768,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     const { sessionId: sid, toolUseId, result, isError } = data as {
       sessionId: string; toolUseId: string; result: string; taskId: string; isError?: boolean;
     };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
 
     setBlocks((prev) => backfillToolResult(prev, toolUseId, result, toolResultFailed(result, isError)));
   });
@@ -714,7 +777,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     const { sessionId: sid, delta, msgId, parentToolUseId } = data as {
       sessionId: string; delta: string; msgId?: string; parentToolUseId?: string;
     };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
 
     setIsStreaming(true);
 
@@ -761,7 +824,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     const { sessionId: sid, scope, eventType, snippet } = data as {
       sessionId: string; scope: string; eventType: string; snippet: string;
     };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
 
     // A card: same boundary rule as session:system-event below.
     interruptPendingText();
@@ -777,7 +840,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
       sessionId: string; variant: 'compact' | 'error' | 'info'; message: string;
       detail?: string; progress?: boolean; uuid?: string; replacesMsgId?: string; cliError?: true;
     };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
 
     // Don't set isStreaming — system events are notifications, not active text streaming.
     // Retries preserve the full failed response; no markup may leak into the new attempt.
@@ -799,7 +862,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   // flushed first, so the marker lands after every word the model wrote before.
   useEvent('session:user-line', (data) => {
     const { sessionId: sid, uuid, rowIds } = data as { sessionId: string; uuid: string; rowIds?: string[] };
-    if (!sessionId || sid !== sessionId || !uuid) return;
+    if (!sessionId || sid !== sessionId || pageRests() || !uuid) return;
     interruptPendingText();
     flushPendingThinking();
     setBlocks((prev) => appendUserLineBlock(prev, uuid, rowIds));
@@ -812,7 +875,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
       input?: Record<string, unknown>; reason?: string; toolUseId?: string;
       acpOptions?: Array<{ optionId?: string; kind?: string; name?: string; detail?: string; takesNote?: boolean; savedTo?: string }>;
     };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
 
     // Dedup against what is actually RENDERED, not the grow-only
     // seenPermissionIds set. That set outlives the blocks it guards: a server
@@ -836,7 +899,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     const { sessionId: sid, requestId, allowed } = data as {
       sessionId: string; requestId: string; allowed: boolean;
     };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
     setBlocks(prev => resolvePermissionBlock(prev, requestId, allowed));
   });
 
@@ -846,7 +909,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   // enrichment) — nothing here may assume result-first ordering.
   useEvent('session:result', (data) => {
     const { sessionId: sid } = data as { sessionId: string };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
 
     // Flush any pending text and reasoning before clearing — prevents last-frame
     // data loss, and keeps a reasoning tail on THIS side of the merge boundary.
@@ -875,7 +938,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   // Handle session error (streaming done with error)
   useEvent('session:error', (data) => {
     const { sessionId: sid, error, retryAt, saidOnMessage } = data as { sessionId: string; error?: string; retryAt?: string; saidOnMessage?: boolean };
-    if (!sessionId || sid !== sessionId) return;
+    if (!sessionId || sid !== sessionId || pageRests()) return;
     // A send the host did not answer in time waits on a clock: no turn ran or ended,
     // and its bubble says why it waits (session:delivery-held), not an error row.
     if (retryAt) return;
@@ -915,7 +978,9 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   // against the CURRENT length guards against a block appended after that
   // computation (then count < length → no-op, retried next render).
   const resetIfAbsorbed = useCallback((hiddenCount: number): boolean => {
-    if (isStreamingRef.current) return false;
+    // Hidden, the blocks drawn are not the session's (the cache holds the newer ones); just shown,
+    // the restore of the newer ones is not drawn yet: a reset now would drop what the cache holds.
+    if (isStreamingRef.current || pageRests() || stoodAside.current || restoring.current) return false;
     if (blocksLenRef.current === 0 || hiddenCount < blocksLenRef.current) return false;
     log.info('stream', `resetIfAbsorbed: all ${blocksLenRef.current} blocks absorbed → reset`, { sessionId: activeSessionId.current });
     setBlocks([]);

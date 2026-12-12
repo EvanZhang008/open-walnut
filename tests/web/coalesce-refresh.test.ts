@@ -210,3 +210,76 @@ describe('every plugin change the page makes holds the plugin lists (N2-10, clas
     }
   })
 })
+
+describe('shownOnly: a hidden page reads nothing for its readers, and reads once when shown', () => {
+  let state = 'visible'
+  const listeners: Array<() => void> = []
+  const setVisibility = (next: 'visible' | 'hidden') => { state = next; for (const cb of [...listeners]) cb() }
+  let fresh: typeof import('../../web/src/utils/coalesce-refresh')
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    state = 'visible'
+    listeners.length = 0
+    vi.stubGlobal('document', {
+      get visibilityState() { return state },
+      addEventListener: (name: string, cb: () => void) => { if (name === 'visibilitychange') listeners.push(cb) },
+      removeEventListener: () => {},
+    })
+    // Fresh modules: page-visibility wires its listener once per module.
+    vi.resetModules()
+    fresh = await import('../../web/src/utils/coalesce-refresh')
+  })
+  afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+  it('ten requests while hidden run nothing, then once when the page shows', async () => {
+    const run = vi.fn(async () => undefined)
+    const c = fresh.coalesceRefresh(run, 50, { shownOnly: true })
+    setVisibility('hidden')
+    for (let i = 0; i < 10; i += 1) { void c.request(); await vi.advanceTimersByTimeAsync(400) }
+    expect(run).toHaveBeenCalledTimes(0)
+    setVisibility('visible')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('a visible page reads as before, and cancel drops the wait for the page to show', async () => {
+    const run = vi.fn(async () => undefined)
+    const c = fresh.coalesceRefresh(run, 50, { shownOnly: true })
+    void c.request()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(run).toHaveBeenCalledTimes(1)
+    setVisibility('hidden')
+    void c.request()
+    await vi.advanceTimersByTimeAsync(500)
+    c.cancel()
+    setVisibility('visible')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+
+  it('shownOnly as a switch asked each time: off, a hidden page reads as before; on, it waits', async () => {
+    const run = vi.fn(async () => undefined)
+    let on = false
+    const c = fresh.coalesceRefresh(run, 50, { shownOnly: () => on })
+    setVisibility('hidden')
+    void c.request()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(run).toHaveBeenCalledTimes(1)
+    on = true
+    void c.request()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(run).toHaveBeenCalledTimes(1)
+    setVisibility('visible')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(run).toHaveBeenCalledTimes(2)
+  })
+
+  it('without shownOnly a hidden page still reads (the readers that must keep reading)', async () => {
+    const run = vi.fn(async () => undefined)
+    const c = fresh.coalesceRefresh(run, 50)
+    setVisibility('hidden')
+    void c.request()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(run).toHaveBeenCalledTimes(1)
+  })
+})

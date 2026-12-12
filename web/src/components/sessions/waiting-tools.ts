@@ -1,5 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import { fetchPermissionDecisions } from '@/api/sessions';
+import { runNowOrWhenShown } from '@/utils/page-rests';
 import { useEvent } from '@/hooks/useWebSocket';
 
 /**
@@ -113,10 +114,13 @@ export function useSessionToolDecisions(sessionId: string | undefined): Readonly
     return () => { live = false; };
   }, [sessionId, nonce]);
   useEffect(() => () => timers.current.forEach((t) => window.clearTimeout(t)), []);
+  // A resting page reads them once, when shown: the labels are only read on screen.
+  const readKey = `tool-decisions:${useId()}`;
+  const reread = () => runNowOrWhenShown(readKey, () => setNonce((n) => n + 1));
   useEvent('session:permission-resolved', (data) => {
     if ((data as { sessionId?: string } | null)?.sessionId !== sessionId) return;
     timers.current.forEach((t) => window.clearTimeout(t));
-    timers.current = REFETCH_AFTER_RESOLVE_MS.map((ms) => window.setTimeout(() => setNonce((n) => n + 1), ms));
+    timers.current = REFETCH_AFTER_RESOLVE_MS.map((ms) => window.setTimeout(reread, ms));
   });
   // A call a remembered rule let run is noted without any prompt (noteAllowedByRule):
   // read again once a burst of results, or the turn, has settled.
@@ -124,7 +128,7 @@ export function useSessionToolDecisions(sessionId: string | undefined): Readonly
   const readSoon = (data: unknown) => {
     if ((data as { sessionId?: string } | null)?.sessionId !== sessionId) return;
     if (later.current) window.clearTimeout(later.current);
-    later.current = window.setTimeout(() => { later.current = null; setNonce((n) => n + 1); }, REFETCH_AFTER_RESULT_MS);
+    later.current = window.setTimeout(() => { later.current = null; reread(); }, REFETCH_AFTER_RESULT_MS);
   };
   useEvent('session:tool-result', readSoon);
   useEvent('session:result', readSoon);

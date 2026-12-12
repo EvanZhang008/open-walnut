@@ -240,7 +240,7 @@ import { TreeSplitLeft } from './TreeSplitLeft';
 import { SessionReaderPane } from './SessionReaderPane';
 import { SessionReaderContext } from './reader-split';
 import { useReaderSplit } from './useReaderSplit';
-import { useExperimental } from '@/hooks/useExperimental';
+import { experimentalOn, useExperimental } from '@/hooks/useExperimental';
 import { afterPaint } from '@/utils/after-paint';
 import { useVoiceConversation } from '@/hooks/useVoiceConversation';
 import { VoiceKeys, VoiceTalkButton, voiceNotice } from './VoiceConversationBar';
@@ -571,6 +571,8 @@ const carriedTitles = new Map<string, string>();
 
 /** How long a chat waits for the rest of a burst of events before it re-reads its record. */
 const RECORD_REREAD_COALESCE_MS = 250;
+/** A record reread waits for the page to show while it rests (hidden_page_rests). */
+const RECORD_READ_RESTS = () => experimentalOn('hidden_page_rests');
 
 const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, viewPlace, onClose, onRestoredGone, embedded, inset, headerLeading, focusComposer, inboxRequest, locked, onToggleLock, onMinimize, onTaskCompleted, onLocateTask, onOpenTaskDetail, onSessionClick, onSessionReplaced: onSessionReplacedProp, onOpenForkDraft, phoneLayer, phoneDeepLinkBaseUrl, phoneHostSlot, headerSlot, onHostBoard, headerPillsInMenu = false, plainChat, composerPill, composerBar, emptyHistory, threadsBeside = false, onHistoryShown }: SessionPanelProps & { keptChain?: KeptPanel | null }) {
   countRender('SessionPanelBody');
@@ -611,7 +613,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     const s = await fetchSession(sid);
     // Nothing is set for a record the panel already holds: an updater that hands back its own state still draws the panel once (a body of over a thousand hooks) to learn it.
     if (s && sid === recordSidRef.current && !sameJson(recordHeldRef.current, s)) setSession((prev) => (sameJson(prev, s) ? prev : s));
-  }, RECORD_REREAD_COALESCE_MS).request;
+    // A resting page reads it once, when shown (useCoalescedRefresh shownOnly).
+  }, RECORD_REREAD_COALESCE_MS, { shownOnly: RECORD_READ_RESTS }).request;
   const session = useResolvedSessionRecord(sessionRecord);
   // A host replica with the Mac away: a session that runs on the Mac (or another host) cannot be written to.
   const macSessionAway = useMacSessionAway(session);

@@ -8,6 +8,8 @@
  * a run is in flight schedules exactly one more run after it, so a change that lands mid-fetch
  * is still read, but never more than once.
  */
+import { isPageHidden, onPageVisible } from './page-visibility'
+
 export interface CoalescedRefresh {
   /** Ask for a reload; resolves when a reload that started after this call has finished. */
   request(): Promise<void>
@@ -54,13 +56,21 @@ export function holdRefreshes(group: string): () => void {
   return release
 }
 
-export function coalesceRefresh(run: () => Promise<void>, delayMs = 250, opts: { group?: string } = {}): CoalescedRefresh {
+export function coalesceRefresh(run: () => Promise<void>, delayMs = 250, opts: { group?: string; shownOnly?: boolean | (() => boolean) } = {}): CoalescedRefresh {
   let timer: ReturnType<typeof setTimeout> | null = null
   let inFlight: Promise<void> | null = null
   let pending: { promise: Promise<void>; resolve: () => void } | null = null
+  /** `shownOnly` (or a function asked each time, true for now): the wait for the page to show again.
+   *  A hidden page reads nothing for its readers, so a request made while hidden resolves only after
+   *  the page shows and the run ends. */
+  let shownWait: (() => void) | null = null
 
   /** Held: the release wakes this coalescer (wake), which then runs what was asked. */
   const held = () => {
+    if (opts.shownOnly && isPageHidden() && (opts.shownOnly === true || opts.shownOnly())) {
+      shownWait ??= onPageVisible(() => { shownWait?.(); shownWait = null; wake() })
+      return true
+    }
     if (!opts.group || (groups.get(opts.group)?.holds ?? 0) === 0) return false
     groupOf(opts.group).wakes.add(wake)
     return true
@@ -102,6 +112,8 @@ export function coalesceRefresh(run: () => Promise<void>, delayMs = 250, opts: {
       timer = null
       // Nor does a hold's release run it for an unmounted page.
       if (opts.group) groups.get(opts.group)?.wakes.delete(wake)
+      shownWait?.()
+      shownWait = null
     },
   }
 }

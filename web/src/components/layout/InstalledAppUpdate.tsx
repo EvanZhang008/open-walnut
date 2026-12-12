@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { apiGet, apiPost } from '@/api/client';
 import { hasAppUpdater } from '@/hooks/useAppUpdate';
 import { inMacApp } from '@/utils/mac-app';
+import { runWhenVisible } from '@/utils/page-visibility';
+import { pageRests } from '@/utils/page-rests';
 
 function inDesktopApp(): boolean {
   return hasAppUpdater() || inMacApp();
@@ -59,6 +61,8 @@ export function useInstalledAppUpdate() {
     let timer = 0;
     let looking = false;
     const loop = async () => {
+      // A resting window looks again when shown: an update notice is only read on screen.
+      if (pageRests() && !inFlight.current) { runWhenVisible('installed-app-update', () => { if (alive) void loop(); }); return; }
       looking = true;
       await check();
       looking = false;

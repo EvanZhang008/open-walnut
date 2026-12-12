@@ -987,6 +987,13 @@ export const EXPERIMENTAL_FEATURES = [
     // It changes how the production server is replaced: only its own switch turns it on.
     ownSwitchOnly: true,
   },
+  {
+    id: 'hidden_page_rests',
+    name: 'A hidden window rests',
+    summary: 'A hidden Walnut window or tab stops drawing what its chats stream and stops reading the server on each change.',
+    description: 'While the app\'s window is hidden or covered (or the tab is in the background), its open chats keep what streams in without drawing it, and the reads a change asks for (a tool\'s decision labels, a session\'s record, a routine, a node\'s threads, the update check) wait. Shown again, the chats show everything that came meanwhile, and each waiting read runs once. Off: a hidden window draws and reads as a shown one does, as before.',
+    default: false,
+  },
 ] as const;
 
 /**

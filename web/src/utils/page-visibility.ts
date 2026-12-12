@@ -86,3 +86,23 @@ export function visibleInterval(
   });
   return () => { cancelled = true; clearInterval(id); off(); };
 }
+
+const hiddenWatchers = new Set<() => void>();
+let hiddenWired = false;
+
+/**
+ * Called on every hidden/visible flip of the page (both edges): for a store or a hook that reads
+ * `isPageHidden()` when it runs (useSyncExternalStore). Returns unsubscribe.
+ */
+export function subscribePageHidden(cb: () => void): () => void {
+  if (!hiddenWired && typeof document !== 'undefined') {
+    hiddenWired = true;
+    document.addEventListener('visibilitychange', () => {
+      for (const fn of [...hiddenWatchers]) {
+        try { fn(); } catch { /* one watcher must not break the rest */ }
+      }
+    });
+  }
+  hiddenWatchers.add(cb);
+  return () => { hiddenWatchers.delete(cb); };
+}
