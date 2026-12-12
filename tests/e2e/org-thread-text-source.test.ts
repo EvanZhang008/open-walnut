@@ -135,10 +135,10 @@ describe('who wrote an Org thread\'s words', () => {
 
   it('a first post records its opener\'s verified session, never one in the body', async () => {
     const opened = (await call('POST', '/open', {
-      title: 'Invoice', text: 'The invoice is at /home/me/orchard/invoice.pdf', from: 'mail', state: 'answered', sid: 'forged-sid', host: 'evil',
+      title: 'Invoice', text: 'The invoice is at /home/me/orchard/invoice.pdf', from: 'mail', state: 'answered', reply: 'The orchard invoice is filed; nothing to pay yet.', sid: 'forged-sid', host: 'evil',
     }, OLD_REMOTE_SID)).thread as OrgThread
     expect(opened.opener).toMatchObject({ by: `task:${oldWriterId}`, sid: OLD_REMOTE_SID, host: 'devbox' })
-    const unknown = (await call('POST', '/open', { title: 'Note', text: 'From somewhere', from: 'node', state: 'answered' }, UNKNOWN_SID)).thread as OrgThread
+    const unknown = (await call('POST', '/open', { title: 'Note', text: 'From somewhere', from: 'node', state: 'answered', reply: 'The note says the hedge is trimmed.' }, UNKNOWN_SID)).thread as OrgThread
     expect(unknown.opener?.by).toBe('agent')
     expect(unknown.opener?.sid).toBeUndefined()
     expect(unknown.opener?.host).toBeUndefined()

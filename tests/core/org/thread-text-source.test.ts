@@ -54,7 +54,8 @@ describe('the summary keeps the session that wrote it', () => {
     file = updateThread(file, id, { reply: 'First' }, 'task:lead-1', at(1), REMOTE).file
     file = updateThread(file, id, { reply: 'Second' }, 'task:lead-1', at(2), LOCAL).file
     expect(sourceOf(file, id)).toEqual({ reply: 'Second', reply_by: 'task:lead-1', reply_sid: LOCAL.sid, reply_host: LOCAL.host })
-    file = updateThread(file, id, { reply: '' }, 'task:lead-1', at(3), LOCAL).file
+    // Cleared words leave nothing to read, so the thread goes back to working (thread-answered-readable.ts).
+    file = updateThread(file, id, { reply: '', state: 'working' }, 'task:lead-1', at(3), LOCAL).file
     expect(sourceOf(file, id)).toEqual({ reply: undefined, reply_by: undefined, reply_sid: undefined, reply_host: undefined })
   })
 
