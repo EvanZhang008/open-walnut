@@ -6,6 +6,7 @@ import { mapLimit } from '../utils/map-limit.js';
 import { LIVENESS_PROBE_CONCURRENCY } from './sessions/liveness-concurrency.js';
 import { log } from '../logging/index.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
+import { countHostOverviews, hostsWithOverviews, newestHostOverviews, type HostSessionLine } from './sessions/host-overviews.js';
 import type {
   AcpSessionCapabilities,
   SessionSummary,
@@ -1081,16 +1082,7 @@ export async function listRecentSessionsOnHost(host: string, sinceIso: string): 
   return (rows ?? []).map((r) => decodeSessionRow(r as Record<string, any>));
 }
 
-/** A session that said what it did, as host learning reads it. */
-export interface HostSessionLine { claudeSessionId: string; cwd: string; title: string; overview: string; lastActiveAt: string }
-
-/**
- * A row's self-reported overview, or ''. The instr test first: it skips the JSON parse of every
- * payload that names no overview (json_valid then json_extract parsed each payload twice, 2026-11-30:
- * 255 to 1,226 ms a read of the 4.7k clouddev rows under memory pressure). json_valid still guards
- * the rest: one malformed payload must not fail the whole read.
- */
-const OVERVIEW_SQL = `CASE WHEN instr(payload, '"overview"') > 0 AND json_valid(payload) THEN coalesce(json_extract(payload, '$.overview'), '') ELSE '' END`;
+export type { HostSessionLine } from './sessions/host-overviews.js';
 const hostOverviewReads = { counts: 0, lines: 0 };
 /** Tests: how many overview counts and line reads ran (host learning reads lines only when it regenerates). */
 export function _hostOverviewReadsForTesting(): Readonly<typeof hostOverviewReads> { return { ...hostOverviewReads }; }
@@ -1103,52 +1095,36 @@ function hostWhereArgs(host: string): { where: string; args: string[] } {
 }
 
 /**
- * How many sessions on one host reported an overview (`__local__` = this Mac's). One pass, on a
- * worker thread: it reads every payload of the host, and host learning asks it after each host's
- * reconnect, so after the 2026-12-12 06:13Z wake it held the loop thread 1,120 to 1,526 ms (14% of
- * the samples of that stall's kept profile).
+ * How many sessions on one host reported an overview (`__local__` = this Mac's). Index-backed; without
+ * the index (before its late build), the scan of the host's payloads runs on a worker thread: after
+ * the 2026-12-12 06:13Z wake it held the loop thread 1,120 to 1,526 ms.
  */
 export async function hostSessionOverviewCount(host: string): Promise<number> {
   await ensureSessionInit();
   const db = getDb();
   if (!db) return 0;
-  const { where, args } = hostWhereArgs(host);
   hostOverviewReads.counts += 1;
-  const [rows] = await readOffThread(db, [{ sql: `SELECT count(*) AS n FROM sessions WHERE ${where} AND ${OVERVIEW_SQL} <> ''`, args }]);
-  return Number(rows?.[0]?.n ?? 0);
+  return countHostOverviews(db, host);
 }
 
 /**
- * The sessions on one host that reported an overview: how many there are and
- * the newest `limit` of them, a few columns each (host-learning.ts). Index-backed
- * on host; this Mac's rows carry no host. `count` skips the count pass (the caller has it).
+ * The sessions on one host that reported an overview: how many there are and the newest `limit` of
+ * them, a few columns each (host-learning.ts). `count` skips the count (the caller has it).
  */
 export async function hostSessionsWithOverview(host: string, limit: number, count?: number): Promise<{ count: number; sessions: HostSessionLine[] }> {
   await ensureSessionInit();
   const db = getDb();
   if (!db) return { count: 0, sessions: [] };
   const n = count ?? await hostSessionOverviewCount(host);
-  const { where, args } = hostWhereArgs(host);
   hostOverviewReads.lines += 1;
-  // On a worker thread, as the count: it parses the same payloads, right after the count when a regeneration is due.
-  const [rows] = await readOffThread(db, [{
-    sql: `SELECT claude_session_id AS claudeSessionId, coalesce(cwd, '') AS cwd, coalesce(title, '') AS title,
-            ${OVERVIEW_SQL} AS overview, coalesce(last_active_at, '') AS lastActiveAt
-       FROM sessions WHERE ${where} AND ${OVERVIEW_SQL} <> '' ORDER BY last_active_at DESC LIMIT ?`,
-    args: [...args, Math.max(1, Math.min(Math.floor(limit), 200))],
-  }]);
-  return { count: n, sessions: (rows ?? []) as unknown as HostSessionLine[] };
+  return { count: n, sessions: await newestHostOverviews(db, host, limit) };
 }
 
-/** Every host that has a session with an overview (`__local__` for this Mac). */
+/** Every host that has a session with an overview (`__local__` for this Mac). Index-backed, as the count. */
 export async function hostsWithSessionOverviews(): Promise<string[]> {
   await ensureSessionInit();
   const db = getDb();
-  if (!db) return [];
-  const rows = db.prepare(
-    `SELECT DISTINCT coalesce(nullif(host, ''), '__local__') AS host FROM sessions WHERE ${OVERVIEW_SQL} <> ''`,
-  ).all() as { host: string }[];
-  return rows.map((r) => r.host);
+  return db ? await hostsWithOverviews(db) : [];
 }
 
 export interface SessionQueryOptions {

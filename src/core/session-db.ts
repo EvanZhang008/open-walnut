@@ -27,6 +27,7 @@ import { claimStart, isClaimed, releaseClaim } from './sessions/starting-claims.
 import { prepared } from '../lib/sqlite-prepared.js';
 import { reopenIfWiped } from '../lib/sqlite-wiped.js';
 import { ensureLateIndexes, hasIndex, type LateIndex } from '../lib/sqlite-late-index.js';
+import { OVERVIEW_HOST_LATE_INDEX } from './sessions/host-overviews.js';
 import { lateIndexReport } from './late-index-report.js';
 import type { SessionPromptRef, SessionRecord } from './types.js';
 import {
@@ -276,7 +277,8 @@ function openShared(): DatabaseType {
     const copy = isHostReplica();
     ensureSessionStatusColumns(handle, undefined, { backfill: !copy });
     // After the column it names (an older file gets it just above).
-    if (!copy) ensureLateIndexes(handle, [TEXT_ROWS_LATE_INDEX, STATUS_BACKFILL_LATE_INDEX], { report: lateIndexReport(SESSION_DB_PATH) });
+    // Host learning reads the overview index on the leader's own store only; a copy never does.
+    if (!copy) ensureLateIndexes(handle, [TEXT_ROWS_LATE_INDEX, STATUS_BACKFILL_LATE_INDEX, OVERVIEW_HOST_LATE_INDEX], { report: lateIndexReport(SESSION_DB_PATH) });
 
     // Truncate the WAL on open (see task-db.ts:128 — same rationale).
     let checkpoint: unknown = null;

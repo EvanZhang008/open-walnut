@@ -42,6 +42,11 @@ export function hasIndex(db: Database, name: string): boolean {
   return true
 }
 
+/** Forget that `db` has the index `name` (a read found it gone): the next hasIndex asks the file again. */
+export function forgetIndex(db: Database, name: string): void {
+  present.get(db)?.delete(name)
+}
+
 const LATE_INDEX_WORKER = String.raw`
 const { parentPort, workerData } = require('node:worker_threads')
 const done = []

@@ -32,8 +32,11 @@ import { readHostProfile, updateHostProfile } from '../../../src/core/hosts/host
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import {
   createSessionRecord, updateSessionRecordConditionally, hostSessionsWithOverview, hostSessionOverviewCount, _resetSessionTrackerForTesting,
-  _hostOverviewReadsForTesting,
+  _hostOverviewReadsForTesting, hostsWithSessionOverviews,
 } from '../../../src/core/session-tracker.js';
+import { OVERVIEW_HOST_INDEX, _hostOverviewPathsForTesting } from '../../../src/core/sessions/host-overviews.js';
+import { buildLateIndexesNow, hasIndex } from '../../../src/lib/sqlite-late-index.js';
+import { log } from '../../../src/logging/index.js';
 import { closeDb, getDb } from '../../../src/core/session-db.js';
 
 /** One session row; `overview: ''` is a session that never reported. */
@@ -89,6 +92,89 @@ describe('which sessions teach Walnut about a host', () => {
     db.prepare('UPDATE sessions SET payload = ? WHERE claude_session_id = ?').run('{"overview":"cut off', 's-devbox-cut');
     expect(await hostSessionOverviewCount('devbox')).toBe(1);
     expect((await hostSessionsWithOverview('devbox', 30)).sessions.map((s) => s.claudeSessionId)).toEqual(['s-devbox-1']);
+  });
+});
+
+describe('the overview index (sessions/host-overviews.ts)', () => {
+  /** Every answer host learning reads, for the hosts these tests write. */
+  async function answers() {
+    return {
+      hosts: (await hostsWithSessionOverviews()).sort(),
+      devbox: await hostSessionOverviewCount('devbox'),
+      local: await hostSessionOverviewCount('__local__'),
+      blank: await hostSessionOverviewCount(''),
+      lines: (await hostSessionsWithOverview('devbox', 30)).sessions.map((s) => s.claudeSessionId),
+    };
+  }
+  /** `answers()`, and the one path that gave all of its reads. */
+  async function answersBy(): Promise<[Awaited<ReturnType<typeof answers>>, 'index' | 'scan']> {
+    const before = _hostOverviewPathsForTesting();
+    const out = await answers();
+    const after = _hostOverviewPathsForTesting();
+    const by = after.indexed > before.indexed && after.scanned === before.scanned ? 'index'
+      : after.scanned > before.scanned && after.indexed === before.indexed ? 'scan' : `mixed ${JSON.stringify({ before, after })}`;
+    return [out, by as 'index' | 'scan'];
+  }
+
+  it('a write shows in the next read: an overview reported, cleared, or a row moved to another host', async () => {
+    await sessions([1, 'devbox'], [2, 'devbox', '']);
+    // A new store builds its index at its first open, so these reads are the index's.
+    expect(hasIndex(getDb()!, OVERVIEW_HOST_INDEX)).toBe(true);
+    expect(await answersBy()).toEqual([{ hosts: ['devbox'], devbox: 1, local: 0, blank: 0, lines: ['s-devbox-1'] }, 'index']);
+    await updateSessionRecordConditionally('s-devbox-2', { overview: 'Ran the marina tests.' }, () => true);
+    await session(3, undefined);
+    expect(await answersBy()).toEqual([{ hosts: ['__local__', 'devbox'], devbox: 2, local: 1, blank: 1, lines: ['s-devbox-2', 's-devbox-1'] }, 'index']);
+    await updateSessionRecordConditionally('s-devbox-1', { overview: '' }, () => true);
+    // A row whose host is '' or '__local__' is this Mac's, like one with none.
+    getDb()!.prepare("UPDATE sessions SET host = '' WHERE claude_session_id = 's-devbox-2'").run();
+    expect(await answersBy()).toEqual([{ hosts: ['__local__'], devbox: 0, local: 2, blank: 2, lines: [] }, 'index']);
+  });
+
+  it('the index and the scan agree on every payload shape, and a malformed payload never fails a write', async () => {
+    const shapes: Array<[string, string | null]> = [
+      ['text', '{"overview":"Built the marina."}'], ['empty', '{"overview":""}'], ['null', '{"overview":null}'],
+      ['number', '{"overview":5}'], ['object', '{"overview":{"a":1}}'], ['nested key', '{"meta":{"overview":"x"}}'],
+      ['array payload', '["overview"]'], ['malformed', '{"overview":"cut off'], ['escaped key', '{"over\\u0076iew":"x"}'],
+      ['no payload', null],
+    ];
+    const rows = ['devbox', undefined, '', '__local__'].flatMap((host) => shapes.map(([, payload]) => ({ host, payload })));
+    // Every record first, then the raw payloads: the store's own writes never see these shapes.
+    for (const [i, row] of rows.entries()) await createSessionRecord(`s-shape-${i}`, '', 'marina', '/w', row.host ? { host: row.host } : {});
+    for (const [i, row] of rows.entries()) {
+      getDb()!.prepare('UPDATE sessions SET payload = ?, host = ?, last_active_at = ? WHERE claude_session_id = ?')
+        .run(row.payload, row.host ?? null, new Date(Date.UTC(2026, 9, 1, 0, i % 7)).toISOString(), `s-shape-${i}`);
+    }
+    // A malformed payload rewritten as another malformed one: the index's condition never raises.
+    getDb()!.prepare("UPDATE sessions SET payload = '{{{' WHERE payload = '{\"overview\":\"cut off'").run();
+    const [indexed, by] = await answersBy();
+    expect(by).toBe('index');
+    // Only a text overview counts (host learning trims each into its prompt); no other shape does.
+    expect(indexed).toMatchObject({ hosts: ['__local__', 'devbox'], devbox: 1, local: 3, blank: 3 });
+    getDb()!.exec(`DROP INDEX ${OVERVIEW_HOST_INDEX}`);
+    expect(await answersBy()).toEqual([indexed, 'scan']);
+  });
+
+  it('without the index (dropped by hand, or a store opened before its build ran), the scan answers, and the build brings the index back', async () => {
+    await sessions([1, 'devbox'], [2, 'devbox', ''], [3, undefined], [4, 'other']);
+    const [indexed] = await answersBy();
+    expect(indexed).toEqual({ hosts: ['__local__', 'devbox', 'other'], devbox: 1, local: 1, blank: 1, lines: ['s-devbox-1'] });
+    // Dropped on this handle after hasIndex saw it: the first INDEXED BY read fails, says so once,
+    // and every read after it goes to the scan without trying the index.
+    getDb()!.exec(`DROP INDEX ${OVERVIEW_HOST_INDEX}`);
+    const warn = vi.spyOn(log.session, 'warn');
+    const lost = _hostOverviewPathsForTesting().lostIndex;
+    expect(await answersBy()).toEqual([indexed, 'scan']);
+    expect(await answersBy()).toEqual([indexed, 'scan']);
+    expect(_hostOverviewPathsForTesting().lostIndex - lost).toBe(1);
+    expect(warn.mock.calls.filter(([m]) => String(m).includes('overview index is gone'))).toHaveLength(1);
+    warn.mockRestore();
+    // Reopened: a store with rows gets the index later, on a worker; meanwhile the scan answers.
+    closeDb();
+    _resetSessionTrackerForTesting();
+    expect(await answersBy()).toEqual([indexed, 'scan']);
+    expect(hasIndex(getDb()!, OVERVIEW_HOST_INDEX)).toBe(false);
+    expect(await buildLateIndexesNow()).toContain(OVERVIEW_HOST_INDEX);
+    expect(await answersBy()).toEqual([indexed, 'index']);
   });
 });
 

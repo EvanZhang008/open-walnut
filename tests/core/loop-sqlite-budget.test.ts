@@ -58,7 +58,6 @@ import { BUSY_HOST, evictFromOsCache, fillLedger, fillSearchIndex, fillSessions,
 const BASELINE: Record<string, [number, string]> = {
   // Sessions (session-db.ts, session-tracker.ts).
   'sessionCacheRows session-db.ts': [1, 'the store cache\'s full scan of every row, at a start and after another connection\'s commit'],
-  'hostsWithSessionOverviews session-tracker.ts': [1, 'a scan of every payload'],
   'listOrphanCandidates session-tracker.ts': [1, 'the orphan scan by status, which matches nearly every row'],
   'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes'],
   // Tasks (task-manager.ts).
@@ -148,8 +147,11 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
     await drive('sessionCacheRows', () => st.listSessions())
     await drive('listRecentSessionsOnHost', () => st.listRecentSessionsOnHost(BUSY_HOST, since(30)))
-    await drive('hostSessionOverviewCount', () => st.hostSessionOverviewCount(BUSY_HOST))
+    // Host learning, as each session's recap and the boot catch-up run it (host-learning.ts): the
+    // hosts that reported overviews, each host's count, and the busy host's newest lines.
     await drive('hostsWithSessionOverviews', () => st.hostsWithSessionOverviews())
+    for (const host of [BUSY_HOST, '__local__']) await drive('hostSessionOverviewCount', () => st.hostSessionOverviewCount(host))
+    await drive('hostSessionsWithOverview', () => st.hostSessionsWithOverview(BUSY_HOST, 50))
     await drive('listOrphanCandidates', () => st.listOrphanCandidates())
     await drive('listRecentSessionRecords', () => st.listRecentSessionRecords(400))
     await drive('runLocked', () => st.batchUpdateSessionRecords(sessionIds.slice(0, 300), { activity: 'Checking the health of the session' }))
