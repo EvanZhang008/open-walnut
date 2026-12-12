@@ -90,11 +90,18 @@ export async function heldViewOf(sessionId: string, messageId: string): Promise<
   return presentColdHolds(await getQueue(sessionId)).find((m) => m.id === messageId);
 }
 
-/** Does the session run a turn now (its record says so, or the runner does)? */
+/**
+ * Does the session run a turn now (its record says so, or the runner does)? A record that reads
+ * `running` only for background work between turns (a detached command, a subagent) runs no turn:
+ * the CLI takes a line as a new turn (queue-after-turn.ts reads it the same way). 2026-12-12, the
+ * Reflection VP's audit: two held notes waited 66 and 157 minutes behind a background command.
+ */
 export async function turnRunning(sessionId: string, processStatus: string | undefined): Promise<boolean> {
-  if (processStatus === 'running') return true;
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
-  return sessionRunner.isTurnRunning(sessionId);
+  // Asked first, as queue-after-turn.ts does: a withheld result keeps the runner's turn open
+  // while the background work drains, though the CLI's turn is over.
+  if (sessionRunner.onlyBackgroundRuns(sessionId)) return false;
+  return processStatus === 'running' || sessionRunner.isTurnRunning(sessionId);
 }
 
 /**

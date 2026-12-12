@@ -218,34 +218,44 @@ export function recordStartLine(line: { sessionId: string; taskId?: string; sour
   });
 }
 
+/** An event's time as the ledger writes it: its own, unless missing or ahead of this clock. */
+function eventTime(event: BusEvent): string {
+  const t = typeof event.timestamp === 'number' && Number.isFinite(event.timestamp) ? event.timestamp : NaN;
+  return new Date(Number.isFinite(t) && t <= Date.now() ? t : Date.now()).toISOString();
+}
+
 /** The steps a SESSION_QUEUE_LEFT may name (session-queue-exits.ts): no other comes from it. */
 const EXIT_STEPS: ReadonlySet<string> = new Set(['removed', 'dropped', 'read', 'written', 'queued', 'parked']);
 
 export function onDeliveryEvent(event: BusEvent): Promise<unknown> | undefined {
+  // When it happened (a host's fact keeps its own time, leader-apply.ts happenedAt), never when
+  // this server heard of it: a host's read reached a sleeping leader 33 minutes late and read as a
+  // 1967-second wait (2026-12-12, the Reflection VP's audit).
+  const at = eventTime(event);
   switch (event.name) {
     case EventNames.SESSION_MESSAGE_QUEUED: {
       const d = eventData<'session:message-queued'>(event);
       // A row this server's queue stored is recorded there (recordQueuedRow); a host's row, which
       // reaches the leader only as its forwarded fact, and a send no queue holds are recorded here.
       if (d.ledgered && event.source !== 'host-channel') return undefined;
-      return recordDelivery({ step: 'queued', id: d.messageId, sessionId: d.sessionId, ...(d.source ? { source: d.source } : {}) });
+      return recordDelivery({ at, step: 'queued', id: d.messageId, sessionId: d.sessionId, ...(d.source ? { source: d.source } : {}) });
     }
     case EventNames.SESSION_MESSAGES_DELIVERED: {
       const d = eventData<'session:messages-delivered'>(event);
-      return Promise.all((d.messageIds ?? []).map((id) => recordDelivery({ step: 'written', id, sessionId: d.sessionId })));
+      return Promise.all((d.messageIds ?? []).map((id) => recordDelivery({ at, step: 'written', id, sessionId: d.sessionId })));
     }
     case EventNames.SESSION_USER_LINE: {
       const d = eventData<'session:user-line'>(event);
-      return recordDelivery({ step: 'read', sessionId: d.sessionId, lineUuid: d.uuid, ...(d.taskId ? { taskId: d.taskId } : {}), ...(d.rowIds?.length ? { ids: d.rowIds } : {}) });
+      return recordDelivery({ at, step: 'read', sessionId: d.sessionId, lineUuid: d.uuid, ...(d.taskId ? { taskId: d.taskId } : {}), ...(d.rowIds?.length ? { ids: d.rowIds } : {}) });
     }
     case EventNames.SESSION_BATCH_FAILED: {
       const d = eventData<'session:batch-failed'>(event);
-      return Promise.all(d.messageIds.map((id) => recordDelivery({ step: d.parked ? 'parked' : 'failed', id, sessionId: d.sessionId, why: d.error.slice(0, 200) })));
+      return Promise.all(d.messageIds.map((id) => recordDelivery({ at, step: d.parked ? 'parked' : 'failed', id, sessionId: d.sessionId, why: d.error.slice(0, 200) })));
     }
     case EventNames.SESSION_DELIVERY_HELD: {
       const d = eventData<'session:delivery-held'>(event);
       // Held behind a prompt, a line still unconfirmed or a slow host: it goes by itself (`wait`).
-      return Promise.all(d.messageIds.map((id) => recordDelivery({ step: 'parked', id, sessionId: d.sessionId, why: d.reason.slice(0, 200), via: 'wait' })));
+      return Promise.all(d.messageIds.map((id) => recordDelivery({ at, step: 'parked', id, sessionId: d.sessionId, why: d.reason.slice(0, 200), via: 'wait' })));
     }
     case EventNames.SESSION_QUEUE_LEFT: {
       const d = eventData<'session:queue-left'>(event);
@@ -254,14 +264,14 @@ export function onDeliveryEvent(event: BusEvent): Promise<unknown> | undefined {
         const e = d.exits?.[id];
         if (!e || !EXIT_STEPS.has(e.step)) return [];
         return [recordDelivery({
-          step: e.step, id, sessionId: d.sessionId,
+          at, step: e.step, id, sessionId: d.sessionId,
           ...(typeof e.why === 'string' ? { why: e.why.slice(0, 200) } : {}), ...(typeof e.via === 'string' ? { via: e.via.slice(0, 40) } : {}),
         })];
       }));
     }
     case EventNames.SESSION_QUEUED_CANCELLED: {
       const d = eventData<'session:queued-cancelled'>(event);
-      return Promise.all(d.messageIds.map((id) => recordDelivery({ step: 'cancelled', id, sessionId: d.sessionId, why: 'cancelled before Claude Code ran it (a Stop in that session)' })));
+      return Promise.all(d.messageIds.map((id) => recordDelivery({ at, step: 'cancelled', id, sessionId: d.sessionId, why: 'cancelled before Claude Code ran it (a Stop in that session)' })));
     }
     default:
       return undefined;

@@ -156,6 +156,8 @@ async function batchNote(id: string, at: number, sid = TARGET): Promise<string> 
 
 /** Sessions whose process the runner holds alive. */
 const alive = new Set<string>();
+/** Sessions between turns whose background work alone runs (a detached command, a subagent). */
+const backgroundOnly = new Set<string>();
 async function target(status: 'idle' | 'stopped', sid = TARGET, taskId = 't-target'): Promise<void> {
   await createSessionRecord(sid, taskId, 'Acme', '/tmp', { initialProcessStatus: status });
   if (status === 'idle') alive.add(sid);
@@ -191,6 +193,8 @@ beforeEach(async () => {
   sends = [];
   vi.spyOn(sessionRunner, 'isTurnRunning').mockImplementation((sid: string) => running.has(sid));
   vi.spyOn(sessionRunner, 'holdsLiveSession').mockImplementation((sid: string) => alive.has(sid));
+  vi.spyOn(sessionRunner, 'onlyBackgroundRuns').mockImplementation((sid: string) => backgroundOnly.has(sid));
+  backgroundOnly.clear();
   await createSessionRecord(SENDER, 't-vp', 'Acme', '/tmp', { initialProcessStatus: 'idle' });
   await startHeldNotices();
   bus.subscribe('quiet-due-test', (e) => {
@@ -344,6 +348,23 @@ describe('held notes that asked for no reply, past the max hold', () => {
     await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + 2 * MIN);
     expect(sends).toEqual([{ sessionId: TARGET, source: HELD_NOTES_SOURCE }]);
     expect((await heldNoteState('qm-r')).state).toBe('delivered');
+  });
+
+  it('a target that reads running only for its background work is between turns: its due notes go at 15 minutes', async () => {
+    // 2026-12-12 audit: two notes waited 66 and 157 minutes behind a background command, read as a turn.
+    await target('idle');
+    await updateSessionRecord(TARGET, { process_status: 'running' });
+    const t0 = Date.now() - 2 * MIN;
+    await taskNote('qm-bg', t0, 'FYI: behind a background command.');
+    // A real turn holds them.
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS);
+    expect(sends).toEqual([]);
+    expect(await heldNoteState('qm-bg')).toMatchObject({ state: 'waiting', why: expect.stringContaining('running a turn') });
+    // Only background work: the CLI's turn is over, the notes go on the next lap.
+    backgroundOnly.add(TARGET);
+    await sweepColdHolds(t0 + COLD_HOLD_MAX_MS + MIN);
+    expect(sends).toEqual([{ sessionId: TARGET, source: HELD_NOTES_SOURCE }]);
+    expect((await heldNoteState('qm-bg')).state).toBe('delivered');
   });
 
   it('a target whose task is complete is not woken: the notes read not delivered and the sending task is told', async () => {

@@ -190,6 +190,19 @@ describe('every way into a session has its row, with its task', () => {
     expect(lines.filter((l) => l.id === 'qm-host-1' && l.step === 'queued')).toHaveLength(1)
   })
 
+  it('a step is written at the time its event happened, not when this server heard of it', async () => {
+    // 2026-12-12 audit: a host's read reached a sleeping leader 33 minutes late and read as a 1967 s wait.
+    const happened = Date.now() - 33 * 60_000
+    await onDeliveryEvent({ name: EventNames.SESSION_USER_LINE, data: { sessionId: 's-late', uuid: 'u-late', rowIds: ['qm-late'] }, source: 'host-channel', timestamp: happened } as never)
+    await onDeliveryEvent({ name: EventNames.SESSION_MESSAGES_DELIVERED, data: { sessionId: 's-late', count: 1, messageIds: ['qm-late'] }, timestamp: happened } as never)
+    // A time ahead of this clock (a host's clock running fast) is not trusted.
+    await onDeliveryEvent({ name: EventNames.SESSION_MESSAGE_QUEUED, data: { sessionId: 's-late', messageId: 'qm-ahead' }, timestamp: Date.now() + 3_600_000 } as never)
+    const lines = await readDeliveryLines(1)
+    expect(lines.find((l) => l.step === 'read' && l.sessionId === 's-late')?.at).toBe(new Date(happened).toISOString())
+    expect(lines.find((l) => l.step === 'written' && l.id === 'qm-late')?.at).toBe(new Date(happened).toISOString())
+    expect(Date.parse(lines.find((l) => l.id === 'qm-ahead')!.at)).toBeLessThanOrEqual(Date.now())
+  })
+
   it('a step that names no task gets its session\'s, so ?task= finds it after its session is gone', async () => {
     setDeliveryTaskResolver(async (sid) => (sid === 's-pi' ? 'mtaskpi-0001' : undefined))
     try {
