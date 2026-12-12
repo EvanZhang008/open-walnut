@@ -123,6 +123,7 @@ import { useThreadsHold } from './useThreadsHold';
 import { useLeaveMotion } from './useLeaveMotion';
 import { AckStayContext, ackStayAttrs, useAckStay } from './useAckStay';
 import { newsShows } from './ack-stay';
+import { placedIds } from './ack-stay-draw';
 import { AckStayLabel } from './stay-label';
 import { CardWriteFailure } from './thread-write-failure';
 import { useWentOf } from './thread-went';
@@ -654,6 +655,9 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // The node that may back its own threads: not an org lead, which only its tasks back (thread-at-work.ts backingNode).
   const backing = backingNode(owner);
   const all = state.threads;
+  // The cards his press holds only for their place now (news ended their grey): kept where they were drawn (turn-groups.ts).
+  const placedKey = placedIds(greyed).join('\n');
+  const placed = useMemo(() => new Set(placedKey ? placedKey.split('\n') : []), [placedKey]);
   const needsFirst = useExperimental('top_thread');
   // Bumped when a merged record's minute in Pending triage ends (below), so the lists are made again.
   const [tick, setTick] = useState(0);
@@ -687,7 +691,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // it is brought into view and marked a moment.
   const rootRef = useRef<HTMLDivElement>(null);
   // The finished kind in its own folded group, or inside Done (drawnGroups), as its switches say.
-  const allGroups = useTurnGroups(useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable]), all);
+  const allGroups = useTurnGroups(useMemo(() => (byState ? drawnGroups(groupThreads((all ?? []).filter((t) => !triageIds.has(t.id)), clock, working, backing, stable), stable) : null), [byState, all, clock, triageIds, doneKinds.counts, doneKinds.group, working, backing, stable]), all, placed);
   const groups = useMemo(() => (allGroups ? origin.onlyGroups(allGroups) : null), [allGroups, origin]);
   useEffect(() => { drawnOpen.current = new Set((groups ? THREAD_GROUPS.filter((g) => shown.has(g)).flatMap((g) => groups[g]) : [...open, ...(folds.hidden.open ? hidden : [])]).map((t) => t.id)); });
   // A card the node takes from where he reads it stays, saying where it went (threads_ack_stays with

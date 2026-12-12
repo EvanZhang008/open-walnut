@@ -224,7 +224,8 @@ export function approvalsGreyed(m: AckStays, id: string): string[] {
  * A stay that holds only the card's place (`place`): on a list that holds every press, news on a card
  * he pressed ends its grey but not its place (useAckStay `every`; 2026-12-10 review L6: the asking
  * session's words after his Approve took the card out of its section mid-stay). Drawn live, in no grey,
- * it leaves with the rest at the timer. Pure.
+ * it keeps its place past the list's timer, till his next input elsewhere in a Threads list
+ * (ack-stay-draw.ts releaseAtTimer, letPlacesGo). Pure.
  */
 export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said && !s.pending && !s.boxes.size;
 export const placeOf = (row: OrgThread, s: Stay): Stay => ({ row, base: readBase(row), filed: s.filed, done: false, whole: false, boxes: NO_BOXES, kept: true, place: true });

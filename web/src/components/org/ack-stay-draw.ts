@@ -21,7 +21,7 @@ export function dropStay(m: AckStays, id: string): AckStays {
 /**
  * The model once the list reads `live` (the node's rows as the store draws them; `listed`: the ids
  * his view lists among them now): every greyed card with news leaves the set (see above; with
- * `every`, a list that holds every press, its grey ends but its place holds till the timer: placeOf),
+ * `every`, a list that holds every press, its grey ends but its place holds till his next input: placeOf),
  * one whose Acknowledge shows filed is marked so. `m` itself when nothing changed. Pure.
  */
 export function settleStays(m: AckStays, live: readonly OrgThread[] | null, listed: ReadonlySet<string>, every = false): AckStays {
@@ -33,9 +33,9 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     if (s.pending) continue;
     const row = live.find((t) => t.id === id);
     // Its row gone (a closed thread of a task below, off a lead's list): a card drawn as at his press
-    // stays so, and one held for its place stays drawn as it was last read till the timer (heldRowOf).
+    // stays so, and one held for its place stays drawn as it was last read till it lets go (heldRowOf).
     if (!row) { if (!heldRowOf(s)) edit().delete(id); continue; }
-    // Only its place is held (news ended its grey): it stays till the timer, drawn live, its newest row kept for when the list lets it go.
+    // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.
     // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
     if (placeOnly(s)) { if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row }); continue; }
     // News ends a stay: on a list that holds every press, its grey only (placeOf), never its place.
@@ -203,6 +203,32 @@ export const releaseBoxes = (m: AckStays): Array<[string, string]> => [...m.stay
  */
 export function releaseAll(m: AckStays): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
   return { ids: releaseIds(m), boxes: releaseBoxes(m), next: NO_STAYS };
+}
+
+/** The cards of `m` that hold only their place (news ended their grey: placeOf), in the set's order. Pure. */
+export const placedIds = (m: AckStays): string[] => [...m.stays].filter(([, s]) => placeOnly(s)).map(([id]) => id);
+
+/**
+ * The release at the list's timer's end: as releaseAll, but a card that holds only its place (news
+ * ended its grey) keeps it past the timer, till his next input elsewhere in a Threads list
+ * (letPlacesGo; 2026-12-12, the lead: news never moves a card he pressed, and only his own input lets
+ * it go, as a card past its turn: turn-groups.ts). Pure.
+ */
+export function releaseAtTimer(m: AckStays): { ids: string[]; boxes: Array<[string, string]>; next: AckStays } {
+  const placed = [...m.stays].filter(([, s]) => placeOnly(s));
+  if (!placed.length) return releaseAll(m);
+  const rest: AckStays = { ...m, stays: new Map([...m.stays].filter(([, s]) => !placeOnly(s))) };
+  return { ids: releaseIds(rest), boxes: releaseBoxes(rest), next: { stays: new Map(placed), deadline: null, presses: new Map() } };
+}
+
+/**
+ * His input in a Threads list in the cards `inside` (let-go-input.ts): every card that holds only its
+ * place lets it go but those he acted in; `ids`, the cards let go (the close motion is told). `next`
+ * is `m` itself when none goes. Pure.
+ */
+export function letPlacesGo(m: AckStays, inside: ReadonlySet<string>): { ids: string[]; next: AckStays } {
+  const ids = placedIds(m).filter((id) => !inside.has(id));
+  return { ids, next: ids.reduce(dropStay, m) };
 }
 
 /**

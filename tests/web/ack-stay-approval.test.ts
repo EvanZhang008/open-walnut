@@ -50,13 +50,13 @@ describe('his answer to an approval on a card', () => {
 })
 
 describe('news on a card he pressed', () => {
-  it('on a list that holds every press, it ends the grey and keeps the place till the timer', () => {
+  it('on a list that holds every press, it ends the grey and keeps the place till his next input', () => {
     const m = stayApproved(NO_STAYS, BEANS, T0, TRELLIS, 'Approved', false)
     const after = settleStays(m, [wrote(BEANS)], listed([wrote(BEANS)]), true)
     expect(cardGreyed(after, BEANS.id), 'its grey ends').toBe(false)
     expect(after.stays.has(BEANS.id), 'its place is held').toBe(true)
     expect(after.deadline).toBe(m.deadline)
-    // Drawn live, the news on it; settled again, nothing changes; it leaves with the rest at the timer.
+    // Drawn live, the news on it; settled again, nothing changes; Clear all lets it go with the rest (the timer does not: releaseAtTimer).
     expect(drawStays([wrote(BEANS)], after)![0]).toEqual(wrote(BEANS))
     expect(settleStays(after, [wrote(BEANS)], listed([wrote(BEANS)]), true)).toBe(after)
     expect(releaseIds(after)).toEqual([BEANS.id])
@@ -68,7 +68,7 @@ describe('news on a card he pressed', () => {
 })
 
 describe('an approval that comes on a card greyed whole (review M-C)', () => {
-  it('ends its grey, whatever greyed it, and keeps its place till the timer', () => {
+  it('ends its grey, whatever greyed it, and keeps its place till his next input', () => {
     for (const m of [stayApproved(NO_STAYS, BEANS, T0, TRELLIS, 'Approved', false), stayAcked(NO_STAYS, BEANS, T0)]) {
       const after = approvalNews(m, BEANS)
       expect(cardGreyed(after, BEANS.id), 'its grey ends').toBe(false)

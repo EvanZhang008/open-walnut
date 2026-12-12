@@ -21,7 +21,8 @@ import { THREAD_GROUPS, type ThreadGroup } from '@open-walnut/thread-groups';
 import type { OrgThread } from '@/api/org-threads';
 import { useCardStreamSession, useLiveForKey } from './card-stream';
 import { inTurn, nodeChanged, nodeChangeOf } from './thread-fold-default';
-import { useLetGoOnInput, useSessionRunning } from './thread-fold';
+import { useSessionRunning } from './thread-fold';
+import { useLetGoOnInput } from './let-go-input';
 
 /** The cards held past their turn: '' while in it, then the card's nodeChangeOf as it ended. */
 type Past = ReadonlyMap<string, string>;
@@ -40,11 +41,12 @@ export function drawnAt<T extends { id: string }>(groups: Groups<T>): Map<string
 
 /**
  * `groups` with every card in a turn (`turn`) whose group moved since it was drawn (`was`) put back in
- * the group it was drawn in, at its index there (or last). `groups` itself when none moved. Pure.
+ * the group it was drawn in, at its index there (or last); a card of `exact` also when only its index
+ * moved. `groups` itself when none moved. Pure.
  */
-export function keepTurnGroups<T extends { id: string }>(groups: Groups<T>, was: ReadonlyMap<string, DrawnAt>, turn: ReadonlySet<string>): Groups<T> {
+export function keepTurnGroups<T extends { id: string }>(groups: Groups<T>, was: ReadonlyMap<string, DrawnAt>, turn: ReadonlySet<string>, exact: ReadonlySet<string> = NO_IDS): Groups<T> {
   const now = drawnAt(groups);
-  const moved = [...turn].filter((id) => { const a = was.get(id), b = now.get(id); return !!a && !!b && a.group !== b.group; });
+  const moved = [...turn].filter((id) => { const a = was.get(id), b = now.get(id); return !!a && !!b && (a.group !== b.group || (exact.has(id) && a.index !== b.index)); });
   if (!moved.length) return groups;
   const out = { ...groups } as Groups<T>;
   for (const id of moved) {
@@ -58,8 +60,16 @@ export function keepTurnGroups<T extends { id: string }>(groups: Groups<T>, was:
   return out;
 }
 
-/** The node's groups as the list draws them, each card in a turn kept in the group it was drawn in (keepTurnGroups). */
-export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null): Groups<OrgThread> | null {
+const NO_IDS: ReadonlySet<string> = new Set();
+
+/**
+ * The node's groups as the list draws them, each card in a turn kept in the group it was drawn in
+ * (keepTurnGroups). `placed`: the cards his press holds that only hold their place now (news ended
+ * their grey: ack-stay-draw.ts placedIds), drawn live: each stays in its group and at its index as
+ * drawn before the news, till his next input lets it go (useAckStay.tsx letPlacesGo; 2026-12-12: the
+ * answer to his reply took the card from Needs you to the end of the list, 7,870 px under him).
+ */
+export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly OrgThread[] | null, placed: ReadonlySet<string> = NO_IDS): Groups<OrgThread> | null {
   const liveKey = useLiveForKey(all);
   const running = useSessionRunning(useCardStreamSession());
   const now = useMemo(() => {
@@ -72,9 +82,9 @@ export function useTurnGroups(groups: Groups<OrgThread> | null, all: readonly Or
   const held = useMemo(() => heldPast(past, now, all), [past, now, all]);
   useEffect(() => { if (held !== past) setPast(held); }, [held, past]);
   useLetGoOnInput(past.size > 0, (inside) => setPast((p) => (p.size ? new Map([...p].filter(([id]) => inside.has(id))) : p)));
-  const turn = useMemo(() => (held.size ? new Set([...now, ...held.keys()]) : now), [now, held]);
+  const turn = useMemo(() => (held.size || placed.size ? new Set([...now, ...held.keys(), ...placed]) : now), [now, held, placed]);
   const [was, setWas] = useState<ReadonlyMap<string, DrawnAt>>(() => new Map());
-  const kept = useMemo(() => (groups ? keepTurnGroups(groups, was, turn) : null), [groups, was, turn]);
+  const kept = useMemo(() => (groups ? keepTurnGroups(groups, was, turn, placed) : null), [groups, was, turn, placed]);
   // After each commit: where every card not in a turn is drawn; a card in a turn keeps where it was.
   useEffect(() => {
     if (!kept) return;

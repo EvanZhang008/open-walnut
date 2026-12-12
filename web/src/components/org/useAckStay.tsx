@@ -26,7 +26,8 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
-import { clearPast, dropStay, drawStays, greyedCount, releaseAll, settleStays } from './ack-stay-draw';
+import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays } from './ack-stay-draw';
+import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
 import { sentAccepted, withSent } from './stay-sent';
 import { useStayRows } from './stay-row-read';
@@ -133,14 +134,23 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, []);
   // Read in a render that the greyed set changed (a press, an Undo), so the header and the boxes agree.
   const drawnOf = useLeanCallback((threadId: string): readonly DrawnAck[] | undefined => drawnAcks.current.get(threadId), []);
-  // The list's one release (ack-stay-draw.ts releaseAll): at its timer's end (`deadline`, kept only
-  // while no press restarted it) and by his Clear all (null). Told first, so the close motion plays
-  // their leaving as one (ack-stay-release.ts); seen late, they are simply gone, never a motion half run.
-  const letGo = useLeanCallback((deadline: number | null, late: boolean): void => {
-    const all = releaseAll(latest.current);
+  // The list's one release (ack-stay-draw.ts releaseAtTimer): at its timer's end (`deadline`, kept only
+  // while no press restarted it). Told first, so the close motion plays their leaving as one
+  // (ack-stay-release.ts); seen late, they are simply gone, never a motion half run. A card holding only
+  // its place keeps it till his next input elsewhere in a Threads list (below).
+  const letGo = useLeanCallback((deadline: number, late: boolean): void => {
+    const all = releaseAtTimer(latest.current);
     if (!late) noteReleased(all.ids, all.boxes);
-    setHeld((h) => (deadline === null || h.m.deadline === deadline ? { key: h.key, m: all.next } : h));
+    setHeld((h) => (h.m.deadline === deadline ? { key: h.key, m: all.next } : h));
   }, []);
+  // News ended a card's grey and it holds only its place: his next input in a Threads list outside it
+  // lets it go where its state puts it, the frame after his press ends (let-go-input.ts, letPlacesGo).
+  useLetGoOnInput(placedIds(m).length > 0, (inside) => {
+    const go = letPlacesGo(latest.current, inside);
+    if (!go.ids.length) return;
+    noteReleased(go.ids);
+    setHeld((h) => ({ key: h.key, m: letPlacesGo(h.m, inside).next }));
+  });
   useEffect(() => {
     if (m.deadline === null) return;
     const deadline = m.deadline;

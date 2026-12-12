@@ -1,15 +1,15 @@
 /**
  * A card held only for its place never disappears before the stay ends (experiment threads_ack_stays;
  * web/src/components/org/ack-stay-draw.ts settleStays, drawStays heldRowOf). On a list that holds every
- * press, news for him on a card he chose or replied on ends its grey but holds its place till the one
- * timer (ack-stay.ts placeOf). When a later read no longer lists the card (a thread of a task below no
+ * press, news for him on a card he chose or replied on ends its grey but holds its place till his next
+ * input elsewhere in a Threads list (ack-stay.ts placeOf, ack-stay-draw.ts letPlacesGo). When a later read no longer lists the card (a thread of a task below no
  * longer listed above a lead once the task works on his reply), it stays drawn as it was last read, and
- * leaves with the timer; before, the stay was dropped with the row and the card vanished under his eyes.
+ * leaves at his next input; before, the stay was dropped with the row and the card vanished under his eyes.
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
 import { NO_STAYS, placeOnly, stayChose } from '../../web/src/components/org/ack-stay'
-import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
+import { drawStays, releaseAtTimer, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { REPLIED_WORD } from '../../web/src/components/org/stay-words'
 import { withHeldRows } from '../../web/src/components/org/stay-row-read'
 import { listedForHim } from '../../src/core/org/thread-view'
@@ -45,14 +45,16 @@ describe('a card held for its place once news ended its grey', () => {
     expect(drawStays([MINE, ANSWERED], m)!.find((t) => t.id === ASKS.id), 'drawn live: the answer on it').toBe(ANSWERED)
   })
 
-  it('a read that no longer lists it keeps it drawn as last read, till the timer', () => {
+  it('a read that no longer lists it keeps it drawn as last read, past the timer (his next input lets it go: ack-stay-place-input.test.ts)', () => {
     const m = held()
     const after = settleStays(m, [MINE], listed([MINE]), true)
     expect(after.stays.has(ASKS.id), 'the stay kept').toBe(true)
     const drawn = drawStays([MINE], after)!
     expect(drawn.map((t) => t.id), 'still drawn').toEqual([MINE.id, ASKS.id])
     expect(drawn.find((t) => t.id === ASKS.id), 'as it was last read: the answer on it').toBe(ANSWERED)
-    expect(releaseIds(after), 'it leaves with the timer').toContain(ASKS.id)
+    const timer = releaseAtTimer(after)
+    expect(timer.ids, 'the timer does not let it go').not.toContain(ASKS.id)
+    expect(drawStays([MINE], timer.next)!.find((t) => t.id === ASKS.id), 'still drawn past the timer').toBe(ANSWERED)
   })
 
   it('a newer read before it leaves the list is what stays drawn', () => {
