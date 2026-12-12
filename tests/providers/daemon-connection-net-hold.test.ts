@@ -88,7 +88,6 @@ describe('a silent host network link while walnut-net keeps its connection', () 
     try {
       await wireQuiet(conn)
       proxy.setMode('blackhole')
-      await sleep(300)
       expect(await conn.probeLiveness(300)).toBe(false)
       expect(await until(() => walnutNet.asked >= 1, 200)).toBe(true)
       expect(conn.connected).toBe(true)
@@ -105,7 +104,6 @@ describe('a silent host network link while walnut-net keeps its connection', () 
       try {
         await wireQuiet(conn)
         proxy.setMode('blackhole')
-        await sleep(300)
         expect(await conn.probeLiveness(300)).toBe(false)
         expect(await until(() => !conn.connected, 100)).toBe(true)
       } finally { await done() }
