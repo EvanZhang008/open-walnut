@@ -20,9 +20,7 @@
 import { projectOrInbox } from '../../core/inbox-project.js'
 import { INSTRUCTION_HOOK_PARTS_MAX } from '../../core/sessions/instruction-hook-parts.js'
 import { offLanguageStepTexts, stepMissesScript, withoutOffLanguageStepRows } from '../../lib/reply-language-live.js'
-import { translatedStep, translateSteps } from '../../core/sessions/step-translate.js'
-/** How long a phone's transcript read waits for its progress lines' translations (the rest stay out). */
-const STEP_TRANSLATE_WAIT_MS = 2_500
+import { translatedStep, translateSteps, STEP_TRANSLATE_WAIT_MS } from '../../core/sessions/step-translate.js'
 import { liveHoldScript, primeLiveHoldScript } from '../../core/reply-language-gate-setting.js'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
@@ -4170,9 +4168,11 @@ apiV1Router.get('/sessions', async (req: Request, res: Response, next: NextFunct
 // it, the replica reads the session's file on its host over the bridge in a
 // window that grows until it holds rows strictly older than `before`
 // (transcript-tail-window.ts), and only past its largest window says 503.
-// The newest page of a session a linked host runs and judges is asked of that
-// host first, which builds it as the primary does (session-stream-v1.ts
-// buildTranscriptViaBridge); it pages the same way, its older pages from the file.
+// A page of a session a linked host runs and judges is asked of that host first,
+// the newest and every older one, which builds it as the primary does
+// (session-stream-v1.ts buildTranscriptViaBridge): one builder's rows and cursors.
+// An older page that host does not give in time is a 503 to retry, never the
+// file's tail in its place (its rows and times are another builder's).
 apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, next: NextFunction) => {
   try {
     /** When this read began: what ran before a read of the session's host counts toward the phone's one wait. */
@@ -4312,13 +4312,26 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         return
       }
       if (rawBefore !== undefined) {
-        // The session's own file on its host holds the older rows too: a page its tail reaches is
-        // answered from there (rows strictly older than `before`, so nothing is prepended twice).
+        // The session's host builds the older page as it built the newest (the same rows and
+        // cursors); for a session whose pages no host builds, its own file on its host holds the
+        // older rows too: a page its tail reaches is answered from there (rows strictly older
+        // than `before`, so nothing is prepended twice).
         if (wantFresh) {
           const { buildTranscriptViaBridge, freshReadBudgetMs } = await import('./session-stream-v1.js')
-          const older = await buildTranscriptViaBridge(sessionId, { before: rawBefore, ...(visible ? { visible } : {}) }, freshReadBudgetMs(Date.now() - readBeganAt)).catch(() => null)
+          const older = await buildTranscriptViaBridge(sessionId, {
+            rich: wantRich,
+            ...(wantIds ? { ids: true } : {}),
+            before: rawBefore,
+            ...(rawBeforeId ? { beforeId: rawBeforeId } : {}),
+            ...(visible ? { visible } : {}),
+          }, freshReadBudgetMs(Date.now() - readBeganAt)).catch(() => null)
           if (older?.ok) {
-            answer(older.transcript, false, true)
+            answer(older.transcript, older.rich === true, true)
+            return
+          }
+          if (older?.why === 'host_page') {
+            // The host that builds this session's pages gave none this time: a retry asks it again.
+            res.status(503).json({ error: { code: 'page_unavailable', message: 'This session\'s machine did not give the older messages in time; retry shortly', retryAfter: 1 } })
             return
           }
         }

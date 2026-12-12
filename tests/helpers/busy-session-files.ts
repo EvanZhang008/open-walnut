@@ -10,6 +10,11 @@
  *                              deltas (`stream_event` content_block_delta) and `thinking_tokens`
  *                              counters: 30 MB, megabytes of them after the person's last message
  * The measured shape of 2026-12-11: a 31 MB stream file whose last 512 KB was two minutes of deltas.
+ *
+ * Two variants of the stream file, one writer (`cliTimestamps`):
+ *   default   the CLI's `assistant` and `user` lines carry a `timestamp`, as the current CLI prints them
+ *   false     they carry none (an older CLI, another writer): only Walnut's marker lines are stamped.
+ *             The CLI's own transcript is the same in both.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -23,8 +28,13 @@ export const BUSY_PERSON = ['Start on the acme import now.', 'Also keep the mari
 /** One step of the conversation, as the CLI's own transcript holds it and as the CLI printed it to its stream. */
 export interface Step { cli: unknown[]; stream: unknown[] }
 
+/** How the stream file is written: `cliTimestamps` false leaves the time off the CLI's own lines (an older CLI, another writer). */
+export interface StreamShape { cliTimestamps?: boolean }
+
 /** The steps of session `sid`, each stamped a second after the one before it. */
-export function sessionSteps(sid: string) {
+export function sessionSteps(sid: string, shape: StreamShape = {}) {
+  /** The time on a line the CLI printed to its stream, where this variant writes one. */
+  const printedAt = (timestamp: string): { timestamp?: string } => (shape.cliTimestamps === false ? {} : { timestamp })
   let seq = 0
   const at = (): string => new Date(Date.UTC(2026, 11, 11, 16, 0, 0) + (++seq) * 1000).toISOString()
 
@@ -49,8 +59,8 @@ export function sessionSteps(sid: string) {
         { type: 'user', uuid: `r-${id}`, timestamp: resultAt, message: result },
       ],
       stream: [
-        { type: 'assistant', message: use, parent_tool_use_id: null, session_id: sid, timestamp: useAt },
-        { type: 'user', message: result, parent_tool_use_id: null, session_id: sid, timestamp: resultAt },
+        { type: 'assistant', message: use, parent_tool_use_id: null, session_id: sid, ...printedAt(useAt) },
+        { type: 'user', message: result, parent_tool_use_id: null, session_id: sid, ...printedAt(resultAt) },
       ],
     }
   }
@@ -61,7 +71,7 @@ export function sessionSteps(sid: string) {
     return {
       cli: [{ type: 'assistant', uuid: `p-${id}`, timestamp, message }],
       stream: [
-        { type: 'assistant', message, parent_tool_use_id: null, session_id: sid, timestamp },
+        { type: 'assistant', message, parent_tool_use_id: null, session_id: sid, ...printedAt(timestamp) },
         { type: 'result', subtype: 'success', is_error: false, result: text, session_id: sid },
       ],
     }
@@ -78,12 +88,21 @@ export function sessionSteps(sid: string) {
   return { ask, toolCall, prose, streaming }
 }
 
+/** The busy session's conversation in order, one entry per row a reader gets: a message's words, or a tool call's command. */
+export function busyConversation(): Array<{ text: string } | { command: string }> {
+  const rows: Array<{ text: string } | { command: string }> = []
+  for (let t = 0; t < 60; t++) rows.push({ text: `Earlier ask ${t}: tidy the marina records.` }, { command: `step ${t}.a` }, { command: `step ${t}.b` }, { text: `Turn ${t} done.` })
+  const calls = (name: string, n: number) => Array.from({ length: n }, (_, c) => ({ command: `import batch ${name}${c}` }))
+  rows.push({ text: BUSY_PERSON[0] }, ...calls('a', 4), { text: BUSY_PERSON[1] }, ...calls('b', 4), { text: BUSY_PERSON[2] }, ...calls('c', 4), ...calls('d', 11))
+  return rows
+}
+
 /** What the busy session's files are made of, in bytes. */
 export interface BusySessionMade { size: number; deltas: number; afterLastMessage: number; cliSize: number; cliMessages: number }
 
 /** Write the busy session `sid` as its stream file and its CLI transcript. */
-export function writeBusySession(o: { sid: string; streamFile: string; cliFile: string }): BusySessionMade {
-  const { ask, toolCall, prose, streaming } = sessionSteps(o.sid)
+export function writeBusySession(o: { sid: string; streamFile: string; cliFile: string } & StreamShape): BusySessionMade {
+  const { ask, toolCall, prose, streaming } = sessionSteps(o.sid, o)
   const made: BusySessionMade = { size: 0, deltas: 0, afterLastMessage: 0, cliSize: 0, cliMessages: 0 }
   const cli: string[] = []
   const out = fs.openSync(o.streamFile, 'w')

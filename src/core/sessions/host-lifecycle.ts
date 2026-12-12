@@ -36,21 +36,26 @@ export async function readParkedRows(sid: string): Promise<unknown[]> {
 }
 
 /**
- * The phone's newest transcript page of `sid`, built here the way the leader builds it for its own
+ * A transcript page of `sid` for the phone, built here the way the leader builds it for its own
  * answer and for the companion's relay (web/routes/session-transcript-relay.ts
  * handlePrimaryTranscriptRelay: the same builder, on this host's own row and the CLI's own
  * transcript, cut to the same 512 KB). The companion asks it while it reads this host's session
  * itself (session-channel/companion-host-rows.ts transcriptViaHost): its other source is the tail
  * of the stream file, which in a busy turn is minutes of token deltas. 2026-12-11: such a tail gave
- * the phone 12 rows marked whole where the leader's page had 152. Only the newest page: an older
- * page (`before`) is the leader's to build, and while it is away the companion reads one from the
- * stream file's tail (core/sessions/transcript-tail-window.ts).
+ * the phone 12 rows marked whole where the leader's page had 152.
+ *
+ * The newest page and every older one (`before`, with `beforeId` when the phone names the row):
+ * the phone pages with the cursors of the rows it holds, so one builder answers both. 2026-12-12
+ * review: this call built only the newest page and the companion read the older one from the
+ * stream file's tail, a second builder whose rows and times are its own, so a page could end one
+ * row away from where the page after it began. An older page is the leader's answer for the same
+ * cursor: rows strictly older than it, and no rows when nothing is older.
  *
  * What equals the leader's answer: the rows, their order and `truncated`. What does not: no row
  * has a `thread` here (a host is a follower and keeps no Threads, org/reply-thread-index.ts
  * replyThreadsOn; they would have to cross from the leader), and a send's `sentTo` is named from
  * this host's copy of the tasks, so a task the copy does not hold yet stays a bare ref
- * (tests/web/routes/companion-busy-transcript-parity.test.ts reads one page both ways).
+ * (tests/web/routes/companion-busy-transcript-parity.test.ts reads the pages both ways).
  *
  * One build per session and page at a time (pageBuilds): the companion gives up after its own
  * deadline and a phone polls, so a build slower than that deadline was started again by every poll
@@ -59,14 +64,13 @@ export async function readParkedRows(sid: string): Promise<unknown[]> {
  */
 export async function readTranscriptPage(sid: string, page?: unknown): Promise<unknown> {
   const asked = page && typeof page === 'object' && !Array.isArray(page) ? page as Record<string, unknown> : {}
-  const { before: _before, beforeId: _beforeId, ...newest } = asked
-  // Every option that shapes the page (session-transcript-relay.ts TranscriptPageParams, without its `before`).
-  const key = JSON.stringify([sid, newest.rich === true, newest.ids === true, newest.since ?? null, newest.visible ?? null])
+  // Every option that shapes the page (session-transcript-relay.ts TranscriptPageParams).
+  const key = JSON.stringify([sid, asked.rich === true, asked.ids === true, asked.since ?? null, asked.visible ?? null, asked.before ?? null, asked.beforeId ?? null])
   const running = pageBuilds.get(key)
   if (running) return running
   const build = (async () => {
     const { handlePrimaryTranscriptRelay } = await import('../../web/routes/session-transcript-relay.js')
-    return handlePrimaryTranscriptRelay(sid, newest)
+    return handlePrimaryTranscriptRelay(sid, asked)
   })()
   pageBuilds.set(key, build)
   const done = (): void => { if (pageBuilds.get(key) === build) pageBuilds.delete(key) }
@@ -74,7 +78,7 @@ export async function readTranscriptPage(sid: string, page?: unknown): Promise<u
   return build
 }
 
-/** The newest-page builds that run now, by session and page (readTranscriptPage). */
+/** The page builds that run now, by session and page (readTranscriptPage). */
 const pageBuilds = new Map<string, Promise<unknown>>()
 
 /**

@@ -14,9 +14,10 @@
  *              asked for the ledger's step there
  *   send now   lifecycle `sendQueuedRowNow`, as the Mac's Send now of a host's row (send-now.ts)
  *   edit       refused as the Mac refuses one: the Mac edits only its own queue, never a host's row
- *   transcript the newest page as the host builds it (lifecycle `readTranscriptPage`: the Mac's own
- *              builder on the host's own row), whoever answers the Mac's reads at that moment; the
- *              stream file's tail is read only when the host gives no page
+ *   transcript the newest page and every older one as the host builds them (lifecycle
+ *              `readTranscriptPage`: the Mac's own builder on the host's own row), whoever answers
+ *              the Mac's reads at that moment; the stream file's tail is read only for a session
+ *              whose pages the host does not build
  *
  * 2026-12-08: with the Mac away the queue and the controls answered 503, and a sent message read
  * Queued; then the rows showed with actions that all failed. A host older than a call answers
@@ -64,16 +65,21 @@ export function _setHostTranscriptMsForTesting(ms: number | null): void { hostTr
  * updated) is asked at once.
  */
 export const HOST_NO_PAGE_MS = 45_000
-/** Host alias -> until when it is not asked for a page, and the link it was on when it gave none. */
-const noPageUntil = new Map<string, { until: number; link: object | null }>()
+/** Host alias -> until when it is not asked for a page, the link it was on when it gave none, and why it gave none. */
+const noPageUntil = new Map<string, { until: number; link: object | null; why: HostWideNoPage }>()
+
+/** Why `alias` gave no page lately on the link it is on now, for a reason about the host (HOST_NO_PAGE_MS); null: it is asked. */
+export function hostNoPageWhy(alias: string, now = Date.now()): HostWideNoPage | null {
+  const kept = noPageUntil.get(alias)
+  if (!kept) return null
+  if (kept.until > now && kept.link === listenerLinkOf(alias)) return kept.why
+  noPageUntil.delete(alias)
+  return null
+}
 
 /** Is `alias` a host that gave no page lately on the link it is on now, for a reason about the host (HOST_NO_PAGE_MS)? */
 export function hostGivesNoPage(alias: string, now = Date.now()): boolean {
-  const kept = noPageUntil.get(alias)
-  if (!kept) return false
-  if (kept.until > now && kept.link === listenerLinkOf(alias)) return true
-  noPageUntil.delete(alias)
-  return false
+  return hostNoPageWhy(alias, now) !== null
 }
 
 /** Tests: forget which hosts gave no page. */
@@ -91,7 +97,8 @@ export function _resetHostNoPageForTesting(): void {
  * that threw, an empty page) and for a link that is not there (nothing was sent, and nothing is
  * asked of it while it stays down): those cost no wait, and the read cache keeps them a few seconds.
  */
-function hostWideNoPage(answer: HostAnswer): 'no answer' | 'older' | 'sessions off' | null {
+export type HostWideNoPage = 'no answer' | 'older' | 'sessions off'
+function hostWideNoPage(answer: HostAnswer): HostWideNoPage | null {
   if (answer.maybeTaken) return 'no answer'
   const code = (answer.body.error as { code?: unknown } | undefined)?.code
   return code === NEEDS_UPDATE ? 'older' : code === 'host_sessions_off' ? 'sessions off' : null
@@ -101,49 +108,81 @@ function hostWideNoPage(answer: HostAnswer): 'no answer' | 'older' | 'sessions o
 const noPageSaidAt = new Map<string, number>()
 const NO_PAGE_SAY_MS = 60_000
 
-/** The newest page a phone asks for (web/routes/session-transcript-relay.ts TranscriptPageParams, without its `before`). */
-export interface NewestTranscriptPage { rich: boolean; ids?: boolean; since?: string; visible?: number }
+/** The page a phone asks for (web/routes/session-transcript-relay.ts TranscriptPageParams): the newest, or with `before` an older one. */
+export interface HostTranscriptPage { rich: boolean; ids?: boolean; since?: string; visible?: number; before?: string; beforeId?: string }
 
 /**
- * The newest transcript page of the session as its host builds it: the rows the Mac's own answer
- * has, in its order and with its `truncated`, since the host reads the CLI's own transcript with
- * the Mac's builder, cut to the relay's 512 KB there. Two things differ from the Mac's answer: no
- * row carries a `thread` (the host keeps no Threads), and a send's `sentTo` is named from the
- * host's copy of the tasks (sessions/host-lifecycle.ts readTranscriptPage). 2026-12-11: the
- * companion read the last 512 KB of the stream file instead, which in a busy turn was two minutes
- * of token deltas: 12 rows marked whole, where the Mac's page had 152. Null: no page from the host
- * (one older than the call, a refusal, no answer in time, or an empty page, which the builder
- * answers for a transcript it cannot read): the caller reads the stream file's tail, as before. A
- * host that gave none for a reason of its own (hostWideNoPage) is not asked again for
- * HOST_NO_PAGE_MS: the answer is null at once, and no frame goes out.
+ * What a host answered for a page: the page, or why there is none.
+ *   `tail`    the host does not build this session's pages: it is older than the call, its session
+ *             side is off, or it refused the session (not its own); and a newest page it built
+ *             empty (the builder's answer for a transcript it cannot read). The session's newest
+ *             page comes from the stream file's tail, so its older pages do too
+ *   `missed`  a host that builds pages gave none this time: no answer in time, its link dropped
+ *             under the call, a build that threw, or an answer that is not the page asked
  */
-export async function transcriptViaHost(t: OperatedSession, page: NewestTranscriptPage, timeoutMs = hostTranscriptMs): Promise<Record<string, unknown> | null> {
-  if (hostGivesNoPage(t.alias)) return null
+export type HostPageAnswer = Record<string, unknown> | 'tail' | 'missed'
+
+/** A host that gave no page for `why`: does it build no pages at all (so the tail is its sessions' one source)? */
+export const hostBuildsNoPages = (why: HostWideNoPage | null): boolean => why === 'older' || why === 'sessions off'
+
+/**
+ * A transcript page of the session as its host builds it: the rows the Mac's own answer has, in
+ * its order and with its `truncated`, since the host reads the CLI's own transcript with the Mac's
+ * builder, cut to the relay's 512 KB there. Two things differ from the Mac's answer: no row
+ * carries a `thread` (the host keeps no Threads), and a send's `sentTo` is named from the host's
+ * copy of the tasks (sessions/host-lifecycle.ts readTranscriptPage). 2026-12-11: the companion
+ * read the last 512 KB of the stream file instead, which in a busy turn was two minutes of token
+ * deltas: 12 rows marked whole, where the Mac's page had 152.
+ *
+ * An older page (`before`) is asked the same way (2026-12-12 review: it was read from the stream
+ * file's tail, whose rows and times are another builder's, so the two pages could miss or repeat a
+ * row where they meet). Its answer is the Mac's for the same cursor: an empty one says nothing is
+ * older. One whose rows are newer than the cursor is not the page asked (a host that does not
+ * read `before` yet answers its newest page): `missed`, never rows a phone would file as older.
+ *
+ * No page: HostPageAnswer says which kind. A host that gave none for a reason of its own
+ * (hostWideNoPage) is not asked again for HOST_NO_PAGE_MS: the answer comes at once, and no frame
+ * goes out.
+ */
+export async function transcriptViaHost(t: OperatedSession, page: HostTranscriptPage, timeoutMs = hostTranscriptMs): Promise<HostPageAnswer> {
+  const lately = hostNoPageWhy(t.alias)
+  if (lately) return hostBuildsNoPages(lately) ? 'tail' : 'missed'
   const sid = t.row.claudeSessionId
   const link = listenerLinkOf(t.alias)
-  const asked = { rich: page.rich, ...(page.ids ? { ids: true } : {}), ...(page.since ? { since: page.since } : {}), ...(page.visible ? { visible: page.visible } : {}) }
+  const asked = {
+    rich: page.rich, ...(page.ids ? { ids: true } : {}), ...(page.since ? { since: page.since } : {}), ...(page.visible ? { visible: page.visible } : {}),
+    ...(page.before ? { before: page.before, ...(page.beforeId ? { beforeId: page.beforeId } : {}) } : {}),
+  }
   const r = await call(t, '/host-api/sessions/call', { sid, target: 'lifecycle', member: 'readTranscriptPage', args: [asked] }, timeoutMs)
   if (!r.ok) {
     const hostWide = hostWideNoPage(r.answer)
     if (hostWide) {
-      noPageUntil.set(t.alias, { until: Date.now() + HOST_NO_PAGE_MS, link })
+      noPageUntil.set(t.alias, { until: Date.now() + HOST_NO_PAGE_MS, link, why: hostWide })
       // Said once per window (every read of the host's sessions skips it until then); an older host is not news.
       if (hostWide !== 'older') {
         const { log } = await import('../../logging/index.js')
         log.web.info('transcript: the host gave no page, its sessions are read from their stream files\' tails for now', { host: t.alias, why: hostWide, sessionId: sid, askedAgainInMs: HOST_NO_PAGE_MS })
       }
-    } else if (Date.now() - (noPageSaidAt.get(sid) ?? 0) >= NO_PAGE_SAY_MS) {
+      return hostBuildsNoPages(hostWide) ? 'tail' : 'missed'
+    }
+    if (Date.now() - (noPageSaidAt.get(sid) ?? 0) >= NO_PAGE_SAY_MS) {
       // Said once a minute for a session: a phone polls, and a host that gives no page gives none again.
       noPageSaidAt.delete(sid)
       noPageSaidAt.set(sid, Date.now())
       if (noPageSaidAt.size > 500) noPageSaidAt.delete(noPageSaidAt.keys().next().value!)
       const { log } = await import('../../logging/index.js')
-      log.web.info('transcript: the session\'s host gave no page, reading its stream file\'s tail', { sessionId: sid, host: t.alias, status: r.answer.status, why: (r.answer.body.error as { message?: unknown } | undefined)?.message })
+      log.web.info('transcript: the session\'s host gave no page', { sessionId: sid, host: t.alias, older: page.before !== undefined, status: r.answer.status, why: (r.answer.body.error as { message?: unknown } | undefined)?.message })
     }
-    return null
+    // A refusal (4xx: not the host's own session) is the host's word that it builds no page of it; anything else failed this time.
+    return r.answer.status >= 400 && r.answer.status < 500 ? 'tail' : 'missed'
   }
   const built = r.body.value as { messages?: unknown } | null
-  return built && typeof built === 'object' && Array.isArray(built.messages) && built.messages.length > 0 ? built as Record<string, unknown> : null
+  if (!built || typeof built !== 'object' || !Array.isArray(built.messages)) return 'missed'
+  if (page.before === undefined) return built.messages.length > 0 ? built as Record<string, unknown> : 'tail'
+  // Strictly older than the cursor; with `beforeId` the rows stamped the cursor's own time that come before that row are in it too.
+  const before = page.before
+  const older = (at: unknown): boolean => typeof at === 'string' && (at < before || (page.beforeId !== undefined && at === before))
+  return (built.messages as Array<{ timestamp?: unknown }>).every((m) => older(m.timestamp)) ? built as Record<string, unknown> : 'missed'
 }
 
 const acpControlsRefusal = (engine: string): HostAnswer => hostError(409, 'conflict', `${engine} controls change only while the Mac answers`)

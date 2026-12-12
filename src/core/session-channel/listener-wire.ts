@@ -81,9 +81,10 @@ export function listenerUrlOf(bridgeUrl: unknown): string | null {
  * session (session-message-queue.ts deleteMessage by session; send-now.ts refuses another
  * session's row). A host older than one refuses it `not_callable`, and the companion answers as before.
  *
- * The phone's newest transcript page of the host's own session, built by the host as the Mac builds
- * it, without a row's `thread`, which a host cannot say (`readTranscriptPage`, 2026-12-11: a read,
- * it changes nothing; the answer is cut to 512 KB there).
+ * A transcript page of the phone's of the host's own session (the newest, or an older one by its
+ * `before` cursor), built by the host as the Mac builds it, without a row's `thread`, which a host
+ * cannot say (`readTranscriptPage`, 2026-12-11: a read, it changes nothing; the answer is cut to
+ * 512 KB there).
  * The companion's other source, the tail of the stream file over the host's bridge, is minutes of
  * token deltas in a busy turn. An older host refuses it `not_callable` and the companion reads that tail.
  */

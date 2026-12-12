@@ -19,10 +19,17 @@
  * arguments in a variable and the parser imported under another name passed every check): by the
  * command's NAME anywhere in a file, and by a parser's name anywhere outside the two files that
  * own them. Every file of `src/` that names the command is on one of two lists.
+ *
+ * A row's time (2026-12-12 review: a line without a `timestamp` took the time of the read, a later
+ * one on every poll, so a phone found none of the rows it held in the page): the two files that
+ * turn a tail's lines into rows read the clock only where listed below, and a row of every shape
+ * the parser gives, from a line without a time, never carries the time of the read.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
+
+import { tailReadOf } from '../../../src/core/sessions/transcript-tail-window.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 
@@ -134,5 +141,74 @@ describe('the class: readers of a stream file\'s tail', () => {
     expect(text('src/host-server/main.ts')).toMatch(/tailReadOf\(await readWindow\(tailBytes\), tailBytes, \(\) => link\.request\('status'/)
     expect(text('src/replica/away-session-reads.ts')).toMatch(/tailReadOf\(r, tailBytes, deps\.hostSessionStatus/)
     expect(text('src/web/server.ts')).toMatch(/hostSessionStatus: async \(sid\) => front\.link\.request\('status'/)
+  })
+})
+
+// ── The class: the time of a row parsed from a stream file's tail ──
+
+/** The clock, read in any form. */
+const READS_CLOCK = /\bnew Date\(\s*\)|\bDate\.now\b|\bperformance\.now\b|\bprocess\.hrtime\b/
+
+/**
+ * The files that turn a tail's lines into rows (no other file in `src/` may name their parsers:
+ * the class above), and every line of each that reads the clock, with what for. None is a row's
+ * time. A new read of the clock in either fails this until it is listed with what it is for.
+ */
+const CLOCK_READS: Record<string, Array<{ line: RegExp; for: string }>> = {
+  'src/core/sessions/transcript-from-jsonl.ts': [
+    { line: /^exportedAt: new Date\(\)\.toISOString\(\),$/, for: 'when the page was made, beside its rows' },
+  ],
+  'src/core/sessions/transcript-tail-window.ts': [
+    { line: /^exportedAt: new Date\(\)\.toISOString\(\),$/, for: 'when the page was made, beside its rows' },
+    { line: /^now: \(\) => number = Date\.now,$/, for: 'the growing read\'s time budget (how long it may go on reading windows)' },
+  ],
+}
+
+/** The lines of `source` that read the clock, comments left out. */
+function clockLines(source: string): string[] {
+  return source.split('\n').map((l) => l.trim())
+    .filter((l) => !l.startsWith('*') && !l.startsWith('/*') && !l.startsWith('//'))
+    .map((l) => l.replace(/\s+\/\/.*$/, ''))
+    .filter((l) => READS_CLOCK.test(l))
+}
+
+describe('the class: the time of a row parsed from a stream file\'s tail', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('the check sees a row stamped with the time of the read, in each form', () => {
+    expect(clockLines('const timestamp = typeof parsed.timestamp === \'string\' ? parsed.timestamp : new Date().toISOString()')).toHaveLength(1)
+    expect(clockLines('messages.push({ role: \'assistant\', text, timestamp: new Date(Date.now()).toISOString() })')).toHaveLength(1)
+    expect(clockLines('const at = performance.now()')).toHaveLength(1)
+    // A date made of a value, and a comment, read no clock.
+    expect(clockLines('return new Date(anchorMs + since).toISOString()')).toEqual([])
+    expect(clockLines(' * falls back to new Date() when the line has none')).toEqual([])
+  })
+
+  it('the files that turn a tail\'s lines into rows read the clock only where listed, never for a row\'s time', () => {
+    for (const [file, allowed] of Object.entries(CLOCK_READS)) {
+      const unlisted = clockLines(fs.readFileSync(path.join(ROOT, file), 'utf8')).filter((l) => !allowed.some((a) => a.line.test(l)))
+      expect(unlisted, `${file}: a row's time comes from the window's lines (RowTimes), never from the clock`).toEqual([])
+    }
+  })
+
+  it('a row of every shape the parser gives, from a line without a time, never carries the time of the read, in a whole file or a cut window', async () => {
+    const L = (o: unknown): string => JSON.stringify(o) + '\n'
+    const stamped = L({ type: 'user', subtype: 'walnut-injected', message: { role: 'user', content: 'tidy the marina records' }, walnutMessageId: 'qm-1', timestamp: '2026-12-11T02:00:00.000Z' })
+    // Each shape of line that gives a row, as a writer without times prints it.
+    const shapes = [
+      L({ type: 'assistant', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'a reply' }, { type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'ls' } }] } }),
+      L({ type: 'user', message: { role: 'user', content: 'typed at the terminal' } }),
+      L({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: 'a message of blocks' }] } }),
+      L({ type: 'user', subtype: 'walnut-injected', message: { role: 'user', content: 'a marker without a time' }, walnutMessageId: 'qm-2' }),
+      L({ type: 'user', isMeta: true, message: { role: 'user', content: [{ type: 'text', text: 'a line the CLI put in itself' }] } }),
+      L({ type: 'assistant', isApiErrorMessage: true, error: 'invalid_request', message: { id: 'm2', role: 'assistant', model: '<synthetic>', content: [{ type: 'text', text: 'Prompt is too long' }] } }),
+    ]
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-12T09:00:00.000Z'))
+    for (const [where, main, cut] of [['after a stamped line', stamped + shapes.join(''), true], ['a whole file, before its first stamped line', shapes.join('') + stamped, false], ['a whole file with no stamped line', shapes.join(''), false]] as const) {
+      const read = await tailReadOf({ main, cut }, 512 * 1024)
+      expect(read!.rows.length, where).toBeGreaterThanOrEqual(5)
+      for (const row of read!.rows) expect(row.timestamp < '2026-12-12', `${where}: "${row.text}" at ${row.timestamp}`).toBe(true)
+    }
   })
 })

@@ -21,8 +21,12 @@
  *   the Mac's                  buildSessionTranscript, as GET /api/v1/sessions/:id/transcript calls it
  *   the companion's            buildTranscriptViaBridge, while it leads the session's host: the
  *                              host's own page, else the growing tail read of the stream file
- *                              (core/sessions/transcript-tail-window.ts), which also reads the
- *                              older pages of either
+ *                              (core/sessions/transcript-tail-window.ts). An older page comes
+ *                              from the source the newest came from: the host's builder, or the tail
+ *
+ * A second copy of the same session (NOTIME) has a stream file whose CLI lines carry no
+ * `timestamp` (an older CLI, another writer; only Walnut's markers are stamped): the tail's rows
+ * then take their times from the stamped lines around them, never from the clock.
  *
  * Real: both readers, the companion's listener view with a stand-in socket that answers a call
  * frame as the host's dialer does (the listener's own allowlist, then the host's own route table,
@@ -33,12 +37,12 @@
  * Stand-ins: the bridge registry, the backup leader (its view of the Mac), the copy's word on the
  * session's host, and the Threads a row is filed under (the leader's only: the `thread` case).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js'
-import { L, MB, BUSY_PERSON as PERSON, sessionSteps, writeBusySession, type BusySessionMade } from '../../helpers/busy-session-files.js'
+import { L, MB, BUSY_PERSON as PERSON, busyConversation, sessionSteps, writeBusySession, type BusySessionMade } from '../../helpers/busy-session-files.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-busy-transcript'))
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -136,6 +140,8 @@ import { createDaemonSessionState } from '../../../src/providers/daemon-session-
 import { TAIL_WINDOW_STEPS, _resetTailWindowForTesting } from '../../../src/core/sessions/transcript-tail-window.js'
 
 const SID = 'aaaaaaaa-7777-4777-8777-777777777777'
+/** The same busy session, its stream file written without a time on the CLI's own lines (an older CLI, another writer). */
+const NOTIME = 'dddddddd-6666-4666-8666-666666666666'
 /** A short session of the same host: its whole stream file fits the window. */
 const SMALL = 'bbbbbbbb-8888-4888-8888-888888888888'
 /** A short session of a task that keeps Threads. */
@@ -183,7 +189,7 @@ const host = {
   older: false,
   answered: true,
   /** The sessions this host runs (host-boot.ts `owns`: its emitter's sessions and its own rows). */
-  owns: new Set<string>([SID, SMALL, THREADED]),
+  owns: new Set<string>([SID, NOTIME, SMALL, THREADED]),
   /** Each call frame the host's route table answered. */
   calls: [] as Array<{ member: unknown; args: unknown; ms: number; bytes: number; status: number; follower: boolean }>,
 }
@@ -228,11 +234,11 @@ async function linkHost(): Promise<void> {
     close: () => {},
   })
   const row = (sid: string) => ({ claudeSessionId: sid, taskId: 't1', judge: 'host', host: 'devbox', process_status: 'running', startedAt: '2026-12-11T16:00:00.000Z', lastActiveAt: '2026-12-11T17:43:00.000Z', mode: 'accept' })
-  h.onText(JSON.stringify({ ch: 'sf', op: 'rows', rows: [row(SID), row(SMALL), row(THREADED)], upTo: 1, rowsAt: 1, logId: 'L' }))
+  h.onText(JSON.stringify({ ch: 'sf', op: 'rows', rows: [row(SID), row(NOTIME), row(SMALL), row(THREADED)], upTo: 1, rowsAt: 1, logId: 'L' }))
   await h.idle()
 }
 
-type Row = { role: string; text: string; timestamp: string; kind?: string; thread?: unknown }
+type Row = { role: string; text: string; timestamp: string; kind?: string; detail?: string; thread?: unknown }
 /** The rows a reader sees as text (what `visible` counts). */
 const textRows = (rows: Row[]): Row[] => rows.filter((m) => !m.kind && m.text.trim() !== '')
 /** The page a phone's first read asks for. */
@@ -251,6 +257,8 @@ beforeAll(async () => {
   fs.mkdirSync(STREAMS, { recursive: true })
   await createSessionRecord(SID, '', '', CWD, { title: 'Busy session', initialProcessStatus: 'running' })
   made = writeBusySession({ sid: SID, streamFile: streamFile(SID), cliFile: cliFile(SID) })
+  await createSessionRecord(NOTIME, '', '', CWD, { title: 'Busy session, no times on the CLI\'s stream lines', initialProcessStatus: 'running' })
+  writeBusySession({ sid: NOTIME, streamFile: streamFile(NOTIME), cliFile: cliFile(NOTIME), cliTimestamps: false })
   writeSmallSession()
   // A task that keeps Threads, the thread line on: the leader's rows of its session get their thread.
   const { task } = await addTask({ title: 'Acme import' })
@@ -276,7 +284,7 @@ beforeEach(async () => {
   k.bridgeCalls.length = 0
   host.older = false
   host.answered = true
-  host.owns = new Set([SID, SMALL, THREADED])
+  host.owns = new Set([SID, NOTIME, SMALL, THREADED])
   host.calls.length = 0
   k.thread = null
   _setHostTranscriptMsForTesting(null)
@@ -287,6 +295,21 @@ beforeEach(async () => {
   _resetCompanionListenerForTesting({ copyHosts: async (sids) => new Map(sids.map((sid) => [sid, 'devbox'])) })
   await linkHost()
 })
+
+afterEach(() => { vi.useRealTimers() })
+
+/**
+ * `rows` are a run of the busy conversation's end, each row once and in order: by the words of each
+ * message, and every tool call a different one (a row twice, or one left out where two pages meet, fails).
+ */
+function expectRunOfTheConversation(rows: Row[]): void {
+  const all = busyConversation()
+  expect(rows.length).toBeLessThanOrEqual(all.length)
+  const want = all.slice(all.length - rows.length)
+  expect(rows.map((m) => (m.kind === 'tool' ? 'tool' : m.text))).toEqual(want.map((w) => ('text' in w ? w.text : 'tool')))
+  const calls = rows.filter((m) => m.kind === 'tool').map((m) => m.detail ?? '')
+  for (const [i, w] of want.filter((x) => 'command' in x).entries()) expect(calls[i], `tool call ${i}`).toContain((w as { command: string }).command)
+}
 
 describe('a busy session on a dev host, read by the Mac and by the companion while it leads', () => {
   it('the synthetic session is the measured shape: megabytes of deltas since the person\'s last message', () => {
@@ -398,11 +421,53 @@ describe('a busy session on a dev host, read by the Mac and by the companion whi
     }
   })
 
-  it('an older page of the host\'s page is read from the stream file: only rows strictly older than the page\'s first row, ending right before it, and the host is not asked', async () => {
-    const newest = await companionRead(SID)
-    expect(newest.rich).toBe(true)
+  // 2026-12-12 review: the host built only the newest page, and its older page was read from the
+  // stream file's tail, another builder: one row where the two met was in neither page.
+  for (const [shape, sid] of [['its CLI lines stamped', SID], ['its CLI lines without a time', NOTIME]] as const) {
+    it(`an older page is built by the session's host as its newest was (the stream file ${shape}): the leader's own older page for the same cursor, and the two pages together hold every row once`, async () => {
+      const newest = await companionRead(sid, true, { visible: PHONE_VISIBLE })
+      expect(newest.rich).toBe(true)
+      const cursor = rowsOf(newest.transcript)[0].timestamp
+      host.calls.length = 0
+      const older = await buildTranscriptViaBridge(sid, { rich: true, before: cursor, visible: PHONE_VISIBLE })
+      if (!older.ok) throw new Error(`no older page: ${older.why}`)
+      const rows = rowsOf(older.transcript)
+
+      // The host's older page is the leader's for the same cursor: rows, order, `truncated`, rich as asked.
+      const mac = await buildSessionTranscript(sid, { rich: true, live: true, before: cursor, visible: PHONE_VISIBLE })
+      expect(mac.messages.length).toBeGreaterThan(0)
+      expect(rows).toEqual(mac.messages)
+      expect(older.transcript.truncated).toBe(mac.truncated)
+      expect(older.rich).toBe(true)
+      expect(textRows(rows).length).toBeGreaterThanOrEqual(PHONE_VISIBLE)
+      for (const m of rows) expect(m.timestamp < cursor, m.timestamp).toBe(true)
+
+      // The host was asked, with the cursor, and the stream file was not read.
+      expect(host.calls.map((c) => [c.member, c.status, c.follower])).toEqual([['readTranscriptPage', 200, true]])
+      expect((host.calls[0].args as Array<{ before?: string }>)[0].before).toBe(cursor)
+      expect(k.bridgeCalls).toEqual([])
+
+      // The two pages together are the leader's two pages, and a run of the conversation: every
+      // row once, none twice, none left out where they meet.
+      const macNewest = await buildSessionTranscript(sid, { rich: true, live: true, visible: PHONE_VISIBLE })
+      const both = [...rows, ...rowsOf(newest.transcript)]
+      expect(both).toEqual([...mac.messages, ...macNewest.messages])
+      expectRunOfTheConversation(both)
+
+      // And the page before that one, asked with this page's own first row.
+      const cursor2 = rows[0].timestamp
+      const older2 = await buildTranscriptViaBridge(sid, { rich: true, before: cursor2, visible: PHONE_VISIBLE })
+      if (!older2.ok) throw new Error(`no second older page: ${older2.why}`)
+      expect(rowsOf(older2.transcript)).toEqual((await buildSessionTranscript(sid, { rich: true, live: true, before: cursor2, visible: PHONE_VISIBLE })).messages)
+      expectRunOfTheConversation([...rowsOf(older2.transcript), ...both])
+    })
+  }
+
+  it('a host that takes no transcript call: an older page of the tail\'s page is read from the stream file too, only rows strictly older than the page\'s first row, ending right before it', async () => {
+    host.older = true
+    const newest = await companionRead(SID, true, { visible: PHONE_VISIBLE })
+    expect(newest.rich).toBe(false)
     const cursor = rowsOf(newest.transcript)[0].timestamp
-    host.calls.length = 0
     const older = await buildTranscriptViaBridge(SID, { rich: true, before: cursor, visible: PHONE_VISIBLE })
     if (!older.ok) throw new Error(`no older page: ${older.why}`)
     const rows = rowsOf(older.transcript)
@@ -415,10 +480,10 @@ describe('a busy session on a dev host, read by the Mac and by the companion whi
     expect(rows.at(-1)!.timestamp).toBe(mac.messages.at(-1)!.timestamp)
     const shared = Math.min(rows.length, mac.messages.length)
     expect(rows.slice(-shared).map((m) => m.text)).toEqual(mac.messages.slice(-shared).map((m) => m.text))
+    expectRunOfTheConversation([...rows, ...rowsOf(newest.transcript)])
     // The tail's page is a slim build, and it says more rows exist above it.
     expect(older.rich).toBeUndefined()
     expect(older.transcript.truncated).toBe(true)
-    expect(host.calls).toEqual([])
     expect(k.bridgeCalls.filter((c) => c.cmd === 'read-history').map((c) => c.lean)).toContain(true)
 
     // A process manager from before the lean tail: its largest raw window ends after the person's
@@ -427,6 +492,66 @@ describe('a busy session on a dev host, read by the Mac and by the companion whi
     _resetBridgeReadHistoryForTesting()
     _resetTailWindowForTesting()
     expect(await buildTranscriptViaBridge(SID, { rich: true, before: cursor, visible: PHONE_VISIBLE })).toEqual({ ok: false, why: 'no_lines' })
+  })
+
+  // 2026-12-12 review: a line without a `timestamp` took the time of the read. A hardening for
+  // such a file (an older CLI, another writer): its rows' times come from the stamped lines around them.
+  it('the tail of a stream file whose CLI lines carry no time: two reads at different clock times give the same rows with the same times, none the time of a read, never decreasing, and the phone finds a row it holds in the page', async () => {
+    host.older = true
+    const mac = await buildSessionTranscript(NOTIME, { rich: true, live: true })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const pages: Array<{ now: string; rows: Row[]; truncated: unknown }> = []
+    for (const now of ['2026-12-12T09:00:00.000Z', '2026-12-12T10:30:00.000Z']) {
+      vi.setSystemTime(new Date(now))
+      _resetBridgeReadHistoryForTesting()
+      _resetTailWindowForTesting()
+      const got = await companionRead(NOTIME, true, { visible: PHONE_VISIBLE })
+      expect(got.rich).toBe(false)
+      pages.push({ now, rows: rowsOf(got.transcript), truncated: got.transcript.truncated })
+    }
+    vi.useRealTimers()
+    const [first, second] = pages
+    expect(second.rows).toEqual(first.rows)
+    expect(first.truncated).toBe(true)
+    // The page is the conversation's end, the person's three messages in it.
+    expectRunOfTheConversation(first.rows)
+    for (const words of PERSON) expect(first.rows.map((m) => m.text)).toContain(words)
+    expect(textRows(first.rows).length).toBeGreaterThanOrEqual(PHONE_VISIBLE)
+    // No row carries the time of a read: every time is from the session's own day.
+    for (const { now, rows } of pages) for (const m of rows) expect(m.timestamp < now && m.timestamp.startsWith('2026-12-11T'), `${m.text} at ${m.timestamp}, read at ${now}`).toBe(true)
+    // Times never decrease in file order.
+    const times = first.rows.map((m) => m.timestamp)
+    expect([...times].sort()).toEqual(times)
+    // The phone's own rule for a newest page: it keeps the rows it holds from before the page only
+    // when a row it holds is not earlier than the page's first row; else it replaces them all with
+    // the page. A phone that holds the leader's newest page finds such a row.
+    expect(mac.messages.some((m) => m.timestamp >= first.rows[0].timestamp)).toBe(true)
+  })
+
+  it('the tail of a stream file whose CLI lines carry no time: an older page asked with the page\'s own first row repeats no row and leaves none out', async () => {
+    host.older = true
+    const newest = rowsOf((await companionRead(NOTIME, true, { visible: PHONE_VISIBLE })).transcript)
+    const cursor = newest[0].timestamp
+    const older = await buildTranscriptViaBridge(NOTIME, { rich: true, before: cursor, visible: PHONE_VISIBLE })
+    if (!older.ok) throw new Error(`no older page: ${older.why}`)
+    const rows = rowsOf(older.transcript)
+    expect(rows.length).toBeGreaterThan(0)
+    // What the phone keeps of an older page: the rows older than its cursor. All of them are.
+    for (const m of rows) expect(m.timestamp < cursor, `${m.text} at ${m.timestamp}`).toBe(true)
+    expectRunOfTheConversation([...rows, ...newest])
+    // The same page on a second read: the same rows, the same times.
+    _resetBridgeReadHistoryForTesting()
+    _resetTailWindowForTesting()
+    const again = await buildTranscriptViaBridge(NOTIME, { rich: true, before: cursor, visible: PHONE_VISIBLE })
+    expect(again.ok && rowsOf(again.transcript)).toEqual(rows)
+  })
+
+  it('raw windows of a stream file whose CLI lines carry no time hold no stamped line: no page is made of rows without a time, the read is a miss the copy is marked with', async () => {
+    host.older = true
+    k.daemon = 'raw'
+    const got = await buildTranscriptViaBridge(NOTIME, { rich: true, visible: PHONE_VISIBLE })
+    expect(got).toMatchObject({ ok: false, why: 'beyond_scan', missed: 'source_failed', emptyWindow: { messages: [], truncated: true } })
+    expect(k.bridgeCalls.filter((c) => c.cmd === 'read-history').map((c) => c.tailBytes)).toEqual([...TAIL_WINDOW_STEPS])
   })
 
   it('a file the window holds whole is not truncated, where the host can say so', async () => {
@@ -449,11 +574,11 @@ describe('a busy session on a dev host, read by the Mac and by the companion whi
   })
 
   it('a host that does not answer the call in time: the tail answers, within the deadline', async () => {
+    // The host never answers: a read with no deadline on its page would never end (the test's own timeout would).
     host.answered = false
     _setHostTranscriptMsForTesting(150)
-    const startedAt = Date.now()
     const got = await companionRead(SID)
-    expect(Date.now() - startedAt).toBeLessThan(5_000)
+    expect(got.rich).toBe(false)
     expect(got.transcript.truncated).toBe(true)
     expect(k.bridgeCalls.map((c) => c.cmd)).toEqual(['read-history'])
   })

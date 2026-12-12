@@ -291,7 +291,7 @@ describe('the transcript of a host-run session, the Mac away', () => {
       expect(res.status).toBe(200)
       expect(res.body.messages).toEqual(HOST_PAGE.messages)
       expect(res.body).toMatchObject({ truncated: true, rich: true })
-      // It pages: an older page is read from the session's stream file (the next case).
+      // It pages: an older page is asked of the host too (the next case).
       expect(res.body.pageable).toBe(true)
       expect(res.body.degraded).toBeUndefined()
       // What the phone asked for went to the host as it was.
@@ -300,26 +300,64 @@ describe('the transcript of a host-run session, the Mac away', () => {
       expect(macCalls()).toEqual([])
     })
 
-    it('the host\'s page pages: its older page is read from the stream file, only rows strictly older than the cursor, and the host is not asked for it', async () => {
-      host.page = () => HOST_PAGE
-      k.readHistory = () => ({ ok: true, cut: false, main: jsonl([
-        { type: 'user', timestamp: '2026-12-08T10:10:00Z', message: { content: 'an earlier question' } },
-        { type: 'assistant', timestamp: '2026-12-08T10:10:05Z', message: { content: [{ type: 'text', text: 'an earlier answer' }] } },
-        { type: 'user', timestamp: '2026-12-08T10:30:00Z', message: { content: 'second question' } },
-        { type: 'assistant', timestamp: '2026-12-08T10:30:05Z', message: { content: [{ type: 'text', text: 'second answer' }] } },
-      ]) })
+    /** The host's older page for a cursor, as its builder answers one: rows strictly older than it. */
+    const OLDER_PAGE = {
+      version: 1, sessionId: SID, exportedAt: '2026-12-08T10:31:01.000Z', truncated: false,
+      messages: [
+        { role: 'user', text: 'an earlier question', timestamp: '2026-12-08T10:10:00Z', sentBy: 'person' },
+        { role: 'assistant', text: 'an earlier answer', timestamp: '2026-12-08T10:10:05Z' },
+      ],
+    }
+    const pages = (asked: unknown) => ((asked as { before?: string }).before ? OLDER_PAGE : HOST_PAGE)
+
+    it('the host\'s page pages: its older page is asked of the host with the cursor and is the host\'s build, rich as asked, and the stream file is not read', async () => {
+      host.page = pages
+      k.readHistory = tail
       const newest = await get(`/sessions/${SID}/transcript?fresh=1&rich=1&visible=30`)
       expect(newest.body).toMatchObject({ rich: true, pageable: true })
       const cursor = newest.body.messages[0].timestamp as string
-      const older = await get(`/sessions/${SID}/transcript?fresh=1&rich=1&visible=30&before=${encodeURIComponent(cursor)}`)
+      const older = await get(`/sessions/${SID}/transcript?fresh=1&rich=1&ids=1&visible=30&before=${encodeURIComponent(cursor)}`)
       expect(older.status, JSON.stringify(older.body).slice(0, 300)).toBe(200)
-      expect((older.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['an earlier question', 'an earlier answer'])
-      // The stream file's page is a slim build; it reached the file's start, and it pages like the newest.
-      expect(older.body).toMatchObject({ rich: false, pageable: true, truncated: false })
-      expect(hostCalls('readTranscriptPage')).toHaveLength(1)
+      expect(older.body.messages).toEqual(OLDER_PAGE.messages)
+      // The same builder as the newest page: rich as asked, it reached the start, and it pages like the newest.
+      expect(older.body).toMatchObject({ rich: true, pageable: true, truncated: false })
+      expect(hostCalls('readTranscriptPage').map((f) => (f.body as { args: unknown[] }).args)).toEqual([[{ rich: true, visible: 30 }], [{ rich: true, ids: true, visible: 30, before: cursor }]])
       expect(macCalls()).toEqual([])
-      // One window was enough, asked lean.
-      expect(k.calls.filter((c) => c[1] === 'read-history').map((c) => c[2])).toEqual([{ sid: SID, tailBytes: 512 * 1024, lean: true }])
+      expect(k.calls.filter((c) => c[1] === 'read-history')).toEqual([])
+    })
+
+    it('an older page the host does not give is a 503 to retry, never the stream file\'s tail in its place: no answer in time, and an answer that is not older than the cursor', async () => {
+      k.readHistory = tail
+      const ask = () => get(`/sessions/${SID}/transcript?fresh=1&rich=1&visible=30&before=${encodeURIComponent('2026-12-08T10:30:00Z')}`)
+      // A host that answers its newest page for an older one (it does not read `before` yet).
+      host.page = () => HOST_PAGE
+      let older = await ask()
+      expect(older.status).toBe(503)
+      expect(older.body.error).toMatchObject({ code: 'page_unavailable', retryAfter: 1 })
+      // Not the "needs your Mac" sentence: the phone offers its plain retry.
+      expect(String(older.body.error.message).startsWith('Older messages are read from the Mac')).toBe(false)
+      // A host that does not answer inside the page's deadline.
+      _resetBridgeReadHistoryForTesting()
+      host.page = pages
+      host.answered = false
+      _setHostTranscriptMsForTesting(100)
+      older = await ask()
+      expect(older.status).toBe(503)
+      expect(older.body.error).toMatchObject({ code: 'page_unavailable', retryAfter: 1 })
+      expect(k.calls.filter((c) => c[1] === 'read-history')).toEqual([])
+      // A host from before the call builds no page: the older page is the stream file's, as its newest is.
+      _resetBridgeReadHistoryForTesting()
+      _resetHostNoPageForTesting()
+      host.answered = true
+      host.page = null
+      k.readHistory = () => ({ ok: true, cut: false, main: jsonl([
+        { type: 'user', timestamp: '2026-12-08T10:10:00Z', message: { content: 'an earlier question' } },
+        { type: 'user', timestamp: '2026-12-08T10:30:00Z', message: { content: 'second question' } },
+      ]) })
+      older = await ask()
+      expect(older.status, JSON.stringify(older.body).slice(0, 300)).toBe(200)
+      expect((older.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['an earlier question'])
+      expect(older.body).toMatchObject({ rich: false, pageable: true, truncated: false })
     })
 
     it('a slim fresh read answers the host\'s page as it is', async () => {

@@ -45,9 +45,10 @@ import { resolveHostOrAnswer } from './cloud-session-send.js'
 import { postSessionMessage, getSessionMessageStatus } from './session-send-v1.js'
 import { putLocalUploadChunk, putSessionUploadChunk, uploadChunkBody } from './session-upload-v1.js'
 import { readTailWindowPage, tailReadOf, TAIL_STATUS_MS, type TailRead, type TailWant } from '../../core/sessions/transcript-tail-window.js'
-import type { NewestTranscriptPage } from '../../core/session-channel/companion-host-rows.js'
+import type { HostTranscriptPage, HostPageAnswer } from '../../core/session-channel/companion-host-rows.js'
 import { log } from '../../logging/index.js'
 import { drawnBefore } from '../../core/sessions/caught-up.js'
+import { STEP_TRANSLATE_WAIT_MS } from '../../core/sessions/step-translate.js'
 
 export const sessionStreamV1Router = Router()
 
@@ -169,17 +170,19 @@ function ensureBusSubscriber(): void {
  * applies: a session the companion runs itself (its CLI is here, no bridge), an engine whose stream
  * is not keyed by the session id (the read answers no lines), a stopped session (its copy is the
  * whole of it), no host resolved. `emptyWindow` (with `beyond_scan`): the window's own answer, no
- * rows and `truncated`, for a caller that has no copy to serve in its place.
+ * rows and `truncated`, for a caller that has no copy to serve in its place. `host_page`: an older
+ * page of a session whose pages its host builds did not come from that host this time; no other
+ * source is read for it (see buildTranscriptViaBridge), the caller says the page is not here now.
  */
 export type BridgeTranscriptRead =
   | { ok: true; transcript: Record<string, unknown>; rich?: true }
-  | { ok: false; why: 'refused' | 'failed' | 'timeout' | 'offline' | 'companion_owned' | 'no_lines' | 'beyond_scan' | 'stopped' | 'no_host'; missed?: 'slow_source' | 'source_failed'; emptyWindow?: Record<string, unknown> }
+  | { ok: false; why: 'refused' | 'failed' | 'timeout' | 'offline' | 'companion_owned' | 'no_lines' | 'beyond_scan' | 'stopped' | 'no_host' | 'host_page'; missed?: 'slow_source' | 'source_failed'; emptyWindow?: Record<string, unknown> }
 
 /**
  * The page a phone asks for: the route's `since`, `visible` and `before` (what the tail window
- * grows to), and `rich` and `ids`, which only a page the host builds can honour.
+ * grows to), and `rich`, `ids` and `beforeId`, which only a page the host builds can honour.
  */
-export interface BridgePageWant extends TailWant { rich?: boolean; ids?: boolean }
+export interface BridgePageWant extends TailWant { rich?: boolean; ids?: boolean; beforeId?: string }
 
 /** How long one tail window's bridge read may take. */
 const TAIL_WINDOW_READ_MS = 10_000
@@ -193,9 +196,7 @@ class ReadRefusedError extends Error {}
  * The longest a fresh read of a session's host may take here, its two reads together: the host's
  * page (HOST_TRANSCRIPT_MS at most, once per host and window: companion-host-rows.ts), then the
  * tail's growing read for what the budget has left. Past it the copy answers, marked
- * `slow_source`, and a read that still runs is kept for the next poll. With the relay to a Mac
- * that is asked first (TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS, 10 s, skipped for a Mac that is away or
- * slow) the phone's request ends within 28 s, inside its own 30 s. 2026-12-11 review: a host's
+ * `slow_source`, and a read that still runs is kept for the next poll. 2026-12-11 review: a host's
  * page (8 s) and a bridge read after such a relay added up past the phone's timeout.
  */
 export const FRESH_VIA_HOST_BUDGET_MS = 18_000
@@ -203,34 +204,45 @@ let freshBudgetMs = FRESH_VIA_HOST_BUDGET_MS
 /** Tests: a shorter budget for a fresh read of a session's host (null: the default). */
 export function _setFreshViaHostBudgetMsForTesting(ms: number | null): void { freshBudgetMs = ms ?? FRESH_VIA_HOST_BUDGET_MS }
 
-/** One phone read, whatever was asked before the host: it answers inside this, under the phone's own 30 s. */
-export const PHONE_READ_BUDGET_MS = 28_000
-/** The least a read of the host is given however long the request already took. */
+/** The phone gives one request this long. */
+export const PHONE_REQUEST_TIMEOUT_MS = 30_000
+/**
+ * One phone read, whatever was asked before the host, has read by this: the phone's 30 s, less the
+ * wait for translations the answer may still take after the read (STEP_TRANSLATE_WAIT_MS), less
+ * 2 s. So a newest page is 10 s of relay to the Mac + 15.5 s of the host + 2.5 s = 28 s, an older
+ * one 20 + 5.5 + 2.5 (2026-12-12 review: the budget was 28 s with the 2.5 s on top, 30.5 s).
+ */
+export const PHONE_READ_BUDGET_MS = PHONE_REQUEST_TIMEOUT_MS - 2_000 - STEP_TRANSLATE_WAIT_MS
+/** The least a read of the host is worth starting for: with less left it is not asked at all. */
 const FRESH_VIA_HOST_LEAST_MS = 2_000
 
 /**
  * What a read of the session's host may take, `spentMs` into the phone's request: the budget, or
- * less when what ran before it took longer than the newest relay's 10 s (an older page's relay
- * waits 20 s, TRANSCRIPT_PAGE_RELAY_TIMEOUT_MS), so the request still ends inside PHONE_READ_BUDGET_MS.
+ * what PHONE_READ_BUDGET_MS has left after what ran before it (the relay to the Mac). 0: less than
+ * FRESH_VIA_HOST_LEAST_MS is left and the host is not read (the least was a floor before, 2 s more
+ * for a request that had none left).
  */
 export function freshReadBudgetMs(spentMs: number): number {
-  return Math.max(FRESH_VIA_HOST_LEAST_MS, Math.min(freshBudgetMs, PHONE_READ_BUDGET_MS - spentMs))
+  const left = PHONE_READ_BUDGET_MS - spentMs
+  return left < FRESH_VIA_HOST_LEAST_MS ? 0 : Math.min(freshBudgetMs, left)
 }
 
 /**
  * A fresh SessionTranscript of a session on a host, read from that host, two ways:
  *
- *   the host's page    the newest page of a session a linked host runs and judges: its host builds
- *                      it with the Mac's own builder from the CLI's own transcript and answers the
- *                      rows (companion-host-rows.ts transcriptViaHost, at most 512 KB, under its
- *                      own deadline), so the rows, their order and `truncated` are the Mac's (no
- *                      row has a `thread`: the host keeps none). One build per session and page,
- *                      shared and reused like the tail read below, on the listener link's own
- *                      permits. A host that gave no page for a reason of its own is not asked
- *                      again for a while: its sessions go straight to the tail
- *   the stream's tail  every other session, a host that gave no page, and every older page
- *                      (`before`): the session's live jsonl over the daemon bridge (read-history
- *                      RPC), in a tail window that grows until it holds the page asked for
+ *   the host's page    every page of a session a linked host runs and judges, the newest and the
+ *                      older ones (`before`): its host builds it with the Mac's own builder from
+ *                      the CLI's own transcript and answers the rows (companion-host-rows.ts
+ *                      transcriptViaHost, at most 512 KB, under its own deadline), so the rows,
+ *                      their order, their cursors and `truncated` are the Mac's (no row has a
+ *                      `thread`: the host keeps none). One build per session and page, shared and
+ *                      reused like the tail read below, on the listener link's own permits. A host
+ *                      that gave no page for a reason of its own is not asked again for a while
+ *   the stream's tail  every page of every other session (no linked host, a host older than the
+ *                      call or with its session side off, a session the host refuses), and the
+ *                      newest page a host that builds pages did not give this time: the session's
+ *                      live jsonl over the daemon bridge (read-history RPC), in a tail window that
+ *                      grows until it holds the page asked for
  *                      (core/sessions/transcript-tail-window.ts), each window bounded by the bridge
  *                      request's own deadline and by what the budget has left. A session its host's
  *                      own server runs is read too: the daemon judges a read by the Walnut of the
@@ -242,20 +254,29 @@ export function freshReadBudgetMs(spentMs: number): number {
  *                      were cut and hold no row is no answer (`beyond_scan`): the copy is served,
  *                      marked. An older page the largest window does not reach answers `no_lines`
  *
+ * An older page a host that builds pages did not give this time (its deadline, a build that
+ * threw, the 45 s it is not asked after it gave none) is NOT read from the tail: `host_page`, and
+ * the route says 503 "retry". The phone asked with the cursor of a row the host built, and the
+ * tail is another builder, whose rows take their times from the stream file's lines: filed against
+ * the host's cursor its page can repeat a row or leave one out where the two meet (2026-12-12
+ * review: one row was in neither page). A retry cannot. A newest page has no such edge.
+ *
  * 2026-12-11: the tail alone answered a busy session with its last two minutes (12 rows of token
  * deltas' worth) marked whole, and the phone dropped the rows it had.
  */
 export async function buildTranscriptViaBridge(sessionId: string, want: BridgePageWant = {}, withinMs = freshBudgetMs): Promise<BridgeTranscriptRead> {
+  // Nothing left of the phone's wait (freshReadBudgetMs): the host is not read at all.
+  if (withinMs <= 0) return { ok: false, why: 'timeout', missed: 'slow_source' }
   const answerBy = Date.now() + withinMs
-  if (want.before === undefined) {
-    const viaHost = await hostBuiltTranscript(sessionId, {
-      rich: want.rich === true,
-      ...(want.ids ? { ids: true } : {}),
-      ...(want.since ? { since: want.since } : {}),
-      ...(want.visible ? { visible: want.visible } : {}),
-    })
-    if (viaHost) return { ok: true, transcript: viaHost, ...(want.rich ? { rich: true as const } : {}) }
-  }
+  const viaHost = await hostBuiltTranscript(sessionId, {
+    rich: want.rich === true,
+    ...(want.ids ? { ids: true } : {}),
+    ...(want.since ? { since: want.since } : {}),
+    ...(want.visible ? { visible: want.visible } : {}),
+    ...(want.before ? { before: want.before, ...(want.beforeId ? { beforeId: want.beforeId } : {}) } : {}),
+  }, answerBy)
+  if (typeof viaHost === 'object') return { ok: true, transcript: viaHost, ...(want.rich ? { rich: true as const } : {}) }
+  if (want.before !== undefined && viaHost === 'missed') return { ok: false, why: 'host_page', missed: 'slow_source' }
   const seen = { stopped: false }
   const { withDeadline } = await import('../../lib/with-deadline.js')
   // A read goes on past the deadline and is kept (ws/bridge-read-history.ts): the next poll gets it.
@@ -319,25 +340,28 @@ async function tailTranscript(sessionId: string, want: TailWant, seen: { stopped
 }
 
 /**
- * The newest page of `sessionId` as its host builds it, or null: no linked host stands for the
- * session (or sessions are not kept here), or the host gave no page. A host that gave none for a
- * reason of its own is not asked (companion-host-rows.ts hostGivesNoPage); a null about the one
- * session is reused for the read cache's few seconds like an answer. The wait is the page's one
- * deadline at most, the wait for a permit included: a page that comes later is kept for the next poll.
+ * The page of `sessionId` as its host builds it, or why there is none (companion-host-rows.ts
+ * HostPageAnswer; `tail` also when no linked host stands for the session). A host that gave none
+ * for a reason of its own is not asked (hostNoPageWhy); an answer about the one session is reused
+ * for the read cache's few seconds like a page. The wait is the page's one deadline at most, the
+ * wait for a permit included, and never past `answerBy`: a later page is kept for the next poll.
  */
-async function hostBuiltTranscript(sessionId: string, page: NewestTranscriptPage): Promise<Record<string, unknown> | null> {
+async function hostBuiltTranscript(sessionId: string, page: HostTranscriptPage, answerBy: number): Promise<HostPageAnswer> {
   const { hostReadable } = await import('../../core/session-channel/companion-host-ops.js')
   const readable = await hostReadable(sessionId).catch(() => null)
-  if (!readable) return null
-  const [{ transcriptViaHost, hostGivesNoPage, hostTranscriptWaitMs }, { coalescedSessionRead, listenerPermits, HOST_PAGES_PER_HOST }, { withDeadline }] = await Promise.all([
+  if (!readable) return 'tail'
+  const [{ transcriptViaHost, hostNoPageWhy, hostBuildsNoPages, hostTranscriptWaitMs }, { coalescedSessionRead, listenerPermits, HOST_PAGES_PER_HOST }, { withDeadline }] = await Promise.all([
     import('../../core/session-channel/companion-host-rows.js'), import('../ws/bridge-read-history.js'), import('../../lib/with-deadline.js'),
   ])
   const alias = readable.t.alias
-  if (hostGivesNoPage(alias)) return null
-  const key = `${sessionId}|host-page|${page.rich ? 1 : 0}|${page.ids ? 1 : 0}|${page.since ?? ''}|${page.visible ?? ''}`
+  const lately = hostNoPageWhy(alias)
+  if (lately) return hostBuildsNoPages(lately) ? 'tail' : 'missed'
+  const waitMs = Math.min(hostTranscriptWaitMs(), answerBy - Date.now())
+  if (waitMs <= 0) return 'missed'
+  const key = `${sessionId}|host-page|${page.rich ? 1 : 0}|${page.ids ? 1 : 0}|${page.since ?? ''}|${page.visible ?? ''}|${page.before ?? ''}|${page.beforeId ?? ''}`
   // On the listener link's own permits: a page that hangs never takes a bridge read's.
-  const built = coalescedSessionRead(listenerPermits(alias), sessionId, () => transcriptViaHost(readable.t, page), key, HOST_PAGES_PER_HOST).catch(() => null)
-  return withDeadline(built, hostTranscriptWaitMs(), () => null)
+  const built = coalescedSessionRead(listenerPermits(alias), sessionId, () => transcriptViaHost(readable.t, page), key, HOST_PAGES_PER_HOST).catch((): HostPageAnswer => 'missed')
+  return withDeadline(built, waitMs, (): HostPageAnswer => 'missed')
 }
 
 /**

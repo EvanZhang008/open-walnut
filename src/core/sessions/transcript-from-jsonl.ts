@@ -11,6 +11,9 @@
  * drops only `stream_event` and `thinking_tokens` lines from such a window
  * (providers/stream-lean-tail-core.ts), which nothing here reads
  * (tests/providers/stream-lean-tail-core.test.ts holds the two together).
+ *
+ * A row's time is never the time of the read (RowTimes below): a line without a `timestamp` (an
+ * older CLI, another writer) takes its time from the stamped lines around it, the same on every read.
  */
 
 import { toolDetail, toolResultPreview, toolResultText } from '../tool-summary.js'
@@ -54,13 +57,96 @@ export function transcriptFromJsonl(sessionId: string, main: string): Record<str
   }
 }
 
-/** Every row of the window, oldest first (transcriptFromJsonl keeps the newest TRANSCRIPT_TAIL_ROWS). */
-export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
+/**
+ * The time of each row of a window, from the window's own lines and nothing else: a row read twice
+ * has one time, whenever it is read. 2026-12-12 review: a line without a `timestamp` (an older CLI,
+ * another writer) got the time of the read, a later one on every poll, so a phone found no row it
+ * held in the page, replaced them all, and an older page (`before`) held rows "newer" than its cursor.
+ *
+ *   a line with its own time   keeps it, as written
+ *   a line without one         the time of the nearest stamped line before it in the window, plus
+ *                              1 ms per row since that line: a total order that follows the file.
+ *                              Never past the next stamped line of the window: rows that would
+ *                              reach it stop 1 ms before it (they then share that time, in file
+ *                              order). A stamped line that is written later inside those
+ *                              milliseconds moves such a row once, by under its count of rows
+ *   before the first stamped   in a window that is the whole file: the first stamped line's time
+ *   line                       minus 1 ms per row; with no stamped line in the whole file, 1 ms
+ *                              per row from the epoch, a time nobody reads as now. In a CUT window
+ *                              they are no rows of it (their line before them is outside it, so
+ *                              any time would be a guess that the next read changes): the window
+ *                              begins at its first stamped line and says rows exist above it
+ */
+class RowTimes {
+  /** Each line's own time as written (undefined: none that parses), and in ms (NaN: none). */
+  private readonly own: Array<string | undefined>
+  private readonly ms: number[]
+  /** The time of the first stamped line after each line (Infinity: none in the window). */
+  private readonly nextMs: number[]
+  private at = -1
+  private anchorMs = NaN
+  private since = 0
+  /** Rows given a placeholder so far: they came before the window's first stamped line. */
+  head = 0
+  /** The window's first stamped line's time (undefined: it has none). */
+  firstMs: number | undefined
+
+  constructor(lines: ReadonlyArray<Record<string, unknown>>) {
+    this.ms = lines.map((l) => (typeof l.timestamp === 'string' ? Date.parse(l.timestamp) : NaN))
+    this.own = lines.map((l, i) => (Number.isNaN(this.ms[i]) ? undefined : l.timestamp as string))
+    this.nextMs = new Array<number>(lines.length)
+    let next = Infinity
+    for (let i = lines.length - 1; i >= 0; i--) {
+      this.nextMs[i] = next
+      if (!Number.isNaN(this.ms[i])) next = this.ms[i]
+    }
+    this.firstMs = Number.isFinite(next) ? next : undefined
+  }
+
+  /** The time of the next row line `i` gives (lines are asked in file order). */
+  of(i: number): string {
+    while (this.at < i) {
+      this.at++
+      if (!Number.isNaN(this.ms[this.at])) { this.anchorMs = this.ms[this.at]; this.since = 0 }
+    }
+    const own = this.own[i]
+    if (own !== undefined) return own
+    if (Number.isNaN(this.anchorMs)) return `${UNSTAMPED_HEAD}${this.head++}`
+    this.since++
+    const next = this.nextMs[i]
+    const counted = this.anchorMs + this.since
+    return new Date(Number.isFinite(next) ? Math.min(counted, Math.max(this.anchorMs, next - 1)) : counted).toISOString()
+  }
+
+  /** The rows with the ones from before the window's first stamped line settled: timed in a whole file, left out of a cut window. */
+  settled(rows: TranscriptRow[], cut: boolean): TranscriptRow[] {
+    if (this.head === 0) return rows
+    const isHead = (r: TranscriptRow): boolean => r.timestamp.startsWith(UNSTAMPED_HEAD)
+    if (cut) return rows.filter((r) => !isHead(r))
+    for (const r of rows) {
+      if (!isHead(r)) continue
+      const nth = Number(r.timestamp.slice(UNSTAMPED_HEAD.length))
+      r.timestamp = new Date(this.firstMs !== undefined ? this.firstMs - (this.head - nth) : nth).toISOString()
+    }
+    return rows
+  }
+}
+
+/** The placeholder time of a row from before the window's first stamped line, until the parse ends (RowTimes.settled). No date: such a row's words are never matched as an old row's (legacy-hint-lines.ts). */
+const UNSTAMPED_HEAD = 'unstamped+'
+
+/**
+ * Every row of the window, oldest first (transcriptFromJsonl keeps the newest TRANSCRIPT_TAIL_ROWS).
+ * `cut`: the window starts past the file's start, so the lines before its first stamped line give
+ * no row (RowTimes); a caller that parses a whole file leaves it out.
+ */
+export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {}): TranscriptRow[] {
   const lines: Array<Record<string, unknown>> = []
   for (const line of main.split('\n')) {
     if (!line.trim()) continue
     try { lines.push(JSON.parse(line)) } catch { continue }
   }
+  const times = new RowTimes(lines)
 
   // Pre-scan tool_result carrier lines so tool rows can attach output previews
   // and say when the call failed.
@@ -132,8 +218,7 @@ export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
     if (parsed.type === 'assistant') {
       const cliError = cliErrorRowText(parsed as Parameters<typeof cliErrorRowText>[0])
       if (cliError) {
-        const ts = typeof parsed.timestamp === 'string' ? parsed.timestamp : new Date().toISOString()
-        messages.push({ role: 'assistant', text: clip(cliError), timestamp: ts, cliError: true })
+        messages.push({ role: 'assistant', text: clip(cliError), timestamp: times.of(i), cliError: true })
         continue
       }
     }
@@ -145,7 +230,6 @@ export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
         && (parsed.isMeta === true || parsed.isSynthetic === true
           || parsed.isCompactSummary === true || parsed.isVisibleInTranscriptOnly === true)) {
       if (parsed.type !== 'user') continue
-      const ts = typeof parsed.timestamp === 'string' ? parsed.timestamp : new Date().toISOString()
       const body = (parsed.message as { content?: unknown } | undefined)?.content
       const texts = typeof body === 'string' ? [body]
         : Array.isArray(body) ? body.flatMap((b) => {
@@ -160,11 +244,10 @@ export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
         lastReply = undefined
       }
       for (const text of texts) {
-        if (injected.take(text, messages) === 'message') messages.push(userRow(text.trim(), ts, nonHumanOrigin(parsed.origin)))
+        if (injected.take(text, messages) === 'message') messages.push(userRow(text.trim(), times.of(i), nonHumanOrigin(parsed.origin)))
       }
       continue
     }
-    const timestamp = typeof parsed.timestamp === 'string' ? parsed.timestamp : new Date().toISOString()
     const type = parsed.type as string
     const content = (parsed.message as { content?: unknown } | undefined)?.content
 
@@ -199,11 +282,11 @@ export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
           // A line drained from several sends: each send is its own row with its own author.
           for (const words of queued.splice(run[0], run[1] - run[0] + 1)) {
             const send = words.trim()
-            if (send && !isInterruptMarker(send)) messages.push(userRow(send, timestamp, drainedSendIsAgent(parsed.origin, send)))
+            if (send && !isInterruptMarker(send)) messages.push(userRow(send, times.of(i), drainedSendIsAgent(parsed.origin, send)))
           }
         } else {
           if (!marker) takeQueued(queued, text)
-          if (shown && !isInterruptMarker(shown)) messages.push(withMessageId(userRow(shown, timestamp, nonHumanOrigin(parsed.origin)), parsed))
+          if (shown && !isInterruptMarker(shown)) messages.push(withMessageId(userRow(shown, times.of(i), nonHumanOrigin(parsed.origin)), parsed))
         }
       } else if (Array.isArray(content)) {
         // A line of blocks drained from several sends carries one text block per send; the line's
@@ -213,7 +296,7 @@ export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
           const b = block as { type?: string; text?: string }
           const text = b.type === 'text' ? b.text?.trim() : undefined
           const agent = drained ? drainedSendIsAgent(parsed.origin, text ?? '') : nonHumanOrigin(parsed.origin)
-          if (text && !isInterruptMarker(text)) messages.push(withMessageId(userRow(text, timestamp, agent), parsed))
+          if (text && !isInterruptMarker(text)) messages.push(withMessageId(userRow(text, times.of(i), agent), parsed))
         }
       }
     } else if (type === 'assistant' && Array.isArray(content)) {
@@ -223,7 +306,7 @@ export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
       for (const block of content) {
         const b = block as { type?: string; text?: string; name?: string; id?: string; input?: Record<string, unknown> }
         if (b.type === 'text' && b.text?.trim()) {
-          messages.push({ role: 'assistant', text: clip(b.text.trim()), timestamp })
+          messages.push({ role: 'assistant', text: clip(b.text.trim()), timestamp: times.of(i) })
         } else if (b.type === 'tool_use') {
           const detail = toolDetail(b.name ?? '', b.input)
           const result = typeof b.id === 'string' ? resultsById.get(b.id) : undefined
@@ -237,7 +320,7 @@ export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
               ?? (typeof input.subagent_type === 'string' && input.subagent_type ? input.subagent_type : undefined)
           }
           messages.push({
-            role: 'assistant', text: b.name ?? 'tool', timestamp, kind: 'tool',
+            role: 'assistant', text: b.name ?? 'tool', timestamp: times.of(i), kind: 'tool',
             ...(detail ? { detail } : {}),
             ...(result ? { resultPreview: toolResultPreview(result) } : {}),
             ...(agent ? { agent } : {}),
@@ -250,7 +333,7 @@ export function transcriptRowsFromJsonl(main: string): TranscriptRow[] {
 
   stampTurnStart()
   injected.finish(messages)
-  return messages
+  return times.settled(messages, o.cut === true)
 }
 
 /** The same HTML-safe cut as the primary path, at the LIVE budget its rich read

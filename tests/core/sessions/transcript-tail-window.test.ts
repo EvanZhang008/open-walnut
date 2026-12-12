@@ -3,7 +3,7 @@
  * the test. The route-level cases, through the companion's transcript route, are in
  * tests/web/routes/companion-whale-transcript-pages.test.ts.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readTailWindowPage, tailPageBounds, tailReadOf, windowCut, type TailRead } from '../../../src/core/sessions/transcript-tail-window.js'
 import type { TranscriptRow } from '../../../src/core/sessions/transcript-from-jsonl.js'
 
@@ -55,6 +55,18 @@ describe('the growing read', () => {
     const page = await readTailWindowPage('s', { visible: 20 }, read, steps)
     expect(page?.messages).toHaveLength(5)
     expect(page?.truncated).toBe(false)
+  })
+
+  it('a cut window that holds no row is no page, asked with `visible` or without: the next window is read', async () => {
+    const reads: number[] = []
+    const read = async (n: number): Promise<TailRead | null> => { reads.push(n); return n === 1 ? { rows: [], cut: true } : { rows: rows(0, 5), cut: true } }
+    const page = await readTailWindowPage('s', {}, read, steps)
+    expect(reads).toEqual([1, 2])
+    expect(page?.messages).toHaveLength(5)
+    expect(page?.truncated).toBe(true)
+    // No window held a row: the page is empty and says rows exist above it (its reader serves the copy, marked).
+    const none = await readTailWindowPage('s', {}, async () => ({ rows: [], cut: true }), steps)
+    expect(none).toMatchObject({ messages: [], truncated: true })
   })
 
   it('stops growing past its time budget and answers from what it read', async () => {
@@ -127,5 +139,91 @@ describe('one tail read as the growing read takes it', () => {
     expect(await tailReadOf({}, WINDOW, never)).toBeNull()
     expect(await tailReadOf({ main: '', cut: true }, WINDOW, never)).toEqual({ rows: [], cut: true })
     expect(asked).toBe(0)
+  })
+})
+
+// 2026-12-12 review: a line without a `timestamp` (an older CLI, another writer) took the time of
+// the read, a later one on every poll: a phone found none of the rows it held in the page and
+// replaced them all, and an older page held rows "newer" than its cursor.
+describe('a row\'s time comes from the window\'s lines, never from the clock', () => {
+  const L = (o: unknown): string => JSON.stringify(o) + '\n'
+  const WINDOW = 512 * 1024
+  const at = (s: number, ms = 0) => new Date(Date.UTC(2026, 11, 11, 2, 0, s, ms)).toISOString()
+  const marker = (words: string, timestamp: string) => L({ type: 'user', subtype: 'walnut-injected', message: { role: 'user', content: words }, walnutMessageId: `qm-${words}`, timestamp })
+  /** A line as a writer without times prints it: a reply's words, or a tool call beside them. */
+  const said = (words: string, tool?: string, timestamp?: string) => L({
+    type: 'assistant', parent_tool_use_id: null, ...(timestamp ? { timestamp } : {}),
+    message: { id: `m-${words}`, role: 'assistant', content: [{ type: 'text', text: words }, ...(tool ? [{ type: 'tool_use', id: `tu-${words}`, name: tool, input: {} }] : [])] },
+  })
+  const parse = async (main: string, cut: boolean) => (await tailReadOf({ main, cut }, WINDOW))!
+  const timed = (r: TailRead) => r.rows.map((m) => [m.text, m.timestamp])
+
+  afterEach(() => { vi.useRealTimers() })
+
+  it('a line with its own time keeps it; one without takes the nearest stamped line before it plus 1 ms per row, and never reaches the next stamped line', async () => {
+    const main = marker('ask one', at(10)) + said('reply one', 'Bash') + said('reply two')
+      + said('stamped reply', undefined, at(20))
+      // Three rows in the 2 ms before the next stamped line: the third stops 1 ms before it.
+      + marker('ask two', at(30)) + said('a', 'Bash') + said('b') + marker('ask three', at(30, 3)) + said('c')
+    expect(timed(await parse(main, false))).toEqual([
+      ['ask one', at(10)], ['reply one', at(10, 1)], ['Bash', at(10, 2)], ['reply two', at(10, 3)],
+      ['stamped reply', at(20)],
+      ['ask two', at(30)], ['a', at(30, 1)], ['Bash', at(30, 2)], ['b', at(30, 2)], ['ask three', at(30, 3)], ['c', at(30, 4)],
+    ])
+  })
+
+  it('the same row has the same time on every read, whatever the clock says, and it is never the time of the read', async () => {
+    const main = said('before any stamp') + marker('ask', at(10)) + said('reply', 'Bash') + said('more')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    const reads: Array<[string, TailRead, TailRead]> = []
+    for (const now of ['2026-12-12T09:00:00.000Z', '2026-12-12T10:30:00.000Z']) {
+      vi.setSystemTime(new Date(now))
+      reads.push([now, await parse(main, false), await parse(main, true)])
+    }
+    expect(reads[1][1]).toEqual(reads[0][1])
+    expect(reads[1][2]).toEqual(reads[0][2])
+    for (const [now, whole, cut] of reads) {
+      for (const m of [...whole.rows, ...cut.rows]) expect(m.timestamp < now.slice(0, 10), `${m.text} at ${m.timestamp}`).toBe(true)
+    }
+    // Times never decrease in file order.
+    const times = reads[0][1].rows.map((m) => m.timestamp)
+    expect([...times].sort()).toEqual(times)
+  })
+
+  it('lines before the first stamped line: in a whole file they count back from it, in a cut window they are no rows of it', async () => {
+    const main = said('first', 'Read') + said('second') + marker('ask', at(10)) + said('reply')
+    expect(timed(await parse(main, false))).toEqual([
+      ['first', at(9, 997)], ['Read', at(9, 998)], ['second', at(9, 999)], ['ask', at(10)], ['reply', at(10, 1)],
+    ])
+    const cut = await parse(main, true)
+    expect(timed(cut)).toEqual([['ask', at(10)], ['reply', at(10, 1)]])
+    expect(cut.cut).toBe(true)
+  })
+
+  it('a window with no stamped line: cut, it holds no row (a larger one is read); the whole file, its rows count from the epoch', async () => {
+    const main = said('first') + said('second', 'Bash')
+    expect(await parse(main, true)).toEqual({ rows: [], cut: true })
+    expect(timed(await parse(main, false))).toEqual([
+      ['first', '1970-01-01T00:00:00.000Z'], ['second', '1970-01-01T00:00:00.001Z'], ['Bash', '1970-01-01T00:00:00.002Z'],
+    ])
+  })
+
+  it('the growing read does not take a cut window\'s rows before its first stamped line for the page: it reads on, and both pages of a conversation hold each row once', async () => {
+    // The whole file: three turns of a writer without times. The first window is cut inside turn two.
+    const turn = (n: number) => marker(`ask ${n}`, at(n * 10)) + said(`reply ${n}.a`, 'Bash') + said(`reply ${n}.b`)
+    const whole = turn(1) + turn(2) + turn(3)
+    const cutInTurnTwo = said('reply 2.b') + turn(3)
+    const read = async (n: number): Promise<TailRead | null> => (n === 1 ? parse(cutInTurnTwo, true) : parse(whole, false))
+    const steps = [1, 2]
+    const newest = (await readTailWindowPage('rt', { visible: 3 }, read, steps))!
+    // Three text rows, all of turn three: the row of turn two in the first window has no time there.
+    expect(newest.messages.map((m) => m.text)).toEqual(['ask 3', 'reply 3.a', 'Bash', 'reply 3.b'])
+    expect(newest.truncated).toBe(true)
+    const older = (await readTailWindowPage('rt', { before: newest.messages[0].timestamp, visible: 50 }, read, steps))!
+    expect(older.messages.map((m) => m.text)).toEqual(['ask 1', 'reply 1.a', 'Bash', 'reply 1.b', 'ask 2', 'reply 2.a', 'Bash', 'reply 2.b'])
+    for (const m of older.messages) expect(m.timestamp < newest.messages[0].timestamp).toBe(true)
+    // And an older page asked with a cursor inside a turn: the rows before it, none after.
+    const inside = (await readTailWindowPage('rt', { before: at(20, 2), visible: 50 }, read, steps))!
+    expect(inside.messages.map((m) => m.text).slice(-2)).toEqual(['ask 2', 'reply 2.a'])
   })
 })

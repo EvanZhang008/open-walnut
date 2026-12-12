@@ -38,6 +38,8 @@ const k = vi.hoisted(() => ({
   gate: null as Promise<void> | null,
   /** The next build throws. */
   failBuild: false,
+  /** The host's builder does not read `before`: it answers its newest page for an older one (a host from before older pages). */
+  dropsBefore: false,
 }))
 
 vi.mock('../../../src/web/ws/bridge-registry.js', async (orig) => {
@@ -77,7 +79,8 @@ vi.mock('../../../src/core/sessions/cloud-session-host.js', async (orig) => ({
 import { WALNUT_HOME, CLAUDE_HOME } from '../../../src/constants.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { encodeProjectPath } from '../../../src/core/session-history.js'
-import { buildTranscriptViaBridge, freshReadBudgetMs, _setFreshViaHostBudgetMsForTesting, FRESH_VIA_HOST_BUDGET_MS, PHONE_READ_BUDGET_MS } from '../../../src/web/routes/session-stream-v1.js'
+import { buildTranscriptViaBridge, freshReadBudgetMs, _setFreshViaHostBudgetMsForTesting, FRESH_VIA_HOST_BUDGET_MS, PHONE_READ_BUDGET_MS, PHONE_REQUEST_TIMEOUT_MS } from '../../../src/web/routes/session-stream-v1.js'
+import { STEP_TRANSLATE_WAIT_MS } from '../../../src/core/sessions/step-translate.js'
 import { TAIL_WINDOW_STEPS, _resetTailWindowForTesting } from '../../../src/core/sessions/transcript-tail-window.js'
 import { _resetBridgeReadHistoryForTesting, noteSessionContentChanged, HOST_PAGES_PER_HOST, READ_HISTORY_PER_HOST } from '../../../src/web/ws/bridge-read-history.js'
 import { _resetCompanionListenerForTesting, attachHostListener } from '../../../src/core/session-channel/companion-listener.js'
@@ -179,8 +182,12 @@ async function poll(sid: string): Promise<{ ms: number; rows: number; page: bool
 
 /** The page's deadline in these cases: long enough to tell a wait from none on a loaded machine. */
 const WAIT_MS = 1_500
-/** A poll that waited for nothing answers well inside this. */
-const NO_WAIT_MS = WAIT_MS / 2
+/**
+ * A page deadline longer than a case's own timeout: a poll that waited for the host's page under
+ * it would never end inside the case, so a poll that ends did not wait for one (no span of wall
+ * clock is held under a number: tests/helpers/wall-clock-bound.ts).
+ */
+const OUTLASTS_THE_CASE_MS = 120_000
 
 beforeAll(async () => {
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
@@ -195,6 +202,7 @@ beforeAll(async () => {
     k.builds.push([sid, raw.rich === true])
     if (k.gate) await k.gate
     if (k.failBuild) { k.failBuild = false; throw new Error('the transcript could not be read') }
+    if (k.dropsBefore) { const { before: _before, beforeId: _beforeId, ...newest } = raw; return build(sid, newest) }
     return build(sid, raw)
   })
   // Every module a poll loads is loaded before a case measures one.
@@ -217,7 +225,7 @@ beforeEach(async () => {
   Object.assign(host, { older: false, delayMs: 0, frames: 0 })
   host.hang.clear()
   host.empty.clear()
-  Object.assign(k, { bridgeHangs: false, hangsPast: 0, gate: null, failBuild: false })
+  Object.assign(k, { bridgeHangs: false, hangsPast: 0, gate: null, failBuild: false, dropsBefore: false })
   _resetTailWindowForTesting()
   k.bridgeCalls.length = 0
   k.builds.length = 0
@@ -236,15 +244,15 @@ describe('a host that gives no page costs one wait, not one per poll', () => {
     expect(first.ms).toBeGreaterThanOrEqual(WAIT_MS - 50)
     expect(first).toMatchObject({ page: false, rows: 2 })
     expect(hostGivesNoPage('devbox')).toBe(true)
+    // From here a poll that waited for the host's page would not end inside this case.
+    _setHostTranscriptMsForTesting(OUTLASTS_THE_CASE_MS)
     // A busy session moves on every line: nothing kept until then is kept.
     for (let i = 0; i < 3; i++) {
       noteSessionContentChanged(A)
-      const next = await poll(A)
-      expect(next.ms, `poll ${i + 2}`).toBeLessThan(NO_WAIT_MS)
-      expect(next).toMatchObject({ page: false, rows: 2 })
+      expect(await poll(A), `poll ${i + 2}`).toMatchObject({ page: false, rows: 2 })
     }
     // Its other sessions do not pay the wait either.
-    expect((await poll(B)).ms).toBeLessThan(NO_WAIT_MS)
+    expect(await poll(B)).toMatchObject({ page: false, rows: 2 })
     expect(host.frames).toBe(1)
     expect(k.bridgeCalls.filter((c) => c === 'read-history:aaaa')).toHaveLength(4)
   }, 60_000)
@@ -301,10 +309,14 @@ describe('a host that gives no page costs one wait, not one per poll', () => {
     expect(HOST_PAGES_PER_HOST).toBeGreaterThan(READ_HISTORY_PER_HOST)
     host.hang.add(A)
     host.hang.add(B)
-    const hung = [poll(A), poll(B)]
+    // The order the polls end in: the third ends while the two that hang still wait for their page
+    // (a deadline of seconds, so a busy machine does not end them first).
+    _setHostTranscriptMsForTesting(5_000)
+    const ended: string[] = []
+    const hung = [poll(A), poll(B)].map((p, i) => p.then((r) => { ended.push(i === 0 ? 'A' : 'B'); return r }))
     await vi.waitFor(() => expect(host.frames).toBe(2), { timeout: 10_000 })
     const third = await poll(C)
-    expect(third.ms).toBeLessThan(NO_WAIT_MS)
+    expect(ended).toEqual([])
     expect(third).toMatchObject({ page: true, rows: 2 })
     for (const p of await Promise.all(hung)) expect(p).toMatchObject({ page: false, rows: 2 })
   }, 60_000)
@@ -315,9 +327,9 @@ describe('a host that gives no page costs one wait, not one per poll', () => {
     const ahead = SIDS.slice(0, HOST_PAGES_PER_HOST).map((sid) => poll(sid))
     await vi.waitFor(() => expect(host.frames).toBe(HOST_PAGES_PER_HOST), { timeout: 10_000 })
     const behind = await poll(SIDS[HOST_PAGES_PER_HOST])
-    // Its build would start at 0.75 of the deadline and end at 1.5: the tail answers at 1.
+    // Its build would start at 0.75 of the deadline and end at 1.5: the tail answers at 1. A wait
+    // that began only once it had a permit would have ended at 1.75, with the page.
     expect(behind.page).toBe(false)
-    expect(behind.ms).toBeLessThan(WAIT_MS * 1.4)
     for (const p of await Promise.all(ahead)) expect(p.page).toBe(true)
     // A slow page is still a page: the host is not set aside for it.
     expect(hostGivesNoPage('devbox')).toBe(false)
@@ -329,23 +341,62 @@ describe('a host that gives no page costs one wait, not one per poll', () => {
     host.hang.add(A)
     k.bridgeHangs = true
     _setFreshViaHostBudgetMsForTesting(WAIT_MS + 500)
-    const t0 = Date.now()
+    // Neither read ever comes: without the one budget this read would not end inside the case.
     const r = await buildTranscriptViaBridge(A, { rich: true })
-    expect(Date.now() - t0).toBeLessThan(WAIT_MS + 500 + NO_WAIT_MS)
     expect(r).toEqual({ ok: false, why: 'timeout', missed: 'slow_source' })
-    // The worst case of one phone read, against the phone's 30 s: the relay to a Mac asked first, then this budget.
+    // The worst case of one phone read, against the phone's 30 s: the relay to a Mac asked first, then what this budget is given of the rest.
     expect(HOST_TRANSCRIPT_MS).toBeLessThan(FRESH_VIA_HOST_BUDGET_MS)
-    expect(relay.TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS + FRESH_VIA_HOST_BUDGET_MS).toBeLessThanOrEqual(PHONE_READ_BUDGET_MS)
+    expect(relay.TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS + freshReadBudgetMs(relay.TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS)).toBeLessThanOrEqual(PHONE_READ_BUDGET_MS)
     expect(PHONE_READ_BUDGET_MS).toBeLessThan(30_000)
   }, 60_000)
 
-  it('what ran before the read of the host counts: an older page whose relay took its 20 s leaves the host what is left of the phone\'s wait, never nothing', () => {
+  it('what ran before the read of the host counts: an older page whose relay took its 20 s leaves the host what is left of the phone\'s wait', () => {
     _setFreshViaHostBudgetMsForTesting(null)
     expect(freshReadBudgetMs(0)).toBe(FRESH_VIA_HOST_BUDGET_MS)
-    expect(freshReadBudgetMs(relay.TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS)).toBe(FRESH_VIA_HOST_BUDGET_MS)
+    expect(freshReadBudgetMs(relay.TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS)).toBe(PHONE_READ_BUDGET_MS - relay.TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS)
     expect(relay.TRANSCRIPT_PAGE_RELAY_TIMEOUT_MS + freshReadBudgetMs(relay.TRANSCRIPT_PAGE_RELAY_TIMEOUT_MS)).toBe(PHONE_READ_BUDGET_MS)
-    expect(freshReadBudgetMs(PHONE_READ_BUDGET_MS + 5_000)).toBe(2_000)
+    expect(freshReadBudgetMs(relay.TRANSCRIPT_PAGE_RELAY_TIMEOUT_MS)).toBeGreaterThan(0)
   })
+
+  // 2026-12-12 review: 10 s of relay, 18 s of the host and the tail, then up to 2.5 s for the
+  // progress lines' translations: 30.5 s. An older page the same: 20 + 8 + 2.5.
+  it('one phone request ends inside the phone\'s 30 s on every path: what ran before the host, the read of the host, and the wait for translations after it', () => {
+    _setFreshViaHostBudgetMsForTesting(null)
+    const whole = (relayMs: number): number => relayMs + freshReadBudgetMs(relayMs) + STEP_TRANSLATE_WAIT_MS
+    // The two cases the review computed: a newest page after a relay that took its 10 s, an older page after one that took its 20 s.
+    expect(whole(relay.TRANSCRIPT_NEWEST_RELAY_TIMEOUT_MS)).toBe(28_000)
+    expect(whole(relay.TRANSCRIPT_PAGE_RELAY_TIMEOUT_MS)).toBe(28_000)
+    expect(whole(0)).toBe(FRESH_VIA_HOST_BUDGET_MS + STEP_TRANSLATE_WAIT_MS)
+    expect(PHONE_READ_BUDGET_MS + STEP_TRANSLATE_WAIT_MS).toBeLessThan(PHONE_REQUEST_TIMEOUT_MS)
+    // Whatever was spent before it, the read of the host never ends past the budget: the least it
+    // is given is no floor (it was: 2 s more for a request that had none left).
+    for (let spentMs = 0; spentMs <= 40_000; spentMs += 250) {
+      const given = freshReadBudgetMs(spentMs)
+      expect(spentMs + given <= Math.max(spentMs, PHONE_READ_BUDGET_MS), `after ${spentMs} ms the host is given ${given} ms`).toBe(true)
+      expect(given === 0 || given >= 2_000, `after ${spentMs} ms the host is given ${given} ms`).toBe(true)
+    }
+    expect(freshReadBudgetMs(PHONE_READ_BUDGET_MS - 1_999)).toBe(0)
+    expect(freshReadBudgetMs(PHONE_READ_BUDGET_MS + 5_000)).toBe(0)
+  })
+
+  it('a request with nothing left of its wait does not read the host at all: no call, no bridge read, the copy answers', async () => {
+    const r = await buildTranscriptViaBridge(A, { rich: true }, freshReadBudgetMs(PHONE_READ_BUDGET_MS))
+    expect(r).toEqual({ ok: false, why: 'timeout', missed: 'slow_source' })
+    expect(await buildTranscriptViaBridge(A, { rich: true, before: '2026-12-11T17:00:05.000Z' }, 0)).toEqual({ ok: false, why: 'timeout', missed: 'slow_source' })
+    expect(host.frames).toBe(0)
+    expect(k.bridgeCalls).toEqual([])
+  })
+
+  it('the wait for the host\'s page is what the request has left when that is less than the page\'s own deadline: a page and a tail that never come end the read at the request\'s budget', async () => {
+    // The page's own deadline outlasts the case: only the request's budget can end these reads.
+    _setHostTranscriptMsForTesting(OUTLASTS_THE_CASE_MS)
+    host.hang.add(A)
+    host.hang.add(B)
+    k.bridgeHangs = true
+    expect(await buildTranscriptViaBridge(A, { rich: true }, 400)).toEqual({ ok: false, why: 'timeout', missed: 'slow_source' })
+    expect(await buildTranscriptViaBridge(B, { rich: true, before: '2026-12-11T17:00:05.000Z' }, 400)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
+    expect(k.bridgeCalls.filter((c) => c === 'read-history:bbbb')).toEqual([])
+  }, 60_000)
 
   it('a larger window that does not come inside the budget leaves the page to the window already read, and that page answers in time', async () => {
     // A session whose first window is cut and holds fewer text rows than asked: the read goes on to the next window.
@@ -358,9 +409,8 @@ describe('a host that gives no page costs one wait, not one per poll', () => {
       host.older = true
       k.hangsPast = TAIL_WINDOW_STEPS[0]
       _setFreshViaHostBudgetMsForTesting(WAIT_MS)
-      const t0 = Date.now()
+      // The second window never comes: a read that waited for it would not end inside the case.
       const r = await buildTranscriptViaBridge(big, { rich: true, visible: 200 })
-      expect(Date.now() - t0).toBeLessThan(WAIT_MS + NO_WAIT_MS)
       if (!r.ok) throw new Error(`no transcript: ${r.why}`)
       const rows = r.transcript.messages as Array<{ text: string }>
       expect(rows.at(-1)!.text.startsWith('line 99 ')).toBe(true)
@@ -425,5 +475,67 @@ describe('the host builds one page per session and page at a time', () => {
     k.gate = null
     expect((await pageCall(A, true)).status).toBe(200)
     expect(k.builds).toHaveLength(2)
+  }, 60_000)
+})
+
+// 2026-12-12 review: the host built the newest page only; an older page was read from the stream
+// file's tail, another builder's rows and times, and one row where the two met was in neither.
+describe('an older page of a session whose pages its host builds', () => {
+  /** The session's two rows: its ask at 17:00:00, the reply at 17:00:05. */
+  const REPLY_AT = '2026-12-11T17:00:05.000Z'
+  const ASK_AT = '2026-12-11T17:00:00.000Z'
+  const older = (sid: string, before: string) => buildTranscriptViaBridge(sid, { rich: true, before, visible: 20 })
+  const tailReads = () => k.bridgeCalls.filter((c) => c.startsWith('read-history'))
+
+  it('is asked of the host with its cursor and is the host\'s build: the rows before the cursor, and no rows when nothing is older', async () => {
+    const page = await older(A, REPLY_AT)
+    if (!page.ok) throw new Error(`no older page: ${page.why}`)
+    expect((page.transcript.messages as Array<{ text: string; timestamp: string }>).map((m) => [m.text, m.timestamp])).toEqual([['ask of aaaa', ASK_AT]])
+    expect(page.rich).toBe(true)
+    // Nothing is older than the first row: an empty page, as the leader answers it, not a miss and not the tail.
+    const none = await older(A, ASK_AT)
+    expect(none).toMatchObject({ ok: true, transcript: { messages: [] } })
+    expect(host.frames).toBe(2)
+    expect(tailReads()).toEqual([])
+  }, 60_000)
+
+  it('a host that does not give it in time: the page is not here now (a retry asks the host again), the tail is not read in its place, also while the host is not asked', async () => {
+    host.hang.add(A)
+    expect(await older(A, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
+    await vi.waitFor(() => expect(hostGivesNoPage('devbox')).toBe(true), { timeout: 10_000 })
+    // Inside the window the host is not asked: still no tail in its place, for this session and its others.
+    expect(await older(A, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
+    expect(await older(B, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
+    expect(host.frames).toBe(1)
+    expect(tailReads()).toEqual([])
+    // Its newest page has the tail meanwhile, as before.
+    expect(await poll(A)).toMatchObject({ page: false, rows: 2 })
+  }, 60_000)
+
+  it('a build that threw on the host is a miss too, and the next ask builds it', async () => {
+    k.failBuild = true
+    expect(await older(A, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
+    expect(hostGivesNoPage('devbox')).toBe(false)
+    expect(tailReads()).toEqual([])
+    noteSessionContentChanged(A)
+    expect((await older(A, REPLY_AT)).ok).toBe(true)
+  }, 60_000)
+
+  it('a host that answers its newest page for an older one (it does not read the cursor yet) is not taken for the older page: none of its rows is filed as older', async () => {
+    k.dropsBefore = true
+    expect(await older(A, REPLY_AT)).toEqual({ ok: false, why: 'host_page', missed: 'slow_source' })
+    expect(tailReads()).toEqual([])
+  }, 60_000)
+
+  it('a host older than the call builds no page of the session: its older pages come from the stream file\'s tail, where its newest page comes from', async () => {
+    host.older = true
+    const page = await older(A, REPLY_AT)
+    if (!page.ok) throw new Error(`no older page: ${page.why}`)
+    expect((page.transcript.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['ask of aaaa'])
+    expect(page.rich).toBeUndefined()
+    expect(tailReads()).toEqual(['read-history:aaaa'])
+    // The next one sends the host no frame.
+    await older(B, REPLY_AT)
+    expect(host.frames).toBe(1)
   }, 60_000)
 })

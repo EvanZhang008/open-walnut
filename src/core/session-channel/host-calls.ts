@@ -47,7 +47,7 @@ export const HOST_CALL_ALLOWLIST = {
     'readParkedRows', 'sendQueuedRowNow', 'discardQueuedRow',
     // Where one row is on the host, asked by the leader's thread reply sweep (org/thread-reply-rows.ts).
     'queuedRowOf',
-    // The phone's newest transcript page as the host builds it, asked by the companion (companion-host-rows.ts transcriptViaHost).
+    // A transcript page of the phone's (the newest, or an older one) as the host builds it, asked by the companion (companion-host-rows.ts transcriptViaHost).
     'readTranscriptPage',
     // The held lines the host keeps for sessions its leader took back (sessions/handed-holds-back.ts).
     'heldLinesForLeader', 'dropLinesHandedBack',

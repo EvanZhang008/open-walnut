@@ -3,8 +3,8 @@
  * until it answers the page asked for. The reader of a server that cannot build pages from the
  * session's own records (the cloud companion while the Mac is away or slow: web/routes/api-v1.ts)
  * reads the host's file over its daemon bridge (`read-history {sid, tailBytes, lean}`). It is the
- * fallback there: a session a linked host runs and judges gets its newest page from that host,
- * built as the Mac builds it (web/routes/session-stream-v1.ts buildTranscriptViaBridge).
+ * fallback there: a session a linked host runs and judges gets its pages from that host, built
+ * as the Mac builds them (web/routes/session-stream-v1.ts buildTranscriptViaBridge).
  *
  * The windows are asked `lean` (2026-12-11, the same day's second finding): the stream file holds
  * every token delta of a turn, so megabytes of them sit after the person's last message in a busy
@@ -26,6 +26,11 @@
  * short there is answered as far as it got (newest) or not at all (before: `null`, the caller says
  * the older page is not here). `truncated` says rows exist above the page: the window was cut, or
  * the page starts past the window's first row.
+ *
+ * A row's time comes from the window's own lines, never from the clock (transcript-from-jsonl.ts
+ * RowTimes), so `since` and `before` compare the same times on every read. A cut window begins at
+ * its first stamped line: the lines before it give no row here (they are older rows not reached,
+ * and the window says `cut`), so a page that needs them is not full and the next window is read.
  */
 import { transcriptRowsFromJsonl, TRANSCRIPT_TAIL_ROWS, type TranscriptRow } from './transcript-from-jsonl.js'
 
@@ -65,7 +70,8 @@ export interface TailRead {
  */
 export async function parseTailRead(main: string, cut: boolean | undefined, tailBytes: number): Promise<TailRead> {
   await new Promise<void>((resolve) => setImmediate(resolve))
-  return { rows: transcriptRowsFromJsonl(main), cut: windowCut(main, cut, tailBytes) }
+  const isCut = windowCut(main, cut, tailBytes)
+  return { rows: transcriptRowsFromJsonl(main, { cut: isCut }), cut: isCut }
 }
 
 /**
@@ -82,25 +88,29 @@ export interface TailReply { main?: unknown; cut?: unknown }
  * when the file has no line (no stream under this id, or none yet). Every reader hands its reply
  * here (the companion, a host replica alone, a host server's own page), so they agree on three edges:
  *
- *   empty and cut     the newest line is larger than the window, or a lean scan met only token
- *                     deltas within its bound: no rows, cut, and a larger window is read
+ *   empty and cut     the newest line is larger than the window, a lean scan met only token
+ *                     deltas within its bound, or a cut window holds no stamped line (its rows
+ *                     have no time of their own to take): no rows, cut, and a larger window is read
  *   no word on `cut`  a process manager from before the field. A window close to the size asked is
  *                     cut (windowCut). A short one may still be cut: the line its window began in
  *                     was dropped whole, and one image or file read is most of a 512 KB window. So
- *                     the file's size decides, from `status` of the session (`askStatus`), asked
+ *                     the file's size decides, from `status` of the session (`readStatus`), asked
  *                     after the window so a file that grew past it meanwhile reads as cut; and with
  *                     no word from `status` either (a session it no longer holds, a refusal, no
  *                     answer in time) the window is cut: a page never says it is whole on a guess,
  *                     since a phone that reads it as whole drops the rows it holds (2026-12-11)
- *   nobody to ask     (`askStatus` absent) the size of what was sent decides alone
+ *   nobody to ask     (`readStatus` absent) the size of what was sent decides alone
+ *
+ * `readStatus` reads the process manager's `status` of the session (a file's size); it asks the
+ * session nothing (the name `askStatus` is a side question's: status-ask-echo-guard.test.ts).
  */
-export async function tailReadOf(reply: TailReply, tailBytes: number, askStatus?: () => Promise<Record<string, unknown>>): Promise<TailRead | null> {
+export async function tailReadOf(reply: TailReply, tailBytes: number, readStatus?: () => Promise<Record<string, unknown>>): Promise<TailRead | null> {
   const main = typeof reply.main === 'string' ? reply.main : ''
   const said = typeof reply.cut === 'boolean' ? reply.cut : undefined
   if (main === '') return said === true ? { rows: [], cut: true } : null
-  if (said !== undefined || !askStatus || windowCut(main, undefined, tailBytes)) return parseTailRead(main, said, tailBytes)
+  if (said !== undefined || !readStatus || windowCut(main, undefined, tailBytes)) return parseTailRead(main, said, tailBytes)
   let status: Record<string, unknown> | null = null
-  try { status = await askStatus() } catch { /* no word */ }
+  try { status = await readStatus() } catch { /* no word */ }
   // `mtime` is there only when the file could be read (its size is 0 otherwise).
   const sized = status?.ok === true && status.exists === true && typeof status.mtime === 'string' && typeof status.size === 'number'
   return parseTailRead(main, sized ? (status!.size as number) > tailBytes : true, tailBytes)
@@ -158,7 +168,8 @@ export function tailPageBounds(rows: readonly TranscriptRow[], want: TailWant): 
   const capped = start === floor && floor > 0
   for (let back = 0; start > 0 && start < end && back < TIMESTAMP_RUN_MAX
     && rows[start - 1].timestamp === rows[start].timestamp; back++) start--
-  const enoughText = visible === 0 ? end > 0 || want.before === undefined : seen >= visible
+  // A window that holds no row answers no page: cut, a larger one is read (a newest page asked without `visible` too).
+  const enoughText = visible === 0 ? end > 0 : seen >= visible
   return { start, end, full: capped || (enoughText && reachedSince) }
 }
 

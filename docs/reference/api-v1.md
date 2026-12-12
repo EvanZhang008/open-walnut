@@ -3301,8 +3301,8 @@ directory on that host.
     2 MB) until the page holds `visible` text rows and reaches back to `since`
     (additive, 2026-12-11): `rich: false` with `pageable: true`, and
     `truncated: true` when rows exist above it. A `before` read (with
-    `fresh=1`) is answered from the same file, rows strictly older than
-    `before`; one the largest window does not reach answers
+    `fresh=1`) of such a session is answered from the same file, rows strictly
+    older than `before`; one the largest window does not reach answers
     `503 page_unavailable` whose message starts "Older messages are read from
     the Mac" (the phone shows "Older messages need your Mac"). With no bridge
     to the host, the newest read is the synced file (`rich: false`, no
@@ -3318,19 +3318,26 @@ directory on that host.
     older rows it holds when an answer is `truncated`. A newest page whose
     windows were cut and hold no row at all is not answered while there is a
     copy: the synced copy is served, marked `degraded` (with no copy, the
-    answer has no rows and `truncated: true`).
-  - A newest `fresh=1` read of a session its own host runs and judges, that
-    host linked to the companion, is asked of that host first (additive,
-    2026-12-12): the primary's builder on the host, so the primary's rows,
-    their order and `truncated`, `rich` as asked, with `pageable: true`. Its
-    older pages (`before`) are read from the session's stream file as above,
-    so they are `rich: false`, and one the largest window does not reach is
-    the same `503 page_unavailable`. Two fields differ from the primary's own
-    answer: **no row has a `thread`** (only the primary keeps Threads, so a
-    missing `thread` there does not say the row has none), and a `sentTo`
-    entry is named from the host's copy of the tasks, so it can be a bare
-    `ref` where the primary's has a title. The stream file's window is what is
-    left when the host gives no page.
+    answer has no rows and `truncated: true`). A row's `timestamp` in such a
+    page is never the time of the read: a line of the file without a time
+    takes it from the stamped lines around it, the same on every read.
+  - A `fresh=1` read of a session its own host runs and judges, that host
+    linked to the companion, is asked of that host first, the newest page and
+    every older one (`before`, `beforeId`) (additive, 2026-12-12): the
+    primary's builder on the host, so the primary's rows, their order, their
+    cursors and `truncated`, `rich` as asked, with `pageable: true`. An older
+    page is the primary's answer for the same cursor: rows strictly older than
+    `before`, and no rows when nothing is older. When that host does not give
+    an older page in time the answer is `503 page_unavailable` with
+    `retryAfter: 1` and a message that does not start "Older messages are read
+    from the Mac" (a retry asks the host again; the stream file is not read in
+    its place, since its rows are another builder's). Two fields differ from
+    the primary's own answer: **no row has a `thread`** (only the primary
+    keeps Threads, so a missing `thread` there does not say the row has
+    none), and a `sentTo` entry is named from the host's copy of the tasks, so
+    it can be a bare `ref` where the primary's has a title. The stream file's
+    window is what is left for a session whose pages the host does not build,
+    and for a newest page the host did not give this time.
 
 ### GET /api/v1/activity/detail (additive, 2026-09): the full text behind one row
 

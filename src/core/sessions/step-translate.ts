@@ -36,6 +36,12 @@ const MAX_CALLS = 2
 const FAILED_MS = 10 * 60_000
 /** A direct API call's budget. */
 const CALL_MS = 15_000
+/**
+ * How long a phone's transcript read waits for its progress lines' translations before it answers
+ * (the rest stay out). It is part of that one request's wait, so the read before it is given that
+ * much less (web/routes/session-stream-v1.ts PHONE_READ_BUDGET_MS).
+ */
+export const STEP_TRANSLATE_WAIT_MS = 2_500
 
 const cache = new Map<string, string>()
 let cacheChars = 0

@@ -1120,10 +1120,10 @@ changed through the host's `changeSessionModeOf`; an ACP session's own controls 
 and change, since no listener call changes them) answer from the host, in the leader's own answer shape
 (`core/session-channel/companion-host-rows.ts`). A parked row's Withdraw and Send now go to the
 host (`discardQueuedRow` with who asked, so the host's ledger step says so; `sendQueuedRowNow`); an edit is refused as the leader refuses an edit of a
-host's row. The fresh transcript's newest page is built by the host itself (lifecycle
-`readTranscriptPage`, a read call on the listener link: the leader's own builder on the host's own
-row and the CLI's own transcript, at most 512 KB, within 8 s), so its rows, their order and its
-`truncated` are the leader's. Two things are not: no row has a `thread` (a host is a follower and
+host's row. The fresh transcript's pages, the newest and every older one (`before`), are built by
+the host itself (lifecycle `readTranscriptPage`, a read call on the listener link: the leader's own
+builder on the host's own row and the CLI's own transcript, at most 512 KB, within 8 s), so the
+rows, their order, their cursors and `truncated` are the leader's on every page. Two things are not: no row has a `thread` (a host is a follower and
 keeps no Threads; they would have to cross from the leader), and a send's `sentTo` is named from
 the host's copy of the tasks, so a task that copy does not hold yet stays a bare ref
 (`tests/web/routes/companion-busy-transcript-parity.test.ts` reads one busy session both ways, the
@@ -1134,19 +1134,30 @@ started again by each poll. On the companion the page waits on the listener link
 its own (no answer in time, its link dropped under the call, a Walnut server older than the call,
 its session side off) is not asked again for 45 s or until it links anew: its sessions' reads go
 straight to the tail meanwhile, so such a host costs one wait, not one per poll. A reason about one
-session (not that host's own, a refusal, an empty page) is kept only for the read cache's few
-seconds. The host's page says `pageable`: an older page (`before`) is not the host's to build, it
-is read from the session's stream file as below.
+session (not that host's own, a refusal, an empty newest page) is kept only for the read cache's
+few seconds. The host's page says `pageable`, and its older pages are asked of the host the same
+way (2026-12-12; before, an older page was read from the stream file's tail, a second builder
+whose rows and times are its own, and a row where the two pages met could be in neither). An older
+page is the leader's answer for the same cursor: rows strictly older than it, and no rows when
+nothing is older. When a host that builds pages does not give an older one (no answer inside the
+deadline, a build that threw, or the 45 s it is not asked), the answer is `503 page_unavailable`
+to retry, never the tail in its place: the phone asked with the cursor of a row the host built,
+and a page of another builder filed against it can repeat a row or leave one out; a retry cannot.
 
-With no page, and for every older page, the session is read from its stream file over the host's
-bridge, which the process manager allows by Walnut (above): a tail window that grows (512 KB, 1 MB,
-2 MB) until it holds the page asked for (`core/sessions/transcript-tail-window.ts`), each window
-bounded by the bridge request's own deadline. The two reads together take 18 s at most
+For a session whose pages no host builds (no linked host, a host whose Walnut server is older than
+the call or whose session side is off, a session the host refuses), newest and older pages alike,
+and for a newest page a host did not give this time, the session is read from its stream file over
+the host's bridge, which the process manager allows by Walnut (above): a tail window that grows
+(512 KB, 1 MB, 2 MB) until it holds the page asked for (`core/sessions/transcript-tail-window.ts`),
+each window bounded by the bridge request's own deadline. The two reads together take 18 s at most
 (`FRESH_VIA_HOST_BUDGET_MS`): past it the page is answered from the windows already read, and with
 none read the copy answers, marked `slow_source`; a read that still runs is kept for the next
-poll. One phone read ends within 28 s of the phone's own 30 s, whatever was asked of the leader
-first (the 10 s relay of a newest page, the 20 s relay of an older one: the read of the host gets
-what is left, 2 s at least).
+poll. One phone request ends within 28 s of the phone's own 30 s on every path: whatever was asked
+of the leader first (the 10 s relay of a newest page, the 20 s relay of an older one) and the read
+of the host together take 25.5 s at most (`PHONE_READ_BUDGET_MS`), which leaves the 2.5 s the
+answer may still wait for its progress lines' translations. The wait for the host's page is never
+longer than what the request has left, and a request with less than 2 s left does not read the
+host at all (the copy answers a newest page, marked; an older page says 503).
 
 That file holds every token delta, so in a busy turn its raw tail is minutes of the conversation
 (2026-12-11: the last 512 KB was 12 rows marked whole where the leader's page had 152, the phone
@@ -1161,7 +1172,13 @@ process manager, a host server answering alone) builds its page with that one gr
 says `truncated` whenever its window cut the file: by the process manager's own word (`cut` in
 every tail reply); for one from before `cut`, by the size of what it sent, and for a short window
 by the file's size from `status`, and always when `status` gives none (`tailReadOf` there;
-`tests/core/sessions/transcript-tail-window-ratchet.test.ts` lists every reader). And on the
+`tests/core/sessions/transcript-tail-window-ratchet.test.ts` lists every reader). A row's time
+comes from the window's own lines, never from the clock, so the same row has the same time on
+every read: a line with a `timestamp` keeps it; a line without one (an older CLI, another writer)
+takes the time of the nearest stamped line before it in the window plus 1 ms per row, never past
+the next stamped line; a cut window begins at its first stamped line (the lines before it are
+older rows not reached, and a cut window with no stamped line holds no row, so a larger one is
+read); in a whole file the rows before the first stamped line count back from it. And on the
 companion a newest page whose windows were cut and hold no row (a scan that met only token deltas)
 is no answer while there is a copy: the synced copy is served marked `degraded`, never unmarked.
 Only with no copy at all is the window's own answer given: no rows, `truncated`.
