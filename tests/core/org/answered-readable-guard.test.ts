@@ -160,6 +160,41 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
     expect(off.messages[0].answer?.text ?? '').toBe('')
   })
 
+  it('words that ask him never fill an empty card: the status answer\'s words and a card line\'s latest= alone go the asks_him way', () => {
+    const ASK = 'Should I order the 300 l bins now?'
+    for (const sw of [true, false]) {
+      on(sw)
+      setLineWordsCurrent(sw)
+      for (const [door, line, side] of [
+        ['the status answer\'s line', { progress: ASK }, true],
+        ['a reply\'s card line with latest= only', { latest: ASK }, false],
+      ] as const) {
+        const f = ownSubject()
+        const id = f.threads[0].id
+        const plan = planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', ...line }], [], {}, side)
+        const t = apply(f, plan).threads[0]
+        expect(plan.outcomes[0]?.why, `${door}, switch ${sw}`).toBe('asks_him')
+        expect(plan.asked, `${door}, switch ${sw}`).toEqual([id])
+        expect(t.state, `${door}, switch ${sw}`).toBe('working')
+        expect(descriptionOf(t) ?? '', `${door}, switch ${sw}`).not.toBe(ASK)
+      }
+    }
+    setLineWordsCurrent(false)
+  })
+
+  it('holding words under his request are nothing to read: a bare answered write on it is refused', () => {
+    on(true)
+    const f0 = hisRequest()
+    const id = f0.threads[0].id
+    const f = { ...f0, threads: f0.threads.map((t): OrgThread => ({ ...t, messages: t.messages.map((m) => ({ ...m, answer: { text: 'On it, checking sizes.', at: at(2), interim: true as const } })) })) }
+    expect(readableOn(f.threads[0])).toBe(false)
+    let code: string | undefined
+    try { updateThread(f, id, { state: 'answered' }, BY, at(4)) } catch (err) { if (!(err instanceof ThreadError)) throw err; code = err.code }
+    expect(code).toBe('nothing_to_read')
+    // A real answer under it is something to read.
+    expect(readableOn({ messages: [{ answer: { text: 'Get the 300 l ones.' } }] })).toBe(true)
+  })
+
   it('the open rule: answered needs its reply, needs does not', () => {
     expect('refuse' in answeredReadable(undefined, { state: 'answered', messages: [] }, undefined)).toBe(true)
     expect(answeredReadable(undefined, { state: 'answered', messages: [], reply: 'Vents fitted.' }, undefined)).toEqual({ ok: true })
@@ -199,14 +234,41 @@ const OTHER = /^\s*(['"])(?!answered\1)[a-z]*\1(\s+as\s+\w+)?\s*$|^[^'"]*\?\s*'(
 const TYPE = /^\s*([A-Z]\w*(\s*=|$)|\(|string|OrgThread|Thread[A-Z]\w*|ThreadState|Exclude<|Extract<|typeof|boolean|number|undefined|z\.|readonly|Record<|NonNullable<|LedgerState|DeliveryState|S\b|\w+\[['"]state['"]\]|'[a-z]+'\s*\|)/
 // A file that writes the literal anywhere counts, threads or not: a new door need not import the types.
 const LITERAL = /\bstate:\s*'answered'|\.state\s*=\s*'answered'/
-const writesOf = (f: string) => [...code(f).matchAll(WRITES)].map((m) => (m[1] ?? m[2]).trim()).filter((v) => !OTHER.test(v) && !TYPE.test(v))
+// The shorthand write `{ state }`, `{ state, ... }`, `{ ..., state }` (review r2, minor 4: linePatch writes so): a
+// bare `state` in an object literal, found by its enclosing bracket (a call's arguments, an array, a
+// template's `${state}`, a destructuring or an import are no write). Quoted words are left out first
+// (an op's description lists "state" among its arguments).
+function shorthandWrites(src: string): string[] {
+  const c = src.replace(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''")
+  const out: string[] = []
+  for (const m of c.matchAll(/(?<=[{,]\s*)state(?=\s*[,}])/g)) {
+    let i = m.index - 1
+    for (let depth = 0; i >= 0; i--) {
+      if (')]}'.includes(c[i])) depth++
+      else if ('([{'.includes(c[i])) { if (!depth) break; depth-- }
+    }
+    if (c[i] !== '{' || c[i - 1] === '$') continue
+    let j = m.index
+    for (let depth = 0; j < c.length; j++) {
+      if ('([{'.includes(c[j])) depth++
+      else if (')]}'.includes(c[j])) { if (!depth) break; depth-- }
+    }
+    if (/\b(const|let|var|import|export)\s*$/.test(c.slice(Math.max(0, i - 12), i))) continue
+    if (/^\s*(=(?![=>])|\)\s*=>|\)\s*[:{]|:\s*[A-Z{]|from\b)/.test(c.slice(j + 1, j + 16))) continue
+    out.push('state')
+  }
+  return out
+}
+const writesOf = (f: string) => [...[...code(f).matchAll(WRITES)].map((m) => (m[1] ?? m[2]).trim()), ...shorthandWrites(code(f))].filter((v) => !OTHER.test(v) && !TYPE.test(v))
 
 /** Every file under src/ that handles threads and writes a state that can be answered, with its count, and how it meets the rule. */
 const LISTED: Record<string, [number, string]> = {
   'src/core/cloud-chat-outbox.ts': [1, 'a cloud chat entry\'s state, not a thread'],
   'src/core/human-inbox/letter-to-thread.ts': [2, 'opened with its summary in the same write (openNodeThreadChecks\' rule); and the receipt\'s copy of the thread\'s state'],
   'src/core/org/held-thread-model.ts': [1, 'written with its reply'],
+  'src/core/org/held-threads.ts': [1, 'a held ledger entry\'s state (LedgerState), not a thread'],
   'src/core/org/line-threads.ts': [1, 'a line as the status answer gives it, written through the line plan (readablePlan)'],
+  'src/core/org/recent-work.ts': [2, 'a recent work line\'s copy of the state, never stored'],
   'src/core/org/reply-card-decision.ts': [1, 'patchThread: updateThread\'s rule; a nothing_to_read there leaves the old card and the decision opens'],
   'src/core/org/reply-card.ts': [1, 'a card line, written through the line plan (readablePlan)'],
   'src/core/org/thread-ack-outcome.ts': [1, 'the user\'s state read from a stored row, never written to a thread'],
@@ -232,10 +294,10 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/org/threads-held.ts': [1, 'a held row, never stored'],
   'src/core/org/threads-model.ts': [10, 'updateThread itself (the rule runs before its return: patch.state, a reopen, a hidden card with new words), the normalizer, openThread (whose callers check: openNodeThreadChecks) and mergeThreads, which raises a card only with the joined words carried in'],
   'src/core/org/threads-store.ts': [4, 'openNodeThreadChecks (the rule\'s open half) and its model read; a status answer\'s new subject, opened answered and moved to its own state (o.state: working or pending) in the same write'],
-  'src/core/sessions/status-thread-line.ts': [5, 'a line\'s patch (TARGET, the done path), checked by readablePlan, where it fills or refuses; and readablePlan\'s own read of the state the patch leaves'],
+  'src/core/sessions/status-thread-line.ts': [6, 'a line\'s patch (TARGET, the done path, linePatch\'s shorthand `{ state }`), checked by readablePlan, where it fills or refuses; and readablePlan\'s own read of the state the patch leaves'],
   'src/core/sessions/status-thread-split.ts': [2, 'a status answer line as parsed, written through the line plan'],
-  'src/core/sessions/status-threads.ts': [3, 'the status question\'s rows and words, never stored'],
-  'src/core/user-status-sync.ts': [1, 'a task\'s user state, not a thread'],
+  'src/core/sessions/status-threads.ts': [6, 'the status question\'s rows and words, never stored; the status answer\'s parsed lines and new subjects, written through the line plan; and a task\'s report state'],
+  'src/core/user-status-sync.ts': [2, 'a task\'s user state and a sign-in state, not a thread'],
   'src/ops/org-answer-shapes.ts': [1, 'an op answer\'s row, never stored'],
   'src/ops/org-threads.ts': [1, 'prose in an op description, no write'],
   'src/web/routes/org-threads-v1.ts': [2, 'the open and PATCH bodies\' state, checked by openNodeThreadChecks and updateThread; and a task\'s report state in an answer'],
@@ -251,6 +313,15 @@ describe('(b) every writer of state answered is listed', () => {
     }
     const listed = Object.fromEntries(Object.entries(LISTED).map(([f, [n]]) => [f, n]))
     expect(found, 'a new writer of a thread state: make it meet src/core/org/thread-answered-readable.ts (updateThread and the open checks do), then list it here').toEqual(listed)
+  })
+
+  it('the scan counts a shorthand `{ state }` write, and no argument, destructuring, template or quoted word', () => {
+    expect(shorthandWrites('const p: ThreadPatch = { state, ...(w ? { reply: w } : {}) }')).toHaveLength(1)
+    expect(shorthandWrites('out.push({ id, title, state })')).toHaveLength(1)
+    expect(shorthandWrites('write({ title,\n  state,\n  at })')).toHaveLength(1)
+    expect(shorthandWrites('const { state } = t; const { id, state: s } = u')).toHaveLength(0)
+    expect(shorthandWrites('keeps(t, state, x); [a, state]; `${state}`; \'ids, state, offset\'')).toHaveLength(0)
+    expect(shorthandWrites('function f({ state }: Line) { return 1 }; const g = ({ state }) => state')).toHaveLength(0)
   })
 
   it('the doors call the rule: updateThread before it returns, every open by a node before it opens, the line plan before it plans', () => {

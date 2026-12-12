@@ -377,16 +377,22 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
  * words as its description (a working or waiting line's words are no result, review r1 B M2): its
  * summary, or a status answer's words, its latest line even when equal to the card's and so left off
  * the write (A M1), after lineWords (words that only point elsewhere are none, B M1). A line with none
- * is not written (nothing_to_read, told). A card already answered and empty stays as it is. Pure.
+ * is not written (nothing_to_read, told). Words that ask him to decide never become an answered card's
+ * description (review r2, minor 1: a status answer's words, or a card line's latest= alone, reach here
+ * past the asks check on progress): that line goes the asks_him way. A card already answered and empty
+ * stays as it is. Pure.
  */
-export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part'>, plan: LinePlan): LinePlan | 'nothing_to_read' {
+export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part'>, plan: LinePlan): LinePlan | 'nothing_to_read' | 'asks_him' {
   const p = plan.patch;
   if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
   const after = { ...t, ...(p?.state ? { state: p.state } : {}) };
   const words = endsMatter(line.state) ? (line.part ? line.progress : lineWords(t, line.progress?.trim() || line.latest?.trim() || undefined)) : undefined;
   const verdict = answeredReadable(t, after, words);
   if ('refuse' in verdict) return 'nothing_to_read';
-  return 'fill' in verdict ? { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' } : plan;
+  if (!('fill' in verdict)) return plan;
+  // A part is his chat reply itself, never judged as a summary (as the asks check on progress skips it).
+  if (!line.part && asksHimNow(verdict.fill)) return 'asks_him';
+  return { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' };
 }
 
 /** Nothing new: the same state and words again never move its clock or its place in the list. */
@@ -475,6 +481,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     const planned: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);
     const plan = readablePlan(t, line, replyIsCard ? withReplyMarks(t, line, planned) : planned);
     if (plan === 'nothing_to_read') { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true }); continue; }
+    if (plan === 'asks_him') { asked.push(t.id); note('asks_him'); continue; }
     if (!plan.patch) {
       if (ackHoldsResult(t)) held.push(t.id);
       note(plan.why, plan.room);

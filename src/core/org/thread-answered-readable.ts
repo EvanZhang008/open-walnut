@@ -20,15 +20,19 @@
  * come: a write that leaves it so is let through (no migration).
  * Guard: tests/core/org/answered-readable-guard.test.ts. Pure.
  */
+import { isInterim } from './thread-answer-facts.js';
 import { descriptionOf, type Described } from './thread-reply-view.js';
 
 /** What a thread carries that a reader of its card reads. */
-export type ReadableThread = Described & { state: string; closed?: unknown; messages: ReadonlyArray<{ answer?: { text?: string } }> };
+export type ReadableThread = Described & { state: string; closed?: unknown; messages: ReadonlyArray<{ answer?: { text?: string; interim?: boolean } }> };
 
-/** Its card holds something to read: a description, or an answer under a message of his. Pure. */
+/**
+ * Its card holds something to read: a description, or an answer under a message of his. Holding
+ * words ("On it, checking sizes.") are no answer to read (review r2, minor 2). Pure.
+ */
 export function readableOn(t: Pick<ReadableThread, keyof Described | 'messages'>): boolean {
   if (descriptionOf(t)?.trim()) return true;
-  return t.messages.some((m) => !!m.answer?.text?.trim());
+  return t.messages.some((m) => !!m.answer?.text?.trim() && !isInterim(m));
 }
 
 /** It reads answered with nothing to read. Pure. */
