@@ -3,7 +3,8 @@
  * queueLinesOnHost, the host routes' `enqueue`): each held line is queued here under its hold, and
  * this host's own queue-after-turn sends it when this host's turn ends, the leader there or not; a
  * cold hold is put back in line in front of a line that goes now; a reason that is not one that
- * crosses is never taken as a hold.
+ * crosses is never taken as a hold. A lone quiet line of held notes (host-quiet-notes.ts) opens this
+ * host's quiet turn for its row, and only when nothing else waits here.
  *
  * Real: a host replica's role and own-row writer, its queue file, the real queue-after-turn on the
  * real bus; only the runner's "is a turn running" answer is scripted.
@@ -28,6 +29,10 @@ import { buildPeerWrapper } from '../../../src/core/peers/peer-wrapper.js'
 import { buildWalnutMessage } from '../../../src/core/peers/walnut-message-tag.js'
 import { renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { frameForSource } from '../../../src/core/sessions/send-frame.js'
+import { HELD_NOTES_ROW_PREFIX, isQuietTurn, noteTurnStart, quietTurnRow, resetQuietTurnsForTest, stampHostQuietFact } from '../../../src/core/sessions/quiet-turn.js'
+import fs from 'node:fs'
+import path from 'node:path'
+import { markProcessing } from '../../../src/core/session-message-queue.js'
 
 const KEY = 'devbox'
 const OWN = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb'
@@ -72,6 +77,7 @@ beforeEach(async () => {
   resetCache()
   sends.length = 0
   running.clear()
+  resetQuietTurnsForTest()
 })
 
 const until = async (fn: () => Promise<boolean> | boolean, ms = 8_000) => {
@@ -134,5 +140,100 @@ describe('a host keeps and releases the holds its leader handed it', () => {
   it('a reason that is not one that crosses is queued as a line that goes now, never parked', async () => {
     await queueLinesOnHost(OWN, [{ id: 'qm-odd-1', message: 'x', sentBy: 'person', held: { reason: STOP_PARKED_REASON } }], 'mobile')
     expect((await getQueue(OWN)).map((m) => [m.id, m.status])).toEqual([['qm-odd-1', 'pending']])
+  })
+})
+
+describe('a quiet line of held notes its leader sends alone', () => {
+  const quietLine = (n: string) => ({ id: `${HELD_NOTES_ROW_PREFIX}${n}`, message: `notes ${n}`, quiet: 'held-notes' as const })
+
+  it('opens this host\'s quiet turn for its row: the drain takes it alone and the turn stays quiet; a resend is the same turn', async () => {
+    await tracker.updateSessionRecord(OWN, { process_status: 'idle' })
+    const line = quietLine('a')
+    expect(await queueLinesOnHost(OWN, [line], 'held-notes')).toEqual({ quiet: true })
+    expect(quietTurnRow(OWN)).toBe(line.id)
+    expect(isQuietTurn(OWN)).toBe(true)
+    // The answer to the first send was lost: the leader sends it again, and it is still that quiet turn.
+    expect(await queueLinesOnHost(OWN, [line], 'held-notes')).toEqual({ quiet: true })
+    expect((await getQueue(OWN)).map((m) => m.id)).toEqual([line.id])
+    // This host's drain lets it go alone (it is the quiet turn's own row), and the turn stays quiet.
+    expect((await markProcessing(OWN)).map((m) => m.id)).toEqual([line.id])
+    expect(isQuietTurn(OWN)).toBe(true)
+  })
+
+  it('declines when another row waits here, or a cold hold, or a turn runs: no quiet turn, and no cold hold put in front of it', async () => {
+    await tracker.updateSessionRecord(OWN, { process_status: 'idle' })
+    await queueLinesOnHost(OWN, [{ id: 'qm-now-q', message: 'now', sentBy: 'person' }], 'mobile')
+    expect(await queueLinesOnHost(OWN, [quietLine('b')], 'held-notes')).toEqual({ quiet: false })
+    expect(quietTurnRow(OWN)).toBeUndefined()
+    // Kept here, never lost.
+    expect((await getQueue(OWN)).map((m) => m.id)).toContain(quietLine('b').id)
+
+    await fsp.rm(SESSION_QUEUE_FILE, { force: true }).catch(() => {})
+    resetCache()
+    await queueLinesOnHost(OWN, [{ id: 'qm-cold-q', message: 'fyi', sentBy: 'agent', held: { reason: COLD_HOLD_REASON, coldSend: { source: 'api-agent' } } }], 'queue-hold')
+    expect(await queueLinesOnHost(OWN, [quietLine('c')], 'held-notes')).toEqual({ quiet: false })
+    expect(quietTurnRow(OWN)).toBeUndefined()
+    expect((await getQueue(OWN)).find((m) => m.id === 'qm-cold-q')?.status).toBe('parked')
+
+    await fsp.rm(SESSION_QUEUE_FILE, { force: true }).catch(() => {})
+    resetCache()
+    running.add(OWN)
+    expect(await queueLinesOnHost(OWN, [quietLine('d')], 'held-notes')).toEqual({ quiet: false })
+    expect(quietTurnRow(OWN)).toBeUndefined()
+    running.delete(OWN)
+  })
+
+  it('the facts of its quiet turn go to the leader stamped quiet, across a raise of the turn\'s generation; a real turn\'s are not', async () => {
+    await tracker.updateSessionRecord(OWN, { process_status: 'idle' })
+    const line = quietLine('s')
+    expect(await queueLinesOnHost(OWN, [line], 'held-notes')).toEqual({ quiet: true })
+    expect((await markProcessing(OWN)).map((m) => m.id)).toEqual([line.id])
+    // The write raised the generation to 4 (no record of it); the CLI's turn start raises it to 5,
+    // which the runner records (claude-code-session.ts noteQuietTurnStart).
+    noteTurnStart(OWN, 5)
+    const delivered = stampHostQuietFact('session:messages-delivered', { sessionId: OWN, count: 1, messageIds: [line.id], turnGen: 4 })
+    const result = stampHostQuietFact('session:result', { sessionId: OWN, turnGen: 5, isError: false })
+    expect(delivered).toMatchObject({ quiet: 'held-notes', turnGen: 4 })
+    expect(result).toMatchObject({ quiet: 'held-notes', turnGen: 5 })
+    // Every other fact of the quiet turn while it runs (a tool use, its line) is stamped too.
+    expect(stampHostQuietFact('session:turn-settled', { sessionId: OWN, turnGen: 5 })).toMatchObject({ quiet: 'held-notes' })
+    expect(stampHostQuietFact('session:tool-use', { sessionId: OWN, toolName: 'Bash' })).toMatchObject({ quiet: 'held-notes' })
+    // Another generation's result, another row's delivery, or a fact of no quiet turn: not stamped.
+    expect(stampHostQuietFact('session:result', { sessionId: OWN, turnGen: 6 })).not.toHaveProperty('quiet')
+    expect(stampHostQuietFact('session:messages-delivered', { sessionId: OWN, messageIds: ['qm-other'], turnGen: 6 })).not.toHaveProperty('quiet')
+    resetQuietTurnsForTest()
+    expect(stampHostQuietFact('session:result', { sessionId: OWN, turnGen: 5 })).not.toHaveProperty('quiet')
+    // The host's emitter, and the stand-down replay, stamp every fact they keep for the leader so.
+    const boot = fs.readFileSync(path.resolve(import.meta.dirname, '../../../src/core/session-channel/host-boot.ts'), 'utf8')
+    expect(boot).toMatch(/const stamp = \(name: string, data: unknown\): unknown => stampHostQuietFact\(name, turnEnd\(name, data\)\)/)
+    expect(boot).toMatch(/standDownRef \? standDownRef\.stamp\(name, data\) : stamp\(name, data\)/)
+    expect(boot).toMatch(/startStandDownSide\(\{[\s\S]{0,300}\bstamp, replay/)
+  })
+
+  it('a session whose task this host\'s copy lacks reads held for the user: a held-notes row waits for the next message', async () => {
+    const { heldForUserNow } = await import('../../../src/core/sessions/held-for-user.js')
+    const sid = 'cccccccc-2222-4222-8222-cccccccccccc'
+    await tracker.createSessionRecord(sid, 't-not-in-copy', 'Marina', '/tmp', { host: KEY, judge: 'host' } as never)
+    expect(await heldForUserNow(sid)).toBe(true)
+  })
+
+  it('a resend of a quiet row this host ran already opens no quiet turn', async () => {
+    await tracker.updateSessionRecord(OWN, { process_status: 'idle' })
+    const line = quietLine('r')
+    expect(await queueLinesOnHost(OWN, [line], 'held-notes')).toEqual({ quiet: true })
+    // It ran and left the queue; its quiet turn ended.
+    const { removeProcessed } = await import('../../../src/core/session-message-queue.js')
+    await markProcessing(OWN)
+    await removeProcessed(OWN, [line.id])
+    resetQuietTurnsForTest()
+    expect(await queueLinesOnHost(OWN, [line], 'held-notes')).toEqual({ quiet: false })
+    expect(quietTurnRow(OWN)).toBeUndefined()
+    expect(await getQueue(OWN)).toEqual([])
+  })
+
+  it('a quiet line with another line in its send is never carried quiet', async () => {
+    await tracker.updateSessionRecord(OWN, { process_status: 'idle' })
+    expect(await queueLinesOnHost(OWN, [quietLine('e'), { id: 'qm-with-e', message: 'more', sentBy: 'agent' }], 'held-notes')).toEqual({ quiet: false })
+    expect(quietTurnRow(OWN)).toBeUndefined()
   })
 })

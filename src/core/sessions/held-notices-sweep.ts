@@ -645,18 +645,19 @@ function waitOn(
 
 /**
  * Can a quiet turn carry the batch (sessions/quiet-turn.ts: it moves no phase, marks nothing unread,
- * runs no turn-end hook)? A Claude CLI judged here, between turns, with no prompt open, no other
+ * runs no turn-end hook)? A Claude CLI judged here (or by a host that carries the quiet turn itself,
+ * no hand-over of it pending: host-quiet-notes.ts; the host asks this again), between turns, with no prompt open, no other
  * quiet turn and nothing else in its queue (a row in line with it drops the quiet row), nor a parked
  * row its delivery would put back in line ahead of it (session-queue-park.ts unparkRowsAhead: a row
  * waiting for the agent or for its folder). `own`: the kept row the quiet turn is for, already queued
  * (reopenQuietNoteTurns).
  */
-async function quietCarries(rec: SessionRecord, sid: string, own?: string): Promise<boolean> {
+export async function quietCarries(rec: SessionRecord, sid: string, own?: string): Promise<boolean> {
   if (rec.lane || rec.provider === 'embedded' || isAcpEngine(rec.engine) || rec.pendingPermission) return false;
-  const [{ judgedHereRecords }, { quietTurnKind }, { getQueue, hasRowsRidingAhead }, { isColdHold }] = await Promise.all([
-    import('./judge-of.js'), import('./quiet-turn.js'), import('../session-message-queue.js'), import('./cold-hold.js'),
+  const [{ judgedHereRecords }, { quietTurnKind }, { getQueue, hasRowsRidingAhead }, { isColdHold }, { hostCarriesQuiet }] = await Promise.all([
+    import('./judge-of.js'), import('./quiet-turn.js'), import('../session-message-queue.js'), import('./cold-hold.js'), import('./host-quiet-notes.js'),
   ]);
-  if (!judgedHereRecords([rec]).length || quietTurnKind(sid)) return false;
+  if (quietTurnKind(sid) || (!judgedHereRecords([rec]).length && !(await hostCarriesQuiet(sid)))) return false;
   const queue = await getQueue(sid);
   if (queue.some((m) => m.id !== own && (m.status === 'pending' || m.status === 'processing' || isColdHold(m)))) return false;
   return !(await hasRowsRidingAhead(sid, queue));
@@ -740,6 +741,12 @@ async function deliverQuiet(sid: string, rec: SessionRecord, quiet: boolean, now
     if (rowId && qt.quietTurnRow(sid) === rowId) qt.endQuietTurn(sid, 'send-failed');
     throw err;
   }
+}
+
+/** A host opens the quiet turn of a lone quiet line the leader sent it (host-quiet-notes.ts), before it queues the row. */
+export async function openQuietNoteTurn(sid: string, rowId: string): Promise<void> {
+  await listenQuietEnds();
+  (await import('./quiet-turn.js')).beginQuietTurn(sid, 'held-notes', HELD_NOTES_SOURCE, Date.now(), rowId);
 }
 
 /**

@@ -44,6 +44,7 @@ import { hostTryLevel } from '../core/session-channel/leader-links.js'
 import { _settleLeaderDeliveriesForTesting, askHostOwns, handOverPending, takeSessionBack } from './host-handover.js'
 import { prepareHostSessionFolder } from './session-folder-prep.js'
 import { linesForHost } from './host-lines.js'
+import { noteHostQuietAnswer, quietLineOf } from '../core/sessions/host-quiet-notes.js'
 import { _settleHandBackForTesting, _stopHandBackRetriesForTesting } from '../core/sessions/handed-holds-back.js'
 
 /** Waits before each retry of a session's waiting lines; the last one repeats for good. */
@@ -260,12 +261,13 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
     const { noteLinesHanded } = await import('../core/session-channel/handed-sessions.js')
     await noteLinesHanded(sid, taken.lines.map((m) => m.id)).catch((err) => log.session.warn('host-run session: its handed lines were not noted', { sessionId: sid, host, error: errText(err) }))
   }
-  let a: Awaited<ReturnType<typeof side.sendToHost>>
+  let a: Awaited<ReturnType<typeof side.sendToHost>>, quietRow: string | undefined
   try {
     // Inside the try: a throw here puts the lines back in this queue, as a send that fails does.
     // The lines as the host takes them, their pictures and files copied there first, and the
     // send's own copy of the words with the same paths (host-lines.ts).
-    const hand = await linesForHost(sid, host, taken.lines, typeof payload.message === 'string' ? payload.message : '')
+    quietRow = quietLineOf(sid, taken.lines) // its row alone goes quiet; with others it ends here (sessions/host-quiet-notes.ts)
+    const hand = await linesForHost(sid, host, taken.lines, typeof payload.message === 'string' ? payload.message : '', quietRow)
     payload.queued = hand.queued
     if (typeof payload.message === 'string') payload.message = hand.words
     a = await side.sendToHost(host, payload)
@@ -318,10 +320,12 @@ async function deliver(sid: string, host: string, o: DeliverOpts): Promise<void>
   await taken.done()
   if (taken.lines.length > 0) log.session.info('host-run session: its lines went to its host', { sessionId: sid, host, lines: taken.lines.length, kick })
   // The task is the leader's: its side of the send is done once the host took it (leader-tasks.ts).
-  if (kick && told) {
+  if (kick && told && !quietRow) {
     const { noteHostSessionSend } = await import('../core/session-channel/leader-tasks.js')
     void track(noteHostSessionSend(sid, told.source, told.endsWait))
   }
+  // A quiet line moves nothing on the task: carried quiet, or declined (it waits there for the next message).
+  if (quietRow) noteHostQuietAnswer(sid, quietRow, a)
 }
 
 /**

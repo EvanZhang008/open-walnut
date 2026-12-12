@@ -77,7 +77,11 @@ async function startDoor(withRoutes: boolean): Promise<void> {
   routes = withRoutes ? createHostSessionRoutes({
     enabled: async () => enabled, runner: async () => runner, bundles, channel: () => channel,
     emit: (name, data, source) => emitted.push({ name, data, source }),
-    enqueue: async (sid, lines, source) => { emitted.push({ name: 'enqueue', data: { sid, lines }, source }) },
+    enqueue: async (sid, lines, source) => {
+      emitted.push({ name: 'enqueue', data: { sid, lines }, source })
+      // A quiet line (sessions/host-quiet-notes.ts): this host carries it quiet unless its words say not.
+      return lines.some((l) => l.quiet) ? { quiet: lines[0]!.message !== 'declined' } : {}
+    },
     spillDir: path.join(dir, 'prompts'),
     commandRunsOp: (c, op) => c.includes(op),
     drop: async (sids) => { dropped.push(sids); return sids.length },
@@ -438,6 +442,22 @@ describe('start, send, interrupt', () => {
       { name: 'session:send', data: { sessionId: 'sid-1', message: 'go' }, source: 'chat' },
       { name: 'session:send', data: { sessionId: 'sid-1', message: '' }, source: 'host-api' },
     ])
+  })
+})
+
+describe('a quiet line of held notes', () => {
+  beforeEach(async () => { await startDoor(true) })
+
+  it('the send\'s answer says whether this host carries it quiet, a declined one kicks no drain; a send with no quiet line says nothing of it', async () => {
+    const quiet = [{ id: 'qm-quiet-kept-held-notes-1', message: 'notes', quiet: 'held-notes' }]
+    expect((await post('/host-api/sessions/send', { sessionId: 'sid-1', message: '', queued: quiet, busSource: 'held-notes' })).body).toEqual({ ok: true, quiet: true })
+    const declined = [{ id: 'qm-quiet-kept-held-notes-2', message: 'declined', quiet: 'held-notes' }]
+    expect((await post('/host-api/sessions/send', { sessionId: 'sid-1', message: '', queued: declined, busSource: 'held-notes' })).body).toEqual({ ok: true, quiet: false })
+    expect((await post('/host-api/sessions/send', { sessionId: 'sid-1', message: '', queued: [{ id: 'qm-3', message: 'hi' }] })).body).toEqual({ ok: true })
+    // A declined line kicks no drain: it waits here for the session's next message (a task copy that
+    // lags must not run it as a normal turn). The others are drained.
+    expect(emitted.filter((e) => e.name === 'enqueue')).toHaveLength(3)
+    expect(emitted.map((e) => e.name)).toEqual(['enqueue', 'session:send', 'enqueue', 'enqueue', 'session:send'])
   })
 })
 

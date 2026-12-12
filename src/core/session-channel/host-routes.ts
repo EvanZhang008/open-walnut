@@ -84,7 +84,7 @@ export interface HostRoutesOptions {
    * Queue a send's lines on this host (session-message-queue.ts), before its SESSION_SEND: the
    * runner drains the queue. `source`: the send's bus source (who a line with no sender is from).
    */
-  enqueue(sid: string, lines: QueuedLine[], source: string): Promise<void>
+  enqueue(sid: string, lines: QueuedLine[], source: string): Promise<{ quiet?: boolean } | void>
   /** The leader deleted these sessions: drop this host's rows of them; answered once each is a `drop` record. */
   drop?(sids: string[]): Promise<number>
   /** Where a start's large prompt is spilled (0700, files 0600). */
@@ -444,6 +444,7 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
       }
       const { busSource, queued, holdOnly, ...payload } = b as Record<string, unknown>
       const source = typeof busSource === 'string' && busSource ? busSource : 'host-api'
+      let quiet: boolean | undefined
       // A send's lines are queued here first, as the leader's send route queues them for its own
       // runner: the SESSION_SEND only tells the runner to drain.
       if (op === 'send') {
@@ -453,12 +454,17 @@ export function createHostSessionRoutes(o: HostRoutesOptions): HostSessionRoutes
         const lines = Array.isArray(queued)
           ? (queued as QueuedLine[]).filter((l) => l && typeof l.message === 'string')
           : typeof payload.message === 'string' && payload.message ? [{ message: frameForSource(payload.message, source) }] : []
-        if (lines.length > 0) await o.enqueue(b.sessionId, lines, source)
+        const q = lines.length > 0 ? await o.enqueue(b.sessionId, lines, source) : undefined
         // Held rows handed over with their hold (sessions/handed-holds.ts): queued, nothing delivered.
         if (holdOnly === true) return { status: 200, body: { ok: true } }
+        // A quiet line says whether it goes in a quiet turn here (sessions/host-quiet-notes.ts).
+        quiet = q && typeof q.quiet === 'boolean' ? q.quiet : undefined
+        // Declined: no drain for it (a task copy that lags could run it as a normal turn); it waits
+        // for the session's next message.
+        if (quiet === false) return { status: 200, body: { ok: true, quiet } }
       }
       o.emit(op === 'send' ? 'session:send' : 'session:interrupt', payload, source)
-      return { status: 200, body: { ok: true } }
+      return { status: 200, body: { ok: true, ...(quiet === undefined ? {} : { quiet }) } }
     }
     if (op === 'call') return call(body as CallBody)
     if (op === 'drop') {

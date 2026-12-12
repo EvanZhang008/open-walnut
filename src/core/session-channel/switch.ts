@@ -89,6 +89,14 @@ export const SESSION_LINE_ROWS_CAP = 'session-line-rows-v1'
  */
 export const SESSION_RESTART_RECOVERY_CAP = 'session-restart-recovery-v1'
 
+/**
+ * Capability a host's service names when it carries a quiet line of held notes in a quiet turn of its
+ * own (host-api.ts QueuedLine `quiet`, sessions/host-quiet-notes.ts): the leader then sends the due
+ * notes of a task held for the user (it waits on him, or is snoozed) to such a session on their own,
+ * and follows that turn's edges as quiet. Without it they wait for the session's next message, as before.
+ */
+export const SESSION_QUIET_NOTES_CAP = 'session-quiet-notes-v1'
+
 type SwitchConfig = Pick<Config, 'experimental' | 'hosts' | 'hosts_run_sessions'>
 
 function forced(): boolean | null {

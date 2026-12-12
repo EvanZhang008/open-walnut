@@ -138,6 +138,12 @@ export interface QueuedLine {
    * (its queue-after-turn and cold hold). Only those two reasons cross (HANDED_HOLD_REASONS).
    */
   held?: { reason: string; coldSend?: { source: string; endsWait?: true } }
+  /**
+   * The leader's quiet turn of held notes rides this line, the only one of its send (only to a host
+   * that names SESSION_QUIET_NOTES_CAP; sessions/host-quiet-notes.ts). The host carries it in a quiet
+   * turn of its own when it can, and its send answer says so (`quiet: true`); else `quiet: false`.
+   */
+  quiet?: 'held-notes'
 }
 /**
  * `queued`: the lines the leader had queued for this session, which go to the host's queue. A send

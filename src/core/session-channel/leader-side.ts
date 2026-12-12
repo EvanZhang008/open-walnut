@@ -30,7 +30,7 @@ import { attachLeaderChannel, isChannelFrame, type ChannelCursor, type ChannelFr
 import { HOST_SESSIONS_PATH, HostCallError, hostSessionsOff, type LiveState } from './host-api.js'
 import { hostSessionsAnswered } from './host-sessions-off.js'
 import { createLeaderApply, HostRevoked } from './leader-apply.js'
-import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_LINE_ROWS_CAP, SESSION_RESTART_RECOVERY_CAP } from './switch.js'
+import { SESSION_COMPLETE_STOP_CAP, SESSION_HOST_CHECKS_CAP, SESSION_HISTORY_CAP, SESSION_JUDGE_CAP, SESSION_RESUME_ACP_CAP, SESSION_RESUME_CAP, SESSION_TASK_ROWS_CAP, SESSION_LINE_ROWS_CAP, SESSION_RESTART_RECOVERY_CAP, SESSION_QUIET_NOTES_CAP } from './switch.js'
 import { answerOf, dialOverStream, requestOverStream, type ChannelSocket, type HostCallAnswer } from './leader-links.js'
 import type { HostChannelBatch, HostChannelBatchResult } from '../session-tracker.js'
 import { noteFrameParsed } from '../../providers/line-parse-count.js'
@@ -534,6 +534,11 @@ export function reportSaysLineRows(report: { capabilities?: unknown } | null | u
 /** Does it resume its own rows a restart killed (sessions/restart-recovery-side.ts, SESSION_RESTART_RECOVERY_CAP)? */
 export function reportRecoversRestarts(report: { capabilities?: unknown } | null | undefined): boolean {
   return reportJudges(report) && reportNames(report, SESSION_RESTART_RECOVERY_CAP)
+}
+
+/** Does it carry a quiet line of held notes in a quiet turn of its own (sessions/host-quiet-notes.ts, SESSION_QUIET_NOTES_CAP)? */
+export function reportCarriesQuietNotes(report: { capabilities?: unknown } | null | undefined): boolean {
+  return reportJudges(report) && reportNames(report, SESSION_QUIET_NOTES_CAP)
 }
 
 function reportNames(report: { capabilities?: unknown } | null | undefined, cap: string): boolean {

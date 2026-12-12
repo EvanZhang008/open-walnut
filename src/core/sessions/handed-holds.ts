@@ -59,8 +59,12 @@ export function heldEnqueueOptions(line: Pick<QueuedLine, 'held'>): { heldReason
  * host, framed for the send's own source), each held row under its hold. A line that goes now first
  * puts this session's cold holds back in line in front of it, as a send made here does
  * (session-message-queue.ts sendMessageToSession); the holds the lines brought are watched here.
+ * A lone quiet line of held notes opens this host's quiet turn for its row first, when one can carry
+ * it here (host-quiet-notes.ts openHostQuietLine); declined, it waits held for the next message. Either
+ * way no cold hold is put in front of it. Resolves to whether it goes quiet (undefined: no line asked
+ * to), which the send's answer says.
  */
-export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[], source: string): Promise<void> {
+export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[], source: string): Promise<{ quiet?: boolean }> {
   const [{ enqueueMessage, getQueue, withdrawQueuedLines }, { frameQueuedRow }, { isPersonSource }] = await Promise.all([import('../session-message-queue.js'), import('./send-frame.js'), import('./send-sent-by.js')])
   const reasons = new Set<string>()
   // All or nothing: the rows queued here before one failed are taken back, so a failure the leader
@@ -71,6 +75,7 @@ export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[]
   // a resend again while this host could not be asked, or an older leader) is that send, not a second.
   const lineOf = new Map(queued.filter((m) => m.userUuid).map((m) => [m.userUuid!, m.id]))
   const added: string[] = []
+  const quiet = await (await import('./host-quiet-notes.js')).openHostQuietLine(sid, lines, had)
   try {
     for (const l of lines) {
       const same = l.userUuid ? lineOf.get(l.userUuid) : undefined
@@ -94,14 +99,19 @@ export async function queueLinesOnHost(sid: string, lines: readonly QueuedLine[]
     }
   } catch (err) {
     await withdrawQueuedLines(sid, added).catch(() => 0)
+    if (quiet) (await import('./quiet-turn.js')).endQuietTurn(sid, 'send-failed')
     throw err
   }
   // Only once every line is queued (a failure leaves the holds as they were). The held rows keep
   // their place, in front of the lines just queued.
-  if (lines.some((l) => !heldEnqueueOptions(l).heldReason)) {
-    const { releaseColdHolds } = await import('./cold-hold.js')
+  // Not for a quiet line: carried quiet it goes alone, and declined it waits for the next message.
+  if (quiet === undefined && lines.some((l) => !heldEnqueueOptions(l).heldReason)) {
+    // A line of another send ends a quiet turn here, as a send made here does (sessions/quiet-turn.ts).
+    const [{ noteSessionSend }, { releaseColdHolds }] = await Promise.all([import('./quiet-turn.js'), import('./cold-hold.js')])
+    noteSessionSend(sid, source)
     await releaseColdHolds(sid, 'a message that goes now')
   }
   if (reasons.has(AFTER_TURN_REASON)) (await import('./queue-after-turn.js')).noteAfterTurnHold(sid)
   if (reasons.has(COLD_HOLD_REASON)) (await import('./cold-hold.js')).noteColdHold(sid)
+  return quiet === undefined ? {} : { quiet }
 }

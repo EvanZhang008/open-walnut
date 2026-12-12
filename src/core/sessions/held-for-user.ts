@@ -11,7 +11,9 @@ export async function heldForUserNow(sessionId: string): Promise<boolean> {
   if (!taskId) return false;
   const { getTask } = await import('../task-manager.js');
   const task = await getTask(taskId).catch(() => null);
-  if (!task) return false;
+  // A host replica whose copy of the task lags: held, so a held-notes row waits for the next message
+  // rather than going alone as a normal turn (never lost). The leader holds the task store: not found is not held.
+  if (!task) return (await import('../server-role.js')).isHostReplica();
   const { snoozedUntil } = await import('../snooze.js');
   return task.user_status?.state === 'needs' || !!snoozedUntil(task);
 }

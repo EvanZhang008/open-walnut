@@ -18,10 +18,14 @@
  * session record while the row still waits, and the startup recovery a held-notes
  * one for its row (held-notices-sweep.ts reopenQuietNoteTurns).
  *
+ * A session its host runs and judges: the host runs the quiet turn (it begins its own for the line,
+ * sessions/host-quiet-notes.ts), and this leader follows it from the host's facts (noteHostQuietFact).
+ *
  * Every reader of a session's turn edges asks `isQuietTurn(sessionId)`;
  * tests/core/sessions/quiet-turn-ratchet.test.ts lists them.
  */
 import { log } from '../../logging/index.js';
+import { EventNames } from '../event-bus.js';
 
 /**
  * 'idle-compact': sessions/idle-compaction.ts; 'context-compact': sessions/context-full-recovery.ts;
@@ -39,6 +43,11 @@ interface QuietTurn {
   delivered?: boolean;
   /** The runner's turn generations it ran under (session runner `_turnGen`, carried by each SESSION_RESULT). */
   gens?: number[];
+  /**
+   * Run by the session's host (host-quiet-notes.ts): its edges are the host's facts, which the host
+   * stamps (stampHostQuietFact, noteHostQuietFact). Only a generation a stamped fact named reads quiet.
+   */
+  onHost?: true;
   begunAt: number;
   /** The turn's result or error was seen; the entry stays for GRACE_MS. */
   endedAt?: number;
@@ -197,6 +206,9 @@ export function isQuietTurn(sessionId: string | undefined | null, turnGen?: unkn
   if (typeof turnGen === 'number') {
     const until = quietGens.get(sessionId)?.get(turnGen);
     if (until !== undefined && until >= Date.now()) return true;
+    // A host's quiet turn: only the generations its host's stamped facts named (the host's runner
+    // raises its generation more than once a turn, and only the host sees every raise).
+    if (t?.onHost) return false;
     // A quiet turn whose start the runner never reported (no generation seen): the live answer.
     return !!t && !t.gens?.length;
   }
@@ -242,6 +254,86 @@ export function noteTurnStart(sessionId: string | undefined, turnGen?: number): 
     (t.gens ??= []).push(turnGen);
     rememberGen(sessionId!, turnGen, Date.now());
   }
+}
+
+/** The quiet turn's line goes to the session's host, marked quiet (host-quiet-notes.ts): the host runs it. */
+export function noteQuietTurnOnHost(sessionId: string): void {
+  const t = turns.get(sessionId);
+  if (t) t.onHost = true;
+}
+
+/** The host facts that end or open a turn on the leader: one its host did not stamp quiet ends the quiet turn there. */
+const HOST_TURN_EDGES: ReadonlySet<string> = new Set([
+  EventNames.SESSION_MESSAGES_DELIVERED, EventNames.SESSION_USER_LINE, EventNames.SESSION_TOOL_USE,
+  EventNames.SESSION_RESULT, EventNames.SESSION_ERROR, EventNames.SESSION_TURN_SETTLED,
+]);
+/** The host facts that end a turn: a stamped one settles the quiet turn, and names its generation. */
+const HOST_TURN_ENDS: ReadonlySet<string> = new Set([EventNames.SESSION_RESULT, EventNames.SESSION_ERROR, EventNames.SESSION_TURN_SETTLED]);
+type FactData = { sessionId?: unknown; messageIds?: unknown; turnGen?: unknown; quiet?: unknown } | null;
+
+/**
+ * Host: a fact of its own session as it goes to the leader (session-channel/host-boot.ts, the
+ * emitter's stamp, the stand-down replay's too): every fact of this host's quiet turn of held notes
+ * says so (`quiet: 'held-notes'`), as this host's runner, which sees every raise of the turn's
+ * generation, knows it: its row's delivery (that row alone), a fact naming a generation this host
+ * reads quiet, and any other while the quiet turn runs.
+ */
+export function stampHostQuietFact(name: string, data: unknown): unknown {
+  const d = data as FactData;
+  const sid = typeof d?.sessionId === 'string' ? d.sessionId : '';
+  const t = sid ? turns.get(sid) : undefined;
+  if (t?.kind !== 'held-notes') return data;
+  const quiet = name === EventNames.SESSION_MESSAGES_DELIVERED
+    ? Array.isArray(d!.messageIds) && d!.messageIds.length === 1 && d!.messageIds[0] === t.rowId
+    : typeof d!.turnGen === 'number' ? isQuietTurn(sid, d!.turnGen) : !t.endedAt;
+  return quiet ? { ...(d as object), quiet: 'held-notes' } : data;
+}
+
+/**
+ * Leader: a fact of a session its host runs (`hostJudged`), before this leader's readers hear it
+ * (session-channel/leader-boot.ts sayHostFact). One its host stamped quiet (stampHostQuietFact) is of
+ * a quiet turn there: the quiet turn is here too (begun from the fact when this leader has none, as
+ * after its restart), and a stamped turn end names a quiet generation and settles it. Any other turn
+ * edge ends the quiet turn first, and its generation never reads quiet: that turn is a real one.
+ */
+export function noteHostQuietFact(name: string, data: unknown, hostJudged: (sid: string) => boolean): void {
+  if (!HOST_TURN_EDGES.has(name)) return;
+  const d = data as FactData;
+  const sid = typeof d?.sessionId === 'string' ? d.sessionId : '';
+  if (!sid) return;
+  let t = turns.get(sid);
+  // Nearly every fact: no quiet turn here and none named. The cheap answer first.
+  if (d!.quiet !== 'held-notes' && !t && !quietGens.has(sid)) return;
+  // A session taken back from its host: a late fact of it never touches this server's own quiet turn.
+  if (!t?.onHost && !hostJudged(sid)) return;
+  const gen = typeof d!.turnGen === 'number' ? d!.turnGen : undefined;
+  const ends = HOST_TURN_ENDS.has(name);
+  if (d!.quiet !== 'held-notes') {
+    // A respawned runner counts its generations again: a real turn's must not read quiet.
+    if (ends && gen !== undefined) quietGens.get(sid)?.delete(gen);
+    if (t) endQuietTurn(sid, 'host-real-turn');
+    return;
+  }
+  const now = Date.now();
+  const delivered = name === EventNames.SESSION_MESSAGES_DELIVERED;
+  if (!t || (!ends && t.endedAt)) {
+    const ids = delivered && Array.isArray(d!.messageIds) ? d!.messageIds : [];
+    // 'held-notes' is the sweep's send source (held-notices-sweep.ts HELD_NOTES_SOURCE).
+    beginQuietTurn(sid, 'held-notes', 'held-notes', now, typeof ids[0] === 'string' ? ids[0] : undefined);
+    t = turns.get(sid)!;
+  }
+  t.onHost = true;
+  if (delivered) {
+    t.delivered = true;
+    arm(sid, t, now + QUIET_TURN_MAX_MS);
+  }
+  if (!ends) return;
+  if (gen !== undefined) {
+    if (!t.gens?.includes(gen)) (t.gens ??= []).push(gen);
+    rememberGen(sid, gen, now);
+    if (t.endedAt) shortenGens(sid, now);
+  }
+  noteQuietTurnSettled(sid);
 }
 
 export function endQuietTurn(sessionId: string, why: string): void {

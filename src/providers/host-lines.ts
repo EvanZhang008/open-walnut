@@ -18,15 +18,15 @@ import type { QueuedLine } from '../core/session-channel/host-api.js'
 import type { QueuedMessage } from '../core/session-queue-store.js'
 import { namesLocalAttachment, newCopyRecord, shipForHostSession } from './outbound-attachments.js'
 
-/** One queued row as it crosses to a host (host-api.ts QueuedLine). */
-function queuedLineOf(m: QueuedMessage): QueuedLine {
+/** One queued row as it crosses to a host (host-api.ts QueuedLine). `quiet`: it carries the leader's quiet turn. */
+function queuedLineOf(m: QueuedMessage, quiet: boolean): QueuedLine {
   const held = heldOf(m)
   return {
     id: m.id, message: m.message,
     ...(m.userUuid ? { userUuid: m.userUuid } : {}), ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}),
     ...(m.lineUuid && typeof m.lineAt === 'number' ? { lineAt: m.lineAt } : {}),
     ...(m.closesPrompt ? { closesPrompt: true as const } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}),
-    ...(held ? { held } : {}),
+    ...(held ? { held } : {}), ...(quiet ? { quiet: 'held-notes' as const } : {}),
   }
 }
 
@@ -41,9 +41,10 @@ export interface HostHand {
  * `lines` as `host` takes them. `ownWords`: the words the send itself carries beside its queued
  * lines (the bus event's `message`); they name the same files, so they read the same: the copy a
  * line already took over, or the reason it could not be copied, with no second try. Words no line
- * carried (an engine whose send is its own delivery) are copied on their own.
+ * carried (an engine whose send is its own delivery) are copied on their own. `quietRow`: the row that
+ * carries the session's quiet turn alone (sessions/host-quiet-notes.ts quietLineOf), marked quiet.
  */
-export async function linesForHost(sid: string, host: string, lines: readonly QueuedMessage[], ownWords = ''): Promise<HostHand> {
+export async function linesForHost(sid: string, host: string, lines: readonly QueuedMessage[], ownWords = '', quietRow?: string): Promise<HostHand> {
   const queued: QueuedLine[] = []
   /** What each file's copy did so far: the same file in a later line, or in `ownWords`, crosses once. */
   const record = newCopyRecord()
@@ -59,7 +60,7 @@ export async function linesForHost(sid: string, host: string, lines: readonly Qu
   }
   for (const m of lines) {
     const message = await forHost(m.message)
-    queued.push(queuedLineOf(message === m.message ? m : { ...m, message }))
+    queued.push(queuedLineOf(message === m.message ? m : { ...m, message }, m.id === quietRow))
   }
   return { queued, words: await forHost(ownWords) }
 }
