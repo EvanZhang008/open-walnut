@@ -272,7 +272,7 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
   const nodeMore = (card: VpCard | null, label: string) => (
     <button
       type="button"
-      className="oc-more wn-text-icon"
+      className="btn btn-icon btn-sm oc-more"
       data-testid={card ? 'org-chart-vp-menu' : 'org-chart-ceo-menu'}
       aria-label={label}
       title={label}

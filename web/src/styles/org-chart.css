@@ -175,19 +175,8 @@
 .oc-vp.is-dragging { opacity: 0.45; }
 .oc-vp-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .oc-vp-head[draggable="true"] { cursor: grab; }
-.oc-more {
-  flex-shrink: 0;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: none;
-  color: var(--fg-muted);
-  font-size: var(--font-size-lg);
-  line-height: 1;
-  cursor: pointer;
-}
-.oc-more:hover, .oc-more:focus-visible { background: var(--bg-secondary); color: var(--fg); }
+/* A card's More key is the family's icon key (`btn btn-icon btn-sm`): only its place here. */
+.oc-more { flex-shrink: 0; }
 
 /* The projects a VP leads, its own included; each opens to its tasks (OrgChartProject.tsx). */
 .oc-projects { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--border); }

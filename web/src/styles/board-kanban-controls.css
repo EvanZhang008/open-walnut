@@ -41,8 +41,8 @@
 
 /* ── Shared bits ── */
 /* The board's keys are the button family (styles/buttons.css); its text actions are .btn-link. */
-.kanban-chip:focus-visible, .kanban-lane-kebab:focus-visible,
-.kanban-text-btn:focus-visible, .kanban-icon-btn:focus-visible, .kanban-lane-kebab:focus-visible,
+.kanban-chip:focus-visible,
+.kanban-text-btn:focus-visible, .kanban-icon-btn:focus-visible,
 .kanban-lane-strip-item:focus-visible, .kanban-menu-row:focus-visible, .kanban-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .kanban-spinner {
   display: inline-block; width: 12px; height: 12px; border-radius: 50%; flex: 0 0 auto; vertical-align: -2px;
@@ -118,12 +118,8 @@
 .kanban-lane-head .kanban-lane-name { font-weight: 600; flex: 0 1 auto; }
 /* The lane's count and its needs-you count are `.badge badge-count` (styles/badge.css): only placement here. */
 .kanban-lane-count, .kanban-lane-needs { flex: 0 0 auto; }
-.kanban-lane-kebab {
-  display: inline-flex; align-items: center; justify-content: center;
-  margin-left: auto; flex: 0 0 auto; width: 24px; height: 24px; border: 0; border-radius: var(--radius-full); background: none;
-  color: var(--fg-secondary); cursor: pointer; font-size: var(--font-size-lg); line-height: 1; padding: 0;
-}
-.kanban-lane-kebab:hover, .kanban-lane-kebab[aria-expanded="true"] { background: var(--bg-hover); color: var(--fg); }
+/* The lane's More key is the family's icon key (`btn btn-icon btn-sm`): only its place here. */
+.kanban-lane-kebab { margin-left: auto; flex: 0 0 auto; }
 .kanban-lane-toggle { flex: 1 1 auto; }
 .kanban-lane-head.is-flashing { animation: kanban-head-flash 600ms ease-out; }
 @keyframes kanban-head-flash { 0% { background: var(--accent-subtle); } 100% { background: transparent; } }

@@ -117,7 +117,7 @@ export function ThreadStackMenu(props: ThreadStackMenuProps & ThreadStackMenuExt
       <button
         ref={triggerRef}
         type="button"
-        className={props.className ? `thread-stack-more ${props.className}` : 'thread-stack-more'}
+        className={props.className ? `btn btn-icon btn-sm thread-stack-more ${props.className}` : 'btn btn-icon btn-sm thread-stack-more'}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="More"

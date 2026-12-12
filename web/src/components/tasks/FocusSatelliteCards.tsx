@@ -221,7 +221,7 @@ export function GroupChip({ groupId, tier, label, path, leafId, project, showPro
       {(onRename || onHide || onDissolve || onMoveToProject) && (
         <button
           type="button"
-          className="navigation-more task-group-chip-more"
+          className="btn btn-icon btn-sm navigation-more task-group-chip-more"
           aria-haspopup="menu"
           aria-label={`${label} folder menu`}
           title="Folder actions"

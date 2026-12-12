@@ -219,21 +219,16 @@
 .thread-stack-done-split[data-split="true"] .thread-stack-done { border-radius: var(--radius-full) 0 0 var(--radius-full); }
 .thread-stack-done-caret { width: 20px; padding: 0; justify-content: center; border-left: 0; border-radius: 0 var(--radius-full) var(--radius-full) 0; color: var(--fg-secondary); }
 .thread-stack-done:hover, .thread-stack-reopen:hover, .thread-stack-not-yet:hover, .thread-stack-done-caret:hover,
-.thread-stack-back:hover, .thread-stack-more:hover { background: var(--bg-hover); }
-.thread-stack-more {
-  display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border: 0;
-  border-radius: var(--radius-full); background: transparent; color: var(--fg-secondary); cursor: pointer;
-}
-.thread-stack-more-slot { display: inline-block; flex: none; width: 26px; height: 26px; }
-/* In the session header the root menu (and its blank slot) are born with the
-   first question: they must not grow the 22px title row (N15, the page dropped
-   4px on the first send). Negative block margins keep them centred, 18px tall
-   to layout. */
-.session-panel-title-meta > :is(.thread-stack-more, .thread-stack-more-slot) { margin-block: -4px; }
-.thread-stack-more[aria-expanded="true"] { background: var(--accent-subtle); color: var(--accent-text); }
+.thread-stack-back:hover { background: var(--bg-hover); }
+/* A question's More key is the family's icon key (`btn btn-icon btn-sm`): only its place here. */
+.thread-stack-more { flex: none; }
+/* In the session header the root menu is born with the first question: it must
+   not grow the 22px title row (N15, the page dropped 4px on the first send).
+   Negative block margins keep it centred, 16px tall to layout. */
+.session-panel-title-meta > .thread-stack-more { margin-block: -4px; }
 .thread-stack-title-input { height: 24px; font-weight: 600; }
 :is(.thread-stack-back, .thread-stack-done, .thread-stack-reopen, .thread-stack-not-yet,
-  .thread-stack-done-caret, .thread-stack-more):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .thread-stack-done-caret):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 :is(.thread-stack-back, .thread-stack-done, .thread-stack-reopen, .thread-stack-not-yet,
   .thread-stack-done-caret, .thread-stack-more):focus:not(:focus-visible) { outline: none; }
 

@@ -1056,7 +1056,7 @@ function FolderHeaderRow({ groupId, label, count, project, depth, folderDepth: n
         {(onRename || onDelete || onMoveToProject) && (
           <button
             type="button"
-            className="navigation-more task-group-chip-more"
+            className="btn btn-icon btn-sm navigation-more task-group-chip-more"
             aria-haspopup="menu"
             aria-label={`${label} folder menu`}
             title="Folder actions"
@@ -1599,7 +1599,7 @@ function ProjectHeaderRow({
             <span className="todo-group-header-actions" data-fit-actions="" onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
-                className="navigation-more"
+                className="btn btn-icon btn-sm navigation-more"
                 aria-label={`${projectDisplayName(project)} menu`}
                 aria-haspopup="menu"
                 // See the chevron above: the row is a dnd-kit activator, so a 5px
@@ -1674,7 +1674,7 @@ function EmptyFolderRow({ groupId, label, project, onRename, onDelete, onMoveToP
       {(onRename || onDelete || onMoveToProject) && (
         <button
           type="button"
-          className="navigation-more task-group-chip-more"
+          className="btn btn-icon btn-sm navigation-more task-group-chip-more"
           aria-haspopup="menu"
           aria-label={`${label} folder menu`}
           title="Folder actions"

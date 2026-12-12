@@ -42,30 +42,12 @@ html body .wn-context-menu.rh-add-menu {
 .rh-host-row > .settings-row-actions { align-self: flex-start; }
 .rh-row-actions { display: inline-flex; align-items: center; gap: 4px; }
 .rh-row-primary { display: inline-flex; justify-content: flex-end; min-width: 104px; }
-.rh-row-more {
-  appearance: none;
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  margin: 0;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  background: transparent;
-  color: var(--fg-muted);
-  cursor: pointer;
-}
-.rh-row-more:hover,
-.rh-row-more[aria-expanded='true'] { background: var(--bg-hover); color: var(--fg); }
-.rh-row-more:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A row's More key is the family's icon key (`btn btn-icon`, 28 px): nothing of its look here. */
 .wn-context-menu.rh-row-menu { width: auto; min-width: 180px; }
 /* Remove asks once, naming the host; Cancel holds the focus. */
 .settings-row.rh-row-confirm .settings-row-label { font-weight: 500; }
 /* A new row's More column keeps its width with nothing in it. */
-.rh-row-more-space { visibility: hidden; cursor: default; }
+.rh-row-more-space { display: inline-block; flex: none; width: 28px; height: 28px; visibility: hidden; cursor: default; }
 /* The row whose menu is open is the one marked (2026-11-04 review: a row the map landed on kept its ring). */
 .settings-row.rh-host-row[data-menu-open='true'] { background: var(--accent-subtle); }
 /* A row the header's count counts. */

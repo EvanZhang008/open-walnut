@@ -222,7 +222,7 @@ export function TierProjectLabelRow({
           // The same for the "···" (a 16x12 target on a trackpad slips often).
           {...rowDragOffOnControl(inert)}
         >
-          <button type="button" className="navigation-more" aria-label={`${projectDisplayName(project)} menu`} aria-haspopup="menu"
+          <button type="button" className="btn btn-icon btn-sm navigation-more" aria-label={`${projectDisplayName(project)} menu`} aria-haspopup="menu"
             onPointerDown={event => event.stopPropagation()}
             onClick={event => projectMenu.open(event, { project, collapsed, favorite: isFavorite })}>{ICONS.ICON_MORE}</button>
         </span>

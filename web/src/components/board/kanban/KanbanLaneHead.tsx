@@ -171,7 +171,7 @@ export function KanbanLaneHead({ lane: vm, lanes, index, mode, folded, onToggleF
       <button
         ref={kebabRef}
         type="button"
-        className="kanban-lane-kebab"
+        className="btn btn-icon btn-sm kanban-lane-kebab"
         data-testid="kanban-lane-kebab"
         aria-label={`${lane.name} lane actions`}
         aria-haspopup="menu"

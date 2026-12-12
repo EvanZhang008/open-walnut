@@ -221,7 +221,7 @@ export function HostRow({ rowKey, id, alias, name, sub, tag, dot, state, lines, 
                 ref={moreRef}
                 type="button"
                 tabIndex={0}
-                className="rh-row-more"
+                className="btn btn-icon rh-row-more"
                 aria-label={`More for ${name}`}
                 aria-haspopup="menu"
                 aria-expanded={!!menuAt}

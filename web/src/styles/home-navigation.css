@@ -98,7 +98,7 @@
 /* One heading grammar for every group: name first, chevron trailing, actions on hover. */
 .navigation-heading { display: flex; align-items: center; min-height: 26px; padding: 0; flex-shrink: 0; border-radius: var(--radius-sm); }
 .navigation-heading:hover { background: var(--bg-hover); }
-.navigation-heading-open, .navigation-more {
+.navigation-heading-open {
   color: var(--fg-secondary); background: transparent; border: 0; border-radius: var(--radius-sm); /* shape: a section heading of the task list, a row not a key */ font: inherit; cursor: pointer;
 }
 .navigation-heading-open { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 0; min-height: 26px; padding: 0 4px; font-size: var(--font-size-sm); text-align: left; touch-action: pan-y; }
@@ -106,8 +106,9 @@
 .navigation-label { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* The shared DisclosureChevron (its look and turn are choice-controls.css's); placed only. */
 .navigation-chevron { flex-shrink: 0; }
-/* The dots are drawn (ICON_MORE), centred in the key. */
-.navigation-more { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; flex-shrink: 0; padding: 0; opacity: 0; pointer-events: none; }
+/* A row's More key is the family's icon key (`btn btn-icon btn-sm`); here only when it shows:
+   while its row is under the pointer or holds the focus. */
+.navigation-more { flex-shrink: 0; opacity: 0; pointer-events: none; }
 .navigation-heading:hover .navigation-more, .navigation-heading:focus-within .navigation-more,
 .tier-project-label:hover .navigation-more, .tier-project-label:focus-within .navigation-more,
 .todo-group-project-header:hover .navigation-more, .todo-group-project-header:focus-within .navigation-more,
