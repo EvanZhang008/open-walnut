@@ -14,14 +14,16 @@
  *  At a 337 px column nothing in a foot overlaps or leaves its card.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
- * written before its first read, so the threads and the Acknowledge are the server's. The kept view is
- * set as chat-thread-cards.spec.ts sets it (the header's Cards).
+ * written before its first read, so the threads and the Acknowledge are the server's. Cards are a
+ * Threads mode of the + menu ("On, as cards"), picked once the chat is open; with the modes experiment
+ * off, as here, the row offers On and "On, as cards" alone.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
+import { pickCards } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
@@ -101,9 +103,8 @@ async function openChat(page: Page) {
   await waitForWs(page)
   await expect(hist).toContainText('CF_ASK', { timeout: 60_000 })
   const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
-  // The kept view, set as chat-thread-cards.spec.ts sets it.
-  await panel.getByTestId('chat-cards-cards').click()
-  await expect(panel.getByTestId('chat-cards-cards')).toHaveAttribute('aria-checked', 'true')
+  // Cards are a Threads mode of the + menu, plain until picked.
+  await pickCards(page, panel)
   return { hist, errors, panel }
 }
 
