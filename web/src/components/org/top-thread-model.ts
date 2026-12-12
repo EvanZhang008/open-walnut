@@ -4,7 +4,7 @@
  */
 import './reads-nothing-switch';
 import type { ActionItem } from '@open-walnut/user-status';
-import { orderedForHim, threadCountLabel } from '@open-walnut/thread-view';
+import { decidesHere, orderedForHim, threadCountLabel } from '@open-walnut/thread-view';
 import { HELD_BY_THREAD, groupThreads, threadsForHim, type WorkingTasks } from '@open-walnut/thread-groups';
 import './done-kind-switch';
 import './at-work-switch';
@@ -80,7 +80,7 @@ export function decisionsElsewhere(list: readonly OrgThread[], i: number, items:
  * None when no thread holds a decision or waits on him. Pure.
  */
 export function hiddenAsk<T extends OrgThread>(list: readonly T[], items: readonly ActionItem[]): T | undefined {
-  return holdingThreads(list, items)[0] ?? list.find((t) => t.state === 'needs');
+  return holdingThreads(list, items)[0] ?? list.find((t) => decidesHere(t));
 }
 
 /** The listed threads that hold one of `items`, in the list's order, each once (the hidden line names the first). Pure. */
@@ -112,8 +112,9 @@ export function workingLabel(working: number): string {
  * working", so the count before them never reads as their total ("1 thread · 1 working" read as
  * one thread in all; a review, 2026-11-25); alone they are "2 threads working". Pure.
  */
-export function hiddenParts(list: readonly Pick<OrgThread, 'state'>[], working = 0): string[] {
-  const k = list.filter((t) => t.state === 'needs').length;
+export function hiddenParts(list: readonly Pick<OrgThread, 'state' | 'above'>[], working = 0): string[] {
+  // A decision asked in this list (decidesHere): a completed task's card below is his to read, never "needs you".
+  const k = list.filter((t) => decidesHere(t)).length;
   const forHim = list.length ? `${threadCountLabel(list.length)}${k ? ` (${k} ${k === 1 ? 'needs' : 'need'} you)` : ''}` : '';
   const worked = working > 0 ? (forHim ? `${working} more working` : `${threadCountLabel(working)} working`) : '';
   return [forHim, worked].filter(Boolean);

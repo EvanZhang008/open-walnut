@@ -32,7 +32,7 @@ import { setAnswers, type OrgThread } from '../../src/core/org/threads-model.js'
 import { byMessage, partAnswers } from '../../src/core/org/reply-part-answers.js'
 import { readCardTags } from '../../src/lib/card-tag.js'
 import { threadsPopUpNow } from '../../src/core/org/thread-popup.js'
-import { DONE_TASK_REASONS, listedForHim } from '../../src/core/org/thread-view.js'
+import { DONE_TASK_REASONS, decidesHere, listedForHim } from '../../src/core/org/thread-view.js'
 import { threadCounts, threadGroupOf } from '../../src/core/org/thread-groups.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 
@@ -137,6 +137,7 @@ describe('the same on a subtask that completed, its decision still reading needs
     await writeThreadsFor(ids.sub, (cur) => {
       const t = {
         id, title: 'Basil labels', titled: true, state: 'needs', createdAt: asked, updatedAt: asked, ask: 'Which labels go on the trays?', needsAt: asked,
+        options: [{ id: 'o1', label: 'Slate' }, { id: 'o2', label: 'Wood' }],
         messages: [{ id: reply, at: asked, text: 'Slate labels, please', via: 'follow-up', delivery: { state: 'delivered', at: asked, via: ids.lead, seen: asked } }],
       } as unknown as OrgThread
       const file = { ...cur, threads: [...cur.threads, t] }
@@ -155,6 +156,21 @@ describe('the same on a subtask that completed, its decision still reading needs
       expect(threadGroupOf(row!, listedForHim(below).includes(row!))).toBe('read')
       expect(threadCounts(below)).toMatchObject({ needs: 0, below: 1 })
       expect(read.json.shown_count).toBe(1)
+      // No client is handed a choice to press on it (the phone and an older page do not read `above`).
+      expect(row).not.toHaveProperty('options')
     }, { timeout: 10_000, interval: 300 })
+  })
+
+  it('the one-thread read gives the same row: the reasons it may be listed for, no choices, To read (review 2, R1)', async () => {
+    // The read the page makes for a card it holds after his press (the list no longer has it) and the answer of a write.
+    const one = await api<{ thread: Listed }>('GET', `/tasks/${ids.lead}/threads/th-e9b7a5100002`)
+    expect(one.status).toBe(200)
+    const row = one.json.thread
+    expect(row).toMatchObject({ id: 'th-e9b7a5100002', state: 'needs', owner: { task_id: ids.sub }, above: [...DONE_TASK_REASONS] })
+    expect(row).not.toHaveProperty('options')
+    expect(decidesHere(row)).toBe(false)
+    expect(threadGroupOf(row, listedForHim([row]).includes(row))).toBe('read')
+    // The stored thread keeps its choices: only the row above leaves them out.
+    expect((await readThreads(ids.sub)).threads.find((t) => t.id === 'th-e9b7a5100002')?.options).toHaveLength(2)
   })
 })

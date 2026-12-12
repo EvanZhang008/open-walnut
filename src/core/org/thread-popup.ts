@@ -244,11 +244,14 @@ export async function poppedThreadsFor(viewerId: string, opts: { answerable?: bo
 /**
  * One thread of `owner` as a node above it lists it (also a handed thread, thread-one-id.ts).
  * `reasons`: the only ones it may be listed for (a completed task's, DONE_TASK_REASONS), carried on
- * the row (`above`) so every reader of it judges it by them (thread-view.ts aboveReasonsOf).
+ * the row (`above`) so every reader of it judges it by them (thread-view.ts aboveReasonsOf). A row
+ * that may not be listed as his decision (`his` not among them) leaves its `options` out, so a client
+ * that does not read `above` (the phone, an older page) draws no choice to press there.
  */
 export function poppedRow(t: OrgThread, owner: Task, answerable: boolean | undefined, reasons?: readonly AboveReasonName[]): PoppedThread {
+  const { options: _choices, ...noChoices } = t;
   return {
-    ...t, owner: { task_id: owner.id, title: orgDisplayTitle(owner) },
+    ...(reasons && !reasons.includes('his') ? noChoices : t), owner: { task_id: owner.id, title: orgDisplayTitle(owner) },
     ...(reasons ? { above: [...reasons] } : {}),
     ...(answerable !== undefined ? { can_answer_now: answerable } : {}),
     ...(t.askId ? { ask_id: t.askId } : {}),
@@ -282,7 +285,9 @@ export async function findThreadOwner(viewerId: string, threadId: string): Promi
   const now = Date.now();
   for (const owner of keepersBelow(viewerId, c.all, c.places, holders).filter((t) => readForAbove(t, now))) {
     tried.add(owner.id);
-    const t = (await store.readThreads(owner.id)).threads.find((x) => x.id === threadId && !movedAway(x));
+    // A completed owner's file that fails to read is skipped, as the list skips it (ownerFile); an open one's fails as before.
+    const file = await store.readThreads(owner.id).catch((err: unknown) => { if (openTask(owner)) throw err; return null; });
+    const t = file?.threads.find((x) => x.id === threadId && !movedAway(x));
     if (t) return { node: owner.id, task: owner, thread: t };
   }
   // A result it carries (thread-subject-pairs.ts) lives on a task its own open threads name, often a
@@ -312,7 +317,8 @@ export async function locateThread(threadId: string, skip?: string): Promise<{ n
 export async function poppedOne(found: { node: string; task?: Task; thread: OrgThread }): Promise<PoppedThread> {
   const owner = found.task ?? (await (await import('../task-manager.js')).listTasksByIds([found.node]))[0];
   if (!owner) return { ...found.thread, owner: { task_id: found.node, title: found.node } };
-  return poppedRow(found.thread, owner, await canAnswerNow(owner));
+  // The same row the list gives (poppedIndex): a completed task's with the only reasons it may be listed for.
+  return poppedRow(found.thread, owner, await canAnswerNow(owner), openTask(owner) ? undefined : DONE_TASK_REASONS);
 }
 
 /**

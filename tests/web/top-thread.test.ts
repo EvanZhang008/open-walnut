@@ -155,6 +155,19 @@ describe('the top steps through the Threads view\'s own list', () => {
     expect(hiddenAsk([answered, waiting, holding], [])?.id).toBe(waiting.id)
     expect(hiddenAsk([answered], [ask])).toBeUndefined()
   })
+
+  it('a completed task\'s card below, listed only for its unread answer, is never the line\'s "needs you" (review 2, R3)', () => {
+    seq = 450
+    // Its state still reads needs as the task left it; the row says the only reason it may be listed here for.
+    const done = thread('needs', 60, { owner: { task_id: 'sub-1', title: 'Seed trays' }, above: ['reply_unread'] } as Partial<OrgThread>)
+    const answered = thread('answered', 50)
+    expect(hiddenParts([done, answered])).toEqual(['2 threads'])
+    expect(hiddenAsk([answered, done], [])).toBeUndefined()
+    // The same row of an open task (no `above`) is his decision, as before.
+    const open = thread('needs', 40, { owner: { task_id: 'sub-2', title: 'Bean rows' } } as Partial<OrgThread>)
+    expect(hiddenParts([open, answered])).toEqual(['2 threads (1 needs you)'])
+    expect(hiddenAsk([answered, open], [])?.id).toBe(open.id)
+  })
 })
 
 describe('Action needed items above the top thread', () => {
