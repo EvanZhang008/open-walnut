@@ -483,7 +483,11 @@ proof, context and envelope, and ends the held ask asked the same way (`markAske
 cap refuses puts its held ask back to wait (`holdAgain`), told again when there is room. Any other caller, and an older Mac, hear the
 refusal as before. Class guard: `tests/replica/away-ask-kept-ratchet.test.ts` (every op that asks a
 person is kept so, or among the asks not kept yet: the password, locked-note and browser asks).
-E2E: `tests/e2e/away-ask-kept-e2e.test.ts`.
+E2E: `tests/e2e/away-ask-kept-e2e.test.ts`. An ask whose call names a task kept local on the Mac is
+refused on the host as kept local and noted the same way; with the `companion_owns_asks` experiment on
+in the host's copy of the settings, the four asker ops leave the kept-local check
+(`src/replica/kept-local-calls.ts` `KEPT_LOCAL_EXEMPT_OPS`), so a companion that leads the host is
+asked first and the note is written only when it took nothing (`docs/reference/approvals.md`).
 
 **A session's close of its own task while the leader is away is held whole, and the leader runs it
 with every online check** (2026-12-08: a session's `task_complete` with a result reached the companion

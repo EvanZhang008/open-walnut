@@ -13,6 +13,11 @@
  *                                   (away-triggers.ts hostTriggers keptTrigger, asked by local-calls.ts)
  *   a message to it                 runs: away-sends.ts holds it for the Mac (the daemon's held op,
  *                                   the target named by id), delivered once when the Mac is back
+ *   an approval's asker ops         leave this check while led asks are on in this host's copy of
+ *                                   the settings (KEPT_LOCAL_EXEMPT_OPS, each with its reason): they
+ *                                   run as any other call, so the answer is their route's plain final
+ *                                   `needs_leader`, which the process manager relays to a cloud
+ *                                   companion that leads this host. With led asks off: as every call
  *   anything else                   runs, the kept task's own session's calls too (a search, a
  *                                   skill, a message to another task, a trigger not about it)
  *
@@ -21,6 +26,7 @@
  */
 import type { RelayedCall } from '../core/peers/gateway-answer.js'
 import { namesKeptLocal, type LocalTasksHere } from '../core/replication/kinds/local-tasks.js'
+import type { LedAskOp } from '../core/leader/led-asks-gateway.js'
 
 /**
  * The ops that act on the caller's own task (or its team's board, its own session) when none of
@@ -60,6 +66,28 @@ export const OWN_TASK_OPS: Readonly<Record<string, readonly string[]>> = {
   org_report: ['of'],
   task_watch: ['for'],
   trigger_create: ['session'],
+}
+
+/**
+ * The calls that leave the kept-local check while led asks are on (core/approvals/led-asks.ts), each
+ * with why it may: exactly the asker ops of an approval (led-asks-gateway.ts LED_ASK_OPS, the four
+ * `walnut approve` sends). Each is the caller's own step, never a call about another task, and this
+ * server answers none of them: their routes need the leader. Refused here as `task_kept_local` (a
+ * working directory or a detail that holds a kept task's id is enough), such a call waited for the
+ * Mac alone, though the companion that leads this host holds the kept task and answers an asker
+ * with the host view only (led-asks.ts hostViewOf: no title, no context). A row with no reason, or
+ * an op that is not an asker op, fails tests/replica/kept-local-calls.test.ts.
+ */
+export const KEPT_LOCAL_EXEMPT_OPS: Readonly<Record<LedAskOp, string>> = {
+  approval_request: 'the caller asks for its own step: this server makes no ask, and the box that leads this host makes it in its own store and answers the host view, which holds nothing of a kept task',
+  approval_wait: 'the caller reads its own ask by the wait token it was given: only the store that made the ask can answer, and it answers the host view',
+  approval_consume: 'the caller spends its own ask once: only the store that made the ask can spend it, and it checks the asker again there',
+  approval_cancel: 'the caller withdraws its own ask: only the store that made the ask can end it, so a refusal here would leave it open on the person\'s devices',
+}
+
+/** Whether `call` is one that leaves the kept-local check while led asks are on (local-calls.ts reads the switch only for these). */
+export function leavesKeptLocalCheck(call: RelayedCall): boolean {
+  return Object.prototype.hasOwnProperty.call(KEPT_LOCAL_EXEMPT_OPS, opOf(call).name)
 }
 
 /** The trigger calls that name one trigger by `id` (a kept-local task's is refused: away-triggers.ts). */
@@ -117,13 +145,16 @@ function refusal(call: RelayedCall, about: 'own' | 'task' | 'trigger', final: bo
 /**
  * The refusal of a call about a task the Mac keeps local, or null (it runs). `online`: a same-host
  * send while the Mac answers. `triggerKept`: the trigger the call names (triggerIdOf) is such a task's.
+ * `ledAsks`: led asks are on in this host's copy of the settings, so an approval's asker ops leave
+ * this check (KEPT_LOCAL_EXEMPT_OPS); absent or false, they are checked as every call.
  */
-export function keptLocalRefusal(call: RelayedCall, here: LocalTasksHere, online = false, opts: { triggerKept?: boolean } = {}): Record<string, unknown> | null {
+export function keptLocalRefusal(call: RelayedCall, here: LocalTasksHere, online = false, opts: { triggerKept?: boolean; ledAsks?: boolean } = {}): Record<string, unknown> | null {
   if (here.tasks.size === 0 || call.capability === 'tools.list') return null
   const byCaller = here.sessions.has(call.callerSid)
   const { name, args } = opOf(call)
   // The Mac answers: a send of the kept task's session, or naming it, is the Mac's, as before.
   if (online) return byCaller || namesKept(args, here) ? refusal(call, byCaller ? 'own' : 'task', false) : null
+  if (opts.ledAsks === true && leavesKeptLocalCheck(call)) return null
   if (opts.triggerKept && TRIGGER_ID_OPS.includes(name)) return refusal(call, 'trigger', true)
   const send = SEND_OPS.includes(name)
   // A message's target is held (away-sends.ts), its words are words: only another field counts.

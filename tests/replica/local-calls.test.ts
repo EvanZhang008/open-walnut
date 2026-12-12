@@ -232,6 +232,38 @@ describe('local calls', () => {
     expect(asked).toEqual(['trig-kept-1', 'trig-open-1'])
   })
 
+  it('an approval\'s asker op naming a kept-local task: refused here with led asks off, as before; with them on it runs and its route\'s plain needs_leader is the answer', async () => {
+    const asked: string[] = []
+    const sent: Array<Record<string, unknown>> = []
+    let on = false
+    const handle = createLocalCalls({
+      request: async (cmd, params) => { sent.push({ cmd, ...params }); return { ok: true } },
+      hostKey: 'devbox', capabilities: () => ['caller-proof-v1'], leaderAnswers: () => false,
+      localTasks: async () => ({ tasks: new Set(['kept-task-0001']), sessions: new Set(['kept-session-0001']) }),
+      ledAsks: async () => { asked.push('read'); return on },
+    })
+    // What the approvals route of a follower answers such a call (route-table.ts: no away row).
+    router.outcome = { ok: false, error: { code: 'internal', message: 'Approvals are kept on the Mac, which does not answer right now.', api: { status: 503, code: 'needs_leader' } }, opStatus: 503 }
+    const ask = { name: 'approval_request', args: { what: 'Push the release', single_use: true, cwd: '/home/user/work/kept-task-0001/repo' } }
+    handle(event({ callerSid: 'kept-session-0001', payload: ask }))
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect(router.calls).toEqual([])
+    expect(sent[0]).toMatchObject({ relayId: 7, errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } })
+    on = true
+    handle(event({ relayId: 8, callerSid: 'kept-session-0001', payload: ask }))
+    await vi.waitFor(() => expect(sent).toHaveLength(2))
+    expect(router.calls).toHaveLength(1)
+    // Final, and not a kept-local refusal: the process manager relays it to a cloud companion that leads this host.
+    expect(sent[1]).toMatchObject({ relayId: 8, errorCode: 'needs_leader', error: 'Approvals are kept on the Mac, which does not answer right now.', detail: { final: true } })
+    expect((sent[1]!.detail as Record<string, unknown>).why).toBeUndefined()
+    // The switch is read only for an asker op: a call about the kept task is refused without it, on or off.
+    handle(event({ relayId: 9, payload: { name: 'task_get', args: { id: 'kept-task-0001' } } }))
+    await vi.waitFor(() => expect(sent).toHaveLength(3))
+    expect(sent[2]).toMatchObject({ relayId: 9, errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } })
+    expect(asked).toEqual(['read', 'read'])
+    expect(router.calls).toHaveLength(1)
+  })
+
   it('an event that is no relay is ignored', async () => {
     const s = setup()
     await s.handle({ ev: 'gateway-request', relayId: 'x' })
