@@ -94,8 +94,12 @@ describe('the bus keeps the boot\'s events for every subscriber startServer star
     expect(begin.pos).toBeLessThan(listen.pos)
     expect(end.pos).toBeGreaterThan(listen.pos)
     expect(enclosing(begin, start.body!)).toEqual([])
-    expect(enclosing(end, start.body!)).toEqual([])
     expect(end, 'the close at the boot\'s end').toBeTruthy()
+    // The close waits for the boot subscribers the boot started but does not wait for (bootSubscribersPending),
+    // not holding the boot's answer, and only for its own window: a stopped boot's close never closes the next one.
+    const closeStmt = start.body!.statements.flatMap((s) => ts.isTryStatement(s) ? [...s.tryBlock.statements] : [s]).find((s) => s.pos <= end.pos && end.end <= s.end)!
+    expect(closeStmt.getText(file)).toMatch(/^void Promise\.all\(bootSubscribersPending\)\.then\(\(\) => \{ if \(bootWindowOf === bootWindowGeneration\) bus\.endBootWindow\(\) \}\)$/)
+    expect(start.body!.getText(file)).toMatch(/bus\.beginBootWindow\(\)\n\s*bootSubscribersPending = \[\]\n\s*const bootWindowOf = \+\+bootWindowGeneration\n/)
     expect(start.body!.getText(file).indexOf('bus.endBootWindow()')).toBeGreaterThan(start.body!.getText(file).indexOf("startupPhase('ALL DONE"))
     // A throw after the open closes it: the rest of the boot is one try whose catch closes the window.
     const tries = start.body!.statements.filter(ts.isTryStatement)
@@ -143,7 +147,7 @@ describe('the bus keeps the boot\'s events for every subscriber startServer star
     }
   })
 
-  it('the triage subscribers the boot starts ask for bootReplay, and the boot waits for them before it closes', () => {
+  it('the triage subscribers the boot starts ask for bootReplay, and the window waits for them before it closes', () => {
     for (const [rel, name] of [
       ['src/core/triage/bootstrap.ts', 'TRIAGE_CONFIG_SUBSCRIBER'],
       ['src/core/triage/collect.ts', 'TRIAGE_COLLECT_SUBSCRIBER'],
@@ -151,14 +155,19 @@ describe('the bus keeps the boot\'s events for every subscriber startServer star
     ] as const) {
       expect(subscribeIn(rel, name), `${rel}: ${name} asks for bootReplay`).toBe(true)
     }
-    const waited = calls(start, 'Promise.all').find((c) => c.arguments[0]?.getText(file) === 'triageSubscribed')
-    expect(waited, 'await Promise.all(triageSubscribed)').toBeTruthy()
-    expect(ts.isAwaitExpression(waited!.parent)).toBe(true)
-    expect(waited!.pos).toBeLessThan(end.pos)
-    expect(enclosing(waited!, start.body!).filter((f) => !f.waited)).toEqual([])
+    // Each of the three is in bootSubscribersPending, pushed in the boot's own sequence before the close.
+    const pushed = calls(start, 'bootSubscribersPending.push')
+    for (const mod of ['triage/bootstrap.js', 'triage/collect.js', 'triage/runs.js']) {
+      const c = pushed.find((p) => p.arguments[0]?.getText(file).includes(`import('../core/${mod}')`))
+      expect(c, `bootSubscribersPending.push(import('../core/${mod}')...)`).toBeTruthy()
+      expect(c!.pos).toBeLessThan(end.pos)
+      expect(enclosing(c!, start.body!).filter((f) => !f.waited), mod).toEqual([])
+    }
   })
 
   it('a stop closes the window, so nothing a stopped boot kept reaches the next boot\'s subscribers', () => {
-    expect(calls(topFunction('stopServer'), 'bus.endBootWindow').length).toBe(1)
+    const stop = topFunction('stopServer')
+    expect(calls(stop, 'bus.endBootWindow').length).toBe(1)
+    expect(stop.body!.getText(file)).toMatch(/bootWindowGeneration\+\+\n\s*bus\.endBootWindow\(\)/)
   })
 })

@@ -1128,6 +1128,13 @@ function scratchExitTraceFile(): string {
 // server is fully initialized (rejections log instead). Reset on each boot so
 // repeated startServer() calls in one process (tests) get boot-fatality again.
 let bootCompleted = false
+/**
+ * Boot subscribers (bootReplay) the boot starts but does not wait for (the triage ones): the boot window
+ * closes once they subscribed, without holding startServer's answer on them. One generation per boot, so
+ * a close left over from a stopped boot never closes the next one's window.
+ */
+let bootSubscribersPending: Array<Promise<unknown>> = []
+let bootWindowGeneration = 0
 
 // Captured when the instance lock is acquired, so the fatal-signal path can
 // release it synchronously — a signal handler must not await a dynamic import.
@@ -1886,6 +1893,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // subscriber that comes later is kept for it: many come after listen (the session runner, Main, the
   // task outbox), and a start sent in that moment went to no one (event-bus.ts beginBootWindow).
   bus.beginBootWindow()
+  bootSubscribersPending = []
+  const bootWindowOf = ++bootWindowGeneration
   // A boot that throws from here closes the window (the catch at the end of this function); the body is
   // not indented again for it, so its history stays readable.
   try {
@@ -7692,10 +7701,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // dual-engine blind-write rule), and the primary's git-synced config would
   // otherwise make both boxes create the same routine.
   if (bootPolicy('triage-bootstrap')) {
-    // Its three bus subscribers are boot subscribers (bootReplay): the boot waits for them to subscribe
-    // before it says it is done (the routine's own check runs on), so none comes after the boot window.
-    const triageSubscribed: Array<Promise<unknown>> = []
-    triageSubscribed.push(import('../core/triage/bootstrap.js').then(({ ensureTriageRoutine, startTriageConfigWatcher }) => {
+    // Its three bus subscribers are boot subscribers (bootReplay): the boot window stays open until they
+    // subscribed (bootSubscribersPending), so none comes after it, and the boot does not wait for them.
+    bootSubscribersPending.push(import('../core/triage/bootstrap.js').then(({ ensureTriageRoutine, startTriageConfigWatcher }) => {
       triageConfigWatcher = startTriageConfigWatcher()
       void ensureTriageRoutine().then((result) => {
         log.cron.debug('triage bootstrap', { outcome: result.outcome, jobId: result.jobId })
@@ -7710,17 +7718,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // buffer away while it is off (so nothing accumulates), and the run watcher is
     // interest-gated to three event names, so the cost of having them armed is
     // nothing and the cost of arming them on a config change would be a restart.
-    triageSubscribed.push(import('../core/triage/collect.js').then(({ startTriageCollect }) => {
+    bootSubscribersPending.push(import('../core/triage/collect.js').then(({ startTriageCollect }) => {
       triageCollectHandle = startTriageCollect()
     }).catch((err) => {
       log.cron.warn('triage collector failed to start', { error: err instanceof Error ? err.message : String(err) })
     }))
-    triageSubscribed.push(import('../core/triage/runs.js').then(({ startTriageRuns }) => {
+    bootSubscribersPending.push(import('../core/triage/runs.js').then(({ startTriageRuns }) => {
       triageRunsHandle = startTriageRuns()
     }).catch((err) => {
       log.cron.warn('triage run bookkeeping failed to start', { error: err instanceof Error ? err.message : String(err) })
     }))
-    await Promise.all(triageSubscribed)
   }
 
   // Dream consolidation RETIRED (2026-07 memory/skill/history unification): it
@@ -7733,8 +7740,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // happens in-conversation via skill_manage triggers.
 
   startupPhase('ALL DONE — server fully initialized')
-  // Every subscriber the boot starts is there: the bus keeps nothing more for late ones.
-  bus.endBootWindow()
+  // Every subscriber the boot starts is there, or is in bootSubscribersPending: once those subscribed the
+  // bus keeps nothing more for late ones. Measured 2026-12-12: awaiting the triage three here held the
+  // boot's answer about 50 to 290 ms on a loaded dev host.
+  void Promise.all(bootSubscribersPending).then(() => { if (bootWindowOf === bootWindowGeneration) bus.endBootWindow() })
   // A companion trial build confirms itself once it has served a while (a no-op
   // unless its launcher started it as a trial; core/companion-build/box.ts).
   if (bootPolicy('companion-ingest-routes')) {
@@ -8592,7 +8601,9 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   localDaemonLane = null
   // A fresh record of the stop's unawaited work (shutdown-steps.ts), before any shutdownWork below joins it.
   beginShutdownWork()
-  // A boot stopped before it was done: nothing it kept reaches the next boot's subscribers.
+  // A boot stopped before it was done: nothing it kept reaches the next boot's subscribers (and its
+  // pending close, if any, is no longer this window's).
+  bootWindowGeneration++
   bus.endBootWindow()
   // A switch's stop runs its final batch last (SwitchStop); any other stop sends none. Still before any await.
   serverStopping = true
