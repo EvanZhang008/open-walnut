@@ -205,6 +205,48 @@ describe('the answer reader keeps the rows it paged back through', () => {
     expect((await read(mod, since)).pages).toBeGreaterThan(0)
   })
 
+  it('a chat longer than the page limit reaches: the next read joins the rows the limit stopped at, cut there as a fresh read is', async () => {
+    // Fifty hours of chat, a row every 30 s: eight pages of 600 rows reach back 40 hours.
+    fake.rows = []
+    for (let i = 0; i < 6000; i++) fake.rows.push({ role: 'assistant', text: `Long row ${i}.`, timestamp: iso(NOW - 2 * MIN - (5999 - i) * 30_000), msgId: `l${i}` })
+    const mod = await load()
+    const since = back(45)
+    const first = await mod.answers._rowsSinceReadForTesting(SID, since)
+    expect([first.reached, first.cut]).toEqual([false, true])
+    const before = fake.olderPages.length
+    const again = await mod.answers._rowsSinceReadForTesting(SID, since)
+    // 2026-12-12, the Mac: such a chat read all eight pages again at every turn end.
+    expect(fake.olderPages.length - before).toBe(0)
+    expect([again.reached, again.cut]).toEqual([false, true])
+    mod.cache._resetHeldRowsForTesting()
+    const fresh = await mod.answers._rowsSinceReadForTesting(SID, since)
+    expect([fresh.reached, fresh.cut]).toEqual([false, true])
+    // Every row the fresh read holds, the joined one holds too, in the same order.
+    const ids = again.rows.map((r) => r.msgId)
+    const at = ids.indexOf(fresh.rows[0]!.msgId)
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(ids.slice(at)).toEqual(fresh.rows.map((r) => r.msgId))
+  })
+
+  it('a cut read the text cap trims keeps no cut: the next read pages again, as a fresh one does', async () => {
+    fake.rows = []
+    const words = 'x'.repeat(1000)
+    for (let i = 0; i < 6000; i++) fake.rows.push({ role: 'assistant', text: `Long row ${i}. ${words}`, timestamp: iso(NOW - 2 * MIN - (5999 - i) * 30_000), msgId: `l${i}` })
+    const mod = await load()
+    const since = back(45)
+    await mod.answers._rowsSinceReadForTesting(SID, since)
+    const held = mod.cache.heldRows(SID)!
+    expect(held.chars).toBeLessThanOrEqual(mod.cache.CHAT_CHARS_MAX)
+    expect(held.cut).toBeUndefined()
+    const before = fake.olderPages.length
+    const again = await mod.answers._rowsSinceReadForTesting(SID, since)
+    expect(fake.olderPages.length - before).toBeGreaterThan(0)
+    mod.cache._resetHeldRowsForTesting()
+    const fresh = await mod.answers._rowsSinceReadForTesting(SID, since)
+    expect([again.reached, again.cut]).toEqual([fresh.reached, fresh.cut])
+    expect(again.rows.map((r) => r.msgId)).toEqual(fresh.rows.map((r) => r.msgId))
+  })
+
   it('a read that fits one page keeps nothing', async () => {
     const mod = await load()
     await read(mod, iso(NOW - 30 * MIN))
@@ -219,7 +261,7 @@ describe('the kept text is capped', () => {
     const { cache } = await load()
     const now = Date.now()
     const rows = Array.from({ length: 10 }, (_, i) => row(i, cache.CHAT_CHARS_MAX / 4, now - 3 * 3600_000 + i * 60_000))
-    cache.keepRows('big', rows as never, iso(now - 4 * 3600_000), now)
+    cache.keepRows('big', rows as never, { covers: iso(now - 4 * 3600_000), startedMs: now })
     const held = cache.heldRows('big')!
     expect(held.chars).toBeLessThanOrEqual(cache.CHAT_CHARS_MAX)
     expect(held.rows.at(-1)!.msgId).toBe('c9')
@@ -233,7 +275,7 @@ describe('the kept text is capped', () => {
     const now = Date.now()
     const per = Math.floor(cache.CHAT_CHARS_MAX / 2)
     const n = Math.ceil(cache.TOTAL_CHARS_MAX / per) + 2
-    for (let s = 0; s < n; s++) cache.keepRows(`s${s}`, [row(s, per - 100, now - 3600_000)] as never, iso(now - 2 * 3600_000), now)
+    for (let s = 0; s < n; s++) cache.keepRows(`s${s}`, [row(s, per - 100, now - 3600_000)] as never, { covers: iso(now - 2 * 3600_000), startedMs: now })
     expect(cache.heldRows('s0')).toBeUndefined()
     expect(cache.heldRows(`s${n - 1}`)).toBeDefined()
   })
@@ -311,7 +353,7 @@ describe('a read that joins kept rows reads what a fresh read reads', () => {
         mod.cache._resetHeldRowsForTesting()
         const fresh = await mod.answers._rowsSinceReadForTesting(SID, since)
         // Put back what the joined read kept: the next read joins it, as the server's would.
-        if (held) mod.cache.keepRows(SID, held.rows, held.covers, Date.parse(held.upTo) + 30 * MIN, held.bornMs)
+        if (held) mod.cache.keepRows(SID, held.rows, { covers: held.covers, startedMs: Date.parse(held.upTo) + 30 * MIN, bornMs: held.bornMs, cut: !!held.cut })
         const from = (rows: readonly Row[]) => rows.filter((r) => r.timestamp >= since).map((r) => r.text)
         expect(from(got.rows as Row[]), `read ${i}`).toEqual(from(fresh.rows as Row[]))
         // Each row once: a page cut by time could hold a row the next page held too.

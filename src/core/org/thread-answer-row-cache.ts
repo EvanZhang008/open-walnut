@@ -22,8 +22,25 @@ import type { AnswerRow } from './thread-row-words.js';
 /**
  * One chat's kept rows, oldest first: every row stamped from `covers` up to (not including) `upTo`.
  * `bornMs`: when the read whose oldest rows these are ran (the entry goes REACH_KEEP_MS after it).
+ * `cut`: the read's page limit stopped it there, with older rows left unread: a read from further
+ * back would stop at the same limit, so it is cut where these rows start.
  */
-export interface HeldRows { rows: readonly AnswerRow[]; covers: string; upTo: string; bornMs: number; usedMs: number; chars: number }
+export interface HeldRows { rows: readonly AnswerRow[]; covers: string; upTo: string; bornMs: number; usedMs: number; chars: number; cut?: true }
+
+/** What a read hands keepRows besides its rows. */
+export interface KeepOpts {
+  /** Every row stamped from here on is in the rows. */
+  covers: string;
+  /** When the read began: only rows older than SPAN_SETTLED_MS before it are kept. */
+  startedMs: number;
+  /** When the oldest of the rows were read (a read that joined kept rows passes their entry's time). */
+  bornMs?: number;
+  nowMs?: number;
+  /** heldGeneration as the read began: a rewrite since then keeps nothing. */
+  gen?: number;
+  /** The page limit stopped the read at `covers` (HeldRows.cut). Not kept once the cap trims the front: the rows then start later than where the limit stopped. */
+  cut?: boolean;
+}
 
 /** An entry nobody read for this long goes: the chats read again soon are the ones whose turns end. */
 const IDLE_MS = 30 * 60_000;
@@ -78,12 +95,9 @@ export function heldRows(sid: string, nowMs = Date.now()): HeldRows | undefined 
   return e;
 }
 
-/**
- * Keep what a read of `sid`'s chat holds: `rows` (oldest first) are every row stamped from `covers`
- * on, as the read that began at `startedMs` saw them. `bornMs`: when the oldest of them were read
- * (a read that joined kept rows passes their entry's time, so the entry still runs out).
- */
-export function keepRows(sid: string, rows: readonly AnswerRow[], covers: string, startedMs: number, bornMs = startedMs, nowMs = Date.now(), gen?: number): void {
+/** Keep what a read of `sid`'s chat holds: `rows` (oldest first), as the read that began at `opts.startedMs` saw them. */
+export function keepRows(sid: string, rows: readonly AnswerRow[], opts: KeepOpts): void {
+  const { covers, startedMs, bornMs = startedMs, nowMs = Date.now(), gen, cut } = opts;
   // The transcript was rewritten while the read ran: its rows are of the abandoned turns.
   if (gen !== undefined && gen !== heldGeneration(sid)) return;
   const upToMs = startedMs - SPAN_SETTLED_MS;
@@ -106,7 +120,7 @@ export function keepRows(sid: string, rows: readonly AnswerRow[], covers: string
   let from = covers;
   for (let i = 0; i < start; i++) if (from < rows[i]!.timestamp) from = rows[i]!.timestamp;
   if (start > 0 && from < kept[0]!.timestamp) from = kept[0]!.timestamp;
-  held.set(sid, { rows: kept, covers: from, upTo: new Date(upToMs).toISOString(), bornMs, usedMs: nowMs, chars });
+  held.set(sid, { rows: kept, covers: from, upTo: new Date(upToMs).toISOString(), bornMs, usedMs: nowMs, chars, ...(cut && start === 0 ? { cut: true as const } : {}) });
   totalChars += chars;
   while (totalChars > TOTAL_CHARS_MAX && held.size > 1) drop(held.keys().next().value!);
 }
