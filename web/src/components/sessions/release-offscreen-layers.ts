@@ -136,6 +136,19 @@ const browserFrames: FrameClock = {
   cancel: (id) => cancelAnimationFrame(id),
 };
 export interface ReleasePass { cancel(): void; readonly running: boolean }
+/** The pass that has rows of a box out of the layout now: how it puts them back at once. */
+const rowsOut = new WeakMap<HTMLElement, () => void>();
+/**
+ * Puts back, now, the rows a pass has out of `box`, and ends that pass as a scroll does (no scroll
+ * written; the rows it never took are left for the next pass). For whoever is about to measure the
+ * box's rows and scroll it: a row that is out keeps the height it went out with, whatever was drawn
+ * into it since, and takes its real height a frame later, after the place was put back without it
+ * (late-draw-hold.ts, 2026-12-12: hidden lines drawn into rows that were out moved the line read by
+ * 64 and 128 px, one WebKit run in seven).
+ */
+export function endLayerRelease(box: HTMLElement): void {
+  rowsOut.get(box)?.();
+}
 /** How a pass ended: `left` holds the rows it never took out (a scroll or cancel ended it early). */
 export type PassEnd = (left: readonly HTMLElement[]) => void;
 
@@ -170,6 +183,7 @@ export function releaseRows(
       row.style.removeProperty(RELEASE_HEIGHT_VAR);
     }
     held = [];
+    rowsOut.delete(box);
     if (holdingPlace && rowsHere) restore?.();
     restore = null;
   };
@@ -202,6 +216,7 @@ export function releaseRows(
     }
     for (const row of out) row.setAttribute(RELEASE_ATTR, '');
     held = out;
+    rowsOut.set(box, () => finish(false));
     taken(out);
     // One frame drawn without their content takes their layers down; the next puts it back.
     frame = frames.request(() => {

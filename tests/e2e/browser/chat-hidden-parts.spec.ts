@@ -655,6 +655,242 @@ for (const glass of [false, true]) {
   });
 }
 
+/**
+ * Where a reader further up stands: the line in the middle of the chat (the first paragraph that
+ * reaches under the middle, or with `words` given the paragraph that holds them, the `nth` of those
+ * that do: a reply drawn again as written is a new element with the same words), its row, the top of
+ * every row's words, how many hidden lines stand in view above it, and the box's scroll.
+ */
+const readingAt = (hist: ReturnType<Page['locator']>, words?: string, nth = 0) => hist.evaluate((box, [want, which]) => {
+  const edge = box.getBoundingClientRect();
+  const middle = edge.top + edge.height / 2;
+  const at = (el: Element) => Math.round((el.getBoundingClientRect().top - edge.top) * 10) / 10;
+  const lines = [...box.querySelectorAll('.session-msg p')];
+  const line = want ? lines.filter((p) => p.textContent === want)[which] : lines.find((p) => p.getBoundingClientRect().bottom > middle);
+  if (!line) return null;
+  const tops: Record<string, number> = {};
+  for (const row of box.querySelectorAll('[data-message-id]')) {
+    const said = row.querySelector('.session-msg');
+    if (said) tops[row.getAttribute('data-message-id')!] = at(said);
+  }
+  const top = line.getBoundingClientRect().top;
+  const landedAbove = [...box.querySelectorAll('[data-testid="hidden-asides"], [data-testid="hidden-mark"]')]
+    .filter((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.top >= edge.top && r.bottom <= top + 1; }).length;
+  const blocks = [...box.querySelectorAll('[data-testid="hidden-asides"]')].map((el) => Math.round(el.getBoundingClientRect().height));
+  return {
+    blocks: `${blocks.length} hidden blocks ${blocks.reduce((a, b) => a + b, 0)} px`,
+    text: line.textContent ?? '', line: at(line), fromMiddle: Math.round(top + line.getBoundingClientRect().height / 2 - middle),
+    row: line.closest('[data-message-id]')?.getAttribute('data-message-id') ?? '', tops, landedAbove,
+    scrollTop: box.scrollTop, scrollHeight: box.scrollHeight,
+  };
+}, [words, nth] as const);
+
+/**
+ * The reader wheels until the paragraph with these words is the line in the middle of the chat, with the chat
+ * still: each wheel is given time to land before the next look (WebKit applies a wheel some frames later, and
+ * a look taken before it lands wheels twice).
+ */
+async function wheelToMiddle(page: Page, hist: ReturnType<Page['locator']>, words: string, nth = 0) {
+  const box = (await hist.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const scrolled = () => hist.evaluate((el) => el.scrollTop);
+  let last = -1;
+  let stillFor = 0;
+  await expect.poll(async () => {
+    const now = await scrolled();
+    stillFor = now === last ? stillFor + 1 : 0;
+    last = now;
+    if (stillFor < 3) return 'moving';
+    const want = await readingAt(hist, words, nth);
+    const off = want?.fromMiddle;
+    if (off !== undefined && Math.abs(off) <= 6 && (await readingAt(hist))?.line === want!.line) return 'there';
+    stillFor = 0;
+    await page.mouse.wheel(0, off === undefined ? -300 : off);
+    return 'wheeled';
+  }, { timeout: 90_000, intervals: [150] }).toBe('there');
+}
+
+/**
+ * The line read, sampled for a while after something landed: how far it ever stood from where it was, and what
+ * was seen each time it moved (its top, the box's scroll and height), for the failure to say what happened.
+ */
+async function worstDrift(page: Page, hist: ReturnType<Page['locator']>, words: string, was: number, nth = 0) {
+  let worst = 0;
+  const seen: string[] = [`was ${was}`];
+  for (let i = 0; i < 30; i++) {
+    const now = (await readingAt(hist, words, nth))!;
+    worst = Math.max(worst, Math.abs(now.line - was));
+    const row = `${i}: line ${now.line} scrollTop ${now.scrollTop} height ${now.scrollHeight} (${now.blocks})`;
+    if (seen.at(-1)!.slice(seen.at(-1)!.indexOf(':')) !== row.slice(row.indexOf(':'))) seen.push(row);
+    await page.waitForTimeout(50);
+  }
+  return { worst, seen: seen.join('; ') };
+}
+
+/** A transcript longer than the chat first draws: its older turns come with "Load earlier turns". */
+const EARLIER_ROWS = Array.from({ length: 150 }, (_, i) => (i % 2 === 0
+  ? { role: 'user', text: i === 0 ? 'HP_ASK the first question' : `HP_EARLY_ASK ${i}`, timestamp: at(i), msgId: `hp-e${i}` }
+  : { role: 'assistant', timestamp: at(i), msgId: `hp-e${i}`, text: Array.from({ length: 3 }, (_l, n) => `HP_EARLY ${i}.${n} a line of an older answer.`).join('\n\n') }));
+
+// 2026-12-12: in his chat, 0.5 to 3.1 s after "Load earlier turns" two rows above the one he read each got their
+// hidden lines (33 and 35 px): scrollTop stayed, scrollHeight grew by 68, and his line went down 68 px.
+// The class: anything the raw read brings after its rows are drawn (it answers late on a long transcript). The
+// line held is the one in the middle of the chat: what lands above it, in view or not, leaves it still.
+for (const [what, bound, words, next] of [
+  ['a paragraph of an answer', false, 'HP_FILL 7.3 a line of an older answer.', 'hp-f8'],
+  ['a paragraph of an answer (window bound)', true, 'HP_FILL 7.3 a line of an older answer.', 'hp-f8'],
+  // A row one line tall: its hidden lines land inside it, above its words, so its own top says nothing.
+  ['a short message', false, 'HP_FILL_ASK 8', 'hp-f9'],
+] as const) {
+  test(`on: hidden lines that land late never move the line in the middle of a reader's view: ${what}`, async ({ page }) => {
+    await pinExperiment(page, true, true, undefined, { chat_render_window_bound: bound });
+    let land!: () => void;
+    const hold = { wait: new Promise<void>((done) => { land = done; }) };
+    // Lines before every older row (above the view, in view above the line read, inside its own row, below it)
+    // and after the last row.
+    const asides = { ...Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`hp-f${i + 1}`, [countOf(2, `r${i + 1}`)]])), 'hp-last': [countOf(2, 'z', true)] };
+    const { hist, errors, rawReads } = await openChat(page, LONG_ROWS, {}, hold, asides);
+    await expect(hist).toContainText('HP_LAST the last answer.', { timeout: 30_000 });
+    await wheelToMiddle(page, hist, words);
+    const before = (await readingAt(hist))!;
+    expect(before.text).toBe(words);
+    expect(await hist.getByTestId('hidden-asides').count()).toBe(0);
+    // The read answers now.
+    land();
+    await expect.poll(() => hist.getByTestId('hidden-asides').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(12);
+    const { worst, seen } = await worstDrift(page, hist, words, before.line);
+    const after = (await readingAt(hist, words))!;
+    // The lines are really there: the box is taller by all of them and scrolled by those above the line read,
+    // some of which landed in view (the ones of its own row at least).
+    expect(after.scrollHeight).toBeGreaterThan(before.scrollHeight + 250);
+    expect(after.scrollTop).toBeGreaterThan(before.scrollTop + 100);
+    expect(after.landedAbove).toBeGreaterThanOrEqual(1);
+    expect(worst, `${seen}; raw reads ${rawReads.join(' ')}`).toBeLessThanOrEqual(1);
+    // The row under it is pushed by its own lines, which landed under the line read: as a row opened there would.
+    expect(after.tops[next]! - before.tops[next]!).toBeGreaterThan(20);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('on: a reply drawn again as written, with its hidden lines in place above the paragraph read, leaves that paragraph still', async ({ page }) => {
+  // The words of a reply are drawn again when it arrives as written: the paragraph read is a new element then,
+  // found again by its words. Another paragraph of the reply says the same words (a table says "yes" in many
+  // cells): the one read is the second of them.
+  await pinExperiment(page, true);
+  let land!: () => void;
+  const hold = { wait: new Promise<void>((done) => { land = done; }) };
+  const TWICE = 'HP_SAME the same words twice.';
+  const said = ['HP_W 0 first.', TWICE, 'HP_W 2 third.', 'HP_W 3 fourth.', TWICE, 'HP_W 5 sixth.'];
+  const rows = LONG_ROWS.map((r) => (r.msgId === 'hp-f7' ? { ...r, text: said.join('\n\n'), hidden: [OPEN_A, END_A, OPEN_B, END_B].join('\n') } : r));
+  const written = { 'hp-f7': [OPEN_A, said[0], END_A, '', OPEN_B, said.slice(1).join('\n\n'), END_B].join('\n') };
+  const { hist, errors } = await openChat(page, rows, written, hold);
+  await expect(hist).toContainText('HP_LAST the last answer.', { timeout: 30_000 });
+  await wheelToMiddle(page, hist, TWICE, 1);
+  const before = (await readingAt(hist))!;
+  expect(before.text).toBe(TWICE);
+  expect(before.line).toBe((await readingAt(hist, TWICE, 1))!.line);
+  const reply = hist.locator('[data-message-id="hp-f7"]');
+  land();
+  // Its lines stand in place now: three of them above the paragraph read.
+  await expect.poll(async () => (await readingAt(hist, TWICE, 1))!.landedAbove, { timeout: 15_000 }).toBeGreaterThanOrEqual(before.landedAbove + 3);
+  await expect(reply.getByTestId('hidden-mark')).toHaveCount(4);
+  const { worst, seen } = await worstDrift(page, hist, TWICE, before.line, 1);
+  const after = (await readingAt(hist, TWICE, 1))!;
+  expect(after.scrollTop).toBeGreaterThan(before.scrollTop + 30);
+  expect(worst, seen).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+test('on: a turn just ended: the lines the read made again brings land above and leave the paragraph read in the turn\'s reply still', async ({ page }) => {
+  // The raw read is made again when a turn ends: its answer lands while the reader is up in the turn's reply,
+  // still drawn as it streamed. (A row whose wrapper draws no box of its own, as a live step's does, is held
+  // by tests/web/late-draw-hold.test.ts: no such row is left here by the time the lines land.)
+  await pinExperiment(page, true);
+  const hold: { wait?: Promise<void> } = {};
+  const asides: Record<string, unknown[]> = {};
+  const { hist, errors, rawReads } = await openChat(page, LONG_ROWS, {}, hold, asides);
+  await expect(hist).toContainText('HP_LAST the last answer.', { timeout: 30_000 });
+  await expect.poll(() => rawReads.length, { timeout: 30_000 }).toBeGreaterThan(0);
+  await waitForStream(page);
+  // Long enough that its fifth line, at the middle, is far from the chat's end (near the end the end is followed).
+  const live = Array.from({ length: 24 }, (_l, n) => `HP_LIVE ${n} a line of the running answer.`);
+  await injectEvent(page, 'session:tool-use', { sessionId: MOCK_SESSION_ID, toolName: 'Bash', toolUseId: 'hp-live-tool', input: { command: 'printf HP_TOOL' }, msgId: 'hp-live-step' });
+  await injectEvent(page, 'session:tool-result', { sessionId: MOCK_SESSION_ID, toolUseId: 'hp-live-tool', result: 'HP_TOOL' });
+  await injectEvent(page, 'session:text-delta', { sessionId: MOCK_SESSION_ID, delta: `${live.join('\n\n')}\n`, msgId: 'hp-live' });
+  await expect(hist).toContainText('HP_LIVE 23', { timeout: 30_000 });
+  // The reader goes up into the running answer.
+  const words = live[4]!;
+  await wheelToMiddle(page, hist, words);
+  const before = (await readingAt(hist))!;
+  expect(before.text).toBe(words);
+  // The turn ends: the read made again answers late, with lines before every older row.
+  let land!: () => void;
+  hold.wait = new Promise<void>((done) => { land = done; });
+  for (let i = 1; i <= 11; i++) asides[`hp-f${i}`] = [countOf(2, `r${i}`)];
+  const readsBefore = rawReads.length;
+  await injectEvent(page, 'session:result', { sessionId: MOCK_SESSION_ID, result: 'done', isError: false });
+  await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1 });
+  await expect.poll(() => rawReads.length, { timeout: 30_000 }).toBeGreaterThan(readsBefore);
+  const settled = (await readingAt(hist, words))!;
+  const fromEnd = await hist.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  expect(fromEnd).toBeGreaterThan(300);
+  land();
+  await expect.poll(() => hist.getByTestId('hidden-asides').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(8);
+  const { worst, seen } = await worstDrift(page, hist, words, settled.line);
+  const after = (await readingAt(hist, words))!;
+  expect(after.scrollTop).toBeGreaterThan(settled.scrollTop + 100);
+  expect(worst, seen).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
+test('on: after "Load earlier turns", the hidden lines of the older rows land late and the line read stays', async ({ page }) => {
+  // 2026-12-12, as it was seen: open the chat, wheel up, press "Load earlier turns". The older rows came in and the
+  // place was kept; their hidden lines came 0.5 to 3.1 s later and the line read went down.
+  await pinExperiment(page, true);
+  const hold: { wait?: Promise<void> } = {};
+  // Every older answer has lines before it.
+  const asides = Object.fromEntries(EARLIER_ROWS.filter((r) => r.role === 'assistant').map((r) => [r.msgId, [countOf(2, 'x')]]));
+  const { hist, errors, rawReads } = await openChat(page, EARLIER_ROWS, {}, hold, asides);
+  await expect(hist).toContainText('HP_EARLY 149.2', { timeout: 30_000 });
+  await expect(hist.getByTestId('hidden-asides').first()).toBeVisible({ timeout: 30_000 });
+  // The reader wheels up to the first row drawn, where the older turns are offered.
+  const box = (await hist.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const load = hist.getByRole('button', { name: 'Load earlier turns', exact: true });
+  await expect.poll(async () => {
+    await page.mouse.wheel(0, -2000);
+    return load.isVisible();
+  }, { timeout: 60_000, intervals: [200] }).toBe(true);
+  // From here on the raw read answers late.
+  let land!: () => void;
+  hold.wait = new Promise<void>((done) => { land = done; });
+  const readsBefore = rawReads.length;
+  const drawnBefore = await hist.locator('[data-message-id]').count();
+  await load.click();
+  // The older rows are in, the read for them was asked and is still out, and the place the press kept has settled.
+  await expect.poll(() => hist.locator('[data-message-id]').count(), { timeout: 30_000 }).toBeGreaterThan(drawnBefore);
+  await expect.poll(() => rawReads.length, { timeout: 15_000 }).toBeGreaterThan(readsBefore);
+  let last = -1;
+  await expect.poll(async () => {
+    const now = await hist.evaluate((el) => el.scrollTop);
+    const still = now === last;
+    last = now;
+    return still;
+  }, { timeout: 15_000, intervals: [400] }).toBe(true);
+  const before = (await readingAt(hist))!;
+  expect(before.scrollTop).toBeGreaterThan(200); // rows stand above the view
+  const asidesBefore = await hist.getByTestId('hidden-asides').count();
+  land();
+  await expect.poll(() => hist.getByTestId('hidden-asides').count(), { timeout: 15_000 }).toBeGreaterThan(asidesBefore);
+  const { worst, seen } = await worstDrift(page, hist, before.text, before.line);
+  const after = (await readingAt(hist, before.text))!;
+  // Lines landed above the line read (the box grew and was scrolled by them), and it stayed.
+  expect(after.scrollHeight).toBeGreaterThan(before.scrollHeight + 30);
+  expect(after.scrollTop).toBeGreaterThan(before.scrollTop + 30);
+  expect(worst, seen).toBeLessThanOrEqual(1);
+  expect(errors).toEqual([]);
+});
+
 test('on: a count taller than the chat, opened at its end, starts at the top of the chat, clear of the header, and reads on downward', async ({ page }) => {
   await pinExperiment(page, true, true, undefined, { chat_glass_edges: true });
   const { hist, errors } = await openChat(page, LONG_ROWS, {}, {}, { 'hp-last': [countOf(12, 'tall', true)] });

@@ -63,6 +63,7 @@ import { takeGrowthTurn } from './growth-turns';
 import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
 import { placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
+import { useLateDrawHold } from './late-draw-hold';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
@@ -6210,6 +6211,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     committedAbsorbed.current = absorbedNow;
     const box = containerRef.current;
     if (hold && box && !isAtBottom.current) restoreReaderRow(box, hold);
+  });
+  // What the raw read brings is drawn after its rows (each reply as written, the lines no chat
+  // draws: seconds after, on a long transcript), beside and inside rows already on screen. A reader
+  // further up keeps the line in the middle of the box (late-draw-hold.ts; 2026-12-12: the line read
+  // went down 68 px after "Load earlier turns"). The last of this component's layout effects that
+  // scroll the box, so the window's restore and the held row above are finished first and this only
+  // puts the line back where it was seen. Not while a step holds the place (its growth may leave
+  // the box where it is on purpose), a jump lands the box, or the pass takes it to the end.
+  useLateDrawHold(containerRef, writtenReplies, () => !isAtBottom.current && !stepPlace.current && !windowEnd.focus.current && !windowEvents.toEnd, (by) => {
+    ignoreScrollUntil.current = Date.now() + 100;
+    scrollLog('content', `LATE-DRAW by=${Math.round(by)}`, containerRef.current);
   });
 
   // ── The comment card: the target question beside its passage (Conversation Mode).

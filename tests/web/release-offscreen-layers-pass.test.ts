@@ -16,7 +16,7 @@ import { parseHTML } from 'linkedom';
 import { createElement, act } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
 import {
-  DRAWN_ANIMATION, releaseRows, rowsOffView, useReleaseOffscreenLayers, type FrameClock,
+  DRAWN_ANIMATION, endLayerRelease, releaseRows, rowsOffView, useReleaseOffscreenLayers, type FrameClock,
 } from '../../web/src/components/sessions/release-offscreen-layers';
 import { insideLayerRelease, isLayerReleaseStyleWrite } from '../../web/src/utils/layer-release-mark';
 import { resetWheelScrollsForTest, watchWheelScrolls } from '../../web/src/utils/wheel-scrolled';
@@ -151,6 +151,27 @@ describe('releaseRows', () => {
     expect(marked(rows)).toEqual([]);
     // Rows 18 and 19 never went out: the pass says so, and the caller can take them next time.
     expect(taken).toEqual([[0, 1]]);
+    expect(left).toEqual([[18, 19]]);
+  });
+
+  it('puts a batch back at once for whoever is about to measure the rows, writes no scroll and ends the pass', () => {
+    // 2026-12-12: hidden lines drawn into rows that were out took their room a frame later, after
+    // the reader's place had been put back without them (late-draw-hold.ts asks for the rows first).
+    const { box, rows, state } = history(Array(20).fill(600), 6000);
+    const f = frameClock();
+    const left: number[][] = [];
+    releaseRows(box, [rows[0]!, rows[1]!, rows[18]!, rows[19]!], () => false, undefined, f.clock, 2, (rest) => left.push(rest.map((r) => rows.indexOf(r))));
+    expect(marked(rows)).toEqual([0, 1]);
+    endLayerRelease(box);
+    expect(marked(rows)).toEqual([]);
+    expect(rows[0]!.getAttribute('style') ?? '').not.toContain('--layer-release-h');
+    expect(state.scrolls).toBe(0);
+    expect(left).toEqual([[18, 19]]);
+    // Nothing is out any more: asked again, or of a box no pass holds, it does nothing.
+    endLayerRelease(box);
+    endLayerRelease(document.createElement('div'));
+    f.frame(); f.frame(); f.frame();
+    expect(marked(rows)).toEqual([]);
     expect(left).toEqual([[18, 19]]);
   });
 
