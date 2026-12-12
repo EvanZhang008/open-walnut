@@ -49,7 +49,8 @@ export const HOLD_MS = 4 * 60_000
 /**
  * Runs in the page's world. `until`: until when the tab is an agent's (0: let go, or the person has it).
  * `lateMs`: the watch is in, put in after the page's own scripts had begun, this long after the
- * document started (said once, as it goes in): a request the page made before that went to the
+ * document's first bytes arrived, when it could first run a script (said once, as it goes in; the
+ * time the request itself took is left out: real use, 2026-12-10, read 0.8 to 1.5 s with it in): a request the page made before that went to the
  * browser unheard, and nothing else can tell (agent-passkey.ts tells Walnut, which keeps the record).
  */
 export function inPage(until: number): boolean | { lateMs: number } {
@@ -124,7 +125,10 @@ export function inPage(until: number): boolean | { lateMs: number } {
     try { Object.defineProperty(home, name, { ...d, value: wrapped }) } catch { /* a page that froze it keeps the browser's own */ }
   }
   const late = doc.readyState === 'interactive' || doc.readyState === 'complete' || (doc.scripts ? doc.scripts.length > 0 : false)
-  return late ? { lateMs: Math.max(0, Math.round(performance.now())) } : true
+  if (!late) return true
+  let first = 0
+  try { first = (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)?.responseStart ?? 0 } catch { /* an old page clock: counted from the navigation's start */ }
+  return { lateMs: Math.max(0, Math.round(performance.now() - first)) }
 }
 
 /** Runs in the extension's own world in the page: the page's ask to the background, and its answer back. */

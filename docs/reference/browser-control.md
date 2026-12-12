@@ -279,7 +279,7 @@ extension's Settings, reached from the key's popover in the side panel or the to
   the address as the browser has them, since a tab's first load is heard before Walnut read the
   answer of its `open`), and Walnut logs `browser passkey watch: put in after the page's scripts
   began ...` with the site, when it went in (`at`: a `load`, an `open`, or a `step` for a page
-  whose own load was missed while the tab was watched), how long the page had run (`ms`) and
+  whose own load was missed while the tab was watched), how long the page had been there (`ms`, from its first bytes) and
   whether the address reads as a sign-in step (`signIn`); one line a minute for a tab on a site.
   The line is every time a request could have slipped, not proof that one did. Not recorded: a
   frame inside the page that asks (frames that load later get the watch at the agent's next

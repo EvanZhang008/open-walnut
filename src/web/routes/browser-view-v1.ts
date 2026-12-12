@@ -360,7 +360,7 @@ export function mountBrowserView(r: Router, d: ViewDeps): void {
       if (!page || (page.protocol !== 'https:' && page.protocol !== 'http:')) return { ok: true, noted: false }
       const site = page.hostname.toLowerCase()
       // `signIn`: the address reads as a sign-in step, where a page may ask for a passkey as it
-      // loads (most late pages never ask for one). `ms`: how long the page had run unwatched.
+      // loads (most late pages never ask for one). `ms`: how long the page had been there unwatched, from its first bytes.
       const signIn = SIGN_IN_ADDRESS.test(site) || SIGN_IN_ADDRESS.test(page.pathname)
       const now = Date.now()
       const key = `${device}\n${tab}\n${site}\n${signIn}`

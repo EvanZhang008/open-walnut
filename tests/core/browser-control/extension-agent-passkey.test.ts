@@ -274,6 +274,14 @@ describe('the watch is where an agent holds a tab', () => {
     const done = fakePage()
     Object.assign(done.doc, { readyState: 'complete', scripts: [] })
     expect(inPage(done, () => _inPageForTesting(Date.now() + 60_000))).toEqual({ lateMs: expect.any(Number) })
+    // How late: counted from the document's first bytes, not from the start of its request.
+    const timed = fakePage()
+    Object.assign(timed.doc, { readyState: 'interactive', scripts: [] })
+    const now = vi.spyOn(performance, 'now').mockReturnValue(900)
+    const entries = vi.spyOn(performance, 'getEntriesByType').mockReturnValue([{ responseStart: 840 }] as unknown as PerformanceEntryList)
+    try {
+      expect(inPage(timed, () => _inPageForTesting(Date.now() + 60_000))).toEqual({ lateMs: 60 })
+    } finally { now.mockRestore(); entries.mockRestore() }
     // Late or not, the watch holds what the page asks from then on.
     const held = fakePage({ relay: 'hold' })
     Object.assign(held.doc, { readyState: 'complete', scripts: [] })
