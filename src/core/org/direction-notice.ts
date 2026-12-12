@@ -14,10 +14,14 @@
  *             (that is the team working), nor the worker's own subtask
  *   leader    the worker's parent task; a top-level team task's is its project's VP (team-asks.ts teamOf)
  *   what      a peer note only: a reply answers the worker's own ask, and Walnut's notices hand no work
- *   how       a Walnut notice delivered now (wake=true): never held for the leader's next message, since
- *             a same-host task's message goes in by the host alone and carries nothing the server holds;
- *             one row per message (its id is the message's). A few a day
- *             (2026-12-07/08 on the Mac: about 15 asks from outside a team came through the server's queue in 36 hours)
+ *   how       into a turn the leader runs now: a Walnut notice delivered at once (wake=true), one row
+ *             per message (its id is the message's). A leader between turns: held as a batched quiet
+ *             notice (DIRECTION_BATCH, sessions/quiet-notes.ts), so it rides the leader's next message,
+ *             or goes on its own once 10 wait or the oldest waited 15 minutes: a same-host task's
+ *             message goes in by the host alone and carries nothing the server holds, so the lap's
+ *             clock bounds the wait. 2026-12-12 (the org reflection): one sender's direction to two
+ *             grandchildren reached their parent as 42 notices in a day, about 18 lone wakes in an
+ *             hour, each turn only an agent-ack.
  *
  * Every way a peer note enters a session calls it through noteTeamAsk (team-asks.ts): the server's
  * queue (session-message-queue.ts), a start that carries a message (task-start.ts), and a host's own
@@ -28,9 +32,16 @@ import { createHash } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { leadsOthers, type LeaderTask } from './leads-others.js';
+import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
+import { QUIET_NOTE_KEY } from '../sessions/held-notices-store.js';
+import { QUIET_NOTES_OUTCOME } from '../sessions/quiet-notes.js';
 
 export const DIRECTION_NOTICE_SOURCE = 'direction-notice';
 const GIST_MAX = 200;
+/** The held notice's key: one per leader session, every worker's direction in it. */
+export const DIRECTION_HELD_KEY = `${QUIET_NOTE_KEY}direction`;
+/** A held batch goes on its own after this long or this many (held-notices-store.ts batchDue). */
+export const DIRECTION_BATCH = { afterMs: 15 * 60_000, count: 10 } as const;
 
 
 type OrgTask = Pick<Task, 'id' | 'title' | 'phase' | 'parent_task_id' | 'org_role' | 'plugin_only' | 'project' | 'org_leads'>;
@@ -93,6 +104,47 @@ export function directionNoticeText(p: {
     + `at ${at}${ask}${what}. Read it (task_history ${p.to.id}) before you direct that worker on the same matter. No reply needed.`;
 }
 
+/** One held direction notice: its line (directionNoticeText) and the batch rule it goes by. */
+export interface DirectionPart {
+  at: number;
+  /** Held once by it: the message on that leader. */
+  mid: string;
+  /** The worker that was given direction. */
+  task: string;
+  text: string;
+  batch: { afterMs: number; count: number };
+}
+
+/** The held notice the leader reads: each direction its workers were given from outside its line. */
+export function renderDirections(parts: readonly DirectionPart[], dropped = 0): string {
+  const count = parts.length === 1 ? 'Once' : `${parts.length} times`;
+  return buildWalnutMessage({
+    kind: 'notification',
+    attrs: { from: 'Walnut', outcome: QUIET_NOTES_OUTCOME, note: 'direction your workers were given from outside your line, batched: not a request' },
+    body: `${count} a leader outside your line gave a worker of yours direction directly, held instead of starting a turn each`
+      + `${dropped > 0 ? ` (${dropped} older one${dropped === 1 ? '' : 's'} could not be kept: read the workers' histories)` : ''}. `
+      + 'Read each before you direct that worker on the same matter; nothing waits on an answer. '
+      + 'Unless it changes what you must do now, answer with the agent-ack line alone.\n\n'
+      + parts.map((p) => `- ${p.text}`).join('\n'),
+  });
+}
+
+/**
+ * Should the notice wait for the leader's next message: the server keeps held notes here, and no
+ * turn of the leader runs now (a turn that runs may direct that worker before it ends). Never throws:
+ * unknown goes now.
+ */
+async function holdsForLater(rec: { claudeSessionId: string; process_status?: string }): Promise<boolean> {
+  try {
+    const { storeOpened } = await import('../sessions/held-notices-store.js');
+    if (!storeOpened()) return false;
+    const { turnRunning } = await import('../sessions/cold-hold.js');
+    return !(await turnRunning(rec.claudeSessionId, rec.process_status));
+  } catch {
+    return false;
+  }
+}
+
 export interface DirectionSend {
   fromTaskId: string;
   to: Task;
@@ -138,16 +190,28 @@ export async function noticeDirection(
     // A machine without the write permission wakes no session (leader switch): the team note keeps it.
     const { leaderPermitActive, outwardDoorRefusal } = await import('../leader/switch/doors.js');
     if (leaderPermitActive() && outwardDoorRefusal('session-wake', `direction:${messageId}`)) return null;
+    if (await holdsForLater(target)) {
+      const sid = target.claudeSessionId;
+      const { holdFoldedNotice, noteKnown } = await import('../sessions/held-notices.js');
+      const mid = `${messageId}@${sid}`;
+      if (!noteKnown(mid)) {
+        const part: DirectionPart = { at: send.atMs ?? Date.now(), mid, task: send.to.id, text, batch: { ...DIRECTION_BATCH } };
+        await holdFoldedNotice<DirectionPart>(sid, DIRECTION_HELD_KEY, part, (parts, dropped) => renderDirections(parts, dropped), { now: part.at });
+        void import('../sessions/cold-hold.js').then((m) => m.noteQuietHold()).catch(() => {});
+      }
+      log.session.info('direction notice held', { sessionId: sid, fromTaskId: from.id, toTaskId: send.to.id, leadTaskId: lead.id, requestId: send.requestId ?? null, messageId });
+      // Kept on disk and sent by the lap: told, so the VP's team note leaves it out.
+      return lead.id;
+    }
     const { createEnvelopeKit } = await import('../peers/envelope-kit.js');
     const kit = createEnvelopeKit();
     const envelope = kit.buildWalnutMessage({
       kind: 'notification',
-      // Its outcome wakes the leader (sessions/wake-policy.ts NOTICE_WAKES).
+      // Its outcome wakes the leader (sessions/wake-policy.ts NOTICE_WAKES): only into a turn it runs now.
       attrs: { from: 'Walnut', about: kit.sessionHandle(send.to.title, undefined) || 'worker', 'about-task': send.to.id, outcome: 'direction-elsewhere', note: 'automated Walnut notice' },
       body: text,
     });
-    // Delivered now, never held for the leader's next message: a message one task writes to
-    // another on the same host goes in by that host alone and carries nothing the server holds.
+    // Into the turn it runs now: that turn may direct the worker before it ends.
     const { deliverToSession } = await import('../sessions/session-send-core.js');
     const { delivery } = await deliverToSession(target, {
       busText: envelope, enqueueText: envelope, source: DIRECTION_NOTICE_SOURCE, taskId: lead.id, messageId,

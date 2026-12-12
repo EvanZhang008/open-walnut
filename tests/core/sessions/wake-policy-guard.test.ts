@@ -175,6 +175,39 @@ describe('every notice kind is classified', () => {
 const note = (outcome: string, extra: Record<string, string> = {}) =>
   buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome, note: 'not a work request', ...extra }, body: `a ${outcome} notice` });
 
+/**
+ * A wake reason skips the rule above (rowRides): a Walnut notice that asks nothing, sent with one,
+ * starts a turn of its own every time. 2026-12-12, the org reflection: the direction notice did,
+ * 42 times in a day to one leader, each turn only an agent-ack. Every file in src/ that sends with
+ * a wake reason is named here with why its reader must act now; a new one fails until it is listed,
+ * and an FYI ("No reply needed") is held instead (org/direction-notice.ts DIRECTION_HELD_KEY).
+ */
+const WAKE_REASON_SENDERS: Record<string, string> = {
+  'src/core/boards/board-delivery.ts': 'a Board item its lead acts on',
+  'src/core/human-inbox/letter-ops.ts': 'the user answered the session\'s letter',
+  'src/core/org/direction-notice.ts': 'only into a turn the leader runs now; between turns it is held as a batch',
+  'src/core/org/lead-waits.ts': 'a task of its team waits on the lead',
+  'src/core/sessions/ask-withdraw.ts': 'an answer it may have acted on was taken back',
+  'src/core/sessions/delivery-stuck.ts': 'held notes a person delivered by hand',
+  'src/core/sessions/held-notices-sweep.ts': 'a batch of held notes fell due: it would ride again',
+  'src/core/sessions/session-send-core.ts': 'passes a caller\'s reason through; its own is the user\'s answer to an ask',
+}
+
+describe('who may skip the ride with a wake reason', () => {
+  it('every file in src/ that sends with a wake reason is listed with why its reader acts now', () => {
+    const found = srcFiles(path.join(ROOT, 'src')).filter((p) => /\bwakeReason: [^,}\n]/.test(fs.readFileSync(p, 'utf8')))
+      .map((p) => path.relative(ROOT, p)).filter((p) => p !== 'src/core/session-message-queue.ts').sort()
+    expect(found).toEqual(Object.keys(WAKE_REASON_SENDERS).sort())
+  })
+
+  it('the direction notice wakes only from inside a running turn: between turns it is held', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/core/org/direction-notice.ts'), 'utf8')
+    const held = src.indexOf('if (await holdsForLater(target))')
+    expect(held).toBeGreaterThan(0)
+    expect(held).toBeLessThan(src.indexOf('wakeReason:'))
+  })
+})
+
 describe('which rows ride', () => {
   it('only rows of nothing but notices that ask nothing', () => {
     expect(rowRides(note('status'))).toBe(true);
