@@ -3875,9 +3875,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [messages, truncationOffset, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, windowBoundOn, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck, windowNudge]);
   // The raw read reads the rows the window draws (written-replies.tsx `drawnFrom`): its first row, told after the pass.
   const writtenFromId = useMemo(() => windowFromId(messages, hiddenCount), [messages, hiddenCount]);
+  // Only while something reads (the hook answers null with both experiments off): no state, no extra pass.
+  const writtenOn = writtenReplies !== null;
   useEffect(() => {
+    if (!writtenOn) return;
     setWrittenFrom((prev) => (prev?.sid === sessionId && prev.id === writtenFromId ? prev : { sid: sessionId, id: writtenFromId }));
-  }, [sessionId, writtenFromId]);
+  }, [writtenOn, sessionId, writtenFromId]);
   useEffect(() => {
     if (!trimCheckWanted.current) return;
     // After the frame that drew the new rows; a commit before it schedules it again.
