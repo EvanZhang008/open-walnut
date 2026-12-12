@@ -517,20 +517,21 @@ export async function fetchSessionHistoryBefore(
   before: string,
   beforeId?: string,
   signal?: AbortSignal,
-  opts?: { raw?: boolean },
+  opts?: { raw?: boolean; deadlineMs?: number },
 ): Promise<SessionHistoryPage> {
   // `loadingOk`: a page still arriving from its host answers `loading` within a few seconds and the
-  // read goes on there; asking again joins it, until the page's own 90 s are up.
+  // read goes on there; asking again joins it, until the page's own 90 s (or `deadlineMs`) are up.
   const startedAt = Date.now();
+  const deadline = opts?.deadlineMs ?? OLDER_PAGE_TIMEOUT_MS;
   for (;;) {
     const askedAt = Date.now();
     const res = await apiGet<SessionHistoryPage & { loading?: { from?: unknown } }>(
       `/api/sessions/${sessionId}/history`, { before, ...(beforeId ? { beforeId } : {}), turns: '20', loadingOk: '1', ...(opts?.raw ? { raw: '1' } : {}) },
-      { signal, timeoutMs: Math.max(5_000, OLDER_PAGE_TIMEOUT_MS - (Date.now() - startedAt)) },
+      { signal, timeoutMs: Math.max(5_000, deadline - (Date.now() - startedAt)) },
     );
     if (res.loading) {
       // Still arriving when the page's time is up: a failed page (the reader may ask again), never an empty one.
-      if (signal?.aborted || Date.now() - startedAt >= OLDER_PAGE_TIMEOUT_MS) throw new Error('The older turns are still loading. Try again.');
+      if (signal?.aborted || Date.now() - startedAt >= deadline) throw new Error('The older turns are still loading. Try again.');
       const gap = 1_000 - (Date.now() - askedAt);
       if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
       continue;

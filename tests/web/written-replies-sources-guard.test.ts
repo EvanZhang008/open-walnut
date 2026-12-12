@@ -47,6 +47,6 @@ describe('every row source of the chat gets its written text', () => {
   it('the reads named for them are made by the written-replies read, with raw', () => {
     const reads = new Set(Object.values(SOURCES).map((s) => s.read))
     if (reads.has('tail')) expect(WRITTEN).toMatch(/fetchSessionHistory\(sessionId, \{[^}]*raw: true/)
-    if (reads.has('before')) expect(WRITTEN).toMatch(/fetchSessionHistoryBefore\([^)]*\{ raw: true \}\)/)
+    if (reads.has('before')) expect(WRITTEN).toMatch(/fetchSessionHistoryBefore\([^)]*\{ raw: true[,}]/)
   })
 })

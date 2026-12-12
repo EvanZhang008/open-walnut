@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { cardOpenLine } from '../../src/lib/card-tag'
 import { chatCardPieces } from '../../src/lib/card-chat-pieces'
-import { WRITTEN_OVERLAP, WRITTEN_ROWS_MAX, marksAfter, rowsToRead, settledBy, type WrittenRow } from '../../web/src/components/sessions/written-replies-model'
+import { PAGE_TURNS, WRITTEN_MARGIN_ROWS, WRITTEN_OVERLAP, WRITTEN_ROWS_MAX, marksAfter, pageHop, readFrom, rowsToRead, settledBy, windowFromId, type WrittenRow } from '../../web/src/components/sessions/written-replies-model'
 
 /** Turn n's time: a person's message, then the reply a second later. */
 const at = (n: number, s = 0) => new Date(Date.UTC(2026, 3, 1) + n * 60_000 + s * 1000).toISOString()
@@ -98,7 +98,8 @@ describe('rowsToRead', () => {
     const rows = [...chat(0, 20), ...newest]
     const need = rowsToRead(rows, readAll(newest))!
     expect(need.tail).toBe(0)
-    expect(need.before).toEqual({ at: rows[40]!.timestamp })
+    // The page ends at the first row after it with a time and an id (the reply; the person's message has no id).
+    expect(need.before).toEqual({ at: rows[41]!.timestamp, id: 'msg_20' })
     expect(need.ids).toEqual(Array.from({ length: 20 }, (_, k) => `msg_${k}`))
     // A new reply at the end is read first, by the tail read.
     const grown = [...rows, ...chat(400, 401)]
@@ -112,7 +113,7 @@ describe('rowsToRead', () => {
     expect(need.marks.size).toBe(500)
     const read = marksAfter(new Map(), need, settledBy(need, new Set(need.ids)).ids)
     expect(read.size).toBe(WRITTEN_ROWS_MAX / 2)
-    expect(rowsToRead(rows, read)!.before).toEqual({ at: rows[1000 - WRITTEN_ROWS_MAX]!.timestamp })
+    expect(rowsToRead(rows, read)!.before).toEqual({ at: rows[1001 - WRITTEN_ROWS_MAX]!.timestamp, id: rows[1001 - WRITTEN_ROWS_MAX]!.msgId })
   })
 })
 
@@ -124,22 +125,22 @@ describe('rowsToRead', () => {
  */
 describe('the written replies reach every row the chat holds', () => {
   const T_ID = 'th-00000000be01'
-  const PAGE_TURNS = 20
   const written = (n: number) => `Turn ${n}: the beans are up.\n\n${cardOpenLine(T_ID)}\nBed ${n} is weeded.\n<walnut-card thread="${T_ID}" state="answered" latest="Bed ${n} is weeded"/>`
   /** The transcript as the server holds it: each reply with its text as written. */
   const transcript = (turns: number) => chat(0, turns).map((m) => (m.msgId ? { ...m, rawText: written(Number(m.msgId.slice(4))) } : m))
   type Served = ReturnType<typeof transcript>
 
   /** Runs the chat's reads until none is left: what they hold, and how many went to the server. */
-  function readUntilDone(rows: WrittenRow[], server: Served, state: { read: Map<string, string>; floor?: string; byId: Map<string, string> }, cut = Infinity) {
+  function readUntilDone(rows: WrittenRow[], server: Served, state: State, cut = Infinity, from = 0, stamp = '') {
     let reads = 0
-    for (let want = rowsToRead(rows, state.read, '', state.floor); want; want = rowsToRead(rows, state.read, '', state.floor)) {
+    for (let want = rowsToRead(rows, state.read, stamp, state.floor, from); want; want = rowsToRead(rows, state.read, stamp, state.floor, from)) {
       expect(reads++, 'the reads end').toBeLessThan(50)
+      state.asked.push(want.before ? 'page' : want.tail > 0 ? 'tail' : 'none')
       let answer: Served = []
       let reachedStart = false
       let windowed = false
       if (want.before) {
-        const end = server.findIndex((m) => m.timestamp === want.before!.at)
+        const end = want.before.id ? server.findIndex((m) => m.msgId === want.before!.id) : server.findIndex((m) => m.timestamp === want.before!.at)
         const from = Math.max(0, end - PAGE_TURNS * 2)
         answer = server.slice(from, end)
         reachedStart = from === 0
@@ -154,7 +155,8 @@ describe('the written replies reach every row the chat holds', () => {
     }
     return reads
   }
-  const fresh = () => ({ read: new Map<string, string>(), byId: new Map<string, string>() }) as { read: Map<string, string>; floor?: string; byId: Map<string, string> }
+  type State = { read: Map<string, string>; floor?: string; byId: Map<string, string>; asked: string[] }
+  const fresh = (): State => ({ read: new Map<string, string>(), byId: new Map<string, string>(), asked: [] })
   const replyIds = (rows: WrittenRow[]) => rows.flatMap((m) => (m.role === 'assistant' && m.msgId ? [m.msgId] : []))
 
   it('(e) a short chat makes exactly one read, and every reply has its text', () => {
@@ -178,8 +180,8 @@ describe('the written replies reach every row the chat holds', () => {
     // The next read is not the tail again: an older page before the oldest row the tail held.
     const next = rowsToRead(rows, read, '', got.floor)!
     expect(next.tail).toBe(0)
-    // The oldest row the tail covered is the person's message of turn 35 (no id here): the page ends at its time.
-    expect(next.before).toEqual({ at: rows[70]!.timestamp })
+    // The oldest row the tail covered is the person's message of turn 35 (no id here): the page ends at the reply after it.
+    expect(next.before).toEqual({ at: rows[71]!.timestamp, id: 'msg_35' })
     const state = fresh()
     readUntilDone(rows, server, state, 50)
     expect(replyIds(rows).filter((id) => !state.byId.has(id))).toEqual([])
@@ -229,4 +231,84 @@ describe('the written replies reach every row the chat holds', () => {
     expect(settledBy(above, new Set(), { reachedStart: true }).ids).toEqual(['msg_0', 'msg_1', 'msg_2'])
     expect(settledBy(above, new Set(['msg_old'])).ids).toEqual(['msg_0', 'msg_1', 'msg_2'])
   })
+
+  it('a chat restored with 2,000 held rows reads only the rows its window draws, and one page more as it widens by a page', () => {
+    const server = transcript(1000)
+    const rows = chat(0, 1000)
+    const state = fresh()
+    // The window draws the newest 120 rows; the server answers a tail from its last 40 rows (a long file).
+    const from = readFrom(rows, windowFromId(rows, rows.length - 120))
+    expect(from).toBe(rows.length - 120 + 1 - WRITTEN_MARGIN_ROWS)
+    // One tail read, then one page per PAGE_TURNS turns of the window above what the tail held.
+    expect(readUntilDone(rows, server, state, 40, from)).toBe(4)
+    expect(state.asked).toEqual(['tail', 'page', 'page', 'page'])
+    const drawn = replyIds(rows.slice(from))
+    expect(drawn.filter((id) => !state.byId.has(id))).toEqual([])
+    // Nothing far above the window was read: at most the rows of the last page that reached past its edge.
+    expect(replyIds(rows.slice(0, from - PAGE_TURNS * 2)).some((id) => state.read.has(id))).toBe(false)
+    // The window widens by one page: one more read.
+    const wider = readFrom(rows, windowFromId(rows, rows.length - 120 - PAGE_TURNS * 2))
+    expect(readUntilDone(rows, server, state, 40, wider)).toBe(1)
+    expect(replyIds(rows.slice(wider)).filter((id) => !state.byId.has(id))).toEqual([])
+  })
+
+  it('a part of a cut row names its row: the read starts at the row the chat holds', () => {
+    const rows = chat(0, 10)
+    expect(windowFromId([...rows.slice(0, 4), { msgId: 'msg_2~a1' }, ...rows.slice(4)], 4)).toBe('msg_2')
+    expect(windowFromId(rows, rows.length)).toBeNull()
+    expect(readFrom(rows, null)).toBe(0)
+    expect(readFrom(rows, 'msg_gone')).toBe(0)
+  })
+
+  it('the floor never creeps toward the end: a turn-end read that held every row leaves it, and a row inside it is read by a tail read', () => {
+    const server = transcript(250)
+    const rows = chat(0, 250)
+    const state = fresh()
+    readUntilDone(rows, server, state, 100)
+    expect(rowsToRead(rows, state.read, '', state.floor)).toBeNull()
+    const floor = state.floor
+    // A turn ends: the last rows are read again, a windowed answer holding every row it was asked for.
+    state.asked = []
+    expect(readUntilDone(rows, server, state, 100, 0, '1')).toBe(1)
+    expect(state.floor).toBe(floor)
+    // A row at 450 changes: the tail read reaches it.
+    const changed = rows.map((m, i) => (i === 451 ? { ...m, text: `${m.text} and the peas` } : m))
+    const want = rowsToRead(changed, state.read, '1', state.floor)!
+    expect(want.before).toBeUndefined()
+    expect(want.tail).toBe(changed.length - 451 + WRITTEN_OVERLAP)
+  })
+
+  it('a page that held anything settles the row it was for, though it held only rows newer than it', () => {
+    const rows = chat(0, 30)
+    const read = new Map(chat(10, 30).flatMap((m) => (m.msgId ? [[m.msgId, `${(m.text ?? '').length}:0`]] : [])))
+    const want = rowsToRead(rows, read, '', 'msg_10')!
+    expect(want.target).toBe('msg_9')
+    // The page held msg_10 alone (a row between the one it was for and its edge, by a duplicate id), not msg_9.
+    const withDup = { ...want, ids: [...want.ids, 'msg_10'] }
+    expect(settledBy(withDup, new Set(['msg_10'])).ids).toContain('msg_9')
+  })
+
+  it('a page that fell in a gap moves down to the page before it; one that held a row, reached the start or came back empty does not', () => {
+    const rows = chat(0, 30)
+    const read = new Map(chat(10, 30).flatMap((m) => (m.msgId ? [[m.msgId, `${(m.text ?? '').length}:0`]] : [])))
+    const want = rowsToRead(rows, read, '', 'msg_10')!
+    const gap = [{ msgId: 'msg_gap1', timestamp: at(9, 30) }, { msgId: 'msg_gap2', timestamp: at(9, 40) }]
+    expect(pageHop(want, { messages: gap })).toEqual({ at: at(9, 30), id: 'msg_gap1' })
+    expect(pageHop(want, { messages: [...gap, { msgId: 'msg_9', timestamp: at(9, 1) }] })).toBeUndefined()
+    expect(pageHop(want, { messages: gap, reachedStart: true })).toBeUndefined()
+    expect(pageHop(want, { messages: [] })).toBeUndefined()
+  })
+
+  it('a page that held none of the chat gives up its own rows only: the rows above it stay for the next page', () => {
+    const rows = chat(0, 60)
+    const read = new Map(chat(50, 60).flatMap((m) => (m.msgId ? [[m.msgId, `${(m.text ?? '').length}:0`]] : [])))
+    const want = rowsToRead(rows, read, '', 'msg_50')!
+    // Its own rows: the PAGE_TURNS turns above its edge, the edge's own person message the newest of them.
+    expect(want.own).toEqual(Array.from({ length: PAGE_TURNS - 1 }, (_, k) => `msg_${31 + k}`))
+    const got = settledBy(want, new Set())
+    expect(got.ids).toEqual(want.own)
+    const next = rowsToRead(rows, marksAfter(read, want, got.ids), '', 'msg_50')!
+    expect(next.target).toBe('msg_30')
+  })
 })
+

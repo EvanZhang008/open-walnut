@@ -26,7 +26,9 @@
  * it came from (2026-12-11): the rows at the end by the tail read, the rows above what its answer
  * covered (a long transcript's tail is read from the end of the file only), and the rows an older
  * page brought, by the same older-page read the chat's "Load earlier turns" uses, with `raw=1`.
- * An answer settles only the rows it covered (written-replies-model.ts settledBy).
+ * An answer settles only the rows it covered (written-replies-model.ts settledBy). Only the rows
+ * the chat draws are read (its render window, `drawnFrom`, with a margin above): a long chat
+ * restored with thousands of held rows reads what is on screen, and more as the window widens.
  */
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchSessionHistory, fetchSessionHistoryBefore } from '@/api/sessions';
@@ -34,14 +36,24 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
 import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
-import { marksAfter, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
+import { PAGE_HOPS, marksAfter, pageHop, readFrom, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
 import { useChatCardsOn } from './chat-cards-mode';
 
 /** New rows of one turn arrive in a burst: one read for them. */
 const SETTLE_MS = 250;
-/** A read that failed or came back empty (the history still loading) is asked again this many times, then its rows fall back. */
+/**
+ * A tail read that failed or came back empty (the history still loading) is asked again this many
+ * times, then its rows fall back. A page read is asked again PAGE_RETRIES times, each attempt
+ * bounded by PAGE_DEADLINE_MS (the chat's own page read waits 90 s), then it gives up its own rows
+ * only: one page costs at most (PAGE_RETRIES + 1) attempts of PAGE_DEADLINE_MS plus the waits
+ * between, with PAGE_HOPS more pages when it falls in a gap. Each kind counts its own failures.
+ */
 const RETRIES = 3;
+const PAGE_RETRIES = 1;
+const PAGE_DEADLINE_MS = 30_000;
 const RETRY_MS = 3000;
+/** A page answer that says no page of this session can be read again (an ACP journal, the record gone): its rows fall back. */
+const FINAL_UNAVAILABLE: ReadonlySet<string> = new Set(['journal', 'session-not-found']);
 /** After a turn ends its last rows are read again now and once more this much later (a line the engine writes late). */
 const LATE_LINES_MS = 2500;
 /** Replies that streamed here, kept for their saved rows. */
@@ -107,9 +119,10 @@ const NO_ROWS: ReadRows = { written: NONE, asides: new Map() };
  * on or the session changes, then for the rows that need it as the chat changes (rowsToRead).
  * `quiet`: no turn is running; when one ends the last rows are read again (the lines after them).
  * `engineName`: the session's engine as the chat names it, for the labels of its hidden lines.
- * Null with the experiment off.
+ * `drawnFrom`: the id of the first row the chat's render window draws, for the session it draws
+ * (undefined: no window drawn yet, nothing is read; null: read every row). Null with the experiment off.
  */
-export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true): WrittenReplies | null {
+export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }): WrittenReplies | null {
   const inPlace = useExperimental('chat_hidden_parts');
   // The chat's thread cards read the replies as written too (chat-thread-card.tsx), with nothing drawn in place.
   const cards = useChatCardsOn();
@@ -133,18 +146,19 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   // The one read at a time: waiting out a burst of rows (`timer`), on its way (`ac`), and the
   // reads that failed in a row. Rows that arrive meanwhile are looked at when it ends: a read is
   // never cut short for them, or a busy turn would never see one finish.
-  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; fails: number }>({ fails: 0 });
+  const work = useRef<{ timer?: ReturnType<typeof setTimeout>; ac?: AbortController; fails: Fails }>({ fails: { tail: 0, page: 0 } });
   const [again, setAgain] = useState(0);
   // Moves with every read that settled: the marks changed, though what the rows draw may not have.
   const [settled, setSettled] = useState(0);
   const live = useRef(new Map<string, string>());
   // What to read: a new array of the same rows (a delta that brought nothing) asks nothing new.
+  const fromId = drawnFrom && drawnFrom.sid === sessionId ? drawnFrom.id : undefined;
   const need = useMemo(() => {
-    if (!on || !sessionId || rows.length === 0) return null;
+    if (!on || !sessionId || rows.length === 0 || fromId === undefined) return null;
     if (read.current.sid !== sessionId) read.current = { sid: sessionId, marks: new Map() };
-    return rowsToRead(rows, read.current.marks, turnEnds ? String(turnEnds) : '', read.current.floor);
+    return rowsToRead(rows, read.current.marks, turnEnds ? String(turnEnds) : '', read.current.floor, readFrom(rows, fromId));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- settled: the marks ref changed with it
-  }, [on, sessionId, rows, settled, turnEnds]);
+  }, [on, sessionId, rows, settled, turnEnds, fromId]);
   const needRef = useRef(need);
   needRef.current = need;
   const needKey = need?.key ?? '';
@@ -155,7 +169,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     const settle = (want: WrittenRead, ids: readonly string[], got: ReadRows, floor?: string) => {
       const marks = marksAfter(read.current.marks, want, ids);
       read.current = { sid: sessionId, marks, floor: floor ?? read.current.floor };
-      w.fails = 0;
+      w.fails = { ...w.fails, [kindOf(want)]: 0 };
       setSettled((n) => n + 1);
       setState((prev) => heldAfter(prev, sessionId, marks, got));
     };
@@ -169,16 +183,20 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
       w.ac = ac;
       // Failed, or still loading (no row yet): asked again a few times, then the rows fall back
       // to what they hold (their hidden lines after their words).
+      // A page gives up only its own rows: the rows above it stay for a later page.
+      const kind = kindOf(want);
       const failed = () => {
-        if (++w.fails > RETRIES) { settle(want, want.ids, NO_ROWS); return; }
+        w.fails = { ...w.fails, [kind]: w.fails[kind] + 1 };
+        if (w.fails[kind] > (kind === 'page' ? PAGE_RETRIES : RETRIES)) { settle(want, kind === 'page' ? want.own ?? want.ids : want.ids, NO_ROWS); return; }
         w.timer = setTimeout(() => { w.timer = undefined; setAgain((n) => n + 1); }, RETRY_MS);
       };
       readWritten(sessionId, want, ac.signal)
         .then((res) => {
           if (ac.signal.aborted) return;
           w.ac = undefined;
-          // A page this session cannot have (a journal, a rewound transcript): no page reaches its rows.
-          if (res.unavailable) { settle(want, want.ids, NO_ROWS); return; }
+          // A page this session can never have (a journal, the record gone): no page reaches its rows.
+          // Any other (`unreadable`: the host could not read it now) is a failed read.
+          if (res.unavailable) { if (FINAL_UNAVAILABLE.has(res.unavailable)) settle(want, want.ids, NO_ROWS); else failed(); return; }
           if (res.messages.length === 0 && !want.before) { failed(); return; }
           const written = new Map<string, string>();
           const asides = new Map<string, readonly HistoryAside[] | null>();
@@ -203,7 +221,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
     const w = work.current;
     clearTimeout(w.timer);
     w.ac?.abort();
-    work.current = { fails: 0 };
+    work.current = { fails: { tail: 0, page: 0 } };
   }, [sessionId, on]);
   const held = state.sid === sessionId ? state : EMPTY;
   return useMemo(() => (on ? writtenReplies(held, live.current, engine, engineName, inPlace) : null), [on, held, engine, engineName, inPlace]);
@@ -215,9 +233,18 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
  * larger window), or the older page before a row, as "Load earlier turns" reads it.
  */
 async function readWritten(sessionId: string, want: WrittenRead, signal: AbortSignal): Promise<{ messages: SessionHistoryMessage[]; reachedStart?: boolean; windowed?: boolean; unavailable?: string }> {
-  if (want.before) return fetchSessionHistoryBefore(sessionId, want.before.at, want.before.id, signal, { raw: true });
-  return fetchSessionHistory(sessionId, { tail: want.tail, turns: 0, raw: true, signal });
+  if (!want.before) return fetchSessionHistory(sessionId, { tail: want.tail, turns: 0, raw: true, signal });
+  // A page that fell in a gap (rows the chat does not hold) moves down to the page before it, PAGE_HOPS times at most.
+  let before: { at: string; id?: string } | undefined = want.before;
+  for (let hop = 0; ; hop++) {
+    const page = await fetchSessionHistoryBefore(sessionId, before.at, before.id, signal, { raw: true, deadlineMs: PAGE_DEADLINE_MS });
+    before = page.unavailable || hop >= PAGE_HOPS ? undefined : pageHop({ ...want, before }, page);
+    if (!before) return page;
+  }
 }
+
+type Fails = { tail: number; page: number };
+const kindOf = (want: WrittenRead): keyof Fails => (want.before ? 'page' : 'tail');
 
 /**
  * What the chat holds after a read: the same object when the read changed nothing its rows draw

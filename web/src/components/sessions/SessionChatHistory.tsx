@@ -111,6 +111,7 @@ import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@op
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
+import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
 import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
@@ -999,7 +1000,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const { blocks: streamBlocks, isStreaming, completedLen } = readTimeline && shared ? shared.stream : ownStream;
   // Hidden parts in place (experiment chat_hidden_parts): each shown reply as it was written, and
   // the transcript's lines no chat draws beside the row they stand by (read again when a turn ends).
-  const writtenReplies = useWrittenReplies(sessionId, history.messages, assistantLabel, !isStreaming);
+  // Where the render window starts (set after its pass, below): the read reads from there.
+  const [writtenFrom, setWrittenFrom] = useState<{ sid: string; id: string | null } | undefined>(undefined);
+  const writtenReplies = useWrittenReplies(sessionId, history.messages, assistantLabel, !isStreaming, writtenFrom);
   const sentBackMsgIds = useSentBackMsgIds(sessionId);
   // A streaming reply whose words do not read in the user's language yet is not drawn until a tool
   // follows it or its turn ends (stream/sent-back.ts heldReplies): the check may send it back. A history
@@ -3870,6 +3873,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // eslint-disable-next-line react-hooks/exhaustive-deps -- rowThreadKeyRef: see above; windowAnchors stands for it
     // eslint-disable-next-line react-hooks/exhaustive-deps -- trimCheck and windowNudge ask for one more pass
   }, [messages, truncationOffset, olderPageSeq, forkBoundaryIndex, gapAt, resolvedSkips, windowBoundOn, mainLineWindow, windowAnchors, questionIds, partIdentity, windowGrowth, sessionId, trimCheck, windowNudge]);
+  // The raw read reads the rows the window draws (written-replies.tsx `drawnFrom`): its first row, told after the pass.
+  const writtenFromId = useMemo(() => windowFromId(messages, hiddenCount), [messages, hiddenCount]);
+  useEffect(() => {
+    setWrittenFrom((prev) => (prev?.sid === sessionId && prev.id === writtenFromId ? prev : { sid: sessionId, id: writtenFromId }));
+  }, [sessionId, writtenFromId]);
   useEffect(() => {
     if (!trimCheckWanted.current) return;
     // After the frame that drew the new rows; a commit before it schedules it again.
