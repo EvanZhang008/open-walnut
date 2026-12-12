@@ -236,12 +236,16 @@ function makeTailer(overrides: Partial<SessionTailerOptions> = {}) {
 describe('createSessionTailer', () => {
   it('beforeRead runs once the stat finds new bytes and before they are read, never on an idle tick', async () => {
     const order: string[] = []
-    const t = makeTailer({ beforeRead: async () => { order.push(`before:${t.file.calls.read.length}`) } })
+    const t = makeTailer({ beforeRead: async ({ capped }) => { order.push(`before:${t.file.calls.read.length}:${capped}`) } })
     await t.tailer.tick()
     expect(order, 'nothing new: no note taken').toEqual([])
     t.file.append('{"n":1}\n')
     await t.tailer.tick()
-    expect(order).toEqual(['before:0'])
+    expect(order).toEqual(['before:0:false'])
+    // A read that stops at maxReadBytes (1024 here) short of the end is told it is capped.
+    t.file.append(`{"pad":"${'x'.repeat(1100)}"}\n`)
+    await t.tailer.tick()
+    expect(order[1]).toBe('before:1:true')
     expect(t.delivered()).toEqual([{ line: '{"n":1}', v: 8 }])
     // A hook that throws never stops the read.
     const u = makeTailer({ beforeRead: async () => { throw new Error('stat failed') } })

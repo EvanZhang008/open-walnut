@@ -17,9 +17,10 @@
  * shell command, a test runner). So a CLI that ends on a signal with no line naming its pid and
  * start time was signalled by one of those, not by a `process.kill` here.
  *
- * Before the signal only /proc/<pid>/stat is read (readProcStartTime, the one start-time reader):
- * it never waits on the target, where /proc/<pid>/cmdline takes the target's memory lock and can
- * hang on a process stuck in the kernel, the kind a stop signals. The command line is read
+ * Before the signal only /proc/<pid>/stat and /proc/<pid>/status are read (readProcStartTime, the
+ * one start-time reader: status tells a thread from a process): neither waits on the target, where
+ * /proc/<pid>/cmdline takes the target's memory lock and can hang on a process stuck in the
+ * kernel, the kind a stop signals. The command line is read
  * asynchronously after the signal, off the event loop, with credentials masked (a reused pid's
  * argv may hold a token). Existence probes (signal 0) are not logged. Linux only for the target;
  * elsewhere the line names the pid and the stack.

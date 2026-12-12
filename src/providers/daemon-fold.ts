@@ -562,11 +562,17 @@ export function detachedBgIdsOf(s: Pick<FoldState, 'bgTasks'> | null | undefined
  * backgrounded a command ends in result and idle while the command still runs; its CLI dying
  * takes the command, and any cron, with it).
  */
-export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtrl: unknown; nowMs: number }): boolean {
+export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtrl: unknown; nowMs: number; lastWriteMs?: number }): boolean {
   if (s.turnActive || !s.lastResult || s.lastResult.isError || s.lastResult.endOffset <= o.fromOffset) return false
   if (o.pendingCtrl || s.teamActive || s.settledCommandFailure) return false
   for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]!)) return false
   if (Object.keys(s.cronIds).length > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
+  // A death found late (`lastWriteMs`: the CLI's last write to its stream or stderr) is judged at
+  // that write, not at the reap: the wakeup is pending when it was due after it. A wakeup that
+  // fired wrote its turn's lines, so its time lies before the last write (wakeupAt is never
+  // cleared, 2026-12-12 review: a loop that ran its last wakeup and stopped, found dead hours
+  // later, is no pending loop).
+  if (o.lastWriteMs !== undefined) return !(s.wakeupAt > 0 && s.wakeupAt > o.lastWriteMs)
   return !isWakeupArmed(s.wakeupAt > 0 ? s.wakeupAt : null, o.nowMs)
 }
 

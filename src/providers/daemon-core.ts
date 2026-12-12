@@ -282,7 +282,6 @@ export interface UserMarkerInput {
   messageId: string
 }
 
-/** How far back a send-dedupe-v1 check reads the stream file for a line's lifecycle frames. */
 /**
  * The exit code a CLI's death is recorded with. A process a signal ended has no code of its own:
  * it reads as the shell's 128 + n (SIGTERM 143, SIGKILL 137), so the reap can tell a signal from
@@ -295,6 +294,14 @@ export function cliExitCode(code: number | null, signal: string | null, signals:
   return typeof n === 'number' ? 128 + n : 1
 }
 
+/**
+ * Reap reasons of a death found late: the pid was already gone when a check that had not been
+ * watching it looked (a restart's reconcile, the idle scan's missed exit, the attach and status
+ * kill checks). Their death is judged at the CLI's last write, never at the reap (reapSession).
+ */
+export const FOUND_LATE = /^(reconcile-|idle-scan-missed-exit$|attach-kill-check$|status-kill-check$)/
+
+/** How far back a send-dedupe-v1 check reads the stream file for a line's lifecycle frames. */
 export const DEDUPE_SCAN_BYTES = 8 * 1024 * 1024
 /** One async read of that window: the check scans piece by piece and yields to the loop between reads. */
 export const DEDUPE_SCAN_CHUNK_BYTES = 256 * 1024
@@ -886,19 +893,20 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
 
     // When this process was last seen alive. A death the daemon watched (the exit of its child,
     // the 1 s poll of an adopted pid, a send that found no reader) is noticed at once, so now is
-    // its time. A reconcile reap finds a pid that died while no daemon watched it (a host reboot,
-    // a restart that took minutes): it died no later than the last write to its stream or its
-    // stderr, and "now" could be long after (2026-12-12 review: a /loop session's 270 s wakeup,
-    // past by the time the new daemon reaps, read as nothing pending and the loop stopped
-    // silently).
+    // its time. A death found late (FOUND_LATE: a restart's reconcile, after a host reboot or a
+    // restart that took minutes, and the checks that find a pid gone without having watched it)
+    // happened no later than the CLI's last write to its stream or its stderr, and "now" could be
+    // long after (2026-12-12 review: a /loop session's 270 s wakeup, past by the time the new
+    // daemon reaps, read as nothing pending and the loop stopped silently). Such a death is judged
+    // at that write (settledTurnEnd lastWriteMs).
     const statOf = (file: string): { size: number; mtimeMs: number } | null => { try { return fs.statSync(file) } catch { return null } }
     const outStat = statOf(session.jsonlPath)
     const errPath = session.jsonlPath + '.err'
     const errStat = statOf(errPath)
     const now = clock()
-    const diedBy = reason.startsWith('reconcile-')
+    const lastWriteMs = FOUND_LATE.test(reason)
       ? Math.min(now, Math.max(outStat?.mtimeMs ?? 0, errStat?.mtimeMs ?? 0))
-      : now
+      : undefined
 
     // Did the process end with nothing in flight? Judged by the daemon's fold, the same reading
     // the snapshot and the status use (daemon-fold.ts settledTurnEnd): the last turn of THIS
@@ -910,7 +918,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     // daemon session carries a fold (daemon-session-types.ts); a record without one is judged
     // not clean, the cautious reading.
     const cleanExit = !!session.foldState
-      && settledTurnEnd(session.foldState, { fromOffset: session.outputStartOffset ?? 0, pendingCtrl: session.pendingCtrl, nowMs: diedBy })
+      && settledTurnEnd(session.foldState, { fromOffset: session.outputStartOffset ?? 0, pendingCtrl: session.pendingCtrl, nowMs: now, lastWriteMs })
     // An exit code that says what happened (0, or a CLI's own 1 with its message) is kept: only an
     // unknown one (-1: nobody saw it) or a signal's (128 + n) is replaced by the clean verdict.
     const codeSaysNothing = code === -1 || (code > 128 && code < 160)

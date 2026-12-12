@@ -23,7 +23,7 @@ import path from 'node:path'
 import { buildDeps, makeTestSession, createDaemonCore } from '../helpers/daemon-core-fixtures.js'
 import os from 'node:os'
 import { foldLine, foldLines, initialFoldState, settledTurnEnd, foldShowsOwnFinishedTurn, WAKEUP_FIRE_GRACE_MS, type FoldState } from '../../src/providers/daemon-fold.js'
-import { cliExitCode } from '../../src/providers/daemon-core.js'
+import { cliExitCode, FOUND_LATE } from '../../src/providers/daemon-core.js'
 import { stderrMarkAfterRead } from '../../src/providers/daemon-session-tailer.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 
@@ -161,25 +161,45 @@ describe('reapSession judges a death by the fold', () => {
     expect(session.exitCode).toBe(0)
   })
 
-  it('a wakeup still due when the CLI died is pending, even if the restart that reaps it comes later', () => {
-    // A /loop turn armed a 270 s wakeup and ended; the host went down for 10 minutes. The new
-    // daemon's reconcile reaps the dead pid after the wakeup's time: it is judged at the CLI's
-    // last write, not at the reap, so the loop is not taken for a clean end (2026-12-12 review).
+  /** A /loop turn that armed a wakeup `dueIn` after `armedAt`, its stream and stderr last written at `lastWrite`. */
+  function looped(name: string, armedAt: number, dueIn: number, lastWrite: number, extra: string[] = []) {
+    const wake = j({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_w', content: 'Next wakeup scheduled' }] }, tool_use_result: { scheduledFor: armedAt + dueIn } })
+    const session = adopted(name, [...turn(wake), ...extra])
+    fs.utimesSync(session.jsonlPath, lastWrite / 1000, lastWrite / 1000)
+    fs.utimesSync(session.jsonlPath + '.err', lastWrite / 1000, lastWrite / 1000)
+    return session
+  }
+  const LATE = ['reconcile-dead', 'reconcile-pid-recycled', 'idle-scan-missed-exit', 'attach-kill-check', 'status-kill-check']
+
+  it('a wakeup still due when the CLI died is pending, however late the death is found', () => {
+    // A /loop turn armed a 270 s wakeup and ended; the host went down for 10 minutes. A check that
+    // finds the pid gone after the wakeup's time judges at the CLI's last write, not at the reap,
+    // so the loop is not taken for a clean end (2026-12-12 review).
     const armedAt = NOW - 10 * 60_000
-    const wake = j({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_w', content: 'Next wakeup scheduled' }] }, tool_use_result: { scheduledFor: armedAt + 270_000 } })
-    const lines = turn(wake)
     const core = createDaemonCore(ctx.deps)
-    for (const name of ['restart', 'watched']) {
-      const session = adopted(name, lines)
-      fs.utimesSync(session.jsonlPath, armedAt / 1000, armedAt / 1000)
-      fs.utimesSync(session.jsonlPath + '.err', armedAt / 1000, armedAt / 1000)
-    }
     expect(NOW > armedAt + 270_000 + WAKEUP_FIRE_GRACE_MS, 'the wakeup is past at the reap').toBe(true)
-    core.reapSession('restart', -1, 'reconcile-dead')
-    expect(ctx.sessions.get('restart')!.exitCode).toBe(-1)
+    for (const reason of LATE) {
+      looped(reason, armedAt, 270_000, armedAt)
+      core.reapSession(reason, -1, reason)
+      expect(ctx.sessions.get(reason)!.exitCode, reason).toBe(-1)
+    }
     // A death the daemon watched is noticed at once: its time is now, the wakeup had fired.
+    looped('watched', armedAt, 270_000, armedAt)
     core.reapSession('watched', -1, 'orphan-poll-dead')
     expect(ctx.sessions.get('watched')!.exitCode).toBe(0)
+  })
+
+  it('a wakeup that already fired is not pending, however late the death is found', () => {
+    // The loop ran its last wakeup at W (its turn's lines follow, the last 20 s later) and
+    // stopped; the CLI died hours later in a reboot. wakeupAt stays W in the fold.
+    const armedAt = NOW - 5 * 3_600_000
+    const core = createDaemonCore(ctx.deps)
+    const fired = [USER, RUNNING, ASSISTANT, RESULT, ...AFTER_TURN]
+    for (const reason of LATE) {
+      looped(reason, armedAt, 270_000, armedAt + 290_000, fired)
+      core.reapSession(reason, -1, reason)
+      expect(ctx.sessions.get(reason)!.exitCode, reason).toBe(0)
+    }
   })
 
   it('a resumed CLI that dies in its first turn quotes what it wrote to stderr', () => {
@@ -206,6 +226,20 @@ describe('reapSession judges a death by the fold', () => {
 })
 
 describe('the pieces the verdict and the stderr mark stand on', () => {
+  it('every reap reason is a death watched as it happened or one found late, and only the found-late ones judge at the last write', () => {
+    // Watched: the child's exit, the 1 s poll of an adopted pid, a send that met no reader, a stop.
+    const WATCHED = ['proc-exit', 'orphan-poll-dead', 'pid-recycled', 'send-enxio', 'send-partial-write', 'send-precheck-dead',
+      'sendRaw-enxio', 'sendRaw-partial-write', 'sendRaw-precheck-dead', 'stop-confirmed', 'budget-stop-confirmed']
+    const src = fs.readdirSync(path.join(ROOT, 'src/providers')).filter((f) => f.endsWith('.ts'))
+      .map((f) => fs.readFileSync(path.join(ROOT, 'src/providers', f), 'utf-8')).join('\n')
+    const reasons = new Set([...src.matchAll(/reapSession\(sid, [^,]+, '([a-zA-Z-]+)'/g)].map((m) => m[1]!))
+    for (const v of src.matchAll(/return '(reconcile-[a-z-]+)'/g)) reasons.add(v[1]!)
+    expect(reasons.size).toBeGreaterThan(10)
+    const unclassified = [...reasons].filter((r) => !WATCHED.includes(r) && !FOUND_LATE.test(r))
+    expect(unclassified, 'a new reap reason: add it to WATCHED here or to FOUND_LATE in daemon-core.ts').toEqual([])
+    expect(WATCHED.filter((r) => FOUND_LATE.test(r))).toEqual([])
+  })
+
   it('a signal exit a parent sees reads 128 + n, its own code stays', () => {
     expect(cliExitCode(null, 'SIGTERM', os.constants.signals)).toBe(143)
     expect(cliExitCode(null, 'SIGKILL', os.constants.signals)).toBe(137)
@@ -236,11 +270,15 @@ describe('the pieces the verdict and the stderr mark stand on', () => {
 
   it('the tailer takes the stderr size before it reads, and marks through stderrMarkAfterRead', () => {
     const tailer = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-session-tailer.ts'), 'utf-8')
-    expect(tailer).toMatch(/beforeRead: async \(\) => \{[\s\S]*?s\.stderrSizeBeforeRead = await stderrSizeWithin\(stderrPath/)
+    expect(tailer).toMatch(/beforeRead: async \(\{ capped \}\) => \{[\s\S]*?s\.stderrSizeBeforeRead = await stderrSizeWithin\(stderrPath/)
     expect(tailer).toMatch(/s\.stderrAtLastResult = stderrMarkAfterRead\(s\.stderrAtLastResult, resultBefore, s\.foldState\.lastResult, s\.stderrSizeBeforeRead\)/)
     // pushStderrTail (after the result, after an async stat) no longer moves it.
     const push = tailer.slice(tailer.indexOf('async function pushStderrTail('), tailer.indexOf('function ensureWatcher('))
     expect(push).not.toContain('stderrAtLastResult')
+    // A mark that moved is written to the registry, so the next daemon adopts it.
+    expect(tailer).toMatch(/if \(mark !== s\.stderrAtLastResult\) \{ s\.stderrAtLastResult = mark; persistRegistry\(\) \}/)
+    // A read that is catching up (capped at the read size) takes no stderr size, so it moves no mark.
+    expect(tailer).toMatch(/if \(!capped\) s\.stderrSizeBeforeRead = await stderrSizeWithin/)
     const runtime = daemonRuntimeText()
     expect(runtime).toMatch(/sessionData\.stderrAtLastResult = stderrStartOffset/)
     expect(runtime).toMatch(/if \(!foldShowsOwnFinishedTurn\(fold, from\)\) return \{\}/)
@@ -336,7 +374,8 @@ describe('guard: a clean verdict never hides work, and it is the fold', () => {
     const body = core.slice(at, core.indexOf('\n  }\n', at))
     expect(body).toMatch(/!!session\.foldState\s*&&\s*settledTurnEnd\(session\.foldState/)
     // Judged at the CLI's last sign of life when a reconcile finds it dead (item: wakeup across a restart).
-    expect(body).toMatch(/nowMs: diedBy/)
+    expect(body).toMatch(/lastWriteMs = FOUND_LATE\.test\(reason\)/)
+    expect(body).toMatch(/nowMs: now, lastWriteMs \}/)
     // Drained before the verdict, after the state is dead.
     expect(body.indexOf("session.state = 'dead'")).toBeLessThan(body.indexOf('drainFoldFn(session)'))
     expect(body.indexOf('drainFoldFn(session)')).toBeLessThan(body.indexOf('settledTurnEnd('))

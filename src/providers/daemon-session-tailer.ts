@@ -226,12 +226,13 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
       // client a mid-line offset.
       onBoundary: (boundary) => { const s = sessions.get(sid); if (s?.watcher) s.watcher.offset = boundary },
       // Where stderr stood before this read's lines were written, for the mark below (bounded: a
-      // stuck stat leaves the mark where it was, the cautious side).
-      beforeRead: async () => {
+      // stuck stat leaves the mark where it was, the cautious side). A read that stops short of the
+      // file's end is catching up: its lines are older than this stat, so it moves no mark.
+      beforeRead: async ({ capped }) => {
         const s = sessions.get(sid)
         if (!s) return
         s.stderrSizeBeforeRead = undefined
-        s.stderrSizeBeforeRead = await stderrSizeWithin(stderrPath, STDERR_MARK_STAT_MS)
+        if (!capped) s.stderrSizeBeforeRead = await stderrSizeWithin(stderrPath, STDERR_MARK_STAT_MS)
       },
       onLines: (batch, { overflowed: cronMetadataGap, carryBytes, cursor }) => {
       const s = sessions.get(sid)
@@ -476,7 +477,13 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
       // finished turn. A later death quotes only what came after it (daemon-core.ts reapSession;
       // shell start-up noise is written long before a death). A failed turn (is_error) moves no
       // mark: what it wrote to stderr before its result may be why it failed, and stays quoted.
-      if (s.state === 'running') s.stderrAtLastResult = stderrMarkAfterRead(s.stderrAtLastResult, resultBefore, s.foldState.lastResult, s.stderrSizeBeforeRead)
+      // Persisted when it moves (the write is coalesced and async), so the daemon that adopts this
+      // CLI after a restart or a reboot starts from it (2026-12-12 review: an unwritten mark let a
+      // lone /loop session quote hours-old shell noise again after a reboot).
+      if (s.state === 'running') {
+        const mark = stderrMarkAfterRead(s.stderrAtLastResult, resultBefore, s.foldState.lastResult, s.stderrSizeBeforeRead)
+        if (mark !== s.stderrAtLastResult) { s.stderrAtLastResult = mark; persistRegistry() }
+      }
       // ── C1: after each tailer batch, push the snapshot if it changed (this
       // also covers pendingCtrl set/clear — both happen inside this loop).
       pushSnapshot(sid, false)
