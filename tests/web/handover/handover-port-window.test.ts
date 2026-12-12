@@ -180,8 +180,7 @@ describe('a swap that cannot take the kind it wants', () => {
     expect(logs.some((l) => l.level === 'error' && /could not bind its port again; it keeps trying/.test(l.msg))).toBe(true)
     // Still trying after the swap itself gave up.
     const afterSwap = spy.mock.calls.length
-    await new Promise((r) => setTimeout(r, 700))
-    expect(spy.mock.calls.length).toBeGreaterThan(afterSwap)
+    await until(() => spy.mock.calls.length > afterSwap, 'a bind after the swap gave up', 5_000)
     // The port is free again: the front holds it, of the kind it wanted, and answers on it.
     refuse = false
     await until(() => front.listening, 'the front to hold its port again', 10_000)
