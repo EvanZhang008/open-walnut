@@ -322,7 +322,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       }
     }
     // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
-    const underWhy = c.under && !c.merge ? underRefusal(tried.file, tried.card.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString())?.replaceAll(tried.card.thread, c.thread) ?? null : null;
+    const underWhy = c.under && !c.merge ? underRefusal(tried.file, tried.card.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString())?.replaceAll(tried.card.thread, () => c.thread) ?? null : null;
     // One he closed himself holds no turn: the turn's end tells it once (thread-under.ts underHisClose), as a line aimed at it.
     if (underWhy && underHisClose(file, c.under!)) continue;
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
