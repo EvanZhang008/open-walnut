@@ -9,7 +9,7 @@
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { deliveryOpen, replyUnread, type OrgThread, type ThreadMessage } from '../../../src/core/org/threads-model.js'
+import { DELIVERY_STATES, deliveryOpen, replyUnread, type OrgThread, type ThreadMessage } from '../../../src/core/org/threads-model.js'
 import { heldWhy } from '../../../src/core/org/thread-ended.js'
 import { ackOutcome } from '../../../src/core/org/thread-ack-outcome.js'
 import { replyOnItsWay } from '../../../src/core/org/thread-view.js'
@@ -48,10 +48,19 @@ describe('a reply seen in thread_get reads as read, and still goes', () => {
 
   it('the readers of "his reply waits" ask replyUnread, the delivery asks deliveryOpen', () => {
     const root = path.resolve(import.meta.dirname, '..', '..', '..')
-    for (const f of ['src/core/org/thread-ended.ts', 'src/core/org/thread-ack-outcome.ts', 'src/core/org/thread-popup.ts']) {
-      const src = fs.readFileSync(path.join(root, f), 'utf-8')
-      expect(src, f).toContain('replyUnread')
-      expect(src, f).not.toMatch(/messages\.some\(deliveryOpen\)/)
+    const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf-8')
+    for (const f of ['src/core/org/thread-ended.ts', 'src/core/org/thread-ack-outcome.ts']) {
+      expect(read(f), f).toContain('replyUnread')
+      expect(read(f), f).not.toMatch(/messages\.some\(deliveryOpen\)/)
+    }
+    // The threads of a task below are read by the listing rule's prefilter (thread-view.ts ABOVE_REASONS),
+    // whose reason for a reply on its way is replyOnItsWay: replyUnread on every delivery state, seen or not.
+    expect(read('src/core/org/thread-popup.ts')).toMatch(/mayListAbove\(/)
+    expect(read('src/core/org/thread-popup.ts')).not.toMatch(/messages\.some\(deliveryOpen\)/)
+    expect(read('src/core/org/thread-view.ts')).toMatch(/on_its_way: \{ may: \(t: AboveThread\) => replyOnItsWay\(t\)/)
+    for (const state of DELIVERY_STATES) for (const seenAt of [undefined, AT]) {
+      const m = msg({ state, at: AT, ...(seenAt ? { seen: seenAt } : {}) } as ThreadMessage['delivery'])
+      expect(replyOnItsWay(thread(m)), `${state} seen=${!!seenAt}`).toBe(replyUnread(m))
     }
   })
 })
