@@ -85,9 +85,10 @@ const owner = { owner: { task_id: BELOW, title: 'Below' } }
 const unreadPart = (via = 'chat') => ({ ...exchange(-5, false), via, answer: { text: 'The north row needs a finer net; ordered one for Thursday.', at: at(-5), part: true } })
 // His reply on its way to the task (thread-view.ts replyOnItsWay): a thread below listed above it.
 // His choice on its decision (threads_choice_reads_box) left the node's opening post unread (thread-view.ts choiceLeftUnread).
-const choseLeft = () => ({
+// `typedIn`: a choice made on a card of a task below in that node's list stores it (thread-reply.ts replyOnThread, `delivery.via`).
+const choseLeft = (typedIn?: string) => ({
   opener: { text: 'The net rows are staked.', at: at(-20), from: 'node' },
-  messages: [{ ...exchange(-3 * 24 * 60, true), readAt: at(-2 * 24 * 60) }, { id: `tm-${(++n).toString(16).padStart(6, '0')}`, at: at(-10), text: 'Net the far row first', via: 'follow-up', chose: true, notLive: true, readsNothing: true }],
+  messages: [{ ...exchange(-3 * 24 * 60, true), readAt: at(-2 * 24 * 60) }, { id: `tm-${(++n).toString(16).padStart(6, '0')}`, at: at(-10), text: 'Net the far row first', via: 'follow-up', chose: true, notLive: true, readsNothing: true, ...(typedIn ? { delivery: { state: 'delivered', at: at(-10), via: typedIn, seen: at(-10) } } : {}) }],
 })
 const onItsWay = () => ({ id: `tm-${(++n).toString(16).padStart(6, '0')}`, at: at(-4), text: 'Use the finer net.', via: 'follow-up', delivery: { state: 'pending', at: at(-4) } })
 
@@ -139,8 +140,9 @@ const BELOW_FIXTURES: Record<string, Fixture> = {
   'only:known': () => ({ t: base('pending', { ...acked(), messages: [exchange(-3 * 24 * 60, true), { ...onItsWay(), at: at(-90), delivery: { state: 'pending', at: at(-90) } }] }), working: [] }),
   'waits:placed_closed': () => ({ t: base('pending', { ...acked('closed'), messages: [exchange(-3 * 24 * 60, true), { ...onItsWay(), at: at(-90), delivery: { state: 'pending', at: at(-90) } }] }), working: [] }),
   'waits:pending': () => ({ t: base('pending', { messages: [exchange(-3 * 24 * 60, true), onItsWay()] }), working: [] }),
-  'reads:unread_reply': () => ({ t: base('working', { messages: [unreadPart('follow-up')] }), working: [] }),
-  'reads:chose_unread': () => ({ t: base('working', choseLeft()), working: [] }),
+  // His Follow up typed on its card in this node's list: what a reply there stores (thread-reply.ts replyOnThread, `delivery.via`).
+  'reads:unread_reply': () => ({ t: base('working', { messages: [{ ...unreadPart('follow-up'), delivery: { state: 'delivered', at: at(-6), via: NODE, seen: at(-6) } }] }), working: [] }),
+  'reads:chose_unread': () => ({ t: base('working', choseLeft(NODE)), working: [] }),
 }
 /** Branches no thread of a task below reaches, with why (read from threadGroupWhy's order of tests). */
 const NOT_BELOW: Record<string, string> = {
