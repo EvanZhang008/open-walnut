@@ -60,7 +60,7 @@ export interface SessionSnapshot {
   wakeupAt?: number | null
   lastResult: { isError: boolean; numTurns?: number; endOffset: number } | null
   pid: number | null
-  /** Normalized by the daemon's reap when dead (settledTurnEnd below). */
+  /** Normalized via isTurnCompleteExit by the daemon when dead. */
   exitCode: number | null
   /** Identity of the stream FILE the fold was computed over
    *  (`dev:ino:birthtimeMs` at open/adopt time). `v` is only comparable
@@ -534,7 +534,7 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
 /**
  * Combine the pure fold with imperatively-tracked daemon facts into the wire
  * snapshot. Pure over its input — the daemon wiring (pendingCtrl interception,
- * process liveness, the reap's exit-code normalization) happens in the caller.
+ * process liveness, isTurnCompleteExit normalization) happens in the caller.
  */
 /** A background task of the fold still in flight: neither terminal nor ended by a level. */
 function bgInFlight(t: Pick<FoldState['bgTasks'][string], 'terminal' | 'endedPerLevel'>): boolean {
@@ -549,41 +549,6 @@ export function detachedBgIdsOf(s: Pick<FoldState, 'bgTasks'> | null | undefined
   const out: string[] = []
   for (const [id, t] of Object.entries(s?.bgTasks ?? {})) if (t.isBackgrounded && bgInFlight(t)) out.push(id)
   return out
-}
-
-/**
- * Whether a CLI whose process just ended had nothing in flight: the fold's own verdict, the one the
- * snapshot and the status read, so the reap judges a death by the same reading of the stream
- * (daemon-core.ts reapSession). The turn this process ran last ended (`turnActive` false) with a
- * result that is no failure, written by THIS process (past `fromOffset`, where it started writing),
- * and nothing it would have run on is left: no background task (gating or detached), no team, no
- * armed cron or wakeup, no permission prompt open. Then the death lost nothing and is no crash,
- * whatever ended the process. Anything else may have lost work (2026-12-12 review: a turn that
- * backgrounded a command ends in result and idle while the command still runs; its CLI dying
- * takes the command, and any cron, with it).
- */
-export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtrl: unknown; nowMs: number; lastWriteMs?: number }): boolean {
-  if (s.turnActive || !s.lastResult || s.lastResult.isError || s.lastResult.endOffset <= o.fromOffset) return false
-  if (o.pendingCtrl || s.teamActive || s.settledCommandFailure) return false
-  for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]!)) return false
-  if (Object.keys(s.cronIds).length > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
-  // A death found late (`lastWriteMs`: the CLI's last write to its stream or stderr) is judged at
-  // that write, not at the reap: the wakeup is pending when it was due after it. A wakeup that
-  // fired wrote its turn's lines, so its time lies before the last write (wakeupAt is never
-  // cleared, 2026-12-12 review: a loop that ran its last wakeup and stopped, found dead hours
-  // later, is no pending loop).
-  if (o.lastWriteMs !== undefined) return !(s.wakeupAt > 0 && s.wakeupAt > o.lastWriteMs)
-  return !isWakeupArmed(s.wakeupAt > 0 ? s.wakeupAt : null, o.nowMs)
-}
-
-/**
- * Whether the fold shows a turn of THIS process finished (its result past `fromOffset`, where the
- * process began writing) and none open: the adopt of a CLI an older daemon spawned marks its
- * stderr only then (daemon-standalone.ts adoptStderrMark). A resumed process still in its first
- * turn, or one that has not finished a turn of its own, is not: all it wrote to stderr counts.
- */
-export function foldShowsOwnFinishedTurn(s: Pick<FoldState, 'turnActive' | 'lastResult'>, fromOffset: number): boolean {
-  return !s.turnActive && !!s.lastResult && s.lastResult.endOffset > fromOffset
 }
 
 export function assembleSnapshot(input: {
@@ -657,8 +622,8 @@ export function snapshotDiffers(a: SessionSnapshot, b: SessionSnapshot): boolean
 export const WAKEUP_FIRE_GRACE_MS = 60_000
 
 /**
- * Shared helper (the server, and the daemon's settledTurnEnd at a death —
- * which reads its fold): true while a confirmed ScheduleWakeup
+ * SERVER-SIDE helper (like foldLines, not used by the daemon —
+ * the daemon only carries the field): true while a confirmed ScheduleWakeup
  * is still pending, i.e. the model deliberately ended its turn to be
  * re-invoked by the timer. Time is the only clearing mechanism — see
  * SessionSnapshot.wakeupAt.

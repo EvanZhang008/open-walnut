@@ -137,7 +137,7 @@ export function createDaemonSessionSnapshot<W extends { readyState: number }>(de
   }
 
   // Combine the pure fold with imperatively-tracked daemon facts. exitCode is
-  // already normalized by reapSession (settledTurnEnd) by the time state
+  // already normalized by reapSession (isTurnCompleteExit) by the time state
   // flips to 'dead'.
   function assembleSessionSnapshot(session: SessionData<W>): SessionSnapshot {
     const ctrl = session.pendingCtrl

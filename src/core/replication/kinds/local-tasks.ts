@@ -93,11 +93,8 @@ const copy = createFileCopy<LocalTaskRow>({
 
 export const localTasksFollower = copy.follower
 
-/**
- * What this host's copy says the Mac keeps to itself. `taskOf`: each listed session's task (the
- * copy's rows); absent (a list built without the rows), no session is known to be a task's own.
- */
-export interface LocalTasksHere { tasks: ReadonlySet<string>; sessions: ReadonlySet<string>; taskOf?: ReadonlyMap<string, string> }
+/** What this host's copy says the Mac keeps to itself. */
+export interface LocalTasksHere { tasks: ReadonlySet<string>; sessions: ReadonlySet<string> }
 
 const EMPTY: LocalTasksHere = { tasks: new Set(), sessions: new Set() }
 let here: { sig: string; value: LocalTasksHere } | null = null
@@ -117,12 +114,11 @@ export async function refreshLocalTasksHere(): Promise<LocalTasksHere> {
   const rows = await copy.read().catch(() => null)
   const tasks = new Set<string>()
   const sessions = new Set<string>()
-  const taskOf = new Map<string, string>()
   for (const r of Object.values(rows ?? {})) {
     tasks.add(r.id)
-    for (const s of r.sessions) { sessions.add(s); taskOf.set(s, r.id) }
+    for (const s of r.sessions) sessions.add(s)
   }
-  here = { sig, value: { tasks, sessions, taskOf } }
+  here = { sig, value: { tasks, sessions } }
   return here.value
 }
 
@@ -143,36 +139,6 @@ export function namesKeptLocal(ref: string, here: LocalTasksHere): boolean {
   const v = ref.trim()
   if (one(v)) return true
   return !/\s/.test(v) && v.includes('/') && v.split(/[/?#]/).some((seg) => seg !== v && seg.length > 0 && one(seg))
-}
-
-/**
- * The one kept task `ref` names: its id, the id of one of its sessions, or a start of 6 or more of
- * exactly one of them. Null: it names none, or more than one (never guessed).
- */
-export function keptTaskNamed(ref: string, here: LocalTasksHere): string | null {
-  const v = ref.trim()
-  if (!v || here.tasks.size === 0) return null
-  if (here.tasks.has(v)) return v
-  const bySession = here.taskOf?.get(v)
-  if (bySession) return bySession
-  if (v.length < ID_PREFIX_MIN || /\s/.test(v)) return null
-  const named = new Set<string>(matchIdRef(here.tasks, v, String))
-  for (const sid of matchIdRef(here.sessions, v, String)) {
-    const task = here.taskOf?.get(sid)
-    // A session of no known task: whose it is cannot be said.
-    if (!task) return null
-    named.add(task)
-  }
-  return named.size === 1 ? [...named][0]! : null
-}
-
-/**
- * Whether session `sid` is a session of the very kept task `target` names (a trigger's target, say):
- * the caller's OWN task, by this host's list alone. False whenever either side is unknown.
- */
-export function isOwnKeptTask(sid: string, target: unknown, here: LocalTasksHere): boolean {
-  const mine = here.taskOf?.get(sid)
-  return !!mine && typeof target === 'string' && keptTaskNamed(target, here) === mine
 }
 
 /** The last read of the copy (refreshLocalTasksHere), empty before the first. */

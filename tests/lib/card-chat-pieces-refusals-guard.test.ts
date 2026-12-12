@@ -71,7 +71,7 @@ const REFUSALS: Array<{ at: string; trips: Trip[] }> = [
   { at: 'errors.push(error);', trips: [PER_LINE_UNCLOSED, PER_LINE_UNREAD] }, // notRead's own push
   { at: 'notRead(lines[s.start], unclosedError(lines[s.start]), true); continue;', trips: [PER_LINE_UNCLOSED] },
   { at: 'notRead(raw, r.error);', trips: [PER_LINE_UNREAD] },
-  { at: 'errors.push(...twice.errors);', trips: [NAMED_TWICE] }, // a thread named twice (card-merge-line.ts namedTwice)
+  { at: 'errors.push(error);', trips: [NAMED_TWICE] }, // a thread named twice
   { at: 'let cards = read.filter(', trips: [NAMED_TWICE] },
   { at: 'errors.push(`a reply holds at most', trips: [OVER_CAP] },
   { at: 'cards = [];', trips: [OVER_CAP] },

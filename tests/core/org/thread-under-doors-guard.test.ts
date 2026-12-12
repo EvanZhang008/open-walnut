@@ -83,7 +83,7 @@ const WORDS: Record<string, string> = {
   'src/core/org/threads-model.ts mergeThreads': 'the refusals of a merge already asked, naming the way it goes through (the other direction)',
   'src/core/org/threads-model.ts notReacted': 'the refusal of a close\'s quote of his words, naming where they are',
   'src/core/org/threads-model.ts splitMessageInto': 'the refusal of a split into the thread it is already in',
-  'src/lib/card-merge-line.ts mergeLine': 'the reader\'s words for a merge line it cannot read (moved out of card-tag.ts parseCardLine): its form, and with mergeRides the decision it may carry, no choice',
+  'src/lib/card-tag.ts parseCardLine': 'the reader\'s words for a merge line it cannot read: its form, no choice',
   'src/ops/org-thread-parents.ts op:thread_parent.description': 'the parents op itself: it names a merge only for two asks of the same question',
   'src/ops/org-threads.ts op:thread_update.description': 'the op\'s own schema: branch_of\'s argument says another question of a thread\'s matter (BRANCH_OF_ARG), and the branch paragraph rides the prompt while threads_layers is on',
   'src/ops/org-threads.ts op:thread_update.handler': 'the refusal of a merge_into sent with other fields: it goes alone',

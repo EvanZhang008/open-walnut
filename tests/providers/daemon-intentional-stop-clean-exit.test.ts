@@ -40,7 +40,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { buildDeps, makeTestSession, createDaemonCore, type TestSession } from '../helpers/daemon-core-fixtures.js'
-import { assembleSnapshot, foldLines, initialFoldState } from '../../src/providers/daemon-fold.js'
+import { assembleSnapshot, initialFoldState } from '../../src/providers/daemon-fold.js'
 import { projectProcessStatus } from '../../src/core/session-snapshot-apply.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 
@@ -52,10 +52,10 @@ const CONTROL_RESPONSE_TAIL = JSON.stringify({
   response: { subtype: 'success', request_id: 'req_42', response: { behavior: 'allow' } },
 }) + '\n'
 
-/** A genuine turn end, the fold's settled turn (daemon-fold.ts settledTurnEnd). */
+/** A genuine turn end — what isTurnCompleteExit is built to recognize. */
 const RESULT_TAIL = JSON.stringify({
   type: 'result', subtype: 'success', stop_reason: 'end_turn', is_error: false,
-}) + '\n' + JSON.stringify({ type: 'system', subtype: 'session_state_changed', state: 'idle' }) + '\n'
+}) + '\n'
 
 describe('daemon-core: an intentional stop normalizes the exit code', () => {
   let ctx: Awaited<ReturnType<typeof buildDeps>>
@@ -77,12 +77,11 @@ describe('daemon-core: an intentional stop normalizes the exit code', () => {
     await ctx.cleanup()
   })
 
-  /** Session whose stream file ends in `tail`, with the daemon's fold of it (every daemon session has one). */
+  /** Session whose stream file ends in `tail`. */
   function sessionWithTail(name: string, tail: string, extra: Partial<TestSession> = {}): TestSession {
     const jsonlPath = path.join(ctx.tmpDir, `jsonl-${name}`)
-    const text = '{"type":"system","subtype":"init"}\n' + tail
-    fs.writeFileSync(jsonlPath, text)
-    return Object.assign(makeTestSession({ pid: 4242, jsonlPath, ...extra }), { foldState: foldLines(text) })
+    fs.writeFileSync(jsonlPath, '{"type":"system","subtype":"init"}\n' + tail)
+    return makeTestSession({ pid: 4242, jsonlPath, ...extra })
   }
 
   it('reaps to code 0 with an intentional reason when the tail is NOT a result line', () => {
@@ -121,7 +120,7 @@ describe('daemon-core: an intentional stop normalizes the exit code', () => {
     )).toBe(false)
   })
 
-  it('a genuine turn end still reads turn-complete (the fold settles it)', () => {
+  it('leaves the isTurnCompleteExit normalization exactly as it was (genuine result tail)', () => {
     const core = createDaemonCore(ctx.deps)
     const session = sessionWithTail('turnend', RESULT_TAIL)
     ctx.sessions.set('sid-turnend', session)
@@ -232,12 +231,13 @@ describe('intentional-stop intent in the daemon source', () => {
       .toBeLessThan(turnCompleteIdx)
   })
 
-  it('the turn-complete verdict is the fold, and it does not read the intent', () => {
-    // The last-line reader (isTurnCompleteExit) is gone: a death is judged by the fold alone
-    // (tests/providers/daemon-settled-exit.test.ts guards the verdict itself).
-    expect(coreSrc).not.toContain('function isTurnCompleteExit(')
-    const settled = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-fold.ts'), 'utf-8')
-    expect(fnBody(settled, 'settledTurnEnd', 'daemon-fold')).not.toContain('intentionalStopAt')
+  it('isTurnCompleteExit itself is untouched — still result-lines only', () => {
+    const body = fnBody(coreSrc, 'isTurnCompleteExit', 'daemon-core')
+    expect(body, 'the clean-exit detector must still require a type:result tail')
+      .toMatch(/parsed\.type !== 'result'\) return false/)
+    expect(body, 'widening the tail detector would reclassify real crashes')
+      .not.toContain('control_response')
+    expect(body).not.toContain('intentionalStopAt')
   })
 
   it('the idle scan stamps the intent immediately before the kill', () => {

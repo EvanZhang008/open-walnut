@@ -6,7 +6,6 @@
  */
 import { describe, expect, it } from 'vitest'
 import { CARD_ALIASES, CARD_MAX, CARD_TAG_FORM, CARD_TAIL_LINES, cardLinesOf, cardTagLine, hasCardLine, readCardTags, stripCardTags } from '../../src/lib/card-tag.js'
-import { readCardTurn } from '../../src/lib/card-turn.js'
 import { stripInternalLines, splitInternalLines } from '../../src/lib/internal-lines.js'
 import { NO_ACTION_TAG, readTurnMarker, stripTurnMarker } from '../../src/lib/turn-end-marker.js'
 import { hasWordsBeyondControl, withoutWalnutControl } from '../../src/lib/walnut-control-text.js'
@@ -14,8 +13,6 @@ import { hasWordsBeyondControl, withoutWalnutControl } from '../../src/lib/walnu
 const FENCE = 'th-1a2b3c4d5e6f'
 const SEEDS = 'th-0f9e8d7c6b5a'
 const WORDS = 'Two metres keeps the deer out.'
-/** The server's reading of a merge line that carries more (lib/card-merge-line.ts), the reply as the card. */
-const RIDES = { reply: true, mergeRides: true } as const
 
 describe('the forms a card line takes', () => {
   it('writes the line a session is told to write', () => {
@@ -64,110 +61,6 @@ describe('the forms a card line takes', () => {
       expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="${state}"/>`).errors[0], state).toMatch(/merge goes alone/)
     }
     expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered" summary="Holds."/>`).errors[0]).toMatch(/merge goes alone/)
-    // With mergeRides (the server's readers) a decision may ride it (below); one with no ask is refused as a decision line
-    // is, its error naming the line's own thread, the one the session wrote (review r23a r1, A L5).
-    expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}" state="needs" options="Wire; Wood"/>`, RIDES).errors[0]).toMatch(new RegExp(`^${SEEDS} \\(the decision on ${FENCE} its merge line carries\\): state="needs" takes ask`))
-  })
-
-  // QA r23 (2026-12-12): every real session that joined a follow-up wrote its thread's state line with merge= on it, the
-  // card's latest and title too; refused, its words went on no card. Then a plain merge line of the same thread: one line.
-  it('with mergeRides a merge may carry the card\'s latest and title; the same merge line written twice in a message is one line', () => {
-    const reply = `<walnut-card open="${SEEDS}"/>\n${WORDS}\n<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered" latest="Deer kept out" title="Fence height"/>\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`
-    // latest is read only with threads_reply_is_card (CardReadOptions reply), as on any line.
-    for (const opts of [RIDES, { ...RIDES, mergeCloses: true }]) {
-      const read = readCardTags(reply, opts)
-      expect(read.errors, JSON.stringify(opts)).toEqual([])
-      expect(read.cards, JSON.stringify(opts)).toEqual([{ thread: SEEDS, merge: FENCE, part: WORDS }])
-      // latest is not written (the target keeps its own newest line) and the session is told so, once (review r23a r1, A M2, B 5).
-      expect(read.notes, JSON.stringify(opts)).toEqual([{ thread: SEEDS, error: expect.stringMatching(new RegExp(`^${SEEDS}: latest="\\.\\.\\." on its merge line was not written`)) }])
-    }
-    expect(readCardTags(reply.replace(' latest="Deer kept out"', ''), { mergeRides: true }).cards).toEqual([{ thread: SEEDS, merge: FENCE }])
-    // Without mergeRides (the live card, until the phone's port reads it) the state line with merge goes alone, as before.
-    expect(readCardTags(reply, { reply: true }).errors[0]).toMatch(/merge goes alone/)
-    // Either order, with no opening: the words above are the one merge line's.
-    for (const lines of [[`<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`, `<walnut-card thread="${SEEDS}" merge="${FENCE}" latest="Deer kept out"/>`], [`<walnut-card thread="${SEEDS}" merge="${FENCE}" latest="Deer kept out"/>`, `<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`]]) {
-      const read = readCardTags(`${WORDS}\n\n${lines.join('\n')}`, RIDES)
-      expect(read.errors).toEqual([])
-      expect(read.cards).toEqual([{ thread: SEEDS, merge: FENCE, part: WORDS }])
-    }
-    // Two merges of one thread into two threads are two lines of it, refused as before.
-    expect(readCardTags(`<walnut-card thread="${SEEDS}" merge="${FENCE}"/>\n<walnut-card thread="${SEEDS}" merge="th-00000000000c"/>`, RIDES).errors[0]).toMatch(/2 card lines name/)
-    // Written twice above other words each: one line, and both its words, once each, in order (none lost unsaid).
-    const spread = readCardTags(`Posts first.\n\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>\n\n${WORDS}\n\n<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered"/>`, RIDES)
-    expect(spread.cards).toEqual([{ thread: SEEDS, merge: FENCE, part: `Posts first.\n\n${WORDS}` }])
-    // Any other line of a thread written twice is still two lines, refused as before.
-    expect(readCardTags(`${WORDS}\n\n${cardTagLine(FENCE)}\n${cardTagLine(FENCE)}`, RIDES).errors[0]).toMatch(/2 card lines name/)
-  })
-
-  // QA r23 item 2: a decision on a thread the same message merges was dropped; the card read For your information.
-  // Review r23a r1: read as its two ordinary lines, one unit, the words above it the decision's.
-  const NEEDS_MERGE = `<walnut-card thread="${SEEDS}" merge="${FENCE}" state="needs" ask="Wire or wood?" options="Wire (recommended); Wood" kind="user_own" why="He picks the fence" latest="Waits on him" title="Fence kind"/>`
-  const DECISION = { thread: FENCE, state: 'needs', ask: 'Wire or wood?', options: ['Wire', 'Wood'], kind: 'user_own', why: 'He picks the fence', latest: 'Waits on him', rides: SEEDS }
-  it('a decision riding a merge is the plain merge and the decision of the thread it ends on, with the words above it', () => {
-    const plain = `<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`
-    // Alone, then a plain merge line, after one, or written twice: one merge and one decision (review r23a r1, A L1, B 1).
-    for (const tail of [NEEDS_MERGE, `${NEEDS_MERGE}\n${plain}`, `${plain}\n${NEEDS_MERGE}`, `${NEEDS_MERGE}\n${NEEDS_MERGE}`]) {
-      for (const head of [`${WORDS}\n\n`, `<walnut-card open="${SEEDS}"/>\n${WORDS}\n`]) {
-        const read = readCardTags(`${head}${tail}`, RIDES)
-        expect(read.errors, tail).toEqual([])
-        expect(read.cards, tail).toEqual([{ thread: SEEDS, merge: FENCE, part: '' }, { ...DECISION, part: WORDS }])
-      }
-    }
-    // Words above a plain merge line, and other words above the decision: each keeps its own, so the writer tells the first (A L3).
-    expect(readCardTags(`Posts first.\n\n${plain}\n\n${WORDS}\n\n${NEEDS_MERGE}`, RIDES).cards).toEqual([{ thread: SEEDS, merge: FENCE, part: 'Posts first.' }, { ...DECISION, part: WORDS }])
-  })
-
-  // Review r23a r1 (A L1, B 1, B 2): one half refused refuses the other, told once; never the merge without its decision or the reverse.
-  it.each([
-    ['the target named by another line', `<walnut-card thread="${FENCE}" state="answered"/>`, FENCE],
-    ['the follow-up thread\'s own line first', `<walnut-card thread="${SEEDS}" state="answered"/>`, SEEDS],
-    ['its thread merged into another thread too', `<walnut-card thread="${SEEDS}" merge="th-00000000000c"/>`, SEEDS],
-    ['another quote of his on a plain merge line', `<walnut-card thread="${SEEDS}" merge="${FENCE}" words="combine them"/>`, SEEDS],
-  ])('a decision merge line is one unit: %s refuses both halves', (_name, other, twice) => {
-    const one = other.includes(`thread="${SEEDS}" state=`) ? `${other}\n${NEEDS_MERGE.replace('state="needs"', 'words="join them" state="needs"')}` : `${NEEDS_MERGE.replace('state="needs"', 'words="join them" state="needs"')}\n${other}`
-    const read = readCardTags(`${WORDS}\n\n${one}`, { ...RIDES, mergeCloses: true })
-    expect(read.cards).toEqual([])
-    expect(read.errors).toHaveLength(1)
-    expect(read.errors[0]).toMatch(new RegExp(`^2 card lines name ${twice}: one line per thread \\(.*not read either\\); the words above them went on no card`))
-    expect(read.unread.map((u) => [u.thread, u.needs]).sort()).toEqual([[SEEDS, false], [FENCE, true]])
-  })
-
-  // Review r23a r2, N2: the target's own decision line, identical to the one a merge line carries, folds into it; the
-  // decision keeps `rides` in either order, so the writer puts it only when the merge goes through (never by line order).
-  it('the same decision written on the target and on a merge line keeps rides in either order', () => {
-    const own = `<walnut-card thread="${FENCE}" state="needs" ask="Wire or wood?" options="Wire (recommended); Wood" kind="user_own" why="He picks the fence" latest="Waits on him"/>`
-    for (const tail of [`${NEEDS_MERGE}\n${own}`, `${own}\n${NEEDS_MERGE}`]) {
-      const read = readCardTags(`${WORDS}\n\n${tail}`, RIDES)
-      expect(read.errors, tail).toEqual([])
-      expect(read.cards.filter((c) => !c.merge), tail).toEqual([{ ...DECISION, part: WORDS }])
-      expect(read.cards.filter((c) => c.merge), tail).toEqual([{ thread: SEEDS, merge: FENCE, part: '' }])
-    }
-  })
-
-  // Review r23a r2, N4 (review B 4, T21): a merge line saying state="answered" and the same merge carrying a decision say two
-  // things of one thread: never folded in silence, both refused with the decision, one error naming it, in either order.
-  it('an answered merge line and a decision merge line for one thread are refused as one unit, told once', () => {
-    const answered = `<walnut-card thread="${SEEDS}" merge="${FENCE}" state="answered" latest="Posts are in"/>`
-    for (const tail of [`${answered}\n${NEEDS_MERGE}`, `${NEEDS_MERGE}\n${answered}`, `${answered}\n${NEEDS_MERGE}\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>`]) {
-      const read = readCardTags(`${WORDS}\n\n${tail}`, { ...RIDES, mergeCloses: true })
-      expect(read.cards, tail).toEqual([])
-      expect(read.errors, tail).toHaveLength(1)
-      expect(read.errors[0], tail).toMatch(new RegExp(`^\\d card lines name ${SEEDS}: one line per thread \\(one merge line into ${FENCE} says state="answered", another carries a decision on it: give one; neither, nor the decision, was read\\); the words above them went on no card`))
-      expect(read.unread.map((u) => [u.thread, u.needs]).sort(), tail).toEqual([[SEEDS, false], [FENCE, true]])
-      expect(read.notes ?? [], 'no note of a latest that nothing reads').toEqual([])
-    }
-    // A plain merge line (no state) beside the decision merge line is still the same line, folded (review r23a r1, A L1).
-    expect(readCardTags(`${WORDS}\n\n<walnut-card thread="${SEEDS}" merge="${FENCE}"/>\n${NEEDS_MERGE}`, RIDES).errors).toEqual([])
-  })
-
-  it('a held claim and a misplaced line count the decision a merge line carries (review r23a r1, A L4, L6)', () => {
-    // His target's words, then the decision on it carried by a merge line, then the target's working line in the next
-    // message: the interim words are the decision's, held (lib/card-turn.ts grants them to it, not to the merge).
-    const [first] = readCardTurn([`<walnut-card open="${FENCE}"/>\nPosts are up so far.\n${NEEDS_MERGE}`, `<walnut-card open="${FENCE}"/>\nStill on it.\n<walnut-card thread="${FENCE}" state="working"/>`], { ...RIDES, mergeCloses: true })
-    expect(first!.cards).toEqual([{ thread: SEEDS, merge: FENCE, part: '' }, { ...DECISION, part: 'Posts are up so far.', partHeld: true }])
-    // With the reply as the card off (latest is no attribute then), a decision merge line further up is named misplaced for both threads.
-    const off = readCardTags(`${NEEDS_MERGE.replace(' latest="Waits on him"', '')}\none\ntwo\nthree\nfour\n${cardTagLine('th-00000000000c')}`, { mergeRides: true })
-    expect(off.errors).toEqual([SEEDS, FENCE].map((id) => `the card line for ${id} is not among the reply's last lines: move it to the end`))
   })
 
   it('several lines, one per thread, in the reply\'s order', () => {
@@ -279,7 +172,6 @@ describe('a decision line carries what a write after his words needs', () => {
     expect(readCardTags(`<walnut-card thread="${FENCE}" merge="${other}" words="put these two together"/>`).cards).toEqual([{ thread: FENCE, merge: other, words: 'put these two together' }])
     // A merge still goes alone otherwise, and words mean nothing on any other state.
     expect(readCardTags(`<walnut-card thread="${FENCE}" merge="${other}" words="together" title="Fence"/>`).errors[0]).toMatch(/merge goes alone/)
-    expect(readCardTags(`<walnut-card thread="${FENCE}" merge="${other}" words="together" summary="Fence"/>`, RIDES).errors[0]).toMatch(/merge goes alone/)
     for (const state of ['working', 'waiting', 'answered', 'needs']) {
       const read = readCardTags(`<walnut-card thread="${FENCE}" state="${state}" ask="Which wood?" words="close it"/>`)
       expect(read.cards, state).toEqual([])

@@ -206,17 +206,4 @@ describe('a worded merge line whose thread went to another task of the tree is t
     expect(told[0].reason).toContain('Tool shed (task-shed)')
     expect(wordsAcrossTree(mergeLine, on)).toEqual([])
   })
-
-  // Review r23a r2, N1: a decision the merge line carried is not put to him on the other task either; told with or
-  // without words above the line, naming the decision, as the store-refused merge says it.
-  it('a decision riding the merge: told naming it, words or none', () => {
-    for (const c of [mergeLine, { thread: WINTER, merge: HEAP, part: words }]) {
-      const told = wordsAcrossTree(c, on, true)
-      expect(told).toHaveLength(1)
-      expect(told[0]).toMatchObject({ kind: 'unread', thread: WINTER })
-      expect(told[0].reason).toContain(`the decision on ${HEAP} its line carried was not put to him`)
-      expect(told[0].reason).toContain('Tool shed (task-shed)')
-      expect(told[0].reason.includes('not filed as his answer'), 'its words named only when it has some').toBe(!!c.part)
-    }
-  })
 })

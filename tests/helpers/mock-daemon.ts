@@ -1758,8 +1758,7 @@ export class MockDaemon {
 /**
  * The exit code daemon-core's reapSession reports for a dead CLI: its own code
  * (-1 while the death is only seen as a readerless FIFO), normalized to 0 when
- * the stream file's last line is a completed turn's `result` (a simplified form of
- * the daemon's fold verdict, daemon-fold.ts settledTurnEnd).
+ * the stream file's last line is a completed turn's `result` (isTurnCompleteExit).
  */
 function reapExitCode(session: DaemonSession): number {
   const code = session.exitCode ?? -1

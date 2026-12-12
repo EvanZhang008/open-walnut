@@ -1,7 +1,6 @@
 #!/usr/bin/env bun
 import { withoutCredentials } from '../core/credential-text.js'
 import { createFeatureRelay } from './feature-relay-core.js'
-import { installSignalAudit } from './daemon-signal-audit.js'
 'use strict'
 
 /**
@@ -46,7 +45,6 @@ import {
   RUNTIME_KEEP_MS,
 } from './daemon-core.js'
 import { Subscribers, type SessionData as SessionDataOf, type AgentSub as AgentSubOf, type WsData } from './daemon-session-types.js'
-import { foldShowsOwnFinishedTurn, type FoldState } from './daemon-fold.js'
 import { setRuntimeTreesDirOf } from './service-set.js'
 import { applyCliLoginPath, installHomeBin, withInstallHomeBin } from './daemon-cli-path.js'
 import { ADVERTISED_DAEMON_CAPABILITIES } from './daemon-capabilities.js'
@@ -1481,20 +1479,6 @@ const readStartTimeAsync = createAsyncStartTimeReader({
   env: daemonEnv,
   execFileFn: (file, args, options, callback) => execFile(file, args, options, (error, stdout) => callback(error, String(stdout ?? ''))),
 })
-/**
- * The stderr mark of a CLI an older daemon spawned (its entry has no `stderrAtLastResult`; every
- * spawn since writes one): when its fold shows a turn of THIS process finished and none open, what
- * it printed before this adopt is not taken as a later death's cause, so the mark is the file's
- * size now. A process still in its first turn after a resume, or with no finished turn of its own,
- * gets no mark: all it wrote counts (2026-12-12 review: the fallback hid a resumed CLI's
- * first-turn failure).
- */
-async function adoptStderrMark(entry: RegistryEntry, fold: FoldState): Promise<{ stderrAtLastResult?: number }> {
-  const from = entry.cronMetadataOrigin && entry.cronMetadataOrigin.derived !== true && Number.isSafeInteger(entry.cronMetadataOrigin.offset)
-    ? entry.cronMetadataOrigin.offset : 0
-  if (!foldShowsOwnFinishedTurn(fold, from)) return {}
-  try { return { stderrAtLastResult: (await fs.promises.stat(entry.jsonlPath + '.err')).size } } catch { return {} }
-}
 const core = createDaemonCore<SessionData>({
   // In a server's process (no door of its own to listen on: in process, or the host service) a
   // sync write runs on the web server's thread: only a pool silent for 5 s counts as wedged.
@@ -1594,13 +1578,6 @@ const core = createDaemonCore<SessionData>({
       pendingCtrl: entry.pendingCtrl ?? null,
       turnRetry: entry.turnRetry,
       budgetGracefulStop: entry.budgetGracefulStop === true || budgetStopGroups.has(_sid),
-      // Where this process began writing, as its spawn recorded it (a derived origin is a guess at
-      // adopt, not a start): a death is judged only by what this process wrote (reapSession).
-      ...(entry.cronMetadataOrigin && entry.cronMetadataOrigin.derived !== true && Number.isSafeInteger(entry.cronMetadataOrigin.offset)
-        ? { outputStartOffset: entry.cronMetadataOrigin.offset } : {}),
-      ...(typeof entry.stderrStartOffset === 'number' ? { stderrStartOffset: entry.stderrStartOffset } : {}),
-      ...(typeof entry.stderrAtLastResult === 'number' ? { stderrAtLastResult: entry.stderrAtLastResult }
-        : await adoptStderrMark(entry, adoptFold.state)),
     }
     // A session spawned before cron bookkeeping existed carries no origin, and
     // without one EVERY cron line counted as historical (never active, so no
@@ -7261,16 +7238,6 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
   if (SERVICE_MODE) {
     await consumeDaemonServiceHandover({ stateDir: DAEMON_STATE_DIR!, uid: os.userInfo().uid, platform: process.platform as 'linux' | 'darwin', childProcess: childUse })
   }
-  // Every process.kill this process makes is logged with its target (daemon-signal-audit.ts): a CLI
-  // that ends on a signal no line names was signalled by something the audit does not cover (the
-  // module lists them), most often another process.
-  // A runtime started again in this process takes the audit's log over (it wraps kill only once).
-  installSignalAudit(process as unknown as { kill: (pid: number, signal?: string | number) => boolean }, {
-    fs: { readFileSync: fs.readFileSync as (p: string, enc: 'utf-8') => string, existsSync: fs.existsSync },
-    readFile: (p) => fs.promises.readFile(p, 'utf-8'),
-    platform: process.platform,
-    log: logMsg,
-  })
   loadDaemonHooksAtBoot()
   // Armed triggers survive a daemon restart on their own: the next
   // triggers.configure replaces the set, but until it arrives the checks keep

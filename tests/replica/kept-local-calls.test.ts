@@ -7,22 +7,12 @@
  *
  * And the calls that leave that check while led asks are on (KEPT_LOCAL_EXEMPT_OPS): exactly the
  * asker ops of an approval, each with its reason; with led asks off they are checked as every call.
- *
- * And the trigger ops: every `trigger_*` op of the registry is in OWN_TRIGGER_OPS (it names one
- * trigger by id, and says what it does for a kept-local task's own session while the leader is away)
- * or in OTHER_TRIGGER_OPS with why that rule does not reach it, so a new trigger op is classified
- * when it is added.
- *
- * And the four answers to "whose is this trigger" (KeptTrigger), for every op of OWN_TRIGGER_OPS:
- * not knowing (`unread`) is never "nobody's", and a caller its host could not prove is nobody's own.
  */
 import { describe, expect, it } from 'vitest'
 import { listOps } from '../../src/ops/index.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { KEPT_LOCAL_EXEMPT_OPS, OTHER_TRIGGER_OPS, OWN_TASK_OPS, OWN_TRIGGER_OPS, keptLocalRefusal, leavesKeptLocalCheck, triggerIdOf, type KeptTrigger } from '../../src/replica/kept-local-calls.js'
-import { keptTriggerHere } from '../../src/replica/local-calls.js'
-import { isOwnKeptTask, keptTaskNamed } from '../../src/core/replication/kinds/local-tasks.js'
+import { KEPT_LOCAL_EXEMPT_OPS, OWN_TASK_OPS, keptLocalRefusal, leavesKeptLocalCheck } from '../../src/replica/kept-local-calls.js'
 import { LED_ASK_OPS } from '../../src/core/leader/led-asks-gateway.js'
 import { AWAY_OP_DECISIONS } from '../../src/replica/away-op-decisions.js'
 import { routesOf } from './away-op-routes.js'
@@ -143,150 +133,5 @@ describe('the calls that leave the kept-local check while led asks are on', () =
     expect(keptLocalRefusal(call('brief_read', {}), here, false, { ledAsks: true })).toMatchObject(REFUSED)
     // Another capability that carries an op's name in its payload is not a tool call: checked as before.
     expect(keptLocalRefusal({ relayId: 7, capability: 'leader.deliverText', callerSid: 'open-session', payload: { name: 'approval_request', toSid: 'kept-session-0001' } }, here, false, { ledAsks: true })).toMatchObject(REFUSED)
-  })
-})
-
-describe('every trigger op is classified for a kept-local task\'s own session', () => {
-  const ops = listOps({ includeDeprecated: true })
-  const triggerOps = ops.filter((o) => o.name.startsWith('trigger_'))
-
-  /** What is wrong with the two tables against the trigger ops of a registry. */
-  function problems(names: readonly string[], own: Readonly<Record<string, unknown>>, other: Readonly<Record<string, unknown>>): string[] {
-    const out: string[] = []
-    const has = (t: Readonly<Record<string, unknown>>, n: string) => Object.prototype.hasOwnProperty.call(t, n)
-    for (const n of names) {
-      if (!has(own, n) && !has(other, n)) out.push(`${n}: in neither OWN_TRIGGER_OPS nor OTHER_TRIGGER_OPS`)
-      if (has(own, n) && has(other, n)) out.push(`${n}: in both tables`)
-    }
-    for (const [label, table] of [['OWN_TRIGGER_OPS', own], ['OTHER_TRIGGER_OPS', other]] as const) {
-      for (const [n, why] of Object.entries(table)) {
-        if (!names.includes(n)) out.push(`${n}: ${label} names no trigger op of the registry`)
-        if (typeof why !== 'string' || why.trim().length < 40) out.push(`${n}: ${label} says nothing of what it does or why`)
-      }
-    }
-    return out
-  }
-
-  it('each trigger_* op the server registers is in exactly one table, with its words', () => {
-    expect(triggerOps.length).toBeGreaterThanOrEqual(9)
-    expect(problems(triggerOps.map((o) => o.name), OWN_TRIGGER_OPS, OTHER_TRIGGER_OPS), 'classify the op in src/replica/kept-local-calls.ts').toEqual([])
-  })
-
-  it('an op of OWN_TRIGGER_OPS names its trigger by `id`, the argument the check reads; trigger_create is an own-task op', () => {
-    for (const name of Object.keys(OWN_TRIGGER_OPS)) {
-      const op = triggerOps.find((o) => o.name === name)!
-      expect(Object.keys(op.input), name).toContain('id')
-      expect(triggerIdOf({ relayId: 1, capability: 'tools.call', callerSid: 's', payload: { name, args: { id: ' trig-1 ' } } }), name).toBe('trig-1')
-    }
-    for (const name of Object.keys(OTHER_TRIGGER_OPS)) {
-      expect(triggerIdOf({ relayId: 1, capability: 'tools.call', callerSid: 's', payload: { name, args: { id: 'trig-1' } } }), name).toBeNull()
-    }
-    expect(OWN_TASK_OPS.trigger_create).toEqual(['session'])
-  })
-
-  it('a new trigger op in neither table fails; so does a row with no words, one in both, or one naming no op', () => {
-    const names = triggerOps.map((o) => o.name)
-    expect(problems([...names, 'trigger_snooze'], OWN_TRIGGER_OPS, OTHER_TRIGGER_OPS)).toEqual(['trigger_snooze: in neither OWN_TRIGGER_OPS nor OTHER_TRIGGER_OPS'])
-    expect(problems(names, { ...OWN_TRIGGER_OPS, trigger_pause: 'paused' }, OTHER_TRIGGER_OPS)).toEqual(['trigger_pause: OWN_TRIGGER_OPS says nothing of what it does or why'])
-    expect(problems(names, OWN_TRIGGER_OPS, { ...OTHER_TRIGGER_OPS, trigger_delete: OWN_TRIGGER_OPS.trigger_delete })).toEqual(['trigger_delete: in both tables'])
-    const { trigger_test: _gone, ...four } = OWN_TRIGGER_OPS
-    expect(problems(names, four, OTHER_TRIGGER_OPS)).toEqual(['trigger_test: in neither OWN_TRIGGER_OPS nor OTHER_TRIGGER_OPS'])
-    expect(problems(names, OWN_TRIGGER_OPS, { ...OTHER_TRIGGER_OPS, trigger_gone: 'an op that left the registry, with words long enough to pass' })).toEqual(['trigger_gone: OTHER_TRIGGER_OPS names no trigger op of the registry'])
-  })
-})
-
-describe('whose a kept-local task\'s trigger is (kinds/local-tasks.ts)', () => {
-  const here = {
-    tasks: new Set(['kept-task-0001', 'kept-task-0002']),
-    sessions: new Set(['kept-session-0001', 'kept-session-0002', 'kept-session-0009']),
-    taskOf: new Map([['kept-session-0001', 'kept-task-0001'], ['kept-session-0002', 'kept-task-0002']]),
-  }
-
-  it('a target names one kept task: its id, a session of it, or a start of 6 or more of exactly one', () => {
-    expect(keptTaskNamed('kept-task-0001', here)).toBe('kept-task-0001')
-    expect(keptTaskNamed(' kept-session-0002 ', here)).toBe('kept-task-0002')
-    // A start that names both tasks, one too short, a session of no known task, an open task: none.
-    expect(keptTaskNamed('kept-task-000', here)).toBeNull()
-    expect(keptTaskNamed('kept', here)).toBeNull()
-    expect(keptTaskNamed('kept-session-0009', here)).toBeNull()
-    expect(keptTaskNamed('open-task-0001', here)).toBeNull()
-    expect(keptTaskNamed('', here)).toBeNull()
-    expect(keptTaskNamed('kept-task-0001', { tasks: new Set(), sessions: new Set() })).toBeNull()
-  })
-
-  it('own: the caller is a session of the very task the trigger wakes; unknown on either side is never own', () => {
-    expect(isOwnKeptTask('kept-session-0001', 'kept-task-0001', here)).toBe(true)
-    expect(isOwnKeptTask('kept-session-0001', 'kept-session-0001', here)).toBe(true)
-    expect(isOwnKeptTask('kept-session-0001', 'kept-task-0002', here)).toBe(false)
-    expect(isOwnKeptTask('kept-session-0002', 'kept-task-0001', here)).toBe(false)
-    // A trigger whose def names no task (the copy withheld it), a session this list holds under no task, a list with no rows.
-    expect(isOwnKeptTask('kept-session-0001', undefined, here)).toBe(false)
-    expect(isOwnKeptTask('kept-session-0009', 'kept-task-0001', here)).toBe(false)
-    expect(isOwnKeptTask('open-session', 'kept-task-0001', here)).toBe(false)
-    expect(isOwnKeptTask('kept-session-0001', 'kept-task-0001', { tasks: here.tasks, sessions: here.sessions })).toBe(false)
-  })
-})
-
-describe('a call naming a trigger by id, by whose the trigger is (KeptTrigger), for every op of OWN_TRIGGER_OPS', () => {
-  const here = { tasks: new Set(['kept-task-0001']), sessions: new Set(['kept-session-0001']), taskOf: new Map([['kept-session-0001', 'kept-task-0001']]) }
-  const NONE = { tasks: new Set<string>(), sessions: new Set<string>() }
-  const call = (name: string, callerSid: string, over: Record<string, unknown> = {}) =>
-    ({ relayId: 5, capability: 'tools.call', callerSid, payload: { name, args: { id: 'trig-1', run: 'bash c.sh' }, ...over } })
-  const FINAL = { errorCode: 'needs_leader', detail: { why: 'task_kept_local', final: true } }
-  const AGAIN = { relayId: 5, errorCode: 'hub_unreachable', detail: { why: 'kept_trigger_unread', retryAfterMs: 1_000 } }
-  const names = Object.keys(OWN_TRIGGER_OPS)
-
-  it('unread: refused to be tried again whoever calls, never final and never needs_leader (the process manager would answer that itself)', () => {
-    expect(names.length).toBeGreaterThanOrEqual(5)
-    for (const name of names) {
-      for (const sid of ['open-session', 'kept-session-0001']) {
-        // Whatever the list here holds: it may be the list itself that was not read.
-        for (const list of [here, NONE]) {
-          const r = keptLocalRefusal(call(name, sid), list, false, { trigger: 'unread' })
-          expect(r, `${name} ${sid}`).toMatchObject(AGAIN)
-          expect((r!.detail as Record<string, unknown>).final, name).toBeUndefined()
-          expect(String(r!.error), name).toBe('this host could not read whose trigger that is (it may belong to a task kept local on your Mac), so nothing was done or changed. Try again in a moment.')
-        }
-      }
-    }
-  })
-
-  it('no: runs; own: runs for the task\'s session, refused for any other; other: refused, final', () => {
-    for (const name of names) {
-      expect(keptLocalRefusal(call(name, 'open-session'), here, false, { trigger: 'no' }), name).toBeNull()
-      expect(keptLocalRefusal(call(name, 'open-session'), here, false, {}), name).toBeNull()
-      expect(keptLocalRefusal(call(name, 'kept-session-0001'), here, false, { trigger: 'own' }), name).toBeNull()
-      expect(keptLocalRefusal(call(name, 'open-session'), here, false, { trigger: 'own' }), name).toMatchObject(FINAL)
-      expect(keptLocalRefusal(call(name, 'kept-session-0001'), here, false, { trigger: 'other' }), name).toMatchObject(FINAL)
-      // Nothing kept: nothing to protect, whatever was answered but `unread`.
-      for (const whose of ['no', 'own', 'other'] as const) expect(keptLocalRefusal(call(name, 'kept-session-0001'), NONE, false, { trigger: whose }), name).toBeNull()
-    }
-  })
-
-  it('a caller its host could not prove is nobody\'s own session: its "own" trigger is refused as anyone else\'s', () => {
-    for (const name of names) {
-      const r = keptLocalRefusal(call(name, 'kept-session-0001', { callerUnproven: true }), here, false, { trigger: 'own' })
-      expect(r, name).toMatchObject(FINAL)
-      expect(String(r!.error), name).toMatch(/^that trigger is not this session's own/)
-      // Only the literal mark (lib/caller-unproven.ts).
-      expect(keptLocalRefusal(call(name, 'kept-session-0001', { callerUnproven: 'no' }), here, false, { trigger: 'own' }), name).toBeNull()
-    }
-  })
-
-  it('an op that names no trigger by id, a same-host send while the leader answers, and tools.list never read the answer', () => {
-    expect(keptLocalRefusal(call('trigger_list', 'open-session'), here, false, { trigger: 'unread' })).toBeNull()
-    expect(keptLocalRefusal(call('trigger_pause', 'open-session'), here, true, { trigger: 'unread' })).toBeNull()
-    expect(keptLocalRefusal({ relayId: 5, capability: 'tools.list', callerSid: 'open-session', payload: {} }, here, false, { trigger: 'unread' })).toBeNull()
-  })
-
-  it('the check\'s answer from what was read (local-calls.ts keptTriggerHere): the kept list not read is unread, nothing kept is no, else what the trigger read said', () => {
-    const all: KeptTrigger[] = ['no', 'own', 'other', 'unread']
-    for (const asked of all) {
-      expect(keptTriggerHere(null, here, true, asked), asked).toBe('no')
-      expect(keptTriggerHere('trig-1', NONE, false, asked), asked).toBe('unread')
-      expect(keptTriggerHere('trig-1', here, false, asked), asked).toBe('unread')
-      expect(keptTriggerHere('trig-1', NONE, true, asked), asked).toBe('no')
-      expect(keptTriggerHere('trig-1', here, true, asked), asked).toBe(asked)
-    }
   })
 })

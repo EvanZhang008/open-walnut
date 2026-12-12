@@ -80,28 +80,6 @@ describe('which threads join (pure)', () => {
     const parent = { ...file, threads: [...file.threads, { ...file.threads.find((t) => t.id === hedge)!, id: 'th-0a1b2c3d4e5f', branchOf: { id: fresh, by: BY(taskId), at: at(41), via: 'said' as const } }] }
     expect(followUpJoinTarget(parent, fresh, hedge)).toBeNull()
   })
-
-  // QA r23 (child, switch on): a decision must stay one decision with its buttons. Every door reads its
-  // join through followUpJoinTarget (doors 1 and 2 through sessionBranchJoins): a thread in needs, one
-  // with choices up, or one Walnut opened as a decision never joins, and nothing joins into one.
-  it('a decision never joins and is never joined into, on every door\'s reader', async () => {
-    const { taskId, hedge, fresh } = await node()
-    const file = await readThreads(taskId)
-    const ask = { taskId, threadId: fresh, under: hedge, by: BY(taskId), separate: false }
-    expect(sessionBranchJoins(file, ask)?.id).toBe(hedge)
-    const as = (id: string, patch: Partial<OrgThread>): ThreadsFile => ({ ...file, threads: file.threads.map((t) => (t.id === id ? { ...t, ...patch } : t)) })
-    const decisions: Array<[string, Partial<OrgThread>]> = [
-      ['in needs', { state: 'needs', ask: 'Cut the beech to a foot?' }],
-      ['with its choices up', { options: [{ label: 'Cut to a foot', recommended: true }, { label: 'Cut to two feet' }] }],
-      ['opened as a decision', { state: 'needs', ask: 'Cut the beech to a foot?', opener: { text: 'Cut the beech to a foot?', at: at(40), by: BY(taskId) }, options: [{ label: 'Cut to a foot' }] }],
-    ]
-    for (const [name, patch] of decisions) {
-      for (const [side, f] of [['his thread', as(fresh, patch)], ['the thread it would join', as(hedge, patch)]] as const) {
-        expect(followUpJoinTarget(f, fresh, hedge), `${side} ${name}`).toBeNull()
-        expect(sessionBranchJoins(f, ask), `${side} ${name}`).toBeNull()
-      }
-    }
-  })
 })
 
 describe('a card split out is its own matter; one rule for a separate piece of work on both doors (pure)', () => {

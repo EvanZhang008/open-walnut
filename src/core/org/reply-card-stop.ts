@@ -330,8 +330,6 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
     // threads_reply_is_card: a decision with no summary of its own takes the reply's words as its description, which the
     // shape does not hold (above the line, or the turn's last message with words: reply-card-earlier.ts): written at the turn's end.
     if (replyIsCard && c.state === 'needs' && !c.summary?.trim()) { good.push(c); continue; }
-    // A decision a merge line carried is written with that merge at the turn's end, only when it goes through (lib/card-merge-line.ts).
-    if (c.rides) { good.push(c); continue; }
     // A decision already up with these words and choices stands as it is (an earlier turn's line, repeated).
     if (c.state === 'needs' && !upAlready(file.threads, c)) {
       // The turn's end stopped waiting for this check: it writes nothing more, the turn's end writes it.

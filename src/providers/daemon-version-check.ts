@@ -345,10 +345,6 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/internal-lines.ts',
   // Thread card lines of a reply, taken off with the other hidden lines (internal-lines.ts imports it).
   'src/lib/card-tag.ts',
-  // The reader's types, its merge lines and its said places, moved out of card-tag.ts (card-tag.ts imports them).
-  'src/lib/card-tag-types.ts',
-  'src/lib/card-merge-line.ts',
-  'src/lib/card-said-places.ts',
   // A card's opening and end lines read as pairs (card-tag.ts imports it).
   'src/lib/card-pairs.ts',
   // An opening line written inline, put on a line of its own first (card-tag.ts imports it).
@@ -615,7 +611,6 @@ export const DAEMON_SOURCE_FILES = [
   // imports of every bundle): a change to one changes what a host runs.
   'src/providers/user-line-images-core.ts',
   'src/providers/network-cause-core.ts',
-  'src/providers/daemon-signal-audit.ts',
   'src/core/types.ts',
   'src/core/experimental.ts',
   // types.ts re-exports the Inbox name and helpers (the web reads them through it).

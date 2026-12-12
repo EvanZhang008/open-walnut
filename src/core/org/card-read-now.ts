@@ -18,9 +18,9 @@ import { replySaidNow } from './reply-said-switch.js';
 
 /**
  * The read options of a server reader now: `under` (threads_layers), `said` (threads_reply_said), `underApart`
- * (threads_followup_joins), the caller's `reply`, and `mergeCloses` and `mergeRides` (lib/card-merge-line.ts) always (lib/card-pairs.ts: a merge line in its
+ * (threads_followup_joins), the caller's `reply`, and `mergeCloses` always (lib/card-pairs.ts: a merge line in its
  * target's open words closes that pair when no later line of the target does; the live card waits for the phone).
  */
 export function cardReadNow(reply: boolean): CardReadOptions {
-  return { under: threadsLayersNow(), reply, said: replySaidNow(), ...(followUpJoinsNow() ? { underApart: true } : {}), mergeCloses: true, mergeRides: true };
+  return { under: threadsLayersNow(), reply, said: replySaidNow(), ...(followUpJoinsNow() ? { underApart: true } : {}), mergeCloses: true };
 }
