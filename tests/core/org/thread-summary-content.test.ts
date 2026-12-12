@@ -5,7 +5,7 @@
  * the answer, which must pass. Chinese test data is written with \u escapes.
  */
 import { describe, expect, it } from 'vitest'
-import { summaryPointsElsewhere } from '../../../src/core/org/thread-summary-content.js'
+import { onlyHoldsWork, summaryPointsElsewhere } from '../../../src/core/org/thread-summary-content.js'
 
 // "\u6628\u5929\u548c\u4eca\u5929\u7684\u7ad9\u4f1a\u603b\u7ed3\u5df2\u7ed9\u4f60\u3002": "the stand-up summary for yesterday and today was given to you."
 const HIS_CARD = '\u6628\u5929\u548c\u4eca\u5929\u7684\u7ad9\u4f1a\u603b\u7ed3\u5df2\u7ed9\u4f60\u3002'
@@ -53,5 +53,40 @@ describe('a summary that carries the answer', () => {
     ['empty', ''],
   ])('passes: %s', (_name, summary) => {
     expect(summaryPointsElsewhere(summary)).toBeNull()
+  })
+})
+
+// 2026-12-12, production: an answered line under only these words (working on it, will reply later) made them the card's description.
+const HELD_ZH = '\u6b63\u5728\u5904\u7406\uff0c\u7a0d\u540e\u56de\u590d\u3002'
+
+describe('words that only hold the work (onlyHoldsWork)', () => {
+  it.each([
+    ['the production words (Chinese: working on it, will reply later)', HELD_ZH],
+    ['Chinese: received, checking, will tell you when there is a result', '\u6536\u5230\uff0c\u6b63\u5728\u6392\u67e5\u4e2d\uff0c\u6709\u7ed3\u679c\u540e\u544a\u8bc9\u4f60\u3002'],
+    ['Chinese: in progress', '\u5904\u7406\u4e2d'],
+    ['Chinese: please wait', '\u8bf7\u7a0d\u7b49'],
+    ['Chinese: will give you the result later', '\u7a0d\u540e\u518d\u7ed9\u4f60\u7ed3\u679c\u3002'],
+    ['English: on it, will report back shortly', 'On it, will report back shortly.'],
+    ['English: two sentences', "I'm on it. I'll get back to you once it's done."],
+    ['English: joined by and', 'Working on it now and will let you know.'],
+    ['English: an acknowledgement beside', 'Got it, checking now.'],
+    ['English: in bold', '**On it**, more soon.'],
+  ])('holds only: %s', (_name, text) => {
+    expect(onlyHoldsWork(text)).toBe(true)
+  })
+
+  it.each([
+    ['Chinese: two bins ordered, delivered Friday', '\u4e24\u4e2a 300 \u5347\u5806\u80a5\u7bb1\u5df2\u4e0b\u5355\uff0c\u5468\u4e94\u9001\u5230\u3002'],
+    ['Chinese: merged, production on the new build', '\u5df2\u5408\u5e76\uff0c\u7ebf\u4e0a\u5df2\u662f\u65b0\u7248\u672c\u3002'],
+    ['Chinese: working on it, and a result beside', '\u6b63\u5728\u5904\u7406\uff0c\u6d4b\u8bd5\u5168\u90e8\u901a\u8fc7\u3002'],
+    ['Chinese: an acknowledgement alone', '\u597d\u7684'],
+    ['English: a thing being checked is named', 'On it, checking sizes.'],
+    ['English: a result', 'Two 300 l compost bins ordered for the north bed'],
+    ['English: done', 'Done.'],
+    ['English: a pointer (another rule reads it)', 'See my reply above.'],
+    ['English: with a proof', 'On it: see /tmp/garden/log.txt'],
+    ['empty', ''],
+  ])('says more: %s', (_name, text) => {
+    expect(onlyHoldsWork(text)).toBe(false)
   })
 })

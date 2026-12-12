@@ -49,6 +49,7 @@ import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
 import { threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
+import { onlyHoldsWork } from './thread-summary-content.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
 import { partMessageIds, REPLY_PART_MAX, replyPartText, turnMessages } from './reply-part.js';
 import { closesNow, turnLinesNow } from './reply-card-decision.js';
@@ -145,7 +146,8 @@ function partHandOff(t: OrgThread, s: Pick<PartLine, 'state' | 'carriedState'>, 
  * words, and for words whose message's queue row cannot be told (`unsure`, heldBackAnswers). Pure.
  */
 function partAnswer(s: Pick<PartLine, 'state' | 'carriedState'>, kept: string, words: string, at: string, hand: PartHandOff | undefined, unsure = false): ThreadAnswer {
-  const holds = unsure || (!s.carriedState && (HOLDING.has(s.state ?? '') || !!hand));
+  // Words that only hold the work (thread-summary-content.ts onlyHoldsWork) are holding words under any line's state (2026-12-12).
+  const holds = unsure || (!s.carriedState && (HOLDING.has(s.state ?? '') || !!hand || onlyHoldsWork(kept)));
   return {
     text: kept, at, part: true, ...(holds ? { interim: true } : {}),
     ...(hand ? { handedTo: hand.to } : {}), ...(hand?.asks.length ? { handedAsks: hand.asks } : {}), ...(kept.length < words.length ? { clipped: true } : {}),

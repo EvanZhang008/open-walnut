@@ -214,6 +214,77 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
   })
 })
 
+// 2026-12-12, production (build 0c5debea6): a reply opened a subject, wrote only these words (Chinese:
+// "working on it, will reply later") and an answered line for it; the card read answered with them.
+const HELD: Record<string, string> = { English: 'On it, will report back shortly.', Chinese: '\u6b63\u5728\u5904\u7406\uff0c\u7a0d\u540e\u56de\u590d\u3002' }
+// A real result in Chinese (two compost bins ordered, delivered Friday): it still fills the card.
+const RESULT_ZH = '\u4e24\u4e2a 300 \u5347\u5806\u80a5\u7bb1\u5df2\u4e0b\u5355\uff0c\u5468\u4e94\u9001\u5230\u3002'
+const HELD_DOORS: Record<string, Door> = {
+  // The production shape: the reply's own words above its card line (CardTag part).
+  'a reply\'s card line under its words': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { progress: words, part: true as const } : {}) }, false),
+  'the status answer\'s line': DOORS['the status answer\'s line'],
+  'a reply\'s card line with summary=': DOORS['a reply\'s card line with summary='],
+  'thread_update': DOORS['thread_update'],
+}
+
+describe('(a2) words that only hold the work are nothing to read, in English and Chinese, at every door', () => {
+  for (const [door, run] of Object.entries(HELD_DOORS)) {
+    for (const [kind, make] of [['no request of his', ownSubject], ['his request', hisRequest]] as const) {
+      for (const [lang, held] of Object.entries(HELD)) {
+        it(`${door}, ${kind}, answered under ${lang} holding words: it keeps its state, and the writer is told`, () => {
+          on(true)
+          const f = make()
+          const id = f.threads[0].id
+          const { file, why } = run(f, id, 'answered', held)
+          const t = file.threads.find((x) => x.id === id)!
+          expect(t.state, `${door} (${why})`).toBe('working')
+          expect(descriptionOf(t) ?? '', `${door} (${why})`).not.toBe(held)
+          expect(answeredEmpty(t)).toBe(false)
+          expect(['nothing_to_read', 'answer_in_reply'], `${door}`).toContain(why)
+        })
+      }
+      it(`${door}, ${kind}, answered with a real result in Chinese: the result is what he reads`, () => {
+        on(true)
+        const f = make()
+        const id = f.threads[0].id
+        const { file, why } = run(f, id, 'answered', RESULT_ZH)
+        const t = file.threads.find((x) => x.id === id)!
+        // A status line's words under his waiting request belong in the reply (answer_in_reply), as for any words.
+        if (why === 'answer_in_reply') return expect([door, kind]).toEqual(['the status answer\'s line', 'his request'])
+        expect(t.state, `${door} (${why})`).toBe('answered')
+        expect(descriptionOf(t)).toBe(RESULT_ZH)
+      })
+    }
+  }
+
+  it('a card that holds only holding words is no result: a bare answered line on it is told, and real words fill it', () => {
+    on(true)
+    for (const held of Object.values(HELD)) {
+      const f0 = ownSubject()
+      const id = f0.threads[0].id
+      // Written before the rule: a working card whose only words hold the work.
+      const f = updateThread(f0, id, { state: 'working', reply: held }, BY, at(2)).file
+      expect(readableOn(f.threads[0])).toBe(false)
+      expect(planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered' }], [], {}, true).outcomes[0]?.why).toBe('nothing_to_read')
+      const after = apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: RESULT_ZH }], [], {}, true))
+      expect(descriptionOf(after.threads[0])).toBe(RESULT_ZH)
+      expect(after.threads[0].state).toBe('answered')
+    }
+  })
+
+  it('an answered line under holding words over a card that holds a result keeps that result and goes answered', () => {
+    on(true)
+    for (const held of Object.values(HELD)) {
+      const f0 = ownSubject()
+      const id = f0.threads[0].id
+      const f = updateThread(f0, id, { reply: WORDS }, BY, at(2)).file
+      const t = apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: held, part: true }], [], {}, false)).threads[0]
+      expect(t.state).toBe('answered')
+      expect(descriptionOf(t)).toBe(WORDS)
+    }
+  })
+})
+
 const ROOT = path.resolve(__dirname, '../../..')
 function walk(dir: string, out: string[] = []): string[] {
   for (const e of fs.readdirSync(path.join(ROOT, dir), { withFileTypes: true })) {

@@ -18,7 +18,7 @@
  * The outcomes are counted and logged whatever the switch says (`unwritten` on the log rows).
  * Pure but for the switch and the Done check's read (doneReadKind).
  */
-import { asksHimNow, summaryPointsElsewhere, summaryRepeatsHim } from '../org/thread-summary-content.js';
+import { asksHimNow, onlyHoldsWork, summaryPointsElsewhere, summaryRepeatsHim } from '../org/thread-summary-content.js';
 import { askQuestionStands, lastUserAt, THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
 import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
 import { hasThreadNews } from '../org/thread-view.js';
@@ -84,7 +84,7 @@ export interface ThreadMarks { titles?: readonly ThreadMark[]; seen?: readonly T
  *   answer_in_reply a status answer's answered or done line (threads_reply_is_card) for a thread whose newest
  *                  message of his still waits for its answer, which no part gave (answerInReply): the
  *                  thread keeps its state, and the session is told its answer goes in its reply (status-threads.ts)
- *   nothing_to_read an answered or done line with no words of its own (none, or words that point elsewhere) for a
+ *   nothing_to_read an answered or done line with no words of its own (none, or words that point elsewhere or only hold the work) for a
  *                  card it would leave with nothing to read (readablePlan): it keeps its state, told whatever the switch
  * Told, but written (toldReason): `kept_result` for a write that kept the card's state and left its
  * words off (`room`), and `picture_lost` for a line that moved the card's state with words that do not
@@ -382,19 +382,38 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
  * is not written (nothing_to_read, told). Words that ask him to decide never become an answered card's
  * description (review r2, minor 1: a status answer's words, or a card line's latest= alone, reach here
  * past the asks check on progress): that line goes the asks_him way. A card already answered and empty
- * stays as it is. Pure.
+ * stays as it is. An answered or done line whose words (its part, its summary) only hold the work
+ * (org/thread-summary-content.ts onlyHoldsWork: "on it, will reply later") writes them nowhere: it is
+ * judged as a line with no words but its latest line (2026-12-12, production). Pure.
  */
 export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part'>, plan: LinePlan): LinePlan | 'nothing_to_read' | 'asks_him' {
-  const p = plan.patch;
+  const held = endsMatter(line.state) && !!plan.patch?.reply && onlyHoldsWork(plan.patch.reply);
+  const p = held ? withoutReply(plan.patch!) : plan.patch;
   if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
   const after = { ...t, ...(p?.state ? { state: p.state } : {}) };
-  const words = endsMatter(line.state) ? (line.part ? line.progress : lineWords(t, line.progress?.trim() || line.latest?.trim() || undefined)) : undefined;
+  const said = held ? line.latest : line.progress?.trim() || line.latest;
+  const words = endsMatter(line.state) ? (line.part && !held ? line.progress : lineWords(t, said?.trim() || undefined)) : undefined;
   const verdict = answeredReadable(t, after, words);
   if ('refuse' in verdict) return 'nothing_to_read';
-  if (!('fill' in verdict)) return plan;
+  if (!('fill' in verdict)) return held ? heldOff(t, plan, p!) : plan;
   // A part is his chat reply itself, never judged as a summary (as the asks check on progress skips it).
-  if (!line.part && asksHimNow(verdict.fill)) return 'asks_him';
+  if ((!line.part || held) && asksHimNow(verdict.fill)) return 'asks_him';
   return { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' };
+}
+
+/** The line's write with its holding words left off: what else it writes, or nothing when that is only the state the card has. Pure. */
+function heldOff(t: OrgThread, plan: LinePlan, rest: ThreadPatch): LinePlan {
+  const more = Object.keys(rest).some((k) => k !== 'state') || (rest.state !== undefined && rest.state !== t.state);
+  return more ? { ...plan, patch: rest, why: 'written' } : { patch: null, why: 'same' };
+}
+
+/** A line's write without its words for the card (the description, and the marks that go with it). Pure. */
+function withoutReply(p: ThreadPatch): ThreadPatch {
+  const rest = { ...p };
+  delete rest.reply;
+  delete rest.reply_is;
+  delete rest.words_over;
+  return rest;
 }
 
 /** Nothing new: the same state and words again never move its clock or its place in the list. */

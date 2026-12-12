@@ -156,6 +156,40 @@ describe('the node\'s own subject: words that are no result, and none at all', (
   }, 90_000)
 })
 
+describe('the node\'s own subject: words that only hold the work (2026-12-12, production)', () => {
+  // The production shape: an open line, only holding words (Chinese: "working on it, will reply later"), an answered line.
+  const HELD_ZH = '\u6b63\u5728\u5904\u7406\uff0c\u7a0d\u540e\u56de\u590d\u3002'
+
+  it('a reply\'s answered line under only Chinese holding words: it keeps its state, and the session is told', async () => {
+    const id = await openBySubject('Netting the brassicas', 'Measuring the brassica bed')
+    flow.statusAnswer = status()
+    await questionAfter(await noticeTurnEnds(NOTICE, `<walnut-card open="${id}"/>\n${HELD_ZH}\n<walnut-card thread="${id}" state="answered"/>`))
+    const t = await byId(id)
+    expect(t!.state).toBe('working')
+    expect(descriptionOf(t!) ?? '').not.toBe(HELD_ZH)
+    await vi.waitFor(() => expect(toldAbout(id).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read/), { timeout: 15_000 })
+  }, 90_000)
+
+  it('the same line under a real result in Chinese: the result is its description', async () => {
+    // Chinese: the netting is up over both beds, pegged down.
+    const RESULT_ZH = '\u4e24\u5f20\u9632\u866b\u7f51\u5df2\u7ecf\u76d6\u597d\u4e24\u5757\u83dc\u5730\uff0c\u56db\u8fb9\u90fd\u538b\u4f4f\u4e86\u3002'
+    const id = await openBySubject('Netting the kale', 'Measuring the kale bed')
+    flow.statusAnswer = status()
+    await questionAfter(await noticeTurnEnds(NOTICE, `<walnut-card open="${id}"/>\n${RESULT_ZH}\n<walnut-card thread="${id}" state="answered"/>`))
+    const t = await byId(id)
+    expect(t!.state).toBe('answered')
+    expect(descriptionOf(t!)).toBe(RESULT_ZH)
+  }, 90_000)
+
+  it('thread_update answered with only English holding words is refused as nothing to read', async () => {
+    const id = await openBySubject('Raised bed edging', 'Pricing the oak sleepers')
+    const held = await asSession('thread_update', { id, state: 'answered', reply: 'On it, will report back shortly.' })
+    expect(held.ok).toBe(false)
+    expect(String(held.message ?? held.error)).toMatch(/nothing for him to read/)
+    expect((await byId(id))!.state).toBe('working')
+  }, 90_000)
+})
+
 describe('a thread with his request', () => {
   it('a reply with words above its line answers it; a later bare status line changes nothing', async () => {
     await say('How many seed trays do we need for the leeks?')
@@ -166,6 +200,21 @@ describe('a thread with his request', () => {
     const t = await byId(id)
     expect(t!.state).toBe('answered')
     expect(readableOn(t!)).toBe(true)
+  }, 120_000)
+
+  it('a reply to his request with only English holding words above an answered line: his question still waits, and the session is told', async () => {
+    await say('How deep should the asparagus trench be?')
+    const rows = await cliTakes()
+    const id = (await all()).find((t) => t.messages.some((m) => m.text.includes('asparagus')))!.id
+    flow.statusAnswer = status()
+    await questionAfter(await turnEnds(rows, `On it, will report back shortly.\n\n<walnut-card thread="${id}" state="answered"/>`))
+    const t = await byId(id)
+    expect(t!.state).not.toBe('answered')
+    expect(readableOn(t!)).toBe(false)
+    // Filed as holding words under his message, which the next result takes the place of.
+    const his = t!.messages.find((m) => m.text.includes('asparagus'))!
+    if (his.answer) expect(his.answer.interim).toBe(true)
+    await vi.waitFor(() => expect(toldAbout(id).map((r) => r.reason).join(' ')).toMatch(/nothing_to_read/), { timeout: 15_000 })
   }, 120_000)
 })
 

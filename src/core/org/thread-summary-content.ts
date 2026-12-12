@@ -201,6 +201,9 @@ export function sendsHimElsewhere(text: string | null | undefined, holdsChoices 
   });
 }
 
+/** The clauses a summary's content is read in. A dot, colon or comma between digits is part of a number, a version or a time ("1.35", "10:30"). */
+const CLAUSE_SPLIT = /(?:[\u3002\uff0e!\uff01?\uff1f;\uff1b\uff1a\uff0c\u3001\n]|(?<!\d)[.:,]|[.:,](?!\d))+/;
+
 /** A proof (a path or URL) is content by itself: a summary with one is never pointer-only. */
 const PROOF_RE = /(?:https?:\/\/\S+|(?:^|\s)\/[\w.\-/]+\.\w{2,5}\b|\blt-[a-z0-9]+\b)/i;
 
@@ -254,8 +257,7 @@ export function summaryPointsElsewhere(summary: string | null | undefined, opts:
       + 'holds the decision, say only this card\'s own result here.';
   }
   if (PROOF_RE.test(text)) return null;
-  // A dot, colon or comma between digits is part of a number, a version or a time ("1.35", "10:30").
-  const clauses = text.split(/(?:[\u3002\uff0e!\uff01?\uff1f;\uff1b\uff1a\uff0c\u3001\n]|(?<!\d)[.:,]|[.:,](?!\d))+/).map((c) => c.trim()).filter(Boolean);
+  const clauses = text.split(CLAUSE_SPLIT).map((c) => c.trim()).filter(Boolean);
   let pointed = false;
   for (const c of clauses) {
     if (pointsOnly(c)) { pointed = true; continue; }
@@ -266,6 +268,65 @@ export function summaryPointsElsewhere(summary: string | null | undefined, opts:
       + 'readable by someone who never saw your chat (the result or the question, naming the task by its title and where it '
       + 'stands). A thread with nothing left for him is done (close it).'
     : null;
+}
+
+/*
+ * Words that only say the work goes on or its answer comes later (2026-12-12, production: an answered
+ * line under only "zheng zai chu li, shao hou hui fu" (working on it, will reply later) made those words
+ * an answered card's description). Each clause is read whole, in English and Chinese; an object or a
+ * result in it ("checking the sizes", "tests pass") is content, so a clause holds only when it matches.
+ */
+const HOLDS_EN: readonly RegExp[] = [
+  // on it / working on it / looking into it / checking / investigating / in progress (now, still)
+  /^(?:(?:i'm|i am|we're|we are|it's|this is)\s+)?(?:still\s+|now\s+|already\s+)?(?:on\s+(?:it|this|that)|working\s+on\s+(?:it|this|that)|looking\s+(?:into|at)\s+(?:it|this|that)|checking(?:\s+(?:it|this|that|on\s+it))?|investigating(?:\s+(?:it|this|that))?|handling\s+(?:it|this|that)|digging\s+in(?:to\s+(?:it|this|that))?|(?:work\s+)?in\s+progress|working)(?:\s+(?:now|still|right\s+now|on\s+it))?$/,
+  // will reply / report back / get back to you / let you know (with the results) (shortly, later, once done)
+  /^(?:i'll|i\s+will|we'll|we\s+will|will)\s+(?:reply|respond|answer|report(?:\s+back)?|get\s+back(?:\s+to\s+you)?|follow\s+up|update\s+you|post\s+an\s+update|let\s+you\s+know|come\s+back|circle\s+back|be\s+back)(?:\s+(?:here|with\s+(?:the\s+)?(?:results?|details|an\s+update|more)))?(?:\s+(?:shortly|soon|later|in\s+a\s+(?:bit|moment|minute|few\s+minutes)|(?:when|once)\s+(?:it's\s+|i'm\s+)?done))?$/,
+  // back / more / an update / results soon, to follow
+  /^(?:back|more|an?\s+update|updates?|results?|details|answer|reply)\s+(?:shortly|soon|later|to\s+follow|in\s+a\s+(?:bit|moment))$/,
+  // one moment / hold on / please wait / stand by
+  /^(?:(?:just\s+)?(?:one|a)\s+(?:moment|sec(?:ond)?|minute)|(?:please\s+)?(?:wait|hold\s+on|stand\s+by|bear\s+with\s+me))$/,
+];
+/** Verbs of looking into a thing: chu li, cha kan, jian cha, pai cha, diao cha, gen jin, yan jiu, fen xi, que ren, kan, nong, zuo, ban, cha. */
+const LOOK_ZH = '(?:\u5904\u7406|\u67e5\u770b|\u68c0\u67e5|\u6392\u67e5|\u8c03\u67e5|\u8ddf\u8fdb|\u7814\u7a76|\u5206\u6790|\u786e\u8ba4|\u770b|\u5f04|\u505a|\u529e|\u67e5)';
+/** Later: shao hou, shao hou (wait), dai hui (er), yi hui (er), ma shang, sui hou, hui tou, wan dian, wan xie, zhi hou, wan cheng hou, you jie guo (hou). */
+const LATER_ZH = '(?:\u7a0d\u540e|\u7a0d\u5019|\u5f85\u4f1a\u513f?|\u4e00\u4f1a\u513f?|\u9a6c\u4e0a|\u968f\u540e|\u56de\u5934|\u665a\u70b9|\u665a\u4e9b|\u4e4b\u540e|\u5b8c\u6210\u540e|\u6709\u7ed3\u679c(?:\u540e|\u4e86)?)';
+/** Telling: hui fu, da fu, gao su, tong bu, geng xin, hui bao, fan kui, tong zhi, hui lai, shuo, gei (ni) jie guo / da fu. */
+const TELL_ZH = '(?:\u56de\u590d|\u7b54\u590d|\u544a\u8bc9|\u540c\u6b65|\u66f4\u65b0|\u6c47\u62a5|\u53cd\u9988|\u901a\u77e5|\u56de\u6765|\u8bf4|\u56de|\u7ed9(?:\u4f60|\u60a8)?(?:\u7ed3\u679c|\u7b54\u590d|\u56de\u590d))';
+const HOLDS_ZH: readonly RegExp[] = [
+  // (wo men) (hai, xian zai, zhe jiu, ma shang) zheng zai / zai / ji xu + a verb of looking (yi xia) (zhe ge, ci shi, ta) (zhong)
+  new RegExp(`^(?:\u6211\u4eec?)?(?:\u8fd8|\u73b0\u5728|\u8fd9\u5c31|\u9a6c\u4e0a)?(?:\u6b63\u5728|\u5728|\u7ee7\u7eed)${LOOK_ZH}(?:\u4e00\u4e0b)?(?:\u8fd9\u4e2a|\u6b64\u4e8b|\u8fd9\u4ef6\u4e8b|\u5b83)?\u4e2d?$`),
+  // chu li zhong, pai cha zhong, jin xing zhong (in progress)
+  new RegExp(`^(?:${LOOK_ZH}|\u8fdb\u884c)\u4e2d$`),
+  // (wo) later (wo) (zai, hui, jiu) (gei ni, xiang ni) tell (ni, nin) (jie guo, jin zhan)
+  new RegExp(`^(?:\u6211\u4eec?)?${LATER_ZH}(?:\u6211\u4eec?)?[\u518d\u4f1a\u5c31]*(?:\u7ed9\u4f60|\u5411\u4f60|\u7ed9\u60a8|\u5411\u60a8)?${TELL_ZH}(?:\u4f60|\u60a8)?(?:\u7ed3\u679c|\u8fdb\u5c55)?$`),
+  // (qing) shao deng / shao hou (yi xia), deng yi xia, deng deng
+  /^(?:\u8bf7)?\u7a0d(?:\u7b49|\u5019)(?:\u4e00\u4e0b)?$|^\u7b49(?:\u4e00\u4e0b|\u7b49)$/,
+];
+/** An acknowledgement, which holds nothing by itself and may stand beside holding words: ok, got it; shou dao, hao de, ming bai, liao jie, mei wen ti. */
+const ACK = /^(?:ok(?:ay)?|sure|got\s+it|noted|received|thanks|thank\s+you|will\s+do|understood|roger|\u6536\u5230|\u597d\u7684|\u597d|\u660e\u767d|\u4e86\u89e3|\u6ca1\u95ee\u9898)$/;
+/** A sentence's last particle in Chinese: le, la, ha, ne, de, o, ba. */
+const PARTICLE_ZH = /[\u4e86\u5566\u54c8\u5462\u7684\u54e6\u5427]+$/;
+
+/**
+ * The words only say the work goes on or that its answer comes later ("On it, will report back.",
+ * "zheng zai chu li, shao hou hui fu."), in any of their clauses, with at most an acknowledgement
+ * beside: nothing for him to read on an answered card. The one reading of holding words by what they
+ * say (bareHold in thread-answer-facts.ts reads a holding line's words by their length), asked by
+ * thread-answered-readable.ts for every door that leaves a card answered. A proof (a path, a link) is
+ * content. Pure.
+ */
+export function onlyHoldsWork(text: string | null | undefined): boolean {
+  const flat = (text ?? '').replace(/[\u2018\u2019]/g, '\'').replace(/[*_`#>]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
+  if (!flat || PROOF_RE.test(flat)) return false;
+  let held = false;
+  for (const raw of flat.split(CLAUSE_SPLIT).flatMap((c) => c.split(/\u2026+|\s+(?:and|then|so)\s+|\s+-\s+|\u2014+/))) {
+    const c = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+    if (!c) continue;
+    const zh = c.replace(/\s+/g, '').replace(PARTICLE_ZH, '');
+    if (HOLDS_EN.some((re) => re.test(c)) || HOLDS_ZH.some((re) => re.test(zh))) { held = true; continue; }
+    if (!ACK.test(c) && !ACK.test(zh)) return false;
+  }
+  return held;
 }
 
 /** A run of his own words this long, found in a summary, is his message said back to him. */
