@@ -9,7 +9,7 @@
  * stayed a box on the sub-card and Walnut's later reads moved it elsewhere (a status split on the
  * lead, the join check onto the matter card on the child), its card line pointing at the sub-card.
  * Now it leaves for a card of its own at the turn's end, its answer on it, the reply's line on it.
- * Rounds 6 and 7: the same with apart= and no under=: his tangent is its own top card.
+ * Rounds 6 and 7: another matter, title= and apart= with no under=: his tangent is its own top card.
  *
  * The file using it mocks constants.js and the daemon file reader first (one flow per file).
  */
@@ -116,13 +116,15 @@ export function apartBareWalk(who: Who, sid: string): void {
       expect((await holding(tangent))?.id).toBe(own.id)
     }, 150_000)
 
-    // The user's Threads rule (r27 item 1): with under= the tangent is a sub-card under that matter card (above); with apart= alone, its own top card.
-    it('a line with apart= and no under= gives his tangent its own top card, with its answer and the reply\'s line', async () => {
+    // The user's Threads rule (r27 item 1): with under= the tangent is a sub-card under that matter card (above); another matter,
+    // title= and apart= with no under=, is its own top card. Round 6 places his new question as another matter the same way.
+    it('a line with title= and apart= and no under= gives his tangent its own top card, with its answer and the reply\'s line', async () => {
       await say('Which mulch suits the south plot best?')
       const r6 = await cliTakesAndAnswers()
       const mulch = filedUnder(r6[0]!)
-      const reply6 = `Bark mulch suits the south plot.\n\n<walnut-card thread="${mulch}" state="answered" title="South plot mulch"/>`
-      expect((await stopHook(reply6)).decision).toBeUndefined()
+      const reply6 = `Bark mulch suits the south plot.\n\n<walnut-card thread="${mulch}" state="answered" title="South plot mulch" apart="mulching is another matter than the water cost"/>`
+      const stop6 = await stopHook(reply6)
+      expect(stop6.decision, stop6.reason).toBeUndefined()
       await turnEnds(r6, reply6)
       await settled(mulch)
       expect((await thread(mulch)).branchOf).toBeUndefined()
@@ -131,8 +133,9 @@ export function apartBareWalk(who: Who, sid: string): void {
       await say(tangent)
       const r7 = await cliTakesAndAnswers()
       expect(filedUnder(r7[0]!)).toBe(mulch)
-      const reply7 = `I will clear the gutters on Saturday.\n\n<walnut-card thread="${mulch}" state="answered" apart="clearing the gutters is a separate job"/>`
-      expect((await stopHook(reply7)).decision).toBeUndefined()
+      const reply7 = `I will clear the gutters on Saturday.\n\n<walnut-card thread="${mulch}" state="answered" title="Shed gutters" apart="clearing the gutters is a separate job"/>`
+      const stop7 = await stopHook(reply7)
+      expect(stop7.decision, stop7.reason).toBeUndefined()
       await turnEnds(r7, reply7)
       await vi.waitFor(async () => expect((await holding(tangent))?.id).not.toBe(mulch), { timeout: 20_000, interval: 200 })
       const own = (await holding(tangent))!
