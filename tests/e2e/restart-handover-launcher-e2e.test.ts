@@ -24,6 +24,7 @@ import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { renderLauncherScript } from '../../src/providers/service-launcher-script.js'
 import { answered, clientRequest, freePort, loop, pageSocket, request, waitUntil } from '../helpers/handover-servers.js'
 import { bunPath } from '../helpers/real-walnut.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const MOCK_CLI = path.join(REPO, 'tests/providers/mock-claude.mjs')
@@ -33,7 +34,7 @@ const launchers: ChildProcess[] = []
 // Every server pid the launcher's ready mark or the lock named: the only processes the cleanup ends besides the launcher it started.
 // Each with what it was when first seen (its start time and command), so a pid reused since is never signalled.
 const serverPids = new Map<number, string>()
-const identity = (pid: number): string => spawnSync('ps', ['-o', 'lstart=,command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
+const identity = (pid: number): string => spawnSync('ps', ['-o', 'lstart=', '-o', 'command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
 const noteServer = (pid: number) => { if (pid > 1 && !serverPids.has(pid)) { const id = identity(pid); if (id) serverPids.set(pid, id) } }
 afterAll(async () => {
   // The launcher it started stops its server, then itself (its own process group).
@@ -90,7 +91,7 @@ function world(port: number) {
   // `claude` on its PATH is the mocked CLI, answering --version like a current release: no real one is ever started.
   fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n[ "$1" = "--version" ] && { echo "9.9.9 (Claude Code)"; exit 0; }\nexec ${JSON.stringify(bun)} ${JSON.stringify(MOCK_CLI)} "$@"\n`, { mode: 0o700 })
   const bunDir = path.dirname(spawnSync('sh', ['-c', `command -v ${JSON.stringify(bun)}`], { encoding: 'utf8' }).stdout.trim() || bun)
-  const PATH = `${bin}:${bunDir}:/usr/local/bin:/usr/bin:/bin`
+  const PATH = guardedPath([bin, bunDir], '/usr/local/bin:/usr/bin:/bin')
   // The daemon asks `$SHELL -lc` for the user's PATH; a login shell may add a real `claude`. This one answers PATH above.
   const shell = path.join(bin, 'login-sh')
   fs.writeFileSync(shell, `#!/bin/sh\nPATH=${JSON.stringify(PATH)}; export PATH\nif [ "$1" = "-lc" ]; then shift; exec /bin/sh -c "$@"; fi\nexec /bin/sh "$@"\n`, { mode: 0o700 })
@@ -124,7 +125,7 @@ describe('a deploy\'s restart by handover, through the real launcher and walnut 
   it('one owner of the home throughout; nothing refused; every task kept', async () => {
     const port = await freePort()
     const w = world(port)
-    const launcher = spawn('/bin/sh', [w.self], { stdio: 'ignore', detached: true, env: { HOME: w.home, PATH: '/usr/bin:/bin' } })
+    const launcher = spawn('/bin/sh', [w.self], { stdio: 'ignore', detached: true, env: { HOME: w.home, PATH: guardedPath([], '/usr/bin:/bin') } })
     launchers.push(launcher)
     const ready = () => kv(path.join(w.L, 'ready'))
     expect(await waitUntil(() => ready().handover === '1', 240_000), read(path.join(w.L, 'launcher.log'))).toBe(true)

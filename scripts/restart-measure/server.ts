@@ -15,7 +15,7 @@
 import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { renderLauncherScript } from '../../src/providers/service-launcher-script.js'
 
 const port = Number(process.env.RESTART_MEASURE_PORT ?? 3561)
@@ -133,9 +133,11 @@ const end = async () => {
   if (ending) return
   ending = true
   control.close()
-  // The launcher stops its server, then itself (its own process group).
+  // The launcher stops its server, then itself (its own process group): wait for the launcher this
+  // script started to exit (at most 20 s), then end whatever is left of that group.
+  const exited = new Promise<void>((r) => { if (launcher.exitCode !== null || launcher.signalCode !== null) r(); else launcher.once('exit', () => r()) })
   try { process.kill(-launcher.pid!, 'SIGTERM') } catch { /* gone */ }
-  for (let i = 0; i < 200 && spawnSync('pgrep', ['-g', String(launcher.pid)], { encoding: 'utf8' }).stdout.trim(); i++) await sleep(100)
+  await Promise.race([exited, sleep(20_000)])
   try { process.kill(-launcher.pid!, 'SIGKILL') } catch { /* gone */ }
   fs.rmSync(root, { recursive: true, force: true })
   fs.rmSync(manifest, { force: true })

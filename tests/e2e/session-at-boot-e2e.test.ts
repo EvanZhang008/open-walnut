@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { freePort, request } from '../helpers/handover-servers.js'
 import { bunPath } from '../helpers/real-walnut.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const MOCK_CLI = path.join(REPO, 'tests/providers/mock-claude.mjs')
@@ -44,7 +45,7 @@ describe('a session started the moment the server answers', () => {
     for (const d of [walnutHome, bin, work, path.join(root, 'dd'), path.join(root, 'ds')]) fs.mkdirSync(d, { recursive: true, mode: 0o700 })
     const bun = bunPath()
     const bunDir = path.dirname(spawnSync('sh', ['-c', `command -v ${JSON.stringify(bun)}`], { encoding: 'utf8' }).stdout.trim() || bun)
-    const PATH = `${bin}:${bunDir}:/usr/local/bin:/usr/bin:/bin`
+    const PATH = guardedPath([bin, bunDir], '/usr/local/bin:/usr/bin:/bin')
     // The mocked CLI, answering --version like a current release.
     fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n[ "$1" = "--version" ] && { echo "9.9.9 (Claude Code)"; exit 0; }\nexec ${JSON.stringify(bun)} ${JSON.stringify(MOCK_CLI)} "$@"\n`, { mode: 0o700 })
     // The process manager asks `$SHELL -lc` for the user's PATH; this one answers PATH above.
