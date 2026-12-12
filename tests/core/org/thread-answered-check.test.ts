@@ -127,6 +127,21 @@ describe('the bounds', () => {
     expect(readByNode(answerCandidates(w.f, at(20)), [], 0)).toHaveLength(1)
   })
 
+  it('his same words hours before are not his question\'s row: a read that holds hours of rows still waits for the queued one', () => {
+    const a = ask(emptyThreads(NODE), Q_TRAIN, 0)
+    const b = ask(a.file, Q_BIKE, 5)
+    const cands = answerCandidates(b.file, at(20))
+    // The answer reader keeps the rows it paged back through (thread-answer-row-cache.ts): a read can
+    // hold the morning's rows, where he had asked the bike question once already.
+    const rows: AnswerRow[] = [
+      { role: 'user', text: Q_BIKE, timestamp: at(-180) },
+      { role: 'user', text: Q_TRAIN, timestamp: at(0) },
+      { role: 'assistant', text: REAL, timestamp: at(20) },
+      { role: 'user', text: Q_BIKE, timestamp: at(21) },
+    ]
+    expect(readByNode(cands, rows, 2).map((c) => c.question.text)).toEqual([Q_TRAIN])
+  })
+
   // 2026-11-30, production: a reply was attached to a vague question he had asked seven days earlier in another thread.
   it('only a question of his in the turn this reply ends is a candidate: one of an earlier turn that still waits is not', () => {
     const SID = 'orchard-session'

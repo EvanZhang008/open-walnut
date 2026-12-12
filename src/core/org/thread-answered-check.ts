@@ -285,8 +285,11 @@ function shownIds(c: AnswerCandidate): string[] {
  */
 export function readByNode(cands: readonly AnswerCandidate[], rows: readonly AnswerRow[], replyIndex: number): AnswerCandidate[] {
   const before = rows.slice(0, Math.max(0, replyIndex));
+  // His question's own row sits no earlier than ROW_BEFORE before it was filed: the same words he
+  // wrote hours before are another message (a read may hold hours of rows: thread-answer-row-cache.ts).
+  const ownRow = (r: AnswerRow, q: ThreadMessage) => Date.parse(r.timestamp) >= Date.parse(q.at) - ROW_BEFORE_MS && rowMatches(r, q);
   // His quoted words: the node quoted them, so it had read them.
-  return cands.filter((c) => c.quoted || (!!c.question.answer && c.question.answer.from !== 'letter') || before.some((r) => rowMatches(r, c.question)));
+  return cands.filter((c) => c.quoted || (!!c.question.answer && c.question.answer.from !== 'letter') || before.some((r) => ownRow(r, c.question)));
 }
 
 /** The reply's key: the same words at the same time are one reply. Pure. */

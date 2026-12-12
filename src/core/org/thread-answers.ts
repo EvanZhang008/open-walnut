@@ -138,6 +138,9 @@ export async function rowsSince(sid: string, since: string): Promise<AnswerRow[]
   return (await rowsSinceRead(sid, since)).rows;
 }
 
+/** Tests only: rowsSinceRead with its flags. */
+export const _rowsSinceReadForTesting = (sid: string, since: string) => rowsSinceRead(sid, since);
+
 /**
  * rowsSince, whether its page limit stopped it with older rows after `since` still unread, whether
  * it paged back at all, and whether it held every row from `since` on (a page that made no progress
@@ -145,30 +148,74 @@ export async function rowsSince(sid: string, since: string): Promise<AnswerRow[]
  */
 async function rowsSinceRead(sid: string, since: string): Promise<{ rows: AnswerRow[]; cut: boolean; deep: boolean; reached: boolean }> {
   const { buildSessionTranscript } = await import('../session-projection.js');
+  // The rows an earlier read paged back through, settled: this read pages only what is newer
+  // (thread-answer-row-cache.ts; each older page is a range read of up to 16 MB, parsed whole).
+  const { heldRows, heldGeneration, keepRows } = await import('./thread-answer-row-cache.js');
+  const startedMs = Date.now();
+  // A rewind while this read runs makes what it read stale: then nothing of it is kept.
+  const gen = heldGeneration(sid);
+  const kept = heldRows(sid, startedMs);
+  /** The kept rows a page joined. */
+  let joined: readonly AnswerRow[] | undefined;
   const pages: AnswerRow[][] = [];
   let before: string | undefined;
+  let beforeId: string | undefined;
   let cut = false;
   let reached = false;
+  let built = 0;
   for (let p = 0; p < PAGES_MAX; p++) {
     // `live` keeps each row whole up to the live budget (16K, the answer's own cap) and pages by time;
     // `rich` keeps the lines Walnut took out of a reply (`hidden`): one with an opening line is never filed whole.
     // `ids`: each row names its chat message, kept on the answer it gives (ThreadAnswer.msgId).
-    const page = await buildSessionTranscript(sid, { live: true, rich: true, visible: 200, since, ids: true, ...(before ? { before } : {}) });
+    // `beforeId`: each older page ends where the newer one starts, by its place in the chat; by time
+    // alone a row stamped later than the one after it fell between two pages (transcript-row-place.ts).
+    const page = await buildSessionTranscript(sid, { live: true, rich: true, visible: 200, since, ids: true, ...(before ? { before, ...(beforeId ? { beforeId } : {}) } : {}) });
+    built += 1;
     const rows = page.messages as AnswerRow[];
-    if (!rows.length) { reached = true; break; }
+    // An empty page that says older rows exist (a window read that failed mid-page) reached nothing.
+    if (!rows.length) { reached = !page.truncated; break; }
     pages.unshift(rows);
     const first = rows[0].timestamp;
     if (first <= since || !page.truncated) { reached = true; break; }
+    // Joined only when the kept rows reach `since`: paging on below them by time (`before`) would cut
+    // the chat where a fresh read does not, and a row stamped out of order could be lost.
+    if (!joined && kept && Date.parse(kept.covers) <= Date.parse(since) && Date.parse(first) <= Date.parse(kept.upTo)) {
+      // The pages read hold every row from this page's first on, the kept ones every row from
+      // kept.covers up to kept.upTo: the rows before it come from them, found by its place there
+      // (a row stamped out of order stays where the chat has it), else by its time.
+      const at = rows[0].msgId ? kept.rows.findIndex((r) => r.msgId === rows[0].msgId) : -1;
+      // A first row the kept ones do not hold (it sits after them in the chat) leaves a gap between
+      // them: page on. Only a row with no id is placed by its time.
+      if (at >= 0 || !rows[0].msgId) {
+        const older = (at >= 0 ? kept.rows.slice(0, at) : kept.rows.filter((r) => r.timestamp < first)) as AnswerRow[];
+        joined = older;
+        if (older.length) pages.unshift(older);
+        reached = true;
+        break;
+      }
+    }
     // No stop at a page whose builder saw no row after `since` before it (sinceReached): the page
     // before holds the start of the turn its first rows belong to, which turnOpensCards
     // (thread-answer-rows.ts) walks back to; without it a reply of a turn that opened its cards
     // before `since` is filed whole under his message (2026-12-10 review, M1). Judging that the first
     // row starts a turn needs the row before it, which this page does not hold.
-    if (first === before) break;
+    if (first === before && rows[0].msgId === beforeId) break;
     before = first;
+    beforeId = rows[0].msgId;
     if (p === PAGES_MAX - 1) cut = true;
   }
-  return { rows: pages.flat(), cut, deep: pages.length > 1, reached };
+  const rows = pages.flat();
+  // A join counts as paging back (noteRowsReach notes how far the rows reach), as the read it saves would.
+  const deep = pages.length > 1 || !!joined;
+  // Only a read that paged back is kept: a chat whose rows since `since` fit one page reads one page.
+  if (deep && rows.length) {
+    // Every row from `covers` on is in `rows`: from the kept span's start when it joined one.
+    const own = reached && since < rows[0].timestamp ? since : rows[0].timestamp;
+    const covers = joined && kept && Date.parse(kept.covers) < Date.parse(own) ? kept.covers : own;
+    keepRows(sid, rows, covers, startedMs, joined && kept ? kept.bornMs : startedMs, Date.now(), gen);
+  }
+  if (built > 1 || joined) log.task.info('org threads: chat read back', { sessionId: sid, pages: built, keptRows: joined?.length ?? 0, rows: rows.length, reached, cut });
+  return { rows, cut, deep, reached };
 }
 
 const running = new Map<string, Promise<number>>();

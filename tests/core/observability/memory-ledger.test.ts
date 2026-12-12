@@ -469,11 +469,13 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
       import('../../../src/core/history-tail-window.js'),
       import('../../../src/core/sessions/instruction-text-cache.js'),
       import('../../../src/core/private-tasks/sync-exit-mask.js'),
+      import('../../../src/core/org/thread-answer-row-cache.js'),
     ]);
     expect(memoryHolderNames()).toEqual(expect.arrayContaining([
       'history-tail-window', 'instruction-diff.texts',
       'session-history.parsed', 'session-changes.diffs', 'acp-history.folds', 'threads.texts',
       'session-tracker.store', 'task-manager.store', 'threads-held.below', 'sync-exit-mask.exitCache',
+      'thread-answer.rows',
     ]));
     // Raising a cache's cap past this total is a decision, made here, not a side effect.
     // 1100 since 2026-11-30: the tail windows (192 MB, held all along) joined the ledger, and the
@@ -487,8 +489,10 @@ describe('the caches that grow with the user\'s data are on the ledger', () => {
     // hash, they replaced running the credential rule over every task each sync poll (1.8 s of loop).
     // 1182 the same day: the whole records of the one-row session lookups (session-whole-records.ts,
     // 24 MB) joined it. They replaced reading the same rows whole again, 716 MB in 31 minutes on the Mac.
+    // 1205 on 2026-12-12: the answer reader's kept chat rows (thread-answer-row-cache.ts, 23 MB) joined it.
+    // They replaced paging the same leads' chats back again at each turn end, 56 pages and 293 MB in one pass.
     const total = readMemoryHolders().filter((r) => !r.name.startsWith('test.')).reduce((n, r) => n + r.budgetBytes, 0);
-    expect(total / 1048576).toBeLessThanOrEqual(1182);
+    expect(total / 1048576).toBeLessThanOrEqual(1205);
   });
 });
 

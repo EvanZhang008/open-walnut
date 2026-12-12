@@ -248,6 +248,10 @@ export async function invalidateSessionHistoryCaches(sessionId: string, host?: s
     const { deleteHistoryView } = await import('./history-view-snapshot.js');
     await deleteHistoryView(sessionId);
   } catch { /* best-effort, as above */ }
+  // The answer reader's kept rows (org/thread-answer-row-cache.ts) would serve the abandoned turns too.
+  try {
+    (await import('./org/thread-answer-row-cache.js')).dropHeldRows(sessionId);
+  } catch { /* best-effort, as above */ }
 }
 
 const MAX_HISTORY_CACHE = 30;

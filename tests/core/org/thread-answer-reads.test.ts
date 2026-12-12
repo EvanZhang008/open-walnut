@@ -114,8 +114,13 @@ async function restart() {
   return lastMod
 }
 
-/** One turn end of the node: the reader runs to its end. */
+/**
+ * One turn end of the node: the reader runs to its end. The rows a read kept for the next one
+ * (thread-answer-row-cache.ts, tested in thread-answer-row-cache.test.ts) are dropped first: the
+ * pages counted here are the reads the give-up counts and the reach allow.
+ */
 async function pass(mod: typeof import('../../../src/core/org/thread-answers.js'), endedAt = iso(Date.now())) {
+  ;(await import('../../../src/core/org/thread-answer-row-cache.js'))._resetHeldRowsForTesting()
   const before = fake.olderPages.length
   await mod.resolveThreadAnswers(TASK, { endedAt })
   return fake.olderPages.length - before
@@ -262,6 +267,7 @@ describe('a page read and a turn\'s end give a message up on their own counts', 
   /** One read of the Threads page, 16 s after the last. */
   async function pagePass(mod: typeof import('../../../src/core/org/thread-answers.js')) {
     vi.setSystemTime(Date.now() + 16_000)
+    ;(await import('../../../src/core/org/thread-answer-row-cache.js'))._resetHeldRowsForTesting()
     const before = fake.olderPages.length
     await mod.resolveThreadAnswers(TASK)
     return fake.olderPages.length - before

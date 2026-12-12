@@ -24,7 +24,7 @@ import type { AnswerRow } from './thread-row-words.js';
 import type { ThreadMessage } from './threads-model.js';
 
 /** How long after a message's row span ends a read still waits for a row of it a host wrote late. */
-const SPAN_SETTLED_MS = 30 * 60_000;
+export const SPAN_SETTLED_MS = 30 * 60_000;
 
 /**
  * The oldest row a read of each session's chat that paged back reached (`since` when it got there,
