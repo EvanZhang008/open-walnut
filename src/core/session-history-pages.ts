@@ -36,6 +36,22 @@ interface WindowIndex {
   epoch?: string;
   /** Window number → earliest timestamp of a message starting in it (null = none). */
   firstTs: Map<number, string | null>;
+  /**
+   * A held row (its msgId and stamp) → the window a page found it in. Its bytes never move in this
+   * incarnation, so the next page before it starts there, with no search by stamp: a search planned
+   * from a larger file reads the heads of other windows (2026-12-12: a first older page after a 70 s
+   * pause read 6 windows where it had read 4, three over the host link).
+   */
+  placed: Map<string, number>;
+}
+/** Most held rows whose window one session's index keeps. */
+const MAX_PLACED_ROWS = 64;
+const placedKey = (id: string, before: string): string => `${id}\u0000${before}`;
+function notePlaced(idx: WindowIndex, id: string, before: string, n: number): void {
+  const key = placedKey(id, before);
+  idx.placed.delete(key);
+  idx.placed.set(key, n);
+  if (idx.placed.size > MAX_PLACED_ROWS) idx.placed.delete(idx.placed.keys().next().value!);
 }
 
 const indexes = new Map<string, WindowIndex>();
@@ -43,7 +59,7 @@ const indexes = new Map<string, WindowIndex>();
 function indexFor(key: string, epoch: string | undefined): WindowIndex {
   let idx = indexes.get(key);
   if (!idx || idx.epoch !== epoch) {
-    idx = { epoch, firstTs: new Map() };
+    idx = { epoch, firstTs: new Map(), placed: new Map() };
     indexes.set(key, idx);
     if (indexes.size > MAX_INDEXED_SESSIONS) {
       const oldest = indexes.keys().next().value;
@@ -209,6 +225,12 @@ async function pageBefore(
     if (fromCopy) countForPage((t) => { t.recentCopies++; });
     const got = fromCopy ? copy : await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
     if (!got || got.epoch !== idx.epoch) return null; // unreadable, or replaced mid-page
+    // The held row's window still being written: asked again with the session's kept size probe, so
+    // a click after a pause finds it "moments ago" too (host-history-probe-keep.ts; 2026-12-12: after
+    // 70 s that window crossed the link again on the first older page).
+    if (host && want.beforeId !== undefined && got.fileSize <= end && rowPlace(got.messages, want.beforeId, before) >= 0) {
+      (await import('./sessions/host-history-probe-keep.js')).keepWindowFresh(sessionId, n * WINDOW_BYTES, end);
+    }
     windowsRead++;
     // "No timestamp" says nothing about a window cut short, nor about the last
     // window, which may still gain lines; only below both it is final.
@@ -242,29 +264,61 @@ async function pageBefore(
   // every byte before it is older than the tail's first row. No search, so no head reads
   // over the tunnel (2026-11-17: a 119 MB session on a slow host link spent 65 s of a 60 s
   // full read in this backfill, a head without a timestamp read whole on the way).
-  let hi = Math.max(0, Math.floor((stopAt - 1) / WINDOW_BYTES));
-  let lo = cutAt !== undefined ? hi : 0;
-  while (lo < hi) {
-    const mid = Math.ceil((lo + hi) / 2);
-    const ts = await head(mid);
-    if (ts === 'unreadable') return null;
-    // With the held row's id, a window that starts AT its stamp may start with that row: the
-    // page begins there, so the lines just before it (the previous window's end) are read whole.
-    if (ts === null || ts < before || (want.beforeId !== undefined && ts === before)) lo = mid;
-    else hi = mid - 1;
-  }
+  const hiAll = Math.max(0, Math.floor((stopAt - 1) / WINDOW_BYTES));
+  const searchBy = async (lo: number, hi: number): Promise<number | null> => {
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const ts = await head(mid);
+      if (ts === 'unreadable') return null;
+      // With the held row's id, a window that starts AT its stamp may start with that row: the
+      // page begins there, so the lines just before it (the previous window's end) are read whole.
+      if (ts === null || ts < before || (want.beforeId !== undefined && ts === before)) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
   // The held row may be stamped out of time order: older than the first row of its own window,
   // the search by stamp lands before that window and the rows between would be lost. Read on
-  // toward the newer windows until one holds it (none: the file lost it, the stamp decides).
-  if (want.beforeId !== undefined && cutAt === undefined) {
-    let found = false;
-    for (let j = lo; j * WINDOW_BYTES < stopAt; j++) {
+  // toward the newer windows until one holds it (-1: none, the file lost it, the stamp decides).
+  const scanFrom = async (from: number): Promise<number | null> => {
+    for (let j = from; j * WINDOW_BYTES < stopAt; j++) {
       const messages = await read(j);
       if (!messages) return null;
-      if (rowPlace(messages, want.beforeId, before) >= 0) { lo = j; found = true; break; }
+      if (rowPlace(messages, want.beforeId!, before) >= 0) return j;
     }
-    // Not below the recent probe's end: the row may be in bytes written since.
-    if (!found && fromRecent) return STALE_PROBE;
+    return -1;
+  };
+  // The window a page found the held row in before, in this incarnation of the file: the page
+  // starts there with no search (a search bounded by a grown file reads other windows' heads,
+  // 2026-12-12). A file with no incarnation to name keeps none: it may be another file now.
+  const placedIn = want.beforeId !== undefined && cutAt === undefined && idx.epoch !== undefined
+    ? idx.placed.get(placedKey(want.beforeId, before)) : undefined;
+  let lo: number;
+  if (cutAt !== undefined) lo = hiAll;
+  else if (placedIn !== undefined && placedIn <= hiAll) lo = placedIn;
+  else {
+    const at = await searchBy(0, hiAll);
+    if (at === null) return null;
+    lo = at;
+  }
+  if (want.beforeId !== undefined && cutAt === undefined) {
+    let found = await scanFrom(lo);
+    // Not where it was found before: forgotten, and searched for as with none.
+    if (found === -1 && placedIn !== undefined && lo === placedIn) {
+      idx.placed.delete(placedKey(want.beforeId, before));
+      const at = await searchBy(0, hiAll);
+      if (at === null) return null;
+      lo = at;
+      found = await scanFrom(lo);
+    }
+    if (found === null) return null;
+    if (found >= 0) {
+      lo = found;
+      if (idx.epoch !== undefined) notePlaced(idx, want.beforeId, before, found);
+    } else if (fromRecent) {
+      // Not below the recent probe's end: the row may be in bytes written since.
+      return STALE_PROBE;
+    }
   }
   let k = lo;
   let collected: SessionHistoryMessage[] = [];

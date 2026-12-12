@@ -62,6 +62,11 @@ export function recentRangeProbe(sid: string, maxAgeMs = RANGE_PROBE_FRESH_MS): 
   return { fileSize: v.fileSize, ...(typeof v.epoch === 'string' ? { epoch: v.epoch } : {}) }
 }
 
+/** When the host last answered (or confirmed) the session's size probe this run, if it has. */
+export function rangeProbeConfirmedAt(sid: string): number | undefined {
+  return confirmedAt.get(probeKey(sid))
+}
+
 /** recentRangeProbe for an older page to plan from: none for a session rewound in place (its ranges answer null). */
 export async function recentPageProbe(sid: string): Promise<{ fileSize: number; epoch?: string } | undefined> {
   const probe = recentRangeProbe(sid)

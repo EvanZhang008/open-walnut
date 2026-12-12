@@ -920,6 +920,7 @@ import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
 import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
 import { newPageTally, outsideCallerReads, runWithPageTally, type PageTally } from '../../core/hosts/read-progress.js'
+import { keepProbeFresh } from '../../core/sessions/host-history-probe-keep.js'
 import { readHostOf } from '../../core/sessions/session-row-owner.js'
 import { callerSidHeader, callerSidOrOutside, changedBy } from './changed-by.js'
 
@@ -1892,7 +1893,13 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         const { settledRows } = await import('../../core/history-parse.js')
         res.json({ messages: settledRows(rows), reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}), ...(page.windowStart ? { windowStart: page.windowStart } : {}) })
         logOlderPage('page', own, { page, rows: rows.length, assemblyAt, images })
-        if (!page.reachedStart) readAhead(page.messages, turnCount, page.windowStart)
+        if (!page.reachedStart) {
+          readAhead(page.messages, turnCount, page.windowStart)
+          // While its reader pages back, the session's size probe is kept fresh, so the next click after a
+          // minute of reading finds its windows' final copies usable with no ask (host-history-probe-keep.ts).
+          // Not for a session rewound in place: its ranges answer null, no copy serves it.
+          if (isRemoteHost(record.host) && !record.inPlaceRewinds?.length) keepProbeFresh(sessionId, record.cwd, record.host)
+        }
       } catch (err) {
         if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
           res.json({ messages: [], reachedStart: false, loading: { from: err.from } })
@@ -2425,7 +2432,14 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       ...(finishedAgentIds ? { finishedAgentIds } : {}),
     })
     // The console's open of a windowed history: its first "Load earlier" page, read ahead (on another host).
-    if (historyWindowed && turnCount > 0) readAhead(sliced, OLDER_PAGE_TURNS)
+    // Its size probe, and the window its first older page ends in, are kept fresh from here for a short
+    // while (two rounds): a reader who reads this page for a minute and then clicks "Load earlier" gets
+    // the page read ahead from its copies with no ask (2026-12-12: 1460 ms and 4 asks after a 70 s
+    // pause, 14 ms with none right after the open). Host-history-probe-keep.ts has the caps.
+    if (historyWindowed && turnCount > 0) {
+      readAhead(sliced, OLDER_PAGE_TURNS)
+      if (record && isRemoteHost(record.host) && !record.inPlaceRewinds?.length) keepProbeFresh(sessionId, record.cwd, record.host, { newest: true })
+    }
   } catch (err) {
     next(err)
   }

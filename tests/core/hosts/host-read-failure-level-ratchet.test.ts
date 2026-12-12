@@ -29,6 +29,7 @@ const PLAIN_WARNS: Record<string, number> = {
   'src/core/session-service-preview.ts': 1,
   'src/core/session-vscode-embed.ts': 0,
   'src/core/sessions/ensure-cwd.ts': 0,
+  'src/core/sessions/host-history-probe-keep.ts': 0,
   'src/core/sessions/session-controls.ts': 8,
   'src/core/sessions/session-extras.ts': 5,
   'src/core/sessions/task-dir-place.ts': 0,

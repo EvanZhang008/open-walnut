@@ -47,6 +47,12 @@ vi.mock('../../../src/core/session-history-pages.js', () => ({
   olderPageRead: async () => 'windows-only' as const,
 }));
 
+/** Sessions whose size probe the route asked to keep fresh (host-history-probe-keep.ts). */
+const probeKeeps: Array<{ sid: string; host: string }> = [];
+vi.mock('../../../src/core/sessions/host-history-probe-keep.js', () => ({
+  keepProbeFresh: (sid: string, _cwd: string | undefined, host: string) => { probeKeeps.push({ sid, host }); },
+}));
+
 // A connected host that answers pings (a session on another host).
 vi.mock('../../../src/providers/daemon-connection.js', () => ({
   daemonConnectWouldWait: () => 'connected',
@@ -99,6 +105,7 @@ describe('GET /:sessionId/history?before=', () => {
   beforeEach(async () => {
     await fs.mkdir(WALNUT_HOME, { recursive: true });
     calls.length = 0;
+    probeKeeps.length = 0;
     pageAnswer = { messages: [], reachedStart: true };
     heldBefore = null;
     pageFor.clear();
@@ -324,6 +331,29 @@ describe('GET /:sessionId/history?before=', () => {
 
     expect(old.body).not.toHaveProperty('windowStart');
     expect(calls.map((c) => c.held)).toEqual([undefined, undefined, undefined, undefined]);
+  });
+
+  // 2026-12-12: a click after a minute of reading paid a round trip for the size probe alone.
+  it('an older page of a host session with more before it keeps its size probe fresh; the start, a rewound session, a session here keep none', async () => {
+    const remote = 'before-keep-remote';
+    await createSessionRecord(remote, `task-${remote}`, 'p');
+    await updateSessionRecord(remote, { host: 'clouddev' } as never);
+    const rewound = 'before-keep-rewound';
+    await createSessionRecord(rewound, `task-${rewound}`, 'p');
+    await updateSessionRecord(rewound, { host: 'clouddev', inPlaceRewinds: [{ uuid: 'u1', lastUuidAtCommit: 'u0', at: '2026-12-12T00:00:00Z' }] } as never);
+    const here = 'before-keep-here';
+    await createSessionRecord(here, `task-${here}`, 'p');
+
+    pageAnswer = { messages: [row(1)], reachedStart: true };
+    await request(createApp()).get(`/api/sessions/${remote}/history`).query({ before: BEFORE, beforeId: 'm9' });
+    expect(probeKeeps).toEqual([]);
+
+    pageAnswer = { messages: [row(1)], reachedStart: false };
+    await request(createApp()).get(`/api/sessions/${remote}/history`).query({ before: BEFORE, beforeId: 'm9', turns: '20', loadingOk: '1' });
+    await request(createApp()).get(`/api/sessions/${rewound}/history`).query({ before: BEFORE, beforeId: 'm9' });
+    await request(createApp()).get(`/api/sessions/${here}/history`).query({ before: BEFORE, beforeId: 'm9' });
+
+    expect(probeKeeps).toEqual([{ sid: remote, host: 'clouddev' }]);
   });
 
   it('a click on the page being read ahead joins that read', async () => {

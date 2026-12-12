@@ -89,6 +89,7 @@ const REVIEWED: Record<string, string> = {
   'session-hooks/builtins.ts': 'its reads are caught without a log; its warns are for other failures',
   'sessions/context-full-recovery.ts': 'the read is caught to null, no log',
   'sessions/host-history-answer.ts': 'runs on the host, reading its own files',
+  'sessions/host-history-probe-keep.ts': 'one info line a round, at most six after a page; no round asks while the host is away',
   'sessions/reply-language-stop.ts': 'the read is caught to null, no log',
   'sessions/session-lifecycle.ts': 'answers routes, which answer a host outage as 503 (remote-read-bound.ts)',
   'sessions/session-request-notify.ts': 'its reads are caught to undefined, no log',
