@@ -28,6 +28,7 @@ import { heldOwed, owesNothingSince } from './answered-since.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
 import { handedWorkOf } from './thread-at-work.js';
+import type { HandedWorkOf } from './handed-work-read.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
@@ -47,7 +48,8 @@ export function personStopped(s: { process_status?: string; status_reason?: stri
   return s.status_changed_by === 'user' || s.status_reason === 'user_stopped' || s.status_reason === 'user_terminated';
 }
 
-export interface DueThread { thread: OrgThread; overdue: ThreadOverdue }
+/** `work`: the handed work it was found due by, so the body reads a finished hand-off the same way (answered-since.ts). */
+export interface DueThread { thread: OrgThread; overdue: ThreadOverdue; work?: HandedWorkOf }
 
 /** The longest gap between two reply reminders of one thread in a row. */
 export const MAX_REPEAT_GAP_MS = 8 * 3600_000;
@@ -106,7 +108,7 @@ export function threadsDueRecheck(
     // The record's schedule, never the told one (toldOverdue): the reminder makes the node do what the
     // record says it still owes, a question held while another one was answered too (review round 3, M3).
     // A thread the node answered after his last message owes nothing (answered-since.ts): no reminder.
-    if (owesNothingSince(t)) continue;
+    if (owesNothingSince(t, work)) continue;
     const o = threadOverdue(t, nowMs, threadDeadline(t, tasks, nowMs), work);
     const r = t.recheck;
     if (!o || (r?.pending && nowMs - Date.parse(r.at) < RETRY_MS)
@@ -115,7 +117,7 @@ export function threadsDueRecheck(
     if (repeats > 0 && r && !r.pending && nowMs < Date.parse(r.at) + repeatGapMs(repeats)) continue;
     if (opts.carriesOn && quietWorking({ thread: t, overdue: o }, shared)
       && nowMs - Math.max(Date.parse(r?.at ?? o.dueAt), Date.parse(o.dueAt)) < MAX_REPEAT_GAP_MS) continue;
-    out.push({ thread: t, overdue: o });
+    out.push({ thread: t, overdue: o, work });
     if (out.length >= MAX_PER_NOTE) break;
   }
   return out;
@@ -154,7 +156,7 @@ const cutWords = (s: string, max: number): string => (s.length > max ? `${s.slic
  */
 export function threadRecheckBody(due: readonly DueThread[], nowMs: number): string {
   // A thread the node answered after his last message owes nothing (answered-since.ts): never a line that says it does.
-  const lines = due.filter(({ thread: t }) => !owesNothingSince(t)).map(({ thread: t, overdue: o }) => {
+  const lines = due.filter(({ thread: t, work }) => !owesNothingSince(t, work)).map(({ thread: t, overdue: o, work }) => {
     const ago = agoWords(nowMs - Date.parse(o.since));
     const hisAgo = agoWords(nowMs - Date.parse(o.hisAt ?? o.since));
     if (o.why === 'needs') {
@@ -164,12 +166,12 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number): str
     // threads_reply_is_card: his question holds only the node's holding words ("on it"): it still waits for its answer.
     // By its own words (review round 3, M3): on a card already answered it is not the result he read.
     if (o.holding) {
-      const held = t.messages.filter((m) => heldOwed(t, m)).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
+      const held = t.messages.filter((m) => heldOwed(t, m, work)).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
       const asked = held.length > 1 ? `his questions ${held.slice(-HELD_LISTED).join(', ')} have` : `his question ${held[0] ?? q(t.title)} has`;
       // On an answered thread the node's result is another question's answer (answered-since.ts): never
       // "give him the answer" bare (2026-12-12: a node sent the same answer four times).
       const how = t.state === 'answered'
-        ? `If an answer you already gave him covers it, do not send that answer again: write the thread's summary with thread_update (state answered) so it covers this question too. Else give him its answer now: ${HELD_ANSWER_HOW}`
+        ? `If an answer you already gave him covers it, do not send that answer again: rewrite the thread's summary in new words that cover this question too, with thread_update (state answered); the same words change nothing and this reminder comes back. Else give him its answer now: ${HELD_ANSWER_HOW}`
         : `Give him the answer to it now: ${HELD_ANSWER_HOW}`;
       return `- ${t.id} ${q(t.title)}: ${asked} only your holding words so far (state ${t.state}, nothing new since ${ago}). ${how}`;
     }

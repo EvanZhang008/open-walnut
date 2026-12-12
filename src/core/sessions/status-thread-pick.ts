@@ -71,7 +71,8 @@ export function resultDue(t: Pick<OrgThread, 'state' | 'messages' | 'reply' | 'r
   if (!work || t.state === 'needs') return false;
   return t.messages.some((m) => {
     const to = m.answer?.handedTo;
-    return !!to?.length && heldOwed(t, m) && to.every((id) => work(id)?.working === false);
+    // The live state, before the settle is stamped (answered-since.ts finishedAfter): asked as soon as its task is seen finished.
+    return !!to?.length && heldOwed(t, m, work) && to.every((id) => work(id)?.working === false);
   });
 }
 

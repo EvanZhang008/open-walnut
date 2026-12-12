@@ -77,6 +77,26 @@ describe('the question lists the threads that need a line', () => {
     expect(needName(filled, NOW)).toBe('rest')
   })
 
+  it('the same hand-off under a status answer with part words (reply_is reply): its result is due as soon as its task is seen finished', () => {
+    // threads_reply_is_card: a status answer line with part words writes reply_is 'reply' (status-thread-line.ts withReplyMarks),
+    // what the incident threads carry. The summary is the node's word on the whole thread, so the row is owed again
+    // only once its task finished after it (answered-since.ts finishedAfter), read from the live state before any stamp.
+    const handOff = { text: 'I passed this to the hen house task.', at: ago(15), interim: true, handedTo: ['task-hens'] }
+    const held = { ...quiet(6, 5), lineReplyAt: ago(5), replyIs: 'reply', state: 'answered', reply: 'The hen house task is 60% done.', messages: [{ id: 'tm-00000006', at: ago(20), text: 'why is the door loose?', via: 'chat', answer: handOff }] } as OrgThread
+    // No handed work known, or its task works: the node's word stands.
+    expect(needName(held, NOW)).toBe('rest')
+    setHandedWorkRead(() => (id) => (id === 'task-hens' ? { working: true, at: ago(10) } : undefined))
+    expect(needName(held, NOW)).toBe('rest')
+    // Its task stopped before the summary: the summary holds its result.
+    setHandedWorkRead(() => (id) => (id === 'task-hens' ? { working: false, at: ago(6) } : undefined))
+    expect(needName(held, NOW)).toBe('rest')
+    // Its task stopped after the summary, no settle stamp yet: the node owes the result now.
+    setHandedWorkRead(() => (id) => (id === 'task-hens' ? { working: false, at: ago(3) } : undefined))
+    expect(needName(held, NOW)).toBe('behind')
+    const filled = { ...held, messages: [{ ...held.messages[0], answer: { text: 'A new bolt; it closes tight.', at: ago(2) } }] } as OrgThread
+    expect(needName(filled, NOW)).toBe('rest')
+  })
+
   it('a held title brings the thread it reads like right after it (review: their merge was never asked)', () => {
     const like = quiet(1, 3000)
     const held = { ...quiet(2, 1), held: { like: like.id } } as OrgThread
