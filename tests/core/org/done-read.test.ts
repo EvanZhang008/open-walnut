@@ -24,7 +24,7 @@ const sw = { on: true }
 vi.mock('../../../src/core/org/done-has-result.js', async (orig) => ({ ...(await orig<object>()), doneHasResultOn: async () => sw.on }))
 
 import { DONE_READ_TRIES, doneCardsToRead, doneReadKind, noteDoneRead, resetDoneReads, setDoneJudgeOverride, setDoneReadTimes, type LineLike, type ThreadLike } from '../../../src/core/org/done-has-result.js'
-import { doneInTime, doneLateSettled, resetDoneReadsShared, sentAtStop, startDoneRead, stopCheckEnded, tellDoneLate } from '../../../src/core/org/done-read.js'
+import { doneInTime, doneVerdictsFirst, doneLateSettled, resetDoneReadsShared, sentAtStop, startDoneRead, stopCheckEnded, tellDoneLate } from '../../../src/core/org/done-read.js'
 import { DONE_LATE_TAIL, resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
@@ -78,7 +78,7 @@ afterAll(() => { setDoneJudgeOverride(null); setDoneReadTimes() })
 
 describe('the Done check read, shared by the Stop check and the turn\'s end', () => {
   it('a verdict inside the Stop check\'s wait goes back there; the turn\'s end tells nothing', async () => {
-    answers('handed', 10)
+    answers('merged', 10)
     expect([...(await stopCheck(LINES, true)).keys()]).toEqual([POTS])
     await late()
     expect(pendingRiding(SID)).toBeNull()
@@ -86,15 +86,15 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
   })
 
   it('a verdict after it is told at the turn\'s end, once, with one model call', async () => {
-    answers('handed', 250)
+    answers('merged', 250)
     expect((await stopCheck(LINES, true)).size).toBe(0)
     await late()
     const told = pendingRiding(SID)
-    expect(told?.text).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
+    expect(told?.text).toContain(CARD_STOP_LINES.nothing(POTS, 'merged'))
     expect(told?.text).toContain(DONE_LATE_TAIL)
     told!.markTold()
     // What the late read said is kept for the line's kind (status-threads.ts), as an in-time one is.
-    expect(doneReadKind(TASK, POTS, HANDED)).toBe('handed')
+    expect(doneReadKind(TASK, POTS, HANDED)).toBe('merged')
     // The same turn end again, or a later one with the same line: no second read, nothing told again.
     await late()
     expect(pendingRiding(SID)).toBeNull()
@@ -102,7 +102,7 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
   })
 
   it('no answer by the cap tells nothing; the line is read again when written again, up to its limit', async () => {
-    answers('handed', null)
+    answers('merged', null)
     expect((await stopCheck(LINES, true)).size).toBe(0)
     await late()
     expect(pendingRiding(SID)).toBeNull()
@@ -119,7 +119,7 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
     sw.on = false
     // A model that never answers and a ten-minute cap: a turn's end that read would never return.
     setDoneReadTimes({ capMs: 600_000, stopWaitMs: 100 })
-    answers('handed', null)
+    answers('merged', null)
     expect(await startDoneRead(TASK, SID, THREADS, LINES, {})).toBeNull()
     await late()
     expect(model.calls).toBe(0)
@@ -132,27 +132,27 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
     expect(model.calls).toBe(1)
     expect(pendingRiding(SID)).toBeNull()
     resetDoneReads()
-    answers('handed', 200)
+    answers('merged', 200)
     await late()
     expect(model.calls).toBe(2)
-    expect(pendingRiding(SID)?.text).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
+    expect(pendingRiding(SID)?.text).toContain(CARD_STOP_LINES.nothing(POTS, 'merged'))
   })
 
   it('two Stop checks in one turn, further apart than twice the cap: the first one\'s late verdict is still told', async () => {
-    answers('handed', 250)
+    answers('merged', 250)
     expect((await stopCheck(LINES, true)).size).toBe(0)
     // The session was sent back for another reason and took its time; it keeps the line and adds one.
     await new Promise((r) => setTimeout(r, 2 * 600 + 300))
     await stopCheck([...LINES, HOSE_LINE], true)
     await late([...LINES, HOSE_LINE])
     const told = pendingRiding(SID)?.text ?? ''
-    expect(told).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
-    expect(told).toContain(CARD_STOP_LINES.nothing(HOSE, 'handed'))
+    expect(told).toContain(CARD_STOP_LINES.nothing(POTS, 'merged'))
+    expect(told).toContain(CARD_STOP_LINES.nothing(HOSE, 'merged'))
     expect(model.calls).toBe(2)
   }, 10_000)
 
   it('a turn\'s end that comes while its Stop check still runs: a verdict the check sends back is not told again', async () => {
-    answers('handed', 10)
+    answers('merged', 10)
     const check = {}
     const read = await startDoneRead(TASK, SID, THREADS, LINES, check)
     // The turn ends first; the read answers; only then the check says it sent the verdict back.
@@ -167,7 +167,7 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
   })
 
   it('a check that gave up after the verdict came (it sent nothing back): told at the turn\'s end', async () => {
-    answers('handed', 10)
+    answers('merged', 10)
     const check = {}
     const read = await startDoneRead(TASK, SID, THREADS, LINES, check)
     tellDoneLate({ taskId: TASK, sessionId: SID, threads: THREADS, lines: LINES, turnEnd: END })
@@ -175,16 +175,27 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
     // Gave up: it ends without saying it sent anything.
     stopCheckEnded(check)
     await doneLateSettled(SID)
-    expect(pendingRiding(SID)?.text).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
+    expect(pendingRiding(SID)?.text).toContain(CARD_STOP_LINES.nothing(POTS, 'merged'))
   })
 
   it('a line rewritten after its read: the old text\'s verdict is never told, the new text is read on its own', async () => {
-    answers('handed', 250)
+    answers('merged', 250)
     expect((await stopCheck(LINES, true)).size).toBe(0)
     answers('result', 10)
     await late([{ thread: POTS, state: 'answered', summary: 'Bought 12 clay pots; the receipt is in the shed.' }])
     expect(pendingRiding(SID)).toBeNull()
     expect(model.calls).toBe(2)
+  })
+
+  it('a verdict of handed is never told at the turn\'s end: the write held its line (doneVerdictsFirst, 2026-12-12)', async () => {
+    answers('handed', 250)
+    expect((await stopCheck(LINES, true)).size).toBe(0)
+    // The turn's end waits for the read before it writes, so the verdict is known to the write.
+    await doneVerdictsFirst(TASK, SID, THREADS2, LINES)
+    expect(doneReadKind(TASK, POTS, HANDED)).toBe('handed')
+    await late()
+    expect(pendingRiding(SID)).toBeNull()
+    expect(model.calls).toBe(1)
   })
 
   it('a read that made no model call (a test run, background AI off) costs no try', () => {

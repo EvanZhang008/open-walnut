@@ -59,7 +59,8 @@ import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
-import { resetDoneReadsShared, tellDoneLate } from './done-read.js';
+import { doneVerdictsFirst, resetDoneReadsShared, tellDoneLate } from './done-read.js';
+import { doneReadKind } from './done-has-result.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { underAlready, underHisClose } from './thread-under.js';
 import { opSummaryAsLatest, opWroteThisTurn, resetLineWrote, saysWhatStands, turnBound, type TurnBound } from './reply-card-op.js';
@@ -180,7 +181,10 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     } else {
       // The line's own latest wins; the op's first sentence stands in only when the line gives none (review round 3, S5).
       const latest = part?.latest ?? opLatest;
-      threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsDecision(c.state) ? { filed: true as const } : {}) });
+      // The Done check's verdict on the words it read (done-read.ts, the reply's part or its summary: reply-part.ts doneLines) wins: read `handed`, they hold the work.
+      const doneWords = (replyIsCardNow() ? replyPartText(c.part) : '') || c.summary;
+      const doneHeld = !!doneWords?.trim() && doneReadKind(file.taskId, t.id, doneWords) === 'handed';
+      threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsDecision(c.state) ? { filed: true as const } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
       // threads_reply_is_card: a latest line over the cap is written cut and told after the turn, never held.
       if (part) refused.push(...latestOver(c));
     }
@@ -280,9 +284,12 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // It replaces only a mark of the same row: the turn's op and Stop check marks and other replies' marks stay (turn-wrote.ts withMark).
     const endAt = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), place = (await import('./reply-card-merged.js')).turnPlaces(nowFile, reads);
     const row = cards.length && (await turnThreadsOn()) ? await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }) : undefined;
+    // The Done check's verdict wins (2026-12-12): its reads of these lines are awaited, each within its own cap, so a line read `handed` holds the work (cardLines doneHeld) and is never written as given.
+    const doneRead = replyIsCardNow() ? doneLines(cards) : cards;
+    if (cards.length) await doneVerdictsFirst(task.id, sessionId, nowFile.threads, doneRead);
     if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, reads[reads.length - 1]!.cards], said: !replyIsCardNow() && reads.some((r) => replyPartText(r.text) !== ''), place, own, ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
-    // The cards are written as given; a Done check verdict that came after the Stop check is told on its own, never waited for here (done-read.ts). threads_reply_is_card: the check reads the card he gets, the reply's part (reply-part.ts doneLines).
-    if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
+    // A verdict other than `handed` (merged, ack, asks) leaves its card as written and is told on its own (done-read.ts). threads_reply_is_card: the check reads the card he gets, the reply's part (reply-part.ts doneLines).
+    if (cards.length) tellDoneLate({ taskId: task.id, sessionId, threads: nowFile.threads, lines: doneRead, turnEnd: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString() });
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);

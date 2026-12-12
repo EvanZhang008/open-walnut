@@ -10,6 +10,7 @@
  * The rule in words is the status question's line format (sessions/status-threads.ts keptBlock) and these refusals: every
  * node's prompt is at its budget, and a rule the code enforces needs no line there. Pure.
  */
+import { clausePromisesOnly, mayOnlyPromise } from './holding-words.js';
 import { choiceCountHolds } from '../ask-choice-count.js';
 
 /** Phrases that only point at an answer given somewhere else (Chinese and English). */
@@ -331,7 +332,8 @@ const ACK_PARTICLE_ZH = /[\u54c8\u5462\u7684\u54e6\u5427]+$/;
 
 /**
  * The words only say the work goes on or that its answer comes later ("On it, will report back.",
- * "zheng zai chu li, shao hou hui fu."), in any of their clauses, with at most an acknowledgement
+ * "zheng zai chu li, shao hou hui fu."), in any of their clauses, by the lists above or by what the
+ * clause says (holding-words.ts clausePromisesOnly: a plan, a check to run, "will report after X"), with at most an acknowledgement
  * beside: nothing for him to read on an answered card. The one reading of holding words by what they
  * say (bareHold in thread-answer-facts.ts reads a holding line's words by their length), asked by
  * thread-answered-readable.ts for every door that leaves a card answered. A proof (a path, a link) is
@@ -341,11 +343,13 @@ export function onlyHoldsWork(text: string | null | undefined): boolean {
   const flat = (text ?? '').replace(/[\u2018\u2019]/g, '\'').replace(/[*_`#>]/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase();
   if (!flat || PROOF_RE.test(flat)) return false;
   let held = false;
+  // Read by meaning too (holding-words.ts): a reworded promise of later work holds as the listed ones do, a question never.
+  const mayPromise = mayOnlyPromise(flat);
   for (const raw of flat.split(CLAUSE_SPLIT).flatMap((c) => c.split(/\u2026+|\s+(?:and|then|so)\s+|\s+-\s+|\u2014+/))) {
     const c = raw.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
     if (!c) continue;
     const zh = c.replace(/\s+/g, '').replace(PARTICLE_ZH, '');
-    if (HOLDS_EN.some((re) => re.test(c)) || HOLDS_ZH.some((re) => re.test(zh))) { held = true; continue; }
+    if (HOLDS_EN.some((re) => re.test(c)) || HOLDS_ZH.some((re) => re.test(zh)) || (mayPromise && clausePromisesOnly(c))) { held = true; continue; }
     if (!ACK.test(c) && !ACK.test(c.replace(/\s+/g, '').replace(ACK_PARTICLE_ZH, ''))) return false;
   }
   return held;

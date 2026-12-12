@@ -162,12 +162,18 @@ describe('a Done card holds something for him', () => {
     expect(held.reason).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
     expect(held.reason).not.toContain(HOSE)
     expect(held.reason).not.toContain('thread_update')
-    // The session gives no other line: the held one is written as it gave it (the model decides nothing).
+    // The session gives no other line: the verdict wins (2026-12-12), so the handed one is not written
+    // (it holds the work: nothing_to_read, told), and the result is.
+    const before = await threadOf(POTS)
     const done = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: 'Nothing more.' })
-    expect(done.applied).toEqual(expect.arrayContaining([POTS, HOSE]))
+    expect(done.applied).toContain(HOSE)
+    expect(done.applied).not.toContain(POTS)
+    expect(JSON.stringify(done.refused)).toMatch(/nothing_to_read/)
     // Its telling of a late verdict runs on its own: done before the next test forgets what was read.
     await doneLateSettled(SID)
-    expect(await threadOf(POTS)).toMatchObject({ state: 'answered', reply: HANDED })
+    const after = await threadOf(POTS)
+    expect(after?.state).toBe(before?.state)
+    expect(after?.reply).not.toBe(HANDED)
   })
 
   it('the node has the last word: the same summary is never read again, and its line with the result passes', async () => {

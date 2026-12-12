@@ -7,12 +7,14 @@
  *    DONE_STOP_WAIT_MS from its start (doneInTime): a verdict by then goes back in that turn, as
  *    before (reply-card-stop.ts CARD_STOP_LINES.nothing), and the check says which it sent back
  *    (sentAtStop; stopCheckEnded when it ended without saying, a throw or a give-up included).
- *  - The read goes on up to its cap (DONE_READ_CAP_MS awake). The turn's end, after it wrote the
- *    cards as given (reply-card.ts applyReplyCards), takes this session's reads (tellDoneLate): a
+ *  - The read goes on up to its cap (DONE_READ_CAP_MS awake). The turn's end waits for this
+ *    session's reads of its lines before it writes them (doneVerdictsFirst; 2026-12-12, the task
+ *    owner: the verdict wins): a line read `handed` holds the work and is never its card's
+ *    description nor marks it answered (reply-card.ts cardLines doneHeld, status-thread-line.ts
+ *    readablePlan: nothing_to_read, told once). It then takes the reads (tellDoneLate): any other
  *    verdict that asks the node and was not sent back by the Stop check is told through the told
  *    path (reply-card-told.ts refusal.nothing, the Stop check's key), once, after the check that
- *    began the read said what it sent back. Its lines are never held or hidden by the read, and
- *    nothing waits for it: the telling runs on its own.
+ *    began the read said what it sent back; those lines are written as given.
  *  - A turn end whose lines no read of the session covers (no Stop check, an older hook) starts
  *    the read itself. One model call per line text: a line already being read is never read twice.
  * Kept in memory, per session, until a turn's end takes them (two Stop checks in one turn, however
@@ -94,11 +96,23 @@ export function stopCheckEnded(stop: object): void {
   byStop.delete(stop);
 }
 
+/**
+ * Before the turn's end writes `lines` of session `sid`: start the read of lines no read covers, then
+ * wait for every read of the session (each ends by its own cap), so the verdicts are known to the write
+ * (done-has-result.ts doneReadKind). The reads stay for tellDoneLate. Never throws.
+ */
+export async function doneVerdictsFirst(taskId: string, sid: string, threads: readonly ThreadLike[], lines: readonly LineLike[]): Promise<void> {
+  try {
+    await startDoneRead(taskId, sid, threads, lines);
+    await Promise.all((reads.get(sid) ?? []).map((r) => r.run.catch(() => undefined)));
+  } catch { /* no verdict: the lines are written as their words say */ }
+}
+
 /** Late tellings still running, by session (tests wait for them: doneLateSettled). */
 const telling = new Map<string, Promise<void>>();
 
 /**
- * The turn's end of session `sid`, after its cards were written as given: every read of its lines
+ * The turn's end of session `sid`, after its cards were written: every read of its lines
  * is awaited (each bounded by its own cap), and a verdict that asks the node, for a line written as
  * read, that the Stop check did not send back, is told once (reply-card-told.ts). Starts the read
  * itself for lines no read covers. Returns at once; never throws.
@@ -122,7 +136,8 @@ export function tellDoneLate(input: { taskId: string; sessionId: string; threads
       for (const [thread, v] of verdicts) {
         const line = lines.find((c) => c.thread === thread);
         // Told only for the line the turn ended on, as the read read it, and never what the Stop check sent back.
-        if (r.atStop.has(thread) || !line?.summary || doneLineKey(taskId, thread, line.summary) !== r.keys.get(thread)) continue;
+        // A line read `handed` was held by the write itself (doneVerdictsFirst) and told there as nothing_to_read.
+        if (v.kind === 'handed' || r.atStop.has(thread) || !line?.summary || doneLineKey(taskId, thread, line.summary) !== r.keys.get(thread)) continue;
         late.push(refusal.nothing(thread, v.kind, line.summary, v.why));
       }
     }

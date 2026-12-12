@@ -63,6 +63,13 @@ export interface StatusThreadLine {
    * is its words, filed by reply-part-answers.ts, and a line with none has none).
    */
   filed?: true;
+  /**
+   * The Done check read this line's words as only handing the work on or holding it (org/done-has-result.ts
+   * kind `handed`): its verdict wins, so the words are holding words (readablePlan), never the description
+   * (2026-12-12, QA: a line read `handed` was still written, "written as given"). Set by the card turn-end
+   * door (org/reply-card.ts cardLines) and by planThreadWrites from the read of the line's words.
+   */
+  doneHeld?: true;
 }
 /** A new subject the task follows that no thread covers. */
 export interface StatusThreadNew { title: string; state: 'working' | 'waiting'; progress?: string }
@@ -394,10 +401,12 @@ export function answerInReply(t: OrgThread, line: Pick<StatusThreadLine, 'state'
  * (org/thread-summary-content.ts onlyHoldsWork: "on it, will reply later") writes them nowhere: it is
  * judged as a line with no words but its latest line (2026-12-12, production). A reply's line whose
  * turn's words the answers job files under his message next (`filed`) is written as planned, unless
- * those words only hold the work. Pure.
+ * those words only hold the work. A line the Done check read as handing on or holding (`doneHeld`) holds,
+ * whatever its words: the check's verdict wins (2026-12-12). Pure.
  */
-export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part' | 'filed'>, plan: LinePlan): LinePlan | 'nothing_to_read' | 'asks_him' {
-  const held = endsMatter(line.state) && !!plan.patch?.reply && onlyHoldsWork(plan.patch.reply);
+export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' | 'progress' | 'latest' | 'part' | 'filed' | 'doneHeld'>, plan: LinePlan): LinePlan | 'nothing_to_read' | 'asks_him' {
+  const holds = (w: string): boolean => !!line.doneHeld || onlyHoldsWork(w);
+  const held = endsMatter(line.state) && !!plan.patch?.reply && holds(plan.patch.reply);
   const p = held ? withoutReply(plan.patch!) : plan.patch;
   if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
   const after = { ...t, ...(p?.state ? { state: p.state } : {}) };
@@ -405,11 +414,25 @@ export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' 
   const words = endsMatter(line.state) ? (line.part && !held ? line.progress : lineWords(t, said?.trim() || undefined)) : undefined;
   const verdict = answeredReadable(t, after, words);
   // Its words are the turn's reply, filed under his message by the answers job right after (line.filed).
-  if ('refuse' in verdict) return line.filed && !held && !(line.part && !!line.progress && onlyHoldsWork(line.progress)) ? plan : 'nothing_to_read';
-  if (!('fill' in verdict)) return held ? heldOff(t, plan, p!) : plan;
+  if ('refuse' in verdict) return line.filed && !held && !(line.part && !!line.progress && holds(line.progress)) ? plan : 'nothing_to_read';
+  // Read `handed` by the Done check, the line marks nothing answered either: only what else it writes goes on (2026-12-12).
+  if (!('fill' in verdict)) return held ? (line.doneHeld ? doneOff(t, plan, p!) : heldOff(t, plan, p!)) : plan;
   // A part is his chat reply itself, never judged as a summary (as the asks check on progress skips it).
   if ((!line.part || held) && asksHimNow(verdict.fill)) return 'asks_him';
   return { ...plan, patch: { ...(p ?? {}), reply: verdict.fill }, why: 'written' };
+}
+
+/** A line the Done check read `handed`, its words and its state left off: what else it writes, or nothing to read (told). Pure. */
+function doneOff(t: OrgThread, plan: LinePlan, rest: ThreadPatch): LinePlan | 'nothing_to_read' {
+  // Every field but the state: it writes no state at all.
+  const other = Object.fromEntries(Object.entries(rest).filter(([k]) => k !== 'state')) as ThreadPatch;
+  return Object.keys(other).length ? heldOff(t, plan, other) : 'nothing_to_read';
+}
+
+/** The line, marked as holding the work when the Done check read its words `handed` (org/done-has-result.ts): its verdict wins (2026-12-12). Pure but for that read. */
+function withDoneHeld(taskId: string | undefined, line: StatusThreadLine): StatusThreadLine {
+  if (line.doneHeld || !taskId || !line.progress?.trim()) return line;
+  return doneReadKind(taskId, line.id, line.progress) === 'handed' ? { ...line, doneHeld: true } : line;
 }
 
 /** The line's write with its holding words left off: what else it writes, or nothing when that is only the state the card has. Pure. */
@@ -499,7 +522,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
   for (const given of lines) {
     const found = file.threads.find((x) => x.id === given.id);
     // threads_reply_is_card: a status answer's words are the latest line, never the description (org/reply-part.ts).
-    const line = replyIsCard && side && found ? statusLineWords(given) : given;
+    const line = withDoneHeld(file.taskId, replyIsCard && side && found ? statusLineWords(given) : given);
     const note = (why: LineReason, room?: number, lost?: true) => outcomes.push({ id: line.id, why, news: newWords(found, line.progress), ...(room !== undefined ? { room } : {}), ...(lost ? { lost } : {}) });
     if (!found) { note('no_thread'); continue; }
     if (movedSince(found, line.upTo)) { note('he_wrote_since'); continue; }
