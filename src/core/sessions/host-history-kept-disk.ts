@@ -33,8 +33,8 @@
  * are the last to go when the folder is pruned. Walnut-owned bookkeeping: an older Walnut never reads
  * this folder, and a format it does not know is dropped.
  *
- * Beside each copy, a small side record (`<name>.ver`, written after the copy) names the version the
- * copy holds and the copy it belongs to: its size, inode and a hash of its last bytes. A read whose
+ * Beside each copy, a small side record (`<name>.ver`, written after the copy, host-history-kept-side.ts)
+ * names the version the copy holds and the copy it belongs to: its size, inode and a hash of its last bytes. A read whose
  * copy does not load in time (a loop held for seconds after a wake, 2026-12-12: three whole answers of
  * 0.6 to 9.8 MB) still asks with that version (keptVersionOnDisk), and the copy goes on loading for the
  * host's `same` or delta. A side record that does not match its copy (a crash between the two writes,
@@ -53,8 +53,10 @@ import { pruneCacheDir } from '../cache-dir-prune.js'
 import { ATOMIC_TEMP_RE, writeFileAtomic } from '../config-file-io.js'
 import { HOST_ANSWER_MAX_CHARS, ONE_OFF_READS, ROW_HASH_WORDS } from './host-history-delta.js'
 import { decodeKept, encodeKept, type KeptFileRows, type KeptOnDisk } from './host-history-kept-file.js'
+import { sideOf, sideVersionOf, writeSide } from './host-history-kept-side.js'
 
 export { KEPT_DISK_FORMAT, type KeptOnDisk } from './host-history-kept-file.js'
+export { KEPT_SIDE_FORMAT } from './host-history-kept-side.js'
 /**
  * An answer of rows larger than this (characters of its JSON) is not written: the host's own ceiling
  * for an answer of rows (HOST_ANSWER_MAX_CHARS; past it the host answers a 4 MiB window),
@@ -109,16 +111,6 @@ export interface LoadedKept extends KeptOnDisk { usedAt: number }
 
 const fileOf = (host: string, key: string): string =>
   path.join(HOST_ANSWERS_CACHE_DIR, `${crypto.createHash('sha1').update(`${host}\u0000${key}`).digest('hex')}.jsonl`)
-/** The side record of a copy's file: the version it holds and which copy that is (keptVersionOnDisk). */
-const sideOf = (file: string): string => file.replace(/\.jsonl$/, '.ver')
-/** The side record's own format; another is not read. */
-export const KEPT_SIDE_FORMAT = 1
-/** How many of a copy's last bytes its side record hashes. */
-const SIDE_TAIL_BYTES = 4096
-/** `at`: where the line that names the version begins (the header, or the step appended last). */
-interface SideRecord { f: number; version: string; at: number; size: number; ino: number; tail: string }
-/** What of the version's line is read to find its name: the header's or step's fields before its rows. */
-const SIDE_LINE_BYTES = 1024
 interface Pending { host: string; key: string; copy: KeptOnDisk; timer: ReturnType<typeof setTimeout>; due: number }
 const pending = new Map<string, Pending>()
 /** When each file was last written or touched. */
@@ -370,74 +362,20 @@ async function appendStep(file: string, text: string): Promise<boolean> {
   }
 }
 
-/** The hash of the file's last SIDE_TAIL_BYTES and its size and inode, read in one small read (null: gone). */
-async function copyMark(file: string): Promise<{ size: number; ino: number; tail: string } | null> {
-  let handle: fsp.FileHandle | undefined
-  try {
-    handle = await fsp.open(file, 'r')
-    const st = await handle.stat()
-    const length = Math.min(SIDE_TAIL_BYTES, st.size)
-    const buf = Buffer.alloc(length)
-    await handle.read(buf, 0, length, st.size - length)
-    return { size: st.size, ino: st.ino, tail: crypto.createHash('sha1').update(buf).digest('hex') }
-  } catch {
-    return null
-  } finally {
-    await handle?.close().catch(() => {})
-  }
-}
-
-/** The side record of `file`, after the copy is written: the version it holds, and which copy that is. */
-async function writeSide(file: string, version: string, at: number, wrote?: { bytes: number; ino: number }): Promise<void> {
-  const mark = await copyMark(file)
-  // Gone, or not the file this write made (another process of this Walnut wrote it since): no side record.
-  if (!mark || (wrote && (mark.size !== wrote.bytes || mark.ino !== wrote.ino))) { await fsp.unlink(sideOf(file)).catch(() => {}); return }
-  const side = JSON.stringify({ f: KEPT_SIDE_FORMAT, version, at, ...mark } satisfies SideRecord)
-  // Not in the disk-write tally: a few hundred bytes per write of its copy, which the tally counts.
-  await writeFileAtomic(sideOf(file), side, 0o600)
-}
-
 /**
  * The version the copy kept for (host, key) holds, from its side record, without loading the copy:
  * null when there is none, it is not this copy's (another size, inode or end), a write of the copy is
  * under way, or it cannot be read. A copy waiting for its write is the one in memory: its version.
  */
-/** Whether the line at `at` of `file` is a copy's header or step that names `version`. */
-async function namesVersionAt(file: string, at: number, version: string): Promise<boolean> {
-  let handle: fsp.FileHandle | undefined
-  try {
-    handle = await fsp.open(file, 'r')
-    const buf = Buffer.alloc(SIDE_LINE_BYTES)
-    const { bytesRead } = await handle.read(buf, 0, SIDE_LINE_BYTES, at)
-    const text = buf.subarray(0, bytesRead).toString('utf8')
-    return (text.startsWith('{"f":') || text.startsWith('{"s":')) && text.split('\n', 1)[0]!.includes(`"version":${JSON.stringify(version)}`)
-  } catch {
-    return false
-  } finally {
-    await handle?.close().catch(() => {})
-  }
-}
-
 export async function keptVersionOnDisk(host: string, key: string): Promise<string | null> {
   let file: string
   try { file = fileOf(host, key) } catch { return null }
   const queued = pending.get(file)
   if (queued) return queued.copy.version
   if (writing.has(file)) return null
-  try {
-    const side = JSON.parse(await fsp.readFile(sideOf(file), 'utf8')) as Partial<SideRecord>
-    if (side?.f !== KEPT_SIDE_FORMAT || typeof side.version !== 'string' || !side.version || typeof side.at !== 'number') return null
-    const mark = await copyMark(file)
-    if (!mark || mark.size !== side.size || mark.ino !== side.ino || mark.tail !== side.tail) return null
-    // The copy's own stamp, at the line the side record names: a copy that only looks the same (an
-    // inode used again, a head changed at the same length) names another version there.
-    if (!(await namesVersionAt(file, side.at, side.version))) return null
-    // Written meanwhile: the mark was of the file before it.
-    if (writing.has(file) || pending.has(file)) return null
-    return side.version
-  } catch {
-    return null
-  }
+  const version = await sideVersionOf(file)
+  // Written meanwhile: the side record was read of the file before it.
+  return version && !writing.has(file) && !pending.has(file) ? version : null
 }
 
 /** The whole file, replaced: its rows as this process then knows them (none for a value, or when it cannot be statted). */
