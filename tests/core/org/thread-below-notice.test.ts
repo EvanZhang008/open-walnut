@@ -170,6 +170,21 @@ describe('never lost to the cap', () => {
     const own = [...(held.get(LEADER)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ mid?: string }>).filter((p) => p.mid?.startsWith('qm-own-'));
     expect(own).toHaveLength(FOLD_PARTS_MAX);
   });
+
+  it('bounded in bytes: a script that never stops sending to a target that never takes them loses its oldest, each with its fate', async () => {
+    const { WHOLE_HELD_MAX_BYTES } = await import('../../../src/core/sessions/held-notices-store.js');
+    const now = Date.now();
+    const words = 'x'.repeat(1990) + '. No reply needed.';
+    const n = Math.ceil(WHOLE_HELD_MAX_BYTES / Buffer.byteLength(words)) + 4;
+    for (let i = 0; i < n; i++) {
+      await holdQuietNote(LEADER, { key: 'automation: watch@host', label: 'automation: watch' }, { at: now + i, mid: `qm-watch-${i}`, text: words, by: 'script' });
+    }
+    const parts = [...(held.get(LEADER)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ mid?: string; text?: string }>).filter((p) => p.mid?.startsWith('qm-watch-'));
+    expect(parts.reduce((b, p) => b + Buffer.byteLength(p.text ?? ''), 0)).toBeLessThanOrEqual(WHOLE_HELD_MAX_BYTES);
+    expect(parts.length).toBeLessThan(n);
+    expect(parts.at(-1)?.mid).toBe(`qm-watch-${n - 1}`);
+    expect((await heldNoteState('qm-watch-0')).state).toBe('dropped');
+  });
 });
 
 describe('late filings', () => {

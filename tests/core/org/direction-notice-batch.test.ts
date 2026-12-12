@@ -132,6 +132,16 @@ describe('a leader between turns', () => {
   })
 })
 
+describe('a leader whose session stopped', () => {
+  it('is resumed for it now: the held-notes lap never starts a stopped session for a batch alone', async () => {
+    await updateSessionRecord(LEADER, { process_status: 'stopped' })
+    alive.delete(LEADER)
+    await direct(1, Date.now())
+    expect(partsHeld()).toEqual([])
+    expect((await getQueue(LEADER))[0]?.message).toContain('outcome="direction-elsewhere"')
+  })
+})
+
 describe('a leader running a turn', () => {
   it('hears now: that turn may direct the worker before it ends', async () => {
     await updateSessionRecord(LEADER, { process_status: 'running' })

@@ -28,8 +28,11 @@
  * target holds of whole notes is bounded by WHOLE_HELD_MAX_BYTES: past it a new wake=false note is
  * refused at its send, never cut. A topic's fold (topics/topic-delivery.ts) is `whole` too: the
  * member's read mark moved past its posts, which go back to the topic as unread if it is dropped.
- * Walnut's own status notices and scripts' notes keep the age limit and the cap; a script's dropped
- * note still has its fate.
+ * A part with a message id (a script's note, his words below a thread, a direction notice) is not
+ * pushed out by the cap (neverPushedOut), but what one key holds of such parts not kept whole is
+ * bounded by WHOLE_HELD_MAX_BYTES: past it the oldest go, each with its fate. A batched notice's
+ * parts never age out; a script's note does, after HOLD_MAX_MS.
+ * Walnut's own status notices keep the age limit and the cap.
  */
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -308,7 +311,7 @@ export function keptWhole(part: unknown): boolean {
 /**
  * A part that is someone's message: kept whole (keptWhole), or carrying its message id (a script's
  * no-reply note, his words below a thread copied to a leader). The fold cap never pushes it out
- * and the age limit never expires it: it is delivered, or dropped only for a target that is gone
+ * (only the byte bound, capParts), or a script's note past its age (expiredByAge): it is delivered, or dropped for a target that is gone
  * (2026-12-12, the Reflection VP's audit: 12 of his thread messages copied to a project lead were
  * pushed out by the cap while the batch waited for the lead). Walnut's own notices (no id, or
  * by 'walnut' with no batch) are still capped and age out.
@@ -338,9 +341,13 @@ export function wholeBytesHeld(sid: string): number {
   return bytes;
 }
 
-/** A notice past its age limit that may go: none of its parts is a task's own note. */
+/**
+ * A notice past its age limit that may go: none of its parts is a task's own note nor a batched
+ * notice's (his words below a thread, a direction: their batch sends them). A script's note that
+ * old goes with its fate: it waited three days on a target that could not take it.
+ */
 export function expiredByAge(v: Held, now: number): boolean {
-  return now - v.at > HOLD_MAX_MS && !(v.parts ?? []).some(neverPushedOut);
+  return now - v.at > HOLD_MAX_MS && !(v.parts ?? []).some((p) => keptWhole(p) || (neverPushedOut(p) && !!metaOf(p).batch));
 }
 
 /**
@@ -355,14 +362,25 @@ export function foldCapOf(key: string): number {
 /** The newest `cap` of `all`, but every part that is someone's message kept (neverPushedOut): `out` is what the cap pushes out, oldest first; `kept` says which stay. */
 function capParts(all: unknown[], cap: number): { parts: unknown[]; out: unknown[]; kept: boolean[] } {
   let over = all.length - cap;
-  if (over <= 0) return { parts: all, out: [], kept: all.map(() => true) };
+  // Parts with an id that are not kept whole: never pushed out by the count, but bounded in bytes,
+  // so one rider never grows past what a CLI takes as one message (a script that never stops sending
+  // to a target that never takes it). The oldest go first.
+  const idBytes = (p: unknown) => {
+    const m = metaOf(p) as PartMeta & { text?: unknown };
+    return neverPushedOut(p) && !keptWhole(p) && typeof m.text === 'string' ? Buffer.byteLength(m.text) : 0;
+  };
+  let overBytes = all.reduce<number>((n, p) => n + idBytes(p), 0) - WHOLE_HELD_MAX_BYTES;
+  if (over <= 0 && overBytes <= 0) return { parts: all, out: [], kept: all.map(() => true) };
   const parts: unknown[] = [];
   const out: unknown[] = [];
   const kept: boolean[] = [];
   for (const p of all) {
-    const goes = over > 0 && !neverPushedOut(p);
+    const bytes = idBytes(p);
+    const byCount = over > 0 && !neverPushedOut(p);
+    const byBytes = overBytes > 0 && bytes > 0;
+    const goes = byCount || byBytes;
     kept.push(!goes);
-    if (goes) { out.push(p); over--; } else parts.push(p);
+    if (goes) { out.push(p); if (byCount) over--; overBytes -= bytes; } else parts.push(p);
   }
   return { parts, out, kept };
 }

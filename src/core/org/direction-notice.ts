@@ -130,16 +130,22 @@ export function renderDirections(parts: readonly DirectionPart[], dropped = 0): 
 }
 
 /**
- * Should the notice wait for the leader's next message: the server keeps held notes here, and no
- * turn of the leader runs now (a turn that runs may direct that worker before it ends). Never throws:
+ * Should the notice wait for the leader's next message: the server keeps held notes here, and the
+ * leader's session is alive between turns (idle with its process, or running only background work).
+ * A turn that runs may direct that worker before it ends, and a stopped session is resumed for it
+ * (the held-notes lap never starts a stopped session for a batch alone): both hear now. Never throws:
  * unknown goes now.
  */
-async function holdsForLater(rec: { claudeSessionId: string; process_status?: string }): Promise<boolean> {
+async function holdsForLater(rec: { claudeSessionId: string; process_status?: string; host?: string }): Promise<boolean> {
   try {
     const { storeOpened } = await import('../sessions/held-notices-store.js');
     if (!storeOpened()) return false;
+    const sid = rec.claudeSessionId;
+    const { sessionRunner } = await import('../../providers/claude-code-session.js');
+    if (rec.process_status === 'running') return sessionRunner.onlyBackgroundRuns(sid);
+    if (rec.process_status !== 'idle' || !(rec.host || sessionRunner.holdsLiveSession(sid))) return false;
     const { turnRunning } = await import('../sessions/cold-hold.js');
-    return !(await turnRunning(rec.claudeSessionId, rec.process_status));
+    return !(await turnRunning(sid, rec.process_status));
   } catch {
     return false;
   }
@@ -190,15 +196,19 @@ export async function noticeDirection(
     // A machine without the write permission wakes no session (leader switch): the team note keeps it.
     const { leaderPermitActive, outwardDoorRefusal } = await import('../leader/switch/doors.js');
     if (leaderPermitActive() && outwardDoorRefusal('session-wake', `direction:${messageId}`)) return null;
+    // A replay right after boot is told apart from a new one only once the held file is read.
+    const { storeLoading } = await import('../sessions/held-notices-store.js');
+    const loading = storeLoading();
+    if (loading) await loading;
+    const sid = target.claudeSessionId;
+    const { holdFoldedNotice, noteKnown } = await import('../sessions/held-notices.js');
+    const mid = `${messageId}@${sid}`;
+    // Held before (and maybe delivered with a batch): the same message read again tells nothing more.
+    if (noteKnown(mid)) return lead.id;
     if (await holdsForLater(target)) {
-      const sid = target.claudeSessionId;
-      const { holdFoldedNotice, noteKnown } = await import('../sessions/held-notices.js');
-      const mid = `${messageId}@${sid}`;
-      if (!noteKnown(mid)) {
-        const part: DirectionPart = { at: send.atMs ?? Date.now(), mid, task: send.to.id, text, batch: { ...DIRECTION_BATCH } };
-        await holdFoldedNotice<DirectionPart>(sid, DIRECTION_HELD_KEY, part, (parts, dropped) => renderDirections(parts, dropped), { now: part.at });
-        void import('../sessions/cold-hold.js').then((m) => m.noteQuietHold()).catch(() => {});
-      }
+      const part: DirectionPart = { at: send.atMs ?? Date.now(), mid, task: send.to.id, text, batch: { ...DIRECTION_BATCH } };
+      await holdFoldedNotice<DirectionPart>(sid, DIRECTION_HELD_KEY, part, (parts, dropped) => renderDirections(parts, dropped), { now: part.at });
+      void import('../sessions/cold-hold.js').then((m) => m.noteQuietHold()).catch(() => {});
       log.session.info('direction notice held', { sessionId: sid, fromTaskId: from.id, toTaskId: send.to.id, leadTaskId: lead.id, requestId: send.requestId ?? null, messageId });
       // Kept on disk and sent by the lap: told, so the VP's team note leaves it out.
       return lead.id;
