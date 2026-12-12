@@ -609,9 +609,8 @@ async function quietVerdict(sid: string): Promise<QuietVerdict> {
   // stopped: only due quiet notes start it, as a normal message). A host's session: its host reports its status.
   const { sessionRunner } = await import('../../providers/claude-code-session.js');
   // `running` with no turn (turnRunning above let it through) is background work between turns: alive.
-  const alive = rec.process_status === 'idle' ? !!rec.host || sessionRunner.holdsLiveSession(sid)
-    : rec.process_status === 'running' && sessionRunner.onlyBackgroundRuns(sid);
-  const stopped = !alive;
+  const stopped = !(rec.process_status === 'idle' && (rec.host || sessionRunner.holdsLiveSession(sid)))
+    && !(rec.process_status === 'running' && sessionRunner.onlyBackgroundRuns(sid));
   // Resumed for notes in a quiet turn, a failed session's error would go unseen (QUIET_WAITS.sessionError).
   if (heldForUser && stopped && rec.process_status === 'error') return { act: 'wait', wait: 'sessionError', target };
   return { act: 'deliver', rec, target, ...(heldForUser ? { heldForUser } : {}), ...(stopped ? { stopped: true as const } : {}) };

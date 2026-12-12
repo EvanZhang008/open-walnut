@@ -79,12 +79,13 @@ function sessionTitle(sid: string | undefined, taskId: string | undefined, sende
 }
 
 /**
- * Every kind of held key (the writers: quiet-notes.ts, org/thread-below-notice.ts, wake-policy.ts,
+ * Every kind of held key (the writers: quiet-notes.ts, org/thread-below-notice.ts, org/direction-notice.ts, wake-policy.ts,
  * topics/topic-delivery.ts, held-notices-sweep.ts, subtask-notices.ts, session-request-notify.ts,
  * topics/topic-replies.ts). Longest prefix first: threads-below is a quiet-note key too.
  */
 export const HELD_KINDS: readonly Kind[] = [
   { prefix: `${QUIET_NOTE_KEY}threads-below`, sender: async () => ({ from: 'Your message on a thread below', by: 'walnut' }) },
+  { prefix: `${QUIET_NOTE_KEY}direction`, sender: async () => ({ from: 'Direction your workers were given from outside your line', by: 'walnut' }) },
   {
     prefix: QUIET_NOTE_KEY,
     sender: async (key, _v, part, senders) => {

@@ -165,6 +165,7 @@ const HOLD_SITES: Record<string, { calls: number; kinds: string[] }> = {
   'src/core/topics/topic-replies.ts': { calls: 1, kinds: ['a topic not taken'] },
   // A batch: the one held part that goes alone, by its owner's design (BATCHED).
   'src/core/org/thread-below-notice.ts': { calls: 1, kinds: ['BATCHED'] },
+  'src/core/org/direction-notice.ts': { calls: 1, kinds: ['BATCHED'] },
 };
 
 /**
@@ -182,6 +183,12 @@ const BATCHED: Record<string, { key: string; owner: string; rule: string }> = {
     key: 'BELOW_NOTICE_KEY',
     owner: 'threads_below, lead task e7d47ac7 (commit acfe00b298)',
     rule: 'his words on threads below a leader, sent once 20 messages or 4 hours are held (org.below_notice_messages, org.below_notice_minutes)',
+  },
+  // 12-12, the VP (rq of the org reflection mxklp916-9df3): hold them like the quiet notes, batched.
+  'src/core/org/direction-notice.ts': {
+    key: 'DIRECTION_HELD_KEY',
+    owner: 'message no-loss, task 6d91aca7 (commit e4f07f93b2)',
+    rule: 'direction a leader outside its line gave its workers, to a leader between turns, sent once 10 are held or the oldest waited 15 minutes (DIRECTION_BATCH)',
   },
 };
 

@@ -136,14 +136,16 @@ export function renderDirections(parts: readonly DirectionPart[], dropped = 0): 
  * (the held-notes lap never starts a stopped session for a batch alone): both hear now. Never throws:
  * unknown goes now.
  */
-async function holdsForLater(rec: { claudeSessionId: string; process_status?: string; host?: string }): Promise<boolean> {
+async function holdsForLater(rec: import('../types.js').SessionRecord): Promise<boolean> {
   try {
     const { storeOpened } = await import('../sessions/held-notices-store.js');
     if (!storeOpened()) return false;
     const sid = rec.claudeSessionId;
     const { sessionRunner } = await import('../../providers/claude-code-session.js');
     if (rec.process_status === 'running') return sessionRunner.onlyBackgroundRuns(sid);
-    if (rec.process_status !== 'idle' || !(rec.host || sessionRunner.holdsLiveSession(sid))) return false;
+    // A session another host runs: its host reports its status (an idle one is alive there).
+    const { execHostOf } = await import('../sessions/session-row-owner.js');
+    if (rec.process_status !== 'idle' || !(execHostOf(rec) !== undefined || sessionRunner.holdsLiveSession(sid))) return false;
     const { turnRunning } = await import('../sessions/cold-hold.js');
     return !(await turnRunning(sid, rec.process_status));
   } catch {

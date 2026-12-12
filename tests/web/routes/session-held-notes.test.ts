@@ -56,6 +56,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { RIDING_NOTICES_KEY, holdRidingNotice } from '../../../src/core/sessions/wake-policy.js'
 import { QUIET_NOTE_BATCH } from '../../../src/core/sessions/hold-limits.js'
 import { BELOW_NOTICE_KEY, holdBelowNotice } from '../../../src/core/org/thread-below-notice.js'
+import { DIRECTION_HELD_KEY } from '../../../src/core/org/direction-notice.js'
 import { buildWalnutMessage, buildWalnutNote } from '../../../src/core/peers/walnut-message-tag.js'
 import { renderFoldedTopic } from '../../../src/core/topics/topic-text.js'
 import { HELD_TITLE_MAX, heldKindOf, listHeldNotes } from '../../../src/core/sessions/held-notes-list.js'
@@ -276,7 +277,7 @@ describe('GET /api/sessions/:id/held-notes', () => {
 
   it('every hold call\'s key in src/ is of a kind HELD_KINDS knows', () => {
     const root = path.resolve(__dirname, '../../../src')
-    const consts: Record<string, string> = { QUIET_NOTE_KEY, BELOW_NOTICE_KEY, DROP_TELL_KEY, RIDING_NOTICES_KEY }
+    const consts: Record<string, string> = { QUIET_NOTE_KEY, BELOW_NOTICE_KEY, DIRECTION_HELD_KEY, DROP_TELL_KEY, RIDING_NOTICES_KEY }
     const keys: Array<{ file: string; expr: string; prefix: string }> = []
     const walk = (dir: string) => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
