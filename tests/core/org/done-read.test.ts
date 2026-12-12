@@ -209,19 +209,17 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
   })
 
   it('the turn\'s end waits for a read slower than its bound only to the bound: the line is late (review r1 of the fix, B1)', async () => {
-    setDoneReadTimes({ capMs: 5_000, stopWaitMs: 100, turnWaitMs: 150 })
-    answers('handed', 1_200)
+    // The model never answers and its cap is past the test's timeout: a wait for the read outlasts the test (tests/helpers/wall-clock-bound.ts).
+    setDoneReadTimes({ capMs: 600_000, stopWaitMs: 100, turnWaitMs: 150 })
+    answers('handed', null)
     const t0 = Date.now()
     const lateLines = await doneVerdictsFirst(TASK, SID, THREADS2, LINES)
-    const waited = Date.now() - t0
-    expect(waited).toBeGreaterThanOrEqual(140)
-    expect(waited).toBeLessThan(1_000)
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(140)
     expect([...lateLines]).toEqual([POTS])
     expect(doneReadKind(TASK, POTS, HANDED)).toBeUndefined()
-    // An explicit bound already past: no wait at all.
-    const t1 = Date.now()
-    await doneVerdictsFirst(TASK, SID, THREADS2, LINES, Date.now() - 1)
-    expect(Date.now() - t1).toBeLessThan(100)
+    // An explicit bound already past: no wait at all. The default wait is made longer than the test, so taking it, or the read's, outlasts the test.
+    setDoneReadTimes({ capMs: 600_000, stopWaitMs: 100, turnWaitMs: 600_000 })
+    expect([...(await doneVerdictsFirst(TASK, SID, THREADS2, LINES, Date.now() - 1))]).toEqual([POTS])
   })
 
   it('a verdict the Stop check sent back is told at the turn\'s end no second time only when a later Stop check proves the session heard it (M3)', async () => {
