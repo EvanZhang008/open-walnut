@@ -22,10 +22,12 @@ const day = (h: number, m: number, s = 0) => new Date(Date.UTC(2026, 2, 14, h, m
 const NODE = 'task:node-1' as const
 const HOLD = 'Looking into it.'
 const SUMMARY = 'The roses go by the south fence, the beans by the shed, the mulch after the first frost.'
+/** The words a part filed under one message carries (another text than the summary's). */
+const PART = 'The roses go by the south fence.'
 
 type Msg = OrgThread['messages'][number]
 const msg = (id: string, at: string, text: string, answer?: Partial<NonNullable<Msg['answer']>>): Msg =>
-  ({ id, at, text, via: 'chat', ...(answer ? { answer: { text: SUMMARY, part: true, ...answer } } : {}) }) as Msg
+  ({ id, at, text, via: 'chat', ...(answer ? { answer: { text: PART, part: true, ...answer } } : {}) }) as Msg
 const heldAns = (at: string, extra: Partial<NonNullable<Msg['answer']>> = {}) => ({ text: HOLD, at, interim: true, ...extra })
 
 function thread(state: OrgThread['state'], messages: Msg[], replyAt: string, extra: Partial<OrgThread> = {}): OrgThread {
@@ -160,6 +162,13 @@ describe('what is still owed stays owed, with its holding sentence', () => {
     owed(thread('answered', [
       msg('tm-1', day(9, 0), 'which bed gets the roses?', { at: day(9, 2) }),
       msg('tm-2', day(10, 50), 'and the beans?', heldAns(day(11, 5))),
+    ], day(11, 0)))
+  })
+
+  it('a held question beside another answered one, the summary only repeating that answer (review round 3, M3)', () => {
+    owed(thread('answered', [
+      msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1))),
+      msg('tm-2', day(9, 30), 'what colour should the gate be?', { text: SUMMARY, at: day(11, 0) }),
     ], day(11, 0)))
   })
 

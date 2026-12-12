@@ -6,7 +6,8 @@
  * answer four times). The node's own word wins: state answered, and its summary written at or after
  * his last message there, and at or after the holding words in question (the same write counts). A
  * message of his after that summary makes the thread owe him again; so do holding words a later write
- * filed after the summary, and a held question on a thread in any other state (review round 3, M3).
+ * filed after the summary, a summary that only repeats the result filed under another message of his,
+ * and a held question on a thread in any other state (review round 3, M3).
  *
  * The one reading for every reader that reminds the node or refuses its close (thread-view.ts
  * overdueBy, thread-recheck.ts, threads-model.ts checkClose, the Stop hook's open asks:
@@ -25,12 +26,19 @@ export interface AnsweredSinceThread {
   reply?: string;
   replyAt?: string;
   reply_by?: string;
-  messages: ReadonlyArray<{ at: string; arrivedAt?: string; via?: string; text?: string }>;
+  messages: ReadonlyArray<{ at: string; arrivedAt?: string; via?: string; text?: string; answer?: { interim?: boolean; text?: string } }>;
 }
+
+const flat = (s: string | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
 
 /** When the node's summary was written, '' when there is none of the node's (one he wrote is no answer). */
 function nodeSummaryAt(t: AnsweredSinceThread): string {
-  return t.reply?.trim() && t.replyAt && t.reply_by !== 'human' ? t.replyAt : '';
+  if (!t.reply?.trim() || !t.replyAt || t.reply_by === 'human') return '';
+  // The summary that only repeats the result filed under one message of his is that message's
+  // answer, not the node's word on the whole thread: a question held beside it stays owed (review
+  // round 3, M3: "a question held while another one was answered too").
+  const words = flat(t.reply);
+  return t.messages.some((m) => !!m.answer && m.answer.interim !== true && flat(m.answer.text) === words) ? '' : t.replyAt;
 }
 
 /**
