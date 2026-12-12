@@ -6588,12 +6588,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // transcript persists to a separate subagents/agent-<id>.jsonl, so
           // they are never in THIS session's history — checking them produced
           // 49-id false VIOLATIONs on every background-agent turn (0b253ffe).
+          // Replies of only card lines are left out (streamedTextIdsToCheck): history draws no
+          // row for them by design.
           if (event.name === 'session:result') {
-            const streamedIds = sessionStreamBuffer.getSnapshot(sid).blocks
-              .flatMap((b) => (b.type === 'text' && b.msgId && !b.parentToolUseId ? [b.msgId] : []))
-            if (streamedIds.length > 0) {
+            // A copy of the list: the buffer is cleared after this turn, and the import is async.
+            const blocks = sessionStreamBuffer.getSnapshot(sid).blocks.slice()
+            if (blocks.some((b) => b.type === 'text' && b.msgId && !b.parentToolUseId)) {
               import('../core/observability/stream-convergence.js')
-                .then(({ armStreamConvergenceCheck }) => armStreamConvergenceCheck(sid, streamedIds))
+                .then(({ armStreamConvergenceCheck, streamedTextIdsToCheck }) => armStreamConvergenceCheck(sid, streamedTextIdsToCheck(blocks)))
                 .catch(() => {})
             }
           }

@@ -34,7 +34,7 @@ import { IDLE_COMPACT_HISTORY_TEXT, IDLE_COMPACT_UUID_PREFIX } from './sessions/
 import { commandTagLine, isWalnutCommandNotice, settingChangeNotice, walnutCommandNotice } from './sessions/walnut-commands.js';
 import { messageAbout, readAboutTag } from './org/message-about.js';
 import { splitInternalLines } from '../lib/internal-lines.js';
-import { hasCardLine } from '../lib/card-tag.js';
+import { isCardOnlyReply } from '../lib/card-only-reply.js';
 import { ASIDES_PER_ROW_MAX, ASIDE_LINES_DETAIL_MAX, ASIDE_LINE_TEXT_MAX, ASIDE_TEXT_MAX, asideLineDetail, historyAside, keepRaw, rawFields, rawTextOf, withoutRawFields, type HistoryAside } from '../lib/raw-reply.js';
 import { CLI_ERROR_PREFIX, isCliErrorReply } from './sessions/cli-error-reply.js';
 import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions/side-thread-digest.js';
@@ -2081,7 +2081,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // Its lines go to that reply's `hidden`, after the reply's own, so a developer's fold under it
     // shows the session wrote them (2026-11-29); with no earlier reply in the turn they stay dropped.
     // A turn begun before this parse's first row keeps them beside the array (headHiddenParses).
-    if (reply && !reply.text && tools.length === 0 && !thinking && hasCardLine(text)) {
+    // The same rule the stream-convergence sentinel skips by (lib/card-only-reply.ts).
+    if (reply && tools.length === 0 && !thinking && isCardOnlyReply(text, reply)) {
       if (reply.hidden) {
         const turn = turnReplyOf(result, (i) => !!resultParentIds[i]);
         // The gift carries the message as written beside its lines (the raw view shows both).

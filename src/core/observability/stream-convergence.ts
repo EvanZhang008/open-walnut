@@ -33,6 +33,7 @@
 
 import { log } from '../../logging/index.js'
 import { trackInFlight } from '../../utils/in-flight.js'
+import { isCardOnlyReply } from '../../lib/card-only-reply.js'
 
 /** Streamed text msgIds that have no persisted twin. */
 export interface ConvergenceDiff {
@@ -81,6 +82,54 @@ export function diffStreamedVsPersisted(
     if (!persistedMsgIds.has(unique[i])) missing.push(unique[i])
   }
   return { missing, checked: unique.length - from, unverifiable: from }
+}
+
+/** A stream buffer block as far as the sentinel reads it (web/session-stream-buffer.ts). */
+export interface StreamedBlockLike {
+  type: string
+  msgId?: string
+  parentToolUseId?: string
+  content?: string
+}
+
+/**
+ * Which streamed text ids, in stream order, persisted history can be asked about: every
+ * main-lane text id except a reply the parser draws no row for by design.
+ *
+ * - A subagent's text: its transcript is a file of its own (0b253ffe).
+ * - A reply of only thread card lines (lib/card-only-reply.ts, the parser's own rule): its id is
+ *   in the transcript but never a row, so checking it raised "lost" on every turn that ended on
+ *   its card (2026-12-12: 65 warnings and 2 user alarms in two days, all in the transcript). A
+ *   reply that also called a tool is a row and stays checked (the buffer stamps a tool call with
+ *   its message's msgId; one without would be skipped here, a missed check, never a false alarm).
+ *   One with thinking is skipped even though the parser keeps a row for it when the thinking
+ *   persisted: thinking is often redacted from the file (then there is no row, and checking it
+ *   would bring this false alarm back), and a card-only reply has no words the user watched
+ *   stream, which is the loss this sentinel exists for.
+ * - A message whose streamed text is only white space: the parser drops a message with no text
+ *   and no tool.
+ * - A reply sent back for its language is not here at all: the buffer drops it
+ *   (dropSentBackReply) before the turn's result.
+ *
+ * A new kind of reply the parser leaves out must be left out here too:
+ * tests/core/observability/stream-convergence-rowless-replies.test.ts parses each one.
+ */
+export function streamedTextIdsToCheck(blocks: readonly StreamedBlockLike[]): string[] {
+  const textOf = new Map<string, string>()
+  const withTool = new Set<string>()
+  for (const b of blocks) {
+    if (!b.msgId || b.parentToolUseId) continue
+    if (b.type === 'text') {
+      const had = textOf.get(b.msgId)
+      textOf.set(b.msgId, had === undefined ? (b.content ?? '') : `${had}\n${b.content ?? ''}`)
+    } else if (b.type === 'tool_call') withTool.add(b.msgId)
+  }
+  return [...textOf].flatMap(([id, text]) => {
+    if (withTool.has(id)) return [id]
+    const words = text.trim()
+    // No words (the parser drops a message with no text and no tool) or only card lines.
+    return !words || isCardOnlyReply(words) ? [] : [id]
+  })
 }
 
 /** Delay before the check runs: covers the archive flush after `result` plus a

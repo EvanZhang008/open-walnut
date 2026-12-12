@@ -252,6 +252,7 @@ SOURCES=(
   src/lib/history-turn-window.ts
   src/lib/internal-lines.ts
   src/lib/card-tag.ts
+  src/lib/card-only-reply.ts
   src/lib/card-tag-types.ts
   src/lib/card-merge-line.ts
   src/lib/card-said-places.ts

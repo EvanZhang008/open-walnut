@@ -345,6 +345,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/internal-lines.ts',
   // Thread card lines of a reply, taken off with the other hidden lines (internal-lines.ts imports it).
   'src/lib/card-tag.ts',
+  // A reply of only card lines, which history draws no row for (history-parse.ts imports it).
+  'src/lib/card-only-reply.ts',
   // The reader's types, its merge lines and its said places, moved out of card-tag.ts (card-tag.ts imports them).
   'src/lib/card-tag-types.ts',
   'src/lib/card-merge-line.ts',
