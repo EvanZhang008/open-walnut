@@ -33,39 +33,43 @@ export interface ThreadLists {
  * aside, where its stored state alone would hide it (working, pending): a card with a live reply has
  * something for him, so it stays listed from its first words until the stored card takes over, which
  * then lists it by its unread reply (2026-12-10 brief, A2 item 5: the card left the Threads-only list
- * for 4 to 5 s around the write). In the order `list` holds them. Pure.
+ * for 4 to 5 s around the write). One the agent has not placed yet stays in Pending triage, the
+ * group it is drawn in, until the stored card places it (2026-12-12: listed here, it left that group
+ * for a folded Working at its first words while its word still said Pending triage). In the order
+ * `list` holds them. Pure.
  */
 export function listedNow(list: readonly OrgThread[], at: number, writing: ReadonlySet<string>): OrgThread[] {
   const listed = new Set(listedForHim(list, at));
-  return list.filter((t) => listed.has(t) || (writing.has(t.id) && !t.closed && !snoozedNow(t, at)));
+  return list.filter((t) => listed.has(t) || (writing.has(t.id) && !t.closed && !snoozedNow(t, at) && !inPendingTriage(t, list, at)));
 }
 
 export function useThreadLists(all: readonly OrgThread[] | null, now: number, needsFirst: boolean, stable: boolean, tick: number, writingKey = ''): ThreadLists {
-  return useMemo(() => {
-    // The page's clock ticks once a minute; the re-read at a snooze's end (useOrgThreads) must not wait for it.
-    const at = Math.max(now, Date.now());
-    const list = all ?? [];
-    const order = (l: OrgThread[], opts?: { needsFirst?: boolean }) => (stable ? inEntryOrder(l, null) : orderedForHim(l, opts));
-    // The list the header and the tab count (thread-view.ts listedForHim), so they agree; with a card being written (listedNow).
-    const listed = listedNow(list, at, new Set(writingKey ? writingKey.split(' ') : []));
-    // A card from below listed only while his reply is on its way goes with the ones in progress (forHimInList).
-    const forHim = forHimInList(listed, at);
-    const shownSet = new Set(forHim);
-    // Waiting for the agent to place it (thread-triage.ts): its own group, after the cards for him and before In progress.
-    // Joined to another just now: its merged record stays in that place a minute (MERGED_SHOWN_MS).
-    const mergedEnds = list.filter((t) => wasInTriage(t.id)).map((t) => triageMergeEnds(t, list)).filter((x): x is number => x !== null && x > at);
-    // His Acknowledge the AI has not placed yet waits there as well, saying it was acknowledged (ackAwaitsPlace).
-    const triage = order(list.filter((t) => !snoozedNow(t, at) && !shownSet.has(t) && inPendingTriage(t, list, at)));
-    const inTriage = new Set(triage);
-    return {
-      clock: at, triage, triageIds: new Set(triage.map((t) => t.id)), triageNext: mergedEnds.length ? Math.min(...mergedEnds) : null,
-      // A watch moves nothing here. Under top_thread (and not stable) the ones that need him lead the
-      // rest, the order the top of the chat steps in.
-      open: order(forHim, { needsFirst }),
-      listedIds: new Set(listed.map((t) => t.id)),
-      forHimIds: new Set(forHim.map((t) => t.id)),
-      hidden: order(list.filter((t) => !t.closed && !snoozedNow(t, at) && !shownSet.has(t) && !inTriage.has(t))),
-      snoozed: list.filter((t) => snoozedNow(t, at)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until)),
-    };
-  }, [all, now, needsFirst, stable, tick, writingKey]);
+  // The page's clock ticks once a minute; the re-read at a snooze's end (useOrgThreads) must not wait for it.
+  return useMemo(() => threadLists(all ?? [], Math.max(now, Date.now()), needsFirst, stable, new Set(writingKey ? writingKey.split(' ') : [])), [all, now, needsFirst, stable, tick, writingKey]);
+}
+
+/** The lists of `list` at time `at`, with `writing` the ids of the cards being written (listedNow). Pure but for Pending triage's merged records (thread-triage.ts wasInTriage). */
+export function threadLists(list: readonly OrgThread[], at: number, needsFirst: boolean, stable: boolean, writing: ReadonlySet<string>): ThreadLists {
+  const order = (l: OrgThread[], opts?: { needsFirst?: boolean }) => (stable ? inEntryOrder(l, null) : orderedForHim(l, opts));
+  // The list the header and the tab count (thread-view.ts listedForHim), so they agree; with a card being written (listedNow).
+  const listed = listedNow(list, at, writing);
+  // A card from below listed only while his reply is on its way goes with the ones in progress (forHimInList).
+  const forHim = forHimInList(listed, at);
+  const shownSet = new Set(forHim);
+  // Waiting for the agent to place it (thread-triage.ts): its own group, after the cards for him and before In progress.
+  // Joined to another just now: its merged record stays in that place a minute (MERGED_SHOWN_MS).
+  const mergedEnds = list.filter((t) => wasInTriage(t.id)).map((t) => triageMergeEnds(t, list)).filter((x): x is number => x !== null && x > at);
+  // His Acknowledge the AI has not placed yet waits there as well, saying it was acknowledged (ackAwaitsPlace).
+  const triage = order(list.filter((t) => !snoozedNow(t, at) && !shownSet.has(t) && inPendingTriage(t, list, at)));
+  const inTriage = new Set(triage);
+  return {
+    clock: at, triage, triageIds: new Set(triage.map((t) => t.id)), triageNext: mergedEnds.length ? Math.min(...mergedEnds) : null,
+    // A watch moves nothing here. Under top_thread (and not stable) the ones that need him lead the
+    // rest, the order the top of the chat steps in.
+    open: order(forHim, { needsFirst }),
+    listedIds: new Set(listed.map((t) => t.id)),
+    forHimIds: new Set(forHim.map((t) => t.id)),
+    hidden: order(list.filter((t) => !t.closed && !snoozedNow(t, at) && !shownSet.has(t) && !inTriage.has(t))),
+    snoozed: list.filter((t) => snoozedNow(t, at)).sort((a, b) => a.snoozed!.until.localeCompare(b.snoozed!.until)),
+  };
 }
