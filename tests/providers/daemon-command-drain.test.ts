@@ -289,9 +289,9 @@ describe('daemon command drain', () => {
     const streamFold = { foldFile: async () => ({ fold: {}, task: {}, boundary: 400, checkpointV: 0 }) }
     const adopt = compile<(sid: string, value: typeof entry) => Promise<{ turnRetry?: typeof turnRetry }>>(
       `return ${extract(source, 'createAdoptedSession')};`,
-      // The adopt also stamps a cron origin; neither call is what this test is
-      // about, so both are stubbed to their "nothing known" answers.
-      { streamFold, processStartedAtMs: () => null, cronProcess: () => ({ identity: 'fixture' }), budgetStopGroups: new Map(), Subscribers: Set },
+      // The adopt also stamps a cron origin and reads where its stderr cause starts; none of
+      // these is what this test is about, so each is stubbed to its "nothing known" answer.
+      { streamFold, processStartedAtMs: () => null, cronProcess: () => ({ identity: 'fixture' }), budgetStopGroups: new Map(), Subscribers: Set, adoptStderrMark: async () => ({}) },
     )
     sessions.set('session', await adopt('session', entry))
     expect(sessions.get('session')?.turnRetry).toEqual(turnRetry)
