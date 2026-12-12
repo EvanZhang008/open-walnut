@@ -324,6 +324,8 @@ export function hostServerLookWords(entry: HostServerEntry, error?: string | nul
   const where = 'The fix is under This host, in Details.';
   if (error) return `Walnut on this host: ${error.replace(/[.\s]+$/, '')}. ${where}`;
   if (v?.phase === 'running' && v.notice) return `Walnut on this host: ${v.notice.replace(/[.\s]+$/, '')}. ${where}`;
+  // A link failure is no word that it stopped (status-unanswered.ts): its own sentence says what is known.
+  if (v?.phase === 'error' && v.unanswered) return `Walnut on this host${v.message ? `: ${v.message.replace(/[.\s]+$/, '')}` : ' is not answering right now'}. ${where}`;
   if (v?.phase === 'error') return `Walnut on this host stopped${v.message ? `: ${v.message.replace(/[.\s]+$/, '')}` : ''}. ${where}`;
   return `Walnut on this host cannot be opened from anywhere: its tunnel is down. ${where}`;
 }

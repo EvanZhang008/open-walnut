@@ -205,6 +205,9 @@ function describeHostServerNow(entry: HostServerEntry): HostServerLine {
       if (v.notice) return { dot: 'action', text: `${routeText(v.server?.route)} ${v.notice}`, retry: true };
       return { dot: 'done', text: routeText(v.server?.route), retry: false };
     case 'error':
+      // No answer over the link is no verdict on the server: a quiet line, no red dot, no Try again
+      // (Walnut asks again by itself; src/core/host-server/status-unanswered.ts).
+      if (v.unanswered) return { dot: 'pending', text: v.message ?? 'No answer from the host right now. That does not mean it stopped: Walnut asks again.', retry: false };
       return { dot: 'error', text: v.message ?? 'It stopped on an error.', retry: true };
     case 'not-eligible':
       return { dot: 'pending', text: v.message ?? 'This host cannot run Walnut well right now.', retry: true };

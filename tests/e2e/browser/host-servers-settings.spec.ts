@@ -144,6 +144,62 @@ test.describe('Walnut on this host, in the host\'s Details', () => {
     await expect(again.getByTestId(`host-server-by-default-${KEY}`)).toHaveCount(0)
   })
 
+  test('a check with no answer reads quiet, never "stopped"; the host\'s own word that it stopped keeps its red dot and Try again', async ({ page }) => {
+    // The view for this host is the page's own (src/web/routes/host-servers.ts answers it), so both
+    // states show on one fixture: a link failure (`unanswered`) and a server the host said stopped.
+    // The host is turned on for this test so its row counts and can carry a look (an off row never does).
+    const hosts = await hostsNow(page)
+    await putHosts(page, { ...hosts, [KEY]: { ...(hosts[KEY] ?? {}), enabled: true } })
+    const noAnswer = 'The host did not answer Walnut\'s check of its server in time. That does not mean the server stopped: Walnut asks again.'
+    const stopped = 'The server on the host stopped (exit 1); Walnut there starts it again shortly.'
+    let view: Record<string, unknown> = { hostKey: KEY, enabled: true, phase: 'error', since: Date.now(), unanswered: 'no-answer', message: noAnswer }
+    await page.route('**/api/host-servers', async (route) => {
+      const res = await route.fetch()
+      const body = (await res.json()) as { hosts?: Array<{ hostKey: string; settings: Record<string, unknown>; view?: unknown }> }
+      for (const h of body.hosts ?? []) if (h.hostKey === KEY) { Object.assign(h.settings, { enabled: true }); h.view = view }
+      await route.fulfill({ response: res, json: body })
+    })
+    try {
+      await page.setViewportSize({ width: 1200, height: 900 })
+      await openRemoteHosts(page)
+      const row = hostRow(page, KEY)
+      const tag = row.getByTestId('rh-look-tag')
+      const tagTitle = async () => ((await tag.count()) ? await tag.getAttribute('title') : null) ?? ''
+      let part = await thisHost(page)
+      const state = () => part.getByTestId(`host-server-state-${KEY}`)
+      await expect(state()).toHaveText(noAnswer)
+      await expect(state().locator('.browser-access-dot')).toHaveAttribute('data-dot', 'pending')
+      await expect(part.getByTestId(`host-server-retry-${KEY}`)).toHaveCount(0)
+      // The row says nothing of Walnut there needing a look: no line, no "Also:" on its tag.
+      await expect(row.getByTestId('rh-row-settings-look')).toHaveCount(0)
+      expect(await tagTitle()).not.toMatch(/Walnut on this host/)
+      await expect(row).not.toContainText(/Walnut on this host stopped/)
+      await expect(part).not.toContainText(/Walnut on this host stopped|It stopped on an error/)
+      await row.scrollIntoViewIfNeeded()
+      await shot(page, '7-no-answer-row', row)
+      await part.scrollIntoViewIfNeeded()
+      await shot(page, '7-no-answer-part', part)
+
+      view = { hostKey: KEY, enabled: true, phase: 'error', since: Date.now(), message: stopped }
+      await page.reload()
+      part = await thisHost(page)
+      await expect(state()).toHaveText(stopped)
+      await expect(state().locator('.browser-access-dot')).toHaveAttribute('data-dot', 'error')
+      await expect(part.getByTestId(`host-server-retry-${KEY}`)).toBeVisible()
+      // The row names it: its own line, or its tag's "Also:" while a connection warning holds the line.
+      const look = `Walnut on this host stopped: ${stopped.replace(/\.$/, '')}. The fix is under This host, in Details.`
+      await expect.poll(async () => [...await row.getByTestId('rh-row-settings-look').allTextContents(), await tagTitle()].join('\n'), { timeout: 15_000 }).toContain(look)
+      await row.scrollIntoViewIfNeeded()
+      await shot(page, '8-stopped-row', row)
+      await part.scrollIntoViewIfNeeded()
+      await shot(page, '8-stopped-part', part)
+    } finally {
+      await page.unroute('**/api/host-servers')
+      const now = await hostsNow(page)
+      await putHosts(page, { ...now, [KEY]: { ...(now[KEY] ?? {}), enabled: false } })
+    }
+  })
+
   test('editing the host in the Hosts editor keeps its server on', async ({ page }) => {
     await page.setViewportSize({ width: 1200, height: 900 })
     await openRemoteHosts(page)

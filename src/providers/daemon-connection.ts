@@ -9563,12 +9563,15 @@ export class DaemonConnection {
     this._netDialled = endpoint
     this._netRodeConn = null // the previous link's until this one's handshake reads its own (noteNetRodeConn)
     this.setPhase('tunnel')
-    const { netForwardPort, explainNetDialFailure } = await import('../core/hosts/net-link.js')
+    const { netForwardPort, explainNetDialFailure, netPeerConnection, netPeerLinked } = await import('../core/hosts/net-link.js')
     const port = await netForwardPort(endpoint, this.hostKey)
+    // The connection walnut-net holds as the dial begins, read beside it (never a wait before it): a
+    // failure after walnut-net moved to another connection is the link's.
+    const before = netPeerConnection(endpoint).catch(() => undefined)
     try {
       await this.connectWebSocket(port, { timeoutMs: DaemonConnection.NET_UPGRADE_TIMEOUT_MS })
     } catch (err) {
-      throw await explainNetDialFailure(err, endpoint, this.hostKey)
+      throw await explainNetDialFailure(err, endpoint, this.hostKey, netPeerLinked, { before: await before })
     }
     this.setPhase('handshake')
     this._capabilities = null // so "no hello at all" is told apart from "hello, missing caps"

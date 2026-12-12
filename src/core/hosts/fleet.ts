@@ -321,8 +321,11 @@ async function serverOf(host: string, def: HostDef | null): Promise<FleetInputs[
   // The cloud box is a Walnut server itself: none of this Mac's runs there (its line says so).
   if (!def || def.cloud_box) return null
   const { getHostServerManager } = await import('../host-server/index.js')
-  const view = getHostServerManager()?.view(host)
-  if (!view) return null
+  const seen = getHostServerManager()?.view(host)
+  if (!seen) return null
+  // "Just woke" before a link failure's words only while it is true (status-unanswered.ts).
+  const [{ withWakeWords }, { wokeLabelNow }] = await Promise.all([import('../host-server/status-unanswered.js'), import('../host-server/woke-now.js')])
+  const view = withWakeWords(seen, wokeLabelNow())
   return {
     enabled: view.enabled,
     program: view.program ?? null,

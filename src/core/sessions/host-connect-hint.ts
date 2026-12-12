@@ -266,7 +266,7 @@ export function hintForKind(kind: HostConnectErrorKind, sshTarget: string, targe
       return `Connecting to ${who} took too long. The host may be unreachable (VPN?), or a first-time Walnut install is still running; Retry in a moment.`
     case 'not_linux': return `${who} is not a Linux machine. Walnut sets up SSH hosts on Linux only; add a Mac with Settings › Remote Hosts › Add host › Join a machine with a link, and run its one command there.`
     case 'runtime': return 'Walnut needs bun or node on the host, and neither could run there. Install one (`curl -fsSL https://bun.sh/install | bash`, or Node.js from your package manager), then Retry.'
-    case 'daemon': if (target.net) return `${who} answers on the host network, but its Walnut server did not. Check that Walnut is running on that machine, then Retry.`
+    case 'daemon': if (target.net) return `${who} answers on the host network, but its Walnut server did not take the connection; it may still be starting. Walnut keeps trying; if it goes on, look at Walnut on that machine.`
       return 'SSH works but the Walnut server there did not come up. Retry; if it keeps failing, check `daemon-start.log` in Walnut\'s folder on the host (/tmp/open-walnut, or ~/.cache/open-walnut when /tmp is unusable).'
     case 'listing': return `${who} is connected, but this directory could not be listed. Check that the path exists and is readable there, then Retry.`
     case 'cloud_update': return `The cloud companion (Settings › Phones & Cloud › Cloud Companion) runs an older Walnut build that cannot host ${thisMachine()}'s sessions. Deploy the current build there; ${who} connects on its own once it answers.`
@@ -300,7 +300,11 @@ const WALNUT_SENTENCES: Array<[HostConnectErrorKind, RegExp]> = [
   ['unreachable', /is not online on the host network/g],
   // Before 'daemon': a server that sent nothing back in time is not one that is not running.
   ['timeout', /is reachable, but its walnut server did not answer in time|the walnut server on .{1,200}? did not answer in time/g],
-  ['daemon', /is reachable, but the walnut (?:daemon|server) there did not answer/g],
+  // net-link.ts: this machine's own forward port gone, or its connection changed during the dial (the link's).
+  ['unreachable', /is reachable, but this machine's port to it was closed|is reachable, but its connection changed while walnut dialed/g],
+  // Something answered in HTTP there: something runs, so never "did not start".
+  ['unknown', /is reachable, but what answered there was not its walnut server/g],
+  ['daemon', /is reachable, but the walnut (?:daemon|server) there did not answer|is reachable, but its walnut server did not take the connection/g],
   // providers/daemon-connection.ts (a test server) and providers/remote-sh.ts
   ['ephemeral', /ephemeral server|attach-only/g],
   ['shell_noise', /shell_noise:/g],

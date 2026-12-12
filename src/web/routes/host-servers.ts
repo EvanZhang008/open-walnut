@@ -76,7 +76,11 @@ async function hostEntry(hostKey: string) {
   // Walnut servers list shows that machine once, by that row's name, and its sentences say that
   // name (core/hosts/known-host.ts). Asked only of a host that runs a server: a lookup can run `ssh -G`.
   const knownAs = await knownAsOf(hostKey, settings.enabled || !!settings.carriesTunnel, config)
-  const view = getHostServerManager()?.view(hostKey) ?? null
+  const raw = getHostServerManager()?.view(hostKey) ?? null
+  // "Just woke" before a link failure's words only while it is true (status-unanswered.ts).
+  const { withWakeWords } = await import('../../core/host-server/status-unanswered.js')
+  const { wokeLabelNow } = await import('../../core/host-server/woke-now.js')
+  const view = raw ? withWakeWords(raw, wokeLabelNow()) : null
   return {
     hostKey,
     label: host.label?.trim() || hostKey,

@@ -77,6 +77,8 @@ const CONNECTIVITY_RE = new RegExp(
     // host's outage, so it stays its own card.
     'is not online on the host network',
     'host network: \\S+ (?:is reachable, but the walnut (?:daemon|server) there )?did not answer',
+    // net-link.ts's newer sentences for a machine reached whose link or server did not take the dial.
+    'host network: \\S+ is reachable, but',
     'no route to host',
     'host unreachable',
     'ssh tunnel',
@@ -103,6 +105,7 @@ const TEXT_HOST_RES: RegExp[] = [
   /DaemonConnection not connected to ([\w.-]+)/i,
   /daemon dir check on ([\w.-]+) (?:did not finish|answered without)/i,
   /Host network: ([\w.-]+) (?:is reachable, but the Walnut (?:daemon|server) there )?did not answer/i,
+  /Host network: ([\w.-]+) is reachable, but/i,
   /([\w.-]+) is not online on the host network/i,
 ];
 

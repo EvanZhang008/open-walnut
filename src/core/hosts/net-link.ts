@@ -89,22 +89,38 @@ async function netPeerLink(endpoint: string, timeoutMs: number): Promise<PeerLin
  * The words for a socket through the forward port that failed before the daemon's hello. All
  * the socket says is a reset on a 127.0.0.1 port (2026-11-04: an offline PC read "WebSocket
  * connection failed: ECONNRESET (url=ws://127.0.0.1:59788)", filed as "the session daemon did
- * not start"), so walnut-net is asked whether it reached the machine at all.
+ * not start"), so walnut-net is asked whether it reached the machine at all, and which connection
+ * it holds now. `before`: that connection's id read before the dial (netPeerConnection; undefined
+ * when not read). Only what is shown is said: never whether Walnut runs there.
  */
-export async function explainNetDialFailure(err: unknown, endpoint: string, host: string, linked = netPeerLinked): Promise<Error> {
+export async function explainNetDialFailure(
+  err: unknown, endpoint: string, host: string, linked = netPeerLinked,
+  o: { before?: number | null; connNow?: (endpoint: string) => Promise<number | null | undefined> } = {},
+): Promise<Error> {
   const raw = err instanceof Error ? err : new Error(String(err))
   const up = await linked(endpoint)
   // The socket's own words go to the log; the sentence is what every surface shows.
   if (up !== null) log.session.info('net: a dial through the forward port failed', { host, linked: up, error: raw.message })
   if (up === false) return new Error(`${host} is not online on the host network: this machine could not reach it`)
+  if (up !== true) return raw
   // A socket that ran out of time says only that nothing came back in time, never that no server
   // runs there (2026-12-11 17:47Z: a dial over a walnut-net connection that had died out of sight
-  // waited its 30 s, and a server running all along read "did not start"). A reset is the far
-  // walnut-net dropping the stream it could not hand to a server: no server listens there. Any other
-  // error with the machine reached (a close before the upgrade, an odd response) keeps that reading.
-  if (up === true && isTimeoutWords(raw.message)) return new Error(netNoAnswerInTime(host))
-  if (up === true) return new Error(`Host network: ${host} is reachable, but the Walnut server there did not answer (is Walnut running there?)`)
-  return raw
+  // waited its 30 s, and a server running all along read "did not start").
+  if (isTimeoutWords(raw.message)) return new Error(netNoAnswerInTime(host))
+  // Refused on 127.0.0.1: this machine's own forward port was gone, nothing about that machine.
+  if (/ECONNREFUSED|connection refused/i.test(raw.message)) return new Error(`Host network: ${host} is reachable, but this machine's port to it was closed before the dial`)
+  // Something on that machine answered in HTTP: something runs there, just not a link Walnut takes.
+  const http = /Unexpected server response: (\d+)/i.exec(raw.message)
+  if (http) return new Error(`Host network: ${host} is reachable, but what answered there was not its Walnut server (HTTP ${http[1]})`)
+  // A reset or a close while walnut-net moved to another connection (QUIC's idle timeout ending a
+  // dead one while a fresh one is up): the link's fault, not the server's.
+  if (typeof o.before === 'number') {
+    const after = await (o.connNow ?? netPeerConnection)(endpoint).catch(() => undefined)
+    if (after !== undefined && after !== o.before) return new Error(`Host network: ${host} is reachable, but its connection changed while Walnut dialed; Walnut dials again`)
+  }
+  // The far walnut-net dropped the stream: no server took it there now (its port file unreadable,
+  // or nothing listening yet: a Walnut server still starting reads the same).
+  return new Error(`Host network: ${host} is reachable, but its Walnut server did not take the connection (it may still be starting)`)
 }
 
 /** A host network machine that walnut-net reached, whose Walnut server sent nothing back in time. */

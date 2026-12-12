@@ -35,7 +35,8 @@ async function hostFacts(): Promise<SetupHostFacts[]> {
     const profile = await readHostProfile(alias).catch(() => null)
     const machine = pooledMachineIdOf(alias) ?? profile?.probed?.machineId ?? profile?.machine?.id ?? null
     const view = manager?.view(alias) ?? null
-    const service = !view?.enabled ? 'off' : view.phase === 'running' ? 'running' : hostServerUnanswered(view) ? 'unanswered' : 'not-running'
+    const service = !view?.enabled ? 'off' : view.phase === 'running' ? 'running' : hostServerUnanswered(view) ? 'unanswered'
+      : view.phase === 'checking' ? 'checking' : 'not-running'
     const label = (h as { label?: string }).label?.trim() || alias
     return { alias, label, machine, service, dialed: !!dialedHostCall(alias) || (!!machine && !!dialedHostCall(machine)) }
   }))

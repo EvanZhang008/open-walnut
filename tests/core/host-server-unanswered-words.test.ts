@@ -19,7 +19,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { createHostServerManager, type HostServerSettings, type HostServerView, type ManagerDeps } from '../../src/core/host-server/manager.js'
 import type { HostFile, HostFileSource } from '../../src/core/host-server/host-file.js'
-import { hostServerUnanswered, STATUS_UNANSWERED_GRACE_MS, unansweredMessage, unansweredPhaseWords } from '../../src/core/host-server/status-unanswered.js'
+import { hostServerUnanswered, STATUS_UNANSWERED_GRACE_MS, unansweredMessage, unansweredPhaseWords, withWakeWords } from '../../src/core/host-server/status-unanswered.js'
+import { wokeLabelNow } from '../../src/core/host-server/woke-now.js'
+import { noteHostSignal, resetHostSignalForTest, WAKE_GRACE_MS } from '../../src/providers/daemon-reconnect-cause.js'
 import { hostServerHealthItem, hostServerHealthTitle } from '../../src/core/host-server/health-item.js'
 import { buildFleetHost, withPlacement, SERVER_PHASE_WORDS, type FleetInputs } from '../../src/core/hosts/fleet-model.js'
 import { placesFor } from '../../src/core/leader/switch/setup-plan.js'
@@ -139,7 +141,7 @@ describe('every producer of the view\'s error, given a link failure, says no ans
       m.stop()
     })
 
-    it(`a setup whose configure failed with ${kind}: the view, its health item and the card`, async () => {
+    it(`a setup whose configure failed with ${kind} on a link still up: the view and the card; Walnut Health only for a host that did not answer`, async () => {
       const failed: Array<{ message: string; unanswered?: string }> = []
       const h = makeFakeHost({ followerPort: () => followerPort })
       const send = h.send.bind(h)
@@ -154,9 +156,15 @@ describe('every producer of the view\'s error, given a link failure, says no ans
       expect(v.unanswered).toBe(kind)
       expect(v.message).not.toMatch(SAYS_DOWN)
       expect(cardWords(cardOf(v))).not.toMatch(SAYS_DOWN)
-      expect(failed).toHaveLength(1)
-      expect(failed[0]!.unanswered).toBe(kind)
-      expect(hostServerHealthItem('devbox', 'Dev box', failed[0]!.message, true, failed[0]!.unanswered as LinkFailureKind).title).not.toMatch(SAYS_DOWN)
+      if (kind === 'no-answer') {
+        expect(failed).toHaveLength(1)
+        expect(failed[0]!.unanswered).toBe(kind)
+        expect(hostServerHealthItem('devbox', 'Dev box', failed[0]!.message, true, kind).title).not.toMatch(SAYS_DOWN)
+      } else {
+        // The link went: no verdict on the host, so nothing for Walnut Health and no retry ladder.
+        expect(failed).toEqual([])
+        expect(v.retryAt).toBeUndefined()
+      }
       m.stop()
     })
   }
@@ -181,6 +189,27 @@ describe('every producer of the view\'s error, given a link failure, says no ans
     m.stop()
   })
 
+  it('a link that drops during the setup leaves the view waiting for the host: no error, no Walnut Health item, nothing taken down', async () => {
+    const failed: string[] = []
+    const h = makeFakeHost({ followerPort: () => followerPort })
+    const send = h.send.bind(h)
+    h.send = async (cmd, params, ms) => {
+      if (!h.connected) throw linkError('lost', cmd)
+      const r = await send(cmd, params, ms)
+      // The link goes as the new process is configured: the first-report wait has nothing to wait on.
+      if (cmd === 'server.configure') { h.connected = false; m.disconnected('devbox') }
+      return r
+    }
+    const m = createHostServerManager(deps({ health: { failed: (k) => { failed.push(k) }, settled: () => {} } }))
+    await m.connected(h)
+    const v = m.view('devbox')
+    expect(v.phase).toBe('waiting-for-host')
+    expect(v.unanswered).toBeUndefined()
+    expect(failed).toEqual([])
+    expect(h.calls.filter((c) => c === 'send server.configure')).toHaveLength(1)
+    m.stop()
+  })
+
   it('a read the link\'s drop cut off leaves the drop\'s view as it is (the 17:47Z race: it set "error" after the drop)', async () => {
     const { h, m } = await runningHost({ pollMs: 20 })
     const send = h.send.bind(h)
@@ -202,19 +231,26 @@ describe('every producer of the view\'s error, given a link failure, says no ans
     m.stop()
   })
 
-  it('the host\'s own word still says stopped: its daemon says the server is off', async () => {
+  it('the host\'s own word still says stopped, and a read with no answer after it never overwrites it', async () => {
     const { h, m } = await runningHost()
     const send = h.send.bind(h)
+    let answers = true
     h.send = async (cmd, params, ms) => {
-      if (cmd === 'server.status') return { ok: true, status: { state: 'off', since: 0, restarts: 0 } }
+      if (cmd === 'server.status' && !answers) throw linkError('no-answer', cmd)
+      if (cmd === 'server.status') return { ok: true, status: { state: 'retrying', since: 0, restarts: 2, lastError: 'exit 1' } }
       return send(cmd, params, ms)
     }
     await m.retryExpose('devbox')
-    const v = m.view('devbox')
-    expect(v.phase).toBe('error')
-    expect(v.unanswered).toBeUndefined()
-    expect(v.message).toMatch(/not running the server/)
-    expect(cardOf(v).server?.phaseLabel).toBe(SERVER_PHASE_WORDS.error)
+    const said = m.view('devbox')
+    expect(said.phase).toBe('error')
+    expect(said.unanswered).toBeUndefined()
+    expect(said.message).toMatch(/The server on the host stopped \(exit 1\)/)
+    expect(cardOf(said).server?.phaseLabel).toBe(SERVER_PHASE_WORDS.error)
+    answers = false
+    skew += STATUS_UNANSWERED_GRACE_MS + 1
+    await m.retryExpose('devbox')
+    expect(m.view('devbox')).toMatchObject({ phase: 'error', message: said.message })
+    expect(m.view('devbox').unanswered).toBeUndefined()
     m.stop()
   })
 })
@@ -223,7 +259,7 @@ describe('the 2026-12-11 17:47:18Z card, as data', () => {
   // The link was in an outage just after this Mac woke; the server there (pid 28924) ran all along.
   const view: HostServerView = {
     hostKey: 'devbox', enabled: true, phase: 'error', since: NOW - 30_000, program: 'replica',
-    unanswered: 'lost', message: unansweredMessage('lost', { woke: 'This Mac' }),
+    unanswered: 'lost', message: unansweredMessage('lost'),
   }
   const status = { connected: false, phase: 'reconnecting', phaseLabel: 'Reconnecting to Dev box', error: 'Host network: Dev box is reachable, but its Walnut server did not answer in time' }
 
@@ -232,14 +268,34 @@ describe('the 2026-12-11 17:47:18Z card, as data', () => {
     expect(card.server?.phaseLabel).toBe('not reachable now')
     expect(card.line).toContain('Walnut server not reachable now')
     expect(card.placement.longRunning.reasons).toContain('Walnut cannot reach its Walnut server now; that does not mean it stopped.')
-    expect(card.server?.message).toContain('This Mac had just woken')
     expect(cardWords(card)).not.toMatch(SAYS_DOWN)
+  })
+
+  it('"just woke" is worked out when the view is read, so it never outlives the wake', () => {
+    expect(withWakeWords(view, 'This Mac').message).toMatch(/^This Mac just woke, so its link may still be coming back\. The link to the host was down/)
+    expect(withWakeWords(view, null).message).toBe(view.message)
+    // Only a link failure's words get it: the host's own word is said as it is.
+    const stopped = { ...view, unanswered: undefined, message: 'The server on the host stopped (exit 1).' }
+    expect(withWakeWords(stopped, 'This Mac').message).toBe(stopped.message)
+    resetHostSignalForTest()
+    expect(wokeLabelNow(NOW)).toBeNull()
+    noteHostSignal(NOW - 1_000, 'wake')
+    expect(wokeLabelNow(NOW)).toMatch(/^This /)
+    expect(wokeLabelNow(NOW + WAKE_GRACE_MS)).toBeNull()
+    resetHostSignalForTest()
   })
 
   it('the leader switch\'s setup page does not call it not running', () => {
     const places = placesFor({ me: 'mac-1', companion: { why: 'not paired' }, hosts: [{ alias: 'devbox', label: 'Dev box', machine: 'm-dev', service: hostServerUnanswered(view) ? 'unanswered' : 'not-running', dialed: true }] })
     expect(places[0]!.why).not.toMatch(SAYS_DOWN)
     expect(places[0]!.why).toContain('has not answered')
+  })
+
+  it('a host Walnut still checks (it may have answered and need an update) is no "no answer"', () => {
+    expect(hostServerUnanswered({ phase: 'checking' })).toBe(false)
+    const places = placesFor({ me: 'mac-1', companion: { why: 'not paired' }, hosts: [{ alias: 'devbox', label: 'Dev box', machine: 'm-dev', service: 'checking', dialed: true }] })
+    expect(places[0]!.why).toContain('still checking')
+    expect(places[0]!.why).not.toMatch(/answered|not running/)
   })
 })
 
@@ -261,23 +317,77 @@ describe('words for every phase', () => {
   })
 })
 
-describe('ratchet: every error the manager sets says whether it was the link\'s', () => {
-  // Each `phase: 'error'` producer in manager.ts either carries `unanswered` (a link failure) or is
-  // listed here as a verdict that is not a link failure. A new producer fails here until it says.
-  const src = fs.readFileSync(path.join(__dirname, '../../src/core/host-server/manager.ts'), 'utf8')
-  const VERDICTS = [
-    // UntilRetry: the same file would fail the same way (no build for the system, a refused build).
-    `set(hostKey, { phase: 'error', message })`,
-  ]
+describe('ratchet: every view the manager sets says whether its error was the link\'s', () => {
+  // Every set() of a host server view in src/core/host-server/** is a site. A site whose phase can be
+  // `error` (the literal, or a phase it does not spell out: a variable, a computed one, a whole view
+  // passed on) carries `unanswered`, or is listed here with why and how many times it appears. A new
+  // site, or another copy of a listed one, fails here until it says.
+  const VERDICTS: Record<string, { n: number; why: string }> = {
+    "set(hostKey, { phase: 'error', message })": { n: 1, why: 'UntilRetry: the same file would fail the same way (a refused build, no build for the system)' },
+    "set(hostKey, { phase: 'error', message: raw })": { n: 1, why: 'the poll\'s own error that no link failure explains (linkFault said none)' },
+    'set(host.hostKey, kept)': { n: 1, why: 'the view from before a drop, put back on reconnect: only an install, never an error' },
+  }
+  const ROOT = path.join(__dirname, '../../src/core/host-server')
+  const files = fs.readdirSync(ROOT, { recursive: true }).map(String).filter((f) => f.endsWith('.ts')).map((f) => path.join(ROOT, f))
 
-  it('names each producer', () => {
-    const lines = src.split('\n').filter((l) => /phase: 'error'|'starting' : 'error'/.test(l) && !/^\s*(\/\/|\*)/.test(l))
-    expect(lines.length).toBeGreaterThanOrEqual(4)
-    for (const line of lines) {
-      const said = /unanswered/.test(line) || VERDICTS.some((v) => line.includes(v))
-      // refreshStatus computes its phase in one line and sets it with `unanswered` in the next set().
-      const computed = /'starting' : 'error'/.test(line) && /\{ phase, message, \.\.\.\(phase === 'error' && !daemon && linkDown \? \{ unanswered: linkDown \}/.test(src)
-      expect(said || computed, line.trim()).toBe(true)
+  /** The text of each `set(<key>, ...)` call, to its closing parenthesis (strings and templates skipped). */
+  function setCalls(src: string): string[] {
+    const out: string[] = []
+    for (const m of src.matchAll(/(?<![\w.])set\(\s*(?:hostKey|host\.hostKey)\s*,/g)) {
+      let depth = 0
+      let i = m.index!
+      const stack: string[] = []
+      for (; i < src.length; i++) {
+        const c = src[i]!
+        const top = stack.at(-1)
+        if (top === "'" || top === '"') { if (c === '\\') i++; else if (c === top) stack.pop(); continue }
+        if (top === '`') { if (c === '\\') i++; else if (c === '`') stack.pop(); else if (c === '$' && src[i + 1] === '{') { stack.push('${'); i++ } continue }
+        if (c === "'" || c === '"' || c === '`') { stack.push(c); continue }
+        if (c === '{') { stack.push('{'); continue }
+        if (c === '}') { stack.pop(); continue }
+        if (c === '(') depth++
+        if (c === ')' && --depth === 0) break
+      }
+      out.push(src.slice(m.index!, i + 1).replace(/\s+/g, ' '))
     }
+    return out
+  }
+
+  /** A site whose phase may be `error`: the literal, or one it does not spell out. */
+  function mayBeError(call: string): boolean {
+    const phases = [...call.matchAll(/\bphase(\s*:\s*('[a-z-]+'|[^,}]+)|\s*[,}])/g)]
+    if (!phases.length) return !/\{/.test(call.slice(call.indexOf(',')))
+    return phases.some((p) => !p[2] || p[2] === "'error'" || !p[2].startsWith("'"))
+  }
+
+  it('counts each site and finds every one that may set an error', () => {
+    const seen = new Map<string, number>()
+    let sites = 0
+    for (const file of files) {
+      for (const call of setCalls(fs.readFileSync(file, 'utf8'))) {
+        sites++
+        if (!mayBeError(call) || /\bunanswered\b/.test(call)) continue
+        expect(VERDICTS[call], `${path.relative(ROOT, file)}: ${call}`).toBeDefined()
+        seen.set(call, (seen.get(call) ?? 0) + 1)
+      }
+    }
+    expect(sites).toBeGreaterThan(20)
+    for (const [call, { n }] of Object.entries(VERDICTS)) expect(seen.get(call) ?? 0, call).toBe(n)
+  })
+
+  it('reads a phase it does not spell out, and one in a variable, as one that may be an error', () => {
+    expect(mayBeError("set(hostKey, { phase: 'running', message })")).toBe(false)
+    expect(mayBeError("set(hostKey, { phase: 'error', message })")).toBe(true)
+    expect(mayBeError('set(hostKey, { phase, message })')).toBe(true)
+    expect(mayBeError('set(hostKey, { phase: next, message })')).toBe(true)
+    expect(mayBeError('set(hostKey, kept)')).toBe(true)
+    expect(mayBeError('set(hostKey, { daemon: status })')).toBe(false)
+  })
+
+  it('the fleet card copies `unanswered` wherever it copies the phase', () => {
+    const fleet = fs.readFileSync(path.join(__dirname, '../../src/core/hosts/fleet.ts'), 'utf8')
+    const copies = [...fleet.matchAll(/phase: view\.phase,[\s\S]{0,400}?\n {2}\}/g)]
+    expect(copies.length).toBeGreaterThan(0)
+    for (const c of copies) expect(c[0]).toMatch(/unanswered/)
   })
 })

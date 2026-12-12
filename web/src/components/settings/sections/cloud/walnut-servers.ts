@@ -137,7 +137,8 @@ export function walnutServerRows(i: WalnutServersInput): WalnutServerRow[] {
       name: m.name,
       line: `${state.text}${address}`,
       short: carrier ? `carries ${i.tunnelTitle}` : copying(key, m.entries) ? 'copying'
-        : state.dot === 'done' ? (lead.view?.copyless ? 'no copy' : 'a copy') : lead.view && hostServerUnanswered(lead.view) ? 'no answer now' : 'not running',
+        : state.dot === 'done' ? (lead.view?.copyless ? 'no copy' : 'a copy') : lead.view && hostServerUnanswered(lead.view) ? 'no answer now'
+          : lead.view?.phase === 'checking' ? 'checking' : 'not running',
       dot: state.dot,
       // The row whose server this is: its switch and its tunnel's settings live there
       // (HostServersGroup.tsx reads one row's settings), not always the named twin's.

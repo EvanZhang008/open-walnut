@@ -16,7 +16,7 @@
  * by its own path (waiting-for-host).
  */
 
-import type { LinkFailureKind } from '../../providers/link-failure.js'
+import { linkFailureKind, type LinkFailureKind } from '../../providers/link-failure.js'
 
 /** How long after its last answered status read a running server's view outlasts reads that get no answer: four polls. */
 export const STATUS_UNANSWERED_GRACE_MS = 120_000
@@ -75,18 +75,36 @@ export type Unanswered = LinkFailureKind
 export type UnansweredDuring = 'check' | 'setup'
 
 /**
- * The view's sentence for an `unanswered` error. `woke`: this machine's label when it had just woken
- * (its link to the host was coming back); `detail`: the failure's own words (setup only).
+ * The one rule for "was this failure the link's": the link failure it was tagged with where it was
+ * raised (providers/link-failure.ts), else nothing. `hostCallOnly`: the failure can only have come
+ * from a command sent to the host (a status read), so a link that is down now explains an untagged
+ * one too; a step that also does work here (a build, a file) is never relabelled by the link's state.
  */
-export function unansweredMessage(kind: Unanswered, o: { during?: UnansweredDuring; woke?: string | null; detail?: string } = {}): string {
+export function linkFault(err: unknown, o: { connected: boolean; hostCallOnly?: boolean }): Unanswered | undefined {
+  return linkFailureKind(err) ?? (o.hostCallOnly && !o.connected ? 'lost' : undefined)
+}
+
+/** The link itself went (or was never there): not a host that was slow to answer. */
+export const linkGone = (kind: Unanswered | undefined): boolean => kind === 'lost' || kind === 'no-link'
+
+/** The view's sentence for an `unanswered` error. `detail`: the failure's own words (setup only). */
+export function unansweredMessage(kind: Unanswered, o: { during?: UnansweredDuring; detail?: string } = {}): string {
   const setup = o.during === 'setup'
   const what = kind === 'no-answer'
     ? (setup ? 'The host did not answer in time while Walnut set up its server there' : 'The host did not answer Walnut\'s check of its server in time')
     : (setup ? 'The link to the host dropped while Walnut set up its server there' : 'The link to the host was down when Walnut checked its server')
-  const woke = o.woke ? `${o.woke} had just woken, so its link was still coming back. ` : ''
   const detail = setup && o.detail ? ` (${o.detail.replace(/[.\s]+$/, '')})` : ''
   // A setup's retry line follows (manager.ts retryingLater): it says when Walnut tries again.
-  return `${woke}${what}${detail}. That does not mean the server stopped${setup ? '.' : ': Walnut asks again.'}`
+  return `${what}${detail}. That does not mean the server stopped${setup ? '.' : ': Walnut asks again.'}`
+}
+
+/**
+ * The words said before such a message while this machine just woke (`woke`: its label, or null),
+ * worked out when the view is read (fleet.ts, routes/host-servers.ts), so they never outlive the wake.
+ */
+export function withWakeWords<V extends { phase: string; unanswered?: Unanswered; message?: string }>(v: V, woke: string | null): V {
+  if (!woke || v.phase !== 'error' || !v.unanswered || !v.message) return v
+  return { ...v, message: `${woke} just woke, so its link may still be coming back. ${v.message}` }
 }
 
 /** A host server phase in words for an `unanswered` error: they fit "Walnut server <words>" and "Its Walnut server is <words>". */
@@ -95,9 +113,10 @@ export function unansweredPhaseWords(kind: Unanswered): string {
 }
 
 /**
- * The view gives no word of the server: the link is down (waiting for the host), the host is not
- * checked yet, or a check got no answer. Not "not running": that is said only on the host's word.
+ * The view gives no word of the server: the link is down (waiting for the host) or a check got no
+ * answer. Not "not running": that is said only on the host's word. `checking` is not one: the host
+ * may have answered and lack what the server needs (manager.ts), or not be asked yet.
  */
 export function hostServerUnanswered(v: { phase: string; unanswered?: Unanswered }): boolean {
-  return v.phase === 'waiting-for-host' || v.phase === 'checking' || (v.phase === 'error' && !!v.unanswered)
+  return v.phase === 'waiting-for-host' || (v.phase === 'error' && !!v.unanswered)
 }

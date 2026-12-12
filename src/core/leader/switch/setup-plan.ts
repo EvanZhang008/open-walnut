@@ -35,9 +35,10 @@ export interface SetupHostFacts {
   /**
    * Walnut on this host (its one service, which keeps a witness there). `unanswered`: no word from
    * it now (the link is down, a check got no answer, or it is not checked yet), which is no word
-   * that it stopped (host-server/status-unanswered.ts).
+   * that it stopped (host-server/status-unanswered.ts). `checking`: Walnut is still looking at what
+   * the host has (it may have answered and need an update).
    */
-  service: 'running' | 'off' | 'not-running' | 'unanswered'
+  service: 'running' | 'off' | 'not-running' | 'unanswered' | 'checking'
   /** It dialed this server's door for hosts: a way to it before this server leads. */
   dialed: boolean
 }
@@ -80,6 +81,7 @@ export function placesFor(f: PlaceFacts): SetupPlace[] {
       : h.service === 'off' ? `Walnut on this host is off: the witness is kept by that Walnut`
       : h.service === 'not-running' ? `Walnut on this host is not running now`
       : h.service === 'unanswered' ? `Walnut on this host has not answered now: it can be picked once it does`
+      : h.service === 'checking' ? `Walnut is still checking Walnut on this host: it can be picked once it runs`
       : null
     if (h.machine && !same) byMachine.set(h.machine, h.label)
     out.push({ key: hostPlaceKey(h.alias), kind: 'host', label: h.label, host: h.alias, machine: h.machine, beforeLead: h.dialed, why })
