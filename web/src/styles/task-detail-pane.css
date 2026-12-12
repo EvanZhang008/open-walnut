@@ -156,7 +156,7 @@
   padding: 0;
   font: inherit;
   font-size: var(--font-size-md);
-  color: var(--accent);
+  color: var(--accent-text);
   background: none;
   border: none;
   cursor: pointer;

@@ -46,7 +46,7 @@
 .ext-panel-link {
   all: unset;
   cursor: pointer;
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: underline;
 }
 

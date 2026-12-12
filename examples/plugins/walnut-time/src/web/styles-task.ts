@@ -90,7 +90,7 @@ export const TASK_CSS = `
   letter-spacing: 0.3px;
   text-transform: uppercase;
   font-size: var(--font-size-xs, 11px);
-  color: var(--accent);
+  color: var(--accent-text);
   background: none;
   border: 0;
   cursor: pointer;

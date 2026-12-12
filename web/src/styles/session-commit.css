@@ -132,6 +132,7 @@
   cursor: pointer;
   text-align: left;
 }
+.scd-link:hover:not(:disabled) { text-decoration: underline; }
 .scd-others { margin-top: 6px; }
 
 .scd-message-row { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; }

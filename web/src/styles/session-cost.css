@@ -239,7 +239,7 @@
   background: none;
   padding: 2px 0;
   font: inherit;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   white-space: nowrap;
 }

@@ -417,10 +417,11 @@ html .tp-cols-head.wn-menu-heading {
   padding: 8px 4px 4px;
   font-family: inherit;
   font-size: var(--font-size-sm);
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   text-align: left;
 }
+.tp-cols-reset:hover:not(:disabled) { text-decoration: underline; }
 .tp-cols-reset:disabled { color: var(--btn-off-text); cursor: default; }
 
 /* session cell hosts the shared .task-session-pill — just clip it to the column */

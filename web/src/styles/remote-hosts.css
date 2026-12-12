@@ -327,7 +327,7 @@ html body .wn-context-menu.rh-add-menu {
   border: 0;
   background: none;
   font: inherit;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
 }
 .rh-inline-link:hover { text-decoration: underline; }

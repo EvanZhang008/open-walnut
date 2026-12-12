@@ -241,7 +241,7 @@
     border: 0;
     border-radius: var(--radius-full);
     background: transparent;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: var(--font-size-lg);
   }
   .app-shell-navigation .notes-phone-back > svg { width: 16px; height: 16px; }
@@ -410,7 +410,7 @@
     padding: 0 12px;
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: var(--font-size-lg);
     font-weight: 600;
     text-decoration: none;

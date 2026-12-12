@@ -49,8 +49,9 @@
 .usage-bd-spark path { fill: none; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 .usage-bd-more {
   margin-top: 6px; padding: 0; border: 0; background: none; cursor: pointer;
-  font: inherit; font-size: var(--font-size-sm); color: var(--accent);
+  font: inherit; font-size: var(--font-size-sm); color: var(--accent-text);
 }
+.usage-bd-more:hover:not(:disabled) { text-decoration: underline; }
 
 /* A narrow card keeps the name readable: requests go first, the trend gets thinner. */
 @container usage-bd (max-width: 600px) {

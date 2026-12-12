@@ -1084,7 +1084,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 /* Error suggestion link — actionable hint below error banners */
 .error-suggestion { display: flex; align-items: center; gap: 6px; margin-top: 4px; font-size: var(--font-size-xs); color: var(--fg-secondary); flex-wrap: wrap; }
 .error-suggestion-text { min-width: 0; }
-.error-suggestion-link { color: var(--accent); font-weight: 500; cursor: pointer; background: none; border: none; padding: 0; font-size: var(--font-size-xs); white-space: nowrap; font-family: inherit; }
+.error-suggestion-link { color: var(--accent-text); font-weight: 500; cursor: pointer; background: none; border: none; padding: 0; font-size: var(--font-size-xs); white-space: nowrap; font-family: inherit; }
 .error-suggestion-link:hover { text-decoration: underline; }
 .error-suggestion-install { font-size: var(--font-size-xs); }
 
@@ -1886,7 +1886,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
-.session-notes.is-editing .session-notes-action { color: var(--accent); font-weight: 500; }
+.session-notes.is-editing .session-notes-action { color: var(--accent-text); font-weight: 500; }
 .session-notes-action:hover { background: var(--bg-hover); color: var(--fg); }
 .session-notes-action:focus-visible,
 .session-notes-toggle:focus-visible { outline: 1px solid var(--fg-muted); outline-offset: 2px; }
@@ -3337,7 +3337,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .wf-script-toggle {
   margin-left: 8px;
   font-size: var(--font-size-xs);
-  color: var(--accent);
+  color: var(--accent-text);
   background: none;
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
@@ -3415,7 +3415,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
   margin-top: 2px;
   padding: 3px 8px;
   font-size: var(--font-size-xs);
-  color: var(--accent);
+  color: var(--accent-text);
   background: transparent;
   border: 1px solid var(--border);
   border-radius: var(--radius-full);
@@ -7616,7 +7616,7 @@ img[data-lightbox-src],
   padding: 0;
   border: none;
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-size-xs);
   cursor: pointer;
   text-decoration: none;
@@ -16148,7 +16148,7 @@ td.usage-share-col {
   padding: 0;
   border: none;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -18107,7 +18107,7 @@ a.tag-chip:hover .tag-chip-value,
    and keep the chip's casing (.badge uppercases), so both read the same words. */
 .draft-task-menu .task-kebab-priority-options { flex-wrap: wrap; }
 .draft-task-menu .task-kebab-priority-options .badge { text-transform: none; }
-.task-kebab-walnut-pick { color: var(--accent); }
+.task-kebab-walnut-pick { color: var(--accent-text); }
 @keyframes draft-decision-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -19438,7 +19438,7 @@ html .notes-chat-switcher-group-first.wn-menu-heading {
   padding: 6px 12px;
   background: none;
   border: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--font-size-xs);
   cursor: pointer;
   text-align: left;
@@ -22131,11 +22131,12 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 .session-diff-ai-retry {
   border: none;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   font-size: var(--font-size-md);
   padding: 0;
 }
+.session-diff-ai-retry:hover:not(:disabled) { text-decoration: underline; }
 /* Loading shimmer: three fading bars standing in for the sentence lines. */
 .session-diff-ai-skeleton { display: flex; flex-direction: column; gap: 5px; flex: 1; padding: 3px 0; }
 .session-diff-ai-skeleton span {
@@ -22867,7 +22868,7 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
 /* "Send now" is the secondary send option — outlined accent, not filled. */
 .session-diff-comment-sendnow {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 /* "Add comment" is the primary (default) option — filled accent. */
@@ -23271,12 +23272,13 @@ html body .side-question-popover--threads.open-walnut-fullscreen {
   font: inherit;
   font-size: var(--font-size-xs);
   font-weight: 500;
-  color: var(--accent);
+  color: var(--accent-text);
   background: transparent;
   border: 0;
   padding: 0;
   cursor: pointer;
 }
+.trigger-jobs-link:hover:not(:disabled) { text-decoration: underline; }
 .trigger-jobs-list {
   list-style: none;
   margin: 0;
@@ -25883,7 +25885,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   padding: 0 2px;
   cursor: pointer;
   font-size: var(--font-size-xs);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .nfc-cat-showall:hover { text-decoration: underline; }
@@ -25950,11 +25952,12 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   padding: 0;
   border: none;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-size: var(--font-size-sm);
   cursor: pointer;
 }
+.nfc-cmd-more:hover:not(:disabled) { text-decoration: underline; }
 
 .nfc-card-cmd.nfc-expanded {
   -webkit-line-clamp: unset;
@@ -26006,7 +26009,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   padding: 0 2px;
   font-size: var(--font-size-xs);
   font-weight: 500;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -26681,7 +26684,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   border-radius: var(--radius-full);
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   font-size: var(--font-size-xs);
   line-height: 1;
@@ -26989,7 +26992,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   border: none;
   border-top: 1px solid var(--border);
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   text-align: left;
   font-size: var(--font-size-sm);
@@ -27155,7 +27158,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   border: none;
   background: none;
   border-radius: var(--radius-full);
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   font-size: var(--font-size-sm);
   white-space: nowrap;
@@ -27648,7 +27651,7 @@ button.nfc-cat-drill:hover { color: var(--fg); text-decoration: underline; }
   gap: 4px;
   padding: 0 6px;
   font-weight: 500;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .stale-build-pill-icon { display: none; flex-shrink: 0; }

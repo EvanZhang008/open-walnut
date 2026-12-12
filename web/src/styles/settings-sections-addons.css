@@ -55,7 +55,7 @@
   font: inherit;
   font-size: var(--font-size-md);
   font-weight: 400;
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
 }
 .settings-addons-link:hover:not(:disabled) { text-decoration: underline; }

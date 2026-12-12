@@ -645,7 +645,7 @@
     padding: 0 10px;
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: var(--font-size-xl);
   }
 
@@ -672,7 +672,7 @@
     padding: 0 10px;
     border: 0;
     background: transparent;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: var(--font-size-xl);
     font-weight: 500;
   }

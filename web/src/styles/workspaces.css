@@ -340,7 +340,7 @@
   border: 1px dashed var(--border);
   border-radius: var(--radius-sm); /* shape: a full-width add line, a row not a key */
   background: transparent;
-  color: var(--accent);
+  color: var(--accent-text);
   font-family: inherit;
   font-size: var(--font-size-md);
   cursor: pointer;

@@ -83,7 +83,7 @@
   border: none;
   background: none;
   border-radius: var(--radius-full);
-  color: var(--accent);
+  color: var(--accent-text);
   cursor: pointer;
   font-size: var(--font-size-sm);
 }
