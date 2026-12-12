@@ -637,6 +637,9 @@ export interface ServerOptions {
   /** A trial start on a restore drill's copy (only commands/web-trial.ts, after taking its ticket). */
   trialStart?: import('../core/trial-start/ticket.js').TrialStartPurpose
   beforeRoutes?: import('express').RequestHandler
+  /** After a wake, background jobs take turns (core/background-turns.ts): on in every server but a
+   *  vitest one, whose fake clocks read as sleeps; a test of the turns turns them on here. */
+  wakeTurns?: boolean
 }
 
 let httpServer: HttpServer | null = null
@@ -772,8 +775,14 @@ interface GitAutoCommitHandle {
   settled: () => Promise<void>
   health: GitAutoCommitHealth
   ready: Promise<boolean>
+  /** One tick now, as its timer runs it (tests of the wake turns). */
+  tick: () => Promise<void>
 }
 let gitAutoCommitHandle: GitAutoCommitHandle | null = null
+/** Tests of the wake turns: one git tick now, as its timer runs it (false when the tick is not running here). */
+export function tickGitForTest(): Promise<void> | false {
+  return gitAutoCommitHandle ? gitAutoCommitHandle.tick() : false
+}
 let diskWatermarkHandle: { stop: () => void; poll: () => Promise<unknown> } | null = null
 let backupSchedulerHandle: import('../core/backup/backup-scheduler.js').BackupSchedulerHandle | null = null
 let restoreDrillHandle: import('../core/backup/restore-drill-runtime.js').DrillRuntime | null = null
@@ -1482,7 +1491,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   endGitQuiet(WALNUT_HOME)
   resumeLeaderClocks()
   // After a wake, background jobs take turns (core/background-turns.ts); a vitest server's fake clocks read as sleeps.
-  if (!process.env.VITEST) enableWakeTurns()
+  if (!process.env.VITEST || options.wakeTurns) enableWakeTurns()
   // Hidden chat cards wait for a write of their store from here to this server's stop (core/chat-pending-cards.ts);
   // a process that is no server writes each at once.
   startHoldingCards()
@@ -7982,6 +7991,7 @@ function startGitAutoCommit(
     },
     health,
     ready,
+    tick: gitTick,
   }
 }
 
