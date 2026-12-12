@@ -154,6 +154,8 @@ export async function fillLedger(rows: number, due: number): Promise<string> {
     }
   })()
   db.close()
+  // Closed, and its prune's timer with it: the server that opens it next is a start.
+  ledger._setLedgerFileForTesting(null)
   return file
 }
 

@@ -7,7 +7,7 @@
  *   - two requests with the same op id, the second sent while the first is still in
  *     its handler, apply once and both get the first answer; a drain record whose op a
  *     forward is still applying waits for it and then applies nothing;
- *   - rows expire after 30 days.
+ *   - rows expire after 30 days, and a timer's small batches delete them, never a write.
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -18,11 +18,13 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
   deliverToSession: vi.fn(async () => ({ delivery: 'queued' })),
 }))
 
-import { LEDGER_TTL_MS, lookupApplied, recordApplied, reserveOp, _setLedgerFileForTesting } from '../../../src/core/offline-merge/ledger.js'
+import { LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, reserveOp, _setLedgerFileForTesting } from '../../../src/core/offline-merge/ledger.js'
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, getTask } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
+import Database from '../../../src/lib/sqlite.js'
+import path from 'node:path'
 
 const SID = 'dddddddd-4444-4444-8444-444444444444'
 let seq = 0
@@ -113,5 +115,62 @@ describe('applied-ops ledger', () => {
     recordApplied(key, { outcome: 'applied' }, 1_000)
     expect(lookupApplied(key, 1_000 + LEDGER_TTL_MS - 1)).not.toBeNull()
     expect(lookupApplied(key, 1_000 + LEDGER_TTL_MS)).toBeNull()
+  })
+
+  // 2026-12-12: the prune ran inside the first write after a start and held the loop 1,803 ms.
+  it('a write never deletes; the prune\'s batches delete the rows past 30 days, oldest first, and keep the rest', () => {
+    const now = Date.now()
+    const file = path.join(WALNUT_HOME, 'cache', 'applied-ops-prune.sqlite')
+    _setLedgerFileForTesting(file)
+    try {
+      const key = (i: number) => ({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-prune-${i}`, rev: 1 })
+      for (let i = 0; i < 40; i++) recordApplied(key(i), { outcome: 'applied' }, now - LEDGER_TTL_MS - 1_000 + i)
+      for (let i = 40; i < 50; i++) recordApplied(key(i), { outcome: 'applied' }, now - 1_000)
+      const count = () => {
+        const db = new Database(file, { readonly: true })
+        try { return (db.prepare('SELECT count(*) AS n FROM applied_ops').get() as { n: number }).n } finally { db.close() }
+      }
+      // Writes past the hour a start's first write pruned at: nothing deleted.
+      recordApplied(key(50), { outcome: 'applied' }, now + 2 * 3_600_000)
+      expect(count()).toBe(51)
+      // A batch deletes the oldest due rows and no more than its size.
+      expect(pruneLedgerStep(now)).toBe('more')
+      const afterOne = count()
+      expect(afterOne).toBeLessThan(51)
+      expect(afterOne).toBeGreaterThan(11)
+      expect(lookupApplied(key(39), now - LEDGER_TTL_MS)).not.toBeNull()
+      let steps = 1
+      while (pruneLedgerStep(now) === 'more') steps++
+      // At least a row a batch, whatever the machine's speed made the batches.
+      expect(steps).toBeLessThanOrEqual(40)
+      expect(count()).toBe(11)
+      for (let i = 40; i <= 50; i++) expect(lookupApplied(key(i), now)).not.toBeNull()
+    } finally {
+      _setLedgerFileForTesting(null)
+    }
+  })
+
+  it('the prune\'s timer starts when the ledger opens and runs its batches until no row is due', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const file = path.join(WALNUT_HOME, 'cache', 'applied-ops-timer.sqlite')
+    try {
+      _setLedgerFileForTesting(file)
+      const now = Date.now()
+      for (let i = 0; i < 30; i++) recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: `op-timer-${i}`, rev: 1 }, { outcome: 'applied' }, now - LEDGER_TTL_MS - 60_000)
+      recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: 'op-timer-fresh', rev: 1 }, { outcome: 'applied' })
+      const count = () => {
+        const db = new Database(file, { readonly: true })
+        try { return (db.prepare('SELECT count(*) AS n FROM applied_ops').get() as { n: number }).n } finally { db.close() }
+      }
+      expect(count()).toBe(31)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(count()).toBeLessThan(31)
+      // A batch every 250 ms, at least a row each, until none is due.
+      for (let i = 0; i < 30 && count() > 1; i++) await vi.advanceTimersByTimeAsync(250)
+      expect(count()).toBe(1)
+    } finally {
+      _setLedgerFileForTesting(null)
+      vi.useRealTimers()
+    }
   })
 })

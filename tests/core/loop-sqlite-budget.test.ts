@@ -44,6 +44,7 @@ import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../
 import {
   LOOP_SQLITE_BUDGET_MS, LOOP_SQLITE_READ_BUDGET_BYTES, _setLoopSqliteBudgetForTesting, takeLoopSqliteOverBudget, type OverBudget,
 } from '../../src/core/sqlite-loop-budget.js'
+import { setWalCheckpointsOffLoop } from '../../src/lib/sqlite.js'
 import { BUSY_HOST, fillLedger, fillSearchIndex, fillSessions, fillTasks, fillThreads } from '../helpers/real-size-home.js'
 
 /**
@@ -62,8 +63,6 @@ const BASELINE: Record<string, [number, string]> = {
   'loadStore task-manager.ts': [1, 'the store\'s full load at a start'],
   'listTasksSlim task-manager.ts': [2, 'a full scan of every task row for the slim list'],
   'writeStore task-manager.ts': [2, 'a write that fingerprints every row in its transaction'],
-  // The applied-ops ledger.
-  'recordApplied ledger.ts': [1, 'the prune of rows past 30 days inside the first write after a start'],
   // Threads.
   'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction'],
   // The search index.
@@ -113,12 +112,16 @@ beforeAll(async () => {
   const { rng, text, size } = await import('../helpers/real-size-home.js')
   const r = rng(13)
   for (let i = 0; i < 1500; i++) upsertAttachmentText({ path: `attachments/doc-${i}.pdf`, content_hash: `h${i}`, text: text(r, size(r, 20_000)), method: 'pdftotext', status: 'ok', mtime: new Date().toISOString(), size: 1000 + i })
+  // As the server runs (src/core/sqlite-wal-checkpoint.ts): a commit never copies the WAL into the
+  // file on this thread, so a call is judged by its own pages, never by a checkpoint it crossed.
+  setWalCheckpointsOffLoop(true)
   installBlockingCallTiming()
   _setLoopSqliteBudgetForTesting({ testClocks: true })
 }, 600_000)
 
 afterAll(() => {
   _resetBlockingCallsForTesting()
+  setWalCheckpointsOffLoop(false)
   delete process.env.WALNUT_THREADS_SQLITE
 })
 
@@ -154,11 +157,21 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     await drive('writeStore', () => tm.togglePin(open[1]!.id))
   }, 300_000)
 
-  it('the applied-ops ledger: a write after a start, with an hour of rows past the cutoff', async () => {
+  it('the applied-ops ledger: a write after a start, with an hour of rows past the cutoff, and their prune', async () => {
     const ledger = await import('../../src/core/offline-merge/ledger.js')
-    ledger._setLedgerFileForTesting(path.join(WALNUT_HOME, 'cache', 'applied-ops.sqlite'))
+    const file = path.join(WALNUT_HOME, 'cache', 'applied-ops.sqlite')
+    ledger._setLedgerFileForTesting(file)
     await drive('recordApplied', () => ledger.recordApplied({ hostKey: 'local', home: '/home/u/.open-walnut', opId: 'after-start' }, { outcome: 'applied', status: 200, source: 'http' }))
     await drive('recordApplied', () => ledger.recordApplied({ hostKey: 'local', home: '/home/u/.open-walnut', opId: 'next' }, { outcome: 'applied', status: 200, source: 'http' }))
+    // The prune's batches, as its timer runs them, until no row is due.
+    let steps = 0
+    while (await drive('pruneLedgerStep', () => ledger.pruneLedgerStep()) === 'more') steps++
+    expect(steps).toBeGreaterThan(0)
+    const { default: Database } = await import('../../src/lib/sqlite.js')
+    const left = new Database(file, { readonly: true })
+    try {
+      expect(left.prepare('SELECT count(*) AS n FROM applied_ops WHERE applied_at < ?').get(Date.now() - ledger.LEDGER_TTL_MS)).toEqual({ n: 0 })
+    } finally { left.close() }
   }, 120_000)
 
   it('threads: a write to a lead\'s node', async () => {

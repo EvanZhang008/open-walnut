@@ -32,6 +32,7 @@ import Database, { type Database as DatabaseType } from '../../lib/sqlite.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { reopenIfWiped } from '../../lib/sqlite-wiped.js';
 import { log } from '../../logging/index.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { SECRET_KEYS } from '../../lib/secret-keys.js';
 
 /** The host a write came through: a daemon's host key, or LOCAL_HOST for this server's own clients. */
@@ -76,8 +77,33 @@ let db: DatabaseType | null = null;
 let dbFile = '';
 /** Rows kept in memory when the file cannot be opened: dedupe still works until a restart. */
 const memoryRows = new Map<string, LedgerEntry>();
-let lastPruneAt = 0;
+
+/**
+ * The prune of rows past LEDGER_TTL_MS runs on a timer of its own, a small batch at a time, and
+ * never inside a write. It ran in the first recordApplied after a start (and hourly after): one
+ * DELETE of every row due, whose pages lie all over the 800 MB file (the key is a random op id),
+ * held the loop thread for 1,803 ms on the Mac on 2026-12-12 (214 rows; 330 ms of it on the CPU,
+ * the rest waiting for the disk), and the write's request with it. Every read treats a row past
+ * the TTL as absent, so when it is deleted changes no answer. A batch is sized so it holds the
+ * loop about PRUNE_STEP_TARGET_MS: halved after a slower one, doubled after a fast full one. Each
+ * pass starts small again, because an hour later the rows' pages are no longer in memory (that
+ * prune cost the Mac about 8 ms a row), and a batch stays at most PRUNE_BATCH_MAX rows (each row
+ * reads about 11 pages of the table and its two indexes, so 8 rows read about 370 KB).
+ */
 const PRUNE_EVERY_MS = 60 * 60 * 1000;
+/** The first pass, after the ledger opens: past the start's burst of requests. */
+const PRUNE_START_DELAY_MS = 60_000;
+/** Between two batches of one pass: the loop serves what queued meanwhile. */
+const PRUNE_STEP_GAP_MS = 250;
+/** After a failed batch (the file locked by another connection, a read error): try again later. */
+const PRUNE_RETRY_MS = 5 * 60_000;
+const PRUNE_STEP_TARGET_MS = 10;
+const PRUNE_BATCH_FIRST = 2;
+const PRUNE_BATCH_MAX = 8;
+let pruneTimer: ReturnType<typeof setTimeout> | null = null;
+let pruneBatch = PRUNE_BATCH_FIRST;
+/** A pass is under way: its next batch keeps the size the last one tuned. */
+let pruneInPass = false;
 
 /** The ledger file. Tests point it elsewhere with `_setLedgerFileForTesting`. */
 function ledgerFile(): string {
@@ -92,6 +118,7 @@ function open(): DatabaseType | null {
   }
   try {
     db = openLedger(file);
+    if (!pruneTimer) armPrune(PRUNE_START_DELAY_MS);
     return db;
   } catch (err) {
     log.web.error('applied-ops ledger: could not open its file; op ids are remembered in memory until a restart', {
@@ -196,15 +223,51 @@ export function recordApplied(key: LedgerKey, outcome: LedgerOutcome, now = Date
   try {
     handle.prepare('INSERT OR REPLACE INTO applied_ops (host_key, home, op_id, rev, applied_at, outcome) VALUES (?, ?, ?, ?, ?, ?)')
       .run(key.hostKey, key.home, key.opId, key.rev ?? 1, now, JSON.stringify(stored));
-    if (now - lastPruneAt > PRUNE_EVERY_MS) {
-      lastPruneAt = now;
-      handle.prepare('DELETE FROM applied_ops WHERE applied_at < ?').run(now - LEDGER_TTL_MS);
-      handle.prepare('DELETE FROM create_remap WHERE at < ?').run(now - LEDGER_TTL_MS);
-    }
   } catch (err) {
     log.web.warn('applied-ops ledger: write failed; kept in memory', { ...key, error: err instanceof Error ? err.message : String(err) });
     memoryRows.set(rowKey(key), { ...stored, appliedAt: now });
   }
+}
+
+function armPrune(delayMs: number): void {
+  if (pruneTimer) clearTimeout(pruneTimer);
+  pruneTimer = setTimeout(() => {
+    pruneTimer = null;
+    // A leader switch stopped this home's writes: the prune waits for the next hour (or the next open).
+    if (homeWritesStopped()) { pruneInPass = false; armPrune(PRUNE_EVERY_MS); return; }
+    if (!pruneInPass) pruneBatch = PRUNE_BATCH_FIRST;
+    const left = pruneLedgerStep();
+    pruneInPass = left === 'more';
+    armPrune(left === 'more' ? PRUNE_STEP_GAP_MS : left === 'failed' ? PRUNE_RETRY_MS : PRUNE_EVERY_MS);
+  }, delayMs);
+  pruneTimer.unref?.();
+}
+
+/**
+ * One batch of the prune: the oldest rows past the TTL, at most the current batch size, and the
+ * re-minted ids past it once no op row is due. `more`: rows are still due.
+ */
+export function pruneLedgerStep(now = Date.now()): 'more' | 'done' | 'failed' {
+  const handle = open();
+  if (!handle) return 'failed';
+  const cutoff = now - LEDGER_TTL_MS;
+  const limit = pruneBatch;
+  const started = performance.now();
+  let deleted: number;
+  try {
+    // The rows by their applied_at index, deleted by their key (a WITHOUT ROWID table has no rowid).
+    deleted = handle.prepare(`DELETE FROM applied_ops WHERE (host_key, home, op_id, rev) IN
+      (SELECT host_key, home, op_id, rev FROM applied_ops WHERE applied_at < ? ORDER BY applied_at LIMIT ?)`).run(cutoff, limit).changes;
+    // A few rows at most (a host's creates whose id was taken): no batches.
+    if (deleted < limit) handle.prepare('DELETE FROM create_remap WHERE at < ?').run(cutoff);
+  } catch (err) {
+    log.web.warn('applied-ops ledger: prune failed; it runs again later', { error: err instanceof Error ? err.message : String(err) });
+    return 'failed';
+  }
+  const ms = performance.now() - started;
+  if (ms > PRUNE_STEP_TARGET_MS) pruneBatch = Math.max(1, Math.floor(pruneBatch / 2));
+  else if (deleted === limit && ms < PRUNE_STEP_TARGET_MS / 2) pruneBatch = Math.min(PRUNE_BATCH_MAX, pruneBatch * 2);
+  return deleted < limit ? 'done' : 'more';
 }
 
 // -- Re-minted create ids (hostKey, home, minted id) -> the id this server gave the task --
@@ -348,7 +411,10 @@ export function _setLedgerFileForTesting(file: string | null): void {
   dbFile = file ?? '';
   memoryRows.clear();
   memoryRemap.clear();
-  lastPruneAt = 0;
+  if (pruneTimer) clearTimeout(pruneTimer);
+  pruneTimer = null;
+  pruneBatch = PRUNE_BATCH_FIRST;
+  pruneInPass = false;
   for (const r of inFlight.values()) r.resolve(null);
   inFlight.clear();
   journalGroups.clear();
