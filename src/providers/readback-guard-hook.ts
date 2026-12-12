@@ -32,7 +32,7 @@
  *   is held until a source was read since and the reply is written again, or the reply gives no cause
  *   of its own and takes the earlier one back; at most CAUSE_HOLD_MAX times a turn, and the person's
  *   next message ends it. What a cause of the session's own is: readback-kinds.ts, above CAUSE_NOT_KNOWN
- *   (not one it asks for, calls unknown next to its name, takes back or puts as a question).
+ *   (by the words right next to the cause word: asserted, not asked for, not a question or a condition).
  * - PreToolUse, each Walnut op whose words reach someone (src/lib/user-text-ops.ts USER_TEXT_OPS,
  *   by MCP or `walnut tools call`): the same check on its arguments, a refusal once per write; a
  *   cause is refused on each call that still gives it until a source is read (CAUSE_HOLD_MAX times).
@@ -48,7 +48,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BARE, CAUSE_BARE_NOT, CAUSE_FAILURE, CAUSE_NOT_KNOWN, CAUSE_TAKEN_BACK, CAUSE_NO_FINDING, CAUSE_SAID, CAUSE_ASKED, CAUSE_QUESTION_WORD, CAUSE_IF, CAUSE_OPEN_AFTER, CAUSE_MATCH_MAX, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_NOT_ASSERTED, CAUSE_NEAR_BYTES, CAUSE_NOUN, CAUSE_QUESTION_BREAK, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -57,7 +57,7 @@ const names = (xs: readonly string[]): string => `^(${xs.join('|')})$`
 /** An awk string literal. */
 /** A shell single-quoted word. */
 const shQuote = (s: string): string => `'${s.replace(/'/g, `'\\''`)}'`
-const str = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+const str = (s: string): string => `"${s.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`
 
 /** The Walnut ops whose words reach someone: the refusal site and no source read. */
 export const REPORT_OPS: readonly string[] = Object.keys(USER_TEXT_OPS).sort()
@@ -365,37 +365,64 @@ function nums(t,   out, n, r, k, a, b) {
 # A number the notices carried: the same, or money given as bare digits there ("copay 30" -> "$30").
 function carried(k) { return index(NT, " " k " ") || (k ~ /^[$]:[0-9.]+$/ && index(NT, " " substr(k, 2) " ")) }
 # The sentence around the span at a (b long) in t; SPRE and SPOST: its words before and after the span; SQ: it is a
-# question about the span (it ends in a question mark, with no comma or dash after the span).
+# plain question about the span: it ends in a question mark, starts as an English question or ends as a Chinese
+# one with no comma or dash after the span, and is not rhetorical.
 function sentence(t, a, b,   e) {
   SPRE = substr(t, a > 300 ? a - 300 : 1, a > 300 ? 300 : a - 1)
   while (match(SPRE, CENDRE)) SPRE = substr(SPRE, RSTART + RLENGTH)
   SPOST = substr(t, a + b, 300); e = ""
   if (match(SPOST, CENDRE)) { e = substr(SPOST, RSTART, RLENGTH); SPOST = substr(SPOST, 1, RSTART - 1) }
-  SQ = ((e ~ /[?]/ || index(e, QM) > 0) && SPOST !~ QBREAKRE)
+  SQ = ((e ~ /[?]/ || index(e, QM) > 0) && (SPRE ~ QSTARTRE || (SPOST ~ QENDRE && SPOST !~ QBREAKRE)) && SPRE !~ RHETRE)
   return SPRE substr(t, a, b) SPOST
 }
 # The last near bytes of t.
 function tail(t, near,   n) { n = length(t) - near + 1; return substr(t, n > 1 ? n : 1) }
-# The first cause the prose gives as its own ("" when none, or past its first MATCHMAX cause words), by where the
-# words stand in its sentence (src/lib/readback-kinds.ts, above CAUSE_NOT_KNOWN). With back (a cause was sent back):
-# nor one in a sentence that reports the session's earlier words.
-function causeof(p, back,   r, off, a, b, s, w, c, pw, noun) {
-  r = p; off = 0
+# t without the bytes of a character cut at its end.
+function whole(t,   n, k, c) {
+  n = length(t); k = 0
+  while (k < 3 && n > k && (c = substr(t, n - k, 1)) >= "\200" && c < "\300") k++
+  c = substr(t, n - k, 1)
+  return (c >= "\300" && k + 1 < (c >= "\360" ? 4 : c >= "\340" ? 3 : 2)) ? substr(t, 1, n - k - 1) : t
+}
+# The first cause the prose gives as its own ("" when none, or past its first MATCHMAX cause words), by the words
+# right next to the cause word (src/lib/readback-kinds.ts, above CAUSE_NOT_KNOWN), with its next SHOW bytes. TB: a sentence that reports the
+# session's earlier words was taken back.
+function causeof(p,   r, off, a, b, s, w, c, x, y, z) {
+  r = p; off = 0; TB = 0
   while (c++ < MATCHMAX && match(r, CAUSERE)) {
-    a = RSTART; b = RLENGTH; w = substr(r, a, b); s = sentence(p, off + a, b); pw = SPRE w
-    noun = (w ~ NOUNRE && !(SPOST ~ ASSERTRE && SPOST !~ NOASSERTRE))
-    # (A bare "because" tells a cause only of a thing that failed, named in its sentence.)
-    if (!((w ~ BARERE && (s !~ FAILRE || SPRE ~ BARENOTRE)) || SQ || SPOST ~ TOOKRE || pw ~ QWORDRE || SPRE ~ IFRE || SPOST ~ OPENRE || (noun && (pw ~ ASKRE || substr(SPOST, 1, NEAR) ~ UNKRE || tail(SPRE, NEAR) ~ UNKRE)) || (back && s ~ SAIDRE))) { sub(/^[ ,.;:(]/, "", w); return w }
+    a = RSTART; b = RLENGTH
+    # The character a word's "(^|[^a-z])" took belongs to the words before it.
+    z = substr(r, a, 1); y = substr(r, a + 1, 1); if ((z < "a" || z > "z") && y >= "a" && y <= "z") { a++; b-- }
+    w = substr(r, a, b); s = sentence(p, off + a, b); x = 1
+    # A cause named as a thing tells one only where one is asserted: after it, at the sentence's next "is" before its
+    # first comma (in Chinese after a comma), or right before it.
+    if (w ~ NOUNRE) {
+      y = SPOST
+      if (y !~ ASSERTRE && SPRE !~ ASKBEFORERE) {
+        z = y; if (match(z, COMMA2RE)) z = substr(z, 1, RSTART - 1)
+        if (match(z, LATERRE)) y = substr(z, RSTART)
+        else if (match(y, LATERZHRE)) { y = substr(y, RSTART); sub(COMMARE, "", y) }
+      }
+      x = (y ~ ASSERTRE && y !~ NOASSERTRE) || (SPRE ~ BEFORERE && SPRE !~ NOBEFORERE)
+    }
+    if (x && (SQ || SPRE ~ QBEFORERE || cond(tail(SPRE, CONDNEAR)) || SPOST ~ OPENRE || (w ~ WARNRE && SPRE ~ WARNBEFORERE) || (w ~ WHYRE && SPOST ~ WHYOWNRE))) x = 0
+    if (x && s ~ SAIDRE && substr(p, off + a + b, BACKBYTES) ~ SAIDBACKRE) { x = 0; TB = 1 }
+    if (x) { w = w whole(substr(SPOST, 1, SHOW)); gsub(/[\t\n\r"\\]/, " ", w); return w }
     off += a + b - 1; r = substr(r, a + b)
   }
   return ""
 }
-# The prose says a cause is not known: "not known" within NEAR bytes of a word for a cause.
+# t holds a condition or "whether" with no comma after it.
+function cond(t,   n) {
+  while (n++ < 4 && match(t, CONDRE)) { t = substr(t, RSTART + RLENGTH); if (t !~ COMMA2RE) return 1 }
+  return 0
+}
+# The prose says a cause is not known: "not known", a guess or a take-back within NEAR bytes of a word for a cause.
 function unknownsaid(p,   r, a, b, c, pre) {
   r = p; pre = ""
   while (c++ < MATCHMAX && match(r, CNOUNRE)) {
     a = RSTART; b = RLENGTH
-    if (substr(r, a + b, NEAR) ~ UNKRE || tail(pre substr(r, 1, a - 1), NEAR) ~ UNKRE) return 1
+    if (substr(r, a + b, NEAR) ~ BACKRE2 || tail(pre substr(r, 1, a - 1), NEAR) ~ BACKRE2) return 1
     pre = tail(pre substr(r, 1, a + b - 1), NEAR); r = substr(r, a + b)
   }
   return 0
@@ -443,7 +470,8 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # look commands this turn used up are none (the next turn reads it). The session's own check is no relay.
   # Asked once a turn, with the hold above; a text whose every checkable thing was read is past it.
   r = low; m = 0; i = 0
-  while (!(("k" site) in CT) && !i && match(r, UNCHECKRE)) {
+  # (Not while a cause of this turn is held: "I did not check that, I take it back" is its answer.)
+  while (!(("k" site) in CT) && !(HC[site] > 0 && !HS[site]) && !i && match(r, UNCHECKRE)) {
     a = m + RSTART; b = RLENGTH; m = a + b - 1; r = substr(low, m + 1); z = a > 300 ? a - 300 : 1
     x = substr(low, z, a - z); q = ""; while (match(x, ENDRE)) { q = substr(x, 1, RSTART - 1); x = substr(x, RSTART + RLENGTH) }
     y = substr(low, a + b, 200); if (match(y, ENDRE)) y = substr(y, 1, RSTART - 1)
@@ -458,13 +486,14 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   # note started relays that report, and is not held for its causes or numbers. Code is not prose.
   # (The cause is read only where it can hold: a hold of it is open, or nothing was read since his message.)
   a = HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); m = ""
-  if (a || b) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = causeof(prose, 0) }
+  if (a || b) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = causeof(prose) }
   # A cause this turn already told with nothing read stays on the turn (2026-12-11: asked once, the session wrote
   # one thread line and the cause stayed the person's answer). The reply: until a source was read since and the
-  # reply is written again (more than Walnut's tags), or it gives no cause of its own and says the cause is not
-  # known (next to a word for a cause), takes it back or calls it a guess: a note about something else settles nothing. A report op: until a source was read since, and each call that still gives the cause.
+  # reply is written again (more than Walnut's tags), or it gives no cause of its own and is a whole reply, takes the
+  # cause back in words, or says next to a word for the cause that it is not known: a thread line with a short note
+  # about something else settles nothing. A report op: until a source was read since, and each call that still gives the cause.
   if (a) {
-    if (site == "s") { r = prose; gsub(/<\/?(walnut-[a-z-]+|task-ref)[^>]*>/, " ", r); gsub(/[ \t\r\n]+/, "", r); i = RH[site] ? length(r) >= AGAINMIN : (causeof(prose, 1) == "" && (prose ~ TOOKRE || prose ~ SOFTRE || unknownsaid(prose))) }
+    if (site == "s") { r = prose; gsub(/<\/?(walnut-[a-z-]+|task-ref)[^>]*>/, " ", r); gsub(/[ \t\r\n]+/, "", r); i = length(r) >= AGAINMIN && (RH[site] || (m == "" && (length(r) >= WHOLEMIN || TB || prose ~ TOOKRE || unknownsaid(prose)))) }
     else i = RH[site] || m == ""
     if (i || HC[site] >= HOLDMAX) { if (site == "s" || RH[site] || !i) { print "g\t" site >> F; HS[site] = 1 } }
     else {
@@ -579,28 +608,42 @@ ${PATTERNS}
   READSECS = ${SOURCE_READ_MINUTES * 60}
   NUMRE = ${str(NUMBER_CLAIM)}
   CAUSERE = ${str(CAUSE_CLAIM)}
-  BARERE = ${str(CAUSE_BARE)}
-  BARENOTRE = ${str(CAUSE_BARE_NOT)}
-  FAILRE = ${str(CAUSE_FAILURE)}
-  UNKRE = ${str(CAUSE_NOT_KNOWN)}
+  SAIDBACKRE = ${str(CAUSE_SAID_BACK)}
   TOOKRE = ${str(CAUSE_TAKEN_BACK)}
-  SOFTRE = ${str(CAUSE_NO_FINDING)}
+  BACKRE2 = ${str(CAUSE_BACK_WORDS)}
+  BACKBYTES = ${CAUSE_BACK_BYTES}
   SAIDRE = ${str(CAUSE_SAID)}
-  ASKRE = ${str(CAUSE_ASKED)}
-  QWORDRE = ${str(CAUSE_QUESTION_WORD)}
-  IFRE = ${str(CAUSE_IF)}
-  OPENRE = ${str(CAUSE_OPEN_AFTER)}
   NOUNRE = ${str(CAUSE_NOUN_END)}
   ASSERTRE = ${str(CAUSE_ASSERTED)}
+  LATERRE = ${str(CAUSE_ASSERTED_LATER)}
+  LATERZHRE = ${str(CAUSE_ASSERTED_LATER_ZH)}
+  COMMA2RE = ${str(CAUSE_COMMA)}
+  ASKBEFORERE = ${str(CAUSE_ASKED_BEFORE)}
+  SHOW = 48
+  COMMARE = ${str('^(\uff0c|,) ?')}
   NOASSERTRE = ${str(CAUSE_NOT_ASSERTED)}
-  CNOUNRE = ${str(CAUSE_NOUN)}
+  BEFORERE = ${str(CAUSE_ASSERTED_BEFORE)}
+  NOBEFORERE = ${str(CAUSE_NOT_ASSERTED_BEFORE)}
+  QBEFORERE = ${str(CAUSE_QUESTION_BEFORE)}
+  CONDRE = ${str(CAUSE_COND)}
+  CONDNEAR = ${CAUSE_COND_BYTES}
+  WHYRE = ${str(CAUSE_WHY)}
+  WHYOWNRE = ${str(CAUSE_OWN_AFTER)}
+  OPENRE = ${str(CAUSE_OPEN_AFTER)}
+  WARNRE = ${str(CAUSE_WARNS)}
+  WARNBEFORERE = ${str(CAUSE_WARNS_BEFORE)}
+  QSTARTRE = ${str(CAUSE_QUESTION_START)}
+  QENDRE = ${str(CAUSE_QUESTION_END)}
+  RHETRE = ${str(CAUSE_RHETORICAL)}
   QBREAKRE = ${str(CAUSE_QUESTION_BREAK)}
+  CNOUNRE = ${str(CAUSE_NOUN)}
   NEAR = ${CAUSE_NEAR_BYTES}
   MATCHMAX = ${CAUSE_MATCH_MAX}
   CENDRE = ${str(CAUSE_SENTENCE_END)}
   QM = ${str('\uff1f')}
   HOLDMAX = ${CAUSE_HOLD_MAX}
   AGAINMIN = ${REPLY_AGAIN_MIN_BYTES}
+  WHOLEMIN = ${REPLY_WHOLE_MIN_BYTES}
   RELAYRE = ${str(RELAY_CLAIM)}
   UNCHECKRE = ${str(NOT_CHECKED)}
   CANTRE = ${str(CANT_CHECK)}

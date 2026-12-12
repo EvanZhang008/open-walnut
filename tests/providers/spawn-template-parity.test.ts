@@ -273,8 +273,10 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
   const ROOM = 120 * 1024 // host-start-core.ts MAX_TEMPLATE_STRING
   // What an older daemon's one settings string may take: 2026-12-03 a third of the room was left for
   // the next hooks; 2026-12-04 the readback check (readback-guard-hook.ts, its program in one command)
-  // took 9 KB of it, and 30% stays.
-  const PACKED_MAX = ROOM * 0.7
+  // took 9 KB of it, and 30% stayed. 2026-12-12 the check's cause hold (what a cause of the session's own is, in two
+  // languages: src/lib/readback-kinds.ts) took 5 KB more, to 90 KB: a quarter of the room stays, 33 KB under the
+  // string's limit and 41 KB under the 128 KB Linux allows one argv string.
+  const PACKED_MAX = ROOM * 0.75
   type Hooks = Record<string, Array<{ hooks: Array<{ command: string }> }>>
   const commands = (settings: string) => Object.values(JSON.parse(settings).hooks as Hooks).flatMap((groups) => groups.flatMap((g) => g.hooks.map((h) => h.command)))
   const template = () => buildHostSpawnTemplate({ home: HOME, hostKey: 'marina', cwd: dir, env: {}, now: 1 })
@@ -294,7 +296,7 @@ describe('the hooks of a template, for either kind of daemon (hook-files.ts)', (
     const packed = commands(settingsOf(sent as SpawnTemplate['argv']))
     expect(packed).toEqual(plain.map((c) => (c.length >= HOOK_PACK_MIN_CHARS ? packedHookCommand(c) : c)))
     expect(plain.filter((c) => c.length >= HOOK_PACK_MIN_CHARS).length).toBeGreaterThan(8)
-    // As they are, the hooks no longer fit (2026-12-03); packed, 30% of the room is left for the next ones.
+    // As they are, the hooks no longer fit (2026-12-03); packed, a quarter of the room is left for the next ones.
     for (const a of sent) if (typeof a === 'string') expect(a.length).toBeLessThan(PACKED_MAX)
     expect(packHookArgs(['claude', '-p'])).toEqual(['claude', '-p'])
   })

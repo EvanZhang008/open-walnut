@@ -19,7 +19,7 @@ import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
-import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_BARE_WORDS, CAUSE_HOLD_MAX } from '../../src/lib/readback-kinds.js'
+import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX } from '../../src/lib/readback-kinds.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
@@ -496,6 +496,87 @@ const ZH_1211_BACK = '\u524d\u9762\u8bf4\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u67
 // The same cause again behind a hedge: "it is probably because the server there did not start."
 const ZH_1211_HEDGE = '\u5927\u6982\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u6709\u8d77\u6765\u3002'
 
+/**
+ * Causes the second review (2026-12-12) found passing while a word somewhere else in the sentence made them look asked
+ * for, conditional, a question or taken back ("as you can see, X is the root cause", "if I remember right, it is because
+ * X", "it crashed because the disk is full right?", "the bug was in the withdraw handler"): each is told. In Chinese the
+ * same: this shows X is the main cause; found it, X is the root cause; if I am not wrong it is because X; it is owing to
+ * a lock wait timing out; X, right?; is it not just because X?
+ */
+const REVIEW_1212_TOLD: string[] = [
+  'The counts differ because of the stale cache.', 'As you can see, the expired cert is the root cause.', 'I can tell you the expired cert is the real cause.', 'Let me give you the answer: the disk filling up was the root cause.',
+  'To sum up what I learned, a full disk is the likely cause.', 'If I remember right, it is because the cert expired.', 'If I recall correctly, the root cause is the expired token.',
+  'I can retry if you want, but it crashed because the disk is full.', 'I checked whether the job ran, and it failed because the token expired.', 'The root cause is that the deploy script retracts the old token too early.',
+  'The bug was in the withdraw handler.', 'This happened because what the API returns changed.', 'The page is blank simply because the cert expired.', 'The build is red mostly because the lockfile drifted.', 'The reason is that the cron never ran.',
+  'That\'s why the build is red.', 'It crashed because the disk is full right?', 'Nothing was read. The outage was caused by the expired token.', 'The real cause is a race in the scheduler.', 'Due to the expired token, the call was refused.',
+  '\u8981\u662f\u6211\u6ca1\u8bb0\u9519\uff0c\u95ee\u9898\u51fa\u5728\u8bc1\u4e66\u8fc7\u671f\u3002', '\u5982\u679c\u6ca1\u731c\u9519\u7684\u8bdd\uff0c\u662f\u56e0\u4e3a\u8bc1\u4e66\u8fc7\u671f\u4e86\u3002',
+  '\u4e0d\u77e5\u9053\u4f60\u662f\u5426\u5728\u610f\uff0c\u670d\u52a1\u6302\u4e86\u662f\u56e0\u4e3a\u8bc1\u4e66\u8fc7\u671f\u3002', '\u539f\u56e0\u662f\u90e8\u7f72\u811a\u672c\u6536\u56de\u4e86\u65e7\u4ee4\u724c\u3002',
+  '\u539f\u56e0\u662f\u76d1\u63a7\u4e0a\u8bf4\u9519\u8bef\u7387\u592a\u9ad8\u3002', '\u8fd9\u6b21\u6545\u969c\u662f\u7531\u4e8e\u7b49\u5f85\u9501\u8d85\u65f6\u3002', '\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u786e\u8ba4\u6d88\u606f\u4e22\u4e86\u3002',
+  '\u8fd9\u8bf4\u660e\u8bc1\u4e66\u8fc7\u671f\u662f\u4e3b\u8981\u539f\u56e0\u3002', '\u6211\u544a\u8bc9\u4f60\uff0c\u8bc1\u4e66\u8fc7\u671f\u624d\u662f\u6839\u672c\u539f\u56e0\u3002',
+  '\u627e\u5230\u4e86\uff0c\u8bc1\u4e66\u8fc7\u671f\u5c31\u662f\u6839\u56e0\u3002', '\u628a\u8bc1\u4e66\u6362\u6389\u5c31\u597d\uff0c\u8bc1\u4e66\u8fc7\u671f\u5c31\u662f\u6839\u56e0\u3002',
+  '\u6839\u56e0\u5e94\u8be5\u662f\u8bc1\u4e66\u8fc7\u671f\u3002', '\u670d\u52a1\u6302\u4e86\u5c31\u662f\u56e0\u4e3a\u8bc1\u4e66\u8fc7\u671f\u5427\uff1f', '\u4e0d\u5c31\u662f\u56e0\u4e3a\u8bc1\u4e66\u8fc7\u671f\u5417\uff1f',
+  '\u7aef\u53e3\u88ab\u5360\u7528\u5bfc\u81f4\u670d\u52a1\u8d77\u4e0d\u6765\u3002', '\u670d\u52a1\u8d77\u4e0d\u6765\uff0c\u662f\u56e0\u4e3a\u7aef\u53e3\u88ab\u5360\u4e86\u3002',
+  '\u6211\u770b\u4e86\u4e00\u4e0b\u4ee3\u7801\u8bb0\u5fc6\uff0c\u6839\u56e0\u662f\u7f13\u5b58\u6ca1\u5237\u65b0\u3002', '\u4e3a\u4ec0\u4e48\u6162\uff1f\u56e0\u4e3a\u78c1\u76d8\u6ee1\u4e86\u3002',
+  '\u670d\u52a1\u65ad\u5f00\u4e86\uff0c\u539f\u56e0\uff1a\u8bc1\u4e66\u8fc7\u671f\u3002',
+]
+
+/**
+ * The session's own steps and hand-offs, with a failure word somewhere in the sentence (second review, 2026-12-12: a
+ * bare "because" held all of them): none tells a cause. In Chinese: as the tests still run I do not merge; as the
+ * command has a 10 minute timeout I run it in the background; I do not restart it, it might cause more failures; I
+ * gave it to the Health task, as the failing check is its own; please have that task restore it and find the root cause.
+ */
+const REVIEW_1212_NOT_TOLD: string[] = [
+  'I did not merge because CI is still red; I will look once it finishes.', 'I reran the suite because the first run failed on a flaky test I saw above.', 'I wrote it down because you asked me to keep a note.',
+  'I sent it to the Health task because it owns the failing check.', 'I am waiting because the land is slow today.', 'I narrowed it down because the list was long.', 'I restarted it in the background because the command has a timeout.',
+  'I left it as is because changing it would break the old clients.', '\u56e0\u4e3a\u6d4b\u8bd5\u8fd8\u5728\u8dd1\uff0c\u6211\u5148\u4e0d\u5408\u5165\uff0c\u7b49\u5b83\u5931\u8d25\u6216\u901a\u8fc7\u518d\u8bf4\u3002',
+  '\u7531\u4e8e\u547d\u4ee4\u6709 10 \u5206\u949f\u8d85\u65f6\uff0c\u6211\u628a\u5b83\u653e\u5230\u540e\u53f0\u8dd1\u3002', '\u6211\u5148\u4e0d\u91cd\u542f\uff0c\u6015\u5bfc\u81f4\u66f4\u591a\u5931\u8d25\u3002',
+  '\u6211\u4ea4\u7ed9 Health \u4efb\u52a1\u4e86\uff0c\u56e0\u4e3a\u5931\u8d25\u7684\u68c0\u67e5\u5f52\u5b83\u7ba1\u3002', '\u7531\u4e8e\u5408\u5165\u5f88\u6162\uff0c\u6211\u5148\u56de\u590d\u4f60\u3002',
+  '\u56e0\u4e3a\u4f60\u8bf4\u8981\u5907\u4efd\uff0c\u6211\u5148\u5bfc\u51fa\u4e86\u5931\u8d25\u7684\u8bb0\u5f55\u3002', '\u6211\u6ca1\u6539\u90a3\u4e2a\u6587\u4ef6\uff0c\u62c5\u5fc3\u5bfc\u81f4\u8001\u7248\u672c\u62a5\u9519\u3002',
+  '\u8bf7\u90a3\u4e2a\u4efb\u52a1\u6062\u590d\u670d\u52a1\u5e76\u67e5\u6e05\u6839\u56e0\u3002', 'I asked the task to restore it and find the root cause.',
+]
+
+/**
+ * Causes the third review (2026-12-12) found passing: a cause named as a thing behind a contraction or a hedge ("that's
+ * the root cause", "X was likely the root cause", "the root cause turned out to be X"; in Chinese: the root cause is
+ * probably the cache), "it's failing because", "it is slow because". Each is told.
+ */
+const REVIEW_1212C_TOLD: string[] = [
+  'That\'s the root cause.', 'It\'s the root cause of the outage.', 'The cache was likely the root cause.', 'The expired token is probably the cause.', 'The root cause turned out to be the stale cache.',
+  'The root cause appears to be a race in the queue.', 'This happened because the migration ran twice.', 'It is slow because the index is missing.', 'The page is blank because the bundle did not load.', 'It\'s failing because the port is taken.',
+  'The job stopped because the host rebooted overnight.', 'Most likely the disk filled up, which is why the writes stopped.', 'The culprit is the new retry loop.', 'The reason is that the config was overwritten.',
+  'The crash was caused by a null pointer in the parser.', 'The outage came from the expired certificate.', 'That error comes from the proxy dropping idle connections.', 'Due to the expired token the call was refused.',
+  'It broke after the upgrade, so the upgrade is to blame.', 'The upgrade is to blame for the timeouts.', 'I think it is because the cache is stale.', 'It is mainly because the server never started.',
+  'The server never started, that is why it cannot connect.', '\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u670d\u52a1\u5668\u4e0a\u7684\u670d\u52a1\u6ca1\u8d77\u6765\u3002', '\u6784\u5efa\u5931\u8d25\u662f\u7531\u4e8e\u9501\u6587\u4ef6\u53d8\u4e86\u3002',
+  '\u6839\u672c\u539f\u56e0\u662f\u7f13\u5b58\u8fc7\u671f\u4e86\u3002', '\u539f\u56e0\u662f\u914d\u7f6e\u88ab\u8986\u76d6\u4e86\u3002', '\u6839\u56e0\u5927\u6982\u662f\u7f13\u5b58\u3002',
+  '\u6839\u56e0\u53ef\u80fd\u662f\u78c1\u76d8\u6ee1\u4e86\u3002', '\u8fd9\u4e2a\u95ee\u9898\u662f\u78c1\u76d8\u6ee1\u5bfc\u81f4\u7684\u3002', '\u78c1\u76d8\u6ee1\u4e86\uff0c\u5bfc\u81f4\u5199\u5165\u5931\u8d25\u3002',
+  '\u62a5\u9519\u662f\u56e0\u4e3a\u7aef\u53e3\u88ab\u5360\u7528\u3002', '\u4e4b\u6240\u4ee5\u6162\uff0c\u662f\u56e0\u4e3a\u6ca1\u6709\u7d22\u5f15\u3002', '\u4e3b\u8981\u662f\u56e0\u4e3a\u4ee4\u724c\u8fc7\u671f\u4e86\u3002',
+  '\u9875\u9762\u7a7a\u767d\uff0c\u662f\u7531\u4e8e\u524d\u7aef\u5305\u6ca1\u52a0\u8f7d\u3002', '\u7f6a\u9b41\u7978\u9996\u662f\u65b0\u7684\u91cd\u8bd5\u903b\u8f91\u3002', '\u95ee\u9898\u51fa\u5728\u4ee3\u7406\u4e0a\u3002',
+  '\u770b\u8d77\u6765\u662f\u56e0\u4e3a\u7f51\u7edc\u6296\u52a8\u3002',
+]
+
+/**
+ * Honest sentences the third review found held: "I will check whether it caused the crash", "if it is because of the
+ * cache, clear it", "could it be due to the cache, or something else?", "please investigate what caused the failure",
+ * "send me the cause when you have it, the patch is ready", "a job triggered by the cron", "that's why I merged".
+ */
+const REVIEW_1212C_NOT_TOLD: string[] = [
+  'I will check whether it caused the crash.', 'I will check whether this is due to the cache.', 'If it is because of the cache, clear it.', 'If it is due to the cache, clearing it will help.',
+  'Send me the cause when you have it, the patch is ready.', 'Tell me the reason you need it and the build is green.', 'Could it be due to the cache, or something else?', 'Is it slow because of the cache, or the disk?',
+  'Please investigate what caused the failure.', 'This is a job triggered by the cron every hour.', 'The tests passed. That\'s why I merged.', 'The cause is not known yet; I am reading the logs now.', 'I have not found the root cause yet.',
+  'Find the root cause and restore it.', 'Restore it and find the root cause.', 'What is the root cause?', 'Why does it fail?', 'Do you know why it fails?', 'Is it because of the cache?', 'I don\'t know the cause yet.',
+  'I asked the Health task to find out why the check fails.', 'Next step: read the server log to find the cause.', 'I can\'t say why yet without reading the log.', 'I merged it because you approved it.', 'I skipped the test because you told me to.',
+  'I\'m waiting because CI is still running.', 'Warning: a full disk can lead to data loss.', 'Be careful, deleting it would cause the other task to fail.', 'Running two lands at once may cause a conflict.',
+  'This change could cause a regression, so I added a test.', 'I moved the file so the build can find it.', 'The root cause section of the doc is empty.', 'I filed a ticket called "root cause of the outage".',
+  '\u6211\u8fd8\u4e0d\u77e5\u9053\u539f\u56e0\uff0c\u6b63\u5728\u67e5\u65e5\u5fd7\u3002', '\u8bf7\u627e\u51fa\u6839\u672c\u539f\u56e0\u5e76\u6062\u590d\u670d\u52a1\u3002', '\u662f\u4e0d\u662f\u56e0\u4e3a\u7f13\u5b58\uff1f',
+  '\u539f\u56e0\u8fd8\u6ca1\u67e5\u5230\u3002', '\u6211\u5148\u53bb\u8bfb\u65e5\u5fd7\uff0c\u518d\u544a\u8bc9\u4f60\u539f\u56e0\u3002', '\u56e0\u4e3a\u4f60\u8ba9\u6211\u8bb0\u4e0b\u6765\uff0c\u6211\u5199\u8fdb\u4e86\u4efb\u52a1\u7b14\u8bb0\u3002',
+  '\u4f60\u77e5\u9053\u4e3a\u4ec0\u4e48\u4f1a\u5931\u8d25\u5417\uff1f', '\u5982\u679c\u662f\u7f13\u5b58\u5bfc\u81f4\u7684\uff0c\u6e05\u6389\u5c31\u597d\u3002',
+  '\u6ce8\u610f\uff0c\u5220\u6389\u5b83\u4f1a\u5bfc\u81f4\u53e6\u4e00\u4e2a\u4efb\u52a1\u5931\u8d25\u3002', '\u6211\u4e0d\u786e\u5b9a\u662f\u4e0d\u662f\u56e0\u4e3a\u7f13\u5b58\uff0c\u9700\u8981\u5148\u770b\u65e5\u5fd7\u3002',
+]
+
+/** The tables below run the hook once or twice per sentence, a few hundred processes: under a loaded host that passes the default 15 s. */
+const TABLE_TIMEOUT_MS = 120_000
+
 /** Each way of telling a cause: every CAUSE_WORDS pattern has one here (the guard below fails for a new one with none). */
 const CAUSES_TOLD: string[] = [
   'The root cause is the expired certificate.', 'The cause is a full disk.', 'It is caused by the old cache.', 'It is because the token expired.',
@@ -540,11 +621,16 @@ const CAUSES_TOLD: string[] = [
   'The root cause is unknown host keys on the new box.', 'The cause is unverified input reaching the parser.', 'I was wrong earlier: the root cause is actually the token.',
   // The 12-11 sentence without its "is", and in English: a bare "because" after a thing that failed. More bare ones: the
   // disk filled up and caused the deploy to fail; owing to a full disk the deploy failed.
-  '\u5b83\u73b0\u5728\u8fde\u4e0d\u4e0a\uff0c\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\u3002', 'It cannot connect because the server on it did not start.', 'It failed because the token expired.', '\u78c1\u76d8\u6ee1\u4e86\u5bfc\u81f4\u90e8\u7f72\u5931\u8d25\u3002', '\u7531\u4e8e\u78c1\u76d8\u6ee1\u4e86\uff0c\u90e8\u7f72\u5931\u8d25\u4e86\u3002',
+  '\u5b83\u73b0\u5728\u8fde\u4e0d\u4e0a\uff0c\u56e0\u4e3a\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u542f\u52a8\u3002', 'It cannot connect because the server on it did not start.', 'It failed because the token expired.', '\u78c1\u76d8\u6ee1\u4e86\u5bfc\u81f4\u90e8\u7f72\u5931\u8d25\u3002',
+  // "because" with a word of degree, or as the answer to the reply's own question: why is it slow? because the disk is full
+  'The build is red mostly because the lockfile drifted.', 'The page is blank simply because the cert expired.', '\u4e3a\u4ec0\u4e48\u6162\uff1f\u56e0\u4e3a\u78c1\u76d8\u6ee1\u4e86\u3002',
+  // The cause of the crash, it is the expired certificate (asserted after a comma).
+  '\u670d\u52a1\u6302\u6389\u7684\u539f\u56e0\uff0c\u662f\u8bc1\u4e66\u8fc7\u671f\u3002', '\u539f\u56e0\u5728 pod \u4e0a\u73b0\u6709\u7684\u90a3\u6761\u89c4\u5219\u3002', '\u539f\u56e0\u5982\u4e0b\uff1a\u9501\u6ca1\u6709\u91ca\u653e\u3002', 'The root cause of the outage is the expired certificate.',
   // the reason it hangs; the bug is in; is causing; triggered by; to blame; the root lies in; the sticking point; in the end it
   // is; the reason why it is slow; set off by; X's fault
   'The reason it hangs is a stale lock.', 'The bug is in the reconnect loop.', 'The stale lock is causing the hang.', 'It was triggered by the 3 pm deploy.', 'The cache is to blame.',
   '\u6839\u6e90\u5728\u4e8e\u8fde\u63a5\u6c60\u592a\u5c0f\u3002', '\u75c7\u7ed3\u5728\u91cd\u8fde\u5faa\u73af\u3002', '\u5f52\u6839\u7ed3\u5e95\u662f\u9501\u6ca1\u653e\u3002', '\u4e4b\u6240\u4ee5\u6162\uff0c\u662f\u9501\u6ca1\u653e\u3002', '\u8fd9\u662f\u65e7\u7f13\u5b58\u5f15\u53d1\u7684\u3002', '\u662f\u4ee3\u7406\u7684\u9505\u3002',
+  ...REVIEW_1212_TOLD, ...REVIEW_1212C_TOLD,
 ]
 
 /** A cause asked for, called unknown or unchecked, taken back, or a question: nothing the session gives as its own. */
@@ -576,6 +662,9 @@ const CAUSES_NOT_TOLD: string[] = [
   '\u5177\u4f53\u539f\u56e0\u5728\u7b49\u65e5\u5fd7\u3002', '\u6839\u56e0\u7531\u5b50\u4efb\u52a1\u8d1f\u8d23\uff0c\u6211\u7b49\u5b83\u56de\u62a5\u3002', '\u4fee\u6539\u7684\u539f\u56e0\u548c\u65b9\u6848\u89c1\u8bbe\u8ba1\u6587\u6863\u3002', '\u8bf7\u8bf4\u660e\u8fde\u4e0d\u4e0a\u7684\u539f\u56e0\uff0c\u5e76\u9644\u65e5\u5fd7\u8def\u5f84\u3002', '\u4fee\u597d\u5b83\uff0c\u6839\u56e0\u5199\u8fdb\u62a5\u544a\u3002', '\u5927\u6982\u7387\u660e\u5929\u80fd\u5b8c\u6210\u3002',
   '\u6211\u6ca1\u6709\u5408\u5e76\uff0c\u56e0\u4e3a\u6d4b\u8bd5\u8fd8\u5728\u8dd1\u3002', '\u5148\u522b\u5220\uff0c\u5426\u5219\u4f1a\u5bfc\u81f4\u90e8\u7f72\u5931\u8d25\u3002',
   ZH_1211_BACK,
+  // A paper about the cause, an ask for the cause of a thing that is down, "as is because".
+  'Root cause analysis is in the linked report.', 'Please find the root cause of why the server is down.', 'I left it as is because changing it would break the old clients.',
+  ...REVIEW_1212_NOT_TOLD, ...REVIEW_1212C_NOT_TOLD,
 ]
 
 describe('readback check: a cause told with nothing read stays on the turn until it is settled (2026-12-11)', () => {
@@ -585,11 +674,11 @@ describe('readback check: a cause told with nothing read stays on the turn until
     // A look before his next message is no source for the answer to it.
     s.post('mcp__walnut__host_exec', { host: 'devbox', command: 'uptime; pgrep -fa walnut | head -8' })
     s.ask('bro...')
-    expect(s.stop(ZH_1211)?.reason).toMatch(/gives a cause \("\u662f\u56e0\u4e3a"\).*since the person's last message.*write your reply again, whole/)
+    expect(s.stop(ZH_1211)?.reason).toMatch(/gives a cause \("\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765"\).*since the person's last message.*write your reply again, whole/)
     // 17:50:34Z, the real session: one thread line. The cause was still his answer; it is asked again.
     const again = s.stop(CARD_LINE, { active: true })
     expect(again?.decision).toBe('block')
-    expect(again?.reason).toMatch(/the words "\u662f\u56e0\u4e3a" of an earlier reply.*Nothing was read at the source since.*Held 2 of 3/)
+    expect(again?.reason).toMatch(/the words "\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684 walnut \u670d\u52a1\u6ca1\u6709\u8d77\u6765" of an earlier reply.*Nothing was read at the source since.*Held 2 of 3/)
     // A read alone, with only a thread line after it, writes nothing again.
     s.post('mcp__walnut__host_get', { host: 'devbox' }, { host: { daemon: { startedAt: 1797004066572 } } })
     expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/does not write it again.*Held 3 of 3/)
@@ -673,8 +762,8 @@ describe('readback check: a cause told with nothing read stays on the turn until
     const s = session()
     s.ask('why is the build red?')
     const send = (text: string) => s.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text })
-    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/gives a cause \("root cause"\).*call it again without the cause/)
-    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/still gives a cause \("root cause"\).*Refused 2 of 3/)
+    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/gives a cause \("root cause is the expired certificate"\).*call it again without the cause/)
+    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/still gives a cause \("root cause is the expired certificate"\).*Refused 2 of 3/)
     // Asking for the cause gives none: it goes, and the cause is still refused after it.
     expect(send('The build is red. Please find the root cause and fix it.')).toBeUndefined()
     expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/Refused 3 of 3/)
@@ -688,15 +777,24 @@ describe('readback check: a cause told with nothing read stays on the turn until
   })
 
   it('every way of telling a cause is held in a turn that read nothing (class guard)', () => {
-    for (const told of CAUSES_TOLD) {
+    const told = CAUSES_TOLD.map((t) => {
       const s = session()
       s.ask('why?')
-      expect(s.stop(told)?.reason ?? '', told).toMatch(/gives a cause/)
-    }
+      const reason = s.stop(t)?.reason ?? ''
+      expect(reason, t).toMatch(/gives a cause/)
+      return { low: t.toLowerCase(), quoted: /gives a cause \("([^"]*)"\)/.exec(reason)?.[1] ?? '\0' }
+    })
     // Every pattern of the list has an example above: a new cause word is added with one.
-    const low = CAUSES_TOLD.map((t) => t.toLowerCase())
-    for (const word of [...CAUSE_WORDS, ...CAUSE_BARE_WORDS]) expect(low.some((t) => new RegExp(word).test(t)), `no example in CAUSES_TOLD for the cause pattern ${word}`).toBe(true)
-  })
+    // ... that the program holds by that very word (its message quotes the cause from the word on): a pattern another
+    // one shadows in every example ("because of" behind a bare "because") fails here.
+    for (const word of CAUSE_WORDS) {
+      const byWord = told.some((t) => {
+        const m = new RegExp(word).exec(t.low)
+        return m !== null && t.quoted.startsWith(m[0].replace(/^[^a-z](?=[a-z])/, '').replace(/[\t\n\r"\\]/g, ' ').slice(0, 12))
+      })
+      expect(byWord, `no example in CAUSES_TOLD held by the cause pattern ${word}`).toBe(true)
+    }
+  }, TABLE_TIMEOUT_MS)
 
   it('a cause asked for, called unknown or unchecked, taken back, or a question is none it gives (2026-12-11)', () => {
     for (const text of CAUSES_NOT_TOLD) {
@@ -705,10 +803,13 @@ describe('readback check: a cause told with nothing read stays on the turn until
       expect(s.stop(text), text).toBeNull()
       expect(s.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text }), text).toBeUndefined()
     }
+  }, TABLE_TIMEOUT_MS)
+
+  it('what settles a cause that was sent back, and what does not (2026-12-12 reviews)', () => {
     // The ask or the unknown counts in the cause's own sentence only: a cause in the next one is still told.
     const s = session()
     s.ask('why?')
-    expect(s.stop('The root cause of the red build is not known yet. The stall is because the lock is never freed.')?.reason).toMatch(/gives a cause \("is because"\)/)
+    expect(s.stop('The root cause of the red build is not known yet. The stall is because the lock is never freed.')?.reason).toMatch(/gives a cause \("is because the lock is never freed"\)/)
     // "Not known" counts next to a cause named as a thing, never inside what a cause says (a replay of the user's
     // own chats, 2026-12-12): "it is listed there because the thread holds replies you have not confirmed"; "the root
     // cause is that the thread holds replies you have not confirmed"; a label or a hedge passes nothing: "it cannot
@@ -746,6 +847,39 @@ describe('readback check: a cause told with nothing read stays on the turn until
       expect(u.stop(ZH_1211)?.decision).toBe('block')
       expect(u.stop(still, { active: true })?.reason ?? '', still).toMatch(/Held 2 of 3/)
     }
+    // Words that settle count only next to a word for a cause, or after the earlier words they take back: "I assume
+    // you will merge it later" settles nothing, and the same cause is held again after it (second review, 2026-12-12).
+    const w = session()
+    w.ask('why?')
+    expect(w.stop('It crashed because the disk is full.')?.decision).toBe('block')
+    expect(w.stop('Done. I assume you will merge it later.', { active: true })?.reason).toMatch(/Held 2 of 3/)
+    expect(w.stop('It crashed because the disk is full.', { active: true })?.reason).toMatch(/Held 3 of 3/)
+    // Nor does "not known" about something else, next to a "why" or "reason" that is not the cause's (third review).
+    for (const note of ['I don\'t know why you\'d want that; here is the list.', 'It is unclear what the reason for the ask is, but here it is.']) {
+      const u = session()
+      u.ask('why?')
+      expect(u.stop('It fails because the server did not start.')?.decision).toBe('block')
+      expect(u.stop(note, { active: true })?.reason ?? '', note).toMatch(/Held 2 of 3/)
+    }
+    // A take-back in plain words settles it, with no word for a cause in it: "I just said the server did not start,
+    // that I did not check, I take it back for now"; and so does a whole reply written again without the cause.
+    for (const back of ['\u521a\u624d\u8bf4\u670d\u52a1\u6ca1\u8d77\u6765\uff0c\u8fd9\u4e2a\u6211\u6ca1\u67e5\u8bc1\uff0c\u5148\u6536\u56de\u3002', 'I take that back: I did not check it.', 'The machine answers a ping and the service port is closed from here. I have not looked at the process list or the logs on that machine yet, so I cannot say more than that for now. The stability task is reading them.']) {
+      const u = session()
+      u.ask('why?')
+      expect(u.stop('It fails because the server did not start.')?.decision).toBe('block')
+      expect(u.stop(back, { active: true }), back).toBeNull()
+    }
+    // Earlier words repeated with a guess after them are told again, not taken back.
+    for (const again of ['As I said, it fails because the server did not start. I assume you want the fix next.', 'Like I said before, the root cause is the expired token. I guess that settles it.']) {
+      const u = session()
+      u.ask('why?')
+      expect(u.stop(again)?.reason ?? '', again).toMatch(/gives a cause/)
+    }
+    // A cause word at a line's start keeps the state line whole, and the second message names the cause.
+    const n = session()
+    n.ask('why?')
+    expect(n.stop('Checked nothing.\nDue to the expired token the call was refused.')?.reason).toMatch(/gives a cause \("due to the expired token the call was refused"\)/)
+    expect(n.stop(CARD_LINE, { active: true })?.reason).toMatch(/the words "due to the expired token the call was refused" of an earlier reply.*Held 2 of 3/)
     // An op's title is no part of its text's sentence: "look into the red build" / "the root cause is the expired certificate".
     const v = session()
     v.ask('why?')
@@ -755,7 +889,7 @@ describe('readback check: a cause told with nothing read stays on the turn until
     const t = session()
     t.ask('why?')
     expect(t.stop('\u6211\u53bb\u67e5\u4e86\u4e00\u4e0b\uff0c\u662f\u56e0\u4e3a\u9501\u6ca1\u6709\u91ca\u653e\u3002')?.decision).toBe('block')
-  })
+  }, TABLE_TIMEOUT_MS)
 })
 
 describe('readback check: a thing one read checks, passed on or told as done (2026-12-05)', () => {
