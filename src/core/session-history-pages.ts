@@ -151,7 +151,7 @@ export async function readSessionHistoryBefore(
   // its rows are: a page that does not find them below that size asks the probe again.
   const recent = (held || want.beforeId) && host ? await (await import('./sessions/host-history-final-range.js')).recentPageProbe(sessionId) : undefined;
   if (recent) {
-    const got = await underProbe(sessionId, recent, () => pageBefore(sessionId, cwd, host, before, want, held, budgetMs, startedAt, recent, true));
+    const got = await underProbe(sessionId, recent, () => pageBefore(sessionId, cwd, host, before, want, held, budgetMs, startedAt, recent, { fromRecent: true, confirmed: true }));
     // Unreadable as planned (a window of another file since): the page asks the probe again too.
     if (got !== STALE_PROBE && got !== null) {
       countForPage((t) => { t.probeReused = true; });
@@ -163,7 +163,7 @@ export async function readSessionHistoryBefore(
   if (!probe) return null;
   // Held for the page only as the host answered it now: a probe kept while the host is away is not one.
   const confirmed = host && (await import('./sessions/host-history-final-range.js')).recentRangeProbe(sessionId) !== undefined;
-  const read = () => pageBefore(sessionId, cwd, host, before, want, held, budgetMs, startedAt, probe, false);
+  const read = () => pageBefore(sessionId, cwd, host, before, want, held, budgetMs, startedAt, probe, { fromRecent: false, confirmed: !!confirmed });
   const got = await (confirmed ? underProbe(sessionId, probe, read) : read());
   return got === STALE_PROBE ? null : got;
 }
@@ -195,8 +195,9 @@ async function pageBefore(
   budgetMs: number,
   startedAt: number,
   probe: { fileSize: number; epoch?: string },
-  /** `probe` was not asked for this page (recentRangeProbe). */
-  fromRecent: boolean,
+  /** `fromRecent`: `probe` was not asked for this page (recentRangeProbe). `confirmed`: the host
+   *  answered it now or moments ago (not a copy kept while it is away). */
+  { fromRecent, confirmed }: { fromRecent: boolean; confirmed: boolean },
 ): Promise<OlderPage | null | typeof STALE_PROBE> {
   const key = `${sessionId}@${host ?? '__local__'}`;
   const idx = indexFor(key, probe.epoch);
@@ -218,11 +219,19 @@ async function pageBefore(
     // The window the held row is in, as the host answered it moments ago (the window still being
     // written, which a page asks for its rows before that row only): those rows are what they were.
     // "Moments ago" as of the page's start: a window reached after a search keeps the age it had then.
-    const copy = want.beforeId !== undefined && host && finalRanges
+    const holds = (c: { messages: SessionHistoryMessage[] } | undefined): boolean => !!c && rowPlace(c.messages, want.beforeId!, before) >= 0;
+    let copy = want.beforeId !== undefined && host && finalRanges
       ? finalRanges.recentRangeCopy(sessionId, n * WINDOW_BYTES, end, idx.epoch, finalRanges.RANGE_PROBE_FRESH_MS + (Date.now() - startedAt))
       : undefined;
-    const fromCopy = !!copy && rowPlace(copy.messages, want.beforeId!, before) >= 0;
+    let fromCopy = holds(copy);
     if (fromCopy) countForPage((t) => { t.recentCopies++; });
+    // Answered longer ago (after a restart, only on disk): still exact for the rows before the held one,
+    // under a probe the host answered now (host-history-final-range.ts heldRangeCopy). Only the window
+    // still being written as the probe says: a window below it has a final copy of its own.
+    else if (want.beforeId !== undefined && host && finalRanges && confirmed && probe.fileSize <= end) {
+      const kept = await finalRanges.heldRangeCopy(host, sessionId, n * WINDOW_BYTES, end, probe);
+      if (holds(kept)) { copy = kept; fromCopy = true; countForPage((t) => { t.heldCopies++; }); }
+    }
     const got = fromCopy ? copy : await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
     if (!got || got.epoch !== idx.epoch) return null; // unreadable, or replaced mid-page
     // The held row's window still being written: asked again with the session's kept size probe, so

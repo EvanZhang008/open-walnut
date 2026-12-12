@@ -141,8 +141,9 @@ describe('a history read of a busy host answers the copy it holds at once, and t
     expect(reads).toBe(1)
   })
 
-  it('a copy only on disk (after a restart): the whole ceiling as before, then that copy, in the window asked for', async () => {
-    // Read from disk on every ask, it would parse MBs each second: its read loads it into memory for the next ask.
+  it('a copy only in the disk history cache (no kept host answer vouched for): the whole ceiling as before, then that copy, in the window asked for', async () => {
+    // Not the kept answer of this read (a host's, with its side record: sessions-history-restart-first-read.test.ts):
+    // read from disk on every ask, it would parse MBs each second.
     writeHistoryCache('sid-busy', COPY as never)
     flushHistoryCacheWrites()
     await eventually('the copy is on disk', async () => (await readHistoryCache('sid-busy'))?.messages.length === COPY.length)

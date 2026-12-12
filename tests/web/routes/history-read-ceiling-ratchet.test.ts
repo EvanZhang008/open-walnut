@@ -119,7 +119,10 @@ describe('the history route answers by its request ceiling', () => {
     // 2026-12-10/11: 1 in 7 full reads of clouddev's sessions held their request to the 4.5 s ceiling
     // to serve the copy this server had all along (tests/web/routes/sessions-history-copy-held.test.ts).
     expect(src).toMatch(/boundSharedHostRead\(record\?\.host, readKey, readHistory, ceiling\(\{ copyHeld \}\)\)/)
-    expect(src).toMatch(/copyHeld = [^\n]*req\.query\.since === undefined[^\n]*req\.query\.copyOk === '1'[^\n]*\n\s*&& \(getCachedSessionHistory\(sessionId, record\?\.host\)\?\.length \?\? 0\) > 0/)
+    expect(src).toMatch(/const copyWanted = [^\n]*req\.query\.since === undefined[^\n]*req\.query\.copyOk === '1'/)
+    expect(src).toMatch(/copyHeld = copyWanted && \(getCachedSessionHistory\(sessionId, record\?\.host\)\?\.length \?\? 0\) > 0/)
+    // After a restart, a copy only on disk that its side record vouches for (sessions-history-restart-first-read.test.ts).
+    expect(src).toMatch(/diskCopy = await heldProviderHistoryCopy\([^\n]*\n\s*copyHeld = !!diskCopy/)
   })
 
   it('the check tells a read that forgets the ceiling from one that passes it', () => {

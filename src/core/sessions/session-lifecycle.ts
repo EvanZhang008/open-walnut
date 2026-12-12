@@ -28,6 +28,7 @@ import { unavailableHistoryReason } from './history-unavailable.js';
 import { judgeOf } from './judge-of.js';
 import { cliHostOf, execHostOf, readHostOf } from './session-row-owner.js';
 import { isHostAwayError } from '../hosts/remote-read-error.js';
+import { providerHistoryOptions } from './history-copy-first.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -74,7 +75,8 @@ export async function readProviderSessionHistory(
     record?.cwd,
     nativeHost ?? undefined,
     record?.outputFile,
-    { skipSubagents, ...(opts?.maxColdReadBytes ? { maxColdReadBytes: opts.maxColdReadBytes } : {}) },
+    // The same arguments key its kept answer (history-copy-first.ts reads that copy).
+    providerHistoryOptions(skipSubagents, opts),
   );
   // `windowed`, `sourceAvailable` and `finishedAgentIds` must be read HERE,
   // while we still hold the exact array the reader returned — all three live on

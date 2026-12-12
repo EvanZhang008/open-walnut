@@ -71,6 +71,28 @@ export async function heldFromDisk(host: string, sid: string, member: HostHistor
   return (await loadHeld(host, sid, member, key, false)).held
 }
 
+/** The key a read's kept answer is held by: its session, reader and arguments past the session's own. */
+export const hostReadKey = (sid: string, member: HostHistoryRead, extra: readonly unknown[]): string => `${sid}\u0000${member}\u0000${JSON.stringify(extra)}`
+
+/**
+ * The kept answer of a read that a page may be shown before its host answers: one the host answered
+ * in this run, or its copy on disk loaded back (waiting as heldFromDisk does) whose side record names
+ * the same version (host-history-kept-disk.ts keptVersionOnDisk). A copy with no side record, with one
+ * of another copy (an older Walnut wrote the copy since), or with one a crash left between the two
+ * writes is not shown: its read waits for the host as before. Undefined: none that may be shown.
+ *
+ * 2026-12-12 on the Mac: production restarts on every deploy, and after each the first read of a
+ * session held a copy only on disk; its first older page asked the host for the window still being
+ * written (687 and 1399 ms), and a page's open waited for its host, not for its copy.
+ */
+export async function vouchedCopy(host: string, sid: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | undefined> {
+  const held = kept.peek(key) ?? (await loadHeld(host, sid, member, key, true)).held
+  if (!held) return undefined
+  if (held.diskUsedAt === undefined) return held
+  const version = await keptVersionOnDisk(host, key).catch(() => null)
+  return version === held.version ? held : undefined
+}
+
 /**
  * A kept answer's version known from beside its copy on disk (host-history-kept-disk.ts
  * keptVersionOnDisk) while the copy is still loading: an ask may name it, and takes the copy for the

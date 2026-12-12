@@ -56,7 +56,7 @@ import type { HistoryAnswer, HistoryReadTag } from './host-history-answer.js'
 import { HOST_READ_SLOW_MS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
 import { forgetKeptAnswer, keptOnDisk, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
 import {
-  STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, fromWire, heldForAsk, heldFromDisk, keep, kept, servesWhileAway, staleLoad, type PendingKept,
+  STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, fromWire, heldForAsk, heldFromDisk, hostReadKey, keep, kept, servesWhileAway, staleLoad, type PendingKept,
 } from './host-history-kept.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
@@ -242,7 +242,7 @@ export function viaJudgingHost<T>(sid: string, host: string | null | undefined, 
 async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, extra: unknown[], here: () => Promise<T>): Promise<T> {
   const way = await wayOf(sid, host, extra)
   if (way === 'here') return inTranscriptReadOf(sid, here)
-  const key = `${sid}\u0000${member}\u0000${JSON.stringify(extra)}`
+  const key = hostReadKey(sid, member, extra)
   if (way === 'stale') {
     // The copy this server kept on disk first: it is what a page with a copy shows at once, and the
     // version to ask about when the host comes back in the wait below.

@@ -1623,7 +1623,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       log.web.info('older page answered', {
         sessionId, host: record?.host, outcome, ms: Date.now() - requestAt, readMs: read?.readMs, by: read?.by,
         asks: t.asks, askMs: t.askMs, joins: t.joins, joinMs: t.joinMs, answers: t.answers,
-        finalCopies: t.finalCopies, recentCopies: t.recentCopies, probeReused: t.probeReused, probeAsks: t.probeAsks, copyMissed: t.copyMissed,
+        finalCopies: t.finalCopies, recentCopies: t.recentCopies, heldCopies: t.heldCopies, probeReused: t.probeReused, probeAsks: t.probeAsks, copyMissed: t.copyMissed,
         ...(answered ? {
           windows: answered.page.windowsRead, rows: answered.rows, assemblyMs: Date.now() - answered.assemblyAt,
           imageChecks: answered.images.imageChecks, imageAsks: answered.images.imageAsks,
@@ -1933,6 +1933,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     const finishedAgentIdSet = new Set<string>()
     let fromRemote: { L: typeof import('../../core/history-remote/loading.js'); remote: boolean } | null = null
     let copyHeld = false
+    // The copy `copyHeld` found only on disk (after a restart), loaded back for this answer.
+    let diskCopy: SessionHistoryMessage[] | undefined
     try {
       // skipSubagents: frontend lazy-loads each subagent via /subagent/:agentId/history on demand.
       // Tail-bounded request → bound a COLD read to the last few MB too
@@ -1996,14 +1998,20 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         ? await import('../../core/history-remote/loading.js').then(async (L) => ({ L, remote: await L.remoteOnlyHere(sessionId, record?.cwd) }))
         : null
       // A page's open with nothing of its own to show (`copyOk=1`) of a host's session whose copy this
-      // side holds in memory (the last whole answer its host gave, the copy the degraded answer below
-      // serves): it gets that copy, marked loading, within COPY_HELD_READ_MS, and its next ask joins the
-      // read for the fresh rows, instead of waiting out a link busy with other answers. A page that
-      // shows its own copy meanwhile keeps the whole ceiling (a cut would only bring its fresh rows
-      // later), and so does a copy only on disk (after a restart): its read loads it into memory for
-      // the next ask, and reading it here would parse MBs on every ask.
-      copyHeld = !fromRemote && req.query.since === undefined && req.query.loadingOk === '1' && req.query.copyOk === '1' && isRemoteHost(record?.host)
-        && (getCachedSessionHistory(sessionId, record?.host)?.length ?? 0) > 0
+      // side holds (the last whole answer its host gave, the copy the degraded answer below serves): it
+      // gets that copy, marked loading, within COPY_HELD_READ_MS, and its next ask joins the read for
+      // the fresh rows, instead of waiting out a link busy with other answers. A page that shows its own
+      // copy meanwhile keeps the whole ceiling (a cut would only bring its fresh rows later). A copy only
+      // on disk (after a restart) counts once its side record vouches for it (history-copy-first.ts): it
+      // is loaded into memory once, the very copy this read then asks its host about, and every later
+      // ask finds it there.
+      const copyWanted = !fromRemote && req.query.since === undefined && req.query.loadingOk === '1' && req.query.copyOk === '1' && isRemoteHost(record?.host)
+      copyHeld = copyWanted && (getCachedSessionHistory(sessionId, record?.host)?.length ?? 0) > 0
+      if (copyWanted && !copyHeld) {
+        const { heldProviderHistoryCopy } = await import('../../core/sessions/history-copy-first.js')
+        diskCopy = await heldProviderHistoryCopy(sessionId, record, record!.host!, true, tail && tail > 0 ? { maxColdReadBytes: HISTORY_COLD_TAIL_READ_BYTES } : undefined)
+        copyHeld = !!diskCopy
+      }
       const history = fromRemote
         ? await fromRemote.L.withRemoteLoading(readKey, fromRemote.remote, readHistory)
         : req.query.since === undefined
@@ -2041,7 +2049,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // a stale total would corrupt the client cursor; they fail as before.
       if (req.query.since === undefined) {
         const { getOrphanFinishedAgentIds } = await import('../../core/session-history.js')
-        const cached = getCachedSessionHistory(sessionId, record?.host)
+        const cached = getCachedSessionHistory(sessionId, record?.host) ?? (copyCut ? diskCopy : undefined)
         if (cached && cached.length > 0) {
           if (!copyCut) log.web.info('serving stale history cache (live read failed)', {
             sessionId, host: record?.host, messages: cached.length,

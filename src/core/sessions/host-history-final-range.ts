@@ -21,7 +21,7 @@
  * makes differently (its parser changed in an update) replaces the kept one for the next read.
  */
 import type { SessionHistoryMessage } from '../session-history.js'
-import { kept, heldFromDisk, type KeptAnswer } from './host-history-kept.js'
+import { kept, heldFromDisk, hostReadKey, vouchedCopy, type KeptAnswer } from './host-history-kept.js'
 import { countForPage, currentPageProbe } from '../hosts/read-progress.js'
 
 /** How long a size probe the host answered stands for the file it names. */
@@ -35,7 +35,8 @@ export const FINAL_RANGE_RECHECK_MS = 10 * 60_000
 const RECHECKS_MAX = 2_000
 
 const MEMBER = 'readSessionHistoryRange'
-const probeKey = (sid: string): string => `${sid}\u0000${MEMBER}\u0000${JSON.stringify([0, 0])}`
+const rangeKey = (sid: string, start: number, end: number): string => hostReadKey(sid, MEMBER, [start, end])
+const probeKey = (sid: string): string => rangeKey(sid, 0, 0)
 
 interface RangeValue { fileSize?: unknown; epoch?: unknown; final?: unknown }
 const rangeOf = (v: unknown): RangeValue | null => (v && typeof v === 'object' ? v as RangeValue : null)
@@ -79,15 +80,38 @@ export async function recentPageProbe(sid: string): Promise<{ fileSize: number; 
  * rows up to where it ended (the file only grows), which is what an older page takes of the window
  * its held row is in (session-history-pages.ts).
  */
-export function recentRangeCopy(sid: string, start: number, end: number, epoch: string | undefined, maxAgeMs = RANGE_PROBE_FRESH_MS):
-  { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string } | undefined {
+export function recentRangeCopy(sid: string, start: number, end: number, epoch: string | undefined, maxAgeMs = RANGE_PROBE_FRESH_MS): RangeCopy | undefined {
   if (epoch === undefined) return undefined
-  const key = `${sid}\u0000${MEMBER}\u0000${JSON.stringify([start, end])}`
+  const key = rangeKey(sid, start, end)
   const at = confirmedAt.get(key)
   if (at === undefined || Date.now() - at > maxAgeMs) return undefined
-  const v = kept.peek(key)?.value as { messages?: unknown; fileSize?: unknown; epoch?: unknown } | undefined
+  return rangeCopyOf(kept.peek(key)?.value, epoch)
+}
+
+/** A kept range answer's rows and the file they were read from. */
+export interface RangeCopy { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string }
+function rangeCopyOf(value: unknown, epoch: string): RangeCopy | undefined {
+  const v = value as { messages?: unknown; fileSize?: unknown; epoch?: unknown } | undefined
   if (!v || !Array.isArray(v.messages) || typeof v.fileSize !== 'number' || v.epoch !== epoch) return undefined
-  return v as { messages: SessionHistoryMessage[]; fileSize: number; epoch?: string; firstTimestamp?: string }
+  return v as RangeCopy
+}
+
+/**
+ * The kept answer of the range [start, end] of `sid` of any age, for a page whose size probe the host
+ * answered now or moments ago (`probe`, host-confirmed): the copy the host answered this run, or its
+ * copy on disk whose side record vouches for it (host-history-kept.ts vouchedCopy). The file only grows
+ * in one incarnation, so every row it held is still the file's up to where it ended; the page takes
+ * only the rows before the row it holds, so a copy that holds that row answers the page exactly
+ * (2026-12-12 on the Mac, after restarts: a first older page asked the window still being written,
+ * 687 and 1399 ms, though its copy on disk held every row the page showed). Not one of another
+ * incarnation, nor one longer than the file is now (cut since and written again), nor of a session
+ * rewound in place. The caller checks that it holds the row.
+ */
+export async function heldRangeCopy(host: string, sid: string, start: number, end: number, probe: { fileSize: number; epoch?: string }): Promise<RangeCopy | undefined> {
+  if (probe.epoch === undefined) return undefined
+  const copy = rangeCopyOf((await vouchedCopy(host, sid, MEMBER, rangeKey(sid, start, end)))?.value, probe.epoch)
+  if (!copy || copy.fileSize > probe.fileSize) return undefined
+  return (await rewoundInPlace(sid)) ? undefined : copy
 }
 
 const recheckedAt = new Map<string, number>()

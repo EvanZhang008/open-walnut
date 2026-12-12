@@ -138,6 +138,9 @@ export interface PageTally {
   finalCopies: number
   /** The held row's window taken from a copy the host answered moments ago. */
   recentCopies: number
+  /** The held row's window, still being written, taken from a copy answered longer ago (in memory,
+   *  or on disk with its side record) under a probe the host answered now. */
+  heldCopies: number
   /** The page planned from a size probe asked moments ago, not one of its own. */
   probeReused: boolean
   /** Of `asks`, the size probes (the file's size and incarnation, which a final copy is served by). */
@@ -159,7 +162,7 @@ const tallyStore = new AsyncLocalStorage<PageTally>()
 
 export function newPageTally(): PageTally {
   return {
-    asks: 0, askMs: 0, joins: 0, joinMs: 0, answers: {}, finalCopies: 0, recentCopies: 0, probeReused: false,
+    asks: 0, askMs: 0, joins: 0, joinMs: 0, answers: {}, finalCopies: 0, recentCopies: 0, heldCopies: 0, probeReused: false,
     probeAsks: 0, copyMissed: {}, imageChecks: 0, imageAsks: 0,
   }
 }

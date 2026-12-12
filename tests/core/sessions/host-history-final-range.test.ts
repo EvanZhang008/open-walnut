@@ -280,7 +280,9 @@ describe('an older page asks the host only for what it does not already hold', (
     expect(ids(again)).toEqual(ids(first))
   })
 
-  it('after a leader restart the page asks the size probe and the window still being written, and no more', async () => {
+  // 2026-12-12 on the Mac, after restarts: a first older page asked the window still being written
+  // (687 and 1399 ms), though its copy on disk held every row before the held one.
+  it('after a leader restart the page asks only the size probe: the window still being written comes from its copy on disk', async () => {
     await probe()
     const first = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
     const next = first!.messages[0]!
@@ -290,7 +292,7 @@ describe('an older page asks the host only for what it does not already hold', (
     await probe()
     const page1 = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
     const page2 = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!))
-    expect(reads().map((s) => s.args)).toEqual([[0, 0], [2 * WINDOW, 3 * WINDOW]])
+    expect(reads().map((s) => s.args)).toEqual([[0, 0]])
     expect(ids(page1)).toEqual(ids(first))
     expect(ids(page2)).toEqual(ids(second))
   })
@@ -312,10 +314,14 @@ describe('an older page asks the host only for what it does not already hold', (
     expect(reads()).toEqual([])
     expect(ids(page2)).toEqual(ids(asToday))
     expect(page2?.windowStart).toMatchObject({ byte: WINDOW })
-    // The same page without the start: the window being written crosses the link again.
+    // The same page without the start: the window being written comes from its copy, which holds
+    // the held row (heldRangeCopy), under the probe the host answered now.
     sent.length = 0
-    await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!))
-    expect(reads().map((s) => s.args)).toContainEqual([2 * WINDOW, 3 * WINDOW])
+    const tally = newPageTally()
+    const again = await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!)))
+    expect(reads()).toEqual([])
+    expect(ids(again)).toEqual(ids(asToday))
+    expect(tally.heldCopies).toBe(1)
   })
 
   // 2026-12-12 on the Mac: a reader read the newest page for 70 s while the session wrote on, then
@@ -413,13 +419,17 @@ describe('an older page asks the host only for what it does not already hold', (
   it('a page\'s tally names its size probes apart, and why a window was not taken from a final copy', async () => {
     await probe()
     await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    // Written since, and held by the reader: the window's copy does not hold that row.
+    await fsp.appendFile(transcriptPath(), turns(TURNS, TURNS + 20))
+    const later = TURNS + 10
+    const laterTs = new Date(Date.UTC(2026, 11, 8, 10, 0, 0) + later * 2000).toISOString()
     // Past "moments ago": the page asks the probe again, and the window still being written.
     clockAhead += RANGE_PROBE_FRESH_MS + 10_000
     sent.length = 0
     const tally = newPageTally()
-    await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`)))
+    await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, laterTs, want(`fu${later}`)))
     expect(reads().map((r) => r.args)).toEqual([[0, 0], [2 * WINDOW, 3 * WINDOW]])
-    expect({ asks: tally.asks, probeAsks: tally.probeAsks, missed: tally.copyMissed }).toEqual({ asks: 2, probeAsks: 1, missed: { 'reaches-end': 1 } })
+    expect({ asks: tally.asks, probeAsks: tally.probeAsks, missed: tally.copyMissed, held: tally.heldCopies }).toEqual({ asks: 2, probeAsks: 1, missed: { 'reaches-end': 1 }, held: 0 })
   })
 
   // What a page spent its time on is counted at the source (the history route logs it per page).
