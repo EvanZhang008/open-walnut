@@ -27,7 +27,8 @@
  * Before, they collided on a shared device key, and every real ask named the same keys: the same.
  */
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { APPROVAL_KEEP_MS, type ApprovalRecord, type ApprovalRequester, type ApprovalsFile } from './types.js'
+import { APPROVAL_KEEP_MS, type ApprovalRecord, type ApprovalsFile } from './types.js'
+import { sameAsker, type AskerNames } from './same-asker.js'
 
 export const PRESENT_MS = 10 * 60_000
 // A clock passing is not the user returning. Hold throughout the store's retained history.
@@ -41,7 +42,8 @@ function presentMs(env: NodeJS.ProcessEnv = process.env): number {
 export interface FenceSubject {
   singleUse?: boolean
   unasked?: string
-  requester: Pick<ApprovalRequester, 'taskId'>
+  /** Who asks: its task, and, for a session known by its host's word alone, that session and host (same-asker.ts). */
+  requester: AskerNames
   testRun?: string
   /** The request's line: the step it asks for (a denied step is never held for another try). */
   what?: string
@@ -134,10 +136,19 @@ const classOf = (input: Pick<FenceSubject, 'testRun'>) => (a: ApprovalRecord) =>
  */
 export const STEP_MEMORY_MS = 72 * 60 * 60_000
 
+/**
+ * The asker's own single-use asks still waiting, in its test-run class: the ones a newer ask of it
+ * replaces (store.ts createApproval), and the held sweep reads the file without. Pure.
+ */
+export function ownPending(file: ApprovalsFile, input: Pick<FenceSubject, 'requester' | 'testRun'>): ApprovalRecord[] {
+  const sameClass = classOf(input)
+  return file.approvals.filter((a) => a.status === 'pending' && sameClass(a) && sameAsker(a.requester, input.requester))
+}
+
 /** What became of this task's earlier asks of the same step: denied, or unanswered how often. Pure. */
 function stepHistory(file: ApprovalsFile, input: FenceSubject, now: number) {
   const sameClass = classOf(input)
-  const sameStep = (a: ApprovalRecord) => a.requester.taskId === input.requester.taskId && input.what !== undefined && a.what === input.what
+  const sameStep = (a: ApprovalRecord) => sameAsker(a.requester, input.requester) && input.what !== undefined && a.what === input.what
   const endedAsks = file.approvals
     .filter((a) => sameClass(a)).map((a) => ({ a, at: endedUnused(a) }))
     .filter((e): e is { a: ApprovalRecord; at: number } => e.at !== null && Number.isFinite(e.at) && now - e.at < RETRY_FENCE_MS)
@@ -181,10 +192,15 @@ export function fenceRefusal(
   const other = file.approvals.find((a) => a.status === 'pending' && Date.parse(a.expiresAt) > now && sameClass(a)
     && !(a.untilBack && now - Date.parse(a.createdAt) >= RING_MS))
   if (other) {
-    const own = other.requester.taskId === input.requester.taskId
-    const whose = own ? 'This task already has' : `Task ${other.requester.taskId} already has`
+    const own = sameAsker(other.requester, input.requester)
     // The same step already on his devices: answer that one, never a second.
     const n = own && input.what !== undefined && other.what === input.what ? 'same_pending' : notHeld
+    // A session known by its host's word alone hears nothing of an ask that is not its own: no id,
+    // no task, no end (an id is enough to try a withdrawal, and the task is not the host's to learn).
+    if (!own && input.requester.hostWord) {
+      return new FenceRefusal('biometric_pending', `Another single-use approval is pending on the person's devices. ${tail(n)}`, undefined, n)
+    }
+    const whose = own ? 'This task already has' : `Task ${other.requester.taskId} already has`
     // The code stays `biometric_pending`: askers older than this one key on it.
     return new FenceRefusal('biometric_pending',
       `${whose} a single-use approval pending on the person's devices (${other.id}, ${other.untilBack ? 'open until he answers' : `until ${other.expiresAt}`}). ${tail(n)}`,

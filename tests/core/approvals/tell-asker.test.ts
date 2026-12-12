@@ -24,13 +24,15 @@ vi.mock('../../../src/core/task-manager.js', () => ({
   getTask: vi.fn(async (id: string) => ({ id, phase: phases[id] ?? 'WAITING' })),
 }))
 vi.mock('../../../src/core/session-tracker.js', () => ({
-  getSessionByClaudeId: vi.fn(async (sid: string) => (sid === 'sess-asker' ? { claudeSessionId: 'sess-asker', taskId: 'task-asker' } : null)),
+  getSessionByClaudeId: vi.fn(async (sid: string) => (sid === 'sess-asker' ? { claudeSessionId: 'sess-asker', taskId: 'task-asker' }
+    // A session this server holds on a host, under the task that has another live session too.
+    : sid === 'sess-on-host' ? { claudeSessionId: 'sess-on-host', taskId: 'task-replaced', host: 'build-box' } : null)),
   getSessionsForTask: vi.fn(async (taskId: string) => (taskId === 'task-replaced' ? [{ claudeSessionId: 'sess-new', taskId, process_status: 'idle' }] : [])),
 }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { answerApproval, cancelApproval, createApproval, getApproval, noteAskerRead, sweepExpired, waitApproval, _resetApprovalTimersForTesting } from '../../../src/core/approvals/store.js'
-import { _resetToldForTesting, askerNoticeFor, rearmAskerNotices, tellAsker, tellHeldAsker } from '../../../src/core/approvals/tell-asker.js'
+import { _resetToldForTesting, askerNoticeFor, rearmAskerNotices, targetSession, tellAsker, tellHeldAsker } from '../../../src/core/approvals/tell-asker.js'
 
 const requester = { host: 'clouddev', sessionId: 'sess-asker', taskId: 'task-asker', command: 'git push origin main' }
 
@@ -111,6 +113,27 @@ describe('the asking session hears the decision', () => {
     const { approval } = await createApproval({ what: 'Push', requester: { host: 'h', sessionId: 'sess-gone', taskId: 'task-replaced' } })
     await answerApproval(approval.id, { decision: 'approve', device: { name: 'Mac', kind: 'mac-app' } })
     await toldOnce('sess-new', 'approved')
+  })
+})
+
+describe('an ask taken on its host\'s word tells only the session the host named (types.ts hostWord)', () => {
+  // What the leader reads of such an ask once it is back: its mirror's requester (led-mirror-effects.ts tellMirrorAsker).
+  const named = { host: 'build-box', taskId: 'task-replaced', hostWord: true as const }
+
+  it('a session this server does not hold: nobody, never the task\'s own live session, which did not ask', async () => {
+    // Without the mark the task's live session is told, as ever.
+    expect(await targetSession({ requester: { host: 'build-box', taskId: 'task-replaced', sessionId: 'sess-gone' } })).toEqual({ sessionId: 'sess-new', taskId: 'task-replaced' })
+    expect(await targetSession({ requester: { ...named, sessionId: 'sess-gone' } })).toBeNull()
+  })
+
+  it('the named session, once this server holds it on that host under that task', async () => {
+    expect(await targetSession({ requester: { ...named, sessionId: 'sess-on-host' } })).toEqual({ sessionId: 'sess-on-host', taskId: 'task-replaced' })
+  })
+
+  it('a session this server holds under another task, or on this machine, is not the one the host named: nobody', async () => {
+    expect(await targetSession({ requester: { ...named, taskId: 'task-other', sessionId: 'sess-on-host' } })).toBeNull()
+    // `sess-asker` is a session of this machine: a host's word never names it.
+    expect(await targetSession({ requester: { host: 'build-box', taskId: 'task-asker', sessionId: 'sess-asker', hostWord: true } })).toBeNull()
   })
 })
 

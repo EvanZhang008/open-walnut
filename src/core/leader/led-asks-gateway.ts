@@ -80,7 +80,9 @@ const verified = (proof: unknown): boolean => !!proof && typeof proof === 'objec
  * of the sessions does not hold, or undefined. Only with the host's own word that the asking process
  * runs inside that session (a verified proof over a link that says caller-proof-v1): the copy
  * cannot say the session runs, so the host's Walnut server must have seen it. A session the copy
- * holds is never named this way, whatever host or task the copy gives it.
+ * holds is never named this way, whatever host or task the copy gives it. What is named this way
+ * speaks for that one session on that host, never for the task: the store matches it to an ask
+ * only as that same session (core/approvals/same-asker.ts), on a consume and a withdrawal too.
  */
 function hostNamesOf(c: LedAskCall, known: boolean, proof: unknown): { taskId: string } | undefined {
   return !known && c.namedTaskId && verified(proof) ? { taskId: c.namedTaskId } : undefined

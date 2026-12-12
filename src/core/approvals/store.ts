@@ -21,7 +21,8 @@ import { readJsonFile, updateJsonFile } from '../../utils/fs.js'
 import { clause } from '../../utils/format.js'
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { tellAskerLater } from './tell-asker.js'
-import { FenceRefusal, fenceRefusal, fenceSkipped, fenced, notHeldNow, readActivity, type FenceSubject, type UserActivity } from './single-use-fence.js'
+import { FenceRefusal, fenceRefusal, fenceSkipped, fenced, notHeldNow, ownPending, readActivity, type FenceSubject, type UserActivity } from './single-use-fence.js'
+import { sameAsker } from './same-asker.js'
 import {
   HELD_MARK, heldWords, holdAgain, holdAsk, kick as kickHeld, markAsked, plainHeld, reservedHeld, startHeldSweep, stepKey, type HeldAsk, type HeldVerdict, type SweepDeps,
 } from './held-asks.js'
@@ -264,8 +265,8 @@ export function heldSweepDeps(tell?: SweepDeps['tell']): SweepDeps {
         if (never === 'denied' || never === 'unanswered') return never
         // Its own task's single-use ask still waiting is replaced by this one when it goes (createApproval):
         // the fence reads the file without it, as createApproval does.
-        const own = (a: ApprovalRecord) => a.status === 'pending' && fenced(a) && a.requester.taskId === h.requester.taskId && (a.testRun ?? null) === (h.testRun ?? null)
-        const view = h.requester.taskId ? { ...file, approvals: file.approvals.filter((a) => !own(a)) } : file
+        const own = ownPending(file, { requester: h.requester, testRun: h.testRun })
+        const view = own.length ? { ...file, approvals: file.approvals.filter((a) => !own.includes(a)) } : file
         return fenceRefusal(view, subject, now, activity) === null && pendingCapMessage(view, h.testRun, now) === null ? 'go' : 'wait'
       }
     },
@@ -366,11 +367,12 @@ export const TASK_PENDING_MAX = 5
 
 /** The refusal past TASK_PENDING_MAX for this asker, in its test-run class, else null. */
 function taskCapMessage(file: ApprovalsFile, rec: ApprovalRecord, now: number): string | null {
-  const who = (a: ApprovalRecord) => a.requester.taskId ? `t:${a.requester.taskId}` : a.requester.sessionId ? `s:${a.requester.sessionId}` : ''
-  const mine = who(rec)
-  if (!mine) return null
+  const me = rec.requester
+  if (!me.taskId && !me.sessionId) return null
+  // The task's asks (same-asker.ts), else, for a session with no task, that session's.
+  const mine = (a: ApprovalRecord) => me.taskId ? sameAsker(a.requester, me) : !a.requester.taskId && a.requester.sessionId === me.sessionId
   const open = file.approvals.filter((a) => a.status === 'pending' && Date.parse(a.expiresAt) > now
-    && (a.testRun ?? null) === (rec.testRun ?? null) && who(a) === mine).length
+    && (a.testRun ?? null) === (rec.testRun ?? null) && mine(a)).length
   return open >= TASK_PENDING_MAX
     ? `This task already has ${open} approvals waiting for the person. Wait for those answers (Walnut tells this session each one) before asking more; do not ask them about it elsewhere.`
     : null
@@ -498,9 +500,9 @@ export async function createApproval(input: CreateInput): Promise<{ approval: Ap
     // asked now: its step moved on (a rebased commit, a new session that cannot use the old one), and
     // with no clock to end the old one it would hold every later ask of the task behind it. When the
     // newer one may not be asked now (the person is away, another task's ask is on his devices), the
-    // old one stays and the fence answers as before.
-    const own = fence ? file.approvals.filter((a) => a.status === 'pending' && fenced(a) && a.requester.taskId === requester.taskId
-      && (a.testRun ?? null) === (rec.testRun ?? null)) : []
+    // old one stays and the fence answers as before. A session known by its host's word alone
+    // replaces only its own ask, and only it replaces that one (same-asker.ts).
+    const own = fence ? ownPending(file, { requester, testRun: rec.testRun }) : []
     // What he has on his devices: this store's asks and the mirrors of the companion's (a mirror is never replaced here).
     const all = withMirrors(file)
     const counted = own.length ? { ...all, approvals: all.approvals.filter((a) => !own.includes(a)) } : all
@@ -771,8 +773,7 @@ export async function consumeApproval(id: string, input: ConsumeInput): Promise<
     if (!rec) throw new ApprovalError(404, 'not_found', 'No such approval.')
     if (!tokenMatches(rec, input.token)) throw new ApprovalError(403, 'bad_token', 'Only the asker can consume this approval.')
     const owner = rec.requester
-    if (!owner.sessionId || !owner.taskId || owner.sessionId !== input.requester.sessionId
-      || owner.taskId !== input.requester.taskId || owner.host !== input.requester.host) {
+    if (!sameAsker(owner, input.requester, 'session')) {
       throw new ApprovalError(403, 'wrong_asker', 'This approval belongs to another task session or host.')
     }
     const digest = approvalDigest({ ...rec, host: owner.host, taskId: owner.taskId })

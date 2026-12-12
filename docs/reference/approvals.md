@@ -370,10 +370,28 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
   keeps the named task in the same in-memory hold as the caller proof
   (`relay-proof.ts` `holdLedAsk`, `led.hostNames`), and only the asker resolution of a led ask
   reads it (`approvals-led.ts` `ledAsker`): no header and no argument can name it. The record
-  marks it (`requester.hostWord: true`), so a card can say the session was named by its host; the
+  marks it (`requester.hostWord: true`); the
   task's title, when the companion's copy holds the task, is the companion's own. A session the
   copy places on another host, or under another task than the frame names, is never taken, and a
   consume is still compared with the ask's own asker (session, task and host).
+- **A host's word speaks for its own session only, never for the task.** A host can name any task
+  for a session nobody else knows, so wherever an asker and an ask are matched as "the same
+  asker", and the asker or the ask carries `hostWord`, they match only as the same session on the
+  same host under the same task (`src/core/approvals/same-asker.ts` `sameAsker`, the one function
+  of every such place: a newer single-use ask replacing its task's older one, a withdrawal with no
+  token, a consume, the fence's "this task already has" and a step's own history, the count of a
+  task's asks waiting). A session named by its host alone replaces and withdraws only its own ask,
+  and no other session of the task, on that host or another, replaces or withdraws that one. From
+  the fence such a session hears only that another single-use approval is pending: no id, no task
+  and no end of an ask that is not its own. After the Mac is back, the answer of such an ask is
+  told to the named session only, when the Mac's own record places it on that host under that
+  task, else to nobody (`tell-asker.ts` `targetSession`): the task's other sessions never asked.
+  Neither side carrying the mark, the task speaks, as before.
+  `tests/core/approvals/same-asker-ratchet.test.ts` lists every place in the approvals source that
+  compares a task id, each with its reason; a new one is red until it calls the function.
+- **Not built yet: no card draws the mark.** No screen (web, Mac app, phone) reads
+  `requester.hostWord`, so the person cannot yet see that an ask's session and task are its host's
+  word. The capability `lead-approvals` must stay off on every box until a card does.
 - **A task kept local on the Mac** is in the companion's copy and not on its host. On the host, a
   call that names such a task (a working directory under a folder named after it is enough) is
   refused as `task_kept_local` and waits for the Mac alone (`src/replica/kept-local-calls.ts`).

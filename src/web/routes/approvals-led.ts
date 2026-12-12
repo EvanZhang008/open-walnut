@@ -81,7 +81,8 @@ export async function identityFromProof(out: ApprovalRequester, proof: CallerPro
  * host's word: the task its Walnut server's frame gave, which the gateway kept in the hold
  * (`led.hostNames`, set only for such a session), and only when that host saw the asking process
  * inside the session (a verified proof), which stands in for the copy's "it runs". The requester is
- * marked `hostWord`, for the card. A session the copy holds on another host, or with no task, is
+ * marked `hostWord` (no card draws it yet: types.ts), and speaks for that one session only
+ * (core/approvals/same-asker.ts). A session the copy holds on another host, or with no task, is
  * never named, whatever the hold says.
  */
 export async function ledAsker(req: Request, body: Record<string, unknown>): Promise<{ requester: ApprovalRequester; led: { host: string; epoch: number } } | null> {

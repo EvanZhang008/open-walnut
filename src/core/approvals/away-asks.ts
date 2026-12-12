@@ -13,6 +13,7 @@
  * task is read from this leader's session record, never from the note.
  */
 import { log } from '../../logging/index.js'
+import { sameAsker } from './same-asker.js'
 import type { ApprovalRequester } from './types.js'
 import type { HeldAsk } from './held-asks.js'
 
@@ -63,7 +64,7 @@ export async function keepAwayAsk(note: AwayAskNote, host: string): Promise<Away
   const singleUse = note.args.single_use === true
   // Asked since, the same way (this leader came back inside the CLI's own ask-again window, and a copy got through): moot.
   const askedSince = async () => (await listApprovals({ status: 'all', limit: 200 }))
-    .find((a) => a.requester.taskId === taskId && stepKey(a.what, a.requester) === step && (a.singleUse === true) === singleUse && Date.parse(a.createdAt) >= note.madeAt)
+    .find((a) => sameAsker(a.requester, requester) && stepKey(a.what, a.requester) === step && (a.singleUse === true) === singleUse && Date.parse(a.createdAt) >= note.madeAt)
   if (await askedSince()) {
     log.web.info('approvals: an ask a host kept while the leader was away was asked since; dropped', { host, taskId })
     return { kept: false, skipped: 'asked_since' }

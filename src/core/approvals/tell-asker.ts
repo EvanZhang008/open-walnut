@@ -206,11 +206,25 @@ export async function tellHeldAsker(t: HeldTell): Promise<boolean> {
   return true
 }
 
-/** The session that asked, else the task's own live session; none for a closed task. */
+/**
+ * The session that asked, else the task's own live session; none for a closed task.
+ *
+ * An ask taken on its host's word (types.ts `hostWord`): the named session only, and only when this
+ * server's own record places it on that host under that task; else nobody. The session and the task
+ * are the host's word, so the task's other sessions never asked and must not read "Approved: go
+ * ahead" (same-asker.ts); the asker's own wait reads the answer.
+ */
 export async function targetSession(rec: Pick<ApprovalRecord, 'requester'>): Promise<{ sessionId: string; taskId?: string } | null> {
   const { getSessionByClaudeId, getSessionsForTask } = await import('../session-tracker.js')
   const sid = rec.requester.sessionId
   const own = sid ? await getSessionByClaudeId(sid).catch(() => null) : null
+  if (rec.requester.hostWord) {
+    const { fromHost } = await import('../hosts/session-host-origin.js')
+    const { hostOrigin } = await import('../../lib/caller-origin.js')
+    // This server's record of the named session, never the ask's own names: the same task, on the same host (or another alias of it).
+    const named = !!own && !own.archived && !!own.taskId && own.taskId === rec.requester.taskId && await fromHost(own.host, hostOrigin(rec.requester.host))
+    if (!named) return null
+  }
   const taskId = own?.taskId ?? rec.requester.taskId
   if (taskId) {
     const { getTask } = await import('../task-manager.js')

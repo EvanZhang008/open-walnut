@@ -231,6 +231,107 @@ describe('a kept-local task\'s session the copy lacks asks while the companion l
   }, 60_000)
 })
 
+describe('a host\'s word speaks for its own session only, never for the task (same-asker.ts)', () => {
+  const VERIFIED = { v: 1, verified: true, pid: 4242, process: 'zsh', ranBy: 'walnut approve' }
+  const single = (what: string) => ({ what, detail: DETAIL, single_use: true })
+  /** The open task's session the copy holds on the other host; on this host; and one this host alone names under that task. */
+  const plain = () => ({ sid: OTHER_HOST_SID, taskId: openTaskId })
+  const known = () => ({ sid: KNOWN_SID, taskId: openTaskId })
+  const word = () => ({ sid: NEW_SID_2, taskId: openTaskId })
+  const rec = async (id: string) => (await asks()).find((a) => a.id === id)!
+  const NOT_ASKER = { status: 403, code: 'not_asker' }
+  let approved: { id: string; digest: string; token: string }
+
+  it('replace: a session this host alone names under another host\'s task does not replace that task\'s single-use ask; its own session still does', async () => {
+    const theirs = await other.call('approval_request', single('Deploy the acme docs'), plain())
+    expect(theirs.ok, JSON.stringify(theirs)).toBe(true)
+    const id = theirs.result!.approval.id as string
+    const before = (await asks()).length
+    // The other host's ask is on his devices: this one waits behind it like any other task's, and learns nothing of it.
+    const taken = await host.call('approval_request', single('Rotate the marina key'), word())
+    expect(taken, JSON.stringify(taken)).toMatchObject(NOT_TAKEN())
+    expect(JSON.stringify(taken)).not.toContain(id)
+    expect(await asks()).toHaveLength(before)
+    const still = await rec(id)
+    expect(still).toMatchObject({ status: 'pending', requester: { host: OTHER_HOST, sessionId: OTHER_HOST_SID } })
+    expect(still.supersededBy).toBeUndefined()
+    expect(still.canceledReason).toBeUndefined()
+    // The asking session's own newer ask replaces it, as ever.
+    const newer = await other.call('approval_request', single('Deploy the acme docs, rebased'), plain())
+    expect(newer.ok, JSON.stringify(newer)).toBe(true)
+    approved = { id: newer.result!.approval.id, digest: newer.result!.approval.digest, token: newer.result!.waitToken }
+    expect(await rec(id)).toMatchObject({ status: 'canceled', supersededBy: approved.id, canceledReason: `Replaced by a newer ask of its task (${approved.id})` })
+  }, 90_000)
+
+  it('consume: a session a host alone names does not spend another session\'s yes, with its token and digest in hand; the asking session does', async () => {
+    const yes = await phoneCall('POST', `/api/v1/approvals/${approved.id}/answer`, { decision: 'approve', digest: approved.digest, device: { name: 'Test iPhone', kind: 'iphone' } })
+    expect(yes.status, JSON.stringify(yes.body)).toBe(200)
+    const spend = { id: approved.id, token: approved.token, digest: approved.digest, detail: DETAIL }
+    for (const by of [await host.call('approval_consume', spend, word()), await other.call('approval_consume', spend, word())]) {
+      expect(by.api, JSON.stringify(by)).toMatchObject({ status: 403, code: 'wrong_asker' })
+    }
+    expect((await rec(approved.id)).consumedAt).toBeUndefined()
+    const spent = await other.call('approval_consume', spend, plain())
+    expect(spent.ok, JSON.stringify(spent)).toBe(true)
+    expect(spent.result!.used).toBe(true)
+  }, 90_000)
+
+  it('replace, the other way: the single-use ask of a session a host alone named is replaced by no other session of that task, on that host or another; by its own, yes', async () => {
+    const mine = await host.call('approval_request', single('Rotate the marina key'), word())
+    expect(mine.ok, JSON.stringify(mine)).toBe(true)
+    const id = mine.result!.approval.id as string
+    expect((await rec(id)).requester).toMatchObject({ host: HOST, sessionId: NEW_SID_2, taskId: openTaskId, hostWord: true, taskTitle: OPEN_TITLE })
+    const before = (await asks()).length
+    // A session the copy holds on this host under that task; one on the other host; another session this host names under it.
+    expect(await host.call('approval_request', single('Tidy the docs index'), known())).toMatchObject(NOT_TAKEN())
+    expect(await other.call('approval_request', single('Deploy the acme docs once more'), plain())).toMatchObject(NOT_TAKEN())
+    expect(await host.call('approval_request', single('Rotate the marina key'), { taskId: openTaskId })).toMatchObject(NOT_TAKEN())
+    expect(await asks()).toHaveLength(before)
+    expect(await rec(id)).toMatchObject({ status: 'pending' })
+    expect((await rec(id)).supersededBy).toBeUndefined()
+    const newer = await host.call('approval_request', single('Rotate the marina key, second try'), word())
+    expect(newer.ok, JSON.stringify(newer)).toBe(true)
+    expect(await rec(id)).toMatchObject({ status: 'canceled', supersededBy: newer.result!.approval.id })
+  }, 120_000)
+
+  it('withdraw with no token: a session this host alone names under another host\'s task does not end that task\'s ask; its own session still does', async () => {
+    const theirs = await other.call('approval_request', { what: 'Send the acme note' }, plain())
+    expect(theirs.ok, JSON.stringify(theirs)).toBe(true)
+    const id = theirs.result!.approval.id as string
+    // As a host's Walnut server sends a cancel (no proof on it): its word names nobody.
+    const bare = await host.call('approval_cancel', { id, reason: 'no proof' }, word())
+    expect(bare.api, JSON.stringify(bare)).toMatchObject(NOT_ASKER)
+    // A host that puts a proof on the cancel names a session under the ask's task: still not its asker.
+    const named = await host.call('approval_cancel', { id, reason: 'named by its host alone' }, { ...word(), proof: VERIFIED })
+    expect(named.api, JSON.stringify(named)).toMatchObject(NOT_ASKER)
+    expect(named.message).toContain('another session asked it')
+    expect(await rec(id)).toMatchObject({ status: 'pending' })
+    const own = await other.call('approval_cancel', { id, reason: 'went another way' }, { ...plain(), proof: VERIFIED })
+    expect(own.ok, JSON.stringify(own)).toBe(true)
+    expect(own.result!.approval.status).toBe('canceled')
+    expect(await rec(id)).toMatchObject({ status: 'canceled', canceledReason: 'went another way' })
+  }, 90_000)
+
+  it('withdraw, the other way: the ask of a session a host alone named is withdrawn by no other session of that task, on that host or another; by its own, yes', async () => {
+    const mine = await host.call('approval_request', { what: 'Send the marina note' }, word())
+    expect(mine.ok, JSON.stringify(mine)).toBe(true)
+    const id = mine.result!.approval.id as string
+    expect((await rec(id)).requester).toMatchObject({ sessionId: NEW_SID_2, taskId: openTaskId, hostWord: true })
+    for (const by of [
+      await host.call('approval_cancel', { id, reason: 'the copy-known session of the task on this host' }, { ...known(), proof: VERIFIED }),
+      await other.call('approval_cancel', { id, reason: 'the copy-known session of the task on the other host' }, { ...plain(), proof: VERIFIED }),
+      await host.call('approval_cancel', { id, reason: 'another session this host names under the task' }, { taskId: openTaskId, proof: VERIFIED }),
+    ]) {
+      expect(by.api, JSON.stringify(by)).toMatchObject(NOT_ASKER)
+      expect(by.message).toContain('another session asked it')
+    }
+    expect(await rec(id)).toMatchObject({ status: 'pending' })
+    const own = await host.call('approval_cancel', { id, reason: 'went another way' }, { ...word(), proof: VERIFIED })
+    expect(own.ok, JSON.stringify(own)).toBe(true)
+    expect(await rec(id)).toMatchObject({ status: 'canceled', canceledReason: 'went another way' })
+  }, 90_000)
+})
+
 describe('the experiment off: the host\'s word is taken by nobody', () => {
   it('the same frame gets needsPrimary, as before led asks', async () => {
     const before = await asks()

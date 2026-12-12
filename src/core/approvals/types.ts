@@ -52,9 +52,11 @@ export interface ApprovalRequester {
    * A led ask only (led-asks.ts): the box that made it held no record of the asking session (its
    * host started it while the Mac was away), so `sessionId` and `taskId` are the asking host's own
    * word, taken from its Walnut server's frame over that host's link, with the asking process seen
-   * inside the session by that host (web/routes/approvals-led.ts ledAsker). The card says so. Absent:
-   * the box's own records place the session on that host under that task. An older Walnut and an
-   * older app ignore it.
+   * inside the session by that host (web/routes/approvals-led.ts ledAsker). Such an asker speaks
+   * for that one session on that one host, never for the task (same-asker.ts). No card draws the
+   * mark yet, so the person cannot see it: the capability `lead-approvals` must stay off on every
+   * box until one does (docs/reference/approvals.md, "Not built yet"). Absent: the box's own records
+   * place the session on that host under that task. An older Walnut and an older app ignore it.
    */
   hostWord?: true
 }

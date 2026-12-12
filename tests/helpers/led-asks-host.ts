@@ -27,6 +27,7 @@ export interface LedCallOpts {
   /** The task the host names for the caller in its frame; `null`: it names none. */
   taskId?: string | null
   epoch?: number
+  /** The caller proof the host's Walnut server writes; given, it goes with any op (a cancel too). */
   proof?: unknown
   noProof?: true
 }
@@ -98,7 +99,7 @@ export async function fakeLedHost(world: LedHostWorld, alias: string, capabiliti
       const own = world.callerOf(alias)
       const taskId = opts.taskId === undefined ? own.taskId : opts.taskId
       // The host's Walnut server writes the proof for the two ops whose route reads it (gateway-core.ts CALLER_PROOF_OPS).
-      const proves = name === 'approval_request' || name === 'approval_consume'
+      const proves = name === 'approval_request' || name === 'approval_consume' || opts.proof !== undefined
       send({
         ev: 'gateway-request', relayId: id, capability: 'tools.call', callerSid: opts.sid ?? own.sid,
         payload: {
