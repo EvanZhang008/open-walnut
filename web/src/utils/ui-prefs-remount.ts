@@ -29,6 +29,8 @@ export const VISIBLE_REMOUNT_WINDOW_MS = 60_000;
 export const HIDDEN_REMOUNT_MS = 20_000;
 
 let host: LatePrefsHost | null = null;
+/** False on a browser that started from its own stored prefs: what it drew stays until a hidden moment. */
+let visibleRemount = true;
 let watchingSince = 0;
 let interacted = false;
 /** Pressed, typed or scrolled since the deferred late merge. */
@@ -37,6 +39,14 @@ let touchedSinceMerge = false;
 const stale = new Map<string, string | null>();
 let hiddenTimer: ReturnType<typeof setTimeout> | undefined;
 let listeningHidden = false;
+
+/**
+ * Whether a late read may mount the app again in view (young, untouched page). ui-prefs-sync.ts
+ * turns it off when the page started from this browser's own stored prefs without waiting for the
+ * server (console-boot.ts): the server's copy differs only by another device's change, which waits
+ * for a hidden moment rather than move what the person is looking at.
+ */
+export function allowVisibleRemount(on: boolean): void { visibleRemount = on; }
 
 /** main.tsx registers this once the app has rendered; until then a late read needs no remount. */
 export function setLatePrefsHost(next: LatePrefsHost | null): void { host = next; }
@@ -94,7 +104,7 @@ function onVisibility(): void {
 export function showLatePrefs(changes: ReadonlyArray<readonly [string, string | null]>, now: number = Date.now()): 'remounted' | 'deferred' | 'none' {
   if (changes.length === 0 || !host) { watchInteraction(false); return 'none'; }
   const young = now - watchingSince <= VISIBLE_REMOUNT_WINDOW_MS;
-  if (!interacted && young && canRemountNow()) { remountNow(); return 'remounted'; }
+  if (visibleRemount && !interacted && young && canRemountNow()) { remountNow(); return 'remounted'; }
   // Still watching presses, keys and scrolls: they tell a default re-saved from a change.
   touchedSinceMerge = false;
   for (const [k, v] of changes) stale.set(k, v);
@@ -110,6 +120,7 @@ export function __resetLateRemountForTests(): void {
   if (listeningHidden) listen('document', 'visibilitychange', onVisibility, false);
   listeningHidden = false;
   host = null;
+  visibleRemount = true;
   interacted = false;
   touchedSinceMerge = false;
   watchingSince = 0;

@@ -66,7 +66,9 @@ export const SIGN_IN_PENDING_SLOW = 'Still waiting for Walnut. The connection ma
 export const SIGN_IN_BAD_CHARS = 'Codes never use 0, 1, I, L or O.';
 export const SIGN_IN_SIGNED_OUT_FLAG = 'walnut.signedOut';
 
-const NETWORK = 'Walnut did not answer. Check the connection, then try again.';
+/** Also under the launch logo while a browser with no sign-in answer yet waits for one (console-boot.ts). */
+export const SIGN_IN_NO_ANSWER = 'Walnut did not answer. Check the connection, then try again.';
+const NETWORK = SIGN_IN_NO_ANSWER;
 /** A code that is wrong, was used already, or ran out (the server does not say which). */
 export const INVALID_CODE = 'That code is wrong, already used or expired. Make a new one in Walnut on your computer.';
 

@@ -23,8 +23,7 @@ import { initComposerCaretKeep } from './utils/composer-caret-keep';
 import { log } from './utils/log';
 import { initPageVitals } from './utils/page-vitals';
 import { initMainThreadTracer, startPhase, endPhase, tracePhase } from './utils/main-thread-tracer';
-import { initUiPrefsSync, setLatePrefsHost } from './utils/ui-prefs-sync';
-import { initDraftSync } from './utils/drafts';
+import { setLatePrefsHost } from './utils/ui-prefs-sync';
 import { pressKeepsSelection, selectionIntersects } from './utils/selection-guard';
 import { initSessionStatusStore } from './stores/init-session-status-store';
 import { initRecapTipStore } from './stores/recap-tip-store';
@@ -50,7 +49,8 @@ import { installAuthFetch } from './api/auth-fetch';
 import { STORAGE_KEY as DEVICE_TOKEN_KEY, startSignInRenewal, syncDeviceCookie } from './api/device-token';
 import { getUnpairedState, subscribeUnpaired } from './api/unpaired';
 import { hasPendingPairCode } from './api/browser-pair';
-import { resolveSignInGate, type SignInGate } from './api/sign-in-gate';
+import { startSignInGate, whenMountReady } from './console-boot';
+import { SIGN_IN_NO_ANSWER } from './components/common/sign-in-copy';
 import { UnpairedNotice } from './components/common/UnpairedNotice';
 import { installOpenLinks } from './utils/open-link';
 import { installOpIdFetch } from './api/op-id';
@@ -76,45 +76,46 @@ syncDeviceCookie();
 installOpenLinks();
 
 
-// Sign-in first (api/sign-in-gate.ts): a `#pair=` code is traded before the
-// console mounts, and a browser that is not signed in gets the sign-in screen
-// alone instead of a console whose every request is refused.
+// Sign-in first (console-boot.ts, api/sign-in-gate.ts): a `#pair=` code is traded
+// before the console mounts, and a browser that is not signed in gets the sign-in
+// screen alone instead of a console whose every request is refused. Only an answer
+// decides: a browser last told "signed in" mounts the console at once, and no answer
+// keeps what the page shows while the probe asks again.
 // While a `#pair=` code is being traded the sign-in screen shows its pending
 // state, until the reload that follows a right one.
 // A code kept from a trade that got no answer before a reload counts too.
-const signInRoot = hasPendingPairCode() ? createRoot(document.getElementById('root')!) : null;
+const pairing = hasPendingPairCode();
+const signInRoot = pairing ? createRoot(document.getElementById('root')!) : null;
 // Drawn once the stylesheets are in (they load with the app, shellReady), as before the split.
 if (signInRoot) void shellReady.catch(() => undefined).then(() => { if (!booted && gateRoot === signInRoot) signInRoot.render(<StrictMode><UnpairedNotice /></StrictMode>); });
-// A probe that got no answer (D5) shows the sign-in screen with its error line
-// and Try again, and probes again by itself every few seconds: the first answer
-// boots the console (or turns the screen into the plain sign-in).
 let gateRoot = signInRoot;
-let reprobe: ReturnType<typeof setTimeout> | null = null;
 let booted = false;
-function applyGate(gate: SignInGate): void {
-  // A tap and the timed probe can both come back: the console boots once.
-  if (booted) return;
-  if (reprobe) { clearTimeout(reprobe); reprobe = null; }
-  if (gate === 'app') {
+const gate = startSignInGate({
+  pairing,
+  boot: () => {
     booted = true;
     gateRoot?.unmount();
     gateRoot = null;
     bootApp();
-    return;
-  }
-  gateRoot ??= createRoot(document.getElementById('root')!);
-  const failed = gate === 'probe-failed';
-  const root = gateRoot;
-  void shellReady.catch(() => undefined).then(() => {
-    if (booted || gateRoot !== root) return;
-    root.render(<StrictMode><UnpairedNotice probeFailed={failed} onRetryProbe={failed ? retryProbe : undefined} /></StrictMode>);
-  });
-  if (failed) reprobe = setTimeout(() => { void retryProbe(); }, 4_000);
-}
-async function retryProbe(): Promise<void> {
-  applyGate(await resolveSignInGate());
-}
-void resolveSignInGate().then(applyGate);
+  },
+  // index.html's launch logo, with the words a sign-in page would say under it (its data-line style).
+  noAnswerWords: (shown) => {
+    const splash = document.querySelector('.boot-splash');
+    if (!splash) return;
+    if (shown) splash.setAttribute('data-line', SIGN_IN_NO_ANSWER);
+    else splash.removeAttribute('data-line');
+  },
+  // A refusal, or no answer for a browser last refused (D5: its error line and Try again).
+  showSignIn: (probeFailed) => {
+    if (booted) return;
+    gateRoot ??= createRoot(document.getElementById('root')!);
+    const root = gateRoot;
+    void shellReady.catch(() => undefined).then(() => {
+      if (booted || gateRoot !== root) return;
+      root.render(<StrictMode><UnpairedNotice probeFailed={probeFailed} onRetryProbe={probeFailed ? gate.retry : undefined} /></StrictMode>);
+    });
+  },
+});
 // A sign-in link opened in a tab that already shows Walnut changes only the
 // fragment, so nothing loads: load the page again and the gate trades the code.
 window.addEventListener('hashchange', () => { if (/^#pair=/.test(window.location.hash)) window.location.reload(); });
@@ -130,9 +131,15 @@ function leaveConsoleIfSignedOut(): void {
     if (now === 'ok') window.location.reload();
     return;
   }
-  if (!booted || !appRoot || now !== 'revoked') return;
+  // Any refusal (a revoked or removed browser, one the server does not know): the console
+  // mounted on this browser's last answer, before the server could say.
+  // Still mounting: the mount itself checks (bootApp).
+  if (!booted || !appRoot || now === 'ok') return;
   appRoot.unmount();
   appRoot = null;
+  showSignedOutAlone();
+}
+function showSignedOutAlone(): void {
   void import('./api/ws').then(({ wsClient }) => wsClient.disconnect());
   signedOutRoot = createRoot(document.getElementById('root')!);
   signedOutRoot.render(<StrictMode><UnpairedNotice /></StrictMode>);
@@ -303,20 +310,20 @@ function bootApp(): void {
     sel.removeAllRanges();
   }, true);
 
-  // Seed layout prefs (collapse states, splitter positions) from the server
-  // BEFORE first render — components read them in useState initializers.
-  // Never throws; offline just falls back to plain localStorage.
-  startPhase('boot:ui-prefs-sync');
-  // Unsent drafts too (utils/drafts.ts): every box reads its words in a useState initializer.
-  // The app's own code too (shellReady, asked at the top of this file, so it is mostly in by now).
+  // The mount waits for the app's own code only (shellReady, asked at the top of this file, so it
+  // is mostly in by now), never the server: layout prefs and unsent drafts start from this
+  // browser's copy, and the server's arrive when it answers (console-boot.ts whenMountReady).
+  startPhase('boot:app-code');
   const shown = shellReady.then((one) => one, (error: unknown) => {
     console.error('[boot] the app failed to load', { error: String((error as Error)?.stack ?? error) });
     // Thrown at render, so the error boundary shows its recovery (and the stale-asset
     // recovery reloads a page whose chunks went away with a deploy).
     return (() => { throw error; }) as ComponentType;
   });
-  Promise.all([initUiPrefsSync().catch(() => undefined), initDraftSync().catch(() => undefined), shown]).then(([, , Shell]) => {
-    endPhase('boot:ui-prefs-sync');
+  void whenMountReady(shown).then((Shell) => {
+    endPhase('boot:app-code');
+    // Refused while the code came in: the sign-in page alone, never the console.
+    if (getUnpairedState() !== 'ok') { if (!signedOutRoot) showSignedOutAlone(); return; }
     startPhase('boot:react-mount');
     // The react-mount phase ends with the first commit of the tree (MountCommitted, below):
     // the mount is a transition drawn in slices, so the first macrotask after it no longer
@@ -356,8 +363,8 @@ function bootApp(): void {
     // the user's density (2026-11-16, task 9bceb9f2). The late-prefs remount below stays urgent.
     watchMountPopstate();
     startTransition(() => renderApp(generation));
-    // The prefs read at boot timed out and answered later (ui-prefs-sync.ts): mount once more
-    // on them, unless that would lose unsaved text or the console has gone (signed out).
+    // The prefs answered after the render started (ui-prefs-sync.ts): mount once more on them
+    // when that moves nothing in view, unless that would lose unsaved text or the console has gone.
     setLatePrefsHost({
       remount: () => { if (appRoot === root) renderApp(++generation); },
       canRemount: () => appRoot === root && !hasUnsavedWork(document, 'reload'),

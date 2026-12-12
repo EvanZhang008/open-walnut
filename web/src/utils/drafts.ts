@@ -430,10 +430,11 @@ let started = false;
 
 /**
  * Merge the server's drafts into this browser, then mirror every draft write.
- * Await before the first render: boxes read their draft in a useState
- * initializer. Never throws; offline keeps this browser's drafts.
+ * `firstRead: 'before-render'`: await before the first render (boxes read their draft in a
+ * useState initializer). `'background'` (the console, console-boot.ts): resolves at once, and the
+ * server's drafts reach the open boxes when it answers. Never throws; offline keeps this browser's drafts.
  */
-export async function initDraftSync(): Promise<void> {
+export async function initDraftSync(opts: { firstRead?: 'before-render' | 'background' } = {}): Promise<void> {
   if (started || typeof window === 'undefined') return;
   await startDraftMirror({
     // A raw write of words into the key (not through writeDraft) is a new revision, as writeDraft's.
@@ -441,7 +442,7 @@ export async function initDraftSync(): Promise<void> {
     isSentCopy: (key, text, stampedAt) => isSentDraftCopy(key, text, undefined, stampedAt),
     adopted: (key) => { revisions.set(key, { mark: ++saveSeq }); },
     show: emit,
-  });
+  }, opts);
   started = true;
   // Another tab of this browser wrote a draft: open boxes here follow it.
   window.addEventListener('storage', (e) => {

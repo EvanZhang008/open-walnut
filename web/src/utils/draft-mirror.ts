@@ -33,6 +33,8 @@ const FLUSH_DEBOUNCE_MS = 800;
 const RETRY_MS = 5_000;
 const RETRY_MAX_MS = 60_000;
 const PULL_MIN_GAP_MS = 3_000;
+/** The first pull when the render does not wait for it: a stalled server's answer still lands. */
+const BACKGROUND_PULL_MS = 15_000;
 /** The server keeps a removal 30 days; a stamp for a key with no words here goes after that. */
 const META_KEEP_MS = 30 * 86_400_000;
 /** fetch keepalive refuses a body over 64 KB. */
@@ -218,13 +220,19 @@ function pullSoon(): void {
  * Merge the server's drafts into this browser, then mirror every draft write. Never throws;
  * offline keeps this browser's drafts.
  */
-export async function startDraftMirror(s: DraftMirrorStore): Promise<void> {
+export async function startDraftMirror(s: DraftMirrorStore, opts: { firstRead?: 'before-render' | 'background' } = {}): Promise<void> {
   store = s;
   onLocalStorageWrite(onWrite);
-  try {
-    lastPullAt = Date.now();
-    await pull(false, 2_500);
-  } catch { /* offline or an older server: this browser's drafts stand */ }
+  lastPullAt = Date.now();
+  if (opts.firstRead === 'background') {
+    // The console renders on this browser's drafts at once (console-boot.ts); the server's copy is
+    // shown in the boxes when it answers, as a pull on focus is.
+    void pull(true, BACKGROUND_PULL_MS).catch(() => { /* offline: this browser's drafts stand */ });
+  } else {
+    try {
+      await pull(false, 2_500);
+    } catch { /* offline or an older server: this browser's drafts stand */ }
+  }
   window.addEventListener('pagehide', flushKeepalive);
   window.addEventListener('focus', pullSoon);
   document.addEventListener('visibilitychange', () => {

@@ -8,8 +8,9 @@
  * layout survives new browsers, other devices, and cleared browser data —
  * without touching any of the ~30 existing call sites:
  *
- *  - boot: GET /api/ui-prefs merges into localStorage BEFORE the app renders
- *    (components read these keys in useState initializers). The merge is
+ *  - boot: GET /api/ui-prefs merges into localStorage (components read these keys
+ *    in useState initializers). The console does not wait for it (console-boot.ts):
+ *    it renders on this browser's copy and takes the answer the late way below. The merge is
  *    last-writer-wins per key: each side carries a write timestamp, so a
  *    reload racing the previous page's unload flush can NOT clobber a fresh
  *    local change with a stale server value.
@@ -33,7 +34,7 @@ import { getDeviceToken } from '@/api/device-token';
 import { SKIP_PREFS_MERGE_FLAG } from './crash-recovery';
 import { LAYOUT_PREFIX, adoptsServerLayout } from './layout-record';
 import { BOOT_TIMEOUT_MS, EVENT_RETRY_TIMEOUT_MS, RETRY_PLAN, SLOW_RETRY_MS, settledRefusal } from './ui-prefs-retry';
-import { forgetStale, showLatePrefs, staleValueOf, touchedSinceLateMerge, watchInteraction, __resetLateRemountForTests } from './ui-prefs-remount';
+import { allowVisibleRemount, forgetStale, showLatePrefs, staleValueOf, touchedSinceLateMerge, watchInteraction, __resetLateRemountForTests } from './ui-prefs-remount';
 import { UNION_PREF_KEYS } from '../../../src/core/recent-opened-list';
 
 const INCLUDE_PREFIXES = ['open-walnut-', 'walnut-todo-'];
@@ -568,12 +569,20 @@ function applyLatePrefs(prefs: Record<string, PrefEntry>): void {
 }
 
 /**
- * Merge server prefs into localStorage (LWW per key), then start mirroring writes back. Await
- * this BEFORE the first render: components read the keys synchronously in useState
- * initializers. Resolves within BOOT_TIMEOUT_MS and never throws; when that read fails the
- * page renders on its local values and the read goes on in the background (see above).
+ * Merge server prefs into localStorage (LWW per key), then start mirroring writes back.
+ *
+ * `firstRead: 'before-render'`: await this before the first render (components read the keys
+ * in useState initializers); it resolves within BOOT_TIMEOUT_MS and never throws, and when that
+ * read fails the page renders on its local values and the read goes on in the background.
+ *
+ * `firstRead: 'background'` (the console, console-boot.ts): resolves at once, with the storage
+ * hooks in place, so the first render never waits on the server. The read goes the late way
+ * (applyLatePrefs): writes before it answers are held, the server's values win over them, and
+ * what changed is shown by a remount. A browser that started from its own stored prefs remounts
+ * only at a hidden moment (its copy differs only by another device's change); a first run, with
+ * nothing stored, may remount in view while the person has not touched the page.
  */
-export async function initUiPrefsSync(): Promise<void> {
+export async function initUiPrefsSync(opts: { firstRead?: 'before-render' | 'background' } = {}): Promise<void> {
   meta = readMeta();
 
   // After a hard crash-heal, the session flag tells us to skip adopting the
@@ -592,6 +601,11 @@ export async function initUiPrefsSync(): Promise<void> {
   if (skipMerge) {
     // The heal's own writes are meant to reach the server: plain last-writer-wins.
     serverRead = true;
+  } else if (opts.firstRead === 'background') {
+    allowVisibleRemount(Object.keys(meta).length === 0);
+    listenUntilRead(true);
+    watchInteraction(true);
+    void attemptLateRead(EVENT_RETRY_TIMEOUT_MS);
   } else {
     listenUntilRead(true);
     watchInteraction(true);

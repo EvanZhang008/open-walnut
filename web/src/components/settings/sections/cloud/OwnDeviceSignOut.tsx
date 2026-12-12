@@ -11,6 +11,7 @@
 import { useState } from 'react';
 import { apiDelete } from '@/api/client';
 import { clearDeviceToken } from '@/api/device-token';
+import { rememberSignInAnswer } from '@/api/sign-in-gate';
 import { PhoneConfirmSheet } from '@/components/common/PhoneConfirmSheet';
 import { SIGN_IN_SIGNED_OUT_FLAG } from '@/components/common/sign-in-copy';
 import { requestFailureText } from '@/utils/request-failure';
@@ -47,6 +48,8 @@ export function OwnDeviceSignOut({ name, touch }: { name: string; touch: boolean
     // Nothing of the sign-in is kept (the server cleared its refresh cookie): a later visit
     // shows the plain sign-in screen, never "signed out on your computer".
     clearDeviceToken();
+    // The next start of this browser asks before it draws anything (console-boot.ts).
+    rememberSignInAnswer('sign-in');
     log.info('settings', 'signed this browser out', { name });
     window.location.reload();
   };

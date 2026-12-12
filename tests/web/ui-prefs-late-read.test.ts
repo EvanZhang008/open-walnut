@@ -68,7 +68,7 @@ let doc: FakeDocument
 let mod: typeof import('../../web/src/utils/ui-prefs-sync')
 const storageEvents: string[] = []
 
-async function boot(seed: Record<string, string> = {}): Promise<void> {
+async function boot(seed: Record<string, string> = {}, firstRead: 'before-render' | 'background' = 'before-render'): Promise<void> {
   local = new MapStorage()
   for (const [k, v] of Object.entries(seed)) local.m.set(k, v)
   win = new EventTarget()
@@ -77,7 +77,7 @@ async function boot(seed: Record<string, string> = {}): Promise<void> {
   Object.assign(globalThis, { Storage: MapStorage, localStorage: local, sessionStorage: session, window: win, document: doc, StorageEvent: FakeStorageEvent })
   vi.resetModules()
   mod = await import('../../web/src/utils/ui-prefs-sync')
-  await mod.initUiPrefsSync()
+  await mod.initUiPrefsSync({ firstRead })
 }
 
 const metaOf = (): Record<string, number> => JSON.parse(local.getItem(META) ?? '{}')
@@ -504,5 +504,56 @@ describe('a key the person claimed before the late read', () => {
     server.mode = 'ok'
     await vi.advanceTimersByTimeAsync(mod.RETRY_PLAN[0].waitMs)
     expect(putKeys()).not.toContain('walnut.deviceToken')
+  })
+})
+
+/**
+ * The console renders without waiting for the server (web/src/console-boot.ts): the first read
+ * is a late read from the start. 2026-12-12: the Mac app after a wake waited on it with the server
+ * stalled. What the page drew must not move under the person when the answer lands.
+ */
+describe('a first read that does not hold the render', () => {
+  it('resolves at once, before any answer, with writes already watched', async () => {
+    server.mode = 'ok'
+    let resolved = false
+    local = new MapStorage()
+    win = new EventTarget()
+    doc = new FakeDocument()
+    Object.assign(globalThis, { Storage: MapStorage, localStorage: local, sessionStorage: session, window: win, document: doc, StorageEvent: FakeStorageEvent })
+    vi.resetModules()
+    mod = await import('../../web/src/utils/ui-prefs-sync')
+    const done = mod.initUiPrefsSync({ firstRead: 'background' }).then(() => { resolved = true })
+    await Promise.resolve()
+    await Promise.resolve()
+    await done
+    expect(resolved).toBe(true)
+    expect(server.gets).toHaveLength(1)
+  })
+
+  it('a returning browser: the server\'s other values go into storage, and nothing remounts in view; a hidden moment shows them', async () => {
+    const mine = JSON.stringify({ v: 1, value: [{ id: 'this-browser', locked: true }] })
+    await boot({ [COLUMNS]: mine, [META]: JSON.stringify({ [COLUMNS]: 500 }) }, 'background')
+    const remount = vi.fn()
+    mod.setLatePrefsHost({ remount, canRemount: () => true })
+    server.mode = 'ok'
+    await vi.advanceTimersByTimeAsync(1_000) // the background read failed once; its first retry answers
+    // The server's copy is newer (another device): storage takes it ...
+    expect(local.getItem(COLUMNS)).toBe(USERS_COLUMNS)
+    // ... but what is drawn stays while the page is in view and young and untouched.
+    expect(remount).not.toHaveBeenCalled()
+    doc.setVisibility('hidden')
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(remount).toHaveBeenCalledTimes(1)
+  })
+
+  it('a first run (nothing stored): the page drawn on defaults mounts once more on the user\'s prefs while untouched', async () => {
+    await boot({}, 'background')
+    const remount = vi.fn()
+    mod.setLatePrefsHost({ remount, canRemount: () => true })
+    localStorage.setItem(COLUMNS, DEFAULT_COLUMNS)
+    server.mode = 'ok'
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(local.getItem(COLUMNS)).toBe(USERS_COLUMNS)
+    expect(remount).toHaveBeenCalledTimes(1)
   })
 })

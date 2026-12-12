@@ -25,10 +25,11 @@
  * name cannot tell it from a tunnel, which may well be a loopback address.
  *
  * A server that answers some other way (a cloud replica's own sign-in) boots
- * the console. One that does not answer at all (a slow cell network, the Mac
- * asleep mid hand-off) gets the sign-in screen with a line that says so and a
- * Try again (spec D5): booting there gave a half drawn console behind a hundred
- * refused requests. main.tsx probes again on its own until one answers.
+ * the console. One that does not answer (a timeout, a network error, a busy 429
+ * or a 5xx: a slow cell network, the Mac asleep or its server stalled) is
+ * `probe-failed`: no answer, never "signed out". What the page does then is
+ * console-boot.ts's: it goes on with this browser's last answer (`lastSignInAnswer`)
+ * and asks again with a longer deadline.
  */
 
 import { consumePairFragment } from './browser-pair';
@@ -39,6 +40,21 @@ import { deadlineSignal } from '../utils/deadline-signal';
 export type SignInGate = 'app' | 'sign-in' | 'probe-failed';
 
 const PROBE_MS = 5_000;
+/** This browser's last answer, per origin (localStorage is), never synced (ui-prefs-sync.ts syncs `open-walnut-*`). */
+const LAST_ANSWER_KEY = 'walnut.signInAnswer';
+export type SignInAnswer = 'app' | 'sign-in';
+
+/** What the last answer to this browser's sign-in said: the console, the sign-in page, or nothing yet. */
+export function lastSignInAnswer(): SignInAnswer | null {
+  try {
+    const v = localStorage.getItem(LAST_ANSWER_KEY);
+    return v === 'app' || v === 'sign-in' ? v : null;
+  } catch { return null; }
+}
+
+export function rememberSignInAnswer(answer: SignInAnswer): void {
+  try { localStorage.setItem(LAST_ANSWER_KEY, answer); } catch { /* storage refused: the next start asks first */ }
+}
 /** What the builds before marked the address with (read once, for a page reloaded by one). */
 const RESTORED_HASH = '#signed-in-again';
 
@@ -75,7 +91,8 @@ function takeRestoreMark(): boolean {
   return found;
 }
 
-export async function resolveSignInGate(): Promise<SignInGate> {
+/** `timeoutMs`: each network ask's deadline (a probe that gets no answer is asked again with a longer one). */
+export async function resolveSignInGate(timeoutMs: number = PROBE_MS): Promise<SignInGate> {
   const pairing = consumePairFragment();
   if (pairing && !(await pairing)) {
     // A code that failed while an older sign-in still stands (a second scan of
@@ -98,7 +115,7 @@ export async function resolveSignInGate(): Promise<SignInGate> {
   const reloadWithToken = (renewed: RenewResult) => renewed.kind === 'renewed' && !held && !afterRestore;
   // A token, or the refresh cookie's mark (Safari cleared this page's storage): renew.
   if (held || hasRefreshMark()) {
-    const renewed = await renewSignIn(PROBE_MS);
+    const renewed = await renewSignIn(timeoutMs);
     if (reloadWithToken(renewed)) {
       markRestore();
       window.location.reload();
@@ -115,13 +132,15 @@ export async function resolveSignInGate(): Promise<SignInGate> {
     if (renewed.kind === 'no-answer') return 'probe-failed';
   }
   try {
-    const res = await fetch('/api/v1/me', { signal: deadlineSignal(PROBE_MS), cache: 'no-store' });
-    if (res.status !== 401) {
+    const res = await fetch('/api/v1/me', { signal: deadlineSignal(timeoutMs), cache: 'no-store' });
+    // A busy or broken server said nothing about this browser: no answer, never a console without one.
+    if (res.status === 429 || res.status >= 500) return 'probe-failed';
+    if (res.status !== 401 && res.status !== 403) {
       // A sign-in cookie of a build before (walnut_signin, walnut_device) answered for a page
       // with no token: trade it for a pair, or the console would read and never write.
       const me = res.ok ? await res.json().catch(() => null) as { device?: unknown } | null : null;
       if (!held && me?.device) {
-        const renewed = await renewSignIn(PROBE_MS);
+        const renewed = await renewSignIn(timeoutMs);
         if (reloadWithToken(renewed)) {
           markRestore();
           window.location.reload();
