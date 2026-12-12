@@ -222,6 +222,40 @@ describe('the status question', () => {
   })
 })
 
+describe('a quiet turn is no work turn for the reconcile', () => {
+  // 2026-12-12, production: a held-notes quiet turn's end read as a turn whose status was missed, and
+  // the reconcile asked its status question (a turn-end hook a quiet turn never runs).
+  it('a status change inside a delivered quiet turn asks nothing; one after it, or after an interrupted one, does', async () => {
+    const { statusMissed } = await import('../../../src/core/sessions/status-reconcile.js')
+    const qt = await import('../../../src/core/sessions/quiet-turn.js')
+    qt.resetQuietTurnsForTest()
+    const sid = 'sess-quiet-window'
+    const begun = Date.now() - 20 * 60_000
+    qt.beginQuietTurn(sid, 'held-notes', 'held-notes', begun, 'qm-quiet-kept-held-notes-x')
+    qt.noteQuietTurnDelivery(sid, ['qm-quiet-kept-held-notes-x'])
+    qt.noteQuietTurnSettled(sid)
+    const endedAt = qt.lastQuietWindow(sid)!.endedAt!
+    // The window starts when the line went out, not when the row was queued (a work turn may end in between).
+    expect(qt.lastQuietWindow(sid)!.begunAt).toBeGreaterThan(begun)
+    // A context compaction's quiet turn has no row: its window still counts once it settles.
+    qt.beginQuietTurn('sess-ctx', 'context-compact', 'context-compact', Date.now())
+    qt.noteQuietTurnSettled('sess-ctx')
+    expect(qt.lastQuietWindow('sess-ctx')?.endedAt).toBeDefined()
+    const t = { phase: 'WAITING', status: 'in_progress', status_report: { at: new Date(begun - 60 * 60_000).toISOString(), state: 'waiting', rule: STATUS_RULE_VERSION } } as never
+    const rec = (at: number) => ({ claudeSessionId: sid, process_status: 'idle', last_status_change: new Date(at).toISOString(), provider: 'cli' }) as never
+    const now = endedAt + 20 * 60_000
+    expect(statusMissed(t, rec(endedAt), now)).toBeNull()
+    // A work turn after it is asked.
+    expect(statusMissed(t, rec(endedAt + 5 * 60_000), now)).toBe(endedAt + 5 * 60_000)
+    // A quiet turn a real line took over leaves no window: its end is the real turn's.
+    qt.beginQuietTurn(sid, 'held-notes', 'held-notes', Date.now(), 'qm-quiet-kept-held-notes-y')
+    qt.noteQuietTurnDelivery(sid, ['qm-quiet-kept-held-notes-y'])
+    qt.endQuietTurn(sid, 'other-line')
+    expect(qt.lastQuietWindow(sid)).toBeUndefined()
+    qt.resetQuietTurnsForTest()
+  })
+})
+
 describe('the reconcile loop', () => {
   it('asks again only a live idle native session whose status misses its last turn', async () => {
     const { statusMissed } = await import('../../../src/core/sessions/status-reconcile.js')

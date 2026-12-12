@@ -41,6 +41,8 @@ interface QuietTurn {
   rowId?: string;
   /** Its row went out alone. */
   delivered?: boolean;
+  /** When its row went out (the status reconcile's window starts there, lastQuietWindow). */
+  deliveredAt?: number;
   /** The runner's turn generations it ran under (session runner `_turnGen`, carried by each SESSION_RESULT). */
   gens?: number[];
   /**
@@ -65,6 +67,28 @@ export const QUIET_TURN_GRACE_MS = 60_000;
 export const QUIET_TURN_MAX_MS = 30 * 60_000;
 
 const turns = new Map<string, QuietTurn>();
+
+/**
+ * The last quiet turn of each session that went out (not the idle compaction's, whose window its
+ * session record keeps): when it began and ended. The status reconcile (status-reconcile.ts) reads a
+ * status change inside it as no work turn of the task, so it asks no status question for it
+ * (2026-12-12: a held-notes quiet turn read as a turn whose status was missed). In memory: a restart
+ * forgets it, and the worst is one status question asked again.
+ */
+const lastWindows = new Map<string, { begunAt: number; endedAt?: number }>();
+const WINDOW_KEEP_MS = 6 * 60 * 60_000;
+function noteWindow(sessionId: string, t: QuietTurn, endedAt?: number): void {
+  if (t.kind === 'idle-compact') return;
+  const now = Date.now();
+  for (const [sid, w] of lastWindows) if (now - (w.endedAt ?? w.begunAt) > WINDOW_KEEP_MS) lastWindows.delete(sid);
+  // It begins when its line went out (a work turn may end while its row still waits), or, for one
+  // with no row of its own, when it was begun.
+  lastWindows.set(sessionId, { begunAt: t.deliveredAt ?? t.begunAt, ...(endedAt ? { endedAt } : {}) });
+}
+/** The session's last quiet turn that went out, while remembered (WINDOW_KEEP_MS). */
+export function lastQuietWindow(sessionId: string): { begunAt: number; endedAt?: number } | undefined {
+  return lastWindows.get(sessionId);
+}
 /**
  * sessionId → turn generation → until when it is remembered. A result names its turn's generation,
  * so a reader that runs late (after a person already wrote, after the next turn began) still knows
@@ -191,6 +215,8 @@ export function noteQuietTurnDelivery(sessionId: string, rowIds: readonly string
     // Its cap counts from here: a cold resume's start does not eat it.
     if (!t.endedAt) arm(sessionId, t, Date.now() + QUIET_TURN_MAX_MS);
     t.delivered = true;
+    t.deliveredAt ??= Date.now();
+    noteWindow(sessionId, t, t.endedAt);
     return;
   }
   endQuietTurn(sessionId, 'other-line');
@@ -231,6 +257,7 @@ export function noteQuietTurnSettled(sessionId: string | undefined): void {
   const t = sessionId ? turns.get(sessionId) : undefined;
   if (!t || t.endedAt) return;
   t.endedAt = Date.now();
+  noteWindow(sessionId!, t, t.endedAt);
   shortenGens(sessionId!, t.endedAt);
   arm(sessionId!, t, t.endedAt + QUIET_TURN_GRACE_MS);
 }
@@ -325,7 +352,9 @@ export function noteHostQuietFact(name: string, data: unknown, hostJudged: (sid:
   t.onHost = true;
   if (delivered) {
     t.delivered = true;
+    t.deliveredAt ??= now;
     arm(sid, t, now + QUIET_TURN_MAX_MS);
+    noteWindow(sid, t, t.endedAt);
   }
   if (!ends) return;
   if (gen !== undefined) {
@@ -341,6 +370,8 @@ export function endQuietTurn(sessionId: string, why: string): void {
   if (!t) return;
   clearTimeout(t.timer);
   turns.delete(sessionId);
+  // Ended before its result (another line, a real turn): the status change that follows is a work turn's.
+  if (!t.endedAt) lastWindows.delete(sessionId);
   shortenGens(sessionId, Date.now());
   log.session.debug('quiet turn ended', { sessionId, kind: t.kind, why, ms: Date.now() - t.begunAt });
   const end: QuietTurnEnd = { sessionId, kind: t.kind, why, ...(t.rowId ? { rowId: t.rowId } : {}), delivered: !!t.delivered };
@@ -358,4 +389,5 @@ export function resetQuietTurnsForTest(): void {
   for (const t of turns.values()) clearTimeout(t.timer);
   turns.clear();
   quietGens.clear();
+  lastWindows.clear();
 }

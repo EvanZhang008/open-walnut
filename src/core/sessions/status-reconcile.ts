@@ -38,7 +38,7 @@ import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { isAcpEngine } from '../agents/engine-registry.js';
 import { STATUS_RULE_VERSION } from '../user-status.js';
-import { QUIET_TURN_MAX_MS } from './quiet-turn.js';
+import { QUIET_TURN_MAX_MS, lastQuietWindow } from './quiet-turn.js';
 
 export const RECONCILE_EVERY_MS = 5 * 60_000;
 /** A session asked by the loop is not asked by it again for this long. */
@@ -92,7 +92,7 @@ let passRunning = false;
 /** Whether a task's stored status misses its session's last turn. Pure; exported for tests. */
 export function statusMissed(
   task: Pick<Task, 'phase' | 'status' | 'status_report' | 'plugin_only'>,
-  session: Pick<SessionRecord, 'process_status' | 'last_status_change' | 'provider' | 'archived' | 'lane' | 'engine' | 'idleCompaction' | 'promptCache'>,
+  session: Pick<SessionRecord, 'process_status' | 'last_status_change' | 'provider' | 'archived' | 'lane' | 'engine' | 'idleCompaction' | 'promptCache'> & { claudeSessionId?: string },
   nowMs: number,
 ): number | null {
   if (task.phase === 'COMPLETE' || task.status === 'done' || task.plugin_only) return null;
@@ -102,6 +102,9 @@ export function statusMissed(
   if (isAcpEngine(session.engine)) return null;
   const ended = lastWorkTurnEnd(session);
   if (!Number.isFinite(ended) || nowMs - ended < MISSED_AFTER_MS) return null;
+  // A status change that is a quiet turn's own end (held notes, a context compaction): no work turn.
+  const quiet = session.claudeSessionId ? lastQuietWindow(session.claudeSessionId) : undefined;
+  if (quiet && ended >= quiet.begunAt && ended <= (quiet.endedAt ?? quiet.begunAt + QUIET_TURN_MAX_MS) + QUIET_END_SLACK_MS) return null;
   const said = Date.parse(task.status_report?.turn_ended_at ?? task.status_report?.at ?? '');
   if ((!Number.isFinite(said) || said < ended - MISSED_AFTER_MS) && !isAnswerEcho(task, session, ended)) return ended;
   // A wait reported under the rules before 2026-11-02 may be the task's own build or test run, which
