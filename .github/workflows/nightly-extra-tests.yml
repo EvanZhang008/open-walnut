@@ -101,10 +101,6 @@ jobs:
       - name: Upload through a daemon swap (a real daemon replaced mid-upload)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: bun x playwright test -c tests/e2e/browser/daemon-swap-upload.config.ts --project=chromium
-      - name: A page through restarts by handover (the real launcher and the built server and SPA)
-        if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
-        env: { RESTART_MEASURE_HANDOVER: '1', RESTART_MEASURE_COUNT: '2', RESTART_MEASURE_MANIFEST: /tmp/walnut-restart-measure.json }
-        run: bun x playwright test -c tests/e2e/browser/restart-handover-measure.config.ts --project=chromium
       - name: Warm session (the built server and SPA)
         if: ${{ !cancelled() && steps.browsers.outcome == 'success' }}
         run: bun x playwright test -c tests/e2e/browser/warm-session.config.ts --project=chromium

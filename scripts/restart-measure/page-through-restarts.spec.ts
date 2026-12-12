@@ -1,7 +1,7 @@
 /**
  * How many seconds a page is disconnected across a production-style restart, today's (stop, then
  * start) against a restart by handover (experiment restart_handover): its own fixture
- * (restart-handover-measure.config.ts). The Walnut page stays open through RESTART_MEASURE_COUNT
+ * (playwright.config.ts, server.ts beside it). The Walnut page stays open through RESTART_MEASURE_COUNT
  * restarts (default 5). Disconnected is the union of the time the page's socket (/ws) was down,
  * from its close to the next one's first frame, and the time a probe the page sends every 100 ms
  * (a plain fetch of GET /api/config, with no retry of its own) failed. Also counted: the page's
@@ -15,8 +15,13 @@ interface Fixture { port: number; controlPort: number; handover: boolean; root: 
 let fx: Fixture
 const port = Number(process.env.RESTART_MEASURE_PORT ?? 3561)
 const count = Number(process.env.RESTART_MEASURE_COUNT ?? 5)
+/**
+ * By handover, the most one restart may keep the page disconnected (ms): its one 4003 close and
+ * reconnect. Measured 2026-12-12 on a busy Linux dev host: 2.6 to 4.3 s; a stop then start, 8.0 to 9.0 s.
+ */
+const handoverMaxDownMs = Number(process.env.RESTART_MEASURE_MAX_DOWN_MS ?? 6_000)
 
-test.skip(!process.env.RESTART_MEASURE_MANIFEST, 'Requires the fixture of restart-handover-measure.config.ts')
+test.skip(!process.env.RESTART_MEASURE_MANIFEST, 'Requires the fixture of scripts/restart-measure/playwright.config.ts')
 test.use({ baseURL: `http://localhost:${port}` })
 
 test.beforeAll(() => {
@@ -158,4 +163,12 @@ test(`a page through ${count} production-style restarts`, async ({ page }) => {
   fs.writeFileSync(out, JSON.stringify(summary, null, 2))
   console.log(`RESTART_MEASURE ${JSON.stringify({ ...summary, runs: undefined })}`)
   expect(runs).toHaveLength(count)
+  if (fx.handover) {
+    // What a restart by handover promises the page: none of its own requests fail, and it is back within the bound.
+    for (const r of runs) {
+      expect(r.mode, `restart ${String(r.restart)} was no handover`).toBe('handover')
+      expect(r.failedPageRequests, `restart ${String(r.restart)}`).toEqual([])
+      expect(Number(r.disconnectedMs), `restart ${String(r.restart)} disconnected the page longer than ${handoverMaxDownMs} ms`).toBeLessThanOrEqual(handoverMaxDownMs)
+    }
+  }
 })

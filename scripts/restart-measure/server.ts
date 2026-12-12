@@ -1,5 +1,5 @@
 /**
- * Fixture for restart-handover-measure.spec.ts: the Mac's production restart, on any machine. The
+ * Fixture for page-through-restarts.spec.ts: the Mac's production restart, on any machine. The
  * real service launcher (service-launcher-script.ts, rendered as `walnut __service-launcher-script`
  * renders it for the Mac's own server) keeps a real production-mode `walnut web` (the built web app)
  * on RESTART_MEASURE_PORT, from a throwaway home. POST /restart on the control port asks the launcher
@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
-import { renderLauncherScript } from '../../../src/providers/service-launcher-script.js'
+import { renderLauncherScript } from '../../src/providers/service-launcher-script.js'
 
 const port = Number(process.env.RESTART_MEASURE_PORT ?? 3561)
 if (port === 3456) throw new Error('Production port is forbidden')
@@ -24,7 +24,7 @@ const controlPort = Number(process.env.RESTART_MEASURE_CONTROL_PORT ?? port + 1)
 const manifest = process.env.RESTART_MEASURE_MANIFEST
 if (!manifest) throw new Error('RESTART_MEASURE_MANIFEST is required')
 const handover = process.env.RESTART_MEASURE_HANDOVER === '1'
-const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../../..')
+const repoRoot = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..')
 const staticDir = path.join(repoRoot, 'dist/web/static')
 if (!fs.existsSync(path.join(staticDir, 'index.html'))) throw new Error(`Build the web app first (bun run build): ${staticDir} has no index.html`)
 fs.rmSync(manifest, { force: true })
@@ -46,7 +46,7 @@ fs.writeFileSync(path.join(walnutHome, 'config.yaml'), [
   '',
 ].join('\n'))
 const bun = process.env.BUN_BIN ?? process.execPath
-fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\nexec ${JSON.stringify(bun)} ${JSON.stringify(path.join(repoRoot, 'tests/providers/mock-claude.mjs'))} "$@"\n`, { mode: 0o700 })
+fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n[ "$1" = "--version" ] && { echo "9.9.9 (Claude Code)"; exit 0; }\nexec ${JSON.stringify(bun)} ${JSON.stringify(path.join(repoRoot, 'tests/providers/mock-claude.mjs'))} "$@"\n`, { mode: 0o700 })
 const PATH = `${bin}:${path.dirname(bun)}:/usr/local/bin:/usr/bin:/bin`
 // The daemon asks `$SHELL -lc` for the user's PATH; a login shell may add a real `claude`. This one answers PATH above.
 const shell = path.join(bin, 'login-sh')
