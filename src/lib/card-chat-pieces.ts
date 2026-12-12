@@ -16,8 +16,10 @@
  * no card at all): its brakes on writes (CARD_MAX lines, one line per thread) are no drawing rules, so a
  * reply of nine parts draws nine cards, and a thread opened twice draws two. An opened part may end with
  * its own thread's merge line (the usual answer to a message that belongs to an open thread): it is a
- * card, as it was while written. A line that only merges a thread or moves its state with no words of
- * its own is no card (the chat keeps its thread line under the reply). While the words are still
+ * card, as it was while written; so are the words above a merge line with no opening (2026-12-12: replies
+ * that joined a follow-up to its thread with a merge line alone, or with the target's state line after it,
+ * drew no card, though the store files those words as that thread's answer). A line that only merges a
+ * thread or moves its state with no words of its own is no card (the chat keeps its thread line under the reply). While the words are still
  * written a card is there from its opening line on (`closed` false): the frame is there before the
  * first word, and its end line arriving changes nothing above the words, whatever that line reads as:
  * an opened part whose end line the reader refuses alone (an attribute it does not know) stays its
@@ -132,8 +134,9 @@ export function chatCardPieces(raw: string, streaming = false): ChatPiece[] | nu
     spans.forEach((_s, n) => {
       const c = lineOf(n);
       const r = ranges[n];
-      // No opening: a merge line is no card (its words are the reply's, the merge its thread line's).
-      if (!c || c.merge || !r.own) return;
+      // No opening: a line with words of its own is its thread's card, a merge line too (the store files
+      // those words once, as the answer on the thread it merges into); a line with none draws nothing.
+      if (!c || !r.own) return;
       const key = `${n}`;
       parts.set(key, { thread: c.thread, ended: true, tag: c });
       owner.fill(key, r.from, r.to);

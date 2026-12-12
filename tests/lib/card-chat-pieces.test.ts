@@ -49,9 +49,23 @@ describe('chatCardPieces', () => {
     agrees(raw, pieces);
   });
 
-  it('a merge-only line is no card: the reply stays as it is', () => {
-    const raw = ['I folded the two questions together.', `<walnut-card thread="${B}" merge="${A}"/>`].join('\n');
-    expect(chatCardPieces(raw)).toBeNull();
+  it('a merge line with no words of its own is no card: the reply stays as it is', () => {
+    const merge = `<walnut-card thread="${B}" merge="${A}"/>`;
+    expect(chatCardPieces(merge)).toBeNull();
+    // The words are the line's above it; the merge line after it has none.
+    const raw = ['The hedge is trimmed.', end(A), merge].join('\n');
+    expect(kinds(chatCardPieces(raw))).toEqual([`card:${A}`]);
+  });
+
+  it('words above a merge line with no opening are the merged thread\'s card, with or without the target\'s own line after it', () => {
+    const merge = `<walnut-card thread="${B}" merge="${A}"/>`;
+    const words = 'The peas go in on Friday.';
+    for (const tail of [[], [end(A, 'update')], [end(A, 'working')], [end(A)]]) {
+      const raw = [words, '', merge, ...tail].join('\n');
+      const pieces = chatCardPieces(raw);
+      expect(pieces, raw).toMatchObject([{ kind: 'card', thread: B, text: words, closed: true, tag: { thread: B, merge: A } }]);
+      expect(pieces).toHaveLength(1);
+    }
   });
 
   it('a line sharing the part above it draws no second card', () => {

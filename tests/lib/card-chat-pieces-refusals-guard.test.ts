@@ -8,7 +8,8 @@
  *  - every place readCardTags refuses (pushes to `errors`, or sets `cards`) has a reply built to trip it,
  *    and the chat still draws the cards of the parts that read alone;
  *  - every attribute an end line may carry (CARD_ATTRIBUTES) and every state (CARD_STATES) has an end
- *    line, and an opened part ending with it is the same card while written and once ended.
+ *    line, and an opened part ending with it is the same card while written and once ended; the words
+ *    above it with no opening are its card too (2026-12-12: a merge line's words drew no card).
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
@@ -151,6 +152,15 @@ describe('a card drawn while its words are written is the same card once its end
 
   const words = 'Prune the roses in March.';
   const before = [cardOpenLine(A), words].join('\n');
+  // No opening: the words above any end line are that line's card (2026-12-12: a merge line's drew none).
+  for (const line of [...Object.values(END_LINES), ...STATE_LINES]) {
+    it(`words above ${line} with no opening are its card`, () => {
+      const { part: _none, ...tagAlone } = readCardTags(line, CARD_STREAM_READ).cards[0]!;
+      expect(chatCardPieces(`${words}\n\n${line}`, false)).toEqual([{ kind: 'card', thread: A, text: words, closed: true, tag: tagAlone }]);
+      // The line alone, with no words, draws nothing.
+      expect(chatCardPieces(line, false)).toBeNull();
+    });
+  }
   for (const line of [...Object.values(END_LINES), ...STATE_LINES]) {
     it(`ending with ${line}`, () => {
       expect(chatCardPieces(before, true)).toEqual([{ kind: 'card', thread: A, text: words, closed: false }]);
