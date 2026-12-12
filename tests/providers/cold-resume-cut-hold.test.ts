@@ -12,7 +12,7 @@
  * (start, the deferred first line, confirmSend), the disk queue. Scripted: the
  * daemon connection (its replies and its exit event).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
@@ -40,6 +40,7 @@ const enqueueMessage = (sid: string, text: string, opts: Parameters<typeof enque
 import { awaitLine, lineRows, markUnconfirmed, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { readQueueFileFresh } from '../../src/core/session-queue-store.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { warmColdResume } from '../helpers/cold-resume-warm-up.js'
 
 const SID = '10000000-0000-4000-8000-000000000c02'
 
@@ -93,7 +94,7 @@ let failed: string[][] = []
 /** A short wait before a check that something did NOT happen (no second send, no park before its 2 s settle). */
 const settle = () => new Promise((r) => setTimeout(r, 80))
 
-beforeEach(async () => {
+async function setUp(): Promise<void> {
   closeDb()
   closeTaskDb()
   resetTaskStore()
@@ -118,9 +119,9 @@ beforeEach(async () => {
     if (event.name === EventNames.SESSION_MESSAGES_DELIVERED) delivered.push(ids)
     if (event.name === EventNames.SESSION_BATCH_FAILED) failed.push(ids)
   })
-})
+}
 
-afterEach(async () => {
+async function tearDown(): Promise<void> {
   h.make = null
   bus.clear()
   resetLineConsumption()
@@ -133,7 +134,13 @@ afterEach(async () => {
   unregisterSessionManager(SID)
   vi.restoreAllMocks()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
-})
+}
+
+// The first cold resume of the process starts what every later one reuses (cold-resume-warm-up.ts):
+// done once here, so no case's bound includes it.
+beforeAll(() => warmColdResume({ sid: () => SID, install: (make) => { h.make = make }, setUp, tearDown }))
+beforeEach(setUp)
+afterEach(tearDown)
 
 describe('a cold --resume whose first line went in behind a cut copy (r5 gate N1)', () => {
   it('the batch is kept through the CLI\'s exit, not reported delivered, and the next process gets it once', async () => {

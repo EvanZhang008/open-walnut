@@ -20,7 +20,7 @@
  * writeMessage), RemoteSessionManager (start, the deferred first line,
  * confirmSend, the write chain), the disk queue. Scripted: the daemon connections.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
@@ -41,6 +41,7 @@ import { RemoteSessionManager } from '../../src/providers/remote-session-manager
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { onLinesReclaimed, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { warmColdResume } from '../helpers/cold-resume-warm-up.js'
 
 const SID = '10000000-0000-4000-8000-000000000c05'
 
@@ -91,7 +92,7 @@ const rows = async () => (await getQueue(SID)).map((m) => `${m.message}:${m.stat
 let delivered: string[][] = []
 const settle = () => new Promise((r) => setTimeout(r, 80))
 
-beforeEach(async () => {
+async function setUp(): Promise<void> {
   closeDb()
   _resetSessionTrackerForTesting()
   resetLineConsumption()
@@ -102,9 +103,9 @@ beforeEach(async () => {
   bus.subscribe('main-ai', (event) => {
     if (event.name === EventNames.SESSION_MESSAGES_DELIVERED) delivered.push([...((event.data as { messageIds?: string[] }).messageIds ?? [])])
   })
-})
+}
 
-afterEach(async () => {
+async function tearDown(): Promise<void> {
   h.make = null
   bus.clear()
   resetLineConsumption()
@@ -112,7 +113,13 @@ afterEach(async () => {
   closeDb()
   _resetSessionTrackerForTesting()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
-})
+}
+
+// The first cold resume of the process starts what every later one reuses (cold-resume-warm-up.ts):
+// done once here, so no case's bound includes it.
+beforeAll(() => warmColdResume({ sid: () => SID, install: (make) => { h.make = make }, setUp, tearDown }))
+beforeEach(setUp)
+afterEach(tearDown)
 
 describe('a process holding a cut copy exits while the next line\'s write is unanswered (r7 gate N2, g770)', () => {
   // `racing`: a delivery starts while the redelivery of the first line is still being

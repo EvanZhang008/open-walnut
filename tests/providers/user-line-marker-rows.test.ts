@@ -15,7 +15,7 @@
  * ClaudeCodeSession, RemoteSessionManager, the disk queue. Scripted: the daemon
  * connection (the cold-resume-cut-hold.test.ts harness).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs/promises'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -40,6 +40,7 @@ import { repairCancelledTaken } from '../../src/core/session-queue-lines.js'
 import { resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { resetLineCarriesForTesting } from '../../src/providers/batch-uuid.js'
 import { bus, EventNames, type BusEvent } from '../../src/core/event-bus.js'
+import { warmColdResume } from '../helpers/cold-resume-warm-up.js'
 
 const ROOT = join(__dirname, '..', '..')
 let seq = 0
@@ -73,7 +74,7 @@ function bareProcess(sid: string) {
   return { started: (uuid: string) => line({ type: 'command_lifecycle', command_uuid: uuid, state: 'started' }) }
 }
 
-beforeEach(async () => {
+async function setUp(): Promise<void> {
   SID = `30000000-0000-4000-8000-0000000a2${String(++seq).padStart(3, '0')}`
   closeDb()
   _resetSessionTrackerForTesting()
@@ -86,9 +87,9 @@ beforeEach(async () => {
   bus.subscribe('main-ai', (e: BusEvent) => {
     if (e.name === EventNames.SESSION_USER_LINE) markers.push(e.data as { uuid: string; rowIds?: string[] })
   })
-})
+}
 
-afterEach(async () => {
+async function tearDown(): Promise<void> {
   h.make = null
   bus.clear()
   resetCache()
@@ -97,7 +98,13 @@ afterEach(async () => {
   closeDb()
   _resetSessionTrackerForTesting()
   await fs.rm(WALNUT_HOME, { recursive: true, force: true, maxRetries: 3 })
-})
+}
+
+// The first cold resume of the process starts what every later one reuses (cold-resume-warm-up.ts):
+// done once here, so no case's bound includes it.
+beforeAll(() => warmColdResume({ sid: () => SID, install: (make) => { h.make = make }, setUp, tearDown }))
+beforeEach(setUp)
+afterEach(tearDown)
 
 describe('the take marker names the rows its line carries', () => {
   it('the first line of a cold resume, written by the spawn', async () => {
