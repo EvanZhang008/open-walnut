@@ -509,12 +509,15 @@ const OLDER_PAGE_TIMEOUT_MS = 90_000;
  *  for a transcript past the full read's byte ceiling. User-initiated, so a slow
  *  remote read is allowed its time; the server bounds it to a few 4 MB windows.
  *  `beforeId` (that row's msgId) lets the server end the page at the row's place in the
- *  file, not at its stamp: a row before it stamped later is still older. */
+ *  file, not at its stamp: a row before it stamped later is still older. `raw`: the page's
+ *  assistant rows also carry `rawText`, the reply as written (the chat's written replies,
+ *  components/sessions/written-replies.tsx, read the rows an older page brought this way). */
 export async function fetchSessionHistoryBefore(
   sessionId: string,
   before: string,
   beforeId?: string,
   signal?: AbortSignal,
+  opts?: { raw?: boolean },
 ): Promise<SessionHistoryPage> {
   // `loadingOk`: a page still arriving from its host answers `loading` within a few seconds and the
   // read goes on there; asking again joins it, until the page's own 90 s are up.
@@ -522,7 +525,7 @@ export async function fetchSessionHistoryBefore(
   for (;;) {
     const askedAt = Date.now();
     const res = await apiGet<SessionHistoryPage & { loading?: { from?: unknown } }>(
-      `/api/sessions/${sessionId}/history`, { before, ...(beforeId ? { beforeId } : {}), turns: '20', loadingOk: '1' },
+      `/api/sessions/${sessionId}/history`, { before, ...(beforeId ? { beforeId } : {}), turns: '20', loadingOk: '1', ...(opts?.raw ? { raw: '1' } : {}) },
       { signal, timeoutMs: Math.max(5_000, OLDER_PAGE_TIMEOUT_MS - (Date.now() - startedAt)) },
     );
     if (res.loading) {

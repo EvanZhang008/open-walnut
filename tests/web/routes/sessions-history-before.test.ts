@@ -20,7 +20,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 
 vi.mock('../../../src/constants.js', () => createMockConstants());
 
-type Row = { msgId: string; role: string; text: string; timestamp: string; tools?: unknown[] };
+type Row = { msgId: string; role: string; text: string; timestamp: string; tools?: unknown[]; rawTail?: string; rawText?: string };
 type Want = { minMessages: number; minText: number; isText: (m: Row) => boolean; beforeId?: string };
 const calls: Array<{ sessionId: string; cwd?: string; host?: string; before: string; want: Want; at: number; ask?: { answerByAt: number; preferCopy: boolean } }> = [];
 let pageAnswer: { messages: Row[]; reachedStart: boolean } | null | Error = { messages: [], reachedStart: true };
@@ -69,6 +69,7 @@ import { errorHandler } from '../../../src/web/middleware/error-handler.js';
 import { createSessionRecord, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js';
+import { assistantRawTextFilter } from '../../../src/web/routes/raw-text-json.js';
 
 function createApp() {
   const app = express();
@@ -124,6 +125,30 @@ describe('GET /:sessionId/history?before=', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({ sessionId: sid, cwd: '/tmp/marina/pages', before: BEFORE });
     expect(calls[0].want.minMessages).toBeGreaterThanOrEqual(400);
+  });
+
+  it('a page with raw=1 keeps an assistant row\'s written reply (rawText); without it, it does not', async () => {
+    // The chat's written replies read the rows an older page brought this way (web/src/components/sessions/written-replies.tsx).
+    const sid = 'before-raw-001';
+    await createSessionRecord(sid, `task-${sid}`, 'p');
+    const tail = '\n<walnut-card thread="th-00000000be02" state="answered" latest="The peas are in"/>';
+    pageAnswer = { messages: [row(0), row(1, { text: 'The peas are in.', rawTail: tail })], reachedStart: true };
+    const app = express();
+    app.use(express.json());
+    app.use('/api', assistantRawTextFilter);
+    app.use('/api/sessions', sessionsRouter);
+    app.use(errorHandler);
+
+    const raw = await request(app).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, raw: '1' });
+    expect(raw.status).toBe(200);
+    expect(raw.body.messages[1]).toMatchObject({ msgId: 'm1', rawText: `The peas are in.${tail}` });
+    expect(raw.body.messages[1]).not.toHaveProperty('rawTail');
+
+    const plain = await request(app).get(`/api/sessions/${sid}/history`).query({ before: BEFORE });
+    expect(plain.status).toBe(200);
+    expect(plain.body.messages[1].msgId).toBe('m1');
+    expect(plain.body.messages[1]).not.toHaveProperty('rawText');
+    expect(plain.body.messages[1]).not.toHaveProperty('rawTail');
   });
 
   it('never stamps a page row unsettled: the client would re-ask for ids the tail cannot answer', async () => {
