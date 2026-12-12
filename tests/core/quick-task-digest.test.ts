@@ -2,13 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   getStoreProjects: vi.fn(),
-  listTasksSlim: vi.fn(),
+  /** The store's tasks, as derivedFromTasks hands them to the digest's derivation. */
+  storeTasks: vi.fn(),
   getProjectMetadata: vi.fn(),
 }));
 
 vi.mock('../../src/core/task-manager.js', () => ({
   getStoreProjects: mocks.getStoreProjects,
-  listTasksSlim: mocks.listTasksSlim,
+  derivedFromTasks: vi.fn(async (_key: symbol, derive: (tasks: unknown[]) => unknown) => derive(await mocks.storeTasks())),
   getProjectMetadata: mocks.getProjectMetadata,
 }));
 
@@ -32,16 +33,16 @@ function registry(names: string[]): Record<string, { source: string }> {
 describe('buildProjectDigest', () => {
   beforeEach(() => {
     mocks.getStoreProjects.mockReset();
-    mocks.listTasksSlim.mockReset();
+    mocks.storeTasks.mockReset();
     mocks.getProjectMetadata.mockReset();
     mocks.getStoreProjects.mockResolvedValue({});
-    mocks.listTasksSlim.mockResolvedValue([]);
+    mocks.storeTasks.mockResolvedValue([]);
     mocks.getProjectMetadata.mockResolvedValue(null);
   });
 
   it('renders one flat line per project, busiest first', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Errands', 'Website']));
-    mocks.listTasksSlim.mockResolvedValue([
+    mocks.storeTasks.mockResolvedValue([
       task('Pick up parcel', 'Errands'),
       task('Call dentist', 'Errands'),
       task('Update homepage', 'Website'),
@@ -54,12 +55,12 @@ describe('buildProjectDigest', () => {
       '- Website (1 open tasks): "Update homepage"',
     ].join('\n'));
     expect(result.projects).toEqual(['Errands', 'Website']);
-    expect(mocks.listTasksSlim).toHaveBeenCalledWith({ minimal: true });
+    expect(mocks.storeTasks).toHaveBeenCalledTimes(1);
   });
 
   it('appends the maintained project summary as an "about:" line', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Website']));
-    mocks.listTasksSlim.mockResolvedValue([task('Update homepage', 'Website')]);
+    mocks.storeTasks.mockResolvedValue([task('Update homepage', 'Website')]);
     mocks.getProjectMetadata.mockImplementation(async (project: string) =>
       project === 'Website' ? { summary: 'Marketing site revamp: new landing page and SEO.' } : null);
 
@@ -71,7 +72,7 @@ describe('buildProjectDigest', () => {
 
   it('renders Inbox LAST and keeps it out of the selectable project list', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Website']));
-    mocks.listTasksSlim.mockResolvedValue([
+    mocks.storeTasks.mockResolvedValue([
       task('Loose thought'),
       task('Another capture', ''),
       task('Update homepage', 'Website'),
@@ -88,7 +89,7 @@ describe('buildProjectDigest', () => {
 
   it('omits the Inbox line when nothing is unfiled', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Website']));
-    mocks.listTasksSlim.mockResolvedValue([task('Update homepage', 'Website')]);
+    mocks.storeTasks.mockResolvedValue([task('Update homepage', 'Website')]);
 
     const { digest } = await buildProjectDigest();
     expect(digest).not.toContain(INBOX_LABEL);
@@ -96,7 +97,7 @@ describe('buildProjectDigest', () => {
 
   it('lists a registry project that has no tasks yet (canonical spelling wins)', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Marina']));
-    mocks.listTasksSlim.mockResolvedValue([task('Ship it', 'MARINA')]);
+    mocks.storeTasks.mockResolvedValue([task('Ship it', 'MARINA')]);
 
     const result = await buildProjectDigest();
 
@@ -107,7 +108,7 @@ describe('buildProjectDigest', () => {
   it('caps titles per line at 3 and title length at 40 chars', async () => {
     const longTitle = '𠀀'.repeat(41);
     mocks.getStoreProjects.mockResolvedValue(registry(['Personal']));
-    mocks.listTasksSlim.mockResolvedValue([
+    mocks.storeTasks.mockResolvedValue([
       task(longTitle, 'Personal'),
       task('Second title', 'Personal'),
       task('Third title', 'Personal'),
@@ -123,7 +124,7 @@ describe('buildProjectDigest', () => {
 
   it('skips sentinel .metadata rows left over from the pre-registry model', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Personal']));
-    mocks.listTasksSlim.mockResolvedValue([
+    mocks.storeTasks.mockResolvedValue([
       task('.metadata_project', 'Setup'),
       task('Call clinic', 'Personal'),
     ]);
@@ -145,7 +146,7 @@ describe('buildProjectDigest', () => {
       }
     });
     mocks.getStoreProjects.mockResolvedValue(registry(names));
-    mocks.listTasksSlim.mockResolvedValue(tasks);
+    mocks.storeTasks.mockResolvedValue(tasks);
 
     const result = await buildProjectDigest();
 
@@ -164,7 +165,7 @@ describe('buildProjectDigest', () => {
       }
     }
     mocks.getStoreProjects.mockResolvedValue(registry(names));
-    mocks.listTasksSlim.mockResolvedValue(tasks);
+    mocks.storeTasks.mockResolvedValue(tasks);
     // Every project carries a full-budget summary so the about: lines push
     // the digest past the cap (the digest window itself holds only 20 rows).
     mocks.getProjectMetadata.mockResolvedValue({ summary: 'z'.repeat(350) });
@@ -180,7 +181,7 @@ describe('buildProjectDigest', () => {
 
   it('survives a project-summary read failure (enrichment only)', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Website']));
-    mocks.listTasksSlim.mockResolvedValue([task('Update homepage', 'Website')]);
+    mocks.storeTasks.mockResolvedValue([task('Update homepage', 'Website')]);
     mocks.getProjectMetadata.mockRejectedValue(new Error('db closed'));
 
     const { digest } = await buildProjectDigest();
@@ -203,7 +204,7 @@ describe('buildProjectDigest', () => {
       }
     });
     mocks.getStoreProjects.mockResolvedValue(registry(names));
-    mocks.listTasksSlim.mockResolvedValue(tasks);
+    mocks.storeTasks.mockResolvedValue(tasks);
     mocks.getProjectMetadata.mockImplementation(async (project: string) =>
       project === 'Project 1' ? { summary: 'Hobby games and fun side quests.' } : null);
 
@@ -215,7 +216,7 @@ describe('buildProjectDigest', () => {
 
   it('flattens whitespace and caps criteria summaries at 160 chars (digest about: keeps 350)', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Website']));
-    mocks.listTasksSlim.mockResolvedValue([task('Update homepage', 'Website')]);
+    mocks.storeTasks.mockResolvedValue([task('Update homepage', 'Website')]);
     mocks.getProjectMetadata.mockResolvedValue({ summary: `multi\nline ${'y'.repeat(400)}` });
 
     const result = await buildProjectDigest();
@@ -233,7 +234,7 @@ describe('buildProjectDigest', () => {
 
   it('summary read failures leave summaries empty, never throw', async () => {
     mocks.getStoreProjects.mockResolvedValue(registry(['Website']));
-    mocks.listTasksSlim.mockResolvedValue([task('Update homepage', 'Website')]);
+    mocks.storeTasks.mockResolvedValue([task('Update homepage', 'Website')]);
     mocks.getProjectMetadata.mockRejectedValue(new Error('db closed'));
 
     const result = await buildProjectDigest();

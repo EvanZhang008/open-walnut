@@ -125,8 +125,10 @@ describe('layer 1: only the task store writes task rows, through taskToFullRow',
       return !/taskToFullRow\(|rowFingerprint\(/.test(fn);
     }).map((i) => `task-manager.ts:${i + 1}`);
     expect(unbound, 'bind the inserted row from taskToFullRow(task) (or rowFingerprint), which files an empty project in the Inbox').toEqual([]);
-    // rowFingerprint itself is the full-row codec.
-    expect(text).toMatch(/function rowFingerprint\(task: Task\): RowFingerprint \{\n\s+const partial = taskToFullRow\(task\);/);
+    // rowFingerprint itself is the full-row codec (the row shadow's module, task-row-shadow.ts).
+    expect(text).toMatch(/import \{[^}]*\browFingerprint\b[^}]*\} from '\.\/task-row-shadow\.js'/);
+    const shadow = fs.readFileSync(path.join(SRC, 'core/task-row-shadow.ts'), 'utf8');
+    expect(shadow).toMatch(/export function rowFingerprint\(task: Task\): RowFingerprint \{\n\s+const partial = taskToFullRow\(task\);/);
   });
 });
 

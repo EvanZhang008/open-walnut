@@ -12,6 +12,7 @@ import { sendLinkFailure } from './link-failure-answer.js'
 import { HOST_RECONNECTING, HostReconnectingError } from '../../core/hosts/remote-read-bound.js'
 import { sendCodedRefusal } from './coded-refusal-answer.js'
 import { idRefErrorStatus } from '../../lib/id-ref.js'
+import { noteFrozenWriteError } from '../../core/task-cache-rows.js'
 
 /**
  * 404 handler for unknown API routes.
@@ -26,6 +27,9 @@ export function notFoundHandler(req: Request, res: Response, _next: NextFunction
  * Must be the last middleware mounted on the app.
  */
 export function errorHandler(err: Error, req: Request, res: Response, _next: NextFunction): void {
+  // A read route that changed a frozen cached task in place (core/task-cache-rows.ts): the named
+  // line with the line that did it, then the 500 below as for any error.
+  noteFrozenWriteError(err, `route ${req.method} ${req.baseUrl}${req.route?.path ?? ''}`)
   // A host replica's write to a store it only holds a copy of (core/replication/needs-leader.ts):
   // the same answer the dispatcher gives a needs-leader row, and not a card (nothing is broken).
   if (isNeedsLeaderError(err)) {

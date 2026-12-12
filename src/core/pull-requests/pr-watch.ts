@@ -353,7 +353,9 @@ export function defaultPrWatchDeps(): PrWatchDeps {
   return {
     async openTasks() {
       const { listOpenTaskViews } = await import('../task-manager.js')
-      return listOpenTaskViews(MAX_OPEN_TASKS)
+      // The cache's frozen objects (FrozenTask): this watcher only reads them, through helpers typed
+      // on Task (tests/core/frozen-task-writes-ratchet.test.ts keeps it so).
+      return listOpenTaskViews(MAX_OPEN_TASKS) as Promise<ReadonlyArray<Readonly<Task>>>
     },
     async getTask(id) {
       const { getTask } = await import('../task-manager.js')

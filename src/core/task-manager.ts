@@ -2,7 +2,8 @@ import { keepMasked, type MaskedStore } from './credential-originals.js';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
-import { cachedCopyOf, cloneOf, freezeCachedTask, pluginTaskCopy, noteFrozenWriteError, noteStoredFingerprint, sameShallow, sourceOf, storedFingerprint, STORE_FREEZE_ENABLED, unchangedFingerprint, verifySkippedRows, type RowFingerprint } from './task-cache-rows.js';
+import { cloneOf, freezeCachedTask, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
+import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox, sameProject } from './inbox-project.js';
 import { migrateInboxProject } from './inbox-migration.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -268,7 +269,7 @@ function invalidateTaskStoreCache(): void {
 
 /** Store-shape counters for tests and the daily loop check (`scripts/walnut-logs.sh loop`). */
 /** `copiedRows`: task rows copied out by listTasks and the whole-store clone. */
-const storeStats = { storedShadows: 0, fullScans: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0 };
+const storeStats = { storedShadows: 0, fullScans: 0, fingerprintedRows: 0, rowsWritten: 0, wholeStoreWrites: 0, viewReads: 0, cloneReads: 0, copiedRows: 0, sampledRows: 0, sampleDiffered: 0, visitedRows: 0 };
 export function _storeStatsForTesting(): Readonly<typeof storeStats> { return { ...storeStats }; }
 /** Forget the cached snapshot (the next reader scans), leaving init and the connection alone. */
 export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache(); }
@@ -287,93 +288,15 @@ export function _dropTaskStoreCacheForTesting(): void { invalidateTaskStoreCache
 let taskStoreCacheSeeded = 0;
 
 // ── Row shadow: makes writeStore() write only the rows that changed ──
-//
-// writeStore() takes a whole-store snapshot, so without this it re-INSERTs every
-// task on every edit (O(all tasks) per one-field change). The shadow records, for
-// the last snapshot we persisted, each row's serialized column tuple AND the row
-// order, letting writeStore skip untouched rows.
-//
-// ORDER IS PART OF THE STATE, not just content. `store.tasks` array order is
-// persisted implicitly as SQLite rowid order: INSERT OR REPLACE deletes and
-// re-inserts a row, giving it a fresh (highest) rowid, and readStore() does a bare
-// `SELECT * FROM tasks`. That's how reorderTasks() works — it PERMUTES array slots
-// without changing any field, so a content-only diff would see zero changes and
-// silently drop the reorder. Hence: any permutation of surviving rows forces a full
-// ordered rewrite; only append-at-the-end (the addTask case) stays incremental.
-//
-// A row written in place keeps its rowid (writeStore's upsert); only a permutation
-// rewrites rows in order with fresh rowids.
-//
-// Trust boundary: `PRAGMA data_version` changes when ANOTHER connection commits
-// (our own commits don't bump it), so a mismatch means someone else wrote the DB
-// and our shadow may be stale → the write reads the rows as stored and uses them
-// as the shadow (shadowFromStoredRows), then re-seeds. A stale shadow is a
-// performance question, never a correctness one.
-interface RowShadow {
-  /** taskId → bound column values as last persisted, in INSERT_COLS order. */
-  fingerprints: Map<string, RowFingerprint>;
-  /** Row order as last persisted (== SQLite rowid order). */
-  order: string[];
-}
-/**
- * The bound values of one row, in INSERT_COLS order. Kept as an ARRAY and compared
- * element-wise, never joined into one JSON string: the joined form re-serialized
- * every note on the board on every whole-store write (measured 19.4MB of
- * throwaway strings per write at 6.5k tasks, 160-320ms on the event loop), and an
- * unchanged `note` compares by pointer here because the task object still holds
- * the very string that was read.
- */
+// What it is, why order is part of it and when it is trusted: src/core/task-row-shadow.ts. Its
+// state lives here, next to the cache it describes.
 let rowShadow: RowShadow | null = null;
 let rowShadowDataVersion: string | null = null;
-/**
- * Shadow built inside the current transaction, published only on commit: a whole new one, or the
- * rows a write changed in place, applied to the committed shadow it was judged against.
- */
-let pendingRowShadow: RowShadow | { patchOf: RowShadow; changes: Map<string, RowFingerprint> } | null = null;
-
-/** Every column writeStore binds, in bind order. `payload` is the spill column. */
-const INSERT_COLS: readonly string[] = [...TASK_COLUMNS, 'payload'];
-
-function rowFingerprint(task: Task): RowFingerprint {
-  const partial = taskToFullRow(task);
-  const values = new Array<unknown>(INSERT_COLS.length);
-  for (let i = 0; i < INSERT_COLS.length; i++) {
-    const v = partial[INSERT_COLS[i]];
-    values[i] = v === undefined ? null : v;
-  }
-  return values;
-}
-
-function sameFingerprint(a: RowFingerprint | undefined, b: RowFingerprint): boolean {
-  if (a === b) return true;
-  if (!a || a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-
-function boundRow(fingerprint: RowFingerprint): Record<string, unknown> {
-  const bound: Record<string, unknown> = {};
-  for (let i = 0; i < INSERT_COLS.length; i++) bound[INSERT_COLS[i]] = fingerprint[i];
-  return bound;
-}
-
-type SqliteHandle = Pick<import('../lib/sqlite.js').Database, 'pragma'>;
-
-/**
- * The version the cache and the shadow are trusted at: which open of the database
- * (a reopened handle starts its own `data_version` count, so a match across opens
- * means nothing) and `PRAGMA data_version`.
- */
-function readDataVersion(handle: SqliteHandle): string | null {
-  try {
-    return `${dbGeneration()}:${handle.pragma('data_version', { simple: true }) as number}`;
-  } catch {
-    return null; // pragma unavailable — behave as if un-shadowed (full rewrite)
-  }
-}
+/** Shadow built inside the current transaction, published only on commit (PendingRowShadow). */
+let pendingRowShadow: PendingRowShadow | null = null;
 
 /** The shadow, but only if no foreign connection has committed since we built it. */
-function rowShadowIfCurrent(handle: SqliteHandle): RowShadow | null {
+function rowShadowIfCurrent(handle: Parameters<typeof readDataVersion>[0]): RowShadow | null {
   if (!rowShadow || rowShadowDataVersion === null) return null;
   const current = readDataVersion(handle);
   if (current === null || current !== rowShadowDataVersion) return null;
@@ -386,7 +309,7 @@ function rowShadowIfCurrent(handle: SqliteHandle): RowShadow | null {
  * well as a shadow from our last write would; without this the first writeStore
  * after a boot or a foreign commit re-INSERTed the whole table.
  */
-function shadowFromSnapshot(handle: SqliteHandle): RowShadow | null {
+function shadowFromSnapshot(handle: Parameters<typeof readDataVersion>[0]): RowShadow | null {
   if (!STORE_CACHE_ENABLED || taskStoreCache === null) return null;
   const version = readDataVersion(handle);
   if (version === null || version !== taskStoreCacheDataVersion) return null;
@@ -399,80 +322,26 @@ function shadowFromSnapshot(handle: SqliteHandle): RowShadow | null {
 }
 
 /**
- * The shadow of the rows as stored (`SELECT * ... ORDER BY rowid`, read in the writing
- * transaction): each row's column values in INSERT_COLS order, as a fingerprint built from
- * the task would bind them. A value that reads back in another form than it was bound only
- * makes its row look changed, so the worst a mismatch costs is a write, never a lost one.
- */
-function shadowFromStoredRows(rows: ReadonlyMap<string, Record<string, any>>): RowShadow {
-  const fingerprints = new Map<string, RowFingerprint>();
-  for (const [id, row] of rows) {
-    const values = new Array<unknown>(INSERT_COLS.length);
-    for (let i = 0; i < INSERT_COLS.length; i++) {
-      const v = row[INSERT_COLS[i]];
-      values[i] = v === undefined ? null : v;
-    }
-    fingerprints.set(id, values);
-  }
-  storeStats.storedShadows += 1;
-  return { fingerprints, order: [...rows.keys()] };
-}
-
-/**
- * True when `nextIds` keeps the shadow's relative order for every row that still
- * exists, i.e. the change is only removals and/or appends at the end. In that case
- * surviving rows keep their rowid ordering and need no positional rewrite.
- * A genuine permutation (reorderTasks) returns false → caller does a full rewrite.
- */
-function preservesShadowOrder(shadow: RowShadow, nextIds: string[]): boolean {
-  // The usual write: the same ids in the same order (no Set of every id).
-  if (shadow.order.length <= nextIds.length && shadow.order.every((id, i) => nextIds[i] === id)) return true;
-  const nextSet = new Set(nextIds);
-  const survivors = shadow.order.filter((id) => nextSet.has(id));
-  // survivors must be a PREFIX of nextIds (anything past it is newly appended).
-  if (survivors.length > nextIds.length) return false;
-  for (let i = 0; i < survivors.length; i++) {
-    if (nextIds[i] !== survivors[i]) return false;
-  }
-  return true;
-}
-
-/**
  * The shadow of a full load: the rows as read, each the stored-fingerprint of the task decoded
- * from it (`tasks[i]` from `rows[i]`). Without it the first whole-store write after a start or
- * another connection's commit fingerprinted every row (shadowFromSnapshot: 150 ms of CPU for the
- * user's 8.9k tasks, inside the write's transaction). A value that reads back in another form
- * than it was bound only makes its row look changed to a write that fingerprints it.
+ * from it (`tasks[i]` from `rows[i]`), which is frozen here. Without it the first whole-store write
+ * after a start or another connection's commit fingerprinted every row (shadowFromSnapshot: 150 ms
+ * of CPU for the user's 8.9k tasks, inside the write's transaction). WALNUT_STORE_FREEZE=0: nothing
+ * here, as before (the first write builds its shadow from the snapshot).
  */
 function seedShadowFromLoad(rows: readonly Record<string, any>[], tasks: readonly Task[], version: string | null): void {
-  const fingerprints = new Map<string, RowFingerprint>();
-  for (let r = 0; r < rows.length; r++) {
-    const row = rows[r];
-    const values = new Array<unknown>(INSERT_COLS.length);
-    for (let i = 0; i < INSERT_COLS.length; i++) {
-      const v = row[INSERT_COLS[i]];
-      values[i] = v === undefined ? null : v;
-    }
-    fingerprints.set(String(row.id), values);
-    // The cached object, decoded from this row a moment ago, is frozen and known to encode to it.
-    freezeCachedTask(tasks[r], values);
-  }
-  // WALNUT_STORE_FREEZE=0: the first write builds its shadow from the snapshot (shadowFromSnapshot), as before.
-  if (version === null || !STORE_FREEZE_ENABLED) return;
-  rowShadow = { fingerprints, order: rows.map((row) => String(row.id)) };
+  if (!STORE_FREEZE_ENABLED) return;
+  const shadow = shadowFromStoredRows(rows);
+  // The cached object, decoded from this row a moment ago, is frozen and known to encode to it.
+  for (let r = 0; r < rows.length; r++) freezeCachedTask(tasks[r], shadow.fingerprints.get(String(rows[r].id)));
+  if (version === null) return;
+  rowShadow = shadow;
   rowShadowDataVersion = version;
 }
 
 /** Adopt the shadow built by a transaction that committed successfully. */
 function commitRowShadow(): void {
   if (!pendingRowShadow) return;
-  if ('patchOf' in pendingRowShadow) {
-    const { patchOf, changes } = pendingRowShadow;
-    for (const [id, fingerprint] of changes) patchOf.fingerprints.set(id, fingerprint);
-    rowShadow = patchOf;
-  } else {
-    rowShadow = pendingRowShadow;
-  }
+  rowShadow = 'patchOf' in pendingRowShadow ? patchShadow(pendingRowShadow) : pendingRowShadow;
   pendingRowShadow = null;
   const db = getDb();
   rowShadowDataVersion = db ? readDataVersion(db) : null;
@@ -614,7 +483,6 @@ export async function _setSourceForTesting(id: string, source: TaskSource, ext?:
   });
 }
 
-/** Reset internal flags for test isolation (call in beforeEach). */
 /** TEST ONLY: readStore's copy of the whole store, as a helper gets it. */
 export async function _readStoreForTesting(): Promise<TaskStore> { return readStore(); }
 /** TEST ONLY: a whole-store write of `store` under the write lock; `between` runs after the write
@@ -626,7 +494,21 @@ export async function _writeStoreForTesting(store: TaskStore, between?: () => vo
   });
 }
 let betweenJudgeAndWriteForTesting: (() => void) | null = null;
+/** TEST ONLY: make the committed shadow's row for `id` disagree with the row (a column's value), as a
+ *  judgement the freeze got wrong would leave it. False when there is no committed shadow row. */
+export function _plantShadowMismatchForTesting(id: string, column: string, value: unknown): boolean {
+  const fingerprint = rowShadow?.fingerprints.get(id) as unknown[] | undefined;
+  const at = INSERT_COLS.indexOf(column);
+  if (!fingerprint || at < 0) return false;
+  fingerprint[at] = value;
+  return true;
+}
+/** TEST ONLY: the row shadow's state, for a check that a load did or did not seed one. */
+export function _rowShadowForTesting(): { rows: number } | null {
+  return rowShadow ? { rows: rowShadow.fingerprints.size } : null;
+}
 
+/** Reset internal flags for test isolation (call in beforeEach). */
 export function _resetForTesting(): void {
   initialized = false;
   taskStoreCache = null;
@@ -692,9 +574,12 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
       changesAtStart = totalChanges();
       writeLockDepth += 1;
       try { return await fn(); } catch (error) {
-        noteFrozenWriteError(error, 'task write lock');
-        // A rejected whole-store mutation may have changed a shared history array before its first SQL write.
-        invalidateTaskStoreCache();
+        // A rejected whole-store mutation may have changed a shared history array before its first SQL
+        // write, so the cache goes; but not for a write the freeze refused: the cache is frozen, so it
+        // cannot have changed, and dropping it would make the next read reload every task (374 to
+        // 440 ms on the user's 8.9k), on every tick of a timer that keeps hitting it. A section that
+        // wrote rows without re-seeding still loses it in the finally below.
+        if (!noteFrozenWriteError(error, 'task write lock')) invalidateTaskStoreCache();
         throw error;
       } finally { writeLockDepth -= 1; }
     }))
@@ -938,12 +823,14 @@ async function readStore(): Promise<TaskStore> {
 
 /**
  * The canonical snapshot itself, for READ-ONLY helpers (getTask, listTasks, the
- * board counts, …). Never hand a task or array from it to a caller: clone what
- * you return (cloneTask) and never sort or mutate in place. Every one of those
+ * board counts, …). Its tasks are the cache's own objects, frozen top level and
+ * nested (task-cache-rows.ts), and typed so: a change to one fails tsc, and in
+ * production throws. Never hand a task or array from it to a caller: clone what
+ * you return (cloneTask) and never sort the array in place. Every one of those
  * helpers used to pay cloneTaskStore() (6.5k object spreads) to return one row
  * or a derived count.
  */
-async function readStoreView(): Promise<TaskStore> {
+async function readStoreView(): Promise<FrozenStore> {
   storeStats.viewReads += 1;
   return loadStore();
 }
@@ -958,13 +845,26 @@ export async function pluginOnlyTaskIds(opts: { testViewer?: boolean } = {}): Pr
   return ids;
 }
 
-/** One isolated task copy, the same shape readStore's clone hands out. */
-function cloneTask(task: Task): Task {
-  return { ...task };
+/**
+ * The store as readStoreView hands it out: the canonical snapshot, its tasks the cache's frozen
+ * objects (FrozenTask). Its registry objects are the cache's too: read them, never change them.
+ */
+type FrozenStore = Omit<TaskStore, 'tasks'> & { readonly tasks: readonly FrozenTask[] };
+
+/**
+ * One task copy, the same shape readStore's clone hands out: getTask, listTasks, getChildTasks
+ * and the board's lists return these. A SHALLOW clone: its own fields are the caller's to set or
+ * replace, but its nested arrays and objects (tags, session_ids, ext, …) are the cache's frozen
+ * ones, typed as mutable because 425 call sites pass these to `Task` parameters (2026-12-12): an
+ * in-place change of one (`task.tags.push(x)`, `task.ext.y = z`) throws in production and is
+ * refused by tests/core/frozen-task-writes-ratchet.test.ts. Replace the nested value instead.
+ */
+function cloneTask(task: FrozenTask): Task {
+  return { ...task } as Task;
 }
 
-/** The cached snapshot's id index (exact ids only; prefixes still scan). */
-async function taskIndex(): Promise<Map<string, Task>> {
+/** The cached snapshot's id index (exact ids only; prefixes still scan): the frozen cached objects themselves. */
+async function taskIndex(): Promise<ReadonlyMap<string, FrozenTask>> {
   const store = await loadStore();
   if (!STORE_CACHE_ENABLED) return new Map(store.tasks.map((t) => [t.id, t]));
   if (taskStoreIndex === null) taskStoreIndex = new Map(store.tasks.map((t) => [t.id, t]));
@@ -1060,22 +960,15 @@ async function loadStore(): Promise<TaskStore> {
 }
 
 /**
- * Shallow-clone a TaskStore so callers can mutate freely without touching the
- * cached canonical copy. Each task is spread into a fresh object; the array and
- * projects map is rebuilt.
+ * Shallow-clone a TaskStore so callers can change it without touching the cached canonical copy.
+ * Each task is spread into a fresh object (cloneOf); the array and the projects map are rebuilt.
  *
- * Scalar field replacements on a cloned task (task.session_id = …,
- * task.plan_session_id = undefined, task.phase = …) are fully isolated. A few
- * read-modify-write helpers DO mutate a nested array in place — notably
- * `task.session_ids.push(sid)` (linkSessionSlot/addSessionToHistory/linkSession)
- * — and the spread does NOT deep-copy that array, so the push transiently
- * touches the cached array too. That is safe ONLY because every such helper
- * runs inside withWriteLock and immediately calls writeStore(), whose
- * withWriteLock.finally invalidates the cache before the lock releases — so no
- * later read ever observes the mutated shared array. The invalidation is the
- * correctness guarantee, not the (incomplete) shallow clone. A future helper
- * that mutates a nested field in place WITHOUT writing through the lock must
- * clone that field itself.
+ * Only the top level is the caller's: scalar field replacements on a cloned task (task.session_id =
+ * …, task.phase = …) and new arrays or objects set on it (`task.tags = [...task.tags, tag]`) are
+ * isolated, but its nested arrays and objects are the cache's, and frozen (task-cache-rows.ts): an
+ * in-place change of one (`task.session_ids.push(sid)`) throws a TypeError at that line. Replace
+ * the nested value instead. WALNUT_STORE_FREEZE=0: nothing is frozen, and such a change touches the
+ * cached array too, safe only inside withWriteLock followed by writeStore (as before the freeze).
  */
 function cloneTaskStore(store: TaskStore, keep?: ReadonlyMap<string, Task>): TaskStore {
   return {
@@ -1197,8 +1090,12 @@ async function writeStore(store: TaskStore): Promise<void> {
   // against the committed shadow as it stands, and used inside only while that very shadow is still
   // current there. Pure JS, so it holds no SQLite call; nothing runs between it and the transaction.
   const judgedAgainst = STORE_FREEZE_ENABLED && STORE_CACHE_ENABLED && !inCopyApply() ? rowShadow : null;
-  const judgement = judgedAgainst ? unchangedTasksOf(store.tasks, judgedAgainst) : null;
+  const judgement = judgedAgainst ? judgeUnchanged(store.tasks, judgedAgainst) : null;
   const known = judgement?.known ?? null;
+  if (judgement) {
+    storeStats.sampledRows += judgement.sampled;
+    storeStats.sampleDiffered += judgement.differed.length;
+  }
   betweenJudgeAndWriteForTesting?.();
   /** The judgement held in the transaction: `known` names the tasks it left as stored. */
   let judged = false;
@@ -1212,13 +1109,18 @@ async function writeStore(store: TaskStore): Promise<void> {
     // The committed shadow's order is the table's ids (every write and patch keeps it so): no read of them.
     const existingIds = committed && STORE_FREEZE_ENABLED ? committed.order : (handle.prepare('SELECT id FROM tasks').all() as { id: string }[])
       .map((r) => r.id);
-    // The usual write keeps every row in place: the same ids in the same order, nothing to delete.
-    const sameIds = judgedHolds ? judgement.sameIds : sameIdsAs(existingIds, store.tasks);
-    const newIds = new Set<string>();
-    if (!sameIds) for (const t of store.tasks) {
-      if (t && typeof t.id === 'string') newIds.add(t.id);
+    // The usual write keeps every row in place, or only removes rows and appends new ones (deleteTask,
+    // addTask): the rows gone are known without a Set of every id, and the write stays in place.
+    const ids = judgedHolds ? judgement.ids : null;
+    const sameIds = ids ? noIdChange(ids) : sameIdsAs(existingIds, store.tasks);
+    let toDelete: string[];
+    if (ids || sameIds) {
+      toDelete = ids ? ids.removed : [];
+    } else {
+      const newIds = new Set<string>();
+      for (const t of store.tasks) if (t && typeof t.id === 'string') newIds.add(t.id);
+      toDelete = existingIds.filter((id) => !newIds.has(id));
     }
-    const toDelete = sameIds ? [] : existingIds.filter((id) => !newIds.has(id));
 
     // Audit every row the snapshot-diff removes. In the 2026-08-04 incident this
     // path silently erased tasks another process had just created — deletions
@@ -1230,7 +1132,7 @@ async function writeStore(store: TaskStore): Promise<void> {
         count: toDelete.length,
         ids: toDelete.slice(0, 20),
         dbRows: existingIds.length,
-        snapshotRows: newIds.size,
+        snapshotRows: store.tasks.length,
       });
     }
 
@@ -1259,9 +1161,10 @@ async function writeStore(store: TaskStore): Promise<void> {
     // WAL and its checkpoint), and a foreign commit landing between a helper's read and
     // its write did that several times a day (tests/core/task-store-untrusted-shadow.test.ts).
     const trusted = inCopyApply() ? null : (committed ?? shadowFromSnapshot(handle));
-    // The usual write, judged and with every row in place: only the tasks not judged unchanged are visited.
-    const inPlace = judgedHolds && sameIds;
-    const nextOrder = inPlace ? committed!.order : store.tasks
+    // The usual write, judged and keeping every row's place: only the tasks not judged unchanged are
+    // visited (a new task is one of them), and only what changed is staged for the shadow.
+    const inPlace = ids !== null;
+    const nextOrder = inPlace ? [] : store.tasks
       .filter((t) => t && typeof t === 'object' && typeof t.id === 'string').map((t) => t.id);
     const readStoredRows = (): Map<string, Record<string, any>> =>
       new Map((handle.prepare('SELECT * FROM tasks ORDER BY rowid').all() as Record<string, any>[]).map((r) => [String(r.id), r]));
@@ -1272,7 +1175,8 @@ async function writeStore(store: TaskStore): Promise<void> {
     // (2026-11-07: a stale shadow read a marked row as unmarked and refused every later
     // whole-store write).
     const storedAll = trusted ? null : readStoredRows();
-    const shadow = trusted ?? shadowFromStoredRows(storedAll!);
+    if (storedAll) storeStats.storedShadows += 1;
+    const shadow = trusted ?? shadowFromStoredRows(storedAll!.values());
     // Row order is persisted as rowid order (see RowShadow doc): a permutation must
     // rewrite every row positionally, so only skip rows when order is preserved.
     const canSkipUnchanged = inPlace || preservesShadowOrder(shadow, nextOrder);
@@ -1303,6 +1207,7 @@ async function writeStore(store: TaskStore): Promise<void> {
       const index = visit ? visit[n] : n;
       const task = store.tasks[index];
       if (!(task && typeof task === 'object' && typeof task.id === 'string')) continue;
+      storeStats.visitedRows += 1;
       // Identity over the exact bound values, so a field that round-trips to the
       // same column value is correctly treated as unchanged.
       const prev = shadow.fingerprints.get(task.id);
@@ -1352,7 +1257,7 @@ async function writeStore(store: TaskStore): Promise<void> {
     // describing rows that were never persisted would make the NEXT write skip
     // them. commitRowShadow() below adopts it only once the commit succeeded.
     if (inPlace) {
-      pendingRowShadow = { patchOf: committed!, changes };
+      pendingRowShadow = { patchOf: committed!, changes, ids: ids! };
     } else {
       pendingRowShadow = { fingerprints: nextFingerprints, order: nextOrder };
     }
@@ -1379,7 +1284,7 @@ async function writeStore(store: TaskStore): Promise<void> {
   // from the snapshot, so post-commit DB state always matches it.
   if (STORE_CACHE_ENABLED && store.projects !== undefined) {
     taskStoreCache = STORE_FREEZE_ENABLED && rowShadow
-      ? frozenReseed(store, judged ? known : null, rowShadow)
+      ? { ...cloneTaskStore({ ...store, tasks: [] }), tasks: frozenReseedTasks(store.tasks, judged ? known : null, rowShadow) }
       : cloneTaskStore(store, keptRowsOf(unchangedRows));
     taskStoreCacheDataVersion = readDataVersion(db);
     taskStoreIndex = null; taskStoreGen += 1;
@@ -1387,63 +1292,6 @@ async function writeStore(store: TaskStore): Promise<void> {
   } else {
     invalidateTaskStoreCache();
   }
-}
-
-/**
- * For each task of a store about to be written, the committed shadow's fingerprint when the task is
- * its row as stored (unchangedFingerprint), else undefined. Under vitest each one is checked by
- * encoding the task (verifySkippedRows): a change the write would skip fails the test.
- */
-function unchangedTasksOf(tasks: readonly Task[], shadow: RowShadow): {
-  /** Per task: the shadow's fingerprint when it is its row as stored. */
-  known: (RowFingerprint | undefined)[];
-  /** The indices of every other task, the ones a write in place visits. */
-  visit: number[];
-  /** The store holds the shadow's ids in its order. */
-  sameIds: boolean;
-} {
-  const known = new Array<RowFingerprint | undefined>(tasks.length);
-  const visit: number[] = [];
-  const skipped: { task: Task; prev: RowFingerprint }[] = [];
-  for (let i = 0; i < tasks.length; i++) {
-    const t = tasks[i];
-    const prev = t && typeof t === 'object' && typeof t.id === 'string'
-      ? unchangedFingerprint(t, shadow.fingerprints.get(t.id)) : undefined;
-    known[i] = prev;
-    if (prev === undefined) visit.push(i);
-    else skipped.push({ task: t, prev });
-  }
-  verifySkippedRows(skipped, rowFingerprint, (prev) => rowFingerprint(rowToTask(boundRow(prev))));
-  return { known, visit, sameIds: sameIdsAs(shadow.order, tasks) };
-}
-
-/** The store's tasks are these ids in this order. */
-function sameIdsAs(ids: readonly string[], tasks: readonly Task[]): boolean {
-  if (ids.length !== tasks.length) return false;
-  for (let i = 0; i < ids.length; i++) if (tasks[i]?.id !== ids[i]) return false;
-  return true;
-}
-
-/**
- * The cache after a whole-store write, with the store frozen (task-cache-rows.ts): each task the
- * write judged unchanged is its cached object again (the replica's row hashes, the projections and
- * the tree index memoize per object), and so is a task whose own fields are its source's and that
- * encoded to its stored fingerprint; every other task enters as the cache's own frozen copy.
- */
-function frozenReseed(store: TaskStore, known: readonly (RowFingerprint | undefined)[] | null, shadow: RowShadow): TaskStore {
-  const tasks = store.tasks.map((t, i) => {
-    if (!(t && typeof t === 'object' && typeof t.id === 'string')) return { ...t };
-    const source = sourceOf(t);
-    if (known?.[i] !== undefined && source !== undefined) return source;
-    const fingerprint = shadow.fingerprints.get(t.id);
-    if (fingerprint === undefined) return { ...t };
-    if (source !== undefined && sameShallow(t, source) && sameFingerprint(storedFingerprint(source), fingerprint)) {
-      noteStoredFingerprint(source, fingerprint);
-      return source;
-    }
-    return cachedCopyOf(t, fingerprint);
-  });
-  return { ...cloneTaskStore({ ...store, tasks: [] }), tasks };
 }
 
 /**
@@ -3151,7 +2999,7 @@ registerDeferredReplay('task-sync:rename', async (payload) => {
   const { source, oldAlias, canonical, taskIds } = payload as HeldRename;
   if (!(await pluginForReplay(source))) return 'keep';
   const index = await taskIndex();
-  const tasks = taskIds.map((id) => index.get(id)).filter((t): t is Task => !!t && t.source === source).map(cloneTask);
+  const tasks = taskIds.map((id) => index.get(id)).filter((t): t is FrozenTask => !!t && t.source === source).map(cloneTask);
   await renameRemoteContainer(source, oldAlias, canonical, tasks);
 });
 registerDeferredReplay('task-sync:mark-moved', async (payload) => {
@@ -3823,7 +3671,8 @@ export interface ListTasksFilter {
 const INBOX_ROWS_SQL = "(project IS NULL OR TRIM(project) = '' OR project = 'Inbox' COLLATE NOCASE)";
 
 /**
- * List tasks, optionally filtered by status and/or project.
+ * List tasks, optionally filtered by status and/or project. Each a shallow clone (cloneTask): its
+ * own fields are the caller's, its nested values the cache's frozen ones.
  */
 export async function listTasks(filter: ListTasksFilter = {}): Promise<Task[]> {
   noteTaskCopy();
@@ -3954,6 +3803,14 @@ export async function listTaskTitles(opts: { recent?: number } = {}): Promise<st
  * don't materialize their strings in memory when the caller only needs
  * presence booleans. SELECT skips the heavy columns; has_note /
  * has_conversation_log are computed in SQL.
+ *
+ * What it returns: new slim objects, the caller's to change at their top level. With the cache
+ * warm (the usual case) their nested values (tags, session_ids, ext, …) are the cache's frozen
+ * ones (task-cache-rows.ts): replace one, never change it in place; with it cold, or
+ * WALNUT_STORE_FREEZE=0, fresh decoded ones. Hand a copy to code that may change one (a plugin
+ * gets publicTaskSummary's). A warm call still projects and sorts every task it keeps: a reader of
+ * one small thing of every task takes derivedFromTasks instead (the project counts and summaries,
+ * the quick-task digest, the inbox's task picker).
  */
 export async function listTasksSlim(filter: ListTasksSlimFilter = {}): Promise<SlimTask[]> {
   await ensureInit();
@@ -4049,11 +3906,12 @@ function byUpdatedDesc(tasks: Task[]): Task[] {
  * A value derived from every task of the store, computed once per state of the store (each write,
  * patch or load moves taskStoreGeneration) and shared by every caller until it changes: for a reader
  * that needs one small thing of every task, where listTasksSlim projects and sorts all of them (the
- * project counts, the session-task integrity check: 30 to 60 ms of JS per call on the user's 8.9k
- * tasks, 2026-12-12). `derive` reads the cached tasks themselves (frozen, src/core/task-cache-rows.ts);
- * what it returns is shared: never change it.
+ * project counts and summaries, the quick-task digest, the inbox's task picker, the session-task
+ * integrity check: 30 to 60 ms of JS per call on the user's 8.9k tasks, 2026-12-12). `derive` reads
+ * the cached tasks themselves (FrozenTask, src/core/task-cache-rows.ts); what it returns is shared by
+ * every caller: never change it (copy what you hand on to code that might).
  */
-export async function derivedFromTasks<T>(key: symbol, derive: (tasks: readonly Task[]) => T): Promise<T> {
+export async function derivedFromTasks<T>(key: symbol, derive: (tasks: readonly FrozenTask[]) => T): Promise<T> {
   const store = await readStoreView();
   // Without the freeze a cached task can change in place, which no generation would show.
   if (!STORE_CACHE_ENABLED || !STORE_FREEZE_ENABLED) return derive(store.tasks);
@@ -4063,11 +3921,11 @@ export async function derivedFromTasks<T>(key: symbol, derive: (tasks: readonly 
   taskDerivations.set(key, { gen: taskStoreGen, tasks: store.tasks, value });
   return value;
 }
-const taskDerivations = new Map<symbol, { gen: number; tasks: readonly Task[]; value: unknown }>();
+const taskDerivations = new Map<symbol, { gen: number; tasks: readonly FrozenTask[]; value: unknown }>();
 
-/** One task as listTasksSlim({ minimal: true }) lists it. */
-export function slimTaskOf(task: Task): SlimTask {
-  return taskToSlimTask(task, true);
+/** One task as listTasksSlim({ minimal: true }) lists it (a new object; its nested values are the task's). */
+export function slimTaskOf(task: FrozenTask): SlimTask {
+  return taskToSlimTask(task as Task, true);
 }
 
 /**
@@ -4514,9 +4372,10 @@ export async function queryTasksSlim(
  * check, sessions/related-open-tasks.ts). A warm cache is filtered before anything is
  * copied, so the cost follows the open rows, not the whole board (queryTasksSlim
  * projects every row first: 5k rows on a real board); a cold cache reads only the
- * open rows through the phase index. The rows are the cache's own: never mutate them.
+ * open rows through the phase index. A warm cache's rows are the cache's own frozen objects
+ * (FrozenTask, typed so), a cold one's fresh decoded rows: never change either.
  */
-export async function listOpenTaskViews(max: number, opts: { completedSince?: string } = {}): Promise<ReadonlyArray<Readonly<Task>>> {
+export async function listOpenTaskViews(max: number, opts: { completedSince?: string } = {}): Promise<ReadonlyArray<FrozenTask>> {
   await ensureInit();
   // A service with no copy shows its slice beneath the store: never the SQL path, which does not hold it.
   const view = peekStoreView() ?? (hasUnstoredRows() ? await loadStore() : null);
@@ -6103,6 +5962,10 @@ export async function scopeTaskLookup(): Promise<(id: string) => Pick<Task, 'id'
   return (id) => index.get(id);
 }
 
+/**
+ * The task an id (or an unambiguous prefix) names: a shallow clone (cloneTask), its own fields the
+ * caller's, its nested arrays and objects the cache's frozen ones. Throws when none or several match.
+ */
 export async function getTask(idPrefix: string): Promise<Task> {
   // An exact id is the common case (every route and hook passes a full id) and
   // costs one map lookup; only a real prefix scans the snapshot.
@@ -8179,7 +8042,8 @@ export async function clearSession(
 }
 
 /**
- * Get child tasks of a parent task by partial ID match.
+ * Get child tasks of a parent task by partial ID match: shallow clones (cloneTask), their nested
+ * values the cache's frozen ones.
  */
 export async function getChildTasks(taskIdPrefix: string): Promise<Task[]> {
   const parent = await getTask(taskIdPrefix);
@@ -8440,7 +8304,7 @@ function pinMoves(store: TaskStore) {
 
 /** Helper: split pinned tasks into tier arrays (includes pinned_tasks for full state sync).
  *  Completed pins are included — completion no longer unpins (2026-08-26). */
-function splitTiers(store: TaskStore): TierResult {
+function splitTiers(store: FrozenStore): TierResult {
   const pinned = store.tasks
     .filter((t) => t.pinned)
     .sort((a, b) => (a.pin_order ?? 0) - (b.pin_order ?? 0));
@@ -8451,7 +8315,7 @@ function splitTiers(store: TaskStore): TierResult {
   }
   // Stored values are read through migrateFocusTier so a row another door
   // wrote with a retired name ('backlog') is counted in its successor's bucket.
-  const tierOf = (t: Task): string | undefined => migrateFocusTier(t.focus_tier);
+  const tierOf = (t: FrozenTask): string | undefined => migrateFocusTier(t.focus_tier);
   return {
     pinned_tasks: pinned.map((t) => t.id),
     focus_tasks: pinned.filter((t) => tierOf(t) === 'focus').map((t) => t.id),
@@ -8502,7 +8366,7 @@ export interface BoardCounts {
  * 'next', a stale id of a deleted custom tier), so the counts add up to
  * `pinned_total` exactly.
  */
-export async function getBoardCounts(visible: (task: Task) => boolean = () => true): Promise<BoardCounts> {
+export async function getBoardCounts(visible: (task: FrozenTask) => boolean = () => true): Promise<BoardCounts> {
   const store = await readStoreView();
   const pinned = store.tasks.filter((t) => t.pinned && !isRetiredSentinelTitle(t.title) && visible(t));
   const customTiers = store.custom_tiers ?? [];
@@ -8512,7 +8376,7 @@ export async function getBoardCounts(visible: (task: Task) => boolean = () => tr
     ...customTiers.map((t) => ({ tier: t.id, label: t.label })),
   ];
 
-  const isComplete = (task: Task): boolean => task.phase === 'COMPLETE';
+  const isComplete = (task: FrozenTask): boolean => task.phase === 'COMPLETE';
   const tiers: BoardTierCount[] = entries.map(({ tier, label }) => {
     // focusTierMatches is the SHARED tier predicate (task-query.ts) — the same one
     // the ?focus_tier= filter uses, so a count can never disagree with the list it
@@ -8713,10 +8577,15 @@ export async function taskStoreSnapshot(): Promise<readonly Task[]> {
   return storeSnapshot.tasks;
 }
 
+/**
+ * The canonical rows and registry for the replica and the host privacy pass: the cache's own frozen
+ * task objects (FrozenTask), typed as Task for those modules' existing helpers. Read only: a change
+ * throws (task-cache-rows.ts).
+ */
 export async function taskStoreForReplica(): Promise<{ tasks: readonly Task[]; registry: TaskReplicaRegistry }> {
   const store = await readStoreView();
   return {
-    tasks: store.tasks,
+    tasks: store.tasks as readonly Task[],
     registry: { projects: store.projects ?? {}, task_groups: store.task_groups ?? {}, custom_tiers: store.custom_tiers ?? [] },
   };
 }
@@ -10235,8 +10104,9 @@ export async function bulkMigrateTasks(
   return withWriteLock(async () => {
     const store = await readStore();
     const before = JSON.stringify(store.tasks);
-    // A migration changes the tasks in place: its own copies, none of them a frozen cached value.
-    const next = await mutate(store.tasks.map(pluginTaskCopy));
+    // A migration changes the tasks in place: its own copies, none of them a frozen cached value
+    // (switched off, readStore's clones, as before).
+    const next = await mutate(STORE_FREEZE_ENABLED ? store.tasks.map(pluginTaskCopy) : store.tasks);
     store.tasks = next;
     const after = JSON.stringify(store.tasks);
     if (before === after) return false;

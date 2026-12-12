@@ -5,7 +5,7 @@ const fixture = vi.hoisted(() => ({
   record: { claudeSessionId: 'exact-session', host: 'fixture-host', process_status: 'running', pid: 5000 } as SessionRecord,
   connection: undefined as undefined | { send: ReturnType<typeof vi.fn> },
 }));
-vi.mock('../../src/core/task-manager.js', () => ({ getTask: async () => fixture.task, listTasksSlim: async () => [] }));
+vi.mock('../../src/core/task-manager.js', () => ({ getTask: async () => fixture.task, derivedFromTasks: async (_key: symbol, derive: (tasks: unknown[]) => unknown) => derive([]) }));
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionsForTask: async () => [fixture.record] }));
 vi.mock('../../src/providers/daemon-connection.js', () => ({ getConnectedDaemonConnection: () => fixture.connection }));
 import { currentItemTaskStatus } from '../../src/core/human-inbox/item-status.js';

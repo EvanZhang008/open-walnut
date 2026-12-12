@@ -19,10 +19,19 @@
  * before (docs/reference/production-server.md).
  */
 import { log } from '../logging/index.js';
+import { setLoggedProblemTap } from '../logging/subsystem.js';
 import type { Task } from './types.js';
 
-/** A row's bound values in INSERT_COLS order (task-manager.ts RowFingerprint). */
+/** A row's bound values in INSERT_COLS order (task-row-shadow.ts). */
 export type RowFingerprint = readonly unknown[];
+
+/** `T` with every array and object in it read only, nested too: what a frozen value is. */
+export type DeepReadonly<T> = T extends (...args: never[]) => unknown ? T
+  : T extends readonly (infer U)[] ? readonly DeepReadonly<U>[]
+  : T extends object ? { readonly [K in keyof T]: DeepReadonly<T[K]> }
+  : T;
+/** A task object of the store's cache itself: frozen, top level and nested. Copy it to change it. */
+export type FrozenTask = DeepReadonly<Task>;
 
 export const STORE_FREEZE_ENABLED = process.env.WALNUT_STORE_FREEZE !== '0';
 const UNDER_VITEST = !!(process.env.VITEST || process.env.VITEST_WORKER_ID);
@@ -85,14 +94,17 @@ function copyNested(v: unknown): unknown {
 }
 
 /**
- * The cache's own copy of a task a write just committed: its nested values copied, so freezing it
- * never freezes the caller's objects (a caller may go on changing its store and write it again).
+ * Give `task` (an object of the caller's own, at least at its top level) nested values of its own:
+ * every array and object in it is replaced by a copy, so none is a frozen cached value. The one rule
+ * behind every copy here (pluginTaskCopy, cachedCopyOf), and used in place where the object's
+ * identity must stay (a pull's listed tasks, server.ts). Returns it.
  */
-export function cachedCopyOf(task: Task, fingerprint: RowFingerprint): Task {
-  if (!STORE_FREEZE_ENABLED) return { ...task };
-  const out: Record<string, unknown> = {};
-  for (const k in task) out[k] = copyNested((task as unknown as Record<string, unknown>)[k]);
-  return freezeCachedTask(out as unknown as Task, fingerprint);
+export function ownNestedCopies<T extends object>(task: T): T {
+  for (const k in task) {
+    const v = (task as Record<string, unknown>)[k];
+    if (v !== null && typeof v === 'object') (task as Record<string, unknown>)[k] = copyNested(v);
+  }
+  return task;
 }
 
 /**
@@ -104,13 +116,13 @@ export function pluginTaskCopy<T extends object>(task: T): T {
   return ownNestedCopies({ ...task });
 }
 
-/** Give a task copy of the caller's (its top level its own) nested values of its own. Returns it. */
-export function ownNestedCopies<T extends object>(task: T): T {
-  for (const k in task) {
-    const v = (task as Record<string, unknown>)[k];
-    if (v !== null && typeof v === 'object') (task as Record<string, unknown>)[k] = copyNested(v);
-  }
-  return task;
+/**
+ * The cache's own copy of a task a write just committed: its nested values copied, so freezing it
+ * never freezes the caller's objects (a caller may go on changing its store and write it again).
+ */
+export function cachedCopyOf(task: Task, fingerprint: RowFingerprint): Task {
+  if (!STORE_FREEZE_ENABLED) return { ...task };
+  return freezeCachedTask(pluginTaskCopy(task), fingerprint);
 }
 
 /** A shallow clone of a cached task for a writer, remembered as a clone of it. */
@@ -137,9 +149,27 @@ export function noteStoredFingerprint(task: Task, fingerprint: RowFingerprint): 
   if (STORE_FREEZE_ENABLED && storedFingerprintOf.has(task)) storedFingerprintOf.set(task, fingerprint);
 }
 
-/** The same own fields holding the same values (===): one object reads as the other. No allocation. */
+/**
+ * The same own fields holding the same values (===): one object reads as the other. No allocation.
+ * Against a frozen cached task (either argument) it compares the other's own values and keys, in
+ * order, with the ones taken as the task was frozen: about half the time of a key-by-key lookup on
+ * the user's 8.9k tasks (8.5 ms of CPU against 19.5, 2026-12-12). A key order that differs then
+ * reads as a difference, which only costs an encode.
+ */
 export function sameShallow(a: object, b: object): boolean {
   if (a === b) return true;
+  const shape = shapeOf.get(b) ?? shapeOf.get(a);
+  if (shape !== undefined) {
+    const other = shapeOf.has(b) ? a : b;
+    const values = Object.values(other);
+    const was = shape.values;
+    if (values.length !== was.length) return false;
+    for (let i = 0; i < values.length; i++) if (values[i] !== was[i]) return false;
+    const keys = Object.keys(other);
+    const named = shape.keys;
+    for (let i = 0; i < keys.length; i++) if (keys[i] !== named[i]) return false;
+    return true;
+  }
   let n = 0;
   for (const k in b) {
     if (!Object.prototype.hasOwnProperty.call(b, k)) continue;
@@ -159,66 +189,136 @@ export function unchangedFingerprint(task: Task, prev: RowFingerprint | undefine
   if (!STORE_FREEZE_ENABLED || prev === undefined) return undefined;
   const source = sourceOf(task);
   if (source === undefined || storedFingerprintOf.get(source) !== prev) return undefined;
-  return sameOwnFields(task, source) ? prev : undefined;
+  return sameShallow(task, source) ? prev : undefined;
 }
 
-/**
- * sameShallow for a clone and its frozen source, in about half the time on the user's 8.9k tasks
- * (8.5 ms of CPU against 19.5 for every task, 2026-12-12): the clone's own values and keys, in
- * order, against the source's, which never change. A key deleted and another added with the same
- * value shows in the keys.
- */
-function sameOwnFields(clone: Task, source: Task): boolean {
-  if (clone === source) return true;
-  let shape = shapeOf.get(source);
-  if (shape === undefined) shapeOf.set(source, shape = { keys: Object.keys(source), values: Object.values(source) });
-  const values = Object.values(clone);
-  const was = shape.values;
-  if (values.length !== was.length) return false;
-  for (let i = 0; i < values.length; i++) if (values[i] !== was[i]) return false;
-  const keys = Object.keys(clone);
-  const named = shape.keys;
-  for (let i = 0; i < keys.length; i++) if (keys[i] !== named[i]) return false;
+function sameValues(a: RowFingerprint, b: RowFingerprint): boolean {
+  if (a === b) return true;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;
 }
 
 /**
- * Under vitest: each task a write skipped as unchanged must encode to the row as stored (`prev`),
- * or to that row once decoded and encoded again (`encodeStored`): a row may hold a form the decoder
- * normalizes (an older build's NULL that reads back as `[]`), which a write of the unchanged task
- * would only rewrite in its other form. Anything else is a change the write would have lost: it
- * throws, naming the task.
+ * A task judged unchanged encodes to its row as stored (`prev`), or to that row once decoded and
+ * encoded again (`encodeStored`): a row may hold a form the decoder normalizes (an older build's
+ * NULL that reads back as `[]`), which a write of the unchanged task would only rewrite in its
+ * other form. The check of the vitest pass below and of the sample every write takes in production.
+ */
+export function encodesAsStored(
+  task: Task, prev: RowFingerprint,
+  encode: (task: Task) => RowFingerprint, encodeStored: (prev: RowFingerprint) => RowFingerprint,
+): boolean {
+  const now = encode(task);
+  return sameValues(now, prev) || sameValues(now, encodeStored(prev));
+}
+
+/**
+ * Under vitest: each task a write skipped as unchanged (`known[i]` set) must encode as stored
+ * (encodesAsStored). Anything else is a change the write would have lost: it throws, naming the
+ * task. Outside vitest it returns at once and allocates nothing.
  */
 export function verifySkippedRows(
-  skipped: readonly { task: Task; prev: RowFingerprint }[],
+  tasks: readonly Task[],
+  known: readonly (RowFingerprint | undefined)[],
   encode: (task: Task) => RowFingerprint,
   encodeStored: (prev: RowFingerprint) => RowFingerprint,
 ): void {
   if (!UNDER_VITEST) return;
-  const same = (a: RowFingerprint, b: RowFingerprint) => a.length === b.length && a.every((v, i) => v === b[i]);
-  for (const { task, prev } of skipped) {
-    const now = encode(task);
-    if (!same(now, prev) && !same(now, encodeStored(prev))) {
-      throw new Error(`frozen task store: writeStore skipped task ${task.id} as unchanged, but it changed`);
+  for (let i = 0; i < tasks.length; i++) {
+    const prev = known[i];
+    if (prev !== undefined && !encodesAsStored(tasks[i], prev, encode, encodeStored)) {
+      throw new Error(`frozen task store: writeStore skipped task ${tasks[i].id} as unchanged, but it changed`);
     }
   }
 }
 
-/** A TypeError from a write to a frozen object (V8 and JavaScriptCore wordings). */
+/**
+ * What a write to a frozen object throws, in the wordings of both engines (written down from
+ * `bun -e` on Bun 1.4.4, JavaScriptCore, which production runs, and from Node 24, V8, which some
+ * tools run; tests/core/task-cache-rows.test.ts lists them): assign to a field or an array slot
+ * (push, sort, splice, reverse, fill: the same), add a property, delete one (pop too), set an
+ * array's length, redefine a property.
+ */
+const FROZEN_WRITE_WORDING = new RegExp([
+  // JavaScriptCore (Bun).
+  'Attempted to assign to readonly property',
+  'Attempting to define property on object that is not extensible',
+  'Attempting to change value of a readonly property',
+  'Unable to delete property',
+  'Array length is not writable',
+  // V8 (Node).
+  'Cannot assign to read only property',
+  'Cannot add property .+, object is not extensible',
+  'Cannot delete property',
+  'Cannot redefine property',
+].join('|'));
+
+/** A TypeError from a write to a frozen object (JavaScriptCore's and V8's wordings). */
 export function isFrozenWriteError(err: unknown): boolean {
-  if (!(err instanceof TypeError)) return false;
-  return /read[- ]?only property|readonly property|not extensible|Cannot delete property|Unable to delete property|Attempted to assign to readonly/i.test(err.message);
+  return err instanceof TypeError && FROZEN_WRITE_WORDING.test(err.message);
 }
+
+/** The first frame of a stack in our own code: the line that changed a frozen task. */
+function firstProductFrame(stack: string): string | undefined {
+  for (const line of stack.split('\n')) {
+    const frame = line.trim();
+    if (!frame.startsWith('at ')) continue;
+    if (/node_modules|\(node:|\bnode:internal|\(native|\[native code\]|task-cache-rows\.[jt]s/.test(frame)) continue;
+    return frame.slice(3);
+  }
+  return undefined;
+}
+
+/** Errors already logged as the named line: a lock's catch and then a route's handler log it once. */
+const noted = new WeakSet<object>();
+/** When each wording was last logged from an error, so a catch that kept only its message adds no second line. */
+const notedMessages = new Map<string, number>();
+const NAMED_LINE = 'frozen task store: a cached task was changed in place (copy it before changing it)';
 
 /**
  * Log, as one line naming the frozen task store, a TypeError a write to a cached task threw (code
- * that changed a task or its nested value in place instead of on its own copy). Rethrown by the
- * caller: the operation fails; nothing is written half.
+ * that changed a task or its nested value in place instead of on its own copy): where it was
+ * caught, the line that did it (`frame`, the stack's first frame in our code) and the stack's top.
+ * Once per error, whichever catches it pass it here. True when `err` is one (logged now or before).
+ * The caller rethrows or reports it as it would any error: the operation fails; nothing is written half.
  */
-export function noteFrozenWriteError(err: unknown, where: string): void {
-  if (!STORE_FREEZE_ENABLED || !isFrozenWriteError(err)) return;
+export function noteFrozenWriteError(err: unknown, where: string): boolean {
+  if (!STORE_FREEZE_ENABLED || !isFrozenWriteError(err)) return false;
+  if (noted.has(err as object)) return true;
+  noted.add(err as object);
+  const message = (err as Error).message;
+  notedMessages.set(message, Date.now());
   const stack = (err as Error).stack ?? String(err);
-  log.task.error('frozen task store: a cached task was changed in place (copy it before changing it)', {
-    where, error: (err as Error).message, stack: stack.split('\n').slice(0, 8).join(' | '),
+  log.task.error(NAMED_LINE, {
+    where, error: message, frame: firstProductFrame(stack) ?? 'unknown', stack: stack.split('\n').slice(0, 8).join(' | '),
   });
+  return true;
 }
+
+/**
+ * The catches this module is never passed to (a timer's tick, a watcher's catch: dozens of them)
+ * mostly log the error's message as a warn or an error. Every such line is looked at here
+ * (src/logging/subsystem.ts): an Error in its meta goes to noteFrozenWriteError; a string in the
+ * frozen-write wording that no error logged in the last minute carried gives the named line too,
+ * naming the line it was seen in (its frame is gone: the catch kept only the message).
+ */
+function watchLoggedProblem(subsystem: string, message: string, meta: Record<string, unknown> | undefined): void {
+  if (!meta || message === NAMED_LINE) return;
+  const where = `${subsystem}: ${message}`;
+  for (const key in meta) {
+    const v = meta[key];
+    if (v instanceof Error) { if (noteFrozenWriteError(v, where)) return; continue; }
+    if (typeof v !== 'string' || v.length > 20_000) continue;
+    const said = FROZEN_WRITE_WORDING.exec(v);
+    if (!said) continue;
+    const now = Date.now();
+    for (const [m, at] of notedMessages) {
+      if (now - at > 60_000) notedMessages.delete(m);
+      else if (v.includes(m)) return;
+    }
+    log.task.error(NAMED_LINE, { where, error: said[0], frame: 'unknown (the catch logged only the message)' });
+    return;
+  }
+}
+if (STORE_FREEZE_ENABLED) setLoggedProblemTap(watchLoggedProblem);

@@ -60,7 +60,7 @@ import type { PluginWriteScope, TaskCreateInput } from './plugin-walnut-writes.j
 import { pluginTaskView, publicFolder, publicPinGroup, publicTaskSummary, type FilingItemInput } from './plugin-task-shapes.js'
 import { getDb } from '../task-db.js'
 import type { AgentDefinition, Task, TaskPhase } from '../types.js'
-import { pluginTaskCopy } from '../task-cache-rows.js'
+import { pluginTaskCopy, STORE_FREEZE_ENABLED } from '../task-cache-rows.js'
 import type { TaskQuery } from '../task-query.js'
 import { registerOwnedAction, type ActionResult } from '../cron/actions.js'
 import { getSessionHookDispatcher } from '../session-hooks/index.js'
@@ -538,6 +538,8 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
         // Another plugin's own tasks (Task.plugin_only) are its business; this plugin's are listed.
         tasks = tasks.filter(visibleToThisPlugin).filter(await providerVisible())
         if (filter.limit !== undefined) tasks = tasks.slice(0, Math.max(0, filter.limit))
+        // publicTaskSummary builds the plugin's own objects and arrays: the slim rows share their
+        // nested values with the store's frozen cache, and a plugin may change what it gets in place.
         return tasks.map(publicTaskSummary)
       },
       async query(query: Record<string, unknown>) {
@@ -895,8 +897,10 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
             && (!!evTask.sync_hold || ((!evTask.source || evTask.source === 'local') && !isInboxProject(evTask.project)))
           if (maybeKept && !(await providerVisible())(evTask)) return
           // The handler's own copy of the task (its nested values too): the store's are frozen
-          // (task-cache-rows.ts), and every other subscriber reads this event.
-          const delivered = evTask && typeof evTask === 'object' ? { ...event, data: { ...(event.data as object), task: pluginTaskCopy(evTask) } } : event
+          // (task-cache-rows.ts), and every other subscriber reads this event. Switched off, the
+          // event as it was published, as before.
+          const delivered = STORE_FREEZE_ENABLED && evTask && typeof evTask === 'object'
+            ? { ...event, data: { ...(event.data as object), task: pluginTaskCopy(evTask) } } : event
           try { await handler(delivered as BusEvent) }
           catch (error) {
             context.logger.error('Plugin event handler failed', {

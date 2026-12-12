@@ -107,6 +107,7 @@ import { SessionReaper } from '../core/session-reaper.js'
 import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
 import { getTask, listTasks } from '../core/task-manager.js'
+import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
 import { retryUnsyncedCreates, cardedCreatesOf, seedCardedCreates } from '../core/sync-create-retry.js'
 import type { Task } from '../core/types.js'
@@ -1062,7 +1063,7 @@ function installExitDiagnostics(): void {
   // A deploy or a quit ends the server with SIGTERM: logged, not a card. A hangup is not routine.
   process.on('SIGTERM', () => fatalSignal('SIGTERM', 'SIGTERM (killed by another process)', false))
   process.on('SIGHUP', () => fatalSignal('SIGHUP', 'SIGHUP (terminal closed or parent died)'))
-  process.on('uncaughtException', (err) => { exitLog('uncaughtException', err); process.exit(1) })
+  process.on('uncaughtException', (err) => { exitLog('uncaughtException', err); noteFrozenWriteError(err, 'uncaughtException'); process.exit(1) })
   // The terminal copy of the log (stderr) and any stdout print are best effort; the
   // log file keeps every line. A reader that went away (a closed terminal, a piping
   // parent that died) fails the next write with EPIPE as an 'error' EVENT, which the
@@ -1080,10 +1081,10 @@ function installExitDiagnostics(): void {
       exitLog('unhandledRejection', reason)
       process.exit(1)
     }
+    // A write to a frozen cached task (core/task-cache-rows.ts), named as such in the log, with its line.
+    noteFrozenWriteError(reason, 'unhandledRejection')
     const detail = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)
     log.web.error('unhandledRejection (post-boot, non-fatal)', { detail })
-    // A write to a frozen cached task (core/task-cache-rows.ts), named as such in the log.
-    void import('../core/task-cache-rows.js').then(({ noteFrozenWriteError }) => noteFrozenWriteError(reason, 'unhandledRejection'))
   })
   process.on('beforeExit', (code) => { exitLog(`beforeExit code=${code}`) })
   process.on('exit', (code) => {
@@ -8316,8 +8317,8 @@ function startPluginSyncPolling(): void {
         // The plugin's own tasks get nested values of their own, made breathing: a listed task shares
         // them with the store's frozen cache (core/task-cache-rows.ts), and a plugin may change one of
         // its tasks in place (another's it only reads).
-        const { ownNestedCopies } = await import('../core/task-cache-rows.js')
-        for (const t of localTasks) { if (t.source === plugin.id) { ownNestedCopies(t); await breathe() } }
+        const { ownNestedCopies, STORE_FREEZE_ENABLED } = await import('../core/task-cache-rows.js')
+        if (STORE_FREEZE_ENABLED) for (const t of localTasks) { if (t.source === plugin.id) { ownNestedCopies(t); await breathe() } }
         // A service others read sees a task's note, summary and log masked (private-tasks/sync-exit-mask.ts), and
         // the masked lines a pull brings back are traced to the local lines, or the local text stays whole.
         const { buildExitViews, exitEchoGuardOn, exitMaskedTask, exitMaskedText, exitMasksFor, reportExitConflict, EXIT_MASKED_FIELDS } = await import('../core/private-tasks/sync-exit-mask.js')

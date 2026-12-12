@@ -397,7 +397,9 @@ export function defaultChangeWatchDeps(): ChangeWatchDeps {
   return {
     async openTasks() {
       const { listOpenTaskViews } = await import('../task-manager.js')
-      return listOpenTaskViews(MAX_OPEN_TASKS, { completedSince: new Date(Date.now() - CLOSED_FOLLOW_MS).toISOString() })
+      // The cache's frozen objects (FrozenTask): this watcher only reads them, through helpers typed
+      // on Task and ChangeSnapshot (tests/core/frozen-task-writes-ratchet.test.ts keeps it so).
+      return listOpenTaskViews(MAX_OPEN_TASKS, { completedSince: new Date(Date.now() - CLOSED_FOLLOW_MS).toISOString() }) as Promise<ReadonlyArray<Readonly<Task>>>
     },
     async writeTask(id, patch) {
       const { updateTaskRaw } = await import('../task-manager.js')

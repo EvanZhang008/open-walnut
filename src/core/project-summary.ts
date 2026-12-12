@@ -40,6 +40,7 @@ import {
 } from './cheap-model.js';
 import type { CallPurpose } from '../model/providers/types.js';
 import type { Task } from './types.js';
+import type { FrozenTask } from './task-cache-rows.js';
 
 const SUBSCRIBER = 'project-summary';
 /** Bulk importers storm task:created — debounce these per project, never
@@ -121,14 +122,32 @@ export interface SummaryTaskLike {
   description?: string;
 }
 
-/** The one definition of "which tasks count for this project's summary". */
-function projectSummaryTasks<T extends SummaryTaskLike>(all: readonly T[], project: string): T[] {
-  const key = project.toLowerCase();
-  return all.filter((t) =>
-    (t.project ?? '').toLowerCase() === key
-    && !t.title.startsWith('.metadata')
-    && !t.plugin_only
-    && !t.parent_task_id);
+/**
+ * The one definition of "which tasks count for a project's summary": every project's, by its
+ * lower-case name, most recently updated first (the order the prompt's ties keep). Worked out once
+ * per state of the task store (derivedFromTasks), never a slim projection and sort of every task per
+ * gate, refresh or catch-up (30 to 60 ms of JS on the user's 8.9k tasks, 2026-12-12). Shared by every
+ * caller: read it, never change it.
+ */
+const SUMMARY_TASKS = Symbol('project summary: tasks by project');
+function summaryTasksByProject(all: readonly FrozenTask[]): ReadonlyMap<string, readonly SummaryTaskLike[]> {
+  const byProject = new Map<string, SummaryTaskLike[]>();
+  const counted = all.filter((t) => !t.title.startsWith('.metadata') && !t.plugin_only && !t.parent_task_id)
+    .sort((a, b) => (a.updated_at === b.updated_at ? 0 : (a.updated_at ?? '') < (b.updated_at ?? '') ? 1 : -1));
+  for (const t of counted) {
+    const key = (t.project ?? '').toLowerCase();
+    let list = byProject.get(key);
+    if (!list) byProject.set(key, list = []);
+    list.push({ title: t.title, project: t.project, phase: t.phase, created_at: t.created_at, summary: t.summary, description: t.description });
+  }
+  return byProject;
+}
+async function summaryTasksNow(): Promise<ReadonlyMap<string, readonly SummaryTaskLike[]>> {
+  const { derivedFromTasks } = await import('./task-manager.js');
+  return derivedFromTasks(SUMMARY_TASKS, summaryTasksByProject);
+}
+async function projectSummaryTasks(project: string, byProject?: ReadonlyMap<string, readonly SummaryTaskLike[]>): Promise<readonly SummaryTaskLike[]> {
+  return (byProject ?? await summaryTasksNow()).get(project.toLowerCase()) ?? [];
 }
 
 /**
@@ -149,12 +168,12 @@ export async function generateProjectSummary(
   const name = (project ?? '').trim();
   if (isInboxProject(name)) return null; // the Inbox gets no model-written summary
   try {
-    const { listTasksSlim, getProjectMetadata } = await import('./task-manager.js');
+    const { getProjectMetadata } = await import('./task-manager.js');
     // Case-insensitive match: project identity is NOCASE, and a caller may pass
     // a user-typed spelling (manual rebuild route) rather than the canonical one.
     // Callers that already hold the project's tasks (the gate, the catch-up
     // sweep) pass them in so one refresh never reads the store twice.
-    const tasks = opts.tasks ?? projectSummaryTasks(await listTasksSlim({}), name);
+    const tasks = opts.tasks ?? await projectSummaryTasks(name);
     if (!tasks.length) return null;
     const taskCount = tasks.length;
 
@@ -341,8 +360,8 @@ async function gateAndRefresh(project: string, context: string): Promise<boolean
   await prior;
 
   try {
-    const { listTasksSlim, getProjectMetadata } = await import('./task-manager.js');
-    const tasks = projectSummaryTasks(await listTasksSlim({}), project);
+    const { getProjectMetadata } = await import('./task-manager.js');
+    const tasks = await projectSummaryTasks(project);
 
     const meta = await getProjectMetadata(project);
     const lastCount = typeof meta?.summary_task_count === 'number' ? meta.summary_task_count : 0;
@@ -405,19 +424,18 @@ export async function maybeRefreshForTask(task: Task | undefined, source: string
  * both write the same regenerated state.
  */
 export async function runSummaryCatchUp(): Promise<number> {
-  const { getStoreProjects, getProjectMetadata, listTasksSlim } = await import('./task-manager.js');
+  const { getStoreProjects, getProjectMetadata } = await import('./task-manager.js');
   // A test run's project (test-run.ts) gets no summary: it is swept, and the model call is real.
   const { listedProjects } = await import('./test-run.js');
   const projects = Object.keys(listedProjects(await getStoreProjects()));
-  // ONE store read for the whole sweep — per-project gateAndRefresh calls
-  // would re-materialize the full task list once per registry project.
-  const all = await listTasksSlim({});
+  // ONE read of the tasks for the whole sweep, as the store stood when it started.
+  const byProject = await summaryTasksNow();
   let refreshed = 0;
   let consecutiveFailures = 0;
   for (const name of projects) {
     if (isInboxProject(name)) continue; // the Inbox's registry row gets no summary
     try {
-      const tasks = projectSummaryTasks(all, name);
+      const tasks = await projectSummaryTasks(name, byProject);
       const meta = await getProjectMetadata(name);
       const lastCount = typeof meta?.summary_task_count === 'number' ? meta.summary_task_count : 0;
       const hasSummary = typeof meta?.summary === 'string' && meta.summary.trim().length > 0;

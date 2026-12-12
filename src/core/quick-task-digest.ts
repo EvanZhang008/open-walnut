@@ -1,5 +1,6 @@
 import { listedProjects } from './test-run.js';
-import { getStoreProjects, listTasksSlim, getProjectMetadata } from './task-manager.js';
+import { getStoreProjects, derivedFromTasks, getProjectMetadata } from './task-manager.js';
+import type { FrozenTask } from './task-cache-rows.js';
 import { INBOX_PROJECT, isInboxProject } from './inbox-project.js';
 
 const MAX_PROJECTS = 20;
@@ -39,6 +40,37 @@ interface ProjectDetails {
   name: string;
   openCount: number;
   titles: string[];
+}
+
+/**
+ * Every task's part of the digest, worked out once per state of the task store (derivedFromTasks)
+ * instead of a slim projection and sort of every task per digest (30 to 60 ms of JS on the user's
+ * 8.9k tasks, 2026-12-12): per project (by its trimmed lower-case name, spelled as its most recently
+ * updated task spells it) the open count and the most recently updated titles, and the Inbox's.
+ */
+const TASK_DIGEST = Symbol('quick-task digest: projects of the tasks');
+interface TaskDigest {
+  projects: readonly Readonly<ProjectDetails>[];
+  inbox: Readonly<ProjectDetails>;
+}
+function digestOfTasks(all: readonly FrozenTask[]): TaskDigest {
+  // Most recently updated first, as listTasksSlim ordered them (the titles kept are the newest).
+  const tasks = all.filter((t) => !t.title.startsWith('.metadata') && !t.plugin_only)
+    .sort((a, b) => (a.updated_at === b.updated_at ? 0 : (a.updated_at ?? '') < (b.updated_at ?? '') ? 1 : -1));
+  const byKey = new Map<string, ProjectDetails>();
+  const inbox: ProjectDetails = { name: INBOX_LABEL, openCount: 0, titles: [] };
+  for (const task of tasks) {
+    let details = inbox;
+    if (!isInboxProject(task.project)) {
+      const name = task.project!.trim();
+      const key = name.toLowerCase();
+      details = byKey.get(key) ?? { name, openCount: 0, titles: [] };
+      byKey.set(key, details);
+    }
+    if (task.phase !== 'COMPLETE') details.openCount += 1;
+    addTitle(details.titles, task.title);
+  }
+  return { projects: [...byKey.values()], inbox };
 }
 
 function truncateTitle(title: string): string {
@@ -84,7 +116,7 @@ export async function buildProjectDigest(): Promise<ProjectDigest> {
   // first cold request cannot race the project seeding transaction.
   // A test run's projects (test-run.ts) are never offered to a person typing a task.
   const storeProjects = listedProjects(await getStoreProjects());
-  const tasks = await listTasksSlim({ minimal: true });
+  const byTasks = await derivedFromTasks(TASK_DIGEST, digestOfTasks);
 
   const projects: string[] = [];
   const canonicalNames = new Map<string, string>();
@@ -113,13 +145,12 @@ export async function buildProjectDigest(): Promise<ProjectDigest> {
     if (!isInboxProject(name)) ensureProjectEntry(name);
   }
 
-  const inbox: ProjectDetails = { name: INBOX_LABEL, openCount: 0, titles: [] };
-
-  for (const task of tasks) {
-    if (task.title.startsWith('.metadata') || task.plugin_only) continue;
-    const details = isInboxProject(task.project) ? inbox : ensureProjectEntry(task.project!);
-    if (task.phase !== 'COMPLETE') details.openCount += 1;
-    addTitle(details.titles, task.title);
+  // The derivation is shared: its counts and titles are copied into this call's own entries.
+  const inbox: ProjectDetails = { name: INBOX_LABEL, openCount: byTasks.inbox.openCount, titles: [...byTasks.inbox.titles] };
+  for (const group of byTasks.projects) {
+    const details = ensureProjectEntry(group.name);
+    details.openCount += group.openCount;
+    for (const title of group.titles) addTitle(details.titles, title);
   }
 
   const ordered = [...detailsByProject.values()]

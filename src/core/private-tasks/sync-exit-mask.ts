@@ -132,10 +132,18 @@ export function snapshotSent(copy: Record<string, unknown>): SentSnapshot {
  * on the task its caller holds: only the keys the plugin changed since the copy went out (`sent`),
  * so a field the caller changed meanwhile is never put back. The masked fields are never carried
  * back when the copy was masked.
+ *
+ * With no `sent` (WALNUT_STORE_FREEZE=0: the plugin got the caller's task itself, or only a masked
+ * shallow copy), every key that differs from the caller's is carried, as before the frozen store.
  */
-export function carryPluginWrites(original: Record<string, unknown>, copy: Record<string, unknown>, sent: SentSnapshot, masked = true): void {
+export function carryPluginWrites(original: Record<string, unknown>, copy: Record<string, unknown>, sent?: SentSnapshot, masked = true): void {
   if (original === copy) return;
   const skip = new Set<string>(masked ? EXIT_MASKED_FIELDS : []);
+  if (sent === undefined) {
+    for (const key of Object.keys(copy)) if (!skip.has(key) && copy[key] !== original[key]) original[key] = copy[key];
+    for (const key of Object.keys(original)) if (!skip.has(key) && !(key in copy)) delete original[key];
+    return;
+  }
   for (const key of Object.keys(copy)) {
     if (skip.has(key)) continue;
     const was = sent.get(key);

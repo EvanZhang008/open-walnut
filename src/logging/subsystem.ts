@@ -141,6 +141,28 @@ function forwardToLevelTap(level: 'warn' | 'error' | 'fatal', subsystem: string,
   try { tap(level, subsystem, message); } catch { /* the tap must never break logging */ } finally { inLevelTap = false; }
 }
 
+// ── Problem tap ──
+// Every warn and error line with its meta, for a watcher that recognizes one kind of failure
+// whichever catch logged it (core/task-cache-rows.ts: a write to the frozen task store, caught by
+// any of dozens of timer ticks). On globalThis for the same reason as the sink above.
+const PROBLEM_TAP_KEY = Symbol.for('open-walnut.loggedProblemTap');
+export type LoggedProblemTap = (subsystem: string, message: string, meta: Record<string, unknown> | undefined) => void;
+type GlobalWithProblemTap = { [PROBLEM_TAP_KEY]?: LoggedProblemTap | null };
+let inProblemTap = false;
+
+/** Install (or clear, with null) the problem tap. */
+export function setLoggedProblemTap(tap: LoggedProblemTap | null): void {
+  (globalThis as GlobalWithProblemTap)[PROBLEM_TAP_KEY] = tap;
+}
+
+function forwardToProblemTap(subsystem: string, message: string, meta: Record<string, unknown> | undefined): void {
+  const tap = (globalThis as GlobalWithProblemTap)[PROBLEM_TAP_KEY];
+  // The tap may log a line of its own: that one is not looked at again.
+  if (!tap || inProblemTap) return;
+  inProblemTap = true;
+  try { tap(subsystem, message, meta); } catch { /* the tap must never break logging */ } finally { inProblemTap = false; }
+}
+
 /** The fields every file line starts with; a meta field of the same name never replaces one. */
 const ENTRY_FIELDS = ['time', 'level', 'subsystem', 'message'] as const;
 
@@ -199,7 +221,10 @@ function emit(
   if (level === 'error' || level === 'fatal') {
     forwardToErrorSink(subsystem, message, meta);
   }
-  if (level === 'warn' || level === 'error' || level === 'fatal') forwardToLevelTap(level, subsystem, message);
+  if (level === 'warn' || level === 'error' || level === 'fatal') {
+    forwardToLevelTap(level, subsystem, message);
+    forwardToProblemTap(subsystem, message, meta);
+  }
 
   // 3. Terminal (stderr) — colored human-readable
   try {

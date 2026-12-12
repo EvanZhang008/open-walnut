@@ -1,4 +1,5 @@
-import { getTask, listTasksSlim } from '../task-manager.js';
+import { derivedFromTasks, getTask } from '../task-manager.js';
+import type { FrozenTask } from '../task-cache-rows.js';
 import { getSessionsForTask } from '../session-tracker.js';
 import type { InboxCurrentTaskStatus, InboxTaskPage, InboxTaskPreview } from './types.js';
 import { ItemActionError } from './item-ledger.js';
@@ -61,12 +62,25 @@ export async function itemTaskPreview(id: string): Promise<InboxTaskPreview> {
     ...(task.note ? { activity: [{ text: task.note.slice(-4000), at: task.updated_at }] } : {}),
   };
 }
+/**
+ * The tasks a person may pick, newest first, worked out once per state of the task store
+ * (derivedFromTasks) with each one's lower-case search text: a slim projection and sort of every
+ * task per page was 30 to 60 ms of JS on the user's 8.9k tasks (2026-12-12). Shared: never changed.
+ */
+const PICKABLE_TASKS = Symbol('inbox item: pickable tasks');
+interface PickableTask { id: string; title: string; project: string; phase: string; idKey: string; titleKey: string; projectKey: string }
+function pickableTasks(all: readonly FrozenTask[]): readonly PickableTask[] {
+  return all.filter(t => !t.org_role && !t.plugin_only && (t.title !== '.metadata'))
+    // Newest first: ISO stamps compare as plain strings (localeCompare cost a third of this on 8.9k).
+    .sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : a.id.localeCompare(b.id)))
+    .map(t => ({ id: t.id, title: t.title, project: t.project ?? '', phase: t.phase,
+      idKey: t.id.toLocaleLowerCase(), titleKey: t.title.toLocaleLowerCase(), projectKey: (t.project ?? '').toLocaleLowerCase() }));
+}
 export async function itemTaskPage(query: string, offset: number, limit: number): Promise<InboxTaskPage> {
   const needle = query.trim().toLocaleLowerCase();
-  const tasks = (await listTasksSlim({ minimal: true })).filter(t => !t.org_role && !t.plugin_only && (t.title !== '.metadata'))
-    .filter(t => !needle || t.id.toLocaleLowerCase() === needle || t.title.toLocaleLowerCase().includes(needle) || (t.project ?? '').toLocaleLowerCase().includes(needle))
-    .sort((a, b) => b.updated_at.localeCompare(a.updated_at) || a.id.localeCompare(b.id));
-  return { tasks: tasks.slice(offset, offset + limit).map(t => ({ id: t.id, title: t.title, project: t.project ?? '', phase: t.phase })),
+  const all = await derivedFromTasks(PICKABLE_TASKS, pickableTasks);
+  const tasks = needle ? all.filter(t => t.idKey === needle || t.titleKey.includes(needle) || t.projectKey.includes(needle)) : all;
+  return { tasks: tasks.slice(offset, offset + limit).map(t => ({ id: t.id, title: t.title, project: t.project, phase: t.phase })),
     total: tasks.length, offset, limit, hasMore: offset + limit < tasks.length };
 }
 export async function currentItemTaskStatus(id: string): Promise<InboxCurrentTaskStatus> {

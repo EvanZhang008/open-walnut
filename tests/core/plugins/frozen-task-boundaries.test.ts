@@ -20,6 +20,7 @@ import { guardSync, setSyncGuardHooksForTest, TASK_ARG_METHODS } from '../../../
 import { cloneOf, freezeCachedTask, ownNestedCopies } from '../../../src/core/task-cache-rows.js'
 import { addTask, bulkMigrateTasks, getTask, _resetForTesting } from '../../../src/core/task-manager.js'
 import type { IntegrationSync } from '../../../src/core/integration-types.js'
+import { log } from '../../../src/logging/index.js'
 import type { Task } from '../../../src/core/types.js'
 
 const SVC = 'team-tracker'
@@ -83,6 +84,26 @@ describe('a plugin gets tasks it may change in place', () => {
     expect(held.title).toBe('renamed meanwhile')
     expect(held.sync_error).toBe('set meanwhile')
     expect((held.ext as Record<string, { id: string }>)[SVC].id).toBe('remote-late')
+  })
+
+  it('a carry-back that cannot land never replaces the plugin\'s result or its error', async () => {
+    const spy = vi.spyOn(log.task, 'error').mockImplementation(() => {})
+    // The caller handed in a cached object itself (frozen), not its own copy: the carry-back throws.
+    const frozen = freezeCachedTask({ ...heldTask(), ext: { [SVC]: { id: 'remote-1' } } } as unknown as Task, undefined)
+    const ok = {
+      async pushTask(t: Task & { ext: Record<string, Record<string, unknown>> }) { t.ext[SVC].id = 'remote-new'; return { pushed: 'remote-new' } },
+    } as unknown as IntegrationSync
+    // The push succeeded: it reads as succeeded (a retry would create a second remote item).
+    await expect((guardSync(SVC, ok) as unknown as { pushTask(t: Task): Promise<unknown> }).pushTask(frozen)).resolves.toEqual({ pushed: 'remote-new' })
+    expect(spy).toHaveBeenCalledTimes(1)
+    expect(String(spy.mock.calls[0]![0])).toMatch(/^frozen task store:/)
+    expect((spy.mock.calls[0]![1] as { where: string }).where).toBe(`plugin ${SVC} pushTask: carrying its writes back`)
+    const failing = {
+      async pushTask(t: Task & { ext: Record<string, Record<string, unknown>> }) { t.ext[SVC].id = 'remote-new'; throw new Error('service down') },
+    } as unknown as IntegrationSync
+    // The plugin's own error is the one the caller sees.
+    await expect((guardSync(SVC, failing) as unknown as { pushTask(t: Task): Promise<unknown> }).pushTask(frozen)).rejects.toThrow('service down')
+    spy.mockRestore()
   })
 
   it('a pull context\'s listed task has nested values of its own', () => {

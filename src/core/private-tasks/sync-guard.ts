@@ -20,7 +20,7 @@ import type { Task } from '../types.js';
 import { matchPrivateWords } from './private-words.js';
 import { acceptedWords, checkPushText, isNeutralText, type PushText } from './push-check.js';
 import { carryPluginWrites, exitMaskedTask, exitMaskedText, exitMasksFor, snapshotSent, type SentSnapshot } from './sync-exit-mask.js';
-import { pluginTaskCopy } from '../task-cache-rows.js';
+import { noteFrozenWriteError, pluginTaskCopy, STORE_FREEZE_ENABLED } from '../task-cache-rows.js';
 import { trackInFlight } from '../../utils/in-flight.js';
 
 export class PrivateTaskBlockedError extends Error {
@@ -200,6 +200,25 @@ function exitMaskedArgs(method: string, args: unknown[]): unknown[] {
   });
 }
 
+/**
+ * Carry what a plugin wrote on its copy back to the caller's task, never failing the call: this runs
+ * in the call's `finally`, so a throw here (the caller's task frozen, a cached object handed in by
+ * mistake) would replace the plugin's own result; a push that succeeded would read as failed and its
+ * retry could create a second remote item. Logged instead, as the frozen task store's one line when
+ * it is one.
+ */
+function carryBack(pluginId: string, method: string, original: unknown, copy: unknown, sent: SentSnapshot | undefined, masked: boolean): void {
+  try {
+    carryPluginWrites(original as Record<string, unknown>, copy as Record<string, unknown>, sent, masked);
+  } catch (err) {
+    if (!noteFrozenWriteError(err, `plugin ${pluginId} ${method}: carrying its writes back`)) {
+      log.task.error('plugin sync: its writes on the task copy could not be carried back', {
+        pluginId, method, taskId: isTask(original) ? original.id : undefined, error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+}
+
 const GUARDED = Symbol('private-task-guard');
 
 /** The plugin's sync with every task-carrying method checked first. Idempotent. */
@@ -229,7 +248,9 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
         return async (args: { tasks?: unknown[] } & Record<string, unknown>, ...rest: unknown[]) => {
           door([]);
           const tasks = Array.isArray(args?.tasks)
-            ? args.tasks.filter((t) => !(isTask(t) && (t.source === 'local' || t.sync_hold))).map((t) => (isTask(t) ? pluginTaskCopy(t) : t))
+            ? args.tasks.filter((t) => !(isTask(t) && (t.source === 'local' || t.sync_hold)))
+              // The plugin's own copies while the cached tasks are frozen (task-cache-rows.ts).
+              .map((t) => (STORE_FREEZE_ENABLED && isTask(t) ? pluginTaskCopy(t) : t))
             : args?.tasks;
           return (value as (...a: unknown[]) => unknown).apply(target, [{ ...args, tasks }, ...rest]);
         };
@@ -243,8 +264,9 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
           // The plugin's own copy of each task, nested values too: a cached task is frozen
           // (task-cache-rows.ts), and a plugin writes its remote ids into `task.ext` in place.
           // One copy per task the caller passed, however many arguments name it.
+          // WALNUT_STORE_FREEZE=0: the masked copy or the caller's task itself, as before.
           const copies = new Map<unknown, { copy: Task; sent: SentSnapshot }>();
-          const sent = masked.map((arg, i) => {
+          const sent = !STORE_FREEZE_ENABLED ? masked : masked.map((arg, i) => {
             if (!isTask(arg)) return arg;
             let own = copies.get(args[i]);
             if (!own) {
@@ -259,10 +281,12 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
             // What the plugin wrote on its copy (its remote ids in ext) reaches the task its caller holds.
             const carried = new Set<unknown>();
             sent.forEach((arg, i) => {
+              if (arg === args[i] || !isTask(arg)) return;
+              if (!STORE_FREEZE_ENABLED) { carryBack(pluginId, prop, args[i], arg, undefined, true); return; }
               const own = copies.get(args[i]);
               if (!own || own.copy !== arg || carried.has(args[i])) return;
               carried.add(args[i]);
-              carryPluginWrites(args[i] as unknown as Record<string, unknown>, arg as unknown as Record<string, unknown>, own.sent, masked[i] !== args[i]);
+              carryBack(pluginId, prop, args[i], arg, own.sent, masked[i] !== args[i]);
             });
           }
         };
