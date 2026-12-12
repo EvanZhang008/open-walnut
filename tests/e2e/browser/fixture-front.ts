@@ -46,11 +46,14 @@ const viteAddress = vite.httpServer?.address()
 if (!viteAddress || typeof viteAddress === 'string') throw new Error('fixture-front.ts: Vite did not bind a TCP port')
 const vitePort = viteAddress.port
 
-const agent = new http.Agent({ keepAlive: true })
-
 function forward(req: http.IncomingMessage, res: http.ServerResponse, port: number, headers: http.OutgoingHttpHeaders): void {
-  const out = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers, agent }, (up) => {
+  // A connection of its own per request, as the dev proxy had: a kept-alive socket the backend
+  // closed while idle would fail the next request on it with a 502 nobody retries.
+  const out = http.request({ host: '127.0.0.1', port, method: req.method, path: req.url, headers, agent: false }, (up) => {
     res.writeHead(up.statusCode ?? 502, up.statusMessage, up.headers)
+    // A backend that stops mid-answer ends the page's request too, never leaves it waiting.
+    up.on('aborted', () => res.destroy())
+    up.on('error', () => res.destroy())
     up.pipe(res)
   })
   out.on('error', (error) => {
@@ -111,7 +114,6 @@ const shutdown = async (): Promise<void> => {
   shuttingDown = true
   for (const server of servers) server.closeAllConnections?.()
   await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))))
-  agent.destroy()
   await vite.close().catch(() => {})
   await fs.rm(tmpBase, { recursive: true, force: true }).catch(() => {})
   process.exit(0)

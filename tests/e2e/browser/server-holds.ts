@@ -1,8 +1,10 @@
 /**
  * Holds on a setting of the shared fixture server that several spec files need at the same time.
  *
- * Every spec file runs against ONE fixture server, in parallel worker processes, so a setting one
- * file puts back while another still needs it is taken from the other mid-test. A hold records, per
+ * In a run with one fixture server (PW_FIXTURE_SERVERS=1) every spec file runs against it, in
+ * parallel worker processes, so a setting one file puts back while another still needs it is
+ * taken from the other mid-test. (A run with a server per worker slot, pw-fixture-servers.ts,
+ * runs one file at a time against each server; the holds cost it nothing.) A hold records, per
  * setting, the value the holders want, the value the server had before the first holder (`was`, null
  * for none) and who holds it; the last holder to let go puts `was` back. The record is a file per
  * fixture server and kind under a lock, and a holder whose process is gone is dropped. A call that

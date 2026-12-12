@@ -56,6 +56,9 @@ const sideSpecs = [...sideConfigSpecs(browserDir), ...localSpecs]
 
 /** A process of the fixture: a slot's server (test-server.ts) or the slots' one front. */
 function fixtureProcess(script: string, at: { url: string; env: Record<string, string> }) {
+  // Attaching to a server already up (a fixture a person started by hand) fits one server only:
+  // with a server per slot, another program on one of the ports (a sandbox on :3458, say) would be
+  // taken for a slot's server and written into. Then a busy port fails the boot instead.
   return {
     // The fixture runs on bun (tests/helpers/bun-runtime.ts), which runs
     // its TypeScript as it is; only this runner stays on Node. Never `npx`: its
@@ -63,7 +66,7 @@ function fixtureProcess(script: string, at: { url: string; env: Record<string, s
     command: `${bunCommand()} ${script}`,
     url: at.url,
     env: at.env,
-    reuseExistingServer: !process.env.CI,
+    reuseExistingServer: !process.env.CI && serverPorts.length === 1,
     // Cold boot of the fixture (real server + vite + isolated daemon) measured at
     // ~20s on an idle Mac; under load it blew past the old 30s ceiling and the run
     // died with "Timed out waiting 30000ms from config.webServer" — which reads
