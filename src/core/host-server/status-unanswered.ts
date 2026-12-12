@@ -17,6 +17,7 @@
  */
 
 import { linkFailureKind, type LinkFailureKind } from '../../providers/link-failure.js'
+import { clause } from '../../utils/format.js'
 
 /** How long after its last answered status read a running server's view outlasts reads that get no answer: four polls. */
 export const STATUS_UNANSWERED_GRACE_MS = 120_000
@@ -93,9 +94,9 @@ export function unansweredMessage(kind: Unanswered, o: { during?: UnansweredDuri
   const what = kind === 'no-answer'
     ? (setup ? 'The host did not answer in time while Walnut set up its server there' : 'The host did not answer Walnut\'s check of its server in time')
     : (setup ? 'The link to the host dropped while Walnut set up its server there' : 'The link to the host was down when Walnut checked its server')
-  const detail = setup && o.detail ? ` (${o.detail.replace(/[.\s]+$/, '')})` : ''
+  const own = setup && o.detail ? ` (${clause(o.detail)})` : ''
   // A setup's retry line follows (manager.ts retryingLater): it says when Walnut tries again.
-  return `${what}${detail}. That does not mean the server stopped${setup ? '.' : ': Walnut asks again.'}`
+  return `${what}${own}. That does not mean the server stopped${setup ? '.' : ': Walnut asks again.'}`
 }
 
 /**
