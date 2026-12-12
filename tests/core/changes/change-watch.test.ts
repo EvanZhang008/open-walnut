@@ -532,6 +532,36 @@ describe('review fixes', () => {
     }
   })
 
+  it('after a wake, the reads that came due while the machine slept are spread over two minutes', async () => {
+    // 2026-12-12: 55 links two hours overdue were read in the first tick after a wake, 29 tasks written at once.
+    const urls = Array.from({ length: 20 }, (_, i) => `https://review.acme.dev/r/${3000 + i}`)
+    for (const [i, url] of urls.entries()) { task(`t${i}`, [`cr:${url}`]); answers.set(url, open()) }
+    let wokeAt: number | undefined
+    const wakeDeps: ChangeWatchDeps = { ...deps, lastWokeAt: () => wokeAt }
+    const watch = await startChangeWatch(wakeDeps)
+    try {
+      clock = T0 + 10 * MIN
+      await changeWatchTick(wakeDeps)
+      expect(reads.flat().length).toBe(20)
+      reads = []
+      // Two hours asleep: every next read passed during the sleep.
+      clock = T0 + 130 * MIN
+      wokeAt = clock
+      await changeWatchTick(wakeDeps)
+      expect(reads.flat().length).toBeLessThan(10)
+      clock = wokeAt + 2 * MIN
+      await changeWatchTick(wakeDeps)
+      expect(reads.flat().length).toBe(20)
+      // A read planned after the wake is not held back.
+      reads = []
+      clock += 60 * MIN
+      await changeWatchTick(wakeDeps)
+      expect(reads.flat().length).toBe(20)
+    } finally {
+      watch.stop()
+    }
+  })
+
   it('a restart starts from the next reads the last run planned, not from the stored ones', async () => {
     // A quiet read writes no task, so the snapshot's nextAt is the last changed read's, long past:
     // without the file every restart re-read every change (75 restarts on 2026-11-23).

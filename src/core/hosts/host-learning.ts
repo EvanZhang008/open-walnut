@@ -27,6 +27,7 @@ import {
 import { hasCrossedThreshold } from '../project-summary.js';
 import { readHostProfile, updateHostProfile, type HostProfile } from './host-profile.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { withBackgroundTurn } from '../background-turns.js';
 import type { SessionRecord } from '../types.js';
 import type { HostSessionLine } from '../session-tracker.js';
 
@@ -158,7 +159,8 @@ function schedule(host: string): void {
   if (prev) clearTimeout(prev);
   const timer = setTimeout(() => {
     pending.delete(host);
-    queueTail = queueTail.then(() => maybeLearnHost(host)).catch((err) => {
+    // A debounce due while the machine slept runs in its turn after the wake (background-turns.ts).
+    queueTail = queueTail.then(() => withBackgroundTurn('host-learning', () => maybeLearnHost(host))).catch((err) => {
       log.session.warn('host-learning: refresh failed', { host, error: err instanceof Error ? err.message : String(err) });
     });
   }, debounceMs());

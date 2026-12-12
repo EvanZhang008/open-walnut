@@ -32,6 +32,7 @@ import type { Task } from './types.js';
 import type { CronJob } from './cron/types.js';
 import type { WatchingTrigger } from './task-wait-wake.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
+import { withBackgroundTurn } from './background-turns.js';
 
 const deadlines = new Map<string, number>();
 /** On an ephemeral server: taskId -> the wait_until it was copied with. */
@@ -88,7 +89,8 @@ function arm(): void {
   timer = setTimeout(() => {
     timer = null;
     if (homeWritesStopped()) return;
-    void sweepWaitUntil().catch((err) => log.task.warn('wait_until sweep failed', { error: errText(err) }));
+    // A deadline that passed while the machine slept is woken in its turn after the wake (background-turns.ts).
+    void withBackgroundTurn('wait-until', () => sweepWaitUntil()).catch((err) => log.task.warn('wait_until sweep failed', { error: errText(err) }));
   }, delay);
   timer.unref?.();
 }

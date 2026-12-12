@@ -233,6 +233,7 @@ import { initLetterPush } from '../core/push/letter-push.js'
 import { takeQosClampRequest } from '../lib/background-qos.js'
 import { withDeadline } from '../lib/with-deadline.js'
 import { homeWritesStopped, resumeLeaderClocks, stopLeaderClocks } from '../lib/leader-clocks.js'
+import { backgroundTurn, enableWakeTurns } from '../core/background-turns.js'
 import { takeLauncherEnv } from './launcher-env.js'
 import { enqueueMainAgentTurn, getQueueStatus, recordLastTurnTokens, recordLaneWindow } from './agent-turn-queue.js'
 import { activeRelayedTurnCount } from './routes/chat-turn-relay.js'
@@ -1480,6 +1481,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // stop's own process otherwise, which exits after its final batch.
   endGitQuiet(WALNUT_HOME)
   resumeLeaderClocks()
+  // After a wake, background jobs take turns (core/background-turns.ts); a vitest server's fake clocks read as sleeps.
+  if (!process.env.VITEST) enableWakeTurns()
   // Hidden chat cards wait for a write of their store from here to this server's stop (core/chat-pending-cards.ts);
   // a process that is no server writes each at once.
   startHoldingCards()
@@ -7796,8 +7799,13 @@ function startGitAutoCommit(
   let gitTickTimer: ReturnType<typeof setTimeout> | null = null
   let gitTickStopped = false
   let tickInFlight: Promise<void> | null = null
-  const gitTick = (): Promise<void> => {
-    tickInFlight = runGitTick().finally(() => { tickInFlight = null })
+  const gitTick = async (): Promise<void> => {
+    // After a wake the tick runs in its turn with the other due jobs (core/background-turns.ts); a tick
+    // still waiting for it is not in flight, so a stop does not wait on the turn. runGitTick re-arms.
+    const turn = backgroundTurn('git-tick')
+    const release = typeof turn === 'function' ? turn : await turn
+    if (gitTickStopped) { release(); return }
+    tickInFlight = runGitTick().finally(() => { tickInFlight = null; release() })
     return tickInFlight
   }
   const runGitTick = async (): Promise<void> => {

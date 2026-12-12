@@ -6,8 +6,9 @@
  *           once per URL however many tasks link it, one link per provider call, at most 3 calls in
  *           flight per provider, each under its own deadline. A link a task has no snapshot of is due
  *           at once; one a provider left out of its answer comes back with the failed reads. After a
- *           restart the first reads are spread over two minutes. A change link added to a task is read
- *           within seconds (task-news.ts); the card's Refresh reads one task's now.
+ *           restart, and after a wake, the reads already due are spread over two minutes. A change
+ *           link added to a task is read within seconds (task-news.ts); the card's Refresh reads one
+ *           task's now.
  *   store   written only when the snapshot changed (its read time and next read aside), so a quiet
  *           change costs no task write and no event; the last answer and next read are kept in memory
  *           and answered by GET /api/tasks/:id/changes, the next reads also in a file a restart
@@ -34,6 +35,7 @@ import { toldAfter, untoldNews } from './told.js'
 import { ensureCoreChangeProviders } from './github.js'
 import { abortableDeadline, DEADLINE_MESSAGE } from './deadline.js'
 import { changeDueFile, type ChangeDueFile } from './due-file.js'
+import { lastWakeLivedThrough } from '../background-turns.js'
 
 export const CHANGE_WATCH_SOURCE = 'change-watch'
 export const CHANGE_WATCH_TICK_MS = 30_000
@@ -57,7 +59,8 @@ export function followsAfterClose(task: Pick<Task, 'completed_at' | 'change_stat
 const READS_IN_FLIGHT = 3
 /** A news send that failed is tried again this soon. */
 const RETELL_MS = 2 * 60_000
-/** After a restart, stored reads already due are spread over this long. */
+/** After a restart, stored reads already due are spread over this long; after a wake, the reads
+ *  that came due while the machine slept (2026-12-12: 55 links two hours overdue read in one tick). */
 const STAGGER_MS = 2 * 60_000
 const deadlines = { readMs: 90_000 }
 
@@ -73,6 +76,8 @@ export interface ChangeWatchDeps {
   /** The pull request settings: `wake_agent: false` silences this watcher's wakes too. */
   config(): Promise<{ wake_agent?: boolean } | undefined>
   now(): number
+  /** When this machine last woke while this server ran (background-turns.ts lastWakeLivedThrough), on the `now` clock; tests leave it out. */
+  lastWokeAt?(): number | undefined
   /** Where the next reads outlive a restart (the server's own wiring; tests leave it out). */
   dueFile?: ChangeDueFile
 }
@@ -99,7 +104,15 @@ function staggerOf(url: string): number {
 
 /** When a task's link is due (ms), or null when it is read no more. A link this task has no
  *  snapshot of is due at once, whatever another task's read of the same URL said. */
-function dueAt(snap: ChangeSnapshot | undefined, url: string, now: number): number | null {
+function dueAt(snap: ChangeSnapshot | undefined, url: string, now: number, wokeAt?: number): number | null {
+  const at = plannedAt(snap, url, now)
+  // A read that came due while the machine slept waits its share of the stagger after the wake
+  // (only a wake this watcher lived through: one before its start is the restart's stagger above).
+  if (at === null || wokeAt === undefined || startedAt === null || wokeAt <= startedAt || at > wokeAt) return at
+  return Math.max(at, wokeAt + staggerOf(url))
+}
+
+function plannedAt(snap: ChangeSnapshot | undefined, url: string, now: number): number | null {
   const retry = retryAt.get(url)
   if (retry !== undefined && retry > now) return retry
   if (!snap) return 0
@@ -188,6 +201,7 @@ async function tickOnce(deps: ChangeWatchDeps, opts: ChangeTickOptions): Promise
   if (!(await deps.enabled().catch(() => false))) return report
   ensureCoreChangeProviders()
   const now = deps.now()
+  const wokeAt = deps.lastWokeAt?.()
   const wanted = opts.taskIds ? new Set(opts.taskIds) : null
   const all = await deps.openTasks()
   const closedFollows = (t: Readonly<Task>) => taskChangeLinks(t.tags).some((l) => followsAfterClose(t, l.url, now))
@@ -207,7 +221,7 @@ async function tickOnce(deps: ChangeWatchDeps, opts: ChangeTickOptions): Promise
       const snap = task.change_status?.[link.url]
       // Read before the close: the close may have been its merge, so it is read again at once.
       const readBeforeClose = task.phase === 'COMPLETE' && !!snap && !(Date.parse(snap.checkedAt) >= Date.parse(task.completed_at ?? ''))
-      const at = readBeforeClose && !retryAt.has(link.url) ? 0 : dueAt(snap, link.url, now)
+      const at = readBeforeClose && !retryAt.has(link.url) ? 0 : dueAt(snap, link.url, now, wokeAt)
       if (!(opts.force || opts.forceUrls?.has(link.url) || (at !== null && at <= now))) continue
       let set = due.get(provider)
       if (!set) { set = new Map(); due.set(provider, set) }
@@ -396,6 +410,7 @@ export function defaultChangeWatchDeps(): ChangeWatchDeps {
       return (await getConfig()).pull_requests
     },
     now: () => Date.now(),
+    lastWokeAt: lastWakeLivedThrough,
     dueFile: changeDueFile(path.join(WALNUT_HOME, 'cache', 'change-watch-due.json')),
   }
 }

@@ -29,6 +29,7 @@ import { fetchReadyView, HISTORY_READY_CAPABILITY, KEYS_BATCH, readyKeysBatch, r
 import { historyViewsRoom, readHistoryViewMeta, VIEW_MAX_AGE_MS, type HistoryViewMeta, type HistoryViewsRoom } from './history-view-snapshot.js';
 import { waitForHostOpens } from './host-open-hold.js';
 import { cliHostOf } from './sessions/session-row-owner.js';
+import { backgroundTurn, lastWakeLivedThrough } from './background-turns.js';
 
 export const RECENT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 /**
@@ -49,7 +50,7 @@ interface RefreshItem {
 
 export interface HistoryReadyRefreshOptions {
   turnDebounceMs?: number;
-  /** A reconnect pass asked for sooner than this after start waits until then (boot connects every host). */
+  /** A reconnect pass asked for sooner than this after start, or after a wake, waits until then (boot and a wake connect every host). */
   startupDelayMs?: number;
   paceMs?: number;
   recentWindowMs?: number;
@@ -68,6 +69,8 @@ export interface HistoryReadyRefreshOptions {
   subscribeTurns?: (onTurn: (sessionId: string) => void) => () => void;
   subscribeHosts?: (onHost: (hostKey: string) => void) => () => void;
   now?: () => number;
+  /** When this machine last woke while this server ran (background-turns.ts lastWakeLivedThrough), on the `now` clock. */
+  lastWokeAt?: () => number | undefined;
   shedding?: () => boolean;
   /** Resolves once no one is opening a conversation on the host (host-open-hold.ts). */
   waitForOpens?: (hostKey: string) => Promise<void>;
@@ -101,6 +104,7 @@ export class HistoryReadyRefresher {
       connectionFor: options.connectionFor ?? defaultConnectionFor,
       isAcpJournal: options.isAcpJournal ?? defaultIsAcpJournal,
       now: options.now ?? Date.now,
+      lastWokeAt: options.lastWokeAt ?? lastWakeLivedThrough,
       shedding: options.shedding ?? memoryPressureShedding,
       waitForOpens: options.waitForOpens ?? waitForHostOpens,
       subscribeTurns: options.subscribeTurns,
@@ -123,7 +127,9 @@ export class HistoryReadyRefresher {
     };
     const onHost = (hostKey: string): void => {
       if (this.stopped) return;
-      const wait = this.startedAt + this.o.startupDelayMs - this.o.now();
+      // A wake reconnects every host in the same seconds, as a start does (2026-12-12: one host's
+      // pass found 1,130 views to fetch, in the minute every other due job started too).
+      const wait = Math.max(this.startedAt, this.o.lastWokeAt() ?? 0) + this.o.startupDelayMs - this.o.now();
       if (wait <= 0) { void this.reconnectPass(hostKey); return; }
       const key = `host\u0000${hostKey}`;
       if (this.timers.has(key)) return;
@@ -162,11 +168,16 @@ export class HistoryReadyRefresher {
     const conn = this.o.connectionFor(hostKey);
     if (!conn || !conn.hasCapability(HISTORY_READY_CAPABILITY)) return 0;
     this.hostPasses.add(hostKey);
+    // The pass's start (its whole-host read and key batches) takes a turn after a wake; the fetches
+    // it queues drain at their own pace.
+    const turn = backgroundTurn('history-ready');
+    const release = typeof turn === 'function' ? turn : await turn;
     let changed = 0;
     // Sessions with no view that the store has no place for (below).
     let noRoom = 0;
     let room: HistoryViewsRoom | null = null;
     try {
+      if (this.stopped) return 0;
       const windowMs = hostKey === '__local__' ? this.o.recentWindowMs : this.o.remoteWindowMs;
       const since = new Date(this.o.now() - windowMs).toISOString();
       const records = (await this.o.listRecentOnHost(hostKey, since))
@@ -199,6 +210,7 @@ export class HistoryReadyRefresher {
       log.session.debug('history ready reconnect pass failed', { host: hostKey, error: err instanceof Error ? err.message : String(err) });
     } finally {
       this.hostPasses.delete(hostKey);
+      release();
     }
     return changed;
   }

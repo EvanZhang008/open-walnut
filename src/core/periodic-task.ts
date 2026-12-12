@@ -17,6 +17,11 @@
  *      alarm: a usage-collect tick read as stuck for 1,997 s, of which about
  *      1,924 s were the Mac asleep between dark wakes. Pinned by
  *      tests/core/periodic-running-time-awake.test.ts.
+ *   6. A wake's turn: after a wake every due tick of every task fires at once;
+ *      each tick asks backgroundTurn(name) first (background-turns.ts), which
+ *      answers at once, synchronously, outside a wake window and hands out one
+ *      turn at a time inside one. A tick waiting for its turn holds the
+ *      reentrancy lock; a timer that fires meanwhile is re-armed silently.
  *
  * Interval can be adjusted at runtime via the returned handle (adaptive
  * slow-down when there is nothing to do).
@@ -26,6 +31,7 @@ import { log } from '../logging/index.js'
 import { markCriticalSection } from './event-loop-monitor.js'
 import { armAwake, awakeSinceMs, type AwakeMark } from '../lib/awake-deadline.js'
 import { sleepLedgerNow } from '../lib/sleep-ledger.js'
+import { backgroundTurn, type ReleaseTurn } from './background-turns.js'
 
 /** Past this much awake time a tick still running is an error. */
 const STUCK_AWAKE_MS = 5 * 60_000
@@ -97,9 +103,12 @@ export function runPeriodic(
   let stopped = false
   let running = false
   let runningMark: AwakeMark | null = null
+  let waitingTurn = false
 
   const tick = async (): Promise<void> => {
     if (stopped) return
+    // Waiting for its turn after a wake: not stuck, and not to be run twice.
+    if (waitingTurn) { schedule(); return }
     if (running) {
       // Awake time only: a tick the machine slept through is not stuck (see 5. above).
       const stuckForMs = runningMark ? awakeSinceMs(runningMark) : 0
@@ -110,6 +119,15 @@ export function runPeriodic(
       return
     }
     running = true
+    const turn = backgroundTurn(name)
+    let release: ReleaseTurn
+    if (typeof turn === 'function') {
+      release = turn
+    } else {
+      waitingTurn = true
+      try { release = await turn } finally { waitingTurn = false }
+      if (stopped) { release(); running = false; return }
+    }
     const mark = armAwake()
     runningMark = mark
     let warned = false
@@ -136,6 +154,7 @@ export function runPeriodic(
       })
     } finally {
       endSection()
+      release()
       running = false
       runningMark = null
       schedule()

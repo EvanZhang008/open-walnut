@@ -228,6 +228,25 @@ describe('when a host comes back', () => {
   });
 });
 
+describe('after a wake', () => {
+  it('a connect in the minute after a wake waits for it, as one after a start does (2026-12-12)', async () => {
+    // A wake reconnects every host in the same seconds: one host's pass found 1,130 views to fetch
+    // while every other due job started too.
+    let listed = 0;
+    let wokeAt: number | undefined;
+    const { conn } = keysConn(() => ({}));
+    const h = harness({ startupDelayMs: 60, connectionFor: () => conn, lastWokeAt: () => wokeAt, listRecentOnHost: async () => { listed++; return []; } });
+    await advance(80);
+    h.host('remote-dev');
+    await waitFor(() => listed === 1);
+    wokeAt = Date.now();
+    h.host('remote-dev');
+    await advance(20);
+    expect(listed).toBe(1);
+    await waitFor(() => listed === 2);
+  });
+});
+
 describe('brakes', () => {
   it('the server does not warm copied histories without an explicit isolated-run opt-in', () => {
     const server = fs.readFileSync('src/web/server.ts', 'utf8');

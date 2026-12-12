@@ -52,6 +52,7 @@ import { countedOnMac } from '../v1-forward/counted-on-mac.js'
 import { MCP_TOOL_HEADER, noteMcpToolRequest } from '../../core/sessions/loaded-tools.js'
 import { isHostUnreachableAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
 import { noteSleepSinceLastLook, sleptBetween } from '../../lib/sleep-ledger.js'
+import { noteAppRequest } from '../../core/background-turns.js'
 
 // Extend Express Request to carry the request ID
 declare global {
@@ -207,6 +208,20 @@ registerBurstContext('recentRequests', () => {
     .sort((a, b) => b.outMB + b.inMB - (a.outMB + a.inMB) || b.ms - a.ms).slice(0, 15)
 })
 
+/**
+ * A request someone waits on (the app, a page, a CLI): after a wake the background jobs' turns wait
+ * until these go quiet (core/background-turns.ts). Not a host's own call, an event stream, a long poll
+ * or a liveness ping (a monitor pinging every few seconds would hold every turn to its longest wait).
+ */
+export function isAppRequest(req: Pick<Request, 'originalUrl' | 'headers'>): boolean {
+  const url = req.originalUrl ?? ''
+  if (!url.startsWith('/api/') || isLongPoll(url)) return false
+  if (/^\/api\/(?:v1\/)?health(?:[?#]|$)/.test(url)) return false
+  if (String(req.headers.accept ?? '').includes('text/event-stream')) return false
+  const origin = req.headers['x-walnut-origin']
+  return !(typeof origin === 'string' && origin.startsWith('host:'))
+}
+
 export function requestLogger(req: Request, res: Response, next: NextFunction): void {
   // A request an earlier mount already logs (a host replica mounts this before
   // its away routes, server.ts) gets one line, not two.
@@ -232,6 +247,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   const start = Date.now()
   const streamed = watchStream(res, start)
   inFlight.set(reqId, { method: req.method, path: (req.originalUrl ?? '').split('?')[0] ?? '', start })
+  if (isAppRequest(req)) noteAppRequest()
   // A compressed answer has no content-length: the socket's own count says what went out
   // (one request at a time on an HTTP/1.1 connection).
   const wroteBefore = req.socket?.bytesWritten ?? 0

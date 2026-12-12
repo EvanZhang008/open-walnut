@@ -34,6 +34,7 @@ import { backgroundAiDisabled } from './cheap-model.js';
 import { engineCaps } from './agents/engine-registry.js';
 import { ownWordsOf } from './sessions/own-words.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
+import { withBackgroundTurn } from './background-turns.js';
 
 const SWEEP_INTERVAL_MS = 5 * 60_000;
 /** First sweep waits for boot to settle (session reconnects, daemon dials). */
@@ -330,7 +331,8 @@ export function startSessionTitleReconciler(): void {
     timer.unref?.();
     // A pass retitles tasks (leader data): none in a leader switch's stop (lib/leader-clocks.ts).
     if (homeWritesStopped()) return;
-    void sweepPlaceholderTitles();
+    // After a wake, in its turn with the other due jobs (background-turns.ts).
+    void withBackgroundTurn('title-reconciler', () => sweepPlaceholderTitles());
   };
   timer = setTimeout(tick, FIRST_SWEEP_DELAY_MS);
   timer.unref?.();
