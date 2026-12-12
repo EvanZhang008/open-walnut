@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { experimentalEnabled, type ExperimentalFeatureId, type ExperimentalFlags } from '@open-walnut/core';
 import { fetchConfig, fetchFreshConfig } from '@/api/config';
-import { resendAfterResetWhen } from '@/api/client';
 import { wsClient } from '@/api/ws';
 import { testRunLabel } from '@/api/test-run';
 import { keepEqual } from '@/utils/keep-equal';
@@ -131,9 +130,6 @@ export function experimentOnAt(id: ExperimentalFeatureId | 'threads_held_read_by
 export function experimentalOn(id: ExperimentalFeatureId): boolean {
   return experimentalEnabled(current(), id);
 }
-
-// A call reset by a restart is asked once more only with restarts by handover on (api/client.ts fetchOnce).
-resendAfterResetWhen(() => experimentalOn('restart_handover'));
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);

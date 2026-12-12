@@ -28,6 +28,8 @@ import { setLatePrefsHost } from './utils/ui-prefs-sync';
 import { pressKeepsSelection, selectionIntersects } from './utils/selection-guard';
 import { initSessionStatusStore } from './stores/init-session-status-store';
 import { initRecapTipStore } from './stores/recap-tip-store';
+import { resendAfterResetWhen } from './api/client';
+import { experimentalOn } from './hooks/useExperimental';
 import { initTurnSpeedStore } from './stores/turn-speed-store';
 import { installGlobalAutofillSuppression } from './utils/no-autofill';
 import { installEscapeBeepGuard } from './utils/escape-beep-guard';
@@ -67,6 +69,10 @@ installVideoControls();
 // Every same-origin fetch write carries an op id (api/op-id.ts), the raw ones too,
 // before anything below sends one.
 installOpIdFetch();
+// A call reset by a restart is asked once more only with restarts by handover on (api/client.ts
+// fetchOnce). Here, the entry, not in a module tests load: a call at a module's top level breaks
+// every test that mocks '@/api/client' without that export (tests/web/client-export-top-level-ratchet.test.ts).
+resendAfterResetWhen(() => experimentalOn('restart_handover'));
 // A host replica says whether the Mac answers (hooks/useLeaderPresence.ts): its
 // /ws event, its close codes and the headers of every fetch.
 installLeaderPresence();
