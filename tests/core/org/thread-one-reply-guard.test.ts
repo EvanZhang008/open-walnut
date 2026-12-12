@@ -69,6 +69,7 @@ const OWN_WRITERS: Record<string, { calls: number; why: string }> = {
   'src/core/org/thread-entry-read.ts': { calls: 1, why: 'settleEntries: stores the entry a list read served (when the thread entered its group) on threads whose stamp it saw; it lands no answer and changes no state' },
   'src/core/org/thread-audit-merge.ts': { calls: 1, why: 'keepState: gives a card Walnut merged back the state it had, when every message on it has its answer; it lands no answer and joins no cards' },
   'src/core/org/turn-wrote.ts': { calls: 1, why: 'markTurnLines: puts a turn\'s mark on threads its accepted card lines named (turnWrites only); it lands no answer and changes no state' },
+  'src/core/org/done-turn-end.ts': { calls: 1, why: 'undoLate: puts back the description and state a card held before a line a late Done check verdict read handed, only while the card still holds exactly what that line wrote; it lands no answer and joins no cards' },
 }
 
 describe('every write that lands an answer or turns a thread answered keeps one reply on one card', () => {

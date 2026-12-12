@@ -24,7 +24,7 @@ const sw = { on: true }
 vi.mock('../../../src/core/org/done-has-result.js', async (orig) => ({ ...(await orig<object>()), doneHasResultOn: async () => sw.on }))
 
 import { DONE_READ_TRIES, doneCardsToRead, doneReadKind, noteDoneRead, resetDoneReads, setDoneJudgeOverride, setDoneReadTimes, type LineLike, type ThreadLike } from '../../../src/core/org/done-has-result.js'
-import { doneInTime, doneVerdictsFirst, doneLateSettled, resetDoneReadsShared, sentAtStop, startDoneRead, stopCheckEnded, tellDoneLate } from '../../../src/core/org/done-read.js'
+import { doneInTime, doneVerdictsFirst, doneLateSettled, resetDoneReadsShared, sentAtStop, startDoneRead, stopCheckEnded, stopCheckHeard, tellDoneLate, toldAtStop } from '../../../src/core/org/done-read.js'
 import { DONE_LATE_TAIL, resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
@@ -187,15 +187,53 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
     expect(model.calls).toBe(2)
   })
 
-  it('a verdict of handed is never told at the turn\'s end: the write held its line (doneVerdictsFirst, 2026-12-12)', async () => {
+  it('a verdict of handed on a line the write held is not told again at the turn\'s end (doneVerdictsFirst, 2026-12-12)', async () => {
     answers('handed', 250)
     expect((await stopCheck(LINES, true)).size).toBe(0)
     // The turn's end waits for the read before it writes, so the verdict is known to the write.
-    await doneVerdictsFirst(TASK, SID, THREADS2, LINES)
+    expect([...(await doneVerdictsFirst(TASK, SID, THREADS2, LINES))]).toEqual([])
     expect(doneReadKind(TASK, POTS, HANDED)).toBe('handed')
-    await late()
+    tellDoneLate({ taskId: TASK, sessionId: SID, threads: THREADS2, lines: LINES, turnEnd: END, held: new Set([POTS]) })
+    await doneLateSettled(SID)
     expect(pendingRiding(SID)).toBeNull()
     expect(model.calls).toBe(1)
+  })
+
+  it('a verdict of handed on a line the write did not hold (its id a merge of the turn moved) is still told (review r1 of the fix, m2)', async () => {
+    answers('handed', 250)
+    expect((await stopCheck(LINES, true)).size).toBe(0)
+    await doneVerdictsFirst(TASK, SID, THREADS2, LINES)
+    tellDoneLate({ taskId: TASK, sessionId: SID, threads: THREADS2, lines: LINES, turnEnd: END, held: new Set() })
+    await doneLateSettled(SID)
+    expect(pendingRiding(SID)?.text).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
+  })
+
+  it('the turn\'s end waits for a read slower than its bound only to the bound: the line is late (review r1 of the fix, B1)', async () => {
+    setDoneReadTimes({ capMs: 5_000, stopWaitMs: 100, turnWaitMs: 150 })
+    answers('handed', 1_200)
+    const t0 = Date.now()
+    const lateLines = await doneVerdictsFirst(TASK, SID, THREADS2, LINES)
+    const waited = Date.now() - t0
+    expect(waited).toBeGreaterThanOrEqual(140)
+    expect(waited).toBeLessThan(1_000)
+    expect([...lateLines]).toEqual([POTS])
+    expect(doneReadKind(TASK, POTS, HANDED)).toBeUndefined()
+    // An explicit bound already past: no wait at all.
+    const t1 = Date.now()
+    await doneVerdictsFirst(TASK, SID, THREADS2, LINES, Date.now() - 1)
+    expect(Date.now() - t1).toBeLessThan(100)
+  })
+
+  it('a verdict the Stop check sent back is told at the turn\'s end no second time only when a later Stop check proves the session heard it (M3)', async () => {
+    answers('handed', 10)
+    stopCheckHeard(SID)
+    expect([...(await stopCheck(LINES, true)).keys()]).toEqual([POTS])
+    // The hook may have timed out: no later Stop check, so the turn's end still tells.
+    expect([...toldAtStop(TASK, SID, LINES)]).toEqual([])
+    stopCheckHeard(SID)
+    expect([...toldAtStop(TASK, SID, LINES)]).toEqual([POTS])
+    // A line rewritten since is another line: its nothing_to_read is told.
+    expect([...toldAtStop(TASK, SID, [{ thread: POTS, state: 'answered', summary: 'Passed to the nursery.' }])]).toEqual([])
   })
 
   it('a read that made no model call (a test run, background AI off) costs no try', () => {

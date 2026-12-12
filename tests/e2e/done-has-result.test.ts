@@ -173,7 +173,24 @@ describe('a Done card holds something for him', () => {
     await doneLateSettled(SID)
     const after = await threadOf(POTS)
     expect(after?.state).toBe(before?.state)
-    expect(after?.reply).not.toBe(HANDED)
+    expect(after?.reply).toEqual(before?.reply)
+  })
+
+  it('a verdict sent back that the session heard (a later Stop check: it wrote again) is not told again at the turn\'s end (review r1 of the fix, M3)', async () => {
+    fresh()
+    judgeByWords()
+    const held = await stop(`x\n\n${answered(POTS, HANDED)}`)
+    expect(held.reason).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
+    // The session heard it and wrote again, with the same line: its Stop check comes after the one that sent it back.
+    await stop(`y\n\n${answered(POTS, HANDED)}`)
+    const before = await threadOf(POTS)
+    const done = await applyReplyCards({ task: await getTask(taskId) as Task, sessionId: SID, reply: `y\n\n${answered(POTS, HANDED)}` })
+    await doneLateSettled(SID)
+    expect(done.applied).not.toContain(POTS)
+    expect(JSON.stringify(done.refused)).not.toMatch(/nothing_to_read/)
+    const after = await threadOf(POTS)
+    expect(after?.state).toBe(before?.state)
+    expect(after?.reply).toEqual(before?.reply)
   })
 
   it('the node has the last word: the same summary is never read again, and its line with the result passes', async () => {

@@ -35,13 +35,21 @@ export const DONE_STOP_WAIT_MS = 2_500;
 /** A line whose read gave no answer is read again when written again, this many times in all. */
 export const DONE_READ_TRIES = 3;
 
-const times = { capMs: DONE_READ_CAP_MS, stopWaitMs: DONE_STOP_WAIT_MS };
+/**
+ * How long the turn's end waits for the read before it writes its lines, from its write's start in the
+ * card write queue: well inside that queue's hold (status-thread-carded.ts CARD_WRITE_HOLD_MS, 10 s), so
+ * a later turn's write never starts beside it (review r1 of the fix, B1; production 12-11..12: p90 of a
+ * read 3.8 s, 13 of 247 at 10 s or more). A verdict after it undoes what it must (done-turn-end.ts).
+ */
+export const DONE_TURN_WAIT_MS = 6_000;
+const times = { capMs: DONE_READ_CAP_MS, stopWaitMs: DONE_STOP_WAIT_MS, turnWaitMs: DONE_TURN_WAIT_MS };
 /** The read's cap and the Stop check's wait as they are now. */
 export const doneReadTimes = (): Readonly<typeof times> => times;
 /** Tests: shorter times, so a late verdict is quick to make; no argument restores the defaults. */
 export function setDoneReadTimes(t: Partial<typeof times> = {}): void {
   times.capMs = t.capMs ?? DONE_READ_CAP_MS;
   times.stopWaitMs = t.stopWaitMs ?? DONE_STOP_WAIT_MS;
+  times.turnWaitMs = t.turnWaitMs ?? DONE_TURN_WAIT_MS;
 }
 /** What one card sends the model at most, of its summary and of his last message. */
 const TEXT_MAX = 600;

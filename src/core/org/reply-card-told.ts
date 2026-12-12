@@ -61,6 +61,8 @@ export interface LineRefusal {
   lostResult?: boolean;
   /** A Done check verdict that came after the Stop check (done-read.ts): what the card shows him. */
   done?: DoneKind;
+  /** That late verdict took the line's words and state off the card again (done-turn-end.ts): it was not left as given. */
+  undone?: true;
   /** A state line with new words that wrote nothing (sessions/status-thread-line.ts LINE_TOLD): why, and (store_refused) the store's words. */
   why?: LineUnwrittenReason;
   store?: { code: string; text: string };
@@ -126,7 +128,7 @@ export const refusal = {
   /** A turn end heard late whose messages could not all be read for sure (turn-lines-durable.ts): their lines, if any, may be unwritten. Told once, after the turn. */
   turnUnread: (endedAt: string): LineRefusal => ({ kind: 'turnunread', key: `turnunread:${endedAt}`, reason: `Walnut could not read all of your turn that ended at ${endedAt}: write any card line of it again in your next reply.` }),
   /** The Done check read the line's card as holding nothing for him, after the Stop check's time (done-read.ts); the Stop check's key. */
-  nothing: (thread: string, kind: DoneKind, summary: string, why = ''): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; it was written as given`, done: kind }),
+  nothing: (thread: string, kind: DoneKind, summary: string, why = '', undone = false): LineRefusal => ({ kind: 'nothing', thread, key: `nothing:${thread}:${summary}`, reason: `${thread}: the Done check read its card as ${kind}${why ? ` (${why})` : ''}; ${undone ? 'its words and state were taken off the card again' : 'it was written as given'}`, done: kind, ...(undone ? { undone: true as const } : {}) }),
   /** A state line whose new words wrote nothing (threads_line_words_current; reply-card.ts writeCards). Told once while it stands. */
   unwritten: (thread: string, why: LineUnwrittenReason, store?: { code: string; text: string }, room?: number): LineRefusal => ({ kind: 'unwritten', thread, key: `${UNWRITTEN}${thread}:${why}`, reason: `${thread}: its line's words were not written (${why}${store ? `: ${store.code}` : ''})`, why, ...(store ? { store } : {}), ...(room !== undefined ? { room } : {}) }),
   /** Written, but read alone the card leaves something unsaid (card-full.ts, after the turn's end): `note` is what it is told. */
@@ -184,6 +186,8 @@ export const lostPictureText = (thread: string): string =>
 
 /** After the Stop line of a late Done verdict: the card stands as given, and the node's next line is its word. */
 export const DONE_LATE_TAIL = 'It was written as you gave it (the check answered after your turn could be sent back); your next line for it is taken as written.';
+/** The same, for a late `handed` that took the line off the card again (done-turn-end.ts): the card holds what it held before. */
+export const DONE_UNDONE_TAIL = 'It was written, then taken off again when the check answered after your turn: the card holds what it held before that line; your next line for it is taken as written.';
 
 /** A line that yielded to the turn's own thread_update: what stands, and where a newer word goes. */
 export const yieldedText = (thread: string): string =>
@@ -245,7 +249,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'returned': return L.returned(t, r.lacks ?? []);
     case 'waits': return L.waits(t);
     case 'yielded': return r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
-    case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${DONE_LATE_TAIL}`;
+    case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${r.undone ? DONE_UNDONE_TAIL : DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'opening':
     case 'thin':

@@ -408,7 +408,8 @@ export function readablePlan(t: OrgThread, line: Pick<StatusThreadLine, 'state' 
   const holds = (w: string): boolean => !!line.doneHeld || onlyHoldsWork(w);
   const held = endsMatter(line.state) && !!plan.patch?.reply && holds(plan.patch.reply);
   const p = held ? withoutReply(plan.patch!) : plan.patch;
-  if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return plan;
+  // A close under holding words (or words the Done check read `handed`) closes with the card's earlier description, never those words (review r1 of the fix, M2).
+  if (p ? p.close || p.reply?.trim() : plan.why !== 'same') return held && p && plan.patch ? { ...plan, patch: p } : plan;
   const after = { ...t, ...(p?.state ? { state: p.state } : {}) };
   const said = held ? line.latest : line.progress?.trim() || line.latest;
   const words = endsMatter(line.state) ? (line.part && !held ? line.progress : lineWords(t, said?.trim() || undefined)) : undefined;

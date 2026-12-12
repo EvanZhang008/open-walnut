@@ -42,14 +42,29 @@ describe('holding words: one reader, at every door', () => {
 })
 
 describe('the Done check\'s handed verdict wins at both line doors', () => {
-  it('the turn\'s end waits for the read before it writes, and both line doors hold a line read handed', () => {
+  it('the turn\'s end waits for the read, at most inside the write queue\'s hold, before it writes, and both line doors hold a line read handed', async () => {
     const card = code('src/core/org/reply-card.ts')
-    expect(card).toMatch(/await doneVerdictsFirst\(task\.id, sessionId, nowFile\.threads, doneRead\);\n    if \(cards\.length\) await writtenByTurn\(/)
-    expect(card).toMatch(/doneReadKind\(file\.taskId, t\.id, doneWords\) === 'handed'/)
+    expect(card).toMatch(/stopTold = await writeUnderDoneCheck\(\{[^\n]*write: \(held\) => writtenByTurn\(/)
+    expect(card).toMatch(/const doneBy = Date\.now\(\) \+ doneReadTimes\(\)\.turnWaitMs;/)
+    expect(card).toMatch(/doneHeldLine\(file\.taskId, t\.id, /)
+    expect(code('src/core/org/done-turn-end.ts')).toMatch(/await doneVerdictsFirst\(x\.taskId, x\.sessionId, x\.threads, x\.lines, x\.byMs\);[\s\S]{0,400}await x\.write\(held\);[\s\S]{0,200}lateUndos\(/)
     expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/const line = withDoneHeld\(file\.taskId, /)
+    // The wait ends inside the queue's hold (review r1 of the fix, B1): a later turn's write never starts beside it.
+    const { DONE_TURN_WAIT_MS } = await import('../../../src/core/org/done-has-result.js')
+    const { CARD_WRITE_HOLD_MS } = await import('../../../src/core/sessions/status-thread-carded.js')
+    expect(DONE_TURN_WAIT_MS).toBeLessThanOrEqual(CARD_WRITE_HOLD_MS - 4_000)
   })
 
-  it('the late telling never tells a handed verdict "written as given"', () => {
-    expect(code('src/core/org/done-read.ts')).toMatch(/if \(v\.kind === 'handed' \|\| r\.atStop\.has\(thread\)/)
+  it('a reply\'s part under his message and a close line honour the verdict (review r1 of the fix, M1, M2)', () => {
+    const parts = code('src/core/org/reply-part-answers.ts')
+    expect(parts).toMatch(/const holds = unsure \|\| doneHeld \|\| /)
+    expect(parts.match(/doneHeldLine\(file\.taskId, t\.id, words\)/g)?.length).toBe(2)
+    expect(code('src/core/sessions/status-thread-line.ts')).toMatch(/return held && p && plan\.patch \? \{ \.\.\.plan, patch: p \} : plan;/)
+  })
+
+  it('the late telling skips only the lines the write held, and undoes a late handed line', () => {
+    const read = code('src/core/org/done-read.ts')
+    expect(read).toMatch(/if \(input\.held\?\.has\(thread\) \|\| r\.atStop\.has\(thread\)/)
+    expect(read).toMatch(/v\.kind === 'handed' \? input\.undo\?\.get\(thread\)/)
   })
 })

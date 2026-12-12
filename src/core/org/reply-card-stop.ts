@@ -71,7 +71,7 @@ import { refusal, type LineRefusal } from './reply-card-told.js';
 import { saidRefusedNow, type SaidRefusal } from './thread-requests-said.js';
 import { saidLinesNow } from './reply-said.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
-import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded } from './done-read.js';
+import { doneInTime, sentAtStop, startDoneRead, stopCheckEnded, stopCheckHeard } from './done-read.js';
 import { turnBound } from './reply-card-op.js';
 import { lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
 
@@ -398,6 +398,8 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
 export async function cardLinesAtStop(callerSid: string | undefined, tail: unknown, nowMs = Date.now()): Promise<CardStop | null> {
   const sid = (callerSid ?? '').trim();
   if (!sid || typeof tail !== 'string') return null;
+  // A later Stop check proves the session heard what an earlier one sent back (done-read.ts toldAtStop).
+  stopCheckHeard(sid);
   let timer: ReturnType<typeof setTimeout> | undefined;
   // It goes on after its time ran out (a decision line may be half written): the turn's end waits for it a moment.
   const turn = { gaveUp: false };
