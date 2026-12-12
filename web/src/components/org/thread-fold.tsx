@@ -129,7 +129,9 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   useEffect(() => { if (focused && drawnFolded) show(); }, [focused, drawnFolded, show]);
   // His fold lets the hold go, in the turn too (a new ask in it drops his fold but not this).
   const foldIt = useLeanCallback(() => { if (id) turnHolds.delete(id); setWas(true); fold.fold(); }, [id]);
-  const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, useSessionRunning(sid));
+  // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
+  const running = useSessionRunning(sid);
+  const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, running);
   const room = useKeptRoom(t, roomNow, useLiveSwapped(t));
   const cardRef = useKeptHeight(roomNow, room && !roomNow);
   return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, cardRef };
