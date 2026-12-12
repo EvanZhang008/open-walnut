@@ -53,7 +53,7 @@ import { keptHostHistoryOf, keptHostHistoryState, shareHistoryBudget, shedKeptHo
 export * from './history-parse.js';
 import {
   aboutChildRows, chainFilterMarks, getChainFilterMark, joinParsedRows, logSkippedRewindCuts, markMessageAbout,
-  getOrphanFinishedAgentIds, markOrphanFinishedAgentIds, NO_QUEUE_DEAD_KEYS, parseSessionMessages, parseSessionMessagesYielding, rewindCutsKey, setHistoryParseHooks,
+  getOrphanFinishedAgentIds, markOrphanFinishedAgentIds, NO_QUEUE_DEAD_KEYS, parseSessionMessages, parseSessionMessageLines, parseSessionMessagesYielding, rewindCutsKey, setHistoryParseHooks,
   type PaginationMeta, type ParseSessionMessagesOptions, type RawJsonlLine, type SessionHistoryMessage,
 } from './history-parse.js';
 setHistoryParseHooks({
@@ -1599,49 +1599,63 @@ async function readSessionHistoryRangeHere(
   const statPath = st.path;
   const stop = Math.min(end, st.size);
   if (start >= stop) return { messages: [], fileSize: st.size, epoch: st.epoch };
-  const { readKeptJsonlLineWindowOf, isKeptJsonlLineWindow } = await import('./jsonl-window.js');
+  const { readKeptJsonlLineWindowOf, isKeptJsonlLineWindow, joinedChars } = await import('./jsonl-window.js');
   const file = st.epoch === undefined ? undefined : `${daemonHost}\u0000${statPath}\u0000${st.epoch}`;
   const read = await readKeptJsonlLineWindowOf(reader, statPath, file, start, stop, DaemonFileReader.maxReadBytes());
   if (read === null) return null;
-  const text = read.text;
+  // The window's lines, never joined into one text: the parse reads them as they are (a joined
+  // window was a second copy of every byte, and a third where the lines below were merged in).
+  const lines = read.lines;
   // Every byte the answer depends on is written: its lines, the line after them, and the lookahead below.
   let final = stop < st.size && read.complete;
-  const stamps = text.match(/"timestamp":"([^"]+)"/g) ?? [];
-  // Own copies: a cut of the window shares its storage, and the window index keeps the first
-  // timestamp of every window it read (lib/own-string.ts: 298 MB of windows behind 46 of them).
-  const first = stamps[0] === undefined ? undefined : ownString(stamps[0].slice(13, -1));
-  const last = stamps[stamps.length - 1]?.slice(13, -1);
+  // The window's first and last timestamps, as a match over its text would find them (a JSON line
+  // holds no newline, so no match runs across two lines).
+  // Own copy: a cut of a line shares its storage, and the window index keeps the first timestamp of
+  // every window it read (lib/own-string.ts: 298 MB of windows behind 46 of them).
+  const firstStamp = firstTimestampIn(lines);
+  const first = firstStamp === undefined ? undefined : ownString(firstStamp);
+  const last = lastTimestampIn(lines);
   // A reply this window ends on may have been sent back for its language by a note the next window
   // starts with: the parse reads through it (history-window-sent-back.ts), and drops the rows it borrowed.
   let borrowed: { lines: string; ids: Set<string> } | null = null;
   if (stop < st.size) {
     const ahead = await import('./history-window-sent-back.js');
-    if (ahead.endsOnReply(text)) {
+    if (ahead.endsOnReply(lines)) {
       const aheadStop = Math.min(stop + ahead.SENT_BACK_LOOKAHEAD_BYTES, st.size);
       const nextRead = await readKeptJsonlLineWindowOf(reader, statPath, file, stop, aheadStop, DaemonFileReader.maxReadBytes()).catch(() => null);
-      const next = nextRead?.text;
-      borrowed = next ? ahead.sentBackLookahead(next) : null;
+      const next = nextRead?.lines;
+      // An empty lookahead (no line starts there) borrows nothing, as its empty text did.
+      borrowed = next?.length ? ahead.sentBackLookahead(next) : null;
       // A lookahead cut short by the end of the file may find the note that sends the reply back later.
       final &&= nextRead?.complete === true && aheadStop === stop + ahead.SENT_BACK_LOOKAHEAD_BYTES;
     }
   }
-  let merged = borrowed ? `${text}\n${borrowed.lines}` : text;
+  // What the parse reads: the window's lines, then the borrowed ones, then Walnut's own lines of its time.
+  let parseLines: readonly string[] = lines;
+  let chars = joinedChars(lines);
+  if (borrowed) {
+    parseLines = [...parseLines, ...borrowed.lines.split('\n')];
+    chars += 1 + borrowed.lines.length;
+  }
   let injected: string[] = [];
   if (first && last) {
     injected = (await mergeSyntheticUserEvents(sessionId, '')).split('\n').filter((line) => {
       const ts = /"timestamp":"([^"]+)"/.exec(line)?.[1];
       return ts !== undefined && ts >= first && ts <= last;
     });
-    if (injected.length > 0) merged = merged + '\n' + injected.join('\n');
+    if (injected.length > 0) {
+      parseLines = [...parseLines, ...injected];
+      chars += 1 + joinedChars(injected);
+    }
   }
   // The same bytes of the same file incarnation parse the same: kept (history-window-parsed.ts).
   const { keepParsedWindow, keptParsedWindow, parsedWindowKey } = await import('./history-window-parsed.js');
   // Only a window read complete (its text kept): a last line still being written may grow.
   const parsedKey = file === undefined || !isKeptJsonlLineWindow(file, start, stop) ? undefined : parsedWindowKey(file, start, stop, borrowed ? [...injected, borrowed.lines] : injected);
   const hit = parsedKey === undefined ? undefined : keptParsedWindow(parsedKey);
-  const parsed = hit ?? parseSessionMessages(merged, start > 0 ? { startsMidFile: true } : undefined);
+  const parsed = hit ?? parseSessionMessageLines(parseLines, start > 0 ? { startsMidFile: true } : undefined);
   const messages = borrowed && !hit ? (await import('./history-window-sent-back.js')).withoutBorrowedRows(parsed, borrowed.ids) : parsed;
-  if (!hit && parsedKey !== undefined) keepParsedWindow(parsedKey, messages, merged.length);
+  if (!hit && parsedKey !== undefined) keepParsedWindow(parsedKey, messages, chars);
   try {
     const { bindEchoClaims } = await import('./echo-claims.js');
     bindEchoClaims(sessionId, messages);
@@ -1650,6 +1664,31 @@ async function readSessionHistoryRangeHere(
   // Inside the file: only that it goes on past the range (HistoryRange), so the answer stays the same as the file grows.
   const fileSize = stop < st.size ? stop + 1 : st.size;
   return { messages, fileSize, epoch: st.epoch, ...(first ? { firstTimestamp: first } : {}), ...(final ? { final: true as const } : {}) };
+}
+
+const LINE_TIMESTAMP = /"timestamp":"([^"]+)"/g;
+
+/** The first `"timestamp":"…"` value in `lines`, in order. */
+function firstTimestampIn(lines: readonly string[]): string | undefined {
+  for (const l of lines) {
+    LINE_TIMESTAMP.lastIndex = 0;
+    const m = LINE_TIMESTAMP.exec(l);
+    if (m) return m[1];
+  }
+  return undefined;
+}
+
+/** The last `"timestamp":"…"` value in `lines`, in order. */
+function lastTimestampIn(lines: readonly string[]): string | undefined {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i]!;
+    if (!l.includes('"timestamp":"')) continue;
+    let found: string | undefined;
+    LINE_TIMESTAMP.lastIndex = 0;
+    for (let m = LINE_TIMESTAMP.exec(l); m; m = LINE_TIMESTAMP.exec(l)) found = m[1];
+    if (found !== undefined) return found;
+  }
+  return undefined;
 }
 
 /**

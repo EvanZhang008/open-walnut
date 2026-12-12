@@ -35,10 +35,37 @@ export function isToolResultLine(line: string): boolean {
   }
 }
 
-/** Reads a file line by line from a byte offset, one chunk at a time. */
+/** A user line's bytes that carry only tool results: the tail of the call before it (isToolResultLine). */
+function isToolResultBytes(bytes: Buffer): boolean {
+  // Most lines name no tool result: they are told without decoding them.
+  return bytes.includes('"tool_result"') && isToolResultLine(bytes.toString('utf-8'));
+}
+
+/** One line as the cursor found it: its bytes (in one or more chunks), where it starts, whether its newline was there. */
+interface CursorLine { parts: Buffer[]; length: number; start: number; whole: boolean }
+
+/** A line's bytes in one buffer: a view of its chunk, or one copy (kept) for a line across chunks. */
+function lineBytes(line: CursorLine): Buffer {
+  if (line.parts.length !== 1) line.parts = [Buffer.concat(line.parts, line.length)];
+  return line.parts[0]!;
+}
+
+/**
+ * Reads a file line by line from a byte offset, one chunk at a time.
+ *
+ * A line is handed out as views of the chunks it lies in, never decoded here: the window decides
+ * which lines it decodes (the line it skips at its start and the one that ends it only for a
+ * tool-result check). A chunk is never copied to join it to the one before: only a line that lies
+ * across chunks is copied, once, when its bytes are asked for. 2026-12-12: the joined buffer, a
+ * string per line and the window's text joined from them made every 4 MB window cost about 21 MB
+ * before its parse, and a deep read of 27 windows grew the server by 650 MB in half a second.
+ */
 class LineCursor {
-  private buf = Buffer.alloc(0);
+  private buf: Buffer = Buffer.alloc(0);
+  /** Where `buf` starts in the file. */
   private bufStart: number;
+  /** Where the next read starts. */
+  private nextAt: number;
   private eof = false;
   read = 0;
 
@@ -51,6 +78,7 @@ class LineCursor {
    */
   constructor(private reader: JsonlRangeReader, private path: string, private pos: number, private stop = Infinity) {
     this.bufStart = pos;
+    this.nextAt = pos;
   }
 
   private pastChunk = MIN_CHUNK;
@@ -67,79 +95,110 @@ class LineCursor {
    * newline was there (a last line without one may still be being written);
    * null at EOF.
    */
-  async next(): Promise<{ text: string; start: number; whole: boolean } | null | 'unreadable'> {
+  async next(): Promise<CursorLine | null | 'unreadable'> {
+    const start = this.pos;
+    /** The line's bytes in the chunks before the current one. */
+    const parts: Buffer[] = [];
+    let length = 0;
     for (;;) {
-      const nl = this.buf.indexOf(0x0a, this.pos - this.bufStart);
-      if (nl >= 0 || (this.eof && this.pos - this.bufStart < this.buf.length)) {
+      const from = this.pos - this.bufStart;
+      const nl = this.buf.indexOf(0x0a, from);
+      if (nl >= 0 || (this.eof && from < this.buf.length)) {
         const endIdx = nl >= 0 ? nl : this.buf.length;
-        const start = this.pos;
-        const text = this.buf.subarray(this.pos - this.bufStart, endIdx).toString('utf-8');
+        const tail = this.buf.subarray(from, endIdx);
+        parts.push(tail);
+        length += tail.length;
         this.pos = this.bufStart + endIdx + 1;
-        return { text, start, whole: nl >= 0 };
+        return { parts, length, start, whole: nl >= 0 };
       }
-      if (this.eof) return null;
-      const at = this.bufStart + this.buf.length;
+      // The line goes on past this chunk: the part in it is kept as a view.
+      if (from < this.buf.length) {
+        const part = this.buf.subarray(from);
+        parts.push(part);
+        length += part.length;
+      }
+      if (this.eof) return length > 0 ? { parts, length, start, whole: false } : null;
+      const at = this.nextAt;
       const res = await this.reader.readRangeBytes(this.path, at, this.chunkAt(at));
       if (!res) return 'unreadable';
       this.read += res.buf.length;
-      // Drop what was already handed out before growing the buffer.
-      const keep = this.buf.subarray(this.pos - this.bufStart);
-      this.bufStart = this.pos;
-      this.buf = Buffer.concat([keep, res.buf]);
+      this.buf = res.buf;
+      this.bufStart = at;
+      this.pos = at;
+      this.nextAt = at + res.buf.length;
       if (res.eof || res.buf.length === 0) this.eof = true;
     }
   }
 }
 
+/** Characters of `lines` joined by newlines (what `lines.join('\n').length` is, without the join). */
+export function joinedChars(lines: readonly string[]): number {
+  let n = lines.length > 0 ? lines.length - 1 : 0;
+  for (const l of lines) n += l.length;
+  return n;
+}
+
 /**
- * The window's lines joined by newlines, or null when the file cannot be read
- * or the window would materialize more than `limit` bytes.
+ * The lines the window owns, each decoded once from its bytes, or null when the file cannot be
+ * read or the window would materialize more than `limit` characters. Never one text of the whole
+ * window: its parse reads it line by line (history-parse.ts parseSessionMessageLines), and a cut
+ * of a joined text would keep all of it alive.
  *
  * `complete` says the window can never change: a whole line after it was read
  * (so every line it owns was whole, and an append-only file only grows past it).
  * A window that ran into the end of the file may still gain a line or the
  * rest of one, so a caller keeping windows keeps only complete ones.
  */
-export async function readJsonlLineWindow(
+export async function readJsonlLineWindowLines(
   reader: JsonlRangeReader, path: string, start: number, stop: number, limit: number,
-): Promise<{ text: string; complete: boolean } | null> {
+): Promise<{ lines: string[]; complete: boolean } | null> {
   // From one byte early: the first "line" is then the rest of the line holding
   // byte start-1, which the window before owns (empty when `start` is a line start).
   const cursor = new LineCursor(reader, path, start > 0 ? start - 1 : 0, stop);
   const out: string[] = [];
-  let bytes = 0;
+  let chars = 0;
+  const own = (line: CursorLine): boolean => {
+    const text = lineBytes(line).toString('utf-8');
+    out.push(text);
+    chars += text.length + 1;
+    return chars <= limit;
+  };
   let line = await cursor.next();
   if (line === 'unreadable') return null;
   if (start > 0 && line) {
     line = await cursor.next();
     if (line === 'unreadable') return null;
     // Leading tool results belong to the call in the window before.
-    for (let n = 0; line && n < MAX_RESULT_LINES && isToolResultLine(line.text); n++) {
+    for (let n = 0; line && n < MAX_RESULT_LINES && isToolResultBytes(lineBytes(line)); n++) {
       line = await cursor.next();
       if (line === 'unreadable') return null;
     }
   }
   while (line && line.start < stop) {
-    out.push(line.text);
-    bytes += line.text.length + 1;
-    if (bytes > limit) return null;
+    if (!own(line)) return null;
     line = await cursor.next();
     if (line === 'unreadable') return null;
   }
-  for (let n = 0; line && n < MAX_RESULT_LINES && isToolResultLine(line.text); n++) {
-    out.push(line.text);
-    bytes += line.text.length + 1;
-    if (bytes > limit) return null;
+  for (let n = 0; line && n < MAX_RESULT_LINES && isToolResultBytes(lineBytes(line)); n++) {
+    if (!own(line)) return null;
     line = await cursor.next();
     if (line === 'unreadable') return null;
   }
   // The line after the window decides ownership (a tool result would belong to
   // it), so it must be whole too: half written, it cannot be told apart yet.
-  return { text: out.join('\n'), complete: line !== null && line.whole };
+  return { lines: out, complete: line !== null && line.whole };
+}
+
+/** readJsonlLineWindowLines as one text, the lines joined by newlines. */
+export async function readJsonlLineWindow(
+  reader: JsonlRangeReader, path: string, start: number, stop: number, limit: number,
+): Promise<{ text: string; complete: boolean } | null> {
+  const got = await readJsonlLineWindowLines(reader, path, start, stop, limit);
+  return got && { text: got.lines.join('\n'), complete: got.complete };
 }
 
 /**
- * Complete windows already read, kept by text (oldest out first).
+ * Complete windows already read, kept as their lines (oldest out first).
  *
  * A page of older history on a remote host costs whole windows over the tunnel
  * (4 MB each, about 1.5 s at the ~2.5 MB/s measured from a dev host), and the
@@ -147,25 +206,27 @@ export async function readJsonlLineWindow(
  * nowhere, that finished read was thrown away and the retry paid for it again:
  * 2026-11-16, an agent paging back through four 15 to 45 MB sessions got the
  * same 503 for twenty minutes. A complete window never changes (see
- * readJsonlLineWindow), so its text is kept: the read the deadline cut off
- * answers the retry. Text, not parsed rows, so whatever is merged into a
+ * readJsonlLineWindowLines), so its lines are kept: the read the deadline cut off
+ * answers the retry. Lines, not parsed rows, so whatever is merged into a
  * window's parse later (synthetic user lines) is never served stale.
  */
 const KEPT_WINDOWS_MAX_CHARS = 32 * 1024 * 1024;
-const keptWindows = new Map<string, string>();
+/** `chars`: the characters of the window's text, its lines joined by newlines. */
+const keptWindows = new Map<string, { lines: readonly string[]; chars: number }>();
 let keptChars = 0;
 
-function keepWindow(key: string, text: string): void {
+function keepWindow(key: string, lines: readonly string[]): void {
   const prev = keptWindows.get(key);
-  if (prev !== undefined) keptChars -= prev.length;
+  if (prev !== undefined) keptChars -= prev.chars;
   keptWindows.delete(key);
-  if (text.length > KEPT_WINDOWS_MAX_CHARS) return;
-  keptWindows.set(key, text);
-  keptChars += text.length;
+  const chars = joinedChars(lines);
+  if (chars > KEPT_WINDOWS_MAX_CHARS) return;
+  keptWindows.set(key, { lines, chars });
+  keptChars += chars;
   while (keptChars > KEPT_WINDOWS_MAX_CHARS) {
     const oldest = keptWindows.keys().next();
     if (oldest.done) break;
-    keptChars -= keptWindows.get(oldest.value)?.length ?? 0;
+    keptChars -= keptWindows.get(oldest.value)?.chars ?? 0;
     keptWindows.delete(oldest.value);
   }
 }
@@ -178,26 +239,29 @@ function keepWindow(key: string, text: string): void {
 export async function readKeptJsonlLineWindow(
   reader: JsonlRangeReader, path: string, file: string | undefined, start: number, stop: number, limit: number,
 ): Promise<string | null> {
-  return (await readKeptJsonlLineWindowOf(reader, path, file, start, stop, limit))?.text ?? null;
+  return (await readKeptJsonlLineWindowOf(reader, path, file, start, stop, limit))?.lines.join('\n') ?? null;
 }
 
-/** readKeptJsonlLineWindow, and whether the window was read complete (a kept one was). */
+/**
+ * readKeptJsonlLineWindow as the window's lines (readJsonlLineWindowLines), and whether the window
+ * was read complete (a kept one was). The lines are shared with the kept window: read only.
+ */
 export async function readKeptJsonlLineWindowOf(
   reader: JsonlRangeReader, path: string, file: string | undefined, start: number, stop: number, limit: number,
-): Promise<{ text: string; complete: boolean } | null> {
+): Promise<{ lines: readonly string[]; complete: boolean } | null> {
   const key = file === undefined ? undefined : `${file}\u0000${start}\u0000${stop}`;
   if (key !== undefined) {
     const kept = keptWindows.get(key);
     if (kept !== undefined) {
-      if (kept.length > limit) return null;
+      if (kept.chars > limit) return null;
       keptWindows.delete(key);
       keptWindows.set(key, kept);
-      return { text: kept, complete: true };
+      return { lines: kept.lines, complete: true };
     }
   }
-  const got = await readJsonlLineWindow(reader, path, start, stop, limit);
+  const got = await readJsonlLineWindowLines(reader, path, start, stop, limit);
   if (!got) return null;
-  if (key !== undefined && got.complete) keepWindow(key, got.text);
+  if (key !== undefined && got.complete) keepWindow(key, got.lines);
   return got;
 }
 

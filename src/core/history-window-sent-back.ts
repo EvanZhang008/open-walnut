@@ -29,8 +29,8 @@ function toolResultsOnly(content: unknown): boolean {
 }
 
 /** Whether the window's last conversation line is the assistant's words (a reply a note may follow). */
-export function endsOnReply(text: string): boolean {
-  const lines = text.split('\n');
+export function endsOnReply(text: string | readonly string[]): boolean {
+  const lines = typeof text === 'string' ? text.split('\n') : text;
   for (let i = lines.length - 1; i >= 0; i--) {
     const l = lines[i]!.trim();
     if (!l) continue;
@@ -46,11 +46,11 @@ export function endsOnReply(text: string): boolean {
  * first words, when the first conversation line there is such a note; null otherwise. `ids`: the
  * assistant message ids of those lines (their rows are the next window's).
  */
-export function sentBackLookahead(ahead: string): { lines: string; ids: Set<string> } | null {
+export function sentBackLookahead(ahead: string | readonly string[]): { lines: string; ids: Set<string> } | null {
   const out: string[] = [];
   const ids = new Set<string>();
   let note = false;
-  for (const raw of ahead.split('\n')) {
+  for (const raw of typeof ahead === 'string' ? ahead.split('\n') : ahead) {
     const l = raw.trim();
     if (!l) continue;
     const o = parse(l);

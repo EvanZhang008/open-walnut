@@ -735,7 +735,15 @@ export function floatQueuedRows(rows: SessionHistoryMessage[], parentIds: (strin
  * canonicalChars slicing in seedIncrementalState depends on the original).
  */
 export function parseSessionMessages(content: string, opts?: ParseSessionMessagesOptions): SessionHistoryMessage[] {
-  const raw = parseLines(content.split('\n').filter(Boolean));
+  return parseSessionMessageLines(content.split('\n'), opts);
+}
+
+/**
+ * parseSessionMessages of text already in lines (none holding a newline): the same rows, with no
+ * text of them all joined first (jsonl-window.ts readJsonlLineWindowLines).
+ */
+export function parseSessionMessageLines(lines: readonly string[], opts?: ParseSessionMessagesOptions): SessionHistoryMessage[] {
+  const raw = parseLines(lines.filter(Boolean));
   return withLegacyHintCutoff(opts?.legacyHintCutoffMs, () => messagesFromLines(raw, opts));
 }
 
