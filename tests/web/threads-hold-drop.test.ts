@@ -51,7 +51,10 @@ beforeAll(async () => {
 })
 afterAll(async () => { await act(async () => { mount.unmount() }) })
 
-const moveOnRow = () => handlers!.onPointerMove({ clientX: 20, clientY: 300, target: row })
+// A move goes somewhere: each lands a pixel from the last (one at the same point is the engine's, not his:
+// threads-hold-still-enter.test.ts).
+let moves = 0
+const moveOnRow = () => handlers!.onPointerMove({ clientX: 20 + (moves++ % 2), clientY: 300, target: row })
 const send = (type: string, key?: string) => {
   const e = new win.Event(type, { bubbles: true })
   if (key !== undefined) Object.defineProperty(e, 'key', { value: key })

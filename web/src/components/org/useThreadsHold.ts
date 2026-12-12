@@ -151,6 +151,19 @@ export function somethingUnder(root: HTMLElement | null, pointer: { x: number; y
   return Array.from(root.children).some((el) => el.getClientRects().length > 0 && el.getBoundingClientRect().top > pointer.y);
 }
 
+/**
+ * Whether a pointer event over the list is a move of his: the pointer was not over the list yet, or it
+ * is somewhere else now. One at the point where it already rests is the engine's: a row under a still
+ * pointer was taken out, and Chromium sends a pointerover on what is drawn there now, which React hands
+ * the list's root as onPointerEnter (its from-node is gone, so it reads as an enter from outside). Read as
+ * his, that row became what he pointed at (2026-12-12, the pane beside the chat: Pending triage's head
+ * left at a reply's end, the over came on Working's head drawn where it stood, and 333 px of room held
+ * the card below for good). Pure.
+ */
+export function hisMove(was: { x: number; y: number } | null, e: { clientX: number; clientY: number }): boolean {
+  return !was || was.x !== e.clientX || was.y !== e.clientY;
+}
+
 /** The inputs that scroll the rows under a still pointer (somethingUnder's `last` goes with them), and the keys among them. */
 const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);
@@ -225,11 +238,17 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     const active = document.activeElement;
     if (rootRef.current && (!active || active === document.body)) hold.onBlur({ currentTarget: rootRef.current, relatedTarget: null });
   });
+  // Where the pointer is and what is under it, from his moves only (hisMove): the one writer of both.
+  const pointAt = (e: PointerEvent<HTMLElement>): boolean => {
+    if (!hisMove(pointer.current, e)) return false;
+    pointer.current = { x: e.clientX, y: e.clientY };
+    hit.current = e.target instanceof Element ? e.target : null;
+    return true;
+  };
   const handlers: ThreadsHoldHandlers = {
-    onPointerEnter: (e) => { pointer.current = { x: e.clientX, y: e.clientY }; hit.current = e.target instanceof Element ? e.target : null; hold.onPointerEnter(); repick(); },
+    onPointerEnter: (e) => { if (!pointAt(e)) return; hold.onPointerEnter(); repick(); },
     onPointerMove: (e) => {
-      pointer.current = { x: e.clientX, y: e.clientY };
-      hit.current = e.target instanceof Element ? e.target : null;
+      if (!pointAt(e)) return;
       const card = e.target instanceof Element ? e.target.closest(THREAD_CARD_ROWS) : null;
       if (card !== over.current) { over.current = card; repick(); }
     },

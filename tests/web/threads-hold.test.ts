@@ -166,8 +166,9 @@ describe('something of the list where he is (the keeper may make room at the top
     expect(src).toContain("const DROP_ON = ['wheel', 'touchmove', 'keydown'] as const;")
     expect(src).toContain("const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown', ' ']);")
     expect(src).toMatch(/const drop = \(e: Event\) => \{ if \(e\.type !== 'keydown' \|\| SCROLL_KEYS\.has\(\(e as KeyboardEvent\)\.key\)\) hit\.current = null; \};\s*for \(const t of DROP_ON\) window\.addEventListener\(t, drop, \{ capture: true, passive: true \}\);/)
-    // Only a pointer move (or entering the list) writes it, and every scroll input above is one of the keeper's.
-    expect(src.match(/hit\.current = e\.target instanceof Element \? e\.target : null;/g)).toHaveLength(2)
+    // Only a move of his (pointAt: a pointer move or entering the list, threads-hold-still-enter.test.ts) writes
+    // it, and every scroll input above is one of the keeper's.
+    expect(src.match(/hit\.current = e\.target instanceof Element \? e\.target : null;/g)).toHaveLength(1)
     for (const t of ['wheel', 'touchmove', 'keydown']) expect(SCROLL_INPUT_EVENTS as readonly string[]).toContain(t)
   })
 })
