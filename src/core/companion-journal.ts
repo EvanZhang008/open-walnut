@@ -203,6 +203,17 @@ export function journalTaskCreate(input: {
  */
 export type KindWrittenElsewhere = 'start-asked' | 'session-send-direct' | 'approval-state'
 
+/**
+ * The kinds this build writes for the Mac that a Mac names only once this box said so: those the
+ * Mac applies behind an experiment (offline-merge/apply-v2.ts SWITCHED_V2_KINDS). Every drain's
+ * answer carries the list (`writes`). A Mac names such a kind only to a companion that said it
+ * writes it, so a companion from before the kind's writer existed (its answer has no `writes`) is
+ * never told the Mac drains it, and takes nothing that needs it: for `approval-state`, no ask it
+ * could not hand back (approvals/led-asks.ts). The same list on both sides, kept by
+ * tests/core/offline-merge/drain-kinds-confirmed.test.ts.
+ */
+export const SWITCHED_KINDS_WRITTEN: readonly KindWrittenElsewhere[] = ['approval-state']
+
 const newlyNamed = new Map<string, () => Promise<unknown>>()
 
 /**
@@ -606,8 +617,11 @@ export function startCompanionJournalDue(): { stop: () => void } {
 
 // --- the door's side (web/routes/bridge-journal.ts) ---
 
-/** The Mac's next batch; `kinds` (what it applies) is kept for the writers. */
-export async function drainCompanionJournal(kinds: string[] | null): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; error?: string; why?: string }> {
+/**
+ * The Mac's next batch; `kinds` (what it applies) is kept for the writers. `writes`: the switched
+ * kinds this build writes (SWITCHED_KINDS_WRITTEN), which the Mac reads before it names one.
+ */
+export async function drainCompanionJournal(kinds: string[] | null): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; writes: string[]; error?: string; why?: string }> {
   if (kinds) {
     const next = [...new Set(kinds)].sort()
     const have = [...readDrains()].sort()
@@ -623,9 +637,10 @@ export async function drainCompanionJournal(kinds: string[] | null): Promise<{ o
     }
   }
   const out = journalOf().drain(COMPANION_JOURNAL_HOME, { kinds, batch: COMPANION_DRAIN_BATCH })
-  if (out.error) return { ok: false, ...out }
+  const writes = [...SWITCHED_KINDS_WRITTEN]
+  if (out.error) return { ok: false, ...out, writes }
   if (out.records.length) log.session.info('companion journal: drained', { records: out.records.length, more: out.more, firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })
-  return { ok: true, ...out }
+  return { ok: true, ...out, writes }
 }
 
 /** `macNow`: the Mac's clock after it applied them (the handover sends it with the ack). */

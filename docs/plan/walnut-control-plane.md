@@ -566,9 +566,11 @@ Auto asks for.
   stand-in host on its bridge, a paired device); the hand-back, on the companion's and the Mac's
   real stores with the companion's doors between them: `tests/core/approvals/led-handback-table.test.ts`
   (every interleaving of the Mac leaving and returning), `tests/core/approvals/led-handback-mac.test.ts`
-  (the Mac's lists, fence, caps and the one telling), `tests/core/offline-merge/drain-approval-state.test.ts`
-  (the journal kind), `tests/e2e/led-asks-mac-e2e.test.ts` (a real Mac-mode server against a
-  stand-in companion).
+  (the Mac's lists, fence, caps and the one telling), `tests/core/approvals/led-handback-outage.test.ts`
+  (the companion unreachable, restarted, or behind its own store), `tests/core/offline-merge/drain-approval-state.test.ts`
+  (the journal kind), `tests/core/offline-merge/drain-kinds-confirmed.test.ts` (the kind is named only
+  to a companion that said it writes it), `tests/e2e/led-asks-mac-e2e.test.ts` (a real Mac-mode
+  server against a stand-in companion).
 - The host's copy: `tests/providers/host-replica-core.test.ts` (the daemon
   core), `tests/core/host-replica.test.ts` (the Mac's rounds against the real
   core), `tests/providers/host-replica-twins.test.ts` (both twins),

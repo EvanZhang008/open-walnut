@@ -36,7 +36,7 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => ({
 }))
 vi.mock('../../../src/core/leader/led-asks-tell.js', () => ({
   leadsHost: async () => false,
-  deliverToLedSession: async (_host: string, sid: string) => { told.sends.push(sid); return true },
+  deliverToLedSession: async (_host: string, sid: string) => { told.sends.push(sid); return 'delivered' },
 }))
 /** The companion's "come and drain" reaches no Mac here: each row drains when it says the Mac does. */
 vi.mock('../../../src/web/routes/v1-control-relay.js', async (orig) => ({

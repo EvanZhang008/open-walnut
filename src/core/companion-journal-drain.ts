@@ -26,7 +26,10 @@ export function companionHandoverConnection(): HandoverConnection {
 export async function drainCompanionJournalNow(): Promise<HandoverResult | null> {
   try {
     const { runOfflineHandover } = await import('./offline-handover.js');
-    return await runOfflineHandover(companionHandoverConnection());
+    const result = await runOfflineHandover(companionHandoverConnection());
+    // The companion answered its journal's door: the asks it keeps can be heard of again (approvals/led-relay.ts ledOwnerReach).
+    if (!result.held) (await import('./approvals/led-relay.js')).noteLedOwnerAnswered();
+    return result;
   } catch (err) {
     // The records stay on the companion; it asks again on its next sweep.
     log.session.warn('companion journal: the drain did not finish', { error: err instanceof Error ? err.message : String(err) });

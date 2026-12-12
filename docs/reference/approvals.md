@@ -354,7 +354,8 @@ The rules, each kept by `tests/core/approvals/approval-owner-ratchet.test.ts`:
 - **When the companion takes an ask** (`src/core/leader/led-asks-gateway.ts`): the experiment and
   the capability; it leads the asking host at the call's epoch; the Mac it stands in for drains
   the journal kind that carries the ask's state back (`approval-state`), which a Mac names only
-  with the experiment on in its own settings and a build that relays (below), so for any other
+  with the experiment on in its own settings, a build that relays (below), and after this
+  companion said it writes the kind (the roll-out brake, below), so for any other
   Mac it takes nothing; a session asks, one its copy of the
   sessions places on that host and running; and, for a single-use ask, the host's link said
   `caller-proof-v1` and its Walnut server saw the asking process inside the session. Anything
@@ -405,17 +406,30 @@ store answered (`src/web/routes/approvals-relay.ts`, `src/core/approvals/led-rel
   its store was touched: 503 `owner_unreachable` with `notRun: true`, which the CLI waits out (a
   404 would read as "the ask is gone", and it would withdraw). The call left and no answer came:
   503 `owner_unreachable` without `notRun`, since it may have run; a consume answered so is not
-  sent again (exit 3, ask again, as for any lost consume). The companion's store has no such ask
+  sent again (exit 3, ask again, as for any lost consume). The same for a 2xx whose body cannot
+  be read (it was cut on the way): the call ran or may have, so it is never told as "nothing was
+  run". The companion's store has no such ask
   (it lost its data, or the ask aged out): 410 `ask_lost`, definite, with the id named.
+- **What the person reads.** A click in the Mac's console that meets a companion that does not
+  answer gets the same 503 `owner_unreachable`, in words for a person: the cloud companion keeps
+  this approval and cannot be reached right now, nothing was decided, try again in a little while
+  (or, when the click left and no answer came, that it may or may not have reached it and the card
+  shows what the companion says once it is back). The card stays in his list. A session's or a
+  host's command keeps the command's words.
 - **Deadlines.** A relayed wait holds at most as long as the companion's own wait plus 4 s; every
-  other op 8 s.
+  other op 8 s. A consume and a withdrawal are sent by a command that waits 10 s for one call
+  and never sends a consume again, so the Mac's own checks, the read of the host's name and the
+  relayed call take at most 8 s together: the relayed call gets what is left of it. A consume the
+  command gave up on is never still on its way to be spent.
 - **What goes back to a host** through the relay is the host view too, whatever the companion sent.
 - **The asking host's name.** The companion wrote the name of the link that carried the ask (its
   bridge alias, the name the Mac minted that host's machine credential for, so the Mac's own host
   key). The Mac names a caller's host by the link its call came in over: the same key, unless one
   Walnut server is reached under two host names or the asker is on the Mac itself (`__local__` on
-  the bridge). For those two the relay reads the ask's own host first and sends that name when
+  the bridge). For those two the relay takes the ask's own host and sends that name when
   the Mac knows both as one machine; any other difference is sent as judged and refused there.
+  The ask's own host comes from the Mac's mirror of the ask, with no call to the companion; only
+  for an ask the Mac holds no mirror of yet it asks the companion first, with 2 s for that.
 
 #### What the Mac knows of a led ask: a read-only mirror
 
@@ -425,6 +439,15 @@ the run that used the answer), whether it ended, the lead it was made under, the
 that asked, and a count of the ask's changes that only grows. One record per change. The Mac's
 drain applies it (`src/core/offline-merge/apply-approval-state.ts`) to a mirror in
 `approvals/led-mirrors.json` (`src/core/approvals/led-mirrors.ts`).
+
+The count (`stateRev`) is kept with the ask in the companion's store: the same locked write that
+changes the ask sets it (the clock at the change, or one past the last count, whichever is
+higher), and the journal record carries that write's state under that write's count. So it grows
+across a restart of the companion and across a clock that was set back, and an older snapshot is
+never written under a newer count. Every led ask is written again, each under its own stored
+count (the Mac skips a count it has): when the companion starts, since a process that ended
+between the store's write and the journal's append left that state out; and when the Mac names
+the kind after a time it did not, since nothing was written meanwhile.
 
 - **A mirror is never decided on the Mac.** Its view is written by one function, from a record
   of the companion's journal whose count is higher than the mirror's: the same record again (a
@@ -439,18 +462,39 @@ drain applies it (`src/core/offline-merge/apply-approval-state.ts`) to a mirror 
   (`src/core/approvals/approval-lists.ts`). A caller on a host gets a mirror as the host view.
 - **Never a push.** A mirror's change reaches the screens, not the push channel.
 - **The fence and the caps count it** from the drain that brings it: one single-use ask on his
-  devices at a time across both boxes, the retry rule, the list's cap and a task's own cap. A
+  devices at a time across both boxes, the retry rule, the list's cap and a task's own cap. As
+  any ask open until he answers, an open mirror holds the next single-use ask back for five
+  minutes from when it was made (`RING_MS`); the caps count it until it ends. A
   single-use ask of the same task made on the Mac while its led ask is still open is held behind
-  it (a mirror is not replaced by a newer ask, as the Mac's own older ask is).
+  it for that time (a mirror is not replaced by a newer ask, as the Mac's own older ask is):
+  within those five minutes the session's new step goes on only once the person answers the old
+  card or its asker withdraws it; past them it is asked beside the old card, which stays open on
+  the companion.
+- **A mirror the Mac cannot refresh holds none of the Mac's own asks back.** An open mirror is
+  counted only while the Mac can still hear how it ends. It stops counting for the fence, the caps
+  and the held sweep (`mirrorsOnHisDevices`, `src/core/approvals/led-mirror-effects.ts`) when
+  it is past its own end (`expiresAt`: counted as expired, as the store counts its own), or when
+  the companion does not answer now: the last relay to it got `owner_unreachable` and no relay or
+  drain of its journal went through since. That knowledge is kept in memory; when it is older
+  than a minute and an open mirror is about to be counted, the Mac asks the companion for that
+  ask first, with 3 s for it. The mirror's view is not changed by any of this, the card stays in
+  his lists and on the Needs you line, and the ask is as open as the companion says. It counts
+  again from the next contact that goes through.
 - **The asking session hears an answer nothing read, once.** While the companion still leads the
   asking host it hands the note to the host's Walnut server (`leader.deliver`,
   `src/core/leader/led-asks-tell.ts`), after the same 15 s grace a waiting command has to read
   the answer itself. Once it does not lead, the Mac tells the session when it takes a decided
   state that nobody read and nobody was told (`src/core/approvals/led-mirror-effects.ts`). The
   companion's store decides which: whoever tells first takes the ask's one telling there (the
-  door's `tell` op for the Mac), the other sends nothing, and a send from the companion that did
-  not reach the session gives the telling back. The companion not reached: the Mac asks again
-  after 1, 5 and 30 minutes, and at its next start.
+  door's `tell` op for the Mac), the other sends nothing. The companion gives its telling back
+  only when its note was not written for certain (it no longer leads the host, the host refused
+  the lead's epoch, the host judges the session itself, or it has no such running session). A
+  send whose fate it does not know (no answer in time, a link that broke under it) keeps the
+  telling: the note may be in the session, the host cannot tell a second note from the first, and
+  an answer told twice could have the step taken twice. The Mac tells only an answer that is
+  less than 30 minutes old (the limit of its own asks at a restart), never one from weeks ago
+  that reaches it late. The companion not reached: the Mac asks again after 1 and 5 minutes, and
+  at its next start, inside that half hour.
 - **The same asking write on both boxes.** The companion took a request, its answer was lost,
   and the asker's copy of that call reached the Mac, which made an ask of its own (the Mac holds
   no ask key of the companion's). Nobody holds the companion's wait token then. When the Mac
@@ -463,6 +507,24 @@ drain applies it (`src/core/offline-merge/apply-approval-state.ts`) to a mirror 
   mirrors file is left as it is; a record already in the companion's journal stays there, not
   handed out. Turned on again, the Mac names the kind and the companion writes every led ask's
   state again in that same drain, so nothing is lost for good.
+- **Turned off on the Mac while a led ask is open.** Turn it off only with no led ask open. A
+  command still waiting on one then meets the Mac's own store, where the id is unknown (404): it
+  reads that as "the ask is gone", tries to withdraw it (404 again, so the ask stays open on the
+  companion and on the phone) and ends with exit 3. A yes he gave on the companion that was not
+  spent yet is lost, loudly: the step did not run and the session is told to ask again. Nothing is
+  spent twice and nothing runs without a yes. Turned on again, the old ask comes back as an open
+  mirror with nobody waiting on it: it is in his lists and counts toward the caps again until he
+  answers it, its asker withdraws it, or it ends on the companion.
+- **The order of the two upgrades is kept by the server.** The companion's answer to a drain names
+  the switched kinds its build writes (`writes`, `SWITCHED_KINDS_WRITTEN` in
+  `src/core/companion-journal.ts`). The Mac names `approval-state` in a drain of the companion's
+  journal only after the companion said so (`drainedV2Kinds`,
+  `src/core/offline-merge/apply-v2.ts`). A companion from before the kind's writer existed says
+  nothing, so a newer Mac never names the kind to it and it takes no ask it could not hand back.
+  What the Mac was told is kept in memory: after a restart of the Mac its first drain names the
+  kind from its second round on, once the first answer came (the same drain; the companion then
+  writes every led ask again, which the Mac skips by count). A host's journal never carries the
+  kind.
 - **An older Mac.** A release from before this never names the kind, so the companion takes no
   ask for it. A Mac rolled back to such a release with a led ask open: the mirrors are in a file
   that release never reads, so it lists none as its own, answers none and tells no session; a

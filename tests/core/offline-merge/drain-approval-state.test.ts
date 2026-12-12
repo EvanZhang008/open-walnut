@@ -32,7 +32,7 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => ({
   ...(await orig<typeof import('../../../src/core/session-message-queue.js')>()),
   sendMessageToSession: vi.fn(async () => ({ id: 'msg-1' })),
 }))
-vi.mock('../../../src/core/leader/led-asks-tell.js', () => ({ leadsHost: async () => false, deliverToLedSession: async () => false }))
+vi.mock('../../../src/core/leader/led-asks-tell.js', () => ({ leadsHost: async () => false, deliverToLedSession: async () => 'not_delivered' }))
 /** What the companion asked of the Mac over its bridge. */
 const due = vi.hoisted(() => ({ asks: [] as string[] }))
 vi.mock('../../../src/web/routes/v1-control-relay.js', async (orig) => ({
@@ -93,7 +93,7 @@ describe('the kind is written only for a Mac that drains it', () => {
     expect(w.mac.kinds.MAC_DRAINS).not.toContain('approval-state')
     // The drain names what that function says, and judges a record by the same list.
     const text = fs.readFileSync(path.join(ROOT, 'src/core/offline-handover.ts'), 'utf8')
-    expect(text).toContain('kinds: await drainedV2Kinds(),')
+    expect(text).toContain('kinds: await drainedV2Kinds(conn.hostKey),')
     expect(text).toContain("conn.send('offline.drain', { home: WALNUT_HOME, ...(v2 ? { kinds: [...batch.kinds] } : {}) }, RPC_TIMEOUT_MS)")
     expect(text).toContain('const known = V1_KINDS.has(record.kind) || batch.kinds.includes(record.kind);')
     // Never the whole list again: a kind whose experiment is off would be named.

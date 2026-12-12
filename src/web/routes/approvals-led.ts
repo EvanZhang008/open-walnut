@@ -29,15 +29,12 @@ import { LEADER_ONLY_WORDS, ledAsksSwitchOn, takesLedAsks } from '../../core/app
 import type { ApprovalRequester } from '../../core/approvals/types.js'
 import type { AskerContext } from '../../core/approvals/asker-context.js'
 import type { CallerProof } from '../../providers/gateway-core.js'
+import { str } from './approvals-body.js'
 
 export function header(req: Request, name: string): string | undefined {
   const raw = req.headers[name]
   const v = Array.isArray(raw) ? raw[0] : raw
   return typeof v === 'string' && v.trim() ? v.trim() : undefined
-}
-
-export function str(v: unknown, max: number): string | undefined {
-  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined
 }
 
 export interface OwnerRefusal { status: 503; body: { error: string; code: 'leader_only' } }

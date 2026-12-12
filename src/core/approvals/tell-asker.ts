@@ -17,8 +17,17 @@ import type { ApprovalRecord } from './types.js'
 
 /** How long a waiting command has to read the decision itself before Walnut tells the session. */
 export const ASKER_GRACE_MS = 15_000
-/** A decision older than this at boot is history: its asker has moved on. */
-const REARM_WITHIN_MS = 30 * 60_000
+/**
+ * A decision older than this is history: its asker has moved on. Read at boot for this store's own
+ * asks (rearmAskerNotices), and whenever the leader would tell the answer of an ask the cloud
+ * companion keeps (led-mirror-effects.ts), which it may hear of long after it was given.
+ */
+export const REARM_WITHIN_MS = 30 * 60_000
+
+/** When the decision was made, on the clock of the store that made it: the answer, or the end of one that ran out. NaN for no decision. */
+export function decidedAtMs(rec: Pick<ApprovalRecord, 'status' | 'answer' | 'expiresAt'>): number {
+  return Date.parse(rec.answer?.at ?? (rec.status === 'expired' ? rec.expiresAt : ''))
+}
 
 const pending = new Set<string>()
 let graceMs = ASKER_GRACE_MS
@@ -79,7 +88,7 @@ export function tellAskerLater(rec: ApprovalRecord, delayMs = graceMs): void {
 /** On boot: a decision of the last half hour that nobody read and nobody was told is told now. */
 export function rearmAskerNotices(recs: ApprovalRecord[], now = Date.now()): void {
   for (const rec of recs) {
-    const at = Date.parse(rec.answer?.at ?? (rec.status === 'expired' ? rec.expiresAt : ''))
+    const at = decidedAtMs(rec)
     if (Number.isNaN(at) || now - at > REARM_WITHIN_MS) continue
     tellAskerLater(rec, Math.max(0, at + graceMs - now))
   }

@@ -7,7 +7,9 @@
  * leader's drain applies here (offline-merge/apply-approval-state.ts). So the leader's console, its
  * Needs you line and its `GET /api/v1/approvals` hold both boxes' asks, the fence and the caps
  * count them (one single-use ask on the person's devices at a time, across both boxes, from the
- * next drain on), and an answer nothing read is told to the asking session (led-mirror-effects.ts).
+ * next drain on) while this leader can still hear of them (led-mirror-effects.ts
+ * mirrorsOnHisDevices), and an answer nothing read is told to the asking session
+ * (led-mirror-effects.ts).
  *
  * The rule this file keeps (tests/core/approvals/approval-owner-ratchet.test.ts):
  *   - a mirror's `view` is written only by importLedAskState, from a record whose count of the
@@ -39,7 +41,10 @@ import { APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, type ApprovalRecord, type Approval
 /** One state of a led ask, as the companion's journal carries it (led-state.ts). */
 export interface LedAskState {
   id: string
-  /** The companion's count of this ask's changes: the newest wins, an older or equal one changes nothing. */
+  /**
+   * The companion's count of this ask's changes, kept with the ask in its store (types.ts
+   * `stateRev`): the highest wins, a lower or equal one changes nothing.
+   */
   rev: number
   view: ApprovalView
   /** The ask reached its end (answered, expired or withdrawn). */
@@ -92,7 +97,7 @@ export function readLedAskState(raw: Record<string, unknown>): LedAskState | nul
   if (!view.requester || typeof view.requester !== 'object' || !text(view.requester.host)) return null
   if (!led || !text(led.host) || typeof led.epoch !== 'number') return null
   // Never a wait token's hash, the asking write's, or the run that used it: a view only (store.ts viewOf).
-  const { waitTokenHash: _t, askKeyHash: _k, moreWaitTokenHashes: _m, consumedBy: _c, ...clean } = view as ApprovalView & Partial<ApprovalRecord>
+  const { waitTokenHash: _t, askKeyHash: _k, moreWaitTokenHashes: _m, consumedBy: _c, stateRev: _r, ...clean } = view as ApprovalView & Partial<ApprovalRecord>
   return {
     id: raw.askId, rev, view: clean as ApprovalView, ended: raw.ended === true || view.status !== 'pending',
     led: { host: led.host, epoch: led.epoch },
@@ -133,6 +138,7 @@ export async function importLedAskState(state: LedAskState): Promise<{ applied: 
   await serial(() => updateJsonFile<LedMirrorsFile>(ledMirrorsFile(), EMPTY, (file) => {
     const at = file.mirrors.findIndex((m) => m.id === state.id)
     const cur = at >= 0 ? file.mirrors[at] : undefined
+    // Nothing changes, so nothing is written (a companion that starts writes every ask again).
     if (cur && cur.rev >= state.rev) { mirror = cur; return file }
     before = cur
     // The owner said it again: it has the ask, so a `lost` mark goes.
@@ -187,11 +193,10 @@ export async function listLedMirrors(opts: { status?: 'pending' | 'all'; viewer?
 }
 
 /**
- * The companion's asks as rows the fence and the caps read beside the store's own (store.ts
- * createApproval, heldSweepDeps): the open ones count as on the person's devices, the ended ones
- * for the retry rule. Not a lost one: nobody decided it. Each carries the asking write's hash, so a
- * copy of that write that reached the leader is told apart (led-mirror-effects.ts). None unless
- * this server keeps mirrors.
+ * The companion's asks as rows of the store's own shape: every mirror but a lost one (nobody
+ * decided it), each with the asking write's hash, so a copy of that write that reached the leader
+ * is told apart (led-mirror-effects.ts askedHereToo). What the fence and the caps count of them is
+ * led-mirror-effects.ts mirrorsOnHisDevices. None unless this server keeps mirrors.
  */
 export async function ledMirrorRows(): Promise<ApprovalRecord[]> {
   return (await mirrors()).filter((m) => !m.lost)

@@ -14,6 +14,9 @@
  *     nobody was told. One telling per answer, never two: before it sends, the leader asks the
  *     companion's store for the telling (the relay's `tell`, store.ts markAskerTold there), and
  *     only the one that gets it sends. The companion not reached: asked again later, a few times.
+ *     Only an answer that is recent (tell-asker.ts REARM_WITHIN_MS, the limit of the leader's own
+ *     asks at boot): a state that arrives long after its answer (the experiment off for weeks and
+ *     on again, a companion that writes every ask again) tells nobody.
  *
  *  3. The same asking write on both boxes. The companion took an `approval_request`, its answer
  *     was lost on the way, and the asker's copy of that same call (the same call id,
@@ -24,13 +27,25 @@
  *     leader relays a withdrawal of the companion's ("asked again on the Mac"). Either order: the
  *     mirror arrives after the leader's ask (afterLedAskState), or before it (askedHereToo, from
  *     store.ts createApproval). A hash that matches no such ask withdraws nothing.
+ *
+ *  4. What the fence, the caps and the held sweep count of the mirrors (mirrorsOnHisDevices). An
+ *     open mirror is on his devices too, so it is counted beside this store's own asks, but only
+ *     while this leader can still hear how it ends. Two cases it cannot, and then the mirror holds
+ *     none of the leader's own asks back (the view is not changed, the card stays in the lists, and
+ *     the ask is as open as its owner says):
+ *       - it is past its own end (`expiresAt`): counted as expired, as the store counts its own;
+ *       - the companion does not answer now (led-relay.ts ledOwnerReach: the last relay to it got
+ *         `owner_unreachable`, and no relay or drain of its journal went through since). When that
+ *         knowledge is older than a minute and an open mirror is about to be counted, the leader
+ *         asks the companion for that ask first, briefly. It counts again from the next contact
+ *         that goes through.
  */
 import { log } from '../../logging/index.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { kick as kickHeld } from './held-asks.js'
 import { ledMirror, ledMirrorRows, noteLedAskLost, type LedMirror } from './led-mirrors.js'
-import { ASK_LOST_CODE, relayLedAsk } from './led-relay.js'
-import { ASKER_GRACE_MS, askerNoticeFor, sendAskerNotice, targetSession } from './tell-asker.js'
+import { ASK_LOST_CODE, ledOwnerReach, relayLedAsk } from './led-relay.js'
+import { ASKER_GRACE_MS, REARM_WITHIN_MS, askerNoticeFor, decidedAtMs, sendAskerNotice, targetSession } from './tell-asker.js'
 import type { ApprovalRecord, ApprovalView } from './types.js'
 
 /** When the companion was not reached for a telling or a withdrawal: asked again after these waits. */
@@ -62,11 +77,17 @@ export async function rearmMirrorNotices(): Promise<void> {
   }
 }
 
+/** The decision is recent enough to tell (see the header, step 2). The answer's time is the companion's clock, this leader's the other side. */
+function recentDecision(v: ApprovalView, now = Date.now()): boolean {
+  const at = decidedAtMs(v)
+  return !Number.isNaN(at) && now - at <= REARM_WITHIN_MS
+}
+
 /** After the grace a waiting command has to read the decision itself (through the relay), tell the asking session. */
 export function tellMirrorAskerLater(m: LedMirror, delayMs = graceMs, tries = 0): void {
   const v = m.view
   if (m.lost || (v.status !== 'approved' && v.status !== 'denied' && v.status !== 'expired')) return
-  if (telling.has(m.id) || !askerNoticeFor(v)) return
+  if (telling.has(m.id) || !askerNoticeFor(v) || !recentDecision(v)) return
   telling.add(m.id)
   const t = setTimeout(() => {
     // A leader switch's stop: no telling and no later try from here (the next leader's start arms it again).
@@ -91,6 +112,8 @@ export async function tellMirrorAsker(id: string): Promise<'told' | 'read' | 'no
   const notice = askerNoticeFor(v)
   // Nothing to tell: its command read it or its session was told (the companion's store said so), or it is no decision.
   if (!notice) return v.consumedAt || v.readAt || v.askerToldAt ? 'read' : 'none'
+  // History by now: its asker has moved on, and the telling is not even taken from the companion's store.
+  if (!recentDecision(v)) return 'none'
   const target = await targetSession(m.view)
   if (!target) {
     log.web.info('led ask answered: no open task session of the asker to tell', { approvalId: id, taskId: m.view.requester.taskId })
@@ -163,10 +186,50 @@ function withdrawDuplicate(id: string, hereId: string, askKeyHash: string, tries
   }).catch(() => { withdrawing.delete(id) })
 }
 
+/** How old this leader's knowledge of the companion may be when an open mirror is counted, before it asks again. */
+export const REACH_KNOWN_MS = 60_000
+/** The deadline of that question: an ask of the leader's own waits no longer on it. */
+export const REACH_ASK_MS = 3_000
+let reachAsk: Promise<void> | null = null
+
+/** Ask the companion for one open ask it keeps, so the leader knows whether it answers now; one question at a time. */
+function askOwnerNow(row: Pick<ApprovalRecord, 'id' | 'testRun'>): Promise<void> {
+  reachAsk ??= relayLedAsk({ op: 'get', id: row.id, ...(row.testRun ? { viewer: row.testRun } : {}) }, undefined, REACH_ASK_MS)
+    .then((out) => { if (out.status === 410 && out.body.code === ASK_LOST_CODE) return noteLedAskLost(row.id).then(() => undefined) })
+    .catch(() => undefined)
+    .finally(() => { reachAsk = null })
+  return reachAsk
+}
+
+/**
+ * The companion's asks as the fence, the caps and the held sweep count them beside the store's own
+ * (store.ts createApproval, heldSweepDeps): see the header, step 4. Rows, never a write: no
+ * mirror's view changes here. None unless this server keeps mirrors.
+ */
+export async function mirrorsOnHisDevices(now = Date.now()): Promise<ApprovalRecord[]> {
+  const open = (r: ApprovalRecord) => r.status === 'pending' && Date.parse(r.expiresAt) > now
+  let rows = await ledMirrorRows()
+  const first = rows.find(open)
+  if (first) {
+    const known = ledOwnerReach(now).knownMsAgo
+    if (known === null || known > REACH_KNOWN_MS) {
+      await askOwnerNow(first)
+      // Its answer may have marked that ask lost with the companion's data: read without it.
+      rows = await ledMirrorRows()
+    }
+  }
+  const unreachable = ledOwnerReach().unreachable
+  return rows
+    .filter((r) => !(unreachable && open(r)))
+    // Past its own end: counted as expired, as the store counts its own (a view, never written).
+    .map((r) => (r.status === 'pending' && !open(r) ? { ...r, status: 'expired' as const } : r))
+}
+
 /** For tests: forget what waits, and the waits. */
 export function _resetMirrorEffectsForTesting(opts: { grace?: number; retry?: number[] } = {}): void {
   telling.clear()
   withdrawing.clear()
+  reachAsk = null
   graceMs = opts.grace ?? ASKER_GRACE_MS
   retryMs = opts.retry ?? RETRY_MS
 }

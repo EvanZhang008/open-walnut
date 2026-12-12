@@ -85,7 +85,7 @@ function door(): express.Express {
   app.use(express.json())
   app.post('/bridge/journal', (req, res) => {
     const { cmd, params } = req.body as { cmd: string; params: Record<string, any> }
-    if (cmd === 'offline.drain') { companion.drains.push(params.kinds ?? []); res.json({ ok: true, records: companion.journal.filter((r) => (params.kinds ?? []).includes(r.kind)), more: false, now: Date.now() }); return }
+    if (cmd === 'offline.drain') { companion.drains.push(params.kinds ?? []); res.json({ ok: true, records: companion.journal.filter((r) => (params.kinds ?? []).includes(r.kind)), more: false, now: Date.now(), writes: ['approval-state'] }); return }
     if (cmd === 'offline.ack') { companion.journal = companion.journal.filter((r) => !(params.seqs as number[]).includes(r.seq)); res.json({ ok: true, remaining: companion.journal.length }); return }
     res.status(400).json({ ok: false, error: 'unknown command', code: 'bad_request' })
   })

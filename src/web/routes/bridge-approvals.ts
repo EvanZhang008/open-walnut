@@ -39,13 +39,11 @@ import { ownerOfApprovalId } from '../../core/approvals/approval-owner.js'
 import { hostAnswer, takesLedAsks } from '../../core/approvals/led-asks.js'
 import { LED_DOOR_OPS, type LedDoorOp } from '../../core/approvals/led-relay.js'
 import * as store from '../../core/approvals/store.js'
-import { APPROVAL_WAIT_MAX_MS, type ApprovalDeviceKind, type ApprovalRequester } from '../../core/approvals/types.js'
+import type { ApprovalRequester } from '../../core/approvals/types.js'
+import { answerOf, bodyOf, cancelOf, consumeOf, str, waitOf } from './approvals-body.js'
 
 export const BRIDGE_APPROVALS_PATH = '/bridge/approvals'
 const BODY_LIMIT = '256kb'
-
-const str = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined)
-const text = (v: unknown): string => (typeof v === 'string' ? v : '')
 
 /** A refusal made before the store was touched: the Mac tells its asker that nothing ran. */
 function notRun(res: Response, status: number, code: string, error: string): void {
@@ -54,7 +52,7 @@ function notRun(res: Response, status: number, code: string, error: string): voi
 
 /** The asker as the Mac judged it; only the fields the store compares. */
 function requesterOf(raw: unknown): ApprovalRequester {
-  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const r = bodyOf(raw)
   const identity = r.identity === 'verified' || r.identity === 'unverified' ? r.identity : 'none'
   const check = r.check === 'outside' || r.check === 'unchecked' ? r.check : undefined
   return {
@@ -75,15 +73,13 @@ async function run(op: LedDoorOp, id: string, body: Record<string, unknown>): Pr
       return { approval: store.viewOf(rec) }
     }
     case 'wait': {
-      const waitMs = typeof body.wait_ms === 'number' && body.wait_ms >= 0 ? Math.min(APPROVAL_WAIT_MAX_MS, body.wait_ms) : APPROVAL_WAIT_MAX_MS
-      const reader = typeof body.reader === 'string' && body.reader.length >= 8 && body.reader.length <= 80 ? body.reader : undefined
-      return hostAnswer(await store.waitApproval(id, typeof body.token === 'string' ? body.token : undefined, waitMs, reader))
+      const { token, waitMs, reader } = waitOf(body)
+      return hostAnswer(await store.waitApproval(id, token, waitMs, reader))
     }
     case 'consume':
-      return hostAnswer(await store.consumeApproval(id, { token: text(body.token), digest: text(body.digest), detail: text(body.detail), requester: requesterOf(body.requester) }))
+      return hostAnswer(await store.consumeApproval(id, { ...consumeOf(body), requester: requesterOf(body.requester) }))
     case 'cancel': {
-      const token = typeof body.token === 'string' && body.token ? body.token : undefined
-      const reason = str(body.reason, 200) ?? 'the asker stopped waiting'
+      const { token, reason = 'the asker stopped waiting' } = cancelOf(body)
       const dup = !token && body.duplicateOf && typeof body.duplicateOf === 'object' ? body.duplicateOf as Record<string, unknown> : null
       if (dup) {
         // The Mac's store took the same asking write: this ask's answer was lost, nobody holds its token.
@@ -98,16 +94,8 @@ async function run(op: LedDoorOp, id: string, body: Record<string, unknown>): Pr
       // A test run answers only its own asks, and the person never one of a test run's by accident.
       const target = await store.getApproval(id)
       if (!target || !store.visibleTo(target, viewer)) throw new store.ApprovalError(404, 'not_found', 'No such approval.')
-      const device = (body.device && typeof body.device === 'object' ? body.device : {}) as Record<string, unknown>
-      const kinds: ApprovalDeviceKind[] = ['iphone', 'mac-app', 'web']
-      const kind = kinds.includes(device.kind as ApprovalDeviceKind) ? device.kind as ApprovalDeviceKind : 'web'
-      return {
-        approval: await store.answerApproval(id, {
-          decision: body.decision === 'approve' ? 'approve' : body.decision === 'deny' ? 'deny' : (String(body.decision ?? '') as 'approve'),
-          ...(typeof body.digest === 'string' ? { digest: body.digest } : {}),
-          device: { name: str(device.name, 80) ?? (kind === 'web' ? 'Web console' : kind), kind },
-        }),
-      }
+      // The device as the Mac named it (its own reading of the person's request, approvals-body.ts answerOf).
+      return { approval: await store.answerApproval(id, answerOf(body)) }
     }
     case 'tell': {
       const rec = await store.getApproval(id)
@@ -120,7 +108,7 @@ async function run(op: LedDoorOp, id: string, body: Record<string, unknown>): Pr
 }
 
 async function relayed(req: Request, res: Response): Promise<void> {
-  const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>
+  const body = bodyOf(req.body)
   const op = body.op
   if (typeof op !== 'string' || !(LED_DOOR_OPS as readonly string[]).includes(op)) return notRun(res, 400, 'bad_request', 'unknown op')
   const id = typeof body.id === 'string' ? body.id : ''

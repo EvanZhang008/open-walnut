@@ -4997,6 +4997,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       // on the same triggers (core/companion-journal.ts).
       const { startCompanionJournalDue } = await import('../core/companion-journal.js')
       companionJournalDueHandle = startCompanionJournalDue()
+      // The asks this box keeps for a host it led (core/approvals/led-asks.ts): a state whose journal
+      // record a crash left out is written again, a while after the boot (approvals/led-state.ts).
+      const { rejournalLedAsksOnStart } = await import('../core/approvals/led-state.js')
+      rejournalLedAsksOnStart()
       // The cards this box writes about itself go to the Mac over the relay, not git
       // (stage 4d, core/notifications/companion-cards.ts).
       const { startCompanionCards } = await import('../core/notifications/companion-cards.js')

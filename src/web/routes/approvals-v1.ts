@@ -33,13 +33,14 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { requestOrigin } from '../middleware/request-origin.js'
 import { LOCAL_ORIGIN, hostOrigin } from '../../lib/caller-origin.js'
 import { isPersonNotAutomation } from './person-caller.js'
-import { APPROVAL_WAIT_MAX_MS, type ApprovalDeviceKind, type ApprovalRequester } from '../../core/approvals/types.js'
+import type { ApprovalRequester } from '../../core/approvals/types.js'
 import { ambientTestRun } from '../../core/test-run.js'
 import type { SessionProc } from '../../core/approvals/caller-proof.js'
 import { clause } from '../../utils/format.js'
 import { notSeenInsideWhy } from '../../core/approvals/seen-inside.js'
 import { LEADER_ONLY_WORDS, hostAnswer } from '../../core/approvals/led-asks.js'
-import { approvalOwnerRule, header, identityFromProof, ledAsker, ledContext, macAwayField, str } from './approvals-led.js'
+import { approvalOwnerRule, header, identityFromProof, ledAsker, ledContext, macAwayField } from './approvals-led.js'
+import { answerOf, cancelOf, consumeOf, str, waitOf } from './approvals-body.js'
 import { answerByRelay, relayAnswer, relayCancel, relayConsume, relayGet, relayWait, type RelayChecks, type RelayPlan } from './approvals-relay.js'
 
 export const approvalsV1Router = Router()
@@ -339,9 +340,8 @@ approvalsV1Router.post('/approvals/:id/wait', (req: Request, res: Response, next
   owned(res, next, param(req.params.id), async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const { waitApproval } = await import('../../core/approvals/store.js')
-    const waitMs = typeof body.wait_ms === 'number' && body.wait_ms >= 0 ? Math.min(APPROVAL_WAIT_MAX_MS, body.wait_ms) : APPROVAL_WAIT_MAX_MS
-    const reader = typeof body.reader === 'string' && body.reader.length >= 8 && body.reader.length <= 80 ? body.reader : undefined
-    const read = await waitApproval(param(req.params.id), typeof body.token === 'string' ? body.token : undefined, waitMs, reader)
+    const { token, waitMs, reader } = waitOf(body)
+    const read = await waitApproval(param(req.params.id), token, waitMs, reader)
     return led ? hostAnswer(read) : read
   }, { relay: () => relayWait(req, param(req.params.id)) })
 })
@@ -356,12 +356,7 @@ approvalsV1Router.post('/approvals/:id/consume', (req: Request, res: Response, n
     const requester = led ? (await ledAsker(req, body))?.requester ?? { host: 'unknown', identity: 'none' as const } : await requesterOf(req, body)
     const { ApprovalError } = await import('../../core/approvals/store.js')
     assertSeenInside(requester, ApprovalError)
-    const spent = await consumeApproval(param(req.params.id), {
-      token: typeof body.token === 'string' ? body.token : '',
-      digest: typeof body.digest === 'string' ? body.digest : '',
-      detail: typeof body.detail === 'string' ? body.detail : '',
-      requester,
-    })
+    const spent = await consumeApproval(param(req.params.id), { ...consumeOf(body), requester })
     return led ? hostAnswer(spent) : spent
   }, { relay: () => relayConsume(req, param(req.params.id), relayChecks) })
 })
@@ -370,8 +365,7 @@ approvalsV1Router.post('/approvals/:id/cancel', (req: Request, res: Response, ne
   owned(res, next, param(req.params.id), async (led) => {
     const body = (req.body ?? {}) as Record<string, unknown>
     const { cancelApproval } = await import('../../core/approvals/store.js')
-    const reason = str(body.reason, 200) ?? 'the asker stopped waiting'
-    const token = typeof body.token === 'string' && body.token ? body.token : undefined
+    const { token, reason = 'the asker stopped waiting' } = cancelOf(body)
     // No token: the asking task's own session withdraws a step Walnut asked about for it (core/approvals/withdraw.ts).
     const caller = token ? undefined : led ? (await ledAsker(req, body))?.requester : await requesterOf(req, body)
     const approval = await cancelApproval(param(req.params.id), token, reason, caller)
@@ -406,16 +400,8 @@ approvalsV1Router.post('/approvals/:id/answer', (req: Request, res: Response, ne
     if (body.decision === 'approve' && target.needsPasswords && !(await passwordJustTypedHere(req))) {
       throw new ApprovalError(401, 'master_password_needed', 'Approving this needs your Passwords master password, typed for this approval: approve it in Walnut on your Mac or in the web console, where it asks for it.')
     }
-    const device = (body.device ?? {}) as Record<string, unknown>
-    const deviceName = (req as Request & { deviceName?: string }).deviceName
-    const kinds: ApprovalDeviceKind[] = ['iphone', 'mac-app', 'web']
-    const kind = kinds.includes(device.kind as ApprovalDeviceKind) ? device.kind as ApprovalDeviceKind : deviceName ? 'iphone' : 'web'
-    // An older iPhone app's keyId and signature are not read: its tap counts like any other.
-    const approval = await answerApproval(param(req.params.id), {
-      decision: body.decision === 'approve' ? 'approve' : body.decision === 'deny' ? 'deny' : (String(body.decision ?? '') as 'approve'),
-      ...(typeof body.digest === 'string' ? { digest: body.digest } : {}),
-      device: { name: deviceName ?? str(device.name, 80) ?? (kind === 'web' ? 'Web console' : kind), kind },
-    })
+    // An older iPhone app's keyId and signature are not read: its tap counts like any other (approvals-body.ts).
+    const approval = await answerApproval(param(req.params.id), answerOf(body, (req as Request & { deviceName?: string }).deviceName))
     return { approval }
   }, { gate: () => personOnly(req, res, 'answers an approval'), relay: () => relayAnswer(req, param(req.params.id)) })
 })

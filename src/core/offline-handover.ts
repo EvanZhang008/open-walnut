@@ -27,7 +27,8 @@ import { log } from '../logging/index.js';
 import type { OfflineRecord } from '../providers/offline-host-core.js';
 import { requestOfRow } from './offline-merge/request-row.js';
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from './types.js';
-import { RefusedWrite, replayFailure, applyV2, devicePaired, drainedV2Kinds, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
+import { RefusedWrite, replayFailure, applyV2, devicePaired, drainedV2Kinds, noteCompanionWrites, v2TaskIdOf, type V2Record } from './offline-merge/apply-v2.js';
+import { COMPANION_HANDOVER_HOST } from './companion-journal-drain.js';
 import { WaitsApart } from './offline-merge/patch-check.js';
 import { isSameMessageRefusal } from './peers/peer-throttle.js';
 import { journalNamesOf, noteSameJournal, recordRemap } from './offline-merge/ledger.js';
@@ -338,7 +339,7 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
     conn, v2, baseline, result, unapplied,
     conflicts: new ConflictLog(conn.hostKey, WALNUT_HOME),
     remap: new Map(), givenUp: new Set(), offset: 0, retryIn: null, notYet: new Map(), leftOther: false,
-    kinds: await drainedV2Kinds(),
+    kinds: await drainedV2Kinds(conn.hostKey),
   };
   // Registered before anything can write the log: a resend never takes a live drain's log.
   letters.openDrainLog(batch.conflicts.drainId);
@@ -435,6 +436,15 @@ async function drainRounds(
     if (v2) measureHostClock(conn.hostKey, sentAt, Date.now(), reply.now);
     batch.offset = hostClockOffset(conn.hostKey) ?? 0;
     const records = ((Array.isArray(reply.records) ? reply.records : []) as OfflineRecord[]).slice().sort((a, b) => a.seq - b.seq);
+    // The companion's answer says which switched kinds its build writes (apply-v2.ts drainedV2Kinds).
+    // One this drain left out only because that was not known yet (this Mac just started) is named
+    // from the next round on, and an answer that brought nothing gets that round now. Once per drain.
+    if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST && noteCompanionWrites(reply.writes)) {
+      const wider = await drainedV2Kinds(conn.hostKey);
+      const grew = wider.some((k) => !batch.kinds.includes(k));
+      batch.kinds = wider;
+      if (grew && records.length === 0) continue;
+    }
     if (records.length === 0) return true;
     result.rounds++;
     result.records += records.length;
@@ -505,7 +515,7 @@ interface Batch {
   notesAcked?: boolean;
   /** How full the host's journal got (its rounds' `fill` together; journal-fill.ts), or null from an older daemon. */
   fill?: JournalFill | null;
-  /** The v2 kinds this drain names and takes (apply-v2.ts drainedV2Kinds), read once when it starts. */
+  /** The v2 kinds this drain names and takes (apply-v2.ts drainedV2Kinds), read when it starts; the companion's first answer may add one (drainRounds). */
   kinds: readonly string[];
 }
 

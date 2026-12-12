@@ -30,6 +30,7 @@ import { journalCallId } from '../../lib/op-call-id.js';
 import { applyFields, entryBase, exactTask, opKeyOf, pairValidator, resolveTaskId } from './apply-fields.js';
 import { actorOptions, actorRules, createCaller, opWriteFields, type JournalActorLike } from './journal-actor.js';
 import type { ExperimentalFeatureId } from '../experimental.js';
+import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
 
 export { RefusedWrite, replayFailure };
 
@@ -59,8 +60,42 @@ export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'boa
  */
 export const SWITCHED_V2_KINDS: Readonly<Record<string, ExperimentalFeatureId>> = { 'approval-state': 'companion_owns_asks' };
 
-/** The v2 kinds a drain names now (`offline.drain {kinds}`): APPLIED_V2_KINDS without those whose experiment is off. */
-export async function drainedV2Kinds(): Promise<string[]> {
+/**
+ * The switched kinds the cloud companion said its build writes, in the answer of its last drain
+ * (`writes`, core/companion-journal.ts SWITCHED_KINDS_WRITTEN). In memory: after a restart of
+ * this Mac nothing is known, which reads as none, until the first answer (the same drain then
+ * names the kind from its next round: offline-handover.ts drainRounds).
+ */
+const companionWrites = new Set<string>();
+
+/**
+ * Keep what one drain answer of the companion's journal said it writes. An answer with no `writes`
+ * (a companion from before a switched kind's writer existed) says none, and forgets what an
+ * earlier build said. True when a switched kind is known now that was not before.
+ */
+export function noteCompanionWrites(writes: unknown): boolean {
+  const said = new Set(Array.isArray(writes) ? writes.filter((k): k is string => typeof k === 'string' && k in SWITCHED_V2_KINDS) : []);
+  const widened = [...said].some((k) => !companionWrites.has(k));
+  companionWrites.clear();
+  for (const k of said) companionWrites.add(k);
+  return widened;
+}
+
+/** For tests: forget what the companion said it writes. */
+export function _resetCompanionWritesForTesting(): void {
+  companionWrites.clear();
+}
+
+/**
+ * The v2 kinds a drain names now (`offline.drain {kinds}`): APPLIED_V2_KINDS without those whose
+ * experiment is off. `journal`: the host key of the journal the drain reads. For the companion's
+ * (the only journal that carries a switched kind) the kind is named only once the companion said
+ * its build writes it (noteCompanionWrites): this Mac naming the kind is what lets an older
+ * companion take what it then cannot hand back, so the order of the two upgrades is kept here, by
+ * the server, and not by the words of a release note. A host's drain is as before: no host writes
+ * a switched kind, and one from a host is refused by its applier.
+ */
+export async function drainedV2Kinds(journal?: string): Promise<string[]> {
   const switched = Object.keys(SWITCHED_V2_KINDS);
   let on: (id: ExperimentalFeatureId) => boolean = () => false;
   try {
@@ -68,7 +103,8 @@ export async function drainedV2Kinds(): Promise<string[]> {
     const experimental = (await getConfig()).experimental;
     on = (id) => experimentalEnabled(experimental, id);
   } catch { /* settings that cannot be read: the switched kinds stay off */ }
-  return APPLIED_V2_KINDS.filter((k) => !switched.includes(k) || on(SWITCHED_V2_KINDS[k]));
+  const confirmed = (k: string) => journal !== COMPANION_HANDOVER_HOST || companionWrites.has(k);
+  return APPLIED_V2_KINDS.filter((k) => !switched.includes(k) || (on(SWITCHED_V2_KINDS[k]) && confirmed(k)));
 }
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus

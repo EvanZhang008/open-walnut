@@ -17,7 +17,11 @@
  *   5. the leader's asks never carry `ring: false` (presence is always asked of an ask that rings);
  *   6. the leader's copy of a led ask is a mirror nobody here decides: its view is written by one
  *      function, from the companion's own journal alone, and everything else the leader does to a
- *      led ask is a call to the companion's door.
+ *      led ask is a call to the companion's door;
+ *   7. the door's senders are called only by the files that have a reason, and a person's answer
+ *      is relayed only by the answer route, behind its person check: a new caller is red here;
+ *   8. every write of the store counts the change on a led ask's record (its `stateRev`), so the
+ *      state written for the leader carries the count of the write that made it.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -69,8 +73,8 @@ import { LED_ASK_OPS } from '../../../src/core/leader/led-asks-gateway.js'
 import type { BackupLeader } from '../../../src/core/leader/backup-leader.js'
 import { NO_ANSWER_NOW_CODES, opFailure } from '../../../src/lib/wait-through-restart.js'
 import { loadSources } from '../../helpers/source-files.js'
-import { ownersNameOfHost, relayConsume, relayedBody } from '../../../src/web/routes/approvals-relay.js'
-import { LED_DOOR_OPS, LED_RELAY_OPS } from '../../../src/core/approvals/led-relay.js'
+import { LED_ASKER_CALL_MIN_MS, LED_ASKER_CHAIN_MS, ownersNameOfHost, relayConsume, relayedBody } from '../../../src/web/routes/approvals-relay.js'
+import { LED_DOOR_OPS, LED_RELAY_NAME_MS, LED_RELAY_OPS } from '../../../src/core/approvals/led-relay.js'
 import { LED_ASK_JOURNAL_KIND } from '../../../src/core/approvals/led-asks.js'
 import '../../../src/ops/approvals.js'
 import { opNames } from '../../../src/ops/registry.js'
@@ -243,8 +247,12 @@ describe('every approvals route answers by the one owner rule', () => {
       expect(made.map((c) => [c.op, c.id]), `${r.method} ${r.path}`).toEqual([[r.path === '/approvals/:id' ? 'get' : r.path.split('/').pop(), LED_ID]])
       expect(led.status, `${r.method} ${r.path}`).toBe(503)
       expect(led.body).toMatchObject({ code: 'owner_unreachable', notRun: true })
-      // The words tell an agent to read the ask again, never to make another.
-      expect(led.body.error).toContain('Do not make a new ask')
+      // The words tell an agent to read the ask again, never to make another. The answer route lets only a
+      // person through, who reads words for a person: nothing was decided, try again later.
+      if (r.path.endsWith('/answer')) {
+        expect(led.body.error).toContain('Nothing was decided. Try again in a little while.')
+        expect(led.body.error).not.toContain('Do not make a new ask')
+      } else expect(led.body.error).toContain('Do not make a new ask')
     }
     // The CLI's loops wait this code out like a lost link, never read it as a refusal (and withdraw).
     expect(NO_ANSWER_NOW_CODES).toContain('owner_unreachable')
@@ -345,18 +353,35 @@ describe('every approvals route answers by the one owner rule', () => {
     const plan = await relayConsume(req, LED_ID, checks(judged))
     expect(seen).toEqual(['requesterOf', 'assertSeenInside'])
     // Only what the store compares crosses: never the task's title or the working directory.
-    expect(plan).toEqual({ call: { op: 'consume', id: LED_ID, token: 'tok', digest: 'dig', detail: 'git push', requester: { host: 'build-box', taskId: 't-marina', sessionId: 's-marina', identity: 'verified' } }, hostView: true })
+    expect(plan).toEqual({ call: { op: 'consume', id: LED_ID, token: 'tok', digest: 'dig', detail: 'git push', requester: { host: 'build-box', taskId: 't-marina', sessionId: 's-marina', identity: 'verified' } }, hostView: true, timeoutMs: expect.any(Number) })
+    // The relayed call has what is left of the asking command's deadline, never the op's whole own.
+    expect(plan.timeoutMs).toBeLessThanOrEqual(LED_ASKER_CHAIN_MS)
+    expect(plan.timeoutMs).toBeGreaterThanOrEqual(LED_ASKER_CALL_MIN_MS)
+    // No mirror of the ask here yet: its host was read from its owner, with the short deadline.
+    expect(relay.calls.map((c) => c.op)).toEqual(['get'])
     // Not seen inside its session: refused before anything is relayed.
     relay.calls.length = 0
     await expect(relayConsume(req, LED_ID, checks({ host: 'build-box', identity: 'unverified', check: 'outside' }, true))).rejects.toMatchObject({ status: 403, code: 'unverified_session' })
     expect(relay.calls).toEqual([])
     // The ask's own host, read from its owner: taken only for this Mac's own machine, or two names of one Walnut server.
-    const hostOf = (askHost: string) => (async () => ({ status: 200, body: { approval: { requester: { host: askHost } } } })) as never
-    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, hostOf('build-box'))).toBe('build-box')
-    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, hostOf('other-box'))).toBe('build-box')
-    expect(await ownersNameOfHost(LED_ID, { host: 'my-laptop', local: true }, hostOf('__local__'))).toBe('__local__')
-    expect(await ownersNameOfHost(LED_ID, { host: 'my-laptop', local: true }, hostOf('build-box'))).toBe('my-laptop')
-    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, (async () => ({ status: 503, body: { code: 'owner_unreachable' } })) as never)).toBe('build-box')
+    const asked: Array<{ op: unknown; timeoutMs: unknown }> = []
+    const hostOf = (askHost: string) => (async (call: { op: string }, _send: unknown, timeoutMs: number) => { asked.push({ op: call.op, timeoutMs }); return { status: 200, body: { approval: { requester: { host: askHost } } } } }) as never
+    const noMirror = async () => undefined
+    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, hostOf('build-box'), noMirror)).toBe('build-box')
+    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, hostOf('other-box'), noMirror)).toBe('build-box')
+    expect(await ownersNameOfHost(LED_ID, { host: 'my-laptop', local: true }, hostOf('__local__'), noMirror)).toBe('__local__')
+    expect(await ownersNameOfHost(LED_ID, { host: 'my-laptop', local: true }, hostOf('build-box'), noMirror)).toBe('my-laptop')
+    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, (async () => ({ status: 503, body: { code: 'owner_unreachable' } })) as never, noMirror)).toBe('build-box')
+    // Asked of the owner only with no mirror, and then briefly: the asking command waits on this chain.
+    expect(asked).toEqual(Array.from({ length: 4 }, () => ({ op: 'get', timeoutMs: LED_RELAY_NAME_MS })))
+    // With this leader's mirror of the ask the host is known here: the same rule, and nothing is asked.
+    asked.length = 0
+    const never = (async () => { throw new Error('the owner must not be asked') }) as never
+    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, never, async () => 'build-box')).toBe('build-box')
+    expect(await ownersNameOfHost(LED_ID, { host: 'build-box' }, never, async () => 'other-box')).toBe('build-box')
+    expect(await ownersNameOfHost(LED_ID, { host: 'my-laptop', local: true }, never, async () => '__local__')).toBe('__local__')
+    expect(await ownersNameOfHost(LED_ID, { host: 'my-laptop', local: true }, never, async () => 'build-box')).toBe('my-laptop')
+    expect(asked).toEqual([])
   })
 
   it('the relay reads and writes no approval: every id route names its relay once, and the relay files call nothing of the store', () => {
@@ -699,12 +724,15 @@ describe('the leader\'s copy of a led ask is a mirror nobody here decides', () =
   it('nothing on the mirrors\' side decides an approval or reads one for an asker; a mirror never names the push channel', () => {
     for (const f of [MIRRORS, EFFECTS, APPLY, 'src/core/approvals/approval-lists.ts']) expect(read(f), f).not.toMatch(DECIDES)
     // What the effects do to the ask itself is a call to the companion's door, and only these two.
+    // (and a read of one open ask, which decides nothing: whether the companion answers now).
     const sent = [...read(EFFECTS).matchAll(/relayLedAsk\(\{ op: '([a-z]+)'/g)].map((m) => m[1])
-    expect(sent.sort()).toEqual(['cancel', 'tell'])
+    expect(sent.sort()).toEqual(['cancel', 'get', 'tell'])
     expect(read(EFFECTS)).toMatch(/relayLedAsk\(\{ op: 'cancel', id, duplicateOf: \{ id: hereId, askKeyHash \}/)
     // The store of the leader names a mirror only to count it and to find a copy of its asking write.
     const store = read('src/core/approvals/store.ts')
-    expect([...store.matchAll(/\b(ledMirrorRows|askedHereToo|rearmMirrorNotices)\b/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).sort()).toEqual(['askedHereToo', 'ledMirrorRows', 'rearmMirrorNotices'])
+    expect([...store.matchAll(/\b(ledMirrorRows|mirrorsOnHisDevices|askedHereToo|rearmMirrorNotices|ledMirror|listLedMirrors)\b/g)].map((m) => m[1]).filter((v, i, a) => a.indexOf(v) === i).sort()).toEqual(['askedHereToo', 'mirrorsOnHisDevices', 'rearmMirrorNotices'])
+    // What it counts is rows made for the count: a mirror past its end or one it cannot hear of is left out there, never written.
+    expect(read(EFFECTS)).not.toMatch(/updateJsonFile|writeJsonFile/)
     expect(store).not.toMatch(/importLedAskState|noteLedAskLost|ledMirrorsFile/)
     // The screens hear of a mirror; the push channel never does.
     expect(read(MIRRORS)).toMatch(/bus\.emit\(APPROVAL_CHANGED, \{ id: m\.id, status: view\.status, approval: view \}, \['web-ui'\], \{ source: 'approvals' \}\)/)
@@ -722,3 +750,106 @@ describe('the leader\'s copy of a led ask is a mirror nobody here decides', () =
     expect(door.indexOf("'not_duplicate'")).toBeLessThan(door.indexOf('store.cancelInternal(id, reason)'))
   })
 })
+
+describe('the door\'s senders are called only where there is a reason', () => {
+  const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+  const RELAY = 'src/core/approvals/led-relay.ts'
+  const ROUTE_RELAY = 'src/web/routes/approvals-relay.ts'
+  const EFFECTS = 'src/core/approvals/led-mirror-effects.ts'
+  /** The code of a file: its comment lines left out (a doc line may name an op). */
+  const code = (f: string) => read(f).split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n')
+
+  it('relayLedAsk is named only by its own file, the routes\' relay and the mirrors\' effects', async () => {
+    const src = await loadSources(ROOT, ['src', 'web/src'])
+    // Named at all, not only called: a file that takes it under another name is listed too.
+    expect(src.filesWith(/\brelayLedAsk\b/).sort()).toEqual([EFFECTS, RELAY, ROUTE_RELAY].sort())
+  })
+
+  it('postToCloudApprovals is named only where it is made, by the relay, and in the list of outward doors', async () => {
+    const src = await loadSources(ROOT, ['src', 'web/src'])
+    expect(src.filesWith(/\bpostToCloudApprovals\b/).sort()).toEqual(['src/core/cloud-ingest.ts', RELAY, 'src/core/leader/switch/doors.ts'].sort())
+    // The list of doors only names it; nothing there calls it.
+    expect(code('src/core/leader/switch/doors.ts')).not.toMatch(/postToCloudApprovals\(/)
+    // And nothing else posts to the door's path.
+    expect(src.filesWith(/\/ingest\$\/, '\/approvals'/)).toEqual(['src/core/cloud-ingest.ts'])
+  })
+
+  it('a person\'s answer is relayed only by the answer route\'s plan, behind its person check', async () => {
+    const src = await loadSources(ROOT, ['src', 'web/src'])
+    // Every call of the sender names its op right there, so the ops a file sends can be read.
+    for (const f of [ROUTE_RELAY, EFFECTS]) {
+      const calls = code(f).match(/\brelayLedAsk\(/g) ?? []
+      const literal = code(f).match(/\brelayLedAsk\((\{ op: '[a-z]+'|p\.call, undefined, p\.timeoutMs\))/g) ?? []
+      expect(literal.length, f).toBe(calls.length)
+    }
+    // The mirrors' effects never name an answer, in any form.
+    expect(code(EFFECTS)).not.toMatch(/['"`]answer['"`]/)
+    expect(code(EFFECTS)).not.toMatch(/\bdecision\b/)
+    // The routes' relay builds an answer in one place, relayAnswer, which only the answer route names, after its person check.
+    const relay = code(ROUTE_RELAY)
+    expect(relay.match(/op: 'answer'/g)).toHaveLength(1)
+    const answerFn = relay.slice(relay.indexOf('export function relayAnswer('), relay.indexOf('\n}\n', relay.indexOf('export function relayAnswer(')))
+    expect(answerFn).toContain("op: 'answer'")
+    expect(src.filesWith(/\brelayAnswer\b/).sort()).toEqual([ROUTE_RELAY, 'src/web/routes/approvals-v1.ts'].sort())
+    expect(code('src/web/routes/approvals-v1.ts').match(/\brelayAnswer\(/g)).toHaveLength(1)
+    // Among every file that can reach the door, an answer op is written only there.
+    for (const f of src.filesWith(/\b(relayLedAsk|postToCloudApprovals|LedRelayCall)\b/)) {
+      if (f === ROUTE_RELAY || f === RELAY) continue
+      expect(code(f), f).not.toMatch(/op: 'answer'/)
+    }
+    // The relay's own file only lists the op; it builds no call.
+    expect(code(RELAY).match(/'answer'/g)).toHaveLength(1)
+  })
+})
+
+describe('one reading of a call\'s body, on the leader\'s route, in its relay and at the companion\'s door', () => {
+  it('the three files read the wait, the answer, the consume and the withdrawal through the one parser, and none reads those fields itself', () => {
+    const BODY = 'src/web/routes/approvals-body.ts'
+    const readers = ['src/web/routes/approvals-v1.ts', 'src/web/routes/approvals-relay.ts', 'src/web/routes/bridge-approvals.ts']
+    const text = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+    // A field read one way on the route and another way at the door would let one call mean two things.
+    for (const f of readers) {
+      expect(text(f), f).toMatch(/from '\.\/approvals-body\.js'/)
+      for (const fn of ['waitOf', 'answerOf', 'consumeOf', 'cancelOf']) expect(text(f), `${f} ${fn}`).toContain(`${fn}(`)
+      // The wait's hold and reader, the answer's device and decision, the withdrawal's reason: read in the parser alone.
+      expect(text(f), f).not.toMatch(/body\.(wait_ms|reader|reason)\b|device\.(kind|name)\b|APPROVAL_WAIT_MAX_MS|String\(body\.decision/)
+      expect(text(f), f).not.toMatch(/const str = |function str\(/)
+    }
+    expect(text(BODY)).toMatch(/export function str\(/)
+    expect(text('src/web/routes/approvals-led.ts')).not.toMatch(/function str\(/)
+  })
+})
+
+describe('a led ask\'s count of its changes is kept with it', () => {
+  const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+
+  it('every locked write of the store counts the change, in the write; the count is made nowhere else', async () => {
+    const store = read('src/core/approvals/store.ts')
+    const writes = store.split('updateJsonFile<ApprovalsFile>(approvalsFile(), EMPTY, ').slice(1)
+    // A write added to the store is red here until it counts what it changes (or is listed with its reason).
+    expect(writes).toHaveLength(11)
+    expect(store.match(/updateJsonFile</g)).toHaveLength(11)
+    for (const w of writes) {
+      // The write and the rest of its function: it stamps the record itself, or settles the clock, which stamps what it expires.
+      const fn = w.slice(0, w.indexOf('\n}\n'))
+      expect(/\bstampLedRev\(|\bsettleClock\(file/.test(fn), fn.slice(0, 200)).toBe(true)
+    }
+    const settle = store.slice(store.indexOf('function settleClock('), store.indexOf('\n}\n', store.indexOf('function settleClock(')))
+    expect(settle).toMatch(/a\.status = 'expired'\n\s*stampLedRev\(a\)/)
+    // A new led ask starts with a count.
+    expect(store).toMatch(/owner: 'companion' as const, led: \{ host: input\.led\.host, epoch: input\.led\.epoch \}, stateRev: now \}/)
+    // The count is set only by that one function, called only by the store; nothing keeps one in memory.
+    const src = await loadSources(ROOT, ['src', 'web/src'])
+    expect(src.filesWith(/\bstampLedRev\(/).sort()).toEqual(['src/core/approvals/led-state.ts', 'src/core/approvals/store.ts'])
+    expect(src.filesWith(/\.stateRev\s*=[^=]/)).toEqual(['src/core/approvals/led-state.ts'])
+    const state = read('src/core/approvals/led-state.ts')
+    expect(state).not.toMatch(/lastRev|nextRev/)
+    expect(state).toMatch(/if \(rec\.owner\) rec\.stateRev = Math\.max\(now, \(rec\.stateRev \?\? 0\) \+ 1\)/)
+    // What is written for the leader is the record's own count, for a change and for a rewrite alike.
+    expect(state).toMatch(/const rev = rec\.stateRev \?\? 1\n/)
+    expect(state.match(/journalLedAskState\(rec, (view|own\.viewOf\(rec\))\)/g)).toHaveLength(2)
+    // No client reads the count: it is in no view.
+    expect(store).toMatch(/consumedBy: _reader, stateRev: _rev, \.\.\.view \} = rec/)
+  })
+})
+

@@ -12,7 +12,8 @@
  *       503 `owner_unreachable` with `notRun: true`. The asker's command waits it out and reads
  *       again (lib/wait-through-restart.ts NO_ANSWER_NOW_CODES); never a 404, which it would
  *       read as "the ask is gone" and withdraw.
- *   the call left and no answer came (a timeout, a broken connection, a proxy's 5xx page)
+ *   the call left and no answer came (a timeout, a broken connection, a proxy's 5xx page), or an
+ *   answer came that cannot be read (a 2xx whose body is not the door's: it was cut on the way)
  *       503 `owner_unreachable` without `notRun`: it may have run. A consume answered so is
  *       never sent again by the CLI (cli-core.ts: exit 3, ask again).
  *   the companion's store says it has no such ask (404 `not_found`)
@@ -22,7 +23,13 @@
  *       handed back as it is.
  *
  * Every call has a deadline: a wait holds at most as long as the companion's own wait
- * (APPROVAL_WAIT_MAX_MS) plus a margin, every other op LED_RELAY_OP_MS.
+ * (APPROVAL_WAIT_MAX_MS) plus a margin, every other op LED_RELAY_OP_MS, and the two ops the asking
+ * command sends under its own short deadline (a consume, a withdrawal) what their route has left
+ * of it (web/routes/approvals-relay.ts LED_ASKER_CHAIN_MS).
+ *
+ * Whether the companion answers now is kept here, in memory (ledOwnerReach): every relay says so,
+ * and a drain of its journal that finished does (core/companion-journal-drain.ts). The fence reads
+ * it: a mirror this leader cannot refresh holds none of its own asks back (led-mirror-effects.ts).
  */
 import { APPROVAL_WAIT_MAX_MS, type ApprovalRequester } from './types.js'
 import type { CloudApprovalsReply } from '../cloud-ingest.js'
@@ -69,6 +76,8 @@ export interface LedRelayAnswer { status: number; body: Record<string, unknown> 
 
 /** How long a relayed op that holds nothing may take. */
 export const LED_RELAY_OP_MS = 8_000
+/** The read of the asking host's name before a consume (web/routes/approvals-relay.ts ownersNameOfHost). */
+export const LED_RELAY_NAME_MS = 2_000
 /** What a relayed wait gets on top of the companion's own hold. */
 export const LED_RELAY_WAIT_MARGIN_MS = 4_000
 
@@ -109,7 +118,9 @@ export function readRelayReply(call: Pick<LedRelayCall, 'id' | 'viewer'>, reply:
   if ('lost' in reply) return ownerUnreachable('unknown')
   const { status, body } = reply
   const coded = !!body && typeof body.code === 'string'
-  if (status >= 200 && status < 300 && body) return { status, body }
+  // A 2xx is the door's own answer. One whose body cannot be read was cut on the way: the call ran
+  // or may have (a consume may be spent), so never "nothing was run".
+  if (status >= 200 && status < 300) return body ? { status, body } : ownerUnreachable('unknown')
   // Not the door's own answer (an older companion without the door, the experiment off there, its
   // credential check, a proxy): below 500 nothing ran; a 5xx page may hide a call that did.
   if (!coded) return ownerUnreachable(status < 500 ? 'no' : 'unknown')
@@ -123,15 +134,53 @@ export function readRelayReply(call: Pick<LedRelayCall, 'id' | 'viewer'>, reply:
 
 export type LedRelaySend = (call: Record<string, unknown>, opts: { timeoutMs: number }) => Promise<CloudApprovalsReply>
 
-/** Relay one op on a led ask to the companion that keeps it. Never rejects. */
-export async function relayLedAsk(call: LedRelayCall, send?: LedRelaySend): Promise<LedRelayAnswer> {
+/**
+ * Whether the companion that keeps the led asks answers this leader now: what its last contact
+ * met. In memory only (a restart knows nothing until the first contact). `count` orders the two
+ * marks, so two in one millisecond are still told apart.
+ */
+const reach = { count: 0, answered: 0, unreachable: 0, at: 0 }
+
+/** The companion answered: a relay its store or its door answered, or a drain of its journal that finished. */
+export function noteLedOwnerAnswered(now = Date.now()): void {
+  reach.answered = ++reach.count
+  reach.at = now
+}
+
+/** The companion did not answer a relay (`owner_unreachable`, whatever the reason). */
+export function noteLedOwnerUnreachable(now = Date.now()): void {
+  reach.unreachable = ++reach.count
+  reach.at = now
+}
+
+/**
+ * `unreachable`: the last contact with the companion got no answer, and none answered since.
+ * `knownMsAgo`: how old that last contact is, null when there was none since this server started.
+ */
+export function ledOwnerReach(now = Date.now()): { unreachable: boolean; knownMsAgo: number | null } {
+  return { unreachable: reach.unreachable > reach.answered, knownMsAgo: reach.count ? Math.max(0, now - reach.at) : null }
+}
+
+/** For tests: forget what the last contact met. */
+export function _resetLedOwnerReachForTesting(): void {
+  Object.assign(reach, { count: 0, answered: 0, unreachable: 0, at: 0 })
+}
+
+/**
+ * Relay one op on a led ask to the companion that keeps it. Never rejects. `timeoutMs`: a deadline
+ * shorter than the op's own (ledRelayDeadlineMs), for a call inside an asker's chain.
+ */
+export async function relayLedAsk(call: LedRelayCall, send?: LedRelaySend, timeoutMs?: number): Promise<LedRelayAnswer> {
   const post = send ?? (await import('../cloud-ingest.js')).postToCloudApprovals
   let reply: CloudApprovalsReply
   try {
-    reply = await post({ ...call }, { timeoutMs: ledRelayDeadlineMs(call) })
+    reply = await post({ ...call }, { timeoutMs: Math.min(ledRelayDeadlineMs(call), timeoutMs ?? Infinity) })
   } catch (err) {
     // The sender never rejects; one that did sent nothing we know of.
     reply = { sent: true, lost: err instanceof Error ? err.message : String(err) }
   }
-  return readRelayReply(call, reply)
+  const answer = readRelayReply(call, reply)
+  if (answer.status === 503 && answer.body.code === OWNER_UNREACHABLE_CODE) noteLedOwnerUnreachable()
+  else noteLedOwnerAnswered()
+  return answer
 }

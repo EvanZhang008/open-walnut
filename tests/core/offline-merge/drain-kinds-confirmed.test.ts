@@ -1,0 +1,135 @@
+/**
+ * The roll-out brake of a switched journal kind (src/core/offline-merge/apply-v2.ts
+ * drainedV2Kinds, SWITCHED_V2_KINDS): this Mac names `approval-state` in a drain of the cloud
+ * companion's journal only after the companion said its build writes the kind (`writes` in its
+ * drain answer, src/core/companion-journal.ts SWITCHED_KINDS_WRITTEN).
+ *
+ * Why it is a server brake: the Mac naming the kind is what lets a companion take an approval ask
+ * for a host it leads (src/core/approvals/led-asks.ts). A companion from before the kind's writer
+ * existed would take the ask and never write its state back, so the Mac would never list it and
+ * its session would wait on nobody. Named only to a companion that confirmed, that cannot happen
+ * whatever order the two are upgraded in.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-drain-kinds-confirmed'))
+
+import { runOfflineHandover } from '../../../src/core/offline-handover.js'
+import {
+  APPLIED_V2_KINDS, MAC_DRAINS, SWITCHED_V2_KINDS, _resetCompanionWritesForTesting, drainedV2Kinds, noteCompanionWrites,
+} from '../../../src/core/offline-merge/apply-v2.js'
+import { SWITCHED_KINDS_WRITTEN } from '../../../src/core/companion-journal.js'
+import { COMPANION_HANDOVER_HOST } from '../../../src/core/companion-journal-drain.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+
+const ROOT = path.resolve(__dirname, '../../..')
+const KIND = 'approval-state'
+const CLASSIC = APPLIED_V2_KINDS.filter((k) => !(k in SWITCHED_V2_KINDS))
+
+/**
+ * One drain of a journal that holds nothing, against a stand-in whose every answer carries
+ * `writes` (undefined: the field is absent, as from an older build). The kinds each round named.
+ */
+async function drain(writes: unknown, hostKey = COMPANION_HANDOVER_HOST): Promise<string[][]> {
+  const named: string[][] = []
+  await runOfflineHandover({
+    hostKey, journalV2: true,
+    send: async (cmd, params) => {
+      if (cmd !== 'offline.drain') return { ok: true }
+      named.push([...((params?.kinds as string[] | undefined) ?? [])])
+      return { ok: true, records: [], more: false, now: Date.now(), ...(writes === undefined ? {} : { writes }) }
+    },
+  })
+  return named
+}
+
+const names = (rounds: string[][]) => rounds.map((kinds) => kinds.includes(KIND))
+const experiment = (on: boolean) => updateConfig({ experimental: { companion_owns_asks: on } })
+
+beforeEach(async () => {
+  _resetCompanionWritesForTesting()
+  await experiment(true)
+})
+
+describe('the Mac names a switched kind only to a companion that said it writes it', () => {
+  it('an older companion (its answer has no `writes`, or names nothing this Mac knows): the kind is never named, drain after drain', async () => {
+    for (const answer of [undefined, [], ['some-later-kind'], 'approval-state', [42, null]]) {
+      for (let i = 0; i < 3; i++) {
+        const rounds = await drain(answer)
+        expect(names(rounds), `${JSON.stringify(answer)} drain ${i}`).toEqual([false])
+        // Every classic kind is named as ever: only the switched one is held back.
+        expect(rounds[0]).toEqual([...CLASSIC])
+      }
+    }
+  })
+
+  it('a companion that says so: named from the next round of that same drain, and from the first round of every later one', async () => {
+    expect(names(await drain([KIND]))).toEqual([false, true])
+    const later = await drain([KIND])
+    expect(names(later)).toEqual([true])
+    expect(later[0]).toEqual([...APPLIED_V2_KINDS])
+  })
+
+  it('this Mac restarted: it knows nothing, so one round later again, in its first drain', async () => {
+    await drain([KIND])
+    _resetCompanionWritesForTesting()
+    expect(await drainedV2Kinds(COMPANION_HANDOVER_HOST)).not.toContain(KIND)
+    expect(names(await drain([KIND]))).toEqual([false, true])
+  })
+
+  it('the companion went back to a build that writes none: forgotten at its first answer without the field', async () => {
+    await drain([KIND])
+    // The drain that learns it had named the kind already; none after it does.
+    expect(names(await drain(undefined))).toEqual([true])
+    expect(names(await drain(undefined))).toEqual([false])
+    expect(await drainedV2Kinds(COMPANION_HANDOVER_HOST)).not.toContain(KIND)
+  })
+
+  it('the experiment off in this Mac\'s settings: never named, whatever the companion says, and no extra round', async () => {
+    await experiment(false)
+    for (let i = 0; i < 2; i++) expect(names(await drain([KIND]))).toEqual([false])
+    // Turned on: the companion's word is known already, so the next drain names it at once.
+    await experiment(true)
+    expect(names(await drain([KIND]))).toEqual([true])
+  })
+
+  it('only the companion\'s own answer counts: a host\'s journal says nothing for it, and a host is told what it always was', async () => {
+    await drain([KIND], 'build-box')
+    expect(await drainedV2Kinds(COMPANION_HANDOVER_HOST)).not.toContain(KIND)
+    // A host's drain is as before this brake: no host writes the kind, and one from a host is refused by its applier.
+    expect(await drainedV2Kinds('build-box')).toEqual([...APPLIED_V2_KINDS])
+    expect(MAC_DRAINS).not.toContain(KIND)
+  })
+
+  it('noteCompanionWrites: true only when a switched kind is known now that was not before', () => {
+    expect(noteCompanionWrites(undefined)).toBe(false)
+    expect(noteCompanionWrites([KIND])).toBe(true)
+    expect(noteCompanionWrites([KIND])).toBe(false)
+    expect(noteCompanionWrites(['task-fields'])).toBe(false)
+    expect(noteCompanionWrites([KIND])).toBe(true)
+  })
+})
+
+describe('both sides name the same kinds', () => {
+  it('every kind this Mac applies behind an experiment is one the companion\'s build says it writes', () => {
+    expect([...SWITCHED_KINDS_WRITTEN].sort()).toEqual(Object.keys(SWITCHED_V2_KINDS).sort())
+  })
+
+  it('the companion\'s drain answers with the list, and the Mac\'s drain reads it for the companion\'s journal alone', () => {
+    const read = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+    const journal = read('src/core/companion-journal.ts')
+    expect(journal).toContain('const writes = [...SWITCHED_KINDS_WRITTEN]')
+    expect(journal).toContain('return { ok: true, ...out, writes }')
+    // The door hands the store's answer on whole.
+    expect(read('src/web/routes/bridge-journal.ts')).toContain('res.json(out.ok ? out : {')
+    const handover = read('src/core/offline-handover.ts')
+    expect(handover).toContain('kinds: await drainedV2Kinds(conn.hostKey),')
+    expect(handover).toContain('if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST && noteCompanionWrites(reply.writes)) {')
+    // No drain names the kinds without saying whose journal it reads.
+    const code = handover.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n')
+    expect(code).not.toMatch(/drainedV2Kinds\(\)/)
+  })
+})

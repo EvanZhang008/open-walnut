@@ -5,9 +5,12 @@
  * answers, with its reply shapes, so the Mac's handover (core/offline-handover.ts)
  * runs unchanged over it:
  *
- *   {cmd:'offline.drain', params:{home, kinds}}  -> {ok, records, more, now}
+ *   {cmd:'offline.drain', params:{home, kinds}}  -> {ok, records, more, now, writes}
  *   {cmd:'offline.ack',   params:{home, seqs, now}} -> {ok, remaining, ignored?}
  *   {cmd:'offline.blob',  params:{sha, offset}}  -> {ok, sha, offset, size, data, done}
+ *
+ * `writes`: the kinds this build writes that the Mac names only once it read them here
+ * (core/companion-journal.ts SWITCHED_KINDS_WRITTEN); a host daemon's answer has none.
  *
  * `home` is the Mac's data dir; the companion has one Mac and one journal, so it
  * is not used to pick one. A refusal answers `{ok:false, error, code, why?}` with

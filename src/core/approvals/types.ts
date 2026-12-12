@@ -149,10 +149,17 @@ export interface ApprovalRecord {
   owner?: 'companion'
   /** A led ask: the host whose link carried it (its bridge alias) and the lead's epoch it was asked under. */
   led?: { host: string; epoch: number }
+  /**
+   * A led ask only: the count of its changes, set in the same locked write that makes each change
+   * (led-state.ts stampLedRev), so it only grows for one ask, across restarts and clock steps. The
+   * Mac's mirror keeps the state with the highest count. Absent on a record from before it was kept
+   * here (its first change counts from 0) and on every ask of the leader's own.
+   */
+  stateRev?: number
 }
 
-/** What clients see: never the wait tokens' hashes, nor the asking write's. */
-export type ApprovalView = Omit<ApprovalRecord, 'waitTokenHash' | 'askKeyHash' | 'moreWaitTokenHashes'>
+/** What clients see: never the wait tokens' hashes, nor the asking write's, nor a led ask's count of its changes. */
+export type ApprovalView = Omit<ApprovalRecord, 'waitTokenHash' | 'askKeyHash' | 'moreWaitTokenHashes' | 'stateRev'>
 
 export interface ApprovalsFile {
   version: 1

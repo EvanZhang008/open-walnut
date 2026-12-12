@@ -7,8 +7,9 @@
  *   - a mirror never rings: its changes reach the screens, never the push channel;
  *   - the fence and the caps count a mirror: one single-use ask on his devices at a time across
  *     both boxes, and a task's own cap;
- *   - the asking session hears an answer nothing read exactly once: from the companion through
- *     the host while it leads it, else from the Mac, and the companion's store decides which;
+ *   - the asking session hears an answer nothing read once, never twice: from the companion
+ *     through the host while it leads it, else from the Mac, and the companion's store decides
+ *     which; the companion gives its telling back only when its note was not written for certain;
  *   - with the experiment off the Mac is as before on every one of these surfaces, the mirrors
  *     stay on disk, and they are back when it is turned on again.
  */
@@ -35,7 +36,7 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => ({
   sendMessageToSession: vi.fn(async (sid: string, text: string, opts: Record<string, unknown>) => { macTold.sends.push({ sid, text, opts }); return { id: `msg-${macTold.sends.length}` } }),
 }))
 /** The companion's lead of the asking host, and every note it handed to the host's Walnut server. */
-const lead = vi.hoisted(() => ({ leads: false, delivers: true, sent: [] as Array<{ host: string; sid: string; text: string; messageId: string }> }))
+const lead = vi.hoisted(() => ({ leads: false, delivers: 'delivered' as 'delivered' | 'not_delivered' | 'unknown', sent: [] as Array<{ host: string; sid: string; text: string; messageId: string }> }))
 vi.mock('../../../src/core/leader/led-asks-tell.js', () => ({
   leadsHost: async () => lead.leads,
   deliverToLedSession: async (host: string, sid: string, text: string, messageId: string) => { lead.sent.push({ host, sid, text, messageId }); return lead.delivers },
@@ -72,7 +73,7 @@ beforeEach(async () => {
   await w.wipe()
   macTold.sends.length = 0
   lead.sent.length = 0
-  Object.assign(lead, { leads: false, delivers: true })
+  Object.assign(lead, { leads: false, delivers: 'delivered' })
 })
 
 const mirror = (id: string) => w.mac.mirrors.ledMirror(id)
@@ -228,9 +229,9 @@ describe('the asking session hears an answer nothing read, once', () => {
     expect(lead.sent).toEqual([])
   })
 
-  it('the companion took the telling and its send did not reach the session: it gives the telling back, and the Mac tells', async () => {
+  it('the companion took the telling and its note was not written for certain (the host refused the lead): it gives the telling back, and the Mac tells', async () => {
     lead.leads = true
-    lead.delivers = false
+    lead.delivers = 'not_delivered'
     const y = (await w.ask('Push the release')).approval
     await w.answer(y)
     expect(await w.companion.ledState.tellLedAsker(y.id)).toBe('none')
@@ -239,6 +240,26 @@ describe('the asking session hears an answer nothing read, once', () => {
     await hears()
     expect(await w.mac.effects.tellMirrorAsker(y.id)).toBe('told')
     expect(macTold.sends.map((s) => s.sid)).toEqual([SID])
+  })
+
+  it('the companion\'s note was handed over and its answer never came: the note may be in the session, so the telling is kept and the Mac sends no second one', async () => {
+    lead.leads = true
+    lead.delivers = 'unknown'
+    const y = (await w.ask('Push the release')).approval
+    await w.answer(y)
+    expect(await w.companion.ledState.tellLedAsker(y.id)).toBe('unknown')
+    expect(lead.sent).toHaveLength(1)
+    // The telling stays taken on the companion's store.
+    expect((await w.companion.store.getApproval(y.id))?.askerToldAt).toBeTruthy()
+    // Before the Mac hears of the mark, and after: it gets no telling and sends nothing.
+    expect(await w.mac.relay.relayLedAsk({ op: 'tell', id: y.id })).toMatchObject({ status: 200, body: { first: false } })
+    await hears()
+    expect((await mirror(y.id))?.view.askerToldAt).toBeTruthy()
+    expect(await w.mac.effects.tellMirrorAsker(y.id)).toBe('read')
+    // The companion does not try again either: one note at most.
+    expect(await w.companion.ledState.tellLedAsker(y.id)).toBe('read')
+    expect(lead.sent).toHaveLength(1)
+    expect(macTold.sends).toEqual([])
   })
 
   it('the command read the answer itself: nobody tells the session, on a mirror that already says so or one that does not yet', async () => {
