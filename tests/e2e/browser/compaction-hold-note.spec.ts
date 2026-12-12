@@ -3,19 +3,23 @@
  * (web SessionChatHistory.tsx compactingNow, experiment compaction_hold_note). 2026-12-11: four of
  * his lines waited 67 to 165 s behind a 161 s auto-compaction with nothing under them.
  *
- * Real pipeline: the mock CLI streams an auto-compaction over ~17 s (`compaction-test:15:1000`) and
- * queues a user line that lands meanwhile, naming it `queued` as Claude Code does.
+ * Real pipeline: the mock CLI streams an auto-compaction (`compaction-test:25:1000`), held open behind
+ * a gate file the spec opens once it has checked the note, and queues a user line that lands
+ * meanwhile, naming it `queued` as Claude Code does. The gate keeps the compaction in flight however
+ * slowly the page opens (compaction-one-row.spec.ts saw only the finished turn, 2026-12-12).
  */
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
 import fs from 'node:fs/promises'
 import { sessionComposer } from './session-composer'
 import { holdServerFlags } from './server-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { gateFiles } from './gate-files'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 
 const SHOTS = process.env.COMPACTION_HOLD_SHOTS ?? 'test-results/compaction-hold-note'
 const NOTE = 'The session is compacting its context'
+const gates = gateFiles(`${process.pid}-${Date.now()}`, 'compaction-hold-note')
 
 async function sendViaRpc(page: Page, method: string, payload: Record<string, unknown>): Promise<void> {
   await page.evaluate(async ({ method, payload }) => {
@@ -54,8 +58,9 @@ test('a message written while the session compacts says it waits for the compact
   expect(created.ok()).toBe(true)
   const taskId = ((await created.json()) as { task: { id: string } }).task.id
 
+  const gate = await gates.make('boundary')
   await page.goto('/')
-  await sendViaRpc(page, 'session:start', { taskId, project: 'Walnut', message: 'compaction-test:25:1000' })
+  await sendViaRpc(page, 'session:start', { taskId, project: 'Walnut', message: `compaction-test:25:1000 gate:${gate}` })
   const sid = await waitForSessionId(request, taskId)
 
   // Open the task from the list, as he does.
@@ -85,10 +90,11 @@ test('a message written while the session compacts says it waits for the compact
   await panel.screenshot({ path: `${SHOTS}/note-while-compacting.png` })
 
   // The compaction ends: the note goes, and the message is read.
+  gates.open(gate)
   const endsAt = Date.now()
   await expect(panel.locator('.session-history')).toContainText('Context compacted', { timeout: 90_000 })
-  console.log(`compaction outcome row shown ${Date.now() - endsAt} ms after the note was checked`)
+  console.log(`compaction outcome row shown ${Date.now() - endsAt} ms after its gate opened`)
   await expect(note).toHaveCount(0, { timeout: 10_000 })
   await panel.screenshot({ path: `${SHOTS}/after-compaction.png` })
-  } finally { await restoreFlags(request) }
+  } finally { gates.clear(); await restoreFlags(request) }
 })

@@ -1165,6 +1165,14 @@ if (outputFormat === 'stream-json') {
     //        a spec can watch the LIVE reducer hold one placeholder across repeats:
     //        emitted in one burst, the whole compaction is over before the browser
     //        paints and only the history parser gets tested.
+    //
+    //        ` gate:<file>` holds the compaction open after its last keep-alive until
+    //        <file> exists, so a spec watches it in flight however long its page
+    //        takes to open. Paced alone it raced the page: on a loaded dev host one
+    //        page load took 27 s against a 7 s compaction, and the spec only ever saw
+    //        the finished, folded turn (2026-12-12). The hold's bound (5 min) outlives
+    //        every spec that holds it (their tests run 120 to 240 s): a 60 s bound
+    //        ended the compaction under a spec whose page took a minute to open.
     if (effectiveMessage.startsWith('compaction-test')) {
       // Parse the numbers with an anchored regex, NOT split(':'): the delivered
       // message carries trailing decoration (the "[Rich output mode enabled…]"
@@ -1173,6 +1181,7 @@ if (outputFormat === 'stream-json') {
       const args = effectiveMessage.match(/^compaction-test(?::(\d+))?(?::(\d+))?/);
       const keepAlives = Number(args?.[1]) || 5;
       const gapMs = Number(args?.[2]) || 0;
+      const gate = (effectiveMessage.match(/\sgate:(\S+)/) || [])[1];
       const sid = outputSessionId;
       // Deliberately no canonical-transcript write: history for this scenario comes
       // from the daemon's stream file, which is the dialect that carries
@@ -1208,12 +1217,15 @@ if (outputFormat === 'stream-json') {
       const keepAlive = (i) => emit({
         type: 'system', subtype: 'status', status: 'compacting', session_id: sid, uuid: `mock-ka-${i}`,
       });
+      // The boundary comes once the gate is open (at once without one).
+      const capAt = Date.now() + 300_000;
+      const finishAtGate = () => (!gate || fs.existsSync(gate) || Date.now() >= capAt ? finish() : setTimeout(finishAtGate, 100));
       if (gapMs <= 0) {
         for (let i = 0; i < keepAlives; i++) keepAlive(i);
-        finish();
+        finishAtGate();
       } else {
         for (let i = 0; i < keepAlives; i++) setTimeout(() => keepAlive(i), gapMs * (i + 1));
-        setTimeout(finish, gapMs * (keepAlives + 2));
+        setTimeout(finishAtGate, gapMs * (keepAlives + 2));
       }
       return;
     }

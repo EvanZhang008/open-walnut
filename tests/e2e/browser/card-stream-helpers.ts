@@ -4,9 +4,9 @@
  * the chat, the words its session says (the mock CLI's directive), a gate file that pauses them, and
  * the task's Threads only view (card-stream-onscreen.spec.ts).
  */
-import fs from 'node:fs'
 import { expect, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { gateFiles } from './gate-files'
 import { REAL_PANEL } from './draft-helpers'
 import { press } from './real-press'
 import { isolateUiPrefs, presetPanelView } from './todo-panel-helpers'
@@ -35,22 +35,8 @@ export function sayDirective(lines: readonly string[], gate: string): string {
   return `chunk-delay:60 stream-partial-say:${Buffer.from(lines.join('\n')).toString('base64url')} gate:${gate}`
 }
 
-/** Gate files of a spec: one per stream, removed with `clear`. */
-export function gates(stamp: string) {
-  const made: string[] = []
-  let root = ''
-  return {
-    async make(name: string): Promise<string> {
-      root ||= (await discoverBrowserFixture(TEST_PORT)).fixtureRoot
-      const gate = `${root}/card-stream-gate-${stamp}-${name}`
-      fs.rmSync(gate, { force: true })
-      made.push(gate)
-      return gate
-    },
-    open: (gate: string) => fs.writeFileSync(gate, 'open'),
-    clear: () => { for (const gate of made) fs.rmSync(gate, { force: true }) },
-  }
-}
+/** Gate files of a spec's streams (gate-files.ts). */
+export const gates = (stamp: string) => gateFiles(stamp, 'card-stream')
 
 /**
  * A mock session's task with Threads on, its Threads view open beside the chat (`made` takes the task to clean up).

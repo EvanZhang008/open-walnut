@@ -10,9 +10,11 @@
  *
  * Five status lines is what a real auto-compaction emits: the CLI re-emits that
  * status every 30s as a transport keep-alive and a real compaction runs 147-539s.
- * The spec spaces them 1s apart (`compaction-test:5:1000`) so the assertions land
- * WHILE the compaction is in flight — emitted in one burst the whole thing would be
- * over before the browser painted, and only the history parser would be tested.
+ * The spec spaces them 1s apart (`compaction-test:5:1000`) and holds the boundary
+ * behind a gate file it opens itself, so the assertions land WHILE the compaction is
+ * in flight however slowly the page opens. Paced alone, the compaction ended about 7 s
+ * in, while one page load on a loaded dev host took 27 s: the spec only ever saw the
+ * finished turn, folded (2026-12-12).
  *
  * Pinned here:
  *   1. Mid-compaction: ONE placeholder row, no matter how many keep-alives landed.
@@ -24,10 +26,12 @@
  *      is pinned in tests/core/session-history.test.ts.)
  */
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test'
+import { gateFiles } from './gate-files'
 
 const TASK_ID = 'pw-task-compaction'
 const PRE = 'Context is nearly full'
 const POST = 'Compaction done'
+const gates = gateFiles(`${process.pid}-${Date.now()}`, 'compaction-one-row')
 
 async function sendViaRpc(page: Page, method: string, payload: Record<string, unknown>): Promise<void> {
   await page.evaluate(
@@ -76,15 +80,16 @@ function count(txt: string | null, needle: string): number {
   return txt.split(needle).length - 1
 }
 
-/** Open every closed turn fold: once the turn is answered, its steps before the
- *  answer (the compaction row among them) fold into one row (fold-steps.ts). */
+/** Open every closed turn fold: a running turn's steps fold under one "Working" row,
+ *  and once the turn is answered its steps before the answer fold under "Worked for"
+ *  (fold-steps.ts). The compaction row is among them either way. */
 async function openTurnFolds(page: Page): Promise<void> {
   const closed = page.locator('.session-history [data-testid="turn-fold"][data-open="false"] > .tool-run-toggle')
   for (let i = 0; i < 10 && await closed.count() > 0; i++) await closed.first().click()
 }
 
-/** How often `needle` is in the history with every turn fold open. The fold forms
- *  when history takes the answered turn, which may land after its words stream. */
+/** How often `needle` is in the history with every turn fold open. A fold forms or
+ *  changes as the stream grows and as history takes the turn, so each read opens again. */
 async function countOpen(page: Page, needle: string): Promise<number> {
   await openTurnFolds(page)
   return count(await page.locator('.session-history').textContent(), needle)
@@ -102,31 +107,36 @@ async function rowShape(page: Page): Promise<{ text: string; detail: string }> {
 }
 
 test.describe('Compaction renders as ONE row (real mock-CLI pipeline)', () => {
+  test.afterEach(() => gates.clear())
+
   test('five keep-alives collapse into one row that becomes the labelled outcome', async ({ page, request }) => {
     test.setTimeout(120_000)
 
     // ONE turn, deliberately: a second FIFO turn would make this spec depend on
     // the mock CLI's between-turns stdin path, which is not what is under test.
-    // The keep-alives are 1s apart instead, so the boundary lands ~7s in and the
-    // panel is open long before the compaction finishes.
-    await page.goto('/')
+    // The keep-alives are 1s apart, and the boundary waits for the gate this spec
+    // opens once it has watched the compaction in flight.
+    const gate = await gates.make('boundary')
+    // The RPC socket needs a page on the server's origin, not the console: a JSON
+    // answer opens at once, so the console loads once (below), not twice.
+    await page.goto(`/api/sessions/task/${TASK_ID}`)
     await sendViaRpc(page, 'session:start', {
-      taskId: TASK_ID, message: 'compaction-test:5:1000', project: 'Walnut',
+      taskId: TASK_ID, message: `compaction-test:5:1000 gate:${gate}`, project: 'Walnut',
     })
     const sid = await waitForSessionId(request, TASK_ID)
 
     await page.goto(`/sessions?id=${sid}`)
     const history = page.locator('.session-history')
 
-    await expect(history).toContainText(PRE, { timeout: 25_000 })
+    await expect.poll(() => countOpen(page, PRE), { timeout: 25_000 }).toBeGreaterThan(0)
 
     // (1) MID-COMPACTION — the reported bug's exact moment. However many
     // keep-alives have landed, there is exactly ONE placeholder row.
-    await expect(history).toContainText('Compacting context', { timeout: 25_000 })
+    await expect.poll(() => countOpen(page, 'Compacting context'), { timeout: 25_000 }).toBeGreaterThan(0)
     await page.screenshot({ path: '/tmp/compaction-one-row/mid-compaction.png' })
     const placeholderSamples: number[] = []
     for (let i = 0; i < 12; i++) {
-      placeholderSamples.push(count(await history.textContent(), 'Compacting context'))
+      placeholderSamples.push(await countOpen(page, 'Compacting context'))
       await page.waitForTimeout(200)
     }
     // MAX, not `every(n => n <= 1)`: a sample run that only ever saw 0 would mean
@@ -139,6 +149,7 @@ test.describe('Compaction renders as ONE row (real mock-CLI pipeline)', () => {
 
     // (2) The boundary turns that row INTO the outcome — one row, no placeholder.
     // The turn ends right after it, so the row is read inside the turn's fold.
+    gates.open(gate)
     await expect(history).toContainText(POST, { timeout: 25_000 })
     await expect.poll(() => countOpen(page, 'Context compacted'), { timeout: 25_000 }).toBe(1)
     await expect.poll(() => countOpen(page, 'Compacting context'), { timeout: 20_000 }).toBe(0)
@@ -166,7 +177,7 @@ test.describe('Compaction renders as ONE row (real mock-CLI pipeline)', () => {
     await expect(history).toContainText(POST, { timeout: 25_000 })
     await expect.poll(() => countOpen(page, 'Context compacted'), { timeout: 20_000 }).toBe(1)
     expect(await rowShape(page)).toEqual(liveShape)
-    expect(count(await history.textContent(), 'Compacting context')).toBe(0)
+    expect(await countOpen(page, 'Compacting context')).toBe(0)
     expect(await history.textContent()).not.toContain('system messages')
     await page.screenshot({ path: '/tmp/compaction-one-row/after-reload.png' })
   })
