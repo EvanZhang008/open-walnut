@@ -489,9 +489,16 @@ async function fetchSessionHistoryRaw(
   };
 }
 
+/** Where a page's rows begin in the transcript file (`epoch`: which incarnation of the file). */
+export interface HistoryFileStart { byte: number; epoch: string }
+
 export interface SessionHistoryPage {
   /** Rows strictly older than the `before` row, oldest first. */
   messages: SessionHistoryMessage[];
+  /** Where these rows begin in the file, when the server cut the page there: passed back with the
+   *  next older page (as `held`), which then reads only the bytes before it. Absent from an older
+   *  server, and from a page cut by time. */
+  windowStart?: HistoryFileStart;
   /** The first bytes of the transcript were read: nothing older exists. */
   reachedStart: boolean;
   /** Set when this session's older history cannot be paged (a journal, a rewound
@@ -500,6 +507,12 @@ export interface SessionHistoryPage {
   /** A fork's page that reached the start of its own transcript carries its ancestors
    *  above it: the index of the fork's first own row in `messages`. */
   forkBoundaryIndex?: number;
+}
+
+/** A page's windowStart as a server answered it: a whole byte, and the file's epoch. */
+function validFileStart(v: unknown): v is HistoryFileStart {
+  const s = v as Partial<HistoryFileStart> | undefined;
+  return !!s && Number.isSafeInteger(s.byte) && s.byte! >= 0 && typeof s.epoch === 'string' && s.epoch.length > 0;
 }
 
 /** How long one older page may take, joins of a page still arriving included. */
@@ -511,13 +524,15 @@ const OLDER_PAGE_TIMEOUT_MS = 90_000;
  *  `beforeId` (that row's msgId) lets the server end the page at the row's place in the
  *  file, not at its stamp: a row before it stamped later is still older. `raw`: the page's
  *  assistant rows also carry `rawText`, the reply as written (the chat's written replies,
- *  components/sessions/written-replies.tsx, read the rows an older page brought this way). */
+ *  components/sessions/written-replies.tsx, read the rows an older page brought this way).
+ *  `held`: where the rows held from that row on begin in the file (the windowStart of the page
+ *  that brought it, heldStartFor): the server reads only before it. An older server ignores it. */
 export async function fetchSessionHistoryBefore(
   sessionId: string,
   before: string,
   beforeId?: string,
   signal?: AbortSignal,
-  opts?: { raw?: boolean; deadlineMs?: number },
+  opts?: { raw?: boolean; deadlineMs?: number; held?: HistoryFileStart },
 ): Promise<SessionHistoryPage> {
   // `loadingOk`: a page still arriving from its host answers `loading` within a few seconds and the
   // read goes on there; asking again joins it, until the page's own 90 s (or `deadlineMs`) are up.
@@ -526,7 +541,10 @@ export async function fetchSessionHistoryBefore(
   for (;;) {
     const askedAt = Date.now();
     const res = await apiGet<SessionHistoryPage & { loading?: { from?: unknown } }>(
-      `/api/sessions/${sessionId}/history`, { before, ...(beforeId ? { beforeId } : {}), turns: '20', loadingOk: '1', ...(opts?.raw ? { raw: '1' } : {}) },
+      `/api/sessions/${sessionId}/history`, {
+        before, ...(beforeId ? { beforeId } : {}), turns: '20', loadingOk: '1', ...(opts?.raw ? { raw: '1' } : {}),
+        ...(opts?.held ? { heldByte: String(opts.held.byte), heldEpoch: opts.held.epoch } : {}),
+      },
       { signal, timeoutMs: Math.max(5_000, deadline - (Date.now() - startedAt)) },
     );
     if (res.loading) {
@@ -536,7 +554,10 @@ export async function fetchSessionHistoryBefore(
       if (gap > 0) await new Promise((resolve) => setTimeout(resolve, gap));
       continue;
     }
-    return { messages: res.messages ?? [], reachedStart: !!res.reachedStart, unavailable: res.unavailable, forkBoundaryIndex: res.forkBoundaryIndex };
+    return {
+      messages: res.messages ?? [], reachedStart: !!res.reachedStart, unavailable: res.unavailable, forkBoundaryIndex: res.forkBoundaryIndex,
+      ...(validFileStart(res.windowStart) ? { windowStart: res.windowStart } : {}),
+    };
   }
 }
 

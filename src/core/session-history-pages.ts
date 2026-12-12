@@ -128,7 +128,7 @@ export async function readSessionHistoryBefore(
    *  Ignored when the file is no longer the one that window was read from. */
   held?: HistoryWindowStart,
   budgetMs = PAGE_READ_BUDGET_MS,
-): Promise<{ messages: SessionHistoryMessage[]; reachedStart: boolean; windowsRead: number } | null> {
+): Promise<OlderPage | null> {
   const startedAt = Date.now();
   // The size probe the host answered moments ago (another page, the open's backfill) plans this page
   // with no ask of its own (sessions/host-history-final-range.ts). Only for a caller that knows where
@@ -149,6 +149,15 @@ export async function readSessionHistoryBefore(
   return got === STALE_PROBE ? null : got;
 }
 
+/**
+ * One older page. `windowStart`: where its rows begin in the file, when the page was cut there by
+ * file order (at the caller's held start, or at its held row's place): every line from that byte up
+ * to the page's end is on it, so a caller that held the rest passes it back as the next page's
+ * `held`, and that page reads only whole windows below it, which no write changes (2026-12-11: the
+ * page after the first read the window still being written again, over the host link each time).
+ */
+export interface OlderPage { messages: SessionHistoryMessage[]; reachedStart: boolean; windowsRead: number; windowStart?: HistoryWindowStart }
+
 /** A page planned from a recent probe found its caller's rows past that probe's end: ask it again. */
 const STALE_PROBE = Symbol('stale probe');
 
@@ -164,12 +173,14 @@ async function pageBefore(
   probe: { fileSize: number; epoch?: string },
   /** `probe` was not asked for this page (recentRangeProbe). */
   fromRecent: boolean,
-): Promise<{ messages: SessionHistoryMessage[]; reachedStart: boolean; windowsRead: number } | null | typeof STALE_PROBE> {
+): Promise<OlderPage | null | typeof STALE_PROBE> {
   const key = `${sessionId}@${host ?? '__local__'}`;
   const idx = indexFor(key, probe.epoch);
   const finalRanges = host ? await import('./sessions/host-history-final-range.js') : undefined;
   let last: { n: number; messages: SessionHistoryMessage[] } | null = null;
-  const sameFile = held?.epoch === undefined || probe.epoch === undefined || held.epoch === probe.epoch;
+  // A start naming its file's incarnation holds only for that one (a file read with none since may be
+  // another: a host that stopped saying). One naming none is a read of moments ago (the open's tail).
+  const sameFile = held?.epoch === undefined || held.epoch === probe.epoch;
   const cutAt = held && sameFile && held.byte > 0 && held.byte < probe.fileSize ? held.byte : undefined;
   // The caller's window starts past what the recent probe saw (or in another file): ask it again.
   if (fromRecent && held && (!sameFile || held.byte >= probe.fileSize)) return STALE_PROBE;
@@ -262,10 +273,13 @@ async function pageBefore(
   };
   /** The slowest window read of this page: what the next one may cost too. */
   let slowest = 0;
+  /** The oldest window the page took (its rows begin at that window's start). */
+  let oldest = k;
   for (; k >= 0 && windows < windowCap; k--) {
     const readAt = Date.now();
     const messages = await read(k);
     if (!messages) return null;
+    oldest = k;
     slowest = Math.max(slowest, Date.now() - readAt);
     windows++;
     collected = older(messages).concat(collected);
@@ -276,5 +290,10 @@ async function pageBefore(
     if (collected.length > 0 && Date.now() - startedAt + slowest >= budgetMs) break;
   }
   // Every row here is older than a row the client holds: none can still change (settledRows).
+  // Cut by file order: its rows are every line from its oldest window's start on. Cut by stamp, a row
+  // between may be missing from it: no start to page on from. Nor from a file with no incarnation to
+  // name: a start of it could not tell a replaced file from this one.
+  const windowStart = placed && !reachedStart && idx.epoch !== undefined ? { byte: oldest * WINDOW_BYTES, epoch: idx.epoch } : undefined;
+  if (windowStart) return { messages: settledRows(collected), reachedStart, windowsRead, windowStart };
   return { messages: settledRows(collected), reachedStart, windowsRead };
 }

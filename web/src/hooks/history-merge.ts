@@ -24,6 +24,7 @@
  */
 
 import type { SessionHistoryMessage } from '@/types/session';
+import type { HistoryFileStart } from '@/api/sessions';
 import { applyRevisedMessages } from './history-anchor';
 import { appendAcrossGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isSameSend, withoutHeldSends } from '../../../src/core/history-same-send';
@@ -170,6 +171,42 @@ export function prependOlderPage<T extends RowIdentity>(held: readonly T[], page
   for (const m of held) { const k = rowKey(m); if (k) have.add(k); }
   const fresh = withoutHeldSends(page.filter((m) => { const k = rowKey(m); return !k || !have.has(k); }), held);
   return fresh.length === 0 ? held as T[] : [...fresh, ...held];
+}
+
+/**
+ * Where the rows held begin in the transcript file: an older page's `windowStart`, bound to the
+ * oldest stamped row held once that page is in (`key`). Sent with the next older page, it lets the
+ * server read only the bytes before it, which no write changes, so a host need not be asked for them
+ * again (2026-12-11). Bound to a row, it is dropped the moment the rows held begin elsewhere: a fresh
+ * open, a rebuild, another session.
+ */
+export interface HeldFileStart { key: string; start: HistoryFileStart }
+
+/** The oldest stamped row held: the row an older page is asked before. */
+function oldestStamped<T extends RowIdentity>(rows: readonly T[]): T | undefined {
+  return rows.find((m) => m.timestamp);
+}
+
+/** The start to send with the next older page: only while the oldest stamped row held is the one it is bound to. */
+export function heldStartFor(held: readonly RowIdentity[], bound: HeldFileStart | null): HeldFileStart['start'] | undefined {
+  if (!bound) return undefined;
+  const head = oldestStamped(held);
+  return head && rowKey(head) === bound.key ? bound.start : undefined;
+}
+
+/**
+ * Bind an older page's `windowStart` to the rows held once it is in (prependOlderPage). None when the
+ * page has none (cut by time, an older server), or when the oldest stamped row held is not the page's
+ * own oldest one: its rows did not all land at the top, so what the start says is not what is held.
+ */
+export function bindHeldStart<T extends RowIdentity>(merged: readonly T[], page: { messages: readonly T[]; windowStart?: HeldFileStart['start'] }): HeldFileStart | null {
+  if (!page.windowStart) return null;
+  const head = oldestStamped(merged);
+  const key = head && rowKey(head);
+  if (!key) return null;
+  const own = oldestStamped(page.messages);
+  if (own && rowKey(own) !== key) return null;
+  return { key, start: page.windowStart };
 }
 
 /**

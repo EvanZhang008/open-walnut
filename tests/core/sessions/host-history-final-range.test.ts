@@ -293,6 +293,47 @@ describe('an older page asks the host only for what it does not already hold', (
     expect(ids(page2)).toEqual(ids(second))
   })
 
+  // 2026-12-11 on the Mac: the page after the first asked its host again for the window still being
+  // written (the first page's own), as the held row it pages before sits there. A page now answers
+  // where it begins in the file, and the next page passed that start reads only whole windows below it.
+  it('a page passed the start of the page before reads only whole windows below it: their final copies', async () => {
+    await probe()
+    const first = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    expect(first?.windowStart).toMatchObject({ byte: 2 * WINDOW })
+    const next = first!.messages.find((m) => m.timestamp)!
+    const asToday = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!))
+    // Past "moments ago": the window still being written is asked again; a whole one inside the file is not.
+    clockAhead = RANGE_PROBE_FRESH_MS + 1_000
+    await probe()
+    sent.length = 0
+    const page2 = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!), first!.windowStart)
+    expect(reads()).toEqual([])
+    expect(ids(page2)).toEqual(ids(asToday))
+    expect(page2?.windowStart).toMatchObject({ byte: WINDOW })
+    // The same page without the start: the window being written crosses the link again.
+    sent.length = 0
+    await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!))
+    expect(reads().map((s) => s.args)).toContainEqual([2 * WINDOW, 3 * WINDOW])
+  })
+
+  it('a start from another incarnation of the file (rewritten, replaced) is not used: the page reads as without it', async () => {
+    await probe()
+    const first = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    const next = first!.messages.find((m) => m.timestamp)!
+    const asToday = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!))
+    expect(first?.windowStart?.epoch).toEqual(expect.any(String))
+    const other = { byte: WINDOW + 12_345, epoch: 'another-file' }
+    const page = await readSessionHistoryBefore(SID, CWD, HOST, next.timestamp, want(next.msgId!), other)
+    expect(ids(page)).toEqual(ids(asToday))
+  })
+
+  it('a page cut by time (no held row id) says no start to page on from', async () => {
+    await probe()
+    const page = await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), { minMessages: 0, minText: 20, isText: isHistoryUserTurn as never })
+    expect(page?.messages.length).toBeGreaterThan(0)
+    expect(page?.windowStart).toBeUndefined()
+  })
+
   // What a page spent its time on is counted at the source (the history route logs it per page).
   it('a page\'s tally names its host asks and the copies it took instead', async () => {
     await probe()

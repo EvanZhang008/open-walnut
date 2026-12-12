@@ -22,19 +22,21 @@ vi.mock('../../../src/constants.js', () => createMockConstants());
 
 type Row = { msgId: string; role: string; text: string; timestamp: string; tools?: unknown[]; rawTail?: string; rawText?: string };
 type Want = { minMessages: number; minText: number; isText: (m: Row) => boolean; beforeId?: string };
-const calls: Array<{ sessionId: string; cwd?: string; host?: string; before: string; want: Want; at: number; ask?: { answerByAt: number; preferCopy: boolean } }> = [];
-let pageAnswer: { messages: Row[]; reachedStart: boolean } | null | Error = { messages: [], reachedStart: true };
+type FileStart = { byte: number; epoch?: string };
+type Page = { messages: Row[]; reachedStart: boolean; windowStart?: FileStart };
+const calls: Array<{ sessionId: string; cwd?: string; host?: string; before: string; want: Want; held?: FileStart; at: number; ask?: { answerByAt: number; preferCopy: boolean } }> = [];
+let pageAnswer: Page | null | Error = { messages: [], reachedStart: true };
 /** Pages before this stamp end only once the test lets them (`letHeldEnd`). */
 let heldBefore: string | null = null;
 /** The page answered for one `before` (else pageAnswer). */
-const pageFor = new Map<string, { messages: Row[]; reachedStart: boolean }>();
+const pageFor = new Map<string, Page>();
 let held: Promise<void> = Promise.resolve();
 let letHeldEnd = () => {};
 
 vi.mock('../../../src/core/session-history-pages.js', () => ({
-  readSessionHistoryBefore: async (sessionId: string, cwd: string | undefined, host: string | undefined, before: string, want: Want) => {
+  readSessionHistoryBefore: async (sessionId: string, cwd: string | undefined, host: string | undefined, before: string, want: Want, heldStart?: FileStart) => {
     const { countForPage, currentReadAsk } = await import('../../../src/core/hosts/read-progress.js');
-    calls.push({ sessionId, cwd, host, before, want, at: Date.now(), ask: currentReadAsk() });
+    calls.push({ sessionId, cwd, host, before, want, held: heldStart, at: Date.now(), ask: currentReadAsk() });
     // One host ask of 7 ms, as the page's read would count it (sessions/host-history-reads.ts).
     countForPage((t) => { t.asks++; t.askMs += 7; t.answers.same = (t.answers.same ?? 0) + 1; });
     if (before === heldBefore) await held;
@@ -288,6 +290,40 @@ describe('GET /:sessionId/history?before=', () => {
     await createSessionRecord(here, `task-${here}`, 'p');
     pageAnswer = { messages: [row(1)], reachedStart: true };
     expect(await olderPageLines(() => request(createApp()).get(`/api/sessions/${here}/history`).query({ before: BEFORE }))).toEqual([]);
+  });
+
+  // 2026-12-11: where a page begins in the file goes to the console, which sends it back with the next
+  // page; that page then reads only the whole windows below it (session-history-pages.ts OlderPage).
+  it('a page answers where it begins in the file, and the next page and its read ahead read before it', async () => {
+    const sid = 'before-held-001';
+    await createSessionRecord(sid, `task-${sid}`, 'p');
+    await updateSessionRecord(sid, { host: 'clouddev' } as never);
+    const start = { byte: 8 * 1024 * 1024, epoch: 'e1' };
+    pageAnswer = { messages: [row(1), row(2)], reachedStart: false, windowStart: start };
+
+    const res = await request(createApp()).get(`/api/sessions/${sid}/history`)
+      .query({ before: BEFORE, beforeId: 'm9', turns: '20', loadingOk: '1', heldByte: '12582912', heldEpoch: 'e1' });
+
+    expect(res.body.windowStart).toEqual(start);
+    expect(calls[0]!.held).toEqual({ byte: 12582912, epoch: 'e1' });
+    // The read ahead asks the next page as the console will: before its first row, from its start.
+    await vi.waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]).toMatchObject({ before: row(1).timestamp, want: { beforeId: 'm1' }, held: start });
+  });
+
+  it('an older console (no heldByte), a bad heldByte, and a start naming no file page as before; a page with no start answers none', async () => {
+    const sid = 'before-held-002';
+    await createSessionRecord(sid, `task-${sid}`, 'p');
+    pageAnswer = { messages: [row(1)], reachedStart: false };
+
+    const old = await request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm9' });
+    await request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm8', heldByte: '-4', heldEpoch: 'e1' });
+    await request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm7', heldByte: '1e9', heldEpoch: 'e1' });
+    // A start that names no incarnation of the file could be of one replaced since.
+    await request(createApp()).get(`/api/sessions/${sid}/history`).query({ before: BEFORE, beforeId: 'm6', heldByte: '4096' });
+
+    expect(old.body).not.toHaveProperty('windowStart');
+    expect(calls.map((c) => c.held)).toEqual([undefined, undefined, undefined, undefined]);
   });
 
   it('a click on the page being read ahead joins that read', async () => {

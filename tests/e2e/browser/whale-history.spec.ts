@@ -201,11 +201,11 @@ test('paging to the start yields every turn exactly once, in order, then the but
   test.setTimeout(480_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const pageReqs: Array<{ status: number; reachedStart: boolean | undefined }> = [];
+  const pageReqs: Array<{ status: number; reachedStart: boolean | undefined; held: boolean }> = [];
   page.on('response', async (r) => {
     if (r.url().includes(`/api/sessions/${WHALE_SESSION}/history`) && r.url().includes('before=')) {
       const j = await r.json().catch(() => ({})) as { reachedStart?: boolean };
-      pageReqs.push({ status: r.status(), reachedStart: j.reachedStart });
+      pageReqs.push({ status: r.status(), reachedStart: j.reachedStart, held: new URL(r.url()).searchParams.has('heldByte') });
     }
   });
   const panel = await openWhale(page, baseURL!);
@@ -216,6 +216,8 @@ test('paging to the start yields every turn exactly once, in order, then the but
   expect(pageReqs.length, 'a 17 MB file takes several bounded pages').toBeGreaterThanOrEqual(2);
   expect(pageReqs.every((p) => p.status === 200)).toBe(true);
   expect(pageReqs[pageReqs.length - 1].reachedStart).toBe(true);
+  // Each page after the first is asked from where the page before began in the file (its windowStart).
+  expect(pageReqs.slice(1).map((p) => p.held), 'every later page sends the start the page before answered').toEqual(pageReqs.slice(1).map(() => true));
   expect(await earlierBtn(panel).count()).toBe(0);
 
   // Every turn once, in order: no hole at a window seam, no row doubled (with the window's end, read

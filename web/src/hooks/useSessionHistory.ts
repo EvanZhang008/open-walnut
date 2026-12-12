@@ -15,7 +15,7 @@ import {
 } from '@/cache/session-cache';
 import { idbGetHistory } from '@/cache/history-idb';
 import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
-import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, heldForkPrefixIsStale, boundaryAfterFold } from './history-merge';
+import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
 import type { SessionHistoryResult } from '@/api/sessions';
@@ -154,6 +154,20 @@ const STALE_EARLY_RETRY_MS = [1_500, 3_000, 4_500, 6_000, 7_500];
  * LINE_KINDS); asked wide until a delta that carried it came back.
  */
 export interface RowLinesAsk { asked: number; served: number; wide?: number }
+
+/**
+ * Where the rows held begin in the file, from each session's last older page (history-merge.ts
+ * HeldFileStart). Kept for the tab, as `pagedToStart` is: a switch away and back, or a panel drawn
+ * again, keeps it, and it is sent only while the rows it is bound to are still the oldest held.
+ */
+const heldStarts = new Map<string, HeldFileStart>();
+/** Keep a session's bound start (none: forget it); the few sessions paged in this tab at most. */
+function keepHeldStart(sessionId: string, bound: HeldFileStart | null): void {
+  heldStarts.delete(sessionId);
+  if (!bound) return;
+  heldStarts.set(sessionId, bound);
+  if (heldStarts.size > 32) heldStarts.delete(heldStarts.keys().next().value!);
+}
 
 /**
  * Two-phase session history loading:
@@ -1013,10 +1027,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const headRow = messagesRef.current.find((m) => m.timestamp);
       const head = headRow?.timestamp;
       if (!head) { settle(); return; }
-      fetchSessionHistoryBefore(sessionId, head, headRow?.msgId)
+      fetchSessionHistoryBefore(sessionId, head, headRow?.msgId, undefined, { held: heldStartFor(messagesRef.current, heldStarts.get(sessionId) ?? null) })
         .then((page) => {
           if (sessionIdRef.current !== sessionId) return;
           if (page.unavailable) {
+            heldStarts.delete(sessionId);
             setOlderWindowed(false);
             setOlderUnavailable(true);
             setOlderUnavailableWhy(page.unavailable);
@@ -1028,6 +1043,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           // longer touches its head, and placing it anyway would leave a hole.
           if (held.find((m) => m.timestamp)?.timestamp !== head) return;
           const merged = prependOlderPage(held, page.messages);
+          keepHeldStart(sessionId, bindHeldStart(merged, page));
           const cursor = cursorRef.current + (merged.length - held.length);
           cursorRef.current = cursor;
           setMessages(merged);

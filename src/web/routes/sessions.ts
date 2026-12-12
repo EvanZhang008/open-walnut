@@ -47,7 +47,7 @@ import type { SessionRecord, SessionMode, Task, SessionEffort } from '../../core
 import { withoutPrompts } from '../../core/session-prompts.js'
 import { VALID_SESSION_MODEL_IDS, VALID_SESSION_EFFORT_IDS, resolveModelSwitchValue, sessionModelsAsCatalog, migrateFocusTier } from '../../core/types.js'
 import { getHostModelCatalog, listHostModelCatalogs } from '../../core/host-model-catalog.js'
-import type { SessionHistoryMessage } from '../../core/session-history.js'
+import type { HistoryWindowStart, SessionHistoryMessage } from '../../core/session-history.js'
 import { MAX_SESSION_IMAGES, processAndSaveImages, buildSessionImageContext } from './images.js'
 import { sessionRunner } from '../../providers/claude-code-session.js'
 import { readAcpSessionHistoryState } from '../../providers/acp-session-history.js'
@@ -1048,6 +1048,12 @@ async function talliedPage<T extends object | null>(by: 'click' | 'read-ahead', 
   if (page) olderPageTallies.set(page, { tally, readMs: Date.now() - at, by })
   return page
 }
+/** `?heldByte=&heldEpoch=` of an older page: a whole byte offset of the file's named incarnation, else
+ *  none (the page reads as before). A start naming no file could be of one replaced since. */
+function heldStartOf(byte: unknown, epoch: unknown): HistoryWindowStart | undefined {
+  if (typeof byte !== 'string' || !/^\d{1,15}$/.test(byte) || typeof epoch !== 'string' || !epoch) return undefined
+  return { byte: Number(byte), epoch }
+}
 /** What one older page (`?before=`) holds at least: rows, and rows a reader sees as prose. */
 const HISTORY_PAGE_MIN_MESSAGES = 400
 const HISTORY_PAGE_MIN_TEXT = 40
@@ -1588,6 +1594,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
     // One older page (`?before=`) is shared by what shapes it: the same page asked twice (a scroll and a
     // click, or the read ahead of it below) is one read, and a read cut by its ceiling hands its page to
     // the next ask (boundSharedHostRead). `turns` 0: a page of rows and prose (the phone's).
+    // Not by the held start: a page read from it is the page read without it less rows the asker holds,
+    // so a click from a console that sends none (an older bundle) still joins the read ahead.
     const olderPageKey = (before: string, id: string | undefined, turns: number): string =>
       `history-before\u0000${sessionId}\u0000${before}\u0000${id ?? ''}\u0000${turns}`
     // Each call names its page's end, the held row's id (`beforeId`: tests/core/history-page-file-order.test.ts).
@@ -1620,7 +1628,8 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         } : {}),
       })
     }
-    const readAhead = (rows: readonly SessionHistoryMessage[], turns: number): void => {
+    // `held`: where `rows` begin in the file (the page's own windowStart), as the console sends it back.
+    const readAhead = (rows: readonly SessionHistoryMessage[], turns: number, held?: HistoryWindowStart): void => {
       const oldest = rows.find((m) => m.timestamp)
       if (!record || !isRemoteHost(record.host) || !oldest?.timestamp) return
       const before = oldest.timestamp
@@ -1632,7 +1641,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         void (async () => {
           const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
           await boundSharedHostRead(record.host, olderPageKey(before, id, turns),
-            () => talliedPage('read-ahead', () => readSessionHistoryBefore(sessionId, record.cwd, record.host, before, { ...olderPageWant(turns), beforeId: id })), readAheadWait())
+            () => talliedPage('read-ahead', () => readSessionHistoryBefore(sessionId, record.cwd, record.host, before, { ...olderPageWant(turns), beforeId: id }, held)), readAheadWait())
         })().catch(() => {})
       })
     }
@@ -1836,8 +1845,11 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       try {
         // The held first row's id: the page ends at its place in the file, not at its stamp.
         const beforeId = typeof req.query.beforeId === 'string' && req.query.beforeId ? req.query.beforeId : undefined
+        // Where the rows the client holds begin in the file (the windowStart of the page that brought its
+        // first row): the page reads only before it. Absent (an older console, the phone): as before.
+        const held = heldStartOf(req.query.heldByte, req.query.heldEpoch)
         const { readSessionHistoryBefore } = await import('../../core/session-history-pages.js')
-        const readPage = () => talliedPage('click', () => readSessionHistoryBefore(sessionId, record.cwd, record.host, beforeRaw, { ...olderPageWant(turnCount), beforeId }), own)
+        const readPage = () => talliedPage('click', () => readSessionHistoryBefore(sessionId, record.cwd, record.host, beforeRaw, { ...olderPageWant(turnCount), beforeId }, held), own)
         // A page still arriving is answered by the request's ceiling (`loadingOk=1`) and asked again.
         const page = await boundSharedHostRead(record.host, olderPageKey(beforeRaw, beforeId, turnCount), readPage, ceiling())
         if (!page) {
@@ -1877,9 +1889,9 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         // The join with a fork's ancestors marks the newest reply of the joined rows again: an older
         // page is never the transcript's end, so nothing in it is served unsettled (settledRows).
         const { settledRows } = await import('../../core/history-parse.js')
-        res.json({ messages: settledRows(rows), reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}) })
+        res.json({ messages: settledRows(rows), reachedStart: page.reachedStart, ...(forkBoundary != null ? { forkBoundaryIndex: forkBoundary } : {}), ...(page.windowStart ? { windowStart: page.windowStart } : {}) })
         logOlderPage('page', own, { page, rows: rows.length, assemblyAt, images })
-        if (!page.reachedStart) readAhead(page.messages, turnCount)
+        if (!page.reachedStart) readAhead(page.messages, turnCount, page.windowStart)
       } catch (err) {
         if (err instanceof HostStillLoadingError && req.query.loadingOk === '1') {
           res.json({ messages: [], reachedStart: false, loading: { from: err.from } })

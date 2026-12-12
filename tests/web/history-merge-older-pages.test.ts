@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { stitchHeldOlder, prependOlderPage, foldFullPayload, planDeltaMerge, mergeHistoryBackfill, cacheBehindScreen, heldForkPrefixIsStale, boundaryAfterFold } from '../../web/src/hooks/history-merge';
+import { stitchHeldOlder, prependOlderPage, foldFullPayload, planDeltaMerge, mergeHistoryBackfill, cacheBehindScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor } from '../../web/src/hooks/history-merge';
 
 interface Row { msgId?: string; timestamp?: string; role?: string; text?: string }
 
@@ -295,5 +295,66 @@ describe('a send seen from both sides of a seam is one row', () => {
     const out = stitchHeldOlder(held, incoming);
     expect(out.filter((m) => m.text === 'show me the summary')).toHaveLength(1);
     expect(out).toHaveLength(25 + incoming.length);
+  });
+});
+
+// 2026-12-11: the page after the first asked its host again for the window still being written. A page
+// answers where its rows begin in the file; sent back with the next page, the server reads only before
+// it. That start is true only of the rows it came with, so it is bound to the oldest row they put on top.
+describe('an older page\'s start in the file, bound to the rows it brought', () => {
+  const start = { byte: 4 * 1024 * 1024, epoch: 'e1' };
+
+  it('is sent with the next page while the page\'s oldest row is the oldest held', () => {
+    const page = { messages: range(80, 100), windowStart: start };
+    const merged = prependOlderPage(range(100, 140), page.messages);
+    const bound = bindHeldStart(merged, page);
+    expect(heldStartFor(merged, bound)).toEqual(start);
+  });
+
+  it('is dropped once the oldest row held changes (a rebuild, an open that replaced the rows)', () => {
+    const page = { messages: range(80, 100), windowStart: start };
+    const bound = bindHeldStart(prependOlderPage(range(100, 140), page.messages), page);
+    expect(heldStartFor(range(120, 160), bound)).toBeUndefined();
+    expect(heldStartFor([], bound)).toBeUndefined();
+  });
+
+  it('a page without a start (cut by time, an older server) binds none, and so the next page sends none', () => {
+    const page = { messages: range(80, 100) };
+    const merged = prependOlderPage(range(100, 140), page.messages);
+    expect(bindHeldStart(merged, page)).toBeNull();
+    expect(heldStartFor(merged, null)).toBeUndefined();
+  });
+
+  it('a page whose rows did not all land on top binds none', () => {
+    // Its oldest row is held already further down: what is on top is not where the start says.
+    const held = [...range(100, 140), row(80)];
+    const page = { messages: range(80, 100), windowStart: start };
+    expect(bindHeldStart(prependOlderPage(held, page.messages), page)).toBeNull();
+  });
+
+  it('a page with no stamped row binds to the oldest row held, which it did not move', () => {
+    const held = range(100, 140);
+    const page = { messages: [{ role: 'assistant', text: 'no stamp' }], windowStart: start };
+    const merged = prependOlderPage(held, page.messages);
+    expect(heldStartFor(merged, bindHeldStart(merged, page))).toEqual(start);
+  });
+
+  // Every console surface that pages a chat (Home and Org chat, the reader pane, a tree page, the dock)
+  // draws it with useSessionHistory, so the start is kept in one place. The chat's written replies page
+  // on their own from a reply they name, not from the rows the chat holds: they send no start, and are
+  // paged as before. A new caller is listed here only once it is known which of the two it is.
+  // (That it sends the start is seen in the browser: tests/e2e/browser/whale-history.spec.ts.)
+  it('only useSessionHistory pages from the rows the chat holds; the written replies page on their own', () => {
+    const src = (f: string) => fs.readFileSync(new URL(`../../web/src/${f}`, import.meta.url), 'utf8');
+    const callers: string[] = [];
+    const walk = (dir: string) => {
+      for (const e of fs.readdirSync(new URL(`../../web/src/${dir}`, import.meta.url), { withFileTypes: true })) {
+        const rel = dir ? `${dir}/${e.name}` : e.name;
+        if (e.isDirectory()) walk(rel);
+        else if (/\.tsx?$/.test(e.name) && /\bfetchSessionHistoryBefore\(/.test(src(rel))) callers.push(rel);
+      }
+    };
+    walk('');
+    expect(callers.sort()).toEqual(['api/sessions.ts', 'components/sessions/written-replies.tsx', 'hooks/useSessionHistory.ts']);
   });
 });
