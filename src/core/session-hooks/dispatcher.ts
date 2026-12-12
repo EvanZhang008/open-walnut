@@ -290,7 +290,8 @@ export class HookDispatcher {
       // user launched, and firing them per aside would be pure noise + spend.
       // Promotion clears the lane, so a promoted session gets hooks again.
       // NOTE: PayloadBuilder caches the record ~10s, so a just-promoted
-      // session can stay skipped for up to that window.
+      // session can stay skipped for up to that window, except at a turn's end
+      // (onTurnComplete, onTurnError), which reads the task and session fresh.
       if (isSideThreadLane(context.session?.lane)) return;
       const payload = { ...context, event: name, ...extraPayload };
 

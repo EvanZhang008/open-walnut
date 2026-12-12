@@ -1,7 +1,8 @@
 /**
- * A turn end whose words hold a card line that is not read says so, with why, in one row: every turn
- * end with a card line has a "reply card lines" outcome (applied, refused, or this), so a line that
- * went nowhere is never silent (2026-12-12, a test server: a turn end read a task the session hooks
+ * A turn end whose words hold a card line that is not read says so, with why, in one row: every
+ * completed turn end with a card line, heard once, has a "reply card lines" outcome (applied, refused,
+ * or this; a turn that ended in an error and a second hearing of the same end write none, as before),
+ * so a line that went nowhere is never silent (2026-12-12, a test server: a turn end read a task the session hooks
  * had cached before Threads were turned on, session-hooks/payload.ts, and its line was dropped with no
  * row; tests/e2e/reply-card-fresh-task.test.ts).
  */

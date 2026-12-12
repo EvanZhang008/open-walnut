@@ -25,7 +25,7 @@ import { startServer, stopServer } from '../../src/web/server.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
-import { getSessionByClaudeId } from '../../src/core/session-tracker.js'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 import { getQueue } from '../../src/core/session-message-queue.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
@@ -87,10 +87,8 @@ describe('a turn end after Threads were turned on reads the task as it is now', 
     await updateTaskRaw(taskId, { phase: 'IN_PROGRESS' } as never, { emitEvent: true })
     const sid = (await sessionRunner.startSession({ taskId, cwd: WALNUT_HOME, message: 'Ready', project: 'Garden', preassignedSessionId: randomUUID() })).claudeSessionId
     // The first turn is over, its session:ended said (which clears the hooks' cache).
-    await vi.waitFor(async () => {
-      expect((await getSessionByClaudeId(sid))?.process_status).toMatch(/idle|stopped/)
-      expect(ended.get(sid) ?? 0).toBeGreaterThanOrEqual(1)
-    }, { timeout: 30_000, interval: 100 })
+    await untilSessionSettled(sid)
+    await vi.waitFor(() => { expect(ended.get(sid) ?? 0).toBeGreaterThanOrEqual(1) }, { timeout: 30_000, interval: 100 })
     // That turn announced settled again, as the start's lost-reports pass does (sessions/report-phase.ts):
     // its hooks cache the task, Threads still off.
     bus.emit(EventNames.SESSION_TURN_SETTLED, { sessionId: sid, taskId, source: 'restart' }, ['*'], { source: 'report-phase' })
