@@ -110,7 +110,8 @@ export function bootPreload(): Plugin {
         if (!picked) throw new Error('boot-preload: the bundle was not read before index.html');
         const p = inIndexHtml(picked, ctx.bundle);
         if (!p.files.length || !p.styles.length) throw new Error('boot-preload: no chunk or stylesheet left to ask for');
-        return html.replace('</head>', `    ${preloadScript(p, base)}\n  </head>`);
+        // A function, so a `$` in a file name goes in literally (a replacement string expands $& and $1).
+        return html.replace('</head>', () => `    ${preloadScript(p, base)}\n  </head>`);
       },
     },
   };
