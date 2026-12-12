@@ -113,7 +113,7 @@
   height: 24px;
   padding: 0 6px 0 calc(6px + var(--map-depth, 0) * 12px);
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--fg-secondary);
   font: inherit;
@@ -266,7 +266,7 @@
   width: 20px;
   padding: 4px 0;
   border: 0;
-  border-radius: 0 6px 6px 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   background: var(--bg);
   cursor: pointer;
 }

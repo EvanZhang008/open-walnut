@@ -55,7 +55,7 @@
 [data-file-rail] .fv-wysiwyg-editor { padding-left: 32px; }
 .fv-file-rail > .thread-map-rail {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-elevated);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
 }

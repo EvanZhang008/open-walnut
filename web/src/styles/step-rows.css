@@ -33,7 +33,7 @@
 :root .session-history .chat-tool-block {
   margin: 0;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   overflow: visible;
 }
 :root .session-history .chat-tool-block.chat-tool-block-calling,
@@ -45,7 +45,7 @@
   padding: 1px 4px;
   font-size: 14px;
   background: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--fg-secondary);
 }
 :root .session-history .chat-tool-block > .chat-tool-block-header:hover { background: var(--bg-hover); }
@@ -127,7 +127,7 @@
   min-height: 26px;
   background: none;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 14px;
   line-height: 1.45;
 }

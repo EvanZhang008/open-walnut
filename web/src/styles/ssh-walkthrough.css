@@ -6,7 +6,7 @@
 .fr-command { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
 .fr-command code {
   flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--font-size-sm);
-  background: var(--bg-tertiary); color: var(--fg); padding: 3px 8px; border-radius: 6px;
+  background: var(--bg-tertiary); color: var(--fg); padding: 3px 8px; border-radius: var(--radius-xs);
   overflow-wrap: anywhere; user-select: all;
 }
 .fr-copy {

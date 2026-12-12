@@ -94,7 +94,7 @@
 .ext-task-input { font-size: var(--font-size-md); }
 .ext-task-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ext-tasks-updating { margin: 4px 12px 0; font-size: var(--font-size-sm); color: var(--fg-muted); }
-.ext-task-asked { font-size: var(--font-size-md); line-height: 1.45; color: var(--fg-secondary); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; max-height: 160px; overflow: auto; }
+.ext-task-asked { font-size: var(--font-size-md); line-height: 1.45; color: var(--fg-secondary); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 6px 8px; max-height: 160px; overflow: auto; }
 .ext-task-asked p { margin: 0; overflow-wrap: anywhere; }
 .ext-task-asked p + p, .ext-task-said + .ext-task-said { margin-top: 4px; }
 .ext-task-said :is(ul, ol) { margin: 2px 0; padding-left: 18px; }
@@ -249,7 +249,7 @@
 .ext-home[hidden] { display: none; }
 .ext-home-head { gap: 2px; }
 .ext-home-brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; padding-left: 2px; }
-.ext-home-mark { flex: none; width: 22px; height: 22px; border-radius: 6px; }
+.ext-home-mark { flex: none; width: 22px; height: 22px; border-radius: var(--radius-sm); }
 .ext-home-name { font-weight: 700; font-size: var(--font-size-lg); letter-spacing: -0.01em; }
 .ext-home-composer { flex: none; padding: 8px 8px 4px; }
 .ext-home-composer .draft-session-panel { flex: none; min-height: 0; background: none; }

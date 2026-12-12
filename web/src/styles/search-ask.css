@@ -54,7 +54,7 @@
   width: 100%;
   min-height: 28px;
   padding: 4px 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--fg-muted);
   cursor: default;
 }

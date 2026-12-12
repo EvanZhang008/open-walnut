@@ -123,7 +123,7 @@
   padding: 6px 8px;
   max-height: 260px;
   overflow: auto;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--fg) 5%, transparent);
   font: inherit;
   white-space: pre-wrap;

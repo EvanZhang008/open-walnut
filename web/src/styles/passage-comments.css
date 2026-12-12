@@ -51,7 +51,7 @@
 }
 .passage-comment-card-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
 /* While it waits for the send its words are editable: a press on them opens the editor. */
-.passage-comment-card-text.is-editable { cursor: text; border-radius: 6px; margin: 0 -4px; padding: 2px 4px; }
+.passage-comment-card-text.is-editable { cursor: text; border-radius: var(--radius-sm); margin: 0 -4px; padding: 2px 4px; }
 .passage-comment-card-text.is-editable:hover { background: var(--bg-hover); }
 .passage-comment-card-actions { display: flex; justify-content: flex-end; gap: 2px; }
 /* The editor: the answer box, then what the keys do and Cancel, quieter than Save. */

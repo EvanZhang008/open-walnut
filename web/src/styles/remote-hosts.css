@@ -17,7 +17,7 @@ html body .wn-context-menu.rh-add-menu {
 
 /* Add host: each way in, two lines (what it is, what it needs). */
 .wn-context-menu.rh-add-menu { width: min(300px, 100vw - 16px); padding: 4px; }
-.rh-add-menu .wn-context-menu-item { padding: 7px 10px; border-radius: 6px; }
+.rh-add-menu .wn-context-menu-item { padding: 7px 10px; border-radius: var(--radius-sm); }
 .rh-add-menu .wn-context-menu-label { white-space: normal; overflow: visible; }
 .rh-add-item { display: flex; flex-direction: column; gap: 1px; }
 .rh-add-item-title { font-size: var(--font-size-md); line-height: 18px; font-weight: 500; color: var(--fg); }

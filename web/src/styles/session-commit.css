@@ -51,14 +51,14 @@
   font-size: var(--font-size-sm);
   color: var(--error);
   background: color-mix(in srgb, var(--error) 8%, transparent);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 6px 8px;
   margin-bottom: 8px;
 }
 .scd-muted { font-size: var(--font-size-sm); color: var(--fg-muted); }
 
 .scd-files { display: flex; flex-direction: column; gap: 2px; }
-.scd-file { border-radius: 6px; }
+.scd-file { border-radius: var(--radius-sm); }
 .scd-file-head {
   display: flex;
   align-items: center;
@@ -67,7 +67,7 @@
   font-size: var(--font-size-md);
   min-width: 0;
 }
-.scd-file-head:hover { background: var(--bg-hover); border-radius: 6px; }
+.scd-file-head:hover { background: var(--bg-hover); border-radius: var(--radius-sm); }
 .scd-disclose { flex: none; }
 .scd-disclose-spacer { width: 20px; flex: none; }
 .scd-status-letter { font-family: var(--font-mono); font-size: var(--font-size-xs); width: 12px; flex: none; color: var(--fg-muted); }
@@ -97,7 +97,7 @@
 }
 
 .scd-hunks { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 6px 28px; }
-.scd-hunk { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.scd-hunk { border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
 .scd-hunk-other, .scd-hunk-unknown, .scd-hunk-mixed { border-style: dashed; }
 .scd-hunk-head {
   display: flex;
@@ -180,5 +180,5 @@
   padding: 8px 10px;
   background: var(--bg-secondary);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }

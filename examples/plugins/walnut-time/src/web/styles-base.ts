@@ -229,7 +229,7 @@ export const BASE_CSS = `
   gap: 6px;
   border: 0;
   background: transparent;
-  border-radius: 8px 8px 6px 6px;
+  border-radius: var(--radius-sm, 8px);
   padding: 4px 2px 3px;
   font: inherit;
   cursor: pointer;

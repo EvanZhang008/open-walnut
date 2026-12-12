@@ -101,7 +101,7 @@
 .tree-path-num {
   flex: none;
   padding: 0 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: var(--accent-subtle);
   color: var(--accent-text);
   font: 600 var(--font-size-sm)/18px ui-monospace, 'SF Mono', Menlo, monospace;

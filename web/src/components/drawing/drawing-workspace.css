@@ -99,7 +99,7 @@
   align-items: center;
   flex-wrap: wrap;
   margin-bottom: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .drawing-workspace-file-row:hover { background: var(--bg-hover); }
 .drawing-workspace-file-row[aria-current="true"] { background: var(--accent-subtle); }
@@ -383,7 +383,7 @@
   width: 104px;
   height: 64px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: #fff;
   overflow: hidden;
 }

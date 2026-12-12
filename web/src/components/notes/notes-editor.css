@@ -461,7 +461,7 @@ html .notes-slash-group.wn-menu-heading {
   margin: 4px 8px 6px;
   padding: 6px 8px;
   font-size: var(--font-size-sm);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--warning);
   background: var(--warning-subtle);
 }

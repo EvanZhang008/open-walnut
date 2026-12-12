@@ -100,7 +100,7 @@
 .org-thread-stand-in-note { display: block; margin-top: 2px; font-size: var(--font-size-xs); color: var(--fg-muted); }
 /* His reply a card below sent: his words, then whether its task read them (PoppedThreadCard). */
 /* A tint, never a bar down one side (no-side-bars.test.ts). */
-.org-thread-sent { margin: 0; padding: 4px 8px; border-radius: 6px; background: var(--accent-subtle); }
+.org-thread-sent { margin: 0; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--accent-subtle); }
 .org-thread-sent-words { margin: 0; font-size: var(--font-size-md); white-space: pre-wrap; overflow-wrap: anywhere; }
 .org-thread-sent-pictures { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
 .org-thread-sent-pictures img { width: 64px; height: 64px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--border); }
@@ -143,7 +143,7 @@
 .org-thread-words { font-size: var(--font-size-md); line-height: 1.5; color: var(--fg); overflow-wrap: anywhere; }
 .org-thread-words > :first-child { margin-top: 0; }
 .org-thread-words > :last-child { margin-bottom: 0; }
-.org-thread-words img { max-width: min(100%, 320px); max-height: 160px; border-radius: 6px; }
+.org-thread-words img { max-width: min(100%, 320px); max-height: 160px; border-radius: var(--radius-sm); }
 /* A picture on a card (its summary, an answer, his words) is a thumbnail, half the chat's height;
    a click opens it whole (AgentText, Lightbox). 2026-11-23, the user: "why picture is not render in
    the thread?" The top of a chat keeps its own bound around the card (top-thread.css). */

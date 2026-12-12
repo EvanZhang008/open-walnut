@@ -29,7 +29,7 @@
   width: clamp(190px, 34%, 320px);
   padding: 4px 4px 24px;
 }
-.turns-item { border-radius: 6px; }
+.turns-item { border-radius: var(--radius-sm); }
 .turns-item + .turns-item { margin-top: 1px; }
 .turns-row {
   display: grid;
@@ -40,7 +40,7 @@
   width: 100%;
   padding: 6px 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: none;
   text-align: left;
   color: var(--fg);

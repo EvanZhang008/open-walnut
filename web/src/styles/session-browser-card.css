@@ -116,7 +116,7 @@
   gap: 8px;
   margin-bottom: 8px;
   padding: 6px 8px 6px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid color-mix(in srgb, var(--warning) 45%, var(--border));
   background: color-mix(in srgb, var(--warning) 12%, var(--bg));
   color: var(--fg);
@@ -205,7 +205,7 @@
 .session-browser-replay-side .session-browser-replay-list { flex: 1 1 0; min-height: 0; max-height: none; margin: 0; }
 .session-browser-replay-row {
   display: grid; grid-template-columns: 18px 14px minmax(0, 1fr) auto; align-items: center; gap: 7px;
-  width: 100%; border: 0; border-radius: 6px; background: transparent; color: var(--fg);
+  width: 100%; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg);
   font: inherit; text-align: left; padding: 4px 8px 4px 2px; cursor: pointer;
 }
 .session-browser-replay-row:hover { background: var(--bg-hover); }

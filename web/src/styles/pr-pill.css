@@ -158,7 +158,7 @@
   flex: 0 0 auto;
   padding: 0 5px;
   border: 1px solid var(--border-strong);
-  border-radius: 6px;
+  border-radius: var(--label-radius);
   font-size: 9.5px;
   color: var(--fg-muted);
 }
@@ -168,7 +168,7 @@
 .pr-card .pr-card-error {
   margin-top: 8px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--pr-red) 9%, transparent);
   color: var(--fg);
   font-size: var(--font-size-sm);

@@ -3,7 +3,7 @@
 .launch-source-note {
   margin: 0 0 10px;
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   /* The border sets it apart where the popover is the same colour (dark). */
   border: 1px solid var(--border);
   background: var(--bg-secondary);

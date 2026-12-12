@@ -25,7 +25,7 @@
   align-items: center;
   gap: 8px;
   padding: 4px 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .cal-hidden-events-row:hover {

@@ -285,7 +285,7 @@
    ticks. In that view the rail gets an opaque backing and dims its ticks rather
    than itself, so a bar passes UNDER the rail. */
 .session-history:has(.session-msg--threaded) .session-toc-rail {
-  opacity: 1; background: var(--bg); border-radius: 0 6px 6px 0;
+  opacity: 1; background: var(--bg); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 .session-history:has(.session-msg--threaded) .session-toc-rail .session-toc-tick { opacity: 0.55; }
 .session-history:has(.session-msg--threaded) .session-toc:hover .session-toc-rail,

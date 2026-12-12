@@ -56,7 +56,7 @@
 .router-folder-group-title { padding: 6px 10px 2px; font-size: var(--font-size-sm); font-weight: 500; color: var(--fg-secondary); }
 .router-folder {
   display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 4px 10px 4px 8px; margin: 0 4px;
-  border-radius: 6px; font-size: var(--font-size-md); color: var(--fg); cursor: pointer;
+  border-radius: var(--radius-sm); font-size: var(--font-size-md); color: var(--fg); cursor: pointer;
 }
 .router-folder:hover { background: var(--bg-secondary); }
 .router-folder.is-on { color: var(--fg); }
@@ -81,7 +81,7 @@
    header rule's centring. */
 .router-settings-dialog-head[data-fit-header] { align-items: flex-start; }
 .router-settings-dialog-close {
-  flex: none; width: 28px; height: 28px; border: none; border-radius: 6px; background: none;
+  flex: none; width: 28px; height: 28px; border: none; border-radius: var(--radius-full); background: none;
   color: var(--fg-secondary); font-size: var(--font-size-xl); line-height: 1; cursor: pointer;
 }
 .router-settings-dialog-close:hover { background: var(--bg-secondary); color: var(--fg); }

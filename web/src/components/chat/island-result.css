@@ -33,7 +33,7 @@
   max-height: 220px;
   overflow: auto;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg);
   border: 1px solid var(--border);
   font-family: var(--font-mono);

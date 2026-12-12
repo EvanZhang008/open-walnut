@@ -3,7 +3,7 @@
 .bg-tasks-light { display: flex; flex-direction: column; gap: 8px; }
 .bg-tasks-light-prompt {
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-secondary);
 }
 .bg-tasks-light-prompt > summary {

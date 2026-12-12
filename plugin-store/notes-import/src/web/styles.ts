@@ -56,7 +56,7 @@ export const IMPORT_CSS = `
 .ni-help b { color: var(--fg-secondary); font-weight: 600; }
 .ni-help[data-tone="warn"] { color: var(--priority-important-text, #9e5300); }
 .ni-help[data-tone="error"] { color: var(--settings-error-text, #c4221a); }
-.ni-help.ni-note { justify-self: start; padding: 4px 8px; border-radius: 6px; background: var(--accent-subtle); color: var(--fg); }
+.ni-help.ni-note { justify-self: start; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--accent-subtle); color: var(--fg); }
 .ni-row-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; margin-left: auto; }
 
 .ni-step {
@@ -154,7 +154,7 @@ export const IMPORT_CSS = `
 .ni-step-copy { display: grid; gap: 1px; min-width: 0; font-size: 13px; line-height: 18px; }
 .ni-step-text { overflow-wrap: anywhere; }
 .ni-step-copy .ni-preview { padding: 2px 0 0; }
-.ni-preview-text { max-height: 320px; overflow-y: auto; margin: 6px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-secondary); color: var(--fg); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; display: grid; gap: 4px; }
+.ni-preview-text { max-height: 320px; overflow-y: auto; margin: 6px 0 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--fg); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; display: grid; gap: 4px; }
 .ni-preview-text p { margin: 0; }
 .ni-preview-text[data-full] { max-height: none; }
 .ni-compare { display: grid; gap: 6px; margin: 6px 0 4px; min-width: 0; }
@@ -165,7 +165,7 @@ export const IMPORT_CSS = `
 .ni-diff-line { display: block; min-height: 1.4em; padding-left: 1.6em; text-indent: -1.6em; }
 .ni-diff-line[data-side="fold"] { color: var(--fg-secondary); font-style: italic; padding-left: 1.6em; text-indent: 0; }
 .ni-diff-mark { display: inline-block; width: 1.6em; text-indent: 0; color: var(--fg-secondary); user-select: none; }
-.ni-compare pre { margin: 0; padding: 8px 10px; max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-secondary); color: var(--fg); font: 12.5px/18px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ni-compare pre { margin: 0; padding: 8px 10px; max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); color: var(--fg); font: 12.5px/18px ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ni-preview-text ul { margin: 0; padding-left: 18px; list-style: disc; display: grid; gap: 1px; }
 .ni-preview-heading { font-weight: 600; }
 .ni-preview-link { font-weight: 500; }

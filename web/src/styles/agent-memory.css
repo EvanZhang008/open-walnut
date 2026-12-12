@@ -30,7 +30,7 @@
 .am-head-text { min-width: 0; }
 .am-close {
   border: none; background: none; color: var(--fg-muted); font-size: var(--font-size-xl); line-height: 1;
-  width: 28px; height: 28px; border-radius: 6px; cursor: pointer; flex: none;
+  width: 28px; height: 28px; border-radius: var(--radius-full); cursor: pointer; flex: none;
 }
 .am-close:hover { background: var(--bg-hover); color: var(--fg); }
 .am-sub { margin-top: 2px; font-size: var(--font-size-sm); color: var(--fg-muted); }
@@ -52,7 +52,7 @@
 .am-text {
   margin: 0; max-height: 260px; overflow: auto; white-space: pre-wrap; word-break: break-word;
   font-family: var(--font-mono); font-size: var(--font-size-sm); line-height: 1.5;
-  color: var(--fg); background: var(--bg-secondary); border-radius: 6px; padding: 8px 10px;
+  color: var(--fg); background: var(--bg-secondary); border-radius: var(--radius-sm); padding: 8px 10px;
 }
 .am-doc { display: flex; flex-direction: column; gap: 4px; }
 .am-doc-head { display: flex; align-items: center; justify-content: space-between; font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); }

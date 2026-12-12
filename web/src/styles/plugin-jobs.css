@@ -2,7 +2,7 @@
 .plugin-job-log {
   margin: 0 var(--settings-row-pad-x, 16px) 10px 32px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-tertiary);
   color: var(--fg);
   overflow: hidden;

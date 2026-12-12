@@ -330,7 +330,7 @@
 
 .hf-dash .hf-off + .hf-off { border-top: 1px solid var(--settings-hairline); }
 
-.hf-dash .hf-off:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: 6px; }
+.hf-dash .hf-off:focus-visible { box-shadow: 0 0 0 2px var(--accent); border-radius: var(--radius-sm); }
 
 .hf-dash .hf-off-line { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 28px; }
 

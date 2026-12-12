@@ -179,7 +179,7 @@ button:has(> .shortcut-hint) { position: relative; overflow: visible; }
   background: var(--card-bg);
   border: 1px solid var(--border-strong);
   border-bottom-width: 2px;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.16);
   animation: session-jump-badge-in 0.12s ease-out;
 }

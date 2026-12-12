@@ -255,7 +255,7 @@
   bottom: 6px;
   z-index: 2;
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--accent-fill);
   color: var(--on-accent);
   font-size: var(--font-size-sm);

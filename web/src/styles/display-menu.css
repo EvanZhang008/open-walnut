@@ -60,7 +60,7 @@
 .dm-row-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--tp-muted); font-size: var(--font-size-sm); line-height: 28px; }
 
 /* A switch row (SwitchRow): the row is the shared ToggleSwitch's label. */
-.dm-switch-line { border-radius: 6px; cursor: pointer; }
+.dm-switch-line { border-radius: var(--radius-sm); cursor: pointer; }
 .dm-switch-line:hover, .dm-action:hover { background: var(--bg-hover); }
 
 /* Collapse / Expand all projects: a one-shot action, not a setting. */
@@ -86,7 +86,7 @@
   margin: 0 8px 4px;
   padding: 6px 8px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-hover);
 }
 .dm-confirm-text { flex: 1 1 100%; color: var(--fg); font-size: var(--font-size-xs); line-height: 1.4; }
@@ -116,7 +116,7 @@
 
 /* A `view-dropdown:reveal` landing (view-dropdown-reveal.ts): the row the user was sent to
    pulses twice so the eye finds it among the others. Same beat as the Settings deep-link flash. */
-.dm-row.dm-row-flash { animation: dm-row-flash 3000ms ease-out; border-radius: 6px; }
+.dm-row.dm-row-flash { animation: dm-row-flash 3000ms ease-out; border-radius: var(--radius-sm); }
 @keyframes dm-row-flash {
   0%, 20% { background-color: color-mix(in srgb, var(--accent) 24%, transparent); box-shadow: 0 0 0 1px var(--accent); }
   40% { background-color: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: 0 0 0 1px transparent; }

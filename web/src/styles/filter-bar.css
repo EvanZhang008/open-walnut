@@ -136,7 +136,7 @@ html :is(.fb-group-title, .fb-layout-title).wn-menu-heading { padding: 4px 8px 2
 
 /* Checklist rows: a 14px square (or a bare tick for single-select), the label, a count. */
 .fb-list-rows { display: flex; flex-direction: column; min-height: 0; }
-.fb-opt { position: relative; display: flex; align-items: center; border-radius: 6px; }
+.fb-opt { position: relative; display: flex; align-items: center; border-radius: var(--radius-sm); }
 .fb-check {
   display: inline-flex;
   align-items: center;

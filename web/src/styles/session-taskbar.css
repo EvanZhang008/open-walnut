@@ -203,7 +203,7 @@
   display: flex;
   align-items: center;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 .session-taskbar-more-row:hover { background: var(--accent-subtle); }
 .session-taskbar-more-row .session-taskbar-open { flex: 1 1 auto; min-width: 0; gap: 7px; padding: 0 4px 0 8px; font-size: var(--font-size-sm); justify-content: flex-start; }

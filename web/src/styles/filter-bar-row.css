@@ -103,7 +103,7 @@
   cursor: pointer;
 }
 .fb-chip-plus:hover { background: var(--bg-hover); color: var(--fg); }
-.fb-view-item { gap: 4px; height: 24px; padding: 0 8px; border-radius: 6px; border: 1px dashed var(--border-strong); color: var(--fg-secondary); }
+.fb-view-item { gap: 4px; height: 24px; padding: 0 8px; border-radius: var(--radius-sm); border: 1px dashed var(--border-strong); color: var(--fg-secondary); }
 .fb-view-item:hover { background: var(--bg-hover); }
 /* The tail: count, then Clear, at the top right, outside the chip box. */
 .fb-row-tail { flex: none; display: inline-flex; align-items: center; gap: 2px; height: 24px; margin-left: auto; }

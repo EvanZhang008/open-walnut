@@ -213,7 +213,7 @@ html .kanban-menu-group.wn-menu-heading { padding-left: 28px; }
 .kanban-editor-input[readonly] { opacity: 0.7; }
 .kanban-editor-foot { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-height: 14px; }
 .kanban-editor-count { font-size: var(--font-size-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
-.kanban-editor-conflict { font-size: var(--font-size-sm); color: var(--fg); background: var(--kc-amber-tint); border-radius: 6px; padding: 5px 7px; }
+.kanban-editor-conflict { font-size: var(--font-size-sm); color: var(--fg); background: var(--kc-amber-tint); border-radius: var(--radius-sm); padding: 5px 7px; }
 .kanban-card-composer { display: flex; flex-direction: column; gap: 4px; padding: 6px 0 2px; }
 .kanban-card-composer .kanban-composer-pictures { padding: 0 0 6px; gap: 6px; }
 .kanban-card-composer .kanban-composer-pictures .chat-image-preview { width: 44px; height: 44px; }

@@ -37,7 +37,7 @@
   margin-bottom: 0;
   padding: 6px 8px;
   max-width: 60ch;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-secondary);
   color: var(--fg-muted);
   font-size: var(--font-size-sm);

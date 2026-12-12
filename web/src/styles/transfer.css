@@ -11,7 +11,7 @@
 .xfer-head .app-modal-title { flex: 1; min-width: 0; }
 .xfer-close {
   flex: none; border: none; background: none; color: var(--fg-muted); font-size: var(--font-size-xl); line-height: 1;
-  cursor: pointer; padding: 2px 6px; border-radius: 6px;
+  cursor: pointer; padding: 2px 6px; border-radius: var(--radius-full);
 }
 .xfer-close:hover { background: var(--bg-hover); color: var(--fg); }
 .xfer-intro { margin-top: 4px; font-size: var(--font-size-md); color: var(--fg-muted); }

@@ -93,7 +93,7 @@
   padding: 8px 10px;
   background: var(--bg-secondary);
   color: var(--fg);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
   line-height: 1.45;

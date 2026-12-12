@@ -91,7 +91,7 @@
   display: block;
   margin: 0 -8px;
   padding: 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background 0.12s;
 }
@@ -369,7 +369,7 @@
   margin: 0 0 10px;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-secondary);
   color: var(--fg);
   font-size: var(--font-size-md);

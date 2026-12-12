@@ -550,7 +550,7 @@
    .wn-shimmer in motion.css, moved by transform so it never repaints). */
 .mail-skeleton-bar {
   height: 11px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   background: var(--bg-tertiary);
   --shimmer-glow: var(--bg-hover);
 }

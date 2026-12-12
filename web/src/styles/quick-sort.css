@@ -15,7 +15,7 @@
 .quick-sort-reply-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 6px; }
 .quick-sort-scope { font-size: var(--font-size-md); font-weight: 600; }
 .quick-sort-view { margin-left: auto; }
-.quick-sort-progress { height: 6px; border-radius: 6px; background: var(--border); overflow: hidden; }
+.quick-sort-progress { height: 6px; border-radius: var(--radius-full); background: var(--border); overflow: hidden; }
 .quick-sort-progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--success)); transition: width .25s ease; }
 .quick-sort-progress-text { display: flex; justify-content: space-between; margin-top: -4px; color: var(--fg-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .quick-sort-error { width: auto; }
@@ -35,7 +35,7 @@ button.quick-sort-card-title:hover { color: var(--accent); }
 .quick-sort-card-list li::before { content: '•'; margin-right: 6px; color: var(--fg-muted); }
 .quick-sort-card-list li.more { color: var(--fg-muted); }
 .quick-sort-card-list li.more::before { content: none; }
-.quick-sort-mix { display: flex; height: 7px; border-radius: 6px; overflow: hidden; background: var(--border); }
+.quick-sort-mix { display: flex; height: 7px; border-radius: var(--radius-full); overflow: hidden; background: var(--border); }
 .quick-sort-mix i { display: block; min-width: 3px; }
 .quick-sort-mix .tier-focus { background: var(--accent); }
 .quick-sort-mix .tier-satellite { background: var(--tier-satellite); }

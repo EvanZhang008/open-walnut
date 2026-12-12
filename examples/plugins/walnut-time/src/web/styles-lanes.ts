@@ -91,7 +91,7 @@ export const LANES_CSS = `
   position: absolute;
   top: 10px;
   height: 26px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm, 8px);
   background: var(--wt-rest);
   /* The real guarantee that a 30-second touch is visible. A percentage floor can
      only ever guess the track's width; this cannot be wrong. */

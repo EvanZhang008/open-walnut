@@ -150,7 +150,7 @@
 /* The matching mails under the preview, on request: sender, then subject, each in full (.wn-title). */
 .mail-rule-samples {
   list-style: none; margin: 0; padding: 4px 8px; display: flex; flex-direction: column; gap: 4px;
-  border: 1px solid var(--border); border-radius: 6px; background: var(--bg-secondary); font-size: var(--font-size-sm);
+  border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-secondary); font-size: var(--font-size-sm);
 }
 .mail-rule-sample { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .mail-rule-sample-sender { font-weight: 600; }

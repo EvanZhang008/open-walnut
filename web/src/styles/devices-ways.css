@@ -90,7 +90,7 @@ a.pc-server[data-link='true'] .pc-server-name { color: var(--accent); }
 .devices-now-hop-wrap { display: inline-flex; align-items: center; gap: 4px; }
 .devices-now-hop {
   padding: 1px 8px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--bg-tertiary);
   color: var(--fg);
   font-size: var(--font-size-md);

@@ -180,7 +180,7 @@
 .thread-tree-unread { margin-left: -4px; }
 .thread-inline-rename {
   width: 100%; min-width: 0; height: 22px; padding: 0 6px; border: 1px solid var(--accent);
-  border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; font-size: var(--font-size-md); outline: none;
+  border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); font: inherit; font-size: var(--font-size-md); outline: none;
   box-shadow: 0 0 0 2px var(--accent-subtle);
 }
 
@@ -245,7 +245,7 @@
 }
 .thread-menu-item {
   display: flex; align-items: center; gap: 8px; width: 100%; height: 30px; padding: 0 10px 0 8px; border: 0;
-  border-radius: 6px; background: transparent; color: inherit; font: inherit; text-align: left;
+  border-radius: var(--radius-sm); background: transparent; color: inherit; font: inherit; text-align: left;
   cursor: pointer;
 }
 .thread-menu-item:hover, .thread-menu-item:focus-visible { background: var(--bg-hover); outline: none; }
