@@ -11,6 +11,9 @@
  *   B2 a decision line kept apart is written once, on the new card (the Stop check holds it);
  *   B3 the card left keeps a record the chat's rule follows, and a second application of the same
  *      lines (an end heard twice, a restart) splits nothing again nor writes the tangent onto it.
+ * Round 2 (review r23-B3 round 1): M-b a line held for its split still has its under= tried at the
+ * Stop check, so a bad one holds the turn and the session fixes it; L-a the Done check reads that
+ * line on the new card at the turn's end, never against the card it was filed on.
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines.
  * Mocked: constants, the daemon file reader, the CLI, the model's reads. Invented garden data.
@@ -35,12 +38,14 @@ import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { listTasksByIds } from '../../src/core/task-manager.js'
 import { apartOutTo } from '../../src/core/org/reply-thread.js'
+import { setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
+import { doneLateSettled } from '../../src/core/org/done-read.js'
 import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f023'
 
-async function switches(joins: boolean, own = true): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: joins, threads_apart_own_card: own })
+async function switches(joins: boolean, own = true, done = false): Promise<void> {
+  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_layers: true, threads_followup_joins: joins, threads_apart_own_card: own, threads_done_has_result: done })
   await vi.waitFor(() => { expect(oneMatterNow()).toBe(true); expect(threadsLayersNow()).toBe(true); expect(followUpJoinsNow()).toBe(joins) }, { timeout: 5000 })
 }
 const threads = async () => (await readThreads(flow.taskId)).threads
@@ -171,5 +176,50 @@ describe('a tangent the reply marks apart is its own card', () => {
       await new Promise((r) => setTimeout(r, 1500))
       expect((await holding(tangent))?.id).toBe(seed)
     } finally { await switches(true) }
+  }, 120_000)
+
+  it('M-b: a line held for its split still has its under= tried at the Stop check: a bad one holds the turn, the fixed one splits', async () => {
+    const tangent = 'Also the rhubarb crowns want splitting this autumn.'
+    const { seed, rows } = await seedThen('Can you order the garlic cloves?', 'Garlic cloves', tangent)
+    const bad = `Split them in November.\n\n${line(seed, ' title="Rhubarb splitting" under="th-0a1b2c3d4e5f" apart="splitting the rhubarb is its own job"')}`
+    const held = await stopHook(bad)
+    expect(held.decision).toBe('block')
+    expect(held.reason).toContain(`${seed} was not put under another thread`)
+    // The trial ran on a copy: nothing moved, and the refusal names the card the session wrote, never the copy's new one.
+    expect((await holding(tangent))?.id).toBe(seed)
+    expect(held.reason).toMatch(new RegExp(`hang ${seed} under`))
+    const fixed = `Split them in November.\n\n${line(seed, ` title="Rhubarb splitting" under="${bed}" apart="splitting the rhubarb is its own job"`)}`
+    expect((await stopHook(fixed)).decision).toBeUndefined()
+    await turnEnds(rows, fixed)
+    await leaves(tangent, seed)
+    const own = (await holding(tangent))!
+    await vi.waitFor(async () => expect((await thread(own.id)).branchOf?.id).toBe(bed), { timeout: 20_000, interval: 200 })
+  }, 120_000)
+
+  it('L-a: the Done check reads a held line on its new card at the turn\'s end, never against the card it was filed on', async () => {
+    const judged: string[] = []
+    setDoneReadTimes({ capMs: 10_000, stopWaitMs: 300 })
+    setDoneJudgeOverride(async (input) => {
+      judged.push(...input.split('\n').filter((l) => l.startsWith('{')).map((l) => (JSON.parse(l) as { id: string }).id))
+      return ''
+    })
+    await switches(true, true, true)
+    try {
+      const tangent = 'Also the greenhouse glass has a crack.'
+      const { seed, rows } = await seedThen('Can you order the pea netting?', 'Pea netting', tangent)
+      const reply = `Tape it for now and order a pane.\n\n${line(seed, ` title="Greenhouse pane" under="${bed}" apart="the greenhouse repair is its own job" summary="Tape the crack, and a new pane is on order from the glazier."`)}`
+      expect((await stopHook(reply)).decision).toBeUndefined()
+      expect(judged).not.toContain(seed)
+      await turnEnds(rows, reply)
+      await leaves(tangent, seed)
+      const own = (await holding(tangent))!
+      await doneLateSettled(SID)
+      await vi.waitFor(() => expect(judged).toContain(own.id), { timeout: 20_000, interval: 200 })
+      expect(judged).not.toContain(seed)
+    } finally {
+      setDoneJudgeOverride(null)
+      setDoneReadTimes()
+      await switches(true)
+    }
   }, 120_000)
 })

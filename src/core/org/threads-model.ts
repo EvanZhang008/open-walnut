@@ -453,7 +453,7 @@ export interface ThreadWatched {
 
 /** Why a thread his message opened is another subject than the threads it could have joined. */
 export interface ThreadApart { reason: string; at: string; by: ThreadWriter; from: string[] }
-/** His tangent a reply line marked apart left this card for `to` (experiment threads_apart_own_card, reply-card-apart.ts): that session's line with this title names `to`. */
+/** His tangent a reply line marked apart left this card for `to` (experiment threads_apart_own_card, reply-card-apart.ts): a line kept apart with this title names `to`, from any session of the task (`sid`, `at`: the split's, kept for reading the file). */
 export interface ThreadApartOut { to: string; title: string; sid: string; at: string; by: ThreadWriter }
 
 export interface OrgThread extends ReplyCardThreadFields, ThreadEnteredFields, RequestThreadFields, CompleteCloseFields {

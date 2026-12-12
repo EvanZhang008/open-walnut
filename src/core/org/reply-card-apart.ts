@@ -12,20 +12,25 @@
  * filed by timing right after it, all of this turn (never one still queued, nor one after its end).
  *
  * Where: at the turn's end, before any line is applied (reply-card.ts applyReplyCards), so every
- * line, key, mark and record of the turn names the new card once; the Stop check holds such a line
- * for the turn's end unwritten (reply-card-stop.ts). The card left keeps a record (OrgThread
- * apartOut): that session's line with that title names the new card, here (apartOutOf), in the chat
- * card (web hidden-card-lines-model.ts threadNow), and on a second application of the same lines
- * (an end heard twice, a restart), which splits nothing again.
+ * line, key, mark and record of the turn names the new card once; the Stop check tries such a line
+ * against the card it will make (its under= and place: a refusal still holds the turn, so the
+ * session can fix it) and holds it for the turn's end unwritten (reply-card-stop.ts). The card left
+ * keeps a record (OrgThread apartOut): a line with that title kept apart names the new card, from
+ * any session of the task, here (apartOutOf), in the chat card (web hidden-card-lines-model.ts
+ * threadNow), and on a second application of the same lines (an end heard twice, a restart), which
+ * splits nothing again. Only the first message that leaves loses its join mark: the line spoke for
+ * its subject, so the messages after it keep theirs and the status question still asks each, as the
+ * status split does (status-thread-split.ts).
  */
 import { apartOf } from './thread-for-now.js';
 import { inReplyTurn, type ReplyTurn } from './thread-question.js';
 import { splitOutRun } from './thread-join-check.js';
 import { apartOutTo } from './reply-thread.js';
 import { experimentCache } from '../experimental-cache.js';
-import type { OrgThread, ThreadApartOut, ThreadMessage, ThreadsFile, ThreadWriter } from './threads-model.js';
+import { ThreadError, type OrgThread, type ThreadApartOut, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import type { CardTag } from '../../lib/card-tag.js';
+import type { LineRefusal } from './reply-card-told.js';
 import { log } from '../../logging/index.js';
 
 export const apartOwnCardFlag = experimentCache('threads_apart_own_card');
@@ -75,29 +80,69 @@ export function linesViaApart<C extends Line>(file: Pick<ThreadsFile, 'threads'>
   return cards.map((c) => { const to = apartOutOf(file, c, sid); return to ? { ...c, thread: to } : c; });
 }
 
-/** The Stop check's lines: each a record names on its card, and the ones that would split their card now (held for the turn's end, unwritten). */
-export async function apartAtStop<C extends Line>(file: Pick<ThreadsFile, 'threads'>, cards: readonly C[], sid: string, turn: ReplyTurn): Promise<{ now: C[]; due: ReadonlySet<C> }> {
-  if (!cards.some((c) => apartOf(c)) || !(await apartOwnCardFlag.on())) return { now: [...cards], due: new Set() };
+/** A line that would split its card now, as the Stop check tries it: the file with the split made (never written) and the line naming the new card (`card`). */
+export interface ApartTrial<C> { file: ThreadsFile; card: C }
+
+/**
+ * The Stop check's lines: each a record names on its card, and the ones that would split their card
+ * now (held for the turn's end, unwritten), each with its trial: the split made on a copy, so the
+ * check tries its under= and place where the turn's end writes them (review r23-B3 M-b). A split the
+ * threads refuse has no trial: tried on its card, as the turn's end then leaves it there.
+ */
+export async function apartAtStop<C extends Line>(file: ThreadsFile, cards: readonly C[], sid: string, turn: ReplyTurn, by: ThreadWriter, at: string): Promise<{ now: C[]; due: ReadonlyMap<C, ApartTrial<C> | null> }> {
+  if (!cards.some((c) => apartOf(c)) || !(await apartOwnCardFlag.on())) return { now: [...cards], due: new Map() };
   const now = linesViaApart(file, cards, sid);
-  return { now, due: new Set(now.filter((c) => apartDue(file, c, sid, turn))) };
+  const due = new Map<C, ApartTrial<C> | null>();
+  for (const c of now) {
+    if (!apartDue(file, c, sid, turn)) continue;
+    try {
+      const r = splitApartFile(file, c.thread, { title: c.title!, apart: c.apart!, sid }, turn, by, at);
+      due.set(c, r.out ? { file: r.file, card: { ...c, thread: r.out } } : null);
+    } catch (err) {
+      if (!(err instanceof ThreadError)) throw err;
+      due.set(c, null);
+    }
+  }
+  return { now, due };
 }
 
 const unjoined = (m: ThreadMessage): ThreadMessage => { const { joined: _j, ...rest } = m; return rest; };
 
 /**
- * The file with his tangent out of `threadId` into a card of its own (splitOutRun), every message
- * moved losing its join mark (the line spoke for each), and the record on `threadId`; the file as it
- * is, with null, when the line does not ask or nothing leaves. Pure; throws the threads' ThreadError
- * when they refuse.
+ * The file with his tangent out of `threadId` into a card of its own (splitOutRun), its first message
+ * losing its join mark (the line spoke for that one; the run after it keeps theirs, review r23-B3
+ * M-a), and the record on `threadId`; the file as it is, with null, when the line does not ask or
+ * nothing leaves. Pure; throws the threads' ThreadError when they refuse.
  */
 export function splitApartFile(file: ThreadsFile, threadId: string, line: { title: string; apart: string; sid: string }, turn: ReplyTurn, by: ThreadWriter, at: string, lang?: LetterLang): { file: ThreadsFile; out: string | null } {
   if (!apartDue(file, { thread: threadId, title: line.title, apart: line.apart }, line.sid, turn)) return { file, out: null };
   const run = apartRunOf(file.threads.find((x) => x.id === threadId)!, turn);
   const r = splitOutRun(file, threadId, run, by, at, lang);
-  const moved = new Set(run);
+  const moved = new Set(run.slice(0, 1));
   const rec: ThreadApartOut = { to: r.id, title: line.title, sid: line.sid, at, by };
   return { out: r.id, file: { ...r.file, threads: r.file.threads.map((x) => (x.id === r.id ? { ...x, messages: x.messages.map((m) => (moved.has(m.id) ? unjoined(m) : m)) }
     : x.id === threadId ? { ...x, apartOut: [...(x.apartOut ?? []), rec].slice(-APART_OUT_MAX) } : x)) } };
+}
+
+const sameLine = (a: Line, b: Line): boolean => {
+  const of = (c: Line): string => JSON.stringify(Object.entries({ ...c, thread: '', part: undefined }).filter(([, v]) => v !== undefined).sort(([k], [l]) => k.localeCompare(l)));
+  return of(a) === of(b);
+};
+
+/**
+ * The end's lines after the records named their cards (`now`, the same order as `before`): one per
+ * slot, the later kept, and each dropped one that said something else named (the card it names now,
+ * and the card his tangent left, the record's). Pure.
+ */
+export function oneLinePerSlot<C extends Line>(before: readonly C[], now: readonly C[], slot: (c: C) => string): { cards: C[]; dropped: Array<{ from: string; to: string }> } {
+  const cards: C[] = [];
+  const dropped: Array<{ from: string; to: string }> = [];
+  now.forEach((c, i) => {
+    const later = now.slice(i + 1).find((d) => slot(d) === slot(c));
+    if (!later) cards.push(c);
+    else if (!sameLine(c, later)) dropped.push({ from: before.find((b, k) => now[k]!.thread === c.thread && b.thread !== c.thread)?.thread ?? c.thread, to: c.thread });
+  });
+  return { cards, dropped };
 }
 
 /**
@@ -107,9 +152,10 @@ export function splitApartFile(file: ThreadsFile, threadId: string, line: { titl
  * card, the reply's, the later, kept), each message's and the reads. Never for a line an older end
  * may not write (`newer`, turn-end-late.ts) nor one whose decision or close the Stop check wrote or
  * still writes (`mine`, `stillWriting`). Answers the turn's lines and the file after, or null when
- * no line moves. Never throws: a refused split leaves the line on its card, as before.
+ * no line moves. Never throws: a refused split leaves the line on its card, as before. A line the
+ * one-per-slot rule drops is told (`refuse`), as cardsNowRead's drops are (review r23-B3 L-e).
  */
-export async function apartFirst<R extends { cards: CardTag[] }>(taskId: string, sid: string, x: { cards: CardTag[]; blocks: CardTag[][]; reads: R[] }, turn: ReplyTurn, held: { mine: { asked: ReadonlySet<string>; refused: ReadonlyMap<string, unknown> }; stillWriting: ReadonlySet<string>; newer?: ReadonlySet<string> }): Promise<{ cards: CardTag[]; blocks: CardTag[][]; reads: R[]; file: ThreadsFile } | null> {
+export async function apartFirst<R extends { cards: CardTag[] }>(taskId: string, sid: string, x: { cards: CardTag[]; blocks: CardTag[][]; reads: R[] }, turn: ReplyTurn, held: { mine: { asked: ReadonlySet<string>; refused: ReadonlyMap<string, unknown> }; stillWriting: ReadonlySet<string>; newer?: ReadonlySet<string> }, refuse: (...rs: LineRefusal[]) => void): Promise<{ cards: CardTag[]; blocks: CardTag[][]; reads: R[]; file: ThreadsFile } | null> {
   if (!x.cards.some((c) => apartOf(c)) || !(await apartOwnCardFlag.on())) return null;
   const { closeKey, lineSlot, needsKey } = await import('./reply-card-decision.js');
   const stopWrote = (c: CardTag): boolean => [needsKey(c), closeKey(c)].some((k) => held.mine.asked.has(k) || held.mine.refused.has(k) || held.stillWriting.has(k));
@@ -128,9 +174,13 @@ export async function apartFirst<R extends { cards: CardTag[] }>(taskId: string,
     }
   }
   if (!x.cards.some((c) => apartOutOf(file, c))) return null;
-  const cards = linesViaApart(file, x.cards, sid);
+  const one = oneLinePerSlot(x.cards, linesViaApart(file, x.cards, sid), lineSlot);
+  if (one.dropped.length) {
+    const { refusal } = await import('./reply-card-told.js');
+    refuse(...one.dropped.map((d) => refusal.unread(`Two lines of the reply name ${d.to} now (his tangent left ${d.from} for that card of its own): one line per thread, only the later one was written`, d.to)));
+  }
   return {
-    cards: cards.filter((c, i) => !cards.slice(i + 1).some((d) => lineSlot(d) === lineSlot(c))),
+    cards: one.cards,
     blocks: x.blocks.map((b) => linesViaApart(file, b, sid)),
     reads: x.reads.map((r) => ({ ...r, cards: linesViaApart(file, r.cards, sid) })),
     file,

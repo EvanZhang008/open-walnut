@@ -270,25 +270,29 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
   const named = new Set<string>();
   // threads_reply_said: a place the turn end's write would refuse holds the turn once per value written (SAID_NUDGES); its
   // line is held as written for the turn's end, which writes it (the caller pushes it to `good`), nothing of it written here.
-  const placeHeld = (c: CardTag): boolean => {
-    const rs = placeRefusedAtStop(file, c).filter((r) => (nudged.get(`${taskId}:${saidNudgeKey(r)}`) ?? 0) < SAID_NUDGES);
-    for (const r of rs) things.push({ key: saidNudgeKey(r), kind: 'said', thread: c.thread, line: CARD_STOP_LINES.said(r) });
+  // `on`/`as`: a line held for its apart split is tried on the split made on a copy, and named as the session wrote it (so its holds count once).
+  const placeHeld = (c: CardTag, on: ThreadsFile = file, as = c.thread): boolean => {
+    const rs = placeRefusedAtStop(on, c).map((r) => ({ ...r, thread: as })).filter((r) => (nudged.get(`${taskId}:${saidNudgeKey(r)}`) ?? 0) < SAID_NUDGES);
+    for (const r of rs) things.push({ key: saidNudgeKey(r), kind: 'said', thread: as, line: CARD_STOP_LINES.said(r) });
     return rs.length > 0;
   };
-  // threads_apart_own_card: a line its card's record names speaks for that card; one that would split its card is held for the turn's end unwritten, which splits first (reply-card-apart.ts).
-  const { now, due: apartDue } = await (await import('./reply-card-apart.js')).apartAtStop(file, cardsNow(file, read.cards), sid, fenceTurn(replyTurnOf(sid, task, nowMs, rec), file, queued));
+  // threads_apart_own_card: a line its card's record names speaks for that card; one that would split its card is held for the turn's end, which splits
+  // first (reply-card-apart.ts): its trials run here on the split made on a copy (a refusal still holds the turn), only its writes wait (review r23-B3 M-b).
+  const { now, due: apartDue } = await (await import('./reply-card-apart.js')).apartAtStop(file, cardsNow(file, read.cards), sid, fenceTurn(replyTurnOf(sid, task, nowMs, rec), file, queued), `task:${taskId}`, new Date(nowMs).toISOString());
   // Begun first, so its model read runs beside the writes below; it may outlast this check (done-read.ts).
-  // With threads_reply_is_card on the card is the reply, which the shape does not hold: the turn's end reads it.
-  const doneRead = startDoneRead(taskId, sid, file.threads, replyIsCard ? [] : now, turn);
+  // With threads_reply_is_card on the card is the reply, which the shape does not hold: the turn's end reads it. A line held for its split is read there, on its new card.
+  const doneRead = startDoneRead(taskId, sid, file.threads, replyIsCard ? [] : now.filter((c) => !apartDue.has(c)), turn);
   for (const c of now) {
     named.add(c.thread);
     const gone = notOpenReason(file, c.thread);
     if (gone) { things.push({ key: `gone:${c.thread}`, kind: 'gone', thread: c.thread, line: CARD_STOP_LINES.gone(gone) }); continue; }
-    if (apartDue.has(c)) { good.push(c); continue; }
+    // Held for its split: tried where the turn's end writes it (the new card, or this one when the split is refused), never written here.
+    const apartHeld = apartDue.has(c);
+    const tried = apartDue.get(c) ?? { file, card: c };
     // He asked to close it, in his own words on the line: closed here, by the store's own rules.
     if (closesNow(c)) {
       // Held for its place: written at the turn's end (its closeKey stays out of `asked`), which refuses the place and tells it.
-      if (placeHeld(c)) { good.push(c); continue; }
+      if (placeHeld(tried.card, tried.file, c.thread) || apartHeld) { good.push(c); continue; }
       // The turn's end stopped waiting for this check: it writes nothing more (reply-card.ts stopCheckLive).
       if (!stopCheckLive(sid, turn)) continue;
       noteStopWrite(sid, turn, closeKey(c), true);
@@ -303,7 +307,7 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       continue;
     }
     // A line that says a decision still before him is over: never written, and never dropped unsaid.
-    if (!c.merge && endsDecision(c.state) && file.threads.find((t) => t.id === c.thread)?.state === 'needs') {
+    if (!c.merge && endsDecision(c.state) && tried.file.threads.find((t) => t.id === tried.card.thread)?.state === 'needs') {
       things.push({ key: `waits:${c.thread}`, kind: 'waits', thread: c.thread, line: CARD_STOP_LINES.waits(c.thread) });
       continue;
     }
@@ -318,11 +322,11 @@ async function check(sid: string, tail: string, nowMs: number, turn: { gaveUp: b
       }
     }
     // threads_layers: a line's under="..." is tried as the store would write it (its own layer refusals, thread-under.ts).
-    const underWhy = c.under && !c.merge ? underRefusal(file, c.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString()) : null;
+    const underWhy = c.under && !c.merge ? underRefusal(tried.file, tried.card.thread, c.under, `task:${taskId}`, new Date(nowMs).toISOString())?.replaceAll(tried.card.thread, c.thread) ?? null : null;
     // One he closed himself holds no turn: the turn's end tells it once (thread-under.ts underHisClose), as a line aimed at it.
     if (underWhy && underHisClose(file, c.under!)) continue;
     if (underWhy) { things.push({ key: `under:${c.thread}:${c.under}`, kind: 'under', thread: c.thread, line: CARD_STOP_LINES.under(c.thread, underWhy) }); continue; }
-    if (placeHeld(c)) { good.push(c); continue; }
+    if (placeHeld(tried.card, tried.file, c.thread) || apartHeld) { good.push(c); continue; }
     // threads_reply_is_card: a decision with no summary of its own takes the reply's words as its description, which the
     // shape does not hold (above the line, or the turn's last message with words: reply-card-earlier.ts): written at the turn's end.
     if (replyIsCard && c.state === 'needs' && !c.summary?.trim()) { good.push(c); continue; }

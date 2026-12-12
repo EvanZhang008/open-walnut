@@ -6,7 +6,8 @@
  */
 import { describe, it, expect } from 'vitest'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { apartAsks, apartDue, apartOutOf, apartRunOf, linesViaApart, splitApartFile } from '../../../src/core/org/reply-card-apart.js'
+import { apartAsks, apartDue, apartOutOf, apartRunOf, linesViaApart, oneLinePerSlot, splitApartFile } from '../../../src/core/org/reply-card-apart.js'
+import { joinedToAsk } from '../../../src/core/sessions/status-thread-split.js'
 import { apartOutTo } from '../../../src/core/org/reply-thread.js'
 import type { ReplyTurn } from '../../../src/core/org/thread-question.js'
 
@@ -73,11 +74,12 @@ describe('splitApartFile: one split, a record, and every later reading follows i
   const { file, id, ids } = seeded([{ text: 'Also the shed door wants paint.' }, { text: 'Blue would be nice.' }])
   const line = { title: 'Shed door paint', apart: 'painting the shed is its own job', sid: SID }
   const r = splitApartFile(file, id, line, turn, 'task:task-apart', at(11))
-  it('his tangent leaves with its run, unmarked; the card keeps its subject and the record', () => {
+  it('his tangent leaves with its run, only its first message unmarked; the card keeps its subject and the record', () => {
     expect(r.out).toBeTruthy()
     const own = card(r.file, r.out!)
     expect(own.messages.map((m) => m.id)).toEqual(ids.slice(1))
-    expect(own.messages.map((m) => m.joined)).toEqual([undefined, undefined])
+    // M-a: the line spoke for the first message's subject; the one after it keeps its mark, as the status split does.
+    expect(own.messages.map((m) => m.joined)).toEqual([undefined, 'recent'])
     const left = card(r.file, id)
     expect(left.messages.map((m) => m.id)).toEqual([ids[0]])
     expect(left.title).toBe('Carrot seed order')
@@ -102,5 +104,21 @@ describe('splitApartFile: one split, a record, and every later reading follows i
     const same = splitApartFile(file, id, { ...line, title: 'Carrot seed order' }, turn, 'task:task-apart', at(11))
     expect(same.out).toBeNull()
     expect(same.file).toBe(file)
+  })
+})
+
+describe('review r23-B3 round 1', () => {
+  it('M-a: a later message back on the first subject is still asked about on the new card', () => {
+    const { file, id, ids } = seeded([{ text: 'Also the shed door wants paint.' }, { text: 'And make the carrots the early variety.' }])
+    const r = splitApartFile(file, id, { title: 'Shed door paint', apart: 'painting the shed is its own job', sid: SID }, turn, 'task:task-apart', at(11))
+    expect(joinedToAsk(card(r.file, r.out!), T0 + 11 * 60_000)?.messageId).toBe(ids[2])
+  })
+  it('L-e: a line the one-per-card rule drops is named, the same line twice is not', () => {
+    const slot = (c: { thread: string }) => `state:${c.thread}`
+    const before = [{ thread: 'th-new', state: 'working', summary: 'Painting' }, { thread: 'th-seed', title: 'Shed door paint', apart: 'own job', state: 'answered' }]
+    const now = [before[0]!, { ...before[1]!, thread: 'th-new' }]
+    expect(oneLinePerSlot(before, now, slot)).toEqual({ cards: [now[1]], dropped: [{ from: 'th-seed', to: 'th-new' }] })
+    const twice = [now[1]!, now[1]!]
+    expect(oneLinePerSlot([before[1]!, before[1]!], twice, slot)).toEqual({ cards: [now[1]], dropped: [] })
   })
 })
