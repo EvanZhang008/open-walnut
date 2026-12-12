@@ -87,7 +87,11 @@ describe('HeldNotesView', () => {
 
     // Only the count is a live region, never the list a click opened.
     expect(host.querySelector('[data-testid="held-notes-line"]')?.getAttribute('role')).toBeNull()
-    expect([...host.querySelectorAll('[role="status"]')].map((el) => el.textContent)).toEqual(['3 held notes'])
+    const live = [...host.querySelectorAll('[role="status"]')]
+    expect(live).toHaveLength(1)
+    expect(live[0]!.classList.contains('held-notes-head')).toBe(true)
+    expect(live[0]!.textContent).toContain('3 held notes')
+    expect(live[0]!.querySelector('[data-testid="held-notes-list"], .held-notes-item')).toBeNull()
 
     await click(host.querySelector('[data-testid="held-notes-toggle"]'))
     expect(host.querySelector('[data-testid="held-notes-list"]')).toBeNull()

@@ -14,8 +14,8 @@
  * cannot be read says so in one quiet line (with Retry when trying again may help), never nothing
  * and never the last answer. On a replica (the notes are on the leader) that line shows only in
  * the chat of an open session (not archived, its process running or idle), and its × is kept
- * for every chat (usePageView): it says the same in each. Only the count, or the reason, is a
- * live region, never the list a click opens. The list is kept current by hooks/useHeldNotes.ts. The line and the
+ * for every chat (usePageView): it says the same in each. Only the head (the count and its ×), or
+ * the reason, is a live region, never the list a click opens. The list is kept current by hooks/useHeldNotes.ts. The line and the
  * list share one left edge, the chat's own; titles wrap in full (.wn-title), the sender cuts first
  * as metadata (.wn-meta) and the time never (.wn-fixed).
  */
@@ -26,7 +26,7 @@ import { UnavailableState } from '@/components/common/EmptyState';
 import { requestHeldNotes, useHeldNotes, type HeldNotesView as HeldNotesState } from '@/hooks/useHeldNotes';
 import { leaderText } from '@/api/leader-presence';
 import type { HeldNote } from '@/api/held-notes';
-import { fullTime, pointInTime } from '@/utils/time';
+import { fullTime, lineStart, pointInTime } from '@/utils/time';
 import { useSessionStatusOf } from '@/hooks/useSessionStatus';
 import { isBoolean, usePageView, usePageViewOf } from '@/utils/view-memory';
 import '@/styles/held-notes-line.css';
@@ -84,10 +84,12 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, s
   }
   return (
     <div className="thread-queue-note session-msg-held-note held-notes-line" data-testid="held-notes-line">
-      <div className="held-notes-head">
+      {/* The live region is the line's head (its count and its ×), never the list a click opens:
+          a polite region reads only what changed, the count. */}
+      <div className="held-notes-head" role="status">
         <DisclosureButton expanded={open} onClick={() => setOpen((v) => !v)} data-testid="held-notes-toggle"
           aria-label={`${heldNotesWords(notes.length)}: they wait for this session's next message`}>
-          <span role="status" data-testid="held-notes-count">{heldNotesWords(notes.length)}</span>
+          <span data-testid="held-notes-count">{heldNotesWords(notes.length)}</span>
         </DisclosureButton>
         <NoticeClose onClose={close} label="Hide this line until a new held note comes: the notes still wait" testId="held-notes-close" className="held-notes-close" />
       </div>
@@ -99,7 +101,7 @@ export function HeldNotesView({ sessionId, notes, unavailable = null, onRetry, s
               <span className="held-notes-meta">
                 <span className="wn-meta">{n.from}</span>
                 <span className="wn-fixed" aria-hidden="true">·</span>
-                <time className="wn-fixed" dateTime={n.at} title={fullTime(n.at)}>{pointInTime(n.at)}</time>
+                <time className="wn-fixed" dateTime={n.at} title={fullTime(n.at)}>{lineStart(pointInTime(n.at))}</time>
               </span>
               {n.why && <span className="held-notes-why">{n.why}</span>}
             </li>
