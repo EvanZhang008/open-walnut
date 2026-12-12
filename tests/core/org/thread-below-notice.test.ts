@@ -156,13 +156,19 @@ describe('never lost to the cap', () => {
     expect(expiredByAge(held.get(LEADER)!.get(BELOW_NOTICE_KEY)!, Date.now() + HOLD_MAX_MS + MIN)).toBe(false);
   });
 
-  it('a script\'s notes with their message ids past the cap are all kept; Walnut\'s own, with none, are capped', async () => {
+  it('a script\'s notes with their message ids past the cap are all kept; Walnut\'s own are capped', async () => {
     const now = Date.now();
     for (let i = 0; i < FOLD_PARTS_MAX + 3; i++) {
       await holdQuietNote(LEADER, { key: 'automation: digest@host', label: 'automation: digest' }, { at: now + i, mid: `qm-digest-${i}`, text: `digest ${i}. No reply needed.`, by: 'script' });
     }
     const mids = [...(held.get(LEADER)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ mid?: string }>).map((p) => p.mid).filter((m) => m?.startsWith('qm-digest-'));
     expect(mids).toHaveLength(FOLD_PARTS_MAX + 3);
+    // Walnut's own quiet notes carry an id too, but never go alone: they stay capped.
+    for (let i = 0; i < FOLD_PARTS_MAX + 3; i++) {
+      await holdQuietNote(LEADER, { key: 'walnut@local', label: 'Walnut (status)' }, { at: now + i, mid: `qm-own-${i}`, text: `status ${i}.`, by: 'walnut' });
+    }
+    const own = [...(held.get(LEADER)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ mid?: string }>).filter((p) => p.mid?.startsWith('qm-own-'));
+    expect(own).toHaveLength(FOLD_PARTS_MAX);
   });
 });
 

@@ -310,13 +310,16 @@ export function keptWhole(part: unknown): boolean {
  * no-reply note, his words below a thread copied to a leader). The fold cap never pushes it out
  * and the age limit never expires it: it is delivered, or dropped only for a target that is gone
  * (2026-12-12, the Reflection VP's audit: 12 of his thread messages copied to a project lead were
- * pushed out by the cap while the batch waited for the lead). Only Walnut's own notices, which
- * carry no message id, are capped.
+ * pushed out by the cap while the batch waited for the lead). Walnut's own notices (no id, or
+ * by 'walnut' with no batch) are still capped and age out.
  */
 export function neverPushedOut(part: unknown): boolean {
   if (keptWhole(part)) return true;
-  const mid = metaOf(part).mid;
-  return typeof mid === 'string' && mid.length > 0;
+  const m = metaOf(part);
+  if (typeof m.mid !== 'string' || !m.mid) return false;
+  // Walnut's own quiet notes carry an id too (session-send-core.ts) but never go alone: they stay
+  // capped and age out. A batched one (his words below a thread) goes by its batch: kept.
+  return m.by !== 'walnut' || !!m.batch;
 }
 
 /** Bytes of whole notes (a task's, with a message id) waiting for `sid`, in the hold or taken by a message. */
