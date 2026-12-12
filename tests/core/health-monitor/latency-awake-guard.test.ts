@@ -44,6 +44,11 @@ const AWAKE_ONLY: Record<string, { file: string; marker: RegExp; why: string }> 
     marker: /const waits: OutOfPathWaits = \{ \.\.\.REAL_WAITS, linkDown: [^\n]+\n\s*const lat = deliveryLatency\(msgs, now, known, waits\)/,
     why: 'the same delivery log as the live paths',
   },
+  'send.delivery.live.machine': {
+    file: 'src/providers/delivery-latency.ts',
+    marker: /const starvedIn = wall > 0 \? starvedSpans\(enq, to\) : \[\]/,
+    why: 'the starved share is cut from the same awake, link-up wait deliveryLatency measures',
+  },
   'send.delivery.resume.machine': {
     file: 'src/providers/claude-code-session.ts',
     marker: /resumeMachineShare\(\{[^}]*deliveryMs: lat\.deliveryMs/,

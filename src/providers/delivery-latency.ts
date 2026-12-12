@@ -30,9 +30,14 @@
  *    (resumeMachineShare): the process waited on paging, which no Walnut code
  *    path can make faster. It is counted under the machine's own
  *    metric, as the event loop's starved stalls are (stall-cause.ts).
+ *  - Time the machine starved this server (machine-starved-ledger.ts: the loop's holds read
+ *    `starved` or `paging`), on every path: counted apart as the machine's share
+ *    (`starvedMs`), never left out. 2026-12-12: a Mac woken from hibernation at 1 % battery,
+ *    load 490 on 14 cores and 57 MB free, read three live sends of 27 to 46 s as slow.
  */
 
 import { serverDownIntervals, sleepIntervals } from '../lib/sleep-ledger.js'
+import { machineStarvedIntervals } from '../core/machine-starved-ledger.js'
 
 export interface DeliveredRow { id: string; enqueuedAt: string; heldSpans?: Interval[] }
 
@@ -50,6 +55,13 @@ export interface OutOfPathWaits {
   serverDown?: (from: number, to: number) => Interval[]
   linkDown?: (from: number, to: number) => Interval[]
 }
+
+/**
+ * When the machine starved this server (machine-starved-ledger.ts). Not an out-of-path wait: it
+ * is never left out, the part of it those do not cover is the wait's machine share (`starvedMs`).
+ * In memory only: an episode lasts minutes, and a restart in one is left out as no server running.
+ */
+export type StarvedSpans = (from: number, to: number) => Interval[]
 
 /**
  * The longest awake span between two sleeps that reads as a dark wake: macOS wakes a closed,
@@ -104,6 +116,8 @@ export interface DeliveryLatency {
   linkDownMs?: number
   /** The row's time held out of delivery left out of it (none of it asleep or link down). */
   heldMs?: number
+  /** The part of `deliveryMs` the machine starved this server (none of it left out above). */
+  starvedMs?: number
   /** The line was written before this delivery. */
   writtenEarlier?: true
 }
@@ -152,6 +166,7 @@ export function deliveryLatency(
   now: number,
   known?: KnownLineFate,
   waits: OutOfPathWaits = REAL_WAITS,
+  starvedSpans: StarvedSpans = machineStarvedIntervals,
 ): DeliveryLatency {
   const writtenEarlier = known !== undefined
   // A known fate with no write time: when the line went in is not known.
@@ -184,6 +199,11 @@ export function deliveryLatency(
     const linkDown = sleptOrDown - sleptOrNoServer
     const heldOut = out - sleptOrDown
     const ms = Math.max(0, wall - out)
+    // The machine's share: starved time the parts left out above did not already cover.
+    const starvedIn = wall > 0 ? starvedSpans(enq, to) : []
+    const starved = starvedIn.length
+      ? Math.min(ms, Math.max(0, Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...held, ...starvedIn])) - out))
+      : 0
     if (!best || ms >= best.deliveryMs!) {
       best = {
         deliveryMs: ms,
@@ -194,6 +214,7 @@ export function deliveryLatency(
         ...(serverDown > 0 ? { serverDownMs: Math.round(serverDown) } : {}),
         ...(linkDown > 0 ? { linkDownMs: Math.round(linkDown) } : {}),
         ...(heldOut > 0 ? { heldMs: Math.round(heldOut) } : {}),
+        ...(starved > 0 ? { starvedMs: Math.round(starved) } : {}),
       }
     }
   }

@@ -28,7 +28,8 @@ import { execFile } from '../lib/spawn-off-thread.js'
 import { log } from '../logging/index.js'
 import { observe } from './observability/metrics.js'
 import { noteSleepSinceLastLook } from '../lib/sleep-ledger.js'
-import { HISTOGRAM_STALL_MESSAGE, PROBE_LATE_MESSAGE, stallMetricOf } from './stall-cause.js'
+import { HISTOGRAM_STALL_MESSAGE, PROBE_LATE_MESSAGE, stallCauseOf, stallMetricOf } from './stall-cause.js'
+import { noteMachineStarvedHold, noteOwnHold } from './machine-starved-ledger.js'
 import { blockingCallsWithin } from './blocking-calls.js'
 import { readLoopCpuUs } from './stall-recorder-hold.js'
 import {
@@ -312,6 +313,13 @@ export function startEventLoopMonitor(clocksOverride?: MonitorClocks): void {
           // Health: Walnut's own stalls and the machine's are counted apart
           // (stall-cause.ts), so a starved server opens no "fix Walnut" task.
           observe(stallMetricOf(hold), payload.lateByMs)
+          // A hold the machine made is kept as a span, so a wait across it counts it as the
+          // machine's; one with a verdict of Walnut's own ends any bridge across it
+          // (machine-starved-ledger.ts: the delivery alarms read it). A hold with no verdict says neither.
+          if (typeof hold?.verdict === 'string') {
+            if (stallCauseOf(hold) === 'machine') noteMachineStarvedHold(wallNow - lateBy, wallNow, wallNow)
+            else noteOwnHold(wallNow, wallNow)
+          }
           try {
             probeObserver?.reported({
               lateByMs: payload.lateByMs,

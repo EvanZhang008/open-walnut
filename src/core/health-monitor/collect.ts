@@ -29,6 +29,8 @@ const GiB = 1024 ** 3
 
 /** A resumed CLI's start on a machine short of memory (delivery-latency.ts resumeMachineShare). */
 export const RESUME_MACHINE_METRIC = 'send.delivery.resume.machine'
+/** A live send's wait while the machine starved this server (delivery-latency.ts starvedMs). */
+export const LIVE_MACHINE_METRIC = 'send.delivery.live.machine'
 
 /**
  * What this server's process wrote to disk in the minute, in MB (the kernel's count for the
@@ -47,7 +49,10 @@ function maxKeyOf(name: string, labels: Record<string, string> | undefined): str
   if (name === STALL_OWN_METRIC || name === STALL_MACHINE_METRIC) return name
   if (name === 'session.delivery') {
     const p = labels?.path
-    if (labels?.cause === 'machine') return p === 'resume' ? RESUME_MACHINE_METRIC : null
+    if (labels?.cause === 'machine') {
+      if (p === 'resume') return RESUME_MACHINE_METRIC
+      return p === 'stdin' || p === 'mid-turn' ? LIVE_MACHINE_METRIC : null
+    }
     if (p === 'stdin' || p === 'mid-turn') return 'send.delivery.live'
     if (p === 'resume') return 'send.delivery.resume'
   }

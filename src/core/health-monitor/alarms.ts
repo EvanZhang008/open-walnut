@@ -103,6 +103,19 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     unit: 'ms', action: { then: 'fix-task' },
   },
   {
+    // The machine's share of slow live sends (delivery-latency.ts starvedMs): the time the
+    // event loop's holds read starved or paging (machine-starved-ledger.ts). 2026-12-12: the
+    // Mac woke from hibernation at 1 % battery, load 490 on 14 cores and 57 MB free, and
+    // three live sends took 27 to 46 s, all inside that episode. No Walnut code path is there
+    // to fix; the loop's own starved alarm, memory and a full disk have alarms of their own.
+    id: 'send.delivery.starved',
+    title: 'Machine too busy to deliver messages',
+    description: 'The slowest send into a live session in each 10 minutes, counting only its time inside a stretch when the machine did not run the server (CPU or memory pressure, swap). Walnut code was not what made it slow.',
+    metric: 'send.delivery.live.machine', kind: 'gauge', stat: 'max', periodMin: 10, comparison: '>', threshold: 15_000,
+    evaluationPeriods: 3, datapointsToAlarm: 2, missing: 'notBreaching',
+    unit: 'ms', action: { then: 'none' },
+  },
+  {
     id: 'send.resume',
     title: 'Messages slow to wake a stopped session',
     description: 'The slowest send that had to start the session again, in each 30 minutes.',

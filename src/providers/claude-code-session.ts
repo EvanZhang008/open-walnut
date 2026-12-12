@@ -16879,8 +16879,9 @@ export class SessionRunner {
       // Up to the write: a line the daemon says went in earlier waited only until then.
       linkDownDuringWait: linkDownIntervals(hostKey, enqueuedAtMs, typeof known?.writtenAt === 'number' && Number.isFinite(known.writtenAt) ? known.writtenAt : now, now).length > 0,
     })
-    // A resumed CLI that waited on this machine's paging: that share is the machine's, not the path's.
-    const machineMs = series === 'resume' && lat.deliveryMs !== undefined && !lat.writtenEarlier
+    // A resumed CLI that waited on this machine's paging, and on every path the time the machine
+    // starved this server (delivery-latency.ts starvedMs): that share is the machine's, not the path's.
+    const resumeMachineMs = series === 'resume' && lat.deliveryMs !== undefined && !lat.writtenEarlier
       ? resumeMachineShare({
         local: hostKey === '__local__', spawnedAtMs: target?.cliStartAtMs ?? 0, now, deliveryMs: lat.deliveryMs,
         outOfPathSinceSpawnMs: target?.cliStartAtMs ? outOfPathBetween(waits, target.cliStartAtMs, now) : 0,
@@ -16888,6 +16889,8 @@ export class SessionRunner {
         pressuredSinceSpawn: !!target?.cliStartAtMs && memoryPressureSeenSince(target.cliStartAtMs),
       })
       : 0
+    // The two overlap (a starved machine is often the paging one): the larger, never their sum.
+    const machineMs = Math.max(resumeMachineMs, lat.starvedMs ?? 0)
     log.session.info('message delivered', {
       sessionId,
       path,
@@ -16901,6 +16904,7 @@ export class SessionRunner {
       ...(lat.serverDownMs !== undefined ? { serverDownMs: lat.serverDownMs } : {}),
       ...(lat.linkDownMs !== undefined ? { linkDownMs: lat.linkDownMs } : {}),
       ...(lat.heldMs !== undefined ? { heldMs: lat.heldMs } : {}),
+      ...(lat.starvedMs !== undefined ? { starvedMs: lat.starvedMs } : {}),
       ...(machineMs > 0 ? { machineMs } : {}),
       ...(lat.writtenEarlier ? { writtenEarlier: true, fate: known?.fate } : {}),
     })

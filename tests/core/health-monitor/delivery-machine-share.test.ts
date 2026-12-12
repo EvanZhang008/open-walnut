@@ -16,7 +16,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { BUILTIN_ALARMS } from '../../../src/core/health-monitor/alarms.js'
-import { MinuteCollector, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
+import { LIVE_MACHINE_METRIC, MinuteCollector, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
 import { STALL_MACHINE_METRIC, STALL_OWN_METRIC } from '../../../src/core/stall-cause.js'
 import { resumeMachineShare } from '../../../src/providers/delivery-latency.js'
 import { _resetMemoryPressureForTest, applyPressureReading, memoryPressureSeenSince } from '../../../src/core/memory-pressure.js'
@@ -102,9 +102,13 @@ describe('the wide event feeds two health metrics', () => {
       expect(row.get('send.delivery.resume')).toBe(4_806)
       expect(row.get(RESUME_MACHINE_METRIC)).toBe(185_904)
       expect(row.get('send.delivery.live')).toBe(900)
-      // A machine label on any other path maps to no health metric.
+      // A live path's machine share goes to its own metric, never the live path's.
       observe('session.delivery', 50_000, { path: 'stdin', cause: 'machine' })
       expect(row.get('send.delivery.live')).toBe(900)
+      expect(row.get(LIVE_MACHINE_METRIC)).toBe(50_000)
+      // A machine label on a path no series knows maps to no health metric.
+      observe('session.delivery', 70_000, { path: 'unknown', cause: 'machine' })
+      expect(row.get(LIVE_MACHINE_METRIC)).toBe(50_000)
     } finally {
       c.stop()
     }
@@ -118,7 +122,8 @@ describe('the wide event feeds two health metrics', () => {
 const MACHINE_SHARE: Record<string, { machineMetric: string } | { none: string }> = {
   [STALL_OWN_METRIC]: { machineMetric: STALL_MACHINE_METRIC },
   'send.delivery.resume': { machineMetric: RESUME_MACHINE_METRIC },
-  'send.delivery.live': { none: 'a write into a live CLI\'s stdin starts no process; its waits are the queue\'s and the daemon\'s' },
+  // 2026-12-12: a live send's queue write waited 8 to 22 s on a machine woken from hibernation and starved.
+  'send.delivery.live': { machineMetric: LIVE_MACHINE_METRIC },
 }
 
 describe('fix-task latency alarms count the machine apart', () => {
