@@ -161,6 +161,8 @@ test('signed out + slow: the stored shell shows until the refusal 8 s in, then t
   mode.now = 'refuse-late'
   await page.reload({ waitUntil: 'commit' })
   await expect(page.locator('.app-shell .sidebar-link').first()).toBeVisible({ timeout: LATE_MS })
+  // The stored chat rows (IndexedDB) are drawn before the refusal, so their removal below is a real check.
+  await expect(page.locator('.main-page-session-column .session-msg').first()).toBeVisible({ timeout: LATE_MS })
   await expect(page.getByTestId('unpaired-notice')).toBeVisible({ timeout: 30_000 })
   await expect(page.locator('.app-shell')).toHaveCount(0)
   await expect(page.locator('.session-msg, .todo-panel, .session-panel')).toHaveCount(0)

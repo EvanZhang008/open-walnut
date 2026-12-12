@@ -202,10 +202,40 @@ describe('startSignInGate', () => {
     startSignInGate(h, { resolve: r.resolve, ...fakeTimers })
     await vi.advanceTimersByTimeAsync(0)
     expect(h.boot).not.toHaveBeenCalled()
+    // The sign-in page at once, before any answer; its "did not answer" line once a probe gets none.
+    expect(h.showSignIn).toHaveBeenCalledWith(false)
     r.asks[0]!.answer('probe-failed')
     await vi.advanceTimersByTimeAsync(0)
-    expect(h.showSignIn).toHaveBeenCalledWith(true)
+    expect(h.showSignIn).toHaveBeenLastCalledWith(true)
     expect(h.noAnswerWords).not.toHaveBeenCalled()
+  })
+
+  it('a refusal heard before the console is up (another request, the socket) shows the sign-in page at once', async () => {
+    const { startSignInGate, noteAuthRefusal } = await load()
+    const h = host()
+    const r = manualResolver()
+    startSignInGate(h, { resolve: r.resolve, ...fakeTimers })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.showSignIn).not.toHaveBeenCalled()
+    noteAuthRefusal({ code: 'token_refused' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.showSignIn).toHaveBeenCalledWith(false)
+    expect(store.get(ANSWER_KEY)).toBe('sign-in')
+    // Its words never come: the page has its answer.
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.noAnswerWords).not.toHaveBeenCalled()
+    expect(h.boot).not.toHaveBeenCalled()
+  })
+
+  it('a probe that throws is no answer: it asks again', async () => {
+    const { startSignInGate, REPROBE_WAIT_MS } = await load()
+    const h = host()
+    let calls = 0
+    const resolve = () => { calls++; return calls === 1 ? Promise.reject(new Error('boom')) : Promise.resolve('app' as const) }
+    startSignInGate(h, { resolve, ...fakeTimers })
+    await vi.advanceTimersByTimeAsync(REPROBE_WAIT_MS)
+    expect(calls).toBe(2)
+    expect(h.boot).toHaveBeenCalledTimes(1)
   })
 
   it('a code being traded never boots on the stored answer: the trade answers first', async () => {

@@ -47,6 +47,8 @@ let listeningHidden = false;
  * for a hidden moment rather than move what the person is looking at.
  */
 export function allowVisibleRemount(on: boolean): void { visibleRemount = on; }
+/** Whether a late read may change what is on screen now (false: only at a hidden moment). */
+export function visibleRemountAllowed(): boolean { return visibleRemount; }
 
 /** main.tsx registers this once the app has rendered; until then a late read needs no remount. */
 export function setLatePrefsHost(next: LatePrefsHost | null): void { host = next; }

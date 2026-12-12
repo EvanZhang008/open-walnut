@@ -80,8 +80,14 @@ export function startSignInGate(host: SignInGateHost, deps: GateDeps = realDeps)
     if (words) { words = false; host.noAnswerWords(false); }
   };
   // A refusal from anywhere is this browser's answer now: the next start shows the sign-in page
-  // while it asks, and a probe with no answer keeps it there.
-  subscribeUnpaired(() => { if (getUnpairedState() !== 'ok') rememberSignInAnswer('sign-in'); });
+  // while it asks, and a probe with no answer keeps it there. Before the console is up, this page
+  // shows the sign-in page at once (after it, main.tsx leaveConsoleIfSignedOut takes it down).
+  subscribeUnpaired(() => {
+    if (getUnpairedState() === 'ok') return;
+    rememberSignInAnswer('sign-in');
+    if (!booted) { heard(); host.showSignIn(false); }
+  });
+  const again = () => { timer = deps.setTimer(() => { timer = null; void ask(); }, REPROBE_WAIT_MS); };
 
   const ask = (): Promise<void> => {
     if (asking) return asking;
@@ -100,14 +106,17 @@ export function startSignInGate(host: SignInGateHost, deps: GateDeps = realDeps)
       }
       // No answer: the page keeps what it shows; a browser last refused says the server did not answer.
       if (!booted && lastSignInAnswer() === 'sign-in') host.showSignIn(true);
-      timer = deps.setTimer(() => { timer = null; void ask(); }, REPROBE_WAIT_MS);
-    }, () => { asking = null; });
+      again();
+    }, () => { asking = null; again(); });
     return asking;
   };
 
   const known = lastSignInAnswer();
   // After the caller's module has run to its end (main.tsx declares what bootApp uses below this call).
   if (!host.pairing && known === 'app') queueMicrotask(boot);
+  // A browser last refused shows the sign-in page while it asks (with its "did not answer" line
+  // once a probe gets no answer).
+  if (!host.pairing && known === 'sign-in') host.showSignIn(false);
   if (known === null) {
     deps.setTimer(() => {
       if (answered || booted) return;

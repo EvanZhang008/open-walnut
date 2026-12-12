@@ -34,7 +34,7 @@ import { getDeviceToken } from '@/api/device-token';
 import { SKIP_PREFS_MERGE_FLAG } from './crash-recovery';
 import { LAYOUT_PREFIX, adoptsServerLayout } from './layout-record';
 import { BOOT_TIMEOUT_MS, EVENT_RETRY_TIMEOUT_MS, RETRY_PLAN, SLOW_RETRY_MS, settledRefusal } from './ui-prefs-retry';
-import { allowVisibleRemount, forgetStale, showLatePrefs, staleValueOf, touchedSinceLateMerge, watchInteraction, __resetLateRemountForTests } from './ui-prefs-remount';
+import { allowVisibleRemount, visibleRemountAllowed, forgetStale, showLatePrefs, staleValueOf, touchedSinceLateMerge, watchInteraction, __resetLateRemountForTests } from './ui-prefs-remount';
 import { UNION_PREF_KEYS } from '../../../src/core/recent-opened-list';
 
 const INCLUDE_PREFIXES = ['open-walnut-', 'walnut-todo-'];
@@ -557,8 +557,11 @@ function applyLatePrefs(prefs: Record<string, PrefEntry>): void {
   clearTimeout(retryTimer);
   listenUntilRead(false);
   if (Object.keys(push).length > 0) void apiPut('/api/ui-prefs', { prefs: push }, { background: true, quietRetry: true }).catch(() => {});
+  // A browser that started from its own prefs shows nothing new in view (console-boot.ts): only
+  // the lists both sides add to go live; every other key waits for the hidden-moment remount.
+  const inView = visibleRemountAllowed();
   for (const key of changed) {
-    if (claimed.has(key)) continue;
+    if (claimed.has(key) || (!inView && !MERGED_KEYS[key])) continue;
     try { window.dispatchEvent(new StorageEvent('storage', { key, newValue: localGet(key) })); } catch { /* no DOM */ }
   }
   // The UI reads these keys in useState initializers: ui-prefs-remount.ts mounts the app again
@@ -602,7 +605,8 @@ export async function initUiPrefsSync(opts: { firstRead?: 'before-render' | 'bac
     // The heal's own writes are meant to reach the server: plain last-writer-wins.
     serverRead = true;
   } else if (opts.firstRead === 'background') {
-    allowVisibleRemount(Object.keys(meta).length === 0);
+    // A first run has no pref this browser stamped itself (defaults written at a mount are stamped 0).
+    allowVisibleRemount(!Object.values(meta).some((ts) => ts > 0));
     listenUntilRead(true);
     watchInteraction(true);
     void attemptLateRead(EVENT_RETRY_TIMEOUT_MS);

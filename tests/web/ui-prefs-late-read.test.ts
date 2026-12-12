@@ -14,7 +14,7 @@ type Entry = { v: string | null; ts: number }
 const server = vi.hoisted(() => ({
   prefs: {} as Record<string, { v: string | null; ts: number }>,
   /** 'fail' answers like a timed-out read, 'refuse' with a 403, 'empty' with no body; 'ok' answers with `prefs`. */
-  mode: 'fail' as 'fail' | 'ok' | 'refuse' | 'empty',
+  mode: 'fail' as 'fail' | 'ok' | 'refuse' | 'empty' | 'hang',
   gets: [] as Array<{ key?: string; timeoutMs?: number; at: number }>,
   puts: [] as Array<{ prefs: Record<string, { v: string | null; ts: number }>; at: number }>,
 }))
@@ -24,6 +24,7 @@ vi.mock('@/api/client', () => ({
     if (server.mode === 'fail') throw new Error('The operation timed out.')
     if (server.mode === 'refuse') throw Object.assign(new Error('Forbidden'), { status: 403 })
     if (server.mode === 'empty') return undefined
+    if (server.mode === 'hang') return new Promise(() => {})
     if (params?.key) return { prefs: params.key in server.prefs ? { [params.key]: server.prefs[params.key] } : {} }
     return { prefs: { ...server.prefs } }
   },
@@ -514,7 +515,8 @@ describe('a key the person claimed before the late read', () => {
  */
 describe('a first read that does not hold the render', () => {
   it('resolves at once, before any answer, with writes already watched', async () => {
-    server.mode = 'ok'
+    // A server that never answers: the first render must not wait on it.
+    server.mode = 'hang'
     let resolved = false
     local = new MapStorage()
     win = new EventTarget()
@@ -539,8 +541,10 @@ describe('a first read that does not hold the render', () => {
     await vi.advanceTimersByTimeAsync(1_000) // the background read failed once; its first retry answers
     // The server's copy is newer (another device): storage takes it ...
     expect(local.getItem(COLUMNS)).toBe(USERS_COLUMNS)
-    // ... but what is drawn stays while the page is in view and young and untouched.
+    // ... but what is drawn stays while the page is in view and young and untouched: no remount,
+    // and no storage event that a component would draw from at once.
     expect(remount).not.toHaveBeenCalled()
+    expect(storageEvents).not.toContain(COLUMNS)
     doc.setVisibility('hidden')
     await vi.advanceTimersByTimeAsync(20_000)
     expect(remount).toHaveBeenCalledTimes(1)
