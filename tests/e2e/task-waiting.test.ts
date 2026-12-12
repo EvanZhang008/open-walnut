@@ -290,7 +290,11 @@ describe('what brings a waiting task back', () => {
     }
     expect(t.phase).toBe('NEED_ACTION')
     expect(t.unread).toBe(true)
-    // The task's session is told (trigger-health.ts); the user gets no bell and no letter.
+    // The stop notice reached the session while a turn still ran: injected into it (or, its write refused, queued for
+    // the next turn), so a second hand-back is still to come after the one above. The next test sets WAITING by hand
+    // and must not meet it (2026-12-12: it moved that WAITING to NEED_ACTION, 2 runs in 10): wait until no turn runs
+    // and nothing waits in the session's queue.
+    await until('the stop notice\'s turn to end', async () => sessionRunner.isTurnRunning(sid) || (await getQueue(sid)).length > 0, (busy) => !busy)
     const { feed } = await listNotifications()
     expect(feed.filter((n) => n.dedupKey.includes(routineId) || n.dedupKey === `wait-trigger-failed:${taskId}:${routineId}`)).toEqual([])
     const { listLetters } = await import('../../src/core/human-inbox/store.js')
