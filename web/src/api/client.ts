@@ -487,8 +487,36 @@ async function sendOnce<T>(method: string, path: string, body?: unknown, extra?:
   return sendOnce<T>(method, path, body, { ...extra, cacheBypass: true });
 }
 
-/** fetch, and once more without keepalive when keepalive refused it (its in-flight budget was full). */
+/**
+ * fetch, once more at once when the connection was reset or refused and the server takes the same
+ * call twice as once: a read, or a write with its op id (src/web/middleware/op-id.ts answers a
+ * repeated id with its first answer). A restart by handover resets a connection that was still
+ * queued at the old server's listener when it closed (src/web/handover/front.ts); the new server
+ * answers the second try.
+ */
 async function fetchOnce(path: string, opts: RequestInit): Promise<Response> {
+  try {
+    return await fetchTry(path, opts);
+  } catch (err) {
+    if (!(err instanceof TypeError) || opts.signal?.aborted || readsSuspended() || !sameTwiceAsOnce(opts)) throw err;
+    console.warn(`[api] ${opts.method ?? 'GET'} ${path}: the connection failed (${err.message}); asking once more`);
+    return fetchTry(path, opts);
+  }
+}
+
+/** A read, or a write carrying its op id. */
+function sameTwiceAsOnce(opts: RequestInit): boolean {
+  const method = (opts.method ?? 'GET').toUpperCase();
+  if (method === 'GET' || method === 'HEAD') return true;
+  const h = opts.headers;
+  if (!h) return false;
+  if (h instanceof Headers) return h.has(OP_ID_HEADER);
+  if (Array.isArray(h)) return h.some(([k]) => k.toLowerCase() === OP_ID_HEADER);
+  return Object.keys(h).some((k) => k.toLowerCase() === OP_ID_HEADER);
+}
+
+/** fetch, and once more without keepalive when keepalive refused it (its in-flight budget was full). */
+async function fetchTry(path: string, opts: RequestInit): Promise<Response> {
   let res: Response;
   let used = opts;
   try {

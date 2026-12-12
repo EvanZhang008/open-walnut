@@ -79,12 +79,16 @@ export async function stopSrv(s: Srv): Promise<void> {
 export interface Answer { at: number; ms: number; status?: number; error?: string; handover?: boolean; retried?: { status?: number; error?: string }; reset?: boolean }
 
 /** One request; `agent: false` opens a fresh connection. */
-export function request(port: number, o: { method?: string; path: string; body?: unknown; agent?: http.Agent | false }): Promise<{ status: number; body: string; handover: boolean; reused: boolean }> {
+export function request(port: number, o: { method?: string; path: string; body?: unknown; agent?: http.Agent | false; opId?: string }): Promise<{ status: number; body: string; handover: boolean; reused: boolean }> {
   return new Promise((resolve, reject) => {
     const payload = o.body === undefined ? undefined : JSON.stringify(o.body)
     const req = http.request({
       host: '127.0.0.1', port, path: o.path, method: o.method ?? 'GET', agent: o.agent ?? false,
-      headers: { ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}), ...(o.agent ? {} : { connection: 'close' }) },
+      headers: {
+        ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}),
+        ...(o.agent ? {} : { connection: 'close' }),
+        ...(o.opId ? { 'x-walnut-op-id': o.opId } : {}),
+      },
       timeout: 30_000,
     }, (res) => {
       let body = ''
@@ -102,8 +106,8 @@ export function request(port: number, o: { method?: string; path: string; body?:
 /**
  * A request as the web client sends it (web/src/api/client.ts): a 503 a handover turned away is
  * asked once more at once. `keepAliveRetry`: a reused keep-alive socket the server closed as the
- * request went out is asked once more on a new one, as browsers do. A read whose fresh connection
- * dropped is asked once more too, as the web client's quiet retry does (web/src/api/background-retry.ts):
+ * request went out is asked once more on a new one, as browsers do. A read, or a write with its op id,
+ * whose fresh connection was reset is asked once more at once too, as the web client does (fetchOnce):
  * a connection still queued on the old server's listener when it closes is reset by the kernel (Linux,
  * and macOS on a wildcard bind, where the oldest listener takes every new connection until it closes).
  */
@@ -123,7 +127,7 @@ export async function clientRequest(port: number, o: Parameters<typeof request>[
     if (keepAliveRetry && e.reused) {
       out.retried = await request(port, { ...o, agent: false }).then((x) => ({ status: x.status }), (e2: Error) => ({ error: (e2 as NodeJS.ErrnoException).code ?? e2.message }))
       out.error = `reused socket closed (${e.code ?? e.message})`
-    } else if ((o.method ?? 'GET') === 'GET' && e.code === 'ECONNRESET') {
+    } else if (((o.method ?? 'GET') === 'GET' || o.opId) && e.code === 'ECONNRESET') {
       out.reset = true
       out.retried = await request(port, { ...o, agent: false }).then((x) => ({ status: x.status }), (e2: Error) => ({ error: (e2 as NodeJS.ErrnoException).code ?? e2.message }))
       out.error = 'reset (ECONNRESET), asked again'
