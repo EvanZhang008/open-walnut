@@ -104,7 +104,7 @@ import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-f
 import { WORKING_LEAD, envelopeSteps, foldStepsPhrase, secondsBetween, walnutCompactLine, workedForLead, type FoldStep } from './fold-steps';
 import { FoldedWordsRow, LiftedStep, needsPerson } from './StepRows';
 import { lookupTaskByRef } from '@/stores/entity-label-store';
-import { countFoldFailures, isNarration, joinsQuiet, MSG_KIND_ROLE, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole } from './fold-rows';
+import { countFoldFailures, isNarration, joinsQuiet, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole } from './fold-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
 import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@open-walnut/history-session-envelope';
@@ -115,7 +115,7 @@ import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
 import { foldPlace, joinedRows, readReaderView, restoreReaderRow, rowKeysAttr, rowsAsDrawn, type HeldBefore, type ReaderView } from './fold-reader-hold';
-import { shapeTurns, turnReadAt, watchedTurn, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
+import { lastRowOfTurn, shapeTurns, turnRows, watchedTurn, type PagedTurnShape as TurnShape } from '@/utils/turn-shape';
 import { noActionRows, stripTurnMarker } from '@/utils/turn-end-marker';
 import { detectOutboundCalls, hasOutboundCalls, walnutToolView, type OutboundSend } from './session-outbound';
 import { isFailedCall, isRoutedQuestion } from './tool-run-phrase';
@@ -4572,7 +4572,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       const last = shapes[li];
       const answerId = last && last.kind === 'answered' ? messages[last.answer]?.msgId : undefined;
       // Its rows up to its last step read as the answered turn a reload shows (turn-shape.ts
-      // watchedTurn, turnReadAt); words after the last step showed live and still show
+      // watchedTurn, fold-rows.ts placeRead); words after the last step showed live and still show
       // (2026-11-12: the folded ones showed once it ended).
       if (answerId && watchedReplies.current.ids.has(answerId)) shapes[li] = watchedTurn(last, messages);
       return shapes;
@@ -6047,10 +6047,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   };
   // Each row's turn (turn-shape.ts); a turn an Asked-from list hangs off renders open.
   const turnOfIndex = new Map<number, TurnShape>();
-  for (const t of turnShapes) {
-    if (t.rows) for (const g of t.rows) turnOfIndex.set(g, t);
-    else for (let g = Math.max(0, t.start); g < t.end; g++) turnOfIndex.set(g, t);
-  }
+  for (const t of turnShapes) for (const g of turnRows(t)) turnOfIndex.set(g, t);
   // Where a person's own message first comes in each turn: the session's words from there on answer them.
   const personAt = new Map<TurnShape, number>();
   for (const part of visibleHistoryParts) {
@@ -6065,7 +6062,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // not be the last one listed).
   const newestTurn = turnShapes.find((t) => (t.rows ? t.rows[t.rows.length - 1] === messages.length - 1 : t.end === messages.length))
     ?? turnShapes[turnShapes.length - 1];
-  const lastRowOfTurn = (t: TurnShape) => (t.rows && t.rows.length > 0 ? t.rows[t.rows.length - 1] : t.end - 1);
   // The running turn's saved rows end in words and the stream goes on with steps (no new
   // input first: a card would start another turn): those words were on the way, not the
   // answer, as the saved turn will read once its steps are in (2026-11-12: they showed,
@@ -6094,21 +6090,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const place = (item: Item) => {
     const g = headOf(item.part).globalIndex;
     const t = turnOfIndex.get(g);
-    // The one read of a row's turn, live and after a reload alike (turn-shape.ts turnReadAt).
-    const read = t ? turnReadAt(t, g) : null;
-    const quietRow = joinsQuiet({
+    // The one read of a row's turn, live and after a reload alike (fold-rows.ts placeRead).
+    const quietRow = joinsQuiet(placeRead(t, g, {
       role: rowRoleOf(item),
-      turn: !t || !read || askedTurns.has(t) || answerGoesOn(t) ? 'open' : read.turn,
-      personStart: !!t && t.byPerson && g === t.start,
       labelled: isLabelledRow(item.part),
-      beforeAnswer: !!read && read.beforeAnswer,
-      afterPerson: !!t && personAt.has(t) && g >= personAt.get(t)!,
       narration: isWordsPart(item.part) && isNarration((item.part as Extract<HistoryPart, { kind: 'msg' }>).m.text ?? ''),
+      forcedOpen: !!t && (askedTurns.has(t) || answerGoesOn(t)),
+      personAt: t ? personAt.get(t) : undefined,
       // Only the turn running now has words on the way; a finished turn's last words show.
-      beforeEnd: !!t && ((t === newestTurn && liveHere && !newInputFirst
-        && (g < lastRowOfTurn(t) || (liveTailStart >= 0 && (leadingGroup?.members.length ?? 0) > 0)))
-        || (t.watchedStepsTo !== undefined && g <= t.watchedStepsTo)),
-    });
+      liveBeforeEnd: !!t && t === newestTurn && liveHere && !newInputFirst
+        && (g < lastRowOfTurn(t) || (liveTailStart >= 0 && (leadingGroup?.members.length ?? 0) > 0)),
+    }));
     // A finished turn that came to an error line ends there: that line is what the
     // person has to act on, so it shows under the turn's fold as an answer would.
     const lastOfPart = rowsOf(item.part)[rowsOf(item.part).length - 1];

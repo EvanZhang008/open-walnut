@@ -248,9 +248,11 @@ describe('words answering the person are never folded', () => {
   })
 
   it('the timeline decides it in one place, from the person\'s row in the turn', () => {
-    const calls = [...HISTORY.matchAll(/joinsQuiet\(\{([\s\S]*?)\}\)/g)]
+    const calls = [...HISTORY.matchAll(/joinsQuiet\(placeRead\(t, g, \{([\s\S]*?)\}\)\)/g)]
     expect(calls).toHaveLength(1)
-    expect(calls[0][1]).toMatch(/afterPerson: !!t && personAt\.has\(t\) && g >= personAt\.get\(t\)!/)
+    expect(HISTORY.match(/joinsQuiet\(/g)).toHaveLength(1)
+    expect(calls[0][1]).toMatch(/personAt: t \? personAt\.get\(t\) : undefined/)
+    expect(read('web/src/components/sessions/fold-rows.ts')).toMatch(/afterPerson: f\.personAt !== undefined && g >= f\.personAt/)
     expect(HISTORY).toMatch(/isHistoryUserTurn\(m\)[\s\S]{0,200}personAt\.set\(t, g\)/)
   })
 

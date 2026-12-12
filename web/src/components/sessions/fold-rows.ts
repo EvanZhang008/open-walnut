@@ -22,7 +22,7 @@
  * tables below name every row kind; tests/web/fold-rows.test.ts fails when a
  * new one appears that they do not place. iOS: TimelineTurnFold.isQuiet.
  */
-import type { TurnKind } from '../../utils/turn-shape';
+import { turnReadAt, type TurnKind, type TurnShape } from '../../utils/turn-shape';
 import { memoByText } from '../../../../src/lib/bounded-cache';
 
 export type RowRole = 'step' | 'reads';
@@ -104,6 +104,42 @@ export interface PlaceRead {
   /** A turn with no answer yet (running, or cut off) has more of its rows after this one:
    *  the words here are on the way, not where the turn ended. */
   beforeEnd?: boolean;
+}
+
+/** What the timeline (SessionChatHistory `place`) knows of a row beyond its turn's shape. */
+export interface RowFacts {
+  role: RowRole;
+  labelled: boolean;
+  narration: boolean;
+  /** Its turn renders open whatever its shape: an Asked-from list hangs off one of its rows, or
+   *  its answer goes on in the live stream. */
+  forcedOpen: boolean;
+  /** Where a person's own message first comes in its turn. */
+  personAt?: number;
+  /** The turn running now has more of its rows on the way after this one. */
+  liveBeforeEnd: boolean;
+}
+
+/**
+ * The fold rule's read of row `g` of turn `t` (none: it renders open): the one read the view that
+ * watched a turn stream and a reload share. The turn's kind and the before-the-answer mark come from
+ * turnReadAt only (2026-12-12: a second, hand-made read of a watched turn's steps folded a short line
+ * live that showed after a reload, in a turn an Asked-from list kept open). Pure:
+ * tests/web/turn-shape-watched.test.ts.
+ */
+export function placeRead(t: TurnShape | undefined, g: number, f: RowFacts): PlaceRead {
+  const read = t ? turnReadAt(t, g) : undefined;
+  const turn: TurnKind = !read || f.forcedOpen ? 'open' : read.turn;
+  return {
+    role: f.role,
+    turn,
+    personStart: !!t && t.byPerson && g === t.start,
+    labelled: f.labelled,
+    beforeAnswer: turn === 'answered' && !!read?.beforeAnswer,
+    afterPerson: f.personAt !== undefined && g >= f.personAt,
+    narration: f.narration,
+    beforeEnd: !!t && f.liveBeforeEnd,
+  };
 }
 
 /**

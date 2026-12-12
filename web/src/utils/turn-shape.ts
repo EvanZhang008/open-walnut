@@ -49,8 +49,9 @@ export interface TurnShape {
   kind: TurnKind;
   /** The answer row, for `answered`; -1 otherwise. */
   answer: number;
-  /** A caller's: an answered turn it shows `open` (a reply the reader watched stream keeps its
-   *  row): its last row with calls before the answer, so the words up to there still fold. */
+  /** A caller's (watchedTurn): an answered turn it shows `open` (a reply the reader watched stream
+   *  keeps its row): its last row before the answer that is a step (a call, or a line the CLI put
+   *  in), so the rows up to there still fold as the reload's answered turn folds them (turnReadAt). */
   watchedStepsTo?: number;
 }
 
@@ -211,6 +212,16 @@ function shapeRun(
   });
 }
 
+/** The rows a turn holds (global indices, in order): its page's rows, or the range start..end. */
+export function turnRows(t: PagedTurnShape): readonly number[] {
+  return t.rows ?? Array.from({ length: t.end - Math.max(t.start, 0) }, (_, k) => Math.max(t.start, 0) + k);
+}
+
+/** A turn's last row. */
+export function lastRowOfTurn(t: PagedTurnShape): number {
+  return t.rows && t.rows.length > 0 ? t.rows[t.rows.length - 1] : t.end - 1;
+}
+
 /**
  * A finished turn whose answer the reader watched stream, as the view that watched it keeps it until a
  * later turn begins (SessionChatHistory `watchedReplies`): `open`, so the answer keeps the row it
@@ -219,11 +230,10 @@ function shapeRun(
  * A reload, which watched nothing, reads the same turn `answered`; `turnReadAt` reads the rows up to
  * there as that answered turn does, so live and reload fold them alike.
  */
-export function watchedTurn<T extends TurnShape & { rows?: readonly number[] }>(t: T, messages: readonly MarkerTurnMessage[]): T {
+export function watchedTurn<T extends PagedTurnShape>(t: T, messages: readonly MarkerTurnMessage[]): T {
   if (t.kind !== 'answered') return t;
-  const rows = t.rows ?? Array.from({ length: t.answer - Math.max(t.start, 0) }, (_, k) => Math.max(t.start, 0) + k);
   let stepsTo = -1;
-  for (const g of rows) {
+  for (const g of turnRows(t)) {
     if (g >= t.answer) continue;
     const m = messages[g];
     if ((m.tools?.length ?? 0) > 0 || (m.role === 'user' && m.injected)) stepsTo = g;
