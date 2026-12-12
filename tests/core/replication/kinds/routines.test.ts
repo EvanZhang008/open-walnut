@@ -156,6 +156,7 @@ describe('a host replica keeps the routines copy', () => {
     const before = await copied()
     const macJob = () => (JSON.parse(fs.readFileSync(path.join(macDir, 'cron-jobs.json'), 'utf8')) as { jobs: Array<Record<string, any>> }).jobs.find((j) => j.id === trig.id)!
     const macState = () => (JSON.parse(fs.readFileSync(path.join(macDir, 'cron-state.json'), 'utf8')) as { states: Record<string, Record<string, any>> }).states[trig.id]!
+    const macHistory = () => (JSON.parse(fs.readFileSync(path.join(macDir, 'cron-audit.json'), 'utf8')) as { audit: Record<string, Record<string, any>> }).audit[trig.id]!
     const check = async (outcome: 'quiet' | 'error') => {
       now += 300_000
       setReplica(false)
@@ -174,7 +175,9 @@ describe('a host replica keeps the routines copy', () => {
       // definition's updatedAtMs as it was, trigger-check-leaves-definitions.test.ts).
       expect(macJob().updatedAtMs).toBeLessThan(now)
       expect(macState()).toMatchObject({ nextRunAtMs: now + 300_000, lastCheck: { atMs: now, outcome: 'quiet' } })
-      expect(macState().checkLog.length).toBe(i + 1)
+      // The check's row is history: in its own file, never in the state the copy reads.
+      expect(macState().checkLog).toBeUndefined()
+      expect(macHistory().checkLog.length).toBe(i + 1)
       const from = h.calls.length
       expect((await round()).sent ?? 0).toBe(0)
       expect(stepsSince(h.calls, from).filter((x) => x.startsWith('put'))).toEqual([])

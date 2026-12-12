@@ -19,7 +19,7 @@ import {
   recomputeNextRuns,
   scheduleNextRunAtMs,
 } from './jobs.js';
-import { ensureLoaded, persist, warnIfDisabled } from './store.js';
+import { ensureLoaded, flushCronAudit, persist, warnIfDisabled } from './store.js';
 import { armTimer, cronFireOpId, emit, executeJob, findDueJobs, keptSection, locked, replayGuardOf, settleSentRuns, slotRegisters, stopTimer } from './timer.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { flushRoutineChecks } from './trigger-apply.js';
@@ -109,11 +109,11 @@ export async function start(state: CronServiceState): Promise<void> {
   }
 }
 
-/** Stop the clock; the promise settles once the routine checks still waiting are written. */
+/** Stop the clock; the promise settles once the routine checks and the history still waiting are written. */
 export function stop(state: CronServiceState): Promise<void> {
   stopTimer(state);
   state.stopped = true;
-  return flushRoutineChecks(state);
+  return flushRoutineChecks(state).then(() => flushCronAudit(state));
 }
 
 export async function status(state: CronServiceState): Promise<CronStatusSummary> {

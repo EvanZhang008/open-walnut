@@ -22,7 +22,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants())
 import { WALNUT_HOME } from '../../../src/constants.js'
 import * as ops from '../../../src/core/cron/ops.js'
 import { applyTriggerChecked, flushRoutineChecks, ROUTINE_WRITE_DELAY_MS } from '../../../src/core/cron/trigger-apply.js'
-import { CRON_REREAD_MAX_MS, cronStatePath } from '../../../src/core/cron/store.js'
+import { CRON_REREAD_MAX_MS, cronAuditPath, cronStatePath } from '../../../src/core/cron/store.js'
 import type { CronServiceState } from '../../../src/core/cron/types.js'
 import type { TriggerCheckedEvent } from '../../../src/providers/trigger-check-core.js'
 import { _resetJsonIoForTesting, jsonIoTop } from '../../../src/core/observability/json-io.js'
@@ -228,13 +228,15 @@ describe('a boot\'s replayed checks share the routine write', () => {
     expect(writes, 'sidecar writes during the boot burst').toBeLessThanOrEqual(Math.ceil(spanMs / ROUTINE_WRITE_DELAY_MS) + 2)
     // Nothing a reader needs is lost: each trigger's latest check, its next run and every row.
     const onDisk = JSON.parse(await fs.readFile(sidecar, 'utf-8')) as {
-      states: Record<string, { lastCheck?: { atMs: number }; nextRunAtMs?: number; checkLog?: Array<{ atMs: number }> }>
+      states: Record<string, { lastCheck?: { atMs: number }; nextRunAtMs?: number }>
     }
+    // The rows are in the history's own file (store.ts cronAuditPath), which the stop wrote.
+    const history = JSON.parse(await fs.readFile(cronAuditPath(state.deps.storePath), 'utf-8')) as { audit: Record<string, { checkLog?: Array<{ atMs: number }> }> }
     for (const [id, w] of want) {
       const s = onDisk.states[id]
       expect(s?.lastCheck?.atMs, id).toBe(w.atMs)
       expect(s?.nextRunAtMs, id).toBe(w.nextRunAtMs)
-      expect((s?.checkLog ?? []).map((e) => e.atMs).sort((a, b) => a - b), id).toEqual([...w.rows].sort((a, b) => a - b))
+      expect((history.audit[id]?.checkLog ?? []).map((e) => e.atMs).sort((a, b) => a - b), id).toEqual([...w.rows].sort((a, b) => a - b))
     }
   })
 })

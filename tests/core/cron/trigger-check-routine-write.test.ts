@@ -17,7 +17,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import * as ops from '../../../src/core/cron/ops.js'
 import { applyTriggerChecked, flushRoutineChecks, ROUTINE_WRITE_DELAY_MS } from '../../../src/core/cron/trigger-apply.js'
 import { TRIGGER_CHECK_LOG_MAX } from '../../../src/core/cron/trigger-audit.js'
-import { cronStatePath, ensureLoaded } from '../../../src/core/cron/store.js'
+import { cronAuditPath, cronStatePath, flushCronAudit, ensureLoaded } from '../../../src/core/cron/store.js'
 import { locked } from '../../../src/core/cron/timer.js'
 import type { CronServiceState } from '../../../src/core/cron/types.js'
 import type { TriggerCheckedEvent } from '../../../src/providers/trigger-check-core.js'
@@ -195,7 +195,9 @@ describe('a replayed check older than the latest goes into the history in its pl
     return (await ops.list(state, { includeDisabled: true, recompute: false })).find((j) => j.id === id)!.state
   }
   async function logOnDisk(state: CronServiceState, id: string): Promise<Array<{ atMs: number; outcome: string; error?: string }>> {
-    return (JSON.parse(await fs.readFile(cronStatePath(state.deps.storePath), 'utf-8')) as { states: Record<string, { checkLog?: Array<{ atMs: number; outcome: string; error?: string }> }> }).states[id]?.checkLog ?? []
+    // The history has its own file (store.ts cronAuditPath), written when its gap ends or the engine stops.
+    await flushCronAudit(state)
+    return (JSON.parse(await fs.readFile(cronAuditPath(state.deps.storePath), 'utf-8')) as { audit: Record<string, { checkLog?: Array<{ atMs: number; outcome: string; error?: string }> }> }).audit[id]?.checkLog ?? []
   }
 
   it('the replays land in time order, the latest check stays, a duplicate is kept once, and each new row is written', async () => {
@@ -219,11 +221,12 @@ describe('a replayed check older than the latest goes into the history in its pl
     expect(s.lastCheck).toMatchObject({ atMs: at(7), outcome: 'quiet' })
     expect(s.consecutiveErrors ?? 0, 'a replayed error is never counted').toBe(0)
     // History rows only (no count, no latest check): they share the routine write, as a boot
-    // replays many (cron-state-write-budget.test.ts). That one write lands every row.
+    // replays many (cron-state-write-budget.test.ts). The state file holds no history, so that
+    // write finds it unchanged; the rows land with the history file's write.
     expect(stateWrites(state)).toBe(0)
     expect(state.routineWriteDue).toBe(true)
     await flushRoutineChecks(state)
-    expect(stateWrites(state)).toBe(1)
+    expect(stateWrites(state)).toBe(0)
     expect((await logOnDisk(state, job.id)).map((e) => e.atMs)).toEqual([at(7), at(3), at(2), at(1), at(0)])
 
     // The same replay again (a second configure, a resend): no second row, no write.

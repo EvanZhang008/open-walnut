@@ -33,10 +33,10 @@ vi.mock('../../src/constants.js', () => createMockConstants());
 
 import { WALNUT_HOME } from '../../src/constants.js';
 import { CronService } from '../../src/core/cron/service.js';
-import { cronStatePath } from '../../src/core/cron/store.js';
+import { cronAuditPath, cronStatePath } from '../../src/core/cron/store.js';
 import { normalizeCronJobCreate, normalizeCronJobPatch } from '../../src/core/cron/normalize.js';
 import { applyJobPatch } from '../../src/core/cron/jobs.js';
-import type { CronJob, CronJobCreate, CronStateFile, CronStoreFile } from '../../src/core/cron/types.js';
+import type { CronJob, CronJobCreate, CronAuditFile, CronStateFile, CronStoreFile } from '../../src/core/cron/types.js';
 import { setCronService } from '../../src/web/routes/cron.js';
 import { createRoutine, patchRoutine } from '../../src/core/routines/routines-core.js';
 import { SessionControlError } from '../../src/core/sessions/session-controls.js';
@@ -107,8 +107,10 @@ async function readRaw<T>(filePath: string): Promise<T> {
 async function readJob(storePath: string, jobId: string): Promise<CronJob> {
   const jobs = await readRaw<CronStoreFile>(storePath);
   const states = await readRaw<CronStateFile>(cronStatePath(storePath));
+  // A trigger's history is in its own file (store.ts cronAuditPath); none until the first row.
+  const audit = await readRaw<CronAuditFile>(cronAuditPath(storePath)).catch(() => ({ version: 1, audit: {} }) as CronAuditFile);
   const job = jobs.jobs.find((j) => j.id === jobId)!;
-  return { ...job, state: states.states[jobId] ?? {} };
+  return { ...job, state: { ...(states.states[jobId] ?? {}), ...(audit.audit[jobId] ?? {}) } };
 }
 
 beforeEach(async () => {

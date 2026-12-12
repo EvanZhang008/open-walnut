@@ -415,6 +415,12 @@ export type CronJobState = {
   lastFireSeq?: number;
   lastFireEpoch?: string;
   /**
+   * When the trigger last fired: the time of its newest `fired` row in fireLog, kept as state
+   * (store.ts persist) because the history is written later than the state and a crash can lose
+   * the row. user-status-sync.ts reads it to tell a trigger that already did its one job.
+   */
+  lastFiredAtMs?: number;
+  /**
    * The fire (or batch, named by its lowest seq) whose delivery failed for a
    * transient reason (the target host unreachable, the send timing out) and is
    * being retried. It is NOT acked, so the daemon replays it; it is never given
@@ -589,6 +595,17 @@ export type CronStateFile = {
   states: Record<string, CronJobState>;
 };
 
+/**
+ * On-disk sidecar (cron-audit.json, next to cron-state.json): each trigger's history of recent
+ * checks and fires (trigger-audit.ts), which is most of a job's runtime state in bytes and none of
+ * what decides a run. Machine-local like cron-state.json. Written apart from it and seldom
+ * (store.ts CRON_AUDIT_WRITE_GAP_MS), so a state change does not write the history again.
+ */
+export type CronAuditFile = {
+  version: 1;
+  audit: Record<string, Pick<CronJobState, 'checkLog' | 'fireLog'>>;
+};
+
 export type CronJobCreate = Omit<CronJob, 'id' | 'createdAtMs' | 'updatedAtMs' | 'state' | 'sessionTarget' | 'payload'> & {
   state?: Partial<CronJobState>;
   /** Legacy fields — optional when `executor` is provided (derived from it). */
@@ -705,6 +722,11 @@ export type CronServiceState = {
    */
   routineWriteDue?: boolean;
   routineWriteTimer?: ReturnType<typeof setTimeout>;
+  /**
+   * cron-audit.json as this process last read or wrote it (store.ts): its text (none: no file, or
+   * one that could not be read) and its stamp (another process's write changes it).
+   */
+  audit?: { text?: string; stamp?: string };
   /** ops.stop ran: a routine check writes at once again (nothing would wait for a later write). */
   stopped?: boolean;
   timer: ReturnType<typeof setTimeout> | null;

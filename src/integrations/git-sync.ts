@@ -837,6 +837,8 @@ session-saved-messages.json
 # stale due time back from the other box and re-fires jobs (2026-08-04 storm).
 # Job DEFINITIONS (cron-jobs.json) still sync.
 cron-state.json
+# Each trigger's history of recent checks and fires, split from cron-state.json: this machine's record.
+cron-audit.json
 # Watcher routine memory (what each watcher already saw and already acted on).
 # Machine-local for the same reason as cron-state.json: an LWW echo of another
 # box's older "acted" map would un-remember an outcome and re-fire it here.
@@ -1034,6 +1036,7 @@ export const GITIGNORE_CONTENT = withPluginFilesBlockLast(GITIGNORE_BODY);
  *    Syncing it echoes a stale due time back from the other box and re-fires
  *    jobs (2026-08-04 storm). Pre-existing repos' .gitignore predates this
  *    file, so it needs both the append and the untrack self-heal.
+ *  - cron-audit.json — the history part of that state (each trigger's recent checks and fires).
  *  - cloud-setup-job.json — in-flight cloud provisioning state, including the
  *    pairing code that doubles as the new instance's setup token. A live secret
  *    must never reach the sync history. Its write temp is a glob, so it is in
@@ -1069,7 +1072,7 @@ export const GITIGNORE_CONTENT = withPluginFilesBlockLast(GITIGNORE_BODY);
  * state — see that function for the incident this prevents.
  */
 const CRITICAL_IGNORE_FILES = [
-  'auth.json', 'auth.json.bak', 'cloud-setup-job.json', 'config.yaml', 'config.yaml.bak', 'cron-state.json',
+  'auth.json', 'auth.json.bak', 'cloud-setup-job.json', 'config.yaml', 'config.yaml.bak', 'cron-state.json', 'cron-audit.json',
   'triage-state.json', 'session-requests.json', 'code-server/instance.json',
 ];
 /** Repo-relative dir prefixes: what the untrack pass matches `ls-files` output against. */

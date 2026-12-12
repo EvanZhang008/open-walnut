@@ -69,6 +69,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   // Routines.
   lead('cron-jobs', 'cron-jobs.json', 'file', 'Schedules and triggers: their definitions'),
   lead('cron-state', 'cron-state.json', 'file', 'Schedules and triggers: next run times and last results'),
+  lead('cron-audit', 'cron-audit.json', 'file', 'Triggers: the history of their recent checks and fires'),
   lead('routine-state', 'routine-state', 'dir', 'What each watcher already saw and acted on'),
   lead('triage-state', 'triage-state.json', 'file', 'Inbox Triage\'s pending buffer and claim'),
   lead('triggers', 'triggers', 'dir', 'Check scripts agents wrote for their triggers; new ones go in the task directory (`$WALNUT_TASK_DIR/triggers/`)'),

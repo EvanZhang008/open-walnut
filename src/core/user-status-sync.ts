@@ -506,8 +506,11 @@ const CHECK_STAMP_MS = 10 * 60_000;
 
 /** When a trigger last fired (ms): its newest fire in the audit trail, else its last check's. */
 function lastFireAtMs(job: import('./cron/types.js').CronJob): number | undefined {
-  const logged = job.state?.fireLog?.find((e) => e.outcome === 'fired')?.atMs;
-  if (typeof logged === 'number') return logged;
+  // The history's newest row can be lost (it is written later than the state: cron/store.ts), so
+  // the fire's time is state too: the later of the two.
+  const times = [job.state?.fireLog?.find((e) => e.outcome === 'fired')?.atMs, job.state?.lastFiredAtMs]
+    .filter((t): t is number => typeof t === 'number');
+  if (times.length > 0) return Math.max(...times);
   const check = job.state?.lastCheck;
   return check?.outcome === 'fired' && typeof check.atMs === 'number' ? check.atMs : undefined;
 }

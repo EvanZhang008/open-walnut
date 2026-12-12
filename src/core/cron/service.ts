@@ -15,6 +15,7 @@ import type {
   TriggerAuditEntry,
 } from './types.js';
 import * as ops from './ops.js';
+import { flushCronAudit } from './store.js';
 import {
   applyTriggerChecked,
   flushRoutineChecks,
@@ -145,9 +146,13 @@ export class CronService {
     return await applyTriggerChecked(this.state, event);
   }
 
-  /** Write the routine checks still waiting for their shared write (trigger-apply.ts persistRoutineCheck). */
+  /**
+   * Write what waits for a later write: the routine checks' shared write (trigger-apply.ts
+   * persistRoutineCheck) and the triggers' history (store.ts flushCronAudit).
+   */
   async flushRoutineChecks(): Promise<void> {
     await flushRoutineChecks(this.state);
+    await flushCronAudit(this.state);
   }
 
   async applyTriggerFired(

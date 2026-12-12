@@ -11,16 +11,23 @@
  * of a kept store (keepsStore below: quiet trigger checks, lists, clock
  * placements) skip the file lock and read only the two stamps.
  *
+ * A third file, cron-audit.json, holds each trigger's history of recent checks and fires
+ * (checkLog, fireLog), which no run is decided by. In memory it is part of a job's state as
+ * before; on disk it is apart and written seldom (CRON_AUDIT_WRITE_GAP_MS below).
+ *
  * Safety: persist() creates a .backup file before writing an empty store
  * to prevent accidental data loss (e.g., a rogue DELETE sweep from tests).
  */
 
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { CronJob, CronStoreFile, CronStateFile, CronJobState, CronServiceState } from './types.js';
+import type { CronAuditFile, CronJob, CronStoreFile, CronStateFile, CronJobState, CronServiceState, TriggerAuditEntry } from './types.js';
 import { jsonFileText, readJsonFile, writeJsonText } from '../../utils/fs.js';
 import { noteStoreWrite } from '../replication/store-writes.js';
 import { isHostReplicaProgram } from '../server-role.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
+import { createSpacedWrites, type SpacedWrites } from '../../utils/spaced-writes.js';
+import { TRIGGER_CHECK_LOG_MAX, TRIGGER_FIRE_LOG_MAX, insertAuditByTime } from './trigger-audit.js';
 import { NeedsLeaderError } from '../replication/needs-leader.js';
 import { recomputeNextRuns } from './jobs.js';
 import { syncExecutorFields } from './executor-compat.js';
@@ -38,6 +45,184 @@ function emptyStateFile(): CronStateFile {
 /** Machine-local runtime-state sidecar, next to the (synced) jobs file. */
 export function cronStatePath(storePath: string): string {
   return path.join(path.dirname(storePath), 'cron-state.json');
+}
+
+/** Machine-local sidecar of each trigger's history of checks and fires, next to cron-state.json. */
+export function cronAuditPath(storePath: string): string {
+  return path.join(path.dirname(storePath), 'cron-audit.json');
+}
+
+/**
+ * The history is written at most this often, and when the engine stops.
+ *
+ * 2026-12-12, the live server: cron-state.json was written whole 1159 times in a day, 1.33 MB each
+ * (1.5 GB, the largest file write the server named), for 267 jobs whose history was 94% of the
+ * bytes (fireLog 0.9 MB, checkLog 0.35 MB), while each write changed one job's state. What must
+ * reach the disk at once (a fire's mark and time, a notice clock, an error count, a run) is the
+ * other 6%. Nothing reads the history from the file but this server's next start: every reader in
+ * the process reads the store in memory, and the routines copy leaves it out. A crash loses at
+ * most this much of it: rows of the history, never a fire, a count or a run (runLog stays in
+ * cron-state.json: timer.ts counts a slot's runs in it).
+ */
+export const CRON_AUDIT_WRITE_GAP_MS = 10 * 60_000;
+
+/** What of a job's state is its history: written to cron-audit.json, not to cron-state.json. */
+const AUDIT_FIELDS = ['checkLog', 'fireLog'] as const;
+const auditMax = (field: (typeof AUDIT_FIELDS)[number]): number => (field === 'checkLog' ? TRIGGER_CHECK_LOG_MAX : TRIGGER_FIRE_LOG_MAX);
+type AuditMap = CronAuditFile['audit'];
+const EMPTY_AUDIT_TEXT = auditTextOf({});
+
+function auditTextOf(audit: AuditMap): string {
+  return JSON.stringify({ version: 1, audit } satisfies CronAuditFile) + '\n';
+}
+
+const hasHistory = (job: CronJob): boolean => AUDIT_FIELDS.some((f) => job.state?.[f] !== undefined);
+
+/** Each job's history, as `store` holds it. */
+function auditOf(store: CronStoreFile): AuditMap {
+  const audit: AuditMap = {};
+  for (const job of store.jobs) {
+    if (!hasHistory(job)) continue;
+    const one: AuditMap[string] = {};
+    for (const f of AUDIT_FIELDS) if (job.state[f] !== undefined) one[f] = job.state[f];
+    audit[job.id] = one;
+  }
+  return audit;
+}
+
+/** The history a file's text holds: each job's lists that are lists. Throws on a text that is no history file. */
+function parseAudit(text: string): AuditMap {
+  const parsed = JSON.parse(text) as CronAuditFile | null;
+  if (!parsed || parsed.version !== 1 || typeof parsed.audit !== 'object' || parsed.audit === null) throw new Error('no audit map');
+  const audit: AuditMap = {};
+  for (const [id, one] of Object.entries(parsed.audit)) {
+    const kept: AuditMap[string] = {};
+    for (const f of AUDIT_FIELDS) if (Array.isArray(one?.[f])) kept[f] = one[f];
+    if (Object.keys(kept).length > 0) audit[id] = kept;
+  }
+  return audit;
+}
+
+/**
+ * The history file's map, and what this process knows of the file from now on. A missing or
+ * corrupt file is no history: it is a record of what happened, and nothing is decided by it.
+ */
+async function loadAuditMap(state: CronServiceState): Promise<AuditMap> {
+  const file = cronAuditPath(state.deps.storePath);
+  // Before the read: a write after it changes the stamp, and the next write takes its rows in.
+  const stamp = await fileStamp(file);
+  try {
+    const text = await fs.readFile(file, 'utf8');
+    const audit = parseAudit(text);
+    state.audit = { text, stamp };
+    return audit;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      state.deps.log.warn('cron audit sidecar unreadable: starting with no trigger history', { error: err instanceof Error ? err.message : String(err) });
+    }
+    state.audit = { stamp };
+    return {};
+  }
+}
+
+const AUDIT = 'audit' as const;
+/** What a write held back by a leader switch's stop throws: its rows wait on, and nothing is logged (one value, told apart by identity). */
+const HELD_BY_SWITCH_STOP = new Error('home writes are stopped');
+const auditWriters = new WeakMap<CronServiceState, SpacedWrites<typeof AUDIT>>();
+/** Each engine's last write of the history, settled when it ended and its failure was logged. */
+const auditWriteRuns = new WeakMap<CronServiceState, Promise<void>>();
+
+/** The spaced writes of one engine's history file (utils/spaced-writes.ts): one write a gap, the file's own time across a restart. */
+function auditWrites(state: CronServiceState): SpacedWrites<typeof AUDIT> {
+  let writes = auditWriters.get(state);
+  if (writes) return writes;
+  const file = cronAuditPath(state.deps.storePath);
+  writes = createSpacedWrites<typeof AUDIT>({
+    gapMs: CRON_AUDIT_WRITE_GAP_MS,
+    // A write that failed is not tried again by itself: the next ask writes, and so does the stop.
+    write: () => {
+      const run = writeAudit(state).catch((err: unknown) => {
+        if (err !== HELD_BY_SWITCH_STOP) {
+          state.deps.log.warn('cron audit sidecar not written: its rows wait for the next write', { error: err instanceof Error ? err.message : String(err) });
+        }
+        throw err;
+      });
+      auditWriteRuns.set(state, run.then(() => {}, () => {}));
+      return run;
+    },
+    lastWrittenAt: () => fs.stat(file).then((st) => st.mtimeMs, () => undefined),
+  });
+  auditWriters.set(state, writes);
+  return writes;
+}
+
+/**
+ * Write the history as `store` holds it now, unless the file already says so.
+ *
+ * Outside the store's file lock on purpose: the file is written from memory only, so no change of
+ * state can be lost through it, and a write that waits needs no lock cycle of its own. Another
+ * process of this home may have written the file since this one read it (the server before this
+ * one, whose stop came after this one's start): its rows are taken in first, never written over.
+ */
+async function writeAudit(state: CronServiceState): Promise<void> {
+  // A host replica keeps the Mac's routines copy, which has no history.
+  if (!state.store || isHostReplicaProgram()) return;
+  // A leader switch's stop began (lib/leader-clocks.ts): the engine's own stop writes what waits.
+  if (!state.stopped && homeWritesStopped()) throw HELD_BY_SWITCH_STOP;
+  const a = (state.audit ??= {});
+  const file = cronAuditPath(state.deps.storePath);
+  const stamp = await fileStamp(file);
+  const theirs = a.stamp !== undefined && stamp !== a.stamp && stamp !== 'none';
+  if (theirs) {
+    try { takeIn(state.store, parseAudit(await fs.readFile(file, 'utf8'))); } catch { /* unreadable: this process's rows replace it */ }
+  }
+  const text = auditTextOf(auditOf(state.store));
+  // The file says so already; or nothing to say and no file that says otherwise: none is made.
+  if (!theirs && (text === a.text || (a.text === undefined && text === EMPTY_AUDIT_TEXT))) return;
+  await writeJsonText(file, text);
+  a.text = text;
+  a.stamp = await fileStamp(file);
+}
+
+/** Two rows of one fire, by the host's number for it: a run's outcome folded into one of them moved its time. */
+const sameFire = (a: TriggerAuditEntry, b: TriggerAuditEntry): boolean =>
+  a.outcome === 'fired' && b.outcome === 'fired' && typeof a.seq === 'number' && a.seq === b.seq && (a.epoch ?? '') === (b.epoch ?? '');
+
+/** Rows of another process's history file that `store` lacks, each put in its place by time. */
+function takeIn(store: CronStoreFile, theirs: AuditMap): void {
+  for (const job of store.jobs) {
+    const rows = theirs[job.id];
+    if (!rows) continue;
+    for (const f of AUDIT_FIELDS) {
+      for (const row of rows[f] ?? []) {
+        if (job.state[f]?.some((mine) => sameFire(mine, row))) continue;
+        job.state[f] = insertAuditByTime(job.state[f], row, auditMax(f));
+      }
+    }
+  }
+}
+
+/** A write of the store: the history is written now when its gap is over, else when it ends (at once on a stopped engine). */
+async function askAuditWrite(state: CronServiceState): Promise<void> {
+  if (!state.store || isHostReplicaProgram()) return;
+  // No history yet and no file: nothing to write, and the first row is not held back by a gap.
+  if (state.audit?.text === undefined && !state.store.jobs.some(hasHistory)) return;
+  const writes = auditWrites(state);
+  await writes.askNow(AUDIT);
+  if (state.stopped) await writes.flush(AUDIT);
+}
+
+/** Write the history that waits for its gap (the engine's stop), and wait for a write under way. Never throws. */
+export async function flushCronAudit(state: CronServiceState): Promise<void> {
+  if (!state.store || isHostReplicaProgram()) return;
+  const writes = auditWrites(state);
+  writes.ask(AUDIT);
+  await writes.flush(AUDIT);
+}
+
+/** The last write of the history this engine began, settled once it ended (tests wait for it); undefined before the first. */
+export function cronAuditWriteRun(state: CronServiceState): Promise<void> | undefined {
+  return auditWriteRuns.get(state);
 }
 
 /**
@@ -85,7 +270,8 @@ export async function diskStampOf(state: CronServiceState): Promise<string> {
 export function forgetDiskStamp(state: CronServiceState): void {
   state.disk = undefined;
   // The op that threw may have half-changed `store`: the routine records waiting with it go too
-  // (at most ROUTINE_WRITE_DELAY_MS of check lines), as the reload below drops the rest.
+  // (at most ROUTINE_WRITE_DELAY_MS of check lines), as the reload below drops the rest. The
+  // history it holds stays (ensureLoaded): rows of what happened, which no reload reads back.
   state.routineWriteDue = false;
 }
 
@@ -148,8 +334,12 @@ export async function ensureLoaded(
     }
   }
   const stateMap = await loadStateMap(state);
+  // The history: what this process holds (newer than its file while a write waits for its gap, and
+  // kept through a reload of the two files another writer changed), else the file.
+  const auditMap = state.store ? auditOf(state.store) : await loadAuditMap(state);
 
   let dirty = false;
+  let historyMoves = false;
   // Attach runtime state from the sidecar + migrate action payloads to initProcessor
   for (const job of loaded.jobs) {
     const hadEmbeddedState = !!job.state && typeof job.state === 'object';
@@ -167,6 +357,14 @@ export async function ensureLoaded(
     } else {
       // No sidecar entry and no legacy embedded state (fresh job / stripped file)
       job.state = {};
+    }
+    // A state that came with its history is an older build's file (it wrote both together, and
+    // its rows are newer than the history file's): kept, and moved out by the persist below.
+    const kept = auditMap[job.id];
+    for (const f of AUDIT_FIELDS) {
+      // (A host replica writes nothing here: the copy round replaces its files.)
+      if (job.state[f] !== undefined) historyMoves ||= !isHostReplicaProgram();
+      else if (kept?.[f] !== undefined) job.state[f] = kept[f];
     }
     // Migrate legacy action payload → initProcessor
     const p = job.payload as Record<string, unknown>;
@@ -205,12 +403,14 @@ export async function ensureLoaded(
       dirty = true;
     }
   }
-  if (loaded.version !== 2) dirty = true;
+  if (loaded.version !== 2 || historyMoves) dirty = true;
   state.store = { version: 2, jobs: loaded.jobs ?? [] };
   state.keptAt = Date.now();
   if (dirty) {
     state.disk = { stamp, readAt: Date.now() };
     await persist(state);
+    // With the state file that no longer holds it: never a gap in which neither file does.
+    if (historyMoves) await flushCronAudit(state);
   } else {
     // The texts this store writes as: a persist that changes nothing in a file leaves it as it is
     // (2026-11-22: without them, the first write after each 30 s reread rewrote cron-jobs.json).
@@ -285,7 +485,13 @@ export async function persist(state: CronServiceState): Promise<void> {
   }
 
   // The one write point, so no path (a create, an edit, a replay, one added later) stores a prompt's opening as a name.
-  for (const job of state.store.jobs) relabelTrigger(job);
+  for (const job of state.store.jobs) {
+    relabelTrigger(job);
+    // A trigger's last fire is state (user-status-sync.ts reads it to tell a spent trigger): kept
+    // beside the history's row of it, which is written later and can be lost.
+    const firedAt = job.state?.fireLog?.find((e) => e.outcome === 'fired')?.atMs;
+    if (typeof firedAt === 'number' && firedAt > (job.state.lastFiredAtMs ?? -Infinity)) job.state.lastFiredAtMs = firedAt;
+  }
   const { jobsText, stateText } = storeTexts(state.store);
   // A file whose text is what this process last read or wrote, and that nobody wrote since, is
   // left as it is: most writes change only the runtime state, and the jobs file rides git-sync.
@@ -310,13 +516,18 @@ export async function persist(state: CronServiceState): Promise<void> {
   // The routines copy kind's watch (replication/store-writes.ts): this is the one write point. A
   // persist that wrote neither file changed nothing that kind copies.
   if (writeJobs || writeState) noteStoreWrite('routines');
+  await askAuditWrite(state);
 }
 
-/** The two files' texts for `store`: definitions only (indented, git-synced), and the runtime states. */
+/**
+ * The two files' texts for `store`: definitions only (indented, git-synced), and the runtime
+ * states without each job's history (cron-audit.json holds it: writeAudit).
+ */
 function storeTexts(store: CronStoreFile): { jobsText: string; stateText: string } {
   const states: Record<string, CronJobState> = {};
   const jobsWithoutState = store.jobs.map((job) => {
-    states[job.id] = job.state ?? {};
+    const { checkLog: _checkLog, fireLog: _fireLog, ...runtime } = job.state ?? {};
+    states[job.id] = runtime;
     const { state: _state, ...definition } = job;
     return definition;
   });
