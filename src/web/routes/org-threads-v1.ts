@@ -16,7 +16,7 @@
  *                                                          (branch_of: the thread or named parent it branched from, "" takes it out: core/org/thread-layers.ts)
  *                                                          (merge_into a thread on a task above or below this one that keeps Threads: this
  *                                                          thread moves there and is merged there, `merged_on` names that task)
- *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself; never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts)
+ *   POST  /api/v1/tasks/:id/threads/open                   { title, text, from, ref?, state?, reply?, options?, user_kind?, user_kind_why?, user_kind_words?, user_kind_about?, design_review?, same_ask_reason?, separate_reason?, tasks? } -> the node opens one itself; never refused for resembling another thread by its words: open_threads lists its other open ones and those of its tasks, same_matter says how to join one; with threads_card_check on, 409 same_subject when the thread check's model reads an open card as its matter (separate_reason opens it apart); 422 bad_input for state answered without reply (core/org/thread-answered-readable.ts), except the drain's replay of a held open, which opens working and answers nothing_to_read (core/offline-merge/held-replay-mark.ts)
  *                                                          (`options`: with needs, the choices he clicks, [{ id?, label, detail?, recommended? }], 1 to 5;
  *                                                          a needs write whose words list A:/B: or 1./2. choices with none answers 409 needs_options)
  *   POST  /api/v1/tasks/:id/threads/:thread/split          { message, keep_open?, merge_into?, request? } -> that message becomes its own thread
@@ -732,15 +732,21 @@ orgThreadsV1Router.post('/tasks/:id/threads/open', route(async (req, res) => {
     res.status(200).json({ task_id: task.id, thread: await projected(task.id, joined.thread), joined: { into: joined.thread.id, object: joined.object, words: join.joinedWords(joined) } })
     return
   }
-  const open = () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under })
+  // The drain's replay of a held open (offline-merge/held-replay-mark.ts: its own mark, never the body's word).
+  const { isHeldReplay } = await import('../../core/offline-merge/held-replay-mark.js')
+  const heldReplay = by !== 'human' && isHeldReplay(req.headers['x-walnut-op-id'], source?.sid) ? true as const : undefined
+  const open = () => openNodeThread(task.id, input, by, source, { sameSubject: true, author: true, ...under, heldReplay })
   const thread = await writtenByTurn(opTurn(source, 'thread_create', req.headers['x-walnut-op-id']), open)
+  // It opened working, as it had nothing to read: its session is told once the drain applied it.
+  const { openedWorkingText, opensAnsweredEmpty } = await import('../../core/org/thread-answered-readable.js')
+  const told = heldReplay && opensAnsweredEmpty(input) ? { nothing_to_read: openedWorkingText(thread.id) } : {}
   log.task.info('org thread opened by the node', { taskId: task.id, threadId: thread.id, by, from: thread.opener?.from, parentId: thread.branchOf?.id })
   // What the node holds beside it, so it judges itself whether the new one repeats one (threads-held.ts).
   const { createdAnswerFor } = await import('../../core/org/threads-held.js')
   const held = by === 'human' ? null : await createdAnswerFor(task.id, thread, thread.tasks ?? [])
   // threads_card_full: an answered card it opened is read alone; what it leaves unsaid is in this answer (core/org/card-full.ts).
   const card = await (await import('../../core/org/card-full.js')).opCardRead({ taskId: task.id, by, ...(source?.sid ? { sessionId: source.sid } : {}), before: undefined, after: thread, door: 'thread_create' })
-  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card })
+  res.status(201).json({ task_id: task.id, thread: await projected(task.id, thread), ...(held ?? {}), ...card, ...told })
 }))
 
 /**

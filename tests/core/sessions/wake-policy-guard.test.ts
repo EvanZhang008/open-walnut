@@ -105,6 +105,7 @@ const NO_OUTCOME_WAKES: Record<string, string> = {
   'src/core/sessions/background-work-wake.ts': 'a command the session left running ended: it reads the result and goes on',
   'src/core/health-monitor/fix-task.ts': 'a health alarm about the problem this task works on',
   'src/core/offline-merge/asked-starts.ts': 'a start the session asked for while the Mac was away did not run after all: it fixes the cause and starts it',
+  'src/core/offline-merge/held-replay-mark.ts': 'a thread the session opened while the server was away opened working, with nothing for him to read: it gives the card its words',
   'src/core/peers/envelope-kit.ts': 'a request of the session to another task passed its deadline (carries `request`, so it wakes)',
 };
 

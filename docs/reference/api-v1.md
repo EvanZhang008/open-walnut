@@ -1297,7 +1297,11 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   .../threads/:thread` from a node that would leave a thread answered with no summary and no answer
   under a message of his answers `409 nothing_to_read` (the thread keeps its state; a card stored
   answered and empty before is let through as it is). Neither route is called by the web or the
-  phone app; an older session's call gets the refusal with the call that goes through.
+  phone app; an older session's call gets the refusal with the call that goes through. A
+  `thread_create` a host held while the server was away is no call its session can retry: its
+  replay (the drain's own mark, `core/offline-merge/held-replay-mark.ts`, never a body field) opens
+  such a thread `working`, its text the first post, answers `nothing_to_read` with the words, and
+  the session that made it is told once (2026-12-12).
 - **`threads_one_matter_open`** (experiment, default off): a session's `POST .../threads/open`
   whose object (its `ref` when a link, letter id or key; a link, letter id or ticket key of its
   title; its first post's only object) an open thread of the node already names, and that thread is

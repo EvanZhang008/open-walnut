@@ -794,6 +794,11 @@ export type OpenChecksOpts = {
   sameSubject?: boolean; matter?: import('./thread-one-matter-check.js').MatterVerdict | null; whole?: JudgedCard;
   /** threads_layers: the thread or named parent it opens under, in the open's own write (refused there with nothing written). */
   branchUnder?: string;
+  /**
+   * The drain's replay of a held call (offline-merge/held-replay-mark.ts), never the caller's word:
+   * an answered open with nothing to read opens working instead of being refused (its card kept).
+   */
+  heldReplay?: true;
 } & ThreadDoor;
 
 /**
@@ -804,8 +809,11 @@ export type OpenChecksOpts = {
  * threads_card_check on, the thread check's model reads it against the open cards of its matter
  * first, and only its verdict refuses (thread-one-matter-check.ts).
  */
-export async function openNodeThread(taskId: string, input: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}): Promise<OrgThread> {
-  const { replaced, elsewhere, judged, matter } = await openNodeThreadChecks(taskId, input, by, source, opts);
+export async function openNodeThread(taskId: string, asked: OpenThreadInput, by: ThreadWriter, source?: ThreadTextSource, opts: OpenChecksOpts = {}): Promise<OrgThread> {
+  const { replaced, elsewhere, judged, matter } = await openNodeThreadChecks(taskId, asked, by, source, opts);
+  // A held open replayed with nothing to read is no call its session can retry: it opens working (thread-answered-readable.ts).
+  const { opensAnsweredEmpty } = await import('./thread-answered-readable.js');
+  const input: OpenThreadInput = opts.heldReplay && opensAnsweredEmpty(asked) ? { ...asked, state: 'working', heldWorking: true } : asked;
   const { applySupersedes, applyElsewhere } = await import('./thread-supersede.js');
   const at = new Date().toISOString();
   const fold: { done: Folded | null } = { done: null };
@@ -850,8 +858,9 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // The needs_options check below reads the switch as it is now (one-card.ts).
   await oneCardOn();
   // Never opened answered with nothing to read (thread-answered-readable.ts), whoever opens it: its summary goes with it.
+  // The drain's replay of a held open is not refused: openNodeThread opens it working (opts.heldReplay).
   const { answeredReadable, OPEN_ANSWERED_NEEDS_REPLY } = await import('./thread-answered-readable.js');
-  if ('refuse' in answeredReadable(undefined, { state: input.state ?? 'needs', messages: [], ...(input.reply ? { reply: input.reply } : {}) }, undefined)) throw new ThreadError('bad_input', 422, OPEN_ANSWERED_NEEDS_REPLY);
+  if (!opts.heldReplay && 'refuse' in answeredReadable(undefined, { state: input.state ?? 'needs', messages: [], ...(input.reply ? { reply: input.reply } : {}) }, undefined)) throw new ThreadError('bad_input', 422, OPEN_ANSWERED_NEEDS_REPLY);
   const needs = !input.quiet_summary?.trim() && (input.state ?? 'needs') === 'needs';
   // What words alone decide comes before any model read (2026-11-30, real use: a summary a rule
   // refuses in no time was refused only after two reads that took the call past its caller's wait).

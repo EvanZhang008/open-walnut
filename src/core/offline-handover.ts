@@ -1431,7 +1431,10 @@ async function applyRecord(
         const { hostOrigin } = await import('../lib/caller-origin.js');
         // A held call's time made the call's, already past now, does not sink it (heldArgsAtReplay).
         const args = heldReplay ? heldReplay.heldArgsAtReplay(record) : record.args;
-        const r = await executeOp(record.op, args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...recordCall(host, record) });
+        // Marked as this drain's replay (held-replay-mark.ts): a route may then keep what a live call would be refused.
+        const { asHeldReplay, heldReplayNote, tellHeldReplayNote } = await import('./offline-merge/held-replay-mark.js');
+        const { callId } = recordCall(host, record);
+        const r = await asHeldReplay(callId, record.callerSid, () => executeOp(record.op, args, { callerSid: record.callerSid, callerHost: host, origin: hostOrigin(host), ...(callId ? { callId } : {}) }));
         // A held send the server refuses as the very message it took moments ago (the same caller, target,
         // words and message id: its earlier copy in this journal, held twice while the leader was away).
         // That copy was admitted, so this one is taken as done: never tried again or lettered
@@ -1454,6 +1457,9 @@ async function applyRecord(
         if (!r.ok) throw armedHere && !isRefusal(r.message) ? new Error(r.message) : replayFailure(r);
         if (replace && 'done' in replace) await replace.done();
         result.replayed++;
+        // Applied otherwise than asked (an answered open with nothing to read opened working): its session is told.
+        const note = heldReplayNote(r.result);
+        if (note) await tellHeldReplayNote(record.callerSid, record.op, typeof record.args.task === 'string' ? record.args.task : '', note);
         if (record.op.startsWith('board_') && record.held !== true) {
           log.session.info('offline handover: board write applied', { host, op: record.op, boardTaskId: String(record.args.task ?? ''), callerSid: record.callerSid });
         } else if (record.op.startsWith('trigger_')) {
