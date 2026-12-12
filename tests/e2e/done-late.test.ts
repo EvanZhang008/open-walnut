@@ -20,7 +20,7 @@ import { readThreads } from '../../src/core/org/threads-store.js'
 import { setDoneJudgeOverride, setDoneReadTimes } from '../../src/core/org/done-has-result.js'
 import { doneLateSettled } from '../../src/core/org/done-read.js'
 import { CARD_STOP_LINES } from '../../src/core/org/reply-card-stop.js'
-import { DONE_LATE_TAIL } from '../../src/core/org/reply-card-told.js'
+import { DONE_LATE_TAIL, DONE_UNDONE_TAIL } from '../../src/core/org/reply-card-told.js'
 import { ridingKeys } from '../../src/core/sessions/status-riding.js'
 import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
@@ -52,7 +52,7 @@ afterAll(async () => {
 })
 
 describe('a late Done check verdict', () => {
-  it('the card is written as given at once; the verdict rides his next message, once, from one call', async () => {
+  it('the card is written as given at once; the late handed verdict takes it off again and rides his next message, once, from one call', async () => {
     await say('Buy a dozen clay pots.')
     const rows = await cliTakes()
     const pots = filedUnder(rows[0])
@@ -80,7 +80,10 @@ describe('a late Done check verdict', () => {
     await say('Thanks. And the hose?')
     const next = await cliTakes()
     expect(next[0].message).toContain(CARD_STOP_LINES.nothing(pots, 'handed'))
-    expect(next[0].message).toContain(DONE_LATE_TAIL)
+    // The verdict wins (the holding-words fix, review r1 B1): a late `handed` takes the line's words and state off the card again.
+    expect(next[0].message).toContain(DONE_UNDONE_TAIL)
+    expect(next[0].message).not.toContain(DONE_LATE_TAIL)
+    expect((await readThreads(flow.taskId)).threads.find((t) => t.id === pots)?.reply ?? '').not.toBe(HANDED)
     expect(ridingKeys(SID)).not.toContain(key)
 
     // The same line at the next turn's end: no second read, nothing told again.
