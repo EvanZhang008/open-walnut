@@ -39,16 +39,17 @@ const SOURCES = [...walk('src'), ...walk('web/src')]
 const IMPORTS = /^(?:import|export)\s[^;]*?\bfrom\s*'[^']*';?/gms
 const code = new Map(SOURCES.map((f) => [f, blankComments(read(f)).replace(IMPORTS, (s) => s.replace(/[^\n]/g, ' '))] as const))
 /** The facts' own home and its re-export: they define the readings. */
-const DEFINES = new Set(['src/core/org/thread-answer-facts.ts', 'src/core/org/still-waits.ts', 'src/core/org/thread-card-entries.ts'])
+const DEFINES = new Set(['src/core/org/thread-answer-facts.ts', 'src/core/org/still-waits.ts', 'src/core/org/thread-card-entries.ts', 'src/core/org/answered-since.ts'])
 /** Only files that read the answer facts (the same names live elsewhere: a PR watch's `heldOpen`, a send retry's `stillWaits`). */
-const readsFacts = (f: string) => /thread-answer-facts|still-waits|thread-view/.test(read(f))
+const readsFacts = (f: string) => /thread-answer-facts|still-waits|thread-view|answered-since/.test(read(f))
 const asks = (f: string, names: readonly string[]) => names.some((n) => new RegExp(`(?<![\\w.])${n}\\b`).test(code.get(f)!))
 const filesAsking = (names: readonly string[]) => SOURCES.filter((f) => !DEFINES.has(f) && readsFacts(f) && asks(f, names)).sort()
 
 const FACT_NAMES = ['stillWaits', 'resultSinceIds', 'withResultSince', 'toldWaits', 'toldOverdue'] as const
 /** The fact computed from a thread itself: the server's alone, on the whole thread. */
 const COMPUTES = ['stillWaits', 'resultSinceIds', 'withResultSince'] as const
-const STORE_NAMES = ['waitsForAnswer', 'heldOpen', 'holdReplaced', 'mayFillHeld'] as const
+/** The record's reading; answered-since.ts's heldOwed, owedAnswer and owesNothingSince are it, less what the node answered past since. */
+const STORE_NAMES = ['waitsForAnswer', 'heldOpen', 'holdReplaced', 'mayFillHeld', 'heldOwed', 'owedAnswer', 'owesNothingSince', 'answeredSince'] as const
 
 /** What he or the node is told: the one fact. */
 const TELLS: Record<string, string> = {
@@ -73,7 +74,7 @@ const RECORD: Record<string, string> = {
   'src/core/org/thread-node-close.ts': 'the finished close\'s refusal: whether a node may close a card moves it to Done, so a question the record still holds refuses it',
   'src/core/org/thread-one-reply.ts': 'a merge: it joins cards that say one reply',
   'src/core/org/thread-question.ts': 'a writer: whether a question may be merged or kept as its own',
-  'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3)',
+  'src/core/org/thread-recheck.ts': 'the node\'s reminder: it makes the node do what the record still owes, a question held while another was answered too (review round 3, M3), never a thread it answered after his last message (heldOwed, owesNothingSince)',
   'src/core/org/thread-settle.ts': 'the rule that closes a card by itself: a group move the fact must not make',
   'src/core/org/threads-model.ts': 'the store\'s own writes (a holding part filled by a result, a state move)',
   'src/ops/org-answer-shapes.ts': 'the node\'s own read (thread_get `interim`): the record, as its reminder is, so the two name the same held question (review r1, M1)',

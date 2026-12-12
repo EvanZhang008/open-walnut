@@ -30,8 +30,8 @@ const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 
 /** A decision from the answer being there, however it is written. */
 const PRESENCE = /!!?\w+\.answer\b(?![.?\w])|\w+\.answer\?\.text\b|if \(\w+\.answer\)|\w+\.answer &&|\w+\.answer \?(?!\.)|\w+\.answer\)\s*\?/
-/** The held fact, asked in the same function (called, or passed by name: `.find(isInterim)`). */
-const HELD = /\b(?:heldOpen|waitsForAnswer|isInterim|mayFillHeld|stillWaits|toldWaits)\b/
+/** The held fact, asked in the same function (called, or passed by name: `.find(isInterim)`); answered-since.ts heldOwed and owedAnswer ask it. */
+const HELD = /\b(?:heldOpen|waitsForAnswer|isInterim|mayFillHeld|stillWaits|toldWaits|heldOwed|owedAnswer)\b/
 const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*=)/
 const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*=|interface\b|type\b)/
 

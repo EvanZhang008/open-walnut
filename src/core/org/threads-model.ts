@@ -99,6 +99,7 @@ import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, wit
 import { normalizeRequestFields, validTno, type RequestFields, type RequestThreadFields } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
+import { heldOwed } from './answered-since.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';
 import type { ReplyCardMessageFields, ReplyCardThreadFields } from './thread-reply-fields.js';
 import type { ThreadEnteredFields } from './thread-entered.js';
@@ -1756,9 +1757,10 @@ function checkClose(file: ThreadsFile, t: OrgThread, by: ThreadWriter, words?: s
   // His quoted words close it, unless his words since were read as not being about this thread:
   // then only words that ask for a close do (thread-seen-check.ts closeAsked), never a thanks for another answer.
   if (closeAskOf(t, words) && (!unseen?.has(t.id) || closeAsked === true)) return;
-  // threads_reply_is_card: a question of his on holding words is owed whatever the state (review round 3, M3).
+  // threads_reply_is_card: a question of his on holding words is owed whatever the state (review round 3, M3),
+  // until the node answered the thread past it and past his last message (answered-since.ts heldOwed).
   // The record's reading, never stillWaits: whether the node may close moves a card to Done.
-  const held = t.messages.find((m) => heldOpen(t, m));
+  const held = t.messages.find((m) => heldOwed(t, m));
   if (held) throw new ThreadError('no_answer', 409, `Thread ${t.id}: his question ${JSON.stringify(clip(held.text, 120))} has only your holding words so far: give him its answer (the reply with its line) before this closes, or close on his own words asking for it (user_words).`);
   const lastIdx = t.messages.length - 1;
   const last = t.messages[lastIdx];

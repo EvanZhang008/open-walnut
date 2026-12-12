@@ -11,7 +11,7 @@
  */
 import type { UserAsk } from './user-asks-model.js';
 import { NO_THREAD_WORDS, type ThreadWords } from './user-asks-model.js';
-import { waitsForAnswer } from '../org/thread-answer-facts.js';
+import { owedAnswer } from '../org/answered-since.js';
 
 /** The longest gap between the two records of one send. */
 export const SAME_MESSAGE_MS = 2 * 60_000;
@@ -22,6 +22,10 @@ const PREFIX_MIN = 20;
 export interface ThreadOfAsks {
   state?: string;
   lineState?: string;
+  /** The node's summary, when and by whom (answered-since.ts reads it). */
+  reply?: string;
+  replyAt?: string;
+  reply_by?: string;
   messages: ReadonlyArray<{ at: string; text?: string; sid?: string; key?: string; images?: readonly string[]; readAt?: string; answer?: { interim?: boolean; part?: boolean; at?: string; text?: string; handedTo?: readonly string[] } }>;
 }
 
@@ -49,9 +53,9 @@ export function sameSend(a: Pick<UserAsk, 'at' | 'text' | 'sid' | 'key' | 'image
 
 /**
  * For each ask a thread holds: `answered` when every thread message of that send has its answer
- * (waitsForAnswer: a holding "on it" part is no answer) on a thread whose state says the node's word
- * is in (SETTLED_STATES), else `waits`. Asks no thread holds are left
- * out. Pure.
+ * (waitsForAnswer: a holding "on it" part is no answer), or the node answered the thread after his
+ * last message (answered-since.ts owedAnswer), on a thread whose state says the node's word is in
+ * (SETTLED_STATES), else `waits`. Asks no thread holds are left out. Pure.
  */
 export function threadWordsOf(asks: readonly UserAsk[], threads: readonly ThreadOfAsks[]): Map<string, 'waits' | 'answered'> {
   const out = new Map<string, 'waits' | 'answered'>();
@@ -62,7 +66,8 @@ export function threadWordsOf(asks: readonly UserAsk[], threads: readonly Thread
       for (const m of t.messages) {
         if (!sameSend(a, m)) continue;
         found = true;
-        if (!SETTLED_STATES.has(t.state ?? '') || waitsForAnswer(t, m)) waits = true;
+        // Answered after his last message (answered-since.ts): the node's word is in, older holding words or not.
+        if (!SETTLED_STATES.has(t.state ?? '') || owedAnswer(t, m)) waits = true;
       }
     }
     if (found) out.set(a.id, waits ? 'waits' : 'answered');
