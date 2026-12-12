@@ -104,6 +104,8 @@ const FIXTURES: Record<string, Fixture> = {
   'works:task_working': () => ({ t: base('pending', { tasks: ['task-hedge'] }), working: ['task-hedge'] }),
   'waits:no_one_working': () => ({ t: base('working', { tasks: ['task-hedge'] }), working: [] }),
   'waits:below_needs': () => ({ t: base('needs', { ...owner, ask: 'Net it?', heldAsk: { id: 'ask-1' } }), working: [] }),
+  // A row whose reasons (thread-view.ts aboveReasonsOf, a completed task's) leave out `his`, listed for another one: never Needs you.
+  'waits:done_task_needs': () => ({ t: base('needs', { ...owner, above: ['on_its_way'], ask: 'Net it?', messages: [exchange(-3 * 24 * 60, true), onItsWay()] }), working: [] }),
   'waits:placed_waiting': () => ({ t: base('pending', acked('waiting')), working: [] }),
   'works:placed_working': () => ({ t: base('pending', acked('working')), working: [] }),
   'only:needs': () => ({ t: base('needs', { ask: 'Net the row now or in May?', messages: [exchange(-10, false)] }), working: [] }),
@@ -146,6 +148,7 @@ const BELOW_FIXTURES: Record<string, Fixture> = {
 }
 /** Branches no thread of a task below reaches, with why (read from threadGroupWhy's order of tests). */
 const NOT_BELOW: Record<string, string> = {
+  'waits:done_task_needs': 'reached only through `above`, which poppedIndex projects on a completed task\'s row (thread-popup.ts poppedRow) and no stored thread holds, so this path\'s rows built from the stored file never carry it; tests/core/org/listed-above-one-rule.test.ts covers the completed task\'s row',
   'waits:result_read': 'an answered thread not listed here: a thread of a task below that is not listed is judged by the owner branch before it (`t.owner && !listed`)',
   'works:node_working': 'the node backing its own threads works (thread-at-work.ts nodeWorks): never a thread with an owner, whose only backer is its task',
   'works:own_word': 'the node\'s own word on a thread with no task to check it against (thread-at-work.ts withTasks): a thread with an owner always has its task (with threads_working_by_task off its word is the group, from data that moves only with a change of its state)',

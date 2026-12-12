@@ -295,7 +295,8 @@ describe('every decision is one box: its question, description, choices and own 
     const drawers = webFiles().filter((f) => read(f).includes('<ThreadCardBoxes') && /<ThreadCardBoxes\b/.test(codeAlone(read(f))))
     expect(drawers.sort()).toEqual(Object.keys(SURFACES).sort())
     expect(read(POPPED)).toMatch(/<ThreadCardBoxes [^>]*\{\.\.\.\(decision \? \{ decision \} : \{\}\)\}/)
-    expect(read(POPPED)).toMatch(/const decides = boxed && t\.state === 'needs';/)
+    // A decision asked in this list (thread-view.ts decidesHere: needs, and a row that may be listed for `his`).
+    expect(read(POPPED)).toMatch(/const decides = boxed && decidesHere\(t\);/)
     // Nothing but the decision box draws a box of the decision kind.
     const boxers = webFiles().filter((f) => /is-decision/.test(blankComments(read(f))))
     expect(boxers).toEqual([`${ORG_DIR}/thread-decision-box.tsx`])
