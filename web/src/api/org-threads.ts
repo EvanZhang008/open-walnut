@@ -98,7 +98,7 @@ export interface OrgThread {
   updatedAt: string;
   by?: string;
   /** `settled`: Walnut closed it, nothing being left on it for him (src/core/org/thread-settle.ts), or its task completed (`complete`, thread-complete-close.ts). */
-  closed?: { how: 'acked' | 'dropped'; at: string; by: string; settled?: 'chat' | 'day' | 'complete'; /** Why the node, or Walnut, closed it as finished, one line (core/org/thread-node-close.ts). */ why?: string };
+  closed?: { how: 'acked' | 'dropped'; at: string; by: string; /** Walnut closed it from his reaction (a follow-up that left, a split), not a press of his (core/org/threads-model.ts ThreadClosed). */ reacted?: boolean; settled?: 'chat' | 'day' | 'complete'; /** Why the node, or Walnut, closed it as finished, one line (core/org/thread-node-close.ts). */ why?: string };
   /** Closed here because it moved to another node with its work (core/org/thread-follow.ts): the node it lives at now. */
   movedTo?: OrgThreadMove;
   /** It came from this node with its work. */
