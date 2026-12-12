@@ -429,23 +429,71 @@ function noteBusSubscriberSuccess(subscriber: string, eventName: string): void {
 
 // ── EventBus ──
 
+/** The most events held for one subscriber that has not subscribed yet (holdUntilSubscribed). */
+export const HELD_EVENTS_MAX = 1_000;
+
 export class EventBus {
   private subscribers = new Map<string, Subscriber>();
   /** Async handler runs not finished yet (handlersSettled waits for them). */
   private runs = new Set<Promise<void>>();
+  /** Events addressed by name to a subscriber the boot starts later, kept until it subscribes. */
+  private held = new Map<string, BusEvent[]>();
 
   /**
-   * Register a named subscriber.
-   * Events are delivered only when the subscriber's name is in the event's destinations
-   * (or destinations includes "*"), unless `global: true` is set — then the subscriber
-   * receives ALL events regardless of destinations.
+   * Keep the events addressed by name to `name` (not `'*'`) until it subscribes, then hand them to it
+   * in order, once, right after (2026-12-12: the server answers before its session runner subscribes,
+   * and a session started in that moment was lost: its record made, its CLI never started). Called by
+   * the boot before it serves anything; nothing is held for a subscriber already registered. At most
+   * HELD_EVENTS_MAX each, the oldest dropped first, said in the log.
    */
-  subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | SubscribeOptions): void {
-    if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter)) {
-      this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest });
-    } else {
-      this.subscribers.set(name, { name, handler, filter: filter as SubscriberFilter | undefined });
-    }
+  holdUntilSubscribed(name: string): void {
+    if (!this.subscribers.has(name) && !this.held.has(name)) this.held.set(name, []);
+  }
+
+  /** Keep nothing more for `name`, and drop what was kept (a stop before its subscriber came). */
+  stopHolding(name: string): void {
+    this.held.delete(name);
+  }
+
+  /** Whether events for `name` are being kept for it now. */
+  holding(name: string): boolean {
+    return this.held.has(name);
+  }
+
+  /**
+ * Register a named subscriber.
+ * Events are delivered only when the subscriber's name is in the event's destinations
+ * (or destinations includes "*"), unless `global: true` is set — then the subscriber
+ * receives ALL events regardless of destinations.
+ */
+subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | SubscribeOptions): void {
+  if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter)) {
+    this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest });
+  } else {
+    this.subscribers.set(name, { name, handler, filter: filter as SubscriberFilter | undefined });
+  }
+  const kept = this.held.get(name);
+  if (kept) {
+    this.held.delete(name);
+    // After the subscriber's own setup (the rest of its init) has run.
+    if (kept.length) setImmediate(() => { for (const e of kept) this.handHeld(name, e); });
+  }
+}
+
+  /** One held event to the subscriber that now has `name` (its filter applies, as at an emit). */
+  private handHeld(name: string, event: BusEvent): void {
+    const subscriber = this.subscribers.get(name);
+    if (!subscriber || (subscriber.filter && !subscriber.filter(event))) return;
+    log.bus.info('held event delivered', { name: event.name, subscriber: name, traceId: event.traceId, heldMs: Date.now() - event.timestamp });
+    const failed = (err: unknown) => {
+      noteBusSubscriberFailure(name, event.name);
+      log.bus.error(`subscriber "${name}" threw on held event "${event.name}"`, { eventName: event.name, traceId: event.traceId, error: err instanceof Error ? err.message : String(err), recoveryKey: busRecoveryKey(name, event.name) });
+    };
+    try {
+      const result = subscriber.handler(event);
+      if (result && typeof result.then === 'function') result.then(() => noteBusSubscriberSuccess(name, event.name), failed);
+      else noteBusSubscriberSuccess(name, event.name);
+    } catch (err) { failed(err); }
   }
 
   /**
@@ -494,6 +542,18 @@ export class EventBus {
     // Upgrade key events to info for end-to-end traceability
     if (KEY_BUS_EVENTS.has(name)) {
       log.bus.info(`emit ${name}`, { traceId: event.traceId, destinations, source: options?.source });
+    }
+
+    if (this.held.size) {
+      for (const d of destinations) {
+        const kept = this.held.get(d);
+        if (!kept) continue;
+        kept.push(event);
+        if (kept.length > HELD_EVENTS_MAX) {
+          const dropped = kept.shift()!;
+          log.bus.warn('held events over their bound: the oldest dropped', { subscriber: d, dropped: dropped.name, traceId: dropped.traceId, max: HELD_EVENTS_MAX });
+        }
+      }
     }
 
     for (const [, subscriber] of this.subscribers) {
@@ -619,6 +679,7 @@ export class EventBus {
    */
   clear(): void {
     this.subscribers.clear();
+    this.held.clear();
   }
 }
 

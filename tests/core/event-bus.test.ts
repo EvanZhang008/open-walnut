@@ -488,3 +488,42 @@ describe('EventNames', () => {
   });
 });
 
+
+// ── Held for a subscriber the boot starts later (2026-12-12: a session started at boot was lost) ──
+
+describe('holdUntilSubscribed', () => {
+  it('keeps what is addressed by name to a subscriber not there yet, and hands it over in order once it subscribes', async () => {
+    const b = new EventBus();
+    b.holdUntilSubscribed('session-runner');
+    b.emit(EventNames.SESSION_START, { taskId: 't1', message: 'first' } as never, ['session-runner']);
+    b.emit(EventNames.SESSION_START, { taskId: 't2', message: 'second' } as never, ['session-runner']);
+    // A broadcast is not kept: only what names it.
+    b.emit(EventNames.TASK_CREATED, { id: 'x' } as never, ['*']);
+    expect(b.holding('session-runner')).toBe(true);
+    const got: string[] = [];
+    b.subscribe('session-runner', (e) => { got.push((e.data as { taskId: string }).taskId); });
+    expect(b.holding('session-runner')).toBe(false);
+    // After the subscriber's own setup: not inside subscribe().
+    expect(got).toEqual([]);
+    await vi.waitFor(() => expect(got).toEqual(['t1', 't2']));
+    // Later events go as usual, once each.
+    b.emit(EventNames.SESSION_START, { taskId: 't3' } as never, ['session-runner']);
+    expect(got).toEqual(['t1', 't2', 't3']);
+  });
+
+  it('keeps nothing for a subscriber already registered, and nothing after stopHolding', async () => {
+    const b = new EventBus();
+    const got: string[] = [];
+    b.subscribe('session-runner', (e) => { got.push(e.name); });
+    b.holdUntilSubscribed('session-runner');
+    expect(b.holding('session-runner')).toBe(false);
+    b.unsubscribe('session-runner');
+    b.holdUntilSubscribed('subagent-runner');
+    b.emit(EventNames.SESSION_START, {} as never, ['subagent-runner']);
+    b.stopHolding('subagent-runner');
+    const late: string[] = [];
+    b.subscribe('subagent-runner', (e) => { late.push(e.name); });
+    await new Promise((r) => setImmediate(r));
+    expect(late).toEqual([]);
+  });
+});

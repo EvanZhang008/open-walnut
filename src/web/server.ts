@@ -1133,6 +1133,9 @@ let bootCompleted = false
 // release it synchronously — a signal handler must not await a dynamic import.
 let releaseInstanceLockSync: (() => void) | null = null
 
+/** The bus subscribers startServer starts after it listens (subagentRunner.init, sessionRunner.init). */
+const RUNNERS_AFTER_LISTEN = ['session-runner', 'subagent-runner'] as const
+
 /** Best-effort synchronous instance-lock release on the fatal-signal path. */
 function releaseInstanceLockOnSignal(): void {
   releaseInstanceLockSync?.()
@@ -1486,6 +1489,9 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   localDaemonLane = null
   // The in-process daemon a previous stop in this process closed may start again (in-process-daemon.ts).
   reopenInProcessDaemon()
+  // The runners subscribe after listen (their init below): a start or a send a route makes before
+  // then is kept for them, not lost (event-bus.ts holdUntilSubscribed).
+  for (const name of RUNNERS_AFTER_LISTEN) bus.holdUntilSubscribed(name)
   // Git in the home again, after a leader switch's stop of an earlier server in this process (tests): never in that
   // stop's own process otherwise, which exits after its final batch.
   endGitQuiet(WALNUT_HOME)
@@ -8563,6 +8569,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   localDaemonLane = null
   // A fresh record of the stop's unawaited work (shutdown-steps.ts), before any shutdownWork below joins it.
   beginShutdownWork()
+  // A boot stopped before its runners subscribed: nothing kept for them reaches the next boot's.
+  for (const name of RUNNERS_AFTER_LISTEN) bus.stopHolding(name)
   // A switch's stop runs its final batch last (SwitchStop); any other stop sends none. Still before any await.
   serverStopping = true
   const finalStop = switchStop

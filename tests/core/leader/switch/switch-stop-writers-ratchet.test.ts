@@ -96,6 +96,7 @@ const STOPS: Record<string, [Kind, string]> = {
   'localDaemonLane.stop': ['none', 'the local daemon\'s link lane: the network'],
   closeDaemonDials: ['none', 'no daemon link is dialled: the network'],
   'portHold.release': ['none', 'a port'],
+  'bus.stopHolding': ['none', 'in memory: bus events kept for a runner the boot never started'],
   'hostReplicaAway.stop': ['none', 'a timer asking the link'],
   'turnQueuedHandle.stop': ['none', 'a bus subscriber that only tells the pages to read the threads again'],
   stopMemoryPressureMonitor: ['none', 'a timer reading memory'],
