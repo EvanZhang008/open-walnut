@@ -31,6 +31,13 @@ const ZH_HOLDS: ReadonlyArray<readonly [string, string]> = [
   ['follow up here, sync progress later', '\u8fd9\u8fb9\u5148\u8ddf\u8fdb\u4e00\u4e0b\uff0c\u7a0d\u540e\u540c\u6b65\u8fdb\u5c55\u3002'],
   ['run a baseline compare, update after', '\u6211\u5148\u8dd1\u4e00\u4e0b\u57fa\u7ebf\u5bf9\u6bd4\uff0c\u8dd1\u5b8c\u518d\u66f4\u65b0\u3002'],
   ['ok, go check, tell after checking', '\u597d\u7684\uff0c\u6211\u53bb\u67e5\u4e00\u4e0b\uff0c\u67e5\u5b8c\u544a\u8bc9\u4f60\u3002'],
+  ['look first, reply in ten minutes (review r1 of the fix, m1)', '\u6211\u5148\u770b\u4e00\u4e0b\uff0c10\u5206\u949f\u540e\u56de\u590d\u4f60'],
+  ['tests running, sync later', '\u6b63\u5728\u8dd1\u6d4b\u8bd5\uff0c\u7a0d\u540e\u540c\u6b65'],
+  ['run the tests on my side, then tell you', '\u6211\u8fd9\u8fb9\u8dd1\u5b8c\u6d4b\u8bd5\u518d\u544a\u8bc9\u4f60'],
+  ['got it, on it right away', '\u6536\u5230\uff0c\u9a6c\u4e0a\u5904\u7406'],
+  ['ok, check first', '\u597d\u7684\uff0c\u6211\u5148\u67e5\u4e00\u4e0b'],
+  ['tell you after the run', '\u8dd1\u5b8c\u4e4b\u540e\u544a\u8bc9\u4f60'],
+  ['in progress, will report in half an hour', '\u6392\u67e5\u4e2d\uff0c30\u5206\u949f\u540e\u8ddf\u4f60\u6c47\u62a5'],
 ]
 const ZH_RESULT: ReadonlyArray<readonly [string, string]> = [
   ['test fixed, details later (QA shape, reworded)', '\u6d4b\u8bd5\u5df2\u7ecf\u4fee\u590d\uff0c\u7ec6\u8282\u7a0d\u540e\u8865\u5145\u3002'],
@@ -54,6 +61,23 @@ const ZH_RESULT: ReadonlyArray<readonly [string, string]> = [
   ['checked, the config is right', '\u6211\u68c0\u67e5\u8fc7\u4e86\uff0c\u914d\u7f6e\u662f\u5bf9\u7684\u3002'],
   ['old data still reads, rollback is fine', '\u65e7\u6570\u636e\u8fd8\u80fd\u8bfb\uff0c\u56de\u6eda\u4e5f\u6ca1\u95ee\u9898\u3002'],
   ['merge complete, will look at the deploy after', '\u5408\u5e76\u5b8c\u6210\uff0c\u4e4b\u540e\u6211\u4f1a\u518d\u770b\u4e00\u4e0b\u90e8\u7f72\u3002'],
+  ['asks him to restart it (review r1 of the fix, B2)', '\u4f60\u91cd\u542f\u4e00\u4e0b'],
+  ['asks him to confirm (review r1 of the fix, B2)', '\u5e2e\u6211\u786e\u8ba4\u4e00\u4e0b'],
+  ['asks him to look first (review r1 of the fix, B2)', '\u4f60\u5148\u770b\u770b'],
+  ['the database needs an update (a finding)', '\u6570\u636e\u5e93\u9700\u8981\u66f4\u65b0'],
+  ['this API lacks docs (a finding)', '\u8fd9\u4e2a\u63a5\u53e3\u7f3a\u5c11\u8bf4\u660e'],
+  ['the root cause lies in cache sync (a finding)', '\u6839\u56e0\u5728\u4e8e\u7f13\u5b58\u540c\u6b65'],
+  ['only the config update is missing (a finding)', '\u53ea\u5dee\u914d\u7f6e\u66f4\u65b0'],
+  ['please restart the server', '\u8bf7\u91cd\u542f\u4e00\u4e0b\u670d\u52a1\u5668'],
+  ['asks him to run the migration', '\u4f60\u8dd1\u4e00\u4e0b\u8fc1\u79fb\u811a\u672c'],
+  ['asks him for a hand checking the logs', '\u9ebb\u70e6\u5e2e\u5fd9\u770b\u770b\u65e5\u5fd7'],
+  ['asks him to sync the branch first', '\u4f60\u5148\u540c\u6b65\u4e00\u4e0b\u5206\u652f'],
+  ['the problem sits in the lock', '\u95ee\u9898\u51fa\u5728\u6587\u4ef6\u9501\u4e0a'],
+  ['stuck in the login step', '\u5361\u5728\u767b\u5f55\u8fd9\u4e00\u6b65'],
+  ['the index lacks a field', '\u7d22\u5f15\u7f3a\u4e00\u4e2a\u5b57\u6bb5'],
+  ['the cache needs a refresh', '\u7f13\u5b58\u9700\u8981\u5237\u65b0\u4e00\u4e0b'],
+  ['due to the clock skew', '\u7531\u4e8e\u65f6\u949f\u504f\u5dee'],
+  ['asks him to tell the result', '\u60a8\u6d4b\u5b8c\u544a\u8bc9\u6211\u7ed3\u679c'],
 ]
 const EN_HOLDS: ReadonlyArray<readonly [string, string]> = [
   ['look first, report once the tests are done (QA shape, reworded)', 'Let me look first; I\'ll report back once the tests are done.'],
@@ -75,10 +99,18 @@ const EN_HOLDS: ReadonlyArray<readonly [string, string]> = [
   ['going to kick off the deep test', 'Going to kick off the deep test and follow up once it completes.'],
   ['gather numbers then report', 'Let me gather the numbers first and then report.'],
   ['keep digging and post an update', 'I\'ll keep digging and post an update here.'],
+  ['tests running, report back (review r1 of the fix, m1)', 'Tests are running; I\'ll report back.'],
+  ['CI running, update when green', 'CI is still running, will update when it\'s green.'],
+  ['checking logs now, report back', 'I\'m checking the logs now and will report back.'],
+  ['report back in ten minutes', 'I\'ll report back in 10 minutes.'],
+  ['still investigating, update shortly', 'Still investigating, will update shortly.'],
+  ['an answer by tomorrow', 'I\'ll have an answer by tomorrow.'],
+  // Work under way that names its object holds as a promise does (review r1 of the fix, m1): it was a result case before.
+  ['a named run under way, update later', 'Still running the browser tests; I\'ll post an update when they finish.'],
+  ['build is running, back in 5 min', 'The build is running; I\'ll be back in 5 minutes.'],
 ]
 const EN_RESULT: ReadonlyArray<readonly [string, string]> = [
   ['a named check under way says more (review r1), report later', 'Checking the server logs now, will report back shortly.'],
-  ['a named run under way says more, update later', 'Still running the browser tests; I\'ll post an update when they finish.'],
   ['a named rerun under way says more', 'Running the failing spec again now.'],
   ['fix works, details later (QA shape, reworded)', 'The fix for the failing test works now, more details later.'],
   ['fixed, will report more after CI (near miss)', 'Fixed the race in the queue; I will report more after CI.'],
@@ -102,6 +134,13 @@ const EN_RESULT: ReadonlyArray<readonly [string, string]> = [
   ['asks him to choose', 'Let me know which one you prefer.'],
   ['counted flaky specs', 'The 3 flaky specs are tracked in the CI task; I\'ll check them later.'],
   ['merged and landed, watching deploy', 'Merged and landed; I\'ll watch the deploy.'],
+  ['a plan to fix a named thing (review r1 of the fix, m1)', 'I\'ll fix the null check in the parser.'],
+  ['a plan to add a retry', 'I\'ll add a retry to the upload client.'],
+  ['a summary with its finding', 'Let me summarize: the cache is stale.'],
+  ['a plan to implement the flag', 'I\'ll implement the flag behind the experiment switch.'],
+  ['checking why a thing fails', 'I\'m checking why the cache is stale.'],
+  ['asks him to restart', 'Please restart the server and confirm.'],
+  ['a count with a promise', 'Found 3 failing specs; I\'ll report back.'],
 ]
 
 describe('holding words by meaning', () => {
