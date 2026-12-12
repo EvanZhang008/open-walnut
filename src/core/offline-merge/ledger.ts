@@ -451,6 +451,22 @@ export function reserveOp(key: LedgerKey): Reserved {
   };
 }
 
+/**
+ * Wait up to `ms` for every write with an op id still running in this process to record its answer
+ * (a handover's `released` waits for it: the reservation is this process's own, so a write the new
+ * server is asked again would run there a second time). Answers how many still run.
+ */
+export async function settleOpsInFlight(ms: number): Promise<number> {
+  if (inFlight.size === 0) return 0
+  let timer: ReturnType<typeof setTimeout> | null = null
+  await Promise.race([
+    Promise.allSettled([...inFlight.values()].map((r) => r.done)),
+    new Promise<void>((resolve) => { timer = setTimeout(resolve, ms) }),
+  ])
+  if (timer) clearTimeout(timer)
+  return inFlight.size
+}
+
 /** Is a request with this op id running right now? */
 export function opInFlight(key: LedgerKey): boolean {
   return inFlight.has(flightKey(key));

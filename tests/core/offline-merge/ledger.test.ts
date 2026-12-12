@@ -19,7 +19,7 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
 }))
 
 import {
-  LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, reserveOp, runPruneStep, _pruneReadAheadsForTesting, _pruneSettledForTesting,
+  LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, reserveOp, runPruneStep, settleOpsInFlight, _pruneReadAheadsForTesting, _pruneSettledForTesting,
   _setLedgerFileForTesting, _setPruneReadAheadForTesting, _stopPruneTimerForTesting,
 } from '../../../src/core/offline-merge/ledger.js'
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
@@ -96,6 +96,16 @@ describe('applied-ops ledger', () => {
     expect(applies).toBe(1)
     // Once finished, a new request with the id is the owner again, and reads the stored answer first.
     expect(lookupApplied(key)).toMatchObject({ status: 201 })
+  })
+
+  it('settleOpsInFlight waits for the writes still running to record, and answers how many still run after its wait', async () => {
+    expect(await settleOpsInFlight(10)).toBe(0)
+    const key = { hostKey: 'local', home: WALNUT_HOME, opId: 'op-settle-ledger', rev: 1 }
+    const held = reserveOp(key)
+    expect(held.owner).toBe(true)
+    expect(await settleOpsInFlight(10)).toBe(1)
+    setTimeout(() => { if (held.owner) held.finish({ outcome: 'applied', status: 201, body: '{}' }) }, 20)
+    expect(await settleOpsInFlight(5_000)).toBe(0)
   })
 
   it('a drain record whose op a forward is still applying waits for it, then applies nothing', async () => {

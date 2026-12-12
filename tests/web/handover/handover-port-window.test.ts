@@ -132,3 +132,28 @@ describe('SO_REUSEPORT only for a handover\'s window', () => {
     expect(body).toBe('new')
   })
 })
+
+describe('a swap that cannot take the kind it wants', () => {
+  it('keeps a listener of the other kind, logs an error, and the next swap gets the wanted kind once the port allows it', async () => {
+    const { bindFront } = await import('../../../src/web/handover/front.js')
+    const port = await freePort()
+    const logs: Array<{ level: string; msg: string }> = []
+    const front = await bindFront({ port, host: '127.0.0.1', open: true, swapRetryMs: 300, log: (level, msg) => { logs.push({ level, msg }) } })
+    cleanup.push(() => front.closeListener())
+    front.attach(http.createServer((_q, s) => s.end('front')))
+    expect(await front.share()).toBe(true)
+    // A third socket binds beside it in the window and stays.
+    const third = net.createServer()
+    await new Promise<void>((r) => third.listen({ port, host: '127.0.0.1', reusePort: true }, () => r()))
+    cleanup.push(() => new Promise<void>((r) => third.close(() => r())))
+    expect(await front.unshare()).toBe(false)
+    expect(front.listening).toBe(true)
+    expect(front.shared).toBe(true)
+    expect(logs.some((l) => l.level === 'error' && /could not take the kind of listener it wants/.test(l.msg))).toBe(true)
+    // The third goes: the next unshare takes the port alone again.
+    await new Promise<void>((r) => third.close(() => r()))
+    expect(await front.unshare()).toBe(true)
+    expect(front.shared).toBe(false)
+    expect(await coBind(port)).toBe('EADDRINUSE')
+  })
+})

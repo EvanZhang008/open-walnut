@@ -18,7 +18,7 @@ import { bindFrontWhenFree, type PortFront } from './front.js'
 import { HANDOVER_FROM_ENV } from './protocol.js'
 import type { HandoverDoor, HandoverRequest } from './door.js'
 
-type Log = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
+type Log = (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
 
 /** After the stop, how long `released` waits for the stop's work still running (ms); then none is sent. */
 export const SETTLE_WORK_MS = 1_000
@@ -93,7 +93,7 @@ export async function openHandoverDoorAfterListen(o: { home: string; accepting()
       accepting: o.accepting,
       log: o.log,
       // SO_REUSEPORT for the handover's window only (front.ts): from "ok" until the stop, or until the new one gave up.
-      share: () => front ? front.share() : Promise.resolve(),
+      share: () => front ? front.share() : Promise.resolve(true),
       unshare: () => front ? front.unshare() : Promise.resolve(true),
       onGo: (req) => {
         if (!stopper || pending) return false
@@ -152,11 +152,15 @@ export async function finishHandover(o: { stopFinished?: boolean } = {}): Promis
   const p = pending
   pending = null
   if (!p) return
-  const [{ settleShutdownWork }, { log }] = await Promise.all([import('../shutdown-steps.js'), import('../../logging/index.js')])
+  const [{ settleShutdownWork }, { settleOpsInFlight }, { log }] = await Promise.all([import('../shutdown-steps.js'), import('../../core/offline-merge/ledger.js'), import('../../logging/index.js')])
+  const until = Date.now() + SETTLE_WORK_MS
   // The stop's unawaited work (a module's last write, shutdownWork) usually ends within milliseconds of the stop.
   const running = await settleShutdownWork(SETTLE_WORK_MS)
-  if (o.stopFinished === false || running.length > 0) {
-    log.web.warn('handover: the stop threw or a step of it still runs; no released, the new server waits for this exit', { steps: running, stopFinished: o.stopFinished !== false })
+  // A write cut from its client still records its op id here first, so the new server answers a resend of it
+  // with this answer instead of running it again (offline-merge/ledger.ts: the reservation is this process's own).
+  const writes = await settleOpsInFlight(Math.max(0, until - Date.now()))
+  if (o.stopFinished === false || running.length > 0 || writes > 0) {
+    log.web.warn('handover: the stop threw, or a step of it or a write with an op id still runs; no released, the new server waits for this exit', { steps: running, writesInFlight: writes, stopFinished: o.stopFinished !== false })
     p.abandon()
     return
   }

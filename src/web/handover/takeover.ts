@@ -34,7 +34,7 @@ export interface TakeoverOptions {
   releasedWaitMs?: number
   /** After `released`, the longest wait for the old process to exit (tests). */
   exitWaitMs?: number
-  log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
+  log(level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>): void
 }
 
 const alive = (pid: number): boolean => pid > 0 && isProcessAlive(pid)

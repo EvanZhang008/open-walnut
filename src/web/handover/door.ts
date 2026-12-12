@@ -31,8 +31,8 @@ export interface HandoverDoorOptions {
   onGo(req: HandoverRequest): boolean
   /** Whether a hello may be answered "ok" now. */
   accepting(): boolean
-  /** Before "ok": open the port so the new server can bind beside this one (front.ts share). */
-  share?(): Promise<void>
+  /** Before "ok": open the port so the new server can bind beside this one (front.ts share); false when it could not. */
+  share?(): Promise<boolean>
   /** Every new server that heard "ok" went without "go": close the port again (front.ts unshare). */
   unshare?(): Promise<unknown>
   log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
@@ -82,8 +82,10 @@ export async function openHandoverDoor(o: HandoverDoorOptions): Promise<Handover
         heardOk = true
         okOpen++
         // The port opens to a second socket now, not before: until here no one else may bind it.
-        void (o.share?.() ?? Promise.resolve()).catch(() => {}).then(() => {
+        void (o.share?.() ?? Promise.resolve(true)).catch(() => false).then((opened) => {
           if (socket.destroyed) return
+          // Not opened (the front could not swap): no "ok", and closing this connection takes the front back to exclusive.
+          if (!opened) { o.log('warn', 'handover: the port could not be opened to the new server; refused', { peerPid }); refuse('this server could not open its port'); return }
           send({ t: 'ok', pid: process.pid })
           goTimer = setTimeout(() => { o.log('warn', 'handover: the new server never said go; this one keeps serving', { peerPid }); socket.destroy() }, GO_WAIT_MS)
           goTimer.unref?.()
