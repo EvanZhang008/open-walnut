@@ -58,6 +58,11 @@ final class TimelineCollectionController: UIViewController {
     }
     /// WalnutTests seam: a finger on the screen (UIKit's tracking cannot be faked).
     var scrollActiveForTesting: Bool?
+    /// The row count when the reader's scroll last asked for the older page: one ask per
+    /// page, asked again once the rows change (the page landed, or the row went away).
+    private var loadEarlierAskedAtCount: Int?
+    /// The offset the last scroll callback saw: which way the reader is going.
+    private var lastScrollY: CGFloat = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -611,12 +616,6 @@ extension TimelineCollectionController: UICollectionViewDataSource, UICollection
         pinCodeHeaders()
         loadEarlierNearTop()
     }
-
-    /// The row count when the reader's scroll last asked for the older page: one ask per
-    /// page, asked again once the rows change (the page landed, or the row went away).
-    private var loadEarlierAskedAtCount: Int?
-    /// The offset the last scroll callback saw: which way the reader is going.
-    private var lastScrollY: CGFloat = 0
 
     /// A reader scrolling up loads the older page by themselves, before they reach the
     /// top, as a chat does: the Load earlier row stays for a tap (and is the retry after
