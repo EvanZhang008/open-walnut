@@ -26,32 +26,49 @@ const CALLERS: Record<string, string> = {
   'providers/subagent-runner.ts': 'The configured console agent uses its own ask conversation.',
 }
 
-function startCallers(): string[] {
+const START_CALLS = ['admitHostStart', 'quickStartSession', 'startSessionForTask']
+// A call of one of them has its name in the file's text, so only a file that names one is parsed:
+// about 40 of src/'s 4,100 files. Parsing all of them (54 MB) was this guard's whole cost, 15 s
+// and more on a loaded test host (2026-12-11), and its files are read in parallel for the same reason.
+const NAMES_A_START_CALL = new RegExp(`\\b(?:${START_CALLS.join('|')})\\b`)
+
+async function tsFiles(dir: string): Promise<string[]> {
+  const entries = await fs.promises.readdir(dir, { withFileTypes: true })
+  const nested = await Promise.all(entries.map(async (entry) => {
+    const full = path.join(dir, entry.name)
+    if (entry.isDirectory()) return tsFiles(full)
+    return entry.name.endsWith('.ts') ? [full] : []
+  }))
+  return nested.flat()
+}
+
+async function startCallers(): Promise<string[]> {
+  const files = await tsFiles('src')
   const found: string[] = []
-  function walk(dir: string): void {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) walk(full)
-      else if (entry.name.endsWith('.ts')) {
-        const source = ts.createSourceFile(full, fs.readFileSync(full, 'utf8'), ts.ScriptTarget.Latest, true)
-        let calls = false
-        function visit(node: ts.Node): void {
-          if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)
-            && ['admitHostStart', 'quickStartSession', 'startSessionForTask'].includes(node.expression.text)) calls = true
-          ts.forEachChild(node, visit)
-        }
-        visit(source)
-        if (calls) found.push(path.relative('src', full).split(path.sep).join('/'))
+  let next = 0
+  // At most 64 files open at once: a box whose open-file limit is 256 never sees EMFILE.
+  await Promise.all(Array.from({ length: Math.min(64, files.length) }, async () => {
+    while (next < files.length) {
+      const full = files[next++]!
+      const text = await fs.promises.readFile(full, 'utf8')
+      if (!NAMES_A_START_CALL.test(text)) continue
+      const source = ts.createSourceFile(full, text, ts.ScriptTarget.Latest, true)
+      let calls = false
+      function visit(node: ts.Node): void {
+        if (ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+          && START_CALLS.includes(node.expression.text)) calls = true
+        ts.forEachChild(node, visit)
       }
+      visit(source)
+      if (calls) found.push(path.relative('src', full).split(path.sep).join('/'))
     }
-  }
-  walk('src')
+  }))
   return found.sort()
 }
 
 describe('automatic start entry points keep accepted work through a full host', () => {
-  it('enumerates real calls, including any new entry point, rather than comments or a fixed case list', () => {
-    expect(startCallers()).toEqual(Object.keys(CALLERS).sort())
+  it('enumerates real calls, including any new entry point, rather than comments or a fixed case list', async () => {
+    expect(await startCallers()).toEqual(Object.keys(CALLERS).sort())
     expect(Object.values(CALLERS).every(why => why.length > 30)).toBe(true)
   })
 
