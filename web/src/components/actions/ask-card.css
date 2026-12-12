@@ -212,8 +212,10 @@
    tool is off on the off key's fill (buttons.css --btn-off-fill), never the row's bare rest, which on the grey
    card reads as a key he could press: nothing on a greyed card looks pressable (2026-12-12, the task owner's
    choice; tests/e2e/browser/stay-look-guard.ts reads it), and at once, never a fade from the bare rest (the
-   guard caught it mid fade). The stay's own keys there (Clear all) are live. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-tools .btn:is(:disabled, [aria-disabled='true']):not(.thread-ack-stay-key) { background: var(--btn-off-fill); transition: none; }
+   guard caught it mid fade). Only a key whose kind has a fill: a quiet kind (.btn-ghost, .btn-icon, .btn-link:
+   the Watch eye, the layer key) stays without one when off, as anywhere (buttons.css). The stay's own keys
+   there (Clear all) are live. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) .ask-card-tools .btn:is(:disabled, [aria-disabled='true']):not(.thread-ack-stay-key):not(.btn-ghost):not(.btn-icon):not(.btn-link) { background: var(--btn-off-fill); transition: none; }
 /* A tool that opens something (Snooze ▾'s menu, the model picker's Cost / Speed / Details) reads
    pressed while what it opened is shown. */
 .ask-card-tools .btn[aria-expanded='true'] { background: var(--bg-hover); color: var(--fg); }
