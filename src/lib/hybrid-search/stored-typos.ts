@@ -7,15 +7,20 @@
  * (transpositions included) that is TYPO_MIN_GAIN times as common counts as its fix.
  *
  * Every read of the vocabulary runs on a worker thread (src/lib/sqlite-read-worker.ts), on a
- * connection of its own: a word's own count and its ~600 one-edit neighbours are lookups across
+ * connection of its own, in two reads (the counts, then the neighbours of the rare words), each its
+ * own snapshot: a word's own count and its ~600 one-edit neighbours are lookups across
  * every FTS segment, and on the loop thread they held every route (2026-12-12 on the Mac, a 1.44 GB
  * index: one count of 16 common words 1,494 ms, the neighbours of a few typos 616 ms, 2.6 s of the
  * day's stalls). A word's own count is bounded too: whether it is in more than STORED_TYPO_MAX_DF
  * docs is all the rule asks, and an exact count walks a common word's whole posting list.
- * The verdicts (a fix or none) are kept in memory and in the index's spelling_fix table for an hour.
+ * The verdicts (a fix or none) are kept in memory and in the index's spelling_fix table for an hour,
+ * and so is the count of a rare word the call did not reach (past STORED_TYPO_MAX_WORDS): the next
+ * call counts only words it never saw. A rebuild forgets all of them (forgetSpellingCorrections),
+ * and a call that began before it keeps nothing it read (its vocabulary was half built).
  */
 import { readOffThread, type ReadQuery } from '../sqlite-read-worker.js';
 import type { SearchDb } from './db.js';
+import type { LogFn } from './index.js';
 import { editsOne, ftsQuote, TYPO_MIN_FIX_DF, TYPO_MIN_GAIN, TYPO_MIN_WORD, VOCAB_CHUNK, VOCAB_DDL, VOCAB_TABLE } from './query.js';
 
 /** At or under this doc count a word in stored text is checked for a fix. Not the query side's 2:
@@ -39,13 +44,24 @@ const storedFixCache = new WeakMap<SearchDb, Map<string, StoredFix>>();
 const STORED_FIX_CACHE_MAX = 20_000;
 const STORED_FIX_TTL_MS = 3_600_000;
 
+/** A rare word's own count, for the hour, when the call did not judge it (past the rare cap). */
+const ownCountCache = new WeakMap<SearchDb, Map<string, { n: number; at: number }>>();
+/** Bumped by each forget: a call that began before it keeps nothing. */
+const generations = new WeakMap<SearchDb, number>();
+const generationOf = (db: SearchDb): number => generations.get(db) ?? 0;
+
 let vocabReads = 0;
 /** For tests: the vocabulary statements spellingCorrections has sent to the worker. */
 export const _vocabReadsForTesting = (): number => vocabReads;
+/** Logged once per process: spelling fixes stop being found while the worker's reads fail. */
+let failureLogged = false;
+export function _resetSpellingFailureLogForTesting(): void { failureLogged = false; }
 
 /** A rebuild changes the whole vocabulary: what spellingCorrections learned before means nothing. */
 export function forgetSpellingCorrections(db: SearchDb): void {
+  generations.set(db, generationOf(db) + 1);
   storedFixCache.delete(db);
+  ownCountCache.delete(db);
   try { db.prepare('DELETE FROM spelling_fix').run(); } catch { /* an index without the table */ }
 }
 
@@ -73,9 +89,11 @@ function loadStoredFixes(db: SearchDb, now: number): Map<string, StoredFix> {
 /** Verdicts written in one transaction: a long text's hundreds of new words are kept a slice at a time. */
 const SAVE_CHUNK = 200;
 
-async function saveStoredFixes(db: SearchDb, fresh: ReadonlyArray<[string, StoredFix]>): Promise<void> {
+/** `generation`: the call's; a forget between two chunks stops the save (its verdicts are void). */
+async function saveStoredFixes(db: SearchDb, fresh: ReadonlyArray<[string, StoredFix]>, generation: number): Promise<void> {
   for (let i = 0; i < fresh.length; i += SAVE_CHUNK) {
     if (i > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+    if (generationOf(db) !== generation) return;
     try {
       const put = db.prepare('INSERT OR REPLACE INTO spelling_fix (word, fix, rare, at) VALUES (?, ?, ?, ?)');
       const chunk = fresh.slice(i, i + SAVE_CHUNK);
@@ -93,9 +111,10 @@ function readVocabulary(db: SearchDb, queries: ReadQuery[], prelude: readonly st
 /**
  * The common spellings of the misspelled words in `text`, for a caller to store beside it. The
  * words already in `text` are left out. `complete` is false when the reads failed or did not
- * finish (the call then names no new fix; the next one looks again).
+ * finish (the call then names no new fix; the next one looks again); `learned` counts the words it
+ * judged, so a caller can tell a call that made progress from one that failed.
  */
-export async function spellingCorrections(db: SearchDb, text: string): Promise<{ fixes: string[]; complete: boolean }> {
+export async function spellingCorrections(db: SearchDb, text: string, log?: LogFn): Promise<{ fixes: string[]; complete: boolean; learned: number }> {
   const seen = new Set<string>();
   const words: string[] = [];
   const all = text.toLowerCase().match(/[a-z]+/g) ?? [];
@@ -103,7 +122,8 @@ export async function spellingCorrections(db: SearchDb, text: string): Promise<{
     const w = all[i];
     if (w.length >= TYPO_MIN_WORD && !seen.has(w)) { seen.add(w); words.push(w); }
   }
-  if (words.length === 0) return { fixes: [], complete: true };
+  if (words.length === 0) return { fixes: [], complete: true, learned: 0 };
+  const generation = generationOf(db);
   const now = Date.now();
   let cache = storedFixCache.get(db);
   if (!cache) { cache = loadStoredFixes(db, now); storedFixCache.set(db, cache); }
@@ -113,16 +133,24 @@ export async function spellingCorrections(db: SearchDb, text: string): Promise<{
     try { writeWithoutWaiting(db, () => db.prepare('DELETE FROM spelling_fix').run()); } catch { /* memory only */ }
   }
   const stale = (w: string) => { const hit = cache.get(w); return !hit || now - hit.at > STORED_FIX_TTL_MS; };
-  const fresh = words.filter(stale).slice(0, STORED_COUNT_MAX_WORDS);
+  let counted = ownCountCache.get(db);
+  if (!counted || counted.size > STORED_FIX_CACHE_MAX) { counted = new Map(); ownCountCache.set(db, counted); }
+  const countedNow = (w: string): number | undefined => {
+    const hit = counted!.get(w);
+    return hit && now - hit.at <= STORED_FIX_TTL_MS ? hit.n : undefined;
+  };
+  const fresh = words.filter((w) => stale(w) && countedNow(w) === undefined).slice(0, STORED_COUNT_MAX_WORDS);
   let complete = true;
   const learned: Array<[string, StoredFix]> = [];
   const remember = (word: string, v: StoredFix) => { cache.set(word, v); learned.push([word, v]); };
   try {
     // 1. Each new word's own count, bounded.
     const own = new Map<string, number>();
+    for (const w of words) { const n = stale(w) ? countedNow(w) : undefined; if (n !== undefined) own.set(w, n); }
+    const countedFresh = new Map<string, number>();
     if (fresh.length > 0) {
       const counts = await readVocabulary(db, fresh.map((w) => ({ sql: OWN_COUNT_SQL, args: [ftsQuote(w)] })));
-      fresh.forEach((w, i) => own.set(w, Number(counts[i]?.[0]?.n ?? 0)));
+      fresh.forEach((w, i) => { const n = Number(counts[i]?.[0]?.n ?? 0); own.set(w, n); countedFresh.set(w, n); });
     }
     // 2. The newest STORED_TYPO_MAX_WORDS rare words of the text, counted across calls (the ones
     //    already judged within the hour count too): a word in more docs than the rule's bound is
@@ -141,8 +169,12 @@ export async function spellingCorrections(db: SearchDb, text: string): Promise<{
       look.push(word);
       if (++rare >= STORED_TYPO_MAX_WORDS) break;
     }
-    // A word counted past the break that is spelled right needs no count again within the hour.
+    // A word counted past the break that is spelled right needs no count again within the hour, and
+    // a rare one keeps its count for the call that reaches it.
     for (const [word, n] of own) if (n > STORED_TYPO_MAX_DF && stale(word)) remember(word, { fix: null, at: now, rare: false });
+    if (generationOf(db) === generation) {
+      for (const [word, n] of countedFresh) if (n <= STORED_TYPO_MAX_DF && stale(word)) counted.set(word, { n, at: now });
+    }
     // 3. Their neighbours' counts, one statement per chunk of a word's edits, in the order the
     //    lookup on the loop read them (the first of two equally common fixes wins, as it did).
     if (look.length > 0) {
@@ -169,15 +201,24 @@ export async function spellingCorrections(db: SearchDb, text: string): Promise<{
         remember(word, { fix: best ? best[0] : null, at: now, rare: true });
       }
     }
-  } catch {
+  } catch (err) {
     // A failed or late read: what was learned before it is kept, the rest is looked at next time.
     complete = false;
+    if (!failureLogged) {
+      failureLogged = true;
+      log?.('warn', 'hybrid-search: a spelling lookup\'s vocabulary read failed; stored text gets no new spelling fixes while it fails', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
-  await saveStoredFixes(db, learned);
+  // A rebuild ended meanwhile: what this call read was a vocabulary half built, and the rebuild
+  // forgot every verdict. Nothing of it is kept or named.
+  if (generationOf(db) !== generation) return { fixes: [], complete: false, learned: 0 };
+  await saveStoredFixes(db, learned, generation);
   const fixes: string[] = [];
   for (const word of words) {
     const fix = cache.get(word)?.fix;
     if (fix && !seen.has(fix) && !fixes.includes(fix)) fixes.push(fix);
   }
-  return { fixes, complete };
+  return { fixes, complete, learned: learned.length };
 }

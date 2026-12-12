@@ -182,9 +182,12 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     const { spellingFixesOf } = await import('../../src/core/search/build.js')
     const index = createSearchIndex({ dbPath: searchFile })
     try {
-      const words = 'please check the permisison of the session before the build and write a plan for the sesion review then '
-        + 'read the task note and the thread reply with the status of the project folder and the server worker loop index'
-      await drive('vocabCounts', () => spellingFixesOf(index as never, words))
+      // His typos of words the index holds ("sessoin", "qeury", "thraed"), and common words around them.
+      const words = 'please check the permisison of the sessoin before the build and write a plan for the sesion review then '
+        + 'read the task note and the thraed reply with the status of the project folder and the server worker loop qeury'
+      const fixes = await drive('spellingFixesOf', () => spellingFixesOf(index as never, words))
+      // The worker's reads answered: a failed read names no fix and would pass the budget unseen.
+      expect([...fixes].sort()).toEqual(['query', 'session', 'thread'])
     } finally {
       index.close()
     }

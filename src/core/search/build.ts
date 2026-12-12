@@ -128,6 +128,9 @@ async function readSessionBodyHere(
   }
 }
 
+/** More calls for a text whose new words one call does not all count (stored-typos.ts STORED_COUNT_MAX_WORDS). */
+const SPELLING_MORE_CALLS = 3;
+
 /**
  * The common spellings of the words he mistyped in `words`, so a search spelled right finds what
  * he typed wrong ("permission" for his "permisison"). He types fast; the query side fixes only its
@@ -137,7 +140,11 @@ export async function spellingFixesOf(index: SearchIndex, words: string): Promis
   if (!words) return [];
   // Its vocabulary reads run in a worker (stored-typos.ts), off the loop: a cold look at one text took up
   // to 0.7 s on his index (2026-11-19), and its slices on the loop still held it 1.5 s (2026-12-12).
-  return (await index.spellingCorrections(words)).fixes;
+  let result = await index.spellingCorrections(words);
+  // A text with more new words than one call counts is judged over a few calls; a call that judged
+  // nothing (a failed read) ends it, and the next write of the doc looks again.
+  for (let i = 0; i < SPELLING_MORE_CALLS && !result.complete && result.learned > 0; i++) result = await index.spellingCorrections(words);
+  return result.fixes;
 }
 
 /** The task's document as every writer indexes it: with his words and their right spellings. */

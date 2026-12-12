@@ -357,8 +357,9 @@ export interface SearchIndex {
   getDoc(kind: string, ref: string): StoredDoc | null;
   /** The common spellings of the misspelled words in `text` (stored-typos.ts), for a caller to store
    *  beside it. Its vocabulary reads run on a worker thread; complete:false when they failed or did
-   *  not finish (a call again looks again; the words it judged are remembered for an hour). */
-  spellingCorrections(text: string): Promise<{ fixes: string[]; complete: boolean }>;
+   *  not finish (a call again looks again; the words it judged, `learned` of them this call, are
+   *  remembered for an hour). */
+  spellingCorrections(text: string): Promise<{ fixes: string[]; complete: boolean; learned: number }>;
   rebuildAll(docs: Iterable<Doc> | AsyncIterable<Doc>): Promise<{ inserted: number }>;
   /** Every number below, `vectors` included: a COUNT over doc_vec reads every
    *  vector page (115 MB on a real index, 2.8 s cold), so callers on a live
@@ -1031,7 +1032,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       }
       return { embedded, drained, cursor, ...shape() };
     },
-    spellingCorrections: (text) => spellingCorrections(db, text),
+    spellingCorrections: (text) => spellingCorrections(db, text, log),
     getDoc: (kind, ref) => {
       const row = db.prepare(
         `SELECT kind, ref, title, summary, note, meta, updated_at FROM doc

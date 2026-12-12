@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
-import { _vocabReadsForTesting } from '../../src/lib/hybrid-search/stored-typos.js';
+import { _resetSpellingFailureLogForTesting, _vocabReadsForTesting, forgetSpellingCorrections } from '../../src/lib/hybrid-search/stored-typos.js';
 import { setSqliteCallObserver } from '../../src/lib/sqlite.js';
 
 const opened: SearchIndex[] = [];
@@ -23,8 +23,8 @@ afterEach(() => {
   dirs.length = 0;
 });
 
-function newIndex(dbPath = ':memory:'): SearchIndex {
-  const index = createSearchIndex({ dbPath, kinds: { task: { weight: 1 } } });
+function newIndex(dbPath = ':memory:', logger?: Parameters<typeof createSearchIndex>[0]['logger']): SearchIndex {
+  const index = createSearchIndex({ dbPath, kinds: { task: { weight: 1 } }, logger });
   opened.push(index);
   for (let i = 0; i < 30; i++) {
     index.upsert({ kind: 'task', ref: `v-${i}`, title: `Quorvane permission ledger courier ${i}`, updatedAt: Date.parse('2026-01-01') });
@@ -32,11 +32,16 @@ function newIndex(dbPath = ':memory:'): SearchIndex {
   return index;
 }
 
-function fileIndex(): { index: SearchIndex; file: string } {
+function fileIndex(logger?: Parameters<typeof createSearchIndex>[0]['logger']): { index: SearchIndex; file: string } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stored-typos-'));
   dirs.push(dir);
   const file = path.join(dir, 'search.sqlite');
-  return { index: newIndex(file), file };
+  return { index: newIndex(file, logger), file };
+}
+
+/** `n` docs holding `word`. */
+function holding(index: SearchIndex, word: string, n: number): void {
+  for (let i = 0; i < n; i++) index.upsert({ kind: 'task', ref: `${word}-${i}`, title: `${word} ${i}`, updatedAt: Date.parse('2026-01-01') });
 }
 
 describe('stored typos', () => {
@@ -85,5 +90,57 @@ describe('stored typos', () => {
     const index = newIndex();
     for (let i = 0; i < 120; i++) index.upsert({ kind: 'task', ref: `l-${i}`, title: `ledgers ${i}`, updatedAt: Date.parse('2026-01-01') });
     expect((await index.spellingCorrections('ledgers')).fixes).toEqual([]);
+  });
+
+  // A word's own count stops at one past the bound (a common word's whole posting list is never
+  // walked): at the bound it is still rare and looked up, one past it it is spelled right.
+  it('a word in exactly 100 docs is looked up, one in 101 is not', async () => {
+    const rare = newIndex();
+    holding(rare, 'ledger', 1010);
+    holding(rare, 'ledgers', 100);
+    expect((await rare.spellingCorrections('ledgers')).fixes).toEqual(['ledger']);
+    const common = newIndex();
+    holding(common, 'ledger', 1010);
+    holding(common, 'ledgers', 101);
+    expect((await common.spellingCorrections('ledgers')).fixes).toEqual([]);
+  });
+
+  // The review of 2026-12-12: a lookup that began while a rebuild wrote the index read a vocabulary
+  // half built, and its save put the verdicts back after the rebuild had forgotten them.
+  it('a lookup that began before a rebuild forgot the verdicts keeps none of what it read', async () => {
+    const { index } = fileIndex();
+    const text = 'the quorvade step and the permisson for ledger';
+    const started = index.spellingCorrections(text);
+    forgetSpellingCorrections(index.db);
+    expect(await started).toEqual({ fixes: [], complete: false, learned: 0 });
+    expect(index.db.prepare('SELECT COUNT(*) AS n FROM spelling_fix').get()).toEqual({ n: 0 });
+    // The next call reads the vocabulary again, and finds the fixes.
+    const reads = _vocabReadsForTesting();
+    expect((await index.spellingCorrections(text)).fixes.sort()).toEqual(['permission', 'quorvane']);
+    expect(_vocabReadsForTesting()).toBeGreaterThan(reads);
+  });
+
+  it('the rare words past the cap keep their counts: the next call counts no word it saw', async () => {
+    const index = newIndex();
+    // 60 words the index does not hold (each rare), more than the 48 one text has looked up.
+    const words = Array.from({ length: 60 }, (_, i) => `zq${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}vex`);
+    await index.spellingCorrections(words.join(' '));
+    const reads = _vocabReadsForTesting();
+    await index.spellingCorrections(words.join(' '));
+    expect(_vocabReadsForTesting()).toBe(reads);
+  });
+
+  it('a failed vocabulary read is logged once, with its reason, and names no fix', async () => {
+    _resetSpellingFailureLogForTesting();
+    const warned: string[] = [];
+    const { index, file } = fileIndex((level, msg, data) => { if (level === 'warn' && /spelling/.test(msg)) warned.push(`${msg} ${JSON.stringify(data)}`); });
+    // The worker opens the file by its name, which is gone; this connection keeps its own.
+    fs.rmSync(file);
+    const first = await index.spellingCorrections('the quorvade step');
+    expect(first.complete).toBe(false);
+    expect(first.fixes).toEqual([]);
+    await index.spellingCorrections('the permisson for ledger');
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toMatch(/error/);
   });
 });

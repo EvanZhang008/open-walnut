@@ -66,6 +66,23 @@ export async function runSelftest(): Promise<number> {
       },
     },
     {
+      // The spelling fixes of stored text read the search index's vocabulary on a worker thread
+      // (src/lib/hybrid-search/stored-typos.ts): its own connection, over the SQLite this file loads
+      // (sqliteWorker), must build an FTS5 vocabulary table there and count with it.
+      name: 'search-vocabulary-worker', required: true, run: async () => {
+        const { createSearchIndex } = await import('../lib/hybrid-search/index.js')
+        const index = createSearchIndex({ dbPath: path.join(tmp, 'search.sqlite'), kinds: { task: { weight: 1 } } })
+        try {
+          for (let i = 0; i < 12; i++) index.upsert({ kind: 'task', ref: `t-${i}`, title: `permission ledger ${i}`, updatedAt: Date.now() })
+          const result = await index.spellingCorrections('the permisson')
+          if (!result.complete || !result.fixes.includes('permission')) throw new Error(`spelling lookup answered ${JSON.stringify(result)}`)
+        } finally {
+          index.close()
+        }
+        return 'FTS5 vocabulary counted on a worker thread'
+      },
+    },
+    {
       name: 'plugin-database-worker', required: true, run: async () => {
         const { PluginDatabaseClient } = await import('../core/plugins/plugin-storage.js')
         const client = new PluginDatabaseClient(path.join(tmp, 'plugin', 'data.db'))

@@ -13,7 +13,7 @@
  *   meta     version stamps; mismatch forces a rebuild
  *   replica_tag  on an index fed from another index (replica.ts): the source's
  *            stamp for each doc as it arrived; empty on a source index
- *   spelling_fix  each word's stored-typo verdict for its hour (query.ts
+ *   spelling_fix  each word's stored-typo verdict for its hour (stored-typos.ts
  *            spellingCorrections), so a restart does not look every word up again
  *
  * The FTS tokenizer is unicode61 with `tokenchars '-_.'` so the orig stream's
@@ -135,7 +135,7 @@ CREATE INDEX IF NOT EXISTS ident_doc ON ident(doc_id);
 
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 
--- Each word's typo verdict (query.ts spellingCorrections), kept for its hour across restarts
+-- Each word's typo verdict (stored-typos.ts spellingCorrections), kept for its hour across restarts
 -- (added 2026-11-25): a server that restarts every few minutes looked every word up again,
 -- about 600 vocabulary lookups a rare word, 55 s of the loop in 3.5 hours of stalls.
 CREATE TABLE IF NOT EXISTS spelling_fix (
