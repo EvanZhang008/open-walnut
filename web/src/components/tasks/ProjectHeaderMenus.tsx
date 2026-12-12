@@ -130,7 +130,7 @@ function PlusControl({ actions, restLabel, wrapClassName }: {
         // `-plus` modifier: the "+" is legible AT REST (muted, full on hover) while
         // the kebab stays hover-only. A discoverability call — a control nobody can
         // see until they happen to hover the right row may as well not exist.
-        className="todo-group-action-btn todo-group-action-btn-plus"
+        className="btn btn-icon btn-sm todo-group-action-btn todo-group-action-btn-plus"
         onClick={(e) => {
           e.stopPropagation();
           if (single) { single.run(); return; }

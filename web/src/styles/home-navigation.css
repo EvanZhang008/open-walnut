@@ -392,11 +392,6 @@
 .home-navigation-scroll .task-group-chip-icon { order: 0; }
 .home-navigation-scroll .task-group-chip-label { order: 1; }
 .home-navigation-scroll .task-group-chip > :not(.task-group-chip-icon):not(.task-group-chip-label):not(.collapse-chevron) { order: 4; }
-.home-navigation-scroll .todo-group-action-btn-plus { opacity: 0; }
-.home-navigation-scroll .todo-group-project-header:hover .todo-group-action-btn-plus,
-.home-navigation-scroll .todo-group-project-header:focus-within .todo-group-action-btn-plus,
-.home-navigation-scroll .tier-project-label:hover .todo-group-action-btn-plus,
-.home-navigation-scroll .tier-project-label:focus-within .todo-group-action-btn-plus { opacity: 1; }
 
 .home-navigation-scroll.is-stacked .focus-inline-add-trigger { display: none; }
 .home-navigation-scroll .focus-inline-add-trigger { border-color: transparent; }

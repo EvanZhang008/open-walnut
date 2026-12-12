@@ -9,10 +9,12 @@
  * - a More key (the three dots). 2026-12-12: five kinds were drawn by hand, 10 keys: 24, 26 and
  *   28 px, two rest greys, two hover greys and one key with none, and three looks while its menu is
  *   open (a grey, the accent tint, nothing). The family's key says "my menu is open" one way.
+ * - the "+" that adds to a tier or a project (2026-12-12: a 24 by 20 px capsule on Home, a 20 px
+ *   circle on the Tasks page beside a 24 px family key, both muted with their own hover grey).
  *
  * The class, in web/src: a `<button>` outside the family whose only child is one of these icons,
  * written `{ICON_X}` or through a namespace (`{ICONS.ICON_X}`). The list of keys still drawn by
- * hand only gets shorter.
+ * hand is empty and stays so.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -45,11 +47,8 @@ export function handMadeIconKeys(files: [string, string][], familyConstants = ne
   return out
 }
 
-/** Keys still drawn by hand. Never add a line: a new key is `btn btn-icon btn-sm` and its own class for its place. */
-const STILL_HAND_MADE = new Set<string>([
-  // The "+" of a project's row and of a group's head on the Tasks page: five places give it a look.
-  'components/tasks/ProjectHeaderMenus.tsx todo-group-action-btn',
-])
+/** Keys still drawn by hand: none. Never add a line: a new key is `btn btn-icon btn-sm` and its own class for its place. */
+const STILL_HAND_MADE = new Set<string>([])
 
 describe("a step, back, fold or More key is the family's icon key", () => {
   it('finds a chevron, an arrow, a minus, a plus or the three dots alone on a button outside the family', () => {

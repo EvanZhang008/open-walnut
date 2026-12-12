@@ -128,7 +128,6 @@ const KNOWN_FADES = new Map<string, Reason>([
   ["styles/sidebar-peek.css .rail-item-pill[data-grow] .sidebar-label animation", 'leaf'],
   ["styles/step-rows.css :root .session-history .chat-tool-block .chat-tool-block-arrow transition", 'leaf'],
   ["styles/step-rows.css :root .session-history .provenance-card .op-card-more-chevron transition", 'leaf'],
-  ["styles/tasks-page.css .tp-group-plus-wrap .todo-group-action-btn transition", 'leaf'],
   ["styles/thread-map.css .thread-map-overlay animation", 'overlay'],
   ["styles/thread-review.css .thread-review-bar-chevron transition", 'leaf'],
   ["styles/thread-stack-chrome.css .thread-drawer animation", 'overlay'],

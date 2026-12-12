@@ -9426,23 +9426,6 @@ body.walnut-dragging {
 .todo-tier-action-wrap {
   margin-left: auto;
 }
-.todo-pinned-sublabel .todo-group-action-btn {
-  font-size: var(--font-size-sm);
-  padding: 0 4px;
-}
-.todo-pinned-sublabel:hover .todo-group-action-btn,
-.todo-pinned-sublabel .todo-group-action-btn:focus-visible {
-  opacity: 1;
-}
-
-/* Tier view bar (single-tier tabs): the tier's own session "+" sits at the right
-   edge of the mode buttons — that tab has no sublabel row to host it. Pushed right
-   by the shared .todo-tier-action-wrap `margin-left: auto` above; only the metrics
-   change here so the glyph matches the 26px bar. */
-.todo-minibar .todo-group-action-btn {
-  font-size: 14px;
-  padding: 0 6px;
-}
 
 /* Tier icons (SVG, stroke-style: crosshair / planet+satellite / hourglass).
    Color IS the tier: Focus accent-blue, Satellite muted-grey,
@@ -11669,18 +11652,14 @@ body.walnut-dragging {
   display: inline-flex;
 }
 
+/* The "+" of a tier's heading and of a Tasks page group: the family's icon key
+   (`btn btn-icon btn-sm`). Here only when it shows. */
 .todo-group-action-btn {
-  font-size: var(--font-size-md);
-  line-height: 1;
-  color: var(--fg-muted);
-  padding: 2px 5px;
-  border-radius: var(--radius-full);
   flex-shrink: 0;
   opacity: 0;
-  transition: opacity 0.15s, color 0.15s, background 0.15s;
+  transition: opacity 0.15s, background-color 0.12s, color 0.12s;
 }
 
-.todo-group-project-header:hover .todo-group-action-btn,
 .todo-group-action-wrap[data-menu-open] .todo-group-action-btn {
   opacity: 1;
 }
@@ -11693,12 +11672,7 @@ body.walnut-dragging {
   opacity: 0.45;
 }
 
-.todo-group-action-btn:hover {
-  color: var(--fg);
-  background: var(--bg-hover);
-  opacity: 1;
-}
-
+.todo-group-action-btn:hover,
 .todo-group-action-btn:focus-visible {
   opacity: 1;
 }
@@ -11875,14 +11849,6 @@ body.walnut-dragging {
   display: inline-flex;
   align-items: center;
   pointer-events: auto;
-}
-.tier-project-label .todo-group-action-btn {
-  font-size: var(--font-size-sm);
-  padding: 0 4px;
-}
-.tier-project-label:hover .todo-group-action-btn,
-.tier-project-label .todo-group-action-btn:focus-visible {
-  opacity: 1;
 }
 
 /* ── Unpin strip — the way OUT of the pinned area, shown only mid-drag ──

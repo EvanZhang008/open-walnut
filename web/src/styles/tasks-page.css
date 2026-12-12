@@ -122,28 +122,10 @@
   display: inline-flex;
   align-items: center;
 }
-.tp-group-plus-wrap .todo-group-action-btn {
-  width: 20px;
-  height: 20px;
-  border-radius: var(--radius-full);
-  font-size: 14px;
-  line-height: 1;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--fg-muted);
-  opacity: 0.45;
-  transition: opacity 0.15s, background 0.15s, color 0.15s;
-}
 .tp-group-header:hover .tp-group-plus-wrap .todo-group-action-btn,
 .tp-group-plus-wrap .todo-group-action-btn:hover,
 .tp-group-plus-wrap .todo-group-action-btn:focus-visible {
   opacity: 1;
-}
-.tp-group-plus-wrap .todo-group-action-btn:hover {
-  background: var(--bg-tertiary);
-  color: var(--fg);
 }
 .tp-rail-item:hover .tp-ri-count,
 .tp-rail-item:has(.tp-rail-kebab-wrap[data-menu-open]) .tp-ri-count { display: none; }
