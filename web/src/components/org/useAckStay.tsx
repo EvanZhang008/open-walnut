@@ -26,7 +26,7 @@ import { ackAnswersPatch } from './thread-card-ack';
 import { APPROVED_WORD, DENIED_WORD, REPLIED_WORD } from './stay-words';
 import { armDeadline } from './stay-clock';
 import { DECISION_BOX, NO_STAYS, approvalBox, approvalNews, othersWait, choiceWord, boxGreyed, boxPressAnswered, boxPressMoved, cardGreyed, refuseChoice, pressFiled, pressGone, refusePress, localPress, snoozeUndoOf, stayAcked, stayBoxes, stayChose, stayFollowed, stayLastBox, staySnoozed, stayApproved, undoOf, undoStay, unreadAnswerLeft, type AckStays, type FiledPress } from './ack-stay';
-import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAtTimer, settleStays } from './ack-stay-draw';
+import { clearPast, dropStay, drawStays, greyedCount, letPlacesGo, placedIds, releaseAll, releaseAtTimer, settleStays } from './ack-stay-draw';
 import { useLetGoOnInput } from './let-go-input';
 import { noteReleased, type StayClear } from './ack-stay-release';
 import { sentAccepted, withSent } from './stay-sent';
@@ -91,13 +91,17 @@ export interface AckStayList {
  * `seen`: a card the list drew open for him in its last read; a node's close of one of them stays greyed
  * in its place (node-close-stay.ts). None given: every card counts as seen.
  * `node`: the node whose Threads the list shows, when `key` is not its id (a held card's row is read there: stay-row-read.ts).
+ * `placeTillInput`: a card holding only its place (news ended its grey) keeps it past the timer, till his next
+ * input elsewhere in the list (the Threads list, whose groups hold it there: turn-groups.ts `placed`); without
+ * it, it leaves with the rest at the timer.
  */
-export interface AckStayOpts { every?: boolean; approvalAlone?: boolean; seen?: (t: OrgThread) => boolean; node?: string }
+export interface AckStayOpts { every?: boolean; approvalAlone?: boolean; seen?: (t: OrgThread) => boolean; node?: string; placeTillInput?: boolean }
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
 export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
   const every = !!opts?.every;
   const approvalAlone = !!opts?.approvalAlone;
+  const tillInput = !!opts?.placeTillInput;
   const seen = opts?.seen;
   const on = useExperimental('threads_ack_stays');
   const clearOn = useExperimental('threads_ack_clear');
@@ -139,13 +143,13 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // (ack-stay-release.ts); seen late, they are simply gone, never a motion half run. A card holding only
   // its place keeps it till his next input elsewhere in a Threads list (below).
   const letGo = useLeanCallback((deadline: number, late: boolean): void => {
-    const all = releaseAtTimer(latest.current);
+    const all = tillInput ? releaseAtTimer(latest.current) : releaseAll(latest.current);
     if (!late) noteReleased(all.ids, all.boxes);
     setHeld((h) => (h.m.deadline === deadline ? { key: h.key, m: all.next } : h));
-  }, []);
+  }, [tillInput]);
   // News ended a card's grey and it holds only its place: his next input in a Threads list outside it
   // lets it go where its state puts it, the frame after his press ends (let-go-input.ts, letPlacesGo).
-  useLetGoOnInput(placedIds(m).length > 0, (inside) => {
+  useLetGoOnInput(tillInput && placedIds(m).length > 0, (inside) => {
     const go = letPlacesGo(latest.current, inside);
     if (!go.ids.length) return;
     noteReleased(go.ids);

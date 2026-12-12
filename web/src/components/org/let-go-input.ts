@@ -44,13 +44,14 @@ export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>
     const after = (e: Event) => {
       const inside = listed(e);
       if (!inside) return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => go(inside));
+      if (frame) cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => { frame = 0; go(inside); });
     };
     for (const x of AT_END) document.addEventListener(x, after, { capture: true, passive: true });
     for (const x of AT_ONCE) document.addEventListener(x, now, { capture: true, passive: true });
+    // Only a frame asked for is cancelled: a list whose hold ends before any press asks none (a DOM with no frames too).
     return () => {
-      cancelAnimationFrame(frame);
+      if (frame) cancelAnimationFrame(frame);
       for (const x of AT_END) document.removeEventListener(x, after, true);
       for (const x of AT_ONCE) document.removeEventListener(x, now, true);
     };

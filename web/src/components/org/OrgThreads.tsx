@@ -640,7 +640,7 @@ function OrgThreadsCards({ name, owner, state: given, tasks, onFollowUp, now: no
   // does (the user, 2026-12-10: every card he acted on stays where it is, greyed, the list not jumping).
   // `approvalAlone`: his Approve or Deny greys only that approval, the rest of the card still his.
   const drawnOpen = useRef<ReadonlySet<string>>(new Set());
-  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, approvalAlone: true, seen: (t) => drawnOpen.current.has(t.id) });
+  const { state, provide, greyed } = useAckStay(given, owner?.id ?? name, { every: true, approvalAlone: true, placeTillInput: true, seen: (t) => drawnOpen.current.has(t.id) });
   // Its own minute while it shows threads, so a minute draws this list, never the node around it.
   const ownNow = useMinuteNow(nowGiven === undefined && !!state.threads?.length);
   const now = nowGiven ?? ownNow;

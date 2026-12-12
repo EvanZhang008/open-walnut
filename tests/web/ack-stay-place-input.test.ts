@@ -54,7 +54,7 @@ let out: { state: State; greyed: import('../../web/src/components/org/ack-stay')
 const update = vi.fn(async () => true)
 const stateOf = (threads: Thread[]): State => ({ threads, error: null, update, split: async () => true, heard: vi.fn() }) as unknown as State
 function List({ given }: { given: State }) {
-  const list = useAckStay(given, NODE, { every: true })
+  const list = useAckStay(given, NODE, { every: true, placeTillInput: true })
   out = list
   const rows = list.state.threads ?? []
   const groups = { needs: rows.filter((t) => t.state === 'needs'), read: rows.filter((t) => t.state === 'answered'), working: [], waiting: [], known: [], finished: [], done: [], archived: [] }
