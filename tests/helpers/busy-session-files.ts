@@ -94,6 +94,37 @@ export function sessionSteps(sid: string, shape: StreamShape = {}) {
     }
   }
 
+  /**
+   * One API message of several blocks, as the CLI writes it: `each` block on a line of its own, all
+   * lines carrying the message's id (a tool call's output right after its line); or all blocks on
+   * `one` line. `replayed`: every line is written twice (a stream replayed after a reconnect).
+   */
+  function message(id: string, m: WrittenMessage): Step {
+    const step: Step = { cli: [], stream: [] }
+    type Block = { type: 'text'; text: string } | { type: 'tool_use'; id: string; name: string; input: { command: string } }
+    const content: Block[] = m.blocks.map((b, k) => ('text' in b
+      ? { type: 'text', text: b.text }
+      : { type: 'tool_use', id: `tu-${id}-${k}`, name: 'Bash', input: { command: b.command } }))
+    const put = (blocks: Block[], k: number): void => {
+      const timestamp = at()
+      const body = { id: `msg-${id}`, role: 'assistant', content: blocks }
+      for (let copy = 0; copy < (m.replayed ? 2 : 1); copy++) {
+        step.cli.push({ type: 'assistant', uuid: `m-${id}-${k}-${copy}`, timestamp, message: body })
+        step.stream.push({ type: 'assistant', message: body, parent_tool_use_id: null, session_id: sid, ...printedAt(timestamp) })
+      }
+      for (const b of blocks) {
+        if (b.type !== 'tool_use') continue
+        const resultAt = at()
+        const result = { role: 'user', content: [{ type: 'tool_result', tool_use_id: b.id, content: `ok ${b.input.command}` }] }
+        step.cli.push({ type: 'user', uuid: `r-${b.id}`, timestamp: resultAt, message: result })
+        step.stream.push({ type: 'user', message: result, parent_tool_use_id: null, session_id: sid, ...printedAt(resultAt) })
+      }
+    }
+    if (m.lines === 'one') put(content, 0)
+    else content.forEach((b, k) => put([b], k))
+    return step
+  }
+
   /** About `bytes` of what a streaming turn prints between its lines: token deltas, a `thinking_tokens` counter after every fourth. */
   function streaming(bytes: number): string {
     const delta = L({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'tidying the next batch of records, ' } }, session_id: sid, parent_tool_use_id: null, uuid: 'c0ffee00-0000-4000-8000-000000000000' })
@@ -102,7 +133,7 @@ export function sessionSteps(sid: string, shape: StreamShape = {}) {
     return block.repeat(Math.max(1, Math.round(bytes / block.length)))
   }
 
-  return { ask, toolCall, prose, proseAndCall, streaming }
+  return { ask, toolCall, prose, proseAndCall, message, streaming }
 }
 
 /** The busy session's conversation in order, one entry per row a reader gets: a message's words, or a tool call's command. */
@@ -159,16 +190,22 @@ export function writeBusySession(o: { sid: string; streamFile: string; cliFile: 
 /** A reply as its session wrote it; with `command`, the same API message goes on to call a tool. */
 export interface WrittenReply { written: string; command?: string }
 
+/** One block of an API message: its words, or a tool call. */
+export type WrittenBlock = { text: string } | { command: string }
+
+/** A reply of several blocks in one API message, and how the CLI wrote it (sessionSteps `message`). */
+export interface WrittenMessage { blocks: readonly WrittenBlock[]; lines: 'one' | 'each'; replayed?: true }
+
 /**
- * A short conversation, one turn per reply (the person asks, the session answers `written`), as both
- * files a host keeps of it: for a test that reads the same replies with two parsers
- * (tests/core/sessions/reply-as-read-parity.test.ts).
+ * A short conversation, one turn per reply (the person asks, the session answers `written`, or the
+ * blocks of one API message), as both files a host keeps of it: for a test that reads the same
+ * replies with two parsers (tests/core/sessions/reply-as-read-parity.test.ts).
  */
-export function writeRepliesSession(o: { sid: string; streamFile: string; cliFile: string; replies: readonly WrittenReply[] } & StreamShape): void {
-  const { ask, prose, proseAndCall } = sessionSteps(o.sid, o)
+export function writeRepliesSession(o: { sid: string; streamFile: string; cliFile: string; replies: ReadonlyArray<WrittenReply | WrittenMessage> } & StreamShape): void {
+  const { ask, prose, proseAndCall, message } = sessionSteps(o.sid, o)
   const steps = o.replies.flatMap((r, n) => [
     ask(`reply-${n}`, `Ask ${n} about the marina records.`),
-    r.command ? proseAndCall(`reply-${n}`, r.written, r.command) : prose(`reply-${n}`, r.written),
+    'blocks' in r ? message(`reply-${n}`, r) : r.command ? proseAndCall(`reply-${n}`, r.written, r.command) : prose(`reply-${n}`, r.written),
   ])
   for (const [file, lines] of [[o.streamFile, steps.flatMap((s) => s.stream)], [o.cliFile, steps.flatMap((s) => s.cli)]] as const) {
     fs.mkdirSync(path.dirname(file), { recursive: true })

@@ -18,17 +18,32 @@
  * A reply's row is the reply as a person reads it, the primary's row text for text (2026-12-12; the
  * rule and the phone bug behind it: reply-as-read.ts; tests/core/sessions/reply-as-read-parity.test.ts
  * reads one conversation with both parsers): Walnut's own lines are out of it, the about line is the
- * row's `about` and `aboutTagged`, and a text block of nothing but such lines gives no row. Such a
- * block changes nothing else: the turn it would have opened opens on the next row (stampTurnStart),
- * a reply-language note still drops the rows its API message did give (lastReply), and it takes no
- * time of the window. What stays different from the primary's row:
+ * row's `about` and `aboutTagged`, and a reply of nothing but such lines gives no row. The reply is
+ * the API message, as the primary groups it (reply-messages.ts: the lines that carry one message id,
+ * their text blocks joined with a newline BEFORE Walnut's lines are looked for), so a message is one
+ * text row, at the first of its lines that holds words, and its tool rows follow at their own lines. A
+ * message that gives no text row changes nothing else: the turn it would have opened opens on the next
+ * row (stampTurnStart), a reply-language note drops the text row of the message before it and only
+ * that (lastReply), and it takes no time of the window. What stays different from the primary's row:
  *   `about` without a tag   the primary names the turn's asker and the tasks the turn sent to when
  *                           the reply named none (core/org/message-about.ts); that is not derived
  *                           here, so such a row has no `about`
- *   one row per text block  the primary joins the text blocks of one API message into one row
+ *   a row's time and place  the primary gives every row of a message the time and the place of
+ *                           the message's first line. A cut window may begin after that line, and
+ *                           a row's time is the same on every read (RowTimes), so here a row has
+ *                           the time and place of the line that first gave it something: the text
+ *                           row its first line of words (later than the primary's when reasoning
+ *                           came first), a tool row its own line (reply-messages.ts). A tool call
+ *                           on a line before the message's first words stays above them here
+ *   a message cut in two    a CUT window that begins between two text blocks of one message holds
+ *                           only the blocks from there on: its text row is those blocks joined, at
+ *                           the first of their lines. The primary's row has the earlier words too,
+ *                           which are outside the bytes read; a window that holds the message
+ *                           whole gives the primary's text
  *   `hidden`, `thread`      the lines taken out ride the primary's rich rows only (a page from a
  *                           tail is a slim answer, as the primary's slim rows carry none), and
  *                           the thread a row is filed under is the primary's to say
+ *   reasoning               the primary gives a `thinking` row for a message's reasoning; none here
  */
 
 import { toolDetail, toolResultPreview, toolResultText } from '../tool-summary.js'
@@ -44,6 +59,7 @@ import { queuedCommandText, transformInjectedUserText } from '../history-parse.j
 import { sentBackForLanguage } from '../../lib/hidden-from-chat.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
+import { replyMessagesOf, writtenTextOf, type ReplyBlock, type ReplyMessage } from './reply-messages.js'
 
 export const TRANSCRIPT_TAIL_ROWS = 200
 // Tail-only read: ~200 rendered rows fit comfortably in the last 512KB even
@@ -198,8 +214,11 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
   // A background agent's notification the CLI began a turn on: hidden, so the next row the
   // turn writes says the turn opens there (history-parse.ts `opensTurn`).
   let hiddenTurnStart = -1
-  // The last API message of the assistant and the first row it pushed (a reply-language note drops its text rows).
-  let lastReply: { id: string | undefined; start: number } | undefined
+  // The assistant's lines as API messages (reply-messages.ts): a message's words are one row, at its first line of them.
+  const replies = replyMessagesOf(lines, replyBlocks)
+  // The API message of the assistant's last line, and each message's text row (a reply-language note drops it).
+  let lastReply: ReplyMessage | undefined
+  const textRow = new Map<ReplyMessage, TranscriptRow>()
   const stampTurnStart = () => {
     if (hiddenTurnStart < 0 || messages.length <= hiddenTurnStart) return
     messages[hiddenTurnStart].opensTurn = true
@@ -257,9 +276,9 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
         }) : []
       // A note that sent the reply before it back for its language: that reply is no row (the primary's parse says the same).
       if (sentBackForLanguage(body) && lastReply) {
-        const keep = messages.slice(0, lastReply.start)
-        for (const m of messages.slice(lastReply.start)) if (m.role !== 'assistant' || m.kind || m.cliError) keep.push(m)
-        messages.splice(0, messages.length, ...keep)
+        const said = textRow.get(lastReply)
+        const at = said ? messages.indexOf(said) : -1
+        if (at >= 0) messages.splice(at, 1)
         lastReply = undefined
       }
       for (const text of texts) {
@@ -318,37 +337,42 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
           if (text && !isInterruptMarker(text)) messages.push(withMessageId(userRow(text, times.of(i), agent), parsed))
         }
       }
-    } else if (type === 'assistant' && Array.isArray(content)) {
-      // Where the rows of this API message begin: a reply-language note drops only them.
-      const id = (parsed.message as { id?: unknown } | undefined)?.id
-      if (!lastReply || lastReply.id !== id || id === undefined) lastReply = { id: typeof id === 'string' ? id : undefined, start: messages.length }
-      for (const block of content) {
-        const b = block as { type?: string; text?: string; name?: string; id?: string; input?: Record<string, unknown> }
-        // The reply as a person reads it, as the primary's parse gives it (reply-as-read.ts): a block
-        // of nothing but Walnut's lines gives no row, and takes no time of the window (RowTimes).
-        const reply = b.type === 'text' && typeof b.text === 'string' ? replyAsRead(b.text) : undefined
-        if (reply) {
-          if (reply.text) messages.push({ role: 'assistant', text: clip(reply.text), timestamp: times.of(i), ...(reply.about ? { about: reply.about, aboutTagged: true as const } : {}) })
-        } else if (b.type === 'tool_use') {
-          const detail = toolDetail(b.name ?? '', b.input)
-          const result = typeof b.id === 'string' ? resultsById.get(b.id) : undefined
-          // Subagent attribution (additive), parity with the primary path
-          // (session-projection.ts buildSessionTranscript): Task/Agent rows
-          // carry the subagent's name/subagent_type as `agent`.
-          let agent: string | undefined
-          if ((b.name === 'Task' || b.name === 'Agent') && b.input) {
-            const input = b.input as Record<string, unknown>
-            agent = (typeof input.name === 'string' && input.name ? input.name : undefined)
-              ?? (typeof input.subagent_type === 'string' && input.subagent_type ? input.subagent_type : undefined)
-          }
-          messages.push({
-            role: 'assistant', text: b.name ?? 'tool', timestamp: times.of(i), kind: 'tool',
-            ...(detail ? { detail } : {}),
-            ...(result ? { resultPreview: toolResultPreview(result) } : {}),
-            ...(agent ? { agent } : {}),
-            ...(typeof b.id === 'string' && errorIds.has(b.id) ? { isError: true as const } : {}),
-          })
+    } else if (type === 'assistant') {
+      const message = replies.get(i)
+      if (!message) continue
+      lastReply = message
+      // The reply as a person reads it, as the primary's parse gives it (reply-as-read.ts), read off the
+      // message's joined text at its first line of words. One of nothing but Walnut's lines gives no
+      // row, and takes no time of the window (RowTimes).
+      const reply = message.textAt === i ? replyAsRead(writtenTextOf(message)) : undefined
+      if (reply?.text) {
+        const said: TranscriptRow = { role: 'assistant', text: clip(reply.text), timestamp: times.of(i), ...(reply.about ? { about: reply.about, aboutTagged: true as const } : {}) }
+        textRow.set(message, said)
+        messages.push(said)
+      }
+      // This line's tool calls, below the message's words when one line holds both, as the primary
+      // orders them. A call the message already held (a line written twice) is no second row.
+      for (const block of content as unknown[]) {
+        const b = block as ReplyBlock
+        if (b.type !== 'tool_use' || !message.blocks.includes(b)) continue
+        const detail = toolDetail(b.name ?? '', b.input)
+        const result = typeof b.id === 'string' ? resultsById.get(b.id) : undefined
+        // Subagent attribution (additive), parity with the primary path
+        // (session-projection.ts buildSessionTranscript): Task/Agent rows
+        // carry the subagent's name/subagent_type as `agent`.
+        let agent: string | undefined
+        if ((b.name === 'Task' || b.name === 'Agent') && b.input) {
+          const input = b.input as Record<string, unknown>
+          agent = (typeof input.name === 'string' && input.name ? input.name : undefined)
+            ?? (typeof input.subagent_type === 'string' && input.subagent_type ? input.subagent_type : undefined)
         }
+        messages.push({
+          role: 'assistant', text: b.name ?? 'tool', timestamp: times.of(i), kind: 'tool',
+          ...(detail ? { detail } : {}),
+          ...(result ? { resultPreview: toolResultPreview(result) } : {}),
+          ...(agent ? { agent } : {}),
+          ...(typeof b.id === 'string' && errorIds.has(b.id) ? { isError: true as const } : {}),
+        })
       }
     }
   }
@@ -356,6 +380,19 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
   stampTurnStart()
   injected.finish(messages)
   return times.settled(messages, o.cut === true)
+}
+
+/**
+ * The content blocks of a line that is the main lane's reply, as the loop above reads one (not a
+ * subagent's, not Claude Code's own error reply, not a line the CLI put in itself); undefined for
+ * every other line.
+ */
+function replyBlocks(parsed: Record<string, unknown>): unknown[] | undefined {
+  if (parsed.type !== 'assistant' || parsed.parent_tool_use_id || parsed.subtype === 'walnut-injected') return undefined
+  if (parsed.isMeta === true || parsed.isSynthetic === true || parsed.isCompactSummary === true || parsed.isVisibleInTranscriptOnly === true) return undefined
+  if (cliErrorRowText(parsed as Parameters<typeof cliErrorRowText>[0])) return undefined
+  const content = (parsed.message as { content?: unknown } | undefined)?.content
+  return Array.isArray(content) ? content : undefined
 }
 
 /** The same HTML-safe cut as the primary path, at the LIVE budget its rich read

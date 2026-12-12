@@ -3336,8 +3336,17 @@ directory on that host.
     the same row on every other read): Walnut's own lines are out of it, the
     `<walnut-about>` line is off `text` and its ids are `about` with
     `aboutTagged: true`, and a reply of nothing but such lines is no row. A
-    row whose reply named no task carries no `about` there (the primary's
-    fallback from the turn is not derived).
+    reply there is the API message, as on the primary: the text blocks of one
+    message are joined with a newline before those lines are looked for, so a
+    message is one text row. A row's time there is the time of the line that
+    first gave it something (the text row: the message's first line of words;
+    a tool row: its own line), where the primary gives every row of a message
+    the time of the message's first line; a tool call written on a line
+    before the message's first words stays above them. A page whose window
+    was cut between two text blocks of a message has the later blocks only,
+    at the time of the first of them. A row whose reply named no task carries no `about` there (the
+    primary's fallback from the turn is not derived), and such a page holds
+    no `thinking` rows.
   - A `fresh=1` read of a session its own host runs and judges, that host
     linked to the companion, is asked of that host first, the newest page and
     every older one (`before`, `beforeId`) (additive, 2026-12-12): the

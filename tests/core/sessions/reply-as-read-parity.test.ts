@@ -28,6 +28,13 @@
  *                  to transcript-from-jsonl.ts
  * and the tail's assistant text rows equal the leader's, text for text, with the same `about`.
  *
+ * Then a second conversation of replies whose API message holds several blocks (the CLI writes each
+ * block on a line of its own, all carrying the message's id): the leader joins the text blocks of
+ * one message into one row before it takes Walnut's lines out, so the tail parser must too. Its
+ * rows are held to the leader's row for row (text, tasks, kind, order, and the text row's time), and
+ * the two differences a window cannot avoid are written out: a tool row keeps its own line's time,
+ * and a window cut between two text blocks has only the later ones.
+ *
  * Then what else the tail parser keeps right when a block gives no row (the turn start it would have
  * carried, a reply-language note's rows, the times of rows on lines without one).
  *
@@ -40,7 +47,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js'
-import { writeRepliesSession, type WrittenReply } from '../../helpers/busy-session-files.js'
+import { writeRepliesSession, type WrittenMessage, type WrittenReply } from '../../helpers/busy-session-files.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-reply-as-read'))
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
@@ -191,6 +198,143 @@ describe('a reply row is the reply as a person reads it, whichever parser built 
   })
 })
 
+// ── A reply whose API message holds several blocks ──
+
+const SID_MULTI = 'cdcdcdcd-1212-4212-8212-121212121212'
+const multiStream = path.join(WALNUT_HOME, 'host-streams', `${SID_MULTI}.jsonl`)
+const multiCli = path.join(CLAUDE_HOME, 'projects', encodeProjectPath(CWD), `${SID_MULTI}.jsonl`)
+const REPORT = 'FOR_USER_STATE: working\nFOR_USER_NOW: tests run'
+
+/** One API message of several blocks, and the text row a person reads of it (null: none; absent: only the leader's answer is asked for). */
+interface Multi extends WrittenMessage { kind: string; reads?: string | null; about?: string[]; tools?: number; callFirst?: true }
+
+/** Each kind as the CLI writes it (a line per block), and with all its blocks on one line. */
+const bothWays = (m: Omit<Multi, 'lines'>): Multi[] => [{ ...m, lines: 'each' }, { ...m, kind: `${m.kind} (one line)`, lines: 'one' }]
+
+const MULTI: Multi[] = [
+  // The review's case A: read alone, the second block is "text that begins with a report", which stays.
+  ...bothWays({ kind: 'words, then a block of only a status report', blocks: [{ text: 'Words one.' }, { text: REPORT }], reads: 'Words one.' }),
+  // The review's case B: the leader looks for the about line among the joined text's last three lines.
+  ...bothWays({ kind: 'an about line ends the first block, three lines follow in the second', blocks: [{ text: `Answer.\n${ABOUT}` }, { text: 'Line 1\nLine 2\nLine 3' }], reads: `Answer.\n${ABOUT}\nLine 1\nLine 2\nLine 3` }),
+  ...bothWays({ kind: 'an about line ends the first block, one line follows in the second', blocks: [{ text: `Answer.\n${ABOUT}` }, { text: 'Line 1' }], reads: 'Answer.\nLine 1', about: ABOUT_IDS }),
+  // The review's case N: the words around a tool call are one row, above the call.
+  ...bothWays({ kind: 'words, a tool call, words', blocks: [{ text: 'Before the call.' }, { command: 'ls marina' }, { text: `After the call.\n${END}` }], reads: 'Before the call.\nAfter the call.', tools: 1 }),
+  ...bothWays({ kind: 'a block of only card lines between two blocks of words', blocks: [{ text: 'First part.' }, { text: `${OPEN}\n${END}` }, { text: 'Second part.' }], reads: 'First part.\nSecond part.' }),
+  // A report is Walnut's line only at the end of the reply: in the middle of the joined text it stays, on both.
+  ...bothWays({ kind: 'a block of only a status report between two blocks of words', blocks: [{ text: 'First part.' }, { text: REPORT }, { text: 'Second part.' }] }),
+  ...bothWays({ kind: 'a block of only a card line, then words', blocks: [{ text: END }, { text: 'Real words.' }], reads: 'Real words.' }),
+  ...bothWays({ kind: 'a block of only a card line, then a tool call', blocks: [{ text: END }, { command: 'ls acme' }], reads: null, tools: 1 }),
+  ...bothWays({ kind: 'words, then two tool calls', blocks: [{ text: 'Two checks.' }, { command: 'ls marina' }, { command: 'ls acme' }], reads: 'Two checks.', tools: 2 }),
+  ...bothWays({ kind: 'a block of only an about line after the words', blocks: [{ text: 'The acme import is done.' }, { text: ABOUT }], reads: 'The acme import is done.', about: ABOUT_IDS }),
+  // The one order that differs: the leader puts a message's words above its calls wherever they were written; a tail row keeps its line's place.
+  { kind: 'a tool call on a line before the message\'s first words', blocks: [{ command: 'ls build-box' }, { text: 'Words after the call.' }], lines: 'each', reads: 'Words after the call.', tools: 1, callFirst: true },
+  { kind: 'a tool call before the words, on one line', blocks: [{ command: 'ls build-box' }, { text: 'Words after the call.' }], lines: 'one', reads: 'Words after the call.', tools: 1 },
+  { kind: 'every line written twice (a stream replayed)', blocks: [{ text: 'Said once.' }, { command: 'ls build-box' }, { text: 'And this once.' }], lines: 'each', replayed: true, reads: 'Said once.\nAnd this once.', tools: 1 },
+  // The last turn, for the cut window below: its first block is the line before the cut.
+  { kind: 'two blocks of words, a window cut between them', blocks: [{ text: 'Part before the window.' }, { text: `Part inside the window.\n${END}` }], lines: 'each', reads: 'Part before the window.\nPart inside the window.' },
+]
+
+describe('a reply whose API message holds several blocks is one row, the leader\'s, from a stream file\'s tail too', () => {
+  type Timed = Row & { timestamp: string }
+  let leaderRows: Timed[] = []
+  let tailRows: Timed[] = []
+  let main = ''
+  /** The rows after each message of the person: one entry per turn. */
+  const turns = (rows: readonly Timed[]): Timed[][] => {
+    const out: Timed[][] = []
+    for (const r of rows) {
+      if (r.role === 'user') out.push([])
+      else out[out.length - 1]?.push(r)
+    }
+    return out
+  }
+  /** What a reader has of a row: its words (a tool row's name), its kind and its tasks. */
+  const seen = (r: Timed) => ({ text: r.text, kind: r.kind, about: r.about, aboutTagged: r.aboutTagged })
+
+  beforeAll(async () => {
+    await createSessionRecord(SID_MULTI, '', '', CWD, { title: 'Replies of several blocks', initialProcessStatus: 'stopped' })
+    writeRepliesSession({ sid: SID_MULTI, streamFile: multiStream, cliFile: multiCli, replies: MULTI })
+    leaderRows = (await buildSessionTranscript(SID_MULTI, { full: true })).messages as Timed[]
+    main = fs.readFileSync(multiStream, 'utf8')
+    expect(Buffer.byteLength(main)).toBeLessThan(TAIL_WINDOW_STEPS[0])
+    tailRows = (await tailReadOf({ main, cut: false }, TAIL_WINDOW_STEPS[0]))!.rows as Timed[]
+  })
+
+  it('the leader gives one text row for the message, its text blocks joined, above the message\'s tool calls', () => {
+    const got = turns(leaderRows)
+    expect(got).toHaveLength(MULTI.length)
+    for (const [i, m] of MULTI.entries()) {
+      const words = replyRows(got[i])
+      if (m.reads !== undefined) expect(words.map((r) => r.text), m.kind).toEqual(m.reads === null ? [] : [m.reads])
+      expect(words.length, m.kind).toBeLessThanOrEqual(1)
+      if (m.reads !== undefined) expect(words[0]?.about, m.kind).toEqual(m.about)
+      expect(got[i].map((r) => r.kind ?? 'words'), m.kind).toEqual([...words.map(() => 'words'), ...Array.from({ length: m.tools ?? 0 }, () => 'tool')])
+    }
+  })
+
+  it('the tail parser gives the leader\'s rows of every such message: the same text, tasks, kind and order, and the text row\'s time', () => {
+    const [want, got] = [turns(leaderRows), turns(tailRows)]
+    expect(got).toHaveLength(MULTI.length)
+    for (const [i, m] of MULTI.entries()) {
+      // A call written on a line before the words stays above them on the tail (reply-messages.ts): the same rows, the leader's words first.
+      const inLeaderOrder = m.callFirst ? [...replyRows(got[i]), ...got[i].filter((r) => r.kind)] : got[i]
+      if (m.callFirst) expect(got[i].map((r) => r.kind ?? 'words'), m.kind).toEqual(['tool', 'words'])
+      expect(inLeaderOrder.map(seen), m.kind).toEqual(want[i].map(seen))
+      // The text row's time is the leader's when the message begins with its words; the call-first message's is its words' line.
+      if (!m.callFirst) expect(replyRows(got[i]).map((r) => r.timestamp), m.kind).toEqual(replyRows(want[i]).map((r) => r.timestamp))
+    }
+    // The person's rows too, so nothing moved between turns.
+    expect(tailRows.filter((r) => r.role === 'user').map((r) => r.timestamp)).toEqual(leaderRows.filter((r) => r.role === 'user').map((r) => r.timestamp))
+  })
+
+  it('a tail row\'s time is its own line\'s: a tool row has the time of the line that called it, and the rows of a window are in time order', () => {
+    const stamps = new Map<string, string>()
+    for (const line of main.split('\n').filter(Boolean).map((l) => JSON.parse(l) as { type: string; timestamp: string; message: { content: Array<{ type: string; id?: string }> | string } })) {
+      if (line.type !== 'assistant' || typeof line.message.content === 'string') continue
+      for (const b of line.message.content) if (b.type === 'tool_use' && b.id && !stamps.has(b.id)) stamps.set(b.id, line.timestamp)
+    }
+    const calls = tailRows.filter((r) => r.kind === 'tool')
+    expect(calls.map((r) => r.timestamp)).toEqual([...stamps.values()])
+    expect(calls.length).toBe(MULTI.reduce((n, m) => n + (m.tools ?? 0), 0))
+    expect(tailRows.map((r) => r.timestamp)).toEqual([...tailRows.map((r) => r.timestamp)].sort())
+  })
+
+  it('no row of either holds a line the leader takes out of the joined text', () => {
+    for (const [i, m] of MULTI.entries()) {
+      if (m.reads === undefined) continue
+      for (const rows of [turns(leaderRows)[i], turns(tailRows)[i]]) {
+        expect(replyRows(rows).some((r) => r.text.includes('FOR_USER_STATE') || r.text.includes(END) || r.text.includes(OPEN)), m.kind).toBe(false)
+      }
+    }
+  })
+
+  it('a cut window that begins between two text blocks of a message holds only the later ones: its row is those, not the leader\'s, until a window holds the message whole', () => {
+    const from = main.lastIndexOf('\n', main.indexOf('Part inside the window.')) + 1
+    expect(main.slice(0, from)).toContain('Part before the window.')
+    const window = main.slice(from)
+    const inside = transcriptRowsFromJsonl(window, { cut: true }) as Timed[]
+    // The line the window begins at is the message's second: its words alone, at that line's time.
+    const stamp = (JSON.parse(window.split('\n')[0]) as { timestamp: string }).timestamp
+    expect(inside.map((r) => ({ ...seen(r), timestamp: r.timestamp }))).toEqual([{ text: 'Part inside the window.', kind: undefined, about: undefined, aboutTagged: undefined, timestamp: stamp }])
+    // The whole file gives the leader's row: both blocks, at the time of the message's first line.
+    const whole = turns(leaderRows)[MULTI.length - 1]
+    expect(whole.map((r) => r.text)).toEqual(['Part before the window.\nPart inside the window.'])
+    expect(whole[0].timestamp < stamp).toBe(true)
+    expect(turns(tailRows)[MULTI.length - 1].map((r) => [r.text, r.timestamp])).toEqual(whole.map((r) => [r.text, r.timestamp]))
+  })
+
+  it('a cut window that begins after a message\'s words gives its tool rows as every other window does: the same rows at the same times', () => {
+    const at = MULTI.findIndex((m) => m.kind === 'words, then two tool calls')
+    const whole = turns(tailRows)[at]
+    expect(whole.map((r) => r.kind ?? 'words')).toEqual(['words', 'tool', 'tool'])
+    // The window begins at the line of the first call: the message's words are above it.
+    const from = main.lastIndexOf('\n', main.indexOf(`"tu-reply-${at}-1"`)) + 1
+    expect(main.slice(0, from)).toContain('Two checks.')
+    const inside = turns([{ role: 'user', text: '', timestamp: '' }, ...transcriptRowsFromJsonl(main.slice(from), { cut: true }) as Timed[]])[0]
+    expect(inside.slice(0, 2)).toEqual(whole.slice(1))
+  })
+})
+
 // ── What else the tail parser keeps right when a block gives no row ──
 
 describe('a text block of nothing but Walnut\'s lines gives no row and changes nothing around it (the tail parser)', () => {
@@ -221,6 +365,32 @@ describe('a text block of nothing but Walnut\'s lines gives no row and changes n
     ])
     expect(rows(lines)).toEqual(got)
   })
+
+  // A message written as several lines (one per block, one message id): its words are one row.
+  const called = (id: string, command: string, timestamp?: string) => ({ type: 'assistant', parent_tool_use_id: null, ...(timestamp ? { timestamp } : {}), message: { id, role: 'assistant', content: [{ type: 'tool_use', id: `tu-${id}-${command}`, name: 'Bash', input: { command } }] } })
+
+  it('a reply-language note drops the one text row of a message written as words, a tool call, words, and keeps its tool row', () => {
+    const note = { type: 'user', isMeta: true, timestamp: at(5), message: { role: 'user', content: `Stop hook feedback: - ${HIDDEN_FROM_CHAT_MARK} Write your last reply again ${SENT_BACK_FOR_LANGUAGE}.` } }
+    const got = rows([person('Tidy the marina records.', at(0)), said('m1', 'First words.', at(1)), said('m2', 'Wrong language, part one.', at(2)), called('m2', 'ls marina', at(3)), said('m2', 'Wrong language, part two.', at(4)), note, said('m3', 'The rewrite.', at(6))])
+    expect(got.map((r) => [r.text, r.kind])).toEqual([['Tidy the marina records.', undefined], ['First words.', undefined], ['Bash', 'tool'], ['The rewrite.', undefined]])
+  })
+
+  it('a turn the CLI began on a hidden line opens on the tool row of a message whose words were only a card line', () => {
+    const wake = { type: 'user', origin: { kind: 'task-notification' }, timestamp: at(2), message: { role: 'user', content: '<task-notification>\n<task-id>agent-1</task-id>\n<status>completed</status>\n</task-notification>' } }
+    const got = rows([person('Run the checks.', at(0)), said('m1', 'On it.', at(1)), wake, said('m2', END, at(3)), called('m2', 'ls acme', at(4)), said('m3', 'The agent is done.', at(5))])
+    expect(got.map((r) => [r.text, r.kind, r.opensTurn])).toEqual([['Run the checks.', undefined, undefined], ['On it.', undefined, undefined], ['Bash', 'tool', true], ['The agent is done.', undefined, undefined]])
+  })
+
+  it('a message of two text lines without a time is one row and takes one time of the window, the same on every read', () => {
+    const lines = [person('Tidy the marina records.', at(0)), said('m1', 'Part one.'), said('m1', `Part two.\n${END}`), said('m2', 'And checked.')]
+    const got = rows(lines)
+    expect(got.map((r) => [r.text, r.timestamp])).toEqual([
+      ['Tidy the marina records.', at(0)],
+      ['Part one.\nPart two.', new Date(Date.parse(at(0)) + 1).toISOString()],
+      ['And checked.', new Date(Date.parse(at(0)) + 2).toISOString()],
+    ])
+    expect(rows(lines)).toEqual(got)
+  })
 })
 
 // ── The class: every place in src that writes a row with `role: 'assistant'` ──
@@ -246,7 +416,7 @@ const THROUGH = /\b(?:replyAsRead|splitInternalLines)\s*\(/
  * Each must call one of the THROUGH functions itself.
  */
 const REPLY_ROW_PRODUCERS: Record<string, string> = {
-  'src/core/sessions/transcript-from-jsonl.ts': 'the tail of a stream file: every reply row\'s text is replyAsRead of its block (checked line by line below)',
+  'src/core/sessions/transcript-from-jsonl.ts': 'the tail of a stream file: every reply row\'s text is replyAsRead of its API message\'s joined text (checked line by line below)',
   'src/providers/acp-journal-projector.ts': 'an ACP engine\'s history rows, which the leader\'s builder turns into the phone\'s: shownAcpMessages, splitInternalLines for the text and readAboutTag for the about line',
 }
 
@@ -301,12 +471,17 @@ describe('the class: a transcript row built from a model\'s text goes through th
     const allowed = [
       /^messages\.push\(\{ role: 'assistant', text: clip\(cliError\), timestamp: times\.of\(i\), cliError: true \}\)$/,
       /^role: 'assistant', text: b\.name \?\? 'tool', timestamp: times\.of\(i\), kind: 'tool',$/,
-      /^if \(reply\.text\) messages\.push\(\{ role: 'assistant', text: clip\(reply\.text\), timestamp: times\.of\(i\), \.\.\.\(reply\.about \? \{ about: reply\.about, aboutTagged: true as const \} : \{\}\) \}\)$/,
+      /^const said: TranscriptRow = \{ role: 'assistant', text: clip\(reply\.text\), timestamp: times\.of\(i\), \.\.\.\(reply\.about \? \{ about: reply\.about, aboutTagged: true as const \} : \{\}\) \}$/,
     ]
     expect(rows.filter((l) => !allowed.some((a) => a.test(l))), 'a reply row\'s text is replyAsRead(...).text (core/sessions/reply-as-read.ts)').toEqual([])
     expect(rows).toHaveLength(allowed.length)
-    // And `reply` is what the one function read off the block, nothing else.
-    expect(code('src/core/sessions/transcript-from-jsonl.ts').filter((l) => /\breply = /.test(l))).toEqual(['const reply = b.type === \'text\' && typeof b.text === \'string\' ? replyAsRead(b.text) : undefined'])
+    // And `reply` is what the one function read off the API message's joined text, nothing else:
+    // the text blocks are joined before Walnut's lines are looked for, as the leader joins them.
+    expect(code('src/core/sessions/transcript-from-jsonl.ts').filter((l) => /\breply = /.test(l))).toEqual(['const reply = message.textAt === i ? replyAsRead(writtenTextOf(message)) : undefined'])
+    expect(code('src/core/sessions/transcript-from-jsonl.ts').filter((l) => /\breplyAsRead\(/.test(l))).toHaveLength(1)
+    // The join is the leader's: a newline between the text blocks, then a trim.
+    expect(code('src/core/history-parse.ts').some((l) => l === 'let text = textParts.join(\'\\n\').trim();')).toBe(true)
+    expect(code('src/core/sessions/reply-messages.ts').some((l) => l.endsWith('.join(\'\\n\').trim()'))).toBe(true)
   })
 
   it('the check sees a reply put on a row as written', () => {

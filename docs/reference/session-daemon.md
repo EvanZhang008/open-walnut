@@ -1203,10 +1203,18 @@ is the reply as a person reads it, the leader's row text for text (2026-12-12: t
 the reply as written, two thread card lines longer, so a phone did not recognise the row as the
 reply it had drawn while it streamed, kept its temporary row and drew the person's next message
 above it): Walnut's own lines are out of it, the about line leaves the text and is the row's
-`about` with `aboutTagged`, and a text block of nothing but such lines is no row
+`about` with `aboutTagged`, and a reply of nothing but such lines is no row
 (`core/sessions/reply-as-read.ts`; `tests/core/sessions/reply-as-read-parity.test.ts` reads one
-conversation with both parsers and lists every file that writes an assistant row). Only the
-`about` the leader derives from the turn when the reply named no task is not on a tail's row. And on the
+conversation with both parsers and lists every file that writes an assistant row). A reply is the
+API message as the leader groups it (`core/sessions/reply-messages.ts`): the lines that carry one
+message id, their text blocks joined with a newline before Walnut's lines are looked for, so a
+message is one text row. The leader gives every row of a message the time and place of its first
+line; a window may begin after that line, and a row's time is the same on every read, so a tail's
+row has the time and place of the line that first gave it something: the text row the message's
+first line of words, a tool row its own line (a call written on a line before the first words
+stays above them). A cut window that begins between two text blocks of a message has only the
+later ones, at the time of the first of them, until a larger window holds the message whole. Not on a tail's row: the
+`about` the leader derives from the turn when the reply named no task, and a `thinking` row. And on the
 companion a newest page whose windows were cut and hold no row (a scan that met only token deltas)
 is no answer while there is a copy: the synced copy is served marked `degraded`, never unmarked.
 Only with no copy at all is the window's own answer given: no rows, `truncated`.
