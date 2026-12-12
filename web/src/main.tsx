@@ -22,6 +22,7 @@ import { initTypingIntegrity } from './utils/typing-integrity';
 import { initComposerCaretKeep } from './utils/composer-caret-keep';
 import { log } from './utils/log';
 import { initPageVitals } from './utils/page-vitals';
+import { keepBootTimings, reportBootLoad } from './utils/boot-load-report';
 import { initMainThreadTracer, startPhase, endPhase, tracePhase } from './utils/main-thread-tracer';
 import { setLatePrefsHost } from './utils/ui-prefs-sync';
 import { pressKeepsSelection, selectionIntersects } from './utils/selection-guard';
@@ -57,6 +58,8 @@ import { installOpIdFetch } from './api/op-id';
 import { installLeaderPresence } from './hooks/useLeaderPresence';
 
 
+// Every file this start loads keeps its timing entry, for the boot line (boot-load-report.ts).
+keepBootTimings();
 // A browser under automation (every Playwright run) makes no sound on the machine,
 // whatever this page shows (automation-silence.ts).
 silenceAutomatedAudio();
@@ -205,6 +208,7 @@ function MountCommitted(): null {
     if (mountCommitted) return;
     mountCommitted = true;
     endPhase('boot:react-mount');
+    reportBootLoad(performance.now());
   }, []);
   return null;
 }
