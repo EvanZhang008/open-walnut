@@ -58,7 +58,7 @@ async function tabOf(page: Page): Promise<string> {
   return page.evaluate(() => sessionStorage.getItem('walnut-log-tab') ?? '')
 }
 
-test('typing, Cmd+N, a chat opening, a send and a page switch reach the server log as one client budgets line', async ({ page }) => {
+test('typing, Cmd+N, a chat opening, a send and a page switch reach the server log as one client budgets line', async ({ page, browserName }) => {
   // The real-use hours are written once a minute: the report check waits for that.
   test.setTimeout(180_000)
   const { walnutHome } = await discoverBrowserFixture(PORT)
@@ -113,7 +113,9 @@ test('typing, Cmd+N, a chat opening, a send and a page switch reach the server l
   for (const line of lines) console.log('CLIENT BUDGETS ' + JSON.stringify(line))
   // A line per window, never one per key or action.
   expect(lines.length).toBeLessThanOrEqual(3)
-  for (const line of lines) expect(line).toMatchObject({ subsystem: 'browser', level: 'info', client: 'browser', tab })
+  // Each names the engine that drew the page: a slow window says whether it was WebKit or Chrome's.
+  const engine = { chromium: 'blink', webkit: 'webkit', firefox: 'gecko' }[browserName]
+  for (const line of lines) expect(line).toMatchObject({ subsystem: 'browser', level: 'info', client: 'browser', engine, tab })
   let keys = 0
   for (const [name, ms] of Object.entries(budget)) {
     for (const line of lines) {

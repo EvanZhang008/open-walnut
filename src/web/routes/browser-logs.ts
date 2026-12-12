@@ -141,6 +141,9 @@ function checkBudgetRate(caller: object, limit: number): boolean {
   return true
 }
 
+/** The engines a page may name on its budgets line; anything else is left out. */
+const ENGINES: ReadonlySet<string> = new Set(['webkit', 'blink', 'gecko'])
+
 function writeBudgets(raw: unknown, caller: object, limit: number): void {
   if (!checkBudgetRate(caller, limit)) return
   const report = readBudgetReport(raw)
@@ -148,6 +151,8 @@ function writeBudgets(raw: unknown, caller: object, limit: number): void {
   const who = raw as Record<string, unknown>
   log.browser.info('client budgets', {
     ...(who.client === 'mac-app' ? { client: 'mac-app' } : { client: 'browser' }),
+    // What draws the page (web/src/utils/webkit-engine.ts): the Mac app and Safari are WebKit, Chrome is Blink.
+    ...(typeof who.engine === 'string' && ENGINES.has(who.engine) ? { engine: who.engine } : {}),
     ...(typeof who.tab === 'string' && /^[a-z0-9]{1,16}$/.test(who.tab) ? { tab: who.tab } : {}),
     windowSec: Math.round(report.windowMs / 1000),
     ...budgetLogFields(report),

@@ -64,7 +64,7 @@ describe('POST /api/browser-logs', () => {
     const res = await request(createApp()).post('/api/browser-logs').send({
       entries: [],
       budgets: {
-        windowMs: 60_400, client: 'mac-app', tab: 'ab12cd34',
+        windowMs: 60_400, client: 'mac-app', engine: 'webkit', tab: 'ab12cd34',
         stats: {
           key: { n: 40, p50: 9, p95: 31, max: 64, over: 1, sum: 480, hist: { 10: 30, 15: 9, 18: 1 } },
           send: { n: 2, p50: 120, p95: 260, max: 260, over: 1, sum: 380, hist: { 21: 1, 24: 1 } },
@@ -75,11 +75,18 @@ describe('POST /api/browser-logs', () => {
     expect(res.status).toBe(204);
     expect(written).toHaveLength(1);
     expect(written[0]).toEqual(expect.objectContaining({
-      subsystem: 'browser', level: 'info', message: 'client budgets', client: 'mac-app', tab: 'ab12cd34', windowSec: 60,
+      subsystem: 'browser', level: 'info', message: 'client budgets', client: 'mac-app', engine: 'webkit', tab: 'ab12cd34', windowSec: 60,
       key: { budget: 50, n: 40, p50: 9, p95: 31, max: 64, over: 1 },
       send: { budget: 200, n: 2, p50: 120, p95: 260, max: 260, over: 1 },
     }));
     expect(written[0]).not.toHaveProperty('bogus');
+  });
+
+  it('the budgets line names the engine a page gave, and leaves out one it does not know', async () => {
+    const stats = { key: { n: 1, p50: 9, p95: 9, max: 9, over: 0, sum: 9, hist: { 9: 1 } } };
+    const app = createApp();
+    for (const engine of ['blink', 'gecko', 'trident', 7]) await request(app).post('/api/browser-logs').send({ entries: [], budgets: { windowMs: 60_000, engine, stats } });
+    expect(written.map((e) => [e.client, e.engine])).toEqual([['browser', 'blink'], ['browser', 'gecko'], ['browser', undefined], ['browser', undefined]]);
   });
 
   it('the REST path takes a few budget windows per 10 s, not a flood', async () => {

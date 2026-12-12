@@ -23,6 +23,7 @@
 import { wsClient } from '../api/ws'
 import { getDeviceToken } from '../api/device-token'
 import { detectInputClient } from './input-latency-monitor'
+import { renderingEngine, type RenderingEngine } from './webkit-engine'
 import { afterNextFrame, installResizeLoopWitness, resizeLoopWitness } from './resize-loop-witness'
 
 // ── Types ──
@@ -42,6 +43,11 @@ interface BrowserLogEntry {
 // never grows them. Lets `[perf]` lines be split by client in the server log.
 const CLIENT_TAG: string | undefined = (() => {
   try { return detectInputClient() === 'mac-app' ? 'mac-app' : undefined } catch { return undefined }
+})()
+
+/** WebKit, Blink or Gecko, decided once (webkit-engine.ts). */
+const ENGINE: RenderingEngine | undefined = (() => {
+  try { return renderingEngine() } catch { return undefined }
 })()
 
 /** A short id per tab, in sessionStorage so a reload keeps it. Two windows (or
@@ -204,9 +210,10 @@ export function sendBrowserReport(report: BrowserReport, how: 'live' | 'beacon')
   } catch { /* best effort: the page may be unloading */ }
 }
 
-/** This page's identity on its lines: the client (the Mac app or a browser) and the tab. */
-export function browserLogIdentity(): { client?: string; tab?: string } {
-  return { ...(CLIENT_TAG ? { client: CLIENT_TAG } : {}), ...(TAB_ID ? { tab: TAB_ID } : {}) }
+/** This page's identity on its budgets line: the client (the Mac app or a browser), the engine that draws it, and the tab. */
+export function browserLogIdentity(): { client?: string; engine?: RenderingEngine; tab?: string } {
+  const engine = ENGINE
+  return { ...(CLIENT_TAG ? { client: CLIENT_TAG } : {}), ...(engine ? { engine } : {}), ...(TAB_ID ? { tab: TAB_ID } : {}) }
 }
 
 function flush(): void {

@@ -19,3 +19,17 @@ export function isMacDesktopWebKit(
 ): boolean {
   return isWebKitEngine(ua) && /Macintosh/.test(ua) && touchPoints === 0;
 }
+
+export type RenderingEngine = 'webkit' | 'blink' | 'gecko';
+
+/**
+ * What draws this page: WebKit (the Mac app, Safari, every iPhone and iPad browser), Blink (Chrome,
+ * Edge and other Chromium browsers) or Gecko (Firefox). The speed budgets' line names it
+ * (browser-logger.ts): `client: "browser"` alone hid whether a slow window was Chrome or Safari.
+ */
+export function renderingEngine(ua: string = typeof navigator === 'undefined' ? '' : navigator.userAgent): RenderingEngine | undefined {
+  if (isWebKitRendering(ua)) return 'webkit';
+  if (/AppleWebKit/.test(ua)) return 'blink';
+  if (/Gecko\/\d/.test(ua) && /Firefox\//.test(ua)) return 'gecko';
+  return undefined;
+}
