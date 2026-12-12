@@ -35,6 +35,7 @@ use crate::log;
 pub(crate) const DAEMON_KEEP_ALIVE: Duration = Duration::from_secs(1);
 /// The keep-alive a dialler older than 0.3.3 sends: iroh's own (HEARTBEAT_INTERVAL); a newer one
 /// sends DAEMON_KEEP_ALIVE.
+#[cfg(test)]
 pub(crate) const OLDER_KEEP_ALIVE: Duration = Duration::from_secs(5);
 /// What an accepted connection's bound counts on in place of a keep-alive: an older dialler's,
 /// plus a second, so a connection heard every 5 s exactly is never at its bound.

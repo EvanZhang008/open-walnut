@@ -533,6 +533,35 @@ when it is removed is not told, but it can no longer reach anything.
   and walnut-net tells iroh and dials every member fresh as after a sleep, once per 5 s burst. An
   older walnut-net (protocol 3) is left alone.
 
+## Across a server restart (walnut-net 0.4.0, dormant)
+
+Today the server starts walnut-net with `--exit-on-stdin-eof` and stops it when it shuts down, so
+every restart of the server (a deploy) drops every host link for about 8 s (2026-12-11: 15 restarts,
+walnut-net "stopping SIGTERM" 0.1 to 0.2 s after each). 0.4.0 (control protocol 5,
+`native/walnut-net/src/instance.rs`) has what a later server needs to keep it running instead;
+none of it is on until a server asks:
+
+- `run --lease-secs N` (1 to 3600): no stdin watch unless `--exit-on-stdin-eof` is also given,
+  and it ends by itself once no `hold` came for N seconds (counted while the machine is awake),
+  so one that no server takes over is never left behind.
+- `{"op":"hold"}` starts the lease over; `{"op":"hello"}` says its pid, version, protocol, the
+  path and SHA-256 of the binary it runs (hashed at start, with a lease only, so today's start reads
+  nothing more), the SHA-256 of the config text it runs, and its lease. Without a lease both only
+  answer (`lease: null`, `sha256: null`). `{"op":"stop"}` ends it as a SIGTERM would, so a server
+  that took one over never signals a pid that may be someone else's by then.
+- With a lease it writes `running.json` (0600) beside its config before its ready line: pid,
+  start, version, protocol, binary, config, control socket, lease; on exit it removes it (only
+  while it still names it) before its control socket, so a successor's is never removed. A crash
+  leaves it behind: a server trusts it only while `hello` on its socket answers the same pid.
+- Its log is still its stderr, kept by the server that started it; a walnut-net that outlives
+  that server needs its own log file (the server-side step).
+- A second walnut-net on the same control socket refuses to run while one answers there, before
+  it binds an endpoint or writes anything (`control.rs` `bind`).
+
+The server side (adopt by the control socket, hold every few seconds, replace only a changed
+binary, keep it through the shutdown drain) is the next step. Tests:
+`native/walnut-net/tests/lease.rs` (the built binary), `tests/providers/net-lease-dormant.test.ts`.
+
 ## Limits
 
 - A joined machine learns the Mac's id and the relay from the Mac, over the link itself.

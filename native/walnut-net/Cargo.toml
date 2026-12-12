@@ -1,6 +1,6 @@
 [package]
 name = "walnut-net"
-version = "0.3.3"
+version = "0.4.0"
 edition = "2024"
 license = "MIT"
 description = "Walnut's host network connector: carries Walnut daemon links between the user's own machines, and the user's phones to their Walnut (Walnut Connect), over iroh, direct or through a relay"
@@ -22,6 +22,10 @@ serde_json = "1.0.154"
 sha2 = { version = "0.11", default-features = false }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "signal", "time", "sync", "fs"] }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std"] }
+
+[dev-dependencies]
+# Paused time for the lease test (instance.rs).
+tokio = { version = "1.54.1", features = ["test-util", "macros", "rt"] }
 
 [profile.release]
 opt-level = 3

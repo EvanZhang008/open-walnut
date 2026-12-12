@@ -105,6 +105,11 @@ pub struct Member {
 
 impl Config {
     pub fn read(path: &Path) -> Result<Self> {
+        Self::read_with_text(path).map(|(c, _)| c)
+    }
+
+    /// The config and the very text it was parsed from (instance.rs hashes what it runs).
+    pub fn read_with_text(path: &Path) -> Result<(Self, String)> {
         let raw = std::fs::read_to_string(path).with_context(|| format!("read config {}", path.display()))?;
         let cfg: Config = serde_json::from_str(&raw).with_context(|| format!("parse config {}", path.display()))?;
         if cfg.version != CONFIG_VERSION {
@@ -115,7 +120,7 @@ impl Config {
         // Checked here, not first in Node::bind: a reload that would rebuild the endpoint on
         // roots it cannot read is refused while the running one keeps going.
         cfg.root_certs()?;
-        Ok(cfg)
+        Ok((cfg, raw))
     }
 
     pub fn relay_choice(&self) -> RelayChoice {

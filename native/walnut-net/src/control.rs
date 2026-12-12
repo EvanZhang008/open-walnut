@@ -6,6 +6,9 @@
 //!   {"op":"probe","to":"<id>"}         -> {"ok":true, "link": {"path": "direct"|"relay", "rttMs", ...}}
 //!   {"op":"reload"}                    -> {"ok":true, "restart": bool}  (re-read the config; restart: the endpoint must be rebuilt)
 //!   {"op":"network-change"}            -> {"ok":true, "refreshed": n}  (this machine's network changed: every member dialled fresh; protocol 4)
+//!   {"op":"hello"}                     -> {"ok":true, "version", "protocol", "pid", "startedAt", "binary": {"path","sha256"}, "configSha256", "lease": {"secs","leftMs"} | null}  (protocol 5, instance.rs)
+//!   {"op":"hold"}                      -> {"ok":true, "lease": {"secs","leftMs"} | null}  (the lease starts over; protocol 5)
+//!   {"op":"stop"}                      -> {"ok":true}  (it ends now, as on SIGTERM; protocol 5)
 //!   {"op":"invites","invites":[{"id","codeHash","expiresAt","name"}]} -> {"ok":true}  (replaces the pending invites)
 //!   {"op":"join","to","code","hostname","platform","addrs","relay"}   -> {"ok":true,"name"} | {"ok":false,"error"}
 //!
@@ -33,6 +36,9 @@ const MAX_REQUEST: u64 = 64 * 1024;
 
 pub enum Event {
     Reload(tokio::sync::oneshot::Sender<Result<bool>>),
+    /// `{"op":"stop"}`: end now, as a SIGTERM would (a server that took this one over stops it
+    /// through its socket, never by a pid that may be someone else's by then).
+    Stop,
 }
 
 /// Bind the socket. Refuses when another connector already answers on it (one per daemon).
@@ -109,6 +115,12 @@ pub async fn handle(line: &str, node: &Arc<Node>, events: &mpsc::Sender<Event>) 
             let restart = rx.await.map_err(|_| anyhow!("shutting down"))??;
             log::info("config reloaded", json!({"restart": restart}));
             Ok(json!({"ok": true, "restart": restart}))
+        }
+        "hello" => Ok(crate::instance::hello_json(crate::PROTOCOL)),
+        "hold" => Ok(crate::instance::hold_json()),
+        "stop" => {
+            events.send(Event::Stop).await.map_err(|_| anyhow!("shutting down"))?;
+            Ok(json!({"ok": true}))
         }
         "network-change" => {
             let refreshed = node.network_changed().await;
