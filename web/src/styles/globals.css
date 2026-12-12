@@ -12800,12 +12800,6 @@ html .task-kebab-section-label.wn-menu-heading {
 .dp-month { display: flex; flex-direction: column; gap: 2px; min-width: 210px; }
 .dp-month-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 0; }
 .dp-month-name { font-size: var(--font-size-sm); font-weight: 600; color: var(--fg); }
-.dp-month-step {
-  display: inline-flex; align-items: center; justify-content: center; padding: 0;
-  width: 24px; height: 24px; border: none; border-radius: var(--radius-full); background: none;
-  color: var(--fg-secondary); cursor: pointer;
-}
-.dp-month-step:hover { background: var(--bg-tertiary); color: var(--fg); }
 .dp-month-grid { display: flex; flex-direction: column; gap: 1px; }
 .dp-month-row { display: grid; grid-template-columns: repeat(7, 1fr); gap: 1px; }
 .dp-month-dow { font-size: var(--font-size-xs); text-align: center; color: var(--fg-muted); padding: 2px 0; }

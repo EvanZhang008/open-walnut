@@ -39,9 +39,9 @@ export function MonthGrid({ selected, onPick, min, now = new Date() }: {
   return (
     <div className="dp-month" data-testid="dp-month" data-month={`${view.y}-${String(view.m + 1).padStart(2, '0')}`}>
       <div className="dp-month-head">
-        <button type="button" className="dp-month-step" data-testid="dp-month-prev" aria-label="Previous month" onClick={(e) => { e.stopPropagation(); step(-1); }}>{ICON_CHEVRON_LEFT}</button>
+        <button type="button" className="btn btn-icon btn-sm dp-month-step" data-testid="dp-month-prev" aria-label="Previous month" onClick={(e) => { e.stopPropagation(); step(-1); }}>{ICON_CHEVRON_LEFT}</button>
         <span className="dp-month-name" aria-live="polite">{monthTitle(view.y, view.m)}</span>
-        <button type="button" className="dp-month-step" data-testid="dp-month-next" aria-label="Next month" onClick={(e) => { e.stopPropagation(); step(1); }}>{ICON_CHEVRON_RIGHT}</button>
+        <button type="button" className="btn btn-icon btn-sm dp-month-step" data-testid="dp-month-next" aria-label="Next month" onClick={(e) => { e.stopPropagation(); step(1); }}>{ICON_CHEVRON_RIGHT}</button>
       </div>
       <div className="dp-month-grid" role="grid" aria-label={monthTitle(view.y, view.m)}>
         <div className="dp-month-row" role="row">

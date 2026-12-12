@@ -12,7 +12,7 @@
  * The class: a rule whose last compound names a class written on a `<button>` outside the family, that
  * sets `color: var(--accent)` and draws no fill of its own. A rule for a state (`:hover`,
  * `[aria-pressed]`, a second class on the key such as `.is-on`) is not read: a picked key's look is the
- * picked row's or the chip's. Seven rules keep `--accent`, listed below with their reasons.
+ * picked row's or the chip's. A few rules keep `--accent`, listed below with their reasons.
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
@@ -50,14 +50,13 @@ export function accentWordKeys(sheets: [string, string][], keys: Set<string>): s
 
 /**
  * Rules that keep `--accent`, as `file selector`, each with its reason. Never add a key of words here.
- * - icon: the accent is the colour of a drawing (a chevron, a star, a filter mark), not of words.
+ * - icon: the accent is the colour of a drawing (a star, a filter mark), not of words.
  * - hue card: the key stands in a card that takes the theme's `--accent` back inside a grey chat
  *   (chat-palette.css: a pending prompt, the first thread, a decision box). `--accent-text` stays the
  *   chat's grey there, so the key would lose its blue; it moves when that card gives `--accent-text` back.
  */
 const KEEPS_ACCENT: Record<string, 'icon' | 'hue card'> = {
   'styles/globals.css .vd-has-filter': 'icon',
-  'styles/org-page.css .org-back': 'icon',
   'styles/topics.css .topic-chip.is-host .topic-chip-host': 'icon',
   'styles/globals.css .permission-note-draft-clear': 'hue card',
   'styles/org-threads.css .org-thread-link': 'hue card',

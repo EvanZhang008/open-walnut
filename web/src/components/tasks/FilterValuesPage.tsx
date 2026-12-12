@@ -38,7 +38,7 @@ export function FilterValuesPage({ controller: c, writer: w, dim, options, query
   return (
     <div className="fb-page" data-filter-dim={dim}>
       <div className="fb-page-head" data-fit-header="">
-        <button type="button" className="fb-back" aria-label="Back to all filters" title="Back" onClick={onBack}>
+        <button type="button" className="btn btn-icon btn-sm fb-back" aria-label="Back to all filters" title="Back" onClick={onBack}>
           {ICON_CHEVRON_LEFT}
         </button>
         <span className="fb-page-title" data-fit-title="">{dimLabel(dim)}</span>

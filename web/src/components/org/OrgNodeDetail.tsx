@@ -530,7 +530,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
       {/* On the header rule; its tools take a line of their own under the name before they would
           cut it (org-page.css), so they keep their own wrap instead of the rule's actions group. */}
       <header className="org-detail-head" data-fit-header="">
-        {onBack && <button type="button" className="org-back" onClick={onBack} aria-label="Back to the org">{ICON_CHEVRON_LEFT}</button>}
+        {onBack && <button type="button" className="btn btn-icon btn-sm org-back" onClick={onBack} aria-label="Back to the org">{ICON_CHEVRON_LEFT}</button>}
         {/* No state mark on the avatar, and the projects it leads and its last move only on hover
             (2026-11-22/23, the user: "no fucking the ! mark", "why we need Leads Walnut, Walnut-Idea
             · moved just now???"). */}

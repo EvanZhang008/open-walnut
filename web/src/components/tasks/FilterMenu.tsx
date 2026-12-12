@@ -240,7 +240,7 @@ export function PanelMenu({ filters: c, display: d, flashOption }: PanelMenuProp
   const pageKey = page?.kind === 'dim' ? page.dim : page?.kind === 'view' ? 'view' : null;
   const viewsHead = (
     <div className="fb-page-head" data-fit-header="">
-      <button type="button" className="fb-back" aria-label="Back to all filters" title="Back" onClick={goBack}>
+      <button type="button" className="btn btn-icon btn-sm fb-back" aria-label="Back to all filters" title="Back" onClick={goBack}>
         {ICON_CHEVRON_LEFT}
       </button>
       <span className="fb-page-title" data-fit-title="">View</span>
