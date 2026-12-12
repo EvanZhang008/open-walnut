@@ -25,6 +25,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { showTasks } from './org-view-helpers'
 import { presetPanelDesign } from './status-section-helpers'
 import { restoreOneCard, setOneCard, type OneCardWas } from './one-card-helpers'
+import { onShownPage } from './shown-page-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -176,7 +177,9 @@ test('the thread is the row: its card in the VP\'s Needs you and on Home, and on
   await expect(rail.locator('[data-testid="org-task-section-head"][data-tab="needs"]')).toHaveText(/Needs you\s*1$/)
 
   // 3. One click: his answer filed in the thread. In the render the card leaves, every count of it
-  // leaves too (no row gone while "Needs you 1" and the dot still say it waits).
+  // leaves too (no row gone while "Needs you 1" and the dot still say it waits). The card on the
+  // page that shows: Home is held behind this one with its own copy of the card until it shows
+  // again (onShownPage), and that copy is checked at the end, on Home.
   await page.evaluate(({ card, dot }) => {
     const w = window as unknown as { __askGone?: Record<string, boolean> }
     const obs = new MutationObserver(() => {
@@ -190,7 +193,7 @@ test('the thread is the row: its card in the VP\'s Needs you and on Home, and on
       obs.disconnect()
     })
     obs.observe(document.body, { subtree: true, childList: true, attributes: true })
-  }, { card: CARD(), dot: DOT() })
+  }, { card: onShownPage(CARD()), dot: DOT() })
   await buttons.first().click()
   await expect(card).toHaveCount(0, { timeout: 15_000 })
   expect(await page.evaluate(() => (window as unknown as { __askGone?: unknown }).__askGone)).toEqual({ section: false, count: false, pill: false, dot: false })
