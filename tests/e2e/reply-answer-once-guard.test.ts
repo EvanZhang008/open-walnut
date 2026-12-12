@@ -169,6 +169,9 @@ const CASES: Case[] = [
   ...[false, true].map((pre): Case => ({ name: `two messages: words and merge${pre ? ' (merged mid-turn)' : ''}; then more words and the target's answered line`, kinds: ['merge', 'answered'], merges: true, both: true, inOrder: true, ...(pre ? { pre: mergeNow } : {}), msgs: (x, h, w, w2) => [`${w}\n\n${line('merge', x, h)}`, `${w2}\n\n${line('answered', h, h)}`] })),
   // A refused merge (no such thread) with words and no line of the target: filed nowhere, and its refusal says so (reply-card-merged.ts mergeWordsLand).
   { name: 'one message: words and a refused merge line', kinds: ['merge'], told: 'filed on no card', msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000001"`)}`] },
+  // The same with a decision riding the merge (lib/card-merge-line.ts): the decision is not put, and its words, which the
+  // merge line's are, are told filed on no card, never lost in silence (review r23a r1, A L2, B 3).
+  { name: 'one message: words and a refused merge line carrying a decision', kinds: ['merge', 'needs'], told: 'filed on no card', msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000002" state="needs" ${NEEDS}`)}`] },
   // QA r23 class 1, the shape real sessions join a follow-up with: his thread opened, words, a state line of his thread
   // carrying merge= (with the card's details: latest, title), then a plain merge line; and its neighbours: either order,
   // the state line alone, with or without the opening, the state line with latest and no state (lib/card-tag.ts MERGE_DETAILS).

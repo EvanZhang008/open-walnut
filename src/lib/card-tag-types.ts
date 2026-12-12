@@ -1,0 +1,144 @@
+/**
+ * The types of the card line reader (card-tag.ts, which re-exports each): how a reply's lines are read, one line
+ * as read, and what a reply's read holds. Moved out of card-tag.ts to keep it under 500 lines.
+ */
+import type { CardState, CARD_DECISIONS } from './card-tag.js';
+import type { PairCarry } from './card-pairs.js';
+
+/**
+ * How a reply's lines are read. `under`: threads_layers is on, so a line may hang its thread under
+ * another (the server says; a page reading lines only to hide them says yes). `reply`:
+ * threads_reply_is_card is on, so a line is read wherever it stands, carries its part of the reply,
+ * and may give `latest`.
+ */
+export interface CardReadOptions {
+  under?: boolean; reply?: boolean;
+  /** threads_reply_said is on: a line may say which requests it continues and which answer it replaces. */
+  said?: boolean;
+  /** threads_followup_joins is on: a line's under may carry apart, why a separate piece of work hangs there (core/org/thread-followup-joins.ts). */
+  underApart?: boolean;
+  /**
+   * A merge line standing in its target's open words closes that pair when no later line of the target does
+   * (card-pairs.ts). The server's readers and CARD_SHOW_READ; the live card only with the phone's port of it.
+   */
+  mergeCloses?: boolean;
+  /**
+   * A merge line may carry the reply's state there (answered, or needs with its decision on the thread it joins), latest
+   * and title (card-merge-line.ts). The server's readers and CARD_SHOW_READ; the live card only with the phone's port of it.
+   */
+  mergeRides?: boolean;
+  /** With `reply`: what the turn's earlier messages left open (card-pairs.ts), and whether this is its last (card-turn.ts readCardTurn). */
+  carry?: PairCarry; last?: boolean;
+}
+
+/** One card line, read. `state` is absent only with `merge` (a merge line's state="answered" is read as the merge alone). */
+export interface CardTag {
+  thread: string;
+  state?: CardState;
+  title?: string;
+  summary?: string;
+  /** The open thread this one joins. */
+  merge?: string;
+  /** He reacted to the earlier answer in his own words. */
+  seen?: boolean;
+  /** With needs: what he decides, the choices (the recommended one first), which of his kinds it is and why. */
+  ask?: string;
+  options?: string[];
+  kind?: string;
+  why?: string;
+  /** With needs, after his message on the thread: what was done about it. */
+  since?: string;
+  /** With needs on a thread that asked before: the same decision again, or a new one. */
+  decision?: (typeof CARD_DECISIONS)[number];
+  /** His own words, quoted: with done, his ask to close the thread; with merge, his ask to combine. */
+  words?: string;
+  /** Why the thread his message opened is another subject than the open ones (org/thread-for-now.ts). */
+  apart?: string;
+  /** The open thread this one is a separate question of: it hangs under it (threads_layers, org/thread-under.ts). */
+  under?: string;
+  /** One short line of what is newest on it (threads_reply_is_card, lib/thread-latest.ts). */
+  latest?: string;
+  /** With CardReadOptions `said`: the line said state="update" (news for him, the work goes on); `state` is working. */
+  update?: true;
+  /** With CardReadOptions `said`: the numbers of his requests this reply is for, as written (the newest is its place). */
+  continues?: number[];
+  /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */
+  replaces?: { req: number; name?: string };
+  /**
+   * Read with CardReadOptions `reply` only: the reply's text this line stands under, raw (card lines
+   * out, trimmed; the server takes its other internal lines out: core/org/reply-part.ts). '' for a
+   * line with no words above it.
+   */
+  part?: string;
+  /**
+   * Set by card-turn.ts withTurnParts only: the turn's words for this thread, joined across its
+   * messages, were this many characters and `part` holds them cut to the card's cap (the newest whole).
+   */
+  turnTotal?: number;
+  /**
+   * A merge line's `part` that its target's reopening gave it (card-pairs.ts MergeClaim `held`): interim words,
+   * which a later answer on the target replaces when they join (lib/card-turn.ts pieceOf). Absent otherwise.
+   */
+  partHeld?: true;
+  /**
+   * Set by reply-card-merged.ts carrierOf only: the state of the close or decision line (done, needs) whose words
+   * this line with no state carries to the thread his message is on after its thread's merge. Those words keep
+   * that line's reading (a result, or a question to him), never a hand-off's holding words. Absent for a merge line's words.
+   */
+  carriedState?: string;
+  /**
+   * A decision a merge line carried (state="needs" with merge=, CardReadOptions mergeRides): the thread whose merge
+   * into this one it rode. The two are one unit: read, refused and written together (card-merge-line.ts,
+   * reply-card-merged.ts writeMerges), and the words above the line are the decision's. Absent otherwise.
+   */
+  rides?: string;
+}
+
+/** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */
+export interface CardUnread {
+  thread: string; needs: boolean; error: string;
+  /** A start with no end: read off a shape that may have cut the tag (the Stop hook's), it is no fault of the line. */
+  unclosed?: true;
+}
+
+export interface CardRead {
+  /** The text without its card lines. */
+  text: string;
+  /** The lines read, one per thread, in the reply's order. */
+  cards: CardTag[];
+  /** Why a line was not read: one reason each. */
+  errors: string[];
+  /** The threads of the lines not read (one unreadable, or one of two naming a thread), where the line names one. */
+  unread: CardUnread[];
+  /**
+   * What stood where a thread id belongs, in the state lines that named no thread ("none", a
+   * placeholder, a made-up id): such a line has no thread to write and is no error to send back
+   * (2026-11-26, the first hours of real use: 6 of 17 replies with a line named none, all in turns
+   * no message of his started, where no note gave the session an id). A decision without a thread
+   * id is still an error: it would be lost.
+   */
+  unnamed: string[];
+  /** The reply held a card line, read or not. */
+  tagged: boolean;
+  /**
+   * The errors (each also in `errors`) of starts with no end within CARD_SPAN_MAX lines: the whole
+   * reply holds a tag that never closes, while a shape of it (the Stop hook's last lines: an older
+   * hook, the 16-line window, a line over its byte limit) may only have cut one. Absent when none.
+   */
+  unclosed?: string[];
+  /** The threads opening lines opened, in order, each once (an opening is no card line). Absent when none. */
+  opens?: string[];
+  /** What went wrong with an opening line or its pair (`reply` only): its words went on no card. Never in `errors`. Absent when none. */
+  faults?: CardFault[];
+  /** What a line that was read said and is not written (card-merge-line.ts): told once after the turn, as a fault is. Never in `errors`. Absent when none. */
+  notes?: CardFault[];
+  /** Read by pairs: the message's text outside every thread's words, its tags left out (card-turn.ts turnTextOutsidePairs). */
+  outside?: string;
+  /** With CardReadOptions `carry`: the state for the turn's next message. */
+  carry?: PairCarry;
+  /** The opening tags written inline, moved to lines of their own first (card-open-inline.ts): their ids, '' for one naming none. Absent when none. */
+  inline?: string[];
+}
+
+/** A pair that went wrong: the thread it opened when that much can be read, and what to tell the session. */
+export interface CardFault { thread?: string; error: string }

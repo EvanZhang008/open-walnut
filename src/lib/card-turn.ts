@@ -22,7 +22,9 @@ export function readCardTurn(messages: ReadonlyArray<string | undefined>, opts: 
   // A merge line's claim granted in a later message (card-pairs.ts, mergeCloses): its words are its part in its own message.
   for (const x of carry.claims ?? []) {
     const r = x.granted !== undefined ? reads[x.msg] : undefined;
-    if (r) r.cards = r.cards.map((c) => (c.thread === x.by && c.merge === x.into ? { ...c, part: x.granted!, ...(x.held ? { partHeld: true as const } : {}) } : c));
+    // A decision the merge line carried (card-merge-line.ts) takes the line's words, as in its own message.
+    const takes = (c: CardTag) => (r?.cards.some((d) => d.rides === x.by && d.thread === x.into) ? c.rides === x.by && c.thread === x.into : c.thread === x.by && c.merge === x.into);
+    if (r) r.cards = r.cards.map((c) => (takes(c) ? { ...c, part: x.granted!, ...(x.held ? { partHeld: true as const } : {}) } : c));
   }
   return reads;
 }

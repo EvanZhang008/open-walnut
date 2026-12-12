@@ -30,8 +30,8 @@
  *   title    names an untitled thread          summary  what his card says (the store cuts it)
  *   seen     "yes": he reacted to the answer   merge    this thread joins that open one (alone, or with
  *            state="answered" when the reply answers his question there: the merge goes on in that reply;
- *            with state="needs" and its ask, the decision of the thread it joins; latest and title may ride
- *            it; the same merge line twice in one message is one line: MERGE_DETAILS, sameMerge)
+ *            with CardReadOptions `mergeRides` also state="needs" with its decision on the thread it joins,
+ *            latest and title, and the same line twice is one: card-merge-line.ts)
  *   since    with needs, after his message there: what was done about it (thread_update since_you_wrote)
  *   decision with needs on a thread that asked before: "same" (that decision again) or "new" (another
  *            one: Walnut answers this thread and opens the new decision as its own, reply-card-decision.ts)
@@ -74,8 +74,14 @@
  */
 import { memoByText } from './bounded-cache.js';
 import { outsideFence } from '../core/org/message-about.js';
-import { openingOf, cardPairs, carryActive, type PairCarry } from './card-pairs.js';
+import { openingOf, cardPairs, carryActive } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
+import { CONTINUES_MAX, saidPlaces } from './card-said-places.js';
+import { addTailLines, mergeLine, namedTwice, onePerThread, setParts, type LineRead, type TailLine } from './card-merge-line.js';
+import type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
+
+export type { CardFault, CardRead, CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
+export { CONTINUES_MAX };
 
 export const CARD_TAG_NAME = 'walnut-card';
 export const CARD_STATES = ['working', 'waiting', 'answered', 'done', 'needs'] as const;
@@ -110,38 +116,12 @@ type Attribute = (typeof ATTRIBUTES)[number];
 export const CARD_ATTRIBUTES: readonly Attribute[] = ATTRIBUTES;
 /** The attributes a switch must be on for (CardReadOptions): without it each is no attribute, refused as before the switch existed. */
 const SWITCHED: Readonly<Partial<Record<Attribute, keyof CardReadOptions>>> = { under: 'under', latest: 'reply', continues: 'said', replaces: 'said' };
-/** A request's number as a line names it: "#57". */
-const REQUEST_NO = /^#([1-9][0-9]{0,8})$/u;
-/** A reply's name as a line names it: "A2" (core/org/box-ref.ts REPLY_NAME). */
-const REPLY_NAME = /^[A-Z]{1,4}[0-9]{1,4}$/u;
-/** At most this many requests one line says it continues. */
-export const CONTINUES_MAX = 6;
-/**
- * How a reply's lines are read. `under`: threads_layers is on, so a line may hang its thread under
- * another (the server says; a page reading lines only to hide them says yes). `reply`:
- * threads_reply_is_card is on, so a line is read wherever it stands, carries its part of the reply,
- * and may give `latest`.
- */
-export interface CardReadOptions {
-  under?: boolean; reply?: boolean;
-  /** threads_reply_said is on: a line may say which requests it continues and which answer it replaces. */
-  said?: boolean;
-  /** threads_followup_joins is on: a line's under may carry apart, why a separate piece of work hangs there (core/org/thread-followup-joins.ts). */
-  underApart?: boolean;
-  /**
-   * A merge line standing in its target's open words closes that pair when no later line of the target does
-   * (card-pairs.ts). The server's readers and CARD_SHOW_READ; the live card only with the phone's port of it.
-   */
-  mergeCloses?: boolean;
-  /** With `reply`: what the turn's earlier messages left open (card-pairs.ts), and whether this is its last (card-turn.ts readCardTurn). */
-  carry?: PairCarry; last?: boolean;
-}
 /**
  * How a page reads lines only to hide or show them (no write follows: the web's hidden lines): every
  * attribute a switch may allow, so a line the server reads is never shown as raw text.
  * A server reader asks the switches instead (core/org/card-read-now.ts cardReadNow).
  */
-export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true, underApart: true, mergeCloses: true };
+export const CARD_SHOW_READ: Readonly<CardReadOptions> = { under: true, said: true, underApart: true, mergeCloses: true, mergeRides: true };
 /**
  * The thread_update fields a decision line stands for, by the op's own name: the store's refusals
  * name these (2026-11-25, a live session told "Pass since_you_wrote" wrote since_you_wrote="..." in
@@ -152,109 +132,6 @@ export const CARD_ALIASES: Readonly<Record<string, Attribute>> = { since_you_wro
 const NEEDS_ONLY: readonly Attribute[] = ['ask', 'options', 'kind', 'why', 'since', 'decision'];
 export const CARD_DECISIONS = ['same', 'new'] as const;
 
-/** One card line, read. `state` is absent only with `merge` (a merge line's state="answered" is read as the merge alone). */
-export interface CardTag {
-  thread: string;
-  state?: CardState;
-  title?: string;
-  summary?: string;
-  /** The open thread this one joins. */
-  merge?: string;
-  /** He reacted to the earlier answer in his own words. */
-  seen?: boolean;
-  /** With needs: what he decides, the choices (the recommended one first), which of his kinds it is and why. */
-  ask?: string;
-  options?: string[];
-  kind?: string;
-  why?: string;
-  /** With needs, after his message on the thread: what was done about it. */
-  since?: string;
-  /** With needs on a thread that asked before: the same decision again, or a new one. */
-  decision?: (typeof CARD_DECISIONS)[number];
-  /** His own words, quoted: with done, his ask to close the thread; with merge, his ask to combine. */
-  words?: string;
-  /** Why the thread his message opened is another subject than the open ones (org/thread-for-now.ts). */
-  apart?: string;
-  /** The open thread this one is a separate question of: it hangs under it (threads_layers, org/thread-under.ts). */
-  under?: string;
-  /** One short line of what is newest on it (threads_reply_is_card, lib/thread-latest.ts). */
-  latest?: string;
-  /** With CardReadOptions `said`: the line said state="update" (news for him, the work goes on); `state` is working. */
-  update?: true;
-  /** With CardReadOptions `said`: the numbers of his requests this reply is for, as written (the newest is its place). */
-  continues?: number[];
-  /** With CardReadOptions `said`: the request whose answer this reply corrects, and the reply it names there, if any. */
-  replaces?: { req: number; name?: string };
-  /**
-   * Read with CardReadOptions `reply` only: the reply's text this line stands under, raw (card lines
-   * out, trimmed; the server takes its other internal lines out: core/org/reply-part.ts). '' for a
-   * line with no words above it.
-   */
-  part?: string;
-  /**
-   * Set by card-turn.ts withTurnParts only: the turn's words for this thread, joined across its
-   * messages, were this many characters and `part` holds them cut to the card's cap (the newest whole).
-   */
-  turnTotal?: number;
-  /**
-   * A merge line's `part` that its target's reopening gave it (card-pairs.ts MergeClaim `held`): interim words,
-   * which a later answer on the target replaces when they join (lib/card-turn.ts pieceOf). Absent otherwise.
-   */
-  partHeld?: true;
-  /**
-   * Set by reply-card-merged.ts carrierOf only: the state of the close or decision line (done, needs) whose words
-   * this line with no state carries to the thread his message is on after its thread's merge. Those words keep
-   * that line's reading (a result, or a question to him), never a hand-off's holding words. Absent for a merge line's words.
-   */
-  carriedState?: string;
-}
-
-/** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */
-export interface CardUnread {
-  thread: string; needs: boolean; error: string;
-  /** A start with no end: read off a shape that may have cut the tag (the Stop hook's), it is no fault of the line. */
-  unclosed?: true;
-}
-
-export interface CardRead {
-  /** The text without its card lines. */
-  text: string;
-  /** The lines read, one per thread, in the reply's order. */
-  cards: CardTag[];
-  /** Why a line was not read: one reason each. */
-  errors: string[];
-  /** The threads of the lines not read (one unreadable, or one of two naming a thread), where the line names one. */
-  unread: CardUnread[];
-  /**
-   * What stood where a thread id belongs, in the state lines that named no thread ("none", a
-   * placeholder, a made-up id): such a line has no thread to write and is no error to send back
-   * (2026-11-26, the first hours of real use: 6 of 17 replies with a line named none, all in turns
-   * no message of his started, where no note gave the session an id). A decision without a thread
-   * id is still an error: it would be lost.
-   */
-  unnamed: string[];
-  /** The reply held a card line, read or not. */
-  tagged: boolean;
-  /**
-   * The errors (each also in `errors`) of starts with no end within CARD_SPAN_MAX lines: the whole
-   * reply holds a tag that never closes, while a shape of it (the Stop hook's last lines: an older
-   * hook, the 16-line window, a line over its byte limit) may only have cut one. Absent when none.
-   */
-  unclosed?: string[];
-  /** The threads opening lines opened, in order, each once (an opening is no card line). Absent when none. */
-  opens?: string[];
-  /** What went wrong with an opening line or its pair (`reply` only): its words went on no card. Never in `errors`. Absent when none. */
-  faults?: CardFault[];
-  /** Read by pairs: the message's text outside every thread's words, its tags left out (card-turn.ts turnTextOutsidePairs). */
-  outside?: string;
-  /** With CardReadOptions `carry`: the state for the turn's next message. */
-  carry?: PairCarry;
-  /** The opening tags written inline, moved to lines of their own first (card-open-inline.ts): their ids, '' for one naming none. Absent when none. */
-  inline?: string[];
-}
-
-/** A pair that went wrong: the thread it opened when that much can be read, and what to tell the session. */
-export interface CardFault { thread?: string; error: string }
 
 /** The line as a session writes it. */
 export function cardTagLine(thread: string, state: CardState = 'answered'): string {
@@ -285,19 +162,7 @@ function unreadOf(raw: string, error: string): CardUnread | null {
   return thread ? { thread, needs: ASKS_HIM.test(raw), error } : null;
 }
 
-/** One card line as its tag, or why it is none. Pure. */
-/** What one card line reads as: its card, and with a decision riding a merge (MERGE_DETAILS) that decision, on the thread the merge ends on. */
-type LineRead = { card: CardTag; ends?: CardTag } | { error: string; unnamed?: string };
-
-/**
- * What a merge line may carry beside thread, merge and words: the reply's state when it answers his question
- * there (answered), or the decision he must make there (needs, with the decision's own attributes), and the
- * card's details a state line gives (latest, title). QA r23 (2026-12-12): every real session that joined a
- * follow-up wrote its thread's state line with merge= on it, latest and title too; refused, its words went on
- * no card and his request read "No answer yet". The title names a thread the merge removes: read and left.
- */
-const MERGE_DETAILS: readonly Attribute[] = ['state', 'latest', 'title'];
-
+/** One card line as the ordinary lines it stands for (a decision merge line is two: card-merge-line.ts), or why it is none. Pure. */
 function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   const known = ATTRIBUTES.filter((a) => { const on = SWITCHED[a]; return !on || !!opts[on]; });
   const line = raw.trim();
@@ -329,23 +194,10 @@ function parseCardLine(raw: string, opts: CardReadOptions = {}): LineRead {
   const merge = got.get('merge');
   if (merge !== undefined) {
     if (!THREAD_ID.test(merge) || merge === thread) return { error: `${thread}: merge names another open thread (th-...), not "${merge}"` };
-    const asked = got.get('words');
-    const state = got.get('state');
-    const needs = state === 'needs';
-    // state="answered" may ride it: the reply answers his question and merges its thread in one line (the merge's own result).
-    // state="needs": the decision is the one of the thread the merge ends on, read as that thread's own decision line, so his
-    // decision is one card with its buttons where his message goes (QA r23: dropped, the card read For your information).
-    const rides = new Set<Attribute>(['thread', 'merge', 'words', ...MERGE_DETAILS, ...(needs ? NEEDS_ONLY : [])]);
-    if ((state !== undefined && state !== 'answered' && !needs) || [...got.keys()].some((a) => !rides.has(a))) return { error: `${thread}: merge goes alone, as <walnut-card thread="${thread}" merge="${merge}"/> (the thread is closed into it; words="..." only when he asked to combine them, state="answered" only when this reply answers it, state="needs" with its ask and options for his decision on ${merge})` };
-    const card: CardTag = { thread, merge, ...(asked ? { words: asked } : {}) };
-    if (!needs) return { card };
-    const ends = new Map(got);
-    for (const a of ['merge', 'words', 'title'] as const) ends.delete(a);
-    ends.set('thread', merge);
-    const read = stateLine(merge, ends, opts);
-    return 'card' in read ? { card, ends: read.card } : read;
+    return mergeLine(thread, merge, got, opts, NEEDS_ONLY, (id, ends) => stateLine(id, ends as ReadonlyMap<Attribute, string>, opts));
   }
-  return stateLine(thread, got, opts);
+  const read = stateLine(thread, got, opts);
+  return 'card' in read ? { cards: [read.card] } : read;
 }
 
 /** A line with no merge, its attributes read (parseCardLine): its state and what goes with it. Pure. */
@@ -386,31 +238,6 @@ function stateLine(thread: string, got: ReadonlyMap<Attribute, string>, opts: Ca
   if (decision) card.decision = decision as CardTag['decision'];
   if (seen) card.seen = true;
   if (options.length) card.options = options;
-  return { card };
-}
-
-/**
- * A line's `continues` and `replaces` (CardReadOptions `said`), checked for their form only: whether
- * each number is a request of the thread is the store's check (core/org/reply-said.ts). Pure.
- */
-function saidPlaces(thread: string, state: string, continues: string | undefined, replaces: string | undefined): { card: Pick<CardTag, 'continues' | 'replaces'> } | { error: string } {
-  const card: Pick<CardTag, 'continues' | 'replaces'> = {};
-  if (continues !== undefined) {
-    const words = continues.split(/[\s,]+/u).filter(Boolean);
-    const nos = words.map((w) => REQUEST_NO.exec(w)?.[1]);
-    if (!words.length || nos.some((n) => n === undefined)) return { error: `${thread}: continues names his requests by number, as "#57" or "#56 #57", not "${continues}"` };
-    const list = [...new Set(nos.map(Number))];
-    if (list.length > CONTINUES_MAX) return { error: `${thread}: continues names at most ${CONTINUES_MAX} requests, not ${list.length}` };
-    card.continues = list;
-  }
-  if (replaces !== undefined) {
-    const [no, name, ...more] = replaces.split(/\s+/u).filter(Boolean);
-    const req = REQUEST_NO.exec(no ?? '')?.[1];
-    if (!req || more.length || (name !== undefined && !REPLY_NAME.test(name))) return { error: `${thread}: replaces names one request, and the reply there when not the newest, as "#57" or "#57 A2", not "${replaces}"` };
-    // A correction is of a result or news; holding words have none, and a decision is asked again with decision="same|new".
-    if (state === 'working' || state === 'waiting' || state === 'needs') return { error: `${thread}: replaces goes with state="answered", "done" or "update" (the reply it corrects), not "${state}"` };
-    card.replaces = { req: Number(req), ...(name ? { name } : {}) };
-  }
   return { card };
 }
 
@@ -509,13 +336,6 @@ function withoutCards(lines: readonly string[], card: readonly boolean[]): strin
 /** The end of a read error whose line's words went on no card: told for every message of the turn, not only the last (core/org/reply-card.ts). */
 export const WORDS_ON_NO_CARD = '; the words above them went on no card: give them again above one line';
 
-/**
- * Two merge lines of one thread into one target, in one message: the same line written twice (QA r23: a state
- * line with merge=, then a plain merge line), read as one, so one line per thread holds and its words land once.
- * A second one asking him otherwise (another quote of his) is a second line. Pure.
- */
-const sameMerge = (a: CardTag, b: CardTag): boolean => !!a.merge && a.thread === b.thread && a.merge === b.merge && (!a.words || !b.words || a.words === b.words);
-
 export function readCardTags(text: string | undefined, opts: CardReadOptions = {}): CardRead {
   // An opening written inline goes on a line of its own first: the one rule (card-open-inline.ts).
   const alone = openingsAlone(text ?? '');
@@ -548,14 +368,8 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const errors: string[] = [];
   const unread: CardUnread[] = [];
   const unnamed: string[] = [];
-  const read: CardTag[] = [];
-  // The span each line of `read` stands on, for its part once the pairs are settled.
-  const readAt: number[] = [];
+  const read: TailLine[] = [];
   const unclosed: string[] = [];
-  // By index in `read`: the spans of the same merge line written again (their words its own when it has none),
-  // and each decision that rode a merge line, with that merge line's index (the decision takes the merge's words).
-  const alsoAt = new Map<number, number[]>();
-  const decides = new Map<number, number>();
   const notRead = (raw: string, error: string, open = false) => {
     errors.push(error);
     if (open) unclosed.push(error);
@@ -569,24 +383,13 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
     if (pairs?.dropped.has(n)) continue;
     const raw = tagOf(s);
     const r = parseCardLine(raw, opts);
-    if ('card' in r) {
-      // A merge line of a thread this message merges into that target already: the same line again, one line (sameMerge).
-      const again = r.card.merge ? read.findIndex((c) => sameMerge(c, r.card)) : -1;
-      if (again >= 0) {
-        alsoAt.set(again, [...(alsoAt.get(again) ?? []), n]);
-        if (r.card.words && !read[again]!.words) read[again] = { ...read[again]!, words: r.card.words };
-      } else { read.push(r.card); readAt.push(n); }
-      // Its decision on the thread the merge ends on: a line of that thread at this place, the merge's words its own.
-      if (r.ends) { decides.set(read.length, again >= 0 ? again : read.length - 1); read.push(r.ends); readAt.push(n); }
-      continue;
-    }
-    if (r.unnamed !== undefined) { unnamed.push(r.unnamed); continue; }
-    notRead(raw, r.error);
+    if ('error' in r) { if (r.unnamed !== undefined) unnamed.push(r.unnamed); else notRead(raw, r.error); continue; }
+    // A decision merge line is two lines, one unit; the same line again is one (card-merge-line.ts).
+    addTailLines(read, r, n, opts);
   }
-  const times = new Map<string, number>();
-  for (const c of read) times.set(c.thread, (times.get(c.thread) ?? 0) + 1);
+  const kept = onePerThread(read);
   // A merge line's claim on its target's open words holds only when the line is read as a card (card-pairs.ts noClaim).
-  const asCard = new Set(tail.length > CARD_MAX ? [] : readAt.flatMap((n, i) => (times.get(read[i]!.thread) === 1 ? [n, ...(alsoAt.get(i) ?? [])] : [])));
+  const asCard = new Set(tail.length > CARD_MAX ? [] : read.flatMap((e) => (kept(e) ? e.at : [])));
   const here = opts.carry?.msg ?? 0;
   // Read again without them, until no such claim is left: a second merge line may claim once the first does not.
   const noClaim = new Set<number>();
@@ -595,49 +398,40 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
     pairs = pairsOf(noClaim);
   }
   const parts = pairs ? pairs.parts : opts.reply ? partsOf(lines, spans) : null;
-  if (parts) {
-    const partOf = (i: number) => [readAt[i]!, ...(alsoAt.get(i) ?? [])].map((n) => parts[n] ?? '').find((p) => p.trim()) ?? '';
-    const decided = new Set(decides.values());
-    read.forEach((c, i) => {
-      const merge = decides.get(i);
-      read[i] = { ...c, part: decided.has(i) ? '' : merge !== undefined ? partOf(i) || partOf(merge) : partOf(i) };
-    });
-  }
-  // A claim granted by its target's reopening in this message: the merge line's words are interim words (card-pairs.ts held).
+  if (parts) setParts(read, parts);
+  // A claim granted by its target's reopening in this message: the words of its line are interim words (card-pairs.ts held).
   for (const x of pairs?.carry.claims ?? []) {
-    const i = x.msg === here && x.held ? readAt.findIndex((n, k) => n === x.span || !!alsoAt.get(k)?.includes(x.span)) : -1;
-    if (i >= 0) read[i] = { ...read[i]!, partHeld: true };
+    const e = x.msg === here && x.held ? read.find((y) => y.words.includes(x.span)) : undefined;
+    if (e) e.card = { ...e.card, partHeld: true };
   }
-  for (const [id, n] of times) {
-    if (n < 2) continue;
-    // The server's readers (mergeCloses) say when the words above them went with them (review answer-once r1, B m3: QA round 4,
-    // a merge line and a waiting line of his thread: "No answer yet", the tell never said the words were lost).
-    const lost = !!opts.mergeCloses && read.some((c) => c.thread === id && !!c.part?.trim());
-    const error = `${n} card lines name ${id}: one line per thread${lost ? WORDS_ON_NO_CARD : ''}`;
-    errors.push(error);
-    unread.push({ thread: id, needs: read.some((c) => c.thread === id && c.state === 'needs'), error });
-  }
-  let cards = read.filter((c) => times.get(c.thread) === 1);
+  const twice = namedTwice(read, opts.mergeCloses ? WORDS_ON_NO_CARD : '');
+  errors.push(...twice.errors);
+  unread.push(...twice.unread);
+  let cards = read.filter(kept).map((e) => e.card);
+  // What a line read said that is not written (card-merge-line.ts): told once after the turn.
+  let notes = [...new Map(read.filter(kept).flatMap((e) => e.notes.map((note) => [note, { thread: e.card.thread, error: note }] as const))).values()];
   if (tail.length > CARD_MAX) {
     errors.push(`a reply holds at most ${CARD_MAX} card lines, not ${tail.length}`);
     cards = [];
+    notes = [];
   }
   // A whole card line further up, for a thread the last lines do not name: it was meant, and is in the wrong place.
   // A start further up that never closes was meant too: never hidden unsaid.
   const inTail = new Set(tail);
-  const named = new Set(read.map((c) => c.thread));
+  const named = new Set(read.map((e) => e.card.thread));
   spans.forEach((s, n) => {
     if (inTail.has(n) || isOpening(n)) return;
     if (!s.closed) { notRead(lines[s.start], unclosedError(lines[s.start]), true); return; }
     const r = parseCardLine(tagOf(s), opts);
-    if ('card' in r && !named.has(r.card.thread)) {
-      named.add(r.card.thread);
-      errors.push(`the card line for ${r.card.thread} is not among the reply's last lines: move it to the end`);
+    for (const c of 'cards' in r ? r.cards : []) {
+      if (named.has(c.thread)) continue;
+      named.add(c.thread);
+      errors.push(`the card line for ${c.thread} is not among the reply's last lines: move it to the end`);
     }
   });
   const card = owner.map((n) => n >= 0);
   const opens = [...new Set(opening.flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? opts.carry } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */
