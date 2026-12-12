@@ -45,6 +45,7 @@ import { DEFAULT_PERMIT_PARAMS, type PermitParams, type PermitReply, type Permit
 import { serveLocalWitness, witnessDirEmpty } from './local-witnesses.js'
 import { isRemoteWitness, type RemoteWitnessPlace, type WitnessPlace } from './settings.js'
 import { witnessDir } from './witness-route.js'
+import { trackInFlight } from '../../../utils/in-flight.js'
 import {
   NO_WITNESS_HERE_CODE, WITNESS_REQUEST_PATH, WITNESS_SETUP_PATH, acceptReply, type NoteCall, type WitnessCall, type WitnessEvidence, type WitnessSetup,
 } from './witness-wire.js'
@@ -193,10 +194,7 @@ export function createWitnessTransport(opts: WitnessTransportOptions): WitnessTr
   const defer = opts.defer ?? setImmediateDefer
   // Requests to a witness of this machine under way, from the send (their tick still to come) to the serve's end.
   const local = new Set<Promise<void>>()
-  const own = (work: Promise<void>): void => {
-    local.add(work)
-    void work.finally(() => { local.delete(work) })
-  }
+  const own = (work: Promise<void>): void => { trackInFlight(local, work) }
   const after = opts.after ?? timerAfter
   const timeoutMs = opts.timeoutMs ?? WITNESS_REQUEST_TIMEOUT_MS
   const open = new Map<string, number>()
