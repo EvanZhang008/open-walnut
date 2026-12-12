@@ -8,13 +8,15 @@ import { LIST_WRAP_EDITS } from './excalidraw-list-wrap';
 import { CANVAS_REUSE_EDITS } from './excalidraw-canvas-reuse';
 import { bundleTrim } from './bundle-trim';
 import { ensureBuildHeap } from './build-heap';
+import { bootPreload } from './boot-preload';
 
 // Before anything is read: a build on a small default heap reruns itself with room (see the module).
 ensureBuildHeap();
 
 export default defineConfig({
   // bundleTrim: code of bundled packages Walnut never reaches stays out of the build (see the module).
-  plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets()],
+  // bootPreload: index.html asks for the console's chunks at once, not one import after another.
+  plugins: [bundleTrim(), excalidrawEdits([...LIST_WRAP_EDITS, ...CANVAS_REUSE_EDITS]), react(), pdfAssets(), excalidrawAssets(), bootPreload()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),
