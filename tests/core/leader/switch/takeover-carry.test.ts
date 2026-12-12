@@ -18,7 +18,6 @@ import type { SessionRecord } from '../../../../src/core/types.js'
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { carryTargetDir, removeTree } from '../../../../src/core/standby/target-files.js'
-import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { StandbyTarget } from '../../../../src/core/standby/target.js'
 import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
 import { carryFenceHeld, CARRY_FENCE_HOLD_MS } from '../../../../src/core/leader/switch/takeover-settle.js'
@@ -75,7 +74,7 @@ describe('takeoverCarry', () => {
     // The copy's own target: the home's batches.
     expect((await snapshotTo(path.join(root, 'a', 'home'), standby())).ok).toBe(true)
   })
-  afterEach(async () => { await removeTreeUntilGone(root) })
+  afterEach(async () => { await removeTree(root) })
 
   it('no carry here: none, and the sessions stay as before', async () => {
     expect(await takeoverCarry(standby(), { sourceHome: OLD_HOME })).toBeNull()

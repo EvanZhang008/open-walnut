@@ -11,8 +11,7 @@ import os from 'node:os'
 import path from 'node:path'
 import Database from '../../../../src/lib/sqlite.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
-import { carryTargetDir } from '../../../../src/core/standby/target-files.js'
-import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
+import { carryTargetDir, removeTree } from '../../../../src/core/standby/target-files.js'
 import { dropFence, readFence, writeFence } from '../../../../src/core/standby/fence.js'
 import { readTakeovers, recordTakeover } from '../../../../src/core/leader/switch/takeover-job.js'
 import { captureTails, tailName, type TakeoverTail } from '../../../../src/core/leader/switch/takeover-tail.js'
@@ -58,7 +57,7 @@ afterEach(async () => {
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
   await localWitnessesIdle()
-  await removeTreeUntilGone(root)
+  await removeTree(root)
 })
 
 /**

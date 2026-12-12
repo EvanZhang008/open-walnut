@@ -15,7 +15,6 @@ import { appendHistory, removeMarker, writeMarker, writePromoted, switchDir } fr
 import { snapshotTo, standbyStatus } from '../../../../src/core/standby/index.js'
 import { afterSwitchCleanup, startStandbyRunner, type StandbyRunner } from '../../../../src/core/standby/runner.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
-import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { walk, write } from '../../standby/helpers.js'
 
 const H = 3_600_000
@@ -40,7 +39,7 @@ let runner: StandbyRunner | null = null
 afterEach(async () => {
   runner?.stop()
   runner = null
-  if (world) await removeTreeUntilGone(world.root)
+  if (world) await removeTree(world.root)
   world = null
 })
 

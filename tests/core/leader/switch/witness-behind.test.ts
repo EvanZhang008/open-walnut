@@ -22,8 +22,8 @@ import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/co
 import type { WitnessReading } from '../../../../src/core/leader/switch/witness-reader.js'
 import { DEFAULT_PERMIT_PARAMS } from '../../../../src/core/leader/permit/types.js'
 import { witnessHoldMs } from '../../../../src/core/leader/permit/rules.js'
-import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { eventually } from '../../../helpers/wall-clock-cures.js'
+import { removeTree } from '../../../../src/core/standby/target-files.js'
 
 let root = ''
 let settings: LeaderSwitchSettings & { witnesses: LocalWitnessPlace[] }
@@ -49,7 +49,7 @@ afterEach(async () => {
   // A reader's ask still on its way to a third witness holds that witness's file lock (2026-12-03, loaded: ENOENT on
   // the lock's own folder): the tree goes once no serve runs (witness-serves-settle.test.ts).
   await localWitnessesIdle()
-  await removeTreeUntilGone(root)
+  await removeTree(root)
 })
 
 /** Each wait is for an event that must come; a hang fails on the test's own timeout, never on a span a busy machine outlasts. */

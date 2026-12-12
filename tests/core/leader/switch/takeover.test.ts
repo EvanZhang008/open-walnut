@@ -27,7 +27,6 @@ import { switchFolder, ticketName, writeSwitchClaim } from '../../../../src/core
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
-import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
 import { holderLeaseMs, witnessHoldMs } from '../../../../src/core/leader/permit/rules.js'
 import { eventually } from '../../../helpers/wall-clock-cures.js'
@@ -59,7 +58,7 @@ afterEach(async () => {
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
   await localWitnessesIdle()
-  await removeTreeUntilGone(root)
+  await removeTree(root)
 })
 
 const start = async (id: string, more: Partial<Parameters<typeof startPermitRuntime>[0]> = {}) => {

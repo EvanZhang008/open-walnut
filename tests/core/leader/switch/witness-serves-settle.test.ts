@@ -23,8 +23,8 @@ import { createWitnessTransport } from '../../../../src/core/leader/switch/witne
 import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitReply } from '../../../../src/core/leader/permit/types.js'
 import { withFileLock } from '../../../../src/utils/file-lock.js'
-import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { eventually } from '../../../helpers/wall-clock-cures.js'
+import { removeTree } from '../../../../src/core/standby/target-files.js'
 
 let root = ''
 let settings: LeaderSwitchSettings & { witnesses: LocalWitnessPlace[] }
@@ -49,7 +49,7 @@ afterEach(async () => {
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
   await localWitnessesIdle()
-  await removeTreeUntilGone(root)
+  await removeTree(root)
 })
 
 /** Every entry made or removed in the witness directories from now until `stop()` (a lock's folder included). */
