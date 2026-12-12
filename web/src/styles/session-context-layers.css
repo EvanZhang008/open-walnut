@@ -15,7 +15,6 @@
    screen too narrow for both, the size goes on the line below a long name, still at the right. Here
    only: Memory & instructions keeps its own look. */
 .scl-modal .am-fold > summary { display: flex; align-items: center; }
-.scl-modal .am-fold > summary::before { flex: none; }
 .scl-row-line { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
 .scl-name { min-width: 0; overflow-wrap: anywhere; }
 .scl-size { margin-inline-start: auto; white-space: nowrap; }
