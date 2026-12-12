@@ -341,8 +341,9 @@ describe('a send the companion delivered without the Mac, filed when the Mac dra
       const t = (await mac.threads.readThreads(workerId)).threads.find((x) => x.id === below.thread.id)!
       const filed = t.messages.filter((m) => m.text === 'the clay ones')
       expect(filed).toHaveLength(1)
-      // No delivery waits on it (thread-reply.ts would send a pending one to the owner's session).
-      expect(filed[0].delivery).toBeUndefined()
+      // No delivery waits on it (thread-reply.ts would send a pending one to the owner's session): it
+      // says only the list he typed it in, delivered and told (review F4, thread-capture.ts).
+      expect(filed[0].delivery).toMatchObject({ state: 'delivered', via: leadId, told: true })
       expect(delivered.sends).toEqual([])
       expect((await leadThreads()).flatMap((x) => x.messages).filter((m) => m.text === 'the clay ones')).toEqual([])
     } finally {

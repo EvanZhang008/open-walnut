@@ -25,7 +25,7 @@ function sources(dir: string): string[] {
 const STORE = path.join('src', 'core', 'org', 'threads-store.ts')
 const SYNC = path.join('src', 'core', 'org', 'threads-sync.ts')
 /** threads-sync.ts's exported database functions that only read. Every other `db*` export is a write. */
-const DB_READS = ['dbReadThreads', 'dbThreadNodes']
+const DB_READS = ['dbReadThreads', 'dbThreadNodes', 'dbThreadsVersion']
 const dbWrites = (sync: string): string[] =>
   [...sync.matchAll(/export (?:async )?function (db\w+)\(/g)].map((m) => m[1]).filter((n) => !DB_READS.includes(n))
 

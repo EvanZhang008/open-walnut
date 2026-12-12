@@ -16,7 +16,7 @@ import path from 'node:path'
 const ROOT = path.resolve(__dirname, '../../..')
 const STORE = 'src/core/org/threads-store.ts'
 /** Exports of the store that write nothing. */
-const READERS = new Set(['threadTaskIds', 'readThreads', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'askReadSig', 'askThreadsPlaced'])
+const READERS = new Set(['threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'askReadSig', 'askThreadsPlaced'])
 
 const INSIDE_CARDS = 'inside: reached only from writeCards or applyNeedsCard, which the turn\'s end and its Stop check run inside writtenByTurn'
 const INSIDE_OPEN = 'inside: reached only from POST /threads/open, which runs it inside writtenByTurn'
