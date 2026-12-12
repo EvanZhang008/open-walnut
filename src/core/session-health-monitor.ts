@@ -20,7 +20,7 @@ import { isSessionProcessAlive, isLocalJsonlFresh } from '../utils/session-liven
 import { bus, EventNames } from './event-bus.js'
 import { runPeriodic, slowTickVerdict, slowTickWarnMs, STUCK_WALL_CEILING_MS, type PeriodicHandle, type TickContext } from './periodic-task.js'
 import { armAwake, awakeSinceMs, type AwakeMark } from '../lib/awake-deadline.js'
-import { sleepLedgerNow } from '../lib/sleep-ledger.js'
+import { awakeBetween, sleepLedgerNow } from '../lib/sleep-ledger.js'
 import { currentRemoteWaitMeter, openRemoteWaitLane, withRemoteWaitMeter, type RemoteWaitHost } from './remote-wait.js'
 import type { ProcessStatus, SessionRecord, Task, TaskPhase } from './types.js'
 import type { SessionWillReapEvent } from './event-types.js'
@@ -235,6 +235,16 @@ async function hostSaysQuiet(mgr: unknown): Promise<boolean> {
  * (thresholds and exemptions below are untouched); it only reports it.
  */
 const WILL_REAP_WARN_WINDOW_MS = 5 * 60 * 1000
+
+/**
+ * How long a live session has been quiet since `from`, as its idle stop counts it: this machine's
+ * awake time for a session it runs (the hours a Mac slept are no idle time: 2026-12-12 06:13Z), the
+ * wall clock for a host's, whose host was awake and held it all along (an always-on host; one that
+ * sleeps counts its own sleep in its own idle scan, daemon-idle-scan.ts).
+ */
+export function quietMsOf(session: Pick<SessionRecord, 'judge' | 'host'>, from: number, now: number): number {
+  return execHostOf(session) ? Math.max(0, now - from) : awakeBetween(from, now)
+}
 /**
  * Ceiling on ONE session's daemon probe inside a per-session loop.
  *
@@ -1412,7 +1422,11 @@ export class SessionHealthMonitor {
         continue  // No manager and no output file (or remote sentinel) — skip
       }
 
-      const idleDurationMs = now - lastActiveMs
+      // This machine's awake time only (quietMsOf): a Mac asleep is no session left idle. 2026-12-12 06:13Z, 15 s after a wake
+      // from 123 min of sleep, eight sessions were stopped as idle 126 to 235 min, three to twelve
+      // of those minutes awake (the Walnut VP among them: the user's next messages waited 96 to 123 s
+      // each for it to start again). Guard: tests/core/sessions/idle-clock-awake-ratchet.test.ts.
+      const idleDurationMs = quietMsOf(session, lastActiveMs, now)
 
       // ── session:will-reap (pre-death warning) ────────────────────────────
       // Emitted from the ONE place that actually decides an idle reap, and only
@@ -1433,7 +1447,7 @@ export class SessionHealthMonitor {
         ? Date.parse(session.last_status_change) : Number.NaN
       const episodeBaseMs = Number.isNaN(warnStatusChangeMs)
         ? lastActiveMs : Math.max(lastActiveMs, warnStatusChangeMs)
-      const remainingMs = Math.max(0, idleTimeoutMs - (now - episodeBaseMs))
+      const remainingMs = Math.max(0, idleTimeoutMs - quietMsOf(session, episodeBaseMs, now))
 
       // ── Cheap discriminator BEFORE any daemon round trip ────────────────
       // Out of the warn window the tick can neither warn nor reap, so nothing
@@ -1498,11 +1512,11 @@ export class SessionHealthMonitor {
       // stamped a fresh change on all of them at each deploy.
       if (session.last_status_change && session.process_status === 'running') {
         const statusChangeMs = Date.parse(session.last_status_change)
-        if (!Number.isNaN(statusChangeMs) && now - statusChangeMs < idleTimeoutMs) {
+        if (!Number.isNaN(statusChangeMs) && quietMsOf(session, statusChangeMs, now) < idleTimeoutMs) {
           log.session.debug('health monitor: skipping idle check — recent status change', {
             sessionId: session.claudeSessionId,
             lastStatusChange: session.last_status_change,
-            ageMs: now - statusChangeMs,
+            ageMs: quietMsOf(session, statusChangeMs, now),
           })
           continue
         }
@@ -1670,7 +1684,8 @@ export class SessionHealthMonitor {
       // A task this tick could not read counts as an org node: never stopped early on a guess.
       const last = session.taskId ? (taskMap.has(session.taskId) ? exitsLast(taskMap.get(session.taskId)) : true) : false
       byId.set(sid, { session, mgr, base })
-      candidates.push({ claudeSessionId: sid, quietMs: now - base, last })
+      // Awake time, as the idle timeout counts it: after a wake every session would read as the quietest.
+      candidates.push({ claudeSessionId: sid, quietMs: quietMsOf(session, base, now), last })
     }
     let over = live.length - limit
     const take = Math.min(over, IDLE_REAP_CONCURRENCY)
@@ -1715,7 +1730,7 @@ export class SessionHealthMonitor {
       // Checked again right before the stop: a message that came in since the choice wins.
       const again = Date.now()
       const stillQuiet = (v.mgr.cliState == null || v.mgr.cliState === 'idle') && runner!.isInTurn?.(sid) !== true
-        && !(v.mgr.lastEventAt > v.base) && again - v.base >= EVICT_MIN_QUIET_MS
+        && !(v.mgr.lastEventAt > v.base) && quietMsOf(v.session, v.base, again) >= EVICT_MIN_QUIET_MS
       if (!stillQuiet) { this.liveLimitWarned.delete(sid); return }
       this.liveLimitWarned.delete(sid)
       const quietMinutes = Math.round(v.quietMs / 60_000)

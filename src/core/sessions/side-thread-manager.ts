@@ -21,6 +21,7 @@
 
 import { log } from '../../logging/index.js';
 import { withSendSteps } from './send-steps.js';
+import { awakeBetween } from '../../lib/sleep-ledger.js';
 import type { SessionEffort, SessionOutputMode, SessionRecord } from '../types.js';
 import {
   STANDBY_THREAD_ID, forkSideThreadSession, mintSideThreadId,
@@ -620,11 +621,14 @@ class SideThreadManager {
   }
 
   private async sweepIdleThreads(): Promise<void> {
-    const cutoff = new Date(Date.now() - THREAD_IDLE_MS).toISOString();
+    const now = Date.now();
     for (const r of await this.threadRecords()) {
       const ids = parseSideLaneKey(r.lane);
       if (!ids || ids.threadId === STANDBY_THREAD_ID) continue;
-      if (r.lastActiveAt >= cutoff) continue;
+      // Awake time: the hours this machine slept are no idle thread (session-health-monitor.ts quietMsOf).
+      const lastActive = Date.parse(r.lastActiveAt);
+      // A record with no readable time is past any cutoff, as it was when the cutoff compared strings.
+      if (Number.isFinite(lastActive) && awakeBetween(lastActive, now) < THREAD_IDLE_MS) continue;
       if (isLive(r) && isRevivable(r)) {
         log.session.info('side thread: retiring idle process', {
           sessionId: r.claudeSessionId, lastActiveAt: r.lastActiveAt,

@@ -48,6 +48,7 @@ import { eventRowId, queuedEventRow } from './event-rows.js';
 import { log } from '../../logging/index.js';
 import { refNamesId } from '../../lib/id-ref.js';
 import { lastTaskInputAt } from './task-input-clock.js';
+import { awakeBetween } from '../../lib/sleep-ledger.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { NoticeLastMessage } from '../session-requests.js';
 import type { EnvelopeWordsUnread, SubtaskNoticeKind, TurnStarter } from '../peers/envelope-kit.js';
@@ -796,7 +797,7 @@ async function sweepHeld(now = Date.now()): Promise<void> {
       const dest = parent && parent.phase !== 'COMPLETE' ? await resolveParentDestination(parent) : null;
       if (!dest) { await releaseHeld(h.parentTaskId, 'gone'); continue; }
       const idleSince = Date.parse(dest.last_status_change ?? dest.lastActiveAt ?? '');
-      const nearReap = dest.process_status !== 'running' && Number.isFinite(idleSince) && now - idleSince >= batch.RELEASE_BEFORE_REAP_MS;
+      const nearReap = dest.process_status !== 'running' && Number.isFinite(idleSince) && awakeBetween(idleSince, now) >= batch.RELEASE_BEFORE_REAP_MS;
       if (old || nearReap || batch.teamSettled(await batch.openSiblings(h.parentTaskId))) {
         await releaseHeld(h.parentTaskId, old ? 'too-old' : nearReap ? 'before-reap' : 'settled');
       }

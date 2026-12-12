@@ -203,6 +203,18 @@ export async function loadSleepLedger(
   noteSleepSinceLastLook()
 }
 
+/**
+ * Another process's view: the sleeps the server of this home recorded, taken in without keeping the
+ * files (a host's process manager reads them at its start, so an idle session it adopts after a wake
+ * does not count the sleep before it as idle). Never throws.
+ */
+export async function readSleepsFrom(ledgerFile: string): Promise<void> {
+  try {
+    const data = JSON.parse(await fsp.readFile(ledgerFile, 'utf8')) as LedgerFile
+    intervals = merged([...readIntervals(data?.slept, clocks.now()), ...intervals])
+  } catch { /* none, or unreadable: what this process sees itself */ }
+}
+
 function scheduleLedgerSave(): void {
   if (!files || ledgerSaveQueued) return
   ledgerSaveQueued = true

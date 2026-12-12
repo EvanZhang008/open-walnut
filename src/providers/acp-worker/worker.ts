@@ -36,6 +36,7 @@ import type {
   PermissionOptionId,
 } from '@agentclientprotocol/sdk'
 import { AcpJournal, META_ONLY, readJournal } from './journal.js'
+import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { redactSensitiveText } from '../../logging/redact.js'
 import { mergeAcpSpawnEnv, OP_REFUSAL_KINDS, snapshotAcpTurnUsage } from './protocol.js'
 import { matchesUsageLimitText, parseUsageLimitReset } from '../usage-limit-text.js'
@@ -1434,7 +1435,8 @@ export function runWorkerMain(): void {
     readFifoLines(fifoPath, onLine)
     // No daemon has written for a day and a turn could have run: no one will ever ask again.
     const orphan = setInterval(() => {
-      if (Date.now() - lastRequestAt > SURVIVE_ORPHAN_MS) void worker.handle({ id: -1, op: 'shutdown' }).finally(() => process.exit(0))
+      // Awake time: over a weekend asleep no daemon could write, and it writes again at the wake.
+      if (awakeBetween(lastRequestAt, Date.now()) > SURVIVE_ORPHAN_MS) void worker.handle({ id: -1, op: 'shutdown' }).finally(() => process.exit(0))
     }, 60_000)
     orphan.unref()
     return

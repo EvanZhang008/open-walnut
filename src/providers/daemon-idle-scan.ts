@@ -15,6 +15,7 @@ import { Subscribers, type SessionData, type TaskState, type DaemonCronRuntime }
 import type { CliOwner } from './cli-owner-core.js'
 import type { FoldState } from './daemon-fold.js'
 import type { DaemonEnv, DaemonLog } from './daemon-module-deps.js'
+import { awakeBetween } from '../lib/sleep-ledger.js'
 
 /** The one keep-alive verdict (deriveSessionProtection): what keeps a session alive, and its kill ceiling. */
 export interface SessionProtection {
@@ -250,8 +251,10 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
         continue  // Can't stat file — skip
       }
 
-      // Idle since the later of its last output and the last time someone watched it (Subscribers).
-      const idleMs = now - Math.max(mtimeMs, session.subscribers.watchedAt || 0)
+      // Idle since the later of its last output and the last time someone watched it (Subscribers),
+      // in awake time: the hours a Mac slept are no idle session (the server's idle timeout counts
+      // the same, session-health-monitor.ts).
+      const idleMs = awakeBetween(Math.max(mtimeMs, session.subscribers.watchedAt || 0), now)
 
       // ONE authoritative verdict with a source — see deriveSessionProtection.
       const prot = deriveSessionProtection(session, sid, now)
@@ -281,7 +284,7 @@ export function createDaemonIdleScan<W extends object>(deps: DaemonIdleScanDeps<
         const idleMinutes = Math.round(idleMs / 60_000)
         // idleMinutes counts from the later of the last output and the last subscriber; outputIdleMinutes from the output alone.
         logMsg('warn', 'idle scan: killing idle session (no subscribers, no output)', {
-          sid, pid, idleMinutes, outputIdleMinutes: Math.round((now - mtimeMs) / 60_000), protectedBy: prot.source, thresholdMs: prot.killMs, detail: prot.detail,
+          sid, pid, idleMinutes, outputIdleMinutes: Math.round(awakeBetween(mtimeMs, now) / 60_000), protectedBy: prot.source, thresholdMs: prot.killMs, detail: prot.detail,
         })
         // Record the intent BEFORE signalling: the reap arrives asynchronously
         // (the orphan poll sees ESRCH and reports 'orphan-poll-dead', code -1),

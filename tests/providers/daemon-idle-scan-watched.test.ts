@@ -35,6 +35,9 @@ function sliceTopLevel(src: string, head: RegExp, name: string): string {
   return src.slice(at, end + 2)
 }
 
+/** Wall time the machine slept, as the daemon's sleep ledger sees it: [start, end] pairs. */
+let sleeps: Array<[number, number]> = []
+
 function buildDaemon(mtimeMs: number) {
   const kills: number[] = []
   const sessions = new Map<string, Record<string, unknown>>()
@@ -57,6 +60,12 @@ function buildDaemon(mtimeMs: number) {
     SESSION_IDLE_KILL_MS: IDLE_KILL_MS,
     logMsg: () => {},
     killSessionProcessGroup: (pid: number) => { kills.push(pid) },
+    // lib/sleep-ledger.ts awakeBetween, over the sleeps above.
+    awakeBetween: (from: number, to: number) => {
+      let asleep = 0
+      for (const [a, b] of sleeps) asleep += Math.max(0, Math.min(to, b) - Math.max(from, a))
+      return Math.max(0, to - from - asleep)
+    },
   }
   const src = DAEMON_SRC
   const code = sliceTopLevel(src, /class Subscribers(<T>)? extends Set/, 'Subscribers') + '\n'
@@ -79,7 +88,7 @@ function buildDaemon(mtimeMs: number) {
 }
 
 describe('idle scan and Subscribers', () => {
-  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(T0) })
+  beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(T0); sleeps = [] })
   afterEach(() => { vi.useRealTimers() })
   const at = (min: number) => vi.setSystemTime(T0 + min * MIN)
 
@@ -104,6 +113,19 @@ describe('idle scan and Subscribers', () => {
     session.subscribers.add(leader)
     at(10); session.subscribers.delete(leader)
     at(10 + 121); daemon.scanIdleSessions()
+    expect(daemon.kills).toEqual([PID])
+  })
+
+  // 2026-12-12 06:13Z, the Mac: a wake from 123 minutes asleep stopped sessions as idle that had
+  // been quiet only minutes awake (the server's idle timeout; this scan counted the same way).
+  it('the hours the machine slept are no idle time: a session quiet 10 minutes before a 2 h sleep stays', () => {
+    const daemon = buildDaemon(T0 - 10 * MIN)
+    daemon.addSession()
+    sleeps = [[T0 + MIN, T0 + 124 * MIN]]
+    at(125); daemon.scanIdleSessions()
+    expect(daemon.kills).toEqual([])
+    // Awake quiet past the threshold: quiet from the start (T0, when it was built), 122 of 245 minutes awake.
+    at(245); daemon.scanIdleSessions()
     expect(daemon.kills).toEqual([PID])
   })
 

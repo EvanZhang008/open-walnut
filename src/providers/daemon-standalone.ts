@@ -79,6 +79,7 @@ import { createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, typ
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
+import { readSleepsFrom } from '../lib/sleep-ledger.js'
 import { createHostCallTokens } from './host-call-token-core.js'
 import { createFollowerTriggerDelivery, type TriggerDeliveryResult, type TriggerFire } from './follower-trigger-delivery-core.js'
 import { pickHostTriggerTarget } from '../core/routines/host-trigger-target.js'
@@ -6792,6 +6793,9 @@ function sendFrame(ws: ServerWebSocket<WsData>, frame: Record<string, unknown>, 
 }
 
 // ── The session idle scanner, the keep-alive verdict, the cron evidence, the boot adoption (daemon-idle-scan.ts) ──
+// The sleeps this home's server recorded: an idle session adopted after a wake counts no sleep
+// before this process started as idle time (daemon-idle-scan.ts, lib/sleep-ledger.ts).
+if (IS_PROD_DAEMON_DIR) void readSleepsFrom(path.join(HOME_DIR, '.open-walnut', 'cache', 'sleep-ledger.json'))
 const idleScan = createDaemonIdleScan({ daemonEnv, HOME_DIR, SERVICE_MODE, STREAMS_DIR, sessions, core, cliOwner, codeServer, cronRuntime: () => cronRuntime, daemonCommands,
   isProcessGroupAlive, killProcessGroup, killSessionProcessGroup, namedSessionId, readStartTimeAsync, commandLineOf, reapSession, rebuildFoldStateFromJsonl, rebuildTaskStateFromJsonl,
   startOrphanPoll, logMsg })

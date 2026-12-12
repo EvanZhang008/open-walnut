@@ -40,6 +40,7 @@ import { createEngineSignIn } from './acp-engine-sign-in.js'
 import { firstRpcId, openSurviveChannel, prepareSurviveFiles, readSavedPos, removeSurviveFiles, survivePaths, type SurviveChannel } from './acp-survive.js'
 import { ROLLBACK_NOTE, installStopScript, processStart as psStart, registerRun, registryFile, unregisterRun } from './detached-registry.js'
 import { handedOverHomeAt, homeHandedOverRefusal } from '../lib/leader-home-gate.js'
+import { awakeBetween } from '../lib/sleep-ledger.js'
 
 const ACP_IDLE_KILL_MS = 2 * 60 * 60 * 1000   // mirror native SESSION_IDLE_KILL_MS
 // A turn parked on a permission request produces ZERO journal/RPC traffic, so
@@ -1254,8 +1255,10 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       // NOT idle even with zero traffic — hold it to the 24h ceiling instead.
       const turnOpen = entry.activeCommandId !== null || entry.activeControlCommandId !== null
       const limit = turnOpen ? Math.max(idleKillMs, ACP_TURN_OPEN_KILL_MS) : idleKillMs
-      if (now - entry.lastActivity > limit) {
-        log('info', 'acp: idle kill', { sid, idleMs: now - entry.lastActivity, turnOpen })
+      // Awake time: the hours a Mac slept are no idle worker (session-health-monitor.ts counts the same).
+      const idleMs = awakeBetween(entry.lastActivity, now)
+      if (idleMs > limit) {
+        log('info', 'acp: idle kill', { sid, idleMs, turnOpen })
         void acpStop(sid).catch(error => log('warn', 'acp: idle stop is still pending', { sid, error: String(error) }))
       }
     }

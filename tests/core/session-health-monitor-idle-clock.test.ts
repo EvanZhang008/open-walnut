@@ -110,11 +110,12 @@ import {
   listSessions,
   updateSessionRecord,
 } from '../../src/core/session-tracker.js';
-import { SessionHealthMonitor, PRESSURE_IDLE_TIMEOUT_MS, TRANSCRIPT_SEED_GRACE_MS, OUTLIVING_WORK_IDLE_TIMEOUT_MS } from '../../src/core/session-health-monitor.js';
+import { SessionHealthMonitor, PRESSURE_IDLE_TIMEOUT_MS, TRANSCRIPT_SEED_GRACE_MS, OUTLIVING_WORK_IDLE_TIMEOUT_MS, quietMsOf } from '../../src/core/session-health-monitor.js';
 import { bus, EventNames } from '../../src/core/event-bus.js';
 import { WALNUT_HOME } from '../../src/constants.js';
 import { canonicalJsonlPath } from '../../src/core/session-file-reader.js';
 import type { SessionWillReapEvent } from '../../src/core/event-types.js';
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
 
 const MIN = 60_000;
 const TIMEOUT_MS = 60 * MIN;
@@ -374,5 +375,66 @@ describe('work that runs on after the turn', () => {
     expect(warnings.map((w) => w.sessionId)).toEqual(['detached-dev-server']);
     expect(killed(forever)).toBe(true);
     expect(young.kill).not.toHaveBeenCalled();
+  });
+});
+
+// 2026-12-12 06:13Z, the Mac: 15 s after a wake from 123 minutes of sleep, the idle timeout stopped
+// eight sessions as idle 126 to 235 minutes, three to twelve of those minutes awake; the user's
+// next three messages to one of them waited 96 to 123 s each. Idle time is awake time.
+describe('idle clock across a sleep of the machine', () => {
+  // The sleep ledger's clocks follow the faked Date; `slept` is wall time the machine spent asleep.
+  let slept = 0;
+  beforeEach(() => {
+    slept = 0;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.now());
+    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() - slept });
+  });
+  afterEach(() => {
+    __resetSleepLedgerForTest(null);
+    vi.useRealTimers();
+  });
+  const sleep = (ms: number) => { slept += ms; vi.setSystemTime(Date.now() + ms); };
+  const awake = (ms: number) => { vi.setSystemTime(Date.now() + ms); };
+
+  it('a session quiet 5 minutes before the lid closed is not stopped at the wake from two hours asleep', async () => {
+    const mgr = await seedIdleSession('slept-through', 5 * MIN);
+    sleep(123 * MIN);
+    awake(15_000);
+
+    await new SessionHealthMonitor().check();
+
+    expect(mgr.kill).not.toHaveBeenCalled();
+    expect(warnings).toHaveLength(0);
+  });
+
+  it('awake quiet past the threshold still stops it, the sleep left out of its idle time', async () => {
+    const mgr = await seedIdleSession('slept-then-quiet', 10 * MIN);
+    sleep(123 * MIN);
+    awake(51 * MIN);
+
+    await new SessionHealthMonitor().check();
+
+    expect(killed(mgr)).toBe(true);
+    expect(warnings[0].idleDurationMs).toBeGreaterThanOrEqual(61 * MIN);
+    expect(warnings[0].idleDurationMs).toBeLessThan(62 * MIN);
+  });
+
+  it('a host\'s session counts the wall clock: its host was awake and held it while this machine slept', () => {
+    const from = Date.now() - 5 * MIN;
+    sleep(123 * MIN);
+    expect(quietMsOf({ host: 'devbox' }, from, Date.now())).toBe(128 * MIN);
+    expect(quietMsOf({}, from, Date.now())).toBe(5 * MIN);
+  });
+
+  it('the warning before a stop counts awake time too: no stop announced at the wake', async () => {
+    await seedIdleSession('slept-warn', 57 * MIN);
+    sleep(123 * MIN);
+    awake(15_000);
+
+    await new SessionHealthMonitor().check();
+
+    // 57 awake minutes of 60: inside the warn window, not due.
+    expect(warnings.map((w) => w.remainingMs > 0)).toEqual([true]);
   });
 });

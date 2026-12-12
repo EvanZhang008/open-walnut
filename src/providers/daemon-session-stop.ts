@@ -14,6 +14,7 @@ import { argvNamesSession, clearTurnRetryStreak } from './daemon-core.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
 import type { SessionData, SessionGate, DaemonCronRuntime } from './daemon-session-types.js'
 import type { DaemonLog, DaemonReplies } from './daemon-module-deps.js'
+import { awakeBetween } from '../lib/sleep-ledger.js'
 
 export interface DaemonSessionStopDeps<W extends object> extends DaemonReplies<W> {
   SERVICE_MODE: boolean
@@ -316,7 +317,8 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     const now = Date.now()
     let mtimeMs: number
     try { mtimeMs = fs.statSync(session.jsonlPath).mtimeMs } catch { return { reason: 'protected', detail: 'no-stream-file' } }
-    if (now - mtimeMs < SESSION_IDLE_WARNING_MS()) return { reason: 'recent_output' }
+    // Awake time, as the idle scan and the server's idle timeout count it.
+    if (awakeBetween(mtimeMs, now) < SESSION_IDLE_WARNING_MS()) return { reason: 'recent_output' }
     if (session.foldState && session.foldState.turnActive) return { reason: 'protected', detail: 'turn-active' }
     const prot = deriveSessionProtection(session, sid, now)
     if (prot.source) return { reason: 'protected', detail: prot.source }

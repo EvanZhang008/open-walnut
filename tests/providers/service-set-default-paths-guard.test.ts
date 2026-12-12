@@ -87,6 +87,7 @@ const PLACES: Array<['binary' | 'daemon', string, Verdict]> = [
   ['daemon', "const DEFAULT_RUNTIME_DIR = '/tmp/open-walnut'", 'the default set\'s runtime dir: a set\'s is serviceSetRuntimeDir'],
   ['daemon', "path.join(homeDir, '.open-walnut', 'tmp', 'spawned-sessions')", 'read only: an external session scan'],
   ['daemon', "path.join(homeDir, '.open-walnut', 'tmp', 'streams')", 'read only: an external session scan'],
+  ['daemon', "readSleepsFrom(path.join(HOME_DIR, '.open-walnut', 'cache', 'sleep-ledger.json'))", 'prod dir only, and read only: the sleeps the default server saw (a set\'s daemon is no prod dir)'],
   ['daemon', '`${home}/.cache/open-walnut/${GATEWAY_SOCKET_FILENAME}`', 'read only: where a CLI looks for a gateway socket'],
   ['daemon', "'/.open-walnut/local/host-mcp.json'", 'read only, on a host MCP call'],
   ['daemon', "path.join(deps.home, '.open-walnut', 'local', 'host-mcp.json')", 'read only, on a host MCP call'],

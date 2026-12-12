@@ -22,6 +22,7 @@
  */
 import { classifyCodexFailure } from './codex-app-server/errors.js'
 import { classifyTurnError } from './daemon-core.js'
+import { awakeBetween } from '../lib/sleep-ledger.js'
 
 /** How long an engine may keep retrying with nothing else from the turn: the same ~30 minutes Claude Code's retry budget covers (the daemon's CLAUDE_CODE_MAX_RETRIES 60). */
 export const ENGINE_RETRY_LIMIT_DEFAULT_MS = 30 * 60_000
@@ -97,11 +98,13 @@ export class TurnWatch {
   verdict(f: WatchFacts): TurnVerdict | null {
     if (f.holding) return null
     const s = this.streak
-    if (s && f.now - s.since >= retryLimitMs(f.env)) {
+    const retryingMs = s ? awakeBetween(s.since, f.now) : 0
+    if (s && retryingMs >= retryLimitMs(f.env)) {
       const kind = s.kind === 'unknown' ? 'turn_stalled' : s.kind
-      return { kind, words: retryWords(kind, f.engine, s.kind, s.count, f.now - s.since, f.endpoint) }
+      return { kind, words: retryWords(kind, f.engine, s.kind, s.count, retryingMs, f.endpoint) }
     }
-    const quiet = f.now - this.lastEventAt
+    // Awake time: a turn the Mac slept through sent nothing because nothing ran, the engine included.
+    const quiet = awakeBetween(this.lastEventAt, f.now)
     if (quiet < (f.itemRunning ? stallItemMs(f.env) : stallIdleMs(f.env))) return null
     return { kind: 'turn_stalled', words: `${f.engine} sent nothing for ${duration(quiet)} and Walnut stopped the turn (operation timed out).` }
   }

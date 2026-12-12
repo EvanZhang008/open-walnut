@@ -248,6 +248,7 @@ import {
   getOpenTurnPromise,
 } from './turn-ledger.js'
 import { homeWritesStopped } from '../lib/leader-clocks.js'
+import { awakeBetween } from '../lib/sleep-ledger.js'
 import type { RespawnOpts } from '../core/sessions/prompt-refresh-respawn.js'
 
 /** stale-notice.ts, loaded when a line is written (its imports reach most of the core). */
@@ -2701,11 +2702,11 @@ export class ClaudeCodeSession {
       if (!fs.existsSync(subagentDir)) return false
 
       const now = Date.now()
-      const cutoff = now - ClaudeCodeSession.TEAM_IDLE_TIMEOUT_MS
       const files = fs.readdirSync(subagentDir).filter(f => f.endsWith('.jsonl'))
       for (const file of files) {
         const stat = fs.statSync(path.join(subagentDir, file))
-        if (stat.mtimeMs > cutoff) return true
+        // Awake time: teammates the Mac slept through wrote nothing because nothing ran.
+        if (awakeBetween(stat.mtimeMs, now) < ClaudeCodeSession.TEAM_IDLE_TIMEOUT_MS) return true
       }
     } catch {
       // If we can't check (e.g. remote session), fall through to clear _teamActive

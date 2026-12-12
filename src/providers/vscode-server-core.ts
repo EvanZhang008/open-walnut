@@ -39,6 +39,7 @@ import net from 'node:net'
 import { spawn, execFile, execFileSync } from 'node:child_process'
 import { gitChildEnv } from '../lib/git-env.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
+import { awakeBetween } from '../lib/sleep-ledger.js'
 
 /** Pinned release — bump deliberately. */
 export const CODE_SERVER_VERSION = '4.98.2'
@@ -529,7 +530,8 @@ export function createCodeServer(use: CodeServerUse = {}) {
       try {
         lastAlive = Math.max(lastAlive, fs.statSync(heartbeatFile()).mtimeMs)
       } catch { /* no heartbeat yet — judge from start time */ }
-      return now - lastAlive >= VSCODE_IDLE_KILL_MS
+      // Awake time: an editor the Mac slept through was not left idle (no one could use it).
+      return awakeBetween(lastAlive, now) >= VSCODE_IDLE_KILL_MS
     }
     if (!idle()) return false
     const id = await procIdentity(rec.pid)
