@@ -97,7 +97,7 @@ final class ChatPlaceUITests: XCTestCase {
         let picker = app.segmentedControls["chat.drawer.viewSwitch"]
         let looks = DrawerLooks()
         let opened = waitToMatch(picker, NSPredicate { _, _ in
-            looks.note(panel.exists ? panel.frame.minX : nil)
+            looks.note(readOnce(panel)?.frame.minX)
             return picker.exists
         }, timeout: 10)
         XCTAssertTrue(opened, "the chat drawer did not open; at the tap: \(atTap); drawer minX at each look: \(looks.summary)")

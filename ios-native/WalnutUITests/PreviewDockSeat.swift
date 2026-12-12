@@ -45,7 +45,7 @@ enum PreviewDockSeat {
                     .filter { $0.exists && $0.isHittable }.map(\.frame)
             }
             guard seat.exists, let top = keys.map(\.minY).min() else {
-                seen = seat.exists ? "seat \(seat.frame), none of \(ids) on screen" : "no seat"
+                seen = readOnce(seat).map { "seat \($0.frame), none of \(ids) on screen" } ?? "no seat"
                 return false
             }
             let gap = top - seat.frame.maxY
