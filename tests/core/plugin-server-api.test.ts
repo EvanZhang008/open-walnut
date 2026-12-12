@@ -218,6 +218,22 @@ describe('createServerPluginApi', () => {
     })).toThrow('Unknown protocol')
   })
 
+  it('a task event reaches the handler with a task of its own: the store\'s are frozen, and others read the event', async () => {
+    const { api, context } = setup()
+    const shared = Object.freeze({ id: 'evt-task', title: 'shared', tags: Object.freeze(['label:one']) })
+    const got: Array<{ tags: string[] }> = []
+    api.events.on('task:', (event) => {
+      const t = (event.data as { task: { tags: string[] } }).task
+      t.tags.push('label:mine')
+      got.push(t)
+    })
+    bus.emit('task:updated', { task: shared }, ['web-ui'], { source: 'test' })
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(got.map((t) => t.tags)).toEqual([['label:one', 'label:mine']])
+    expect(shared.tags).toEqual(['label:one'])
+    await context.dispose()
+  })
+
   it('namespaces config, custom events, and persistent storage', async () => {
     const { api } = setup()
     const custom = vi.fn()

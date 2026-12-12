@@ -131,23 +131,25 @@ export function computeIntegrityReport(
  * Read both stores, count, and log a warning when either problem is present.
  * Returns the report so a caller (or a test) can assert on it.
  *
- * Uses `listTasksSlim({ minimal: false })` rather than the full task read: it
- * still carries `ext` (needed for the duplicate check) but skips the note and
- * conversation_log columns, which are the expensive ones. Both reads ride the
- * stores' existing `PRAGMA data_version`-guarded caches, so on a warm server
- * this is close to free.
+ * Each task's id and `ext` only (the duplicate check), derived once per state of the task store
+ * (derivedFromTasks): a projection of every task per call was 30 to 60 ms of JS on 8.9k tasks
+ * (2026-12-12). Both reads ride the stores' `PRAGMA data_version`-guarded caches.
  */
+const TASK_IDS_AND_EXT = Symbol('session integrity: task ids and ext');
 export async function checkSessionTaskIntegrity(): Promise<SessionIntegrityReport> {
-  const [{ sessionStoreView }, { listTasksSlim }] = await Promise.all([
+  const [{ sessionStoreView }, { derivedFromTasks }] = await Promise.all([
     import('./session-tracker.js'),
     import('./task-manager.js'),
   ]);
-  // The store's own rows, read only (mapped to ids here): no copy of every row.
-  const [sessions, tasks] = await Promise.all([sessionStoreView(), listTasksSlim()]);
+  // The stores' own rows, read only (mapped to ids here): no copy of every row.
+  const [sessions, tasks] = await Promise.all([
+    sessionStoreView(),
+    derivedFromTasks(TASK_IDS_AND_EXT, (all) => all.map((t) => ({ id: t.id, ext: t.ext }))),
+  ]);
 
   const report = computeIntegrityReport(
     sessions.map((s) => ({ claudeSessionId: s.claudeSessionId, taskId: s.taskId })),
-    tasks.map((t) => ({ id: t.id, ext: t.ext })),
+    tasks,
   );
 
   if (report.orphanedSessions > 0 || report.duplicateRemoteIdGroups > 0) {

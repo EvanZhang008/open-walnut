@@ -237,12 +237,13 @@ describe('the synchronous task and session history write boundary', () => {
     expect((await getSessionByClaudeId(one.sid))?.profile).toEqual(one.record.profile);
   });
 
-  it('does not leave rejected in-memory history edits in the cache or save them on the next write', async () => {
+  it('an in-memory history edit cannot reach the cache, and is never saved by the next write', async () => {
     const one = await scoped();
     await linkSessionSlot(one.owner.id, one.sid, 'exec');
     const snapshot = await getTask(one.owner.id);
-    snapshot.session_ids.push('missing-rejected-history');
-    await expect(updateTask(one.owner.id, { title: 'Must not save' })).rejects.toMatchObject(REFUSAL);
+    // A copy's nested values are the cache's, which are frozen (src/core/task-cache-rows.ts):
+    // the edit throws where it is made instead of sitting in the cache for the next write.
+    expect(() => snapshot.session_ids.push('missing-rejected-history')).toThrow(TypeError);
     expect((await getTask(one.owner.id)).session_ids).toEqual([one.sid]);
     expect((await listTasks()).find((row) => row.id === one.owner.id)?.session_ids).toEqual([one.sid]);
     await updateTask(one.owner.id, { title: 'Recovery fixture' });

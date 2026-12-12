@@ -62,8 +62,7 @@ const BASELINE: Record<string, [number, string]> = {
   'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes'],
   // Tasks (task-manager.ts).
   'loadStore task-manager.ts': [1, 'the store\'s full load at a start'],
-  'listTasksSlim task-manager.ts': [2, 'a full scan of every task row for the slim list'],
-  'writeStore task-manager.ts': [2, 'a write that fingerprints every row in its transaction'],
+  'listTasksSlim task-manager.ts': [1, 'the slim list with the store cache cold (after another connection\'s commit): a full scan of every task row'],
   // Threads.
   'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction'],
   // A search (query.ts), first driven 2026-12-12 on an index of the user's size: the search itself
@@ -163,12 +162,18 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     const tm = await import('../../src/core/task-manager.js')
     const all = await tm.listTasksSlim({ minimal: true })
     const open = all.filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done').slice(0, 2)
+    // A start, or another connection's commit: the store cache is cold. The slim list then scans
+    // the table; the store's load fills the cache, and the slim lists after it read the cache.
     tm._dropTaskStoreCacheForTesting()
+    await drive('listTasksSlim', () => tm.listTasksSlim({ minimal: true }))
     await drive('loadStore', () => tm.listTasks({}))
     await drive('listTasksSlim', () => tm.listTasksSlim({ minimal: true }))
     await drive('listTasksSlim', () => tm.listTasksSlim({}))
+    await drive('listTasksSlim', () => tm.listTasksSlim({ status: 'todo' }))
+    // Whole-store writes after the load, the first of them included: a turn's log line, a pin.
     await drive('writeStore', () => tm.appendConversationLog(open[0]!.id, '### 2026-12-12 10:00\n**User:** hi\n**AI:** done'))
     await drive('writeStore', () => tm.togglePin(open[1]!.id))
+    await drive('writeStore', () => tm.appendConversationLog(open[1]!.id, '### 2026-12-12 10:01\n**User:** and\n**AI:** done'))
   }, 300_000)
 
   it('the applied-ops ledger: a write after a start, with an hour of rows past the cutoff, and their prune', async () => {

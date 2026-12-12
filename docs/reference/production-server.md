@@ -279,6 +279,19 @@ external tracker plugin could not find chalk and a plugin store update rolled ba
 stage, made while production is down, borrows the LKG's copy, and the LKG is kept while it runs.
 Ratchet: `tests/scripts/dev-prod-lkg-stages.test.ts`.
 
+## The task store's cached rows are frozen; one switch turns it off
+
+The server's cache of the task rows is deep-frozen, and a whole-store write tells the tasks its
+caller changed from the ones it did not by comparing each with the cached row it was copied from
+(`src/core/task-cache-rows.ts`): about 10 ms of JS per write on the user's 8.9k tasks, where encoding
+every task took 150 to 220 ms inside the write's transaction. Code that changes a cached task or one
+of its nested values in place now throws a TypeError at that line, and the write lock logs it as one
+line starting `frozen task store:` with its stack. If that happens in production, set
+`WALNUT_STORE_FREEZE=0` in the server's environment and restart it: nothing is frozen, every
+whole-store write encodes and compares every task, and the slim task list reads the table, as before
+(`tests/core/task-store-freeze-off.test.ts`).
+(`WALNUT_STORE_CACHE=0` turns the whole cache off, the freeze with it.)
+
 ## What a deploy runs: the compiled file, and nothing else
 
 **What a deploy runs: the compiled file, and nothing else.** After `bun run web:build` (the dist: the

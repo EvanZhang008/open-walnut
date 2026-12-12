@@ -115,15 +115,41 @@ export function exitMaskedTask<T extends ExitFields>(task: T): T {
   return out;
 }
 
+/** What a task copy held when it went to a plugin, key by key (an object value as its JSON). */
+export type SentSnapshot = Map<string, { json: string } | { value: unknown }>;
+
+export function snapshotSent(copy: Record<string, unknown>): SentSnapshot {
+  const out: SentSnapshot = new Map();
+  for (const key of Object.keys(copy)) {
+    const v = copy[key];
+    out.set(key, v !== null && typeof v === 'object' ? { json: jsonOf(v) } : { value: v });
+  }
+  return out;
+}
+
 /**
- * What a plugin wrote on the masked copy it was handed (`task.ext = {...}`, a remote id), put on the task its
- * caller holds; the masked fields are never carried back.
+ * What a plugin wrote on the copy it was handed (`task.ext = {...}`, a remote id set in place), put
+ * on the task its caller holds: only the keys the plugin changed since the copy went out (`sent`),
+ * so a field the caller changed meanwhile is never put back. The masked fields are never carried
+ * back when the copy was masked.
  */
-export function carryPluginWrites(original: Record<string, unknown>, copy: Record<string, unknown>): void {
+export function carryPluginWrites(original: Record<string, unknown>, copy: Record<string, unknown>, sent: SentSnapshot, masked = true): void {
   if (original === copy) return;
-  const skip = new Set<string>(EXIT_MASKED_FIELDS);
-  for (const key of Object.keys(copy)) if (!skip.has(key) && copy[key] !== original[key]) original[key] = copy[key];
-  for (const key of Object.keys(original)) if (!skip.has(key) && !(key in copy)) delete original[key];
+  const skip = new Set<string>(masked ? EXIT_MASKED_FIELDS : []);
+  for (const key of Object.keys(copy)) {
+    if (skip.has(key)) continue;
+    const was = sent.get(key);
+    const v = copy[key];
+    const unchanged = was !== undefined && ('json' in was
+      ? v !== null && typeof v === 'object' && jsonOf(v) === was.json
+      : v === was.value);
+    if (!unchanged) original[key] = v;
+  }
+  for (const key of sent.keys()) if (!skip.has(key) && !(key in copy)) delete original[key];
+}
+
+function jsonOf(v: unknown): string {
+  try { return JSON.stringify(v) ?? ''; } catch { return '\u0000unserializable'; }
 }
 
 /** True when `text` holds a mask, so it may be the echo of an exit copy (a caller reads the local text only then). */

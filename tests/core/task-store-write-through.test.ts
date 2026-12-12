@@ -16,7 +16,7 @@
  *   4. what a reader gets back is a copy: mutating it never reaches the cache
  *   6. a whole-store write keeps the cached object of every row it did not write, so the
  *      memos readers key by row object (the replica's row hashes, the projections) hold;
- *      a row changed in place under the snapshot is still written and gets a new object
+ *      a cached row cannot be changed in place (it is frozen): the change throws
  *   5. ONE rescan per foreign write: the row writes that follow patch the fresh
  *      snapshot (the first post-fix profile on the live server still showed
  *      loadStore, because the patch used to require the row shadow, which only a
@@ -192,44 +192,43 @@ describe('task store write-through', () => {
     expect(got.title).toBe('kept b');
   });
 
-  it('a whole-store write after a rescan keeps no cached object: only a committed shadow proves a row unchanged', async () => {
+  it('a whole-store write after a rescan keeps the rescan\'s objects of the rows it did not write', async () => {
     const { task: a } = await addTask({ title: 'rescan a', project: 'Kept', source: 'local' });
     const { task: b } = await addTask({ title: 'rescan b', project: 'Kept', source: 'local' });
-    // A foreign commit: the rescan's snapshot is trusted, our committed shadow is not. (A bare
-    // cache drop no longer stands in for one: edited rows keep their rowids, so the rescan
-    // reads them in the committed order and the committed shadow rightly still holds.)
+    // A foreign commit: the rescan's snapshot is trusted, and the shadow it seeds from the rows it
+    // read; each cached object is frozen as it is decoded (src/core/task-cache-rows.ts), so it is
+    // still its row as read when the next write compares it.
     const foreign = new Database(TASK_DB_PATH);
     foreign.pragma('journal_mode = WAL');
     foreign.prepare("INSERT OR IGNORE INTO task_projects (name, source) VALUES ('KeptForeign', 'local')").run();
     foreign.close();
     await listTasks();
     const beforeB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
+    const before = _storeStatsForTesting();
     await addNote(a.id, 'after the rescan');
-    expect((await taskStoreForReplica()).tasks.find((t) => t.id === b.id)).not.toBe(beforeB);
-    // The next write has a committed shadow again: b keeps its object from then on.
-    const keptB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
+    expect(_storeStatsForTesting().rowsWritten - before.rowsWritten).toBe(1);
+    expect((await taskStoreForReplica()).tasks.find((t) => t.id === b.id)).toBe(beforeB);
     await addNote(a.id, 'and again');
-    expect((await taskStoreForReplica()).tasks.find((t) => t.id === b.id)).toBe(keptB);
+    expect((await taskStoreForReplica()).tasks.find((t) => t.id === b.id)).toBe(beforeB);
   });
 
-  it('a row changed in place under the snapshot is written and gets a new object', async () => {
+  it('a row cannot be changed in place under the snapshot: the change throws and nothing of it is written', async () => {
     const { task: a } = await addTask({ title: 'in place a', project: 'Kept', source: 'local' });
     const { task: b } = await addTask({ title: 'in place b', project: 'Kept', source: 'local', tags: ['label:one'] });
     await addNote(a.id, 'seed');
     const cachedB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
-    // What a helper that pushes into a shared nested array does to the snapshot's row.
-    (cachedB.tags as string[]).push('label:two');
+    // What a helper that pushes into a shared nested array would do to the snapshot's row.
+    expect(() => (cachedB.tags as string[]).push('label:two')).toThrow(TypeError);
+    expect(() => { (cachedB as { title: string }).title = 'changed in place'; }).toThrow(TypeError);
     const before = _storeStatsForTesting().rowsWritten;
 
     await addNote(a.id, 'again');
-    // b's bound values differ from what was committed: it is written, not kept.
-    expect(_storeStatsForTesting().rowsWritten - before).toBe(2);
-    const newB = (await taskStoreForReplica()).tasks.find((t) => t.id === b.id)!;
-    expect(newB).not.toBe(cachedB);
+    expect(_storeStatsForTesting().rowsWritten - before).toBe(1);
+    expect((await taskStoreForReplica()).tasks.find((t) => t.id === b.id)).toBe(cachedB);
     const db = new Database(TASK_DB_PATH, { readonly: true });
     try {
       const stored = db.prepare('SELECT tags FROM tasks WHERE id = ?').get(b.id) as { tags: string };
-      expect(JSON.parse(stored.tags)).toEqual(['label:one', 'label:two']);
+      expect(JSON.parse(stored.tags)).toEqual(['label:one']);
     } finally { db.close(); }
   });
 

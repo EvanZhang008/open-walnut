@@ -60,6 +60,7 @@ import type { PluginWriteScope, TaskCreateInput } from './plugin-walnut-writes.j
 import { pluginTaskView, publicFolder, publicPinGroup, publicTaskSummary, type FilingItemInput } from './plugin-task-shapes.js'
 import { getDb } from '../task-db.js'
 import type { AgentDefinition, Task, TaskPhase } from '../types.js'
+import { pluginTaskCopy } from '../task-cache-rows.js'
 import type { TaskQuery } from '../task-query.js'
 import { registerOwnedAction, type ActionResult } from '../cron/actions.js'
 import { getSessionHookDispatcher } from '../session-hooks/index.js'
@@ -893,7 +894,10 @@ export function createServerPluginApi(options: CreateServerPluginApiOptions) {
           const maybeKept = !!evTask && typeof evTask === 'object' && event.name.startsWith('task:')
             && (!!evTask.sync_hold || ((!evTask.source || evTask.source === 'local') && !isInboxProject(evTask.project)))
           if (maybeKept && !(await providerVisible())(evTask)) return
-          try { await handler(event) }
+          // The handler's own copy of the task (its nested values too): the store's are frozen
+          // (task-cache-rows.ts), and every other subscriber reads this event.
+          const delivered = evTask && typeof evTask === 'object' ? { ...event, data: { ...(event.data as object), task: pluginTaskCopy(evTask) } } : event
+          try { await handler(delivered as BusEvent) }
           catch (error) {
             context.logger.error('Plugin event handler failed', {
               event: event.name,

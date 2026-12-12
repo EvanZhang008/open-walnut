@@ -19,7 +19,8 @@ import type { IntegrationSync } from '../integration-types.js';
 import type { Task } from '../types.js';
 import { matchPrivateWords } from './private-words.js';
 import { acceptedWords, checkPushText, isNeutralText, type PushText } from './push-check.js';
-import { carryPluginWrites, exitMaskedTask, exitMaskedText, exitMasksFor } from './sync-exit-mask.js';
+import { carryPluginWrites, exitMaskedTask, exitMaskedText, exitMasksFor, snapshotSent, type SentSnapshot } from './sync-exit-mask.js';
+import { pluginTaskCopy } from '../task-cache-rows.js';
 import { trackInFlight } from '../../utils/in-flight.js';
 
 export class PrivateTaskBlockedError extends Error {
@@ -227,7 +228,9 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
       if (TASK_LIST_METHODS.has(prop)) {
         return async (args: { tasks?: unknown[] } & Record<string, unknown>, ...rest: unknown[]) => {
           door([]);
-          const tasks = Array.isArray(args?.tasks) ? args.tasks.filter((t) => !(isTask(t) && (t.source === 'local' || t.sync_hold))) : args?.tasks;
+          const tasks = Array.isArray(args?.tasks)
+            ? args.tasks.filter((t) => !(isTask(t) && (t.source === 'local' || t.sync_hold))).map((t) => (isTask(t) ? pluginTaskCopy(t) : t))
+            : args?.tasks;
           return (value as (...a: unknown[]) => unknown).apply(target, [{ ...args, tasks }, ...rest]);
         };
       }
@@ -236,12 +239,31 @@ export function guardSync(pluginId: string, sync: IntegrationSync): IntegrationS
           door(args);
           await check(pluginId, prop, args);
           // What goes out to a service others read: the note and the summary with codes and passwords masked.
-          const sent = writesOut(prop) && await exitMasksFor(pluginId) ? exitMaskedArgs(prop, args) : args;
+          const masked = writesOut(prop) && await exitMasksFor(pluginId) ? exitMaskedArgs(prop, args) : args;
+          // The plugin's own copy of each task, nested values too: a cached task is frozen
+          // (task-cache-rows.ts), and a plugin writes its remote ids into `task.ext` in place.
+          // One copy per task the caller passed, however many arguments name it.
+          const copies = new Map<unknown, { copy: Task; sent: SentSnapshot }>();
+          const sent = masked.map((arg, i) => {
+            if (!isTask(arg)) return arg;
+            let own = copies.get(args[i]);
+            if (!own) {
+              const copy = pluginTaskCopy(arg);
+              copies.set(args[i], own = { copy, sent: snapshotSent(copy as unknown as Record<string, unknown>) });
+            }
+            return own.copy;
+          });
           try {
             return await (value as (...a: unknown[]) => unknown).apply(target, sent);
           } finally {
-            // What the plugin wrote on a masked copy (its remote ids in ext) reaches the task its caller holds.
-            sent.forEach((arg, i) => { if (arg !== args[i] && isTask(arg)) carryPluginWrites(args[i] as unknown as Record<string, unknown>, arg as unknown as Record<string, unknown>); });
+            // What the plugin wrote on its copy (its remote ids in ext) reaches the task its caller holds.
+            const carried = new Set<unknown>();
+            sent.forEach((arg, i) => {
+              const own = copies.get(args[i]);
+              if (!own || own.copy !== arg || carried.has(args[i])) return;
+              carried.add(args[i]);
+              carryPluginWrites(args[i] as unknown as Record<string, unknown>, arg as unknown as Record<string, unknown>, own.sent, masked[i] !== args[i]);
+            });
           }
         };
       }

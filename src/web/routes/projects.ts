@@ -21,7 +21,8 @@ import {
   deleteProject,
   deleteProjectCascade,
   ProjectRemoteDeleteUnsupportedError,
-  listTasksSlim,
+  derivedFromTasks,
+  slimTaskOf,
   getStoreProjects,
   getProjectRecord,
   getProjectMetadata,
@@ -64,24 +65,31 @@ function conflictBody(err: ProjectSourceConflictError) {
   }
 }
 
-/** Per-project + Inbox task counts, computed in one pass over the slim list. */
-async function collectCounts(): Promise<{ byProject: Map<string, Counts>; inbox: Counts; tasks: SlimTask[] }> {
-  // minimal projection: this endpoint only needs project/phase/title (and the org fields for the lead).
-  const tasks = await listTasksSlim({ minimal: true })
-  const byProject = new Map<string, Counts>()
-  const inbox = emptyCounts()
-  for (const t of tasks) {
-    // A plugin's own task (Task.plugin_only) is in no project count.
-    if (t.title.startsWith('.metadata') || t.plugin_only) continue
-    const project = (t.project || '').trim()
-    // The Inbox (its name, or the '' an older row has) counts in its own slot, as before.
-    if (isInboxProject(project)) { tally(inbox, t.phase); continue }
-    const key = project.toLowerCase()
-    let entry = byProject.get(key)
-    if (!entry) { entry = emptyCounts(); byProject.set(key, entry) }
-    tally(entry, t.phase)
-  }
-  return { byProject, inbox, tasks }
+/** Per-project + Inbox task counts and the open leads, one pass over the store per state of it. */
+const COUNTS = Symbol('project counts')
+async function collectCounts(): Promise<{ byProject: ReadonlyMap<string, Counts>; inbox: Counts; leads: readonly SlimTask[] }> {
+  // Every task's project, phase and title only: derived once per state of the store, never a
+  // projection of every task per call (listTasksSlim: 30 to 60 ms of JS on 8.9k tasks, 2026-12-12).
+  return derivedFromTasks(COUNTS, (tasks) => {
+    const byProject = new Map<string, Counts>()
+    const inbox = emptyCounts()
+    const leads: SlimTask[] = []
+    for (const t of tasks) {
+      // A plugin's own task (Task.plugin_only) is in no project count.
+      if ((t.title ?? '').startsWith('.metadata') || t.plugin_only) continue
+      if (t.org_role === 'lead' && t.phase !== 'COMPLETE') leads.push(slimTaskOf(t))
+      const project = (t.project || '').trim()
+      // The Inbox (its name, or the '' an older row has) counts in its own slot, as before.
+      if (isInboxProject(project)) { tally(inbox, t.phase); continue }
+      const key = project.toLowerCase()
+      let entry = byProject.get(key)
+      if (!entry) { entry = emptyCounts(); byProject.set(key, entry) }
+      tally(entry, t.phase)
+    }
+    // Shared by every caller until the store changes: frozen, so none can change it for the next.
+    for (const c of byProject.values()) Object.freeze(c)
+    return { byProject, inbox: Object.freeze(inbox), leads: Object.freeze(leads) }
+  })
 }
 
 /** A project's open lead (its VP in the org chart), the same one the Org page names. */
@@ -106,7 +114,7 @@ export async function buildProjectsPayload(): Promise<{
   projects: Array<Record<string, unknown>>
   inbox: { counts: Counts; name: string; metadata?: Record<string, unknown>; start_source?: unknown }
 }> {
-  const [storeProjects, { byProject, inbox, tasks }, config] = await Promise.all([
+  const [storeProjects, { byProject, inbox, leads: openLeads }, config] = await Promise.all([
     getStoreProjects(),
     collectCounts(),
     getConfig(),
@@ -124,7 +132,7 @@ export async function buildProjectsPayload(): Promise<{
     const c = byProject.get(name.toLowerCase())
     return !!c && c.todo + c.active + c.done > 0
   })
-  const leads = tasks.filter((t) => t.org_role === 'lead' && t.phase !== 'COMPLETE')
+  const leads = openLeads
   // Where a new task of the project gets its code (core/workspaces/project-source.ts); local reads only.
   const { startSourceReader } = await import('../../core/workspaces/project-source.js')
   const startSourceOf = await startSourceReader()

@@ -71,7 +71,7 @@ vi.mock('../../src/core/config-manager.js', async (importOriginal) => ({
 
 import { WALNUT_HOME } from '../../src/constants.js';
 import {
-  addTask, getTask, updateTask, completeTask, listTasks, deleteTasksBulk,
+  addTask, getTask, updateTask, completeTask, listTasks, deleteTasksBulk, _dropTaskStoreCacheForTesting,
   _resetForTesting as resetTaskManager,
 } from '../../src/core/task-manager.js';
 import {
@@ -270,6 +270,8 @@ describe('sweepPlaceholderTitles', () => {
     const old = await makeTaskAndSession(nextSid());
     const db = getTaskDb()!;
     db.prepare('UPDATE tasks SET created_at = ? WHERE id = ?').run(new Date(Date.now() - 72 * 3600_000).toISOString(), old.id);
+    // Written past the store, as another process would: its cache does not know it (a start).
+    _dropTaskStoreCacheForTesting();
     historyTailMock.mockResolvedValue(userHistory(IMAGE_PREFIXED));
     const seen: string[] = [];
     const prepare = db.prepare.bind(db);
@@ -279,6 +281,7 @@ describe('sweepPlaceholderTitles', () => {
     } finally {
       spy.mockRestore();
     }
+    // With the store cache cold, the slim list reads the age window only, never every row.
     const listReads = seen.filter((sql) => /^SELECT id, title, .* FROM tasks/s.test(sql));
     expect(listReads.length).toBeGreaterThan(0);
     for (const sql of listReads) expect(sql).toMatch(/WHERE created_at >= @createdSince/);

@@ -77,7 +77,7 @@ describe('fileTasksIntoFolder', () => {
       project: 'Team', group_id: folder.group_id, title: 'Nodes stuck NotReady', source: 'local',
       cwd: '/work/checkout', session_ids: ['sess-1'], unread: true,
     })
-    expect(after.tags?.sort()).toEqual(['ticket:P1', 'walnut:external-sessions'])
+    expect([...(after.tags ?? [])].sort()).toEqual(['ticket:P1', 'walnut:external-sessions'])
   })
 
   it('files a synced task only in place, and never moves, retags or renames it', async () => {
@@ -195,7 +195,7 @@ describe('fileTasksIntoProject', () => {
     const movedLoose = await getTask(loose.id)
     expect(movedLoose).toMatchObject({ project: 'Robot runs', title: 'Nodes stuck NotReady', cwd: '/work/checkout', session_ids: ['sess-1'] })
     expect(movedLoose.group_id).toBeUndefined()
-    expect(movedLoose.tags?.sort()).toEqual(['ticket:P2', 'walnut:external-sessions'])
+    expect([...(movedLoose.tags ?? [])].sort()).toEqual(['ticket:P2', 'walnut:external-sessions'])
     // The old folder is left in place, empty; nothing deletes it behind the user's back.
     expect((await listGroups()).find((one) => one.group_id === oldFolder.group_id)).toMatchObject({ member_ids: [] })
     expect(await getProjectRecord('Robot runs')).toMatchObject({ source: 'local' })

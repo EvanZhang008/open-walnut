@@ -1082,6 +1082,8 @@ function installExitDiagnostics(): void {
     }
     const detail = reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)
     log.web.error('unhandledRejection (post-boot, non-fatal)', { detail })
+    // A write to a frozen cached task (core/task-cache-rows.ts), named as such in the log.
+    void import('../core/task-cache-rows.js').then(({ noteFrozenWriteError }) => noteFrozenWriteError(reason, 'unhandledRejection'))
   })
   process.on('beforeExit', (code) => { exitLog(`beforeExit code=${code}`) })
   process.on('exit', (code) => {
@@ -8311,6 +8313,11 @@ function startPluginSyncPolling(): void {
           await new Promise<void>((resolve) => setImmediate(resolve))
           lastBreath = Date.now()
         }
+        // The plugin's own tasks get nested values of their own, made breathing: a listed task shares
+        // them with the store's frozen cache (core/task-cache-rows.ts), and a plugin may change one of
+        // its tasks in place (another's it only reads).
+        const { ownNestedCopies } = await import('../core/task-cache-rows.js')
+        for (const t of localTasks) { if (t.source === plugin.id) { ownNestedCopies(t); await breathe() } }
         // A service others read sees a task's note, summary and log masked (private-tasks/sync-exit-mask.ts), and
         // the masked lines a pull brings back are traced to the local lines, or the local text stays whole.
         const { buildExitViews, exitEchoGuardOn, exitMaskedTask, exitMaskedText, exitMasksFor, reportExitConflict, EXIT_MASKED_FIELDS } = await import('../core/private-tasks/sync-exit-mask.js')
