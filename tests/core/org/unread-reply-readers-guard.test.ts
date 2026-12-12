@@ -79,6 +79,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-requests-replies.ts > fileReplies': 'threads_reply_said storage: holding words a result line could not place keep the rule\'s kind (answerKind); the kind a reply is stored with, as answerKind',
   'src/core/org/card-face.ts > hisRowsOnCard': 'the card read: the rows of his the card draws (held rows too) are given to the check, which decides nothing of his sight',
   'src/core/org/reply-part.ts > partMessageIds': 'the writer\'s rule (partAnswers) and the live card\'s (liveAnswers): which messages a turn\'s part is filed under',
+  'src/core/org/thread-answered-readable.ts > readableOn': 'the answered-with-nothing-to-read rule: holding words are not something to read, so a write may not leave the card answered on them alone; it decides what the card holds, never what is unread for him',
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',
   'src/core/org/thread-answer-write.ts > earlierTurnAnswer': 'the writer: whether an answer an earlier turn filed gives way to a part',
   'src/core/org/thread-answer-write.ts > sameEndPart': 'the writer: whether one end\'s part is already filed on the thread (holding or not, as it was filed)',
