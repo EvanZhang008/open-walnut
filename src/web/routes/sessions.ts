@@ -3414,7 +3414,8 @@ sessionsRouter.post('/:sessionId/execute', async (req: Request, res: Response, n
     // This is not a test-only path. If the session runner is not subscribed (it
     // failed to init, or was torn down), every /execute call blocks its connection
     // for 30s before returning the same 502 — a slow failure that reads like a hang.
-    if (!bus.has('session-runner')) {
+    // During the boot the runner is not there yet, but the bus keeps the start for it (event-bus.ts beginBootWindow).
+    if (!bus.willReach('session-runner')) {
       log.web.error('execute: no session-runner subscribed, cannot start execution session', {
         planSessionId,
       })

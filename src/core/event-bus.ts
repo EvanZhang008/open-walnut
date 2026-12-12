@@ -5,6 +5,7 @@
  */
 
 import { randomBytes } from 'node:crypto';
+import { BootWindow } from './event-bus-boot-window.js';
 import { log } from '../logging/index.js';
 import type { EventPayloadMap } from './event-types.js';
 import { endHandlerMark, startHandlerMark } from './observability/bus-handler-memory.js';
@@ -429,71 +430,47 @@ function noteBusSubscriberSuccess(subscriber: string, eventName: string): void {
 
 // ── EventBus ──
 
-/** The most events held for one subscriber that has not subscribed yet (holdUntilSubscribed). */
-export const HELD_EVENTS_MAX = 1_000;
-
 export class EventBus {
   private subscribers = new Map<string, Subscriber>();
   /** Async handler runs not finished yet (handlersSettled waits for them). */
   private runs = new Set<Promise<void>>();
-  /** Events addressed by name to a subscriber the boot starts later, kept until it subscribes. */
-  private held = new Map<string, BusEvent[]>();
+  /** What the boot sent before its subscribers came (event-bus-boot-window.ts). */
+  private boot = new BootWindow();
 
   /**
-   * Keep the events addressed by name to `name` (not `'*'`) until it subscribes, then hand them to it
-   * in order, once, right after (2026-12-12: the server answers before its session runner subscribes,
-   * and a session started in that moment was lost: its record made, its CLI never started). Called by
-   * the boot before it serves anything; nothing is held for a subscriber already registered. At most
-   * HELD_EVENTS_MAX each, the oldest dropped first, said in the log.
+   * From the boot's start until it is done (startServer), every event is kept, and a subscriber that
+   * comes in that time gets, first and in order, what it would have got had it been there (2026-12-12:
+   * the server answers before its session runner subscribes, and a session started in that moment was
+   * lost: its record made, its CLI never started). Named and global subscribers alike.
    */
-  holdUntilSubscribed(name: string): void {
-    if (!this.subscribers.has(name) && !this.held.has(name)) this.held.set(name, []);
-  }
+  beginBootWindow(): void { this.boot.begin(); }
 
-  /** Keep nothing more for `name`, and drop what was kept (a stop before its subscriber came). */
-  stopHolding(name: string): void {
-    this.held.delete(name);
-  }
+  /** The boot is done (or stopped): nothing more is kept; replays still under way finish. */
+  endBootWindow(): void { this.boot.end(); }
 
-  /** Whether events for `name` are being kept for it now. */
-  holding(name: string): boolean {
-    return this.held.has(name);
-  }
+  /** An event sent to `name` now reaches it: it is subscribed, or the boot window keeps it for it. */
+  willReach(name: string): boolean { return this.subscribers.has(name) || this.boot.isOpen(); }
 
   /**
- * Register a named subscriber.
- * Events are delivered only when the subscriber's name is in the event's destinations
- * (or destinations includes "*"), unless `global: true` is set — then the subscriber
- * receives ALL events regardless of destinations.
- */
-subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | SubscribeOptions): void {
-  if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter)) {
-    this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest });
-  } else {
-    this.subscribers.set(name, { name, handler, filter: filter as SubscriberFilter | undefined });
-  }
-  const kept = this.held.get(name);
-  if (kept) {
-    this.held.delete(name);
-    // After the subscriber's own setup (the rest of its init) has run.
-    if (kept.length) setImmediate(() => { for (const e of kept) this.handHeld(name, e); });
-  }
-}
-
-  /** One held event to the subscriber that now has `name` (its filter applies, as at an emit). */
-  private handHeld(name: string, event: BusEvent): void {
-    const subscriber = this.subscribers.get(name);
-    if (!subscriber || (subscriber.filter && !subscriber.filter(event))) return;
-    log.bus.info('held event delivered', { name: event.name, subscriber: name, traceId: event.traceId, heldMs: Date.now() - event.timestamp });
-    const failed = (err: unknown) => {
-      noteBusSubscriberFailure(name, event.name);
-      log.bus.error(`subscriber "${name}" threw on held event "${event.name}"`, { eventName: event.name, traceId: event.traceId, error: err instanceof Error ? err.message : String(err), recoveryKey: busRecoveryKey(name, event.name) });
-    };
-    try {
-      const result = subscriber.handler(event);
-      if (result && typeof result.then === 'function') result.then(() => noteBusSubscriberSuccess(name, event.name), failed);
-      else noteBusSubscriberSuccess(name, event.name);
-    } catch (err) { failed(err); }
+   * Register a named subscriber.
+   * Events are delivered only when the subscriber's name is in the event's destinations
+   * (or destinations includes "*"), unless `global: true` is set — then the subscriber
+   * receives ALL events regardless of destinations.
+   */
+  subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | SubscribeOptions): void {
+    const had = this.subscribers.has(name);
+    if (filter && typeof filter === 'object' && ('global' in filter || 'interest' in filter || 'filter' in filter)) {
+      this.subscribers.set(name, { name, handler, filter: filter.filter, global: filter.global, interest: filter.interest });
+    } else {
+      this.subscribers.set(name, { name, handler, filter: filter as SubscriberFilter | undefined });
+    }
+    // Came during the boot: what it missed first, in order (event-bus-boot-window.ts).
+    if (!had) this.boot.joined(name, (event) => {
+      const subscriber = this.subscribers.get(name);
+      if (!subscriber || !this.routes(subscriber, event)) return false;
+      this.invoke(subscriber, event, null);
+      return true;
+    });
   }
 
   /**
@@ -501,6 +478,26 @@ subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | 
    */
   unsubscribe(name: string): void {
     this.subscribers.delete(name);
+    this.boot.left(name);
+  }
+
+  /** Whether `subscriber` gets `event` (the one routing rule, for an emit and a boot replay alike). */
+  private routes(subscriber: Subscriber, event: BusEvent): boolean {
+    // Global subscribers skip re-emitted events (they already saw the original)
+    if (subscriber.global && event.reemit) return false;
+    // Global subscribers receive all events regardless of destinations
+    // Normal subscribers must be in the event's destinations (or destinations includes "*")
+    if (!subscriber.global && !event.destinations.includes('*') && !event.destinations.includes(subscriber.name)) return false;
+    // Interest filter (global subscribers only): skip BEFORE invoking the handler
+    // when the event name doesn't match any declared prefix. This is the hot-path
+    // optimization — a high-frequency streaming event (session:text-delta, …) no
+    // longer wakes every global subscriber that would just early-return on it.
+    // Guard on `global`: a non-global subscriber is already gated by destinations
+    // above, and interest is only ever set via the options-object path, but the
+    // explicit check keeps the intent clear and prevents future misuse.
+    if (subscriber.global && subscriber.interest && !subscriber.interest.some(p => event.name.startsWith(p))) return false;
+    // Apply subscriber filter if present
+    return !subscriber.filter || subscriber.filter(event);
   }
 
   /**
@@ -544,85 +541,59 @@ subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | 
       log.bus.info(`emit ${name}`, { traceId: event.traceId, destinations, source: options?.source });
     }
 
-    if (this.held.size) {
-      for (const d of destinations) {
-        const kept = this.held.get(d);
-        if (!kept) continue;
-        kept.push(event);
-        if (kept.length > HELD_EVENTS_MAX) {
-          const dropped = kept.shift()!;
-          log.bus.warn('held events over their bound: the oldest dropped', { subscriber: d, dropped: dropped.name, traceId: dropped.traceId, max: HELD_EVENTS_MAX });
-        }
-      }
-    }
+    this.boot.record(event);
 
     for (const [, subscriber] of this.subscribers) {
-      // Global subscribers skip re-emitted events (they already saw the original)
-      if (subscriber.global && event.reemit) continue;
-      // Global subscribers receive all events regardless of destinations
-      // Normal subscribers must be in the event's destinations (or destinations includes "*")
-      if (!subscriber.global && !destinations.includes('*') && !destinations.includes(subscriber.name)) {
-        continue;
-      }
+      // One still catching up on the boot gets this after what it missed, from its replay.
+      if (this.boot.replaying(subscriber.name) || !this.routes(subscriber, event)) continue;
+      this.invoke(subscriber, event, outside);
+    }
+  }
 
-      // Interest filter (global subscribers only): skip BEFORE invoking the handler
-      // when the event name doesn't match any declared prefix. This is the hot-path
-      // optimization — a high-frequency streaming event (session:text-delta, …) no
-      // longer wakes every global subscriber that would just early-return on it.
-      // Guard on `global`: a non-global subscriber is already gated by destinations
-      // above, and interest is only ever set via the options-object path, but the
-      // explicit check keeps the intent clear and prevents future misuse.
-      if (subscriber.global && subscriber.interest && !subscriber.interest.some(p => name.startsWith(p))) {
-        continue;
+  /** Run one subscriber's handler on one event, its failures logged and counted. */
+  private invoke(subscriber: Subscriber, event: BusEvent, outside: (<T>(run: () => T) => T) | null): void {
+    const name = event.name;
+    try {
+      log.bus.debug('event delivered', { name, subscriber: subscriber.name, traceId: event.traceId });
+      // What the process grew while this handler's work ran (turn and task events only).
+      const mark = startHandlerMark(subscriber.name, name, event);
+      const result = outside ? outside(() => subscriber.handler(event)) : subscriber.handler(event);
+      // If handler returns a promise, catch async errors too
+      if (result && typeof result.then === 'function') {
+        const run: Promise<void> = result.then(
+          () => { this.runs.delete(run); endHandlerMark(mark); noteBusSubscriberSuccess(subscriber.name, name); },
+          (err: unknown) => {
+            this.runs.delete(run);
+            endHandlerMark(mark);
+            noteBusSubscriberFailure(subscriber.name, name);
+            log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}" (async)`, {
+              eventName: name,
+              traceId: event.traceId,
+              error: err instanceof Error ? err.message : String(err),
+              stack: err instanceof Error ? err.stack : undefined,
+              // The condition, so the next clean dispatch of this exact pair
+              // retires the card instead of it staying red forever.
+              recoveryKey: busRecoveryKey(subscriber.name, name),
+            });
+          },
+        );
+        this.runs.add(run);
+      } else {
+        endHandlerMark(mark);
+        // Sync handler that returned: the dispatch is already complete here.
+        // (An async one is NOT — its success is the .then above; calling this
+        // now would retire the card while the promise is still in flight.)
+        noteBusSubscriberSuccess(subscriber.name, name);
       }
-
-      // Apply subscriber filter if present
-      if (subscriber.filter && !subscriber.filter(event)) {
-        continue;
-      }
-
-      try {
-        log.bus.debug('event delivered', { name, subscriber: subscriber.name, traceId: event.traceId });
-        // What the process grew while this handler's work ran (turn and task events only).
-        const mark = startHandlerMark(subscriber.name, name, event);
-        const result = outside ? outside(() => subscriber.handler(event)) : subscriber.handler(event);
-        // If handler returns a promise, catch async errors too
-        if (result && typeof result.then === 'function') {
-          const run: Promise<void> = result.then(
-            () => { this.runs.delete(run); endHandlerMark(mark); noteBusSubscriberSuccess(subscriber.name, name); },
-            (err: unknown) => {
-              this.runs.delete(run);
-              endHandlerMark(mark);
-              noteBusSubscriberFailure(subscriber.name, name);
-              log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}" (async)`, {
-                eventName: name,
-                traceId: event.traceId,
-                error: err instanceof Error ? err.message : String(err),
-                stack: err instanceof Error ? err.stack : undefined,
-                // The condition, so the next clean dispatch of this exact pair
-                // retires the card instead of it staying red forever.
-                recoveryKey: busRecoveryKey(subscriber.name, name),
-              });
-            },
-          );
-          this.runs.add(run);
-        } else {
-          endHandlerMark(mark);
-          // Sync handler that returned: the dispatch is already complete here.
-          // (An async one is NOT — its success is the .then above; calling this
-          // now would retire the card while the promise is still in flight.)
-          noteBusSubscriberSuccess(subscriber.name, name);
-        }
-      } catch (err) {
-        noteBusSubscriberFailure(subscriber.name, name);
-        log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}"`, {
-          eventName: name,
-          traceId: event.traceId,
-          error: err instanceof Error ? err.message : String(err),
-          stack: err instanceof Error ? err.stack : undefined,
-          recoveryKey: busRecoveryKey(subscriber.name, name),
-        });
-      }
+    } catch (err) {
+      noteBusSubscriberFailure(subscriber.name, name);
+      log.bus.error(`subscriber "${subscriber.name}" threw on event "${name}"`, {
+        eventName: name,
+        traceId: event.traceId,
+        error: err instanceof Error ? err.message : String(err),
+        stack: err instanceof Error ? err.stack : undefined,
+        recoveryKey: busRecoveryKey(subscriber.name, name),
+      });
     }
   }
 
@@ -679,7 +650,7 @@ subscribe(name: string, handler: SubscriberHandler, filter?: SubscriberFilter | 
    */
   clear(): void {
     this.subscribers.clear();
-    this.held.clear();
+    this.boot.end();
   }
 }
 

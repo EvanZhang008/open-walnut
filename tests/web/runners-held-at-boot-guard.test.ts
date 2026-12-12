@@ -1,45 +1,111 @@
 /**
- * Guard: what a route sends a runner before it subscribes is kept for it (event-bus.ts
- * holdUntilSubscribed), so a session started the moment a restarted server answers is not lost
- * (2026-12-12: 6 of 6 such sessions died; tests/e2e/session-at-boot-e2e.test.ts runs one).
+ * Guard: what is sent on the bus during the boot reaches a subscriber that startServer only starts
+ * after it listens (event-bus.ts beginBootWindow), so a session started the moment a restarted
+ * server answers is not lost (2026-12-12: 6 of 6 such sessions died; tests/e2e/session-at-boot-e2e.test.ts
+ * runs one).
  *
- * The class: a bus subscriber startServer starts after it listens. This fails when such an init
- * moves after the listen without its name in RUNNERS_AFTER_LISTEN, when the names the runners
- * subscribe under change, or when the hold no longer comes before the listen.
+ * The class: every bus subscriber startServer starts after the listen. The window covers one only when
+ * it subscribes before bus.endBootWindow() in the boot's own awaited sequence. This fails when:
+ *   - the window no longer opens before the listen, or no longer closes at the boot's end;
+ *   - a bus.subscribe after the listen sits after endBootWindow, or inside a callback the boot does not
+ *     wait for (a `void (async () => ...)()`, a `.then(...)`, a timer), where it may come after the close;
+ *   - the session or subagent runner starts after the close, or stops subscribing under its name;
+ *   - a stop leaves the window open for the next boot.
  */
 import fs from 'node:fs'
 import path from 'node:path'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8')
 
-function body(src: string, signature: string): string {
-  const at = src.indexOf(signature)
-  expect(at, signature).toBeGreaterThanOrEqual(0)
-  return src.slice(at, src.indexOf('\n}\n', at))
+const file = ts.createSourceFile('server.ts', read('src/web/server.ts'), ts.ScriptTarget.Latest, true)
+
+function topFunction(name: string): ts.FunctionDeclaration {
+  const fn = file.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name)
+  expect(fn, name).toBeTruthy()
+  return fn!
 }
 
-describe('the runners started after listen are held for from the boot\'s start', () => {
-  const server = read('src/web/server.ts')
-  const start = body(server, 'export async function startServer(')
-  const listed = (/const RUNNERS_AFTER_LISTEN = \[([^\]]*)\]/.exec(server)?.[1] ?? '').match(/'[^']+'/g)?.map((s) => s.slice(1, -1)) ?? []
+function calls(root: ts.Node, text: string): ts.CallExpression[] {
+  const out: ts.CallExpression[] = []
+  const walk = (n: ts.Node) => {
+    if (ts.isCallExpression(n) && n.expression.getText(file) === text) out.push(n)
+    ts.forEachChild(n, walk)
+  }
+  walk(root)
+  return out
+}
 
-  it('holds each before the listen, and each runner subscribes under its listed name', () => {
-    expect(listed).toEqual(['session-runner', 'subagent-runner'])
-    const hold = start.indexOf('bus.holdUntilSubscribed(name)')
-    const listen = start.indexOf('handover.listenThroughFront(')
-    expect(hold).toBeGreaterThan(0)
-    expect(listen).toBeGreaterThan(hold)
-    for (const [init, file, name] of [['sessionRunner.init(', 'src/providers/claude-code-session.ts', 'session-runner'], ['subagentRunner.init(', 'src/providers/subagent-runner.ts', 'subagent-runner']] as const) {
-      expect(start.indexOf(init), init).toBeGreaterThan(listen)
-      expect(read(file), file).toContain(`bus.subscribe('${name}'`)
-      expect(listed).toContain(name)
+/** The functions between a call and `root`, each with whether the boot waits for it. */
+function enclosing(call: ts.Node, root: ts.Node): Array<{ line: number; waited: boolean }> {
+  const out: Array<{ line: number; waited: boolean }> = []
+  for (let n = call.parent; n && n !== root; n = n.parent) {
+    if (!ts.isArrowFunction(n) && !ts.isFunctionExpression(n)) continue
+    // Waited: an IIFE the boot awaits, `await (async () => { ... })()`.
+    let up: ts.Node = n.parent
+    while (ts.isParenthesizedExpression(up)) up = up.parent
+    const waited = ts.isCallExpression(up) && up.expression !== n && ts.isAwaitExpression(up.parent)
+      && ts.isParenthesizedExpression(up.expression) && up.expression.expression === n
+    out.push({ line: file.getLineAndCharacterOfPosition(n.getStart(file)).line + 1, waited })
+  }
+  return out
+}
+
+const lineOf = (n: ts.Node) => file.getLineAndCharacterOfPosition(n.getStart(file)).line + 1
+const nameOf = (c: ts.CallExpression) => { const a = c.arguments[0]; return a && ts.isStringLiteral(a) ? a.text : a?.getText(file) ?? '?' }
+
+describe('the bus keeps the boot\'s events for every subscriber startServer starts after it listens', () => {
+  const start = topFunction('startServer')
+  const one = (text: string) => { const found = calls(start, text); expect(found.length, text).toBe(1); return found[0]! }
+  const begin = one('bus.beginBootWindow')
+  const end = one('bus.endBootWindow')
+  const listen = one('handover.listenThroughFront')
+
+  it('opens the window before the listen and closes it at the boot\'s end, both in the boot\'s own sequence', () => {
+    expect(begin.pos).toBeLessThan(listen.pos)
+    expect(end.pos).toBeGreaterThan(listen.pos)
+    expect(enclosing(begin, start.body!)).toEqual([])
+    expect(enclosing(end, start.body!)).toEqual([])
+    expect(start.body!.getText(file).indexOf('bus.endBootWindow()')).toBeGreaterThan(start.body!.getText(file).indexOf("startupPhase('ALL DONE"))
+    // The boot's early returns (a handed-over server, a standby, a promotion wait) come before the
+    // window opens, so none leaves it open; a return between the two would.
+    const returns: ts.ReturnStatement[] = []
+    const walk = (n: ts.Node) => { if (ts.isFunctionLike(n)) return; if (ts.isReturnStatement(n)) returns.push(n); ts.forEachChild(n, walk) }
+    ts.forEachChild(start.body!, walk)
+    expect(returns.length).toBeGreaterThan(1)
+    expect(returns.filter((r) => r.pos > begin.pos && r.pos < end.pos).map(lineOf)).toEqual([])
+  })
+
+  it('every bus.subscribe after the listen comes before the close and inside the boot\'s awaited sequence', () => {
+    const after = calls(start, 'bus.subscribe').filter((c) => c.pos > listen.pos)
+    // Today's set; a new one joins the scan by itself.
+    expect(after.length).toBeGreaterThanOrEqual(10)
+    const bad = after.flatMap((c) => {
+      const why: string[] = []
+      if (c.pos > end.pos) why.push('after bus.endBootWindow()')
+      const fns = enclosing(c, start.body!).filter((f) => !f.waited)
+      if (fns.length) why.push(`inside a callback the boot does not wait for (line ${fns.map((f) => f.line).join(', ')})`)
+      return why.length ? [`${nameOf(c)} (src/web/server.ts:${lineOf(c)}): ${why.join('; ')}`] : []
+    })
+    expect(bad).toEqual([])
+  })
+
+  it('the session and subagent runners start inside the window and subscribe under their names when they start', () => {
+    for (const [init, rel, name] of [
+      ['sessionRunner.init', 'src/providers/claude-code-session.ts', 'session-runner'],
+      ['subagentRunner.init', 'src/providers/subagent-runner.ts', 'subagent-runner'],
+    ] as const) {
+      const c = one(init)
+      expect(c.pos, init).toBeGreaterThan(listen.pos)
+      expect(c.pos, init).toBeLessThan(end.pos)
+      expect(enclosing(c, start.body!).filter((f) => !f.waited), init).toEqual([])
+      expect(read(rel), rel).toContain(`bus.subscribe('${name}'`)
     }
   })
 
-  it('a stop drops what was kept for a boot that never reached its runners', () => {
-    const stop = body(server, 'export async function stopServer(')
-    expect(stop).toMatch(/for \(const name of RUNNERS_AFTER_LISTEN\) bus\.stopHolding\(name\)/)
+  it('a stop closes the window, so nothing a stopped boot kept reaches the next boot\'s subscribers', () => {
+    expect(calls(topFunction('stopServer'), 'bus.endBootWindow').length).toBe(1)
   })
 })

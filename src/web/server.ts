@@ -1133,9 +1133,6 @@ let bootCompleted = false
 // release it synchronously — a signal handler must not await a dynamic import.
 let releaseInstanceLockSync: (() => void) | null = null
 
-/** The bus subscribers startServer starts after it listens (subagentRunner.init, sessionRunner.init). */
-const RUNNERS_AFTER_LISTEN = ['session-runner', 'subagent-runner'] as const
-
 /** Best-effort synchronous instance-lock release on the fatal-signal path. */
 function releaseInstanceLockOnSignal(): void {
   releaseInstanceLockSync?.()
@@ -1489,9 +1486,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   localDaemonLane = null
   // The in-process daemon a previous stop in this process closed may start again (in-process-daemon.ts).
   reopenInProcessDaemon()
-  // The runners subscribe after listen (their init below): a start or a send a route makes before
-  // then is kept for them, not lost (event-bus.ts holdUntilSubscribed).
-  for (const name of RUNNERS_AFTER_LISTEN) bus.holdUntilSubscribed(name)
   // Git in the home again, after a leader switch's stop of an earlier server in this process (tests): never in that
   // stop's own process otherwise, which exits after its final batch.
   endGitQuiet(WALNUT_HOME)
@@ -1887,6 +1881,11 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       })
     }
   }
+
+  // From here (past the standby and promotion-wait returns) until the boot is done, what the bus sends a
+  // subscriber that comes later is kept for it: many come after listen (the session runner, Main, the
+  // task outbox), and a start sent in that moment went to no one (event-bus.ts beginBootWindow).
+  bus.beginBootWindow()
 
   // Where the notes live: the one tree once they moved into it (src/core/artifacts/unify/boot.ts),
   // set before anything makes or reads a notes folder. The move itself runs below, before the notes are read.
@@ -7717,6 +7716,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // happens in-conversation via skill_manage triggers.
 
   startupPhase('ALL DONE — server fully initialized')
+  // Every subscriber the boot starts is there: the bus keeps nothing more for late ones.
+  bus.endBootWindow()
   // A companion trial build confirms itself once it has served a while (a no-op
   // unless its launcher started it as a trial; core/companion-build/box.ts).
   if (bootPolicy('companion-ingest-routes')) {
@@ -8569,8 +8570,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   localDaemonLane = null
   // A fresh record of the stop's unawaited work (shutdown-steps.ts), before any shutdownWork below joins it.
   beginShutdownWork()
-  // A boot stopped before its runners subscribed: nothing kept for them reaches the next boot's.
-  for (const name of RUNNERS_AFTER_LISTEN) bus.stopHolding(name)
+  // A boot stopped before it was done: nothing it kept reaches the next boot's subscribers.
+  bus.endBootWindow()
   // A switch's stop runs its final batch last (SwitchStop); any other stop sends none. Still before any await.
   serverStopping = true
   const finalStop = switchStop

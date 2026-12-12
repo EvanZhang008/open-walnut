@@ -489,41 +489,76 @@ describe('EventNames', () => {
 });
 
 
-// ── Held for a subscriber the boot starts later (2026-12-12: a session started at boot was lost) ──
+// ── The boot window: what a subscriber that comes late during the boot missed (2026-12-12: a session started at boot was lost) ──
 
-describe('holdUntilSubscribed', () => {
-  it('keeps what is addressed by name to a subscriber not there yet, and hands it over in order once it subscribes', async () => {
+describe('the boot window', () => {
+  it('hands a late named subscriber what was sent to it, in order, after its own setup', async () => {
     const b = new EventBus();
-    b.holdUntilSubscribed('session-runner');
-    b.emit(EventNames.SESSION_START, { taskId: 't1', message: 'first' } as never, ['session-runner']);
-    b.emit(EventNames.SESSION_START, { taskId: 't2', message: 'second' } as never, ['session-runner']);
-    // A broadcast is not kept: only what names it.
-    b.emit(EventNames.TASK_CREATED, { id: 'x' } as never, ['*']);
-    expect(b.holding('session-runner')).toBe(true);
+    b.beginBootWindow();
+    b.emit(EventNames.SESSION_START, { taskId: 't1' } as never, ['session-runner']);
+    b.emit(EventNames.SESSION_START, { taskId: 't2' } as never, ['session-runner']);
+    expect(b.willReach('session-runner')).toBe(true);
     const got: string[] = [];
     b.subscribe('session-runner', (e) => { got.push((e.data as { taskId: string }).taskId); });
-    expect(b.holding('session-runner')).toBe(false);
-    // After the subscriber's own setup: not inside subscribe().
     expect(got).toEqual([]);
     await vi.waitFor(() => expect(got).toEqual(['t1', 't2']));
-    // Later events go as usual, once each.
     b.emit(EventNames.SESSION_START, { taskId: 't3' } as never, ['session-runner']);
     expect(got).toEqual(['t1', 't2', 't3']);
+    b.endBootWindow();
+    expect(b.willReach('subagent-runner')).toBe(false);
   });
 
-  it('keeps nothing for a subscriber already registered, and nothing after stopHolding', async () => {
+  it('an emit between the subscribe and its replay reaches it after the earlier ones, never before', async () => {
     const b = new EventBus();
+    b.beginBootWindow();
+    b.emit(EventNames.SESSION_START, { taskId: 'start' } as never, ['session-runner']);
+    const got: string[] = [];
+    b.subscribe('session-runner', (e) => { got.push((e.data as { taskId: string }).taskId); });
+    // In the same tick, before the replay ran: a send for the session it has not started yet.
+    b.emit(EventNames.SESSION_SEND, { taskId: 'send' } as never, ['session-runner']);
+    expect(got).toEqual([]);
+    await vi.waitFor(() => expect(got).toEqual(['start', 'send']));
+  });
+
+  it('hands a late global subscriber what its interest takes, and nothing twice', async () => {
+    const b = new EventBus();
+    b.beginBootWindow();
+    b.emit(EventNames.TASK_COMPLETED, { task: { id: 'a' } } as never, ['web-ui']);
+    b.emit(EventNames.TASK_CREATED, { task: { id: 'b' } } as never, ['web-ui']);
+    const got: string[] = [];
+    b.subscribe('dependency-unblock', (e) => { got.push(e.name); }, { global: true, interest: [EventNames.TASK_COMPLETED] });
+    await vi.waitFor(() => expect(got).toEqual([EventNames.TASK_COMPLETED]));
+    await new Promise((r) => setImmediate(r));
+    expect(got).toEqual([EventNames.TASK_COMPLETED]);
+  });
+
+  it('a subscriber there before the window, or replaced, is handed nothing again; one that left gets only what it missed', async () => {
+    const b = new EventBus();
+    const early: string[] = [];
+    b.subscribe('web-ui', (e) => { early.push(e.name); });
+    b.beginBootWindow();
+    b.emit(EventNames.TASK_CREATED, {} as never, ['web-ui']);
+    b.subscribe('web-ui', (e) => { early.push(`again ${e.name}`); });
+    await new Promise((r) => setImmediate(r));
+    expect(early).toEqual([EventNames.TASK_CREATED]);
+    const back: string[] = [];
+    b.subscribe('main-ai', (e) => { back.push((e.data as { n: number }).n.toString()); });
+    b.emit('x:one', { n: 1 }, ['main-ai']);
+    await vi.waitFor(() => expect(back).toEqual(['1']));
+    b.unsubscribe('main-ai');
+    b.emit('x:two', { n: 2 }, ['main-ai']);
+    b.subscribe('main-ai', (e) => { back.push((e.data as { n: number }).n.toString()); });
+    await vi.waitFor(() => expect(back).toEqual(['1', '2']));
+  });
+
+  it('keeps nothing once the boot is done', async () => {
+    const b = new EventBus();
+    b.beginBootWindow();
+    b.emit(EventNames.SESSION_START, {} as never, ['session-runner']);
+    b.endBootWindow();
     const got: string[] = [];
     b.subscribe('session-runner', (e) => { got.push(e.name); });
-    b.holdUntilSubscribed('session-runner');
-    expect(b.holding('session-runner')).toBe(false);
-    b.unsubscribe('session-runner');
-    b.holdUntilSubscribed('subagent-runner');
-    b.emit(EventNames.SESSION_START, {} as never, ['subagent-runner']);
-    b.stopHolding('subagent-runner');
-    const late: string[] = [];
-    b.subscribe('subagent-runner', (e) => { late.push(e.name); });
     await new Promise((r) => setImmediate(r));
-    expect(late).toEqual([]);
+    expect(got).toEqual([]);
   });
 });
