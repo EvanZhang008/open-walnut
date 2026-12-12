@@ -8,11 +8,12 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { EventBus, EventNames } from '../../src/core/event-bus.js';
-import { addTask } from '../../src/core/task-manager.js';
+import { addTask, updateTask } from '../../src/core/task-manager.js';
 import { prepareUserAskCapture } from '../../src/core/sessions/user-asks.js';
 import { getSearchV2Index, resetSearchV2IndexForTests, startSearchV2Wiring, type SearchV2Wiring } from '../../src/core/search/wiring.js';
 import { search } from '../../src/core/search.js';
 import { refixPersonWords } from '../../src/core/search/build.js';
+import type { SearchIndex } from '../../src/lib/hybrid-search/index.js';
 import { mergeUiPrefs } from '../../src/web/routes/ui-prefs.js';
 import { RECENT_OPENED_KEY } from '../../src/core/recent-opened-list.js';
 import { queryTerms, serverRowShowsQuery } from '../../web/src/components/tasks/search-relevance.js';
@@ -128,6 +129,28 @@ describe('a task is found by what the user wrote in it', () => {
     } finally {
       for (let i = 0; i < 40; i++) { index.remove('task', `t-vocab-${i}`); index.remove('task', `t-vocab-p${i}`); }
     }
+  }, 45_000);
+
+  // Review of 2026-12-12: the pass after a full build looks his words' fixes up on a worker, and it
+  // wrote each task from a copy read before; a task edited meanwhile went back to the old words.
+  it('the refix pass writes a task edited while its spellings were looked up as edited', async () => {
+    wiring = startSearchV2Wiring(new EventBus());
+    const index = getSearchV2Index();
+    const [before, after] = [runWord('lark'), runWord('wren')];
+    const { task } = await addTask({ title: `${before} ledger watch`, project: 'marina' });
+    await (await prepareUserAskCapture({ task, message: `check the ${before} ledger`, inChat: true }))?.commit();
+    await waitFor(() => (getSearchV2Index().getDoc('task', task.id)?.note ?? '').includes(before));
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => { open = resolve; });
+    let asked = false;
+    // The index as the pass sees it, its spelling lookup held until the task was edited.
+    const held: SearchIndex = { ...index, spellingCorrections: async (text) => { asked = true; await gate; return index.spellingCorrections(text); } };
+    const pass = refixPersonWords(held);
+    await waitFor(() => asked);
+    await updateTask(task.id, { title: `${after} ledger watch` });
+    open();
+    expect(await pass).toBeGreaterThanOrEqual(1);
+    expect(index.getDoc('task', task.id)?.title ?? '').toContain(after);
   }, 45_000);
 
   // 2026-11-19: a two-word search spelled right matched dozens of older tasks as fully as the one

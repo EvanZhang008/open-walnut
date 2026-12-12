@@ -21,7 +21,7 @@ import { notesRoot } from '../notes/note-paths.js';
 import { searchableNote } from '../notes/vault-files.js';
 import { disconnectAllDaemons } from '../../providers/daemon-connection.js';
 import { closeDb as closeSessionDb } from '../session-db.js';
-import { listTasks } from '../task-manager.js';
+import { getTask, listTasks } from '../task-manager.js';
 import { closeDb as closeTaskDb } from '../task-db.js';
 import { listSessions } from '../session-tracker.js';
 import { readSessionHistoryTail } from '../session-history.js';
@@ -157,14 +157,22 @@ export async function taskDocForIndex(index: SearchIndex, task: Task): Promise<D
 /**
  * A full build writes the tasks before the rest of the vocabulary is in, so his typos found no
  * right spelling then: write the tasks he wrote in once more, now that everything is indexed.
+ * Each task is read after its spelling lookup (which awaits a worker, stored-typos.ts) and right
+ * before its write, with nothing awaited between: a task edited while the pass ran is written as
+ * edited. The pass used to clone every task first and write each from that copy, so an edit made
+ * meanwhile was overwritten in the index until the task's next write.
  */
 export async function refixPersonWords(index: SearchIndex, upsert: (doc: Doc) => void = (doc) => index.upsert(doc)): Promise<number> {
-  const { listPersonWordsTasks } = await import('../sessions/user-asks.js');
-  const wanted = new Set(await listPersonWordsTasks());
+  const asks = await import('../sessions/user-asks.js');
+  const wanted = new Set(await asks.listPersonWordsTasks());
   if (wanted.size === 0) return 0;
   let written = 0;
-  for (const task of (await listTasks()).filter((t) => wanted.has(t.id))) {
-    const doc = await taskDocForIndex(index, task);
+  for (const id of wanted) {
+    const words = await asks.readPersonWords(id);
+    const fixes = await spellingFixesOf(index, words);
+    let task: Task;
+    try { task = await getTask(id); } catch { continue; /* gone meanwhile */ }
+    const doc = taskToDoc(task, words, fixes);
     if (doc) { upsert(doc); written++; }
   }
   return written;
