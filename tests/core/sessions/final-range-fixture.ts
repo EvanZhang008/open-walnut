@@ -1,6 +1,6 @@
 /**
- * The fixture of the final-range and probe-keep tests (host-history-final-range.test.ts,
- * host-history-probe-keep-pages.test.ts): a host-judged session of about 10.5 MB (two whole 4 MiB
+ * The fixture of the final-range, probe-keep and held-row tests (host-history-final-range.test.ts,
+ * host-history-probe-keep-pages.test.ts, host-history-held-row-frozen.test.ts): a host-judged session of about 10.5 MB (two whole 4 MiB
  * windows and the last one, still being written), and both ends of its reads in one process, joined
  * by a caller that carries each call as JSON (as the wire does) and records what the host answered.
  *

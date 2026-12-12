@@ -2004,14 +2004,28 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // the fresh rows, instead of waiting out a link busy with other answers. A page that shows its own
       // copy meanwhile keeps the whole ceiling (a cut would only bring its fresh rows later). A copy only
       // on disk (after a restart) counts once its side record vouches for it (history-copy-first.ts): it
-      // is loaded into memory once, the very copy this read then asks its host about.
+      // is loaded beside the host read, which asks at once, and is the very copy that read asks about.
       const copyWanted = !fromRemote && req.query.since === undefined && req.query.loadingOk === '1' && req.query.copyOk === '1' && isRemoteHost(record?.host)
-      if (copyWanted) shownCopy = await (await import('../../core/sessions/history-copy-first.js')).historyCopyToShow(sessionId, record, record!.host!, true, coldRead)
-      copyHeld = !!shownCopy
+      const first = copyWanted ? await import('../../core/sessions/history-copy-first.js') : undefined
+      copyHeld = !!first && await first.copyMayShow(sessionId, record, record!.host!, true, coldRead)
+      const lookup = copyHeld ? first!.historyCopyToShow(sessionId, record, record!.host!, true, coldRead).catch(() => undefined) : undefined
+      const sharedRead = async () => {
+        try {
+          return await boundSharedHostRead(record?.host, readKey, readHistory, ceiling({ copyHeld }))
+        } catch (err) {
+          if (!lookup || !(err instanceof HostStillLoadingError)) throw err
+          shownCopy = await lookup
+          if (shownCopy) throw err
+          // No copy to show after all (it did not load, or failed its checks): the read goes on, joined
+          // for what is left of the request's whole ceiling.
+          copyHeld = false
+          return await boundSharedHostRead(record?.host, readKey, readHistory, ceiling())
+        }
+      }
       const history = fromRemote
         ? await fromRemote.L.withRemoteLoading(readKey, fromRemote.remote, readHistory)
         : req.query.since === undefined
-          ? await boundSharedHostRead(record?.host, readKey, readHistory, ceiling({ copyHeld }))
+          ? await sharedRead()
           : await boundHostRead(record?.host, readHistory, ceiling())
       messages = history.messages
       historySourceAvailable = history.sourceAvailable

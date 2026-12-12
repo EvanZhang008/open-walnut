@@ -36,7 +36,7 @@ const JUDGES = [
   'src/providers/host-judged-runner.ts',
   'src/providers/host-handover.ts',
   'src/core/session-channel/leader-boot.ts',
-  'src/core/sessions/host-history-reads.ts',
+  'src/core/sessions/host-history-ask.ts',
 ]
 
 function walk(dir: string, out: string[] = []): string[] {

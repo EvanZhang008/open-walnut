@@ -21,8 +21,10 @@
  * makes differently (its parser changed in an update) replaces the kept one for the next read.
  */
 import type { SessionHistoryMessage } from '../session-history.js'
-import { kept, heldFromDisk, hostReadKey, vouchedCopy, type KeptAnswer } from './host-history-kept.js'
+import { kept, heldFromDisk, hostReadKey, usedLately, vouchedCopy, type KeptAnswer } from './host-history-kept.js'
 import { countForPage, currentPageProbe } from '../hosts/read-progress.js'
+import { isUnsettledRow } from '../history-delta.js'
+import { rowPlace } from '../transcript-row-place.js'
 
 /** How long a size probe the host answered stands for the file it names. */
 export const RANGE_PROBE_FRESH_MS = 60_000
@@ -98,16 +100,39 @@ function rangeCopyOf(value: unknown, epoch: string): RangeCopy | undefined {
 
 /**
  * Whether rows parsed from an older end of the file are what a parse of it now makes of them: none
- * still in the CLI's queue (it moves to where the CLI takes it), no tool still waiting for its result,
- * no background agent run not yet proven stopped (a later line, its result or its task notification,
- * changes the row; session-history.ts treats the same as not final in its own prefix). Rows that
- * pass are the same however far the file grew.
+ * a later line still changes (history-delta.ts isUnsettledRow: a row still in the CLI's queue, which
+ * moves to where the CLI takes it; a turn's reply, which can gain lines; a tool waiting for its
+ * result; a background agent run not yet proven stopped), and none queued. Rows that pass are the
+ * same however far the file grew.
  */
-/** The agent tools whose background run ends only with a later task notification (history-parse.ts GROUPABLE_TOOL_NAMES). */
-const AGENT_TOOLS: ReadonlySet<string> = new Set(['Task', 'Agent'])
 export function rowsFrozen(rows: readonly SessionHistoryMessage[]): boolean {
-  return rows.every((m) => !m.queued && (m.tools ?? []).every((t) =>
-    (t.toolUseId === undefined || t.result !== undefined) && (!AGENT_TOOLS.has(t.name) || t.bgTaskFinished === true)))
+  return rows.every((m) => !m.queued && !isUnsettledRow(m))
+}
+
+/**
+ * The window that holds an older page's held row (`beforeId`, stamped `before`) from a copy kept
+ * here, or undefined (the page asks its host): one the host answered moments ago (within
+ * `recentMs`, of incarnation `epoch`), else, for the window still being written as a probe the host
+ * answered now or moments ago says (`confirmed`), a copy answered longer ago (heldRangeCopy) whose
+ * rows up to the held one inclusive are frozen (rowsFrozen: a held row floated to the end as still
+ * queued would land after rows written since). Each counted on the page's tally.
+ */
+export async function heldRowWindow(o: {
+  host: string; sid: string; start: number; end: number; epoch: string | undefined; recentMs: number
+  probe: { fileSize: number; epoch?: string }; confirmed: boolean; beforeId: string; before: string
+}): Promise<RangeCopy | undefined> {
+  const recent = recentRangeCopy(o.sid, o.start, o.end, o.epoch, o.recentMs)
+  if (recent) {
+    if (rowPlace(recent.messages, o.beforeId, o.before) < 0) return undefined
+    countForPage((t) => { t.recentCopies++ })
+    return recent
+  }
+  if (!o.confirmed || o.probe.fileSize > o.end) return undefined
+  const kept = await heldRangeCopy(o.host, o.sid, o.start, o.end, o.probe)
+  const at = kept ? rowPlace(kept.messages, o.beforeId, o.before) : -1
+  if (at < 0 || !rowsFrozen(kept!.messages.slice(0, at + 1))) return undefined
+  countForPage((t) => { t.heldCopies++ })
+  return kept
 }
 
 /**
@@ -117,14 +142,24 @@ export function rowsFrozen(rows: readonly SessionHistoryMessage[]): boolean {
  * in one incarnation, so every row it held is still the file's up to where it ended; the page takes
  * only the rows before the row it holds, so a copy that holds that row answers the page exactly
  * (2026-12-12 on the Mac, after restarts: a first older page asked the window still being written,
- * 687 and 1399 ms, though its copy on disk held every row the page showed). Not one of another
+ * 687 and 1399 ms, though its copy on disk held every row the page showed). Not one last used more
+ * than KEPT_ANSWER_IDLE_MS ago, nor one of another
  * incarnation, nor one longer than the file is now (cut since and written again), nor of a session
- * rewound in place. The caller checks that it holds the row, and that the rows before it are frozen
+ * rewound in place. The caller checks that it holds the row, and that the rows up to it are frozen
  * (rowsFrozen): a row a later line still changes is read fresh.
  */
 export async function heldRangeCopy(host: string, sid: string, start: number, end: number, probe: { fileSize: number; epoch?: string }): Promise<RangeCopy | undefined> {
   if (probe.epoch === undefined) return undefined
-  const copy = rangeCopyOf((await vouchedCopy(host, sid, MEMBER, rangeKey(sid, start, end)))?.value, probe.epoch)
+  const key = rangeKey(sid, start, end)
+  const held = await vouchedCopy(host, sid, MEMBER, key)
+  // Used (confirmed by its host, in this run or before it) as lately as a copy in memory is kept: an
+  // old copy may be of a file cut and grown back in the same incarnation, or of an older parser.
+  // The page that takes it keeps the window fresh (host-history-probe-keep.ts keepWindowFresh), so
+  // the host's answer replaces it within a round.
+  const usedAt = held?.diskUsedAt ?? confirmedAt.get(key)
+  // As lately as any copy in memory, not a one-off read's: a restart comes every 30 to 60 minutes.
+  if (usedAt === undefined || !usedLately(usedAt)) return undefined
+  const copy = rangeCopyOf(held!.value, probe.epoch)
   if (!copy || copy.fileSize > probe.fileSize) return undefined
   return (await rewoundInPlace(sid)) ? undefined : copy
 }

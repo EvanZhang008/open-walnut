@@ -216,25 +216,17 @@ async function pageBefore(
     // The window still starts at n * WINDOW_BYTES, so its firstTs keeps its meaning;
     // only its end is cut where the caller's bytes begin.
     const end = cutAt === undefined ? (n + 1) * WINDOW_BYTES : Math.min((n + 1) * WINDOW_BYTES, cutAt);
-    // The window the held row is in, as the host answered it moments ago (the window still being
-    // written, which a page asks for its rows before that row only): those rows are what they were.
+    // The window the held row is in, from a copy kept here (the window still being written, which a
+    // page asks for its rows before that row only): as the host answered it moments ago, or longer
+    // ago with every row up to the held one frozen (host-history-final-range.ts heldRowWindow).
     // "Moments ago" as of the page's start: a window reached after a search keeps the age it had then.
-    const holds = (c: { messages: SessionHistoryMessage[] } | undefined): boolean => !!c && rowPlace(c.messages, want.beforeId!, before) >= 0;
-    let copy = want.beforeId !== undefined && host && finalRanges
-      ? finalRanges.recentRangeCopy(sessionId, n * WINDOW_BYTES, end, idx.epoch, finalRanges.RANGE_PROBE_FRESH_MS + (Date.now() - startedAt))
+    const copy = want.beforeId !== undefined && host && finalRanges
+      ? await finalRanges.heldRowWindow({
+        host, sid: sessionId, start: n * WINDOW_BYTES, end, epoch: idx.epoch, recentMs: finalRanges.RANGE_PROBE_FRESH_MS + (Date.now() - startedAt),
+        probe, confirmed, beforeId: want.beforeId, before,
+      })
       : undefined;
-    let fromCopy = holds(copy);
-    if (fromCopy) countForPage((t) => { t.recentCopies++; });
-    // Answered longer ago (after a restart, only on disk): still exact for the rows before the held one,
-    // under a probe the host answered now (host-history-final-range.ts heldRangeCopy). Only the window
-    // still being written as the probe says: a window below it has a final copy of its own.
-    // Only rows no later line still changes (a tool waiting for its result, a background agent's run).
-    else if (!copy && want.beforeId !== undefined && host && finalRanges && confirmed && probe.fileSize <= end) {
-      const kept = await finalRanges.heldRangeCopy(host, sessionId, n * WINDOW_BYTES, end, probe);
-      const at = kept ? rowPlace(kept.messages, want.beforeId, before) : -1;
-      if (at >= 0 && finalRanges.rowsFrozen(kept!.messages.slice(0, at))) { copy = kept; fromCopy = true; countForPage((t) => { t.heldCopies++; }); }
-    }
-    const got = fromCopy ? copy : await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
+    const got = copy ?? await readSessionHistoryRange(sessionId, cwd, host, n * WINDOW_BYTES, end);
     if (!got || got.epoch !== idx.epoch) return null; // unreadable, or replaced mid-page
     // The held row's window still being written: asked again with the session's kept size probe, so
     // a click after a pause finds it "moments ago" too (host-history-probe-keep.ts; 2026-12-12: after

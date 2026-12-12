@@ -86,12 +86,31 @@ export const hostReadKey = (sid: string, member: HostHistoryRead, extra: readonl
  * written (687 and 1399 ms), and a page's open waited for its host, not for its copy.
  */
 export async function vouchedCopy(host: string, sid: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | undefined> {
-  const held = kept.peek(key) ?? (await loadHeld(host, sid, member, key, true)).held
+  // A read of it (`get`): a copy shown on every ask is not the first the budget lets go of.
+  const held = kept.get(key) ?? (await loadHeld(host, sid, member, key, true)).held
   if (!held) return undefined
   if (held.diskUsedAt === undefined) return held
+  // Refused before at this version: not checked again on every ask (three small reads each).
+  if (refusedVersion.get(key) === held.version) return undefined
   const version = await keptVersionOnDisk(host, key).catch(() => null)
-  return version === held.version ? held : undefined
+  if (version === held.version) return held
+  refusedVersion.delete(key)
+  refusedVersion.set(key, held.version)
+  if (refusedVersion.size > REFUSALS_MAX) refusedVersion.delete(refusedVersion.keys().next().value!)
+  return undefined
 }
+/**
+ * Whether the copy of (host, key) on disk is likely to be vouched for, without loading it: its side
+ * record names a version of this copy (keptVersionOnDisk, a few small reads) that was not refused
+ * before. vouchedCopy decides; this only says whether waiting for it is worth a cut.
+ */
+export async function vouchedOnDisk(host: string, key: string): Promise<boolean> {
+  const version = await keptVersionOnDisk(host, key).catch(() => null)
+  return version !== null && refusedVersion.get(key) !== version
+}
+/** The version of each kept answer whose side record did not vouch for it (vouchedCopy), newest last. */
+const refusedVersion = new Map<string, string>()
+const REFUSALS_MAX = 500
 
 /**
  * A kept answer's version known from beside its copy on disk (host-history-kept-disk.ts
@@ -160,7 +179,16 @@ async function loadHeld(host: string, sid: string, member: HostHistoryRead, key:
  */
 export function servesWhileAway(e: KeptAnswer | undefined): e is KeptAnswer {
   if (!e) return false
-  return e.diskUsedAt === undefined || Date.now() - e.diskUsedAt <= (ONE_OFF_READS.has(e.member) ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
+  return e.diskUsedAt === undefined || usedLately(e.diskUsedAt, e.member)
+}
+
+/**
+ * Whether a kept answer last used at `usedAt` was used as lately as a copy in memory is still held:
+ * KEPT_ANSWER_IDLE_MS, or KEPT_ONE_OFF_IDLE_MS for a one-off read `member` (none: the longer).
+ */
+export function usedLately(usedAt: number, member?: string): boolean {
+  const oneOff = member !== undefined && ONE_OFF_READS.has(member)
+  return Date.now() - usedAt <= (oneOff ? KEPT_ONE_OFF_IDLE_MS : KEPT_ANSWER_IDLE_MS)
 }
 
 export function keep(key: string, entry: KeptAnswer, chars: number): void {
@@ -236,6 +264,7 @@ export function keptHostHistoryUse(): { byMember: Map<string, { entries: number;
 
 /** Tests: forget the kept answers; a restart (`restartOnly`) keeps the copies on disk, a fresh test starts with none. */
 export async function _resetKeptHostAnswersForTesting(o: { restartOnly?: boolean } = {}): Promise<void> {
+  refusedVersion.clear()
   for (const key of diskLoads.keys()) staleLoad(key)
   await Promise.all([...diskLoads.values()].map((l) => l.done))
   await _resetKeptAnswersForTesting({ files: o.restartOnly !== true })

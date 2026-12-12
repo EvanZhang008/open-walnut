@@ -33,6 +33,12 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => {
   }
 })
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+/** The route's lookup of the copy to show, held behind a gate a test may close. */
+const lookupGate = vi.hoisted(() => ({ open: Promise.resolve() as Promise<void> }))
+vi.mock('../../../src/core/sessions/history-copy-first.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/sessions/history-copy-first.js')>()
+  return { ...real, historyCopyToShow: async (...a: Parameters<typeof real.historyCopyToShow>) => { await lookupGate.open; return real.historyCopyToShow(...a) } }
+})
 vi.mock('../../../src/providers/daemon-connection.js', () => ({
   daemonConnectWouldWait: () => 'connected',
   probeDaemonLiveness: async () => true,
@@ -43,6 +49,8 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
 }))
 /** The request's whole ceiling, shortened (the real one is 4.5 s): a read that waits for its host answers at it. */
 const CEILING_MS = 2_500
+/** A ceiling far longer than COPY_HELD_READ_MS and shorter than the test: the line of the cut names which wait ended the read. */
+const LONG_CEILING_MS = 15_000
 /** A ceiling that outlasts the test: a read that should answer its copy and waits for its host instead fails on the test's timeout. */
 const OUTLASTS_TEST_MS = 10 * 60_000
 const ceiling = vi.hoisted(() => ({ ms: 2_500 }))
@@ -61,7 +69,7 @@ import { encodeProjectPath, HISTORY_COLD_TAIL_READ_BYTES, readSessionHistoryRang
 import { _resetHistoryPagesForTests } from '../../../src/core/session-history-pages.js'
 import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers } from '../../../src/core/sessions/host-history-kept-disk.js'
-import { hostReadKey } from '../../../src/core/sessions/host-history-kept.js'
+import { KEPT_ANSWER_IDLE_MS, hostReadKey } from '../../../src/core/sessions/host-history-kept.js'
 import { providerHistoryOptions } from '../../../src/core/sessions/history-copy-first.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
@@ -184,6 +192,11 @@ async function turnWhileDown(sid: string, i: number): Promise<void> {
   await fsp.appendFile(transcriptPath(sid), turn(sid, i).join('\n') + '\n')
 }
 
+const AT_COPY = 'host read answered the copy it holds: still arriving, the read goes on'
+const AT_CEILING = 'host read answered at its request ceiling: still arriving, the read goes on'
+/** The messages logged at info since `lines` began. */
+const said = (lines: { mock: { calls: unknown[][] } }) => lines.mock.calls.map(([m]) => m)
+
 /** The "older page answered" line of a click. */
 function pageLine(lines: { mock: { calls: unknown[][] } }): Record<string, unknown> | undefined {
   return lines.mock.calls.find(([m, f]) => m === 'older page answered' && (f as { by?: string })?.by === 'click')?.[1] as Record<string, unknown> | undefined
@@ -202,6 +215,7 @@ describe('after a leader restart, a session whose copies are on disk', () => {
     resetSharedHostReadsForTest()
     link.reset()
     ceiling.ms = CEILING_MS
+    lookupGate.open = Promise.resolve()
     noteHostReadsHistory(HOST, 'answers')
     setHostHistoryCaller((h, b) => link.call(h, b))
   })
@@ -221,12 +235,15 @@ describe('after a leader restart, a session whose copies are on disk', () => {
     // Mid-turn at the restart: the turn's question is written, its answer comes after.
     await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS)[0] + '\n')
     await restart(sid)
-    // Waiting for its host instead of its copy, the request outlasts the test.
-    ceiling.ms = OUTLASTS_TEST_MS
+    ceiling.ms = LONG_CEILING_MS
+    const lines = vi.spyOn(log.web, 'info')
     const release = link.holdAnswers()
     const first = await request(app).get(`/api/sessions/${sid}/history`).query(NEWEST)
-    // Nothing the host answered came before it: the copy, as a copy in memory is answered.
+    // Nothing the host answered came before it: the copy, as a copy in memory is answered, at the
+    // copy's wait (a read that waited for its host would answer at the ceiling, and say so).
     expect(link.asks().filter((s) => s.answeredAt !== undefined)).toEqual([])
+    expect(said(lines)).toContain(AT_COPY)
+    expect(said(lines)).not.toContain(AT_CEILING)
     expect(first.body).toMatchObject({ stale: true, loading: { from: expect.any(String) } })
     expect(texts(first.body)).toEqual(texts(newest))
     // The host is asked once, with the copy's version: its delta is the next ask's answer.
@@ -253,6 +270,45 @@ describe('after a leader restart, a session whose copies are on disk', () => {
     release()
     expect(texts(await newestOf(app, sid))).toEqual(texts(newest))
     expect(link.asks().filter((s) => s.member === 'readSessionHistory').map((s) => s.kind)).toEqual(['same'])
+  }, 60_000)
+
+  // The read asks its host at once: the copy's lookup (a load of MBs from disk) runs beside it.
+  it('the host is asked before the copy to show is looked up: the lookup never holds the read back', async () => {
+    const app = createApp()
+    const sid = nextSid()
+    const { newest } = await readBefore(app, sid)
+    await restart(sid)
+    ceiling.ms = LONG_CEILING_MS
+    let openGate!: () => void
+    lookupGate.open = new Promise<void>((r) => { openGate = r })
+    const release = link.holdAnswers()
+    const pending = request(app).get(`/api/sessions/${sid}/history`).query(NEWEST).then((r) => r)
+    await link.untilAsked()
+    expect(link.asks().map((s) => s.member)).toEqual(['readSessionHistory'])
+    openGate()
+    const first = await pending
+    expect(first.body).toMatchObject({ stale: true, loading: { from: expect.any(String) } })
+    expect(texts(first.body)).toEqual(texts(newest))
+    release()
+  }, 60_000)
+
+  it('a copy on disk last used longer ago than a copy in memory is kept is not shown: the newest read waits for its host', async () => {
+    const app = createApp()
+    const sid = nextSid()
+    await readBefore(app, sid)
+    const realNow = Date.now.bind(Date)
+    vi.spyOn(Date, 'now').mockImplementation(() => realNow() + KEPT_ANSWER_IDLE_MS + 60_000)
+    await restart(sid)
+    const lines = vi.spyOn(log.web, 'info')
+    const release = link.holdAnswers()
+    const startedAt = Date.now()
+    const first = await request(app).get(`/api/sessions/${sid}/history`).query(NEWEST)
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(CEILING_MS - 100)
+    expect(first.body.loading).toBeDefined()
+    // Cut at the copy's wait first (its side record vouches for it), the copy is then refused for
+    // its age and the read goes on to the request's ceiling, where it answers as before.
+    expect(said(lines)).toContain(AT_CEILING)
+    release()
   }, 60_000)
 
   it('a page that shows its own rows meanwhile (no copyOk: a cached open, an older bundle) waits for its host as before', async () => {

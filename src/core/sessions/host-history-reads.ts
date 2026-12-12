@@ -50,23 +50,16 @@
  */
 import { inTranscriptReadOf } from '../../providers/line-parse-count.js'
 import type { HostHistoryRead } from '../session-channel/host-calls.js'
-import { hostHoldsNoneErr } from '../session-channel/host-api.js'
-import type { HistoryReadFailedError, SessionHistoryMessage } from '../session-history.js'
-import type { HistoryAnswer, HistoryReadTag } from './host-history-answer.js'
-import { HOST_READ_SLOW_MS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
-import { forgetKeptAnswer, keptOnDisk, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
+import type { HistoryReadFailedError } from '../session-history.js'
 import {
-  STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, fromWire, heldForAsk, heldFromDisk, hostReadKey, keep, kept, servesWhileAway, staleLoad, type PendingKept,
+  STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, heldFromDisk, hostReadKey, kept, servesWhileAway,
 } from './host-history-kept.js'
 import { thisHostKey } from './session-row-owner.js'
-import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
-import { isHostAwayError } from '../hosts/remote-read-error.js'
-import { requestNotSent } from '../session-channel/leader-links.js'
-import { countForPage, currentReadAsk, outsideCallerReads, type PageTally } from '../hosts/read-progress.js'
-import { _forgetHostReadsInFlightForTesting, changesNow, freshHostAnswer, hasFreshAnswer, keepsNewest, knowTurnState, noteHostAnswer, noteHostLinkBack, sharedHostRead } from './host-history-inflight.js'
-import { _resetFinalRangesForTesting, finalRangeAnswer, noteHostConfirmed } from './host-history-final-range.js'
-import { getConfig } from '../config-manager.js'
-import { experimentalEnabled } from '../experimental.js'
+import { markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
+import { currentReadAsk, outsideCallerReads } from '../hosts/read-progress.js'
+import { _forgetHostReadsInFlightForTesting, freshHostAnswer, hasFreshAnswer, knowTurnState, noteHostLinkBack, sharedHostRead } from './host-history-inflight.js'
+import { _resetFinalRangesForTesting, finalRangeAnswer } from './host-history-final-range.js'
+import { READ_HERE_MARK, drawsHiddenParts, readOnHost, type AskIo, type Caller } from './host-history-ask.js'
 
 export type { HostHistoryRead }
 export { HOST_HISTORY_ANSWERED, answerHistoryRead } from './host-history-answer.js'
@@ -80,8 +73,6 @@ export {
 /** How long a leader waits for one answer (or one page): the legacy remote read's budget (session-file-reader.ts READ_TIMEOUT). */
 export const HOST_HISTORY_DEADLINE_MS = 120_000
 
-type CallBody = { sid: string; target: 'history'; member: string; args: unknown[]; read?: HistoryReadTag }
-type Caller = (host: string, body: CallBody, timeoutMs: number) => Promise<unknown>
 
 let caller: Caller | null = null
 /** Hosts whose service answers reads now (their report says running and names the capability). */
@@ -91,8 +82,6 @@ let known: Set<string> | null = null
 let knownLoad: Promise<Set<string>> | null = null
 let forceHere = false
 let deadlineMs = HOST_HISTORY_DEADLINE_MS
-/** How long a host's `same` or delta about a copy still loading from disk waits for that copy. */
-const PENDING_COPY_WAIT_MS = 10_000
 /** After the leader side starts, how long a host known on disk may go without its first report before its stale reads warn. */
 export const BOOT_GRACE_MS = 180_000
 let bootGraceMs = BOOT_GRACE_MS
@@ -225,15 +214,10 @@ async function wayOf(sid: string, host: string, extra: unknown[]): Promise<'host
 
 /** Whether a read of `sid` on `host` with these arguments goes to its host (or answers its kept copy while the host is away): never read here. */
 export async function readGoesToHost(sid: string, host: string, extra: unknown[]): Promise<boolean> {
-  if (!isRemote(host) || !sid || thisHostKey()) return false
+  if (readsHereAlways(sid, host)) return false
   return (await wayOf(sid, host, extra)) !== 'here'
 }
 
-/**
- * A host's refusal that means "read it where you are" (not a failure of the read): it does not hold
- * the session, or its session routes are not up (host-api.ts hostHoldsNone), or the read is not one it takes.
- */
-const readHere = (err: unknown): boolean => hostHoldsNoneErr(err) || /: (not_allowed|no_such_member|no_row)$/.test(err instanceof Error ? err.message : String(err))
 
 /**
  * One transcript read of `sid` on `host`: answered by the host that judges it, or `here()` (the
@@ -241,8 +225,13 @@ const readHere = (err: unknown): boolean => hostHoldsNoneErr(err) || /: (not_all
  */
 export function viaJudgingHost<T>(sid: string, host: string | null | undefined, member: HostHistoryRead, extra: unknown[], here: () => Promise<T>): Promise<T> {
   // A local read (or this host's own) is the reader's own promise, untouched: its in-flight sharing holds.
-  if (!isRemote(host) || !sid || thisHostKey()) return here()
-  return viaHost(sid, host, member, extra, here)
+  if (readsHereAlways(sid, host)) return here()
+  return viaHost(sid, host!, member, extra, here)
+}
+
+/** A read of this session is always this side's own: a local session, or this host reading its own. */
+function readsHereAlways(sid: string, host: string | null | undefined): boolean {
+  return !isRemote(host) || !sid || !!thisHostKey()
 }
 
 async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, extra: unknown[], here: () => Promise<T>): Promise<T> {
@@ -258,7 +247,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     if (ms > 0 && await waitBack(host, ms) && (await wayOf(sid, host, extra)) === 'host') return viaHost(sid, host, member, extra, here)
     return await unavailable(sid, host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
-  const read = () => sharedHostRead(key, host, () => readOnHost(sid, host, member, extra, key),
+  const read = () => sharedHostRead(key, host, () => readOnHost(sid, host, member, extra, key, askIo()),
     async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T, sid)
   // A whole answer of moments ago, to a read begun after the session last changed, with no turn in
   // flight: it is the host's answer now too (host-history-inflight.ts freshHostAnswer).
@@ -281,129 +270,12 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
 }
 
 
+/** What a host ask reads from this module now (host-history-ask.ts). */
+const askIo = (): AskIo => ({ caller: () => caller, deadlineMs, recovered: (host) => { void recovered(host) }, unavailable })
+
 /** The readers whose answer of moments ago stands for the next read (host-history-inflight.ts freshHostAnswer). */
 const FRESH_READERS: ReadonlySet<HostHistoryRead> = new Set(['readSessionHistory', 'readSessionHistoryTail', 'readSessionHistoryTailWindow'])
 
-const READ_HERE_MARK = Symbol('read here')
-
-/** One more host read for the page, a size probe (a range of no bytes) counted apart too. */
-function countAsk(tally: PageTally, member: HostHistoryRead, extra: unknown[], ms: number): void {
-  tally.asks++
-  tally.askMs += ms
-  if (member === 'readSessionHistoryRange' && extra[0] === 0 && extra[1] === 0) tally.probeAsks++
-}
-
-/** One more host answer of `kind` for the page (PageTally.answers). */
-function countAnswer(tally: PageTally, kind: string): void {
-  tally.answers[kind] = (tally.answers[kind] ?? 0) + 1
-}
-
-/** Whether this server's chats draw hidden parts (experiment chat_hidden_parts); a config that cannot be read says no. */
-async function drawsHiddenParts(): Promise<boolean> {
-  try {
-    return experimentalEnabled((await getConfig()).experimental, 'chat_hidden_parts')
-  } catch {
-    return false
-  }
-}
-
-async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string): Promise<unknown> {
-  // The change count this read begins at: a read begun later that kept its answer first is not undone,
-  // and its answer stands for the next reads only until the session changes.
-  const seq = changesNow()
-  const crypto = await import('node:crypto')
-  const id = crypto.randomBytes(9).toString('hex')
-  // Forgotten here (a restart, the budget, the idle drop) but kept on disk: its version is asked
-  // about, so an unchanged answer is `same` again instead of the whole answer (host-history-kept-disk.ts).
-  const held = kept.peek(key) ?? await heldForAsk(host, sid, member, key)
-  // Asked with the version beside a copy still loading: the host's `same` or delta is about that copy,
-  // taken once its load ends (none: it was not that version, and the read asks again whole).
-  const pending = held && 'loading' in held ? held as PendingKept : undefined
-  // At most PENDING_COPY_WAIT_MS: a copy not loaded by then is not taken, and the read asks again whole.
-  const settle = async (): Promise<void> => {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, PENDING_COPY_WAIT_MS) })
-    await Promise.race([pending!.loading.catch(() => {}), late]).finally(() => clearTimeout(timer))
-    const e = kept.peek(key)
-    if (e && e.version === pending!.version) Object.assign(pending!, { value: e.value, chars: e.chars, diskUsedAt: e.diskUsedAt })
-  }
-  // What is kept is the version the host was asked about: a copy that loaded as another version is
-  // not the answer to its `same` (the read asks again whole).
-  const keptAsAsked = (): boolean => {
-    const e = kept.peek(key)
-    return !!e && (!pending || e.version === pending.version)
-  }
-  const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
-    (withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>)
-      .then(async (a) => { if (pending && (a.k === 'same' || a.k === 'delta')) await settle(); return a })
-  // Each row's asides cross only while this server draws hidden parts (host-history-answer.ts).
-  const asides = (await drawsHiddenParts()) ? { asides: true as const } : {}
-  const startedAt = Date.now()
-  // The steps of this read, for the slow-read line: each call's time, what the host spent, what moved.
-  const steps = newReadSteps()
-  let answer: HistoryAnswer
-  try {
-    answer = await askHostRead({
-      host, sid, member, extra, id, held, asides, call,
-      stillKept: keptAsAsked, dropKept: () => { kept.delete(key); staleLoad(key); forgetKeptAnswer(host, key) },
-      keepHeld: () => {
-        if (!held || held.chars === undefined || kept.has(key)) return keptAsAsked()
-        // A pending copy is kept as a plain answer (its load is over).
-        keep(key, pending ? { sid: pending.sid, member: pending.member, version: pending.version, value: pending.value, ...(pending.diskUsedAt !== undefined ? { diskUsedAt: pending.diskUsedAt } : {}) } : held, held.chars)
-        return true
-      },
-    }, steps)
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
-    const failedMs = Date.now() - startedAt
-    const here = readHere(err)
-    countForPage((t) => { countAsk(t, member, extra, failedMs); countAnswer(t, here ? 'here' : 'failed') })
-    if (failedMs >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, failedMs, steps, null, msg)
-    if (here) return READ_HERE_MARK
-    // Gave up: the host drops what it still makes or holds of this read, and nothing late is parsed here.
-    void caller?.(host, { sid, target: 'history', member: 'cancelRead', args: [id] }, 10_000).catch(() => {})
-    // The host away (a link failure; a request that never left is one) is not this read failing for
-    // itself (2026-12-09: every history read of clouddev's sessions answered 502 while its stream
-    // opens timed out). A read never sent says so, so the log points at the link, not the host.
-    const why = requestNotSent(err) ? `the read of ${sid} could not be sent to the host ${host}: ${msg}` : `the host ${host} did not answer the read of ${sid}: ${msg}`
-    // The link failure's kind goes on with it, so the answer tells a link lost from a host slow to answer.
-    return unavailable(sid, host, key, member, why, isHostAwayError(err), { link: linkFailureKind(err) })
-  }
-  if (answer.k === 'same' || answer.k === 'full') void recovered(host)
-  const ms = Date.now() - startedAt
-  countForPage((t) => { countAsk(t, member, extra, ms); countAnswer(t, answer.k) })
-  if (ms >= HOST_READ_SLOW_MS) logSlowRead(host, sid, member, ms, steps, answer)
-  if (answer.k === 'same') {
-    noteHostConfirmed(key)
-    const e = kept.get(key)!
-    // The host's word that the copy is still its answer: a copy from disk is as good as one held here now.
-    if (e.diskUsedAt !== undefined) delete e.diskUsedAt
-    touchKeptAnswer(host, key)
-    noteHostAnswer(key, e.version, seq, 'asides' in asides)
-    return e.value
-  }
-  if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`)
-  const value = await fromWire(answer.wire)
-  // A read begun after the session changed kept its answer first: that one stays (it has the newer rows).
-  if (!keepsNewest(key, seq)) return value
-  keep(key, { sid, member, version: answer.version, value }, answer.chars)
-  noteHostConfirmed(key)
-  noteHostAnswer(key, answer.version, seq, 'asides' in asides)
-  if (keptOnDisk(member)) saveKeptAnswer(host, key, { version: answer.version, chars: answer.chars, wire: answer.wire })
-  // The last whole conversation the host answered: what a later failed read shows after a restart (history-disk-cache.ts).
-  if (member === 'readSessionHistory' && answer.wire.k === 'rows' && !answer.wire.meta?.windowed && Array.isArray(value) && value.length > 0) {
-    void import('../history-disk-cache.js').then(({ writeHistoryCache }) => writeHistoryCache(sid, value as SessionHistoryMessage[], undefined, answer.wire.k === 'rows' ? answer.wire.meta?.orphans : undefined)).catch(() => {})
-  }
-  return value
-}
-
-/** The host's answer, or a rejection once the deadline passed (the call's own timer may be longer). */
-function withDeadline<T>(p: Promise<T>, ms: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  // No answer in time is the host's link failing this read (link-failure.ts 'no-answer'), never the read's own error.
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(markLinkFailure(new Error(`no answer in ${ms} ms`), 'no-answer')), ms) })
-  return Promise.race([p, late]).finally(() => clearTimeout(timer))
-}
 
 /**
  * Why a degraded read of `host` is expected now: the leader side is stopping (no caller), or it

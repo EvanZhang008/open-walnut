@@ -87,7 +87,7 @@
   "src/core/session-service-preview.ts": 1,
   "src/core/sessions/ensure-cwd.ts": 1,
   "src/core/sessions/folder-gone.ts": 1,
-  "src/core/sessions/host-history-reads.ts": 1,
+  "src/core/sessions/host-history-ask.ts": 1,
   "src/core/sessions/host-lost.ts": 1,
   "src/core/sessions/lane-turn.ts": 1,
   "src/core/sessions/org-own-folder.ts": 1,

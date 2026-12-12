@@ -100,9 +100,9 @@ describe('the history route answers by its request ceiling', () => {
     for (const reads of Object.keys(LONGER_WAITS)) expect(sites.some((s) => s.reads === reads && !s.ceiled), reads).toBe(true)
   })
 
-  it('the history route\'s full read, its delta and a joining older page all pass the ceiling', () => {
+  it('the history route\'s full read (and its rest once no copy shows), its delta and a joining older page all pass the ceiling', () => {
     const ceiled = sites.filter((s) => s.ceiled).map((s) => s.reads)
-    expect(ceiled.filter((r) => r === 'readHistory')).toHaveLength(2)
+    expect(ceiled.filter((r) => r === 'readHistory')).toHaveLength(3)
     expect(ceiled).toContain('readPage')
     expect(ceiled).toContain('readHistoryReachingAnchor')
   })
@@ -122,7 +122,9 @@ describe('the history route answers by its request ceiling', () => {
     expect(src).toMatch(/const copyWanted = [^\n]*req\.query\.since === undefined[^\n]*req\.query\.copyOk === '1'/)
     // A copy in memory the host answered, or after a restart one only on disk that its side record vouches for
     // (history-copy-first.ts; sessions-history-restart-first-read.test.ts).
-    expect(src).toMatch(/if \(copyWanted\) shownCopy = await [^\n]*historyCopyToShow\(sessionId, record, record!\.host!, true, coldRead\)\n\s*copyHeld = !!shownCopy/)
+    expect(src).toMatch(/copyHeld = !!first && await first\.copyMayShow\(sessionId, record, record!\.host!, true, coldRead\)/)
+    // The copy itself loads beside the host read, which asks at once (never after a load of MBs).
+    expect(src).toMatch(/const lookup = copyHeld \? first!\.historyCopyToShow\(/)
   })
 
   it('the check tells a read that forgets the ceiling from one that passes it', () => {
