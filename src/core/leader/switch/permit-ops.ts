@@ -22,6 +22,11 @@ export interface PermitHandle {
   setPlaces(places: WitnessPlace[]): boolean
   /** The witnesses that, since `t` (Date.now()), were reached and said they hold nothing of a witness (NO_WITNESS_HERE_CODE). */
   absentSince(t: number): string[]
+  /**
+   * Resolves once no request of this client to a witness of this machine is under way (witness-transport.ts
+   * settled). After `client.stop`, none starts again: what it resolves to holds for good.
+   */
+  settled(): Promise<void>
 }
 
 /** This process's own machine for way a: its id, its witness root, the Walnut's id (machine-id.ts, device-auth.ts). */
@@ -51,6 +56,7 @@ export function openPermitClient(id: string, places: WitnessPlace[], params: Per
   const absentAt = new Map<string, number>()
   const transport = createWitnessTransport({
     placeOf: (wid) => lookup(wid), params, deliver: (reply: PermitReply) => client?.receive(reply),
+    stopped: () => !!client?.stoppedReason(),
     // Every way is there; which one a request takes is chosen per request from the place as it is then (waysOf), so
     // new places (setPlaces: a key, a url, a machine) open their ways at once. Each call is inert for a place
     // without its field, and this machine's identity is read only when a witness names a machine.
@@ -76,6 +82,7 @@ export function openPermitClient(id: string, places: WitnessPlace[], params: Per
       return true
     },
     absentSince: (t) => [...absentAt].filter(([, at]) => at >= t).map(([w]) => w),
+    settled: () => transport.settled(),
   }
   return h
 }

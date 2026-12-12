@@ -136,6 +136,9 @@ export type StandDownResult = { ok: true; record: number } | { ok: false; why: s
 /** How long a planned stop waits for its release to stand; past it the next process waits as after a crash. */
 export const RELEASE_CAP_MS = 3_000
 
+/** How long a stop waits for its requests to a witness of this machine to end (a serve waits at most 2 s for a lock). */
+export const STOP_SETTLE_CAP_MS = 2_500
+
 /** The longest pause between two rounds of a runtime that does not lead (shorter with a short renewEveryMs). */
 export const WAITING_ROUND_MS = 5_000
 const waitingRoundMs = (p: PermitParams) => Math.min(WAITING_ROUND_MS, p.renewEveryMs)
@@ -973,6 +976,14 @@ export async function startPermitRuntime(opts: RuntimeOptions): Promise<PermitRu
         appendMayAct(home, { machine: me, event: 'lost', mayAct: false, why: released ? 'released (planned stop)' : 'stopped; the release did not stand within its cap: the next process waits for the record to run out' })
       }
       h.client.stop('the server is stopping')
+      // A request still on its way to a witness of this machine (a release sent again) ends before the stop does: once
+      // it resolved, nothing of this server takes a witness's lock (witness-transport.ts settled). Bounded: a serve
+      // waits at most 2 s for a lock.
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, STOP_SETTLE_CAP_MS)
+        t.unref?.()
+        void h.settled().finally(() => { clearTimeout(t); resolve() })
+      })
       if (lock) await lock.release().catch(() => {})
     },
   }

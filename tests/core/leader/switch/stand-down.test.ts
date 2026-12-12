@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { setUpLocalWitnesses, forgetLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { setUpLocalWitnesses, forgetLocalWitnesses, localWitnessesIdle } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { startPermitRuntime, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
 import { currentLeaderPermit, leaderPermitAtBoot, LeaderBootRefused } from '../../../../src/core/leader/switch/boot.js'
 import { leaderPermitActive, outwardDoorsOpen, setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
@@ -67,6 +67,8 @@ afterEach(async () => {
   forgetLocalWitnesses()
   resetStandDownForTest()
   delete process.env[VALID_ENV]
+  // A reader's request still served (a third witness after a majority answered) holds a lock in this tree.
+  await localWitnessesIdle()
   await removeTreeUntilGone(root)
 })
 
@@ -217,6 +219,7 @@ describe('runtime.standDown against what is already under way', () => {
       runtimes.splice(runtimes.indexOf(a), 1)
       await a.stop()
       forgetLocalWitnesses()
+      await localWitnessesIdle()
       for (const w of settings.witnesses) fs.rmSync(w.dir, { recursive: true, force: true })
       setUpLocalWitnesses(settings.witnesses)
       fs.rmSync(home('machine-a'), { recursive: true, force: true })

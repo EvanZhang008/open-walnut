@@ -20,7 +20,7 @@ import { CARRY_FENCE_HOLD_MS, followTakeoversOnce, readSettledTail, settleTail }
 import { LocalPeer } from '../../../../src/core/leader/switch/peer.js'
 import { readSwitchFile } from '../../../../src/core/leader/switch/ticket.js'
 import { appendMayAct, opOutcomesFile, readOpOutcomes } from '../../../../src/core/leader/switch/records.js'
-import { setUpLocalWitnesses, forgetLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { setUpLocalWitnesses, forgetLocalWitnesses, localWitnessesIdle } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { startPermitRuntime, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
 import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { openPermitClient, proposeAndWait } from '../../../../src/core/leader/switch/permit-ops.js'
@@ -57,6 +57,7 @@ afterEach(async () => {
   for (const r of runtimes.splice(0)) await r.stop()
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
+  await localWitnessesIdle()
   await removeTreeUntilGone(root)
 })
 

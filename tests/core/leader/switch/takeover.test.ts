@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { performance } from 'node:perf_hooks'
-import { setUpLocalWitnesses, forgetLocalWitnesses, NOTES_FILE } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { setUpLocalWitnesses, forgetLocalWitnesses, localWitnessesIdle, NOTES_FILE } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { TAKEOVER_OFF_WHY } from '../../../../src/core/leader/switch/watch-note.js'
 import { WATCH_NOTE_ID } from '../../../../src/core/leader/switch/witness-wire.js'
 import { startPermitRuntime, wantFor, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
@@ -58,6 +58,7 @@ afterEach(async () => {
   vi.unstubAllEnvs()
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
+  await localWitnessesIdle()
   await removeTreeUntilGone(root)
 })
 

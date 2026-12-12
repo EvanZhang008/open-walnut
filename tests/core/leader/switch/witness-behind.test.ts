@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { setUpLocalWitnesses, forgetLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { setUpLocalWitnesses, forgetLocalWitnesses, localWitnessesIdle } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { startPermitRuntime, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
 import { setOutwardDoorChecker } from '../../../../src/core/leader/switch/doors.js'
 import { openPermitClient, proposeAndWait } from '../../../../src/core/leader/switch/permit-ops.js'
@@ -46,6 +46,9 @@ afterEach(async () => {
   for (const r of runtimes.splice(0)) await r.stop()
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
+  // A reader's ask still on its way to a third witness holds that witness's file lock (2026-12-03, loaded: ENOENT on
+  // the lock's own folder): the tree goes once no serve runs (witness-serves-settle.test.ts).
+  await localWitnessesIdle()
   await removeTreeUntilGone(root)
 })
 

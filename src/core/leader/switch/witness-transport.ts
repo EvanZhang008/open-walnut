@@ -134,6 +134,21 @@ export interface WitnessTransportOptions {
   onDrop?: (why: WitnessDrop, data: { witness: string; way?: WitnessWay; status?: number; error?: string }) => void
   /** A reply came by `way` (a witness kept by a machine), for the candidate's probe. */
   onAnswer?: (witness: string, way: WitnessWay) => void
+  /**
+   * The client stopped: a request to a witness of this machine still waiting for its tick is dropped there, as a
+   * message lost on a network (openPermitClient: the client's stop). So nothing of a stopped client reaches a
+   * witness file after its last serve ended (WitnessTransport.settled).
+   */
+  stopped?: () => boolean
+}
+
+/** The transport, and when the witness files of this machine it serves have no request of it under way. */
+export interface WitnessTransport extends PermitTransport {
+  /**
+   * Resolves once every request this transport sent to a witness of this machine (a `dir` one, or way a) ended,
+   * those that wait for their tick included. After the client stopped (`stopped`), none starts again.
+   */
+  settled(): Promise<void>
 }
 
 export type WitnessDrop = 'invalid-reply' | 'late-reply' | 'too-many-open' | 'no-way' | 'no-answer' | 'bad-status'
@@ -173,8 +188,14 @@ const timerAfter = (ms: number, fn: () => void): (() => void) => {
   return () => clearTimeout(t)
 }
 
-export function createWitnessTransport(opts: WitnessTransportOptions): PermitTransport {
+export function createWitnessTransport(opts: WitnessTransportOptions): WitnessTransport {
   const defer = opts.defer ?? setImmediateDefer
+  // Requests to a witness of this machine under way, from the send (their tick still to come) to the serve's end.
+  const local = new Set<Promise<void>>()
+  const own = (work: Promise<void>): void => {
+    local.add(work)
+    void work.finally(() => { local.delete(work) })
+  }
   const after = opts.after ?? timerAfter
   const timeoutMs = opts.timeoutMs ?? WITNESS_REQUEST_TIMEOUT_MS
   const open = new Map<string, number>()
@@ -282,7 +303,7 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
   function sendOn(ways: WitnessWay[], at: number, place: RemoteWitnessPlace, req: PermitRequest, home: number, onMiss?: () => void): void {
     const way = ways[at]!
     if (way === 'relay') { sendCall(opts.direct!, way, { ...place, url: place.relayUrl! }, req, at, home, onMiss); return }
-    sendCall(way === 'here' ? hereCall(opts.here!, opts.params) : way === 'direct' ? opts.direct! : way === 'host-link' ? opts.hostLink!.call : opts.remote!, way, place, req, at, home, onMiss)
+    sendCall(way === 'here' ? hereCall(opts.here!, opts.params, own) : way === 'direct' ? opts.direct! : way === 'host-link' ? opts.hostLink!.call : opts.remote!, way, place, req, at, home, onMiss)
   }
 
   return {
@@ -292,10 +313,17 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
       const place = opts.placeOf(witness)
       if (!place) return
       if (isRemoteWitness(place)) { sendRemote(place, req); return }
-      // A local witness: served here, its answer on a later tick, as a network's would be.
-      defer(() => {
-        void serveLocalWitness(place, req, opts.params).catch(() => null).then((reply) => { if (reply) opts.deliver(reply) })
-      })
+      // A local witness: served here, its answer on a later tick, as a network's would be. A stopped client's
+      // request is dropped at its tick: it never takes the witness's lock after the stop.
+      own(new Promise<void>((resolve) => {
+        defer(() => {
+          if (opts.stopped?.()) { resolve(); return }
+          void serveLocalWitness(place, req, opts.params).catch(() => null).then((reply) => { if (reply) opts.deliver(reply) }).finally(resolve)
+        })
+      }))
+    },
+    async settled() {
+      while (local.size) await Promise.allSettled([...local])
     },
   }
 }
@@ -305,10 +333,10 @@ export function createWitnessTransport(opts: WitnessTransportOptions): PermitTra
  * its machine's route would answer (the same round, the same caps and drops as the other ways). No record:
  * NO_WITNESS_HERE_CODE only when the directory holds nothing of a witness, else a plain 404 (not reached).
  */
-function hereCall(here: HereMachine, params: PermitParams): RemoteCall {
+function hereCall(here: HereMachine, params: PermitParams, own: (work: Promise<void>) => void): RemoteCall {
   return (place, _path, body, done) => {
     let gone = false
-    void Promise.resolve(here.walnutId())
+    own(Promise.resolve(here.walnutId())
       .then(async (walnutId) => {
         if (!walnutId) return null
         const dir = witnessDir(here.root, walnutId, place.id)
@@ -318,7 +346,7 @@ function hereCall(here: HereMachine, params: PermitParams): RemoteCall {
         return { status: 404, body: { ok: false, error: witnessDirEmpty(dir) ? NO_WITNESS_HERE_CODE : 'not_found' } }
       })
       .catch(() => null)
-      .then((r) => { if (!gone) done(r) })
+      .then((r) => { if (!gone) done(r) }))
     return () => { gone = true }
   }
 }

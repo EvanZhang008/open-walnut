@@ -52,6 +52,27 @@ function readText(file: string): string {
 }
 
 /**
+ * Every serve of a witness file in this process still under way (a request, a switch note): each
+ * holds `<file>.lock` in the witness's directory until it ends. One that outlives the permit client
+ * that asked would make that lock inside a directory being removed or set up again (2026-12-11: a
+ * stand-down test's cleanup hit ENOENT on `permit-record.json.lock` of a request its stopped runtime
+ * had sent). Read by localWitnessesIdle.
+ */
+const serving = new Set<Promise<unknown>>()
+
+function tracked<T>(work: Promise<T>): Promise<T> {
+  serving.add(work)
+  const done = () => { serving.delete(work) }
+  work.then(done, done)
+  return work
+}
+
+/** Resolves once no serve of a witness file runs in this process (a serve that starts meanwhile is waited for too). */
+export async function localWitnessesIdle(): Promise<void> {
+  while (serving.size) await Promise.allSettled([...serving])
+}
+
+/**
  * Whether a witness directory holds nothing of a witness: no record and no key (witness-route.ts). Only
  * then may an answer say "no witness here" (a setup's evidence `absent`): a key with no record, or a record
  * this process cannot read, is a witness that may hold something, so it is no such answer.
@@ -70,7 +91,7 @@ export function witnessDirEmpty(dir: string): boolean {
 export function serveLocalWitness(place: LocalWitnessPlace, req: PermitRequest, params: PermitParams, o: { holderOnly?: boolean } = {}): Promise<PermitReply | null> {
   const file = witnessRecordFile(place)
   if (!fs.existsSync(file)) return Promise.resolve(null)
-  return withFileLock(file, async () => {
+  return tracked(withFileLock(file, async () => {
     const text = readText(file)
     let c = cache.get(place.dir)
     if (!c || c.text !== text) {
@@ -80,7 +101,7 @@ export function serveLocalWitness(place: LocalWitnessPlace, req: PermitRequest, 
     const reply = o.holderOnly ? c.witness.handleHolderOnly(req) : c.witness.handle(req)
     c.text = readText(file)
     return reply
-  }, { timeoutMs: 2_000 })
+  }, { timeoutMs: 2_000 }))
 }
 
 /**
@@ -117,14 +138,14 @@ export function serveSwitchNote(dir: string, op: { op: 'write'; note: SwitchNote
   // or a field out of bounds, is kept by no witness.
   const n = parseSwitchNote(op.note)
   if (!n) return Promise.resolve(null)
-  return withFileLock(file, async () => {
+  return tracked(withFileLock(file, async () => {
     const kept = readNotesFile(file).filter((x) => !(x.switchId === n.switchId && x.machine === n.machine))
     const all = [...kept, n].sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).slice(-MAX_NOTES)
     const tmp = `${file}.${process.pid}.tmp`
     fs.writeFileSync(tmp, `${JSON.stringify({ v: 1, notes: all })}\n`, { mode: 0o600 })
     fs.renameSync(tmp, file)
     return all.filter((x) => x.switchId === n.switchId)
-  }, { timeoutMs: 2_000 })
+  }, { timeoutMs: 2_000 }))
 }
 
 /**

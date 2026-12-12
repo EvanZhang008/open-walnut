@@ -17,7 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { duplexPair } from 'node:stream'
 import { DEFAULT_PERMIT_PARAMS, HOLDER_ONLY_REFUSAL, PermitWitness, bootstrapWitnessStore, createFilePermitStore, genesisConfigId, oldPermissionRanOut, type PermitRecord } from '../../../../src/core/leader/permit/index.js'
-import { forgetLocalWitnesses, serveLocalWitness, setUpLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
+import { forgetLocalWitnesses, localWitnessesIdle, serveLocalWitness, setUpLocalWitnesses } from '../../../../src/core/leader/switch/local-witnesses.js'
 import { startPermitRuntime, type PermitRuntime } from '../../../../src/core/leader/switch/runtime.js'
 import { openPermitClient, proposeAndWait, readStanding } from '../../../../src/core/leader/switch/permit-ops.js'
 import { witnessDir } from '../../../../src/core/leader/switch/witness-route.js'
@@ -46,7 +46,7 @@ const CFG = genesisConfigId(LIST)
 
 let root = ''
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'witness-holder-only-')) })
-afterEach(async () => { forgetLocalWitnesses(); resetStandDownForTest(); vi.mocked(raiseHealthItem).mockClear(); await removeTreeUntilGone(root) })
+afterEach(async () => { forgetLocalWitnesses(); resetStandDownForTest(); vi.mocked(raiseHealthItem).mockClear(); await localWitnessesIdle(); await removeTreeUntilGone(root) })
 
 describe('what Walnut Health says the stand-down waits on', () => {
   const rt = (why: string | undefined, refusing: Array<{ witness: string; onlyFor: string[] }>) => ({ status: () => ({ state: 'waiting', mayAct: false, remainingMs: 0, record: null, ...(why ? { why } : {}) }) as never, holderOnlyRefusals: () => refusing })
