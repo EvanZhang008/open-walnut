@@ -9,7 +9,7 @@
  *
  * The setup is chat-thread-cards.spec.ts's: the chat's rows and stream are mocked
  * (mock-session-harness.ts) over a real lead task whose threads file is written before its first read.
- * Cards is the chat's view once the experiment is on; this spec never touches the header's choice.
+ * Cards are a Threads mode of the + menu ("On, as cards"), picked once the chat is open.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator } from '@playwright/test'
@@ -17,6 +17,7 @@ import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-ha
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { pickCards } from './chat-cards-mode-helpers'
 import { CARD_MAX, CARD_TAG_NAME, cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -24,7 +25,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Chat cards many ${STAMP}`
 const made: string[] = []
 const lead = { task: '' }
-const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']
+const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter']
 
 const now = Date.now()
 const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
@@ -93,6 +94,8 @@ test(`a reply of ${PARTS} parts and 2 more card lines draws ${PARTS} cards; a pa
   const hist = await open(page)
   await waitForWs(page)
   await expect(hist).toContainText('CM_ASK2', { timeout: 60_000 })
+  // Cards are a Threads mode of the + menu, plain until picked.
+  await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
   // More card lines than one reply may hold: the whole reply's read refuses them all.
   expect(PARTS + 2).toBeGreaterThan(CARD_MAX)
 

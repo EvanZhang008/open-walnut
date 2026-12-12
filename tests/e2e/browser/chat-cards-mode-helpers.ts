@@ -1,0 +1,44 @@
+/**
+ * Picking a Threads mode in a session chat's + menu (web/src/components/sessions/session-threads-model.ts
+ * threadsModeChoice): "On, as cards" draws the parts of a reply that answer threads as their cards
+ * (experiment threads_chat_cards). Shared by the chat card specs, which all start from a chat whose
+ * task keeps Threads On and reads plain until the mode is picked.
+ */
+import { expect, type Locator, type Page } from '@playwright/test'
+
+/** The + menu's Threads flyout, opened (the + menu first). */
+export async function threadsFlyout(page: Page, panel: Locator): Promise<Locator> {
+  const flyout = page.getByRole('menu', { name: 'Threads' })
+  if (await flyout.isVisible().catch(() => false)) return flyout
+  const menu = panel.locator('.session-panel-input .chat-plus-group > .chat-plus-menu')
+  if (!(await menu.isVisible().catch(() => false))) await panel.locator('.session-panel-input .chat-plus-btn').first().click()
+  await menu.getByTestId('plus-choice-threads').click()
+  await expect(flyout).toBeVisible()
+  return flyout
+}
+
+/** The Threads row's value as the + menu says it (Off, On, Cards, Only). */
+export const threadsValue = (panel: Locator) => panel.getByTestId('plus-choice-threads').locator('.chat-plus-menu-control-value')
+
+/** Close the flyout and the + menu. */
+export async function closeMenus(page: Page): Promise<void> {
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu', { name: 'Threads' })).toHaveCount(0)
+}
+
+/** Pick a Threads mode in the + menu ('cards' is "On, as cards"), the flyout left open with it picked. */
+export async function pickMode(page: Page, panel: Locator, id: 'on' | 'cards'): Promise<Locator> {
+  const flyout = await threadsFlyout(page, panel)
+  const option = flyout.locator(`[data-option-id="${id}"]`)
+  if ((await option.getAttribute('aria-checked')) !== 'true') await option.click()
+  await expect(option).toHaveAttribute('aria-checked', 'true')
+  await expect(threadsValue(panel)).toHaveText(id === 'cards' ? 'Cards' : 'On')
+  return flyout
+}
+
+/** "On, as cards" picked in the + menu, the menus closed again. The choice is kept per task (and synced), so an earlier test's pick may stand. */
+export async function pickCards(page: Page, panel: Locator): Promise<void> {
+  await pickMode(page, panel, 'cards')
+  await closeMenus(page)
+}
