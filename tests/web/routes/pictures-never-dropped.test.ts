@@ -315,7 +315,7 @@ describe('guard: the drop sites stay closed', () => {
     expect(code('src/web/routes/local-image.ts')).toMatch(/if \(!remote \|\| isMirrorPath\(filePath\) \|\| inOwnPictureStore\(filePath\)\) try \{[\s\S]+?if \(!buffer && !planned && cachePath && !isMirrorPath\(filePath\)\) planned = await planRequestedPicture\(host as string, filePath, session, cachePath\)/);
     // The phone's route: this disk first (step 1), and a mirror slot's own path is never planned.
     expect(code('src/web/routes/media-v1.ts')).toMatch(/buffer = await fsp\.readFile\(filePath\)[\s\S]+?const got = await fetchPlanned\(host, filePath, session\)/);
-    expect(code('src/web/routes/media-v1.ts')).toMatch(/mirror\.isMirrorPath\(remotePath\)\s+\? plans\.plannedPictureInSlot\(remotePath\)\s+: plans\.plannedPictureFor\(host, remotePath, session\)\s+\?\? await plans\.planRequestedPicture\(/);
+    expect(code('src/web/routes/media-v1.ts')).toMatch(/isMirrorPath\(remotePath\)\s+\? plannedPictureInSlot\(remotePath\)\s+: plannedPictureFor\(host, remotePath, session\)\s+\?\? await planRequestedPicture\(/);
     // Nobody else plans a request's picture.
     expect(sourceFiles('src').filter((f) => /\bplanRequestedPicture\(/.test(code(f))).sort()).toEqual(['src/core/planned-pictures.ts', 'src/web/routes/local-image.ts', 'src/web/routes/media-v1.ts'].map((f) => path.normalize(f)).sort());
     for (const file of Object.keys(mints)) {
@@ -456,7 +456,7 @@ describe('guard: the drop sites stay closed', () => {
     // The phone's request is answered from the same plan, and says "the host did not answer"
     // beside its 404 (a header: the status and body an older app reads are as they were).
     const media = code('src/web/routes/media-v1.ts');
-    expect(media).toMatch(/const bytes = await plans\.plannedPictureBytes\(picture\)\s+return \{ bytes, away: !bytes && plans\.pictureUndecided\(picture\) \}/);
+    expect(media).toMatch(/const bytes = await plannedPictureBytes\(picture\)\s+return \{ bytes, away: !bytes && pictureUndecided\(picture\) \}/);
     expect(media).toMatch(/if \(hostAway\) res\.setHeader\(MEDIA_RETRY_HEADER, MEDIA_RETRY_HOST_AWAY\)\s+res\.status\(404\)\.json\(\{ error: \{ code: 'not_found', message: 'Image not found' \} \}\)/);
     // And its session is told on the phones' feed when to ask again.
     expect(code('src/web/routes/events-v1.ts')).toMatch(/if \(name === EventNames\.PICTURES_MAY_LOAD\) \{[\s\S]+?emitFeedEvent\('pictures-may-load', \{ session_id: sessionId \}\)/);

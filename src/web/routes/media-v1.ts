@@ -79,15 +79,15 @@ export const MEDIA_RETRY_HOST_AWAY = 'host-away'
  * host by its own path has no plan of its own unless a row was read by it.
  */
 async function fetchPlanned(host: string, remotePath: string, session: string | undefined): Promise<HostPicture> {
-  const mirror = await import('../../core/remote-image-mirror.js')
-  const plans = await import('../../core/planned-pictures.js')
-  const picture = mirror.isMirrorPath(remotePath)
-    ? plans.plannedPictureInSlot(remotePath)
-    : plans.plannedPictureFor(host, remotePath, session)
-      ?? await plans.planRequestedPicture(host, remotePath, session, cachePathFor(host, remotePath))
-  if (!picture) return { bytes: await mirror.downloadToMirror(host, remotePath, cachePathFor(host, remotePath)), away: false }
-  const bytes = await plans.plannedPictureBytes(picture)
-  return { bytes, away: !bytes && plans.pictureUndecided(picture) }
+  const { isMirrorPath, downloadToMirror } = await import('../../core/remote-image-mirror.js')
+  const { plannedPictureInSlot, plannedPictureFor, planRequestedPicture, plannedPictureBytes, pictureUndecided } = await import('../../core/planned-pictures.js')
+  const picture = isMirrorPath(remotePath)
+    ? plannedPictureInSlot(remotePath)
+    : plannedPictureFor(host, remotePath, session)
+      ?? await planRequestedPicture(host, remotePath, session, cachePathFor(host, remotePath))
+  if (!picture) return { bytes: await downloadToMirror(host, remotePath, cachePathFor(host, remotePath)), away: false }
+  const bytes = await plannedPictureBytes(picture)
+  return { bytes, away: !bytes && pictureUndecided(picture) }
 }
 
 /** A host's own "no" to an image read: its command's words, or a file error by its code. */
