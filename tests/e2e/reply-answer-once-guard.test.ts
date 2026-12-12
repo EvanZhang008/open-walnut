@@ -61,6 +61,8 @@ interface Case {
   inOrder?: true
   /** Text the session's next message must not hold (a notice about words the turn rightly drops). */
   notTold?: string
+  /** The thread his message is on after the turn waits on his decision, its buttons the line's options (QA r23 item 2). */
+  decides?: true
 }
 
 const tag = (attrs: string) => `<walnut-card ${attrs}/>`
@@ -77,6 +79,21 @@ function line(k: Kind, x: string, h: string): string {
   }
 }
 const STATE_KINDS = [...CARD_STATES, SAID_STATE] as Kind[]
+
+/** His thread's state line carrying merge= as sessions write it (QA r23): the reply's state and the card's details ride the merge. */
+const stateMerge = (x: string, h: string) => tag(`thread="${x}" merge="${h}" state="answered" latest="Sown after the frost" title="Sowing time"`)
+const latestMerge = (x: string, h: string) => tag(`thread="${x}" merge="${h}" latest="Sown after the frost"`)
+/** One message each: `open` when the reply opens his thread first. */
+const MERGE_STATE_SHAPES: Array<{ name: string; open?: true; msg: (x: string, h: string, w: string) => string }> = [true, false].flatMap((open) => {
+  const head = (x: string, w: string) => (open ? `${tag(`open="${x}"`)}\n${w}\n` : `${w}\n\n`)
+  const how = open ? 'his thread opened, words' : 'words'
+  return [
+    { name: `${how}, a state line with merge, then a merge line`, msg: (x: string, h: string, w: string) => `${head(x, w)}${stateMerge(x, h)}\n${line('merge', x, h)}` },
+    { name: `${how}, a merge line, then a state line with merge`, msg: (x: string, h: string, w: string) => `${head(x, w)}${line('merge', x, h)}\n${stateMerge(x, h)}` },
+    { name: `${how}, a state line with merge alone`, msg: (x: string, h: string, w: string) => `${head(x, w)}${stateMerge(x, h)}` },
+    { name: `${how}, a merge line with latest, then a merge line`, msg: (x: string, h: string, w: string) => `${head(x, w)}${latestMerge(x, h)}\n${line('merge', x, h)}` },
+  ].map((s) => ({ ...s, ...(open ? { open: true as const } : {}) }))
+})
 
 /**
  * Two lines, `a` then `b`, with words above the first, the second or both (`w`, then `w2`), in one message
@@ -152,6 +169,20 @@ const CASES: Case[] = [
   ...[false, true].map((pre): Case => ({ name: `two messages: words and merge${pre ? ' (merged mid-turn)' : ''}; then more words and the target's answered line`, kinds: ['merge', 'answered'], merges: true, both: true, inOrder: true, ...(pre ? { pre: mergeNow } : {}), msgs: (x, h, w, w2) => [`${w}\n\n${line('merge', x, h)}`, `${w2}\n\n${line('answered', h, h)}`] })),
   // A refused merge (no such thread) with words and no line of the target: filed nowhere, and its refusal says so (reply-card-merged.ts mergeWordsLand).
   { name: 'one message: words and a refused merge line', kinds: ['merge'], told: 'filed on no card', msgs: (x, _h, w) => [`${w}\n\n${tag(`thread="${x}" merge="th-dead00000001"`)}`] },
+  // QA r23 class 1, the shape real sessions join a follow-up with: his thread opened, words, a state line of his thread
+  // carrying merge= (with the card's details: latest, title), then a plain merge line; and its neighbours: either order,
+  // the state line alone, with or without the opening, the state line with latest and no state (lib/card-tag.ts MERGE_DETAILS).
+  ...MERGE_STATE_SHAPES.map((s): Case => ({ name: `QA r23: ${s.name}`, kinds: ['merge', ...(s.open ? ['open' as const] : [])], merges: true, msgs: (x, h, w) => [s.msg(x, h, w)] })),
+  // QA r23 item 2: the same shape with a decision on the state line: the decision of the thread the merge ends on, one card
+  // with its buttons there (lib/card-tag.ts MERGE_DETAILS), never dropped; alone, with the merge line after it, or before it.
+  ...[true, false].flatMap((open) => (['alone', 'then a merge line', 'after a merge line'] as const).map((how): Case => ({
+    name: `QA r23: ${open ? 'his thread opened, ' : ''}words, a decision line with merge, ${how}`, kinds: ['merge', 'needs', ...(open ? ['open' as const] : [])], merges: true, ownHome: true, decides: true,
+    msgs: (x, h, w) => {
+      const d = tag(`thread="${x}" merge="${h}" state="needs" ${NEEDS} latest="Waits on his pick" title="Leaf bin"`)
+      const tail = how === 'alone' ? d : how === 'then a merge line' ? `${d}\n${line('merge', x, h)}` : `${line('merge', x, h)}\n${d}`
+      return [`${open ? `${tag(`open="${x}"`)}\n${w}\n` : `${w}\n\n`}${tail}`]
+    },
+  }))),
 ]
 
 /** The session merges his thread into the target itself, before the turn's end (thread_update merge_into). */
@@ -226,6 +257,10 @@ async function runCase(c: Case, home: string): Promise<void> {
     const where = await filedOn(mark)
     if (needs) expect(where.length, `${c.name}: "${mark}" filed at most once on the node`).toBeLessThanOrEqual(1)
     else expect(where, `${c.name}: "${mark}" filed once on the node`).toHaveLength(1)
+  }
+  if (c.decides) {
+    expect(t.state, `${c.name}: waits on his decision`).toBe('needs')
+    expect(t.options?.map((o) => o.label), `${c.name}: the decision's buttons`).toEqual(['Closed bin', 'Open bin'])
   }
   if (c.notTold) await notToldNext(c)
 }
