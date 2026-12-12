@@ -83,17 +83,19 @@ export function hiddenPieces(text: string): HiddenPiece[] {
 /**
  * The thread an id names in this chat now, as a thread link opens it (ReplyThread): its own record,
  * else the thread it was merged into (`was`), else gone (no longer kept: the link is disabled). With
- * no list read yet the id is taken as it is. A thread that moved on opens where it went. Pure.
+ * no list read yet the id is taken as it is. A thread that moved on opens where it went. `row`: the
+ * ids of the reply row's own thread entries as served; a line kept apart with no title follows its
+ * card's record only to one of them (review r27 M3), never without them. Pure.
  */
-export function threadNow(id: string, threads: readonly LiveThread[] | null, line?: LineNamed): { thread: ReplyThread; title?: string } {
-  return threadNowIn(id, threads, 0, line);
+export function threadNow(id: string, threads: readonly LiveThread[] | null, line?: LineNamed, row?: readonly string[]): { thread: ReplyThread; title?: string } {
+  return threadNowIn(id, threads, 0, line, row);
 }
 
-function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: number, line?: LineNamed): { thread: ReplyThread; title?: string } {
+function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: number, line?: LineNamed, row?: readonly string[]): { thread: ReplyThread; title?: string } {
   if (!threads) return { thread: { id } };
   const own = threads.find((t) => t.id === id);
   // The line's tangent left this card for its own (reply-thread.ts apartOutTo, the turn end's rule): that card.
-  const apart = line ? apartOutTo(own, line) : null;
+  const apart = line ? apartOutTo(own, line, row ? (e) => row.includes(e.to) : undefined) : null;
   if (apart && depth < 8 && threads.some((t) => t.id === apart)) return threadNowIn(apart, threads, depth + 1);
   // A merged record (thread-merged-record.ts) opens the thread it went into, here or on its node.
   if (own?.mergedInto && depth < 8) {

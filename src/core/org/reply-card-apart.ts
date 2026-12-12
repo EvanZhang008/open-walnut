@@ -17,7 +17,7 @@
  * against the card it will make (its under= and place: a refusal still holds the turn, so the
  * session can fix it) and holds it for the turn's end unwritten (reply-card-stop.ts). The card left
  * keeps a record (OrgThread apartOut): a line with that title kept apart names the new card, from
- * any session of the task, here (apartOutOf), in the chat card (web hidden-card-lines-model.ts
+ * any session of the task (an untitled line, its own session's turn only), here (apartOutOf), in the chat card (web hidden-card-lines-model.ts
  * threadNow), and on a second application of the same lines (an end heard twice, a restart), which
  * splits nothing again. Only the first message that leaves loses its join mark: the line spoke for
  * its subject, so the messages after it keep theirs and the status question still asks each, as the
@@ -69,11 +69,11 @@ export function apartAsks(t: OrgThread | undefined, c: Line): boolean {
 }
 
 /** Why a line kept apart splits nothing now, for the log row (ids and codes only): its signal, a record that names its card already, or no tangent of his there this turn. Null when it splits. Pure. */
-export function apartWhyNot(file: Pick<ThreadsFile, 'threads'>, c: Line, sid: string, turn: ReplyTurn): string | null {
+export function apartWhyNot(file: Pick<ThreadsFile, 'threads'>, c: Line, _sid: string, turn: ReplyTurn): string | null {
   const t = file.threads.find((x) => x.id === c.thread);
   const stays = apartStays(t, c);
   if (stays) return stays;
-  if (apartOutOf(file, c, sid)) return 'recorded';
+  if (apartOutOf(file, c, turn)) return 'recorded';
   return apartRunOf(t!, turn).length ? null : 'no_joined_message';
 }
 
@@ -90,23 +90,29 @@ export function apartRunOf(t: Pick<OrgThread, 'messages'>, turn: ReplyTurn): str
 
 /**
  * The card a line names through its card's record (the split of an earlier application, or turn;
- * reply-thread.ts apartOutTo, the chat card's rule too): null for none, or one no longer kept. Any
- * session of the task: a resumed one restating the tangent's line names its card too. Pure.
+ * reply-thread.ts apartOutTo, the chat card's rule too): null for none, or one no longer kept. A
+ * titled record, any session of the task: a resumed one restating the tangent's line names its card
+ * too. An untitled one (its reason alone), only this session's `turn` that read the message that left
+ * (an end heard twice, a restart), never a later turn or session (review r27 M3). Pure.
  */
-export function apartOutOf(file: Pick<ThreadsFile, 'threads'>, c: Line, _sid?: string): string | null {
-  const to = apartOutTo(file.threads.find((t) => t.id === c.thread), c);
+export function apartOutOf(file: Pick<ThreadsFile, 'threads'>, c: Line, turn?: ReplyTurn): string | null {
+  const own = turn ? (e: { sid?: string; msg?: string; to: string }): boolean => {
+    const m = e.msg && e.sid === turn.sid ? file.threads.find((t) => t.id === e.to)?.messages.find((x) => x.id === e.msg) : undefined;
+    return !!m && inReplyTurn(m, turn);
+  } : undefined;
+  const to = apartOutTo(file.threads.find((t) => t.id === c.thread), c, own);
   return to && file.threads.some((t) => t.id === to) ? to : null;
 }
 
 /** The line would split its card now: it asks (apartAsks), no record names a card for it yet, and his tangent is there. Pure. */
-export function apartDue(file: Pick<ThreadsFile, 'threads'>, c: Line, sid: string, turn: ReplyTurn): boolean {
+export function apartDue(file: Pick<ThreadsFile, 'threads'>, c: Line, _sid: string, turn: ReplyTurn): boolean {
   const t = file.threads.find((x) => x.id === c.thread);
-  return apartAsks(t, c) && !apartOutOf(file, c, sid) && apartRunOf(t!, turn).length > 0;
+  return apartAsks(t, c) && !apartOutOf(file, c, turn) && apartRunOf(t!, turn).length > 0;
 }
 
-/** The lines with each that a record names speaking for its card (apartOutOf). Pure. */
-export function linesViaApart<C extends Line>(file: Pick<ThreadsFile, 'threads'>, cards: readonly C[], sid: string): C[] {
-  return cards.map((c) => { const to = apartOutOf(file, c, sid); return to ? { ...c, thread: to } : c; });
+/** The lines with each that a record names speaking for its card (apartOutOf, in this `turn`). Pure. */
+export function linesViaApart<C extends Line>(file: Pick<ThreadsFile, 'threads'>, cards: readonly C[], turn: ReplyTurn): C[] {
+  return cards.map((c) => { const to = apartOutOf(file, c, turn); return to ? { ...c, thread: to } : c; });
 }
 
 /** A line that would split its card now, as the Stop check tries it: the file with the split made (never written) and the line naming the new card (`card`). */
@@ -120,7 +126,7 @@ export interface ApartTrial<C> { file: ThreadsFile; card: C }
  */
 export async function apartAtStop<C extends Line>(file: ThreadsFile, cards: readonly C[], sid: string, turn: ReplyTurn, by: ThreadWriter, at: string): Promise<{ now: C[]; due: ReadonlyMap<C, ApartTrial<C> | null> }> {
   if (!cards.some((c) => apartOf(c)) || !(await apartOwnCardFlag.on())) return { now: [...cards], due: new Map() };
-  const now = linesViaApart(file, cards, sid);
+  const now = linesViaApart(file, cards, turn);
   const due = new Map<C, ApartTrial<C> | null>();
   for (const c of now) {
     if (!apartDue(file, c, sid, turn)) continue;
@@ -149,7 +155,7 @@ export function splitApartFile(file: ThreadsFile, threadId: string, line: { titl
   const r = splitOutRun(file, threadId, run, by, at, lang);
   const moved = new Set(run.slice(0, 1));
   const title = line.title?.trim() ?? '';
-  const rec: ThreadApartOut = { to: r.id, title, ...(title ? {} : { why: apartOf(line)! }), sid: line.sid, at, by };
+  const rec: ThreadApartOut = { to: r.id, title, ...(title ? {} : { why: apartOf(line)!, msg: run[0]! }), sid: line.sid, at, by };
   return { out: r.id, file: { ...r.file, threads: r.file.threads.map((x) => (x.id === r.id ? { ...x, messages: x.messages.map((m) => (moved.has(m.id) ? unjoined(m) : m)) }
     : x.id === threadId ? { ...x, apartOut: [...(x.apartOut ?? []), rec].slice(-APART_OUT_MAX) } : x)) } };
 }
@@ -209,16 +215,16 @@ export async function apartFirst<R extends { cards: CardTag[] }>(taskId: string,
       log.task.info('reply card lines: the apart split was refused, the line stays on its card', { taskId, sessionId: sid, threadId: c.thread, error: err instanceof Error ? err.message : String(err) });
     }
   }
-  if (!x.cards.some((c) => apartOutOf(file, c))) return null;
-  const one = oneLinePerSlot(x.cards, linesViaApart(file, x.cards, sid), lineSlot);
+  if (!x.cards.some((c) => apartOutOf(file, c, turn))) return null;
+  const one = oneLinePerSlot(x.cards, linesViaApart(file, x.cards, turn), lineSlot);
   if (one.dropped.length) {
     const { refusal } = await import('./reply-card-told.js');
     refuse(...one.dropped.map((d) => refusal.unread(`Two lines of the reply name ${d.to} now (his tangent left ${d.from} for that card of its own): one line per thread, only the later one was written`, d.to)));
   }
   return {
     cards: one.cards,
-    blocks: x.blocks.map((b) => linesViaApart(file, b, sid)),
-    reads: x.reads.map((r) => ({ ...r, cards: linesViaApart(file, r.cards, sid) })),
+    blocks: x.blocks.map((b) => linesViaApart(file, b, turn)),
+    reads: x.reads.map((r) => ({ ...r, cards: linesViaApart(file, r.cards, turn) })),
     file,
   };
 }

@@ -189,5 +189,12 @@ describe('a line whose tangent left its card opens the card it went to (experime
     expect(threadNow(A, KEPT, { title: 'Garden bed layout', apart: 'its own reason here' })).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
     expect(threadNow(A, KEPT, { title: 'Shed door paint' })).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
     expect(threadNow(A, LIVE, { title: 'Shed door paint', apart: 'painting the shed is its own job' })).toEqual({ thread: { id: A }, title: 'Garden bed layout' })
+  })  // Review r27 M3: stock reasons repeat, so an untitled line follows its record only to a card of the reply row itself.
+  it('a line with no title follows its record only to a card the reply row names', () => {
+    const OLD: LiveThread[] = [{ id: A, title: 'Garden bed layout', apartOut: [{ to: N, title: '', why: 'another piece of work of his' }] }, { id: N, title: 'Shed door paint' }]
+    const bare = { apart: 'another piece of work of his' }
+    expect(threadNow(A, OLD, bare, [N]).thread.id).toBe(N)
+    expect(threadNow(A, OLD, bare, [A]).thread.id).toBe(A)
+    expect(threadNow(A, OLD, bare).thread.id).toBe(A)
   })
 })

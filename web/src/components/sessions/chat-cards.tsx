@@ -40,14 +40,17 @@ export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' |
 }
 
 /** The ids, as they are now, of the threads this reply draws as cards: their lines under the reply are not drawn again. */
-export function useCardThreadIds(pieces: ChatPiece[] | null): ReadonlySet<string> | null {
+export function useCardThreadIds(pieces: ChatPiece[] | null, rowThreads?: readonly ReplyThread[]): ReadonlySet<string> | null {
   const threads = useContext(ReplyThreadsContext);
+  // The row's own thread entries: a line kept apart with no title follows its record only to one of them (review r27 M3).
+  const rowKey = rowThreads?.map((e) => e.id).join(' ') ?? '';
   return useMemo(() => {
     if (!pieces) return null;
     const ids = new Set<string>();
-    for (const p of pieces) if (p.kind === 'card') { ids.add(p.thread); ids.add(threadNow(p.thread, threads, p.tag).thread.id); }
+    const row = rowKey ? rowKey.split(' ') : undefined;
+    for (const p of pieces) if (p.kind === 'card') { ids.add(p.thread); ids.add(threadNow(p.thread, threads, p.tag, row).thread.id); }
     return ids;
-  }, [pieces, threads]);
+  }, [pieces, threads, rowKey]);
 }
 
 /** The reply's pieces in order: words as the reply's words, parts as their cards. */

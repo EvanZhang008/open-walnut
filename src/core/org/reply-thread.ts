@@ -118,16 +118,21 @@ export function answerTasks(about: readonly string[] | undefined, own: string | 
  * The card a reply line names through the record its thread keeps of a tangent that left it
  * (experiment threads_apart_own_card, OrgThread.apartOut, reply-card-apart.ts): a line with a reason
  * to keep it apart and that title, newest first; a line with no title, the record of a line with no
- * title and that reason (`why`, QA r27: the session wrote apart= alone). Null for none. The one rule
+ * title and that reason (`why`, QA r27: the session wrote apart= alone), only where `ownTurn` says
+ * the record is this line's own (the same session and turn on the server, the reply row's own card in
+ * the chat; review r27 M3: stock reasons repeat, so a later tangent with the same words is never sent
+ * to an old card); with no `ownTurn` an untitled record names nothing. Null for none. The one rule
  * for the turn's end, the Stop check and the chat card (web hidden-card-lines-model.ts threadNow). Pure.
  */
-export function apartOutTo(t: { apartOut?: ReadonlyArray<{ to: string; title: string; why?: string }> } | undefined, line: { title?: string | undefined; apart?: string | undefined; merge?: string | undefined }): string | null {
+export type ApartOutEntry = { to: string; title: string; why?: unknown; sid?: string; msg?: string };
+export function apartOutTo(t: { apartOut?: ReadonlyArray<ApartOutEntry> } | undefined, line: { title?: string | undefined; apart?: string | undefined; merge?: string | undefined }, ownTurn?: (e: ApartOutEntry) => boolean): string | null {
   const norm = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
   if (!t?.apartOut?.length || line.merge || !line.apart?.trim()) return null;
   const named = norm(line.title);
   for (let i = t.apartOut.length - 1; i >= 0; i--) {
     const e = t.apartOut[i]!;
-    if (named ? norm(e.title) === named : !norm(e.title) && !!e.why && norm(e.why) === norm(line.apart)) return e.to;
+    // A `why` that is no string (a file another writer left) names nothing (review r27 m5).
+    if (named ? norm(e.title) === named : !norm(e.title) && typeof e.why === 'string' && norm(e.why) === norm(line.apart) && !!ownTurn?.(e)) return e.to;
   }
   return null;
 }

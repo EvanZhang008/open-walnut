@@ -5,7 +5,7 @@
  * server flow is tests/e2e/reply-apart-own-card.test.ts. Invented garden data.
  */
 import { describe, it, expect } from 'vitest'
-import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { apartAsks, apartStays, apartWhyNot, apartDue, apartOutOf, apartRunOf, linesViaApart, oneLinePerSlot, splitApartFile } from '../../../src/core/org/reply-card-apart.js'
 import { joinedToAsk } from '../../../src/core/sessions/status-thread-split.js'
 import { apartOutTo } from '../../../src/core/org/reply-thread.js'
@@ -84,8 +84,8 @@ describe('a line with no title (QA r27): the split, its record by reason, and th
   it('his tangent leaves; the record keeps no title and the reason, and names the new card for that reason only', () => {
     expect(r.out).toBeTruthy()
     expect(card(r.file, r.out!).messages.map((m) => m.id)).toEqual([ids[1]])
-    expect(card(r.file, id).apartOut).toEqual([{ to: r.out, title: '', why: 'painting the shed is its own job', sid: SID, at: at(11), by: 'task:task-apart' }])
-    expect(apartOutOf(r.file, { ...bare, apart: ' Painting the shed  is its own job' })).toBe(r.out)
+    expect(card(r.file, id).apartOut).toEqual([{ to: r.out, title: '', why: 'painting the shed is its own job', msg: ids[1], sid: SID, at: at(11), by: 'task:task-apart' }])
+    expect(apartOutOf(r.file, { ...bare, apart: ' Painting the shed  is its own job' }, turn)).toBe(r.out)
     expect(apartOutTo(card(r.file, id), { apart: 'the gate is its own job' })).toBeNull()
     expect(apartOutTo(card(r.file, id), { title: 'Shed door paint', apart: 'painting the shed is its own job' })).toBeNull()
   })
@@ -122,7 +122,7 @@ describe('splitApartFile: one split, a record, and every later reading follows i
     expect(again.file).toBe(r.file)
     expect(apartDue(r.file, tangentLine(id), SID, turn)).toBe(false)
     expect(apartOutOf(r.file, tangentLine(id))).toBe(r.out)
-    expect(linesViaApart(r.file, [tangentLine(id), { thread: id, title: 'Carrot seed order' }], SID).map((c) => c.thread)).toEqual([r.out, id])
+    expect(linesViaApart(r.file, [tangentLine(id), { thread: id, title: 'Carrot seed order' }], turn).map((c) => c.thread)).toEqual([r.out, id])
   })
   it('the chat card\'s rule (apartOutTo) is the same: only a line kept apart with that title follows it', () => {
     const left = card(r.file, id)
@@ -135,6 +135,67 @@ describe('splitApartFile: one split, a record, and every later reading follows i
     const same = splitApartFile(file, id, { ...line, title: 'Carrot seed order' }, turn, 'task:task-apart', at(11))
     expect(same.out).toBeNull()
     expect(same.file).toBe(file)
+  })
+})
+
+describe('review r27 M3: an untitled record names its card only for its own session and turn', () => {
+  const { file, id, ids } = seeded([{ text: 'Also the shed door wants paint.' }])
+  const bare = { thread: id, apart: 'another piece of work of his' }
+  const r = splitApartFile(file, id, { ...bare, sid: SID }, turn, 'task:task-apart', at(11))
+  /** Turn 5: his new tangent B, filed on the same card by timing after an earlier turn's answer. */
+  const later = (sid: string) => {
+    const b = fileMessage(r.file, { text: 'Also the hedge wants trimming.', via: 'chat', sid, at: at(30), joinRecent: 60 * MIN3, threadId: id })
+    return { file: { ...b.file, threads: b.file.threads.map((t) => (t.id === id ? { ...t, messages: t.messages.map((m) => (m.id === b.message.id ? { ...m, joined: 'recent' as const } : m)) } : t)) }, msg: b.message.id }
+  }
+  const turn5: ReplyTurn = { sid: SID, after: at(20), upTo: at(31) }
+  it('the same turn again (an end heard twice, a restart): the record names the new card', () => {
+    expect(apartOutOf(r.file, bare, turn)).toBe(r.out)
+    expect(apartOutOf(r.file, bare, { ...turn, upTo: at(15) })).toBe(r.out)
+  })
+  it('a later turn, another session, or no turn: the record names nothing', () => {
+    expect(apartOutOf(r.file, bare, turn5)).toBeNull()
+    expect(apartOutOf(r.file, bare, { ...turn, sid: 'sid-apart-2' })).toBeNull()
+    expect(apartOutOf(r.file, bare)).toBeNull()
+    expect(apartOutTo(card(r.file, id), bare)).toBeNull()
+  })
+  it('the chat card follows it only to a card of the reply row', () => {
+    expect(apartOutTo(card(r.file, id), bare, (e) => [r.out!].includes(e.to))).toBe(r.out)
+    expect(apartOutTo(card(r.file, id), bare, (e) => [id].includes(e.to))).toBeNull()
+  })
+  it('a later turn\'s new tangent with the same stock reason splits to a card of its own, never onto the old one', () => {
+    const l = later(SID)
+    expect(apartWhyNot(l.file, bare, SID, turn5)).toBeNull()
+    expect(linesViaApart(l.file, [bare], turn5).map((c) => c.thread)).toEqual([id])
+    const s5 = splitApartFile(l.file, id, { ...bare, sid: SID }, turn5, 'task:task-apart', at(32))
+    expect(s5.out).toBeTruthy()
+    expect(s5.out).not.toBe(r.out)
+    expect(card(s5.file, s5.out!).messages.map((m) => m.id)).toEqual([l.msg])
+    expect(card(s5.file, r.out!).messages.map((m) => m.id)).toEqual([ids[1]])
+    // Each record now names its own turn's card.
+    expect(apartOutOf(s5.file, bare, turn5)).toBe(s5.out)
+    expect(apartOutOf(s5.file, bare, turn)).toBe(r.out)
+  })
+  it('a later session\'s new tangent with the same reason splits too', () => {
+    const l = later('sid-apart-2')
+    const t2: ReplyTurn = { ...turn5, sid: 'sid-apart-2' }
+    expect(apartWhyNot(l.file, bare, 'sid-apart-2', t2)).toBeNull()
+    expect(splitApartFile(l.file, id, { ...bare, sid: 'sid-apart-2' }, t2, 'task:task-apart', at(32)).out).toBeTruthy()
+  })
+})
+
+describe('review r27 m5: a record\'s `why` is checked where it is read', () => {
+  const rec = (why: unknown) => ({ to: 'th-000000000002', title: '', why, msg: 'm-1', sid: SID, at: at(1), by: 'agent' })
+  const s0 = seeded([])
+  const read = (why: unknown) => normalizeThreads({ ...s0.file, threads: [{ ...card(s0.file, s0.id), apartOut: [rec(why)] }] }, 'task-apart').threads[0]!.apartOut
+  it('a short string is kept', () => expect(read('a separate job')?.[0]?.why).toBe('a separate job'))
+  it('no string, or over 300 characters: dropped, the record kept', () => {
+    expect(read(42)?.[0]).not.toHaveProperty('why')
+    expect(read({ x: 1 })?.[0]).not.toHaveProperty('why')
+    expect(read('x'.repeat(301))?.[0]).not.toHaveProperty('why')
+    expect(read(42)?.[0]?.to).toBe('th-000000000002')
+  })
+  it('a `why` that is no string never throws where the line is matched (server and chat)', () => {
+    expect(apartOutTo({ apartOut: [rec(42) as never] }, { apart: '42' }, () => true)).toBeNull()
   })
 })
 
