@@ -157,3 +157,49 @@ export function asksAt(code: string, at: number, gate: string): boolean {
   const named = [...span.matchAll(/(?<![\w.])([A-Za-z_$][\w$]*)\b(?=\s*[(,)])/g)].map((m) => m[1]!)
   return named.some((n) => !/^(setInterval|setTimeout|runPeriodic|void|async|await|if|return)$/.test(n) && definitionOf(code, n).includes(gate))
 }
+
+/** One ask for a background job's turn (src/core/background-turns.ts) in a file's code. */
+export interface TurnAsk {
+  at: number
+  call: 'backgroundTurn' | 'withBackgroundTurn'
+  /** The turn's name as written, up to a `:` or an interpolation (`history-ready:${host}` is `history-ready`). */
+  name: string
+  /** Whether `gate` is asked once the turn is granted: after `await turn`, or inside the job withBackgroundTurn runs. */
+  gatedAfterGrant: (gate: string) => boolean
+}
+
+/**
+ * Every ask for a turn in `code` (its comments out: codeOf). A direct `backgroundTurn(` must await its
+ * promise as `await turn` (the shape every asker uses); the gate counts only in the 400 characters
+ * after that await.
+ */
+export function turnAsksIn(code: string): TurnAsk[] {
+  const out: TurnAsk[] = []
+  for (const m of code.matchAll(/(?<![\w.$])(withBackgroundTurn|backgroundTurn)\(\s*['`]([\w.-]*)/g)) {
+    const at = m.index!
+    const call = m[1] as TurnAsk['call']
+    out.push({
+      at, call, name: m[2]!,
+      gatedAfterGrant: (gate) => {
+        if (call === 'withBackgroundTurn') return spanAt(code, at).includes(gate)
+        const after = code.slice(at, at + 600)
+        const granted = after.indexOf('await turn')
+        return granted > 0 && after.slice(granted, granted + 400).includes(gate)
+      },
+    })
+  }
+  return out
+}
+
+/** The files under src/ that ask for turns themselves (background-turns.ts and runPeriodic's own ask left out), with their asks. */
+export function turnAskers(root: string): Record<string, TurnAsk[]> {
+  const skip = new Set([path.join('src', 'core', 'background-turns.ts'), path.join('src', 'core', 'periodic-task.ts')])
+  const out: Record<string, TurnAsk[]> = {}
+  for (const file of sourcesUnder(path.join(root, 'src'))) {
+    const rel = path.relative(root, file)
+    if (skip.has(rel)) continue
+    const asks = turnAsksIn(codeOf(fs.readFileSync(file, 'utf8')))
+    if (asks.length) out[rel] = asks
+  }
+  return out
+}

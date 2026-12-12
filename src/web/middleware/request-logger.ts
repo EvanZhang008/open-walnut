@@ -53,7 +53,7 @@ import { MCP_TOOL_HEADER, noteMcpToolRequest } from '../../core/sessions/loaded-
 import { isHostUnreachableAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
 import { noteSleepSinceLastLook, sleptBetween } from '../../lib/sleep-ledger.js'
 import { noteAppRequest } from '../../core/background-turns.js'
-import { CALLER_KIND_HEADER } from '../../lib/cli-sender.js'
+import { callerMarkedNotPerson } from '../routes/person-caller.js'
 
 // Extend Express Request to carry the request ID
 declare global {
@@ -211,16 +211,16 @@ registerBurstContext('recentRequests', () => {
 
 /**
  * A request the person waits on (the app, a page): after a wake the background jobs' turns wait
- * until these go quiet (core/background-turns.ts). Not an agent's or a script's (a session caller's
- * id, a caller kind such as the CLI's, or the MCP tool header: on a busy Mac they never go quiet and
- * would hold every turn its longest wait), a host's own call, an event stream, a long poll or a
- * liveness ping.
+ * until these go quiet (core/background-turns.ts). Not one its caller marks as not the person (a
+ * session's id or a caller kind, the rule the person routes share: web/routes/person-caller.ts),
+ * nor an MCP tool's call (on a busy Mac the agents never go quiet and would hold every turn its
+ * longest wait), a host's own call, an event stream, a long poll or a liveness ping.
  */
 export function isAppRequest(req: Pick<Request, 'originalUrl' | 'headers'>): boolean {
   const url = req.originalUrl ?? ''
   if (!url.startsWith('/api/') || isLongPoll(url)) return false
   if (/^\/api\/(?:v1\/)?health(?:[?#]|$)/.test(url)) return false
-  if (req.headers['x-walnut-caller-sid'] || req.headers[CALLER_KIND_HEADER] || req.headers[MCP_TOOL_HEADER]) return false
+  if (callerMarkedNotPerson(req) || req.headers[MCP_TOOL_HEADER]) return false
   if (String(req.headers.accept ?? '').includes('text/event-stream')) return false
   const origin = req.headers['x-walnut-origin']
   return !(typeof origin === 'string' && origin.startsWith('host:'))

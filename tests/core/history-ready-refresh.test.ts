@@ -8,7 +8,8 @@
  *   - a host that comes back has EVERY recent session compared, in batches, with no cap, and only
  *     the changed ones fetched, one at a time;
  *   - a failed batch ends the pass (the next connect starts over), a daemon without the
- *     capability is never asked, one pass per host runs at a time;
+ *     capability is never asked, one pass per host runs at a time; after a wake the hosts' passes take
+ *     turns (one at a time), each on the link its host has when its turn comes;
  *   - nothing runs during the startup delay or under memory pressure, and stop() ends it all;
  *   - a session with no view is fetched only while the view store has room, or when it was active
  *     after the store's least recently used view (the prune must not undo what the pass fetches).
@@ -21,6 +22,8 @@ import type { HistoryViewMeta } from '../../src/core/history-view-snapshot.js';
 import { holdHostForOpen, OPEN_QUIET_MS, OPEN_WAIT_MAX_MS, _resetHostOpenHoldsForTesting } from '../../src/core/host-open-hold.js';
 import type { SessionRecord } from '../../src/core/types.js';
 import fs from 'node:fs';
+import { __resetBackgroundTurnsForTest, __setWakeTimingForTest } from '../../src/core/background-turns.js';
+import { __resetSleepLedgerForTest, noteSleepSinceLastLook } from '../../src/lib/sleep-ledger.js';
 
 const advance = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 beforeEach(() => vi.useFakeTimers());
@@ -229,8 +232,19 @@ describe('when a host comes back', () => {
 });
 
 describe('many hosts at once', () => {
-  it('a start or a wake reconnecting every host runs one host\'s pass at a time (2026-12-12)', async () => {
-    // Eight hosts reconnected within 20 s of a wake; each pass reads a whole host's month of rows.
+  let slept = 0;
+  afterEach(() => { __resetBackgroundTurnsForTest(); __resetSleepLedgerForTest(null); });
+  /** Wake turns on, on the fake clock: the wall clock jumps two hours while the monotonic one does not. */
+  const wake = () => {
+    slept = 0;
+    __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() - slept });
+    __resetBackgroundTurnsForTest(true);
+    __setWakeTimingForTest({ quietMs: 100, gapMs: 5, capMs: 1_000, windowMaxMs: 5_000, appIdleMs: 10, appWaitMaxMs: 50 });
+    slept += 2 * 3_600_000;
+    vi.setSystemTime(Date.now() + 2 * 3_600_000);
+    noteSleepSinceLastLook();
+  };
+  const fourHosts = () => {
     let open = 0;
     let most = 0;
     const listed: string[] = [];
@@ -244,10 +258,40 @@ describe('many hosts at once', () => {
         return [];
       },
     });
+    return { h, listed, most: () => most };
+  };
+
+  it('outside a wake window every host\'s pass starts at once, as before the wake turns', async () => {
+    const { h, listed, most } = fourHosts();
     for (const host of ['a', 'b', 'c', 'd']) h.host(host);
     await waitFor(() => listed.length === 4);
-    expect(most).toBe(1);
-    expect(listed).toEqual(['a', 'b', 'c', 'd']);
+    expect(most()).toBe(4);
+  });
+
+  it('after a wake the hosts\' passes take turns with the other due jobs: one at a time (2026-12-12)', async () => {
+    // Eight hosts reconnected within 20 s of a wake; each pass reads a whole host's month of rows.
+    wake();
+    const { h, listed, most } = fourHosts();
+    for (const host of ['a', 'b', 'c', 'd']) h.host(host);
+    await waitFor(() => listed.length === 4);
+    expect(most()).toBe(1);
+  });
+
+  it('a host that dropped and came back while its pass waited for its turn is compared on the new link', async () => {
+    wake();
+    const dead = keysConn(() => new Error('link closed'));
+    const fresh = keysConn((sids) => Object.fromEntries(sids.map((sid) => [sid, 'new-key'])));
+    let link = dead.conn;
+    const all = [rec('b1', { host: 'b' })];
+    const h = harness({ records: new Map(all.map((r) => [r.claudeSessionId, r])), connectionFor: () => link, listRecentOnHost: async () => all });
+    h.host('b');
+    // The link drops and comes back before the pass's turn: the new connect finds the pass queued.
+    link = fresh.conn;
+    h.host('b');
+    await waitFor(() => fresh.calls.length > 0);
+    expect(dead.calls).toHaveLength(0);
+    await waitFor(() => h.fetched.length === 1);
+    expect(h.fetched[0]!.sid).toBe('b1');
   });
 });
 

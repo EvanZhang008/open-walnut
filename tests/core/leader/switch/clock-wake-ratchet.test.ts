@@ -4,15 +4,17 @@
  *
  * What fails here: a file or a timer the scan finds (setInterval, runPeriodic, a setTimeout naming its own function)
  * with no class; a timer classed turn whose tick does not ask; a runPeriodic tick not classed turn; a later entry with
- * no reason; a change in the count of later entries; a hand-kept asker (WAKE_ASKERS) that no longer asks with its
- * name, has no place in the turn order, or does not ask homeWritesStopped() again after its wait. What it cannot see:
- * the light class is the author's word (no scan checks it), and a job re-armed from another function that does not
- * ask is not found at all (clock-wake-table.ts says why).
+ * no reason; a change in the count of later entries; a file under src/ that asks for a turn itself (every
+ * `backgroundTurn(` and `withBackgroundTurn(` call, clock-scan.ts turnAskers) and is not in WAKE_ASKERS, or asks with
+ * another name, has no place in the turn order, or does not ask homeWritesStopped() once its turn is granted (after
+ * `await turn`, or inside the job withBackgroundTurn runs). What it cannot see: the light class is the author's word
+ * (no scan checks it), and a job re-armed from another function that does not ask is not found at all
+ * (clock-wake-table.ts says why).
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { asksAt, clocksIn, codeOf, rearmingIn } from './clock-scan.js'
+import { asksAt, clocksIn, codeOf, rearmingIn, turnAskers } from './clock-scan.js'
 import { CLOCKS, REARMING, type Clock } from './clock-table.js'
 import { UNREAD, WAKE_ASKERS, WAKE_CLOCKS, WAKE_LATER, WAKE_REARMING, type Wake } from './clock-wake-table.js'
 import { TURN_LAST, TURN_ORDER } from '../../../../src/core/background-turns.js'
@@ -62,15 +64,16 @@ describe('every clock has a wake class', () => {
     expect(later, `the count of later entries changed: set WAKE_LATER to ${later} (lower is the only way it should move)`).toBe(WAKE_LATER)
   })
 
-  it('each job that asks where no timer scan sees it asks with its name, has its place in the order, and asks the switch gate after its wait', () => {
+  it('every job that asks for a turn itself is listed with its name, has its place in the order, and asks the switch gate after its wait', () => {
     const ordered = [...TURN_ORDER, ...TURN_LAST] as string[]
+    // Every direct ask under src/ (clock-scan.ts turnAskers), so a new asker cannot stay out of the list.
+    const askers = turnAskers(ROOT)
+    expect(Object.keys(askers).sort(), 'list a new asker in clock-wake-table.ts WAKE_ASKERS').toEqual(Object.keys(WAKE_ASKERS).sort())
     for (const [file, [name, why]] of Object.entries(WAKE_ASKERS)) {
-      const src = read(file)
-      const ask = new RegExp(`ackgroundTurn\\(['\`]${name.replace('.', '\\.')}[':]`).exec(src)
-      expect(ask, `${file}: ${why} asks with its name`).not.toBeNull()
+      expect(askers[file]!.map((a) => a.name), `${file}: ${why} asks with its name`).toEqual(askers[file]!.map(() => name))
       expect(ordered, `${name}: give it a place in TURN_ORDER (background-turns.ts)`).toContain(name)
       // A leader switch's stop may begin while it waits: the gate is asked again once the turn is granted.
-      expect(codeOf(src.slice(ask!.index, ask!.index + 600)), `${file}: homeWritesStopped() after the wait for its turn`).toContain('homeWritesStopped()')
+      for (const ask of askers[file]!) expect(ask.gatedAfterGrant('homeWritesStopped()'), `${file}: homeWritesStopped() after the wait for its turn`).toBe(true)
     }
     // runPeriodic's names: each periodic clock's name has its place too.
     for (const file of Object.keys(CLOCKS)) {

@@ -125,8 +125,11 @@ export function runPeriodic(
       release = turn
     } else {
       waitingTurn = true
-      try { release = await turn } finally { waitingTurn = false }
-      if (stopped) { release(); running = false; return }
+      let granted: ReleaseTurn | null
+      try { granted = await turn } finally { waitingTurn = false }
+      // null: the server stopped while it waited, and the tick does not run.
+      if (stopped || !granted) { granted?.(); running = false; return }
+      release = granted
     }
     const mark = armAwake()
     runningMark = mark

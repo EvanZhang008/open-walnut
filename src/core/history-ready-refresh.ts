@@ -85,8 +85,6 @@ export class HistoryReadyRefresher {
   private unsubs: Array<() => void> = [];
   /** Hosts whose reconnect pass is running: a second connect while it runs adds nothing. */
   private hostPasses = new Set<string>();
-  /** The last host pass: the next one starts after it (one host at a time). */
-  private passTail: Promise<void> = Promise.resolve();
   private startedAt = 0;
 
   constructor(options: HistoryReadyRefreshOptions = {}) {
@@ -163,26 +161,28 @@ export class HistoryReadyRefresher {
   /** A host came back: compare every recent session's view key on it, batch by batch. */
   async reconnectPass(hostKey: string): Promise<number> {
     if (this.stopped || this.o.shedding() || this.hostPasses.has(hostKey)) return 0;
-    const conn = this.o.connectionFor(hostKey);
-    if (!conn || !conn.hasCapability(HISTORY_READY_CAPABILITY)) return 0;
+    const linked = this.o.connectionFor(hostKey);
+    if (!linked || !linked.hasCapability(HISTORY_READY_CAPABILITY)) return 0;
     this.hostPasses.add(hostKey);
-    // One host's pass at a time: a start or a wake reconnects every host in the same seconds, and a
-    // pass reads a whole host's month of rows (2026-12-12: eight reconnects in 20 s after a wake, one
-    // host's pass finding 1,130 views). After a wake each pass also takes its turn with the other due
-    // jobs (background-turns.ts). The fetches it queues drain at their own pace.
-    const before = this.passTail;
-    let passDone!: () => void;
-    this.passTail = new Promise<void>((resolve) => { passDone = resolve; });
+    // After a wake each host's pass takes its turn with the other due jobs, so the hosts' passes run
+    // one at a time (background-turns.ts; 2026-12-12: eight reconnects in 20 s after a wake, one host's
+    // pass finding 1,130 views); outside a wake window it starts at once. The fetches it queues drain
+    // at their own pace.
     let release: () => void = () => {};
     let changed = 0;
     // Sessions with no view that the store has no place for (below).
     let noRoom = 0;
     let room: HistoryViewsRoom | null = null;
     try {
-      await before;
       const turn = backgroundTurn(`history-ready:${hostKey}`);
-      release = typeof turn === 'function' ? turn : await turn;
+      const granted = typeof turn === 'function' ? turn : await turn;
+      if (!granted) return 0; // the server stopped while it waited
+      release = granted;
       if (this.stopped || homeWritesStopped()) return 0;
+      // The link as it is now: the host may have dropped and come back while the pass waited (its
+      // reconnect found this pass queued and added none).
+      const conn = this.o.connectionFor(hostKey);
+      if (!conn || !conn.hasCapability(HISTORY_READY_CAPABILITY)) return 0;
       const windowMs = hostKey === '__local__' ? this.o.recentWindowMs : this.o.remoteWindowMs;
       const since = new Date(this.o.now() - windowMs).toISOString();
       const records = (await this.o.listRecentOnHost(hostKey, since))
@@ -216,7 +216,6 @@ export class HistoryReadyRefresher {
     } finally {
       this.hostPasses.delete(hostKey);
       release();
-      passDone();
     }
     return changed;
   }

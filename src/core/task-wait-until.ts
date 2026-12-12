@@ -32,7 +32,7 @@ import type { Task } from './types.js';
 import type { CronJob } from './cron/types.js';
 import type { WatchingTrigger } from './task-wait-wake.js';
 import { homeWritesStopped } from '../lib/leader-clocks.js';
-import { withBackgroundTurn } from './background-turns.js';
+import { backgroundTurn, type ReleaseTurn } from './background-turns.js';
 
 const deadlines = new Map<string, number>();
 /** On an ephemeral server: taskId -> the wait_until it was copied with. */
@@ -78,8 +78,31 @@ function track(task: Task): void {
   arm();
 }
 
-/** A timer's sweep waits for its turn or runs. */
-let sweepBusy = false;
+/** A timer's sweep waits for its wake turn (only inside a wake window, background-turns.ts). */
+let sweepWaiting = false;
+
+/**
+ * The timer's sweep. Outside a wake window it starts at once, as it always did. After a wake it
+ * runs in its turn with the other due jobs; a switch's stop may have begun while it waited. The
+ * timer is armed again when it ends, a failed sweep's too (sweepWaitUntil arms only at its end).
+ */
+async function sweepInTurn(): Promise<void> {
+  const turn = backgroundTurn('wait-until');
+  let release: ReleaseTurn | null;
+  if (typeof turn === 'function') release = turn;
+  else {
+    sweepWaiting = true;
+    try { release = await turn; } finally { sweepWaiting = false; }
+  }
+  if (!release) return; // the server stopped while it waited
+  try {
+    if (homeWritesStopped()) return;
+    await sweepWaitUntil();
+  } finally {
+    release();
+    if (!homeWritesStopped()) arm();
+  }
+}
 
 function arm(): void {
   if (timer) clearTimeout(timer);
@@ -92,16 +115,10 @@ function arm(): void {
   timer = setTimeout(() => {
     timer = null;
     if (homeWritesStopped()) return;
-    // One sweep at a time: a task event while one waits for its turn or runs arms the timer again,
-    // and the running sweep re-arms when it ends.
-    if (sweepBusy) return;
-    sweepBusy = true;
-    // A deadline that passed while the machine slept is woken in its turn after the wake
-    // (background-turns.ts); a switch's stop may have begun while it waited.
-    void withBackgroundTurn('wait-until', async () => {
-      if (homeWritesStopped()) return;
-      await sweepWaitUntil();
-    }).catch((err) => log.task.warn('wait_until sweep failed', { error: errText(err) })).finally(() => { sweepBusy = false; });
+    // A deadline that passed while the machine slept is woken in its turn after the wake. A timer
+    // that fires while that sweep still waits adds none: the sweep arms the timer when it ends.
+    if (sweepWaiting) return;
+    void sweepInTurn().catch((err) => log.task.warn('wait_until sweep failed', { error: errText(err) }));
   }, delay);
   timer.unref?.();
 }

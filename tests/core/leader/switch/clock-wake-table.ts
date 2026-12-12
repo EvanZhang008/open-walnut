@@ -188,7 +188,7 @@ export const WAKE_CLOCKS: Record<string, Wake[]> = {
 }
 
 export const WAKE_REARMING: Record<string, Wake[]> = {
-  'src/core/background-turns.ts': [['light', 'the wake window\'s own pump: grants the next turn, memory only'], ['light', 'the same pump, past the cap'], ['light', 'the wait for the window\'s jobs to end before its log line']],
+  'src/core/background-turns.ts': [['light', 'the wake window\'s own pump: grants the next turn, memory only'], ['light', 'the same pump, past the cap'], ['light', 'the same pump, closing the window when its quiet ends with nothing waiting'], ['light', 'the wait for the window\'s jobs to end before its log line']],
   'src/core/offline-merge/ledger.ts': [['light', 'the applied-ops prune: batches of 2 to 8 rows 250 ms apart, halved after one that held the loop over 10 ms']],
   'src/core/leader/switch/setup-follow.ts': [UNREAD],
   'src/core/leader/switch/takeover-settle.ts': [UNREAD],

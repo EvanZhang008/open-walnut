@@ -102,8 +102,8 @@ function rankOf(name: string): number {
 interface TurnRow { name: string; waitMs: number; runMs: number | null; overran: boolean; again: boolean }
 interface Waiter {
   name: string; rank: number; seq: number; askedAt: number
-  /** Every caller sharing this ask (the same name asked again while it waited). */
-  grants: Array<(release: ReleaseTurn) => void>
+  /** Every caller sharing this ask (the same name asked again while it waited); null: the server stopped. */
+  grants: Array<(release: ReleaseTurn | null) => void>
 }
 interface Active { row: TurnRow; capTimer: ReturnType<typeof setTimeout> }
 interface WakeWindow {
@@ -146,7 +146,10 @@ export function enableWakeTurns(): void {
   enabled = true
 }
 
-/** The server stopped: no window from here on, and every job waiting starts (a stopped job returns at once). */
+/**
+ * The server stopped: no window from here on, and every job still waiting for its turn is told so
+ * (its ask resolves null: the job does not run; withBackgroundTurn skips it).
+ */
 export function disableWakeTurns(): void {
   const w = win
   win = null
@@ -157,7 +160,7 @@ export function disableWakeTurns(): void {
   if (w.capTimer) clearTimeout(w.capTimer)
   if (w.pump) clearTimeout(w.pump)
   if (w.active) clearTimeout(w.active.capTimer)
-  for (const waiter of w.waiters) for (const grant of waiter.grants) grant(noRelease)
+  for (const waiter of w.waiters) for (const grant of waiter.grants) grant(null)
   w.waiters = []
 }
 
@@ -208,7 +211,7 @@ function look(): void {
         if (win.pump) { clearTimeout(win.pump); win.pump = null }
       } else {
         win = {
-          wokeAt: woke, wakes: 1, waiters: [], active: null, lastEndAt: 0, lastGrantAt: 0, appWaitFrom: null,
+          wokeAt: woke, wakes, waiters: [], active: null, lastEndAt: 0, lastGrantAt: 0, appWaitFrom: null,
           draining: false, pump: null, capTimer: null, rows: [], hadTurn: new Set(),
         }
       }
@@ -267,7 +270,11 @@ function pump(): void {
   }
   if (w.active) return
   if (w.waiters.length === 0) {
-    if (now >= w.wokeAt + timing.quietMs) closeWindow(w, 'turns')
+    const quietEnd = w.wokeAt + timing.quietMs
+    if (now >= quietEnd) closeWindow(w, 'turns')
+    // Nothing waits and the quiet runs on (a turn granted before a newer wake ended in it): the window
+    // closes when the quiet ends, unless an ask comes first.
+    else w.pump = unref(setTimeout(() => { w.pump = null; pump() }, Math.max(1, quietEnd - now)))
     return
   }
   let at = Math.max(w.wokeAt + timing.quietMs, w.lastEndAt + timing.gapMs, w.lastGrantAt + timing.gapMs)
@@ -317,17 +324,18 @@ function grantNext(w: WakeWindow, now: number): void {
 
 /**
  * Ask for a background job's turn. Outside a wake window: a release, synchronously (no delay).
- * In one: a promise of the release, granted by the rules above. Call the release when the job's
- * run ends (a second call does nothing).
+ * In one: a promise of the release, granted by the rules above, or of null when the server stopped
+ * while it waited (the job must not run then). Call the release when the job's run ends (a second
+ * call does nothing).
  */
-export function backgroundTurn(name: string): ReleaseTurn | Promise<ReleaseTurn> {
+export function backgroundTurn(name: string): ReleaseTurn | Promise<ReleaseTurn | null> {
   if (switchedOff) { noteWakeWhileOff(); return noRelease }
   if (!enabled) return noRelease
   look()
   const w = win
   if (!w) return noRelease
   const now = sleepLedgerNow()
-  return new Promise<ReleaseTurn>((grant) => {
+  return new Promise<ReleaseTurn | null>((grant) => {
     const waiting = w.waiters.find((x) => x.name === name)
     if (waiting) { waiting.grants.push(grant); return }
     const rank = rankOf(name) + (w.hadTurn.has(name) ? AGAIN : 0)
@@ -344,10 +352,14 @@ function noteWakeWhileOff(): void {
   log.web.info('after a wake: background turns are off, every due job starts at once', { wokeAt: new Date(woke).toISOString(), env: `${WAKE_TURNS_ENV}=0` })
 }
 
-/** Run `fn` in a background turn (at once outside a wake window: `fn` starts synchronously). */
-export async function withBackgroundTurn<T>(name: string, fn: () => Promise<T>): Promise<T> {
+/**
+ * Run `fn` in a background turn (at once outside a wake window: `fn` starts synchronously). When the
+ * server stopped while it waited, `fn` does not run and the answer is undefined.
+ */
+export async function withBackgroundTurn<T>(name: string, fn: () => Promise<T>): Promise<T | undefined> {
   const turn = backgroundTurn(name)
   const release = typeof turn === 'function' ? turn : await turn
+  if (!release) return undefined
   try {
     return await fn()
   } finally {

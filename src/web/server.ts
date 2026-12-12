@@ -7813,7 +7813,8 @@ function startGitAutoCommit(
     // still waiting for it is not in flight, so a stop does not wait on the turn. runGitTick re-arms.
     const turn = backgroundTurn('git-tick')
     const release = typeof turn === 'function' ? turn : await turn
-    // A stop, or a switch's stop, may have begun while it waited.
+    // A stop, or a switch's stop, may have begun while it waited (null: the server stopped).
+    if (!release) return
     if (gitTickStopped || homeWritesStopped()) { release(); return }
     tickInFlight = runGitTick().finally(() => { tickInFlight = null; release() })
     return tickInFlight
@@ -9251,8 +9252,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
   } finally {
     serverStopping = false
     releaseSelfApiRoot()
-    // Last, when every clock is stopped: a job still waiting for its wake turn starts and finds its stop; a later
-    // server in this process (tests) decides again whether wake windows are on.
+    // Last, when every clock is stopped: a job still waiting for its wake turn is told the server stopped and does
+    // not run; a later server in this process (tests) decides again whether wake windows are on.
     disableWakeTurns()
     // Started before the HTTP close; the release itself is capped at 3 s (RELEASE_CAP_MS), its lock's release after
     // it is not. After a switch's final batch the step's budget is what the widened bail leaves (extendShutdownBail above).

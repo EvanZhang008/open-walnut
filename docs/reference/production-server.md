@@ -441,6 +441,24 @@ windows off (every due job starts at the wake, as before); each wake then logs `
 background turns are off, every due job starts at once`. A vitest server keeps them off unless it
 passes `wakeTurns: true` (`tests/e2e/wake-turns-server.test.ts`).
 
+The quiet counts from the latest wake. On battery the Mac dark-wakes for a few seconds about every
+minute; across a chain of those nothing held starts, until a wake lasts 20 s (in practice the lid
+opening). Outside a window (no wake, or `WALNUT_WAKE_TURNS=0`) every job starts as it always did.
+What reaches the user later after a long sleep, counted from the wake that lasts:
+
+| What | Later by |
+|---|---|
+| a dead session's status (health monitor) | at least 20 s |
+| the git commit and sync | 20 to 40 s |
+| tasks whose `wait_until` passed in the sleep | 25 to 50 s |
+| PR and CI news (change watch, PR watch) | the reads spread over about 2 min, plus its turn |
+| a host's history views (reconnect pass) | one host at a time, up to about 3 min |
+| mail, cron routines, host redials | unchanged (they do not take turns) |
+
+The `wait_until` clock runs only on the Mac (`src/core/boot-policy.ts`, row `wait-until`: the
+companion and the host replicas never start it), so a deadline that passes while the Mac sleeps was
+always woken at the wake; with the turns it is woken 25 to 50 s after it.
+
 ## NEVER wrap bun run dev:prod in a bare launchctl submit
 
 **⚠️ NEVER wrap `bun run dev:prod` in a bare `launchctl submit`.** `launchctl submit` jobs are

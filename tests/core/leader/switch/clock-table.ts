@@ -337,7 +337,8 @@ export const STARTERS: Record<string, [StarterKind, string, string?]> = {
  */
 export const REARMING: Record<string, Clock[]> = {
   'src/core/background-turns.ts': [
-    ['none', 'The wake window\'s own pump (two arms): after a wake it grants the next background job its turn when the quiet, the gap and the app allow; memory only, it writes nothing.'],
+    ['none', 'The wake window\'s own pump (three arms): after a wake it grants the next background job its turn when the quiet, the gap and the app allow, or closes the window when its quiet ends with nothing waiting; memory only, it writes nothing.'],
+    'same',
     'same',
     ['none', 'The wait for the window\'s jobs to end before its log line: memory and a log line.'],
   ],

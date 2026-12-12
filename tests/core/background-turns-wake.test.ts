@@ -294,6 +294,48 @@ describe('background jobs after a wake (fake clocks, the real timings)', () => {
     vi.unstubAllEnvs()
   })
 
+  it('a server that stops while jobs wait for their turns runs none of them: each ask is told it stopped', async () => {
+    startClocks()
+    sleepAndWake()
+    const ran = vi.fn(async () => {})
+    const skipped = withBackgroundTurn('pin-retirement', ran)
+    const asked = backgroundTurn('title-reconciler')
+    await vi.advanceTimersByTimeAsync(5_000)
+    disableWakeTurns()
+    expect(await skipped).toBeUndefined()
+    expect(await asked).toBeNull()
+    // The stop's tail (a second, before any clock's next tick): neither the held asks nor the clocks' held ticks ran.
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(ran).not.toHaveBeenCalled()
+    expect(runs).toEqual([])
+  })
+
+  it('a turn that ends inside the quiet of a newer wake, with nothing else waiting, closes the window when that quiet ends', async () => {
+    sleepFor(TWO_HOURS)
+    const asked = backgroundTurn('pin-retirement') as Promise<(() => void) | null>
+    await stepTo(WAKE_QUIET_MS + 1_000)
+    const release = (await asked)!
+    // A dark wake ends, the Mac sleeps a minute, and the turn ends 6 s into the new wake.
+    sleepFor(60_000)
+    await vi.advanceTimersByTimeAsync(6_000)
+    release()
+    expect(wakeWindowOpen()).toBe(true)
+    await stepTo(WAKE_QUIET_MS + 500)
+    expect(wakeWindowOpen()).toBe(false)
+    expect(typeof backgroundTurn('change-watch')).toBe('function')
+  })
+
+  it('a window opened after dark wakes nobody asked in counts them', async () => {
+    // Two sleeps, the probe looking after each, before any job asks.
+    sleepFor(60_000)
+    await vi.advanceTimersByTimeAsync(5_000)
+    sleepFor(TWO_HOURS)
+    void withBackgroundTurn('pin-retirement', job('pin-retirement', () => 1_000))
+    await stepTo(WAKE_QUIET_MS + 10_000)
+    const line = info.mock.calls.find((c) => c[0] === 'after a wake: background jobs took their turns')
+    expect(line![1]).toMatchObject({ wokeAt: new Date(wake).toISOString(), wakes: 2 })
+  })
+
   it('a wake this process did not see (read back from the ledger at boot) opens no window, and neither does a start or a process with no server', () => {
     // A fresh process: whatever the ledger says about earlier sleeps, nothing waits.
     __resetBackgroundTurnsForTest(true)

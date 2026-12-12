@@ -26,7 +26,7 @@ import { describe, it, expect } from 'vitest'
 import { blankComments, sourceLiterals } from '../../../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { asksAt, clockFiles, clocksIn, codeOf, definitionOf, rearmingFiles, rearmingIn, sourcesUnder, spanAt, starterSpecs } from './clock-scan.js'
+import { asksAt, clockFiles, clocksIn, codeOf, definitionOf, rearmingFiles, rearmingIn, sourcesUnder, spanAt, starterSpecs, turnAskers } from './clock-scan.js'
 import { CLOCKS, REARMING, STARTERS, type Clock } from './clock-table.js'
 import { gitArgvWrites } from '../../../../src/lib/leader-home-gate.js'
 
@@ -490,29 +490,27 @@ describe('the leader\'s clocks, from the source', () => {
   it('a job that waited for its turn after a wake asks the gate again once the turn is granted', () => {
     // A switch's stop may begin while a job waits (up to the wake window's cap, src/core/background-turns.ts): the
     // gate asked when its timer fired is stale by then. A direct `backgroundTurn(` asks it after `await turn`; a
-    // `withBackgroundTurn(` asks it inside the job it hands over, which runs only once granted.
-    const skip = new Set([path.join('src', 'core', 'background-turns.ts'), path.join('src', 'core', 'periodic-task.ts')])
+    // `withBackgroundTurn(` asks it inside the job it hands over, which runs only once granted (clock-scan.ts turnAsksIn).
+    const askers = turnAskers(ROOT)
     let asks = 0
-    for (const file of sourcesUnder(path.join(ROOT, 'src')).map((f) => path.relative(ROOT, f)).filter((f) => !skip.has(f))) {
-      const code = codeOf(read(file))
-      for (const m of code.matchAll(/(?<![\w.$])(withBackgroundTurn|backgroundTurn)\(/g)) {
+    for (const [file, list] of Object.entries(askers)) {
+      for (const ask of list) {
         asks++
-        if (m[1] === 'withBackgroundTurn') {
-          expect(spanAt(code, m.index!), `${file}: the job handed to withBackgroundTurn asks ${GATE}`).toContain(GATE)
-        } else {
-          const after = code.slice(m.index!, m.index! + 400)
-          const granted = after.indexOf('await turn')
-          expect(granted, `${file}: backgroundTurn's wait`).toBeGreaterThan(0)
-          expect(after.indexOf(GATE, granted), `${file}: ${GATE} after the wait for its turn`).toBeGreaterThan(granted)
-        }
+        expect(ask.gatedAfterGrant(GATE), `${file}: ${ask.call}('${ask.name}') asks ${GATE} once its turn is granted`).toBe(true)
       }
     }
-    expect(asks, 'the direct askers (a new one is checked here too)').toBe(5)
+    expect(asks, 'the direct askers (a new one is checked here too)').toBeGreaterThanOrEqual(5)
+    // An ask in a shape the scan does not read (a name held in a variable) is not checked: none today.
+    for (const file of sourcesUnder(path.join(ROOT, 'src')).map((f) => path.relative(ROOT, f))) {
+      if (file.endsWith(path.join('core', 'background-turns.ts')) || file.endsWith(path.join('core', 'periodic-task.ts'))) continue
+      const calls = [...codeOf(read(file)).matchAll(/(?<![\w.$])(?:withBackgroundTurn|backgroundTurn)\(/g)].length
+      expect(calls, `${file}: every ask names its turn with a literal (clock-scan.ts turnAsksIn)`).toBe(askers[file]?.length ?? 0)
+    }
     // runPeriodic hands over its job only after the wait, so each gated periodic clock's own gate (above) is asked
     // once the turn is granted.
     const periodic = codeOf(read('src/core/periodic-task.ts'))
-    expect(periodic.indexOf('await fn(ctx)')).toBeGreaterThan(periodic.indexOf('release = await turn'))
-    expect(periodic.indexOf('release = await turn')).toBeGreaterThan(0)
+    expect(periodic.indexOf('await turn')).toBeGreaterThan(0)
+    expect(periodic.indexOf('await fn(ctx)')).toBeGreaterThan(periodic.indexOf('await turn'))
   })
 
   it('the switch stop stops the leader\'s clocks first, and a server\'s start runs them again', () => {
