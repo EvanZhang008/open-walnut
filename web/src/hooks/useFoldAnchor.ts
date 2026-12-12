@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import { insideAwayHome } from '@/utils/home-away';
 import { SCROLL_HELD_ATTR, SCROLL_RELEASED_EVENT } from './scroll-anchor';
 
 /**
@@ -148,6 +149,9 @@ export function useFoldAnchor(rootRef: RefObject<HTMLElement | null>): void {
     const step = () => {
       if (!hold) return;
       const { row, scroller } = hold;
+      // Home left while the row was held: moved far off the window (utils/home-away.ts), the row's
+      // place on screen says nothing, and its drift would be the whole distance Home moved.
+      if (insideAwayHome(scroller)) { release(); return; }
       const now = scroller.scrollTop;
       // A fold that shortens the content at the very bottom clamps the scroller; that
       // is the fold's doing, not another scroll.
@@ -170,7 +174,9 @@ export function useFoldAnchor(rootRef: RefObject<HTMLElement | null>): void {
     };
     const pin = (row: Element, inView = false) => {
       const scroller = scrollParent(row, root);
-      if (!scroller) return;
+      // A fold while Home is away (a status fold's clock) is seen by nobody: nothing to hold, and a
+      // place read off the window would be wrong once Home shows.
+      if (!scroller || insideAwayHome(scroller)) return;
       release();
       const stuck = stickyOf(row, scroller);
       const box = stuck?.parentElement ?? null;

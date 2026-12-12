@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useReducer, useRef, type RefObject } from 'react';
 import { heldQuoteRange } from './pin-highlights';
+import { insideAwayHome } from './home-away';
 
 /**
  * Selection guard — shared primitives that keep text selection usable in
@@ -182,14 +183,19 @@ export function useSelectionAnchoredScroll(ref: RefObject<HTMLElement | null>): 
     // Any selection change, and any scroll the USER made, redefine where the
     // passage is meant to sit. Our own scrollTop write lands here too, which is
     // harmless: it re-reads the position we just restored.
+    // Not while Home is away (moved far off the window, home-away.ts): the passage's place on screen
+    // says nothing there. A place remembered there would be put back once Home shows by the whole
+    // distance Home is moved, and one put back there would move the box that far the other way; the
+    // place held from before stays.
     const remember = () => {
+      if (insideAwayHome(el)) return;
       anchoredTop = topOfSelection();
       anchoredEnds = endsOf(passageRange());
     };
 
     const compensate = () => {
       raf = 0;
-      if (pointerSelectingWithin(el)) return;
+      if (pointerSelectingWithin(el) || insideAwayHome(el)) return;
       if (anchoredTop === null) { remember(); return; }
       // A different passage than the one remembered: script selected
       // something else (a code block's Copy with no clipboard selects its code)

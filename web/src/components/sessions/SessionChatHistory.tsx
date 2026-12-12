@@ -7,6 +7,7 @@ import { startTransition, useState, useEffect, useLayoutEffect, useRef, useCallb
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { pageOfStreamBlock } from '@/utils/stream-block-page';
 import { sendFailureWords } from '@/utils/operation-error-words';
+import { insideAwayHome } from '@/utils/home-away';
 import { useDraft } from '@/hooks/useDraft';
 import { useHostStatusOf } from '@/hooks/useHostStatus';
 import type { HostStatus } from '@/api/hosts';
@@ -2195,8 +2196,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!hold) return;
     if (performance.now() > hold.until) { askHold.current = null; return; }
     const box = containerRef.current;
-    const el = box?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(hold.msgId)}"]`);
-    if (!box || !el) return;
+    // Held on screen (the row stays where the reader selected it, as the reading place's carry
+    // keeps it through the same switch), so not while Home is away: moved far off the window there
+    // (utils/home-away.ts), the row's place on screen says nothing, and a write by it would take the
+    // box to its top. The hold goes on once Home shows.
+    if (!box || insideAwayHome(box)) return;
+    const el = box.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(hold.msgId)}"]`);
+    if (!el) return;
     const delta = el.getBoundingClientRect().top - hold.top;
     if (Math.abs(delta) >= 1) box.scrollTop += delta;
   });

@@ -94,6 +94,14 @@ describe('the Home list is anchored by hand in every box that scrolls it', () =>
     expect(hook).toMatch(/const pickAgain = \(\) => \{[\s\S]{0,80}keep\(box\);\s*\};/);
   });
 
+  it('holds nothing in hidden Home, and lets go when Home leaves during a hold', () => {
+    // Hidden Home is moved far off the window (utils/home-away.ts): a row's place on screen read there,
+    // or across the move, is off by the whole distance, and the hold would scroll the list by it.
+    const fold = fs.readFileSync(path.join(WEB, 'hooks/useFoldAnchor.ts'), 'utf8');
+    expect(fold).toMatch(/const pin = [\s\S]{0,300}if \(!scroller \|\| insideAwayHome\(scroller\)\) return;/);
+    expect(fold).toMatch(/const step = \(\) => \{[\s\S]{0,400}if \(insideAwayHome\(scroller\)\) \{ release\(\); return; \}/);
+  });
+
   it('lets go of a row that moved in the list instead of scrolling after it', () => {
     const hook = fs.readFileSync(path.join(WEB, 'hooks/useScrollAnchor.ts'), 'utf8');
     expect(hook).toMatch(/const drawn = [^\n]*el\.isConnected && hasBox\(el\);/);

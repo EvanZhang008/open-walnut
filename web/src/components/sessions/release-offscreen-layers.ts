@@ -94,6 +94,13 @@ export function keepsRowAsIs(row: HTMLElement): boolean {
  * again can come back a few pixels off, a table gaining its scrollbar): the distance from the live
  * end while the reader follows it, else the top of the first row on screen. Never under a
  * selection, and only when it moved.
+ *
+ * The row's top is held in the box, never in the window: the box itself can move on the page
+ * between the frame that takes the rows out and the one that puts them back, and only a move of
+ * the row inside the box is the reader's. Held in the window, a pass that took its rows while Home
+ * was away (moved far up off the window, utils/home-away.ts) and put them back after it showed
+ * scrolled the box by that whole distance, to its end (2026-12-12, WebKit: row 361 at -1201 came
+ * back as row 377 at -1259, the box's bottom).
  */
 function holdPlace(box: HTMLElement, follows: boolean): () => void {
   if (follows) {
@@ -105,12 +112,20 @@ function holdPlace(box: HTMLElement, follows: boolean): () => void {
     };
   }
   const viewTop = box.getBoundingClientRect().top;
-  const anchor = Array.from(box.children).find((el): el is HTMLElement => el instanceof HTMLElement && el.getBoundingClientRect().bottom > viewTop);
+  // A row with a box of its own (as the rows a pass takes), never a sticky part of the box drawn
+  // above the rows (the thread map, the contents), which sits at the same place in the box however
+  // the rows move, nor a row drawn with no box (display: contents), whose rect is all zeros wherever
+  // the box is.
+  const anchor = Array.from(box.children).find((el): el is HTMLElement => {
+    if (!isTimelineRow(el)) return false;
+    const r = el.getBoundingClientRect();
+    return r.height >= 1 && r.bottom > viewTop;
+  });
   if (!anchor) return () => {};
-  const was = anchor.getBoundingClientRect().top;
+  const was = anchor.getBoundingClientRect().top - viewTop;
   return () => {
-    if (selectionInside(box) || !anchor.isConnected) return;
-    const moved = anchor.getBoundingClientRect().top - was;
+    if (selectionInside(box) || !box.contains(anchor)) return;
+    const moved = anchor.getBoundingClientRect().top - box.getBoundingClientRect().top - was;
     if (Math.abs(moved) > 0.5) box.scrollTop += moved;
   };
 }

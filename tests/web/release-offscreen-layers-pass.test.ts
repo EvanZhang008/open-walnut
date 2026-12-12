@@ -48,10 +48,10 @@ describe('rowsOffView', () => {
   });
 });
 
-/** A history box 800 px tall at the top of the page, scrolled to `scrollTop`, with rows of the given heights stacked in it. */
+/** A history box 800 px tall at `pageTop` on the page (0, the top, unless a test moves it), scrolled to `scrollTop`, with rows of the given heights stacked in it. */
 function history(heights: number[], scrollTop: number) {
   const box = document.createElement('div');
-  const state = { scrollTop, scrolls: 0 };
+  const state = { scrollTop, scrolls: 0, pageTop: 0 };
   const rows = heights.map((h, i) => {
     const r = document.createElement('div');
     r.setAttribute('data-message-id', `m${i}`);
@@ -61,9 +61,9 @@ function history(heights: number[], scrollTop: number) {
   });
   const offsets = heights.map((_, i) => heights.slice(0, i).reduce((a, b) => a + b, 0));
   rows.forEach((r, i) => {
-    r.getBoundingClientRect = () => ({ top: offsets[i]! - state.scrollTop, bottom: offsets[i]! + heights[i]! - state.scrollTop, height: heights[i]!, left: 0, right: 500, width: 500, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    r.getBoundingClientRect = () => ({ top: state.pageTop + offsets[i]! - state.scrollTop, bottom: state.pageTop + offsets[i]! + heights[i]! - state.scrollTop, height: heights[i]!, left: 0, right: 500, width: 500, x: 0, y: 0, toJSON() {} }) as DOMRect;
   });
-  box.getBoundingClientRect = () => ({ top: 0, bottom: 800, height: 800, left: 0, right: 500, width: 500, x: 0, y: 0, toJSON() {} }) as DOMRect;
+  box.getBoundingClientRect = () => ({ top: state.pageTop, bottom: state.pageTop + 800, height: 800, left: 0, right: 500, width: 500, x: 0, y: 0, toJSON() {} }) as DOMRect;
   const total = heights.reduce((a, b) => a + b, 0);
   Object.defineProperty(box, 'scrollHeight', { get: () => total });
   Object.defineProperty(box, 'clientHeight', { get: () => 800 });
@@ -190,6 +190,77 @@ describe('releaseRows', () => {
     anchor.getBoundingClientRect = () => ({ ...was(), top: was().top + 12 }) as DOMRect;
     g.frame(); g.frame();
     expect(mid.state.scrollTop).toBe(3012);
+  });
+
+  it('holds the reader on their row in the box when the box itself moves on the page while the rows are out', () => {
+    // Home moved far up off the window (utils/home-away.ts) when the pass took the rows, shown again
+    // before they came back: 2026-12-12 in WebKit, a place held in the window scrolled the box by the
+    // whole distance, to its end (row 361 at -1201 came back as row 377 at -1259).
+    const away = history(Array(10).fill(600), 3000);
+    away.state.pageTop = -100_000;
+    const f = frameClock();
+    releaseRows(away.box, [away.rows[0]!], () => false, undefined, f.clock);
+    expect(marked(away.rows)).toEqual([0]);
+    away.state.pageTop = 0;
+    f.frame(); f.frame();
+    expect(marked(away.rows)).toEqual([]);
+    expect(away.state.scrollTop).toBe(3000);
+    expect(away.state.scrolls).toBe(0);
+
+    // The other way (Home leaving while the rows are out), and a bar opening above the column that
+    // pushes it down while a row comes back 12 px taller: only the row's move in the box is put back.
+    const leaving = history(Array(10).fill(600), 3000);
+    const g = frameClock();
+    releaseRows(leaving.box, [leaving.rows[0]!], () => false, undefined, g.clock);
+    leaving.state.pageTop = -100_000;
+    g.frame(); g.frame();
+    expect(marked(leaving.rows)).toEqual([]);
+    expect(leaving.state.scrollTop).toBe(3000);
+    expect(leaving.state.scrolls).toBe(0);
+
+    const pushed = history(Array(10).fill(600), 3000);
+    const h = frameClock();
+    releaseRows(pushed.box, [pushed.rows[0]!], () => false, undefined, h.clock);
+    pushed.state.pageTop = 48;
+    const anchor = pushed.rows[5]!;
+    const was = anchor.getBoundingClientRect;
+    anchor.getBoundingClientRect = () => ({ ...was(), top: was().top + 12 }) as DOMRect;
+    h.frame(); h.frame();
+    expect(pushed.state.scrollTop).toBe(3012);
+  });
+
+  it('holds a row, never a part of the box drawn above the rows (a sticky map at the box\'s top)', () => {
+    // The thread map and the contents sit first in the box, stuck at its top: held by one, the pass
+    // put back nothing, whatever the rows did. This one has a box of its own (40 px), so only its
+    // being no row of the timeline leaves it out.
+    const { box, rows, state } = history(Array(10).fill(600), 3000);
+    const stuck = document.createElement('div');
+    stuck.getBoundingClientRect = () => ({ top: state.pageTop + 12, bottom: state.pageTop + 52, height: 40, left: 0, right: 500, width: 500, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    box.insertBefore(stuck, box.firstChild);
+    const f = frameClock();
+    releaseRows(box, [rows[0]!], () => false, undefined, f.clock);
+    const anchor = rows[5]!;
+    const was = anchor.getBoundingClientRect;
+    anchor.getBoundingClientRect = () => ({ ...was(), top: was().top + 12 }) as DOMRect;
+    f.frame(); f.frame();
+    expect(state.scrollTop).toBe(3012);
+  });
+
+  it('never holds a row with no box (drawn display: contents, its rect all zeros wherever the box is)', () => {
+    // Taken while Home is away, such a row would seem to sit 100,000 px below the box's top, and to
+    // have moved that far once Home shows.
+    const { box, rows, state } = history(Array(10).fill(600), 3000);
+    const boxless = document.createElement('div');
+    boxless.setAttribute('data-message-id', 'live');
+    boxless.getBoundingClientRect = () => ({ top: 0, bottom: 0, height: 0, left: 0, right: 0, width: 0, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    box.insertBefore(boxless, box.firstChild);
+    state.pageTop = -100_000;
+    const f = frameClock();
+    releaseRows(box, [rows[0]!], () => false, undefined, f.clock);
+    state.pageTop = 0;
+    f.frame(); f.frame();
+    expect(state.scrollTop).toBe(3000);
+    expect(state.scrolls).toBe(0);
   });
 
   it('writes no place into a box whose rows left with their history (a kept box the next session took)', () => {
