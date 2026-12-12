@@ -210,9 +210,15 @@ describe('review round 1', () => {
 describe('a Follow up on a card of a task below, answered under a working line', () => {
   it('is listed above the task (his to read where he wrote it); a chat message there is not', () => {
     const typed = asked(SUBSTANCE, 'working', 'follow-up')
-    const below = { ...thread(typed.f, typed.id), owner: { task_id: 'lead-1', title: 'Gate parts' } }
+    const t0 = thread(typed.f, typed.id)
+    // Typed on its card in the list of the node above (thread-reply.ts writes delivery.via): listed there only.
+    const below = { ...t0, messages: t0.messages.map((m) => (m.via === 'follow-up' ? { ...m, delivery: { state: 'delivered' as const, at: at(1), via: 'vp-1' } } : m)), owner: { task_id: 'lead-1', title: 'Gate parts' } }
     expect(unreadReplyAbove(below, NOW)).toBe(true)
     expect(listedAbove(below, undefined, NOW)).toBe(true)
+    expect(listedAbove(below, undefined, NOW, 'vp-1')).toBe(true)
+    expect(listedAbove(below, undefined, NOW, 'main-1')).toBe(false)
+    // Typed in the task's own list (no delivery): read there, listed above it nowhere (2026-12-12).
+    expect(listedAbove({ ...t0, owner: below.owner }, undefined, NOW)).toBe(false)
     expect(threadsForHim([below], NOW)).toEqual([below])
     expect(groupOf(below)).toMatchObject({ group: 'read', why: 'unread_reply', stands: 'working' })
     const chat = asked(SUBSTANCE, 'working', 'chat')

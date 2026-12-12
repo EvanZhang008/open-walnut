@@ -24,8 +24,8 @@ import type { SessionRecord, Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
 import { orgNodesAbove, orgPlaces, type OrgPlaces } from './thread-follow.js';
 import { orgDisplayTitle } from './org-tree.js';
-import { movedAway, replyUnread, type OrgThread } from './threads-model.js';
-import { listedAbove, sharedAnswers } from './thread-view.js';
+import { movedAway, type OrgThread } from './threads-model.js';
+import { aboveOn, DONE_TASK_REASONS, mayListAbove, sharedAnswers } from './thread-view.js';
 
 export { setThreadsPopUp, stampAskIds, threadsPopUpNow, threadsPopUpOn } from './thread-popup-rules.js';
 
@@ -57,9 +57,14 @@ export function viewersOf(owner: Task, byId: ReadonlyMap<string, Task>, places: 
 
 /** The open tasks that keep Threads and whose threads `viewerId` reads; `among`: only these ids (the ones holding threads). Pure. */
 export function ownersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>): Task[] {
+  return keepersBelow(viewerId, all, places, among).filter(openTask);
+}
+
+/** ownersBelow, the completed ones too (poppedIndex: a completed task's unread answer to his reply in a list above, DONE_TASK_REASONS). Pure. */
+function keepersBelow(viewerId: string, all: readonly Task[], places: OrgPlaces | null, among?: ReadonlySet<string>): Task[] {
   const byId = new Map(all.map((t) => [t.id, t] as const));
   const pool = among ? [...among].map((id) => byId.get(id)).filter((t): t is Task => !!t) : all;
-  return pool.filter((t) => t.id !== viewerId && keepsThreads(t) && openTask(t) && viewersOf(t, byId, places).has(viewerId));
+  return pool.filter((t) => t.id !== viewerId && keepsThreads(t) && viewersOf(t, byId, places).has(viewerId));
 }
 
 /**
@@ -90,6 +95,9 @@ export async function viewerIdsOf(ownerId: string, all?: readonly Task[]): Promi
   return owner ? [...viewersOf(owner, c.byId, c.places)] : [];
 }
 
+/** How many owners' files poppedIndex reads at once. */
+const READ_AT_ONCE = 32;
+
 export interface PoppedIndex {
   /** Viewer id → the threads of tasks below it, newest change first. */
   byViewer: Map<string, PoppedThread[]>;
@@ -99,30 +107,42 @@ export interface PoppedIndex {
 
 /**
  * One read of every task that holds threads (each owner's file once, however many viewers): the
- * threads listed above each viewer. `onlyViewer`: the owners below that one alone are read.
- * `answerable`: each says whether its owner takes a reply now (one session read per owner listed).
+ * threads listed above each viewer, by the one rule (thread-view.ts ABOVE_REASONS: the prefilter is
+ * its `may`, the listing its `on`). A reason of every node lists a thread on each viewer; an unread
+ * answer to his reply only on the node he typed it in. A completed task lists only that
+ * (DONE_TASK_REASONS). `onlyViewer`: the owners below that one alone are read. `answerable`: each
+ * says whether its owner takes a reply now (one session read per owner listed).
  */
 export async function poppedIndex(opts: { all?: readonly Task[]; onlyViewer?: string; answerable?: boolean; now?: number } = {}): Promise<PoppedIndex> {
   const c = await context(opts.all);
   const store = await import('./threads-store.js');
   const held = new Set(await store.threadTaskIds());
   const owners = opts.onlyViewer
-    ? ownersBelow(opts.onlyViewer, c.all, c.places, held)
-    : [...held].map((id) => c.byId.get(id)).filter((t): t is Task => !!t && keepsThreads(t) && openTask(t));
+    ? keepersBelow(opts.onlyViewer, c.all, c.places, held)
+    : [...held].map((id) => c.byId.get(id)).filter((t): t is Task => !!t && keepsThreads(t));
   const now = opts.now ?? Date.now();
   const byViewer = new Map<string, PoppedThread[]>();
-  for (const owner of owners) {
-    const file = await store.readThreads(owner.id);
-    if (!file.threads.some((t) => !t.closed && (t.state === 'needs' || t.messages.some(replyUnread)))) continue;
-    const read = await store.withTaskAsks(owner.id, file.threads, c.all as Task[], { carry: false });
+  // The owners' files read READ_AT_ONCE at a time (each a shared parse): the waits overlap instead of
+  // queueing one after another, and a cold start never opens every file at once.
+  const files: Awaited<ReturnType<typeof store.readThreads>>[] = [];
+  for (let i = 0; i < owners.length; i += READ_AT_ONCE) files.push(...await Promise.all(owners.slice(i, i + READ_AT_ONCE).map((o) => store.readThreads(o.id))));
+  for (const [i, owner] of owners.entries()) {
+    const reasons = openTask(owner) ? undefined : DONE_TASK_REASONS;
+    const file = files[i]!;
+    if (!file.threads.some((t) => mayListAbove(t, reasons))) continue;
+    // A completed task's reason (an unread answer) reads no ask of it: its threads as stored.
+    const read = reasons ? file.threads : await store.withTaskAsks(owner.id, file.threads, c.all as Task[], { carry: false });
     const shared = sharedAnswers(read);
-    const listed = read.filter((t) => listedAbove(t, shared, now));
+    const listed = read.flatMap((t) => { const on = aboveOn(t, shared, now, reasons); return on ? [{ t, on }] : []; });
     if (!listed.length) continue;
-    const answerable = opts.answerable ? await canAnswerNow(owner) : undefined;
+    let answerable: boolean | undefined;
     const viewers = opts.onlyViewer ? [opts.onlyViewer] : [...viewersOf(owner, c.byId, c.places)];
     for (const v of viewers) {
+      const here = listed.filter(({ on }) => on.every || on.lists.includes(v));
+      if (!here.length) continue;
+      if (opts.answerable && answerable === undefined) answerable = await canAnswerNow(owner);
       const list = byViewer.get(v) ?? [];
-      for (const t of listed) list.push(poppedRow(t, owner, answerable));
+      for (const { t } of here) list.push(poppedRow(t, owner, answerable));
       byViewer.set(v, list);
     }
   }

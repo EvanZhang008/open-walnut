@@ -114,7 +114,7 @@ export interface ViewMessage {
   /** The server's mark, never stored: the node answered past it, so it no longer waits as he is told (still-waits.ts). */
   result_since?: true;
   /** His reply to a thread of a task below, on its way to that task (threads-model.ts ThreadDelivery); `by`: an agent sent it in his place. */
-  delivery?: { state: string; seen?: string; by?: string };
+  delivery?: { state: string; seen?: string; by?: string; via?: string };
   /** Where it came from (threads-model.ts ThreadVia): a letter's answer is not words he typed (unreadReplyOf); a Follow up is his receipt on its card (reads-nothing.ts typedOnItsCard). */
   via?: string;
   /** The thread a merge brought it from (threads-model.ts ThreadMessage.mergedFrom): typed on that card, not this one. */
@@ -1117,10 +1117,89 @@ export function unreadReplyAbove<M extends ViewMessage>(t: ViewThread<M>, now: n
   return !snoozedNow(t, now) && (hasUnreadReply(t, { onCard: true }, now) || choiceLeftUnread(t, shared));
 }
 
-/** A thread of a task below is listed above it (thread-popup.ts): his, a result for his thread here (carriedAbove), a reply to his Follow up he has not read (unreadReplyAbove), or his reply on it on its way (aboveForHim). */
-export function listedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now()): boolean {
-  if (t.closed) return false;
-  return aboveForHim(t, shared, now) || carriedAbove(t, shared, now) || replyOnItsWay(t) || unreadReplyAbove(t, now, shared);
+/** The node he typed a reply of his in on a card of a task below (thread-reply.ts writes `delivery.via`); none for one typed in the task's own list. */
+const typedIn = (m: ViewMessage): string | undefined => m.delivery?.via || undefined;
+
+/**
+ * The lists unreadReplyAbove keeps a card of a task below in: the node where he typed each Follow up
+ * or choice whose answer he has not read (delivery.via; one typed in the task's own list is read
+ * there, shownToHim, and lists it above nowhere), so the card stays where he replied, in To
+ * read, until he reacted to its answer, and on no other node up the chain (2026-12-12: after his
+ * reply on a subtask's card in a lead's list and its answer, the card left that list at his next
+ * press, its answer unread). Pure but for the switches.
+ */
+export function unreadReplyLists<M extends ViewMessage>(t: ViewThread<M>, now: number = Date.now(), shared: ReadonlySet<string> = NONE): string[] {
+  if (snoozedNow(t, now)) return [];
+  const out = new Set<string>();
+  for (const x of unreadReplies(t, { onCard: true }, now)) for (const m of x.messages) if (m.via === 'follow-up' && personsReply(m) && typedIn(m)) out.add(typedIn(m)!);
+  const c = newestChoice(t);
+  const chose = c && typedIn(c);
+  if (chose && choiceLeftUnread(t, shared)) out.add(chose);
+  return [...out];
+}
+
+type AboveThread = ViewThread & { state: string };
+/** `true`: listed on every node above; a list of nodes: listed there only; false: not for this reason. */
+type AboveOn = boolean | readonly string[];
+interface AboveReason { may: (t: AboveThread) => boolean; on: (t: AboveThread, shared: ReadonlySet<string>, now: number) => AboveOn }
+
+/**
+ * Each reason a thread of a task below is listed above it (listedAbove), the ONE list of them. `may`:
+ * a test on the stored thread alone that holds whenever the reason can (thread-popup.ts poppedIndex
+ * reads a task's threads further only when one passes, so a reason added here is never skipped
+ * there; 2026-12-12, unreadReplyAbove was added without the prefilter learning it). `on`: where it
+ * lists the thread. Guard: tests/core/org/listed-above-one-rule.test.ts.
+ */
+export const ABOVE_REASONS: Readonly<Record<'his' | 'carried' | 'on_its_way' | 'reply_unread', AboveReason>> = {
+  /** It waits on him there (aboveForHim). */
+  his: { may: (t: AboveThread) => t.state === 'needs', on: (t: AboveThread, shared: ReadonlySet<string>, now: number): AboveOn => aboveForHim(t, shared, now) },
+  /** A result for the listing node's own thread (carriedAbove). */
+  carried: { may: (t: AboveThread) => !!t.carries && t.state === 'answered', on: (t: AboveThread, shared: ReadonlySet<string>, now: number): AboveOn => carriedAbove(t, shared, now) },
+  /** His reply on it is on its way (replyOnItsWay). */
+  on_its_way: { may: (t: AboveThread) => replyOnItsWay(t), on: (t: AboveThread): AboveOn => replyOnItsWay(t) },
+  /** An answer to his Follow up or choice he has not read, in the list he typed it in (unreadReplyLists). */
+  reply_unread: {
+    // A choice keeps a box unread; a Follow up needs an answer on the thread to be unread (unreadReplyOf).
+    may: (t: AboveThread) => t.messages.some((m) => !!typedIn(m) && (m.chose === true || (m.via === 'follow-up' && personsReply(m) && t.messages.some((a) => !!a.answer)))),
+    on: (t: AboveThread, shared: ReadonlySet<string>, now: number): AboveOn => unreadReplyLists(t, now, shared),
+  },
+};
+
+export type AboveReasonName = keyof typeof ABOVE_REASONS;
+const EVERY_REASON = Object.keys(ABOVE_REASONS) as AboveReasonName[];
+/**
+ * The reasons a thread of a task that COMPLETED is still listed above it for: only an answer to a
+ * reply he made in that list that he has not read (2026-12-12); nothing else of a completed task comes back.
+ */
+export const DONE_TASK_REASONS: readonly AboveReasonName[] = ['reply_unread'];
+
+/** Some reason may list this stored thread above its task (ABOVE_REASONS `may`): poppedIndex's prefilter. Pure. */
+export function mayListAbove(t: AboveThread, reasons: readonly AboveReasonName[] = EVERY_REASON): boolean {
+  return !t.closed && reasons.some((r) => ABOVE_REASONS[r].may(t));
+}
+
+/** Where a thread of a task below is listed above it: on `every` node above, else in `lists` (unreadReplyLists); null: nowhere. Pure but for the switches. */
+export function aboveOn<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now(), reasons: readonly AboveReasonName[] = EVERY_REASON): { every: boolean; lists: string[] } | null {
+  if (t.closed) return null;
+  const lists = new Set<string>();
+  for (const name of reasons) {
+    const r = ABOVE_REASONS[name];
+    if (!r.may(t)) continue;
+    const on = r.on(t, shared, now);
+    if (on === true) return { every: true, lists: [] };
+    if (on) for (const l of on) lists.add(l);
+  }
+  return lists.size ? { every: false, lists: [...lists] } : null;
+}
+
+/**
+ * A thread of a task below is listed above it (thread-popup.ts), for a reason of ABOVE_REASONS: his,
+ * a result for his thread here, his reply on it on its way, or an answer to his Follow up he has not
+ * read, on `viewer` only when he typed it there (none given: on any node).
+ */
+export function listedAbove<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now(), viewer?: string): boolean {
+  const on = aboveOn(t, shared, now);
+  return !!on && (on.every || (viewer === undefined ? on.lists.length > 0 : on.lists.includes(viewer)));
 }
 
 /**

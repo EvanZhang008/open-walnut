@@ -14,10 +14,10 @@
  *
  * The fixture has the shape of that card, in garden words: a lead, a task below; on the task below one
  * thread waiting on his decision, a long summary, three options with a line of detail each, and before
- * it one follow-up of his answered at length and not read. The lead's list is read as production read it
- * once his reply reached the task: the thread no longer listed above the lead (thread-view.ts
- * listedAbove), through a route on the page's reads; the answer to his reply comes on the thread's own
- * read the same way. Only the switches these cards read are pinned (eight on the page, seven on the
+ * it one follow-up of his answered at length and not read. His reply reaching the task and its answer are
+ * written into the task's threads file (onServer); every list the page reads is the server's own: the
+ * thread leaves the lead's list once his reply reached the task, and the answer lists it there again,
+ * his to read, until he acknowledged it (2026-12-12: it left at his next press, its answer unread). Only the switches these cards read are pinned (eight on the page, seven on the
  * server; threads_reply_tag and threads_one_matter are what threads_reply_is_card needs to be in force,
  * thread-reply-view.ts REPLY_IS_CARD_NEEDS). Left out, as no reading of these cards depends on them:
  * threads_box_input (a card of a task below draws the decision's own field without it), threads_below
@@ -31,7 +31,7 @@
  * Never production.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -145,26 +145,31 @@ test.afterAll(async ({ request }) => { for (const id of made) await removeTask(r
 type Row = { id: string; messages: Array<{ id: string; via?: string; text?: string; readAt?: string; answer?: { text: string; at: string; part?: boolean }; delivery?: Record<string, unknown> }> }
 
 /**
- * The page's reads as production made them once his reply reached the task below: `gone`, the lead's
- * list holds the thread no more; `answered`, the thread's own read has the answer to his reply.
+ * The task below as production has it once it took his reply (`answer` absent: delivered, not answered
+ * yet), or once it answered it: written into its threads file, which the server reads by its stamp.
+ * The lists the page reads are the server's own (thread-view.ts ABOVE_REASONS): delivered and not
+ * answered, the lead's list holds the thread no more; answered, it lists it again, his to read there.
  */
-async function readsAsProduction(page: Page, id: string): Promise<{ gone: () => void; answered: () => void }> {
-  const mode = { gone: false, answered: false }
-  const list = `/api/v1/tasks/${ids.lead}/threads`
-  await page.route((u) => u.pathname === list || u.pathname === `${list}/${id}`, async (route: Route) => {
-    if (route.request().method() !== 'GET') return route.fallback()
-    const res = await route.fetch()
-    const body = await res.json() as { threads?: Row[]; thread?: Row }
-    if (body.threads && mode.gone) body.threads = body.threads.filter((t) => t.id !== id)
-    if (body.thread && mode.answered) {
-      const his = [...body.thread.messages].reverse().find((m) => m.via === 'follow-up' && !m.answer)
-      if (his) { his.answer = { text: ANSWER2, at: new Date().toISOString(), part: true }; his.delivery = { ...his.delivery, state: 'delivered', seen: true } }
-      // His reply read the answers before it (thread-view.ts readAfter); the answer to it is new, unread.
-      for (const m of body.thread.messages) if (m !== his && m.answer && !m.readAt) m.readAt = new Date().toISOString()
-    }
-    await route.fulfill({ response: res, json: body })
-  })
-  return { gone: () => { mode.gone = true }, answered: () => { mode.answered = true } }
+function onServer(id: string, answer?: string): void {
+  const file = `${walnutHomeOfRun}/org/threads/${ids.below}.json`
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8')) as { threads: Row[] }
+  const t = doc.threads.find((x) => x.id === id)!
+  const his = [...t.messages].reverse().find((m) => m.via === 'follow-up' && !m.answer)!
+  expect(his.delivery?.via, 'his reply was typed in the lead\'s list').toBe(ids.lead)
+  const now = new Date().toISOString()
+  his.delivery = { ...his.delivery, state: 'delivered', at: now, seen: now }
+  if (answer) {
+    his.answer = { text: answer, at: now, part: true }
+    // His reply read the answers before it (thread-view.ts readAfter); the answer to it is new, unread.
+    for (const m of t.messages) if (m !== his && m.answer && !m.readAt) m.readAt = now
+  }
+  fs.writeFileSync(file, JSON.stringify(doc))
+}
+
+/** The lead's list as the server answers it: whether it holds `id`. */
+async function leadLists(request: APIRequestContext, id: string): Promise<boolean> {
+  const body = await (await request.get(`/api/v1/tasks/${ids.lead}/threads`)).json() as { threads?: Row[] }
+  return !!body.threads?.some((t) => t.id === id)
 }
 
 /** The lead's Threads on the Org page, the card `id` drawn whole and resting. */
@@ -236,7 +241,6 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     const id = tid(k)
     const view: View = { width: 1280, height: 1400, theme }
     await preparePage(page, view, PAGE_FLAGS)
-    const reads = await readsAsProduction(page, id)
     const card = await openCard(page, view, id)
     await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
     const decision = decisionOf(card)
@@ -255,8 +259,6 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     // Where his words show in the field at his press: the textarea's text box in its card, and its scroll.
     const atPress = await field.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left + el.clientLeft - c.left, top: r.top + el.clientTop - c.top, width: el.clientWidth, height: el.clientHeight, scrollTop: el.scrollTop } })
     await shot(card, `${shotName}-1-before`)
-    // Production: once his reply reached the task, the lead's list held the thread no more.
-    reads.gone()
     const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 30_000 })
     await decision.getByTestId('org-thread-popped-send').click()
     await posted
@@ -289,6 +291,9 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await framesDrawn(page, 4)
     const reply = await heldWell(page, card, before.height, 'right after his reply')
     await shot(card, `${shotName}-2-after-reply`)
+    // His reply reached the task: the lead's list holds the thread no more (nothing for him on it yet).
+    onServer(id)
+    await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(false)
     // The page reads the list again (the thread not in it) and the thread on its own: still held, his words still there.
     await touchLead(request)
     await page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads/${id}` && r.ok(), { timeout: 30_000 })
@@ -298,7 +303,7 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     // C: the answer to his reply comes: the grey ends at once, the card in its place, his words and the answer on it.
     const top = (await card.boundingBox())!.y
     const placeBefore = await placeOf(card)
-    reads.answered()
+    onServer(id, ANSWER2)
     await touchLead(request)
     await expect(card, 'the grey ends with the answer').not.toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
     await expect(card, 'the answer to his reply is on the card').toContainText('the pine bark is down on the south bed')
@@ -312,6 +317,30 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     expect(Math.abs(placeAfter.offset - placeBefore.offset), `its offset in its scroller (${placeBefore.offset} px, now ${placeAfter.offset} px)`).toBeLessThanOrEqual(1)
     if (lines.includes(GROUPED)) expect(placeBefore.group, 'drawn in Needs you under the grouped list').toBe('needs')
     await shot(card, `${shotName}-3-after-answer`)
+    // The lead's list itself holds it again, his to read there (the stay is not what keeps it).
+    await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(true)
+    // His next input elsewhere in the list (the end of a press on another card) lets the held place go.
+    await page.locator(cardSel(tid(FILLER))).evaluate((el) => {
+      const W = el.ownerDocument.defaultView!
+      el.dispatchEvent(new W.PointerEvent('pointerup', { bubbles: true, pointerId: 1, isPrimary: true }))
+    })
+    await framesDrawn(page, 4)
+    await expect(card, 'still in the lead\'s list').toHaveCount(1)
+    await expect(card, 'drawn live, not greyed').not.toHaveAttribute('data-ack-stay', '')
+    await expect(card, 'the answer on it').toContainText('the pine bark is down on the south bed')
+    const ack = card.getByTestId('org-thread-entry-ack').last()
+    await expect(ack, 'an Acknowledge for the answer').toBeVisible()
+    const released = await placeOf(card)
+    if (lines.includes(GROUPED)) expect(released.group, 'in To read under the grouped list').toBe('read')
+    else {
+      expect(Math.abs((await card.boundingBox())!.y - top), 'the card keeps its place when the stay lets go').toBeLessThanOrEqual(1)
+      expect(Math.abs(released.offset - placeAfter.offset), `its offset in its scroller when the stay lets go (${placeAfter.offset} px, now ${released.offset} px)`).toBeLessThanOrEqual(1)
+    }
+    await shot(card, `${shotName}-4-let-go`)
+    // His Acknowledge of the answer: after the stay's timer the card leaves the lead's list.
+    await ack.click()
+    await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(false)
+    await expect(card, 'gone after his Acknowledge and the timer').toHaveCount(0, { timeout: 30_000 })
     numbers[shotName] = { heightBefore: Math.round(before.height), afterReply: Math.round(reply.height), blankAfterReply: reply.blank, afterAnswer: Math.round(after.height) }
     fs.mkdirSync(SHOTS, { recursive: true })
     fs.writeFileSync(`${SHOTS}/numbers-${shotName}.json`, JSON.stringify(numbers[shotName], null, 2))
@@ -322,11 +351,9 @@ test(`${STAY_KINDS.choice!.walk}: the option he clicked marked, no blank, no dea
   const id = tid(CHOICE)
   const view: View = { width: 1280, height: 1400, theme: 'light' }
   await preparePage(page, view, PAGE_FLAGS)
-  const reads = await readsAsProduction(page, id)
   const card = await openCard(page, view, id)
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   const before = (await card.boundingBox())!
-  reads.gone()
   const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname === `/api/v1/tasks/${ids.lead}/threads` && r.ok(), { timeout: 30_000 })
   await decisionOf(card).getByTestId('org-answer-option').filter({ hasText: 'Leaf compost' }).click()
   await posted

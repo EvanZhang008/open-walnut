@@ -74,24 +74,19 @@ test.beforeAll(async ({ request }) => {
     ],
   }
   fs.writeFileSync(`${walnutHome}/org/threads/${ids.lead}.json`, JSON.stringify({ version: 1, taskId: ids.lead, threads: [filler, waiting] }))
-  // A task below the lead, its card's two follow-ups answered and unread: listed on the lead's rail (unreadReplyAbove).
+  // A task below the lead, its card's two follow-ups typed in the lead's list (delivery.via), answered
+  // and unread: listed on the lead's rail, there only (thread-view.ts ABOVE_REASONS reply_unread).
   ids.below = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Prune the climbing roses ${STAMP}`, project: PROJECT, source: 'local', parent_task_id: ids.lead })).task.id
   made.push(ids.below)
   await send(request, 'patch', `/api/tasks/${ids.below}`, { threads_on: true })
   const below = {
     id: tid(BELOW), title: `Climbing roses ${STAMP}`, titled: true, state: 'answered', createdAt: at(120), updatedAt: at(10),
     messages: [
-      { id: mid(BELOW, 1), at: at(50), text: 'Are the climbers tied in?', via: 'follow-up', readsNothing: true, answer: { text: 'Tied in along the wall.', at: at(12), part: true } },
-      { id: mid(BELOW, 2), at: at(49), text: 'And the dead wood?', via: 'follow-up', readsNothing: true, answer: { text: 'Cut out and burned.', at: at(10), part: true } },
+      { id: mid(BELOW, 1), at: at(50), text: 'Are the climbers tied in?', via: 'follow-up', readsNothing: true, delivery: { state: 'delivered', at: at(50), via: ids.lead, seen: at(49) }, answer: { text: 'Tied in along the wall.', at: at(12), part: true } },
+      { id: mid(BELOW, 2), at: at(49), text: 'And the dead wood?', via: 'follow-up', readsNothing: true, delivery: { state: 'delivered', at: at(49), via: ids.lead, seen: at(48) }, answer: { text: 'Cut out and burned.', at: at(10), part: true } },
     ],
   }
-  // A second thread there with his reply on its way: the server reads a task below's threads for the
-  // lead only when one waits on him or carries such a reply (thread-popup.ts poppedIndex).
-  const onItsWay = {
-    id: tid('b2'), title: `Rose arch ${STAMP}`, titled: true, state: 'working', createdAt: at(120), updatedAt: at(8),
-    messages: [{ id: mid('b2', 1), at: at(8), text: 'Paint the arch green too.', via: 'chat', readsNothing: true, delivery: { state: 'pending' } }],
-  }
-  fs.writeFileSync(`${walnutHome}/org/threads/${ids.below}.json`, JSON.stringify({ version: 1, taskId: ids.below, threads: [below, onItsWay] }))
+  fs.writeFileSync(`${walnutHome}/org/threads/${ids.below}.json`, JSON.stringify({ version: 1, taskId: ids.below, threads: [below] }))
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${ids.below}/threads`)).json()) as { threads?: Array<{ id: string }> }).threads?.some((t) => t.id === tid(BELOW)) ?? false, { timeout: 30_000 }).toBe(true)
   await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: ids.lead })
   await expect.poll(async () => (await (await request.get(`/api/tasks/${ids.lead}`)).json()).task?.session_id ?? '', { timeout: 90_000 }).not.toBe('')
