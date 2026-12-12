@@ -82,6 +82,8 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/handed-holds.ts': 1,
   'src/core/sessions/handed-holds-back.ts': 1,
   'src/core/sessions/held-notices-sweep.ts': 1,
+  // A held note delivered by hand (the delivery.stuck alarm's fix, POST /api/delivery/:id/settle), as Walnut's held notes.
+  'src/core/sessions/delivery-stuck.ts': 1,
   // Walnut's idle compaction: the bare `/compact` command, passed unframed (send-frame.ts), as a quiet turn.
   'src/core/sessions/idle-compaction.ts': 1,
   // "Prompt is too long" recovery: its bare `/compact` (unframed, a quiet turn) and the resend note, both agents'.
