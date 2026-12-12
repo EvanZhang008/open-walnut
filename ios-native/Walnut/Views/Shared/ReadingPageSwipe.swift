@@ -33,7 +33,8 @@ private struct ContentSwipeBackBlocker: UIViewRepresentable {
     func makeUIView(context: Context) -> Anchor { Anchor() }
     func updateUIView(_ uiView: Anchor, context: Context) {}
 
-    /// Puts the pan on its window once that window shows it.
+    /// Puts the pans on its window once that window shows it: the content-pop hold, and the claim
+    /// that keeps a drag from the left edge of a pushed page Back (`EdgeSwipeBack`).
     final class Anchor: UIView {
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -44,7 +45,10 @@ private struct ContentSwipeBackBlocker: UIViewRepresentable {
 
         override func didMoveToWindow() {
             super.didMoveToWindow()
-            if let window { ContentPopHold.install(on: window) }
+            if let window {
+                ContentPopHold.install(on: window)
+                EdgeSwipeBack.install(on: window)
+            }
         }
     }
 }
@@ -79,6 +83,9 @@ final class ContentPopHold: NSObject, UIGestureRecognizerDelegate {
     /// The touch's navigation stacks are made to wait for this pan before the drag is judged, in
     /// case UIKit does not ask `shouldBeRequiredToFailBy` for a recognizer on another view.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        if let view = gestureRecognizer.view { UITestTouchHitch.holdIfAsked(touch, in: view) }
+        #endif
         guard #available(iOS 26.0, *) else { return true }
         var responder: UIResponder? = touch.view
         while let r = responder {

@@ -20,10 +20,10 @@ final class TasksDrawerUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launchDemo() -> XCUIApplication {
+    private func launchDemo(_ extra: [String] = []) -> XCUIApplication {
         UITestLaunch.launch([
             UITestLaunch.serverURLArgument, Self.demoURL, "-walnut.deviceToken", Self.demoToken,
-        ])
+        ] + extra)
     }
 
     // MARK: - Helpers
@@ -455,7 +455,20 @@ final class TasksDrawerUITests: XCTestCase {
     /// Over the calendar (a page pushed over the session) the left edge is the page's back
     /// swipe, never the drawer.
     func testTheEdgeSwipeOnTheCalendarGoesBack() throws {
-        let app = launchDemo()
+        try edgeSwipeOnTheCalendarGoesBack(launchDemo())
+    }
+
+    /// The same swipe while the app's main thread is busy as the finger lands, as on a loaded CI
+    /// runner (run 48913276453): its moves reach the app together, the first one far from the
+    /// edge, and the system's edge swipe either never begins (a scroll view under the finger took
+    /// the drag) or begins and ends on that one late move (UIKit cancelled its pop); the page
+    /// stayed both ways (`EdgeSwipeBack`). The launch argument holds the main thread half a second
+    /// as a touch lands at the edge of a pushed page (`UITestTouchHitch`).
+    func testTheEdgeSwipeOnTheCalendarGoesBackWhenTheAppIsBusyAsTheFingerLands() throws {
+        try edgeSwipeOnTheCalendarGoesBack(launchDemo(["-walnut.uiTestTouchHitch"]))
+    }
+
+    private func edgeSwipeOnTheCalendarGoesBack(_ app: XCUIApplication) throws {
         _ = try openBoard(app)
         let calendar = app.buttons["tasks.calendar"]
         XCTAssertTrue(calendar.waitForExistence(timeout: 5), "no calendar button on the board")
@@ -477,9 +490,12 @@ final class TasksDrawerUITests: XCTestCase {
             withVelocity: 600, thenHoldForDuration: 0
         )
         let looks = PageLooks()
+        // One snapshot a look: the page's `exists`, then its frame, failed the test when the page
+        // left in between ("Failed to get matching snapshot").
         let wentBack = waitToMatch(page, NSPredicate { _, _ in
-            looks.note(page.exists ? page.frame.minX : nil)
-            return !page.exists
+            let shown = readOnce(page)
+            looks.note(shown?.frame.minX)
+            return shown == nil
         }, timeout: 5)
         XCTAssertTrue(wentBack, "the edge swipe did not go back; at the swipe: \(atSwipe); "
             + "the page's left edge at each look (0 is at rest, a page going back leaves 0): \(looks.summary)")
