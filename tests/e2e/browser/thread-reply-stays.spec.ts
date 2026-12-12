@@ -345,10 +345,13 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     if (lines.includes(GROUPED)) expect(released.group, 'in To read under the grouped list').toBe('read')
     const letGoMoved = Math.round(released.offset - placeAfter.offset)
     await shot(card, `${shotName}-4-let-go`)
-    // His Acknowledge of the answer: after the stay's timer the card leaves the lead's list.
+    // His Acknowledge of the answer: the lead's list no longer lists it, and after the stay's timer the
+    // card leaves the list; under the grouped list it goes where that list puts a card he is done with
+    // (its Done group, `finished`: threads_done_group), out of To read.
     await ack.click()
     await expect.poll(() => leadLists(request, id), { timeout: 30_000 }).toBe(false)
-    await expect(card, 'gone after his Acknowledge and the timer').toHaveCount(0, { timeout: 30_000 })
+    if (lines.includes(GROUPED)) await expect.poll(async () => (await placeOf(card)).group, { message: 'out of To read after his Acknowledge', timeout: 30_000 }).toBe('finished')
+    else await expect(card, 'gone after his Acknowledge and the timer').toHaveCount(0, { timeout: 30_000 })
     numbers[shotName] = { heightBefore: Math.round(before.height), afterReply: Math.round(reply.height), blankAfterReply: reply.blank, afterAnswer: Math.round(after.height), letGoMoved }
     fs.mkdirSync(SHOTS, { recursive: true })
     fs.writeFileSync(`${SHOTS}/numbers-${shotName}.json`, JSON.stringify(numbers[shotName], null, 2))
