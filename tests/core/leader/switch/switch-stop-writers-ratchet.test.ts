@@ -26,7 +26,7 @@ import { describe, it, expect } from 'vitest'
 import { blankComments, sourceLiterals } from '../../../helpers/source-literals.js'
 import fs from 'node:fs'
 import path from 'node:path'
-import { clockFiles, clocksIn, codeOf, rearmingFiles, rearmingIn, sourcesUnder, starterSpecs } from './clock-scan.js'
+import { asksAt, clockFiles, clocksIn, codeOf, definitionOf, rearmingFiles, rearmingIn, sourcesUnder, spanAt, starterSpecs } from './clock-scan.js'
 import { CLOCKS, REARMING, STARTERS, type Clock } from './clock-table.js'
 import { gitArgvWrites } from '../../../../src/lib/leader-home-gate.js'
 
@@ -313,32 +313,8 @@ describe('the switch stop\'s writers, as child processes', () => {
  */
 const GATE = 'homeWritesStopped()'
 
-/** The `(...)` span that starts at the first `(` at or after `at` (balanced). */
-function spanAt(code: string, at: number, open = '(', close = ')'): string {
-  let i = code.indexOf(open, at)
-  const from = i
-  for (let depth = 0; i < code.length; i++) {
-    if (code[i] === open) depth++
-    else if (code[i] === close && --depth === 0) break
-  }
-  return code.slice(from, i + 1)
-}
-
-/** The body of a function, method or arrow named `name` in `code`, or ''. */
-function definitionOf(code: string, name: string): string {
-  const m = new RegExp(`(?:function\\s+${name}\\s*\\(|(?:const|let)\\s+${name}\\s*=|\\b${name}\\s*\\([^)]*\\)\\s*(?::[^{=]*)?\\{)`).exec(code)
-  if (!m) return ''
-  const brace = code.indexOf('{', m.index)
-  return brace < 0 ? '' : spanAt(code, brace, '{', '}')
-}
-
 /** A clock's tick asks the gate first: in its call, or in a function its call names. */
-function gatedAt(code: string, at: number): boolean {
-  const span = spanAt(code, at)
-  if (span.includes(GATE)) return true
-  const named = [...span.matchAll(/(?<![\w.])([A-Za-z_$][\w$]*)\b(?=\s*[(,)])/g)].map((m) => m[1]!)
-  return named.some((n) => !/^(setInterval|runPeriodic|void|async|await|if|return)$/.test(n) && definitionOf(code, n).includes(GATE))
-}
+const gatedAt = (code: string, at: number): boolean => asksAt(code, at, GATE)
 
 /** What stopServer runs before the final batch, and stopWritersForSwitch: where a `stopped` call must be. */
 function stoppedBeforeFinalBatch(): string {

@@ -130,3 +130,30 @@ export function starterSpecs(server: string): string[] {
   }
   return [...specs].sort()
 }
+
+/** The `(...)` span that starts at the first `(` at or after `at` (balanced). */
+export function spanAt(code: string, at: number, open = '(', close = ')'): string {
+  let i = code.indexOf(open, at)
+  const from = i
+  for (let depth = 0; i < code.length; i++) {
+    if (code[i] === open) depth++
+    else if (code[i] === close && --depth === 0) break
+  }
+  return code.slice(from, i + 1)
+}
+
+/** The body of a function, method or arrow named `name` in `code`, or ''. */
+export function definitionOf(code: string, name: string): string {
+  const m = new RegExp(`(?:function\\s+${name}\\s*\\(|(?:const|let)\\s+${name}\\s*=|\\b${name}\\s*\\([^)]*\\)\\s*(?::[^{=]*)?\\{)`).exec(code)
+  if (!m) return ''
+  const brace = code.indexOf('{', m.index)
+  return brace < 0 ? '' : spanAt(code, brace, '{', '}')
+}
+
+/** A timer at `at` asks `gate` (a call's text): in its own call, or in a function its call names. */
+export function asksAt(code: string, at: number, gate: string): boolean {
+  const span = spanAt(code, at)
+  if (span.includes(gate)) return true
+  const named = [...span.matchAll(/(?<![\w.])([A-Za-z_$][\w$]*)\b(?=\s*[(,)])/g)].map((m) => m[1]!)
+  return named.some((n) => !/^(setInterval|setTimeout|runPeriodic|void|async|await|if|return)$/.test(n) && definitionOf(code, n).includes(gate))
+}
