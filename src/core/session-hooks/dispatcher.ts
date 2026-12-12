@@ -36,6 +36,7 @@ import {
 } from './derive/session.js';
 import { deriveTaskHookPoints, buildTaskContext } from './derive/task.js';
 import { log } from '../../logging/index.js';
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
 import { isSideThreadLane } from '../sessions/side-thread-fork.js';
 import { sessionOfEvent, taskSideOnLeader } from '../sessions/judge-of.js';
 
@@ -331,15 +332,18 @@ export class HookDispatcher {
 
     try {
       if (hook.handler) {
-        // Inline handler with timeout (clear timer when handler resolves to prevent leak)
-        let timer: ReturnType<typeof setTimeout>;
+        // Inline handler with timeout (clear timer when handler resolves to prevent leak).
+        // The timeout counts awake time: a plain timer counts system sleep under Bun on macOS, so
+        // every hook in flight when the lid closed "timed out" the moment it opened (2026-12-12
+        // 01:41:59Z, 40 turn-complete-triage hooks armed 4 s before a 331 s sleep).
+        let timer: AwakeTimer | undefined;
         await Promise.race([
           Promise.resolve(hook.handler(payload as SessionHookContext)).then(
-            (v) => { clearTimeout(timer); return v; },
-            (e) => { clearTimeout(timer); throw e; },
+            (v) => { timer?.clear(); return v; },
+            (e) => { timer?.clear(); throw e; },
           ),
           new Promise<never>((_, reject) => {
-            timer = setTimeout(() => reject(new Error(`Hook "${hook.id}" timed out after ${timeoutMs}ms`)), timeoutMs);
+            timer = setAwakeTimeout(() => reject(new Error(`Hook "${hook.id}" timed out after ${timeoutMs}ms`)), timeoutMs);
           }),
         ]);
       } else if (hook.action) {

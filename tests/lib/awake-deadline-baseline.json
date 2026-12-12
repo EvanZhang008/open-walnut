@@ -84,7 +84,6 @@
   "src/core/session-channel/switch-catch-up.ts": 1,
   "src/core/session-commit.ts": 1,
   "src/core/session-file-reader.ts": 1,
-  "src/core/session-hooks/dispatcher.ts": 1,
   "src/core/session-service-preview.ts": 1,
   "src/core/sessions/ensure-cwd.ts": 1,
   "src/core/sessions/folder-gone.ts": 1,

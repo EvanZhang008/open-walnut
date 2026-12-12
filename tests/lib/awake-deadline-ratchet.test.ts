@@ -44,6 +44,16 @@ const CALL_PATH = [
   'src/core/hosts/remote-read-bound.ts',
 ]
 
+/**
+ * Files off the call path whose every timeout must be awake too: the session hook dispatcher cuts
+ * each hook at its deadline, and every hook in flight when the lid closed "timed out" at the wake
+ * (2026-12-12 01:41:59Z: 40 turn-complete-triage and a session-request-watch, armed 4 s before a
+ * 331 s sleep; 2026-12-09 01:36:39Z, 7 more after a 78 s sleep).
+ */
+const AWAKE_ONLY = [
+  'src/core/session-hooks/dispatcher.ts',
+]
+
 /** Wall clock timeouts on the call path that stay so: [file, a fragment of the timer, how many, why]. */
 const WALL_ON_CALL_PATH: Array<[string, string, number, string]> = [
   ['src/providers/daemon-connection.ts', 'daemon command timeout: ${cmd} (${DaemonConnection.COMMAND_TIMEOUT_MS}ms)', 1, 'the handshake of a link being opened: a timeout redials it'],
@@ -183,12 +193,12 @@ describe('the scanner finds the forms of the class', () => {
 
 describe('timeouts count awake time, not sleep', () => {
   it('every call path file arms timers (the list has no stale entry)', () => {
-    for (const rel of CALL_PATH) expect(read(rel), rel).toMatch(/\b(?:setTimeout|setInterval|setAwakeTimeout|awakeTimeoutSignal|awakeLeftMs)\(/)
+    for (const rel of [...CALL_PATH, ...AWAKE_ONLY]) expect(read(rel), rel).toMatch(/\b(?:setTimeout|setInterval|setAwakeTimeout|awakeTimeoutSignal|awakeLeftMs)\(/)
   })
 
   it('on the call path every timeout is awake, or listed with why', () => {
     const unlisted: string[] = []
-    for (const rel of CALL_PATH) {
+    for (const rel of [...CALL_PATH, ...AWAKE_ONLY]) {
       const wall = wallTimeouts(read(rel))
       const used = new Map<number, number>()
       for (const t of wall) {
@@ -220,6 +230,7 @@ describe('timeouts count awake time, not sleep', () => {
     const follower = daemon.slice(daemon.indexOf('attemptMs: (deadline) => relayAttemptMs('), daemon.indexOf('stopping: () => daemonCommands.closed'))
     expect(follower).toMatch(/setTimer: \(fn, ms\) => setAwakeTimeout\(fn, ms, /)
     expect(read('src/web/middleware/op-id.ts')).toMatch(/orphan = setAwakeTimeout\(\(\) => held\.finish\(null\), ORPHAN_RELEASE_MS\)/)
+    expect(read('src/core/session-hooks/dispatcher.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(new Error\(`Hook "\$\{hook\.id\}" timed out/)
     expect(read('src/core/hosts/host-exec.ts')).toMatch(/timer = setAwakeTimeout\(\(\) => reject\(new Error\('dial timeout'\)\)/)
     // The fetch's signal is that awake one (named, so a cut by the client's own limit is told apart).
     expect(read('src/ops/executor.ts')).toMatch(/const signal = awakeTimeoutSignal\(timeoutMs, \{ graceMs: AFTER_WAKE_SELF_CALL_GRACE_MS \}\)/)

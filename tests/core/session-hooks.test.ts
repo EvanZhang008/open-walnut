@@ -10,6 +10,8 @@ import { bus, EventNames } from '../../src/core/event-bus.js';
 import { SessionHookDispatcher } from '../../src/core/session-hooks/dispatcher.js';
 import type { SessionHookDefinition, SessionHookContext } from '../../src/core/session-hooks/types.js';
 import { makeTask, makeSession } from '../helpers/factories.js';
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
+import { log } from '../../src/logging/index.js';
 
 // ── Helpers ──
 
@@ -813,6 +815,33 @@ describe('SessionHookDispatcher', () => {
 
       expect(slowHandler).toHaveBeenCalledTimes(1);
       expect(fastHandler).toHaveBeenCalledTimes(1);
+    });
+    it('a hook the machine slept through is not cut at the wake: its timeout counts awake time', async () => {
+      // 2026-12-12 01:41:59Z: 40 turn-complete-triage hooks armed 4 s before a 331 s sleep all
+      // "timed out" within 250 ms of the wake. Here a sleep moves the wall clock, not the monotonic one.
+      let wall = 1_700_000_000_000;
+      let mono = 1_000;
+      __resetSleepLedgerForTest({ now: () => wall, monoNow: () => mono });
+      const warn = vi.spyOn(log.session, 'warn');
+      try {
+        dispatcher.init([
+          makeHook({ id: 'slow', hooks: ['onTurnComplete'], handler: vi.fn(() => new Promise(() => {})), timeoutMs: 30_000 }),
+        ]);
+        bus.emit(EventNames.SESSION_RESULT, { sessionId: 's1', result: 'done' }, ['*']);
+        await vi.advanceTimersByTimeAsync(0);
+        const cut = () => warn.mock.calls.filter(([m]) => String(m).includes('hook "slow" failed'));
+
+        wall += 331_000; // asleep: the wall clock moves, the monotonic one does not
+        await vi.advanceTimersByTimeAsync(30_000); // the plain timer comes due at the wake
+        expect(cut()).toHaveLength(0);
+
+        wall += 30_000; mono += 30_000; // its whole time awake
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(cut()).toHaveLength(1);
+      } finally {
+        warn.mockRestore();
+        __resetSleepLedgerForTest(null);
+      }
     });
   });
 
