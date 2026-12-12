@@ -16,6 +16,7 @@ import { checkCached, checkStepOf, gatedByWords, verdictOf } from './step-gate.j
 import { hisRecordedWords, quotesSomeone } from './guidance-merge.js';
 import { guidanceFileOf, readGuidanceStrict } from './records.js';
 import { noteTeamWrote, readReflectionState, updateReflectionState } from './state.js';
+import { readOrgRules } from '../org-rules-store.js';
 import type { TidyDeps } from './guidance-tidy.js';
 
 /**
@@ -147,9 +148,14 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const toldHeld = new Set(state.linesHeldTold ?? []);
   const aligned = new Set((state.alignLog ?? []).map((a) => normalizeForQuote(a.line)));
   const his = (t: string) => quotesSomeone(t);
-  const kept = new Set(texts.map((t) => normalizeForQuote(t)));
+  // A line the node moved into its own ORG rules is kept, not lost (2026-12-12: a node moved three lines quoting the
+  // user into its ORG rules word for word to make room, and the note would have asked them back). An unreadable file
+  // keeps nothing.
+  const orgLines = await readOrgRules(node.id).then((d) => [...d.rules, ...d.memory].map((r) => r.text)).catch(() => [] as string[]);
+  const keptTexts = [...texts, ...orgLines];
+  const kept = new Set(keptTexts.map((t) => normalizeForQuote(t)));
   const before = seen.lines.filter((t) => !aligned.has(normalizeForQuote(t)));
-  const file = normalizeForQuote(texts.join('\n'));
+  const file = normalizeForQuote(keptTexts.join('\n'));
   // Gone: a quote of it no longer in the file (a line shortened around its quote keeps it: review of the 12-12 diff).
   const quoteGone = (t: string) => !kept.has(normalizeForQuote(t)) && quotedSpansOf(t).some((q) => !file.includes(q));
   const heldHis = new Set<string>();
@@ -169,7 +175,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const words = hisLeft.length ? await hisRecordedWords(node.id, nowMs).catch(() => []) : [];
   const hisGone = hisLeft.filter((t) => quotesAreHis(t, rules, words));
   const quotedGone = hisLeft.filter((t) => !hisGone.includes(t));
-  const out = rewriteLeft(before.filter((t) => !isHeld(t) && !his(t)).join('\n'), texts.join('\n'));
+  const out = rewriteLeft(before.filter((t) => !isHeld(t) && !his(t)).join('\n'), keptTexts.join('\n'));
   // A line marked as someone's that left is named whole too (rewriteLeft guards it apart).
   const guarded = out.guarded.map((g) => g.replace(/^[-*]\s+/, ''));
   const isMore = (x: string) => /^\(and \d+ more\)$/.test(x);
@@ -177,12 +183,12 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   // meaning check, a clause said shorter would read as lost, so only whole sentences are named.
   const whole = new Set(out.dropped.map((x) => normalizeForQuote(x)));
   const dropped = [...out.dropped.filter((x) => !isMore(x)),
-    ...(!deps.callModel ? [] : clausesLeft(before.filter((t) => !isHeld(t) && !whole.has(normalizeForQuote(t)) && !HIS_WORDS_RE.test(t)), texts).filter((x) => ![...whole].some((w) => w.includes(normalizeForQuote(x)))))];
+    ...(!deps.callModel ? [] : clausesLeft(before.filter((t) => !isHeld(t) && !whole.has(normalizeForQuote(t)) && !HIS_WORDS_RE.test(t)), keptTexts).filter((x) => ![...whole].some((w) => w.includes(normalizeForQuote(x)))))];
   const named = before.filter((t) => isHeld(t) && !kept.has(normalizeForQuote(t))).map((t) => t.slice(0, 240));
   // Sentences told a day ago and still gone are named once more (2026-12-02 audit: two lost lessons were never put
   // back); an entry with no readable time is due.
   const due = (state.lostTold ?? []).filter((t) => !t.again && !(Date.parse(t.at) > nowMs - LOST_REMIND_AFTER_MS));
-  const stillGone = stillLeft(due.map((t) => t.text), texts.join('\n'));
+  const stillGone = stillLeft(due.map((t) => t.text), keptTexts.join('\n'));
   const settle = (s: { lostTold?: Array<{ at: string; text: string; again?: boolean }> }, told: readonly string[]) => {
     const dueSet = new Set(due.map((t) => t.text));
     s.lostTold = [...(s.lostTold ?? []).map((t) => (dueSet.has(t.text) ? { ...t, again: true } : t)),
@@ -197,7 +203,7 @@ export async function tellLostGuidance(node: Task, deps: Pick<TidyDeps, 'send' |
   const sessionId = await sessionNowOf(node, deps);
   if (deps.confirmSend && !['ok', 'session_changed', true].includes(await deps.confirmSend(node, node, sessionId).catch(() => false))) return false;
   // Said shorter or folded into a broader line is no loss: only what is gone in meaning is named (one call for both).
-  const gone = new Set(await lostInMeaning([...dropped, ...stillGone], texts, deps.callModel, node.id));
+  const gone = new Set(await lostInMeaning([...dropped, ...stillGone], keptTexts, deps.callModel, node.id));
   const keptDropped = dropped.filter((x) => gone.has(x));
   // A quoting line is named whole and never weighed by the model.
   const left = [...quotedGone, ...guarded, ...keptDropped, ...(keptDropped.length ? out.dropped.filter(isMore) : [])];

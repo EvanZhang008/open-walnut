@@ -20,6 +20,8 @@ import { normalizeForQuote } from '../../../src/core/org/reflection/judge.js'
 import { markGuidanceSeen, outsideQuotes, quotesAreHis, tellLostGuidance } from '../../../src/core/org/reflection/guidance-lost.js'
 import { keepSettledInScope, readGateAnswer } from '../../../src/core/org/reflection/step-gate.js'
 import { EDIT_CHECK_SYSTEM } from '../../../src/core/org/reflection/guidance-check.js'
+import { orgRulesFileOf } from '../../../src/core/org/org-rules-store.js'
+import { renderOrgRules } from '../../../src/core/org/org-rules.js'
 
 const NOW = Date.parse('2026-12-12T08:00:00Z')
 const vp = { id: 'vp-marina', title: 'Marina VP', project: 'Marina', org_role: 'lead', phase: 'IN_PROGRESS', session_id: 'sess-vp' } as Task
@@ -60,6 +62,26 @@ describe('a line quoting the user that left the guidance', () => {
     expect(sent[0]).toContain(`- ${QUOTE_TAG}`)
     expect(sent[0]).toContain('the quote word for word and whole')
     expect(sent[0]).not.toContain('stay out')
+  })
+
+  it('a line the node moved into its own ORG rules word for word is kept, never asked back (2026-12-12: lines moved there to make room)', async () => {
+    await write([QUOTE_EG, QUOTE_TAG, PLAIN, OTHER])
+    await markGuidanceSeen(vp.id, NOW)
+    await fs.mkdir(path.dirname(orgRulesFileOf(vp.id)), { recursive: true })
+    await fs.writeFile(orgRulesFileOf(vp.id), renderOrgRules('Marina VP', { rules: [{ text: QUOTE_EG }, { text: QUOTE_TAG }, { text: PLAIN }], memory: [] }))
+    await write([OTHER])
+    const { sent, send } = sentTo()
+    const checkStep = async () => ({ steps: [], why: '', by: 'model' as const })
+    expect(await tellLostGuidance(vp, { send, userRules, checkStep }, NOW + 60_000)).toBe(false)
+    expect(sent).toEqual([])
+    // One it did not move is still asked back.
+    await write([QUOTE_EG, QUOTE_TAG, PLAIN, OTHER])
+    await markGuidanceSeen(vp.id, NOW + 120_000)
+    await fs.writeFile(orgRulesFileOf(vp.id), renderOrgRules('Marina VP', { rules: [{ text: QUOTE_EG }], memory: [] }))
+    await write([PLAIN, OTHER])
+    expect(await tellLostGuidance(vp, { send, userRules, checkStep }, NOW + 180_000)).toBe(true)
+    expect(sent[0]).toContain(`- ${QUOTE_TAG}`)
+    expect(sent[0]).not.toContain(QUOTE_EG)
   })
 
   it('one the step check still holds by its words outside the quotes stays out, never asked back', async () => {
