@@ -391,7 +391,16 @@ export function startThreadAnswers(): { stop: () => void } {
       // A moment later: the turn's last words reach its transcript just after its result.
       // When the turn ended: a host's result read back late (a leader that was away) keeps its own time.
       const endedAt = new Date(event.timestamp || Date.now()).toISOString();
-      const timer = setTimeout(() => { void answersForSession(d.sessionId!, d.taskId, endedAt); }, RESULT_SETTLE_MS);
+      // Measured as this subscriber's work on the result (bus-handler-memory.ts measuredWork).
+      const timer = setTimeout(() => {
+        void import('../observability/bus-handler-memory.js')
+          .then(
+            ({ measuredWork }) => measuredWork('org-thread-answers', 'session:result', () => answersForSession(d.sessionId!, d.taskId, endedAt)),
+            // The meter failed to load: the answers are still read, unmeasured.
+            () => answersForSession(d.sessionId!, d.taskId, endedAt),
+          )
+          .catch(() => {});
+      }, RESULT_SETTLE_MS);
       timer.unref?.();
     }, { global: true, interest: ['session:result'] });
   })();

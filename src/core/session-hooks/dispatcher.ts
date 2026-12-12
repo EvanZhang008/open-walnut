@@ -37,6 +37,7 @@ import {
 import { deriveTaskHookPoints, buildTaskContext } from './derive/task.js';
 import { log } from '../../logging/index.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
+import { handlerStep } from '../observability/bus-handler-memory.js';
 import { isSideThreadLane } from '../sessions/side-thread-fork.js';
 import { sessionOfEvent, taskSideOnLeader } from '../sessions/judge-of.js';
 
@@ -91,7 +92,9 @@ export class HookDispatcher {
     // Subscriber name 'session-hooks' is load-bearing: tests assert
     // bus.has('session-hooks') and external teardown unsubscribes by name.
     bus.subscribe('session-hooks', (event) => {
-      this.handleEvent(event).catch(err => {
+      // Returned (never awaited by the bus) so the bus's memory meter measures the hooks' work as
+      // this subscriber's (observability/bus-handler-memory.ts); its errors stay caught here.
+      return this.handleEvent(event).catch(err => {
         log.session.error('hook dispatcher error', {
           event: event.name,
           error: err instanceof Error ? err.message : String(err),
@@ -293,8 +296,10 @@ export class HookDispatcher {
       const filtered = matching.filter(h => this.matchesFilter(h, payload));
 
       // Dispatch all matching hooks in parallel with timeout
+      // Each hook as it settles names what grew since the last one on this subscriber's memory row
+      // (observability/bus-handler-memory.ts handlerStep), so a long row says which hook grew.
       await Promise.allSettled(
-        filtered.map(h => this.dispatchHook(h, hookPoint, payload)),
+        filtered.map(h => this.dispatchHook(h, hookPoint, payload).finally(() => handlerStep(event, 'session-hooks', h.id))),
       );
     }
   }
@@ -314,8 +319,10 @@ export class HookDispatcher {
       const payload: TaskHookContext = { ...context, ...extraPayload };
       const filtered = matching.filter(h => this.matchesFilter(h, payload));
 
+      // Each hook as it settles names what grew since the last one on this subscriber's memory row
+      // (observability/bus-handler-memory.ts handlerStep), so a long row says which hook grew.
       await Promise.allSettled(
-        filtered.map(h => this.dispatchHook(h, hookPoint, payload)),
+        filtered.map(h => this.dispatchHook(h, hookPoint, payload).finally(() => handlerStep(event, 'session-hooks', h.id))),
       );
     }
   }

@@ -53,7 +53,7 @@ let lastWarnAt = 0;
 let now = (): number => Date.now();
 
 /** A started measurement: null for an event that is not measured or a footprint that cannot be read. */
-export interface HandlerMark { subscriber: string; event: string; startedAt: number; startMb: number; steps: string[]; lastMb: number; payload?: object }
+export interface HandlerMark { subscriber: string; event: string; startedAt: number; startMb: number; steps: string[]; lastMb: number; stepped?: true; payload?: object }
 
 /** A step of a handler that grew this much (MB) is named on its row. */
 const STEP_KEEP_MB = 20;
@@ -88,6 +88,7 @@ export function handlerStep(payload: object, subscriber: string, label: string):
     if (!mark) return;
     const mb = footprintNow();
     if (mb === null) return;
+    mark.stepped = true;
     if (mb - mark.lastMb >= STEP_KEEP_MB) mark.steps.push(`${label}+${mb - mark.lastMb}`);
     mark.lastMb = mb;
   } catch { /* a measurement lost, nothing else */ }
@@ -101,7 +102,11 @@ export function endHandlerMark(mark: HandlerMark | null): void {
     const endMb = footprintNow();
     if (endMb === null) return;
     const at = now();
-    if (mark.steps.length && endMb - mark.lastMb >= STEP_KEEP_MB) mark.steps.push(`rest+${endMb - mark.lastMb}`);
+    // The growth after the last named step of a handler that names its steps, even when no earlier
+    // step grew: a row whose whole growth came after its last step otherwise named no step at all
+    // (2026-12-12 02:11Z, seven rows of 61 to 244 MB, none with a step). A handler that names none
+    // gets no `rest`: it would only repeat its growth.
+    if (mark.stepped && endMb - mark.lastMb >= STEP_KEEP_MB) mark.steps.push(`rest+${endMb - mark.lastMb}`);
     const row: HandlerGrowth = {
       subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: endMb - mark.startMb, startMb: mark.startMb,
       ...(mark.steps.length ? { steps: mark.steps.join(' ') } : {}),
@@ -115,6 +120,17 @@ export function endHandlerMark(mark: HandlerMark | null): void {
       log.obs.warn('memory grew while a bus handler ran', { ...row });
     }
   } catch { /* a measurement lost, nothing else */ }
+}
+
+/**
+ * Work a subscriber of a measured event starts later or hands off (a timer, a dispatcher that
+ * returns at once), measured as a handler of that event: its own row on the burst line. Without it,
+ * such work grows the process while no row names it (org/thread-answers.ts reads a turn 1.5 s after
+ * its result).
+ */
+export async function measuredWork<T>(subscriber: string, event: string, work: () => Promise<T>): Promise<T> {
+  const mark = startHandlerMark(subscriber, event);
+  try { return await work(); } finally { endHandlerMark(mark); }
 }
 
 /** The kept rows of the last half minute, the most growth first: what the burst line carries. */

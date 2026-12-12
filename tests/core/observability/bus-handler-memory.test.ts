@@ -4,9 +4,11 @@
  * almost no samples of them (2026-12-06), so the handler rows are what the burst line can name.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import path from 'node:path'
 import { _setFootprintReaderForTesting } from '../../../src/core/observability/footprint.js'
 import {
-  MEASURED_EVENTS, _resetHandlerGrowthForTesting, handlerStep, recentHandlerGrowth,
+  MEASURED_EVENTS, _resetHandlerGrowthForTesting, handlerStep, measuredWork, recentHandlerGrowth,
 } from '../../../src/core/observability/bus-handler-memory.js'
 import { EventBus } from '../../../src/core/event-bus.js'
 
@@ -54,6 +56,38 @@ describe('memory grown while a bus handler ran', () => {
     expect(rows.map((r) => [r.growMb, r.steps])).toEqual([[485, 'git-pull+245 phase+210 rest+30'], [245, 'phase+210 rest+30']])
     // A step of a subscriber or event that is not being measured is nothing.
     expect(() => handlerStep({}, 'main-ai', 'x')).not.toThrow()
+  })
+
+  // 2026-12-12 02:11Z, the Mac: seven main-ai rows of 61 to 244 MB after a wake, none naming a step:
+  // all of it grew after the last named step, and that rest was only named beside an earlier one.
+  it('growth after the last named step is named even when no earlier step grew', async () => {
+    const bus = new EventBus()
+    bus.subscribe('main-ai', async (event) => {
+      handlerStep(event, 'main-ai', 'broadcast')
+      handlerStep(event, 'main-ai', 'usage')
+      await Promise.resolve()
+      footprintMb += 180
+    }, { global: true })
+    bus.emit('session:result', { sessionId: 's1' }, ['*'])
+    await new Promise((r) => setTimeout(r, 0))
+    expect(recentHandlerGrowth().map((r) => [r.growMb, r.steps])).toEqual([[180, 'rest+180']])
+  })
+
+  it('work a subscriber starts later is measured as its own row (measuredWork)', async () => {
+    const out = await measuredWork('org-thread-answers', 'session:result', async () => { footprintMb += 120; clock += 300; return 7 })
+    expect(out).toBe(7)
+    expect(recentHandlerGrowth().map((r) => [r.subscriber, r.event, r.growMb, r.ms, r.steps])).toEqual([['org-thread-answers', 'session:result', 120, 300, undefined]])
+    await expect(measuredWork('x', 'session:result', async () => { footprintMb += 60; throw new Error('boom') })).rejects.toThrow('boom')
+    expect(recentHandlerGrowth().map((r) => r.subscriber)).toContain('x')
+  })
+
+  it('the turn-end work that runs off the bus is measured: the hooks dispatcher hands its promise back, the thread answers read inside measuredWork', () => {
+    const root = path.join(__dirname, '../../../src/core')
+    const dispatcher = fs.readFileSync(path.join(root, 'session-hooks/dispatcher.ts'), 'utf8')
+    expect(dispatcher).toMatch(/bus\.subscribe\('session-hooks', \(event\) => \{[\s\S]{0,400}?return this\.handleEvent\(event\)/)
+    const answers = fs.readFileSync(path.join(root, 'org/thread-answers.ts'), 'utf8')
+    expect(dispatcher.match(/\.finally\(\(\) => handlerStep\(event, 'session-hooks', h\.id\)\)/g)).toHaveLength(2)
+    expect(answers).toMatch(/measuredWork\('org-thread-answers', 'session:result', \(\) => answersForSession\(/)
   })
 
   it('names an async handler of a turn event that grew, with its growth and time, and not a quiet one beside it', async () => {
