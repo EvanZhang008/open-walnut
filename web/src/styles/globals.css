@@ -11225,22 +11225,6 @@ body.walnut-dragging {
   border-bottom: 1px solid var(--border);
 }
 
-.notes-task-search-back {
-  background: none;
-  border: none;
-  color: var(--fg-muted);
-  font-size: 16px;
-  cursor: pointer;
-  padding: 2px 6px;
-  border-radius: var(--radius-full);
-  line-height: 1;
-}
-
-.notes-task-search-back:hover {
-  background: var(--hover-bg, rgba(0,0,0,0.04));
-  color: var(--fg);
-}
-
 .notes-task-search-input {
   flex: 1;
   background: none;

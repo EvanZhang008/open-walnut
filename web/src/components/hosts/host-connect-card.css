@@ -36,7 +36,6 @@
   background: var(--accent);
   animation: hcc-pulse 1.4s ease-in-out infinite;
 }
-.hcc-card :is(.approval-minimize):focus:not(:focus-visible) { outline: none; background: none; }
 
 @keyframes hcc-pulse {
   0%, 100% { opacity: 1; }

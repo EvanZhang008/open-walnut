@@ -108,7 +108,8 @@ export function TaskSearchPanel({ tasks, focusedTaskId, onSelect, onBack }: Task
     <div className="notes-slash-panel notes-task-search" onKeyDown={handleKeyDown}>
       <div className="notes-task-search-header">
         <button
-          className="notes-task-search-back wn-text-icon"
+          type="button"
+          className="btn btn-icon btn-sm notes-task-search-back"
           onMouseDown={(e) => { e.preventDefault(); onBack(); }}
           title="Back to commands"
         >{ICON_ARROW_LEFT}</button>

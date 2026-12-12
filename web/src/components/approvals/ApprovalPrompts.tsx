@@ -245,7 +245,7 @@ export function ApprovalBody({ a, s, now, onOpen, onMinimize, onClose, total = 0
         <span className="approval-head-end">
           <Clock a={a} now={now} />
           {onMinimize && (
-            <button type="button" className="approval-minimize" aria-label="Make it smaller" title="Make it smaller: its title, the time and the buttons" data-testid="approval-minimize" onClick={onMinimize}>
+            <button type="button" className="btn btn-icon btn-sm approval-minimize" aria-label="Make it smaller" title="Make it smaller: its title, the time and the buttons" data-testid="approval-minimize" onClick={onMinimize}>
               {ICON_MINUS}
             </button>
           )}
@@ -634,13 +634,13 @@ export function ApprovalPrompts() {
                   </button>
                   {/* "+" where the whole card has its "–": the top right corner. */}
                   {!phone && lineFor?.id === card.id && !compact && !summaryInSight && (
-                    <button type="button" className="approval-minimize" aria-label="Show the whole card" title="Show the whole card" data-testid="approval-expand" onClick={() => setLineFor(null)}>
+                    <button type="button" className="btn btn-icon btn-sm approval-minimize" aria-label="Show the whole card" title="Show the whole card" data-testid="approval-expand" onClick={() => setLineFor(null)}>
                       {ICON_PLUS}
                     </button>
                   )}
                   {/* "–" always makes it smaller: the whole card to these two lines, these to one. */}
                   {!phone && (
-                    <button type="button" className="approval-minimize" aria-label="Make it smaller" title="Make it smaller: one line until another request comes" data-testid="approval-put-aside" onClick={() => setAsideFor({ id: card.id, n: waiting.length })}>
+                    <button type="button" className="btn btn-icon btn-sm approval-minimize" aria-label="Make it smaller" title="Make it smaller: one line until another request comes" data-testid="approval-put-aside" onClick={() => setAsideFor({ id: card.id, n: waiting.length })}>
                       {ICON_MINUS}
                     </button>
                   )}

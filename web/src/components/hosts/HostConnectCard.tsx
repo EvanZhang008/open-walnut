@@ -144,7 +144,7 @@ export function HostConnectCard() {
             <button
               type="button"
               ref={minimizeRef}
-              className="approval-minimize"
+              className="btn btn-icon btn-sm approval-minimize"
               aria-label="Make it smaller"
               title="Make it smaller: one line until it is done"
               data-testid="host-connect-minimize"
