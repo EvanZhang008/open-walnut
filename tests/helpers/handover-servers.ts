@@ -79,7 +79,7 @@ export async function stopSrv(s: Srv): Promise<void> {
 export interface Answer { at: number; ms: number; status?: number; error?: string; handover?: boolean; retried?: { status?: number; error?: string }; reset?: boolean }
 
 /** One request; `agent: false` opens a fresh connection. */
-export function request(port: number, o: { method?: string; path: string; body?: unknown; agent?: http.Agent | false; opId?: string }): Promise<{ status: number; body: string; handover: boolean; reused: boolean }> {
+export function request(port: number, o: { method?: string; path: string; body?: unknown; agent?: http.Agent | false; opId?: string; headers?: Record<string, string> }): Promise<{ status: number; body: string; handover: boolean; reused: boolean; replayed: boolean }> {
   return new Promise((resolve, reject) => {
     const payload = o.body === undefined ? undefined : JSON.stringify(o.body)
     const req = http.request({
@@ -88,12 +88,13 @@ export function request(port: number, o: { method?: string; path: string; body?:
         ...(payload ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } : {}),
         ...(o.agent ? {} : { connection: 'close' }),
         ...(o.opId ? { 'x-walnut-op-id': o.opId } : {}),
+        ...o.headers,
       },
       timeout: 30_000,
     }, (res) => {
       let body = ''
       res.on('data', (d) => { body += d })
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body, handover: res.headers['x-walnut-handover'] === '1', reused: req.reusedSocket }))
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body, handover: res.headers['x-walnut-handover'] === '1', reused: req.reusedSocket, replayed: res.headers['x-walnut-op-replayed'] === '1' }))
       res.on('error', reject)
     })
     req.on('timeout', () => req.destroy(new Error('timeout')))
