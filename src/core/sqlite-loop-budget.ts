@@ -1,0 +1,174 @@
+/**
+ * The loop budget of a synchronous SQLite call: the longest one call through src/lib/sqlite.ts may
+ * hold the server's event-loop thread. Every route waits while it runs (2026-12-12 on the Mac: 50
+ * loop stalls in 130 minutes, 14.2 s of them inside synchronous SQLite, single calls of 100 to
+ * 1,500 ms).
+ *
+ * The blocking-call ledger (blocking-calls.ts) hands every outermost call on the thread here. A call
+ * over the budget is tallied by its caller: the server logs the tally every 10 minutes ("sqlite
+ * calls over the loop budget"), and tests/core/loop-sqlite-budget.test.ts drives the stores on data
+ * of a real user's size and fails on a caller over the budget that its baseline does not name.
+ *
+ * Which clock: wall time in the server (what the user waits). A test judges by two clocks a loaded
+ * machine does not lengthen: the thread's own CPU time, and the bytes the thread read from files
+ * (Linux /proc/thread-self/io rchar: SQLite reads every page it does not cache with pread). The
+ * second is what CPU time misses: on the Mac a call that reads pages the disk must fetch waits for
+ * them off the CPU (the ledger's prune deleted a few hundred rows in 1,000 ms of which 215 on the CPU).
+ */
+import fs from 'node:fs';
+
+/** ms: a call that holds the loop thread longer breaks the rule. */
+export const LOOP_SQLITE_BUDGET_MS = 25;
+/**
+ * Bytes one call may read from its files (test clock): 256 pages of 4 KB. A page the Mac's disk
+ * must fetch costs about 1 to 2 ms on a loaded Mac, so this is about the time budget again.
+ */
+export const LOOP_SQLITE_READ_BUDGET_BYTES = 1 << 20;
+
+export interface OverBudget {
+  /** The caller: the first function past the wrapper, with its file (no line: lines move). */
+  site: string;
+  /** The heaviest call's statement (one line). */
+  what: string;
+  /** Calls over the budget. */
+  n: number;
+  /**
+   * Test clocks only, where calls from a quarter of the budget are kept: the calls at or over half
+   * of it (`near`, n among them) and over a quarter (`noted`), so a verdict can keep a margin from
+   * a machine a little faster or slower than the one that set it.
+   */
+  near?: number;
+  noted?: number;
+  /** The longest call's wall ms. */
+  maxMs: number;
+  /** Test clocks: the most CPU ms and KB read of one call. */
+  maxCpuMs?: number;
+  maxReadKb?: number;
+}
+
+const tally = new Map<string, OverBudget>();
+/** Bounded: a site per caller, never per argument. */
+const TALLY_MAX = 200;
+let budgetMs = LOOP_SQLITE_BUDGET_MS;
+let readBudget = LOOP_SQLITE_READ_BUDGET_BYTES;
+let testClocks = false;
+
+/** Whether calls are judged by the test clocks (thread CPU and bytes read) instead of wall time. */
+export function loopBudgetTestClocks(): boolean {
+  return testClocks;
+}
+
+/** A sample of the test clocks on this thread: CPU ms and bytes read so far; null where unavailable. */
+export interface ClockSample { cpuMs: number; readBytes: number | null }
+
+export function sampleTestClocks(): ClockSample | null {
+  try {
+    const cpu = process.threadCpuUsage();
+    return { cpuMs: (cpu.user + cpu.system) / 1000, readBytes: threadReadBytes() };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The file of this thread's I/O counters, opened once by the thread that samples (the loop thread),
+ * and read into one buffer: a sample allocates nothing a collection could run for inside a call's
+ * measured CPU time (a string per sample once put a collection's 10 ms into a 0 ms call).
+ */
+let ioFd: number | null | undefined;
+const ioBuf = Buffer.alloc(512);
+const RCHAR = Buffer.from('rchar:');
+
+function threadReadBytes(): number | null {
+  if (process.platform !== 'linux' || ioFd === null) return null;
+  try {
+    ioFd ??= fs.openSync('/proc/thread-self/io', 'r');
+    const len = fs.readSync(ioFd, ioBuf, 0, ioBuf.length, 0);
+    let at = ioBuf.indexOf(RCHAR);
+    if (at < 0 || at >= len) return null;
+    at += RCHAR.length;
+    let n = 0;
+    for (; at < len; at++) {
+      const c = ioBuf[at]!;
+      if (c === 0x20) continue;
+      if (c < 0x30 || c > 0x39) break;
+      n = n * 10 + (c - 0x30);
+    }
+    return n;
+  } catch {
+    ioFd = null;
+    return null;
+  }
+}
+
+/**
+ * The tally's key for a caller site of callerSite() ("fn file.ts:12 < fn2 other.ts:3"): its first
+ * frame without the line, so an edit above it keeps the key.
+ */
+export function siteKey(site: string | null): string {
+  if (!site) return '?';
+  const first = site.split(' < ')[0]!.trim();
+  return first.replace(/:\d+$/, '');
+}
+
+/**
+ * One outermost SQLite call on this thread ended after `ms` of wall time; `before` is the test
+ * clocks' sample at its start (null unless they run). `site` is asked only for a call over the
+ * budget (reading a stack costs tens of microseconds).
+ */
+export function noteLoopSqliteCall(what: () => string, ms: number, before: ClockSample | null, site: () => string | null): void {
+  let cpuMs: number | undefined;
+  let readKb: number | undefined;
+  /** The call's cost as a share of the budget, on the clock that weighs most. */
+  let level: number;
+  if (testClocks && before) {
+    const now = sampleTestClocks();
+    // Never more than the call's own wall time: a collection that ran between a sample and the wall
+    // clock's read (the samples allocate) is not the call's.
+    cpuMs = now ? Math.min(ms, now.cpuMs - before.cpuMs) : 0;
+    // The proc read itself (about 100 bytes) is not the call's.
+    const read = now?.readBytes != null && before.readBytes !== null ? Math.max(0, now.readBytes - before.readBytes - 256) : 0;
+    readKb = read / 1024;
+    level = Math.max(cpuMs / budgetMs, read / readBudget);
+    if (level < 0.25) return;
+  } else {
+    level = ms / budgetMs;
+    if (level < 1) return;
+  }
+  const key = siteKey(site());
+  let row = tally.get(key);
+  if (!row) {
+    if (tally.size >= TALLY_MAX) return;
+    row = { site: key, what: what(), n: 0, maxMs: 0, ...(testClocks ? { near: 0, noted: 0 } : {}) };
+    tally.set(key, row);
+  }
+  if (level >= 1) row.n++;
+  if (row.near !== undefined && level >= 0.5) row.near++;
+  if (row.noted !== undefined) row.noted++;
+  if (ms > row.maxMs) { row.maxMs = ms; row.what = what(); }
+  if (cpuMs !== undefined && cpuMs > (row.maxCpuMs ?? 0)) row.maxCpuMs = cpuMs;
+  if (readKb !== undefined && readKb > (row.maxReadKb ?? 0)) row.maxReadKb = readKb;
+}
+
+function rounded(r: OverBudget): OverBudget {
+  return {
+    ...r, maxMs: Math.round(r.maxMs),
+    ...(r.maxCpuMs !== undefined ? { maxCpuMs: Math.round(r.maxCpuMs) } : {}),
+    ...(r.maxReadKb !== undefined ? { maxReadKb: Math.round(r.maxReadKb) } : {}),
+  };
+}
+
+/** The calls over the budget (test clocks: from a quarter of it) since the last take, heaviest first, and the tally emptied. */
+export function takeLoopSqliteOverBudget(): OverBudget[] {
+  const out = [...tally.values()].map(rounded).sort((a, b) => b.n * b.maxMs - a.n * a.maxMs);
+  tally.clear();
+  return out;
+}
+
+/** Tests: judge by the test clocks (`testClocks`), at `ms` and `readBytes`; null restores the defaults. */
+export function _setLoopSqliteBudgetForTesting(next: { ms?: number; readBytes?: number; testClocks?: boolean } | null): void {
+  budgetMs = next?.ms ?? LOOP_SQLITE_BUDGET_MS;
+  readBudget = next?.readBytes ?? LOOP_SQLITE_READ_BUDGET_BYTES;
+  testClocks = next?.testClocks ?? false;
+  tally.clear();
+}

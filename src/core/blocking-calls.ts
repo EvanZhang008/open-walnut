@@ -31,6 +31,7 @@ import { execFile } from '../lib/spawn-off-thread.js';
 import { setSqliteCallObserver } from '../lib/sqlite.js';
 import { log } from '../logging/index.js';
 import { noteSqliteRows } from './observability/wire-text.js';
+import { _setLoopSqliteBudgetForTesting, loopBudgetTestClocks, noteLoopSqliteCall, sampleTestClocks, takeLoopSqliteOverBudget, type ClockSample } from './sqlite-loop-budget.js';
 
 /** Calls shorter than this are not kept (ms). */
 export const BLOCKING_MIN_MS = 20;
@@ -93,10 +94,10 @@ export function currentCallBuffer(): SharedArrayBuffer {
 
 /** The ledger's own frames and the wrappers it times through, by function name
  *  (a compiled binary has one file, /$bunfs/root/walnut, so names are what tell them apart). */
-const OWN_FRAMES = new Set(['noteTimed', 'timed', 'timedSpawn', 'end', 'each', 'guarded', 'transaction', 'run', 'get', 'all', 'exec', 'getNow', 'allNow',
+const OWN_FRAMES = new Set(['noteTimed', 'noteLoopSqliteCall', 'timed', 'timedSpawn', 'end', 'each', 'guarded', 'transaction', 'run', 'get', 'all', 'exec', 'getNow', 'allNow',
   'transactionWhenFree', 'tryBeginImmediate', 'pragma', 'pragmaNow',
   'spawn', 'execFile', 'fork', 'Promise', 'new Promise', 'ChildProcess']);
-const OWN_FILES = /node:|bun:|\(native\)|\/lib\/sqlite(?:-guards)?\.[cm]?[jt]s|\/core\/blocking-calls\.[cm]?[jt]s/;
+const OWN_FILES = /node:|bun:|\(native\)|\/lib\/sqlite(?:-guards)?\.[cm]?[jt]s|\/core\/(?:blocking-calls|sqlite-loop-budget)\.[cm]?[jt]s/;
 
 /**
  * The caller of a call that just ended, from the stack at its end: the first
@@ -204,7 +205,8 @@ function noteTimed(kind: BlockingKind, what: () => string, start: number, before
 }
 
 interface Sample { cpuUs: number; voluntary: number; involuntary: number }
-interface Token { start: number; before: Sample | null }
+/** `outer`: the outermost call on the thread (a transaction's statements are not), judged by the loop budget. */
+interface Token { start: number; before: Sample | null; outer: boolean; clocks: ClockSample | null }
 
 function sampleNow(): Sample | null {
   try {
@@ -348,13 +350,16 @@ export function installBlockingCallTiming(): void {
   installed = true;
   setSqliteCallObserver({
     begin: (writes): Token => {
+      const outer = callDepth === 0;
       callBegins('sqlite');
-      return { start: performance.now(), before: writes ? sampleNow() : null };
+      const clocks = outer && loopBudgetTestClocks() ? sampleTestClocks() : null;
+      return { start: performance.now(), before: writes ? sampleNow() : null, outer, clocks };
     },
     end: (source, token) => {
       callEnds();
       const t = token as Token;
       noteTimed('sqlite', () => sqlLabel(source), t.start, t.before);
+      if (t.outer) noteLoopSqliteCall(() => sqlLabel(source), performance.now() - t.start, t.clocks, () => callerSite(new Error().stack));
     },
     rows: (source, file, rows) => noteSqliteRows(source, file, rows),
   });
@@ -379,6 +384,9 @@ export function installBlockingCallTiming(): void {
     };
   }
   startsTimer = setInterval(() => {
+    const over = takeLoopSqliteOverBudget();
+    // src/core/sqlite-loop-budget.ts: the callers whose synchronous SQLite held the loop past its budget.
+    if (over.length > 0) log.web.warn('sqlite calls over the loop budget', { perMs: CHILD_STARTS_REPORT_MS, n: over.reduce((a, r) => a + r.n, 0), sites: over.slice(0, 12) });
     const starts = takeChildStarts();
     if (starts.length === 0) return;
     const total = starts.reduce((a, r) => a + r.n, 0);
@@ -419,4 +427,5 @@ export function _resetBlockingCallsForTesting(): void {
   startsTimer = null;
   startsByCommand.clear();
   _setBlockingThresholdsForTesting(null);
+  _setLoopSqliteBudgetForTesting(null);
 }

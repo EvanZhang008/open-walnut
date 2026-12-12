@@ -1,0 +1,225 @@
+/**
+ * No synchronous SQLite call on the server's loop thread holds it past the loop budget
+ * (src/core/sqlite-loop-budget.ts), on data of a real user's size.
+ *
+ * While one runs, every route waits. On the Mac on 2026-12-12 (load about 100): 50 loop stalls in
+ * 130 minutes, 28.5 s in all, and the stall lines named 14.2 s of synchronous SQLite: a spelling
+ * lookup's count over the whole vocabulary (1,494 ms in one call), the applied-ops ledger's prune
+ * inside a write (1,000 ms), a task write fingerprinting all 8,930 rows (160 ms), a host's recent
+ * sessions read with whole payloads (439 ms), the store's full scan (481 ms) and more.
+ *
+ * This builds a home of that size (tests/helpers/real-size-home.ts) and runs each store's calls as
+ * the server runs them, with the blocking-call ledger judging every outermost call on this thread
+ * by two clocks a loaded machine does not lengthen: its CPU time, and the bytes it read from its
+ * files (Linux; a page the Mac's disk must fetch is what CPU time misses). A caller over the budget
+ * fails the test unless BASELINE names it, with at most that many calls.
+ *
+ * The verdict keeps a margin, because the clocks differ a little between machines (a CI runner, a
+ * dev host at load 40 or 150): only bytes read are the same on every Linux machine, CPU time is not.
+ *  - a caller not in BASELINE fails only when a call of it is over the budget;
+ *  - a BASELINE caller fails when more of its calls reach half the budget than its number allows
+ *    (the number is its calls from a quarter of the budget, as measured when it was set), and must
+ *    leave BASELINE once its heaviest call is under half the budget on both clocks; between half
+ *    and the budget it neither fails nor leaves;
+ *  - the heaviest caller under the budget that BASELINE does not name is printed, with its headroom.
+ * BASELINE may only shrink. A new caller, or more calls of one, means synchronous SQLite on the loop
+ * that needs a fix: a cheaper statement (an index, a bounded count, fewer columns), a read on a
+ * worker (src/lib/sqlite-read-worker.ts), or smaller batches. Never a raised budget.
+ *
+ * Linux only: the bytes clock reads /proc/thread-self/io, and several callers are over the budget
+ * on that clock alone (a full scan whose rows the CPU decodes quickly still waits for every page on
+ * the Mac's disk), so on another OS the same BASELINE would not hold. It is skipped there.
+ *
+ * Time: building the home is most of it (about 90 s here at load 100, in beforeAll, whose timeout
+ * is for that build); each test's own timeout is about ten times what it takes at that load.
+ */
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import path from 'node:path'
+import { createMockConstants } from '../helpers/mock-constants.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-loop-sqlite-budget'))
+
+import { WALNUT_HOME } from '../../src/constants.js'
+import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../src/core/blocking-calls.js'
+import {
+  LOOP_SQLITE_BUDGET_MS, LOOP_SQLITE_READ_BUDGET_BYTES, _setLoopSqliteBudgetForTesting, takeLoopSqliteOverBudget, type OverBudget,
+} from '../../src/core/sqlite-loop-budget.js'
+import { BUSY_HOST, fillLedger, fillSearchIndex, fillSessions, fillTasks, fillThreads } from '../helpers/real-size-home.js'
+
+/**
+ * Callers still over the budget in this scenario: how many of their calls may reach half of it, and
+ * why they are slow (the family of the 2026-12-12 stall lines). DO NOT raise a number or add a caller.
+ */
+const BASELINE: Record<string, [number, string]> = {
+  // Sessions (session-db.ts, session-tracker.ts).
+  'sessionCacheRows session-db.ts': [1, 'the store cache\'s full scan of every row, at a start and after another connection\'s commit'],
+  'listRecentSessionsOnHost session-tracker.ts': [1, 'a host\'s month of rows with whole payloads, at each host connect'],
+  'hostSessionOverviewCount session-tracker.ts': [1, 'a count that reads every payload of a host'],
+  'hostsWithSessionOverviews session-tracker.ts': [1, 'a scan of every payload'],
+  'listOrphanCandidates session-tracker.ts': [1, 'the orphan scan by status, which matches nearly every row'],
+  'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes'],
+  // Tasks (task-manager.ts).
+  'loadStore task-manager.ts': [1, 'the store\'s full load at a start'],
+  'listTasksSlim task-manager.ts': [2, 'a full scan of every task row for the slim list'],
+  'writeStore task-manager.ts': [2, 'a write that fingerprints every row in its transaction'],
+  // The applied-ops ledger.
+  'recordApplied ledger.ts': [1, 'the prune of rows past 30 days inside the first write after a start'],
+  // Threads.
+  'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction'],
+  // The search index.
+  'vocabCounts query.ts': [5, 'the spelling lookups of a stored text over the whole vocabulary'],
+  // Attachments.
+  'backfillAttachments': [1, 'four small columns read past each row\'s text'],
+}
+
+const seen = new Map<string, OverBudget & { family: string }>()
+
+/** Run `fn` with the over-budget tally empty, and keep what went over under `family`. */
+async function drive<T>(family: string, fn: () => Promise<T> | T): Promise<T> {
+  takeLoopSqliteOverBudget()
+  try {
+    return await fn()
+  } finally {
+    for (const o of takeLoopSqliteOverBudget()) {
+      // A store function that ends in a tail call (`return db.prepare(...).all()`) leaves no frame of
+      // its own (JavaScriptCore runs proper tail calls), so its caller is this file: the family names it.
+      const site = /loop-sqlite-budget\.test/.test(o.site) ? family : o.site
+      const had = seen.get(site)
+      seen.set(site, had
+        ? {
+          ...had, n: had.n + o.n, near: (had.near ?? 0) + (o.near ?? 0), noted: (had.noted ?? 0) + (o.noted ?? 0),
+          maxMs: Math.max(had.maxMs, o.maxMs), maxCpuMs: Math.max(had.maxCpuMs ?? 0, o.maxCpuMs ?? 0), maxReadKb: Math.max(had.maxReadKb ?? 0, o.maxReadKb ?? 0),
+        }
+        : { ...o, site, family })
+    }
+  }
+}
+
+/** The search index file, beside the stores (the server's own lives at the home's top). */
+let searchFile = ''
+let sessionIds: string[] = []
+let threads: { big: string; threadId: string }
+
+beforeAll(async () => {
+  if (process.platform !== 'linux') return
+  process.env.WALNUT_THREADS_SQLITE = '1'
+  sessionIds = await fillSessions()
+  await fillTasks()
+  threads = await fillThreads()
+  await fillLedger(60_000, 600)
+  searchFile = path.join(WALNUT_HOME, 'search.sqlite')
+  await fillSearchIndex(searchFile)
+  const { upsertAttachmentText } = await import('../../src/core/notes-index.js')
+  const { rng, text, size } = await import('../helpers/real-size-home.js')
+  const r = rng(13)
+  for (let i = 0; i < 1500; i++) upsertAttachmentText({ path: `attachments/doc-${i}.pdf`, content_hash: `h${i}`, text: text(r, size(r, 20_000)), method: 'pdftotext', status: 'ok', mtime: new Date().toISOString(), size: 1000 + i })
+  installBlockingCallTiming()
+  _setLoopSqliteBudgetForTesting({ testClocks: true })
+}, 600_000)
+
+afterAll(() => {
+  _resetBlockingCallsForTesting()
+  delete process.env.WALNUT_THREADS_SQLITE
+})
+
+describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop thread, on a home of a real user\'s size', () => {
+  it('sessions: the store\'s reads and writes', async () => {
+    const sdb = await import('../../src/core/session-db.js')
+    const st = await import('../../src/core/session-tracker.js')
+    const jobs = await import('../../src/core/session-prompt-jobs.js')
+    // A restart: the connection and the store cache are new.
+    sdb.closeDb()
+    st._resetSessionTrackerForTesting()
+    const since = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+    await drive('sessionCacheRows', () => st.listSessions())
+    await drive('listRecentSessionsOnHost', () => st.listRecentSessionsOnHost(BUSY_HOST, since(30)))
+    await drive('hostSessionOverviewCount', () => st.hostSessionOverviewCount(BUSY_HOST))
+    await drive('hostsWithSessionOverviews', () => st.hostsWithSessionOverviews())
+    await drive('listOrphanCandidates', () => st.listOrphanCandidates())
+    await drive('listRecentSessionRecords', () => st.listRecentSessionRecords(400))
+    await drive('runLocked', () => st.batchUpdateSessionRecords(sessionIds.slice(0, 300), { activity: 'Checking the health of the session' }))
+    await drive('promptBatch', () => jobs.runPromptPass('strip'))
+    await drive('sweepOrphanSessionPrompts', () => jobs.sweepSessionPrompts())
+  }, 300_000)
+
+  it('tasks: the store\'s reads and writes', async () => {
+    const tm = await import('../../src/core/task-manager.js')
+    const all = await tm.listTasksSlim({ minimal: true })
+    const open = all.filter((t) => t.phase !== 'COMPLETE' && t.status !== 'done').slice(0, 2)
+    tm._dropTaskStoreCacheForTesting()
+    await drive('loadStore', () => tm.listTasks({}))
+    await drive('listTasksSlim', () => tm.listTasksSlim({ minimal: true }))
+    await drive('listTasksSlim', () => tm.listTasksSlim({}))
+    await drive('writeStore', () => tm.appendConversationLog(open[0]!.id, '### 2026-12-12 10:00\n**User:** hi\n**AI:** done'))
+    await drive('writeStore', () => tm.togglePin(open[1]!.id))
+  }, 300_000)
+
+  it('the applied-ops ledger: a write after a start, with an hour of rows past the cutoff', async () => {
+    const ledger = await import('../../src/core/offline-merge/ledger.js')
+    ledger._setLedgerFileForTesting(path.join(WALNUT_HOME, 'cache', 'applied-ops.sqlite'))
+    await drive('recordApplied', () => ledger.recordApplied({ hostKey: 'local', home: '/home/u/.open-walnut', opId: 'after-start' }, { outcome: 'applied', status: 200, source: 'http' }))
+    await drive('recordApplied', () => ledger.recordApplied({ hostKey: 'local', home: '/home/u/.open-walnut', opId: 'next' }, { outcome: 'applied', status: 200, source: 'http' }))
+  }, 120_000)
+
+  it('threads: a write to a lead\'s node', async () => {
+    const store = await import('../../src/core/org/threads-store.js')
+    for (let i = 0; i < 3; i++) await drive('mutateNow', () => store.markNeedsBuzzed(threads.big, threads.threadId, new Date().toISOString()))
+  }, 120_000)
+
+  it('the search index: the spelling fixes of a task the person wrote in', async () => {
+    const { createSearchIndex } = await import('../../src/lib/hybrid-search/index.js')
+    const { spellingFixesOf } = await import('../../src/core/search/build.js')
+    const index = createSearchIndex({ dbPath: searchFile })
+    try {
+      const words = 'please check the permisison of the session before the build and write a plan for the sesion review then '
+        + 'read the task note and the thread reply with the status of the project folder and the server worker loop index'
+      await drive('vocabCounts', () => spellingFixesOf(index as never, words))
+    } finally {
+      index.close()
+    }
+  }, 120_000)
+
+  it('attachments: the boot backfill\'s list', async () => {
+    const ni = await import('../../src/core/notes-index.js')
+    ni.closeNotesIndexDb()
+    await drive('backfillAttachments', () => ni.listAttachmentMeta())
+  }, 60_000)
+
+  it('every caller over the budget is in BASELINE, at most that many times, and BASELINE holds no caller that is not', () => {
+    const halfCpu = LOOP_SQLITE_BUDGET_MS / 2
+    const halfKb = LOOP_SQLITE_READ_BUDGET_BYTES / 2 / 1024
+    /** The call's cost as a share of the budget, on its heavier clock, and which clock that is. */
+    const level = (o: OverBudget) => {
+      const cpu = (o.maxCpuMs ?? 0) / LOOP_SQLITE_BUDGET_MS
+      const read = (o.maxReadKb ?? 0) * 1024 / LOOP_SQLITE_READ_BUDGET_BYTES
+      return cpu >= read ? { share: cpu, clock: 'cpu' } : { share: read, clock: 'read' }
+    }
+    const line = (o: OverBudget & { family: string }) => {
+      const l = level(o)
+      return `${o.family}: ${o.site}: ${o.n} over, ${o.near} from half, ${o.noted} from a quarter of the budget; heaviest ${o.maxCpuMs ?? 0} ms CPU, ${o.maxReadKb ?? 0} KB read, ${o.maxMs} ms wall (${Math.round(l.share * 100)}% of the budget, on ${l.clock}); ${o.what}`
+    }
+    const problems: string[] = []
+    const under: Array<OverBudget & { family: string }> = []
+    for (const o of seen.values()) {
+      const entry = BASELINE[o.site]
+      if (entry) {
+        if ((o.near ?? 0) > entry[0]) problems.push(`${o.site}: ${o.near} call(s) at or over half the loop budget, BASELINE allows ${entry[0]} (${o.family}; ${o.what}). Make the call cheap or move it off the loop thread.`)
+        if ((o.maxCpuMs ?? 0) < halfCpu && (o.maxReadKb ?? 0) < halfKb) problems.push(`${o.site}: its heaviest call is under half the loop budget on both clocks: delete it from BASELINE.`)
+      } else if (o.n > 0) {
+        problems.push(`${o.site}: ${o.n} call(s) over the loop budget and not in BASELINE (${o.family}; ${o.what}). Make the call cheap or move it off the loop thread.`)
+      } else {
+        under.push(o)
+      }
+    }
+    for (const site of Object.keys(BASELINE)) {
+      if (!seen.has(site)) problems.push(`${site}: no call reached a quarter of the loop budget: delete it from BASELINE.`)
+    }
+    const nearest = under.sort((a, b) => level(b).share - level(a).share)[0]
+    const report = [
+      'callers from a quarter of the budget:', ...[...seen.values()].map(line),
+      nearest ? `the heaviest caller BASELINE does not name: ${line(nearest)}` : 'no caller BASELINE does not name reached a quarter of the budget',
+    ].join('\n')
+    console.info(report)
+    expect(problems, `${problems.join('\n')}\n\n${report}`).toEqual([])
+  })
+})

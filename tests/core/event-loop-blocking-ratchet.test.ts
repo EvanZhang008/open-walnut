@@ -19,6 +19,9 @@
  * cached value — see refreshAppsInBackground in src/core/audio-capture.ts.
  * `setImmediate` does NOT count as a fix: deferred sync work still blocks.
  *
+ * Synchronous SQLite is judged at run time instead, by its cost on real-size data:
+ * tests/core/loop-sqlite-budget.test.ts (src/core/sqlite-loop-budget.ts).
+ *
  * Files that never share the web server's event loop are exempt (workers/,
  * the daemon's child wrapper, CLI-only hooks) — listed in EXEMPT_PATHS.
  */
