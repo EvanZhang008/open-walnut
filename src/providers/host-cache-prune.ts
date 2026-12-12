@@ -52,10 +52,12 @@ export function bunInstallInPs(psOutput: string): boolean {
 
 export interface CachePruneResult { removedFiles: number; removedBytes: number; dirs: string[] }
 
-export async function pruneHostCaches(dirs: readonly string[], olderThanMs: number, now = Date.now()): Promise<CachePruneResult> {
+/** `stop`: a sweep's checkpoint (task-dir-sweep-gate.ts), read between entries; truthy ends the pass with what went. */
+export async function pruneHostCaches(dirs: readonly string[], olderThanMs: number, now = Date.now(), stop?: () => unknown): Promise<CachePruneResult> {
   const out: CachePruneResult = { removedFiles: 0, removedBytes: 0, dirs: [] }
   const cutoff = now - olderThanMs
   for (const dir of dirs) {
+    if (stop?.()) break
     let names: string[]
     try {
       if (!(await fsp.lstat(dir)).isDirectory()) continue
@@ -64,6 +66,9 @@ export async function pruneHostCaches(dirs: readonly string[], olderThanMs: numb
     out.dirs.push(dir)
     let n = 0
     for (const name of names) {
+      // Counted first: an entry skipped by a `continue` below still counts toward the checkpoint and the yield.
+      if (n++ % 50 === 0 && stop?.()) break
+      if (n % 200 === 0) await new Promise((r) => setImmediate(r))
       const p = path.join(dir, name)
       try {
         const st = await fsp.lstat(p)
@@ -72,8 +77,6 @@ export async function pruneHostCaches(dirs: readonly string[], olderThanMs: numb
         out.removedFiles++
         out.removedBytes += st.size
       } catch { /* gone or busy: next time */ }
-      // Give the daemon's loop back now and then.
-      if (++n % 200 === 0) await new Promise((r) => setImmediate(r))
     }
   }
   return out
@@ -108,6 +111,8 @@ export interface CacheEntryPruneOpts {
   limit?: number
   /** True while an install may be reading the cache: nothing goes this time. */
   busy?: () => Promise<boolean>
+  /** A sweep's checkpoint (task-dir-sweep-gate.ts), read before each entry: truthy ends the pass with what went. */
+  stop?: () => unknown
 }
 
 /**
@@ -124,6 +129,7 @@ export async function pruneCacheEntries(dirs: readonly string[], olderThanMs: nu
   const limit = opts.limit ?? 1000
   if (opts.busy && await opts.busy()) return out
   for (const dir of dirs) {
+    if (opts.stop?.()) break
     let names: string[]
     try {
       if (!(await fsp.lstat(dir)).isDirectory()) continue
@@ -145,6 +151,8 @@ export async function pruneCacheEntries(dirs: readonly string[], olderThanMs: nu
       try { st = await fsp.lstat(p) } catch { continue }
       if (st.isSymbolicLink() || !st.isDirectory()) continue
       if (!PACKAGE_ENTRY.test(base)) { if (!base.startsWith('.')) linkHolders.push(p); continue }
+      // Stopped: no more removals this pass; the stale links of what already went are still cleared below.
+      if (opts.stop?.()) break
       if (BUN_TARGET.test(base) || out.removedFiles >= limit) continue
       if (Math.max(st.mtimeMs, st.atimeMs) >= cutoff) continue
       try {

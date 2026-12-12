@@ -219,6 +219,12 @@ export const DAEMON_SOURCE_FILES = [
   // AND shipped as the task-dir-core.cjs sidecar, with the path rules it imports.
   'src/providers/task-dir-core.ts',
   'src/providers/task-dir-sizes.ts',
+  'src/providers/task-dir-sweep-gate.ts',
+  'src/providers/task-dir-borrow-index.ts',
+  'src/providers/task-dir-markers.ts',
+  'src/providers/task-dir-inspect.ts',
+  'src/providers/task-dir-builds.ts',
+  'src/providers/task-dir-paths.ts',
   'src/providers/transcript-archive.ts',
   'src/providers/transcript-remote-retry.ts',
   'src/providers/transcript-archive-names.ts',

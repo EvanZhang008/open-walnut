@@ -200,15 +200,22 @@ const ALLOWED: Record<string, Entry> = {
       { file: `${P}daemon-host-services.ts`, call: 'createDaemonPorts', has: /io: defaultPortScanIo\(childUse\)/ },
     ],
   },
-  [`${P}task-dir-core.ts`]: {
-    reason: 'git for the task dir sweeps, lsof for the paths in use',
-    injection: 'gitRunnerWith(childUse) as `git` of removeTaskDirs / pruneTaskDirs / pruneTaskBuilds, readOpenPaths(root, childUse)',
+  [`${P}task-dir-inspect.ts`]: {
+    reason: 'git for the task dir sweeps',
+    injection: 'gitRunnerWith(childUse, stop) as `git` of removeTaskDirs / pruneTaskDirs / pruneTaskBuilds / pruneOpenTaskRepos / pruneWorkspaceBuilds',
     checks: [
-      { file: S, re: /const taskDirGit = gitRunnerWith\(childUse\)/ },
-      { file: S, call: 'removeTaskDirs', has: /git: taskDirGit/ },
-      { file: S, call: 'pruneTaskDirs', has: /git: taskDirGit/ },
-      { file: S, call: 'pruneTaskBuilds', has: /git: taskDirGit/ },
-      { file: S, call: 'readOpenPaths', has: /,\s*childUse\s*$/ },
+      { file: S, re: /const sweepGit = \(stop: SweepStop\) => gitRunnerWith\(childUse, stop\)/ },
+      { file: S, call: 'removeTaskDirs', has: /git: sweepGit\(stop\)/ },
+      { file: S, call: 'pruneTaskDirs', has: /git: sweepGit\(stop\)/ },
+      { file: S, call: 'pruneTaskBuilds', has: /git: sweepGit\(stop\)/ },
+      { file: S, call: 'pruneOpenTaskRepos', has: /git: sweepGit\(stop\)/ },
+    ],
+  },
+  [`${P}task-dir-builds.ts`]: {
+    reason: 'lsof for the paths in use',
+    injection: 'readOpenPaths(root, childUse, stop)',
+    checks: [
+      { file: S, call: 'readOpenPaths', has: /,\s*childUse(,\s*stop)?\s*$/ },
     ],
   },
   [`${P}session-cost-core.ts`]: {

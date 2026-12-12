@@ -329,7 +329,7 @@ const SHELL_SITES: ShellSite[] = [
   { file: 'src/providers/codex-model-probe.ts', has: "args.push('-c', ", side: 'flag' },
   { file: 'src/providers/codex-model-probe.ts', has: "['app-server', '-c', trustArg", side: 'flag' },
   { file: 'src/providers/codex-app-server/launch.ts', has: "'-c', `model_catalog_json=", side: 'flag' },
-  { file: 'src/providers/task-dir-core.ts', has: "['-c', 'core.quotePath=false'", side: 'flag' },
+  { file: 'src/providers/task-dir-inspect.ts', has: "['-c', 'core.quotePath=false'", side: 'flag' },
   { file: 'src/providers/git-diff-core.ts', has: "'-c', 'core.quotePath=false'", side: 'flag' },
   { file: 'src/providers/workspace-core.ts', has: "['-c', 'gc.auto=0', '-c'", side: 'flag' },
   { file: 'src/providers/host-exec-guards.ts', has: "skipOptions(a, ['-c', '-n', '-p'])", side: 'flag' },

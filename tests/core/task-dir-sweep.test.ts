@@ -7,10 +7,11 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, it, expect } from 'vitest'
-import { localDiskLow, pickBuildPrunable, pickPrunable, pickRemovable, pickRepoPrunable, sweepTaskDirsOnce, type TaskStateForSweep } from '../../src/core/task-dir-sweep.js'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
+import { localDiskLow, pickBuildPrunable, pickPrunable, pickRemovable, pickRepoPrunable, resetSweepHostState, sweepTaskDirsOnce, type TaskStateForSweep } from '../../src/core/task-dir-sweep.js'
 import { PHASE_ORDER } from '../../src/core/phase.js'
 import { WALNUT_HOME } from '../../src/constants.js'
+import { log } from '../../src/logging/index.js'
 import type { TaskDirEntry } from '../../src/providers/task-dir-core.js'
 
 const DAY = 86_400_000
@@ -123,6 +124,8 @@ describe('pickBuildPrunable', () => {
 })
 
 describe('sweepTaskDirsOnce', () => {
+  // A timed-out step is remembered per host: each test starts with none.
+  beforeEach(() => resetSweepHostState())
   function fakeConn(host: string, caps: string[], dirs: TaskDirEntry[]) {
     const calls: Array<[string, Record<string, unknown> | undefined]> = []
     return {
@@ -131,6 +134,8 @@ describe('sweepTaskDirsOnce', () => {
         host,
         hasCapability: (c: string) => caps.includes(c),
         send: async (cmd: string, p?: Record<string, unknown>) => {
+          // The budget each sweep command names is pinned in tests/providers/task-dir-sweep-gate.test.ts.
+          if (p && 'budgetMs' in p) { p = { ...p }; delete p.budgetMs }
           calls.push([cmd, p])
           if (cmd === 'taskdir.list') return { ok: true, dirs }
           if (cmd === 'taskdir.remove') return { ok: true, removed: (p!.taskIds as Array<{ taskId: string }>).slice(0, 1).map((i) => i.taskId), kept: [{ taskId: 'x', reasons: ['r'] }], missing: [] }
@@ -345,16 +350,51 @@ describe('sweepTaskDirsOnce', () => {
   })
 
   // 2026-11-08 20:08: taskdir.prune timed out on the Mac, and the whole round for that host stopped there.
-  it('a step that fails or times out never skips the next one', async () => {
+  it('a step that fails never skips the next one; one that timed out ends the host round, as the host may still run it', async () => {
     const f = fakeConn('__local__', ['task-dir-v1', 'task-dir-prune-v1', 'task-dir-prune-builds-v1'], [dir('done', 3), dir('open', 3)])
     const send = f.conn.send
+    let failure = 'taskdir.prune: a git call failed'
     f.conn.send = async (cmd: string, p?: Record<string, unknown>) => {
-      if (cmd === 'taskdir.prune') { f.calls.push([cmd, p]); throw new Error('daemon command timeout: taskdir.prune (300000ms)') }
+      if (cmd === 'taskdir.prune') { f.calls.push([cmd, p]); throw new Error(failure) }
       return send(cmd, p)
     }
-    const res = await sweepTaskDirsOnce({ conns: [f.conn], loadTasks: async () => [task('done', 'COMPLETE', 2), task('open', 'IN_PROGRESS')], now: NOW, lowDisk: false })
+    const loadTasks = async () => [task('done', 'COMPLETE', 2), task('open', 'IN_PROGRESS')]
+    const res = await sweepTaskDirsOnce({ conns: [f.conn], loadTasks, now: NOW, lowDisk: false })
     expect(f.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.prune', 'taskdir.pruneBuilds'])
     expect(res[0].buildsPruned?.map((b) => b.taskId)).toEqual(['open'])
+    f.calls.length = 0
+    failure = 'daemon command timeout: taskdir.prune (300000ms)'
+    await sweepTaskDirsOnce({ conns: [f.conn], loadTasks, now: NOW, lowDisk: false })
+    expect(f.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.prune'])
+  })
+
+  // 2026-12-12: every prune on a dev host kept its directories for borrows it could not walk, and the
+  // leader's log never said why nothing was freed. The host's answer names them; the leader says it once a round.
+  it('borrows a host could not learn are in the logged result, and warned once for the round', async () => {
+    const f = fakeConn('__local__', ['task-dir-v1', 'task-dir-prune-v1'], [dir('done', 30), dir('later', 3)])
+    const send = f.conn.send
+    const unknown = { count: 2, dirs: ['big-a', 'big-b'] }
+    f.conn.send = async (cmd: string, p?: Record<string, unknown>) => {
+      const res = await send(cmd, p) as Record<string, unknown>
+      return cmd === 'taskdir.remove' || cmd === 'taskdir.prune' ? { ...res, borrowsUnknown: unknown } : res
+    }
+    const warn = vi.spyOn(log.session, 'warn')
+    const info = vi.spyOn(log.session, 'info')
+    try {
+      const loadTasks = async () => [task('done', 'COMPLETE', 20), task('later', 'COMPLETE', 2)]
+      const res = await sweepTaskDirsOnce({ conns: [f.conn], loadTasks, now: NOW, lowDisk: false })
+      expect(f.calls.map((c) => c[0])).toEqual(['taskdir.list', 'taskdir.remove', 'taskdir.prune'])
+      expect(res[0].borrowsUnknown).toEqual(unknown)
+      const warned = warn.mock.calls.filter((c) => /borrows not known/.test(String(c[0])))
+      expect(warned).toEqual([['task dir sweep: borrows not known on this host, so every lender stays', { host: '__local__', ...unknown }]])
+      const swept = info.mock.calls.find((c) => c[0] === 'task dirs swept')
+      expect(swept?.[1]).toMatchObject({ borrowsUnknown: unknown })
+      const pruned = info.mock.calls.find((c) => c[0] === 'task dirs pruned')
+      expect(pruned?.[1]).toMatchObject({ borrowsUnknown: unknown })
+    } finally {
+      warn.mockRestore()
+      info.mockRestore()
+    }
   })
 
   // Review round 5: no Walnut message reaches Main or a VP while the org is off; and a directory the host

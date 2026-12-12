@@ -69,8 +69,9 @@ const BASELINE: Record<string, number> = {
   'src/providers/in-process-daemon.ts': 1,
   'src/providers/service-set-net.ts': 4,
   'src/providers/session-io.ts': 3,
-  // stampMarker: the sweep's stamp read and written in one turn, once per directory, so a session start cannot land between (on purpose).
-  'src/providers/task-dir-core.ts': 1,
+  // stampMarker: the sweep's stamp read and written in one turn, once per directory, so a session start cannot land between (on purpose);
+  // its one caller, stampLooked, gives the loop back after each directory. Moved with it from task-dir-core.ts (2026-12-12).
+  'src/providers/task-dir-markers.ts': 1,
   'src/providers/transcript-archive.ts': 5,
   'src/providers/wn-cli.ts': 1,
 }

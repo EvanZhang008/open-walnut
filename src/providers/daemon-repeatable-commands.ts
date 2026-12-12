@@ -49,6 +49,25 @@ export const REPEATABLE_PUSHES: Readonly<Record<string, string>> = {
 
 export const REPEATABLE_COMMANDS: Readonly<Record<string, string>> = { ...REPEATABLE_READS, ...REPEATABLE_PUSHES }
 
+/**
+ * The sweeps of task directories and kept workspaces: each works through a list, one directory,
+ * repo or build folder at a time, and stops at the next of those checkpoints when an update's pause
+ * asks (daemon-command-drain.ts `yields`), answering what it did; the rest waits for the next round.
+ * So an open sweep never refuses an update (2026-12-12: four of them, each 20 minutes long, refused a
+ * dev host's update for an hour). What a checkpoint leaves is whole: a directory either went, marker
+ * last, or stays to be asked again (task-dir-core.ts removeDir).
+ */
+export const SWEEP_YIELDS: Readonly<Record<string, string>> = {
+  'taskdir.remove': 'stops between directories', 'taskdir.prune': 'stops between directories, repos and build folders',
+  'taskdir.pruneBuilds': 'stops between directories and build folders', 'taskdir.pruneRepos': 'stops between directories and repos',
+  'taskdir.pruneCaches': 'stops between cache entries', 'workspace.pruneBuilds': 'stops between workspaces and build folders',
+}
+
+/** A command that stops at its next checkpoint when an update's pause asks (daemon-command-drain.ts `yields`). */
+export function yieldsToUpdatePause(cmd: string): boolean {
+  return Object.hasOwn(SWEEP_YIELDS, cmd)
+}
+
 /** A command an update's pause does not wait for (daemon-command-drain.ts `passes`). */
 export function passesUpdatePause(cmd: string): boolean {
   return Object.hasOwn(REPEATABLE_READS, cmd)

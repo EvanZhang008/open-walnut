@@ -236,7 +236,9 @@ const PM_BASELINE: Record<string, number> = {
   'src/providers/service-launcher-control.ts': 1,
   'src/providers/session-changes-core.ts': 1,
   'src/providers/session-cost-core.ts': 1,
-  'src/providers/task-dir-core.ts': 2,
+  // git and lsof of the task-dir sweeps, moved from task-dir-core.ts (2026-12-12).
+  'src/providers/task-dir-inspect.ts': 1,
+  'src/providers/task-dir-builds.ts': 1,
   'src/providers/trigger-check-core.ts': 1,
   'src/providers/vscode-server-core.ts': 2,
 }

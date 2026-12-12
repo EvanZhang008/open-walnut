@@ -15,6 +15,14 @@ export interface DaemonCommandDrainOptions {
    * Anything else open (a command a person or an agent started) refuses it, as before.
    */
   passes?: (cmd: string) => boolean
+  /**
+   * The commands that stop at their next checkpoint when a pause is asked, and answer what they did:
+   * the task-dir sweeps (daemon-repeatable-commands.ts SWEEP_YIELDS). An open one never refuses a
+   * pause; the pause tells it to stop (`stopSignal`) and waits for it like drained work, within the
+   * asker's own deadline. 2026-12-12: a dev host's update was refused for an hour because four
+   * sweep commands, each running 20 minutes, were open there.
+   */
+  yields?: (cmd: string) => boolean
 }
 
 export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}) {
@@ -35,6 +43,9 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
     }
     return result
   }
+  /** Aborted by every pause and by the shutdown: what a yielding command took at its start (`stopSignal`). */
+  let stopAsk = new AbortController()
+  const askStop = () => { stopAsk.abort(); stopAsk = new AbortController() }
   const refusal = () => new Error('Daemon is shutting down; retry after reconnecting')
   const check = () => {
     if (closed || paused) throw refusal()
@@ -52,10 +63,14 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
     const cmd = names.get(work)
     return cmd !== undefined && options.passes?.(cmd) === true
   }
+  const yields = (work: Promise<unknown>): boolean => {
+    const cmd = names.get(work)
+    return cmd !== undefined && options.yields?.(cmd) === true
+  }
   /** The requests open now (admitted, not drained work), and of them the ones that hold a pause. */
   const open = () => {
     const all = [...admitted].filter((work) => !pending.has(work))
-    return { all, holding: all.filter((work) => !passes(work)) }
+    return { all, holding: all.filter((work) => !passes(work) && !yields(work)) }
   }
   return {
     get closed() { return closed || paused },
@@ -77,6 +92,9 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
       // The refusal counts the requests still open that hold it (busyOpenWords), for the asker's answer.
       if (!opts.force && now.holding.length) throw new Error('The Walnut server here has active operations; retry after they finish' + busyOpenWords([[now.holding.length, 'request']]))
       paused = true
+      // A yielding command (a sweep) stops at its next checkpoint and answers what it did; the pause waits for it.
+      const yielding = now.all.filter((work) => yields(work))
+      askStop()
       const passing = now.all.filter((work) => passes(work))
       let graceTimer: ReturnType<typeof setTimeout> | undefined
       const grace = passing.length === 0 ? Promise.resolve() : Promise.race([
@@ -84,11 +102,16 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
         new Promise<void>((resolve) => { graceTimer = setTimeout(resolve, PASSING_GRACE_MS) }),
       ]).finally(() => clearTimeout(graceTimer))
       return {
-        drained: Promise.all([Promise.allSettled([...pending].filter((work) => work !== except)), grace]).then(() => {}),
+        drained: Promise.all([Promise.allSettled([...pending].filter((work) => work !== except)), Promise.allSettled(yielding), grace]).then(() => {}),
         resume: () => { paused = false },
       }
     },
     admit,
+    /**
+     * What a yielding command reads at its checkpoints: aborted by the next pause or shutdown. Taken
+     * when the command starts, so a pause resumed before it looked still stops it (the asker tries again).
+     */
+    stopSignal(): AbortSignal { return stopAsk.signal },
     /**
      * The shutdown begins: every read still open whose command `passes` is answered the drain's
      * refusal now, before its socket closes (a caller that saw no refusal yet would read a closed
@@ -125,6 +148,7 @@ export function createDaemonCommandDrain(options: DaemonCommandDrainOptions = {}
     },
     async close(): Promise<void> {
       closed = true
+      askStop()
       await Promise.allSettled([...pending])
     },
   }

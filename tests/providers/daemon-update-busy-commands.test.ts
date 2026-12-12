@@ -26,7 +26,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PASSING_GRACE_MS, createDaemonCommandDrain } from '../../src/providers/daemon-command-drain.js'
-import { REPEATABLE_COMMANDS, REPEATABLE_PUSHES, REPEATABLE_READS, passesUpdatePause } from '../../src/providers/daemon-repeatable-commands.js'
+import { REPEATABLE_COMMANDS, REPEATABLE_PUSHES, REPEATABLE_READS, SWEEP_YIELDS, passesUpdatePause } from '../../src/providers/daemon-repeatable-commands.js'
 import { RESEND_AFTER_LOST, isDaemonDrainRefusal } from '../../src/providers/daemon-drain-resend.js'
 import { daemonCommandNames } from '../helpers/daemon-runtime-text.js'
 import { compileExtracted } from '../helpers/extracted-free-names.js'
@@ -67,8 +67,8 @@ const WAITS_FOR: Record<string, string> = {
     'attachments.put', 'attachments.drop', 'attachments.sync', 'replica.put', 'replica.drop', 'replica.sync',
     'transfer.apply', 'transfer.clear', 'transfer.fetch', 'transfer.pack', 'secrets.put', 'secrets.remove', 'secrets.sync', 'skills.sync',
     'git.commitJob', 'git.commitPlan', 'git.commitStart', 'git.ensureExcluded',
-    'taskdir.ensure', 'taskdir.prune', 'taskdir.pruneBuilds', 'taskdir.pruneCaches', 'taskdir.pruneRepos', 'taskdir.remove',
-    'workspace.create', 'workspace.remove', 'workspace.pruneBuilds', 'workspace.runScript', 'workspace.scriptsFile',
+    'taskdir.ensure',
+    'workspace.create', 'workspace.remove', 'workspace.runScript', 'workspace.scriptsFile',
     'triggers.run', 'triggers.ack', 'triggers.claim', 'triggers.test', 'triggers.state.seed',
   ]),
   ...group('a setting pushed whole: the same twice, but it writes a file, and is over in milliseconds (REPEATABLE_PUSHES)', [
@@ -104,9 +104,10 @@ describe('every command the Walnut server takes is on one side of an update\'s p
   const COMMANDS = daemonCommandNames()
 
   it('a read the pause does not wait for, or a command it waits for, with why: never both, never neither', () => {
-    const unplaced = COMMANDS.filter((c) => !Object.hasOwn(REPEATABLE_READS, c) && !Object.hasOwn(WAITS_FOR, c))
-    expect(unplaced, 'put each on one side: REPEATABLE_READS (daemon-repeatable-commands.ts) or WAITS_FOR here').toEqual([])
-    expect(Object.keys(WAITS_FOR).filter((c) => Object.hasOwn(REPEATABLE_READS, c))).toEqual([])
+    const unplaced = COMMANDS.filter((c) => !Object.hasOwn(REPEATABLE_READS, c) && !Object.hasOwn(WAITS_FOR, c) && !Object.hasOwn(SWEEP_YIELDS, c))
+    expect(unplaced, 'put each on one side: REPEATABLE_READS or SWEEP_YIELDS (daemon-repeatable-commands.ts), or WAITS_FOR here').toEqual([])
+    expect(Object.keys(WAITS_FOR).filter((c) => Object.hasOwn(REPEATABLE_READS, c) || Object.hasOwn(SWEEP_YIELDS, c))).toEqual([])
+    expect(Object.keys(SWEEP_YIELDS).filter((c) => Object.hasOwn(REPEATABLE_READS, c) || !COMMANDS.includes(c))).toEqual([])
     // Each side names only commands the Walnut server takes.
     expect(Object.keys(REPEATABLE_COMMANDS).filter((c) => !COMMANDS.includes(c))).toEqual([])
     expect(Object.keys(WAITS_FOR).filter((c) => !COMMANDS.includes(c))).toEqual([])
@@ -206,7 +207,7 @@ describe('the Walnut server wires it', () => {
   const src = read('src/providers/daemon-standalone.ts')
 
   it('its drain reads the table, and its command path names the command it admits', () => {
-    expect(src).toMatch(/const daemonCommands = createDaemonCommandDrain\(\{ passes: passesUpdatePause \}\)/)
+    expect(src).toMatch(/const daemonCommands = createDaemonCommandDrain\(\{ passes: passesUpdatePause, yields: yieldsToUpdatePause \}\)/)
     const admit = src.slice(src.indexOf('function admitCommand<T>('), src.indexOf('\n}\n', src.indexOf('function admitCommand<T>(')))
     expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined, cut\)/)
     // Both command paths hand it the way to answer a cut read: the socket's reply, the in-process client's.

@@ -32,7 +32,7 @@ describe('task directory busy check in the daemon', () => {
     const body = fnBody(src, 'cmdTaskDirPrune')
     expect(body).toMatch(/cmd\.live === true/)
     // The daemon passes its runtime's child-process use as the second argument.
-    expect(body).toMatch(/readOpenPaths\(TASK_DIR_ROOT, childUse\)/)
+    expect(body).toMatch(/readOpenPaths\(TASK_DIR_ROOT, childUse(, stop)?\)/)
     expect(body).toMatch(/openPaths/)
   })
 

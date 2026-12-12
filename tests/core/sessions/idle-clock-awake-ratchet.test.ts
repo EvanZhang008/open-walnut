@@ -128,7 +128,8 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/providers/daemon-standalone.ts': 3,
   'src/providers/daemon-stream-compaction.ts': 1,
   'src/providers/offline-journal-core.ts': 1,
-  'src/providers/task-dir-core.ts': 1,
+  // Moved from task-dir-core.ts with the build-output code (2026-12-12).
+  'src/providers/task-dir-builds.ts': 1,
   'src/web/routes/browser-tab-tidy.ts': 2,
   'src/web/sse-channels.ts': 1,
 }

@@ -1392,6 +1392,28 @@ open. `tests/providers/daemon-update-busy-commands.test.ts` puts every command o
 for a command named like a read that holds an update with no reason. Only a Walnut server with this
 change judges so: the update into it is judged by the one it replaces.
 
+**A task-dir sweep never holds an update, and never overlaps itself.** The sweeps (`taskdir.remove`,
+`prune`, `pruneBuilds`, `pruneRepos`, `pruneCaches`, and `workspace.pruneBuilds`: `SWEEP_YIELDS` in
+`daemon-repeatable-commands.ts`) yield to a pause: it aborts their stop signal and waits for them to
+stop at their next checkpoint (between directories, repos, build folders and cache entries) and
+answer what they did. A host runs one at a time (`src/providers/task-dir-sweep-gate.ts`): a second
+is answered `sweep_busy` at once. Each stops when the `budgetMs` the leader names is spent and
+answers the ids it left (`unfinished`); the leader waits that plus a margin, starts no later step on
+a host after a timeout or a `sweep_busy` that round, and asks the least recently looked at first
+(the markers' `removeCheckedAt`, `prunedAt`, `buildsCheckedAt`, `reposPrunedAt`). A git call or an `lsof` a sweep started is
+ended by the pause too, and bounded by what is left of the budget. Which repos borrow which objects
+is kept per task directory, on disk under the root (`.walnut-borrow-index.json`), and walked again
+only when one may have changed (`task-dir-borrow-index.ts`); a directory that cannot be read is
+unknown, never "no borrows", and while anything is unknown a prune removes no repo and a removal
+keeps every directory with an object store of its own; a known borrower keeps its lender wherever the
+store sits. What is unknown comes back in the answer (`borrowsUnknown`), and the leader warns once a
+round per host. A repo with an unfinished rebase, merge, cherry-pick or revert (its `rebase-merge`,
+`rebase-apply`, `MERGE_AUTOSTASH`, `MERGE_HEAD`, `CHERRY_PICK_HEAD`, `REVERT_HEAD` or `sequencer`, read through `rev-parse --git-path`)
+keeps its directory: an autostash is held only there. 2026-12-12: on a dev host with 1,588 task directories, commands ran 20
+minutes, the leader gave up after 2 to 5 and sent them again while they ran, and four of them
+refused the host's update for an hour. `tests/providers/task-dir-sweep-gate.test.ts` fails for a
+sweep command that can overlap itself or holds the pause.
+
 ## Every hold on that update has an end
 
 **Every hold on that update has an end** (`src/providers/daemon-update-behind.ts`; 2026-11-05: a host

@@ -638,6 +638,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // hold no folder its sessions work in (keepPaths) and are not the task's latest (task-dir-core.ts pruneOpenTaskRepos). A new command: an older daemon refuses it
   // and keeps every clone of an open task, as before.
   'task-dir-prune-repos-v1',
+  // 'task-dir-sweep-gate-v1' — the task-dir sweeps (taskdir.remove, prune, pruneBuilds, pruneRepos,
+  // pruneCaches) run one at a time here: a second while one runs is answered at once with
+  // errorKind 'sweep_busy'. Each stops at a checkpoint when its `budgetMs` is spent or an update's
+  // pause asks, answering what it did and the ids it left (`unfinished`) (task-dir-sweep-gate.ts).
+  // Optional: the leader waits a while after a timed-out sweep to a host without it.
+  'task-dir-sweep-gate-v1',
   // 'workspace-prune-builds-v1' — `workspace.pruneBuilds {roots, idleBefore}`: the build output
   // alone of kept task workspaces (git worktrees under this host's worktrees folder that a cleanup
   // kept for their commits or changes), by the task directory's rules and always behind the

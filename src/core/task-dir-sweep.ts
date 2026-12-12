@@ -40,6 +40,14 @@
  * Every round also compresses the data home's old ad-hoc copies (data-copy-compact.ts):
  * kept losslessly, never deleted.
  *
+ * One sweep command at a time per host, each within a time budget (task-dir-sweep-gate.ts): the
+ * leader names `budgetMs` and waits that plus a margin; the host stops at a checkpoint when it is
+ * spent and answers what it did, the rest (`unfinished`) asked again next round, the least recently
+ * looked at first (the markers' checked stamps). A host still running an earlier one answers
+ * `sweep_busy` and is skipped this round; after a step that timed out, no later step goes to that
+ * host this round, and a host without the gate is left alone a while (2026-12-12: commands 20
+ * minutes long on a dev host were sent again every round while they still ran there).
+ *
  * Primary only: a replica (the cloud companion) holds a copy of the tasks and
  * must not decide over host files. An ephemeral server sweeps only its own
  * local daemon, whose root sits in its temp dir.
@@ -48,7 +56,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../logging/index.js'
 import { taskDirBuildIdleDays, taskDirKeepDays, taskDirLowDiskFloorBytes, taskDirPruneDays, taskDirRepoIdleDays } from '../lib/task-dir.js'
-import type { TaskDirEntry, RemoveResult, PruneResult } from '../providers/task-dir-core.js'
+import type { TaskDirEntry, RemoveResult, PruneResult, BorrowsUnknown } from '../providers/task-dir-core.js'
 
 const DAY_MS = 86_400_000
 const FIRST_SWEEP_MS = 15 * 60_000
@@ -56,6 +64,26 @@ const SWEEP_EVERY_MS = 6 * 60 * 60_000
 const ABSENT_TASK_DAYS = 30
 const LOW_DISK_CHECK_MS = 5 * 60_000
 const LOW_DISK_SWEEP_MS = 60 * 60_000
+/** How long a host may work on one sweep command (task-dir-sweep-gate.ts budgetMs), and the wait for its answer past that. */
+export const SWEEP_BUDGET_MS: Readonly<Record<string, number>> = {
+  'taskdir.remove': 120_000, 'taskdir.prune': 240_000, 'taskdir.pruneBuilds': 240_000, 'taskdir.pruneRepos': 240_000, 'taskdir.pruneCaches': 240_000,
+}
+export const SWEEP_ANSWER_MARGIN_MS = 60_000
+/** A host without task-dir-sweep-gate-v1 whose sweep command timed out may still run it: left alone this long. */
+export const OLD_HOST_SWEEP_WAIT_MS = 2 * 60 * 60_000
+
+/** Per host: when a sweep command there last timed out (the leader's own record; a host with the gate refuses an overlap itself). */
+const sweepTimedOutAt = new Map<string, number>()
+/** The hosts a round is sweeping now: one round per host at a time, whoever calls. */
+const hostsSweeping = new Set<string>()
+/** Tests: forget the per-host records. */
+export function resetSweepHostState(): void { sweepTimedOutAt.clear(); hostsSweeping.clear() }
+
+/** The ids in the order a host should look at them: never looked at first, then the longest ago. */
+function leastRecentlyChecked(ids: string[], dirs: TaskDirEntry[], stamp: (d: TaskDirEntry) => string | undefined): string[] {
+  const at = new Map(dirs.map((d) => [d.taskId, ms(stamp(d))]))
+  return [...ids].sort((a, b) => (at.get(a) ?? 0) - (at.get(b) ?? 0))
+}
 
 export interface TaskStateForSweep { id: string; phase: string; completed_at?: string; phase_changed_at?: string; updated_at?: string; session_id?: string; org_role?: string }
 
@@ -244,6 +272,15 @@ export async function sweepTaskDirsOnce(deps?: {
   for (const conn of conns) {
     if (IS_EPHEMERAL && conn.host !== '__local__') continue
     if (!conn.hasCapability?.('task-dir-v1')) continue
+    const gated = conn.hasCapability?.('task-dir-sweep-gate-v1') === true
+    const timedOut = sweepTimedOutAt.get(conn.host)
+    const nowMs = deps?.now ?? Date.now()
+    if (hostsSweeping.has(conn.host)) { log.session.info('task dir sweep skipped: a round sweeps this host now', { host: conn.host }); continue }
+    if (!gated && timedOut !== undefined && nowMs - timedOut < OLD_HOST_SWEEP_WAIT_MS) {
+      log.session.info('task dir sweep skipped: an earlier sweep command may still run there', { host: conn.host, timedOutAt: new Date(timedOut).toISOString() })
+      continue
+    }
+    hostsSweeping.add(conn.host)
     try {
       const listed = await conn.send('taskdir.list', {}) as { ok?: boolean; error?: string; dirs?: TaskDirEntry[] }
       if (listed?.ok === false) throw new Error(listed.error || 'taskdir.list refused')
@@ -251,7 +288,7 @@ export async function sweepTaskDirsOnce(deps?: {
       if (dirs.length === 0) continue
       const tasks = new Map((await loadTasks(dirs.map((d) => d.taskId))).map((t) => [t.id, t]))
       const now = deps?.now ?? Date.now()
-      const removable = pickRemovable(dirs, tasks, { now, keepDays, home: WALNUT_HOME })
+      const removable = leastRecentlyChecked(pickRemovable(dirs, tasks, { now, keepDays, home: WALNUT_HOME }), dirs, (d) => d.removeCheckedAt)
       // Each with the last use this list saw: the host keeps one a session used since.
       const itemsFor = (ids: string[]) => ids.map((taskId) => {
         const d = dirs.find((x) => x.taskId === taskId)!
@@ -259,46 +296,65 @@ export async function sweepTaskDirsOnce(deps?: {
       })
       const row: SweepRow = { host: conn.host }
       const removed = new Set<string>()
-      // Each step stands alone: one that fails or times out (a slow host, 2026-11-08) never skips the next.
+      // Each step stands alone: one that fails never skips the next. But one the host may still be
+      // working on (a timeout), or a refusal because an earlier one still runs there (`sweep_busy`),
+      // ends this host's round: a next step would run beside it.
+      let hostBusy = false
       const step = async (name: string, fn: () => Promise<void>): Promise<void> => {
-        try { await fn() } catch (err) { log.session.warn('task dir sweep failed', { host: conn.host, step: name, error: (err as Error).message }) }
+        if (hostBusy) return
+        try { await fn() } catch (err) {
+          const message = (err as Error).message
+          if ((err as { errorKind?: string }).errorKind === 'sweep_busy') {
+            hostBusy = true
+            log.session.info('task dir sweep skipped: the host still runs an earlier sweep command', { host: conn.host, step: name, error: message })
+            return
+          }
+          if (/daemon command timeout|daemon command lost/i.test(message)) { hostBusy = true; sweepTimedOutAt.set(conn.host, deps?.now ?? Date.now()) }
+          log.session.warn('task dir sweep failed', { host: conn.host, step: name, error: message })
+        }
+      }
+      /** One sweep command: its budget named, its answer waited for that plus a margin; a refusal or `sweep_busy` throws. */
+      const sweepCall = async <T>(cmd: string, params: Record<string, unknown>): Promise<T & { unfinished?: string[] }> => {
+        const budgetMs = SWEEP_BUDGET_MS[cmd]!
+        const res = await conn.send(cmd, { ...params, budgetMs }, budgetMs + SWEEP_ANSWER_MARGIN_MS) as T & { ok?: boolean; error?: string; errorKind?: string; unfinished?: string[]; borrowsUnknown?: BorrowsUnknown }
+        if (res?.ok === false) throw Object.assign(new Error(res.error || `${cmd} refused`), { errorKind: res.errorKind })
+        // Borrows the host could not learn keep every lender: said once for the round, below.
+        if (res?.borrowsUnknown) row.borrowsUnknown = res.borrowsUnknown
+        return res
       }
       const local = conn.host === '__local__'
       if (removable.length > 0) await step('remove', async () => {
-        const res = await conn.send('taskdir.remove', { taskIds: itemsFor(removable) }, 120_000) as RemoveResult & { ok?: boolean; error?: string }
-        if (res?.ok === false) throw new Error(res.error || 'taskdir.remove refused')
+        const res = await sweepCall<RemoveResult>('taskdir.remove', { taskIds: itemsFor(removable) })
         Object.assign(row, { removed: res?.removed ?? [], kept: res?.kept ?? [], missing: res?.missing ?? [] })
         for (const id of [...(res?.removed ?? []), ...(res?.missing ?? [])]) removed.add(id)
-        log.session.info('task dirs swept', { host: conn.host, removed: res?.removed?.length ?? 0, kept: res?.kept ?? [] })
+        log.session.info('task dirs swept', { host: conn.host, removed: res?.removed?.length ?? 0, kept: res?.kept?.length ?? 0, unfinished: res?.unfinished?.length ?? 0, borrowsUnknown: res?.borrowsUnknown })
       })
       // A finished task's clean clones go an hour after it completed while this machine's disk is low, else a day.
       const prunable = conn.hasCapability?.('task-dir-prune-v1')
         ? pickPrunable(dirs, tasks, { now, pruneDays: taskDirPruneDays(process.env, lowDisk && local), removed })
         : []
       if (prunable.length > 0) await step('prune', async () => {
-        const res = await conn.send('taskdir.prune', { taskIds: itemsFor(prunable) }, 300_000) as PruneResult & { ok?: boolean; error?: string }
-        if (res?.ok === false) throw new Error(res.error || 'taskdir.prune refused')
+        const res = await sweepCall<PruneResult>('taskdir.prune', { taskIds: itemsFor(prunable) })
         row.pruned = res?.pruned ?? []
-        log.session.info('task dirs pruned', { host: conn.host, pruned: row.pruned, kept: res?.kept ?? [] })
+        log.session.info('task dirs pruned', { host: conn.host, pruned: row.pruned.filter((p) => p.repos.length > 0 || p.builds.length > 0), looked: row.pruned.length, kept: res?.kept ?? [], unfinished: res?.unfinished?.length ?? 0, borrowsUnknown: res?.borrowsUnknown })
       })
       // The disk the watermark measures is this machine's, so only the local host hurries.
       const idleDays = taskDirBuildIdleDays(process.env, lowDisk && conn.host === '__local__')
       const buildPrunable = conn.hasCapability?.('task-dir-prune-builds-v1')
-        ? pickBuildPrunable(dirs, tasks, { now, idleDays, home: WALNUT_HOME, skip: new Set([...removed, ...prunable]) })
+        ? leastRecentlyChecked(pickBuildPrunable(dirs, tasks, { now, idleDays, home: WALNUT_HOME, skip: new Set([...removed, ...prunable]) }), dirs, (d) => d.buildsCheckedAt)
         : []
       if (buildPrunable.length > 0) await step('pruneBuilds', async () => {
         // A low disk here also prunes this machine's directories in use (`live`): build output idle 6 hours
         // that no process has open, the refill that a sweep of idle directories alone never stops.
         const live = lowDisk && local
-        const res = await conn.send('taskdir.pruneBuilds', { taskIds: itemsFor(buildPrunable), idleBefore: now - idleDays * DAY_MS, ...(live ? { live: true } : {}) }, 300_000) as PruneResult & { ok?: boolean; error?: string }
-        if (res?.ok === false) throw new Error(res.error || 'taskdir.pruneBuilds refused')
+        const res = await sweepCall<PruneResult>('taskdir.pruneBuilds', { taskIds: itemsFor(buildPrunable), idleBefore: now - idleDays * DAY_MS, ...(live ? { live: true } : {}) })
         row.buildsPruned = (res?.pruned ?? []).filter((p) => p.builds.length > 0)
-        log.session.info('task dir builds pruned', { host: conn.host, pruned: row.buildsPruned, kept: res?.kept ?? [] })
+        log.session.info('task dir builds pruned', { host: conn.host, pruned: row.buildsPruned, looked: res?.pruned?.length ?? 0, kept: res?.kept ?? [], unfinished: res?.unfinished?.length ?? 0 })
       })
       // An open task's idle clones that hold nothing unique: every fix opened a new one and none went while the task stayed open.
       const repoIdleDays = taskDirRepoIdleDays(process.env, lowDisk && local)
       const repoPrunable = conn.hasCapability?.('task-dir-prune-repos-v1')
-        ? pickRepoPrunable(dirs, tasks, { now, idleDays: repoIdleDays, skip: removed })
+        ? leastRecentlyChecked(pickRepoPrunable(dirs, tasks, { now, idleDays: repoIdleDays, skip: removed }), dirs, (d) => d.reposPrunedAt)
         : []
       if (repoPrunable.length > 0) await step('pruneRepos', async () => {
         const folders = deps?.sessionFolders ?? sessionFolders
@@ -306,8 +362,7 @@ export async function sweepTaskDirsOnce(deps?: {
         // A task whose sessions could not be read is left for the next round: its own tree might be among the clones.
         const items = taskIds.filter((t) => t.keepPaths !== null)
         if (items.length === 0) return
-        const res = await conn.send('taskdir.pruneRepos', { taskIds: items, idleBefore: now - repoIdleDays * DAY_MS }, 300_000) as PruneResult & { ok?: boolean; error?: string }
-        if (res?.ok === false) throw new Error(res.error || 'taskdir.pruneRepos refused')
+        const res = await sweepCall<PruneResult>('taskdir.pruneRepos', { taskIds: items, idleBefore: now - repoIdleDays * DAY_MS })
         row.reposPruned = (res?.pruned ?? []).filter((p) => p.repos.length > 0)
         if (row.reposPruned.length > 0) log.session.info('task dir idle repos removed', { host: conn.host, pruned: row.reposPruned })
       })
@@ -317,8 +372,7 @@ export async function sweepTaskDirsOnce(deps?: {
       const v2 = conn.hasCapability?.('host-cache-prune-v2') === true
       if ((hurry && conn.hasCapability?.('host-cache-prune-v1')) || v2) await step('pruneCaches', async () => {
         const params = { olderThanMs: DAY_MS, ...(hurry ? {} : { transpiler: false }), ...(v2 ? { installOlderThanMs: (hurry ? 3 : 14) * DAY_MS } : {}) }
-        const res = await conn.send('taskdir.pruneCaches', params, 300_000) as { ok?: boolean; error?: string; removedFiles?: number; removedBytes?: number }
-        if (res?.ok === false) throw new Error(res.error || 'taskdir.pruneCaches refused')
+        const res = await sweepCall<{ removedFiles?: number; removedBytes?: number }>('taskdir.pruneCaches', params)
         row.cachesPruned = { files: res?.removedFiles ?? 0, bytes: res?.removedBytes ?? 0 }
         if ((res?.removedFiles ?? 0) > 0) log.session.info('host caches pruned', { host: conn.host, ...row.cachesPruned })
       })
@@ -332,9 +386,13 @@ export async function sweepTaskDirsOnce(deps?: {
           ...(deps?.orgOn !== undefined ? { orgOn: deps.orgOn } : {}),
         }).catch((err) => { log.session.warn('task dir size check failed', { host: conn.host, error: (err as Error).message }); return [] })
       }
+      // 2026-12-12: every prune on a dev host kept all 200 of its directories for borrows it could not walk, and said so only as one reason per directory.
+      if (row.borrowsUnknown) log.session.warn('task dir sweep: borrows not known on this host, so every lender stays', { host: conn.host, ...row.borrowsUnknown })
       if (removable.length > 0 || prunable.length > 0 || buildPrunable.length > 0 || repoPrunable.length > 0 || (row.toldSize?.length ?? 0) > 0 || (row.cachesPruned?.files ?? 0) > 0) results.push(row)
     } catch (err) {
       log.session.warn('task dir sweep failed', { host: conn.host, error: (err as Error).message })
+    } finally {
+      hostsSweeping.delete(conn.host)
     }
   }
   return results

@@ -151,7 +151,7 @@ import { createClockSchedule } from './clock-schedule-core.js'
 import { takeTriggerStateSnapshot } from './trigger-state-snapshot-core.js'
 import { seedTriggerState } from './trigger-state-seed-core.js'
 import type { HostTriggerJudge } from './daemon-module-deps.js'
-import { archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, restoreSessionAnywhere, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
+import { archiveTranscripts, bunInstallCacheDirs, bunInstallInPs, bunTranspilerCacheDirs, pruneCacheEntries, ensureTaskDir, gitRunnerWith, liveTranscriptIdsFromPs, listTaskDirs, pruneHostCaches, pruneOpenTaskRepos, pruneTaskBuilds, pruneTaskDirs, pruneWorkspaceBuilds, readOpenPaths, removeTaskDirs, createBorrowIndex, BORROW_INDEX_FILE, createSweepGate, sweepBudgetMs, sweepBusyWords, sweepStop, type SweepStop, restoreSessionAnywhere, setArchiveInfo, setArchiveLog, setRemoteFetcher, RemoteHistoryError, taskDirInUse, taskDirRoot, taskDirSizes, type HostWork } from './task-dir-core.js'
 import { ensurePwSilencePreloadAsync, pwSilenceDir, pwSilenceSessionEnv } from './pw-silence-core.js'
 import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
@@ -220,7 +220,7 @@ import { linkRegistryForOlderReleases, ownSharedDir, servesOlderReleases } from 
 import { DAEMON_SERVICE_UNIT_NAME, readDaemonServiceDir, serviceConfigRunsAs } from './daemon-service-config.js'
 import { writeBackDoorFiles } from './daemon-lost-files.js'
 import { createDaemonCommandDrain } from './daemon-command-drain.js'
-import { passesUpdatePause } from './daemon-repeatable-commands.js'
+import { passesUpdatePause, yieldsToUpdatePause } from './daemon-repeatable-commands.js'
 import { busyOpenWords } from './daemon-busy-words.js'
 import { goesWhilePaused, handoverRelayHold, relayStopAnswersAsRead, type OpenGatewayRelay } from './daemon-relay-hold.js'
 import { createDemoDaemonQuiesce } from './demo-daemon-quiesce-core.js'
@@ -308,7 +308,8 @@ const codeServer = createCodeServer(childUse)
 /** The test hooks' and the stuck drain's hard end (a process SIGKILLs itself). */
 const dieHard = (): void => { if (options.hardExit) options.hardExit(); else exitRuntime(1) }
 // The leader's own reads, waits and polls never hold an update's pause (daemon-repeatable-commands.ts).
-const daemonCommands = createDaemonCommandDrain({ passes: passesUpdatePause })
+// A sweep stops at its next checkpoint instead (task-dir-sweep-gate.ts).
+const daemonCommands = createDaemonCommandDrain({ passes: passesUpdatePause, yields: yieldsToUpdatePause })
 const sessionStartGate = new DaemonSessionGate()
 const sessionStopVersions = new Map<string, number>()
 const retryCheckVersions = new Map<string, number>()
@@ -6119,8 +6120,8 @@ function hostWorkNow(): HostWork[] {
   return work
 }
 const taskDirBusy = (dir: string, taskId: string) => taskDirInUse(dir, taskId, hostWorkNow())
-/** git for the task dir sweeps (task-dir-core.ts), started as every child of this runtime. */
-const taskDirGit = gitRunnerWith(childUse)
+/** git for a task dir sweep (task-dir-core.ts), started as every child of this runtime, bounded and ended by the sweep's stop. */
+const sweepGit = (stop: SweepStop) => gitRunnerWith(childUse, stop)
 
 /**
  * Session history archive (transcript-archive.ts, capability transcript-archive-v1).
@@ -6234,19 +6235,19 @@ async function cmdTaskDirPruneCaches(ws: ServerWebSocket<WsData>, id: number, cm
   if (!Number.isFinite(olderThanMs) || olderThanMs < 3_600_000) return sendError(ws, id, 'taskdir.pruneCaches: olderThanMs must be an hour or more')
   const installOlderThanMs = cmd.installOlderThanMs === undefined ? null : Number(cmd.installOlderThanMs)
   if (installOlderThanMs !== null && (!Number.isFinite(installOlderThanMs) || installOlderThanMs < 86_400_000)) return sendError(ws, id, 'taskdir.pruneCaches: installOlderThanMs must be a day or more')
-  try {
-    const result = cmd.transpiler === false
+  return runSweep(ws, id, cmd, 'taskdir.pruneCaches', async (stop) => {
+    const result: { removedFiles: number; removedBytes: number; dirs: string[]; stopped?: string } = cmd.transpiler === false
       ? { removedFiles: 0, removedBytes: 0, dirs: [] as string[] }
-      : await pruneHostCaches(bunTranspilerCacheDirs(daemonEnv, HOME_DIR), olderThanMs)
-    if (installOlderThanMs !== null) {
-      const pkgs = await pruneCacheEntries(bunInstallCacheDirs(daemonEnv, HOME_DIR), installOlderThanMs, { busy: bunInstallRunning })
+      : await pruneHostCaches(bunTranspilerCacheDirs(daemonEnv, HOME_DIR), olderThanMs, Date.now(), stop)
+    if (installOlderThanMs !== null && !stop()) {
+      const pkgs = await pruneCacheEntries(bunInstallCacheDirs(daemonEnv, HOME_DIR), installOlderThanMs, { busy: bunInstallRunning, stop })
       Object.assign(result, { removedFiles: result.removedFiles + pkgs.removedFiles, removedBytes: result.removedBytes + pkgs.removedBytes, dirs: [...result.dirs, ...pkgs.dirs] })
     }
+    const why = stop()
+    if (why) result.stopped = why
     if (result.removedFiles > 0) logMsg('info', 'host caches pruned', { ...result })
-    sendOk(ws, id, result)
-  } catch (err) {
-    sendError(ws, id, 'taskdir.pruneCaches failed: ' + (err as Error).message)
-  }
+    return result
+  })
 }
 
 async function cmdTranscriptRestore(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
@@ -6259,16 +6260,45 @@ async function cmdTranscriptRestore(ws: ServerWebSocket<WsData>, id: number, cmd
   }
 }
 
+/** The task-dir sweeps run one at a time here, each within its budget (task-dir-sweep-gate.ts). */
+const sweepGate = createSweepGate()
+/** Which repos borrow which objects, walked per task directory and again only when one may have changed. */
+// Kept on disk under the root, so an update or a restart goes on from what was walked (a whole walk takes many minutes on a big host).
+const taskDirBorrows = createBorrowIndex(TASK_DIR_ROOT, { file: path.join(TASK_DIR_ROOT, BORROW_INDEX_FILE) })
+/** What the repos under the root borrow, walked within the sweep's budget; what it could not walk comes back as the result's `borrowsUnknown`. */
+const taskDirLenders = (stop: SweepStop) => () => taskDirBorrows.lenders({ stop, busy: taskDirBusy })
+/** The `worktree prune` after a removal: its own child, never ended by the sweep's stop (the files are gone by then). */
+const sweepCleanupGit = gitRunnerWith(childUse)
+
+/**
+ * A task-dir sweep under the gate: refused at once while another runs (`sweep_busy`), stopped at its
+ * next checkpoint when its budget is spent or an update's pause asks (the drain's stopSignal, taken
+ * now, before any await). Answers what the work answers; a stop is logged with what it left.
+ */
+async function runSweep(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>, name: string, work: (stop: SweepStop) => Promise<Record<string, unknown>>): Promise<void> {
+  const budgetMs = sweepBudgetMs(name, cmd.budgetMs)
+  const stop = sweepStop(daemonCommands.stopSignal(), budgetMs)
+  try {
+    const out = await sweepGate.run(name, () => work(stop))
+    if (!out.ran) return sendError(ws, id, sweepBusyWords(name, out.running), { errorKind: 'sweep_busy', running: out.running.cmd }, 'info')
+    const unfinished = Array.isArray(out.value.unfinished) ? out.value.unfinished.length : 0
+    if (out.value.stopped) logMsg('info', 'task dir sweep stopped at a checkpoint', { cmd: name, why: out.value.stopped, budgetMs, unfinished })
+    // Every lender stays while this holds: the sweep frees nothing a borrow may point at.
+    if (out.value.borrowsUnknown) logMsg('warn', 'task dir borrows not known: lenders kept', { cmd: name, ...(out.value.borrowsUnknown as Record<string, unknown>) })
+    sendOk(ws, id, out.value)
+  } catch (err) {
+    sendError(ws, id, `${name} failed: ` + (err as Error).message)
+  }
+}
+
 async function cmdTaskDirRemove(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const ids = Array.isArray(cmd.taskIds) ? cmd.taskIds : []
   const busy = taskDirBusy
-  try {
-    const result = await removeTaskDirs(TASK_DIR_ROOT, ids, { busy, git: taskDirGit })
+  return runSweep(ws, id, cmd, 'taskdir.remove', async (stop) => {
+    const result = await removeTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
     if (result.removed.length > 0 || result.kept.length > 0) logMsg('info', 'task dirs swept', { removed: result.removed, kept: result.kept })
-    sendOk(ws, id, result)
-  } catch (err) {
-    sendError(ws, id, 'taskdir.remove failed: ' + (err as Error).message)
-  }
+    return { ...result }
+  })
 }
 
 /**
@@ -6279,21 +6309,19 @@ async function cmdTaskDirRemove(ws: ServerWebSocket<WsData>, id: number, cmd: Re
 async function cmdTaskDirPrune(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>, buildsOnly = false) {
   const ids = Array.isArray(cmd.taskIds) ? cmd.taskIds : []
   const busy = taskDirBusy
-  try {
+  return runSweep(ws, id, cmd, buildsOnly ? 'taskdir.pruneBuilds' : 'taskdir.prune', async (stop) => {
     const idleBefore = typeof cmd.idleBefore === 'number' && Number.isFinite(cmd.idleBefore) ? cmd.idleBefore : Date.now()
     // `live` (the server's disk is below its floor): directories in use too, behind the open-file check.
     const openPaths = cmd.live === true ? async () => {
-      const open = await readOpenPaths(TASK_DIR_ROOT, childUse)
+      const open = await readOpenPaths(TASK_DIR_ROOT, childUse, stop)
       return open && [...open, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
     } : undefined
     const result = buildsOnly
-      ? await pruneTaskBuilds(TASK_DIR_ROOT, ids, { busy, idleBefore, openPaths, git: taskDirGit })
-      : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: taskDirGit })
+      ? await pruneTaskBuilds(TASK_DIR_ROOT, ids, { busy, idleBefore, openPaths, git: sweepGit(stop), stop })
+      : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
     if (result.pruned.length > 0 || result.kept.length > 0) logMsg('info', buildsOnly ? 'task dir builds pruned' : 'task dirs pruned', { pruned: result.pruned, kept: result.kept })
-    sendOk(ws, id, result)
-  } catch (err) {
-    sendError(ws, id, 'taskdir.prune failed: ' + (err as Error).message)
-  }
+    return { ...result }
+  })
 }
 
 /**
@@ -6305,19 +6333,17 @@ async function cmdTaskDirPruneRepos(ws: ServerWebSocket<WsData>, id: number, cmd
   const ids = Array.isArray(cmd.taskIds) ? cmd.taskIds : []
   if (typeof cmd.idleBefore !== 'number' || !Number.isFinite(cmd.idleBefore)) return sendError(ws, id, 'taskdir.pruneRepos needs idleBefore')
   const idleBefore = Math.min(cmd.idleBefore, Date.now() - 3_600_000)
-  // Read anew right before each removal (pruneOpenTaskRepos asks once per clone it is about to delete).
-  const openPaths = async (): Promise<string[] | null> => {
-    const o = await readOpenPaths(TASK_DIR_ROOT, childUse)
-    return o && [...o, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
-  }
-  try {
-    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { busy: taskDirBusy, idleBefore, openPaths, git: taskDirGit })
+  return runSweep(ws, id, cmd, 'taskdir.pruneRepos', async (stop) => {
+    // Read anew right before each removal (pruneOpenTaskRepos asks once per clone it is about to delete).
+    const openPaths = async (): Promise<string[] | null> => {
+      const o = await readOpenPaths(TASK_DIR_ROOT, childUse, stop)
+      return o && [...o, ...hostWorkNow().map((w) => w.cwd).filter((c): c is string => typeof c === 'string' && !!c)]
+    }
+    const result = await pruneOpenTaskRepos(TASK_DIR_ROOT, ids, { busy: taskDirBusy, idleBefore, openPaths, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop) })
     const pruned = result.pruned.filter((p) => p.repos.length > 0)
     if (pruned.length > 0) logMsg('info', 'task dir idle repos removed', { pruned })
-    sendOk(ws, id, result)
-  } catch (err) {
-    sendError(ws, id, 'taskdir.pruneRepos failed: ' + (err as Error).message)
-  }
+    return { ...result }
+  })
 }
 
 /**
@@ -6328,13 +6354,15 @@ async function cmdTaskDirPruneRepos(ws: ServerWebSocket<WsData>, id: number, cmd
  */
 async function cmdWorkspacePruneBuilds(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const roots = Array.isArray(cmd.roots) ? cmd.roots : []
+  // Stops at its next checkpoint when an update's pause asks (SWEEP_YIELDS), within its own budget.
+  const stop = sweepStop(daemonCommands.stopSignal(), sweepBudgetMs('workspace.pruneBuilds', cmd.budgetMs))
   const idleBefore = typeof cmd.idleBefore === 'number' && Number.isFinite(cmd.idleBefore) ? cmd.idleBefore : Date.now()
   try {
     const base = hostServices.worktreesRoot()
     const within = (p: string, root: string) => p === root || p.startsWith(root.endsWith('/') ? root : root + '/')
     const busy = (root: string) => hostWorkNow().some((w) => typeof w.cwd === 'string' && !!w.cwd && (within(w.cwd, root) || within(root, w.cwd)))
     const result = await pruneWorkspaceBuilds(base, roots, {
-      idleBefore, busy, git: taskDirGit, openPaths: () => readOpenPaths(base, childUse),
+      idleBefore, busy, git: sweepGit(stop), openPaths: () => readOpenPaths(base, childUse, stop), stop,
     })
     const pruned = result.pruned.filter((p) => p.builds.length > 0)
     if (pruned.length > 0) logMsg('info', 'workspace builds pruned', { pruned })
