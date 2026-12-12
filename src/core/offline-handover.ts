@@ -438,12 +438,16 @@ async function drainRounds(
     const records = ((Array.isArray(reply.records) ? reply.records : []) as OfflineRecord[]).slice().sort((a, b) => a.seq - b.seq);
     // The companion's answer says which switched kinds its build writes (apply-v2.ts drainedV2Kinds).
     // One this drain left out only because that was not known yet (this Mac just started) is named
-    // from the next round on, and an answer that brought nothing gets that round now. Once per drain.
-    if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST && noteCompanionWrites(reply.writes)) {
-      const wider = await drainedV2Kinds(conn.hostKey);
-      const grew = wider.some((k) => !batch.kinds.includes(k));
-      batch.kinds = wider;
-      if (grew && records.length === 0) continue;
+    // from the next round on, and an answer that brought nothing gets that round now. The other way
+    // too: a companion that went back to a build that writes none is told the narrower list in this
+    // same drain, not in the next one, so it stops taking what it cannot hand back at once. At most
+    // one extra round per change of its word.
+    if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST) {
+      noteCompanionWrites(reply.writes);
+      const now = await drainedV2Kinds(conn.hostKey);
+      const changed = now.length !== batch.kinds.length || now.some((k) => !batch.kinds.includes(k));
+      batch.kinds = now;
+      if (changed && records.length === 0) continue;
     }
     if (records.length === 0) return true;
     result.rounds++;

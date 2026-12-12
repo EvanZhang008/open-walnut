@@ -80,10 +80,11 @@ describe('the Mac names a switched kind only to a companion that said it writes 
     expect(names(await drain([KIND]))).toEqual([false, true])
   })
 
-  it('the companion went back to a build that writes none: forgotten at its first answer without the field', async () => {
+  it('the companion went back to a build that writes none: forgotten at its first answer without the field, and told so in that same drain', async () => {
     await drain([KIND])
-    // The drain that learns it had named the kind already; none after it does.
-    expect(names(await drain(undefined))).toEqual([true])
+    // The drain that learns it had named the kind in its first round; its next round names the
+    // narrower list, so the companion stops taking what it cannot hand back at once.
+    expect(names(await drain(undefined))).toEqual([true, false])
     expect(names(await drain(undefined))).toEqual([false])
     expect(await drainedV2Kinds(COMPANION_HANDOVER_HOST)).not.toContain(KIND)
   })
@@ -127,7 +128,7 @@ describe('both sides name the same kinds', () => {
     expect(read('src/web/routes/bridge-journal.ts')).toContain('res.json(out.ok ? out : {')
     const handover = read('src/core/offline-handover.ts')
     expect(handover).toContain('kinds: await drainedV2Kinds(conn.hostKey),')
-    expect(handover).toContain('if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST && noteCompanionWrites(reply.writes)) {')
+    expect(handover).toContain('if (v2 && conn.hostKey === COMPANION_HANDOVER_HOST) {\n      noteCompanionWrites(reply.writes);')
     // No drain names the kinds without saying whose journal it reads.
     const code = handover.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l)).join('\n')
     expect(code).not.toMatch(/drainedV2Kinds\(\)/)

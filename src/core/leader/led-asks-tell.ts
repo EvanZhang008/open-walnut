@@ -22,9 +22,10 @@ export type LedDelivery = 'delivered' | 'not_delivered' | 'unknown'
 /**
  * The host's refusals that say it wrote nothing: the lead is no longer honoured, or it has no such
  * running session, or it would not take the call (providers/offline-host-core.ts deliverFromLeader,
- * leader-core.ts fence). Its `internal` ("delivery failed") is not one: the write was tried.
+ * leader-core.ts fence), or its journal is full (`queue_full`, answered before anything is written).
+ * Its `internal` ("delivery failed") is not one: the write was tried.
  */
-const NOTHING_WRITTEN = new Set(['stale_epoch', 'not_leader', 'not_found', 'not_running', 'refused', 'bad_request'])
+const NOTHING_WRITTEN = new Set(['stale_epoch', 'not_leader', 'not_found', 'not_running', 'refused', 'bad_request', 'queue_full'])
 
 /** Whether this box leads `host` (its bridge alias) right now, by its own view. */
 export async function leadsHost(host: string): Promise<boolean> {

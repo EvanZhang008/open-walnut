@@ -112,10 +112,9 @@ describe('postToCloudApprovals', () => {
   })
 
   it('a call that left and got no answer inside its deadline is lost, never "not sent", and is not sent again', async () => {
+    // The stand-in never answers: only the call's own deadline can end it (without one this test would not return).
     answer = 'hang'
-    const started = Date.now()
     const r = await postToCloudApprovals({ op: 'consume', id: ID, token: 'tok' }, { timeoutMs: 400 })
-    expect(Date.now() - started).toBeLessThan(5_000)
     expect(r).toMatchObject({ sent: true, lost: expect.any(String) })
     expect(seen).toHaveLength(1)
     const out = readRelayReply({ id: ID }, r)

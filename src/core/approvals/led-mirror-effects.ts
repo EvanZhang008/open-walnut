@@ -48,8 +48,12 @@ import { ASK_LOST_CODE, ledOwnerReach, relayLedAsk } from './led-relay.js'
 import { ASKER_GRACE_MS, REARM_WITHIN_MS, askerNoticeFor, decidedAtMs, sendAskerNotice, targetSession } from './tell-asker.js'
 import type { ApprovalRecord, ApprovalView } from './types.js'
 
-/** When the companion was not reached for a telling or a withdrawal: asked again after these waits. */
-const RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000]
+/**
+ * When the companion was not reached for a telling or a withdrawal: asked again after these waits.
+ * No longer one: an answer is told only while it is recent (REARM_WITHIN_MS), and a withdrawal
+ * that late meets an ask its person has long seen.
+ */
+const RETRY_MS = [60_000, 5 * 60_000]
 let retryMs = RETRY_MS
 let graceMs = ASKER_GRACE_MS
 

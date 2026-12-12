@@ -72,8 +72,8 @@ describe('a note handed to a led session', () => {
     // No link to the host at all: the frame never left.
     Object.assign(lead, { hostJudges: false, answer: async () => { throw new BridgeOfflineError('build-box') } })
     expect(await tell()).toBe('not_delivered')
-    // The host refused before it wrote: the lead is not honoured, or it has no such running session.
-    for (const kind of ['stale_epoch', 'not_leader', 'not_found', 'not_running', 'refused', 'bad_request']) {
+    // The host refused before it wrote: the lead is not honoured, it has no such running session, or its journal is full.
+    for (const kind of ['stale_epoch', 'not_leader', 'not_found', 'not_running', 'refused', 'bad_request', 'queue_full']) {
       lead.answer = refusal(kind)
       expect(await tell(), kind).toBe('not_delivered')
     }
@@ -110,6 +110,6 @@ describe('a note handed to a led session', () => {
     // After the write was tried, the one refusal is `internal`.
     expect([...text.slice(write).matchAll(/return fail\('([a-z_]+)'/g)].map((m) => m[1])).toEqual(['internal'])
     const own = fs.readFileSync(path.join(ROOT, 'src/core/leader/led-asks-tell.ts'), 'utf8')
-    expect(own).toContain("const NOTHING_WRITTEN = new Set(['stale_epoch', 'not_leader', 'not_found', 'not_running', 'refused', 'bad_request'])")
+    expect(own).toContain("const NOTHING_WRITTEN = new Set(['stale_epoch', 'not_leader', 'not_found', 'not_running', 'refused', 'bad_request', 'queue_full'])")
   })
 })

@@ -139,8 +139,8 @@ function announce(recs: ApprovalRecord[]): void {
  *
  * Every locked write of this file that changes a record counts the change on it (stampLedRev, a
  * led ask only) before the write returns, so the count is on disk with the state it counts and
- * what is written for the Mac afterwards carries both (tests/core/approvals/led-state-rev.test.ts
- * pins the writes of this file and proves each one).
+ * what is written for the Mac afterwards carries both (tests/core/approvals/approval-owner-ratchet.test.ts
+ * pins the writes of this file; tests/core/approvals/led-handback-outage.test.ts proves the count).
  */
 function ledChanged(rec: ApprovalRecord | undefined): void {
   if (rec?.owner) ledAskChanged(rec, viewOf(rec))
