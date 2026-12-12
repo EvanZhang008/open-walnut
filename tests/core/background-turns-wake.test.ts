@@ -35,6 +35,15 @@ const ASKING = ['git-tick', 'wait-until', 'history-ready', 'title-reconciler', '
 /** One run; `held` when it started inside a wake window (after the window closed, jobs run as they always do). */
 interface Run { name: string; start: number; end: number | null; held: boolean }
 
+/** Until `count()` reaches `n`: waits on the work, fails after 20 s. */
+async function untilCount(count: () => number, n: number): Promise<void> {
+  const deadline = performance.now() + 20_000
+  while (count() < n) {
+    if (performance.now() > deadline) throw new Error(`${count()} of ${n} after 20 s`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
 describe('background jobs after a wake (fake clocks, the real timings)', () => {
   let slept = 0
   let handles: PeriodicHandle[] = []
@@ -372,6 +381,7 @@ describe('the first requests after a wake are answered first (real loop time, th
   it('a request issued at the wake waits for no background job, and no job holds it while the jobs take turns', async () => {
     const open: string[] = []
     let overlap = 0
+    let ran = 0
     for (const [name] of PERIODIC) {
       handles.push(runPeriodic(name, 60 * 60_000, 60_000, async () => {
         if (open.length) overlap++
@@ -380,7 +390,7 @@ describe('the first requests after a wake are answered first (real loop time, th
           hold(120)
           await new Promise((r) => setTimeout(r, 20))
           hold(120)
-        } finally { open.splice(open.indexOf(name), 1) }
+        } finally { open.splice(open.indexOf(name), 1); ran++ }
       }))
     }
     // A request every 20 ms: how late the loop ran it after it was due (a probe of the loop, as
@@ -404,7 +414,8 @@ describe('the first requests after a wake are answered first (real loop time, th
     wakeAt = performance.now()
     for (const h of handles) setTimeout(() => h.kick(), 0)
     setTimeout(() => noteSleepSinceLastLook(), 0)
-    await new Promise((r) => setTimeout(r, 2_500))
+    // Until every job had its turn (the work itself, not a clock).
+    await untilCount(() => ran, PERIODIC.length)
     sending = false
 
     const first = latencies.find((l) => l.dueAfterWakeMs >= 0)!
