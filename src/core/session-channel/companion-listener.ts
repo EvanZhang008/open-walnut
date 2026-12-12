@@ -334,6 +334,11 @@ export function listenerLinked(alias: string): boolean {
   return !!views.get(alias)?.sock
 }
 
+/** The link `alias` is on now, to tell it from the one before it (a host that restarted links anew); null while it is not linked. */
+export function listenerLinkOf(alias: string): object | null {
+  return views.get(alias)?.sock ?? null
+}
+
 /** Tests: the raw view of `sid` as a link told it, before any check against the copy. */
 export function listenedRow(sid: string): { alias: string; row: SessionRecord; live: LiveState | null } | null {
   for (const v of views.values()) {

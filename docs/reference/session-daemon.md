@@ -1120,8 +1120,52 @@ changed through the host's `changeSessionModeOf`; an ACP session's own controls 
 and change, since no listener call changes them) answer from the host, in the leader's own answer shape
 (`core/session-channel/companion-host-rows.ts`). A parked row's Withdraw and Send now go to the
 host (`discardQueuedRow` with who asked, so the host's ledger step says so; `sendQueuedRowNow`); an edit is refused as the leader refuses an edit of a
-host's row. The fresh transcript is read over the host's bridge, which the daemon allows by Walnut
-(above), bounded by the bridge request's own deadline. A live read asked of a host that did not
+host's row. The fresh transcript's newest page is built by the host itself (lifecycle
+`readTranscriptPage`, a read call on the listener link: the leader's own builder on the host's own
+row and the CLI's own transcript, at most 512 KB, within 8 s), so its rows, their order and its
+`truncated` are the leader's. Two things are not: no row has a `thread` (a host is a follower and
+keeps no Threads; they would have to cross from the leader), and a send's `sentTo` is named from
+the host's copy of the tasks, so a task that copy does not hold yet stays a bare ref
+(`tests/web/routes/companion-busy-transcript-parity.test.ts` reads one busy session both ways, the
+host's side as a follower through its own route). The host builds one page per session and page at
+a time: a second ask joins the build that runs, so a build slower than the companion's wait is not
+started again by each poll. On the companion the page waits on the listener link's own permits
+(four per host), never on the two of the host's bridge. A host that gives no page for a reason of
+its own (no answer in time, its link dropped under the call, a Walnut server older than the call,
+its session side off) is not asked again for 45 s or until it links anew: its sessions' reads go
+straight to the tail meanwhile, so such a host costs one wait, not one per poll. A reason about one
+session (not that host's own, a refusal, an empty page) is kept only for the read cache's few
+seconds. The host's page says `pageable`: an older page (`before`) is not the host's to build, it
+is read from the session's stream file as below.
+
+With no page, and for every older page, the session is read from its stream file over the host's
+bridge, which the process manager allows by Walnut (above): a tail window that grows (512 KB, 1 MB,
+2 MB) until it holds the page asked for (`core/sessions/transcript-tail-window.ts`), each window
+bounded by the bridge request's own deadline. The two reads together take 18 s at most
+(`FRESH_VIA_HOST_BUDGET_MS`): past it the page is answered from the windows already read, and with
+none read the copy answers, marked `slow_source`; a read that still runs is kept for the next
+poll. One phone read ends within 28 s of the phone's own 30 s, whatever was asked of the leader
+first (the 10 s relay of a newest page, the 20 s relay of an older one: the read of the host gets
+what is left, 2 s at least).
+
+That file holds every token delta, so in a busy turn its raw tail is minutes of the conversation
+(2026-12-11: the last 512 KB was 12 rows marked whole where the leader's page had 152, the phone
+dropped the rows it had, and megabytes of deltas sat after the person's last message, more than
+the largest window). Three things keep such a tail honest and useful. Each window is asked lean
+(`read-history {sid, tailBytes, lean: true}`, capability `read-history-lean-v1`,
+`providers/stream-lean-tail-core.ts`): its bytes are the newest lines a reader of the conversation
+uses, found by reading the file backwards past the token deltas and thinking counters between
+them, at most 32 MB of it in 1 MB reads off the event loop; a process manager older than it ignores
+`lean` and answers the raw tail. Every reader of a tail (the companion, a host replica on an older
+process manager, a host server answering alone) builds its page with that one growing read and
+says `truncated` whenever its window cut the file: by the process manager's own word (`cut` in
+every tail reply); for one from before `cut`, by the size of what it sent, and for a short window
+by the file's size from `status`, and always when `status` gives none (`tailReadOf` there;
+`tests/core/sessions/transcript-tail-window-ratchet.test.ts` lists every reader). And on the
+companion a newest page whose windows were cut and hold no row (a scan that met only token deltas)
+is no answer while there is a copy: the synced copy is served marked `degraded`, never unmarked.
+Only with no copy at all is the window's own answer given: no rows, `truncated`.
+A live read asked of a host that did not
 come (refused, failed, timed out, or the bridge down while the session runs or idles) serves the
 synced copy marked `degraded`, as on the leader; where no live read applies (the companion's own
 session, an ACP stream keyed by another id, a stopped session, no host) the copy is unmarked. A

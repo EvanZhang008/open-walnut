@@ -14,6 +14,9 @@
  *              asked for the ledger's step there
  *   send now   lifecycle `sendQueuedRowNow`, as the Mac's Send now of a host's row (send-now.ts)
  *   edit       refused as the Mac refuses one: the Mac edits only its own queue, never a host's row
+ *   transcript the newest page as the host builds it (lifecycle `readTranscriptPage`: the Mac's own
+ *              builder on the host's own row), whoever answers the Mac's reads at that moment; the
+ *              stream file's tail is read only when the host gives no page
  *
  * 2026-12-08: with the Mac away the queue and the controls answered 503, and a sent message read
  * Queued; then the rows showed with actions that all failed. A host older than a call answers
@@ -21,6 +24,7 @@
  */
 import { callOperatedHost as call, hostError, NEEDS_UPDATE, hostOperated, type HostAnswer, type OperatedSession } from './companion-host-ops.js'
 import { callArgsOut } from './host-calls.js'
+import { listenerLinkOf } from './companion-listener.js'
 import type { RowCaller } from '../sessions/person-row-guard.js'
 
 const olderHost = (a: HostAnswer): boolean => (a.body.error as { code?: unknown } | undefined)?.code === NEEDS_UPDATE
@@ -40,6 +44,106 @@ export async function queueViaHost(t: OperatedSession, timeoutMs?: number): Prom
   const { NO_LINE_WORDS } = await import('../sessions/queue-row-view.js')
   // A parked row was never written to a CLI: every line state reads waiting.
   return { ok: true, messages: await rows.presentQueueRows(rows.parkedRowsOf(r.body.value, sid).map((row) => ({ ...row, sessionId: sid, onHost: true as const })), sid, NO_LINE_WORDS) }
+}
+
+/** How long the session's host may take to build a transcript page; past it the stream file's tail answers. */
+export const HOST_TRANSCRIPT_MS = 8_000
+let hostTranscriptMs = HOST_TRANSCRIPT_MS
+/** The wait for a host's page now (tests set a shorter one). */
+export function hostTranscriptWaitMs(): number { return hostTranscriptMs }
+/** Tests: a shorter wait for the host's page (null: the default). */
+export function _setHostTranscriptMsForTesting(ms: number | null): void { hostTranscriptMs = ms ?? HOST_TRANSCRIPT_MS }
+
+/**
+ * How long a host that gave no page, for a reason about the host, is not asked for one again: its
+ * sessions' reads go straight to the stream file's tail meanwhile. 2026-12-11 review: the null was
+ * reused only until the session's content moved, and a busy session moves on every line, so each
+ * poll of a session on a host that did not answer waited the whole HOST_TRANSCRIPT_MS before its
+ * tail, and a host older than the call was sent a frame on every poll. Now such a host costs one
+ * wait, then is asked once per window. A host that linked anew since (it restarted, so it may have
+ * updated) is asked at once.
+ */
+export const HOST_NO_PAGE_MS = 45_000
+/** Host alias -> until when it is not asked for a page, and the link it was on when it gave none. */
+const noPageUntil = new Map<string, { until: number; link: object | null }>()
+
+/** Is `alias` a host that gave no page lately on the link it is on now, for a reason about the host (HOST_NO_PAGE_MS)? */
+export function hostGivesNoPage(alias: string, now = Date.now()): boolean {
+  const kept = noPageUntil.get(alias)
+  if (!kept) return false
+  if (kept.until > now && kept.link === listenerLinkOf(alias)) return true
+  noPageUntil.delete(alias)
+  return false
+}
+
+/** Tests: forget which hosts gave no page. */
+export function _resetHostNoPageForTesting(): void {
+  noPageUntil.clear()
+  noPageSaidAt.clear()
+}
+
+/**
+ * Why a host gave no page, when the reason is about the host and not this one session:
+ *   no answer    it did not answer in time, or its link dropped under the call (`maybeTaken`)
+ *   older        its Walnut does not take the call yet (`not_callable`)
+ *   sessions off its session side is not up
+ * Null for every reason about the session (not this host's own, a refusal of this page, a build
+ * that threw, an empty page) and for a link that is not there (nothing was sent, and nothing is
+ * asked of it while it stays down): those cost no wait, and the read cache keeps them a few seconds.
+ */
+function hostWideNoPage(answer: HostAnswer): 'no answer' | 'older' | 'sessions off' | null {
+  if (answer.maybeTaken) return 'no answer'
+  const code = (answer.body.error as { code?: unknown } | undefined)?.code
+  return code === NEEDS_UPDATE ? 'older' : code === 'host_sessions_off' ? 'sessions off' : null
+}
+
+/** When each session's missing page was last logged. */
+const noPageSaidAt = new Map<string, number>()
+const NO_PAGE_SAY_MS = 60_000
+
+/** The newest page a phone asks for (web/routes/session-transcript-relay.ts TranscriptPageParams, without its `before`). */
+export interface NewestTranscriptPage { rich: boolean; ids?: boolean; since?: string; visible?: number }
+
+/**
+ * The newest transcript page of the session as its host builds it: the rows the Mac's own answer
+ * has, in its order and with its `truncated`, since the host reads the CLI's own transcript with
+ * the Mac's builder, cut to the relay's 512 KB there. Two things differ from the Mac's answer: no
+ * row carries a `thread` (the host keeps no Threads), and a send's `sentTo` is named from the
+ * host's copy of the tasks (sessions/host-lifecycle.ts readTranscriptPage). 2026-12-11: the
+ * companion read the last 512 KB of the stream file instead, which in a busy turn was two minutes
+ * of token deltas: 12 rows marked whole, where the Mac's page had 152. Null: no page from the host
+ * (one older than the call, a refusal, no answer in time, or an empty page, which the builder
+ * answers for a transcript it cannot read): the caller reads the stream file's tail, as before. A
+ * host that gave none for a reason of its own (hostWideNoPage) is not asked again for
+ * HOST_NO_PAGE_MS: the answer is null at once, and no frame goes out.
+ */
+export async function transcriptViaHost(t: OperatedSession, page: NewestTranscriptPage, timeoutMs = hostTranscriptMs): Promise<Record<string, unknown> | null> {
+  if (hostGivesNoPage(t.alias)) return null
+  const sid = t.row.claudeSessionId
+  const link = listenerLinkOf(t.alias)
+  const asked = { rich: page.rich, ...(page.ids ? { ids: true } : {}), ...(page.since ? { since: page.since } : {}), ...(page.visible ? { visible: page.visible } : {}) }
+  const r = await call(t, '/host-api/sessions/call', { sid, target: 'lifecycle', member: 'readTranscriptPage', args: [asked] }, timeoutMs)
+  if (!r.ok) {
+    const hostWide = hostWideNoPage(r.answer)
+    if (hostWide) {
+      noPageUntil.set(t.alias, { until: Date.now() + HOST_NO_PAGE_MS, link })
+      // Said once per window (every read of the host's sessions skips it until then); an older host is not news.
+      if (hostWide !== 'older') {
+        const { log } = await import('../../logging/index.js')
+        log.web.info('transcript: the host gave no page, its sessions are read from their stream files\' tails for now', { host: t.alias, why: hostWide, sessionId: sid, askedAgainInMs: HOST_NO_PAGE_MS })
+      }
+    } else if (Date.now() - (noPageSaidAt.get(sid) ?? 0) >= NO_PAGE_SAY_MS) {
+      // Said once a minute for a session: a phone polls, and a host that gives no page gives none again.
+      noPageSaidAt.delete(sid)
+      noPageSaidAt.set(sid, Date.now())
+      if (noPageSaidAt.size > 500) noPageSaidAt.delete(noPageSaidAt.keys().next().value!)
+      const { log } = await import('../../logging/index.js')
+      log.web.info('transcript: the session\'s host gave no page, reading its stream file\'s tail', { sessionId: sid, host: t.alias, status: r.answer.status, why: (r.answer.body.error as { message?: unknown } | undefined)?.message })
+    }
+    return null
+  }
+  const built = r.body.value as { messages?: unknown } | null
+  return built && typeof built === 'object' && Array.isArray(built.messages) && built.messages.length > 0 ? built as Record<string, unknown> : null
 }
 
 const acpControlsRefusal = (engine: string): HostAnswer => hostError(409, 'conflict', `${engine} controls change only while the Mac answers`)

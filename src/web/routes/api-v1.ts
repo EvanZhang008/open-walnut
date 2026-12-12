@@ -4170,8 +4170,13 @@ apiV1Router.get('/sessions', async (req: Request, res: Response, next: NextFunct
 // it, the replica reads the session's file on its host over the bridge in a
 // window that grows until it holds rows strictly older than `before`
 // (transcript-tail-window.ts), and only past its largest window says 503.
+// The newest page of a session a linked host runs and judges is asked of that
+// host first, which builds it as the primary does (session-stream-v1.ts
+// buildTranscriptViaBridge); it pages the same way, its older pages from the file.
 apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    /** When this read began: what ran before a read of the session's host counts toward the phone's one wait. */
+    const readBeganAt = Date.now()
     const { readSessionTranscript, exportSessionTranscripts, buildSessionTranscript, TRANSCRIPT_VISIBLE_MAX } = await import('../../core/session-projection.js')
     const { isTranscriptCursor: isTime, isTranscriptRowId } = await import('./session-transcript-relay.js')
     const sessionId = paramStr(req.params.id)
@@ -4310,8 +4315,8 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         // The session's own file on its host holds the older rows too: a page its tail reaches is
         // answered from there (rows strictly older than `before`, so nothing is prepended twice).
         if (wantFresh) {
-          const { buildTranscriptViaBridge } = await import('./session-stream-v1.js')
-          const older = await buildTranscriptViaBridge(sessionId, { before: rawBefore, ...(visible ? { visible } : {}) }).catch(() => null)
+          const { buildTranscriptViaBridge, freshReadBudgetMs } = await import('./session-stream-v1.js')
+          const older = await buildTranscriptViaBridge(sessionId, { before: rawBefore, ...(visible ? { visible } : {}) }, freshReadBudgetMs(Date.now() - readBeganAt)).catch(() => null)
           if (older?.ok) {
             answer(older.transcript, false, true)
             return
@@ -4349,6 +4354,8 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
     let freshFailed = false
     /** The fresh read asked for missed its deadline or failed: the copy served instead says so. */
     let freshMissed: 'slow_source' | 'source_failed' | undefined
+    /** A window of the session's stream file that was cut and held no row: answered only where there is no copy to serve. */
+    let freshEmptyWindow: Record<string, unknown> | undefined
     if ((wantFresh || wantRich) && !CLOUD_MODE && safeId) {
       builtOnce = true
       const built = await buildTranscriptWithin(() => buildSessionTranscript(sessionId, buildOpts), FRESH_READ_DEADLINE_MS)
@@ -4368,26 +4375,37 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       }
     }
     if (wantFresh && CLOUD_MODE && safeId) {
-      // Cloud fresh path: read the live jsonl over the daemon bridge, bounded by the
-      // bridge request's own deadline (a slow host's read still lands). Falls back to
+      // Cloud fresh path: the session's host builds the page where it runs and judges
+      // the session; else read the live jsonl over the daemon bridge, bounded by the
+      // bridge request's own deadline (a slow host's read still lands) and by the read's
+      // whole budget (session-stream-v1.ts FRESH_VIA_HOST_BUDGET_MS). Falls back to
       // the git-synced file when it gives nothing, and a copy served for a live read
       // that was asked of a host and did not come says it is the copy, as on the
       // primary: a phone must never take it for the fresh rows and drop a reply it
       // just showed (2026-12-08). Where no live read applies, the copy is unmarked.
-      const { buildTranscriptViaBridge } = await import('./session-stream-v1.js')
-      // The page asked for (`since`, `visible`): the tail window grows until it holds it, so the
-      // answer reaches back to what the phone holds (core/sessions/transcript-tail-window.ts).
-      const viaBridge = await buildTranscriptViaBridge(sessionId, { ...(rawSince ? { since: rawSince } : {}), ...(visible ? { visible } : {}) }).catch(() => null)
+      const { buildTranscriptViaBridge, freshReadBudgetMs } = await import('./session-stream-v1.js')
+      // The page asked for (`since`, `visible`): the host builds that page, and the tail window
+      // grows until it holds it, so the answer reaches back to what the phone holds
+      // (core/sessions/transcript-tail-window.ts). `rich` and `ids` are the host's page's only.
+      const viaBridge = await buildTranscriptViaBridge(sessionId, {
+        rich: wantRich,
+        ...(wantIds ? { ids: true } : {}),
+        ...(rawSince ? { since: rawSince } : {}),
+        ...(visible ? { visible } : {}),
+      }, freshReadBudgetMs(Date.now() - readBeganAt)).catch(() => null)
       if (viaBridge?.ok) {
+        // A page the session's host built is the Mac's own build, but for the `thread` of
+        // a row, which a host cannot say: `rich` as asked.
         // A replica's bridge builder is a separate slim implementation, so a rich
-        // request gets a truthful `rich: false` here rather than a silent slim
+        // request gets a truthful `rich: false` there rather than a silent slim
         // answer. The row's `detailRef` is what the drawer falls back to (the
         // detail read relays to the primary), and absent that, the excerpt.
-        // It pages: an older page is relayed to the Mac, or read from the same file (above).
-        answer(viaBridge.transcript, false, true)
+        // Either pages: an older page is relayed to the Mac, or read from the session's file (above).
+        answer(viaBridge.transcript, viaBridge.rich === true, true)
         return
       }
       freshMissed = viaBridge?.missed
+      freshEmptyWindow = viaBridge?.emptyWindow
     }
     let transcript = await readSessionTranscript(sessionId)
     /** The sweep file is slim by definition; only an inline build can be rich. */
@@ -4455,6 +4473,11 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
         answer({ version: 1, sessionId, exportedAt: new Date().toISOString(), truncated: false, messages: [] }, true)
         return
       }
+    }
+    if (!transcript && freshEmptyWindow) {
+      // No copy to serve in its place: the window's own answer, no rows and `truncated`.
+      answer(freshEmptyWindow, false)
+      return
     }
     if (!transcript) {
       sendError(res, 404, 'not_found', `No transcript for session: ${sessionId}`)

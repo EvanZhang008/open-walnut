@@ -2,7 +2,16 @@
  * A transcript page built from the tail of a session's stream file, read in a window that grows
  * until it answers the page asked for. The reader of a server that cannot build pages from the
  * session's own records (the cloud companion while the Mac is away or slow: web/routes/api-v1.ts)
- * reads the host's file over its daemon bridge (`read-history {sid, tailBytes}`).
+ * reads the host's file over its daemon bridge (`read-history {sid, tailBytes, lean}`). It is the
+ * fallback there: a session a linked host runs and judges gets its newest page from that host,
+ * built as the Mac builds it (web/routes/session-stream-v1.ts buildTranscriptViaBridge).
+ *
+ * The windows are asked `lean` (2026-12-11, the same day's second finding): the stream file holds
+ * every token delta of a turn, so megabytes of them sit after the person's last message in a busy
+ * turn and even the largest raw window held no row before it. A lean window is filled with the
+ * lines the parser reads, the process manager scanning back over the deltas between them
+ * (providers/stream-lean-tail-core.ts). One that predates `lean` answers the raw tail, and the
+ * page is what those bytes hold.
  *
  * Why it grows (2026-12-11, the phone on a 355 MB session on a dev host, the Mac away): one 512 KB
  * tail held 12 rows, 45 minutes of a busy session. It did not reach the rows the phone held from
@@ -57,6 +66,44 @@ export interface TailRead {
 export async function parseTailRead(main: string, cut: boolean | undefined, tailBytes: number): Promise<TailRead> {
   await new Promise<void>((resolve) => setImmediate(resolve))
   return { rows: transcriptRowsFromJsonl(main), cut: windowCut(main, cut, tailBytes) }
+}
+
+/**
+ * How long the size of a session's stream file may take (`status` of the session, asked only of a
+ * process manager that does not say whether its window cut the file, and only for a short window).
+ */
+export const TAIL_STATUS_MS = 5_000
+
+/** What a tail read answered (`read-history {sid, tailBytes}`), as its link handed it over. */
+export interface TailReply { main?: unknown; cut?: unknown }
+
+/**
+ * One tail read as the growing read takes it: the window's rows and whether it was cut, or null
+ * when the file has no line (no stream under this id, or none yet). Every reader hands its reply
+ * here (the companion, a host replica alone, a host server's own page), so they agree on three edges:
+ *
+ *   empty and cut     the newest line is larger than the window, or a lean scan met only token
+ *                     deltas within its bound: no rows, cut, and a larger window is read
+ *   no word on `cut`  a process manager from before the field. A window close to the size asked is
+ *                     cut (windowCut). A short one may still be cut: the line its window began in
+ *                     was dropped whole, and one image or file read is most of a 512 KB window. So
+ *                     the file's size decides, from `status` of the session (`askStatus`), asked
+ *                     after the window so a file that grew past it meanwhile reads as cut; and with
+ *                     no word from `status` either (a session it no longer holds, a refusal, no
+ *                     answer in time) the window is cut: a page never says it is whole on a guess,
+ *                     since a phone that reads it as whole drops the rows it holds (2026-12-11)
+ *   nobody to ask     (`askStatus` absent) the size of what was sent decides alone
+ */
+export async function tailReadOf(reply: TailReply, tailBytes: number, askStatus?: () => Promise<Record<string, unknown>>): Promise<TailRead | null> {
+  const main = typeof reply.main === 'string' ? reply.main : ''
+  const said = typeof reply.cut === 'boolean' ? reply.cut : undefined
+  if (main === '') return said === true ? { rows: [], cut: true } : null
+  if (said !== undefined || !askStatus || windowCut(main, undefined, tailBytes)) return parseTailRead(main, said, tailBytes)
+  let status: Record<string, unknown> | null = null
+  try { status = await askStatus() } catch { /* no word */ }
+  // `mtime` is there only when the file could be read (its size is 0 otherwise).
+  const sized = status?.ok === true && status.exists === true && typeof status.mtime === 'string' && typeof status.size === 'number'
+  return parseTailRead(main, sized ? (status!.size as number) > tailBytes : true, tailBytes)
 }
 
 export interface TailPage {

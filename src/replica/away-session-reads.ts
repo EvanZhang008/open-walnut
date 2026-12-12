@@ -66,6 +66,12 @@ export interface AwaySessionReadsDeps {
    * (owner scoped). Absent: this host's session reads pass to their routes.
    */
   readHostHistory?(sid: string, tailBytes: number): Promise<Record<string, unknown>>
+  /**
+   * The daemon's `status` of the session (its stream file's size), through the same link: asked
+   * for a transcript whose daemon does not say whether a short window cut the file
+   * (core/sessions/transcript-tail-window.ts tailReadOf). Absent: the size of what it sent decides.
+   */
+  hostSessionStatus?(sid: string): Promise<Record<string, unknown>>
   /** The session's question anchors from the sessions copy: a `turns` window counts the main conversation's turns. */
   questionAnchorsOf?(sid: string): Promise<ReadonlyArray<{ msgId?: string; parent?: string }> | undefined>
   log?(level: 'info' | 'warn', msg: string, data: Record<string, unknown>): void
@@ -156,7 +162,7 @@ export function awaySessionReads(deps: AwaySessionReadsDeps) {
    * no window reaches needs the Mac.
    */
   async function answerTranscriptPage(req: Request, res: Response, sid: string): Promise<void> {
-    const { readTailWindowPage, parseTailRead } = await import('../core/sessions/transcript-tail-window.js')
+    const { readTailWindowPage, tailReadOf } = await import('../core/sessions/transcript-tail-window.js')
     const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : undefined)
     const before = str(req.query.before)
     const since = str(req.query.since)
@@ -167,8 +173,7 @@ export function awaySessionReads(deps: AwaySessionReadsDeps) {
       if (!r.ok) { failure = r; throw new Error(r.error) }
       if (!('main' in r)) return null
       // Empty and cut: the newest line is larger than the window, so a larger one holds rows.
-      if (r.main === '') return r.cut === true ? { rows: [], cut: true } : null
-      return parseTailRead(r.main, r.cut, tailBytes)
+      return tailReadOf(r, tailBytes, deps.hostSessionStatus && (() => deps.hostSessionStatus!(sid)))
     }
     let page: Awaited<ReturnType<typeof readTailWindowPage>> = null
     try {

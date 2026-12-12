@@ -105,6 +105,7 @@ const NOT_A_CONTROL: Record<string, string> = {
   'lifecycle.continueFolderHere': 'the move of a session its host judges into its task directory, made by that host where its row is written (task-dir-bring-back.ts): Walnut\'s own after a sweep, and the Continue button\'s, whose route is the leader\'s',
   'lifecycle.sendFolderWaiting': 'the leader\'s ask, after it made a released workspace again, that the host send the lines it parked for the gone folder (folder-gone.ts)',
   'lifecycle.readParkedRows': 'a read of the rows the host keeps parked, listed in the leader\'s queue view (host-queue-rows.ts) and, the Mac away, in the companion\'s (a listener read)',
+  'lifecycle.readTranscriptPage': 'a read of the newest transcript page as the host builds it (the leader\'s own builder on the host\'s own row), asked by whoever answers the leader\'s reads while it is away (companion-host-rows.ts; a listener read)',
   'lifecycle.sendQueuedRowNow': 'a queued row\'s Retry or Send now on the host that keeps it (host-queue-rows.ts; the Mac away, the companion\'s, a listener row call), not a control of a running session',
   'lifecycle.queuedRowOf': 'a read of where one row is on the host, asked by the leader\'s thread reply sweep for a reply claimed a day ago (org/thread-reply-rows.ts)',
   'lifecycle.heldLinesForLeader': 'the leader\'s read of the held lines a host keeps for sessions it took back (sessions/handed-holds-back.ts), not a control of a running session',
@@ -115,7 +116,8 @@ const NOT_A_CONTROL: Record<string, string> = {
 }
 
 /**
- * The listener calls on the rows the host keeps parked (a read, a Withdraw, a Send now), so they
+ * The listener calls on the rows the host keeps parked (a read, a Withdraw, a Send now) and the
+ * read of the newest transcript page, so they
  * carry no feature of the matrix (no control of a running session): each is a NOT_A_CONTROL member,
  * and the test that proves it at the companion's route is named (host-run-reads-ratchet.test.ts lists
  * every session read route).
@@ -124,6 +126,7 @@ const LISTENER_ROW_CALLS: Record<string, { file: string; test: string }> = {
   'lifecycle.readParkedRows': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'lists the rows the host keeps parked' },
   'lifecycle.discardQueuedRow': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'Withdraw goes to the host' },
   'lifecycle.sendQueuedRowNow': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'Send now of a row the queue listed goes to the host' },
+  'lifecycle.readTranscriptPage': { file: 'tests/web/routes/companion-host-run-reads.test.ts', test: 'a rich fresh read answers the host\'s page' },
 }
 
 const testsOf = (file: string): string[] => {

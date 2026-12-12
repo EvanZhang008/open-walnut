@@ -174,7 +174,8 @@ describe('this host\'s session, an older daemon: read from its stream file', () 
   ].join('\n')
   const asked: Array<{ sid: string; tailBytes: number }> = []
   const logs: Array<{ level: string; msg: string }> = []
-  const daemon = { mode: 'ok' as 'ok' | 'not_found' | 'down', delayMs: 0, text: STREAM }
+  const daemon = { mode: 'ok' as 'ok' | 'not_found' | 'down', delayMs: 0, text: STREAM, status: 'known' as 'known' | 'unknown' }
+  const statusAsked: string[] = []
   /** The sessions copy's question anchors for HERE ('throw': the read fails). */
   const copy: { anchors: Array<{ msgId: string; parent: string }> | 'throw' | undefined } = { anchors: undefined }
   let port2 = 0
@@ -200,6 +201,12 @@ describe('this host\'s session, an older daemon: read from its stream file', () 
         if (start > 0) text = text.slice(text.indexOf('\n') + 1)
         return { ok: true, main: text, subagents: {} }
       },
+      // Such a daemon does not say whether its window cut the file: for a short window the size of the file, from its status, does.
+      hostSessionStatus: async (sid) => {
+        statusAsked.push(sid)
+        if (daemon.status === 'unknown') return { ok: true, exists: false }
+        return { ok: true, exists: true, mtime: '2026-10-15T10:01:01.000Z', size: Buffer.byteLength(daemon.text, 'utf8') }
+      },
       questionAnchorsOf: async (sid) => {
         if (sid !== HERE) return undefined
         if (copy.anchors === 'throw') throw new Error('sessions copy unreadable')
@@ -214,7 +221,7 @@ describe('this host\'s session, an older daemon: read from its stream file', () 
     port2 = (server2.address() as net.AddressInfo).port
   })
   afterAll(async () => { await new Promise((r) => server2.close(r)) })
-  beforeEach(() => { daemon.mode = 'ok'; daemon.delayMs = 0; daemon.text = STREAM; asked.length = 0; logs.length = 0; copy.anchors = undefined })
+  beforeEach(() => { daemon.mode = 'ok'; daemon.delayMs = 0; daemon.text = STREAM; daemon.status = 'known'; statusAsked.length = 0; asked.length = 0; logs.length = 0; copy.anchors = undefined })
 
   const get = (p: string) => request(port2, 'GET', p)
 
@@ -271,6 +278,32 @@ describe('this host\'s session, an older daemon: read from its stream file', () 
     const page = await get(`/api/v1/sessions/${HERE}/transcript?before=2026-10-15T10:00:00.000Z`)
     expect(page.status).toBe(200)
     expect(page.json).toMatchObject({ truncated: false, messages: [] })
+  })
+
+  // 2026-12-11: the last 512 KB of a busy stream file is minutes of token deltas; read as whole, a client drops the rows it has.
+  it('the slim transcript is truncated exactly when its window cut the file, and always when the daemon cannot say', async () => {
+    const whole = await get(`/api/v1/sessions/${HERE}/transcript`)
+    expect(whole.json.truncated).toBe(false)
+    // A short window from a daemon that says no `cut`: the file's size was asked.
+    expect(statusAsked).toEqual([HERE])
+    // A busy turn: megabytes of token deltas after the person's words push them out of the window.
+    const delta = line({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'tidying the next batch of records, ' } }, session_id: HERE })
+    daemon.text = STREAM + (delta + '\n').repeat(8_000) + line({ type: 'assistant', message: { id: 'msg_a3', role: 'assistant', model: 'm', content: [{ type: 'text', text: 'still going' }] }, parent_tool_use_id: null, session_id: HERE, timestamp: '2026-10-15T10:03:00.000Z' }) + '\n'
+    expect(Buffer.byteLength(daemon.text, 'utf8')).toBeGreaterThan(1024 * 1024)
+    statusAsked.length = 0
+    const cut = await get(`/api/v1/sessions/${HERE}/transcript`)
+    expect((cut.json.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['still going'])
+    expect(cut.json.truncated).toBe(true)
+    // A window close to the size asked is cut by what it sent: no size is asked.
+    expect(statusAsked).toEqual([])
+    // A session the daemon no longer holds has no size to tell: even the small file is not called whole.
+    daemon.text = STREAM
+    daemon.status = 'unknown'
+    expect((await get(`/api/v1/sessions/${HERE}/transcript`)).json.truncated).toBe(true)
+    // The console's history is always a window (`windowed`): it asks no size.
+    statusAsked.length = 0
+    expect((await get(`/api/sessions/${HERE}/history`)).json.windowed).toBe(true)
+    expect(statusAsked).toEqual([])
   })
 
   it('its other reads (files, changes, plan) need the Mac with such a daemon, with no daemon read', async () => {

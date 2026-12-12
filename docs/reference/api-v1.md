@@ -3307,8 +3307,30 @@ directory on that host.
     the Mac" (the phone shows "Older messages need your Mac"). With no bridge
     to the host, the newest read is the synced file (`rich: false`, no
     `pageable`; a client keeps whatever paging state it had). A host replica
-    answering alone builds the same pages from its own daemon. An older
-    companion answers `before` with `409 page_unavailable`.
+    answering alone builds the same pages from its own process manager. An
+    older companion answers `before` with `409 page_unavailable`.
+  - The windows are of the session's conversation lines where the host's
+    process manager is new enough (additive, 2026-12-12): the token deltas a
+    turn streams are left out, so megabytes of them after the person's last
+    message do not push it out of the page. An older one answers the raw file,
+    which in a busy turn is a few minutes of it. Either way the page says
+    **`truncated: true` whenever its window cut the file**; a client keeps the
+    older rows it holds when an answer is `truncated`. A newest page whose
+    windows were cut and hold no row at all is not answered while there is a
+    copy: the synced copy is served, marked `degraded` (with no copy, the
+    answer has no rows and `truncated: true`).
+  - A newest `fresh=1` read of a session its own host runs and judges, that
+    host linked to the companion, is asked of that host first (additive,
+    2026-12-12): the primary's builder on the host, so the primary's rows,
+    their order and `truncated`, `rich` as asked, with `pageable: true`. Its
+    older pages (`before`) are read from the session's stream file as above,
+    so they are `rich: false`, and one the largest window does not reach is
+    the same `503 page_unavailable`. Two fields differ from the primary's own
+    answer: **no row has a `thread`** (only the primary keeps Threads, so a
+    missing `thread` there does not say the row has none), and a `sentTo`
+    entry is named from the host's copy of the tasks, so it can be a bare
+    `ref` where the primary's has a title. The stream file's window is what is
+    left when the host gives no page.
 
 ### GET /api/v1/activity/detail (additive, 2026-09): the full text behind one row
 

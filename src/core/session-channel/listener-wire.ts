@@ -80,11 +80,17 @@ export function listenerUrlOf(bridgeUrl: unknown): string | null {
  * route table's own-session check covers each, and the host's queue acts only on a row of that
  * session (session-message-queue.ts deleteMessage by session; send-now.ts refuses another
  * session's row). A host older than one refuses it `not_callable`, and the companion answers as before.
+ *
+ * The phone's newest transcript page of the host's own session, built by the host as the Mac builds
+ * it, without a row's `thread`, which a host cannot say (`readTranscriptPage`, 2026-12-11: a read,
+ * it changes nothing; the answer is cut to 512 KB there).
+ * The companion's other source, the tail of the stream file over the host's bridge, is minutes of
+ * token deltas in a busy turn. An older host refuses it `not_callable` and the companion reads that tail.
  */
 export const LISTENER_CALLS: Readonly<Record<string, readonly string[] | null>> = {
   [`${HOST_SESSIONS_PATH}/send`]: null,
   [`${HOST_SESSIONS_PATH}/interrupt`]: null,
-  [`${HOST_SESSIONS_PATH}/call`]: ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf', 'readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow'],
+  [`${HOST_SESSIONS_PATH}/call`]: ['resolvePermissionRequest', 'terminateSession', 'changeSessionModeOf', 'readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow', 'readTranscriptPage'],
 }
 
 /** Why a companion's call is refused (null: it may go to the host's routes). */

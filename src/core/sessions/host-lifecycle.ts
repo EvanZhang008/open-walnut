@@ -36,6 +36,48 @@ export async function readParkedRows(sid: string): Promise<unknown[]> {
 }
 
 /**
+ * The phone's newest transcript page of `sid`, built here the way the leader builds it for its own
+ * answer and for the companion's relay (web/routes/session-transcript-relay.ts
+ * handlePrimaryTranscriptRelay: the same builder, on this host's own row and the CLI's own
+ * transcript, cut to the same 512 KB). The companion asks it while it reads this host's session
+ * itself (session-channel/companion-host-rows.ts transcriptViaHost): its other source is the tail
+ * of the stream file, which in a busy turn is minutes of token deltas. 2026-12-11: such a tail gave
+ * the phone 12 rows marked whole where the leader's page had 152. Only the newest page: an older
+ * page (`before`) is the leader's to build, and while it is away the companion reads one from the
+ * stream file's tail (core/sessions/transcript-tail-window.ts).
+ *
+ * What equals the leader's answer: the rows, their order and `truncated`. What does not: no row
+ * has a `thread` here (a host is a follower and keeps no Threads, org/reply-thread-index.ts
+ * replyThreadsOn; they would have to cross from the leader), and a send's `sentTo` is named from
+ * this host's copy of the tasks, so a task the copy does not hold yet stays a bare ref
+ * (tests/web/routes/companion-busy-transcript-parity.test.ts reads one page both ways).
+ *
+ * One build per session and page at a time (pageBuilds): the companion gives up after its own
+ * deadline and a phone polls, so a build slower than that deadline was started again by every poll
+ * while the ones before it still ran. A second ask for the same page joins the build that runs,
+ * whoever asked first; nothing is kept once it ends, since the newest page moves with every line.
+ */
+export async function readTranscriptPage(sid: string, page?: unknown): Promise<unknown> {
+  const asked = page && typeof page === 'object' && !Array.isArray(page) ? page as Record<string, unknown> : {}
+  const { before: _before, beforeId: _beforeId, ...newest } = asked
+  // Every option that shapes the page (session-transcript-relay.ts TranscriptPageParams, without its `before`).
+  const key = JSON.stringify([sid, newest.rich === true, newest.ids === true, newest.since ?? null, newest.visible ?? null])
+  const running = pageBuilds.get(key)
+  if (running) return running
+  const build = (async () => {
+    const { handlePrimaryTranscriptRelay } = await import('../../web/routes/session-transcript-relay.js')
+    return handlePrimaryTranscriptRelay(sid, newest)
+  })()
+  pageBuilds.set(key, build)
+  const done = (): void => { if (pageBuilds.get(key) === build) pageBuilds.delete(key) }
+  build.then(done, done)
+  return build
+}
+
+/** The newest-page builds that run now, by session and page (readTranscriptPage). */
+const pageBuilds = new Map<string, Promise<unknown>>()
+
+/**
  * Where row `messageId` is on this host, for its leader's thread reply sweep (org/thread-reply-rows.ts,
  * asked of a reply claimed a day ago): `queued` with its status (in a queue here, any status: held for
  * the end of a turn, back in line, in its CLI's hands; or on its way into one), `went` (it went out as

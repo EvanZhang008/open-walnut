@@ -12,6 +12,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { TaskState, SessionData, WsData, DaemonCronRuntime } from './daemon-session-types.js'
 import { findDeliveryMarkers, validMarkerIds } from './marker-find-core.js'
+import { readLeanTail } from './stream-lean-tail-core.js'
 import { foldLine, initialFoldState, assembleSnapshot, detachedBgIdsOf, type FoldState, type SessionSnapshot } from './daemon-fold.js'
 import type { createFoldCheckpoint } from './fold-checkpoint-core.js'
 import type { createStreamCompact } from './stream-compact-core.js'
@@ -361,6 +362,16 @@ export function createDaemonSessionState<W extends { data: WsData }>(deps: Daemo
       const jsonlPath = path.join(STREAMS_DIR, sid + '.jsonl')
       const wantTail = typeof tailBytes === 'number' && tailBytes > 0
       const windowBytes = wantTail ? Math.min(tailBytes as number, READ_HISTORY_MAX_BYTES) : READ_HISTORY_MAX_BYTES
+      // `lean` (a tail read, 'read-history-lean-v1'): the window holds only the lines a reader of the
+      // conversation uses, found by a bounded scan back over the token deltas between them
+      // (stream-lean-tail-core.ts): async reads of one chunk at a time, the event loop runs between
+      // them. 2026-12-11: a busy turn's raw tail was megabytes of deltas, and the person's last
+      // message was before even the largest window a reader asks.
+      if (wantTail && cmd.lean === true) {
+        return void readLeanTail(jsonlPath, windowBytes).then(
+          (tail) => sendOk(ws, id, { main: tail.text, subagents: {}, cut: tail.cut, lean: true }),
+          (err: unknown) => sendError(ws, id, 'read-history failed: ' + (err as Error).message))
+      }
       try {
         const main = readTailWindow(jsonlPath, windowBytes)
         mainContent = main.text

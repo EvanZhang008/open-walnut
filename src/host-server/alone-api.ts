@@ -39,7 +39,8 @@ export interface AloneApiDeps {
   request: (cmd: string, params: Record<string, unknown>, timeoutMs?: number) => Promise<Record<string, unknown>>
   /**
    * The transcript shape the phone reads, from the conversation file's tail: `readWindow` reads one
-   * tail window of it (core/sessions/transcript-tail-window.ts grows it until the page is whole).
+   * tail window of it (core/sessions/transcript-tail-window.ts grows it until the page is whole),
+   * as the daemon answered it: its text and, from a daemon that says so, whether it was cut.
    */
   transcript: (sid: string, readWindow: (tailBytes: number) => Promise<{ main: string; cut?: boolean }>) => Promise<Record<string, unknown>>
   log: (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
@@ -137,7 +138,8 @@ export function createAloneApi(deps: AloneApiDeps) {
 
   async function transcript(sid: string): Promise<Record<string, unknown>> {
     return deps.transcript(sid, async (tailBytes) => {
-      const r = await call('read-history', { sid, tailBytes }, 'reading the conversation', 15_000)
+      // `lean`: the window holds the lines the parser reads, not the token deltas between them (an older daemon ignores it).
+      const r = await call('read-history', { sid, tailBytes, lean: true }, 'reading the conversation', 15_000)
       return { main: typeof r.main === 'string' ? r.main : '', ...(typeof r.cut === 'boolean' ? { cut: r.cut } : {}) }
     })
   }

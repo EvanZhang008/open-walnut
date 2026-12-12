@@ -375,6 +375,21 @@ describe.skipIf(!BUN)('bounded reads: standalone daemon (bun)', () => {
     expect(wholeTail.cut).toBe(false)
     expect(whole.cut).toBeUndefined()
 
+    // A lean tail ('read-history-lean-v1') fills its window with the lines a reader of the
+    // conversation uses: the token deltas and counters between them are scanned over
+    // (2026-12-11: megabytes of them sat after the person's last message).
+    const stream = L({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'tidying, ' } }, session_id: 'br-hist-lean' })
+      + L({ type: 'system', subtype: 'thinking_tokens', tokens: 7, session_id: 'br-hist-lean' })
+    fs.writeFileSync(path.join(dirs.streams, 'br-hist-lean.jsonl'), lines[0] + stream.repeat(20_000) + lines[1] + stream.repeat(50))
+    const lean = await rpc(client.ws, { cmd: 'read-history', sid: 'br-hist-lean', tailBytes: 512 * 1024, lean: true })
+    expect(lean).toMatchObject({ ok: true, main: lines[0] + lines[1], cut: false, lean: true })
+    const rawTail = await rpc(client.ws, { cmd: 'read-history', sid: 'br-hist-lean', tailBytes: 512 * 1024 })
+    expect(rawTail.cut).toBe(true)
+    expect(String(rawTail.main)).not.toContain(lines[0])
+    // The sparse whale: the scan stops at its bound and says so.
+    const leanBig = await rpc(client.ws, { cmd: 'read-history', sid: 'br-hist', tailBytes: 512 * 1024, lean: true })
+    expect(leanBig).toMatchObject({ ok: true, main: lines.slice(1).join(''), cut: true, lean: true })
+
     const sub = await rpc(client.ws, { cmd: 'read-history', sid: 'br-hist-sub' })
     expect(sub.main).toBe(lines.slice(0, 2).join(''))
     const subText = (sub.subagents as Record<string, string>)['agent-a.jsonl']

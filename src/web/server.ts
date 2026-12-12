@@ -2537,6 +2537,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       selfHost: (h) => isSelfHost(h) && front.link.state() === 'up',
       // A session on this host, an older daemon: its stream file through the follower link (owner scoped).
       readHostHistory: (sid, tailBytes) => front.link.request('read-history', { sid, tailBytes }, 20_000),
+      // Such a daemon does not say whether a short window cut the file: the phone's transcript asks its size.
+      hostSessionStatus: async (sid) => front.link.request('status', { sid }, (await import('../core/sessions/transcript-tail-window.js')).TAIL_STATUS_MS),
       questionAnchorsOf: async (sid) => (await getSessionByClaudeId(sid))?.threadAnchors,
       log: (level, msg, data) => log.web[level](msg, data),
     }))

@@ -4,8 +4,16 @@
  * sent message still read Queued). The stream and the detail already answered from the host's word
  * (companion-host-ops.ts); the transcript, the queue and the controls did not:
  *
- *   transcript  a fresh read goes over the host's bridge (`read-history`), bounded by the bridge
- *               request's own deadline only; one asked of a host that did not come (an older daemon
+ *   transcript  a fresh read asks the host for its own page first (lifecycle `readTranscriptPage`,
+ *               a read call on the listener link: the Mac's builder on the host's own row), so the
+ *               rows are the Mac's (2026-12-11: the stream file's tail of a busy session was two
+ *               minutes of token deltas, 12 rows marked whole). A host that gives no page (an older
+ *               one, a refusal, no answer in time, an empty page): the read
+ *               goes over the host's bridge (`read-history`, lean windows that grow to the page
+ *               asked for), bounded by the bridge request's own deadline and the read's one budget,
+ *               `truncated` whenever its window cut the file; an older page of either is read from
+ *               that file too; one asked
+ *               of a host that did not come (an older daemon
  *               that still refuses it, a failed or timed-out request, the bridge down while the
  *               session runs or idles) serves the synced copy marked `degraded`, the field and
  *               values the Mac's own fresh path sets. Where no live read applies (a session the
@@ -42,6 +50,8 @@ const k = vi.hoisted(() => ({
   calls: [] as Array<[string, string, Record<string, unknown>]>,
   /** The host daemon's answer to `read-history` (today's daemon refuses it for a host-run session). */
   readHistory: (_sid: string): Record<string, unknown> | Promise<Record<string, unknown>> => ({ ok: false, error: 'read-history: a session of another Walnut', errorKind: 'not_owner' }),
+  /** The host daemon's answer to `status` (this one no longer holds the session: no size to tell). */
+  status: (_sid: string): Record<string, unknown> => ({ ok: true, exists: false }),
   /** The sends the companion holds (send-queue.ts listBankedSends). */
   banked: [] as Array<{ messageId: string; sessionId: string; message: string; at: string }>,
   /** The Mac's answer to a relayed control action. */
@@ -71,6 +81,8 @@ vi.mock('../../../src/web/ws/bridge-registry.js', async (orig) => {
       }
       if (!k.hostBridge) throw new mod.BridgeOfflineError(host)
       if (cmd === 'read-history') return k.readHistory(String(params.sid))
+      // Asked only of a daemon whose read does not say whether its window cut the file.
+      if (cmd === 'status') return k.status(String(params.sid))
       throw new Error(`unexpected ${cmd} to ${host}`)
     },
     // The companion's own sessions have no bridge (`__cloud__` is this box).
@@ -110,7 +122,7 @@ import { sessionExtrasV1Router } from '../../../src/web/routes/session-extras-v1
 import { messagesV1Router } from '../../../src/web/routes/messages-v1.js'
 import { errorHandler } from '../../../src/web/middleware/error-handler.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { writeProjectionCache, writeTranscriptCache } from '../../../src/core/projection-cache.js'
+import { transcriptCachePath, writeProjectionCache, writeTranscriptCache } from '../../../src/core/projection-cache.js'
 import { _resetBridgeReadHistoryForTesting } from '../../../src/web/ws/bridge-read-history.js'
 import { _resetCompanionListenerForTesting, attachHostListener } from '../../../src/core/session-channel/companion-listener.js'
 import { _resetHostSessionControlForTesting } from '../../../src/core/leader/host-session-control.js'
@@ -118,6 +130,7 @@ import { BridgeTimeoutError } from '../../../src/web/ws/bridge-registry.js'
 import { _resetHostQueueRowsForTesting } from '../../../src/core/sessions/host-queue-rows.js'
 import { sessionLifecycleV1Router } from '../../../src/web/routes/session-lifecycle-v1.js'
 import { _setHostRunMacReadMsForTesting } from '../../../src/core/session-channel/companion-host-ops.js'
+import { _setHostTranscriptMsForTesting, _resetHostNoPageForTesting } from '../../../src/core/session-channel/companion-host-rows.js'
 import { SUSPECT_MS, _resetPrimaryAnswersForTesting, notePrimaryAnswered, notePrimaryUnanswered, primarySuspect } from '../../../src/core/leader/primary-answers.js'
 
 const SID = 'aaaaaaaa-1111-4111-8111-111111111111'
@@ -135,7 +148,11 @@ const hostRow = (sid: string, over: Record<string, unknown> = {}) => ({
 })
 
 /** How the host's dialer answers a call frame (companion-dialer.ts answerCall); `older`: a host before these calls. */
-const host = { older: false, answered: true, frames: [] as Array<Record<string, unknown>>, parked: [PARKED] as Array<typeof PARKED> }
+const host = {
+  older: false, answered: true, frames: [] as Array<Record<string, unknown>>, parked: [PARKED] as Array<typeof PARKED>,
+  /** The host's own transcript page for what was asked (null: a host from before the transcript call). */
+  page: null as null | ((asked: unknown) => Record<string, unknown>),
+}
 function hostReply(f: Record<string, unknown>): { status: number; body: unknown } {
   const body = (f.body ?? {}) as { member?: unknown; sid?: unknown; args?: unknown[] }
   const notCallable = { status: 403, body: { ok: false, error: 'not_callable' } }
@@ -144,6 +161,7 @@ function hostReply(f: Record<string, unknown>): { status: number; body: unknown 
   const has = host.parked.some((r) => r.id === id)
   switch (body.member) {
     case 'readParkedRows': return { status: 200, body: { ok: true, value: host.parked } }
+    case 'readTranscriptPage': return host.page ? { status: 200, body: { ok: true, value: host.page(id) } } : notCallable
     case 'changeSessionModeOf': return { status: 200, body: { ok: true, value: { mode: id } } }
     case 'discardQueuedRow': host.parked = host.parked.filter((r) => r.id !== id); return { status: 200, body: { ok: true, value: has } }
     case 'sendQueuedRowNow': return { status: 200, body: { ok: true, value: has ? { sent: true, sessionId: SID } : { sent: false, why: 'gone' } } }
@@ -197,6 +215,7 @@ beforeEach(async () => {
   k.hostBridge = true
   k.calls.length = 0
   k.readHistory = () => ({ ok: false, error: 'read-history: a session of another Walnut', errorKind: 'not_owner' })
+  k.status = () => ({ ok: true, exists: false })
   k.macAnswer = () => ({ ok: true, result: {} })
   k.banked = []
   k.macSilent = false
@@ -208,6 +227,9 @@ beforeEach(async () => {
   host.answered = true
   host.frames.length = 0
   host.parked = [PARKED]
+  host.page = null
+  _setHostTranscriptMsForTesting(null)
+  _resetHostNoPageForTesting()
   _resetBridgeReadHistoryForTesting()
   _resetCompanionListenerForTesting()
   _resetHostSessionControlForTesting()
@@ -248,6 +270,166 @@ describe('the transcript of a host-run session, the Mac away', () => {
     expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['second question', 'second answer'])
     expect(res.body.degraded).toBeUndefined()
     expect(k.calls.filter((c) => c[1] === 'read-history').map((c) => c[0])).toEqual(['devbox'])
+  })
+
+  // 2026-12-11: the tail of a busy session's stream file was two minutes of token deltas, 12 rows marked whole.
+  describe('the host builds the page itself', () => {
+    const HOST_PAGE = {
+      version: 1, sessionId: SID, exportedAt: '2026-12-08T10:31:00.000Z', truncated: true,
+      messages: [
+        { role: 'user', text: 'second question', timestamp: '2026-12-08T10:30:00Z', sentBy: 'person' },
+        { role: 'assistant', text: 'Bash', timestamp: '2026-12-08T10:30:02Z', kind: 'tool', detail: 'ls', inputPreview: 'ls' },
+        { role: 'assistant', text: 'second answer', timestamp: '2026-12-08T10:30:05Z' },
+      ],
+    }
+    const tail = () => ({ ok: true, cut: true, main: jsonl([{ type: 'assistant', timestamp: '2026-12-08T10:30:05Z', message: { content: [{ type: 'text', text: 'the tail of the stream file' }] } }]) })
+
+    it('a rich fresh read answers the host\'s page: its rows, its truncated, rich, and no read of the stream file', async () => {
+      host.page = () => HOST_PAGE
+      k.readHistory = tail
+      const res = await get(`/sessions/${SID}/transcript?fresh=1&rich=1&ids=1&visible=30&since=2026-12-08T10:00:00.000Z`)
+      expect(res.status).toBe(200)
+      expect(res.body.messages).toEqual(HOST_PAGE.messages)
+      expect(res.body).toMatchObject({ truncated: true, rich: true })
+      // It pages: an older page is read from the session's stream file (the next case).
+      expect(res.body.pageable).toBe(true)
+      expect(res.body.degraded).toBeUndefined()
+      // What the phone asked for went to the host as it was.
+      expect(hostCalls('readTranscriptPage').map((f) => (f.body as { args: unknown[] }).args)).toEqual([[{ rich: true, ids: true, since: '2026-12-08T10:00:00.000Z', visible: 30 }]])
+      expect(k.calls.filter((c) => c[1] === 'read-history')).toEqual([])
+      expect(macCalls()).toEqual([])
+    })
+
+    it('the host\'s page pages: its older page is read from the stream file, only rows strictly older than the cursor, and the host is not asked for it', async () => {
+      host.page = () => HOST_PAGE
+      k.readHistory = () => ({ ok: true, cut: false, main: jsonl([
+        { type: 'user', timestamp: '2026-12-08T10:10:00Z', message: { content: 'an earlier question' } },
+        { type: 'assistant', timestamp: '2026-12-08T10:10:05Z', message: { content: [{ type: 'text', text: 'an earlier answer' }] } },
+        { type: 'user', timestamp: '2026-12-08T10:30:00Z', message: { content: 'second question' } },
+        { type: 'assistant', timestamp: '2026-12-08T10:30:05Z', message: { content: [{ type: 'text', text: 'second answer' }] } },
+      ]) })
+      const newest = await get(`/sessions/${SID}/transcript?fresh=1&rich=1&visible=30`)
+      expect(newest.body).toMatchObject({ rich: true, pageable: true })
+      const cursor = newest.body.messages[0].timestamp as string
+      const older = await get(`/sessions/${SID}/transcript?fresh=1&rich=1&visible=30&before=${encodeURIComponent(cursor)}`)
+      expect(older.status, JSON.stringify(older.body).slice(0, 300)).toBe(200)
+      expect((older.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['an earlier question', 'an earlier answer'])
+      // The stream file's page is a slim build; it reached the file's start, and it pages like the newest.
+      expect(older.body).toMatchObject({ rich: false, pageable: true, truncated: false })
+      expect(hostCalls('readTranscriptPage')).toHaveLength(1)
+      expect(macCalls()).toEqual([])
+      // One window was enough, asked lean.
+      expect(k.calls.filter((c) => c[1] === 'read-history').map((c) => c[2])).toEqual([{ sid: SID, tailBytes: 512 * 1024, lean: true }])
+    })
+
+    it('a slim fresh read answers the host\'s page as it is', async () => {
+      host.page = () => HOST_PAGE
+      const res = await get(`/sessions/${SID}/transcript?fresh=1`)
+      expect(res.body).toEqual(HOST_PAGE)
+      expect(hostCalls('readTranscriptPage').map((f) => (f.body as { args: unknown[] }).args)).toEqual([[{ rich: false }]])
+    })
+
+    it('polls of an unchanged session share one build; a fact the host tells makes the next one new', async () => {
+      host.page = () => HOST_PAGE
+      await Promise.all([get(`/sessions/${SID}/transcript?fresh=1&rich=1`), get(`/sessions/${SID}/transcript?fresh=1&rich=1`)])
+      await get(`/sessions/${SID}/transcript?fresh=1&rich=1`)
+      expect(hostCalls('readTranscriptPage')).toHaveLength(1)
+      link!.onText(JSON.stringify({ ch: 'sf', op: 'facts', recs: [{ seq: 3, sid: SID, name: 'session:result', data: { result: 'done' } }] }))
+      await link!.idle()
+      await get(`/sessions/${SID}/transcript?fresh=1&rich=1`)
+      expect(hostCalls('readTranscriptPage')).toHaveLength(2)
+    })
+
+    it('no page from the host (an older one, an empty page, no answer in time): the stream file\'s tail, never rich, truncated when its window cut the file', async () => {
+      k.readHistory = tail
+      const read = async () => {
+        _resetBridgeReadHistoryForTesting()
+        // Each case asks the host: one that gave no page is otherwise not asked again for a while.
+        _resetHostNoPageForTesting()
+        const before = hostCalls('readTranscriptPage').length
+        const body = (await get(`/sessions/${SID}/transcript?fresh=1&rich=1`)).body as { messages: Array<{ text: string }>; truncated: boolean; rich: boolean }
+        expect(hostCalls('readTranscriptPage').length).toBe(before + 1)
+        return body
+      }
+      // An older host: `not_callable`.
+      let got = await read()
+      expect(got.messages.map((m) => m.text)).toEqual(['the tail of the stream file'])
+      expect(got).toMatchObject({ truncated: true, rich: false })
+      // The builder answers an empty page for a transcript it cannot read.
+      host.page = () => ({ ...HOST_PAGE, messages: [] })
+      got = await read()
+      expect(got.messages.map((m) => m.text)).toEqual(['the tail of the stream file'])
+      // A host that does not answer: the tail, once the page's own deadline passed.
+      host.page = () => HOST_PAGE
+      host.answered = false
+      _setHostTranscriptMsForTesting(100)
+      got = await read()
+      expect(got.messages.map((m) => m.text)).toEqual(['the tail of the stream file'])
+      expect(got).toMatchObject({ truncated: true, rich: false })
+    })
+
+    it('the tail of a file its window holds whole is not truncated: the daemon\'s word, or the file\'s size from an older one', async () => {
+      const main = jsonl([{ type: 'user', timestamp: '2026-12-08T10:30:00Z', message: { content: 'a short session' } }])
+      const read = async () => {
+        _resetBridgeReadHistoryForTesting()
+        return (await get(`/sessions/${SID}/transcript?fresh=1`)).body.truncated as boolean
+      }
+      k.readHistory = () => ({ ok: true, main, cut: false })
+      expect(await read()).toBe(false)
+      k.readHistory = () => ({ ok: true, main })
+      k.status = () => ({ ok: true, exists: true, mtime: '2026-12-08T10:30:00.000Z', size: main.length })
+      expect(await read()).toBe(false)
+      k.status = () => ({ ok: true, exists: true, mtime: '2026-12-08T10:30:00.000Z', size: 31 * 1024 * 1024 })
+      expect(await read()).toBe(true)
+      // No word and no size: not called whole.
+      k.status = () => ({ ok: true, exists: false })
+      expect(await read()).toBe(true)
+    })
+
+    // 2026-12-11 review: megabytes of token deltas after the conversation's last line gave a lean
+    // window with no line at all, read as "no lines", and the copy was served unmarked.
+    it('a window that was cut and holds no row is not "no lines": the copy, marked, never unmarked and never an empty conversation', async () => {
+      const read = async (reply: Record<string, unknown>) => {
+        _resetBridgeReadHistoryForTesting()
+        k.readHistory = () => reply
+        return (await get(`/sessions/${SID}/transcript?fresh=1`)).body as { messages: Array<{ text: string }>; degraded?: { reason: string; savedAt: string } }
+      }
+      // The lean scan met only token deltas within its bound.
+      let got = await read({ ok: true, main: '', cut: true, lean: true })
+      expect(got.messages.map((m) => m.text)).toEqual(['first question', 'first answer'])
+      expect(got.degraded).toMatchObject({ reason: 'source_failed', savedAt: SAVED_AT })
+      // An older process manager's raw window: lines, none of them a row, and the file is longer.
+      const deltas = jsonl([{ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'tidying' } } }, { type: 'system', subtype: 'thinking_tokens', tokens: 12 }])
+      got = await read({ ok: true, main: deltas, cut: true })
+      expect(got.messages.map((m) => m.text)).toEqual(['first question', 'first answer'])
+      expect(got.degraded).toMatchObject({ reason: 'source_failed' })
+      got = await read({ ok: true, main: deltas })
+      expect(got.degraded, 'no word on the window: not called whole').toMatchObject({ reason: 'source_failed' })
+      // A file that has no line and was not cut is still "no lines": the copy, unmarked.
+      got = await read({ ok: true, main: '', cut: false })
+      expect(got.messages.map((m) => m.text)).toEqual(['first question', 'first answer'])
+      expect(got.degraded).toBeUndefined()
+      // A whole file with no row yet answers itself: an empty conversation that is the truth.
+      got = await read({ ok: true, main: deltas, cut: false })
+      expect(got.messages).toEqual([])
+      expect(got.degraded).toBeUndefined()
+      // No copy to serve in its place (a session born while the Mac was away): the window's own answer, which says rows exist before it.
+      await fs.rm(transcriptCachePath(SID), { force: true })
+      const bare = await read({ ok: true, main: deltas, cut: true }) as unknown as { messages: unknown[]; truncated: boolean; degraded?: unknown }
+      expect(bare).toMatchObject({ messages: [], truncated: true })
+      expect(bare.degraded).toBeUndefined()
+    })
+
+    it('the Mac here: a rich read is the Mac\'s, and the host is not asked', async () => {
+      k.macHere = true
+      host.page = () => HOST_PAGE
+      k.macAnswer = (action) => (action === 'transcript'
+        ? { ok: true, result: { version: 1, sessionId: SID, exportedAt: SAVED_AT, truncated: false, messages: [{ role: 'user', text: 'from the Mac', timestamp: SAVED_AT }] } }
+        : { ok: true, result: {} })
+      const res = await get(`/sessions/${SID}/transcript?fresh=1&rich=1`)
+      expect((res.body.messages as Array<{ text: string }>).map((m) => m.text)).toEqual(['from the Mac'])
+      expect(hostCalls('readTranscriptPage')).toEqual([])
+    })
   })
 
   for (const query of ['fresh=1', 'fresh=1&rich=1']) {

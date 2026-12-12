@@ -1,9 +1,16 @@
 /**
  * The phone's transcript shape (SessionTranscript: the main lane's user turns,
  * assistant text and tool rows, newest TRANSCRIPT_TAIL_ROWS) from the tail of a
- * session's stream file. Two readers: the cloud companion, over the bridge
- * (web/routes/session-stream-v1.ts), and a host server answering alone, over
- * its daemon link (host-server/alone-api.ts). Pure: no I/O.
+ * session's stream file. Three readers, each through the growing tail read
+ * (transcript-tail-window.ts): the cloud companion, over the bridge
+ * (web/routes/session-stream-v1.ts), a host replica with an older process
+ * manager (replica/away-session-reads.ts), and a host server answering alone,
+ * over its daemon link (host-server/alone-api.ts). Pure: no I/O.
+ *
+ * The lines read here are the ones a `lean` tail keeps: the process manager
+ * drops only `stream_event` and `thinking_tokens` lines from such a window
+ * (providers/stream-lean-tail-core.ts), which nothing here reads
+ * (tests/providers/stream-lean-tail-core.test.ts holds the two together).
  */
 
 import { toolDetail, toolResultPreview, toolResultText } from '../tool-summary.js'

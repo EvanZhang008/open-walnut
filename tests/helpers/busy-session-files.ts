@@ -1,0 +1,121 @@
+/**
+ * One synthetic busy session, written as both files a host keeps of it (for
+ * tests/web/routes/companion-busy-transcript-parity.test.ts, which reads it with the Mac's reader
+ * and with the companion's):
+ *   the CLI's own transcript   60 finished turns, then a turn with three messages of the person
+ *                              and 23 tool calls, still running; tool outputs of 30 KB make it
+ *                              over 4 MB, so both readers take the windowed read a long session gets
+ *   the stream file            the same lines as the CLI printed them, the person's words as
+ *                              `walnut-injected` markers, and between them the turn's token
+ *                              deltas (`stream_event` content_block_delta) and `thinking_tokens`
+ *                              counters: 30 MB, megabytes of them after the person's last message
+ * The measured shape of 2026-12-11: a 31 MB stream file whose last 512 KB was two minutes of deltas.
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+
+export const MB = 1024 * 1024
+export const L = (o: unknown): string => JSON.stringify(o) + '\n'
+
+/** The person's three messages of the busy turn. */
+export const BUSY_PERSON = ['Start on the acme import now.', 'Also keep the marina rows as they are.', 'And tell me when the build-box is green.']
+
+/** One step of the conversation, as the CLI's own transcript holds it and as the CLI printed it to its stream. */
+export interface Step { cli: unknown[]; stream: unknown[] }
+
+/** The steps of session `sid`, each stamped a second after the one before it. */
+export function sessionSteps(sid: string) {
+  let seq = 0
+  const at = (): string => new Date(Date.UTC(2026, 11, 11, 16, 0, 0) + (++seq) * 1000).toISOString()
+
+  function ask(id: string, text: string): Step {
+    const timestamp = at()
+    return {
+      cli: [{ type: 'user', uuid: `u-${id}`, timestamp, message: { role: 'user', content: [{ type: 'text', text }] } }],
+      // The CLI does not echo the person's words to its stream: Walnut's marker is their only copy there.
+      stream: [{ type: 'user', subtype: 'walnut-injected', message: { role: 'user', content: text }, walnutMessageId: `qm-${id}`, timestamp }],
+    }
+  }
+
+  /** A tool call and its output of about `outputBytes` (a file read or a build log: what makes the CLI's own transcript megabytes long). */
+  function toolCall(id: string, command: string, outputBytes = 0): Step {
+    const [useAt, resultAt] = [at(), at()]
+    const use = { id: `msg-${id}`, role: 'assistant', content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Bash', input: { command } }] }
+    const output = `ok ${command}` + (outputBytes > 0 ? '\n' + 'record 0000: tidy, checked, kept\n'.repeat(Math.round(outputBytes / 33)) : '')
+    const result = { role: 'user', content: [{ type: 'tool_result', tool_use_id: `tu-${id}`, content: output }] }
+    return {
+      cli: [
+        { type: 'assistant', uuid: `a-${id}`, timestamp: useAt, message: use },
+        { type: 'user', uuid: `r-${id}`, timestamp: resultAt, message: result },
+      ],
+      stream: [
+        { type: 'assistant', message: use, parent_tool_use_id: null, session_id: sid, timestamp: useAt },
+        { type: 'user', message: result, parent_tool_use_id: null, session_id: sid, timestamp: resultAt },
+      ],
+    }
+  }
+
+  function prose(id: string, text: string): Step {
+    const timestamp = at()
+    const message = { id: `msg-${id}`, role: 'assistant', content: [{ type: 'text', text }] }
+    return {
+      cli: [{ type: 'assistant', uuid: `p-${id}`, timestamp, message }],
+      stream: [
+        { type: 'assistant', message, parent_tool_use_id: null, session_id: sid, timestamp },
+        { type: 'result', subtype: 'success', is_error: false, result: text, session_id: sid },
+      ],
+    }
+  }
+
+  /** About `bytes` of what a streaming turn prints between its lines: token deltas, a `thinking_tokens` counter after every fourth. */
+  function streaming(bytes: number): string {
+    const delta = L({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'tidying the next batch of records, ' } }, session_id: sid, parent_tool_use_id: null, uuid: 'c0ffee00-0000-4000-8000-000000000000' })
+    const counter = L({ type: 'system', subtype: 'thinking_tokens', tokens: 12345, session_id: sid })
+    const block = delta.repeat(4) + counter
+    return block.repeat(Math.max(1, Math.round(bytes / block.length)))
+  }
+
+  return { ask, toolCall, prose, streaming }
+}
+
+/** What the busy session's files are made of, in bytes. */
+export interface BusySessionMade { size: number; deltas: number; afterLastMessage: number; cliSize: number; cliMessages: number }
+
+/** Write the busy session `sid` as its stream file and its CLI transcript. */
+export function writeBusySession(o: { sid: string; streamFile: string; cliFile: string }): BusySessionMade {
+  const { ask, toolCall, prose, streaming } = sessionSteps(o.sid)
+  const made: BusySessionMade = { size: 0, deltas: 0, afterLastMessage: 0, cliSize: 0, cliMessages: 0 }
+  const cli: string[] = []
+  const out = fs.openSync(o.streamFile, 'w')
+  const put = (step: Step, deltaBytes: number): void => {
+    for (const line of step.cli) cli.push(L(line))
+    made.cliMessages += step.cli.length
+    const deltas = deltaBytes > 0 ? streaming(deltaBytes) : ''
+    made.deltas += deltas.length
+    fs.writeSync(out, deltas + step.stream.map(L).join(''))
+  }
+  // 60 finished turns: an ask, two tool calls with 30 KB of output each, a closing line.
+  for (let t = 0; t < 60; t++) {
+    put(ask(`old-${t}`, `Earlier ask ${t}: tidy the marina records.`), 0)
+    put(toolCall(`old-${t}-a`, `step ${t}.a`, 30 * 1024), 8 * 1024)
+    put(toolCall(`old-${t}-b`, `step ${t}.b`, 30 * 1024), 8 * 1024)
+    put(prose(`old-${t}`, `Turn ${t} done.`), 8 * 1024)
+  }
+  // The busy turn: the person's three messages, megabytes of deltas between its tool calls.
+  put(ask('now-0', BUSY_PERSON[0]), 0)
+  for (let c = 0; c < 4; c++) put(toolCall(`now-a${c}`, `import batch a${c}`, 30 * 1024), 2 * MB)
+  put(ask('now-1', BUSY_PERSON[1]), 0)
+  for (let c = 0; c < 4; c++) put(toolCall(`now-b${c}`, `import batch b${c}`, 30 * 1024), 2 * MB)
+  put(ask('now-2', BUSY_PERSON[2]), 0)
+  const lastMessageAt = fs.fstatSync(out).size
+  for (let c = 0; c < 4; c++) put(toolCall(`now-c${c}`, `import batch c${c}`, 30 * 1024), 3 * MB)
+  // Its last two minutes: eleven tool calls, 40 KB of deltas before each.
+  for (let c = 0; c < 11; c++) put(toolCall(`now-d${c}`, `import batch d${c}`), 40 * 1024)
+  made.size = fs.fstatSync(out).size
+  made.afterLastMessage = made.size - lastMessageAt
+  fs.closeSync(out)
+  fs.mkdirSync(path.dirname(o.cliFile), { recursive: true })
+  fs.writeFileSync(o.cliFile, cli.join(''))
+  made.cliSize = cli.join('').length
+  return made
+}

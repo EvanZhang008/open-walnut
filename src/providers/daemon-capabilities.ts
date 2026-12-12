@@ -928,6 +928,15 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // reachable, read-only, bounded. Optional: the companion falls back to a
   // read-history tail when the command is unknown or not permitted.
   'marker-find-v1',
+  // 'read-history-lean-v1': read-history with `tailBytes` and `lean: true` fills its window with
+  // the newest lines a reader of the conversation uses, scanning back over the token deltas
+  // (`stream_event`) and `thinking_tokens` counters between them (stream-lean-tail-core.ts,
+  // bounded, off the event loop), and says whether older lines exist before it (`cut`, as every
+  // tail read says). Bridge-reachable like the read itself. Optional: an older daemon ignores
+  // `lean` and answers the raw tail, which its reader grows as far as its largest window
+  // (core/sessions/transcript-tail-window.ts); one from before `cut` is judged by the size of what
+  // it sent, and for a short window by the file's size from `status` (tailReadOf there).
+  'read-history-lean-v1',
   // 'agent-commands-v1' — unified agent.* command family (engine-routed aliases
   // over the legacy start/send/... and acp* families). Optional: without it the
   // server keeps speaking the legacy families directly.

@@ -64,7 +64,7 @@ const READS: Record<string, Row> = {
   '/sessions/:id/stream': { file: 'session-stream-v1.ts', kind: 'listener', why: 'the host\'s facts and flow on its link (reading is no authority)', proof: [/\bstreamedByListener\(/] },
   // The proof is the companion's own: after its bridge read and before the copy is read, a missed
   // read sets freshMissed (the Mac's path in the same handler sets it too, before the bridge read).
-  '/sessions/:id/transcript': { file: 'api-v1.ts', kind: 'bridge', why: 'read-history over the host\'s bridge; a live read asked of a host that did not come serves the synced copy marked `degraded` (freshMissed), as the Mac\'s own path marks it', proof: [/\bfreshMissed = /], window: { after: /\bbuildTranscriptViaBridge\(/, until: /\breadSessionTranscript\(/ } },
+  '/sessions/:id/transcript': { file: 'api-v1.ts', kind: 'bridge', why: 'the newest page as the host builds it (lifecycle readTranscriptPage, a listener read), else read-history over the host\'s bridge; a live read asked of a host that did not come serves the synced copy marked `degraded` (freshMissed), as the Mac\'s own path marks it', proof: [/\bfreshMissed = /], window: { after: /\bbuildTranscriptViaBridge\(/, until: /\breadSessionTranscript\(/ } },
   '/sessions/:id/queue': { file: 'session-extras-v1.ts', kind: 'listener', why: 'the rows the host keeps parked (lifecycle readParkedRows, a read call on the listener link)', proof: [LISTENER_AWAY, /\bqueueViaHost\(/] },
   '/sessions/:id/controls': { file: 'session-extras-v1.ts', kind: 'listener', why: 'the mode on the host\'s row, changed through the host (POST); an ACP session\'s controls answer 409 (no listener call changes them)', proof: [LISTENER, /\bcontrolsViaHost\(/] },
   '/sessions/:id/model-options': { file: 'session-control-v1.ts', kind: 'copy', why: 'the picker from the model copy the Mac last pushed (model-options-copy.ts), at once', proof: [/\bgetModelCopy\(\)/] },
@@ -242,7 +242,7 @@ describe('every companion read of a host-run session says how it answers while t
     const { HOST_CALL_ALLOWLIST } = await import('../../../src/core/session-channel/host-calls.js')
     const members = LISTENER_CALLS['/host-api/sessions/call'] ?? []
     // Each is a lifecycle member the host already answers its leader for such a row.
-    for (const m of ['readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow']) {
+    for (const m of ['readParkedRows', 'discardQueuedRow', 'sendQueuedRowNow', 'readTranscriptPage']) {
       expect(members, m).toContain(m)
       expect((HOST_CALL_ALLOWLIST.lifecycle as readonly string[]).includes(m), m).toBe(true)
     }

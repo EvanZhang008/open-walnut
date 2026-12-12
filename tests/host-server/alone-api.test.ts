@@ -128,7 +128,8 @@ describe('what reaches the daemon', () => {
     answer = () => ({ ok: true, main: '{"a":1}\n{"b":2}\n' })
     const r = await ask('GET', `/_alone/sessions/${SID}/transcript`)
     expect(r.json).toEqual({ sessionId: SID, lines: 2 })
-    expect(calls).toEqual([{ cmd: 'read-history', params: { sid: SID, tailBytes: 512 * 1024 } }])
+    // A lean window: the lines the parser reads, not the token deltas between them (2026-12-11).
+    expect(calls).toEqual([{ cmd: 'read-history', params: { sid: SID, tailBytes: 512 * 1024, lean: true } }])
   })
 
   it('a message: trimmed, a message id of the daemon\'s shape passed on, another one dropped', async () => {

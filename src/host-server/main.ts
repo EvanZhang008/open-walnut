@@ -114,14 +114,12 @@ export async function startHostServer(opts: HostServerOptions = {}): Promise<Hos
     route: () => routeNow(),
     devices,
     request: (cmd, params, timeoutMs) => link.request(cmd, params, timeoutMs),
-    // The last rows a reader sees as text, from a tail window that grows until it holds them.
+    // The last rows a reader sees as text, from a tail window that grows until it holds them. A
+    // daemon that does not say whether a short window was cut is asked the file's size (`status`).
     transcript: async (sid, readWindow) => {
-      const { readTailWindowPage, parseTailRead } = await import('../core/sessions/transcript-tail-window.js')
-      const page = await readTailWindowPage(sid, { visible: ALONE_TRANSCRIPT_VISIBLE }, async (tailBytes) => {
-        const w = await readWindow(tailBytes)
-        if (w.main === '') return w.cut === true ? { rows: [], cut: true } : null
-        return parseTailRead(w.main, w.cut, tailBytes)
-      })
+      const { readTailWindowPage, tailReadOf, TAIL_STATUS_MS } = await import('../core/sessions/transcript-tail-window.js')
+      const page = await readTailWindowPage(sid, { visible: ALONE_TRANSCRIPT_VISIBLE }, async (tailBytes) =>
+        tailReadOf(await readWindow(tailBytes), tailBytes, () => link.request('status', { sid }, TAIL_STATUS_MS)))
       return (page ?? { version: 1, sessionId: sid, exportedAt: new Date().toISOString(), truncated: false, messages: [] }) as unknown as Record<string, unknown>
     },
     log: (level, msg, data) => log.web[level](msg, data),
