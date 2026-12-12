@@ -110,7 +110,8 @@ describe('a full answer goes under every earlier message of his still owed one',
 
   it('the node\'s own thread_update answering his thread in full fills a message with no answer', async () => {
     const q3 = 'Separately, a new subject: do the bean poles need a crossbar?'
-    await patchThread(flow.taskId, home, { answer_off: (await msg(q3)).m.id }, `task:${flow.taskId}`)
+    const held = await msg(q3)
+    if (held.m.answer) await patchThread(flow.taskId, home, { answer_off: held.m.id }, `task:${flow.taskId}`)
     expect((await msg(q3)).m.answer).toBeUndefined()
     const words = 'Bamboo poles two metres tall, a crossbar of hazel lashed on top, and the beans tied in once they reach it.'
     const r = await executeOp('thread_update', { id: home, state: 'answered', reply: words }, { apiBase: `${flow.base}/api/v1`, callerSid: flow.sid, origin: LOCAL_ORIGIN })
