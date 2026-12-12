@@ -81,6 +81,8 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/reply-part.ts > partMessageIds': 'the writer\'s rule (partAnswers) and the live card\'s (liveAnswers): which messages a turn\'s part is filed under',
   'src/core/org/thread-answered-readable.ts > readableOn': 'the answered-with-nothing-to-read rule: holding words are not something to read, so a write may not leave the card answered on them alone; it decides what the card holds, never what is unread for him',
   'src/core/org/thread-answer-write.ts > setAnswers': 'the writer: whether a result may fill a held answer',
+  'src/core/org/thread-answer-write.ts > whyKept': 'the writer: why fileAnswer kept a message as it was, by fileAnswer\'s own checks, for the store\'s skip log; it decides nothing of his sight',
+  'src/core/org/thread-answer-earlier.ts > fullAnswer': 'the owed rule (filing): whether an answer reads on its own, so a full answer is filed under every earlier message of his still owed one; it decides where an answer is filed, never what is unread for him',
   'src/core/org/thread-answer-write.ts > earlierTurnAnswer': 'the writer: whether an answer an earlier turn filed gives way to a part',
   'src/core/org/thread-answer-write.ts > sameEndPart': 'the writer: whether one end\'s part is already filed on the thread (holding or not, as it was filed)',
   'src/core/org/thread-answer-write.ts > replacesAnswer': 'the writer: whether a new answer takes a stored one\'s place (holding words give way to a result)',

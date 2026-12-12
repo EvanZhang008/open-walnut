@@ -39,7 +39,9 @@ export interface CardStreamPart { thread: string; words: string; closed: boolean
  * are no card's: never streamed. Pure.
  */
 export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
-  const reads = streamReads(texts);
+  const msgs = streamMessages(texts);
+  if (!msgs) return [];
+  const reads = readCardTurn(msgs, CARD_STREAM_READ);
   const carry = reads[reads.length - 1]?.carry;
   if (!carry) return [];
   return carry.segs.map((seg, i) => {
@@ -56,15 +58,18 @@ export function cardStreamParts(texts: readonly string[]): CardStreamPart[] {
   });
 }
 
-/** The turn's messages so far, read as the live card reads them; none with no opening line. Pure. */
-function streamReads(texts: readonly string[]): ReturnType<typeof readCardTurn> {
-  if (!texts.some((t) => t.includes(HEAD))) return [];
+/**
+ * The turn's messages so far as the live card reads them (with CARD_STREAM_READ): an opening alone on its line, the newest
+ * message cut before a tag still open; undefined with no opening line. Pure.
+ */
+function streamMessages(texts: readonly string[]): string[] | undefined {
+  if (!texts.some((t) => t.includes(HEAD))) return undefined;
   // An opening written inline goes on a line of its own first, as the reader reads it (card-open-inline.ts).
   const msgs = texts.map((t) => openingsAlone(t).text);
   const lines = (msgs[msgs.length - 1] ?? '').split('\n');
   const cutAt = cardSpans(lines).find((s) => s.open);
   if (cutAt) msgs[msgs.length - 1] = lines.slice(0, cutAt.start).join('\n');
-  return readCardTurn(msgs, CARD_STREAM_READ);
+  return msgs;
 }
 
 /**
@@ -84,11 +89,14 @@ function soFar(words: string): string {
  * the reply's lines over earlierLines, which keeps the newest of the earlier ones), and that one line is what partAnswers files
  * (review r2, M-a: a working line then an answered one fills owed messages, so the live card is as wide as the stored one). A merge
  * line and a close line (state done with words, reply-card-decision.ts closesNow) file none. For the live card's `ends` (web
- * card-stream-model.ts LiveCard): never part of cardStreamParts, so the phone's shared cases are unchanged. Pure.
+ * card-stream-model.ts LiveCard): never part of cardStreamParts, so the phone's shared cases are unchanged. It reads each line's
+ * state, never its words (tests/lib/turn-words-readers-guard.test.ts lists it): the words come joined from cardStreamParts. Pure.
  */
 export function endLines(texts: readonly string[]): ReadonlySet<string> {
   const newest = new Map<string, string | undefined>();
-  for (const r of streamReads(texts)) {
+  const msgs = streamMessages(texts);
+  if (!msgs) return new Set<string>();
+  for (const r of readCardTurn(msgs, CARD_STREAM_READ)) {
     for (const c of r.cards) if (!c.merge && !(c.state === 'done' && c.words)) newest.set(c.thread, c.state);
   }
   return new Set([...newest].filter(([, state]) => state === 'answered' || state === 'done').map(([thread]) => thread));

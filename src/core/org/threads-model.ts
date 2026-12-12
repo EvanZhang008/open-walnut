@@ -100,7 +100,6 @@ import { normalizeRequestFields, validTno, type RequestFields, type RequestThrea
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { heldOwed } from './answered-since.js';
-import { fullAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import { fullAnswer } from './thread-answer-earlier.js';
 import { owedBefore } from './reply-part.js';
 import { lastReactionAt, reactedSince } from './thread-reacted.js';

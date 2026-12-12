@@ -509,6 +509,7 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-stream.ts', 'cardSpans', 'lines', 'every line of the turn\'s last message so far'],
     ['src/lib/card-stream.ts', 'stripCardTags', 'words', 'the open thread\'s words so far, streaming'],
     ['src/lib/card-stream.ts', 'readCardTurn', 'msgs', 'every whole message of the turn so far, the last cut before a tag still being written'],
+    ['src/lib/card-stream.ts', 'readCardTurn', 'msgs', 'the same messages, for each thread\'s newest line state (endLines)'],
     ['src/lib/card-turn.ts', 'readCardTags', 'm', 'each whole message of the turn alone (the switch off)'],
     ['src/lib/card-turn.ts', 'readCardTags', 'm', 'each whole message of the turn, oldest first, with what the ones before it left open'],
     ['src/lib/card-turn.ts', 'readCardTurn', 'messages', 'its own definition (the line that names it)'],
