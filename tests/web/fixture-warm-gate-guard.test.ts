@@ -30,7 +30,15 @@ const NOT_GATED: Record<string, string> = {
 }
 
 const STARTS_VITE = /createViteServer\s*\(/
+/**
+ * Gated: the Vite has the warm gate and the ready line waits for its compile. A fixture that puts
+ * servers of its own in front of that Vite (fixture-front.ts: every worker slot's port, found by
+ * its reading the Vite's own address to forward to it) holds those too until the compile ends
+ * (isWarm()), or a page would meet them before the SPA.
+ */
+const FRONTS_VITE = /\bviteServer\.httpServer\b/
 const GATED = (text: string) => /holdUntilWarm\s*\(/.test(text) && /\.warm\s*\(\s*viteServer\s*\)/.test(text)
+  && (!FRONTS_VITE.test(text) || /\.isWarm\s*\(\s*\)/.test(text))
 
 describe('a browser fixture is ready only once its SPA is compiled', () => {
   it('every fixture server that starts a Vite holds requests until the SPA is compiled', () => {
@@ -63,6 +71,16 @@ describe('a browser fixture is ready only once its SPA is compiled', () => {
 
   it('the shared fixture is gated', () => {
     expect(GATED(fs.readFileSync(path.join(BROWSER_DIR, 'test-server.ts'), 'utf8'))).toBe(true)
+    expect(GATED(fs.readFileSync(path.join(BROWSER_DIR, 'fixture-front.ts'), 'utf8'))).toBe(true)
+  })
+
+  it('a front that answers before the compile is not gated', () => {
+    const gate = 'const warm = holdUntilWarm()\nconst viteServer = await createViteServer({})\nawait warm.warm(viteServer)\n'
+    expect(GATED(gate)).toBe(true)
+    const front = `${gate}const vitePort = viteServer.httpServer?.address()\n`
+    expect(GATED(`${front}http.createServer((req, res) => forward(req, res, vitePort))\n`)).toBe(false)
+    expect(GATED(`${front}http.createServer((req, res) => { if (!warm.isWarm()) return holdOff(res) })\n`)).toBe(true)
+    expect(GATED('const viteServer = await createViteServer({})\n')).toBe(false)
   })
 
   it('the compile walk follows dynamic imports, which Vite does not compile ahead', async () => {

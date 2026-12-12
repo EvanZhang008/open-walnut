@@ -7,8 +7,9 @@
  * proxy restated it, and everything else to the one Vite, which serves the same SPA to every slot.
  * So a page on slot 2's port talks to slot 2's data only, and the run pays for one compile.
  *
- * Until the SPA is compiled (fixture-warm.ts) Vite answers 503, so the runner's probe of the first
- * slot's port (playwright.config.ts webServer) waits for it.
+ * Until the SPA is compiled (fixture-warm.ts) every slot port answers 503, its /api and /ws too, as
+ * the warm gate held the dev proxy before: the runner's probe of the first slot's port
+ * (playwright.config.ts webServer) waits for it, and no spec meets a half-compiled SPA.
  */
 import fs from 'node:fs/promises'
 import http from 'node:http'
@@ -32,7 +33,7 @@ writeOwnerPid(tmpBase)
 const { createServer: createViteServer } = await import('vite')
 const { holdUntilWarm } = await import('./fixture-warm.js')
 const warm = holdUntilWarm()
-const vite = await createViteServer({
+const viteServer = await createViteServer({
   root: path.resolve(import.meta.dirname, '../../../web'),
   plugins: [warm.plugin],
   // Its own dependency cache (test-server.ts says why).
@@ -41,8 +42,8 @@ const vite = await createViteServer({
   server: { host: '127.0.0.1', port: 0, strictPort: false },
   logLevel: 'warn',
 })
-await vite.listen()
-const viteAddress = vite.httpServer?.address()
+await viteServer.listen()
+const viteAddress = viteServer.httpServer?.address()
 if (!viteAddress || typeof viteAddress === 'string') throw new Error('fixture-front.ts: Vite did not bind a TCP port')
 const vitePort = viteAddress.port
 
@@ -82,12 +83,20 @@ function forwardUpgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer,
   })
 }
 
+/** The warm gate's answer (fixture-warm.ts), for what reaches a slot port before the SPA is compiled. */
+function holdOff(res: http.ServerResponse): void {
+  res.writeHead(503, { 'retry-after': '1', 'content-type': 'text/plain' })
+  res.end('fixture warming: compiling the SPA')
+}
+
 const servers = routes.map(({ port, backend }) => {
   const server = http.createServer((req, res) => {
+    if (!warm.isWarm()) { holdOff(res); return }
     if (toBackend(req.url)) forward(req, res, backend, backendHeaders(req.headers, backend))
     else forward(req, res, vitePort, req.headers)
   })
   server.on('upgrade', (req: http.IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (!warm.isWarm()) { socket.end('HTTP/1.1 503 Service Unavailable\r\nretry-after: 1\r\ncontent-length: 0\r\n\r\n'); return }
     if (toBackend(req.url)) forwardUpgrade(req, socket, head, backend, backendHeaders(req.headers, backend))
     else forwardUpgrade(req, socket, head, vitePort, asSent(req.headers))
   })
@@ -105,7 +114,7 @@ await Promise.all(servers.map((server, i) => new Promise<void>((resolve, reject)
   server.once('error', reject)
   server.listen(routes[i]!.port, '127.0.0.1', () => resolve())
 })))
-await warm.warm(vite)
+await warm.warm(viteServer)
 console.log(`Playwright fixture front ready on ${routes.map((r) => `:${r.port} -> :${r.backend}`).join(', ')}`)
 
 let shuttingDown = false
@@ -114,7 +123,7 @@ const shutdown = async (): Promise<void> => {
   shuttingDown = true
   for (const server of servers) server.closeAllConnections?.()
   await Promise.all(servers.map((server) => new Promise<void>((resolve) => server.close(() => resolve()))))
-  await vite.close().catch(() => {})
+  await viteServer.close().catch(() => {})
   await fs.rm(tmpBase, { recursive: true, force: true }).catch(() => {})
   process.exit(0)
 }
