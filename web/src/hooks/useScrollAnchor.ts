@@ -21,7 +21,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
-import { ANCHOR_SLOP_PX, anchoredScrollTop, endClamp, enginePull, heldPlace, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, anchoredScrollTop, cutReadTop, endClamp, enginePull, heldPlace, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
@@ -217,8 +217,11 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const since = from === 'commit' ? before.current : from === 'mark' || from === 'repick' ? held.scrollTop : null;
       const pull = from === 'putback' ? putBackPull(held, box.scrollTop, input.current, his)
         : since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;
-      // A copy cut by the top edge that shrank holds its bottom, its line in the box's view (shrunkCopyTop).
-      const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, place.el.getBoundingClientRect().height, box.clientHeight) : place.top;
+      // A copy cut by the top edge that shrank holds its bottom, its line in the box's view (shrunkCopyTop);
+      // so does the row he reads, cut there, when news changed its height (cutReadTop).
+      const now = place.el.getBoundingClientRect().height;
+      const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
+        : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisSince(held, input.current)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
       if (readingRef.current) {
         // A box with `reading`: what no scroll can do, room does, at the top for the row being read

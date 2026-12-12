@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import { putBackEvent, shrunkCopyTop } from '../../web/src/hooks/scroll-anchor'
+import { cutReadTop, hisSince, putBackEvent, shrunkCopyTop } from '../../web/src/hooks/scroll-anchor'
 import { holdShrunkLine, lineFrom } from '../../web/src/components/org/leave-scroll'
 import { blankComments } from '../helpers/source-literals'
 
@@ -49,7 +49,9 @@ describe('a copy that shrank to its line holds the edge he sees', () => {
   it('the keeper reads it for a held copy only, and the list\'s motion tells the keeper when its copy shrinks', () => {
     const hook = blankComments(fs.readFileSync('web/src/hooks/useScrollAnchor.ts', 'utf8'))
     expect(hook).toMatch(/const copyHeld = \(held: Anchor, place: \{ el: Element \}\) => place\.el === held\.el && !place\.el\.matches\(rowsRef\.current\)/)
-    expect(hook).toMatch(/copyHeld\(held, place\) \? shrunkCopyTop\(place\.top, held\.height, place\.el\.getBoundingClientRect\(\)\.height, box\.clientHeight\) : place\.top/)
+    expect(hook).toMatch(/const now = place\.el\.getBoundingClientRect\(\)\.height;\s*const at = copyHeld\(held, place\) \? shrunkCopyTop\(place\.top, held\.height, now, box\.clientHeight\)/)
+    // The row he reads, cut there, holds its seen edge by its own rule (cutReadTop); any other row its top.
+    expect(hook).toMatch(/: held\.read && place\.el === held\.el \? cutReadTop\(place\.top, held\.height, now, box\.clientHeight, hisSince\(held, input\.current\)\) : place\.top;/)
     // The same test holds the copy through its own shrink with nothing of his read (the node's move, r13).
     expect(hook).toMatch(/\(kept && copyHeld\(held, place\)\)/)
     const motion = blankComments(fs.readFileSync('web/src/components/org/leave-motion.ts', 'utf8'))
@@ -95,5 +97,28 @@ describe('a copy that shrank to its line holds the edge he sees', () => {
     expect(scroll).toMatch(/if \(!taken && g\.state === 'stay' && g\.shrunk\) holdShrunkLine\(g\.wrap \?\? g\.el, g\.shrunk\); g\.shrunk = null;/)
     const hook = blankComments(fs.readFileSync('web/src/hooks/useScrollAnchor.ts', 'utf8'))
     expect(hook).toMatch(/const onPutBack = \(e: Event\) => \{ e\.preventDefault\(\); keep\(/)
+  })
+})
+
+describe('the row he reads, cut by the top edge, holds the edge he sees when news changes its height', () => {
+  it('cut at its top, its foot in view: news drawn into it goes upward, its bottom holds', () => {
+    // 390 px (2026-12-12): the card 329 px tall, its top 130 px above a 400 px view; news grew it 40 px.
+    expect(cutReadTop(-130, 329, 369, 400, false)).toBe(-170)
+    // Shorter by news: its bottom holds, its top comes down.
+    expect(cutReadTop(-130, 329, 289, 400, false)).toBe(-90)
+  })
+
+  it('its top in view, cut by both edges, no height read or no change: its top as held', () => {
+    expect(cutReadTop(20, 329, 369, 400, false)).toBe(20)
+    expect(cutReadTop(-130, 600, 640, 400, false), 'its bottom below the view: no edge of it is seen').toBe(-130)
+    expect(cutReadTop(-130, undefined, 369, 400, false)).toBe(-130)
+    expect(cutReadTop(-130, 329, 329.2, 400, false)).toBe(-130)
+  })
+
+  it('a change his own input made (what he opened inside it): its top holds, the opening where he pressed', () => {
+    expect(cutReadTop(-130, 329, 369, 400, true)).toBe(-130)
+    expect(hisSince({ at: 10 }, { at: 12, down: false })).toBe(true)
+    expect(hisSince({ at: 10 }, { at: 5, down: true }), 'a pointer held down').toBe(true)
+    expect(hisSince({ at: 10 }, { at: 5, down: false })).toBe(false)
   })
 })

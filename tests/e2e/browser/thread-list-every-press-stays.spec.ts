@@ -561,10 +561,25 @@ for (const width of WIDTHS) {
     expect(await groupOf(), 'held past the timer').toBe(from)
     await expect(copyOf(page, pressed)).toHaveCount(0)
     await still(page, `${width}-news-4-stay-end`)
-    // His next input elsewhere in the list (a wheel over the card below): the card goes to its new group.
-    const below = page.locator(cardSel(next))
-    const at = (await below.boundingBox())!
-    await page.mouse.move(at.x + at.width / 2, at.y + Math.min(at.height / 2, 20))
+    // His next input elsewhere in the list (a wheel over another card in the list's view: the card below,
+    // else one above; at 800 px the card below sits under the list's view, and a wheel at its place
+    // landed in the chat under the panel, no input in the list at all): the card goes to its new group.
+    const at = await page.evaluate(([pressed, next, sel]) => {
+      const held = document.querySelector<HTMLElement>(sel.replace('ID', pressed))!
+      let box: HTMLElement = held.parentElement!
+      while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
+      const v = box.getBoundingClientRect()
+      const seen = (el: HTMLElement) => {
+        const r = el.getBoundingClientRect()
+        const top = Math.max(r.top, v.top), bottom = Math.min(r.bottom, v.bottom)
+        return bottom - top > 4 && !held.contains(el) && !el.contains(held) ? { x: r.left + r.width / 2, y: top + Math.min((bottom - top) / 2, 20) } : null
+      }
+      const others = [...document.querySelectorAll<HTMLElement>(sel.replace('[data-thread-id="ID"]', '[data-thread-id]'))].filter((el) => el.dataset.threadId !== pressed)
+      const below = document.querySelector<HTMLElement>(sel.replace('ID', next))
+      return (below && seen(below)) ?? others.map(seen).find((p) => p) ?? null
+    }, [pressed, next, cardSel('ID')] as const)
+    expect(at, 'another card in the list\'s view to wheel over').not.toBeNull()
+    await page.mouse.move(at!.x, at!.y)
     await page.mouse.wheel(0, 40)
     await expect.poll(groupOf, { timeout: 10_000, message: 'his input lets it go: drawn in the group the news reads' }).not.toBe(from)
     await expect(card).toContainText('The frost spared the buds')

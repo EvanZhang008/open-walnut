@@ -58,6 +58,25 @@ export function shrunkCopyTop(top: number, was: number | undefined, now: number,
 }
 
 /**
+ * Where the row he reads stands once its height changed by something not his (news drawn into it):
+ * `top` as held, `was` its height then, `now` its height, `view` the box's height. Cut by the top edge
+ * with its bottom in view, the part he sees is its foot (a Threads card taller than a phone's view, read
+ * at its field and Send), so its bottom holds and the change goes upward, out of sight (2026-12-12, 390
+ * px: news grew the card 40 px and its field and Send went down 40 px). Its top in view, or the row cut
+ * by both edges, keeps its top. A change his own input made since the mark (`his`: what he opened inside
+ * the card opens where he pressed) keeps its top too. Pure.
+ */
+export function cutReadTop(top: number, was: number | undefined, now: number, view: number, his: boolean): number {
+  if (his || was === undefined || top >= -ANCHOR_SLOP_PX || Math.abs(now - was) < ANCHOR_SLOP_PX) return top;
+  const bottom = top + was;
+  if (bottom <= 0 || bottom > view + ANCHOR_SLOP_PX) return top;
+  return bottom - now;
+}
+
+/** Whether input of his that scrolls or opens came since `mark` was read (or a pointer is held down). */
+export const hisSince = (mark: { at?: number }, input: ScrollInput) => input.down || input.at > (mark.at ?? 0);
+
+/**
  * Room at the bottom of a box, for the row being read when what stands below it got shorter at the
  * end of the range (2026-11-25, the Threads list: the card he read went to another group from the
  * end of the list, the list got 186px shorter below the place he read, and every card above it moved
@@ -163,7 +182,7 @@ export function stepScrollInput(input: ScrollInput, e: { type: string; buttons?:
  * moved 386px). A scroll the page made before the render is in `before`, so it is never undone. Pure.
  */
 export function enginePull(mark: { atEnd?: boolean; at?: number }, before: number | null, scrollTop: number, input: ScrollInput): number {
-  if (!mark.atEnd || before === null || input.down || input.at > (mark.at ?? 0)) return 0;
+  if (!mark.atEnd || before === null || hisSince(mark, input)) return 0;
   const pull = before - scrollTop;
   return pull > ANCHOR_SLOP_PX ? pull : 0;
 }
