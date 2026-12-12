@@ -6,7 +6,9 @@
  * choice is a view kept per task, plain until picked.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-vi.mock('@/api/client', () => ({ apiPatch: vi.fn() }))
+// The real module with its one write stubbed: a mock that lists exports by hand breaks when the client
+// gains one a module imported here calls at load (2026-12-12: useExperimental's resendAfterResetWhen).
+vi.mock('@/api/client', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/client')>()), apiPatch: vi.fn() }))
 import { threadsModeChoice, threadsPickEffect, type ThreadsMode, type ThreadsPick } from '../../web/src/components/sessions/session-threads-model'
 import { CHAT_CARDS_NAME, CHAT_CARDS_PAGE, chatCardsKept, chatCardsOn, type ChatCardsView } from '../../web/src/components/sessions/chat-cards-mode'
 import { storedView, viewKey, writeView } from '../../web/src/utils/view-memory'
