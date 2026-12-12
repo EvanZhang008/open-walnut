@@ -1,8 +1,14 @@
 /**
  * The port front of a server that can hand over (experiment restart_handover): a `node:net`
- * listener with SO_REUSEPORT that feeds every accepted socket into the existing `node:http`
- * server (`emit('connection')`). Bun's own `node:http` ignores reusePort on macOS; `node:net`
- * honours it, so an old and a new server can both be bound to the same port for a moment.
+ * listener that feeds every accepted socket into the existing `node:http` server
+ * (`emit('connection')`). Bun's own `node:http` ignores reusePort on macOS; `node:net` honours it,
+ * so an old and a new server can both be bound to the same port for a moment.
+ *
+ * SO_REUSEPORT only for a handover's window: the listener is exclusive (no other socket, of any
+ * user, may bind its port) except from the old server's `ok` to the new one's takeover. `share()`
+ * puts a listener with SO_REUSEPORT in its place, `unshare()` an exclusive one: a socket's
+ * SO_REUSEPORT cannot change once bound, so each is a close and a bind, about a millisecond in
+ * which a connection queued at the closed listener may be reset (the web client asks again once).
  *
  * Until `open()`, the front is a gate: an accepted socket is held, paused (nothing read), so
  * an HTTP request or a websocket upgrade waits instead of being refused. A socket held longer
@@ -17,6 +23,8 @@ import { HANDOVER_RAW_503 } from './protocol.js'
 
 /** The longest a socket waits at a closed gate before it is answered 503 (ms). */
 export const GATE_HOLD_MAX_MS = 30_000
+/** How long a listener swap keeps binding when another socket took the port in its gap (ms). */
+export const SWAP_RETRY_MS = 10_000
 
 export interface PortFront {
   /** Feed sockets into this http server (once). */
@@ -32,6 +40,12 @@ export interface PortFront {
   closeListener(): Promise<void>
   /** A handover that failed: the held sockets get the 503 the web client asks again on, at once. */
   turnAwayHeld(): void
+  /** The listener lets a second socket bind its port (SO_REUSEPORT): a handover's window only. */
+  readonly shared: boolean
+  /** Open the port to the next server (idempotent). The front keeps a listener whatever happens. */
+  share(): Promise<void>
+  /** Close the port to every other socket again (idempotent). False when another socket still holds it beside this one. */
+  unshare(): Promise<boolean>
   address(): net.AddressInfo | null
   /**
    * A handover's stop: every keep-alive connection with no request in flight closes now (a client
@@ -50,6 +64,9 @@ export interface BindFrontOptions {
   /** Opened at once (a cold start): no gate. */
   open?: boolean
   holdMaxMs?: number
+  /** Bound with SO_REUSEPORT (the new server beside the old one); else exclusive. */
+  shared?: boolean
+  log?(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
 }
 
 /** Bind the front once the port is free, retrying the moment it is (port-hold.ts listenAfterHold): a cold start, or an old server that could not co-bind. */
@@ -60,7 +77,7 @@ export async function bindFrontWhenFree(o: BindFrontOptions): Promise<PortFront>
   return holder.front!
 }
 
-/** Bind the front. Rejects as listen does (EADDRINUSE when the port is held without SO_REUSEPORT). */
+/** Bind the front. Rejects as listen does (EADDRINUSE when the port is held, or held without SO_REUSEPORT when `shared`). */
 export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
   const holdMaxMs = o.holdMaxMs ?? GATE_HOLD_MAX_MS
   let target: HttpServer | null = null
@@ -93,7 +110,7 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
     target!.emit('connection', socket)
     socket.resume()
   }
-  const listener = net.createServer({ pauseOnConnect: true }, (socket) => {
+  const accept = (socket: net.Socket) => {
     // First of all: a client gone while its socket is held, or as its 503 is written, must not end the process.
     socket.on('error', () => {})
     if (isOpen && target) { pass(socket); return }
@@ -113,22 +130,61 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
       if (i >= 0) { held.splice(i, 1); clearTimeout(entry.timer) }
     })
     held.push(entry)
+  }
+  const listenOne = (reusePort: boolean) => new Promise<net.Server>((resolve, reject) => {
+    const l = net.createServer({ pauseOnConnect: true }, accept)
+    const onError = (err: Error) => { l.off('listening', onListening); reject(err) }
+    const onListening = () => {
+      l.off('error', onError)
+      // An accept error after the bind (EMFILE under load) must not end the process.
+      l.on('error', () => {})
+      resolve(l)
+    }
+    l.once('error', onError)
+    l.once('listening', onListening)
+    l.listen({ port: o.port, ...(o.host ? { host: o.host } : {}), reusePort })
   })
-  // An accept error after the bind (EMFILE under load) must not end the process.
-  listener.on('error', () => {})
-  await new Promise<void>((resolve, reject) => {
-    const onError = (err: Error) => { listener.off('listening', onListening); reject(err) }
-    const onListening = () => { listener.off('error', onError); resolve() }
-    listener.once('error', onError)
-    listener.once('listening', onListening)
-    listener.listen({ port: o.port, ...(o.host ? { host: o.host } : {}), reusePort: true })
-  })
+  let shared = o.shared === true
+  let listener = await listenOne(shared)
   let closed: Promise<void> | null = null
   // The port is let go at once (close() unbinds before it returns); its callback would wait for
   // every accepted socket to end, which the http server's own close and cut see to.
   const closeListener = () => {
     closed ??= new Promise<void>((resolve) => { listener.close(); setImmediate(resolve) })
     return closed
+  }
+  // One swap at a time; none once the listener was let go.
+  let swapping: Promise<boolean> = Promise.resolve(true)
+  /**
+   * Close the listener and bind one with `reusePort` in its place. When that bind fails, the other
+   * kind, so the front keeps a listener; when neither takes (another socket took the port in the
+   * gap), again for up to SWAP_RETRY_MS, then it says so and has none.
+   */
+  const swap = (reusePort: boolean): Promise<boolean> => {
+    swapping = swapping.then(async () => {
+      if (closed || shared === reusePort) return true
+      listener.close()
+      const until = Date.now() + SWAP_RETRY_MS
+      for (let i = 0; Date.now() < until; i++) {
+        for (const kind of [reusePort, !reusePort]) {
+          if (closed) return false
+          try {
+            const l = await listenOne(kind)
+            // Let go while it bound (the stop): it must not keep the port.
+            if (closed) { l.close(); return false }
+            listener = l
+            shared = kind
+            if (kind !== reusePort) o.log?.('warn', 'handover: the port front could not swap its listener; it kept the other kind', { wanted: reusePort ? 'shared' : 'exclusive', port: o.port })
+            return kind === reusePort
+          } catch { /* the other kind, then again */ }
+        }
+        if (i === 0) o.log?.('warn', 'handover: the port front lost its listener in a swap; binding again', { port: o.port })
+        await new Promise((r) => setTimeout(r, Math.min(200, 5 * (i + 1))))
+      }
+      o.log?.('warn', 'handover: the port front could not bind its port again; it has no listener', { port: o.port, triedMs: SWAP_RETRY_MS })
+      return false
+    })
+    return swapping
   }
 
   return {
@@ -176,6 +232,9 @@ export async function bindFront(o: BindFrontOptions): Promise<PortFront> {
       }
     },
     get isOpen() { return isOpen },
+    get shared() { return shared },
+    share: async () => { await swap(true) },
+    unshare: () => swap(false),
     turnAwayHeld() {
       for (const h of held.splice(0)) {
         clearTimeout(h.timer)

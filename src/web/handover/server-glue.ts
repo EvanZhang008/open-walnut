@@ -20,6 +20,9 @@ import type { HandoverDoor, HandoverRequest } from './door.js'
 
 type Log = (level: 'info' | 'warn', msg: string, data?: Record<string, unknown>) => void
 
+/** After the stop, how long `released` waits for the stop's work still running (ms); then none is sent. */
+export const SETTLE_WORK_MS = 1_000
+
 let handoverFrom: string | null = null
 let front: PortFront | null = null
 let peerPid: number | null = null
@@ -71,7 +74,8 @@ export async function listenThroughFront(o: { server: HttpServer; port: number; 
     return true
   }
   if (!o.wanted) return false
-  front = await bindFrontWhenFree({ port: o.port, host: o.host, open: true })
+  // Exclusive: no other socket binds this port until a handover's "ok" opens it (front.ts share).
+  front = await bindFrontWhenFree({ port: o.port, host: o.host, open: true, log: o.log })
   front.attach(o.server)
   return true
 }
@@ -88,6 +92,9 @@ export async function openHandoverDoorAfterListen(o: { home: string; accepting()
       home: o.home,
       accepting: o.accepting,
       log: o.log,
+      // SO_REUSEPORT for the handover's window only (front.ts): from "ok" until the stop, or until the new one gave up.
+      share: () => front ? front.share() : Promise.resolve(),
+      unshare: () => front ? front.unshare() : Promise.resolve(true),
       onGo: (req) => {
         if (!stopper || pending) return false
         pending = req
@@ -136,16 +143,18 @@ export async function endHandoverStop(): Promise<void> {
 }
 
 /**
- * After the stop (commands/web.ts): tell the new server, then the process exits. A step of the stop
- * that overran still runs and may still write the home: no `released` then, and the new server waits
- * for this process to end instead (takeover.ts), which follows at once.
+ * After the stop (commands/web.ts): tell the new server, then the process exits. Work of the stop
+ * still running after SETTLE_WORK_MS (a step that overran, shutdownWork) may still write the home:
+ * no `released` then, and the new server waits for this process to end instead (takeover.ts),
+ * which follows at once.
  */
 export async function finishHandover(o: { stopFinished?: boolean } = {}): Promise<void> {
   const p = pending
   pending = null
   if (!p) return
-  const [{ shutdownStepsStillRunning }, { log }] = await Promise.all([import('../shutdown-steps.js'), import('../../logging/index.js')])
-  const running = shutdownStepsStillRunning()
+  const [{ settleShutdownWork }, { log }] = await Promise.all([import('../shutdown-steps.js'), import('../../logging/index.js')])
+  // The stop's unawaited work (a module's last write, shutdownWork) usually ends within milliseconds of the stop.
+  const running = await settleShutdownWork(SETTLE_WORK_MS)
   if (o.stopFinished === false || running.length > 0) {
     log.web.warn('handover: the stop threw or a step of it still runs; no released, the new server waits for this exit', { steps: running, stopFinished: o.stopFinished !== false })
     p.abandon()

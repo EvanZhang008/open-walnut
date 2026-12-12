@@ -79,10 +79,10 @@ export async function takeOverFromPeer(o: TakeoverOptions): Promise<Takeover> {
   // Beside the old one: from here new connections wait at this gate instead of being refused.
   let front: PortFront | null = null
   try {
-    front = await bindFront({ port: o.port, host: o.host })
+    front = await bindFront({ port: o.port, host: o.host, shared: true, log: o.log })
   } catch (err) {
     if ((err as NodeJS.ErrnoException)?.code !== 'EADDRINUSE') { socket.destroy(); throw err }
-    o.log('warn', 'handover: the port could not be bound beside the old server (no SO_REUSEPORT there); binding once it let go', { port: o.port })
+    o.log('warn', 'handover: the port could not be bound beside the old server (it did not open it); binding once it let go', { port: o.port })
   }
   const coBound = front !== null
   socket.write(encode({ t: 'go', bound: coBound }))
@@ -108,11 +108,16 @@ export async function takeOverFromPeer(o: TakeoverOptions): Promise<Takeover> {
     while (alive(peerPid) && Date.now() < until) await pause(20)
     if (alive(peerPid)) o.log('warn', 'handover: the old server said released and still runs; taking over (its stop had finished)', { peerPid })
   }
+  let exclusive = true
   if (!front) {
     // Option 1: the old let go of the port at its stop; bind now, retrying the moment it takes.
-    front = await bindFrontWhenFree({ port: o.port, host: o.host })
+    front = await bindFrontWhenFree({ port: o.port, host: o.host, log: o.log })
+  } else {
+    // The window ends: the old one closed its listener at its stop, so no other socket may bind the port again.
+    exclusive = await front.unshare()
+    if (!exclusive) o.log('warn', 'handover: another socket still holds the port beside this server; it stays shared', { port: o.port })
   }
   const waitedMs = Date.now() - t0
-  o.log('info', 'handover: the old server let go', { peerPid, waitedMs, coBound })
+  o.log('info', 'handover: the old server let go', { peerPid, waitedMs, coBound, exclusive })
   return { front, peerPid, coBound, waitedMs }
 }

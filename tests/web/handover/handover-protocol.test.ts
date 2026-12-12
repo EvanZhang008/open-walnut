@@ -69,7 +69,7 @@ async function until(test: () => boolean, what: string, ms = 5_000): Promise<voi
 async function oldServer(home: string, port: number, onGo: (req: HandoverRequest, front: PortFront) => void): Promise<{ front: PortFront; door: HandoverDoor }> {
   const front = await bindFront({ port, host: '127.0.0.1', open: true })
   front.attach(app('old'))
-  const door = (await openHandoverDoor({ home, accepting: () => true, log, onGo: (req) => { onGo(req, front); return true } }))!
+  const door = (await openHandoverDoor({ home, accepting: () => true, log, share: () => front.share(), unshare: () => front.unshare(), onGo: (req) => { onGo(req, front); return true } }))!
   cleanup.push(() => door.close())
   cleanup.push(() => front.closeListener())
   return { front, door }
@@ -167,7 +167,7 @@ describe('a handover between two servers on one port', () => {
     for (let i = 0; i < 5; i++) expect((await get(port)).body).toBe('old')
   })
 
-  it('an old server bound without SO_REUSEPORT: the new one binds the moment the old let go (option 1)', async () => {
+  it('an old server that does not open its port (an older one, or a plain listen): the new one binds the moment the old let go (option 1)', async () => {
     const home = tempHome()
     const port = await freePort()
     const plain = app('old')

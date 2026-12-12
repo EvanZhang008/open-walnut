@@ -31,6 +31,10 @@ export interface HandoverDoorOptions {
   onGo(req: HandoverRequest): boolean
   /** Whether a hello may be answered "ok" now. */
   accepting(): boolean
+  /** Before "ok": open the port so the new server can bind beside this one (front.ts share). */
+  share?(): Promise<void>
+  /** Every new server that heard "ok" went without "go": close the port again (front.ts unshare). */
+  unshare?(): Promise<unknown>
   log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
 }
 
@@ -52,6 +56,8 @@ export async function openHandoverDoor(o: HandoverDoorOptions): Promise<Handover
   await fsp.rm(sock, { force: true })
   const token = crypto.randomBytes(24).toString('hex')
   let committed = false
+  // Connections that heard "ok" and are still open: the port stays shared while one is.
+  let okOpen = 0
 
   const server = net.createServer((socket) => {
     let said = false
@@ -61,6 +67,7 @@ export async function openHandoverDoor(o: HandoverDoorOptions): Promise<Handover
     socket.on('error', () => {})
     const send = (m: HandoverMessage) => { try { socket.write(encode(m)) } catch { /* gone */ } }
     const refuse = (why: string) => { send({ t: 'refused', why }); socket.end() }
+    let heardOk = false
     // A peer that says nothing useful soon is dropped.
     const idle = setTimeout(() => { if (!said) socket.destroy() }, GO_WAIT_MS)
     idle.unref?.()
@@ -72,9 +79,15 @@ export async function openHandoverDoor(o: HandoverDoorOptions): Promise<Handover
         if (committed || !o.accepting()) { refuse('this server is stopping'); return }
         peerPid = Number(m.pid) || 0
         o.log('info', 'handover: hello from the new server', { peerPid, build: m.build })
-        send({ t: 'ok', pid: process.pid })
-        goTimer = setTimeout(() => { o.log('warn', 'handover: the new server never said go; this one keeps serving', { peerPid }); socket.destroy() }, GO_WAIT_MS)
-        goTimer.unref?.()
+        heardOk = true
+        okOpen++
+        // The port opens to a second socket now, not before: until here no one else may bind it.
+        void (o.share?.() ?? Promise.resolve()).catch(() => {}).then(() => {
+          if (socket.destroyed) return
+          send({ t: 'ok', pid: process.pid })
+          goTimer = setTimeout(() => { o.log('warn', 'handover: the new server never said go; this one keeps serving', { peerPid }); socket.destroy() }, GO_WAIT_MS)
+          goTimer.unref?.()
+        })
         return
       }
       if (m.t === 'go' && said && peerPid && !committed) {
@@ -96,7 +109,15 @@ export async function openHandoverDoor(o: HandoverDoorOptions): Promise<Handover
         if (!o.onGo(req)) { committed = false; refuse('this server cannot hand over now') }
       }
     }))
-    socket.on('close', () => { clearTimeout(idle); if (goTimer) clearTimeout(goTimer) })
+    socket.on('close', () => {
+      clearTimeout(idle)
+      if (goTimer) clearTimeout(goTimer)
+      // A new server that went without "go" (it died, gave up): no other socket may bind the port again.
+      if (heardOk && --okOpen === 0 && !committed) {
+        void (o.unshare?.() ?? Promise.resolve()).catch(() => {})
+        o.log('info', 'handover: the new server went without go; the port is this server\'s alone again', { peerPid })
+      }
+    })
   })
   server.on('error', (err) => o.log('warn', 'handover: door error', { error: err instanceof Error ? err.message : String(err) }))
   await new Promise<void>((resolve, reject) => {
