@@ -191,7 +191,10 @@ for (const { shape, layout, end } of CASES) {
   test(`${named}: a card open when its answer is written stays open in place and its words grow`, async ({ page, request }) => {
     const pageErrors: string[] = []
     page.on('pageerror', (e) => pageErrors.push(e.message))
-    await pinPageFlags(page, layout === 'boxes' ? [...PAGE_ON, 'threads_card_boxes'] : PAGE_ON, layout === 'boxes' ? [] : ['threads_card_boxes'])
+    // The card's one Follow up field, never each box's own (threads_box_input off): a spec running beside
+    // this one may hold production's switches on the shared server (task-threads-groups holds
+    // every_experiment), and the page reads every switch not pinned here from the server.
+    await pinPageFlags(page, layout === 'boxes' ? [...PAGE_ON, 'threads_card_boxes'] : PAGE_ON, layout === 'boxes' ? ['threads_box_input'] : ['threads_card_boxes', 'threads_box_input'])
     const { panel, pane, sessionId, taskId } = await helperWithThreads(page, made, `Bean helper ${STAMP} ${slug}`)
     const cards = pane.locator('[data-testid="org-thread"]:not([data-copy])')
     const url = `/api/v1/tasks/${taskId}/threads`
