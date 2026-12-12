@@ -57,7 +57,7 @@ export function mergeLine(thread: string, merge: string, got: ReadonlyMap<string
   ends.set('thread', merge);
   const read = decisionOf(merge, ends);
   // Its error names the line's own thread, which the session wrote (the decision is on the target).
-  if ('error' in read) return { error: read.error.replace(`${merge}: `, `${thread} (the decision on ${merge} its merge line carries): `) };
+  if ('error' in read) return { error: read.error.replace(`${merge}: `, () => `${thread} (the decision on ${merge} its merge line carries): `) };
   return { cards: [card, { ...read.card, rides: thread }], said: 'needs' };
 }
 
