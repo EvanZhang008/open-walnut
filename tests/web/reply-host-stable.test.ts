@@ -11,7 +11,9 @@
  * The browser spec measures one page; this names the rule for every host: its memo depends on
  * values read from the task (an id, a path, a flag), never on a task object, and so does every
  * callback the memo depends on (a callback made again for each task write makes the host again:
- * the session panel's `showOwnThreads` did, review of 2026-12-11).
+ * the session panel's `showOwnThreads` did, review of 2026-12-11), nor on the chat's own view: the
+ * same callback listed `activeView`, so each click that opened or closed the chat's Threads drew every
+ * bubble of the chat again (counted on Home, 2026-12-12: the chat's one bubble on each open and close).
  *
  * What it cannot see: a task object under a name that does not say so (`const me = sessionTask`),
  * and a host made without the `useMemo<ReplyThreadHost ...>` generic. The count below fails when one
@@ -34,6 +36,8 @@ function sources(dir: string, out: string[] = []): string[] {
 
 /** A dependency that is a whole task: the names the chat's task goes by where a host is made. */
 const TASK_OBJECT = /^(contact|owner|row|node|task|\w*Task)$/
+/** The chat's own view (the chat or its Threads) and what switches it: new on every switch. */
+const VIEW_STATE = /^(activeView|view|\w+View)$/
 
 interface Host { file: string; deps: string[]; callbacks: Record<string, string[]> }
 
@@ -82,6 +86,13 @@ describe('a chat\'s reply host', () => {
     expect(all.every((h) => Object.keys(h.callbacks).length >= 1), JSON.stringify(all)).toBe(true)
     const bad = all.flatMap((h) => Object.entries(h.callbacks).flatMap(([name, deps]) => deps.filter((d) => TASK_OBJECT.test(d)).map((d) => `${h.file}: ${name} depends on ${d}`)))
     expect(bad, 'a callback made again for every task write makes the host that holds it again').toEqual([])
+  })
+
+  it('and none of those callbacks depends on the chat\'s own view, which every switch to Threads and back changes', () => {
+    const bad = hosts().flatMap((h) => Object.entries(h.callbacks).flatMap(([name, deps]) => deps.filter((d) => VIEW_STATE.test(d)).map((d) => `${h.file}: ${name} depends on ${d}`)))
+    expect(bad, 'a host callback made again on each view switch makes a new host, and every bubble of the chat draws again on the click').toEqual([])
+    expect(['activeView', 'toggleView', 'view', 'pickView'].every((d) => VIEW_STATE.test(d))).toBe(true)
+    expect(['threadsKept', 'ownNodePath', 'setTopPick'].some((d) => VIEW_STATE.test(d))).toBe(false)
   })
 
   it('reads a callback\'s own dependency list', () => {

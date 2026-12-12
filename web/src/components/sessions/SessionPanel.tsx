@@ -1983,10 +1983,13 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const ownNodePath = sessionTask ? orgNodePath(sessionTask) : null;
   const ownKeeps = threadsKept || (!!sessionTask?.org_role && keepsThreads(sessionTask));
   const ownBacking = backingNode(sessionTask);
+  // The chat's view is read when it runs (a lean callback runs the latest committed draw), never a
+  // dependency: one made again on each switch to Threads and back made a new host, and every bubble
+  // of the chat drew again on the click (tests/web/reply-host-stable.test.ts).
   const showOwnThreads = useLeanCallback(() => {
     if (threadsKept) { if (activeView !== 'threads') toggleView('threads'); return; }
     if (ownNodePath) navigate(ownNodePath);
-  }, [threadsKept, activeView, toggleView, ownNodePath, navigate]);
+  }, [threadsKept, ownNodePath]);
   const replyHost = useMemo<ReplyThreadHost | null>(() => {
     if (!ownId) return null;
     if (outerReplyHost?.chat === ownId) return outerReplyHost;
