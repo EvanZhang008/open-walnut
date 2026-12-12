@@ -179,19 +179,22 @@ test('bottom content stays above the fog through tool and composer resizing', as
 
   await checkBottom('collapsed');
   // The tools come before the turn's answer, so they sit in the turn's fold
-  // (fold-steps.ts): open the fold, then the run inside it.
+  // (fold-steps.ts): open the fold, then each command inside it, which the
+  // open fold draws as its own row (BashToolCall.tsx), no run row around them.
   const fold = panel.locator('[data-testid="turn-fold"]').last();
   const foldToggle = fold.locator(':scope > .tool-run-toggle');
-  const run = fold.locator('.process-fold-body .tool-run-toggle').filter({ hasText: 'Ran 4 commands' });
+  const calls = fold.locator('.process-fold-body').getByRole('button', { name: /^Bash Check \d/ });
+  const bodies = fold.locator('.process-fold-body .chat-tool-block-body');
   for (let i = 0; i < 2; i++) {
     await foldToggle.click();
     await expect(fold.locator('.process-fold-body')).toBeVisible();
+    await expect(calls).toHaveCount(4);
     await checkBottom(`fold-open-${i}`);
-    await run.click();
-    await expect(panel.locator('.tool-run-body')).toBeVisible();
+    for (let c = 0; c < 4; c++) await calls.nth(c).click();
+    await expect(bodies).toHaveCount(4);
     await checkBottom(`tools-open-${i}`);
-    await run.click();
-    await expect(panel.locator('.tool-run-body')).toHaveCount(0);
+    for (let c = 0; c < 4; c++) await calls.nth(c).click();
+    await expect(bodies).toHaveCount(0);
     await foldToggle.click();
     await expect(fold.locator('.process-fold-body')).toHaveCount(0);
     await checkBottom(`tools-closed-${i}`);
