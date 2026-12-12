@@ -187,6 +187,19 @@ describe('never lost to the cap', () => {
   });
 });
 
+describe('a stopped leader', () => {
+  it('holding only a batch, due: not started, and its notes say they ride the next message (not a 15 minute start)', async () => {
+    const { updateSessionRecord } = await import('../../../src/core/session-tracker.js');
+    await updateSessionRecord(LEADER, { process_status: 'stopped' });
+    alive.delete(LEADER);
+    const t0 = Date.now() - 10 * MIN;
+    for (let i = 0; i < RULE.count; i++) await hold(i, t0 + i);
+    await sweepColdHolds(t0 + RULE.afterMs + MIN);
+    expect(sends).toEqual([]);
+    expect((await heldNoteState(`tm-garden-0@${LEADER}`)).why).toContain('a batched notice alone never starts it');
+  });
+});
+
 describe('late filings', () => {
   it('words he wrote over an hour before they were filed are no news: no leader is told', async () => {
     const { tellBelow } = await import('../../../src/core/org/thread-below-notice.js')

@@ -406,6 +406,15 @@ export const QUIET_WAITS = {
     then: 'it goes then, in one message that starts the session with every note held for it, unless the task\'s next run carries it first',
     tellAfter: 1,
   },
+  /**
+   * Stopped, holding only a batched notice (his words below a thread, a direction): a batch alone
+   * starts no session, so it rides the session's next message (2026-12-12: Main's stopped session
+   * held 20 of his words copied from threads below for ten hours, read as going within 15 minutes).
+   */
+  stoppedBatch: {
+    cause: 'its target\'s session is stopped, and a batched notice alone never starts it',
+    then: 'it rides that session\'s next message', tellAfter: 1,
+  },
   /** With the org off, CEO and the VPs take no background message (org/org-enabled.ts). */
   orgOff: {
     cause: 'the org is off, and its target (CEO or a VP) takes no background message', then: 'it rides its next message', tellAfter: 1,
@@ -814,7 +823,8 @@ async function lookAtQuiet(
     // the quiet row itself, so the turn it starts is quiet everywhere (quiet-turn.ts); one no quiet
     // turn can reach (quietCarries) waits for its next message. Any other task: a normal message.
     const quiet = notesDue && v.heldForUser ? await quietCarries(v.rec, sid) : false;
-    const holdFor: QuietWaitKind | undefined = !notesDue ? 'stopped' : v.heldForUser && !quiet ? v.heldForUser : undefined;
+    const holdFor: QuietWaitKind | undefined = !notesDue ? (!batchDue(sid, 'notes') && batchDue(sid, 'batch') ? 'stoppedBatch' : 'stopped')
+      : v.heldForUser && !quiet ? v.heldForUser : undefined;
     if (holdFor) {
       const changed = waitOn(sid, holdFor, v.target, now, tellBaseMs);
       warnLongWait(sid, holdFor, v.target, now);

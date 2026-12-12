@@ -32,6 +32,8 @@ const CLASS: Record<string, { tellsAfter: number } | { clears: string } | { noOn
   // A switch or a move ends in minutes; one that lasts another max hold is told.
   switching: { tellsAfter: 2 },
   stopped: { tellsAfter: 1 },
+  // Only a batched notice on a stopped session: it rides the next message (a batch has no sender to tell).
+  stoppedBatch: { tellsAfter: 1 },
   orgOff: { tellsAfter: 1 },
   router: { tellsAfter: 1 },
   // Due notes wait for a quiet turn or the next message of a task that waits on the user: their senders are told.
