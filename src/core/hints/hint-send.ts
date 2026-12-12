@@ -438,6 +438,8 @@ export interface HintSendOptions {
   /** The send's own id when it has one before it is queued (the phone's qm- id): a retry of it is filed once. */
   threadKey?: string;
   now?: () => number;
+  /** A preview that must tell a failure from no hints (previewNextSendHints): a failure throws. */
+  throwOnFailure?: boolean;
 }
 
 /**
@@ -549,6 +551,7 @@ export async function prepareHintedSend(
       },
     };
   } catch (err) {
+    if (opts.throwOnFailure) throw err;
     log.session.warn('message hints: send carries no hint', { sessionId, error: err instanceof Error ? err.message : String(err) });
     return escapedOnly(message);
   }
@@ -558,10 +561,10 @@ export async function prepareHintedSend(
  * The hints the next message a person types into this session's chat would carry now, planned by
  * this pipeline itself and never committed: a session's "What it reads" view
  * (sessions/session-context-layers.ts). Nothing is filed (threads: false) and nothing is recorded as
- * told. Never throws.
+ * told. A failure throws, so the view says the preview is unavailable instead of "none".
  */
 export async function previewNextSendHints(sessionId: string, record: HintRecord | null | undefined): Promise<CarriedHint[]> {
-  return (await prepareHintedSend(sessionId, record, '', { sentBy: 'person', inChat: true, threads: false })).hints;
+  return (await prepareHintedSend(sessionId, record, '', { sentBy: 'person', inChat: true, threads: false, throwOnFailure: true })).hints;
 }
 
 /**

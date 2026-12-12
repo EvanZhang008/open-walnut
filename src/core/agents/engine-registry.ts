@@ -114,6 +114,12 @@ export interface EngineCapabilities {
    * "What it reads" names the other two as not recorded (sessions/session-context-layers.ts).
    */
   readonly startTextChannel: 'system-prompt' | 'developer-instructions' | 'first-message';
+  /**
+   * Where a session's first request's measured input tokens are read, for its "What it reads" view:
+   * the Claude Code transcript's first main-loop usage row. `none`: no usage record that view reads,
+   * so it says the measurement is unavailable for this engine.
+   */
+  readonly firstRequestUsage: 'transcript' | 'none';
   /** Mid-session model switch path: live flag push vs ACP config option. */
   readonly modelSwitch: 'live-flag' | 'config-option';
   /** Turn rewind support — claude only today. 'native' = the CLI understands
@@ -199,6 +205,7 @@ const CLAUDE: EngineCapabilities = {
   permissionAnswers: true,
   walnutSessionContext: true,
   startTextChannel: 'system-prompt',
+  firstRequestUsage: 'transcript',
   modelSwitch: 'live-flag',
   rewind: 'native',
   fork: true,
@@ -223,6 +230,7 @@ const ACP_BASE: Omit<EngineCapabilities, 'id' | 'displayName'> = {
   permissionAnswers: false,
   walnutSessionContext: true,
   startTextChannel: 'first-message',
+  firstRequestUsage: 'none',
   modelSwitch: 'config-option',
   rewind: 'unsupported',
   fork: false,

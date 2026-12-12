@@ -33,11 +33,14 @@ let base = ''
 let taskId = ''
 let prompt = ''
 
-type Part = { id: string; name: string; chars: number; text: string }
+type Part = { id: string; name: string; source: string; chars: number; text: string }
+type Gap = { what: string; why: string }
 type Layers = {
-  start: { stored: boolean; promptChars: number; split: string; layers: Part[]; by?: string; at?: string; notRecorded?: string; startup?: Part }
-  messages: { parts: Part[]; told: Array<{ kind: string; at: string }>; conditional: string[] }
-  compaction: { lastAt?: string; hooked: boolean; parts: Part[] }
+  taskTitle?: string
+  engineName: string
+  start: { stored: boolean; promptChars: number; split: string; layers: Part[]; by?: string; at?: string; notRecorded?: string; startup?: Part; startupHooked: boolean; gaps: Gap[] }
+  messages: { parts: Part[]; told: Array<{ kind: string; at: string }>; conditional: string[]; notice: string; gaps: Gap[] }
+  compaction: { lastAt?: string; hooked: boolean; off: string[]; parts: Part[]; gaps: Gap[] }
   firstRequest?: { tokens: number; walnutTokens?: number }
   firstRequestUnread?: string
 }
@@ -112,11 +115,17 @@ describe('GET /api/context/layers', () => {
     expect(got.start.by).toBe('launch')
     expect(Date.parse(got.start.at ?? '')).toBeGreaterThan(0)
     expect(got.start.notRecorded).toBeUndefined()
+    expect(got.taskTitle).toBe('Sort the garden seed list')
     // A worker gets no startup readback: that hook is Main's and a VP's.
     expect(got.start.startup).toBeUndefined()
-    expect(got.messages.conditional.some((c) => c.startsWith('Changed default instructions'))).toBe(true)
+    expect(got.start.startupHooked).toBe(false)
     expect(got.messages.conditional.some((c) => c.startsWith('Question number'))).toBe(true)
-    expect(got.compaction.hooked).toBe(true)
+    // Its prompt holds today's instructions: no notice is due, and that is read, not assumed.
+    expect(got.messages.notice).toBe('none')
+    expect(got.messages.parts.find((p) => p.id === 'notice')).toBeUndefined()
+    // Every preview read whole: no gaps.
+    expect([...got.start.gaps, ...got.messages.gaps, ...got.compaction.gaps]).toEqual([])
+    expect(got.compaction).toMatchObject({ hooked: true, off: [] })
   })
 
   it('shows no tool instructions while its process does not have the tools', async () => {
@@ -137,7 +146,8 @@ describe('GET /api/context/layers', () => {
     await fs.mkdir(path.dirname(file), { recursive: true })
     await fs.writeFile(file, JSON.stringify({ type: 'user', uuid: 'u1', message: { role: 'user', content: 'Sort it.' } }) + '\n')
     const got = await layers(sid)
-    expect(got.firstRequestUnread).toBe('not-yet')
+    // Read to its end with no usage row: said as no usage recorded, not as no request made.
+    expect(got.firstRequestUnread).toBe('no-usage')
     expect(got.firstRequest).toBeUndefined()
     // Written by no start that recorded it: its time is not claimed.
     expect(got.start.by).toBeUndefined()
@@ -152,7 +162,10 @@ describe('GET /api/context/layers', () => {
     const got = await layers(sid)
     expect(got.start.stored).toBe(false)
     expect(got.start.notRecorded).toMatch(/developer instructions/)
-    expect(got.compaction).toMatchObject({ hooked: false, parts: [] })
+    expect(got.compaction).toMatchObject({ hooked: false, off: [], parts: [] })
+    // Codex keeps no usage row this view reads: not measured for that engine, never a missing transcript.
+    expect(got.firstRequestUnread).toBe('engine')
+    expect(got.engineName).toBe('Codex')
   })
 
   it('a VP: what its startup hook would read back, through the own readback\'s own code', async () => {
@@ -181,8 +194,29 @@ describe('GET /api/context/layers', () => {
     expect(row.name).toBe('Not matched (older wording)')
     expect(row.text).toContain('An older charter')
     expect(start.layers.reduce((n, l) => n + l.chars, 0)).toBe(older.length)
+    // Its start lacks today's charter: the queue's notice is due, in its exact words, with when it rides.
+    const { messages } = await layers()
+    expect(messages.notice).toBe('due')
+    const notice = messages.parts.find((p) => p.id === 'notice')!
+    expect(notice.source).toMatch(/^Due now\. It leads the next message/)
+    const { previewInstructionNotice } = await import('../../src/core/sessions/instruction-notice.js')
+    expect(notice.text).toBe((await previewInstructionNotice(SID))!.text)
+    expect(notice.chars).toBe(notice.text.length)
     await updateSessionRecord(SID, { appliedAppendSystemPrompt: prompt })
     expect((await layers()).start.split).toBe('recorded')
+  })
+
+  it('runs the compaction hooks\' own switches: with the note switched off on this server, none is previewed', async () => {
+    process.env.WALNUT_COMPACT_OPEN_ITEMS = '0'
+    try {
+      const got = await layers()
+      expect(got.compaction.hooked).toBe(false)
+      expect(got.compaction.off).toEqual(["Walnut's note after a compaction"])
+      expect(got.compaction.parts).toEqual([])
+    } finally {
+      delete process.env.WALNUT_COMPACT_OPEN_ITEMS
+    }
+    expect((await layers()).compaction.hooked).toBe(true)
   })
 
   it('refuses a missing id and answers 404 for an unknown session', async () => {

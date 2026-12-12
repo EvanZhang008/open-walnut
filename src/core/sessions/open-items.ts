@@ -149,6 +149,7 @@ export async function overdueFor(sid: string, taskId: string, now = Date.now()):
  * Everything still open for the calling session. Never throws: a reminder is best effort.
  * `preview`: the text the compaction hook would get now, with nothing recorded as told (the place,
  * the hints, the instruction notice): a session's "What it reads" view (session-context-layers.ts).
+ * A preview's failure throws, so that view says it could not be read rather than nothing open.
  */
 export async function collectOpenItems(
   callerSid: string | undefined,
@@ -302,7 +303,9 @@ export async function collectOpenItems(
       if (!opts.full) items.text = fitHookContext(items.text);
     }
     return items;
-  } catch {
+  } catch (error) {
+    // A preview tells a failed read from nothing open (session-context-layers.ts).
+    if (opts.preview) throw error;
     return EMPTY;
   }
 }

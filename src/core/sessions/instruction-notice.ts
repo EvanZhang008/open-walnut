@@ -447,6 +447,17 @@ export async function instructionNoticeForSession(sessionId: string): Promise<Pe
 }
 
 /**
+ * The notice the next frozen line into this session would carry now, for a read-only view (a session's
+ * "What it reads", session-context-layers.ts): the lookup instructionNoticeForSession makes, recording
+ * nothing. It throws when it cannot read, so the view tells a failure from none due. `held`: a notice
+ * sent before is being recorded as told, so the next line carries none (apply's own check).
+ */
+export async function previewInstructionNotice(sessionId: string): Promise<{ text: string; held: boolean } | null> {
+  const found = await lookup(sessionId, Date.now(), true);
+  return found ? { text: found.text, held: noticeDelivering(sessionId) } : null;
+}
+
+/**
  * Whether `notice`, leading a line about to reach a CLI that runs on `prompt`, is still what that CLI
  * must hear: it was looked up against that prompt (as attached), or, attached elsewhere (by the host,
  * or before a restart), it is what is due against that prompt now. An unknown prompt (the record could
