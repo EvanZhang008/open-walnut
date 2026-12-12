@@ -148,7 +148,7 @@ describe('C1 session-snapshot', () => {
   })
 
   it('daemon: emit the snapshot event with the exact {ev:"snapshot", sid, snapshot} shape', () => {
-    const re = /sendEvent\(ws,\s*'snapshot',\s*\{\s*sid,\s*snapshot\s*\}\)/
+    const re = /subscriberEvent\(ws,\s*sid,\s*'snapshot',\s*\{\s*sid,\s*snapshot\s*\}\)/
     expect(standaloneSrc).toMatch(re)
   })
 
@@ -210,7 +210,7 @@ describe('C1 session-snapshot', () => {
     // assistant/result/idle lines.
     expect(normalizeBody(src, /function drainSessionFold\(/),
       `drainSessionFold no longer fans the drained lines out`)
-      .toContain("sendEvent(ws, 'jsonl', { sid, line, v })")
+      .toContain("subscriberEvent(ws, sid, 'jsonl', { sid, line, v })")
     // …and the callback fires independently of the v-monotone FOLD guard: the
     // fold can lead delivery (optimistic overlay / out-of-band fold), and those
     // bytes were still never sent.

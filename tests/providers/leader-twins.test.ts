@@ -479,8 +479,9 @@ describe('owner-scoped follower reads, replica-reads-v1 (replica plan WP6)', () 
     expect(src).toMatch(/journalOwner: [^\n]*journaledHome\(sid\)/)
     expect(src).toMatch(/replica: hostReplica,/)
     // The one broadcast every client hears names a session: a follower hears its own Walnut's only.
-    // ...and a named bridge link its own Walnut's only (bridgeHearsSession).
-    expect(src).toMatch(/if \(followerHears\(client, (payload\.)?sid\) && bridgeHearsSession\(client, (payload\.)?sid\)\) (\{ try \{ client\.send|sendEvent\(client, 'session_state')/)
+    // ...and a named bridge link its own Walnut's only (bridgeHearsSession). A client getting a
+    // catch-up replay of that session hears it behind the lines held for it (subscriberEvent).
+    expect(src).toMatch(/if \(followerHears\(client, (payload\.)?sid\) && bridgeHearsSession\(client, (payload\.)?sid\)\) (\{ try \{ client\.send|sendEvent\(client, 'session_state'|subscriberEvent\(client, (payload\.)?sid, 'session_state')/)
     // The owner is the Walnut that spawned the session here last (the served-dir owner rule: a host's
     // own service and the leader's link can share one daemon), not the first home of its record.
     expect(fnBody(src, 'bridgeHearsSession')).toMatch(/return linkOwns\(client, sid, sessionStartHomeOf\)/)

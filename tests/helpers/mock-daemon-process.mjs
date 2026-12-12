@@ -163,22 +163,29 @@ function cmdStart(ws, id, cmd) {
   const exited = new Promise((resolve) => { markExited = resolve })
   const session = { proc, pid: proc.pid, pipePath, jsonlPath, pollTimer: null, subscriber: ws, offset: initialOffset, exitCode: null, exited }
 
+  // This process's end as its client hears it: its last lines, then its exit, once. Run by the exit
+  // timer below, and first by a status that finds the process gone (cmdStatus). True when it reported.
+  session.reportExit = () => {
+    if (session.pollTimer) clearInterval(session.pollTimer)
+    session.pollTimer = null
+    // The real daemon's generation guard: a process a newer start replaced
+    // (a cold --resume) must not report its exit as the new process's
+    if (sessions.get(sid) === session) pollJsonl(ws, sid, session)
+    // Once per process, as daemon-core's reapSession: a death a refused write
+    // already reported (writeFifo) is not reported again, 100 ms later, into a
+    // turn the server has opened since (tests/helpers/mock-daemon.ts reap).
+    const report = sessions.get(sid) === session && !session.reaped
+    if (report) {
+      session.reaped = true
+      sendEvent(ws, 'exit', { sid, code: session.exitCode })
+    }
+    return report
+  }
   proc.on('exit', (code) => {
     session.exitCode = code ?? 1
+    session.procExited = true
     setTimeout(() => {
-      if (session.pollTimer) clearInterval(session.pollTimer)
-      session.pollTimer = null
-      // The real daemon's generation guard: a process a newer start replaced
-      // (a cold --resume) must not report its exit as the new process's
-      if (sessions.get(sid) === session) pollJsonl(ws, sid, session)
-      // Once per process, as daemon-core's reapSession: a death a refused write
-      // already reported (writeFifo) is not reported again, 100 ms later, into a
-      // turn the server has opened since (tests/helpers/mock-daemon.ts reap).
-      const report = sessions.get(sid) === session && !session.reaped
-      if (report) {
-        session.reaped = true
-        sendEvent(ws, 'exit', { sid, code: session.exitCode })
-      }
+      const report = session.reportExit()
       // For a test that checks nothing more was reported (mock-daemon-death-order.test.ts).
       process.stderr.write(`[MockDaemon] exit of sid=${sid}: ${report ? 'reported' : 'not reported again'}\n`)
       markExited()
@@ -333,6 +340,9 @@ function cmdStop(ws, id, cmd) {
 function cmdStatus(ws, id, cmd) {
   const session = sessions.get(cmd.sid)
   if (!session) return sendOk(ws, id, { alive: false })
+  // A process found gone is reported before the answer says so, as the real daemon's status reaps it
+  // first (its last lines, then its exit): the same rule as cmdStatus in mock-daemon.ts.
+  if (session.procExited && !session.reaped && session.reportExit) session.reportExit()
   sendOk(ws, id, { alive: session.exitCode === null, pid: session.pid, exitCode: session.exitCode })
 }
 

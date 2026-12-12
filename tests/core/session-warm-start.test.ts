@@ -66,12 +66,13 @@ async function harness() {
   }
   foldAvailable()
   // eslint-disable-next-line @typescript-eslint/no-implied-eval
-  const api = new Function('fs', 'sessions', 'core', 'sendEvent', 'assembleSnapshot', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS', 'sendOk', 'sendError',
+  const api = new Function('fs', 'sessions', 'core', 'sendEvent', 'assembleSnapshot', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS', 'sendOk', 'sendError', 'subscriberEvent',
     `${daemonCode}\nreturn { cmdAppendUserMarker, pushSnapshot };`)(
     fs, ctx.sessions, core, (_ws: unknown, _ev: string, data: { snapshot: SessionSnapshot }) => frames.push(data.snapshot),
     assembleSnapshot, snapshotDiffers, 50,
     (_ws: unknown, _id: string, result: { ok: boolean }) => expect(result.ok).toBe(true),
     (_ws: unknown, _id: string, error: string) => { throw new Error(error) },
+    (_ws: unknown, _sid: string, _ev: string, data: { snapshot: SessionSnapshot }) => frames.push(data.snapshot),
   ) as { cmdAppendUserMarker: (ws: null, id: string, cmd: { sid: string; message: string; messageId: string }) => void; pushSnapshot: (sid: string, immediate: boolean) => void }
   api.pushSnapshot(sid, true)
   return { api, session, frames, foldAvailable, jsonlPath }

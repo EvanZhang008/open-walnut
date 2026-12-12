@@ -995,19 +995,20 @@ describe('C1 snapshot push plumbing (daemon source, stubbed deps)', () => {
     const sendEvent = (_ws: FakeWs, ev: string, payload: Record<string, unknown>) => { frames.push({ ev, payload }) }
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const factory = new Function(
-      'fs', 'sessions', 'sendEvent', 'assembleSnapshot', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS',
+      'fs', 'sessions', 'subscriberEvent', 'assembleSnapshot', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS',
       `${block}\nreturn { pushSnapshot, emitSnapshot };`,
     ) as (
       f: typeof fs,
       s: Map<string, Record<string, unknown>>,
-      se: typeof sendEvent,
+      se: (ws: FakeWs, sid: string, ev: string, payload: Record<string, unknown>) => void,
       as: typeof assembleSnapshot,
       sd: typeof snapshotDiffers,
       ms: number,
     ) => { pushSnapshot: (sid: string, immediate: boolean) => void }
     const coalesceMs = parseInt(coalesce![0].match(/\d+/)![0], 10)
     expect(coalesceMs).toBe(50)
-    const api = factory(fs, sessions, sendEvent, assembleSnapshot, snapshotDiffers, coalesceMs)
+    // The push goes through subscriberEvent (behind a subscriber's catch-up replay); with no replay it sends now.
+    const api = factory(fs, sessions, (ws, _sid, ev, payload) => sendEvent(ws, ev, payload), assembleSnapshot, snapshotDiffers, coalesceMs)
     return { pushSnapshot: api.pushSnapshot, sessions, frames }
   }
 
@@ -1145,14 +1146,15 @@ describe('C18 pre-death fold drain (daemon source, real files, stubbed deps)', (
     }
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const factory = new Function(
-      'fs', 'logMsg', 'foldLine', 'FOLD_REBUILD_CHUNK', 'TAILER_CARRY_MAX', 'sendEvent', 'applyTaskEvent',
+      'fs', 'logMsg', 'foldLine', 'FOLD_REBUILD_CHUNK', 'TAILER_CARRY_MAX', 'subscriberEvent', 'applyTaskEvent',
       `${block}\nreturn { drainSessionFold, drainFoldRange };`,
     ) as (
       f: typeof fs, l: typeof logMsg, fl: typeof foldLine, chunk: number, cap: number,
-      se: typeof sendEvent, ate: () => boolean,
+      se: (ws: FakeWs, sid: string, ev: string, data: SentFrame['data']) => void, ate: () => boolean,
     ) => DrainApi
     // The task-state step of the drain is not under test here: a stub keeps it inert.
-    return { api: factory(fs, logMsg, foldLine, 1024 * 1024, 32 * 1024 * 1024, sendEvent, () => false), logs, sent }
+    // The drain's lines go through subscriberEvent (behind a subscriber's catch-up replay); with no replay they send now.
+    return { api: factory(fs, logMsg, foldLine, 1024 * 1024, 32 * 1024 * 1024, (ws, _sid, ev, data) => sendEvent(ws, ev, data), () => false), logs, sent }
   }
 
   it('folds the result + idle the CLI wrote just before exiting (frozen-fold repro)', async () => {

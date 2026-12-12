@@ -65,6 +65,12 @@ interface DaemonSession {
   stderrStart?: number
   /** The process itself has exited (its `exit` event fired). */
   procExited?: boolean
+  /**
+   * Report this process's end to its client: its last lines, then its exit, once. Run by the exit
+   * timer, and first by a status that finds the process gone (cmdStatus), as the real daemon's
+   * status reaps a process its kill check finds gone before it answers.
+   */
+  reportExit?: () => void
   /** The start's own line still going in: a send waits for it, as the real daemon's start gate holds one. */
   firstLine?: Promise<void>
 }
@@ -901,32 +907,35 @@ export class MockDaemon {
       stderrStart,
     }
 
+    // Final flush of JSONL before sending exit event.
+    // Without this, the poll timer (50ms) may not have caught the last lines
+    // written by mock-claude before it exited, causing a race where the test
+    // receives 'exit' before the JSONL events.
+    session.reportExit = () => {
+      if (session.pollTimer) clearInterval(session.pollTimer)
+      session.pollTimer = null
+      // Once per process, as daemon-core's reapSession: a death a refused write
+      // already reported is not reported again. Reported late, it reached the
+      // server mid-send, where it ended the turn that send had just opened with
+      // the previous turn's text, or reached the process a resume had started
+      // under the same sid and ended that one's turn empty (2026-11-07,
+      // session-lifecycle e2e on a Linux dev host and in CI).
+      if (ownsSid()) this.pollJsonl(ws, session.sid, session)
+      if (ownsSid() && !session.reaped) {
+        session.reaped = true
+        // A failed CLI's stderr rides its exit, as the real daemon replays its `.err`.
+        let stderr: string | undefined
+        if (session.exitCode !== 0) {
+          try { stderr = fs.readFileSync(jsonlPath + '.err').subarray(stderrStart).toString('utf8').slice(-2000) || undefined } catch { /* none */ }
+        }
+        this.sendEvent(ws, 'exit', { sid: session.sid, code: session.exitCode!, ...(stderr ? { stderr } : {}) })
+      }
+    }
     proc.on('exit', (code) => {
       session.exitCode = code ?? 1
       session.procExited = true
-      // Final flush of JSONL before sending exit event.
-      // Without this, the poll timer (50ms) may not have caught the last lines
-      // written by mock-claude before it exited, causing a race where the test
-      // receives 'exit' before the JSONL events.
       setTimeout(() => {
-        if (session.pollTimer) clearInterval(session.pollTimer)
-        session.pollTimer = null
-        // Once per process, as daemon-core's reapSession: a death a refused write
-        // already reported is not reported again. Reported late, it reached the
-        // server mid-send, where it ended the turn that send had just opened with
-        // the previous turn's text, or reached the process a resume had started
-        // under the same sid and ended that one's turn empty (2026-11-07,
-        // session-lifecycle e2e on a Linux dev host and in CI).
-        if (ownsSid()) this.pollJsonl(ws, session.sid, session)
-        if (ownsSid() && !session.reaped) {
-          session.reaped = true
-          // A failed CLI's stderr rides its exit, as the real daemon replays its `.err`.
-          let stderr: string | undefined
-          if (session.exitCode !== 0) {
-            try { stderr = fs.readFileSync(jsonlPath + '.err').subarray(stderrStart).toString('utf8').slice(-2000) || undefined } catch { /* none */ }
-          }
-          this.sendEvent(ws, 'exit', { sid: session.sid, code: session.exitCode!, ...(stderr ? { stderr } : {}) })
-        }
+        session.reportExit?.()
         markExited()
       }, this.exitReportDelayMs) // 100ms by default: the JSONL file is fully flushed to disk
     })
@@ -1225,6 +1234,14 @@ export class MockDaemon {
     if (!session) {
       return this.sendOk(ws, id, { alive: false })
     }
+
+    // A process found gone is reported before the answer says so, as the real daemon's status
+    // reaps it first (daemon-session-commands.ts cmdStatus: its kill check drains the CLI's last
+    // lines and sends its exit, then answers). Answered "not alive" in the 100 ms before the exit
+    // report, the server's liveness probe judged the death before the turn's result reached it: the
+    // turn ended with no answer and its line went back to the queue (2026-12-12, a browser test
+    // under load, tests/providers/mock-daemon-death-order.test.ts).
+    if (session.procExited && !session.reaped) session.reportExit?.()
 
     this.sendOk(ws, id, {
       alive: session.exitCode === null,

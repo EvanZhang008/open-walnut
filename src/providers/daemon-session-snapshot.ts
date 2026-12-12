@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import { foldLine, assembleSnapshot, snapshotDiffers, type SessionSnapshot } from './daemon-fold.js'
 import type { SessionData, TaskState } from './daemon-session-types.js'
-import type { DaemonLog, DaemonSendEvent } from './daemon-module-deps.js'
+import type { DaemonLog } from './daemon-module-deps.js'
 
 export interface DaemonSessionSnapshotDeps<W extends { readyState: number }> {
   /** The read size of a fold over a stream (daemon-standalone.ts). */
@@ -29,11 +29,17 @@ export interface DaemonSessionSnapshotDeps<W extends { readyState: number }> {
   setTimeout: typeof globalThis.setTimeout
   clearTimeout: typeof globalThis.clearTimeout
   logMsg: DaemonLog
-  sendEvent: DaemonSendEvent<W>
+  /**
+   * One event of a session to one subscriber: now, or behind the catch-up replay that subscriber is
+   * getting (daemon-session-tailer.ts subscriberEvent). The drain's lines and the snapshot go this
+   * way: sent past a replay's held lines, a drained line's higher v made the client drop the held
+   * result as already seen, and a death snapshot reached it before that result.
+   */
+  subscriberEvent: (ws: W, sid: string, ev: string, data: Record<string, unknown>) => void
 }
 
 export function createDaemonSessionSnapshot<W extends { readyState: number }>(deps: DaemonSessionSnapshotDeps<W>) {
-  const { FOLD_REBUILD_CHUNK, SNAPSHOT_COALESCE_MS, TAILER_CARRY_MAX, sessions, applyTaskEvent, setTimeout, clearTimeout, logMsg, sendEvent } = deps
+  const { FOLD_REBUILD_CHUNK, SNAPSHOT_COALESCE_MS, TAILER_CARRY_MAX, sessions, applyTaskEvent, setTimeout, clearTimeout, logMsg, subscriberEvent } = deps
 
   // ── C18: synchronous pre-death fold drain ──
   // The CLI writes its final `result` + companion `idle` lines microseconds before
@@ -59,7 +65,7 @@ export function createDaemonSessionSnapshot<W extends { readyState: number }>(de
       }
       for (const ws of session.subscribers) {
         if (ws.readyState === 1) {
-          try { sendEvent(ws, 'jsonl', { sid, line, v }) } catch {}
+          try { subscriberEvent(ws, sid, 'jsonl', { sid, line, v }) } catch {}
         } else {
           session.subscribers.delete(ws)
         }
@@ -171,7 +177,7 @@ export function createDaemonSessionSnapshot<W extends { readyState: number }>(de
     session.lastPushedSnapshot = snapshot
     for (const ws of session.subscribers) {
       if (ws.readyState === 1) {
-        try { sendEvent(ws, 'snapshot', { sid, snapshot }) } catch {}
+        try { subscriberEvent(ws, sid, 'snapshot', { sid, snapshot }) } catch {}
       }
     }
   }

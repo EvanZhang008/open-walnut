@@ -337,3 +337,77 @@ describe('standalone mock daemon: a death a refused write reported is not report
     expect(seen.filter((f) => f.ev === 'exit' && f.sid === sid)).toEqual([])
   })
 })
+
+/**
+ * A status that finds the CLI gone answers after the CLI's last lines and its exit, as the real
+ * daemon's status reaps a process its kill check finds gone before it answers
+ * (daemon-session-commands.ts cmdStatus).
+ *
+ * 2026-12-12 (tests/e2e/browser/thread-decision-card.spec.ts under load): the mock answered
+ * "not alive" as soon as the CLI exited, in the 100 ms before it polled the CLI's last lines and
+ * reported the exit. The server's liveness probe asked then, judged the death with no result
+ * ("session PID died but no result event"), and handed the user's line back to the queue: the
+ * thread card never got its answer.
+ *
+ * The poll timer is held still (fake setInterval), so the result reaches the client before the
+ * answer only when the status itself reports the death.
+ */
+describe('mock daemon: a status that finds the CLI gone answers after its last lines', () => {
+  beforeEach(async () => {
+    daemon = await createMockDaemon({ exitReportDelayMs: 1_500 })
+    frames = []
+    ws = new WebSocket(`ws://127.0.0.1:${daemon.port}`)
+    ws.on('message', (data) => { frames.push(JSON.parse(String(data))) })
+    await new Promise<void>((resolve, reject) => { ws.once('open', () => resolve()); ws.once('error', reject) })
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    ws.close()
+    await daemon.stop()
+  })
+
+  it('the result and the exit come before the answer "not alive", and the exit is reported once', async () => {
+    const sid = 'death-order-status'
+    expect((await request({ cmd: 'start', sid, message: 'hello' })).ok).toBe(true)
+    const proc = (daemon as unknown as { sessions: Map<string, { procExited?: boolean; exited?: Promise<void>; jsonlPath: string }> }).sessions.get(sid)!
+    // The mock CLI answers and exits; its exit is reported 1.5 s later, and the poll is held still.
+    for (let i = 0; i < 3000 && !proc.procExited; i++) await new Promise((r) => setTimeout(r, 5))
+    expect(proc.procExited).toBe(true)
+    const result = fs.readFileSync(proc.jsonlPath, 'utf8').split('\n').find((l) => l.includes('"type":"result"'))
+    expect(result, 'the mock CLI wrote its result').toBeTruthy()
+
+    const id = nextId
+    const reply = await request({ cmd: 'status', sid })
+    expect(reply).toMatchObject({ ok: true, alive: false })
+    const line = frames.findIndex((f) => f.ev === 'jsonl' && f.sid === sid && f.line === result)
+    const exit = frames.findIndex((f) => f.ev === 'exit' && f.sid === sid)
+    const answer = frames.findIndex((f) => f.id === id)
+    expect(line, 'the result reached the client').toBeGreaterThanOrEqual(0)
+    expect(line, 'the result came before the answer').toBeLessThan(answer)
+    expect(exit, 'the exit came before the answer').toBeGreaterThan(line)
+    expect(exit).toBeLessThan(answer)
+
+    // The exit timer ran later: it reported nothing more.
+    await proc.exited
+    await request({ cmd: 'offline.ack' })
+    expect(frames.filter((f) => f.ev === 'exit' && f.sid === sid)).toHaveLength(1)
+  })
+})
+
+describe('both mock daemons answer a status as the real one does', () => {
+  // The standalone twin runs in its own process, where the poll cannot be held still: its rule is
+  // read from its source, the same as the in-process mock's above.
+  for (const rel of ['../helpers/mock-daemon.ts', '../helpers/mock-daemon-process.mjs']) {
+    it(`${rel}: a process found gone is reported before the status answer`, () => {
+      const text = fs.readFileSync(path.resolve(import.meta.dirname, rel), 'utf8')
+      const body = text.match(/(?:private |function )cmdStatus\(ws[^)]*\)[^{]*\{[\s\S]*?\n {0,2}\}/)?.[0]
+      expect(body, 'cmdStatus').toBeTruthy()
+      const report = body!.search(/reportExit\??\.?\(\)/)
+      const answer = body!.search(/sendOk\([^)]*\{\s*alive: session\.exitCode === null/)
+      expect(report, 'cmdStatus reports a gone process first').toBeGreaterThan(-1)
+      expect(answer).toBeGreaterThan(report)
+    })
+  }
+})

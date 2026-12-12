@@ -130,6 +130,16 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     try { sendEvent(ws, ev, data, local) } catch {}
   }
 
+  /**
+   * A reply to one client that says session `sid`'s process is gone (a status answer): now, or after
+   * the events of that session held for it (the replay it is getting), so the death comes behind
+   * the CLI's last lines and its exit, as it does on the stream (daemon-session-replay.ts afterHeld).
+   */
+  function afterSubscriberEvents(ws: W, sid: string, fn: () => void): void {
+    if (replay.afterHeld(ws, sid, fn)) return
+    fn()
+  }
+
   // Idempotent: if the session already has a watcher, does nothing.
   /**
    * After a result: the last 4 KB of the CLI's stderr to every subscriber, so MCP failures and CLI
@@ -606,7 +616,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     })
   }
 
-  return { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent }
+  return { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent, afterSubscriberEvents }
 }
 
 /** What createDaemonSessionTailer returns (the runtime names its type, so the session areas that call each other infer no cycle). */

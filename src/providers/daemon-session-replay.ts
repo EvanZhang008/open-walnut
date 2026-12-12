@@ -16,6 +16,12 @@
  * client (`hold`) and sent on the turn of the event loop after the replay resolved, so after the
  * answer its caller sends at once. A second attach of the same session on the same socket, one
  * with nothing to replay too, waits for the first one's replay.
+ *
+ * What else tells that client the session ended waits behind those held events too (afterHeld):
+ * its `session_state` broadcast, and the answer to a `status` that finds the process gone. Told
+ * first, the client judged the death before the lines it was still owed, the CLI's last result
+ * among them: the turn ended with no answer and its line went back to the queue (2026-12-12, a
+ * server's liveness probe under load).
  */
 import fs from 'node:fs'
 import type { DaemonLog } from './daemon-module-deps.js'
@@ -53,8 +59,11 @@ const HOLD_MAX_BYTES = 32 * 1024 * 1024
 /** How often a replay waiting for its socket to drain looks again. */
 const DRAIN_POLL_MS = 10
 
-/** An event held for one client during its replay: a live line (`jsonl`), an `exit`, a `stderr_tail`. */
-interface Held { ev: string; data: Record<string, unknown>; local?: Record<string, unknown> }
+/**
+ * An event held for one client during its replay: a live line (`jsonl`), an `exit`, a `stderr_tail`,
+ * a `session_state`; or `after`, a reply that must reach the client only behind them (afterHeld).
+ */
+interface Held { ev: string; data: Record<string, unknown>; local?: Record<string, unknown>; after?: () => void }
 interface Hold {
   depth: number; held: Held[]; bytes: number; overflow: boolean; chain: Promise<void>
   /** The ranges (from, to] the replays of this hold sent: a held line inside one went already. */
@@ -95,14 +104,38 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
     const h = holds.get(ws)?.get(sid)
     if (!h) return false
     if (h.overflow) return true
-    h.held.push({ ev, data, ...(local ? { local } : {}) })
-    h.bytes += typeof data.line === 'string' ? data.line.length : 256
+    keep(ws, sid, h, { ev, data, ...(local ? { local } : {}) }, typeof data.line === 'string' ? data.line.length : 256)
+    return true
+  }
+
+  /** One held entry; past HOLD_MAX_BYTES the hold overflows and the client is closed at its release. */
+  function keep(ws: W, sid: string, h: Hold, entry: Held, bytes: number): void {
+    h.held.push(entry)
+    h.bytes += bytes
     if (h.bytes > HOLD_MAX_BYTES) {
       h.overflow = true
       h.held = []
       h.bytes = 0
       logMsg('error', 'replay: live lines held during a replay overflowed, closing the client', { sid, wsId: wsId(ws), cap: HOLD_MAX_BYTES })
     }
+  }
+
+  /**
+   * `fn` (a reply saying the session's process is gone) runs once the events of `sid` held for `ws`
+   * went, in their order (true); false when nothing is held for that client: the caller runs it now.
+   * Each counts toward the hold's cap like an event. It waits as long as the replay, which runs only
+   * while the client's socket is open: a client that gave up on the reply (its own command deadline)
+   * reads nothing from a late one, and a closed client has no reply to wait for.
+   */
+  function afterHeld(ws: W, sid: string, fn: () => void): boolean {
+    const h = holds.get(ws)?.get(sid)
+    if (!h) return false
+    if (h.overflow) {
+      // The client is closed at the release: the reply goes nowhere, as its lines.
+      logMsg('warn', 'replay: a reply behind an overflowed hold is not sent; the client is closed', { sid, wsId: wsId(ws) })
+      return true
+    }
+    keep(ws, sid, h, { ev: '', data: {}, after: fn }, 256)
     return true
   }
 
@@ -240,6 +273,7 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
     if (mine.overflow) { try { close(ws) } catch {} return }
     if (ws.readyState !== 1) return
     for (const e of held) {
+      if (e.after) { try { e.after() } catch {} continue }
       // A held line a replay also carried (its v inside a range one sent) is not sent twice; a
       // replay skips control lines, so a held one always goes.
       const v = e.data.v
@@ -248,7 +282,7 @@ export function createSessionReplay<W extends { readyState: number }>(deps: Sess
     }
   }
 
-  return { run, hold, replaying }
+  return { run, hold, afterHeld, replaying }
 }
 
 export type SessionReplay<W extends { readyState: number }> = ReturnType<typeof createSessionReplay<W>>

@@ -1471,7 +1471,9 @@ const { STREAM_COMPACT_IDLE_MS, STREAM_COMPACT_SWEEP_MS, streamCompact, streamFo
 
 // ── C18: the synchronous pre-death fold drain, the stream epoch, the session snapshot and its push (daemon-session-snapshot.ts) ──
 const sessionSnapshot = createDaemonSessionSnapshot({ FOLD_REBUILD_CHUNK, SNAPSHOT_COALESCE_MS, TAILER_CARRY_MAX, sessions, applyTaskEvent, setTimeout, clearTimeout,
-  logMsg, sendEvent })
+  logMsg,
+  // The tailer is made further down, so asked on use.
+  subscriberEvent: (ws, sid, ev, data) => subscriberEvent(ws, sid, ev, data) })
 const { drainSessionFold, streamEpochOf, assembleSessionSnapshot, pushSnapshot } = sessionSnapshot
 
 // ── daemon-core wiring ──
@@ -1524,8 +1526,11 @@ const core = createDaemonCore<SessionData>({
     if (session && payload.state === 'dead' && session.args.length > 0 && session.cwd) {
       hostResume.remember(payload.sid, { args: session.args, cwd: session.cwd, mode: session.mode, home: session.spawnInfo?.home, task: session.spawnInfo?.task })
     }
+    // A client still getting its catch-up replay of this session hears its state after the lines
+    // held for it, as it hears the exit (daemon-session-replay.ts): a 'dead' ahead of them ended
+    // the client's turn before the CLI's last result reached it.
     for (const client of wsClients) {
-      if (followerHears(client, payload.sid) && bridgeHearsSession(client, payload.sid)) sendEvent(client, 'session_state', payload)
+      if (followerHears(client, payload.sid) && bridgeHearsSession(client, payload.sid)) subscriberEvent(client, payload.sid, 'session_state', payload)
     }
   },
   broadcastExitToWatchersFn: (session, code, stderrTail) => {
@@ -6411,7 +6416,7 @@ const sessionTailer: DaemonSessionTailer<ServerWebSocket<WsData>> = createDaemon
     return n
   },
   closeClient: (ws) => { try { ws.close() } catch {} } })
-const { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent } = sessionTailer
+const { ensureWatcher, stopSessionWatcher, addSubscriber, subscriberEvent, afterSubscriberEvents } = sessionTailer
 
 // ── Attach, send, sendRaw, the turn-start marker, setMode, status (daemon-session-commands.ts) ──
 // What is defined further down in the body is asked on use.
@@ -6419,6 +6424,7 @@ const sessionCommands = createDaemonSessionCommands({ STREAMS_DIR, sessions, cor
   cronRuntime: () => cronRuntime, cliOwner, hostResume, readStartTimeAsync, commandLineOf, reapSession, startOrphanPoll, persistRegistry,
   cancelTurnRetry: (sid, reason) => cancelTurnRetry(sid, reason),
   addSubscriber: (ws, sid, fromOffset) => addSubscriber(ws, sid, fromOffset),
+  afterSubscriberEvents: (ws, sid, fn) => afterSubscriberEvents(ws, sid, fn),
   logMsg, sendOk, sendError })
 const { cmdAttach, cmdLineFate, cmdSend, sendSessionMessage, cmdSendRaw, cmdAppendUserMarker, cmdSetMode, applyModePolicy, cmdStatus } = sessionCommands
 

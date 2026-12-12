@@ -39,11 +39,13 @@ export interface DaemonSessionCommandsDeps<W extends object> extends DaemonRepli
   cancelTurnRetry: (sid: string, reason: string) => void
   /** Subscribe and replay what the client missed; resolves with where the replay ended (daemon-session-tailer.ts). */
   addSubscriber: (ws: W, sid: string, fromOffset: number) => Promise<number>
+  /** Run a reply saying a session's process is gone after that session's events held for the client (daemon-session-tailer.ts). */
+  afterSubscriberEvents: (ws: W, sid: string, fn: () => void) => void
   logMsg: DaemonLog
 }
 
 export function createDaemonSessionCommands<W extends object>(deps: DaemonSessionCommandsDeps<W>) {
-  const { STREAMS_DIR, sessions, core, streamFold, sessionStartGate, sessionStopVersions, cronRuntime, cliOwner, hostResume, readStartTimeAsync, commandLineOf, reapSession, startOrphanPoll, persistRegistry, cancelTurnRetry, addSubscriber, logMsg, sendOk, sendError } = deps
+  const { STREAMS_DIR, sessions, core, streamFold, sessionStartGate, sessionStopVersions, cronRuntime, cliOwner, hostResume, readStartTimeAsync, commandLineOf, reapSession, startOrphanPoll, persistRegistry, cancelTurnRetry, addSubscriber, afterSubscriberEvents, logMsg, sendOk, sendError } = deps
 
   // ── Attach to existing session ──
   // An attach for a sid this daemon does not hold: build its session from the
@@ -259,8 +261,16 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
     const { sid, includeArgs } = cmd as { sid: string; includeArgs?: boolean }
     if (!sid) return sendError(ws, id, 'status: missing sid')
 
+    // An answer that the process is gone goes behind this session's events still held for this
+    // client (its catch-up replay runs: the live lines, the CLI's last result among them, and the
+    // exit wait behind it). Sent first, it let the client judge the death before those lines and
+    // lose the turn's answer (daemon-session-replay.ts afterHeld). A live answer goes at once.
+    const answer = (reply: Record<string, unknown>, alive: boolean) => alive
+      ? sendOk(ws, id, reply)
+      : afterSubscriberEvents(ws, sid, () => sendOk(ws, id, reply))
+
     const session = sessions.get(sid)
-    if (!session) return sendOk(ws, id, { exists: false })
+    if (!session) return answer({ exists: false }, false)
 
     // If daemon already reaped it, trust that — don't go back to kill(pid,0).
     let alive = session.state === 'running'
@@ -280,7 +290,7 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
       size = stat.size
     } catch {}
 
-    sendOk(ws, id, {
+    answer({
       exists: true,
       alive,
       pid: session.pid,
@@ -298,7 +308,7 @@ export function createDaemonSessionCommands<W extends object>(deps: DaemonSessio
       // health monitor polls status for every session and the argv carries the
       // multi-KB --append-system-prompt.
       ...(includeArgs && session.args && session.args.length > 0 ? { args: session.args } : {}),
-    })
+    }, alive)
   }
 
   return { cmdAttach, cmdLineFate, cmdSend, sendSessionMessage, cmdSendRaw, cmdAppendUserMarker, cmdSetMode, applyModePolicy, cmdStatus }
