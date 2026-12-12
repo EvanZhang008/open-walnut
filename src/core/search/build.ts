@@ -22,6 +22,7 @@ import { searchableNote } from '../notes/vault-files.js';
 import { disconnectAllDaemons } from '../../providers/daemon-connection.js';
 import { closeDb as closeSessionDb } from '../session-db.js';
 import { getTask, listTasks } from '../task-manager.js';
+import { requeueTaskSearch } from './task-requeue.js';
 import { closeDb as closeTaskDb } from '../task-db.js';
 import { listSessions } from '../session-tracker.js';
 import { readSessionHistoryTail } from '../session-history.js';
@@ -137,21 +138,54 @@ const SPELLING_MORE_CALLS = 3;
  * own typos.
  */
 export async function spellingFixesOf(index: SearchIndex, words: string): Promise<string[]> {
-  if (!words) return [];
+  return (await spellingFixesWithState(index, words)).fixes;
+}
+
+/** spellingFixesOf, and whether every word was judged (false: a read failed or did not finish). */
+async function spellingFixesWithState(index: SearchIndex, words: string): Promise<{ fixes: string[]; complete: boolean }> {
+  if (!words) return { fixes: [], complete: true };
   // Its vocabulary reads run in a worker (stored-typos.ts), off the loop: a cold look at one text took up
   // to 0.7 s on his index (2026-11-19), and its slices on the loop still held it 1.5 s (2026-12-12).
   let result = await index.spellingCorrections(words);
   // A text with more new words than one call counts is judged over a few calls; a call that judged
-  // nothing (a failed read) ends it, and the next write of the doc looks again.
+  // nothing (a failed read) ends it.
   for (let i = 0; i < SPELLING_MORE_CALLS && !result.complete && result.learned > 0; i++) result = await index.spellingCorrections(words);
-  return result.fixes;
+  return result;
+}
+
+/**
+ * A task whose spelling lookup did not finish is indexed without its new fixes, and synced again
+ * later: after 1, then 5, then 30 minutes, then left to its next write. Bounded: a task id a time.
+ */
+const SPELLING_RETRY_MS = [60_000, 5 * 60_000, 30 * 60_000];
+const SPELLING_RETRY_MAX_TASKS = 1_000;
+const spellingRetries = new Map<string, { tries: number; timer: ReturnType<typeof setTimeout> }>();
+
+function retrySpellingLater(taskId: string): void {
+  const had = spellingRetries.get(taskId);
+  const tries = (had?.tries ?? 0) + 1;
+  if (had) clearTimeout(had.timer);
+  if (tries > SPELLING_RETRY_MS.length) { spellingRetries.delete(taskId); return; }
+  if (!had && spellingRetries.size >= SPELLING_RETRY_MAX_TASKS) return;
+  const timer = setTimeout(() => requeueTaskSearch(taskId), SPELLING_RETRY_MS[tries - 1]);
+  timer.unref?.();
+  spellingRetries.set(taskId, { tries, timer });
+}
+
+/** Tests: forget the scheduled spelling retries. */
+export function _resetSpellingRetriesForTesting(): void {
+  for (const r of spellingRetries.values()) clearTimeout(r.timer);
+  spellingRetries.clear();
 }
 
 /** The task's document as every writer indexes it: with his words and their right spellings. */
 export async function taskDocForIndex(index: SearchIndex, task: Task): Promise<Doc | null> {
   const { readPersonWords } = await import('../sessions/user-asks.js');
   const words = await readPersonWords(task.id);
-  return taskToDoc(task, words, await spellingFixesOf(index, words));
+  const { fixes, complete } = await spellingFixesWithState(index, words);
+  if (!complete) retrySpellingLater(task.id);
+  else if (spellingRetries.has(task.id)) { clearTimeout(spellingRetries.get(task.id)!.timer); spellingRetries.delete(task.id); }
+  return taskToDoc(task, words, fixes);
 }
 
 /**
