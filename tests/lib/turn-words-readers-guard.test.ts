@@ -30,6 +30,7 @@ const LISTED: Record<string, Why> = {
   'src/lib/card-turn.ts:turnTextOutsidePairs': { why: 'the text outside every pair, the words of no thread\'s card' },
   'src/core/org/reply-card-decision.ts:turnLinesNow': { why: 'names each message\'s lines as the threads are now, before every reader joins them' },
   'src/core/org/reply-card-earlier.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (reply-card.ts applyReplyCards: joined(earlierLines(...)))' },
+  'src/core/org/reply-card-apart.ts:apartFirst': { why: 'renames the thread each message\'s lines speak for after his tangent left for its own card (threads_apart_own_card); reads no words' },
   'src/core/org/reply-card-merged.ts:turnPlaces': { why: 'reads each message\'s lines for their place in the turn (message, line), no words' },
   'src/core/org/reply-card-merged.ts:withDoneMerges': { why: 'reads each message\'s merge lines done before the turn\'s end for their place; their words join lines that come joined (withTurnParts) through withCarriers, by joinTurnWords' },
   'src/core/org/reply-card-told.ts:readRefusals': { why: 'reads each message\'s read errors to tell them, no thread\'s words' },
