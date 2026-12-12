@@ -6,7 +6,7 @@
  * walks what he sees; the view function's answer it draws from is checked here.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { branchFor, branchesAfterMerge, LayerRefusal, nameParent, normalizeBranchOf, renameParent, splitBranch, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
+import { branchFor, branchesAfterMerge, LayerRefusal, nameParent, normalizeBranchOf, openedForBranch, renameParent, splitBranch, withBranch, type ThreadBranchOf } from '../../../src/core/org/thread-layers.js'
 import { threadsLayersFlag } from '../../../src/core/org/thread-layers-switch.js'
 import { moveTargets, parentLines, parentTarget, threadParents } from '../../../src/core/org/thread-layers-view.js'
 import { NO_OTHER_UNDER_PARENT } from '../../../src/core/org/thread-card-words.js'
@@ -244,5 +244,30 @@ describe('the store', () => {
     const mid = thread('Seed order', 'working', 60)
     const me = thread('Lawn', 'working', 1)
     expect(moveTargets([old, soil, fresh, beds, me, mid], me.id).map((t) => t.title)).toEqual(['Raised beds', 'Rain barrel', 'Seed order', 'Fence paint'])
+  })
+
+  it('a session\'s sub-card under a card Walnut closed opens that card again within the day; his own close, his own move and an old close stay', () => {
+    const closedAt = (min: number) => new Date(NOW - min * 60_000).toISOString()
+    const walnutShut = (min: number) => thread('Raised beds', 'answered', 40, { closed: { how: 'acked', at: closedAt(min), by: 'agent', settled: 'chat' } })
+    const hang = (p: OrgThread, by: string, via: ThreadBranchOf['via']) => {
+      const edging = thread('Brick edging', 'answered', 1)
+      const f = withBranch(file([p, edging]), edging.id, branchFor(file([p, edging]), edging.id, { id: p.id, via }, by, AT), { by, at: AT })
+      return { edging, out: openedForBranch(f, edging.id, AT) }
+    }
+    const beds = walnutShut(5)
+    const { edging, out } = hang(beds, 'task:garden-lead', 'said')
+    expect(out.opened).toBe(beds.id)
+    const opened = out.file.threads.find((t) => t.id === beds.id)!
+    expect(opened.closed).toBeUndefined()
+    expect(opened.state).toBe('answered')
+    expect(opened.messages).toEqual(beds.messages)
+    expect(out.file.threads.find((t) => t.id === edging.id)!.branchOf?.id).toBe(beds.id)
+    // Past the day of its close: the branch stands, the card stays closed.
+    expect(hang(walnutShut(25 * 60), 'task:garden-lead', 'said').out.opened).toBeNull()
+    // His own move under it is his act, not a session's line: nothing opened here.
+    expect(hang(walnutShut(5), 'human', 'moved').out.opened).toBeNull()
+    // He closed it himself: the branch is refused before any reopen.
+    const his = thread('Fence', 'answered', 40, { closed: { how: 'acked', at: closedAt(5), by: 'human' } })
+    expect(() => hang(his, 'task:garden-lead', 'said')).toThrow(LayerRefusal)
   })
 })

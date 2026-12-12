@@ -210,6 +210,9 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   if (t.closed || t.movedTo || t.mergedInto) return stay('closed');
   // 4. His own request.
   if (t.opener || !t.messages.length) return stay('node_opened');
+  // A matter card with an open sub-card under it stays while that work runs (2026-12-12, r27: a card a
+  // session's sub-card opened again was settled in the same turn end, the sub-card under a closed card).
+  if (file.threads.some((x) => x.branchOf?.id === t.id && !x.closed && !x.mergedInto)) return stay('running');
   // 1. Nothing unanswered or running; 2. no decision.
   if (t.state === 'needs' || t.options?.length) return stay('needs');
   if (t.state !== 'answered') return stay('not_answered');

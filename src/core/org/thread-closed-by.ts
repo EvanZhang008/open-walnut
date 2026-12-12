@@ -16,8 +16,9 @@
  *            question and options. A bare or short progress line (working, waiting with holding words
  *            only) never opens it: its words go on as the card's latest line only, the answer he read
  *            kept. A thread_update follows the same rule (settledUpdate), and past the window it is
- *            refused as the line is. A thread under it never opens it (each thread is its own card,
- *            with its Parent: link).
+ *            refused as the line is. A session's thread put under it within that window opens it
+ *            again with the sub-card under it (thread-layers.ts openedForBranch); past it, the branch
+ *            stands and it stays closed.
  *   him      he closed it himself (`by` human, not `reacted`), or a node's close rests on his word
  *            (`onHisWord`): no session opens it again, and no session writes on it: a card line, an
  *            under= naming it and a thread_update (with `reopen` too) are refused alike, and the

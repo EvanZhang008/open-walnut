@@ -76,7 +76,7 @@ import { noteTurnMarked, onlyMarksMoved, turnMarkedBy, turnWritingNow, withTurnW
 import { THREADS_MARKED } from '../../lib/threads-change.js';
 import { identityChange, type IdentityChange } from './thread-identity-change.js';
 import { asksBranchOut } from './thread-branch-out.js';
-import { branchFor, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
+import { branchFor, openedForBranch, splitBranch, THREADS_LAYERS_OFF, threadsLayersNow, threadsLayersOn, WALNUT_PLACES, WALNUT_UNDONE_LOG, walnutPlacementsUndone, withBranch, withLayerErrors, type BranchActor } from './thread-layers.js';
 
 function emit(event: OrgThreadsChangedEvent): void {
   // reply_turn_threads: a change a session's turn marked names that session (turn-wrote.ts turnMarkedBy).
@@ -818,6 +818,7 @@ export async function openNodeThread(taskId: string, asked: OpenThreadInput, by:
   const { applySupersedes, applyElsewhere } = await import('./thread-supersede.js');
   const at = new Date().toISOString();
   const fold: { done: Folded | null } = { done: null };
+  const opened: { parent: string | null } = { parent: null };
   const thread = await mutateThreads(taskId, (cur) => {
     const made = openThread(cur, input, by, at, source);
     // Under the lock no model is asked: the card as written here against the one read above, which keeps its mark.
@@ -828,10 +829,14 @@ export async function openNodeThread(taskId: string, asked: OpenThreadInput, by:
     const f = foldSuperseded(r.file, r.thread.id, input.supersedes, by, at);
     fold.done = f.folded;
     // Its parent, in this same write: a refusal here writes nothing, so a retry never makes a second card.
-    const file = opts.branchUnder ? withLayerErrors(() => withBranch(f.file, r.thread.id, branchFor(f.file, r.thread.id, { id: opts.branchUnder!, via: by === 'human' ? 'moved' : 'said' }, by, at), { by, at })) : f.file;
+    // A card Walnut closed opens again for the session's new sub-card under it (thread-layers.ts openedForBranch).
+    const hung = opts.branchUnder ? openedForBranch(withLayerErrors(() => withBranch(f.file, r.thread.id, branchFor(f.file, r.thread.id, { id: opts.branchUnder!, via: by === 'human' ? 'moved' : 'said' }, by, at), { by, at })), r.thread.id, at) : null;
+    const file = hung?.file ?? f.file;
+    opened.parent = hung?.opened ?? null;
     return { file, out: f.folded || opts.branchUnder ? file.threads.find((t) => t.id === r.thread.id)! : r.thread };
   });
   emit({ taskId, kind: 'opened', threadId: thread.id, opened: 1 });
+  if (opened.parent) branchOpenedParent(taskId, thread.id, opened.parent, by);
   owedAfter(taskId, thread.id, judged);
   if (fold.done) {
     log.task.info('thread folded under a new decision', { taskId, from: fold.done.from, into: fold.done.into });
@@ -1067,8 +1072,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   // What the writing session's last ended turn read (reply-turn-read.ts): a full summary also answers his messages up to it.
   // Only with the reply as the card (threads_reply_is_card): off, the answers job files the chat reply as before (review r1, M1).
   const readTo = by !== 'human' && source?.sid && replyIsCardNow() ? readBefore(source.sid) : undefined;
+  const branchOpened: { parent: string | null } = { parent: null };
   const thread = await mutateThreads(taskId, (cur) => {
     branched.length = 0;
+    branchOpened.parent = null;
     const before = cur.threads.find((t) => t.id === id);
     if (door.openOnly && (!before || before.closed || before.movedTo)) throw new ThreadError('thread_closed', 409, `Thread ${id} closed or moved before this write.`);
     // His answers read, or his Acknowledge of the whole card, decided again from the card as it is
@@ -1102,7 +1109,10 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
     const walnutsUndo = branchWas?.via === 'walnut' && by === 'human' && !now?.branchOf && !!branchTo && !!now?.branchRefused?.apart.includes(branchTo);
     const was = branchWas?.via === 'walnut' && !walnutsUndo ? undefined : branchWas;
     const actor: BranchActor = walnutsUndo ? { by, at, walnut: WALNUT_PLACES } : { by, at };
-    const laid = withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: was?.via ?? (by === 'human' ? 'moved' : 'said') }, was?.by ?? by, was?.at ?? at), actor));
+    // A card Walnut closed opens again for the session's new sub-card under it (thread-layers.ts openedForBranch).
+    const hung = openedForBranch(withLayerErrors(() => withBranch(file, id, branchFor(file, id, { id: branchTo, ...(branchName ? { name: branchName } : {}), via: was?.via ?? (by === 'human' ? 'moved' : 'said') }, was?.by ?? by, was?.at ?? at), actor)), id, at);
+    const laid = hung.file;
+    branchOpened.parent = hung.opened;
     undone.push(...walnutPlacementsUndone(file.threads, laid.threads));
     // The thread Walnut opened for his message, put under a parent: that places it (thread-for-now.ts), its mark goes in this write.
     const placedUnder = laid.threads.find((t) => t.id === id && t.forNow && t.branchOf);
@@ -1113,6 +1123,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   for (const u of undone) log.task.info(WALNUT_UNDONE_LOG, { taskId, ...u, by });
   for (const parent of branched) log.task.info(ONE_MATTER_PLACED, { taskId, provisional: id, by: placerOf(by), writer: by, how: 'branch', kept: id, parent });
   emit({ taskId, kind: 'updated', threadId: id });
+  if (branchOpened.parent) branchOpenedParent(taskId, id, branchOpened.parent, by);
   owedAfter(taskId, id, judged);
   if (replaced.length) await (await import('./thread-supersede.js')).applySupersedes(taskId, replaced, thread, by);
   if (elsewhere.length) await (await import('./thread-supersede.js')).applyElsewhere(elsewhere, thread, by);
@@ -1328,6 +1339,13 @@ export async function mergeThread(taskId: string, fromId: string, intoId: string
 
 /** The row each placement of a thread Walnut opened for his message writes (thread-for-now.ts): his thread, who placed it, how, the thread kept. */
 export const ONE_MATTER_PLACED = 'one matter: placed';
+
+/** The row a card Walnut closed writes when a session's new sub-card under it opens it again (thread-layers.ts openedForBranch). */
+export const BRANCH_OPENED_PARENT_LOG = 'thread layers: a card Walnut closed opened again for a sub-card under it';
+function branchOpenedParent(taskId: string, threadId: string, parent: string, by: ThreadWriter): void {
+  log.task.info(BRANCH_OPENED_PARENT_LOG, { taskId, threadId, parent, writer: by });
+  emit({ taskId, kind: 'updated', threadId: parent });
+}
 /** Who placed it, as the row names it: a session, him, or Walnut. */
 const placerOf = (by: ThreadWriter): 'session' | 'human' | 'walnut' => (by === 'human' ? 'human' : by === 'agent' ? 'walnut' : 'session');
 const withoutForNow = (t: OrgThread): OrgThread => { const { forNow: _placed, ...rest } = t; return rest; };

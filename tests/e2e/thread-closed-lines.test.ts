@@ -10,9 +10,9 @@
  * and off, one test each, with the production switches:
  *   - closed by Walnut (today): a line with something for him to read opens it again (a join of his
  *     follow-up, a state line's words, a decision with its question and options); a bare progress
- *     line keeps it closed with its words as the latest line and the answer he read; a thread put
- *     under it leaves it closed (its own card, with its Parent: link); older than the window, a line
- *     is told, his follow-up joined to it still opens it;
+ *     line keeps it closed with its words as the latest line and the answer he read; a thread a
+ *     session puts under it opens it again, the sub-card under it (2026-12-12, thread-layers.ts
+ *     openedForBranch); older than the window, a line is told, his follow-up joined to it still opens it;
  *   - closed by him: it stays closed and unchanged, a line and a thread_update alike refused, told
  *     once per thread (not every turn); closed by a session: stays closed, told as before;
  *   - nothing is stored nowhere: every line is written, or told.
@@ -104,6 +104,8 @@ const toldOf = (since: number, p: string, f?: string, how = 'now') => rows('repl
 /** What he sees of a thread: its state, group and whether it holds news for him. */
 const seen = (t: OrgThread) => ({ closed: !!t.closed, state: t.state, group: threadGroupOf(t as never, true), news: hasThreadNews(t as never) })
 const SHUT = { closed: true, state: 'answered', group: 'done', news: false }
+/** A card Walnut closed, opened again for a session's sub-card under it: open, the answer he read its state. */
+const SUB_CARD_OPENS = { closed: false, state: 'answered' }
 
 /** His follow-up's own line, placing it as its own card when the case's line is for the closed thread. */
 const own = (f: string) => `Garlic goes in next month.\n<walnut-card thread="${f}" state="answered" title="Garlic" apart="garlic is another crop, planted another month"/>`
@@ -134,16 +136,16 @@ const CASES: Record<string, Case> = {
   [SAID_STATE]: { reply: (p, f) => `${own(f)}\nThe first shoots are up in the test row.\n<walnut-card thread="${p}" state="update"/>`, walnut: () => ({ opens: 'open', view: { closed: false }, words: /first shoots/ }) },
   // His follow-up joined into it: opened again, his message on it.
   merge: { follow: true, reply: (p, f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" merge="${p}"/>`, walnut: () => ({ opens: 'open', view: { closed: false } }) },
-  // Joins on: his follow-up joins it (opened). Off: a branch under it, which leaves it closed (its own card with its Parent: link).
-  under: { follow: true, reply: (p, f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" state="answered" under="${p}"/>`, walnut: (joins) => (joins ? { opens: 'open', view: { closed: false } } : { opens: 'shut' }) },
+  // Joins on: his follow-up joins it (opened). Off: a branch under it, which opens it again with the sub-card under it.
+  under: { follow: true, reply: (p, f) => `A bucket of sand per metre keeps the roots straight.\n<walnut-card thread="${f}" state="answered" under="${p}"/>`, walnut: (joins) => ({ opens: 'open', view: joins ? { closed: false } : SUB_CARD_OPENS }) },
   // With the joins switch off a line is under= or apart=, never both (card-tag.ts): apart then names no thread, so it aims at none.
   apart: {
     follow: true, aims: (joins) => joins,
     reply: (p, f, joins) => `I will order a mesh frame for it.\n<walnut-card thread="${f}" state="answered" ${joins ? `under="${p}" ` : 'title="Mesh frame" '}apart="ordering a mesh frame from the hardware shop"/>`,
-    walnut: () => ({ opens: 'shut' }),
+    walnut: () => ({ opens: 'open', view: SUB_CARD_OPENS }),
   },
   // Not a kind of its own: his decision asked on his follow-up, hung under the closed thread (the decision a refused under= lost, 2026-12-11).
-  needs_under: { follow: true, reply: (p, f) => `Both mixes grow well there.\n<walnut-card thread="${f}" state="needs" under="${p}" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`, walnut: () => ({ opens: 'shut' }) },
+  needs_under: { follow: true, reply: (p, f) => `Both mixes grow well there.\n<walnut-card thread="${f}" state="needs" under="${p}" ask="Which seed mix for the bed?" options="Early mix;Late mix" kind="user_own" why="his own garden and his own choice of crop"/>`, walnut: () => ({ opens: 'open', view: SUB_CARD_OPENS }) },
   continues: { reply: (p, f) => `${own(f)}\nMore on that: water the rows weekly.\n<walnut-card thread="${p}" state="answered" continues="#1"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /weekly/ }) },
   replaces: { reply: (p, f) => `${own(f)}\nA correction: the rows go two spades apart, not one.\n<walnut-card thread="${p}" state="answered" replaces="#1"/>`, walnut: () => ({ opens: 'open', view: { state: 'answered', group: 'read', news: true }, words: /two spades/ }) },
   // The opening line alone: it pairs with no line, so it writes nothing anywhere and is told.
@@ -154,7 +156,7 @@ const CASES: Record<string, Case> = {
   thread_update: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: 'Sowing a test row to see what comes up.' }), walnut: () => ({ opens: 'latest', words: /test row/ }) },
   thread_update_state: { door: (p) => asSession('thread_update', { id: p, state: 'working' }), walnut: () => ({ opens: 'shut' }) },
   thread_update_news: { door: (p) => asSession('thread_update', { id: p, state: 'working', reply: NEWS }), walnut: () => ({ opens: 'open', view: { state: 'working' }, words: /bucket of lime/ }) },
-  thread_create: { door: (p) => asSession('thread_create', { title: 'Seed shop order', text: 'The seed shop wrote that the order is ready.', from: 'mail', state: 'answered', reply: 'The order is ready to collect at the shop.', branch_of: p }), walnut: () => ({ opens: 'shut' }) },
+  thread_create: { door: (p) => asSession('thread_create', { title: 'Seed shop order', text: 'The seed shop wrote that the order is ready.', from: 'mail', state: 'answered', reply: 'The order is ready to collect at the shop.', branch_of: p }), walnut: () => ({ opens: 'open', view: SUB_CARD_OPENS }) },
 }
 /** The attributes that only ride on a kind above (a title, words, a decision's parts): no case of their own. */
 const RIDES_ON_A_KIND = ['thread', 'state', 'title', 'summary', 'seen', 'ask', 'options', 'kind', 'why', 'since', 'decision', 'words', 'latest']

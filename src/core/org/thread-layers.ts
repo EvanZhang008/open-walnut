@@ -42,7 +42,7 @@ export { branchViaOf, PARENT_ID_RE, rootOf, WALNUT_WRITER, type BranchFrom, type
 import { threadsLayersFlag, threadsLayersNow, threadsLayersOn } from './thread-layers-switch.js';
 import { oneMatterOpenNow } from './thread-one-object-switch.js';
 import { sharedObject } from './thread-one-object.js';
-import { settledByWalnut } from './thread-closed-by.js';
+import { opensForLine, reopened, settledByWalnut } from './thread-closed-by.js';
 
 export { threadsLayersFlag, threadsLayersNow, threadsLayersOn };
 
@@ -117,8 +117,8 @@ export interface BranchTarget {
 /**
  * The thread's parent as it will be stored, checked against the file: the root of the named thread
  * (one level only), never the thread itself or one of its own branches (no cycle), never a closed
- * thread but one Walnut closed by itself (it stays closed: each thread is its own card, with its Parent:
- * link; thread-closed-by.ts), and a named parent only one this node knows (or with its name given), and with
+ * thread but one Walnut closed by itself (a session's branch opens it again within the day of its close:
+ * openedForBranch; thread-closed-by.ts), and a named parent only one this node knows (or with its name given), and with
  * threads_one_matter_open on (its switch as last read) no agent's branch of a thread about the same
  * object. Throws LayerRefusal.
  */
@@ -142,7 +142,7 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
   // The thread it would hang under, named or reached through one of its branches, must be open. A
   // split's source may close with it (nothing left open there): the new thread still came out of it.
   const rootThread = byId.get(id);
-  // One Walnut closed by itself takes the branch and stays closed (thread-closed-by.ts): the child is its own card.
+  // One Walnut closed by itself takes the branch (thread-closed-by.ts); a session's branch opens it again (openedForBranch).
   if (rootThread?.closed && target.via !== 'split' && !settledByWalnut(rootThread)) throw new LayerRefusal('thread_closed', 409, `Thread ${id}${id === want ? '' : ` (the parent of ${want})`} is closed: put ${threadId} under an open thread or a named parent.`);
   // threads_one_matter_open: an agent never makes one thread a sub-thread of another about the same object (thread-one-object.ts).
   const child = byId.get(threadId);
@@ -152,6 +152,23 @@ export function branchFor(file: Pick<ThreadsFile, 'threads'>, threadId: string, 
   // The point it started from is the named thread's: hung on that thread's root instead, it names no point there.
   const from = target.from && id === want ? { from: target.from } : {};
   return { id, ...(title ? { name: title.slice(0, PARENT_NAME_MAX) } : {}), by, at, via: target.via, ...from };
+}
+
+/**
+ * A session's thread just hung under a card Walnut closed by itself as settled, within the day of its
+ * close (thread-closed-by.ts opensForLine): that card opens again in the same write (the one reopen
+ * write, `reopened`), so the new sub-card never hangs hidden under a closed one. 2026-12-12, a walk
+ * with threads_followup_joins on: a second piece of work of his matter, put under its card by the
+ * line's under= with apart=, became a sub-card while the matter card stayed closed. Only a session's
+ * placement (`via` said) on an open thread; a card he closed himself never gets here (branchFor
+ * refuses it); past the day the branch stands and the card stays closed, as its line is told. Returns
+ * the file and the card opened, or null. Pure.
+ */
+export function openedForBranch(file: ThreadsFile, threadId: string, at: string): { file: ThreadsFile; opened: string | null } {
+  const t = file.threads.find((x) => x.id === threadId);
+  const parent = t && !t.closed && t.branchOf?.via === 'said' ? file.threads.find((x) => x.id === t.branchOf!.id) : undefined;
+  if (!parent?.closed || !opensForLine(parent, Date.parse(at))) return { file, opened: null };
+  return { file: { ...file, threads: file.threads.map((x) => (x === parent ? reopened(x, at) : x)) }, opened: parent.id };
 }
 
 /**

@@ -60,6 +60,14 @@ describe('a thread with nothing left for him closes', () => {
     expect(r.file.threads.find((x) => x.id === f.next)!.closed).toBeUndefined()
   })
 
+  it('a matter card with an open sub-card under it stays while that work runs; a closed or merged sub-card does not hold it (r27)', () => {
+    const f = asked()
+    const hung = (extra: Partial<OrgThread>) => ({ ...f, file: { ...f.file, threads: f.file.threads.map((t) => (t.id === f.next ? { ...t, branchOf: { id: f.id, by: `task:${TASK}`, at: at(11), via: 'said' as const }, ...extra } : t)) } })
+    expect(stays(hung({}))).toBe('running')
+    expect(stays(hung({ closed: { how: 'acked', at: at(12), by: 'human' } }))).toBe('closes')
+    expect(stays(hung({ mergedInto: { id: 'th-cccc03', title: 'Fence', at: at(12), by: 'human' } }))).toBe('closes')
+  })
+
   it('3. at a turn\'s end only his words up to that end count: his next message is the next turn\'s', () => {
     const f = asked()
     // The turn that answered the compost question ended at minute 2; his fence question came at 10.
