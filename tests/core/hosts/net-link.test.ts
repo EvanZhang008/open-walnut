@@ -23,7 +23,7 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
   }),
 }))
 
-import { explainNetDialFailure, netNetworkChanged, netPeerLinked } from '../../../src/core/hosts/net-link.js'
+import { explainNetDialFailure, netNetworkChanged, netPeerConnection, netPeerLinked } from '../../../src/core/hosts/net-link.js'
 import { netLinkUp } from '../../../src/core/net/net-link-up.js'
 import { classifyHostConnectError } from '../../../src/core/sessions/host-connect-hint.js'
 
@@ -57,6 +57,17 @@ describe('netPeerLinked', () => {
     expect(await netPeerLinked(ME)).toBe(true)
     net.status = peer({ path: 'relay' })
     expect(await netPeerLinked(ME)).toBe(true)
+  })
+
+  // A silent Walnut link is held while walnut-net keeps the same connection (net-link-hold.ts):
+  // a quiet connection is not closed, so through an outage the hold still sees its id, and only a
+  // fresh connection (another id) or none ends the hold. Linked and held are two readings.
+  it('a quiet connection is not linked, yet still names its connection for the hold', async () => {
+    net.status = peer({ path: 'relay', live: false, conn: 7, quietMs: 9000, quietBoundMs: 6800 })
+    expect(await netPeerLinked(ME)).toBe(false)
+    expect(await netPeerConnection(ME)).toBe(7)
+    net.status = peer({ path: 'none', conn: 7 })
+    expect(await netPeerConnection(ME)).toBeNull()
   })
 
   it('every reader of a link uses the one rule (net-link-up.ts)', async () => {
