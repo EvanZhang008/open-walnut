@@ -356,23 +356,36 @@ not behind the experiment below: it fixes today's restart (the page reconnects s
 
 **Restart by handover** (experiment `restart_handover`, default off; `src/web/handover/`): the new
 version starts beside the old one and no connection is refused. With the experiment on, a leader
-serves through a port front (`front.ts`: a `node:net` listener with SO_REUSEPORT feeding the
-`node:http` server, since Bun's own `node:http` ignores the flag on macOS) and opens a door
-(`door.ts`, a unix socket and a token in `<home>/local/handover/`); its launcher ready mark then says
+serves through a port front (`front.ts`: a `node:net` listener feeding the `node:http` server, since
+Bun's own `node:http` ignores SO_REUSEPORT on macOS) and opens a door (`door.ts`, a unix socket and a
+token in `<home>/local/handover/`); its launcher ready mark then says
 `handover=1`. A deploy that finds that mark and the experiment on in `/api/config` asks the launcher
 for `mode=handover`, and the launcher starts the new version with `WALNUT_HANDOVER_FROM` while the
 old one runs on. The new server boots to just before the instance lock (it writes nothing of the home
-before that: `tests/e2e/restart-handover-e2e.test.ts`), says hello, binds the port beside the old one
-with its gate closed (connections wait there, a 503 after 30 s), and says go. The old one writes its
+before that: `tests/e2e/restart-handover-e2e.test.ts`) and says hello. The port is exclusive (no other
+socket, of any user, may bind it) except in a handover's window: at hello the old server swaps its
+listener for one with SO_REUSEPORT before it says ok, the new one binds beside it with its gate closed
+(connections wait there, a 503 after 30 s) and says go, and once the old one let go the new one swaps
+its listener back to an exclusive one; a new server that goes without go closes the window too. A swap
+is a close and a bind, about a millisecond (measured on macOS and Linux: 0.6 to 1.1 ms, at most 2.3 ms),
+in which a connection still queued at the closed listener may be reset (`tests/web/handover/handover-port-window.test.ts`). The old one writes its
 launcher leaving mark at once, sends the stop notice to its hosts, closes its listener, closes every
 keep-alive connection with no request in flight (a busy one after its last answer), turns away a
 request that still arrives on a busy one (503, `x-walnut-handover: 1`, which the web client asks
 again once at once), closes the page sockets with 4003 (the client reconnects at once and waits at
 the gate), runs the restart's stop, and says `released` only when no step of that stop still runs;
 the new one waits for the old process to exit (at most 3 s after `released`; with no `released`,
-until it ended), then takes the lock and the owners and opens the gate. A new server that dies before go changes nothing;
+until it ended), then takes the lock and the owners and opens the gate. Work of the stop it does not
+wait for (a module's last write, the port hold's release) runs through `shutdownWork`, which that
+check counts like a step (`released` waits up to 1 s for it); the instance lock's release is a step
+(`tests/web/shutdown-steps-ratchet.test.ts`). A new server that dies before go changes nothing;
 one that dies after go but before the old one let go leaves the old one serving (the launcher keeps
-it as current); one that dies after is a put-back as before. An old server that cannot co-bind gets a
+it as current) and is refused for a day like any version that dies in its trial, unless it exited
+with `HANDOVER_FAILED_EXIT` (76: its takeover failed, before it touched the home); one that dies after
+is a put-back as before. Through the real launcher and `walnut web`, with the in-process process
+manager: `tests/e2e/restart-handover-launcher-e2e.test.ts` samples every
+10 ms that the two never hold a store of the home open at once and that the new one takes the lock
+only once the old one ended. An old server that cannot co-bind gets a
 new one that binds once it let go; one with no door makes the new one fail at once, and the deploy
 stops and starts as before. `WALNUT_DEVPROD_HANDOVER=0` never asks for a handover.
 
@@ -381,15 +394,23 @@ the newest one on `127.0.0.1`, so new connections wait at the new server's gate;
 a wildcard bind (the default, all interfaces), so the old server keeps serving them until it closes
 its listener; Linux spreads them over both. A connection still queued on the old listener at its close
 is reset by the kernel (Linux without `tcp_migrate_req`, and macOS on a wildcard bind): 1 to 4 in about
-20,000 connections at about 7,000 a second. The web client asks a read again on a dropped connection
-(`background-retry.ts`); a write without its own retry would see the error. The e2e above counts them.
+20,000 connections at about 7,000 a second. The web client asks a call once more at once when its
+connection was reset or refused and the server takes it twice as once: a read, or a write with its op
+id, which the server answers with its first answer (`web/src/api/client.ts` fetchOnce,
+`tests/web/api-client-reset-resend.test.ts`). The e2e above counts them.
 
-Open before the experiment may be turned on (it lands off):
-- Resets with the all-interfaces bind on the Mac: a one-time retry for writes that carry an op id, or hand the listening socket to the new server.
-- SO_REUSEPORT stays on after a cold start: open it only for the handover's window, and test that a second user cannot co-bind on macOS.
-- A new version that dies in its trial after a hand-back is not recorded as bad.
-- An e2e through the real launcher and `walnut web`, with the in-process process manager and a mocked session, proving one owner of the home throughout.
-- Stop work started outside a shutdown step (fire-and-forget, such as the instance lock's release) is not seen by the "no released while a step runs" check: bring it into steps.
+How long a page is disconnected across a deploy's restart (measured 2026-12-12 on a Linux dev host,
+Chromium, the real launcher and a production `walnut web`, five restarts each,
+`tests/e2e/browser/restart-handover-measure.spec.ts`): with the experiment off (stop, then start) the
+page's socket was down 8.6 s median, 8.9 s worst, a plain fetch every 100 ms failed for 3.0 to 4.9 s,
+and 7 of the page's own requests failed (a 503 and a reset). By handover: the socket down 2.8 s
+median, 4.3 s worst (its one 4003 close and reconnect), 1 failed fetch in 586 and no failed request.
+
+Left while the experiment is off: in the window (from hello to the new server's swap, a few seconds
+a deploy) another user of the Mac may bind the port beside it on the all-interfaces bind: as XNU's
+`in_pcbbind` reads, a second user may share a wildcard port that has SO_REUSEPORT (not measured: it
+needs a second account; Linux never lets another user share one). The iOS app does not ask a reset
+call again.
 
 ## Launch dev:prod from a non-niced shell
 
