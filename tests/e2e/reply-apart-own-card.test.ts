@@ -11,6 +11,7 @@
  *   B2 a decision line kept apart is written once, on the new card (the Stop check holds it);
  *   B3 the card left keeps a record the chat's rule follows, and a second application of the same
  *      lines (an end heard twice, a restart) splits nothing again nor writes the tangent onto it.
+ * Review r27 M2: the same under= with apart= line again is one hang, never a split (its reason is stored).
  * Round 2 (review r23-B3 round 1): M-b a line held for its split still has its under= tried at the
  * Stop check, so a bad one holds the turn and the session fixes it; L-a the Done check reads that
  * line on the new card at the turn's end, never against the card it was filed on.
@@ -148,6 +149,31 @@ describe('a tangent the reply marks apart is its own card', () => {
     await new Promise((r) => setTimeout(r, 1500))
     expect((await holding(more))?.id).toBe(seed)
     expect((await thread(seed)).apartOut).toBeUndefined()
+  }, 120_000)
+
+  // Review r27 M2: an untitled line once split any card with no reason stored, and a session's under= with apart= stored none.
+  it('M2: a line with under= and apart= given again with the same reason is one hang: his message joined by time on that subject stays', async () => {
+    const why = 'a second piece of work of the bed'
+    const { rows, id: seed } = await asks('Can you also order the netting for the bed?')
+    const placing = `Ordered.\n\n${line(seed, ` under="${bed}" apart="${why}"`)}`
+    expect((await stopHook(placing)).decision).toBeUndefined()
+    await turnEnds(rows, placing)
+    await settled(seed)
+    expect((await thread(seed)).branchOf?.id).toBe(bed)
+    expect((await thread(seed)).apart?.reason, 'the hang stores its reason').toBe(why)
+    // His next message on that subject, filed on the card by timing.
+    const more = 'Make the netting the fine mesh one.'
+    await say(more)
+    const after = await cliTakesAndAnswers()
+    expect(filedUnder(after[0]!)).toBe(seed)
+    expect((await thread(seed)).messages.find((m) => m.text === more)?.joined).toBe('recent')
+    const again = `Fine mesh it is.\n\n${line(seed, ` under="${bed}" apart="${why}"`)}`
+    expect((await stopHook(again)).decision).toBeUndefined()
+    await turnEnds(after, again)
+    await new Promise((r) => setTimeout(r, 1500))
+    expect((await holding(more))?.id).toBe(seed)
+    expect((await thread(seed)).apartOut).toBeUndefined()
+    expect((await thread(seed)).branchOf?.id).toBe(bed)
   }, 120_000)
 
   it('B2: a decision line kept apart is put up once, on the new card, never on the card it was filed on', async () => {
