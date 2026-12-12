@@ -420,9 +420,12 @@ a deploy) another user of the Mac may bind the port beside it on the all-interfa
 `in_pcbbind` reads, a second user may share a wildcard port that has SO_REUSEPORT (not measured: it
 needs a second account; Linux never lets another user share one). The iOS app does not ask a reset
 call again, and each swap leaves about a millisecond with no listener (a connection then is refused or
-reset). A write with an op id still running more than 1 s after the old server's stop keeps it from
-saying `released`; the new server then waits for its exit, and if that write changed the home but never
-recorded its op id, a resend of it runs again on the new server. `POST /api/pastes` is answered before
+reset). A write with an op id can run twice: one still running 1 s after the old server's stop
+(`SETTLE_WORK_MS`, `src/web/handover/server-glue.ts` finishHandover) keeps it from saying `released`,
+and the old server then exits at once (`src/commands/web.ts`), which cuts that write where it is. The
+new server waits for that exit and takes over; the write never recorded its op id, so the client's
+resend of it (`web/src/api/client.ts`) runs again on the new server, on top of whatever part of it the
+old one had written. `POST /api/pastes` is answered before
 the op-id check (`src/web/server.ts`): a resend of it stores the same paste twice, harmless.
 
 ## Launch dev:prod from a non-niced shell
