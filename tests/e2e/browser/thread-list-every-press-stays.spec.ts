@@ -498,7 +498,11 @@ for (const width of WIDTHS) {
   })
   }
 
-  test(`${width} px: news that moves a card greyed by his Follow up to another group ends its grey: its greyed copy holds the spot, "Moved to", the live card in its new group (QA 2026-12-10: 17,797 px; the lead 2026-12-10)`, async ({ page, request }) => {
+  // Main's rule (7897c4848f, the lead 2026-12-12): news on a card he pressed ends its grey and never
+  // moves it; the card holds its group and place, drawn live, past the stay's timer, till his next input
+  // elsewhere in the list. This case checked the rule before it (a greyed copy "Moved to" and the live card
+  // in its new group) and now checks main's, every frame in the window as before.
+  test(`${width} px: news on a card greyed by his Follow up ends its grey and holds its place, past the stay's timer, till his next input elsewhere moves it to its new group (main 7897c4848f; QA 2026-12-10: 17,797 px)`, async ({ page, request }) => {
     const { ids: [, pressed, next], lead } = await open(page, width, 'news')
     const card = await openCard(page, pressed)
     const groupOf = () => card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')?.dataset.group ?? '')
@@ -511,6 +515,7 @@ for (const width of WIDTHS) {
     // card's new group above, out of sight, so the list's content moves while nothing he sees may.
     const send = card.getByTestId('org-thread-follow-send')
     await send.scrollIntoViewIfNeeded()
+    const h0 = (await card.boundingBox())!.height
     await watchWindow(page, pressed, next)
     await send.click()
     await expect(card).toHaveAttribute('data-ack-stay', '', { timeout: 5_000 })
@@ -527,39 +532,44 @@ for (const width of WIDTHS) {
     await expect(card, 'the news ends its grey').not.toHaveAttribute('data-ack-stay', '', { timeout: 10_000 })
     await expect(card).toContainText('The frost spared the buds')
     console.log(`news dot lit ${litIn} ms after the write`)
-    const to = await groupOf()
-    expect(to, 'the news reads another group: the live card is drawn there').not.toBe(from)
-    // Its greyed copy stays where he pressed, saying where it went.
-    const copy = copyOf(page, pressed)
-    await expect(copy, 'a greyed copy in the old place').toHaveCount(1, { timeout: 5_000 })
-    const label = (await page.locator(`[data-testid="org-rail"] [data-testid="org-thread-group"][data-group="${to}"] .org-thread-group-label`).first().textContent())!.trim()
-    await expect(copy.getByTestId('thread-stay-went')).toHaveText(`Moved to ${label}`)
-    // A placeholder of where it went, never its old content (D2): one line, the thread's live title and that label.
-    await expect(copy.locator('.thread-stay-went-line'), 'one line').toHaveCount(1)
-    await expect(copy.locator('.thread-stay-went-title')).toHaveText(/The pear tree/)
-    await expect(copy, 'none of the old content').not.toContainText('cuts are sealed')
-    // The one label it shows: his press's word is drawn over it nowhere in the copy (QA r9 stills: "Followed up" over "Moved to").
-    await expect(copy.locator('.thread-ack-stay-label:not(.thread-stay-went)'), 'no "Followed up" left in the copy (its test ids are gone: by class)').toHaveCount(0)
+    // The news reads another group, but the card holds its place there, live, and leaves no copy.
+    await expect(card.getByTestId('thread-ack-stay-label'), 'no stay word on the live card').toHaveCount(0)
+    expect(await groupOf(), 'held in its group: news never moves a card he pressed').toBe(from)
+    await expect(copyOf(page, pressed), 'no greyed copy: nothing left its place').toHaveCount(0)
     await page.waitForTimeout(6_200)
     await still(page, `${width}-news-3-arrived`)
     const w = await stopWindow(page)
-    console.log(`news ${width} px, in the window: ${JSON.stringify(w)}`)
+    // The news drawn live into the held card is the one height change D1 allows (qa3j): the cards below
+    // it go down by that growth and no more, and nothing he looks at moves (the cards above, the card's seen edge).
+    const grew = Math.max(0, Math.round((await card.boundingBox())!.height - h0))
+    console.log(`news ${width} px, in the window: ${JSON.stringify(w)}, the card grew ${grew} px`)
     expect(w.tracked, 'cards in sight besides the spot').toBeGreaterThan(0)
     expect(w.frames, 'frames read').toBeGreaterThan(100)
-    expect({ cards: w.cards <= 1, down: w.down <= 1, spot: w.spot <= 2, scroll: w.scroll <= 1, gone: w.gone }, `the cards above and the spot in the window, and no card below going down as the copy shrinks to its line (px, every frame from the press: ${JSON.stringify(w)})`).toEqual({ cards: true, down: true, spot: true, scroll: true, gone: 0 })
-    // Its one line is in the list's view: never a view left empty with the line above it (390 px, r11 stills).
-    expect(await copy.evaluate((el) => {
+    expect({ cards: w.cards <= 1, down: w.down <= grew + 1, spot: w.spot <= 2, scroll: w.scroll <= grew + 1, gone: w.gone }, `the cards above and the spot in the window, and no card below going down by more than the news drawn into the card (${grew} px; every frame from the press: ${JSON.stringify(w)})`).toEqual({ cards: true, down: true, spot: true, scroll: true, gone: 0 })
+    // Its card is in the list's view: never a view left empty with the card above it (390 px, r11 stills).
+    expect(await card.evaluate((el) => {
       let box: HTMLElement = el.parentElement!
       while (box !== document.body && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!
       const v = box.getBoundingClientRect()
       const r = el.getBoundingClientRect()
-      return r.top >= v.top - 1 && r.bottom <= v.bottom + 1
-    }), 'the copy\'s line in the list\'s view').toBe(true)
-    // The stay's end: the copy goes.
-    expect(await endTimer(page)).toBeGreaterThan(0)
-    await expect(copy, 'the stay over: the copy goes').toHaveCount(0, { timeout: 10_000 })
-    await page.waitForTimeout(800)
+      return r.bottom > v.top + 1 && r.top < v.bottom - 1
+    }), 'the held card in the list\'s view').toBe(true)
+    // The stay's end: no timer holds a card that keeps only its place (its deadline is his input, not the
+    // clock), so the clock moved past the stay lets nothing go and the card holds its place.
+    await endTimer(page)
+    await page.waitForTimeout(1_500)
+    expect(await groupOf(), 'held past the timer').toBe(from)
+    await expect(copyOf(page, pressed)).toHaveCount(0)
     await still(page, `${width}-news-4-stay-end`)
+    // His next input elsewhere in the list (a wheel over the card below): the card goes to its new group.
+    const below = page.locator(cardSel(next))
+    const at = (await below.boundingBox())!
+    await page.mouse.move(at.x + at.width / 2, at.y + Math.min(at.height / 2, 20))
+    await page.mouse.wheel(0, 40)
+    await expect.poll(groupOf, { timeout: 10_000, message: 'his input lets it go: drawn in the group the news reads' }).not.toBe(from)
+    await expect(card).toContainText('The frost spared the buds')
+    await page.waitForTimeout(800)
+    await still(page, `${width}-news-5-let-go`)
   })
 
   // `long`: words that wrap to three lines or more in the field at every width, so the field is taller at his
