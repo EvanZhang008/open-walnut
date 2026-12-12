@@ -35,6 +35,7 @@ import {
   HOST_READ_SLOW_MS, _resetHostHistoryReadsForTesting, _setStaleWaitForTesting, dropIdleKeptHostHistory, keptHostHistoryOf, keptHostHistoryState,
   noteHostReadsHistory, setHostHistoryCaller,
 } from '../../../src/core/sessions/host-history-reads.js'
+import { FRESH_ANSWER_MS, _setFreshAnswerMsForTesting } from '../../../src/core/sessions/host-history-inflight.js'
 import { flushKeptAnswers, keptOnDisk } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { _forgetAnsweredRowsForTesting, _setHistoryPagingForTesting, answerHistoryRead } from '../../../src/core/sessions/host-history-answer.js'
 import { _forgetAnswerBasesForTesting, baseOwnerOf, flushAnswerBases, noteAnswered } from '../../../src/core/sessions/host-history-bases.js'
@@ -137,8 +138,12 @@ beforeEach(async () => {
   noteHostJudged(SID, HOST)
   noteHostReadsHistory(HOST, 'answers')
   setHostHistoryCaller(wireCaller)
+  // Each read here is asked of the host, whose answers these tests are about: an answer of moments
+  // ago standing for the next read is tested apart (tests/web/routes/sessions-history-wake-burst.test.ts).
+  _setFreshAnswerMsForTesting(0)
 })
 afterEach(async () => {
+  _setFreshAnswerMsForTesting(FRESH_ANSWER_MS)
   await _settleHistoryWarmupsForTesting()
   setHostHistoryCaller(null)
   await _resetHostHistoryReadsForTesting()

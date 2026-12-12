@@ -39,6 +39,7 @@ import {
   _readHistoryHereForTesting, _resetHostHistoryReadsForTesting, _setHostHistoryDeadlineForTesting, noteHostReadsHistory,
   setHostHistoryCaller, viaJudgingHost,
 } from '../../../src/core/sessions/host-history-reads.js'
+import { FRESH_ANSWER_MS, _setFreshAnswerMsForTesting } from '../../../src/core/sessions/host-history-inflight.js'
 import { HOST_HISTORY_ANSWERED, _parkedHistoryForTesting, _setHistoryPagingForTesting, answerHistoryRead } from '../../../src/core/sessions/host-history-answer.js'
 import { HOST_CALL_ALLOWLIST, HOST_HISTORY_WIRE } from '../../../src/core/session-channel/host-calls.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
@@ -141,8 +142,12 @@ beforeEach(async () => {
   noteHostJudged(SID, HOST)
   noteHostReadsHistory(HOST, 'answers')
   setHostHistoryCaller(wireCaller)
+  // Each read here is asked of the host, whose answers these tests are about: an answer of moments
+  // ago standing for the next read is tested apart (tests/web/routes/sessions-history-wake-burst.test.ts).
+  _setFreshAnswerMsForTesting(0)
 })
 afterEach(async () => {
+  _setFreshAnswerMsForTesting(FRESH_ANSWER_MS)
   // A cold window read schedules a background full read: it ends here, never on the next test's
   // transcript, where that test's read would join it and get this file's rows (2026-11-24).
   await _settleHistoryWarmupsForTesting()
@@ -185,6 +190,28 @@ describe('a host-judged session is read on its host', () => {
       expect(reads().at(-1)!.read).toMatchObject({ asides: true })
       expect(on.flatMap((r) => r.asides ?? []).map((a) => a.kind)).toEqual(['system:turn_duration'])
       expect(on).toEqual(json(local))
+    } finally {
+      await updateConfig({ experimental: { chat_hidden_parts: false } } as never)
+    }
+  })
+
+  it('an answer of moments ago does not stand for a read once hidden parts are drawn: that read asks for the asides', async () => {
+    _setFreshAnswerMsForTesting(FRESH_ANSWER_MS)
+    await writeTranscript([line({ type: 'system', uuid: 'sd1', parentUuid: 'a2', timestamp: '2026-11-24T10:00:04.000Z', subtype: 'turn_duration', durationMs: 4000 })])
+    const { updateConfig } = await import('../../../src/core/config-manager.js')
+    await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
+    const asked = reads().length
+    // Inside FRESH_ANSWER_MS with no change: the same read is the answer of moments ago.
+    _resetHistoryCacheForTesting()
+    await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
+    expect(reads().length).toBe(asked)
+    await updateConfig({ experimental: { chat_hidden_parts: true } } as never)
+    try {
+      _resetHistoryCacheForTesting()
+      const on = await readSessionHistory(SID, CWD, HOST, undefined, { skipSubagents: true })
+      expect(reads().length).toBe(asked + 1)
+      expect(reads().at(-1)!.read).toMatchObject({ asides: true })
+      expect(on.flatMap((r) => r.asides ?? []).map((a) => a.kind)).toEqual(['system:turn_duration'])
     } finally {
       await updateConfig({ experimental: { chat_hidden_parts: false } } as never)
     }

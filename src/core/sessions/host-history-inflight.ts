@@ -8,6 +8,13 @@
  * it was away and no event said so). 2026-12-12 (the 11-02 bug on the leader): a delta asked because a
  * turn ended joined a read that began before the turn's last rows were written, and answered without
  * them; nothing asked again.
+ *
+ * The same rule lets a whole answer stand for a little while: an answer the host gave in the last
+ * FRESH_ANSWER_MS, to a read begun after the session's last change, answers the next read of the
+ * same reader and arguments with no ask (freshHostAnswer), never while the session has a turn in
+ * flight (its rows are being written, and a client that opens mid-turn takes the stream from now on).
+ * 2026-12-12 fixture: after a reconnect each read that started after the previous one finished asked
+ * the host again, 8 asks per session where every answer was `same`.
  */
 import { bus, EventNames, type BusEvent } from '../event-bus.js'
 import { countForPage, currentReadAsk } from '../hosts/read-progress.js'
@@ -30,21 +37,108 @@ let forgottenUpTo = 0
 const hostChange = new Map<string, number>()
 
 /**
- * The events after which a session's transcript may have rows a read begun before has not: a turn's
- * end, an error, a system event, the human's line taken by the CLI, the process gone.
+ * The events after which a session's transcript may have rows a read begun before has not (a turn's
+ * end, an error, a system event, the human's line taken by the CLI, the process gone), and the status
+ * change that starts or ends a turn (running: rows are being written until it ends).
  */
 const CHANGE_EVENTS = [
   EventNames.SESSION_RESULT, EventNames.SESSION_BATCH_COMPLETED, EventNames.SESSION_ERROR, EventNames.SESSION_SYSTEM_EVENT,
-  EventNames.SESSION_USER_LINE, EventNames.SESSION_ENDED,
+  EventNames.SESSION_USER_LINE, EventNames.SESSION_ENDED, EventNames.SESSION_STATUS_CHANGED,
 ]
+/** Sessions with a turn in flight (their last status change said `running`). */
+const turnsInFlight = new Set<string>()
+/**
+ * The last process status seen of each session (a status change, or its record when none came yet),
+ * at most CHANGES_KEPT sessions: one whose status this run never saw may be mid-turn (a leader started
+ * during a turn hears no change until it ends), and no answer of moments ago stands for it.
+ */
+const statusSeen = new Map<string, unknown>()
+function noteStatus(sid: string, status: unknown): void {
+  statusSeen.delete(sid)
+  statusSeen.set(sid, status)
+  if (status === 'running') turnsInFlight.add(sid)
+  else turnsInFlight.delete(sid)
+  while (statusSeen.size > CHANGES_KEPT) {
+    const oldest = statusSeen.keys().next().value!
+    statusSeen.delete(oldest)
+    turnsInFlight.delete(oldest)
+  }
+}
+/** Learns `sid`'s process status from its record once, when no status change of it came this run. */
+export async function knowTurnState(sid: string): Promise<void> {
+  if (statusSeen.has(sid)) return
+  try {
+    const { getSessionByClaudeId } = await import('../session-tracker.js')
+    const status = (await getSessionByClaudeId(sid))?.process_status
+    // A status change that came meanwhile is newer than the record.
+    if (!statusSeen.has(sid)) noteStatus(sid, status)
+  } catch { /* unknown: none stands for it */ }
+}
 let watching = false
 function watchChanges(): void {
   if (watching) return
   watching = true
   bus.subscribe('host-history-inflight', (event: BusEvent) => {
-    const sid = (event.data as { sessionId?: unknown } | null)?.sessionId
-    if (typeof sid === 'string' && sid) noteSessionHistoryChanged(sid)
+    const data = event.data as { sessionId?: unknown; process_status?: unknown } | null
+    const sid = data?.sessionId
+    if (typeof sid !== 'string' || !sid) return
+    if (event.name === EventNames.SESSION_STATUS_CHANGED) {
+      // Only a turn starting or ending is a change: a status snapshot of the same process state
+      // (its activity, a prompt) writes no rows, and would keep reads from joining mid-turn.
+      const same = statusSeen.has(sid) && statusSeen.get(sid) === data?.process_status
+      noteStatus(sid, data?.process_status)
+      if (same) return
+    }
+    noteSessionHistoryChanged(sid)
   }, { global: true, interest: CHANGE_EVENTS })
+}
+
+/** How long a whole answer of the host stands for the next read of it (freshHostAnswer). */
+export const FRESH_ANSWER_MS = 2_000
+const FRESH_ANSWERS_KEPT = 512
+/** FRESH_ANSWER_MS, but for tests of the host's own answers (each read there is asked of it). */
+let freshAnswerMs = FRESH_ANSWER_MS
+/**
+ * The last whole answer of each key: its version (the answer itself is the one kept, under the kept
+ * answers' budget), the change count its read began at, when it came, and whether it holds each
+ * row's asides (asked only while this server draws hidden parts).
+ */
+const freshAnswers = new Map<string, { version: string; seq: number; at: number; asides: boolean }>()
+
+/** The host answered `key` (whole, or `same`) to a read begun at change count `seq`. */
+export function noteHostAnswer(key: string, version: string, seq: number, asides: boolean): void {
+  const now = Date.now()
+  freshAnswers.delete(key)
+  freshAnswers.set(key, { version, seq, at: now, asides })
+  for (const [k, e] of freshAnswers) {
+    if (freshAnswers.size <= FRESH_ANSWERS_KEPT && now - e.at < freshAnswerMs) break
+    freshAnswers.delete(k)
+  }
+}
+
+/** Whether `key` has an answer of moments ago noted (freshHostAnswer says whether it stands). */
+export function hasFreshAnswer(key: string): boolean {
+  return freshAnswers.has(key)
+}
+
+/**
+ * The version of the host's answer of `key` from the last FRESH_ANSWER_MS, when its read began after
+ * `sid` last changed, `sid` is known to have no turn in flight, and it was asked with the same asides
+ * (`asides`); else undefined (ask the host).
+ */
+export function freshHostAnswer(key: string, sid: string, host: string, asides: boolean): { version: string } | undefined {
+  const e = freshAnswers.get(key)
+  if (!e) return undefined
+  if (Date.now() - e.at >= freshAnswerMs || e.seq < historyChangeSeq(sid, host) || !statusSeen.has(sid) || turnsInFlight.has(sid)) {
+    freshAnswers.delete(key)
+    return undefined
+  }
+  return e.asides === asides ? { version: e.version } : undefined
+}
+
+/** Tests of the host's answers: how long one stands for the next read (0: never; FRESH_ANSWER_MS: as served). */
+export function _setFreshAnswerMsForTesting(ms: number): void {
+  freshAnswerMs = ms
 }
 
 /** `sid`'s transcript may have moved on (its turn ended, it erred): no read begun before this is joined. */
@@ -123,7 +217,7 @@ async function joinRead(run: Promise<unknown>, host: string): Promise<unknown> {
 }
 const LATE = Symbol('late')
 
-/** The change count now: a read that begins now notes it, for the answer it keeps (keepsNewest). */
+/** The change count now: a read that begins now notes it, for the answer it keeps (keepsNewest, noteHostAnswer). */
 export function changesNow(): number {
   watchChanges()
   return changes
@@ -155,6 +249,9 @@ export function _forgetHostReadsInFlightForTesting(): void {
   inflight.clear()
   inflightAt.clear()
   inflightSeq.clear()
+  freshAnswers.clear()
+  turnsInFlight.clear()
+  statusSeen.clear()
   sessionChange.clear()
   hostChange.clear()
   keptFrom.clear()

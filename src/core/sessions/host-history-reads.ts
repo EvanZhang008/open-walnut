@@ -63,7 +63,7 @@ import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../pr
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 import { countForPage, currentReadAsk, outsideCallerReads, type PageTally } from '../hosts/read-progress.js'
-import { _forgetHostReadsInFlightForTesting, changesNow, keepsNewest, noteHostLinkBack, sharedHostRead } from './host-history-inflight.js'
+import { _forgetHostReadsInFlightForTesting, changesNow, freshHostAnswer, hasFreshAnswer, keepsNewest, knowTurnState, noteHostAnswer, noteHostLinkBack, sharedHostRead } from './host-history-inflight.js'
 import { _resetFinalRangesForTesting, finalRangeAnswer, noteHostConfirmed } from './host-history-final-range.js'
 import { getConfig } from '../config-manager.js'
 import { experimentalEnabled } from '../experimental.js'
@@ -254,6 +254,18 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   }
   const read = () => sharedHostRead(key, host, () => readOnHost(sid, host, member, extra, key),
     async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T, sid)
+  // A whole answer of moments ago, to a read begun after the session last changed, with no turn in
+  // flight: it is the host's answer now too (host-history-inflight.ts freshHostAnswer).
+  // Only the main transcript's readers: a turn's events say when its rows move (a subagent's or a
+  // workflow's file may move with none). Not one asked while this server drew hidden parts otherwise.
+  if (FRESH_READERS.has(member) && hasFreshAnswer(key)) {
+    const asides = await drawsHiddenParts()
+    await knowTurnState(sid)
+    // Judged after the waits, and answered in the same turn: a change meanwhile is seen.
+    const fresh = freshHostAnswer(key, sid, host, asides)
+    const e = fresh ? kept.peek(key) : undefined
+    if (e && e.version === fresh!.version) return e.value as T
+  }
   // A range inside the file is the same bytes every time: its kept copy answers with no ask (host-history-final-range.ts).
   if (member === 'readSessionHistoryRange') {
     const final = await finalRangeAnswer(host, sid, key, extra, () => { void outsideCallerReads(read).catch(() => {}) })
@@ -262,6 +274,9 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
   return read()
 }
 
+
+/** The readers whose answer of moments ago stands for the next read (host-history-inflight.ts freshHostAnswer). */
+const FRESH_READERS: ReadonlySet<HostHistoryRead> = new Set(['readSessionHistory', 'readSessionHistoryTail', 'readSessionHistoryTailWindow'])
 
 const READ_HERE_MARK = Symbol('read here')
 
@@ -287,7 +302,8 @@ async function drawsHiddenParts(): Promise<boolean> {
 }
 
 async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string): Promise<unknown> {
-  // The change count this read begins at: a read begun later that kept its answer first is not undone.
+  // The change count this read begins at: a read begun later that kept its answer first is not undone,
+  // and its answer stands for the next reads only until the session changes.
   const seq = changesNow()
   const crypto = await import('node:crypto')
   const id = crypto.randomBytes(9).toString('hex')
@@ -357,6 +373,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
     // The host's word that the copy is still its answer: a copy from disk is as good as one held here now.
     if (e.diskUsedAt !== undefined) delete e.diskUsedAt
     touchKeptAnswer(host, key)
+    noteHostAnswer(key, e.version, seq, 'asides' in asides)
     return e.value
   }
   if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`)
@@ -365,6 +382,7 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   if (!keepsNewest(key, seq)) return value
   keep(key, { sid, member, version: answer.version, value }, answer.chars)
   noteHostConfirmed(key)
+  noteHostAnswer(key, answer.version, seq, 'asides' in asides)
   if (keptOnDisk(member)) saveKeptAnswer(host, key, { version: answer.version, chars: answer.chars, wire: answer.wire })
   // The last whole conversation the host answered: what a later failed read shows after a restart (history-disk-cache.ts).
   if (member === 'readSessionHistory' && answer.wire.k === 'rows' && !answer.wire.meta?.windowed && Array.isArray(value) && value.length > 0) {

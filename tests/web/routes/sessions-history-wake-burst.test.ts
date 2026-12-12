@@ -21,12 +21,15 @@ import { mockLocalDaemonReader } from '../../helpers/mock-local-daemon-reader.js
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-history-wake-burst'))
 // The host's own record of a session names no host (it is that host): its routes read the file here.
 const onHost = vi.hoisted(() => new (require('node:async_hooks') as typeof import('node:async_hooks')).AsyncLocalStorage<true>())
+/** Sessions whose record says a turn is running (its process_status). */
+const runningRecords = vi.hoisted(() => new Set<string>())
 vi.mock('../../../src/core/session-tracker.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/session-tracker.js')>()
   return {
     ...real,
     getSessionByClaudeId: async (sid: string) => {
       const row = await real.getSessionByClaudeId(sid)
+      if (row && runningRecords.has(sid)) Object.assign(row, { process_status: 'running' })
       return row && onHost.getStore() ? { ...row, host: undefined } : row
     },
   }
@@ -56,6 +59,7 @@ import { StartBundles } from '../../../src/core/session-channel/host-port.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
 import { resetSharedHostReadsForTest } from '../../../src/core/hosts/remote-read-bound.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
+import { FRESH_ANSWER_MS, _setFreshAnswerMsForTesting } from '../../../src/core/sessions/host-history-inflight.js'
 
 const HOST = 'devbox'
 const CWD = '/tmp/history-wake-burst-project'
@@ -142,7 +146,11 @@ async function holdAnswers(): Promise<() => void> {
   return release
 }
 async function untilHeld(n = 1): Promise<void> {
-  while (asks().filter((s) => s.at + LINK_MS * 2 + 20 <= Date.now()).length < n) await sleep(10)
+  const until = Date.now() + 10_000
+  while (asks().filter((s) => s.at + LINK_MS * 2 + 20 <= Date.now()).length < n) {
+    if (Date.now() > until) throw new Error(`no host read held after 10 s (${asks().length} asked)`)
+    await sleep(10)
+  }
 }
 const texts = (body: Record<string, unknown>) => ((body.messages as Array<{ text?: string }>) ?? []).map((m) => m.text)
 
@@ -161,13 +169,16 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     for (const sid of SIDS) {
       await writeTranscript(sid)
       await createSessionRecord(sid, `task-${sid.slice(-2)}`, 'p')
-      await updateSessionRecord(sid, { host: HOST, cwd: CWD, judge: 'host' } as never)
+      // Between turns (a new record starts `running`, and no answer stands for a session mid-turn).
+      await updateSessionRecord(sid, { host: HOST, cwd: CWD, judge: 'host', process_status: 'idle' } as never)
       noteHostJudged(sid, HOST)
     }
     noteHostReadsHistory(HOST, 'answers')
     setHostHistoryCaller(wireCaller)
   })
   afterEach(async () => {
+    runningRecords.clear()
+    _setFreshAnswerMsForTesting(FRESH_ANSWER_MS)
     setHostHistoryCaller(null)
     _resetSessionTrackerForTesting()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -180,6 +191,8 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     const first = await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
     const total = Number(first.body.total)
     const anchor = [...(first.body.messages as Array<{ msgId?: string }>)].reverse().find((m) => m.msgId)!.msgId!
+    // Each read asks the host here (an answer standing for the next read is tested below).
+    _setFreshAnswerMsForTesting(0)
     // A read is under way (its answer, from before the turn, is on its way back) when the turn ends.
     sent.length = 0
     const release = await holdAnswers()
@@ -198,6 +211,7 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     const app = createApp()
     const sid = SIDS[1]!
     await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    _setFreshAnswerMsForTesting(0)
     sent.length = 0
     const release = await holdAnswers()
     const before = request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', turns: '10' }).then((r) => r)
@@ -218,6 +232,7 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     const app = createApp()
     const sid = SIDS[2]!
     await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    _setFreshAnswerMsForTesting(0)
     // A turn written with no event yet: the read below is answered with it (a delta of the kept answer).
     await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS).join('\n') + '\n')
     sent.length = 0
@@ -264,6 +279,7 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     const app = createApp()
     const sid = SIDS[3]!
     await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    _setFreshAnswerMsForTesting(0)
     sent.length = 0
     failReads = 1
     const joined = await Promise.all([0, 1, 2].map(() => request(app).get(`/api/sessions/${sid}/history`).query({ tail: '400', turns: '10' })))
@@ -294,6 +310,80 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
     expect(asks().length).toBe(1)
   }, 60_000)
 
+  // An answer the host gave moments ago stands for the next read, until the session changes
+  // (sessions/host-history-inflight.ts freshHostAnswer).
+  it('a read moments after the last answer asks nothing; a turn ended since, the next read has its rows', async () => {
+    const app = createApp()
+    const sid = SIDS[0]!
+    await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    sent.length = 0
+    await ask(app, sid, { tail: '13', turns: '0', raw: '1', loadingOk: '1' })
+    expect(asks().length).toBe(0)
+    await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS).join('\n') + '\n')
+    bus.emit(EventNames.SESSION_RESULT, { sessionId: sid }, ['*'])
+    const next = await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    expect(texts(next.body)).toContain(`answer ${TURNS}`)
+    expect(asks().length).toBe(1)
+  }, 60_000)
+
+  it('never while a turn is in flight: a client that opens mid-turn has every row written so far', async () => {
+    const app = createApp()
+    const sid = SIDS[1]!
+    await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: sid, process_status: 'running' }, ['*'])
+    sent.length = 0
+    // The turn writes its rows; nothing says so until it ends.
+    await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS)[0] + '\n')
+    const first = await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    expect(texts(first.body)).toContain(`question ${TURNS}`)
+    await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS)[1] + '\n')
+    const second = await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    expect(texts(second.body)).toContain(`answer ${TURNS}`)
+    expect(asks().length).toBe(2)
+  }, 60_000)
+
+  it('nor for a session mid-turn whose turn began before this server heard any status of it', async () => {
+    const app = createApp()
+    const sid = SIDS[3]!
+    // Its record says running (a leader started during the turn hears no change until it ends).
+    runningRecords.add(sid)
+    await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    sent.length = 0
+    await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS)[0] + '\n')
+    // Another shape of the same host read (the route's own shared answer is not this rule).
+    const next = await ask(app, sid, { tail: '13', turns: '0', raw: '1', loadingOk: '1' })
+    expect(texts(next.body)).toContain(`question ${TURNS}`)
+    expect(asks().length).toBe(1)
+  }, 60_000)
+
+  it('a status that says what the last one said (a prompt, an activity) is no change: reads join and stand as before', async () => {
+    const app = createApp()
+    const sid = SIDS[0]!
+    await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    // The first status heard of it is a change (none was known before).
+    bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: sid, process_status: 'idle' }, ['*'])
+    sent.length = 0
+    await ask(app, sid, { tail: '13', turns: '0', raw: '1', loadingOk: '1' })
+    expect(asks().length).toBe(1)
+    // The same again: no change, so the answer of moments ago stands.
+    bus.emit(EventNames.SESSION_STATUS_CHANGED, { sessionId: sid, process_status: 'idle' }, ['*'])
+    await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    expect(asks().length).toBe(1)
+  }, 60_000)
+
+  it("its host's link coming back ends it: the next read asks", async () => {
+    const app = createApp()
+    const sid = SIDS[2]!
+    await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    noteHostReadsHistory(HOST, 'down')
+    await fsp.appendFile(transcriptPath(sid), turn(sid, TURNS).join('\n') + '\n')
+    noteHostReadsHistory(HOST, 'answers')
+    sent.length = 0
+    const next = await ask(app, sid, { tail: '400', turns: '10', loadingOk: '1' })
+    expect(texts(next.body)).toContain(`answer ${TURNS}`)
+    expect(asks().length).toBe(1)
+  }, 60_000)
+
   // Each client's columns, in the order and at the times a reconnect sends them (2026-12-12 log):
   // the first screen, the chat's read, the reconnect's delta (150 ms coalesce), the written replies,
   // and a second delta (the host link's own return, or a stale answer's early retry at 1.5 s).
@@ -308,6 +398,9 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
         const rows = (r.body.messages as Array<{ msgId?: string }>) ?? []
         held.set(sid, { total: Number(r.body.total ?? rows.length), anchor: [...rows].reverse().find((m) => m.msgId)?.msgId ?? '' })
       }
+      // The wake: the host's link comes back.
+      noteHostReadsHistory(HOST, 'down')
+      noteHostReadsHistory(HOST, 'answers')
       sent.length = 0
       const startedAt = Date.now()
       const staggered = label === 'staggered'
@@ -325,6 +418,9 @@ describe('a wake: three clients ask four sessions in every shape a column asks',
       const members = asks().reduce<Record<string, number>>((m, s) => { m[`${s.member}:${s.kind}`] = (m[`${s.member}:${s.kind}`] ?? 0) + 1; return m }, {})
       console.log('MEASURE ' + JSON.stringify({ label, perSession, members, bytes, wallMs, requests: answers.length, tries: answers.reduce((n, a) => n + a.tries, 0), slowestMs: Math.max(...answers.map((a) => a.ms)) }))
       expect(answers.every((a) => a.body.messages !== undefined)).toBe(true)
+      // A session's reads in the burst: one host ask each at once; staggered over 5 s, no more than a
+      // few (an answer stands for FRESH_ANSWER_MS).
+      for (const n of perSession) expect(n).toBeLessThanOrEqual(staggered ? 4 : 1)
     }, 120_000)
   }
 })

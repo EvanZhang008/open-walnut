@@ -51,6 +51,7 @@ import { _resetHistoryPagesForTests } from '../../../src/core/session-history-pa
 import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers, keptVersionOnDisk, KEPT_SIDE_FORMAT, pruneKeptAnswers, saveKeptAnswer, _resetKeptAnswersForTesting } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { versionOfValueJson } from '../../../src/core/sessions/host-history-delta.js'
+import { FRESH_ANSWER_MS, _setFreshAnswerMsForTesting } from '../../../src/core/sessions/host-history-inflight.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
 import { _resetJudgeOfForTesting, noteHostJudged } from '../../../src/core/sessions/judge-of.js'
@@ -118,8 +119,11 @@ beforeEach(async () => {
   hostRows.clear()
   noteHostReadsHistory(HOST, 'answers')
   setHostHistoryCaller(wireCaller)
+  // Each read here is asked of the host (its transcript moves with no turn's events).
+  _setFreshAnswerMsForTesting(0)
 })
 afterEach(() => {
+  _setFreshAnswerMsForTesting(FRESH_ANSWER_MS)
   hold.ms = 0
   hold.lateMs = 0
   hold.sideSays = undefined
