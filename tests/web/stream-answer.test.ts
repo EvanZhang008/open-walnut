@@ -16,6 +16,7 @@ import { EventEmitter } from 'node:events'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Request, Response } from 'express'
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 
 const recorded: Array<{ template: string; ms: number; waits: boolean; hungUp?: boolean }> = []
 vi.mock('../../src/core/usage-watch/request-record.js', () => ({
@@ -56,11 +57,13 @@ beforeEach(() => {
   resetMetrics()
   now = 1_000_000
   vi.spyOn(Date, 'now').mockImplementation(() => now)
+  // The test moves the wall clock by hand: the sleep ledger reads it awake, or each jump would be a sleep the logger takes out.
+  __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
   vi.spyOn(log.web, 'info').mockImplementation(() => {})
   vi.spyOn(log.web, 'warn').mockImplementation(() => {})
 })
 
-afterEach(() => { vi.restoreAllMocks() })
+afterEach(() => { vi.restoreAllMocks(); __resetSleepLedgerForTest(null) })
 
 describe('a streamed answer is timed to its first piece', () => {
   it('an NDJSON follow of a reply: the send line after 120 ms, the reply six minutes later', () => {

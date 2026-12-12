@@ -165,14 +165,21 @@ export class CostRollup {
   /**
    * A session Walnut has a record of that an earlier look kept as outside, though its entrypoint is one Walnut's own sessions write
    * (the origin keeps the entrypoint as `originator`), is Walnut's: the record may have been written after that look.
+   *
+   * The scan runs on a worker thread: it reads the whole origin table (no index holds `outside`), and on the Mac after its
+   * 2026-12-12 06:13Z wake from hibernate it held the loop thread 863 to 1,353 ms. Only the few rows it fixes are written here,
+   * each only while it is still kept as outside.
    */
-  repairWalnutOrigins(entrypoints: readonly string[], isKnown: (host: string, sessionId: string) => boolean): number {
+  async repairWalnutOrigins(entrypoints: readonly string[], isKnown: (host: string, sessionId: string) => boolean): Promise<number> {
     if (!entrypoints.length) return 0;
-    const rows = this.db.prepare(`SELECT host, session_id sid FROM usage_rollup_origin WHERE outside = 1 AND originator IN (${entrypoints.map(() => '?').join(',')})`)
-      .all(...entrypoints) as { host: string; sid: string }[];
-    const fix = this.db.prepare('UPDATE usage_rollup_origin SET outside = 0, stored = 0 WHERE host = ? AND session_id = ?');
+    const [found] = await readOffThread(this.db, [{
+      sql: `SELECT host, session_id sid FROM usage_rollup_origin WHERE outside = 1 AND originator IN (${entrypoints.map(() => '?').join(',')})`,
+      args: entrypoints,
+    }]);
+    const rows = (found ?? []) as { host: string; sid: string }[];
+    const fix = this.db.prepare('UPDATE usage_rollup_origin SET outside = 0, stored = 0 WHERE host = ? AND session_id = ? AND outside = 1');
     let n = 0;
-    this.db.transaction(() => { for (const r of rows) if (isKnown(r.host, r.sid)) { fix.run(r.host, r.sid); n += 1; } })();
+    this.db.transaction(() => { for (const r of rows) if (isKnown(r.host, r.sid)) n += fix.run(r.host, r.sid).changes; })();
     return n;
   }
 

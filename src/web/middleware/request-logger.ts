@@ -51,6 +51,7 @@ import { answerName } from './answer-name.js'
 import { countedOnMac } from '../v1-forward/counted-on-mac.js'
 import { MCP_TOOL_HEADER, noteMcpToolRequest } from '../../core/sessions/loaded-tools.js'
 import { isHostUnreachableAnswer, isServerStopAnswer, watchHostUnreachableAnswer } from './host-unreachable-answer.js'
+import { noteSleepSinceLastLook, sleptBetween } from '../../lib/sleep-ledger.js'
 
 // Extend Express Request to carry the request ID
 declare global {
@@ -225,6 +226,9 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
   // without this, concurrent duplicate GETs to the same URL are unpairable.
   res.setHeader('X-Request-Id', reqId)
 
+  // A request's time is its time awake: the clocks are looked at first, so a sleep that ended just
+  // before this request (the event-loop probe had not looked yet) is told from one inside it.
+  noteSleepSinceLastLook()
   const start = Date.now()
   const streamed = watchStream(res, start)
   inFlight.set(reqId, { method: req.method, path: (req.originalUrl ?? '').split('?')[0] ?? '', start })
@@ -243,11 +247,18 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     logged = true
     const entry = inFlight.get(reqId)
     inFlight.delete(reqId)
+    // A REQUEST'S TIME IS ITS TIME AWAKE. The wall clock counts the Mac's sleep: 2026-12-12 a history
+    // read that began 01:36:25Z, about 3 s before the Mac slept, logged `→ 200 (334776ms)` at the wake, of
+    // which 330,556 ms were sleep (the page saw 4,287 ms). The line, the http.request histogram and the
+    // recent-requests burst context take the awake time and the line says `sleptMs`; real use is told
+    // the sleep it held (usage-watch/record.ts recordHttp) so its own measure is never taken twice.
+    const end = Date.now()
+    const sleptMs = sleptBetween(start, end)
+    const duration = Math.max(0, end - start - sleptMs)
     if (entry) {
-      noteDone(`${entry.method} ${routeShape(entry.path)}`, Date.now() - start,
+      noteDone(`${entry.method} ${routeShape(entry.path)}`, duration,
         Number(req.headers['content-length'] ?? 0) || 0, Math.max(0, (req.socket?.bytesWritten ?? 0) - wroteBefore))
     }
-    const duration = Date.now() - start
     const status = res.statusCode
     const method = req.method
     const url = req.originalUrl
@@ -261,6 +272,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       meta.aborted = true
       meta.sent = res.headersSent
     }
+    if (sleptMs > 0) meta.sleptMs = sleptMs
 
     // Include query params for GET requests (helps debug "wrong data" issues)
     const q = safeQuery(req.query as Record<string, unknown>)
@@ -335,7 +347,9 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
     const stream = streamed.kind()
     const isStream = stream !== null
     if (isStream) meta.stream = true
-    const firstPieceMs = stream === 'answer' ? streamed.firstPieceMs() : null
+    const firstPieceWallMs = stream === 'answer' ? streamed.firstPieceMs() : null
+    const firstPieceSleptMs = firstPieceWallMs !== null && sleptMs > 0 ? sleptBetween(start, start + firstPieceWallMs) : 0
+    const firstPieceMs = firstPieceWallMs === null ? null : Math.max(0, firstPieceWallMs - firstPieceSleptMs)
     if (firstPieceMs !== null) meta.firstPieceMs = firstPieceMs
     // A 503 that says the machine its answer lives on is away: a reader of this log tells it from
     // a failure of the route by this field (a count of `→ 5xx` lines took a day of them for 190
@@ -364,7 +378,7 @@ export function requestLogger(req: Request, res: Response, next: NextFunction): 
       // A streamed answer is timed to its first piece even when its caller left after it; a caller
       // that left before it is a hang-up, as one that left before any answer of an ordinary request.
       const noPiece = stream === 'answer' && firstPieceMs === null
-      recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, firstPieceMs ?? duration, { waits: stream === 'feed' || isLongPoll(url) || (aborted && res.headersSent && stream !== 'answer'), hungUp: aborted && (!res.headersSent || noPiece), hostUnreachable: isHostUnreachableAnswer(res) })
+      recordRequestUse(req.method, { originalUrl: req.originalUrl, ...answerName(req, res) }, status, firstPieceMs ?? duration, { sleptMs: firstPieceMs !== null ? firstPieceSleptMs : sleptMs, waits: stream === 'feed' || isLongPoll(url) || (aborted && res.headersSent && stream !== 'answer'), hungUp: aborted && (!res.headersSent || noPiece), hostUnreachable: isHostUnreachableAnswer(res) })
     }
     // The body for the wire meter (core/observability/wire-text.ts): its content-length, else (a
     // compressed answer) what the socket wrote, which undercounts the text by the compression. A feed's

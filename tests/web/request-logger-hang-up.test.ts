@@ -12,6 +12,7 @@ import { requestLogger, _resetRouteHealthForTest } from '../../src/web/middlewar
 import { addObserveTap, resetMetrics } from '../../src/core/observability/metrics.js'
 import { _resetUsageRecorderForTesting } from '../../src/core/usage-watch/record.js'
 import { log } from '../../src/logging/index.js'
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js'
 
 const T = Date.parse('2026-11-24T09:02:13Z')
 
@@ -30,6 +31,8 @@ let off: () => void = () => {}
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(T)
+  // The test moves the wall clock by hand: the sleep ledger reads it awake, or each jump would be a sleep the logger takes out.
+  __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() })
   resetMetrics()
   _resetUsageRecorderForTesting(true)
   vi.spyOn(log.web, 'info').mockImplementation(() => undefined as never)
@@ -44,6 +47,7 @@ afterEach(() => {
   resetMetrics()
   vi.restoreAllMocks()
   vi.useRealTimers()
+  __resetSleepLedgerForTest(null)
 })
 
 describe('a client that gave up waiting', () => {

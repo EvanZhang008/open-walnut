@@ -55,6 +55,7 @@ import { NeedsLeaderError } from './replication/needs-leader.js';
 import { foldTurnSpeed } from './sessions/speed-totals.js';
 import { cliHostOf, execHostOf, isWritingAsHost, judgedByHost, mergeHostFacts, ownedPartOf, rowOwnedHere, thisHostKey, writingAsHost } from './sessions/session-row-owner.js';
 import { FACT_INLINE_CAP } from './session-channel/fact-log.js';
+import { readOffThread } from '../lib/sqlite-read-worker.js';
 import { leaderToldAtBoundary, toldIntoLeaderCopies } from './sessions/told-copies.js';
 import { judgedHereRecords } from './sessions/judge-of.js';
 import { clearLeaderDrops, leaderDroppedIn, noteLeaderDrop } from './session-channel/leader-drops.js';
@@ -1062,16 +1063,22 @@ export async function listRecentSessionRecords(limit: number): Promise<SessionRe
  * The sessions on one host active since `sinceIso`, most recent first (`__local__` = this Mac's,
  * which carry no host). The ready-view refresher's reconnect pass reads it
  * (history-ready-refresh.ts); index-backed on last_active_at. Isolated rows.
+ *
+ * Read on a worker thread (lib/sqlite-read-worker.ts): every host connects again after a wake, and
+ * each read of a host's month of whole payloads held the loop thread 718 to 1,571 ms on the Mac
+ * after its 2026-12-12 06:13Z wake from hibernate (the pages were on disk again): 16% of the samples
+ * of that stall's kept profile, the largest share. Only the decode runs here.
  */
 export async function listRecentSessionsOnHost(host: string, sinceIso: string): Promise<SessionRecord[]> {
   await ensureSessionInit();
   const db = getDb();
   if (!db) return [];
-  const where = host === '__local__' ? "(host IS NULL OR host IN ('', '__local__'))" : 'host = @host';
-  const rows = db.prepare(
-    `SELECT * FROM sessions WHERE last_active_at >= @since AND ${where} ORDER BY last_active_at DESC`,
-  ).all(host === '__local__' ? { since: sinceIso } : { since: sinceIso, host }) as Record<string, any>[];
-  return rows.map((r) => decodeSessionRow(r));
+  const { where, args } = hostWhereArgs(host);
+  const [rows] = await readOffThread(db, [{
+    sql: `SELECT * FROM sessions WHERE last_active_at >= ? AND ${where} ORDER BY last_active_at DESC`,
+    args: [sinceIso, ...args],
+  }]);
+  return (rows ?? []).map((r) => decodeSessionRow(r as Record<string, any>));
 }
 
 /** A session that said what it did, as host learning reads it. */
@@ -1088,21 +1095,27 @@ const hostOverviewReads = { counts: 0, lines: 0 };
 /** Tests: how many overview counts and line reads ran (host learning reads lines only when it regenerates). */
 export function _hostOverviewReadsForTesting(): Readonly<typeof hostOverviewReads> { return { ...hostOverviewReads }; }
 
-function hostWhere(host: string): { where: string; params: Record<string, string> } {
+/** One host's rows (`__local__`: this Mac's, which carry no host), with positional arguments for a read on a worker thread. */
+function hostWhereArgs(host: string): { where: string; args: string[] } {
   return host === '__local__'
-    ? { where: "(host IS NULL OR host IN ('', '__local__'))", params: {} }
-    : { where: 'host = @host', params: { host } };
+    ? { where: "(host IS NULL OR host IN ('', '__local__'))", args: [] }
+    : { where: 'host = ?', args: [host] };
 }
 
-/** How many sessions on one host reported an overview (`__local__` = this Mac's). One pass. */
+/**
+ * How many sessions on one host reported an overview (`__local__` = this Mac's). One pass, on a
+ * worker thread: it reads every payload of the host, and host learning asks it after each host's
+ * reconnect, so after the 2026-12-12 06:13Z wake it held the loop thread 1,120 to 1,526 ms (14% of
+ * the samples of that stall's kept profile).
+ */
 export async function hostSessionOverviewCount(host: string): Promise<number> {
   await ensureSessionInit();
   const db = getDb();
   if (!db) return 0;
-  const { where, params } = hostWhere(host);
+  const { where, args } = hostWhereArgs(host);
   hostOverviewReads.counts += 1;
-  const { n } = db.prepare(`SELECT count(*) AS n FROM sessions WHERE ${where} AND ${OVERVIEW_SQL} <> ''`).get(params) as { n: number };
-  return n;
+  const [rows] = await readOffThread(db, [{ sql: `SELECT count(*) AS n FROM sessions WHERE ${where} AND ${OVERVIEW_SQL} <> ''`, args }]);
+  return Number(rows?.[0]?.n ?? 0);
 }
 
 /**
@@ -1115,14 +1128,16 @@ export async function hostSessionsWithOverview(host: string, limit: number, coun
   const db = getDb();
   if (!db) return { count: 0, sessions: [] };
   const n = count ?? await hostSessionOverviewCount(host);
-  const { where, params } = hostWhere(host);
+  const { where, args } = hostWhereArgs(host);
   hostOverviewReads.lines += 1;
-  const rows = db.prepare(
-    `SELECT claude_session_id AS claudeSessionId, coalesce(cwd, '') AS cwd, coalesce(title, '') AS title,
+  // On a worker thread, as the count: it parses the same payloads, right after the count when a regeneration is due.
+  const [rows] = await readOffThread(db, [{
+    sql: `SELECT claude_session_id AS claudeSessionId, coalesce(cwd, '') AS cwd, coalesce(title, '') AS title,
             ${OVERVIEW_SQL} AS overview, coalesce(last_active_at, '') AS lastActiveAt
-       FROM sessions WHERE ${where} AND ${OVERVIEW_SQL} <> '' ORDER BY last_active_at DESC LIMIT @limit`,
-  ).all({ ...params, limit: Math.max(1, Math.min(Math.floor(limit), 200)) }) as HostSessionLine[];
-  return { count: n, sessions: rows };
+       FROM sessions WHERE ${where} AND ${OVERVIEW_SQL} <> '' ORDER BY last_active_at DESC LIMIT ?`,
+    args: [...args, Math.max(1, Math.min(Math.floor(limit), 200))],
+  }]);
+  return { count: n, sessions: (rows ?? []) as unknown as HostSessionLine[] };
 }
 
 /** Every host that has a session with an overview (`__local__` for this Mac). */

@@ -9,7 +9,7 @@
  * route that answers a host refusal marks its repeats, so a new member of either cannot log a warn
  * line per poll again.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Request, Response } from 'express'
@@ -21,11 +21,14 @@ import { HOST_AWAY_CODES, SERVER_STOP_CODE } from '../../../src/web/middleware/h
 import { log } from '../../../src/logging/index.js'
 import { lostRunLines } from '../../../src/providers/host-exec-run-id.js'
 import { daemonRuntimeText } from '../../helpers/daemon-runtime-text.js'
+import { __resetSleepLedgerForTest } from '../../../src/lib/sleep-ledger.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 
-afterEach(() => { vi.restoreAllMocks(); resetFinalAnswersForTest() })
+// The test moves the wall clock by hand: the sleep ledger reads it awake, or each jump would be a sleep the logger takes out.
+beforeEach(() => { __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() }) })
+afterEach(() => { vi.restoreAllMocks(); resetFinalAnswersForTest(); __resetSleepLedgerForTest(null) })
 
 describe('noteFinalAnswer', () => {
   it('counts the answers before this one for the same key, within an hour', () => {

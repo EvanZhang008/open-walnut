@@ -190,7 +190,12 @@ async function collect(since: string | undefined, until: string) {
     if (rows.length) rollup.recordOrigins(rows);
   }
   // A look kept as outside for a session whose record came later, on an entrypoint Walnut's own sessions write, is put right.
-  rollup.repairWalnutOrigins([...WALNUT_SESSION_ENTRYPOINTS], (host, id) => !!knownOn.get(machineOf(host))?.has(id) && !importedIds.has(id));
+  // Best effort: a read that failed (its worker, its deadline) tries again at the next pass, and the hosts are still collected.
+  try {
+    await rollup.repairWalnutOrigins([...WALNUT_SESSION_ENTRYPOINTS], (host, id) => !!knownOn.get(machineOf(host))?.has(id) && !importedIds.has(id));
+  } catch (err) {
+    log.usage.warn('usage: the origin repair could not read its rows; it tries again at the next pass', { error: err instanceof Error ? err.message : String(err) });
+  }
   const results = [];
   for (const [host, owners] of hosts) {
     try {

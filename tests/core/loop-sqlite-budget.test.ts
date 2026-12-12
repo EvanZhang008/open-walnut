@@ -58,8 +58,6 @@ import { BUSY_HOST, evictFromOsCache, fillLedger, fillSearchIndex, fillSessions,
 const BASELINE: Record<string, [number, string]> = {
   // Sessions (session-db.ts, session-tracker.ts).
   'sessionCacheRows session-db.ts': [1, 'the store cache\'s full scan of every row, at a start and after another connection\'s commit'],
-  'listRecentSessionsOnHost session-tracker.ts': [1, 'a host\'s month of rows with whole payloads, at each host connect'],
-  'hostSessionOverviewCount session-tracker.ts': [1, 'a count that reads every payload of a host'],
   'hostsWithSessionOverviews session-tracker.ts': [1, 'a scan of every payload'],
   'listOrphanCandidates session-tracker.ts': [1, 'the orphan scan by status, which matches nearly every row'],
   'runLocked session-db.ts': [5, 'write sections of hundreds of rows in one transaction; the prompt passes'],

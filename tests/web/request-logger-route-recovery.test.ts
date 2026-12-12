@@ -26,6 +26,7 @@ import { errorHandler } from '../../src/web/middleware/error-handler.js';
 import { setErrorNotificationSink } from '../../src/logging/subsystem.js';
 import { log } from '../../src/logging/index.js';
 import { dedupFingerprintForTest } from '../../src/core/notifications/log-error-bridge.js';
+import { __resetSleepLedgerForTest } from '../../src/lib/sleep-ledger.js';
 
 interface Logged { subsystem: string; message: string; meta?: Record<string, unknown> }
 
@@ -65,6 +66,8 @@ function fire(method: string, url: string, status: number, durationMs = 0, heade
 }
 
 beforeEach(() => {
+  // The test moves the wall clock by hand: the sleep ledger reads it awake, or each jump would be a sleep the logger takes out.
+  __resetSleepLedgerForTest({ now: () => Date.now(), monoNow: () => Date.now() });
   errorLogs = [];
   recoveries = [];
   // Tap the SAME sink the notification bridge installs, so this asserts on what
@@ -74,6 +77,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  __resetSleepLedgerForTest(null);
   setErrorNotificationSink(null);
   setRouteRecoveryPublisher(null);
   _resetRouteHealthForTest();

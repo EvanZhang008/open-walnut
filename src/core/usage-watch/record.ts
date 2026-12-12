@@ -332,6 +332,11 @@ export interface HttpRequest {
   hungUp?: boolean
   /** A 503 saying the host it reads through is not reachable now (web/middleware/host-unreachable-answer.ts). */
   hostUnreachable?: boolean
+  /**
+   * How much of `ms` this machine slept, measured by a caller that saw the request start (the
+   * request logger, from the sleep ledger at both ends). Absent: read from the ledger here (sleptOf).
+   */
+  sleptMs?: number
   now?: number
 }
 
@@ -351,7 +356,7 @@ export function recordHttp(r: HttpRequest): void {
   // This machine's sleep inside the request (ASLEEP_CODE): a gateway answer (502/503/504) that was
   // mostly sleep is Walnut away, and a read is slow only by its time awake. A 500 stays the route's.
   const gatewayAnswer = r.status === 502 || r.status === 503 || r.status === 504
-  const slept = gatewayAnswer || (r.method === 'GET' && r.ms > SLOW_READ_MS) ? sleptOf(now, r.ms) : 0
+  const slept = r.sleptMs !== undefined ? Math.min(r.ms, Math.max(0, r.sleptMs)) : gatewayAnswer || (r.method === 'GET' && r.ms > SLOW_READ_MS) ? sleptOf(now, r.ms) : 0
   const awakeMs = r.ms - slept
   const asleep = gatewayAnswer && !hostAway && slept > 0 && slept * 2 >= r.ms
   const unreachable = hostAway || asleep
