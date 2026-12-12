@@ -165,26 +165,26 @@ describe('what is still owed stays owed, with its holding sentence', () => {
     ], day(11, 0)))
   })
 
-  it('a held question beside another answered one, the summary only repeating that answer (review round 3, M3)', () => {
+  it('a held question beside another answered one, the summary the reply part filed under it (review round 3, M3)', () => {
     owed(thread('answered', [
       msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1))),
       msg('tm-2', day(9, 30), 'what colour should the gate be?', { text: SUMMARY, at: day(11, 0) }),
-    ], day(11, 0)))
+    ], day(11, 0), { replyIs: 'reply' }))
   })
 
   it('on an answered thread the holding sentence never says to send the answer again, and a summary of the whole thread settles it', () => {
     const t = thread('answered', [
       msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1))),
       msg('tm-2', day(9, 30), 'what colour should the gate be?', { text: SUMMARY, at: day(11, 0) }),
-    ], day(11, 0))
+    ], day(11, 0), { replyIs: 'reply' })
     const now = ms(day(11, 0)) + REPLY_DUE_MS + 5 * 60_000
     const due = threadsDueRecheck([t], now)
     expect(due.map((d) => d.thread.id)).toEqual(['th-garden'])
     const body = threadRecheckBody(due, now)
     expect(body).toContain('only your holding words so far (state answered')
     expect(body).toContain('do not send that answer again')
-    // The node's word on the whole thread (a summary that is no single message's answer), written later: nothing owed.
-    const settled = { ...t, reply: `${SUMMARY} The fence stays at five feet.`, replyAt: day(12, 0), updatedAt: day(12, 0) } as OrgThread
+    // The node's word on the whole thread (its own thread_update, no reply part), written later: nothing owed.
+    const settled = { ...t, replyIs: undefined, reply: `${SUMMARY} The fence stays at five feet.`, replyAt: day(12, 0), updatedAt: day(12, 0) } as OrgThread
     expect(threadsDueRecheck([settled], ms(day(12, 0)) + REPLY_DUE_MS + 5 * 60_000)).toEqual([])
     // A thread in another state keeps the plain sentence.
     const working = thread('working', [msg('tm-1', day(9, 0), 'how tall should the fence be?', heldAns(day(9, 1)))], day(9, 1))

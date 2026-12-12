@@ -57,7 +57,8 @@ describe('the question lists the threads that need a line', () => {
     // answered card whose question holds only the hand-off's holding words; it ranked as the plain rest, so the
     // question after the handed task finished left it out (behind the 12 still waiting, or as a short reminder item).
     const handOff = { text: 'I passed this to the hen house task.', at: ago(15), interim: true, handedTo: ['task-hens'] }
-    const held = { ...quiet(5, 5), state: 'answered', reply: 'The hen house task is 60% done.', messages: [{ id: 'tm-00000005', at: ago(20), text: 'why is the door loose?', via: 'chat', answer: handOff }] } as OrgThread
+    // A status answer's words: the line wrote the summary (lineReplyAt equal to replyAt), as threads-model.ts updateThread stamps it.
+    const held = { ...quiet(5, 5), lineReplyAt: ago(5), state: 'answered', reply: 'The hen house task is 60% done.', messages: [{ id: 'tm-00000005', at: ago(20), text: 'why is the door loose?', via: 'chat', answer: handOff }] } as OrgThread
     // No handed work known (a tool, a test): owed.
     expect(needName(held, NOW)).toBe('owed')
     expect(needName({ ...held, state: 'working' } as OrgThread, NOW)).toBe('owed')
