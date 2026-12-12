@@ -6,9 +6,9 @@
  * The text is made up, from a seeded generator: the same home on every run.
  *
  * Every store is written through its own module, so the schema, the indexes and the payload shape
- * are the code's; only the search index's FTS rows are written straight into doc_fts (tokenized by
- * SQLite itself), because the index's own tokenizer would take minutes on this much text, and its
- * vocabulary is what the spelling lookups read.
+ * are the code's; only the search index's rows are written straight into doc and doc_fts (tokenized
+ * by SQLite itself), because the index's own writer would take minutes on this much text, and its
+ * vocabulary and posting lists are what the spelling lookups and the searches read.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -160,9 +160,64 @@ export async function fillLedger(rows: number, due: number): Promise<string> {
 }
 
 /**
- * A search index whose vocabulary has the user's posting lists: SEARCH_DOCS rows in doc_fts, the
- * common words in nearly every one, a long tail of rare ones, and a few typos. Written in small
- * transactions, so the FTS index has the segments of an index that grew a write at a time.
+ * Words a search or a spelling lookup of these tests types, first in the vocabulary (the commonest),
+ * then a long tail of made-up words: SEARCH_VOCAB words drawn by Zipf's law, as a person's text is.
+ */
+const SEARCH_COMMON = ('the to and a of is in it that for this on with be not as you are at we can so if or but by from have was an do ' +
+  'session task thread reply review build server worker loop index query write read commit lock queue leader replica design memory note search ' +
+  'budget page cache disk file status project folder plan test tests host report summary change code please check before after then when what ' +
+  'how does work works failed failure error fix fixed run runs running start stop sync update user agent message line time first next last ' +
+  'one two new old open close closed done need needs make made use used call calls return value data store row rows table list item items ' +
+  'path name type string number true false null undefined function const import export default async await promise result results ' +
+  'should would could will just also only still now here there where which who why because about into over under every each other more ' +
+  'most some any all none many much few less than like same different right left up down out off back way case point part side end ' +
+  'permission permissions config tracker stall sqlite event events daemon process child spawn exec shell command output input stream ' +
+  'request response route routes client browser window view panel button click text image video audio model prompt token tokens').split(' ')
+const SEARCH_VOCAB = 40_000
+
+/** A seeded writer of Zipf-distributed text over SEARCH_COMMON and made-up words, with a typo per few KB. */
+function zipfWriter(r: () => number): (chars: number) => string {
+  const syllables = ['ka', 'lo', 'mi', 'ne', 'ru', 'sa', 'ti', 'vo', 'de', 'pa', 'ri', 'gu', 'ba', 'fe', 'zo', 'xi', 'qu', 'ha', 'jo', 'wy', 'tr', 'st', 'pl', 'cr', 'ng']
+  const vocab = [...new Set(SEARCH_COMMON)]
+  const seen = new Set(vocab)
+  while (vocab.length < SEARCH_VOCAB) {
+    let w = ''
+    const n = 2 + Math.floor(r() * 4)
+    for (let i = 0; i < n; i++) w += syllables[Math.floor(r() * syllables.length)]
+    if (!seen.has(w)) { seen.add(w); vocab.push(w) }
+  }
+  const cum = new Float64Array(vocab.length)
+  let total = 0
+  for (let i = 0; i < vocab.length; i++) { total += 1 / (i + 1); cum[i] = total }
+  const word = (): string => {
+    const x = r() * total
+    let lo = 0
+    let hi = cum.length - 1
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid]! < x) lo = mid + 1; else hi = mid }
+    return vocab[lo]!
+  }
+  return (chars) => {
+    const out: string[] = []
+    let n = 0
+    while (n < chars) {
+      let w = word()
+      // About one typo per 2 KB, a transposition, as a fast typist's words quoted back in a transcript.
+      if (w.length >= 6 && r() < 0.002) { const i = 1 + Math.floor(r() * (w.length - 2)); w = w.slice(0, i) + w[i + 1] + w[i] + w.slice(i + 2) }
+      out.push(w)
+      n += w.length + 1
+    }
+    return out.join(' ')
+  }
+}
+
+/**
+ * The search index at the user's size (2026-12-12: 22,381 docs, 40,827 FTS pages of about 157 MB):
+ * SEARCH_DOCS docs (two fifths tasks, two fifths session transcripts, a fifth notes) whose text is
+ * Zipf-distributed over SEARCH_VOCAB words, here about 38,600 FTS pages of 153 MB. Each doc has its
+ * `doc` row and its FTS row (lowercase words: the index's own tokenizer would give the same orig
+ * stream and no sub stream, so SQLite tokenizes them), written 64 docs a transaction, so the FTS
+ * index has the segments of an index that grew a write at a time. "permisison" and "sesion" are in
+ * one doc in 97 (more than 100 docs: spelled right, for the stored-typo rule).
  */
 export const SEARCH_DOCS = 22_000
 export async function fillSearchIndex(file: string): Promise<void> {
@@ -170,13 +225,20 @@ export async function fillSearchIndex(file: string): Promise<void> {
   const index = createSearchIndex({ dbPath: file })
   const db = index.db
   const r = rng(11)
-  const rare = Array.from({ length: 4000 }, (_, i) => `term${i.toString(36)}x`)
-  const insert = db.prepare('INSERT INTO doc_fts (rowid, title, summary, note) VALUES (?, ?, ?, ?)')
+  const write = zipfWriter(r)
+  const now = Date.now()
+  const insertDoc = db.prepare('INSERT INTO doc (id, kind, ref, title, summary, note, meta, updated_at, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+  const insertFts = db.prepare('INSERT INTO doc_fts (rowid, title, summary, note) VALUES (?, ?, ?, ?)')
   for (let b = 0; b < SEARCH_DOCS; b += 64) {
     db.transaction(() => {
       for (let i = b; i < Math.min(SEARCH_DOCS, b + 64); i++) {
-        const tail = Array.from({ length: 12 }, () => rare[Math.floor(r() * rare.length)]).join(' ')
-        insert.run(i + 1, text(r, 60), text(r, 200), `${text(r, size(r, 3000))} ${tail}${i % 97 === 0 ? ' permisison sesion' : ''}`)
+        const kind = i % 5 < 2 ? 'task' : i % 5 < 4 ? 'session' : 'note'
+        const median = kind === 'session' ? 11_700 : kind === 'task' ? 1_560 : 3_900
+        const note = write(size(r, median)) + (i % 97 === 0 ? ' permisison sesion' : '')
+        const title = write(60)
+        const summary = kind === 'note' ? '' : write(300)
+        insertDoc.run(i + 1, kind, `${kind}-${i}`, title, summary, note, '', now - Math.floor(r() * 200 * 86_400_000), `h${i}`)
+        insertFts.run(i + 1, title, summary, note)
       }
     })()
   }

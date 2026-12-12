@@ -22,15 +22,16 @@
  *    leave BASELINE once its heaviest call is under half the budget on both clocks; between half
  *    and the budget it neither fails nor leaves;
  *  - the heaviest caller under the budget that BASELINE does not name is printed, with its headroom.
- * BASELINE may only shrink. A new caller, or more calls of one, means synchronous SQLite on the loop
- * that needs a fix: a cheaper statement (an index, a bounded count, fewer columns), a read on a
+ * BASELINE may only shrink, but for one case: the commit that first drives a path this test never
+ * drove may add the callers it finds over, each named with its reason (never a call that got
+ * slower). A new caller, or more calls of one, means synchronous SQLite on the loop that needs a fix: a cheaper statement (an index, a bounded count, fewer columns), a read on a
  * worker (src/lib/sqlite-read-worker.ts), or smaller batches. Never a raised budget.
  *
  * Linux only: the bytes clock reads /proc/thread-self/io, and several callers are over the budget
  * on that clock alone (a full scan whose rows the CPU decodes quickly still waits for every page on
  * the Mac's disk), so on another OS the same BASELINE would not hold. It is skipped there.
  *
- * Time: building the home is most of it (about 90 s here at load 100, in beforeAll, whose timeout
+ * Time: building the home is most of it (about 130 s here at load 100, in beforeAll, whose timeout
  * is for that build); each test's own timeout is about ten times what it takes at that load.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -65,6 +66,12 @@ const BASELINE: Record<string, [number, string]> = {
   'writeStore task-manager.ts': [2, 'a write that fingerprints every row in its transaction'],
   // Threads.
   'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction'],
+  // A search (query.ts), first driven 2026-12-12 on an index of the user's size: the search itself
+  // runs on the loop thread (a search worker of its own is the planned fix).
+  'runLane query.ts': [10, 'the bm25 lanes: a MATCH over common words ranks every doc holding them'],
+  'probeSet query.ts': [19, 'the coverage probes: a MATCH per query word over the candidate docs'],
+  'searchKeyword query.ts': [20, 'the df gate: a bounded MATCH count per word, up to 15% of the docs'],
+  'vocabCounts query.ts': [4, 'the exact doc counts of the query words and their forms'],
   // Attachments.
   'backfillAttachments': [1, 'four small columns read past each row\'s text'],
 }
@@ -177,7 +184,7 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     for (let i = 0; i < 3; i++) await drive('mutateNow', () => store.markNeedsBuzzed(threads.big, threads.threadId, new Date().toISOString()))
   }, 120_000)
 
-  it('the search index: the spelling fixes of a task the person wrote in', async () => {
+  it('the search index: the spelling fixes of a task the person wrote in, and his searches', async () => {
     const { createSearchIndex } = await import('../../src/lib/hybrid-search/index.js')
     const { spellingFixesOf } = await import('../../src/core/search/build.js')
     const index = createSearchIndex({ dbPath: searchFile })
@@ -188,6 +195,11 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
       const fixes = await drive('spellingFixesOf', () => spellingFixesOf(index as never, words))
       // The worker's reads answered: a failed read names no fix and would pass the budget unseen.
       expect([...fixes].sort()).toEqual(['query', 'session', 'thread'])
+      // Searches he types: common words, and one with a typo.
+      for (const q of ['please check the sessoin status', 'review the build plan for the project', 'fix the test that failed on the host', 'how does the replica sync work']) {
+        const hits = await drive('searchSemantic', () => index.searchSemantic(q, { semanticDeadlineMs: 0 }))
+        expect(hits.length, q).toBeGreaterThan(0)
+      }
     } finally {
       index.close()
     }
