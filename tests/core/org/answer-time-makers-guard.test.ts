@@ -40,8 +40,8 @@ const MAKERS: Readonly<Record<string, Kind>> = {
   'thread-answered-check.ts unpairedAnswer': KIND.row,
   'thread-answered-check.ts answerOne': KIND.kept,
   'thread-answered-check.ts checkOnce': KIND.kept,
-  'reply-part-answers.ts partAnswers': KIND.turnEnd,
-  'reply-part-answers.ts heldBackAnswers': KIND.turnEnd,
+  // The one maker of a line's part, for partAnswers and heldBackAnswers, at the turn's end.
+  'reply-part-answers.ts partAnswer': KIND.turnEnd,
   'thread-answers.ts letterAnswerOf': KIND.letter,
   'threads-model.ts updateThread': KIND.summary,
   'threads-model.ts withFiledAt': KIND.kept,

@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileAnswer, fileMessage, mergeThreads, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, splitThreadMessage, updateThread, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { byMessage, partAnswers } from '../../../src/core/org/reply-part-answers.js'
+import { byMessage, heldBackAnswers, partAnswers } from '../../../src/core/org/reply-part-answers.js'
 import { handedByWrite, handedOnFor, handOffHold, holdsHandOff, noteHandedOn, resetHandedOn } from '../../../src/core/org/thread-handed-on.js'
 import { markAnswered, markAnsweredGroup } from '../../../src/core/org/thread-answered-check.js'
 import { cardLines } from '../../../src/core/org/reply-card.js'
@@ -17,7 +17,7 @@ import { cardRefusal } from '../../../src/core/org/thread-audit-merge.js'
 import { cardView, overdueLine, REPLY_DUE_MS, threadOverdue } from '../../../src/core/org/thread-view.js'
 import { handedWorkOf } from '../../../src/core/org/thread-at-work.js'
 import { heldOpen, waitsForAnswer } from '../../../src/core/org/thread-answer-facts.js'
-import { readCardTags } from '../../../src/lib/card-tag.js'
+import { cardOpenLine, cardTagLine, readCardTags } from '../../../src/lib/card-tag.js'
 import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
 import { setOneMatter } from '../../../src/core/org/one-matter-switch.js'
@@ -428,5 +428,46 @@ describe('switch off: nothing changes', () => {
     expect(JSON.stringify(thread(file, id).messages[0].answer)).toBe(JSON.stringify(whole(HANDOFF, 3)))
     expect(cardView(thread(file, id)).waiting).toEqual([])
     expect(handOffHold(thread(f, id), thread(f, id).messages[0], whole(HANDOFF, 3))).toEqual(whole(HANDOFF, 3))
+  })
+})
+
+describe('a part whose line says no state (a merge line\'s words, review handed-merge r1)', () => {
+  const turn = { after: at(0), upTo: at(5) }
+  const parts = (f: ThreadsFile, cards: Parameters<typeof partAnswers>[1]) => partAnswers(f, cards, () => true, turn, turn.upTo)
+  it('in a turn that handed his request on: the hand-off\'s row, with whom', () => {
+    const { f, id, q } = asked('working')
+    handOff(f, id, 2)
+    expect(parts(f, [{ thread: id, part: HANDOFF }])).toEqual([{ thread: id, messages: [q], answer: { text: HANDOFF, at: turn.upTo, part: true, interim: true, handedTo: [WORKER] } }])
+  })
+  it('a hand-off noted before this turn, while the task works: still the hand-off\'s row (F5)', () => {
+    const { f, id, q } = asked('working')
+    noteHandedOn(thread(f, id), [WORKER], at(1, 30))
+    // Turn 2 held its words; turn 3 (after 3) merges with words while the task still works.
+    const held = fileWhole(f, q, whole(HANDOFF, 2), { upTo: at(2) })
+    expect(msg(held, q).answer).toMatchObject({ interim: true, handedTo: [WORKER] })
+    const later = 'I put this with the gate thread, where the fence task has it.'
+    expect(partAnswers(held, [{ thread: id, part: later }], () => true, { after: at(3), upTo: at(5) }, at(5))).toEqual([{ thread: id, messages: [q], answer: { text: later, at: at(5), part: true, interim: true, handedTo: [WORKER] } }])
+  })
+  it('a decision or close line\'s words a merge left behind keep that reading: never holding words (F2)', () => {
+    for (const carriedState of ['needs', 'done']) {
+      const { f, id, q } = asked('working')
+      handOff(f, id, 2)
+      expect(parts(f, [{ thread: id, part: 'Which latch for the gate?', carriedState }]), carriedState).toEqual([{ thread: id, messages: [q], answer: { text: 'Which latch for the gate?', at: turn.upTo, part: true } }])
+      resetHandedOn()
+    }
+  })
+  it('a thread still queued at the turn\'s end (heldBackAnswers): a hand-off\'s words are its row too (F4)', () => {
+    const { f, id, q } = asked('working')
+    handOff(f, id, 2)
+    const cards = readCardTags([cardOpenLine(id), HANDOFF, cardTagLine(id, 'working')].join('\n'), { reply: true }).cards
+    const queued = new Map([[id, [{ id: 'qm-row-1', sid: 'S1', text: msg(f, q).text, at: at(1), sentBy: 'person' as const, taken: true as const }]]])
+    expect(heldBackAnswers(f, cards, new Set(), queued, turn, turn.upTo)).toEqual([{ thread: id, messages: [q], answer: { text: HANDOFF, at: turn.upTo, part: true, interim: true, handedTo: [WORKER] } }])
+  })
+  it('no hand-off noted, or the node set a result state: his answer', () => {
+    const a = asked('working')
+    expect(parts(a.f, [{ thread: a.id, part: RESULT }])[0]?.answer).toEqual({ text: RESULT, at: turn.upTo, part: true })
+    const b = asked('answered')
+    handOff(b.f, b.id, 2)
+    expect(parts(b.f, [{ thread: b.id, part: RESULT }])[0]?.answer).toEqual({ text: RESULT, at: turn.upTo, part: true })
   })
 })

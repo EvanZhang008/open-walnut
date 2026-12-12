@@ -199,6 +199,12 @@ export interface CardTag {
    * which a later answer on the target replaces when they join (lib/card-turn.ts pieceOf). Absent otherwise.
    */
   partHeld?: true;
+  /**
+   * Set by reply-card-merged.ts carrierOf only: the state of the close or decision line (done, needs) whose words
+   * this line with no state carries to the thread his message is on after its thread's merge. Those words keep
+   * that line's reading (a result, or a question to him), never a hand-off's holding words. Absent for a merge line's words.
+   */
+  carriedState?: string;
 }
 
 /** A line that was not read, by the thread it names (when that much can be read), whether it asked him to decide, and why it was not read (one of `errors`). */

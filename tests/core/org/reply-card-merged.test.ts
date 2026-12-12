@@ -82,11 +82,11 @@ describe('a worded line that stays behind gives its words to the target (2026-12
     expect(linesAfterMerges(after, [said], merged).cards).toEqual([said, { thread: HEAP, part: words }])
   })
 
-  it('a close or decision line with words: its words go to the target, the line keeps its own id', () => {
+  it('a close or decision line with words: its words go to the target with that line\'s state as their reading, the line keeps its own id', () => {
     const close: CardTag = { thread: WINTER, state: 'done', part: words }
     const needs: CardTag = { thread: WINTER, state: 'needs', ask: 'Cover it or not?', options: ['Cover it', 'Leave it'], part: words }
-    expect(linesAfterMerges(after, [close, mergeLine], merged).cards).toEqual([close, mergeLine, { thread: HEAP, part: words }])
-    expect(linesAfterMerges(after, [needs, mergeLine], merged).cards).toEqual([needs, mergeLine, { thread: HEAP, part: words }])
+    expect(linesAfterMerges(after, [close, mergeLine], merged).cards).toEqual([close, mergeLine, { thread: HEAP, part: words, carriedState: 'done' }])
+    expect(linesAfterMerges(after, [needs, mergeLine], merged).cards).toEqual([needs, mergeLine, { thread: HEAP, part: words, carriedState: 'needs' }])
   })
 
   it('a wordless state line of the target takes the words and keeps its state; a worded one joins them in the order written, nothing told', () => {
@@ -115,9 +115,9 @@ describe('a worded line that stays behind gives its words to the target (2026-12
     expect(linesAfterMerges(after, [own, said], merged).cards).toEqual([own, said])
   })
 
-  it('two worded lines that stay behind for one target: one carrier holds both', () => {
+  it('two worded lines that stay behind for one target: one carrier holds both, with the close line\'s reading', () => {
     const close: CardTag = { thread: WINTER, state: 'done', part: 'Cover it with straw too.' }
-    expect(linesAfterMerges(after, [close, said], merged).cards).toEqual([close, said, { thread: HEAP, part: `Cover it with straw too.\n\n${words}` }])
+    expect(linesAfterMerges(after, [close, said], merged).cards).toEqual([close, said, { thread: HEAP, part: `Cover it with straw too.\n\n${words}`, carriedState: 'done' }])
   })
 
   it('the moved state line with words comes first: the merge line adds nothing', () => {

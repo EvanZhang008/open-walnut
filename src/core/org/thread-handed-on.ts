@@ -144,16 +144,17 @@ export function holdsHandOff(t: Pick<OrgThread, 'state' | 'lineState'>, m: Pick<
 }
 
 /**
- * The tasks this turn handed his request on to, for words filed by a line that says no state of its own
- * (`his` and `turn` as handedThisTurn): the words of a merge line on the thread his message is on now, or of
- * a close or decision line left behind by its thread's merge (reply-card-merged.ts carrierOf). Such words
- * read as the whole reply does (holdsHandOff): the hand-off's row unless the node set a result state on `t`;
- * undefined when they are no hand-off's (2026-12-12: a reply whose only line merged his newer thread into
- * the older one, after handing that request on, was filed as his answer). Pure but for the record.
+ * The tasks his message `m` on `t` was handed to, when words filed under it by a line that says no state of its own
+ * (a merge line's words on the thread his message is on now: reply-card-merged.ts carrierOf) are that hand-off's
+ * holding words; undefined when they are his answer. Such words read as the whole reply does (handOffHold), message
+ * by message: the hand-offs noted under `m` by `upTo` (handedOnFor), unless the node set a result state on `t`
+ * (holdsHandOff). So a later worded merge while the task still works stays holding words (2026-12-12: a reply whose
+ * only line merged his newer thread into the older one, after handing that request on, was filed as his answer). The
+ * words of a close or decision line left behind by a merge keep that line's reading and never come here. Pure but for the record.
  */
-export function handedByStatelessLine(t: Pick<OrgThread, 'state' | 'lineState'>, his: readonly Pick<ThreadMessage, 'id' | 'via'>[], turn: { after?: string; upTo: string } | undefined): string[] | undefined {
-  const handed = handedThisTurn(his.filter((m) => m.via !== 'letter'), turn);
-  return handed && !(RESULT_STATES.has(t.state) && !t.lineState) ? handed : undefined;
+export function handedByStatelessLine(t: Pick<OrgThread, 'state' | 'lineState'>, m: Pick<ThreadMessage, 'id' | 'via'>, upTo?: string): string[] | undefined {
+  const handed = handedOnFor(m.id, upTo);
+  return holdsHandOff(t, m, {}, handed) ? handed : undefined;
 }
 
 /**

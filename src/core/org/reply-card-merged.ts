@@ -43,10 +43,10 @@ export function onTarget(c: CardTag, target: string): CardTag {
 
 /** `into` (the line kept on the target) with the words of `from` (a moved line): the target's own state, update and latest stay. Pure. */
 function withWordsOf(into: CardTag, from: CardTag): CardTag {
-  const { part, turnTotal, summary, continues, replaces, latest } = from;
+  const { part, turnTotal, summary, continues, replaces, latest, carriedState } = from;
   const { part: _p, turnTotal: _t, summary: _s, continues: _c, replaces: _r, ...own } = into;
   return {
-    ...own,
+    ...own, ...(carriedState ? { carriedState } : {}),
     ...(part !== undefined ? { part } : {}), ...(turnTotal !== undefined ? { turnTotal } : {}), ...(summary !== undefined ? { summary } : {}),
     ...(continues ? { continues } : {}), ...(replaces ? { replaces } : {}),
     ...(into.latest ?? latest ? { latest: into.latest ?? latest } : {}),
@@ -138,7 +138,9 @@ export function withCarriers(lines: ReadonlyArray<{ c: CardTag; at: number }>, c
     if (!replyPartText(into.part)) { out[k]!.c = into.summary?.trim() ? { ...into, part: c.part! } : withWordsOf(into, c); continue; }
     if (replyPartText(into.part).includes(replyPartText(c.part))) continue;
     const pieces = [pieceOf(into), pieceOf(c)];
-    out[k]!.c = { ...into, part: joinTurnWords(out[k]!.at < at ? pieces : pieces.reverse(), { max: REPLY_PART_MAX }).words };
+    // Two carriers joined: a close or decision line's words among them keep its reading for the whole part.
+    const carried = into.state ? undefined : into.carriedState ?? c.carriedState;
+    out[k]!.c = { ...into, part: joinTurnWords(out[k]!.at < at ? pieces : pieces.reverse(), { max: REPLY_PART_MAX }).words, ...(carried ? { carriedState: carried } : {}) };
   }
   return { cards: out.map((x) => x.c), dropped };
 }
@@ -178,8 +180,15 @@ export function mergeWordsLand(after: ThreadsFile, c: Pick<CardTag, 'thread' | '
   return lines.some((y) => y.thread === target && plainStateLine(y)) ? { to: target } : { told: 'nowhere' };
 }
 
-/** The merge line's words as a line of the target with no state: its part filed as the answer, nothing else written (cardLines reads no state). Pure. */
-export const carrierOf = (c: CardTag, to: string): CardTag => ({ thread: to, part: c.part!, ...(c.turnTotal !== undefined ? { turnTotal: c.turnTotal } : {}), ...(c.partHeld ? { partHeld: true as const } : {}) });
+/**
+ * The words of a line that stays behind (a merge line, or a close or decision line of the thread merged) as a line of
+ * the target with no state: its part filed as the answer, nothing else written (cardLines reads no state). A close or
+ * decision line's state goes with its words (`carriedState`), so they keep that reading (reply-part-answers.ts). Pure.
+ */
+export const carrierOf = (c: CardTag, to: string): CardTag => ({
+  thread: to, part: c.part!, ...(c.turnTotal !== undefined ? { turnTotal: c.turnTotal } : {}), ...(c.partHeld ? { partHeld: true as const } : {}),
+  ...(!c.merge && c.state ? { carriedState: c.state } : {}),
+});
 
 /**
  * A merge line with words whose thread went to another task of the tree (thread-tree-merge.ts mergeAcrossTree,

@@ -66,7 +66,7 @@ const HOLDING: ReadonlySet<string> = new Set(['working', 'waiting', 'pending']);
 /** A part filed under the messages of one thread. */
 export interface PartAnswer { thread: string; messages: string[]; answer: ThreadAnswer }
 
-type PartLine = Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words'>;
+type PartLine = Pick<CardTag, 'thread' | 'part' | 'merge' | 'state' | 'words' | 'carriedState'>;
 
 /**
  * Which message of the turn answered each of `ids` (messages of `t`), where a message of the turn
@@ -115,6 +115,43 @@ function partByMessage(file: ThreadsFile, t: OrgThread, blocks: readonly (readon
   return out;
 }
 
+/** The hand-off a part's words are the row of: with whom (`to`), and the reply requests it made (`asks`). */
+interface PartHandOff { to: string[]; asks: string[] }
+
+/**
+ * Whether the words of line `s`, filed under his message `m` of `t`, are the row of a hand-off of his request, and
+ * whose (thread-handed-on.ts), the one reading both doors here ask (partAnswers, heldBackAnswers):
+ *  - a holding line (working, waiting) in the turn that handed `m` on (`inTurn`: `m` is the turn's own): with whom
+ *    the turn handed it (handedThisTurn), never the card's description;
+ *  - a line that says no state (a merge line's words on the thread his message is on now): as the whole reply reads,
+ *    by every hand-off noted under `m` by the turn's end (handedByStatelessLine);
+ *  - a line in a result state (answered, needs, done), or a close or decision line's words a merge left behind
+ *    (`carriedState`): its own reading, no hand-off's.
+ * A hand-off that named no task: the thread's own tasks. Pure but for the record.
+ */
+function partHandOff(t: OrgThread, s: Pick<PartLine, 'state' | 'carriedState'>, m: ThreadMessage, inTurn: boolean, turn: { after?: string; upTo: string } | undefined): PartHandOff | undefined {
+  if (s.carriedState) return undefined;
+  const holding = HOLDING.has(s.state ?? '');
+  if (s.state && !holding) return undefined;
+  const to = holding ? (inTurn ? handedThisTurn([m], turn) : undefined) : handedByStatelessLine(t, m, turn?.upTo);
+  if (!to) return undefined;
+  // The reply requests that hand-off made: the result of one fills this question later (thread-handed-result.ts).
+  const asks = holding ? handedAsksOf([m], turn?.upTo, turn?.after) : handedAsksOf([m], turn?.upTo);
+  return { to: to.length ? to : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX), asks };
+}
+
+/**
+ * A part as filed: holding words for a holding line or a hand-off's row (`hand`), never for a close or decision line's
+ * words, and for words whose message's queue row cannot be told (`unsure`, heldBackAnswers). Pure.
+ */
+function partAnswer(s: Pick<PartLine, 'state' | 'carriedState'>, kept: string, words: string, at: string, hand: PartHandOff | undefined, unsure = false): ThreadAnswer {
+  const holds = unsure || (!s.carriedState && (HOLDING.has(s.state ?? '') || !!hand));
+  return {
+    text: kept, at, part: true, ...(holds ? { interim: true } : {}),
+    ...(hand ? { handedTo: hand.to } : {}), ...(hand?.asks.length ? { handedAsks: hand.asks } : {}), ...(kept.length < words.length ? { clipped: true } : {}),
+  };
+}
+
 /**
  * The parts of this turn's lines as answers. `saw`: the reply saw that message of his (reply-card.ts
  * sawMessage); `turn`: the turn that ends (thread-question.ts ReplyTurn); `at`: when it ended. A
@@ -153,17 +190,16 @@ export function partAnswers(
       // turns): that answer stays, and these words are the card's own (thread-answer-write.ts earlierTurnAnswer).
       const ids = all.filter((id) => !earlierTurnAnswer(t.messages.find((m) => m.id === id)?.answer, own, again));
       if (!ids.length) continue;
-      // A holding line in the turn that handed his request on: its words are the hand-off's row, with
-      // whom (thread-handed-on.ts handedThisTurn), each part by its own line and its own messages: an
-      // earlier message's real answer is never a hand-off's.
-      // A line that says no state (a merge line's words on its target: reply-card-merged.ts carrierOf) reads as the whole
-      // reply: the hand-off's row when the turn handed his request on (thread-handed-on.ts handedByStatelessLine).
-      const mine = his.filter((m) => ids.includes(m.id));
-      const handed = HOLDING.has(s.state ?? '') ? handedThisTurn(mine, turn) : !s.state ? handedByStatelessLine(t, mine, turn) : undefined;
-      const holds = HOLDING.has(s.state ?? '') || !!handed;
-      // The reply requests that hand-off made: the result of one fills this question later (thread-handed-result.ts).
-      const asks = handed ? handedAsksOf(mine, turn?.upTo, turn?.after) : [];
-      out.push({ thread: t.id, messages: ids, answer: { text: kept, at, part: true, ...(holds ? { interim: true } : {}), ...(handed ? { handedTo: handed.length ? handed : [...(t.tasks ?? [])].slice(0, HANDED_TO_MAX) } : {}), ...(asks.length ? { handedAsks: asks } : {}), ...(kept.length < words.length ? { clipped: true } : {}) } });
+      // Message by message (review handed-merge r1, F1): only a message the line's words are a hand-off's row for gets
+      // `handedTo`; another one of the group keeps these words as its line says, so the part is split.
+      const rows = new Map<string, { ids: string[]; hand?: PartHandOff }>();
+      for (const id of ids) {
+        const m = t.messages.find((x) => x.id === id);
+        const hand = m ? partHandOff(t, s, m, his.some((x) => x.id === id), turn) : undefined;
+        const key = hand ? JSON.stringify(hand) : '';
+        rows.set(key, { ids: [...(rows.get(key)?.ids ?? []), id], ...(hand ? { hand } : {}) });
+      }
+      for (const { ids: group, hand } of rows.values()) out.push({ thread: t.id, messages: group, answer: partAnswer(s, kept, words, at, hand) });
     }
   }
   return out;
@@ -203,8 +239,10 @@ export function heldBackAnswers(file: ThreadsFile, cards: readonly PartLine[], f
     const pick = fates.find((f) => f.fate === 'taken') ?? fates.find((f) => f.fate === 'unsure');
     if (!pick) continue;
     const kept = words.slice(0, cutEnd(words, REPLY_PART_MAX));
-    const holds = HOLDING.has(c.state ?? '') || pick.fate === 'unsure';
-    out.push({ thread: t.id, messages: [pick.m.id], answer: { text: kept, at, part: true, ...(holds ? { interim: true } : {}), ...(kept.length < words.length ? { clipped: true } : {}) } });
+    // A hand-off of his request is read as partAnswers reads it (partHandOff; review handed-merge r1, F4).
+    const hand = partHandOff(t, c, pick.m, true, turn);
+    // Where the row's fate cannot be told, holding words, which his real answer replaces.
+    out.push({ thread: t.id, messages: [pick.m.id], answer: partAnswer(c, kept, words, at, hand, pick.fate === 'unsure') });
   }
   return out;
 }
