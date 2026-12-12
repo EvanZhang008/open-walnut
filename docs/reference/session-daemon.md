@@ -655,6 +655,16 @@ file, with its way out); live: `tests/fleet/host-lost.fleet.ts`.
 
 **Daemon restart:** old `cleanup()` leaves CLI alive. New daemon reconciles sessions.json then scans `.pgid` files: scan MUST skip sids already adopted (`if (sessions.has(sid)) continue`). All death paths funnel into `reapSession()` in `daemon-core.ts`; it calls `isTurnCompleteExit()` to normalize code to 0 when JSONL tail shows clean turn completion (otherwise every turn-end shows "exit -1" in UI).
 
+**An adopted CLI that ended between turns is not a crash** (`src/providers/cli-exit-evidence.ts`). A CLI a
+later daemon adopted has no exit code anyone saw (-1). The clean-exit check walks back from the stream's
+end over lines that carry no turn (`command_lifecycle` completed, `session_state_changed` idle, replies to
+Walnut's control requests) to a successful `result`: until 2026-12-12 it read only the last line, and
+Claude Code ends every turn with those lines, so every adopted CLI that ended while idle read Error. The
+stderr file is quoted as the cause only when it was written at the end of the run (at or after the stream's
+last write, or in the 10 s before the death was seen): start-up noise from the user's shell init (a prompt
+theme's `tput` with no terminal) is written when the CLI starts and is never the cause. Guard:
+`tests/providers/cli-exit-evidence.test.ts` (the check agrees with the daemon fold on every recorded stream).
+
 ## Work survives a daemon restart (experiment `work_survives_restart`)
 
 With the experiment on (its default since 2026-11-24) and a daemon that names the capability, work started on a host outlives the

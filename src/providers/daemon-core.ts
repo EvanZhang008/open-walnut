@@ -20,6 +20,7 @@ import type { SpawnedArgv } from './cli-argv-files-core.js'
 import { dirname, join as pathJoin } from 'node:path'
 import { userLineContent } from './user-line-images-core.js'
 import { networkCausedAuthError } from './network-cause-core.js'
+import { streamEndsAtSettledTurn, stderrWrittenAtTheEnd } from './cli-exit-evidence.js'
 import { createRegistryWriter } from './registry-writer-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { lineFateScan, lineFateVerdict, lineReachedSession, lineTornEnd, lineWriteBegun, lineWriteCut, lineWrittenPart, transcriptLineScan, transcriptLineVerdict, type LineFate, type LineFateKind, type LineFateScan, type LineReached, type LineWritten, type TranscriptLineScan } from './line-fate-core.js'
@@ -296,6 +297,9 @@ export function lineRecordPath(jsonlPath: string): string {
  * adopts its session.
  */
 export const LIVE_FIFO_MODE = 0o200
+
+/** How much of a stream's end the clean-exit check reads (isTurnCompleteExit). */
+const TURN_END_TAIL_BYTES = 256 * 1024
 
 /** send-boot-wait-v1: how long after its spawn a booting CLI may take to start
  *  reading a boot-wait send. */
@@ -771,35 +775,26 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
   }
 
   /**
-   * Read the last line of the JSONL output and decide whether the CLI
-   * completed a turn cleanly. `claude -p --input-format stream-json` writes
-   * a final {"type":"result","stop_reason":"end_turn"} line and then exits 0
-   * at the end of every turn — so "last line is a result with stop_reason"
-   * is the authoritative signal that the process died because the turn was
-   * over, not because of a crash, OOM, or other failure.
+   * Whether the CLI's process ended between turns: its stream ends at a turn's
+   * `result` followed only by lines that carry no turn (the command's
+   * `command_lifecycle` end, `session_state_changed` idle, replies to Walnut's
+   * control requests: cli-exit-evidence.ts). Then the death lost nothing and is
+   * not a crash, whatever ended the process and whether or not anyone here saw
+   * its exit code.
    */
   function isTurnCompleteExit(jsonlPath: string, fromOffset = 0): boolean {
     try {
       const stat = fs.statSync(jsonlPath)
       // Only lines this process wrote count (see outputStartOffset).
       if (stat.size <= fromOffset) return false
-      const readLen = Math.min(stat.size - fromOffset, 8192)
+      // Replies to control requests can be large (an MCP status lists every server),
+      // so the window holds several of them; reading stops at the first turn line.
+      const readLen = Math.min(stat.size - fromOffset, TURN_END_TAIL_BYTES)
       const start = Math.max(fromOffset, stat.size - readLen)
       const fd = fs.openSync(jsonlPath, 'r')
       const buf = Buffer.alloc(readLen)
-      fs.readSync(fd, buf, 0, readLen, start)
-      fs.closeSync(fd)
-      const text = buf.toString('utf-8')
-      const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
-      if (lines.length === 0) return false
-      const last = lines[lines.length - 1]
-      const parsed = JSON.parse(last) as { type?: string; stop_reason?: string; subtype?: string }
-      if (parsed.type !== 'result') return false
-      // Accept any stop_reason that represents a CLI-initiated clean exit:
-      // end_turn (normal), tool_use (completed after tool), max_tokens, etc.
-      // Only reject if the line signals an outright error.
-      if (parsed.subtype === 'error_max_turns' || parsed.subtype === 'error_during_execution') return false
-      return true
+      try { fs.readSync(fd, buf, 0, readLen, start) } finally { fs.closeSync(fd) }
+      return streamEndsAtSettledTurn(buf.toString('utf-8'), start > fromOffset)
     } catch {
       return false
     }
@@ -889,10 +884,10 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     // The pid is not ours: only record state and notify; never touch the pipe / cron of a CLI that may still be alive, and never send a group signal.
     const unownedReap = /not-ours|pid-recycled|previous-boot|identity-unknown/.test(reason)
 
-    // Detect "clean turn completion": claude -p writes a final {"type":"result",
-    // "stop_reason":"end_turn"} line then exits 0. Every death path here
-    // (orphan-poll, send-precheck, send-enxio) can't see the real exit code
-    // because the process was adopted (no ChildProcess handle) or died between
+    // Detect "clean turn completion": the process ended between turns (its stream
+    // ends at a result, followed only by lines that carry no turn). Every death
+    // path here (orphan-poll, send-precheck, send-enxio) can't see the real exit
+    // code because the process was adopted (no ChildProcess handle) or died between
     // SIGCHLD and our poll. Inspect JSONL tail as the authoritative signal —
     // if the CLI finished a turn cleanly, report code=0 so the walnut client
     // treats this as a normal turn boundary, not an error.
@@ -1040,7 +1035,15 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       const errStat = fs.statSync(errPath)
       // What this process wrote (a resume appends to the previous process's).
       const errFrom = Math.min(session.stderrStartOffset ?? 0, errStat.size)
-      if (errStat.size > errFrom) {
+      // Only a file written at the end of the run can say why it ended; one last written
+      // long before (shell start-up noise at spawn) is logged, never quoted as the cause.
+      const streamMtimeMs = jsonlAgeMs === null ? null : clock() - jsonlAgeMs
+      const atTheEnd = stderrWrittenAtTheEnd({ errMtimeMs: errStat.mtimeMs, streamMtimeMs, nowMs: clock() })
+      if (errStat.size > errFrom && !atTheEnd) {
+        logger('info', 'reapSession: stderr not written at the end of the run, not quoted as the cause', {
+          sid, errAgeMs: clock() - errStat.mtimeMs, jsonlAgeMs, errBytes: errStat.size - errFrom,
+        })
+      } else if (errStat.size > errFrom) {
         const readLen = Math.min(errStat.size - errFrom, 4096)
         const start = Math.max(errFrom, errStat.size - readLen)
         const fd = fs.openSync(errPath, 'r')

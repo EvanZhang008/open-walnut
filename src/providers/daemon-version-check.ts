@@ -611,6 +611,7 @@ export const DAEMON_SOURCE_FILES = [
   // imports of every bundle): a change to one changes what a host runs.
   'src/providers/user-line-images-core.ts',
   'src/providers/network-cause-core.ts',
+  'src/providers/cli-exit-evidence.ts',
   'src/core/types.ts',
   'src/core/experimental.ts',
   // types.ts re-exports the Inbox name and helpers (the web reads them through it).
