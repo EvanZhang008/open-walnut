@@ -638,7 +638,12 @@ test('their Approve came from a phone, away from the computer: the tab left ther
   await proof.caption('The tab is yours now, so nothing expires, and the agent waits for your Done. Before this fix nothing more reached you')
   await proof.hold(3500)
   expect(authLog().length).toBe(before)
-  const waiting = await act(page, { action: 'request_sign_in', tab, request })
+  // The browser's word that the tab is theirs reaches Walnut a moment after the tab came up.
+  let waiting = await act(page, { action: 'request_sign_in', tab, request })
+  await expect.poll(async () => {
+    waiting = await act(page, { action: 'request_sign_in', tab, request })
+    return waiting.body.driving
+  }, { timeout: 20_000 }).toBe(true)
   expect(waiting.status, JSON.stringify(waiting.body)).toBe(202)
   expect(waiting.body).toMatchObject({ code: 'sign_in_waiting', driving: true })
   expect(waiting.body.still).toBeUndefined()
