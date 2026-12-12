@@ -140,6 +140,7 @@ export interface SessionData<W = unknown> {
   // As in daemon-core.ts CoreSessionData, which reads them.
   outputStartOffset?: number
   stderrStartOffset?: number
+  stderrAtLastResult?: number
   budgetGracefulStop?: boolean
   ttftSendTs?: number | null
   ttftSawFirstLine?: boolean

@@ -62,6 +62,8 @@ export interface RegistrySessionLike {
   bootId?: string | null
   cliVersion?: string | null
   cronMetadataOrigin?: unknown
+  stderrStartOffset?: number
+  stderrAtLastResult?: number
 }
 
 export interface RegistryWriterDeps {
@@ -160,6 +162,10 @@ export function createRegistryWriter(deps: RegistryWriterDeps): RegistryWriter {
         bootId: s.bootId || undefined,
         cliVersion: s.cliVersion || undefined,
         cronMetadataOrigin: s.cronMetadataOrigin,
+        // Where this process's stderr begins, and where it stood at its last finished turn: the
+        // next daemon quotes only what came after as a death's cause (daemon-core.ts reapSession).
+        ...(typeof s.stderrStartOffset === 'number' ? { stderrStartOffset: s.stderrStartOffset } : {}),
+        ...(typeof s.stderrAtLastResult === 'number' ? { stderrAtLastResult: s.stderrAtLastResult } : {}),
       }
     }
     for (const sid of [...firstWritten.keys()]) if (!live.has(sid)) firstWritten.delete(sid)

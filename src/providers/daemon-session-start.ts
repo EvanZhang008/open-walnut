@@ -682,7 +682,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     ownerClaim?.commit(pid, null)
     ownerCommitted = true
 
-    proc.on('exit', runtimeTimers.contain('session exit handler', (code: number | null) => {
+    proc.on('exit', runtimeTimers.contain('session exit handler', (code: number | null, signal: NodeJS.Signals | null) => {
       // SIGCHLD is the fastest (near-0ms) death signal for parented sessions.
       // All cleanup funnels through reapSession so the exit path, missed-exit
       // fallback, and cmdSend-ENXIO path all produce the same side effects.
@@ -693,7 +693,10 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       // session ~100ms after its spawn (observed live: respawn under the same
       // sid died instantly with "proc-exit code 1").
       if (sessions.get(sid) !== sessionData) return
-      reapSession(sid, code ?? 1, 'proc-exit')
+      // A process a signal ended has no exit code: it reads as the shell's 128 + n (SIGKILL 137),
+      // so the reap knows a signal ended it (until 2026-12-12 it read 1, a CLI's own failure).
+      const bySignal = signal ? os.constants.signals[signal] : undefined
+      reapSession(sid, code ?? (typeof bySignal === 'number' ? 128 + bySignal : 1), 'proc-exit')
     }))
 
     // What this process writes starts here (reapSession reads only that).

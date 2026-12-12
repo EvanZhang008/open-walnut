@@ -551,6 +551,25 @@ export function detachedBgIdsOf(s: Pick<FoldState, 'bgTasks'> | null | undefined
   return out
 }
 
+/**
+ * Whether a CLI whose process just ended had nothing in flight: the fold's own verdict, the one the
+ * snapshot and the status read, so the reap judges a death by the same reading of the stream
+ * (daemon-core.ts reapSession). The turn this process ran last ended (`turnActive` false) with a
+ * result that is no failure, written by THIS process (past `fromOffset`, where it started writing),
+ * and nothing it would have run on is left: no background task (gating or detached), no team, no
+ * armed cron or wakeup, no permission prompt open. Then the death lost nothing and is no crash,
+ * whatever ended the process. Anything else may have lost work (2026-12-12 review: a turn that
+ * backgrounded a command ends in result and idle while the command still runs; its CLI dying
+ * takes the command, and any cron, with it).
+ */
+export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtrl: unknown; nowMs: number }): boolean {
+  if (s.turnActive || !s.lastResult || s.lastResult.isError || s.lastResult.endOffset <= o.fromOffset) return false
+  if (o.pendingCtrl || s.teamActive || s.settledCommandFailure) return false
+  for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]!)) return false
+  if (Object.keys(s.cronIds).length > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
+  return !isWakeupArmed(s.wakeupAt > 0 ? s.wakeupAt : null, o.nowMs)
+}
+
 export function assembleSnapshot(input: {
   foldState: FoldState
   pendingCtrl: { requestId: string; toolName?: string; sinceTs?: number } | null
@@ -622,8 +641,8 @@ export function snapshotDiffers(a: SessionSnapshot, b: SessionSnapshot): boolean
 export const WAKEUP_FIRE_GRACE_MS = 60_000
 
 /**
- * SERVER-SIDE helper (like foldLines, not used by the daemon —
- * the daemon only carries the field): true while a confirmed ScheduleWakeup
+ * Shared helper (the server, and the daemon's settledTurnEnd at a death —
+ * which reads its fold): true while a confirmed ScheduleWakeup
  * is still pending, i.e. the model deliberately ended its turn to be
  * re-invoked by the timer. Time is the only clearing mechanism — see
  * SessionSnapshot.wakeupAt.

@@ -112,6 +112,9 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     let tail = ''
     try {
       const { size } = await fs.promises.stat(stderrPath)
+      // Where stderr stood at this finished turn: a later death quotes only what came after
+      // (daemon-core.ts reapSession; shell start-up noise is written long before a death).
+      if (sessions.get(sid) === s && s.state === 'running') s.stderrAtLastResult = size
       if (size <= 0) return
       const readLen = Math.min(size, 4096)
       const handle = await fs.promises.open(stderrPath, 'r')

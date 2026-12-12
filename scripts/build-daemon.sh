@@ -433,7 +433,6 @@ SOURCES=(
   src/providers/oneshot-core.ts
   src/providers/user-line-images-core.ts
   src/providers/network-cause-core.ts
-  src/providers/cli-exit-evidence.ts
   src/core/types.ts
   src/core/experimental.ts
   src/core/inbox-project.ts

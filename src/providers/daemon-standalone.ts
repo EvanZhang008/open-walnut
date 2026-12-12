@@ -1479,6 +1479,10 @@ const readStartTimeAsync = createAsyncStartTimeReader({
   env: daemonEnv,
   execFileFn: (file, args, options, callback) => execFile(file, args, options, (error, stdout) => callback(error, String(stdout ?? ''))),
 })
+/** The size of a session's stderr file now (0 when it has none). */
+function stderrSizeOf(jsonlPath: string): number {
+  try { return fs.statSync(jsonlPath + '.err').size } catch { return 0 }
+}
 const core = createDaemonCore<SessionData>({
   // In a server's process (no door of its own to listen on: in process, or the host service) a
   // sync write runs on the web server's thread: only a pool silent for 5 s counts as wedged.
@@ -1578,6 +1582,15 @@ const core = createDaemonCore<SessionData>({
       pendingCtrl: entry.pendingCtrl ?? null,
       turnRetry: entry.turnRetry,
       budgetGracefulStop: entry.budgetGracefulStop === true || budgetStopGroups.has(_sid),
+      // Where this process began writing, as its spawn recorded it (a derived origin is a guess at
+      // adopt, not a start): a death is judged only by what this process wrote (reapSession).
+      ...(entry.cronMetadataOrigin && entry.cronMetadataOrigin.derived !== true && Number.isSafeInteger(entry.cronMetadataOrigin.offset)
+        ? { outputStartOffset: entry.cronMetadataOrigin.offset } : {}),
+      ...(typeof entry.stderrStartOffset === 'number' ? { stderrStartOffset: entry.stderrStartOffset } : {}),
+      // A daemon from before the field: what the CLI printed before this adopt is not taken as a
+      // later death's cause once its fold has a finished turn.
+      ...(typeof entry.stderrAtLastResult === 'number' ? { stderrAtLastResult: entry.stderrAtLastResult }
+        : adoptFold.state.lastResult ? { stderrAtLastResult: stderrSizeOf(entry.jsonlPath) } : {}),
     }
     // A session spawned before cron bookkeeping existed carries no origin, and
     // without one EVERY cron line counted as historical (never active, so no

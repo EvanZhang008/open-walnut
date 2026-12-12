@@ -231,15 +231,13 @@ describe('intentional-stop intent in the daemon source', () => {
       .toBeLessThan(turnCompleteIdx)
   })
 
-  it('isTurnCompleteExit reads the tail only, through the one settled-turn reader', () => {
-    // 2026-12-12: Claude Code ends every turn with `command_lifecycle` and
-    // `session_state_changed` lines after the result, so a last-line-only check never
-    // saw a real turn end. The tail reader (cli-exit-evidence.ts) still requires a
-    // successful result, with only lines that carry no turn after it: a death with
-    // work after the result stays a crash (tests/providers/cli-exit-evidence.test.ts).
+  it('isTurnCompleteExit itself is untouched — still result-lines only', () => {
     const body = fnBody(coreSrc, 'isTurnCompleteExit', 'daemon-core')
-    expect(body).toContain('streamEndsAtSettledTurn(')
-    expect(body, 'the tail detector must not read the intent: that is its own branch').not.toContain('intentionalStopAt')
+    expect(body, 'the clean-exit detector must still require a type:result tail')
+      .toMatch(/parsed\.type !== 'result'\) return false/)
+    expect(body, 'widening the tail detector would reclassify real crashes')
+      .not.toContain('control_response')
+    expect(body).not.toContain('intentionalStopAt')
   })
 
   it('the idle scan stamps the intent immediately before the kill', () => {
