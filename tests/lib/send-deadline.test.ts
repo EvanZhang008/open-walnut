@@ -210,13 +210,20 @@ function sourceFiles(dir: string): string[] {
 }
 
 interface Parsed { file: string; source: ts.SourceFile }
-let parsedCache: Parsed[] | null = null;
-function parsed(): Parsed[] {
-  parsedCache ??= sourceFiles(path.join(repoRoot, 'src')).map((file) => {
-    const text = fs.readFileSync(file, 'utf8');
-    return { file: path.relative(repoRoot, file), source: ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS) };
+interface Read { file: string; abs: string; text: string; source?: ts.SourceFile }
+let readCache: Read[] | null = null;
+/**
+ * The files of src/ whose text holds any of `words`, parsed (each file once, on first need). A file
+ * without the words cannot hold what a ratchet looks for, so it is never parsed: parsing all of src/
+ * for every ratchet held the worker's event loop past the file time budget on a loaded host
+ * (2026-12-12: 41 s of CPU at a load of 140).
+ */
+function parsed(words: readonly string[]): Parsed[] {
+  readCache ??= sourceFiles(path.join(repoRoot, 'src')).map((abs) => ({ abs, file: path.relative(repoRoot, abs), text: fs.readFileSync(abs, 'utf8') }));
+  return readCache.filter((r) => words.some((w) => r.text.includes(w))).map((r) => {
+    r.source ??= ts.createSourceFile(r.abs, r.text, ts.ScriptTarget.Latest, true, r.abs.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+    return { file: r.file, source: r.source };
   });
-  return parsedCache;
 }
 
 function walk(node: ts.Node, visit: (n: ts.Node) => void): void {
@@ -275,14 +282,14 @@ function reachesQueue(node: ts.Node, names: Set<string>, bound: Set<string>): bo
   return hit;
 }
 
-// These read every file of src/ with the TypeScript parser (the first one pays for the parse):
+// These read every file of src/ and parse those that name what each looks for (parsed):
 // a few seconds alone, but past the 15 s a land's guard run gives a test on a loaded host
 // (2026-12-02: 15.1 s at a load of 120 on 48 cores). The time is the parse's, never a hang.
 describe('send deadline ratchet', { timeout: 120_000 }, () => {
   it('every queue send entry point is real and reaches a store', () => {
     const reach = new Set(STORES);
     const defined = new Map<string, ts.Node[]>();
-    for (const p of parsed()) {
+    for (const p of parsed([...Object.keys(QUEUE_SENDS), ...HOPS])) {
       walk(p.source, (n) => {
         let name: string | undefined;
         let body: ts.Node | undefined;
@@ -310,7 +317,8 @@ describe('send deadline ratchet', { timeout: 120_000 }, () => {
   it('no plain timer race reaches a send into a session queue', () => {
     const offenders: string[] = [];
     const names = new Set([...STORES, ...Object.keys(QUEUE_SENDS)]);
-    for (const p of parsed()) {
+    // A race is named by its callee: a file with none of them holds no race.
+    for (const p of parsed(['withTimeout', 'Promise.race', 'withDeadline'])) {
       const local = new Set([...names, ...deliveryParams(p)]);
       // Names bound to a send's promise (`const sent = sendMessageToSession(...)`), raced later.
       const bound = new Set<string>();
@@ -335,7 +343,7 @@ Use sendWithin (src/lib/send-deadline.ts) and pass its gate as the send's stillW
 
   it('a deadline only where its caller sends again on a timeout', () => {
     const sites: string[] = [];
-    for (const p of parsed()) {
+    for (const p of parsed(['sendWithin', 'deadline'])) {
       if (p.file === 'src/lib/send-deadline.ts') continue;
       walk(p.source, (n) => {
         if (ts.isCallExpression(n) && calleeName(n) === 'sendWithin') sites.push(p.file);
@@ -355,7 +363,7 @@ passes. Give the send no deadline, or add the file to DEADLINES with the retry t
     // A timeout stored nothing: a letter delivery's reason 'timeout' and a send's code 'delivery_failed'
     // are failures to run again. Only `pending` and 'delivery_unconfirmed' are unsure.
     const misread: string[] = [];
-    for (const p of parsed()) {
+    for (const p of parsed(["'timeout'"])) {
       walk(p.source, (n) => {
         if (!ts.isBinaryExpression(n) || ![ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.EqualsEqualsToken].includes(n.operatorToken.kind)) return;
         const sides = [n.left, n.right].map((x) => x.getText(p.source));
@@ -367,7 +375,7 @@ passes. Give the send no deadline, or add the file to DEADLINES with the retry t
 
   it('every sendWithin send passes its gate to the store, never negated', () => {
     const blind: string[] = [];
-    for (const p of parsed()) {
+    for (const p of parsed(['sendWithin'])) {
       if (p.file === 'src/lib/send-deadline.ts') continue;
       walk(p.source, (n) => {
         if (!ts.isCallExpression(n) || calleeName(n) !== 'sendWithin') return;
