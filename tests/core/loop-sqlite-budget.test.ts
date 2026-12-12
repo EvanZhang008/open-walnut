@@ -31,8 +31,8 @@
  * on that clock alone (a full scan whose rows the CPU decodes quickly still waits for every page on
  * the Mac's disk), so on another OS the same BASELINE would not hold. It is skipped there.
  *
- * Time: building the home is most of it (about 130 s here at load 100, in beforeAll, whose timeout
- * is for that build); each test's own timeout is about ten times what it takes at that load.
+ * Time: building the home is most of it (about 140 s at load 80 and 220 s at load 130, in beforeAll,
+ * whose timeout is for that build); each test's own timeout is about ten times what it takes at load 80.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import path from 'node:path'
@@ -67,7 +67,7 @@ const BASELINE: Record<string, [number, string]> = {
   // Threads.
   'mutateNow threads-sync.ts': [3, 'each write parses the whole node and writes it in its transaction'],
   // A search (query.ts), first driven 2026-12-12 on an index of the user's size: the search itself
-  // runs on the loop thread (a search worker of its own is the planned fix).
+  // runs on the loop thread. The fix is a search worker: docs/plan/search-worker.md.
   'runLane query.ts': [10, 'the bm25 lanes: a MATCH over common words ranks every doc holding them'],
   'probeSet query.ts': [19, 'the coverage probes: a MATCH per query word over the candidate docs'],
   'searchKeyword query.ts': [20, 'the df gate: a bounded MATCH count per word, up to 15% of the docs'],
@@ -202,6 +202,55 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
       }
     } finally {
       index.close()
+    }
+  }, 120_000)
+
+  it('the search index: the stored spelling verdicts after a restart, with the table at its cap', async () => {
+    const { createSearchIndex } = await import('../../src/lib/hybrid-search/index.js')
+    const { default: Database } = await import('../../src/lib/sqlite.js')
+    const { rng } = await import('../helpers/real-size-home.js')
+    const r = rng(29)
+    const word = () => Array.from({ length: 6 + Math.floor(r() * 7) }, () => String.fromCharCode(97 + Math.floor(r() * 26))).join('')
+    /** The table as an hour of his writing leaves it: `fresh` verdicts within the hour, `expired` past it. */
+    const fill = (fresh: number, expired: number) => {
+      const db = new Database(searchFile)
+      try {
+        db.prepare('DELETE FROM spelling_fix').run()
+        const put = db.prepare('INSERT OR REPLACE INTO spelling_fix (word, fix, rare, at) VALUES (?, ?, ?, ?)')
+        const now = Date.now()
+        db.transaction(() => {
+          for (let i = 0; i < fresh + expired; i++) put.run(word(), r() < 0.2 ? word() : null, r() < 0.5 ? 1 : 0, i < fresh ? now - 600_000 : now - 7_200_000)
+        })()
+      } finally {
+        db.close()
+      }
+    }
+    const text = 'please check the permisison of the sessoin before the build and write a plan for the sesion review'
+    // A restart with half of the table past its hour: the first call drops those and reads the rest.
+    fill(10_000, 10_000)
+    let index = createSearchIndex({ dbPath: searchFile })
+    try {
+      const first = await drive('spellingCorrections', () => index.spellingCorrections(text))
+      expect(first.complete).toBe(true)
+    } finally {
+      index.close()
+    }
+    // A restart with the table full: the first call reads all of it and judges its new words, so
+    // the cache is past its cap, and the next call clears the table.
+    fill(20_000, 0)
+    index = createSearchIndex({ dbPath: searchFile })
+    try {
+      await drive('spellingCorrections', () => index.spellingCorrections(text))
+      await drive('spellingCorrections', () => index.spellingCorrections(`${text} then read the thraed reply`))
+    } finally {
+      index.close()
+    }
+    const db = new Database(searchFile)
+    try {
+      // The cap's clear ran: only the second call's verdicts are left.
+      expect((db.prepare('SELECT COUNT(*) AS n FROM spelling_fix').get() as { n: number }).n).toBeLessThan(100)
+    } finally {
+      db.close()
     }
   }, 120_000)
 

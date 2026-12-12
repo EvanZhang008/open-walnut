@@ -159,6 +159,8 @@ must live under one of these top-level categories instead of directly under
 - [Coding-agent ACP provider](plan/coding-agent-acp-provider.md)
 - [Codex ACP UI test plan](plan/codex-acp-ui-test-plan.md)
 - [Daemon source-of-truth events](plan/daemon-source-of-truth-versioned-events.md)
+- [A search worker](plan/search-worker.md): the keyword search off the event loop, with
+  read-your-write, cancellation, a deadline and the fallback
 - [Daemon-first hosts](plan/daemon-first-hosts.md): a host keeps working while its
   Walnut is away (a read copy, same-host messages and queued writes in the daemon,
   handed back when the server returns), and why this is one owner per record
