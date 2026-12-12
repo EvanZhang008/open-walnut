@@ -14,6 +14,12 @@
  * carries tens of thousands of streaming deltas, which never reach a read. One emit hands an
  * event to a score of subscribers in a row, so a reading is reused for READ_REUSE_MS: what a
  * handler grows in under that is not worth a row.
+ *
+ * A handler that starts in the first BOOT_RAMP_S of the process ran inside the boot ramp: every
+ * start grows the server 450 to 1,150 MB in its first ten seconds with no handler running (the
+ * memory burst lines of the Mac's starts, 2026-12-10 to 12-12), so its row is marked `boot` and
+ * logs no line of its own; the burst line still shows it. 2026-12-12 12:05Z: session-request-watch
+ * awaited 4 s from second 4 of a start, and its row read +381 MB, what that start grew anyway.
  */
 
 import { log } from '../../logging/index.js';
@@ -36,8 +42,10 @@ const WARN_EVERY_MS = 60_000;
 /** Kept rows: the newest only, for the burst line's last half minute. */
 const RING = 60;
 const RECENT_MS = 30_000;
+/** A handler that starts this soon after the process did runs inside the boot ramp (event-loop-sections.ts BOOT_SECTION_MS for stalls). */
+export const BOOT_RAMP_S = 120;
 
-export interface HandlerGrowth { subscriber: string; event: string; at: number; ms: number; growMb: number; startMb: number; steps?: string }
+export interface HandlerGrowth { subscriber: string; event: string; at: number; ms: number; growMb: number; startMb: number; steps?: string; boot?: true }
 
 const ring: HandlerGrowth[] = [];
 const READ_REUSE_MS = 2;
@@ -51,9 +59,10 @@ function footprintNow(): number | null {
 }
 let lastWarnAt = 0;
 let now = (): number => Date.now();
+let uptimeS = (): number => process.uptime();
 
 /** A started measurement: null for an event that is not measured or a footprint that cannot be read. */
-export interface HandlerMark { subscriber: string; event: string; startedAt: number; startMb: number; steps: string[]; lastMb: number; stepped?: true; payload?: object }
+export interface HandlerMark { subscriber: string; event: string; startedAt: number; startMb: number; steps: string[]; lastMb: number; stepped?: true; payload?: object; boot?: true }
 
 /** A step of a handler that grew this much (MB) is named on its row. */
 const STEP_KEEP_MB = 20;
@@ -65,7 +74,10 @@ export function startHandlerMark(subscriber: string, event: string, payload?: ob
   if (!MEASURED_EVENTS.has(event)) return null;
   const startMb = footprintNow();
   if (startMb === null) return null;
-  const mark: HandlerMark = { subscriber, event, startedAt: now(), startMb, steps: [], lastMb: startMb, ...(payload ? { payload } : {}) };
+  const mark: HandlerMark = {
+    subscriber, event, startedAt: now(), startMb, steps: [], lastMb: startMb,
+    ...(payload ? { payload } : {}), ...(uptimeS() < BOOT_RAMP_S ? { boot: true as const } : {}),
+  };
   if (payload) {
     let byName = running.get(payload);
     if (!byName) running.set(payload, (byName = new Map()));
@@ -110,12 +122,14 @@ export function endHandlerMark(mark: HandlerMark | null): void {
     const row: HandlerGrowth = {
       subscriber: mark.subscriber, event: mark.event, at, ms: at - mark.startedAt, growMb: endMb - mark.startMb, startMb: mark.startMb,
       ...(mark.steps.length ? { steps: mark.steps.join(' ') } : {}),
+      ...(mark.boot ? { boot: true as const } : {}),
     };
     // A slow handler that grew nothing (one that awaits a host) would push the rows that matter out.
     if (row.growMb < KEEP_MB && !(row.ms >= KEEP_MS && row.growMb >= SLOW_KEEP_MB)) return;
     ring.push(row);
     if (ring.length > RING) ring.shift();
-    if (row.growMb >= WARN_MB && at - lastWarnAt >= WARN_EVERY_MS) {
+    // The boot ramp's growth is the start's, not the handler's: no line of its own (BOOT_RAMP_S).
+    if (row.growMb >= WARN_MB && !row.boot && at - lastWarnAt >= WARN_EVERY_MS) {
       lastWarnAt = at;
       log.obs.warn('memory grew while a bus handler ran', { ...row });
     }
@@ -139,10 +153,16 @@ export function recentHandlerGrowth(): HandlerGrowth[] {
   return ring.filter((r) => r.at >= since).sort((a, b) => b.growMb - a.growMb).slice(0, 8);
 }
 
-registerBurstContext('busHandlers', () => recentHandlerGrowth().map((r) => `${r.subscriber}<${r.event} +${r.growMb}MB ${r.ms}ms${r.steps ? ` [${r.steps}]` : ''}`));
+/** The burst line's `busHandlers`: one short row per kept handler, `boot` on one that started in the ramp. */
+export function burstHandlerRows(): string[] {
+  return recentHandlerGrowth().map((r) => `${r.subscriber}<${r.event} +${r.growMb}MB ${r.ms}ms${r.steps ? ` [${r.steps}]` : ''}${r.boot ? ' boot' : ''}`);
+}
 
-/** Tests only: a clock, an empty ring, and every footprint read fresh (no reuse). */
-export function _resetHandlerGrowthForTesting(clock?: () => number): void {
+registerBurstContext('busHandlers', burstHandlerRows);
+
+/** Tests only: a clock, an empty ring, every footprint read fresh (no reuse), and the process's uptime (default: past the boot ramp). */
+export function _resetHandlerGrowthForTesting(clock?: () => number, uptime?: () => number): void {
+  uptimeS = uptime ?? (clock ? (): number => BOOT_RAMP_S + 1 : (): number => process.uptime());
   ring.length = 0;
   lastWarnAt = 0;
   lastRead = { at: -Infinity, mb: null };

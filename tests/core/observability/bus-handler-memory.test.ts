@@ -3,13 +3,14 @@
  * server's biggest memory jumps start right after a session's turn ends, and its CPU profile holds
  * almost no samples of them (2026-12-06), so the handler rows are what the burst line can name.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { _setFootprintReaderForTesting } from '../../../src/core/observability/footprint.js'
 import {
-  MEASURED_EVENTS, _resetHandlerGrowthForTesting, handlerStep, measuredWork, recentHandlerGrowth,
+  BOOT_RAMP_S, MEASURED_EVENTS, _resetHandlerGrowthForTesting, burstHandlerRows, handlerStep, measuredWork, recentHandlerGrowth,
 } from '../../../src/core/observability/bus-handler-memory.js'
+import { log } from '../../../src/logging/index.js'
 import { EventBus } from '../../../src/core/event-bus.js'
 
 const MB = 1048576
@@ -160,6 +161,37 @@ describe('memory grown while a bus handler ran', () => {
     grow = 80; bus.emit('task:updated', {}, ['*'])
     grow = 400; bus.emit('session:ended', {}, ['*'])
     expect(recentHandlerGrowth().map((r) => [r.event, r.growMb])).toEqual([['session:ended', 400], ['task:updated', 80]])
+  })
+
+  // 2026-12-12 12:05Z, the Mac: session-request-watch awaited 4 s from the 4th second of a start and
+  // its row read +381 MB, which fired the handler-growth watch; every start grows 500 to 1,150 MB in
+  // its first ten seconds with no handler running.
+  it('a handler that starts inside the boot ramp is marked boot and logs no line of its own; the same growth after it does', async () => {
+    const warn = vi.spyOn(log.obs, 'warn').mockImplementation(() => undefined)
+    try {
+      let up = 4
+      _resetHandlerGrowthForTesting(() => clock, () => up)
+      const bus = new EventBus()
+      let release!: () => void
+      bus.subscribe('session-hooks', () => new Promise<void>((resolve) => { release = resolve }), { global: true })
+      bus.emit('task:phase-changed', { taskId: 't1' }, ['*'])
+      // The start grows the process while the handler awaits; the ramp ends while it still runs.
+      footprintMb += 381
+      clock += 3_967
+      up = BOOT_RAMP_S + 5
+      release()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(recentHandlerGrowth().map((r) => [r.growMb, r.boot])).toEqual([[381, true]])
+      expect(burstHandlerRows()).toEqual(['session-hooks<task:phase-changed +381MB 3967ms boot'])
+      expect(warn.mock.calls.filter((c) => c[0] === 'memory grew while a bus handler ran')).toHaveLength(0)
+      // Past the ramp, the same growth is the handler's: a row without the mark, and its line.
+      bus.emit('task:phase-changed', { taskId: 't1' }, ['*'])
+      footprintMb += 381
+      release()
+      await new Promise((r) => setTimeout(r, 0))
+      expect(recentHandlerGrowth().find((r) => !r.boot)?.growMb).toBe(381)
+      expect(warn.mock.calls.filter((c) => c[0] === 'memory grew while a bus handler ran')).toHaveLength(1)
+    } finally { warn.mockRestore() }
   })
 
   it('no footprint (Linux, a failed read): nothing is measured and nothing breaks', () => {
