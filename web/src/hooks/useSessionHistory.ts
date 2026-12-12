@@ -689,6 +689,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       adoptCachedRows(held);
     };
 
+    // The network load drew rows the server sent (Phase 1's screen, a loading answer, Phase 2).
+    let networkDrew = false;
+    // The network load gave way to IndexedDB's copy (a late copy that came while the server had
+    // drawn nothing, below): what it still brings is dropped, as when the open ends.
+    let networkDropped = false;
+    const dropped = () => cancelled || networkDropped;
+
     // Network load (both caches missed): Phase 1 (streams) → Phase 2 (full).
     // `firstScreen` is a Phase 1 read already on its way (the IndexedDB race below).
     const startNetworkLoad = (firstScreen?: Promise<SessionHistoryResult>) => {
@@ -705,10 +712,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       let p1Count = 0;
       (firstScreen ?? startFirstScreen())
         .then((result) => {
-          if (cancelled) return;
+          if (dropped()) return;
           endP1(`${result.messages.length} msgs`);
           const readable = noteReady(result.messages, result.firstPaintSource ?? (result.snapshot ? 'snapshot' : 'preview'));
           diagnoseOrdering('P1:streams', sid, result.messages);
+          if (readable) networkDrew = true;
           if (result.messages.length > 0) {
             p1Count = result.messages.length;
             setMessages(result.messages);
@@ -736,12 +744,12 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           endP1('error');
         })
         .finally(() => {
-          if (cancelled) return;
+          if (dropped()) return;
           // Offscreen column: Phase 1 (local streams) already gave instant
           // content; skip the expensive Phase 2 SSH fetch until visible.
           if (!shown()) {
             setLoading(false); setPhase2Pending(false); setFirstCheckPending(false);
-            holdUntilShown(() => { setPhase2Pending(true); fullRead(); });
+            holdUntilShown(() => { if (dropped()) return; setPhase2Pending(true); fullRead(); });
             return;
           }
           fullRead();
@@ -758,16 +766,18 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           // copyOk: this open shows a loading answer's rows (below) when they beat Phase 1's, so a copy the
           // server holds comes at once; a Phase 1 that filled the window gains nothing from one.
           fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
-            if (cancelled) return;
+            if (dropped()) return;
             setLoadingFrom(from);
             if (partial.messages.length > shown()) {
               const readable = noteReady(partial.messages, 'network');
               setMessages(partial.messages);
               if (readable) stage('historyAdopted');
+              if (readable) networkDrew = true;
             }
-          }, () => cancelled)
+          }, dropped)
             .then((result) => {
-              if (!cancelled) {
+              if (!dropped()) {
+                networkDrew = true;
                 endP2(`${result.messages.length} msgs`);
                 setLoadingFrom(null);
                 setError(null); // successful fetch clears a previous failure (see above)
@@ -814,13 +824,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               }
             })
             .catch((e: Error) => {
-              if (!cancelled) {
+              if (!dropped()) {
                 endP2('error'); fallBackToLateCache(shown()); failFullRead(e);
                 current({ rowsBefore: shown(), rowsAfter: shown(), keptRows: shown(), outcome: 'error' });
               }
             })
             .finally(() => {
-              if (!cancelled) { setLoading(false); setPhase2Pending(false); setFirstCheckPending(false); }
+              if (!dropped()) { setLoading(false); setPhase2Pending(false); setFirstCheckPending(false); }
             });
       };
     };
@@ -867,7 +877,10 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     const armGrace = () => { if (!chosen && !cancelled) graceTimer = setTimeout(raceScreen, IDB_FIRST_SCREEN_GRACE_MS); };
     if (shown()) armGrace(); else holdUntilShown(armGrace);
     // A storage open that never answers must not hold the panel empty forever.
-    const deadline = setTimeout(() => { if (choose('network')) startNetworkLoad(firstScreenRead ?? undefined); }, IDB_GIVE_UP_MS);
+    // Given up on is not turned down: a copy that answers later still draws while the server has
+    // drawn nothing (below).
+    let gaveUp = false;
+    const deadline = setTimeout(() => { if (choose('network')) { gaveUp = true; startNetworkLoad(firstScreenRead ?? undefined); } }, IDB_GIVE_UP_MS);
     // The click's own screen, once it answered: a copy that lacks its newest row is behind it.
     let clickScreen: SessionHistoryResult | null = null;
     firstScreenRead?.then((r) => { clickScreen = r; }, () => {});
@@ -890,6 +903,22 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           return;
         }
         if (persisted && persisted.messages.length > 0) {
+          // Later than the give-up, with nothing from the server on screen yet: a slow server
+          // (8 s, 30 s) must not keep the stored rows off screen, so the copy takes over and the
+          // network load gives way (2026-12-12: WebKit's first open at boot took 3.06 s, the
+          // server answered 8 s in, and the stored chat waited for the server).
+          // Rows held from a run before a version bump count as drawn too. A copy another surface
+          // of this chat read meanwhile (the memory tier) is newer than IndexedDB's: that one goes.
+          if (gaveUp && chosen === 'network' && !networkDrew && !hasReadableOpenRows(messagesRef.current)
+            && hasReadableOpenRows(persisted.messages)) {
+            networkDropped = true;
+            chosen = 'cache';
+            const memory = getHistoryCache(sessionId);
+            if (!memory) setHistoryCache(sessionId, persisted);
+            noteSessionOpenSource(sessionId, memory ? 'memory' : 'idb');
+            adoptCachedAndVerify(memory ?? persisted);
+            return;
+          }
           if (!choose('cache')) {
             if (chosen === 'network') {
               lateCache = persisted;
