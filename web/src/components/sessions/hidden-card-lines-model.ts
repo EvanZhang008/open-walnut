@@ -32,8 +32,8 @@ export interface LiveThread {
   was?: readonly string[];
   mergedInto?: { id: string; task?: string };
   forNow?: string;
-  /** His tangents that left it for a card of their own (experiment threads_apart_own_card): the line with that title opens that card. */
-  apartOut?: ReadonlyArray<{ to: string; title: string }>;
+  /** His tangents that left it for a card of their own (experiment threads_apart_own_card): the line with that title opens that card (a line with no title: its reason, `why`). */
+  apartOut?: ReadonlyArray<{ to: string; title: string; why?: string }>;
 }
 
 /** The hidden text in order: raw text (newlines included, character for character) and thread ids to link. */

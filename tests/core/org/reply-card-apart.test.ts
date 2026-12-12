@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { apartAsks, apartDue, apartOutOf, apartRunOf, linesViaApart, oneLinePerSlot, splitApartFile } from '../../../src/core/org/reply-card-apart.js'
+import { apartAsks, apartStays, apartWhyNot, apartDue, apartOutOf, apartRunOf, linesViaApart, oneLinePerSlot, splitApartFile } from '../../../src/core/org/reply-card-apart.js'
 import { joinedToAsk } from '../../../src/core/sessions/status-thread-split.js'
 import { apartOutTo } from '../../../src/core/org/reply-thread.js'
 import type { ReplyTurn } from '../../../src/core/org/thread-question.js'
@@ -34,12 +34,19 @@ const card = (file: ThreadsFile, id: string): OrgThread => file.threads.find((t)
 const turn: ReplyTurn = { sid: SID, after: at(0.5), upTo: at(10) }
 const tangentLine = (id: string) => ({ thread: id, title: 'Shed door paint', apart: 'painting the shed is its own job' })
 
-describe('apartAsks: only a line with a new title and reason asks (B1)', () => {
+describe('apartAsks: only a line with a new title, or a new reason on a card with none, asks (B1, r27)', () => {
   const { file, id } = seeded([{ text: 'Also the shed door wants paint.' }])
   const t = card(file, id)
   it('a new title with a real reason asks', () => expect(apartAsks(t, tangentLine(id))).toBe(true))
   it('the card\'s own title again never asks, whatever the reason', () => expect(apartAsks(t, { ...tangentLine(id), title: ' carrot  seed ORDER ' })).toBe(false))
-  it('no title never asks', () => expect(apartAsks(t, { thread: id, apart: 'painting the shed is its own job' })).toBe(false))
+  // QA r27 (the lead's item 1): the session wrote state, under= and apart= alone, and the tangent stayed a box on the card.
+  it('no title on a card with no reason of its own asks: the reason is his tangent\'s alone (r27)', () => expect(apartAsks(t, { thread: id, apart: 'painting the shed is its own job' })).toBe(true))
+  it('no title on a card with a reason of its own never asks: a reworded reason may restate its placement', () => {
+    const placed = { ...t, apart: { reason: 'ordering from the seed shop', at: at(0), by: 'agent' as const, from: [] } }
+    expect(apartAsks(placed, { thread: id, apart: 'painting the shed is its own job' })).toBe(false)
+    expect(apartStays(placed, { thread: id, apart: 'painting the shed is its own job' })).toBe('needs_title')
+    expect(apartAsks(placed, { thread: id, apart: 'Ordering from the  seed shop' })).toBe(false)
+  })
   it('the card\'s stored reason again never asks', () => expect(apartAsks({ ...t, apart: { reason: 'painting the shed is its own job', at: at(0), by: 'agent', from: [] } }, tangentLine(id))).toBe(false))
   it('a placeholder or filler reason, or a merge, never asks', () => {
     expect(apartAsks(t, { ...tangentLine(id), apart: '<why>' })).toBe(false)
@@ -67,6 +74,30 @@ describe('apartRunOf: only his messages this turn read leave (B1, M1)', () => {
   it('no earlier turn\'s message before it: nothing leaves', () => {
     const { file, id } = seeded([{ text: 'Also the shed door wants paint.' }])
     expect(apartRunOf(card(file, id), { sid: SID, upTo: at(10) })).toEqual([])
+  })
+})
+
+describe('a line with no title (QA r27): the split, its record by reason, and the log code of a line that stays', () => {
+  const { file, id, ids } = seeded([{ text: 'Also the shed door wants paint.' }])
+  const bare = { thread: id, apart: 'painting the shed is its own job' }
+  const r = splitApartFile(file, id, { ...bare, sid: SID }, turn, 'task:task-apart', at(11))
+  it('his tangent leaves; the record keeps no title and the reason, and names the new card for that reason only', () => {
+    expect(r.out).toBeTruthy()
+    expect(card(r.file, r.out!).messages.map((m) => m.id)).toEqual([ids[1]])
+    expect(card(r.file, id).apartOut).toEqual([{ to: r.out, title: '', why: 'painting the shed is its own job', sid: SID, at: at(11), by: 'task:task-apart' }])
+    expect(apartOutOf(r.file, { ...bare, apart: ' Painting the shed  is its own job' })).toBe(r.out)
+    expect(apartOutTo(card(r.file, id), { apart: 'the gate is its own job' })).toBeNull()
+    expect(apartOutTo(card(r.file, id), { title: 'Shed door paint', apart: 'painting the shed is its own job' })).toBeNull()
+  })
+  it('applied again: nothing more splits (recorded)', () => {
+    expect(splitApartFile(r.file, id, { ...bare, sid: SID }, turn, 'task:task-apart', at(12)).out).toBeNull()
+    expect(apartWhyNot(r.file, bare, SID, turn)).toBe('recorded')
+  })
+  it('each line that stays has its code', () => {
+    expect(apartWhyNot(file, bare, SID, turn)).toBeNull()
+    expect(apartWhyNot(file, { ...bare, title: 'Carrot seed order' }, SID, turn)).toBe('same_title')
+    expect(apartWhyNot(file, bare, SID, { sid: SID, upTo: at(10) })).toBe('no_joined_message')
+    expect(apartWhyNot(file, { ...bare, thread: 'th-000000000000' }, SID, turn)).toBe('gone')
   })
 })
 

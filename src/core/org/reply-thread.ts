@@ -117,12 +117,17 @@ export function answerTasks(about: readonly string[] | undefined, own: string | 
 /**
  * The card a reply line names through the record its thread keeps of a tangent that left it
  * (experiment threads_apart_own_card, OrgThread.apartOut, reply-card-apart.ts): a line with a reason
- * to keep it apart and that title, newest first. Null for none. The one rule for the turn's end, the
- * Stop check and the chat card (web hidden-card-lines-model.ts threadNow). Pure.
+ * to keep it apart and that title, newest first; a line with no title, the record of a line with no
+ * title and that reason (`why`, QA r27: the session wrote apart= alone). Null for none. The one rule
+ * for the turn's end, the Stop check and the chat card (web hidden-card-lines-model.ts threadNow). Pure.
  */
-export function apartOutTo(t: { apartOut?: ReadonlyArray<{ to: string; title: string }> } | undefined, line: { title?: string | undefined; apart?: string | undefined; merge?: string | undefined }): string | null {
+export function apartOutTo(t: { apartOut?: ReadonlyArray<{ to: string; title: string; why?: string }> } | undefined, line: { title?: string | undefined; apart?: string | undefined; merge?: string | undefined }): string | null {
   const norm = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
-  if (!t?.apartOut?.length || line.merge || !line.apart?.trim() || !norm(line.title)) return null;
-  for (let i = t.apartOut.length - 1; i >= 0; i--) if (norm(t.apartOut[i]!.title) === norm(line.title)) return t.apartOut[i]!.to;
+  if (!t?.apartOut?.length || line.merge || !line.apart?.trim()) return null;
+  const named = norm(line.title);
+  for (let i = t.apartOut.length - 1; i >= 0; i--) {
+    const e = t.apartOut[i]!;
+    if (named ? norm(e.title) === named : !norm(e.title) && !!e.why && norm(e.why) === norm(line.apart)) return e.to;
+  }
   return null;
 }

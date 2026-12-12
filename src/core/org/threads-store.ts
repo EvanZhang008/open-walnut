@@ -1413,7 +1413,7 @@ export async function splitThread(taskId: string, threadId: string, messageId: s
  * `threadId` that names it for that session's line (reply-card-apart.ts splitApartFile, re-checked
  * under the lock), in one locked write. Null when nothing leaves now.
  */
-export async function splitApartOut(taskId: string, threadId: string, line: { title: string; apart: string; sid: string }, turn: import('./thread-question.js').ReplyTurn, by: ThreadWriter): Promise<string | null> {
+export async function splitApartOut(taskId: string, threadId: string, line: { title?: string | undefined; apart: string; sid: string }, turn: import('./thread-question.js').ReplyTurn, by: ThreadWriter): Promise<string | null> {
   const at = new Date().toISOString();
   const lang = await letterLang();
   const { splitApartFile } = await import('./reply-card-apart.js');

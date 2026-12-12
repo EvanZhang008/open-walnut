@@ -50,7 +50,8 @@ let turnGen = 0
 let seq = 0
 
 /** A server, a task he turned Threads on for, and its session, which records each status question. */
-export async function startFlow(opts: { sid: string; title: string; project: string }): Promise<void> {
+/** `task`: the chat's task made on the started server (its base URL), as the walk needs it (a project's lead, a task below it); a plain task of the project by default. */
+export async function startFlow(opts: { sid: string; title: string; project: string; task?: (base: string) => Promise<string> }): Promise<void> {
   process.env.WALNUT_THREAD_JOIN_SECS = '0'
   process.env.WALNUT_THREAD_REOPEN_SECS = '0'
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -58,7 +59,7 @@ export async function startFlow(opts: { sid: string; title: string; project: str
   const server = await startServer({ port: 0, dev: true })
   flow.sid = opts.sid
   flow.base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
-  flow.taskId = (await addTask({ title: opts.title, project: opts.project })).task.id
+  flow.taskId = opts.task ? await opts.task(flow.base) : (await addTask({ title: opts.title, project: opts.project })).task.id
   await createSessionRecord(flow.sid, flow.taskId, opts.project, WALNUT_HOME)
   await updateSessionRecord(flow.sid, { process_status: 'idle' })
   await updateTaskRaw(flow.taskId, { phase: 'IN_PROGRESS', session_id: flow.sid }, { source: 'test' })

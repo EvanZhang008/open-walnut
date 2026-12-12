@@ -36,16 +36,44 @@ import { log } from '../../logging/index.js';
 export const apartOwnCardFlag = experimentCache('threads_apart_own_card');
 /** The records a card keeps, newest last. */
 export const APART_OUT_MAX = 8;
+/** The row of a line kept apart that leaves his tangent where it was filed, with the code of why (apartWhyNot). */
+export const APART_STAYS_LOG = 'reply card lines: a line kept apart leaves its card as it is';
 
 type Line = Pick<CardTag, 'thread' | 'title' | 'apart' | 'merge'>;
 const norm = (s: string | undefined): string => (s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** The line asks his tangent on its card to leave (the module's signal): never a line that repeats the card's title or reason. Pure. */
-export function apartAsks(t: OrgThread | undefined, c: Line): boolean {
+/**
+ * Why a line kept apart leaves its card as it is (the module's signal, B1), or null when it asks his
+ * tangent there to leave: never a line that repeats the card's title or reason. A line with no title
+ * (QA r27: the session wrote state, under= and apart= alone) asks on a card that has no reason of its
+ * own, the reason then being his tangent's alone; on a card with one, a reworded reason may restate
+ * its placement, so that line still needs a title. A title needs a card the node titled (the title
+ * only names a card Walnut titled). Pure.
+ */
+export function apartStays(t: OrgThread | undefined, c: Line): 'no_reason' | 'merge' | 'gone' | 'not_open' | 'same_title' | 'same_reason' | 'needs_title' | 'untitled_card' | null {
   const why = apartOf(c);
-  if (!t || c.merge || !why || !norm(c.title) || t.closed || t.mergedInto || t.movedTo) return false;
-  if (!t.titled || norm(c.title) === norm(t.title)) return false;
-  return !t.apart || norm(t.apart.reason) !== norm(why);
+  if (!why) return 'no_reason';
+  if (c.merge) return 'merge';
+  if (!t) return 'gone';
+  if (t.closed || t.mergedInto || t.movedTo) return 'not_open';
+  if (t.apart && norm(t.apart.reason) === norm(why)) return 'same_reason';
+  if (!norm(c.title)) return t.apart ? 'needs_title' : null;
+  if (!t.titled) return 'untitled_card';
+  return norm(c.title) === norm(t.title) ? 'same_title' : null;
+}
+
+/** The line asks his tangent on its card to leave (apartStays says why not). Pure. */
+export function apartAsks(t: OrgThread | undefined, c: Line): boolean {
+  return apartStays(t, c) === null;
+}
+
+/** Why a line kept apart splits nothing now, for the log row (ids and codes only): its signal, a record that names its card already, or no tangent of his there this turn. Null when it splits. Pure. */
+export function apartWhyNot(file: Pick<ThreadsFile, 'threads'>, c: Line, sid: string, turn: ReplyTurn): string | null {
+  const t = file.threads.find((x) => x.id === c.thread);
+  const stays = apartStays(t, c);
+  if (stays) return stays;
+  if (apartOutOf(file, c, sid)) return 'recorded';
+  return apartRunOf(t!, turn).length ? null : 'no_joined_message';
 }
 
 /** His messages on `t` that leave: the first of this turn, filed by timing after an earlier turn's, and the run filed by timing right after it in this turn. Pure. */
@@ -96,7 +124,7 @@ export async function apartAtStop<C extends Line>(file: ThreadsFile, cards: read
   for (const c of now) {
     if (!apartDue(file, c, sid, turn)) continue;
     try {
-      const r = splitApartFile(file, c.thread, { title: c.title!, apart: c.apart!, sid }, turn, by, at);
+      const r = splitApartFile(file, c.thread, { title: c.title, apart: c.apart!, sid }, turn, by, at);
       due.set(c, r.out ? { file: r.file, card: { ...c, thread: r.out } } : null);
     } catch (err) {
       if (!(err instanceof ThreadError)) throw err;
@@ -114,12 +142,13 @@ const unjoined = (m: ThreadMessage): ThreadMessage => { const { joined: _j, ...r
  * M-a), and the record on `threadId`; the file as it is, with null, when the line does not ask or
  * nothing leaves. Pure; throws the threads' ThreadError when they refuse.
  */
-export function splitApartFile(file: ThreadsFile, threadId: string, line: { title: string; apart: string; sid: string }, turn: ReplyTurn, by: ThreadWriter, at: string, lang?: LetterLang): { file: ThreadsFile; out: string | null } {
+export function splitApartFile(file: ThreadsFile, threadId: string, line: { title?: string | undefined; apart: string; sid: string }, turn: ReplyTurn, by: ThreadWriter, at: string, lang?: LetterLang): { file: ThreadsFile; out: string | null } {
   if (!apartDue(file, { thread: threadId, title: line.title, apart: line.apart }, line.sid, turn)) return { file, out: null };
   const run = apartRunOf(file.threads.find((x) => x.id === threadId)!, turn);
   const r = splitOutRun(file, threadId, run, by, at, lang);
   const moved = new Set(run.slice(0, 1));
-  const rec: ThreadApartOut = { to: r.id, title: line.title, sid: line.sid, at, by };
+  const title = line.title?.trim() ?? '';
+  const rec: ThreadApartOut = { to: r.id, title, ...(title ? {} : { why: apartOf(line) ?? line.apart }), sid: line.sid, at, by };
   return { out: r.id, file: { ...r.file, threads: r.file.threads.map((x) => (x.id === r.id ? { ...x, messages: x.messages.map((m) => (moved.has(m.id) ? unjoined(m) : m)) }
     : x.id === threadId ? { ...x, apartOut: [...(x.apartOut ?? []), rec].slice(-APART_OUT_MAX) } : x)) } };
 }
@@ -163,10 +192,16 @@ export async function apartFirst<R extends { cards: CardTag[] }>(taskId: string,
   let file = await store.readThreads(taskId);
   const by = `task:${taskId}` as const;
   for (const c of x.cards) {
-    if (held.newer?.has(c.thread) || stopWrote(c) || !apartDue(file, c, sid, turn)) continue;
+    if (!apartOf(c)) continue;
+    // Each line kept apart that splits nothing says why (QA r27: the log showed nothing of apart).
+    const not = held.newer?.has(c.thread) ? 'newer_end' : stopWrote(c) ? 'stop_wrote' : apartWhyNot(file, c, sid, turn);
+    if (not) {
+      log.task.info(APART_STAYS_LOG, { taskId, sessionId: sid, threadId: c.thread, why: not });
+      continue;
+    }
     try {
-      const out = await store.splitApartOut(taskId, c.thread, { title: c.title!, apart: c.apart!, sid }, turn, by);
-      if (!out) continue;
+      const out = await store.splitApartOut(taskId, c.thread, { title: c.title, apart: c.apart!, sid }, turn, by);
+      if (!out) { log.task.info(APART_STAYS_LOG, { taskId, sessionId: sid, threadId: c.thread, why: 'changed_under_lock' }); continue; }
       log.task.info('reply card lines: his tangent marked apart has its own card', { taskId, sessionId: sid, from: c.thread, thread: out });
       file = await store.readThreads(taskId);
     } catch (err) {
