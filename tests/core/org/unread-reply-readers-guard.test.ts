@@ -127,7 +127,8 @@ const NOT_SIGHT: Record<string, string> = {
 /** The readers that decide his sight, the count, the group and the keys: each asks the predicate. */
 const SIGHT = [
   'src/core/org/thread-view.ts > shownToHim',
-  'src/core/org/thread-view.ts > listedAbove',
+  // listedAbove reads it through aboveOn, ABOVE_REASONS (reply_unread) and unreadReplyLists, checked below.
+  'src/core/org/thread-view.ts > unreadReplies',
   'src/core/org/thread-view.ts > forHimInList',
   'src/core/org/thread-groups.ts > threadGroupWhy',
   'src/core/org/thread-answer-ack.ts > ackAnswerOn',
@@ -151,6 +152,13 @@ describe('a reply for him he has not read: one predicate, every reader', () => {
       expect(ALL.has(key), `${key} is gone: take it off the list`).toBe(true)
       expect(HOLD.test(ALL.get(key)!), `${key} no longer reads the holding fact: take it off the list`).toBe(true)
     }
+  })
+
+  it('listedAbove asks it through the one table of reasons (thread-view.ts ABOVE_REASONS reply_unread)', () => {
+    const view = code('src/core/org/thread-view.ts')
+    expect(ALL.get('src/core/org/thread-view.ts > listedAbove')).toMatch(/\baboveOn\(/)
+    expect(/reply_unread:\s*\{[\s\S]*?on:[^\n]*\bunreadReplyLists\(/.test(view), 'ABOVE_REASONS.reply_unread lists by unreadReplyLists').toBe(true)
+    expect(ALL.get('src/core/org/thread-view.ts > unreadReplyLists')).toMatch(/\bunreadReplies\(/)
   })
 
   it('every reader of his sight, the count, the group and the keys asks it', () => {

@@ -160,7 +160,7 @@ describe('every kind of thread is counted by its group', () => {
 // ---------------------------------------------------------------------------------------------
 
 /** The functions that judge a thread for him: a list, a group, or a count. */
-const VERDICTS = ['listedForHim', 'shownToHim', 'listedAbove', 'aboveForHim', 'groupThreads', 'threadGroupOf', 'threadGroupWhy', 'threadsForHim', 'threadCounts'] as const
+const VERDICTS = ['listedForHim', 'shownToHim', 'listedAbove', 'aboveOn', 'aboveForHim', 'groupThreads', 'threadGroupOf', 'threadGroupWhy', 'threadsForHim', 'threadCounts'] as const
 /** The modules they come from (a file's own import says which). */
 const VERDICT_MODULES = /(?:thread-view|thread-groups)(?:\.js)?['"]/
 
@@ -171,7 +171,7 @@ const VERDICT_MODULES = /(?:thread-view|thread-groups)(?:\.js)?['"]/
 const CALLERS: Record<string, { role: 'rule' | 'count' | 'list'; why: string }> = {
   'src/core/org/thread-view.ts': { role: 'rule', why: 'defines the per-thread rules (shownToHim, listedAbove, listedForHim)' },
   'src/core/org/thread-groups.ts': { role: 'rule', why: 'the groups, and the one count made from them (threadsForHim, threadCounts)' },
-  'src/core/org/thread-popup.ts': { role: 'list', why: 'which threads of a task below are sent up to its leaders (listedAbove)' },
+  'src/core/org/thread-popup.ts': { role: 'list', why: 'which threads of a task below are sent up to its leaders, and to which (aboveOn, the rule listedAbove reads)' },
   'src/core/org/thread-subject-pairs.ts': { role: 'list', why: 'which result of a task below is listed on the node whose own thread it answers (shownToHim)' },
   'src/core/org/thread-one-id-view.ts': { role: 'list', why: 'which threads handed to a task under one id are still listed on the node that handed them (listedAbove); counts nothing' },
   'src/core/org/thread-ended.ts': { role: 'list', why: 'a pending thread whose tasks ended stays open while a linked task still shows him a thread of its own (shownToHim); counts nothing' },
