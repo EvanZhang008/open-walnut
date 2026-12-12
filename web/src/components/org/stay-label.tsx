@@ -197,7 +197,8 @@ function ClearKey({ clear }: { clear: StayClear }) {
  * (useBoxStay), where no Clear all fits; it offers Clear all here, so every card greyed whole offers it
  * (2026-12-11 review M4: a list whose greyed cards all came this way had none). A card held by his typed
  * reply says its word ("Replied") here with its Clear all, not over his words in the held field (stay-said.tsx;
- * 2026-12-11 picture review). Null for any other card.
+ * 2026-12-11 picture review), and, in a list that keeps the stay's keys in sight, that no Undo takes it back
+ * (StayLabel `final`). Null for any other card.
  */
 export function CardStayTools({ threadId }: { threadId: string }) {
   const m = useContext(AckStayContext);
@@ -205,7 +206,9 @@ export function CardStayTools({ threadId }: { threadId: string }) {
   const undo = useContext(AckUndoContext);
   if (cardGreyed(m, threadId) && typedOf(m, threadId)) {
     const can = !!undo && !!undoOf(m, threadId);
-    return <StayLabel on scope={CARD_ROWS} place="tools" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} {...(can ? { undo: () => undo!(threadId) } : {})} />;
+    // His typed reply no Undo takes back: "Can't be undone" beside "Replied" here too, where main moved the
+    // word (2026-12-12: the old cards' reply stay lost it in that move).
+    return <StayLabel on scope={CARD_ROWS} place="tools" word={choseWordOf(m, threadId) ?? ACK_WORD} clear={clear} final={!can && pressFinal(m, threadId)} {...(can ? { undo: () => undo!(threadId) } : {})} />;
   }
   if (!clear || !cardLabelBox(m, threadId)) return null;
   return <span className="thread-ack-stay-label is-slot is-tools" data-testid="thread-stay-tools"><ClearKey clear={clear} /></span>;
