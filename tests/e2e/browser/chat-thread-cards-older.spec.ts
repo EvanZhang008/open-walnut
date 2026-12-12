@@ -99,8 +99,10 @@ test('a reply an older page brought draws its card with its words, and no card t
   await expect(hist).not.toContainText('CO_TOMATO')
 
   const earlier = hist.locator('.session-show-earlier-btn', { hasText: 'Load earlier turns' }).first()
-  await earlier.scrollIntoViewIfNeeded()
-  await earlier.click()
+  // Through the DOM: the timeline opens parked at its bottom and holds it against a scroll with no
+  // input, so a bare click waits while the button stays outside the scrollport (browser-spec-ratchets).
+  await expect(earlier).toBeAttached()
+  await earlier.evaluate((el) => (el as HTMLElement).click())
   const row = hist.locator('.session-msg', { hasText: 'CO_AFTER' })
   await expect(row).toBeVisible({ timeout: 30_000 })
   const card = row.locator(`[data-testid="chat-thread-card"][data-thread-id="${T_ID}"]`)
