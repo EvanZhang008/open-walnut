@@ -27,7 +27,7 @@ import { createLeaderDoor } from '../../../../src/replica/leader-door.js'
 import { requestOver } from '../../../../src/core/host-server/request-over.js'
 import type { DeviceCopy } from '../../../../src/host-server/device-copy.js'
 import { loopbackCall, startWitnessMachine, type WitnessMachine } from '../../../helpers/witness-machines.js'
-import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { resetStandDownForTest, standDownDetail, standDownHere, STAND_DOWN_HEALTH_KEY } from '../../../../src/core/leader/switch/stand-down.js'
 import { raiseHealthItem } from '../../../../src/core/notifications/health-items.js'
 
@@ -46,7 +46,7 @@ const CFG = genesisConfigId(LIST)
 
 let root = ''
 beforeEach(() => { root = fs.mkdtempSync(path.join(os.tmpdir(), 'witness-holder-only-')) })
-afterEach(async () => { forgetLocalWitnesses(); resetStandDownForTest(); vi.mocked(raiseHealthItem).mockClear(); await removeTree(root) })
+afterEach(async () => { forgetLocalWitnesses(); resetStandDownForTest(); vi.mocked(raiseHealthItem).mockClear(); await removeTreeUntilGone(root) })
 
 describe('what Walnut Health says the stand-down waits on', () => {
   const rt = (why: string | undefined, refusing: Array<{ witness: string; onlyFor: string[] }>) => ({ status: () => ({ state: 'waiting', mayAct: false, remainingMs: 0, record: null, ...(why ? { why } : {}) }) as never, holderOnlyRefusals: () => refusing })

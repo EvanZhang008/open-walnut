@@ -22,7 +22,7 @@ import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/co
 import type { WitnessReading } from '../../../../src/core/leader/switch/witness-reader.js'
 import { DEFAULT_PERMIT_PARAMS } from '../../../../src/core/leader/permit/types.js'
 import { witnessHoldMs } from '../../../../src/core/leader/permit/rules.js'
-import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { eventually } from '../../../helpers/wall-clock-cures.js'
 
 let root = ''
@@ -46,21 +46,8 @@ afterEach(async () => {
   for (const r of runtimes.splice(0)) await r.stop()
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
-  await removeAll(root)
+  await removeTreeUntilGone(root)
 })
-
-/**
- * removeTree, again while the tree changes under it: a stop's release stands at a majority, and the
- * ask still on its way to the third witness releases its file lock while the tree goes (2026-12-03,
- * loaded: ENOENT on the lock's own folder). That ask ends by itself; the removal goes on until it did.
- */
-async function removeAll(dir: string): Promise<void> {
-  for (;;) {
-    try { await removeTree(dir); return } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && (err as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw err
-    }
-  }
-}
 
 /** Each wait is for an event that must come; a hang fails on the test's own timeout, never on a span a busy machine outlasts. */
 const until = (what: string, fn: () => boolean | Promise<boolean>) => eventually(what, fn)

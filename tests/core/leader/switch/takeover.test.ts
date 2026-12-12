@@ -27,6 +27,7 @@ import { switchFolder, ticketName, writeSwitchClaim } from '../../../../src/core
 import type { TargetState } from '../../../../src/core/leader/switch/flow.js'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
 import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
 import { holderLeaseMs, witnessHoldMs } from '../../../../src/core/leader/permit/rules.js'
 import { eventually } from '../../../helpers/wall-clock-cures.js'
@@ -57,15 +58,7 @@ afterEach(async () => {
   vi.unstubAllEnvs()
   setOutwardDoorChecker(null)
   forgetLocalWitnesses()
-  // A watch's stop() does not wait for the round it is in: that round can still write one file into the standby
-  // (a switch file recreates its folder) while the tree goes, and the removal meets ENOTEMPTY (2026-12-02, a loaded
-  // run). The round writes nothing after it ends: remove again until nothing comes back.
-  for (;;) {
-    try { await removeTree(root); break } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOTEMPTY') throw err
-      await new Promise((r) => setTimeout(r, 50))
-    }
-  }
+  await removeTreeUntilGone(root)
 })
 
 const start = async (id: string, more: Partial<Parameters<typeof startPermitRuntime>[0]> = {}) => {

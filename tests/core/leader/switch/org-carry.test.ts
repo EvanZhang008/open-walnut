@@ -10,13 +10,14 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { snapshotTo } from '../../../../src/core/standby/index.js'
-import { carryOrgTargetDir, carryTargetDir, removeTree } from '../../../../src/core/standby/target-files.js'
+import { carryOrgTargetDir, carryTargetDir } from '../../../../src/core/standby/target-files.js'
+import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { engineFolderName } from '../../../../src/core/leader/switch/home-sessions.js'
 import { orgCarrySelection, orgCarrySource } from '../../../../src/core/leader/switch/session-carry.js'
 import type { SessionRecord } from '../../../../src/core/types.js'
 
 const tmp: string[] = []
-afterEach(async () => { for (const d of tmp.splice(0)) await removeTree(d) })
+afterEach(async () => { for (const d of tmp.splice(0)) await removeTreeUntilGone(d) })
 const dir = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'org-carry-')); tmp.push(d); return fs.realpathSync(d) }
 const sid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const write = (p: string, s: string) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s) }

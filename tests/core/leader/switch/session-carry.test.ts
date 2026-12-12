@@ -10,7 +10,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { snapshotTo, HOME_PLACE } from '../../../../src/core/standby/index.js'
-import { removeTree, carryTargetDir, carryOrgTargetDir } from '../../../../src/core/standby/target-files.js'
+import { carryTargetDir, carryOrgTargetDir } from '../../../../src/core/standby/target-files.js'
+import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { carryBehindLine, carryPlace, carrySelection, carrySize, carrySource, engineFolderUnder, homeEngineFolder, placeCarriedRecords, type PlaceDeps } from '../../../../src/core/leader/switch/session-carry.js'
 import { carryRefusal } from '../../../../src/core/leader/switch/target-job.js'
 import { finishSwitchStop, forgetHandedOver } from '../../../../src/core/leader/switch/final-stop.js'
@@ -21,7 +22,7 @@ import type { BatchOutcome } from '../../../../src/core/standby/index.js'
 import type { SessionRecord } from '../../../../src/core/types.js'
 
 const tmp: string[] = []
-afterEach(async () => { forgetHandedOver(); for (const d of tmp.splice(0)) await removeTree(d) })
+afterEach(async () => { forgetHandedOver(); for (const d of tmp.splice(0)) await removeTreeUntilGone(d) })
 const dir = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'carry-')); tmp.push(d); return fs.realpathSync(d) }
 const sid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const write = (p: string, s: string) => { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s) }

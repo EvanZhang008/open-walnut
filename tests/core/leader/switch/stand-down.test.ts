@@ -21,7 +21,7 @@ import { ranTakeoverHere, resetStandDownForTest, standDownHere, standDownState, 
 import { raiseHealthItem, recoverHealthItems } from '../../../../src/core/notifications/health-items.js'
 import type { LeaderSwitchSettings, LocalWitnessPlace } from '../../../../src/core/leader/switch/settings.js'
 import { DEFAULT_PERMIT_PARAMS, type PermitRecord } from '../../../../src/core/leader/permit/types.js'
-import { removeTree } from '../../../../src/core/standby/target-files.js'
+import { removeTreeUntilGone } from '../../../helpers/remove-tree-until-gone.js'
 import { bus, EventNames } from '../../../../src/core/event-bus.js'
 import { batchRefusal } from '../../../../src/core/leader/switch/boot.js'
 import { expectStandbyRunner, startStandbyRunner } from '../../../../src/core/standby/runner.js'
@@ -67,7 +67,7 @@ afterEach(async () => {
   forgetLocalWitnesses()
   resetStandDownForTest()
   delete process.env[VALID_ENV]
-  await removeTree(root)
+  await removeTreeUntilGone(root)
 })
 
 const start = async (id: string, more: Partial<Parameters<typeof startPermitRuntime>[0]> = {}) => {
