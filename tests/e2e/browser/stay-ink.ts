@@ -31,7 +31,7 @@ export function controlRow(page: Page): Promise<number> {
 
 /** The tallest run (px) inside `el` with no visible ink, top to bottom. */
 export function blankRun(el: Locator): Promise<{ run: number; at: number; where: string }> {
-  return el.evaluate((root) => {
+  return el.evaluate(withCssColor((toRgba) => (root: Element) => {
     const box = root.getBoundingClientRect()
     const spans: Array<[number, number]> = []
     // Drawn: visible itself (visibility inherits), no ancestor up to the card out of the layout or faded out.
@@ -58,7 +58,7 @@ export function blankRun(el: Locator): Promise<{ run: number; at: number; where:
       if (!visible(e)) continue
       const st = getComputedStyle(e)
       const r = e.getBoundingClientRect()
-      const line = (w: string, c: string) => parseFloat(w) > 0 && st.borderStyle !== 'none' && !/rgba\([^)]*,\s*0\)$|transparent/.test(c)
+      const line = (w: string, c: string) => parseFloat(w) > 0 && st.borderStyle !== 'none' && toRgba(c)[3] > 0
       if (line(st.borderTopWidth, st.borderTopColor)) add(new DOMRect(r.left, r.top, r.width, Math.max(1, parseFloat(st.borderTopWidth))))
       if (line(st.borderBottomWidth, st.borderBottomColor)) add(new DOMRect(r.left, r.bottom - 1, r.width, Math.max(1, parseFloat(st.borderBottomWidth))))
     }
@@ -76,7 +76,7 @@ export function blankRun(el: Locator): Promise<{ run: number; at: number; where:
     const spanning = Array.from(root.querySelectorAll('*')).filter((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top <= y && r.bottom >= y })
     const where = spanning.slice(-3).map((e) => `${e.tagName.toLowerCase()}.${String(e.className).trim().split(/\s+/).join('.')}`).join(' > ')
     return { run: Math.round(run), at: Math.round(at - box.top), where }
-  })
+  }))
 }
 
 /** Keys and fields in `el` drawn as live that take no pointer and are not greyed: each named by its test id or its text. */
