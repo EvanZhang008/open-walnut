@@ -435,19 +435,19 @@ function MapList(p: ListProps) {
         <span className="thread-map-count" data-fit-sub="" title={fullCount !== count ? fullCount : undefined}
           data-all-done={openChipCount(p.counts) === 0 ? 'true' : undefined}>{count}</span>
         <span className="thread-map-head-actions" data-fit-actions="">
-          <button type="button" className="thread-map-icon" title="Open the question list" aria-label="Open the question list"
+          <button type="button" className="btn btn-icon btn-sm thread-map-icon" title="Open the question list" aria-label="Open the question list"
             data-map-stop={STOP_LIST} {...entryOf(STOP_LIST)} tabIndex={tabIndexOf(STOP_LIST)} onFocus={() => setCursor(STOP_LIST)}
             onClick={(e) => { p.onDone?.(byKeyboard(e)); p.onOpenList(); }}>
             <ThreadListIcon size={13} />
           </button>
           {showToggle && (p.overlay ? (
-            <button type="button" className="thread-map-icon thread-map-keep" title="Keep the map open" aria-label="Keep the map open"
+            <button type="button" className="btn btn-icon btn-sm thread-map-icon thread-map-keep" title="Keep the map open" aria-label="Keep the map open"
               data-map-stop={STOP_TOGGLE} {...entryOf(STOP_TOGGLE)} tabIndex={tabIndexOf(STOP_TOGGLE)} onFocus={() => setCursor(STOP_TOGGLE)}
               onClick={(e) => p.onToggleShape(false, byKeyboard(e))}>
               {ICON_CHEVRON_RIGHT}
             </button>
           ) : (
-            <button type="button" className="thread-map-icon thread-map-hide" title="Hide the map" aria-label="Hide the map"
+            <button type="button" className="btn btn-icon btn-sm thread-map-icon thread-map-hide" title="Hide the map" aria-label="Hide the map"
               data-map-stop={STOP_TOGGLE} {...entryOf(STOP_TOGGLE)} tabIndex={tabIndexOf(STOP_TOGGLE)} onFocus={() => setCursor(STOP_TOGGLE)}
               onClick={(e) => p.onToggleShape(true, byKeyboard(e))}>
               {ICON_CHEVRON_LEFT}

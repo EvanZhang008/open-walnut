@@ -209,9 +209,9 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, decisions =
   return (
     <div ref={rootRef} className="top-thread" data-testid="top-thread" data-count={n} data-working={working.length} data-thread-id={t.id}>
       <div className="top-thread-bar">
-        <button type="button" className="top-thread-step" data-testid="top-thread-prev" aria-label="Previous thread" disabled={i === 0} onClick={() => step(i - 1)}>{ICON_CHEVRON_LEFT}</button>
+        <button type="button" className="btn btn-icon btn-sm top-thread-step" data-testid="top-thread-prev" aria-label="Previous thread" disabled={i === 0} onClick={() => step(i - 1)}>{ICON_CHEVRON_LEFT}</button>
         <span className="top-thread-pos" data-testid="top-thread-pos" title={`${i + 1} of ${threadCountLabel(n)} for you`}>{i + 1} / {n}</span>
-        <button type="button" className="top-thread-step" data-testid="top-thread-next" aria-label="Next thread" disabled={i === n - 1} onClick={() => step(i + 1)}>{ICON_CHEVRON_RIGHT}</button>
+        <button type="button" className="btn btn-icon btn-sm top-thread-step" data-testid="top-thread-next" aria-label="Next thread" disabled={i === n - 1} onClick={() => step(i + 1)}>{ICON_CHEVRON_RIGHT}</button>
         {n - i - 1 > 0 && <span className="top-thread-left" data-testid="top-thread-left">{n - i - 1} more</span>}
         {/* The chat's threads being worked on, after the ones for him (threads_each_question). */}
         {working.length > 0 && <>{n - i - 1 > 0 && <span className="top-thread-sep" aria-hidden="true">{'·'}</span>}<span className={n - i - 1 > 0 ? undefined : 'top-thread-left'} data-testid="top-thread-working">{workingLabel(working.length)}</span></>}

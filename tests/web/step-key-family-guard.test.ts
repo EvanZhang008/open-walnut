@@ -5,9 +5,10 @@
  *
  * 2026-12-12 UI audit: eight kinds of these keys were drawn by hand, 18 keys: 22 px, 24 px and 24 by
  * 28 px boxes, icons of 12, 14, 16 and 18 px, four rest colours (one of them the accent) and four
- * hover greys. The first four kinds are the family's key now: the pager of a card that asks more
- * than once, the month's two steps in the date picker, the filter menu's Back and the Org page's
- * Back on a phone. The other four are listed below until they move.
+ * hover greys. Six kinds are the family's key now: the pager of a card that asks more than once, the
+ * month's two steps in the date picker, the filter menu's Back, the Org page's Back on a phone, the
+ * two steps of the first thread above a chat and the question map's head keys. The other two are
+ * listed below until they move.
  *
  * The class, in web/src: a `<button>` outside the family whose only child is one of the direction
  * icons. The list holds the keys still drawn by hand, as `file class`; it only gets shorter.
@@ -41,8 +42,6 @@ const STILL_HAND_MADE = new Set<string>([
   'components/hosts/HostConnectCard.tsx approval-minimize',
   'components/notes/slash-commands/NoteLinkPanel.tsx notes-task-search-back',
   'components/notes/slash-commands/TaskSearchPanel.tsx notes-task-search-back',
-  'components/org/TopThread.tsx top-thread-step',
-  'components/sessions/ThreadMap.tsx thread-map-icon',
 ])
 
 describe("a step, back or fold key is the family's icon key", () => {
