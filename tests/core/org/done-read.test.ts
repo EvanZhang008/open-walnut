@@ -25,7 +25,7 @@ vi.mock('../../../src/core/org/done-has-result.js', async (orig) => ({ ...(await
 
 import { DONE_READ_TRIES, doneCardsToRead, doneReadKind, noteDoneRead, resetDoneReads, setDoneJudgeOverride, setDoneReadTimes, type LineLike, type ThreadLike } from '../../../src/core/org/done-has-result.js'
 import { doneInTime, doneVerdictsFirst, doneLateSettled, resetDoneReadsShared, sentAtStop, startDoneRead, stopCheckEnded, stopCheckHeard, tellDoneLate, toldAtStop } from '../../../src/core/org/done-read.js'
-import { DONE_LATE_TAIL, resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
+import { DONE_HANDED_LATE_TAIL, DONE_LATE_TAIL, DONE_UNDONE_TAIL, resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { CARD_STOP_LINES } from '../../../src/core/org/reply-card-stop.js'
 import { clearRiding, pendingRiding } from '../../../src/core/sessions/status-riding.js'
 import { resetLineAsks } from '../../../src/core/sessions/status-thread-asked.js'
@@ -234,6 +234,30 @@ describe('the Done check read, shared by the Stop check and the turn\'s end', ()
     expect([...toldAtStop(TASK, SID, LINES)]).toEqual([POTS])
     // A line rewritten since is another line: its nothing_to_read is told.
     expect([...toldAtStop(TASK, SID, [{ thread: POTS, state: 'answered', summary: 'Passed to the nursery.' }])]).toEqual([])
+  })
+
+  it('a late handed verdict once told holds the same line again with no second telling; a new wording is told anew (the verdict always wins, 2026-12-12)', async () => {
+    answers('handed', 250)
+    expect((await stopCheck(LINES, true)).size).toBe(0)
+    await late()
+    const told = pendingRiding(SID)
+    expect(told?.text).toContain(CARD_STOP_LINES.nothing(POTS, 'handed'))
+    // Not undone (no write of the line known here): it stays, and the same line again is still held.
+    expect(told?.text).toContain(DONE_HANDED_LATE_TAIL)
+    expect(told?.text).not.toContain(DONE_LATE_TAIL)
+    told!.markTold()
+    expect(doneReadKind(TASK, POTS, HANDED)).toBe('handed')
+    // No Stop check heard since: only the late telling marks the very line as told.
+    expect([...toldAtStop(TASK, SID, LINES)]).toEqual([POTS])
+    expect([...toldAtStop(TASK, SID, [{ thread: POTS, state: 'answered', summary: 'Passed to the nursery.' }])]).toEqual([])
+    expect(model.calls).toBe(1)
+  })
+
+  it('the tails say what is true: a late handed verdict never promises the next line is written as given', () => {
+    expect(DONE_LATE_TAIL).toMatch(/taken as written/)
+    expect(DONE_UNDONE_TAIL).not.toMatch(/taken as written/)
+    expect(DONE_HANDED_LATE_TAIL).not.toMatch(/taken as written/)
+    expect(DONE_UNDONE_TAIL).toMatch(/give the result itself/)
   })
 
   it('a read that made no model call (a test run, background AI off) costs no try', () => {

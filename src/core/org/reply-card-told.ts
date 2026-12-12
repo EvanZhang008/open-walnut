@@ -184,10 +184,16 @@ export function unwrittenText(thread: string, why: LineUnwrittenReason | undefin
 export const lostPictureText = (thread: string): string =>
   `${thread}: its line's state and words were written, but they did not fit above the fuller summary your thread_update had written there, so that summary is no longer on the card. To keep what of it still holds, write the whole card again with thread_update {"id":"${thread}","reply":"<your new words and what of that summary still holds, within ${THREAD_REPLY_MAX.toLocaleString('en-US')} characters>"}.`;
 
-/** After the Stop line of a late Done verdict: the card stands as given, and the node's next line is its word. */
+/** After the Stop line of a late Done verdict other than `handed`: the card stands as given, and the node's next line is its word. */
 export const DONE_LATE_TAIL = 'It was written as you gave it (the check answered after your turn could be sent back); your next line for it is taken as written.';
-/** The same, for a late `handed` that took the line off the card again (done-turn-end.ts): the card holds what it held before. */
-export const DONE_UNDONE_TAIL = 'It was written, then taken off again when the check answered after your turn: the card holds what it held before that line; your next line for it is taken as written.';
+/**
+ * The same, for a late `handed` that took the line off the card again (done-turn-end.ts): the card holds
+ * what it held before, and the verdict always wins (the task owner, 2026-12-12): the same line again is
+ * held and told no second time (done-read.ts toldAtStop), so only the result itself fills the card.
+ */
+export const DONE_UNDONE_TAIL = 'It was written, then taken off again when the check answered after your turn: the card holds what it held before that line. The same line again is not written either; give the result itself, as above, and the card takes it.';
+/** A late `handed` whose line's write could no longer be taken off (the card moved on, or the line closed it): it stays, and the same line again is still held. */
+export const DONE_HANDED_LATE_TAIL = 'It stays as written: the check answered after your turn could be sent back, when that line\'s write could no longer be taken off. The same line again is not written; give the result itself, as above, and the card takes it.';
 
 /** A line that yielded to the turn's own thread_update: what stands, and where a newer word goes. */
 export const yieldedText = (thread: string): string =>
@@ -249,7 +255,7 @@ export async function refusalText(r: LineRefusal): Promise<string> {
     case 'returned': return L.returned(t, r.lacks ?? []);
     case 'waits': return L.waits(t);
     case 'yielded': return r.unbounded ? yieldedUnboundedText(t) : yieldedText(t);
-    case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${r.undone ? DONE_UNDONE_TAIL : DONE_LATE_TAIL}`;
+    case 'nothing': return `${L.nothing(t, r.done ?? 'unsure')} ${r.undone ? DONE_UNDONE_TAIL : r.done === 'handed' ? DONE_HANDED_LATE_TAIL : DONE_LATE_TAIL}`;
     case 'unwritten': return unwrittenText(t, r.why, r.store, r.room);
     case 'opening':
     case 'thin':

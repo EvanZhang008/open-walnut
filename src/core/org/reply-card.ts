@@ -61,7 +61,7 @@ import { keepsThreads } from './keeps-threads.js';
 import { settledByWalnut } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
 import { resetDoneReadsShared } from './done-read.js';
-import { doneReadTimes } from './done-has-result.js';
+import { doneLineKey, doneReadTimes } from './done-has-result.js';
 import { doneHeldLine, writeUnderDoneCheck } from './done-turn-end.js';
 import { THREAD_TITLE_MAX, threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } from './threads-model.js';
 import { underAlready, underHisClose } from './thread-under.js';
@@ -287,7 +287,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     const endAt = input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), place = (await import('./reply-card-merged.js')).turnPlaces(nowFile, reads);
     const row = cards.length && (await turnThreadsOn()) ? await endReplyRow(sessionId, { ...(input.replyIds ? { replyIds: input.replyIds } : {}), ...(input.reply ? { words: input.reply } : {}), untilMs: Date.parse(endAt) }) : undefined;
     // The Done check's verdict wins (2026-12-12): the write waits for its reads up to `doneBy` (inside the queue's hold), a line read `handed` holds the work, a later `handed` is undone (done-turn-end.ts). threads_reply_is_card: the check reads the reply's part (reply-part.ts doneLines).
-    if (cards.length) stopTold = await writeUnderDoneCheck({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: endAt, ...(input.doneBy ? { byMs: input.doneBy } : {}), write: async (held, made) => { await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, reads[reads.length - 1]!.cards], said: !replyIsCardNow() && reads.some((r) => replyPartText(r.text) !== ''), place, own, held, ...(made ? { made } : {}), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) })); keepToldHeld(held, refused); } });
+    if (cards.length) stopTold = await writeUnderDoneCheck({ taskId: task.id, sessionId, threads: nowFile.threads, lines: replyIsCardNow() ? doneLines(cards) : cards, turnEnd: endAt, ...(input.doneBy ? { byMs: input.doneBy } : {}), write: async (held, made) => { await writtenByTurn({ sid: sessionId, at: endAt, row }, () => writeCards({ task, sessionId, cards, mine, stillWriting, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, blocks: [...blocks, reads[reads.length - 1]!.cards], said: !replyIsCardNow() && reads.some((r) => replyPartText(r.text) !== ''), place, own, held, ...(made ? { made } : {}), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) })); keepToldHeld(held, refused, task.id, replyIsCardNow() ? doneLines(cards) : cards); } });
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
   } catch (err) {
     error = err instanceof Error ? err.message : String(err);
@@ -310,10 +310,16 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
 /**
  * Of the lines the Done check held (cardLines doneHeld), only those the write refused as nothing_to_read
  * were told there; any other (it wrote what else the line gave) is told by the late telling (done-read.ts
- * tellDoneLate skips `held`). Review r2 of the holding-words fix, M1: a held line told nowhere.
+ * tellDoneLate skips `held`). Review r2 of the holding-words fix, M1: a held line told nowhere. A held
+ * line's refusal is told once per wording (the task owner, 2026-12-12): its key names the words the check
+ * read, so the same line again is not told twice and a new wording is told anew.
  */
-function keepToldHeld(held: Set<string>, refused: readonly LineRefusal[]): void {
+function keepToldHeld(held: Set<string>, refused: LineRefusal[], taskId: string, lines: readonly Pick<CardTag, 'thread' | 'summary'>[]): void {
   for (const id of [...held]) if (!refused.some((r) => r.why === 'nothing_to_read' && r.thread === id)) held.delete(id);
+  refused.forEach((r, i) => {
+    const words = r.why === 'nothing_to_read' && r.thread && held.has(r.thread) ? lines.find((c) => c.thread === r.thread)?.summary?.trim() : undefined;
+    if (words) refused[i] = { ...r, key: `${r.key}:${doneLineKey(taskId, r.thread!, words)}` };
+  });
 }
 
 /** What a turn end's writes did: the threads they changed, and the decisions that opened a thread of their own. */

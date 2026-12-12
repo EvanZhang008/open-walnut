@@ -144,8 +144,9 @@ export async function doneVerdictsFirst(taskId: string, sid: string, threads: re
 /**
  * The threads of `lines` whose Done check verdict the Stop check sent back for the very line the turn
  * ends on, and that the session then heard: a later Stop check of the session began after it (the hook
- * that sent it back did not time out, the session wrote again). The turn's end tells their
- * nothing_to_read no second time (review r1 of the fix, M3). Pure but for the reads kept.
+ * that sent it back did not time out, the session wrote again); and those whose late `handed` was told
+ * for the very line (toldLateKeys). The turn's end tells their nothing_to_read no second time (review r1
+ * of the fix, M3; the task owner, 2026-12-12). Pure but for the reads kept.
  */
 export function toldAtStop(taskId: string, sid: string, lines: readonly LineLike[]): Set<string> {
   const out = new Set<string>();
@@ -156,7 +157,28 @@ export function toldAtStop(taskId: string, sid: string, lines: readonly LineLike
       if (line?.summary?.trim() && lastStop > r.stopSeq && r.keys.get(thread) === doneLineKey(taskId, thread, line.summary)) out.add(thread);
     }
   }
+  // A late verdict told for the very line again (tellDoneLate): the verdict wins, the line is refused again, told no second time.
+  const late = toldLateKeys.get(sid);
+  for (const c of lines) if (c.summary?.trim() && late?.get(c.thread) === doneLineKey(taskId, c.thread, c.summary)) out.add(c.thread);
   return out;
+}
+
+/**
+ * Per session, by thread, the line whose late verdict was told (tellDoneLate): the same line sent again
+ * is held by the kept verdict and refused, and its nothing_to_read is not told a second time; a new
+ * wording is read and told anew (the task owner, 2026-12-12: the verdict always wins, told once).
+ */
+const toldLateKeys = new Map<string, Map<string, string>>();
+const TOLD_THREADS_MAX = 64;
+
+function noteToldLate(sid: string, thread: string, key: string): void {
+  const cur = toldLateKeys.get(sid) ?? new Map<string, string>();
+  cur.delete(thread);
+  cur.set(thread, key);
+  while (cur.size > TOLD_THREADS_MAX) cur.delete(cur.keys().next().value!);
+  toldLateKeys.delete(sid);
+  toldLateKeys.set(sid, cur);
+  if (toldLateKeys.size > SIDS_MAX) toldLateKeys.delete(toldLateKeys.keys().next().value!);
 }
 
 /** Late tellings still running, by session, every one (tests wait for all those running: doneLateSettled; a later turn's never hides an earlier one's undo). */
@@ -196,7 +218,11 @@ export function tellDoneLate(input: { taskId: string; sessionId: string; threads
         late.push(undone ? refusal.nothing(thread, v.kind, line.summary, v.why, true) : refusal.nothing(thread, v.kind, line.summary, v.why));
       }
     }
-    if (late.length) await tellRefusals({ taskId, sessionId, refusals: late, turnEnd: input.turnEnd });
+    if (!late.length) return;
+    for (const r of await tellRefusals({ taskId, sessionId, refusals: late, turnEnd: input.turnEnd })) {
+      const line = r.told && r.done === 'handed' ? lines.find((c) => c.thread === r.thread) : undefined;
+      if (line?.summary) noteToldLate(sessionId, line.thread, doneLineKey(taskId, line.thread, line.summary));
+    }
   })().catch(() => undefined);
   const runs = telling.get(input.sessionId) ?? new Set<Promise<void>>();
   runs.add(run);
@@ -215,4 +241,5 @@ export function resetDoneReadsShared(): void {
   reads.clear();
   stopsHeard.clear();
   telling.clear();
+  toldLateKeys.clear();
 }
