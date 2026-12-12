@@ -13,7 +13,7 @@
 import { summaryBehindHim, summaryOwed, threadOverdue } from '../org/thread-view.js';
 import { asksHimNow } from '../org/thread-summary-content.js';
 import { owesAnswer } from '../org/thread-done-kind.js';
-import { heldOpen } from '../org/thread-answer-facts.js';
+import { heldOwed, owesNothingSince } from '../org/answered-since.js';
 import { handedWorkNow, type HandedWorkOf } from '../org/handed-work-read.js';
 import type { OrgThread } from '../org/threads-model.js';
 
@@ -55,7 +55,8 @@ export function needName(t: Pickable, now: number, opts: { overdue?: boolean } =
   if (t.joined || t.held) return 'joined';
   if (summaryBehindHim(t) || resultDue(t)) return 'behind';
   if (opts.overdue !== false && threadOverdue(t, now)) return 'overdue';
-  if (summaryOwed(t) || owesAnswer(t)) return 'owed';
+  // Holding words the node answered past after his last message are owed no more (answered-since.ts).
+  if (summaryOwed(t) || (owesAnswer(t) && !owesNothingSince(t))) return 'owed';
   if (t.untitled || t.retitle) return 'title';
   if (t.wrote) return 'wrote';
   return 'rest';
@@ -66,11 +67,11 @@ export function needName(t: Pickable, now: number, opts: { overdue?: boolean } =
  * node owes its result now. While one works, or with no handed work known, it is no more than owed
  * (the overdue clock reads the same handed work, thread-view.ts threadOverdue). Pure but for the reader.
  */
-export function resultDue(t: Pick<OrgThread, 'state' | 'messages'>, work: HandedWorkOf | undefined = handedWorkNow()): boolean {
+export function resultDue(t: Pick<OrgThread, 'state' | 'messages' | 'reply' | 'replyAt' | 'reply_by'>, work: HandedWorkOf | undefined = handedWorkNow()): boolean {
   if (!work || t.state === 'needs') return false;
   return t.messages.some((m) => {
     const to = m.answer?.handedTo;
-    return !!to?.length && heldOpen(t, m) && to.every((id) => work(id)?.working === false);
+    return !!to?.length && heldOwed(t, m) && to.every((id) => work(id)?.working === false);
   });
 }
 

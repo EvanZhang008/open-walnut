@@ -14,6 +14,7 @@ import { emptyThreads, updateThread, ThreadError, type OrgThread } from '../../.
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import { threadWordsOf } from '../../../src/core/sessions/user-asks-threads.js'
 import type { UserAsk } from '../../../src/core/sessions/user-asks-model.js'
+import { needName, resultDue } from '../../../src/core/sessions/status-thread-pick.js'
 
 afterEach(() => setThreadsKept(false))
 
@@ -111,6 +112,17 @@ describe('a thread answered after his last message is not reminded', () => {
     // He wrote after the summary: owed again, the held one too.
     const later = { ...t, messages: [...t.messages, msg('tm-4', day(11, 10), 'and the hedge?')] }
     expect(threadWordsOf(asks, [later]).get('ask-tm-2')).toBe('waits')
+  })
+
+  it('the status question neither ranks it owed nor asks the result of its finished hand-off', () => {
+    const t = handOffShape()
+    const stopped = (id: string) => (id === SUB ? { working: false, at: day(10, 30) } : undefined)
+    expect(resultDue(t, stopped)).toBe(false)
+    const plain = thread('answered', [msg('tm-1', day(9, 10), 'when do the beans go in?', heldAns(day(9, 12))), msg('tm-2', day(9, 15), 'and the peas?')], day(11, 0))
+    expect(needName(plain, ms(day(12, 0)), { overdue: false })).not.toBe('owed')
+    // Holding words filed after the summary: still owed, its result still due.
+    const after = thread('answered', [msg('tm-1', day(9, 10), 'when do the beans go in?', heldAns(day(11, 5), { handedTo: [SUB] }))], day(11, 0))
+    expect(resultDue(after, stopped)).toBe(true)
   })
 
   it('the body names no such thread, whatever overdue it is handed', () => {

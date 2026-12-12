@@ -48,9 +48,9 @@ const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
 /**
  * The holding fact, however it is asked: its helpers, the answer's own field (`.interim`, `['interim']`,
  * or taken out of it, `const { interim } = a`, `{ text, interim: held } = x.answer`), or "a real answer
- * of its own" (threads_holding_ack, 2026-12-08).
+ * of its own" (threads_holding_ack, 2026-12-08), or the held words still owed (answered-since.ts heldOwed).
  */
-const HOLD = /\b(?:isInterim|heldOpen|hasOwnAnswer)\b|\.interim\b|\[\s*['"`]interim['"`]\s*\]|\{\s*(?:\.\.\.)?(?:[\w$]+(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*,\s*)*interim\b(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*(?:,[^}]*)?\}\s*=(?!=)/
+const HOLD = /\b(?:isInterim|heldOpen|hasOwnAnswer|heldOwed)\b|\.interim\b|\[\s*['"`]interim['"`]\s*\]|\{\s*(?:\.\.\.)?(?:[\w$]+(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*,\s*)*interim\b(?:\s*:\s*[\w$]+)?(?:\s*=\s*[^,}]+)?\s*(?:,[^}]*)?\}\s*=(?!=)/
 const UNREAD = /\b(?:unreadReplyOf|answerForHim|hasUnreadReply|unreadReplyAbove|readableWords)\b/
 const DECL = /^(?:export )?(?:async )?(?:function\s+(\w+)|const\s+(\w+)\s*[:=])/
 const NEXT_DECL = /^(?:export )?(?:async )?(?:function\s+\w+|const\s+\w+\s*[:=]|interface\b|type\b)/
@@ -90,6 +90,8 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-card-entries.ts > cardEntriesOf': 'holding words are never an entry: the card draws them as the held row, whose key asks unreadReplyOf',
   'src/core/org/thread-done-kind.ts > doneKind': 'a card that owes an answer never reads finished',
   'src/core/org/thread-done-kind.ts > owesAnswer': 'the node still owes his question its answer',
+  'src/core/org/answered-since.ts > heldOwed': 'holding words the node still owes, less those it answered past after his last message: the reminder\'s and the close\'s, never his sight',
+  'src/core/org/answered-since.ts > owesNothingSince': 'a thread that owes nothing: the reminder skips it, never his sight',
   'src/core/sessions/status-thread-pick.ts > resultDue': 'the node owes a handed question its result now that its tasks stopped: which threads the status question asks first, never his sight',
   'src/core/org/thread-ended.ts > hisWordOpen': 'his question is still open: owed, so never closed by itself',
   'src/core/org/thread-question.ts > isQuestionThread': 'whether a thread is his own question still owed its answer (a merge keeps it apart)',
