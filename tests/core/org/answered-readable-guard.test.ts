@@ -219,6 +219,12 @@ describe('(a) no door leaves a thread answered with nothing to read', () => {
 const HELD: Record<string, string> = { English: 'On it, will report back shortly.', Chinese: '\u6b63\u5728\u5904\u7406\uff0c\u7a0d\u540e\u56de\u590d\u3002' }
 // A real result in Chinese (two compost bins ordered, delivered Friday): it still fills the card.
 const RESULT_ZH = '\u4e24\u4e2a 300 \u5347\u5806\u80a5\u7bb1\u5df2\u4e0b\u5355\uff0c\u5468\u4e94\u9001\u5230\u3002'
+// Results that read like holding words (review r1): "it's working now" (B1), and Chinese "done, details later" (M1).
+const RESULTS: Record<string, string> = {
+  'a real result in Chinese': RESULT_ZH,
+  'English "It\'s working now."': 'It\'s working now.',
+  'Chinese "done, details later"': '\u597d\u4e86\uff0c\u7a0d\u540e\u544a\u8bc9\u4f60\u7ed3\u679c',
+}
 const HELD_DOORS: Record<string, Door> = {
   // The production shape: the reply's own words above its card line (CardTag part).
   'a reply\'s card line under its words': (f, id, state, words) => planned(f, { id, title: 'Compost bins', state, ...(words ? { progress: words, part: true as const } : {}) }, false),
@@ -243,17 +249,19 @@ describe('(a2) words that only hold the work are nothing to read, in English and
           expect(['nothing_to_read', 'answer_in_reply'], `${door}`).toContain(why)
         })
       }
-      it(`${door}, ${kind}, answered with a real result in Chinese: the result is what he reads`, () => {
-        on(true)
-        const f = make()
-        const id = f.threads[0].id
-        const { file, why } = run(f, id, 'answered', RESULT_ZH)
-        const t = file.threads.find((x) => x.id === id)!
-        // A status line's words under his waiting request belong in the reply (answer_in_reply), as for any words.
-        if (why === 'answer_in_reply') return expect([door, kind]).toEqual(['the status answer\'s line', 'his request'])
-        expect(t.state, `${door} (${why})`).toBe('answered')
-        expect(descriptionOf(t)).toBe(RESULT_ZH)
-      })
+      for (const [what, result] of Object.entries(RESULTS)) {
+        it(`${door}, ${kind}, answered with ${what}: the result is what he reads`, () => {
+          on(true)
+          const f = make()
+          const id = f.threads[0].id
+          const { file, why } = run(f, id, 'answered', result)
+          const t = file.threads.find((x) => x.id === id)!
+          // A status line's words under his waiting request belong in the reply (answer_in_reply), as for any words.
+          if (why === 'answer_in_reply') return expect([door, kind]).toEqual(['the status answer\'s line', 'his request'])
+          expect(t.state, `${door} (${why})`).toBe('answered')
+          expect(descriptionOf(t)).toBe(result)
+        })
+      }
     }
   }
 
@@ -269,6 +277,18 @@ describe('(a2) words that only hold the work are nothing to read, in English and
       const after = apply(f, planThreadWrites(f, [{ id, title: 'Compost bins', state: 'answered', progress: RESULT_ZH }], [], {}, true))
       expect(descriptionOf(after.threads[0])).toBe(RESULT_ZH)
       expect(after.threads[0].state).toBe('answered')
+    }
+  })
+
+  it('a card whose description is a result that reads like holding words still holds something to read', () => {
+    on(true)
+    // Review r1, B1: read as holding, an unread answered "It's working now." went working on the next line, out of his sight.
+    for (const result of Object.values(RESULTS)) {
+      const f0 = ownSubject()
+      const id = f0.threads[0].id
+      const f = updateThread(f0, id, { state: 'answered', reply: result }, BY, at(2)).file
+      expect(readableOn(f.threads[0]), result).toBe(true)
+      expect(answeredEmpty(f.threads[0]), result).toBe(false)
     }
   })
 
