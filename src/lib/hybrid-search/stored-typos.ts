@@ -33,8 +33,16 @@ const STORED_TYPO_MAX_WORDS = 48;
 const STORED_COUNT_MAX_WORDS = 2000;
 /** A word's own count: its docs up to one past STORED_TYPO_MAX_DF, never its whole posting list. */
 const OWN_COUNT_SQL = `SELECT count(*) AS n FROM (SELECT rowid FROM doc_fts WHERE doc_fts MATCH ? LIMIT ${STORED_TYPO_MAX_DF + 1})`;
-/** A text's reads on the worker: past this the call gives up (no fixes this time) and the next call tries again. */
-const SPELLING_READ_DEADLINE_MS = 60_000;
+/**
+ * A text's reads on the worker: past this the call gives up (no new fixes this time). The longest
+ * read measured was 1.5 s (the Mac's 1.44 GB index at load 100, 2026-12-12); a task's sync waits
+ * for the lookup, and every later task's sync waits behind it.
+ */
+const SPELLING_READ_DEADLINE_MS = 5_000;
+/** After a failed read, calls for this long read nothing (the text is indexed without new fixes). */
+const SPELLING_FAILURE_COOLDOWN_MS = 60_000;
+/** The failure line: at most one per this long, with the count since the last one. */
+const SPELLING_FAILURE_LOG_EVERY_MS = 10 * 60_000;
 
 /** Each word's fix (or none), per index, for an hour: the next call for the same text costs only
  *  its new words, and a word the index learns the right spelling of later is looked at again.
@@ -53,13 +61,19 @@ const generationOf = (db: SearchDb): number => generations.get(db) ?? 0;
 let vocabReads = 0;
 /** For tests: the vocabulary statements spellingCorrections has sent to the worker. */
 export const _vocabReadsForTesting = (): number => vocabReads;
-/** Logged once per process: spelling fixes stop being found while the worker's reads fail. */
-let failureLogged = false;
-export function _resetSpellingFailureLogForTesting(): void { failureLogged = false; }
+/** When a read last failed, per index (the cooldown). */
+const failedAt = new WeakMap<SearchDb, number>();
+/** The failure line's rate limit: when it was last logged, and the failures since. */
+const failureLog = { at: 0, since: 0 };
+export function _resetSpellingFailuresForTesting(): void { failureLog.at = 0; failureLog.since = 0; }
+/** Tests: run between the save's chunks (after its yield), to land a rebuild there. */
+let onSaveChunk: (() => void) | null = null;
+export function _onSaveChunkForTesting(fn: (() => void) | null): void { onSaveChunk = fn; }
 
 /** A rebuild changes the whole vocabulary: what spellingCorrections learned before means nothing. */
 export function forgetSpellingCorrections(db: SearchDb): void {
   generations.set(db, generationOf(db) + 1);
+  failedAt.delete(db);
   storedFixCache.delete(db);
   ownCountCache.delete(db);
   try { db.prepare('DELETE FROM spelling_fix').run(); } catch { /* an index without the table */ }
@@ -92,7 +106,7 @@ const SAVE_CHUNK = 200;
 /** `generation`: the call's; a forget between two chunks stops the save (its verdicts are void). */
 async function saveStoredFixes(db: SearchDb, fresh: ReadonlyArray<[string, StoredFix]>, generation: number): Promise<void> {
   for (let i = 0; i < fresh.length; i += SAVE_CHUNK) {
-    if (i > 0) await new Promise<void>((resolve) => setImmediate(resolve));
+    if (i > 0) { await new Promise<void>((resolve) => setImmediate(resolve)); onSaveChunk?.(); }
     if (generationOf(db) !== generation) return;
     try {
       const put = db.prepare('INSERT OR REPLACE INTO spelling_fix (word, fix, rare, at) VALUES (?, ?, ?, ?)');
@@ -141,9 +155,14 @@ export async function spellingCorrections(db: SearchDb, text: string, log?: LogF
   };
   const fresh = words.filter((w) => stale(w) && countedNow(w) === undefined).slice(0, STORED_COUNT_MAX_WORDS);
   let complete = true;
+  let failed = false;
   const learned: Array<[string, StoredFix]> = [];
   const remember = (word: string, v: StoredFix) => { cache.set(word, v); learned.push([word, v]); };
-  try {
+  // A read failed a moment ago (a worker that does not start, a deadline): this text is indexed
+  // without new fixes, and its next write looks again.
+  const cooling = Date.now() - (failedAt.get(db) ?? -Infinity) < SPELLING_FAILURE_COOLDOWN_MS;
+  if (cooling) complete = false;
+  else try {
     // 1. Each new word's own count, bounded.
     const own = new Map<string, number>();
     for (const w of words) { const n = stale(w) ? countedNow(w) : undefined; if (n !== undefined) own.set(w, n); }
@@ -172,9 +191,8 @@ export async function spellingCorrections(db: SearchDb, text: string, log?: LogF
     // A word counted past the break that is spelled right needs no count again within the hour, and
     // a rare one keeps its count for the call that reaches it.
     for (const [word, n] of own) if (n > STORED_TYPO_MAX_DF && stale(word)) remember(word, { fix: null, at: now, rare: false });
-    if (generationOf(db) === generation) {
-      for (const [word, n] of countedFresh) if (n <= STORED_TYPO_MAX_DF && stale(word)) counted.set(word, { n, at: now });
-    }
+    // (A forget meanwhile left this map behind: what lands in it is never read.)
+    for (const [word, n] of countedFresh) if (n <= STORED_TYPO_MAX_DF && stale(word)) counted.set(word, { n, at: now });
     // 3. Their neighbours' counts, one statement per chunk of a word's edits, in the order the
     //    lookup on the loop read them (the first of two equally common fixes wins, as it did).
     if (look.length > 0) {
@@ -203,22 +221,29 @@ export async function spellingCorrections(db: SearchDb, text: string, log?: LogF
     }
   } catch (err) {
     // A failed or late read: what was learned before it is kept, the rest is looked at next time.
+    // It is no progress (a caller that calls again while a call judged something stops here).
     complete = false;
-    if (!failureLogged) {
-      failureLogged = true;
+    failed = true;
+    failedAt.set(db, Date.now());
+    failureLog.since += 1;
+    if (Date.now() - failureLog.at >= SPELLING_FAILURE_LOG_EVERY_MS) {
       log?.('warn', 'hybrid-search: a spelling lookup\'s vocabulary read failed; stored text gets no new spelling fixes while it fails', {
-        error: err instanceof Error ? err.message : String(err),
+        error: err instanceof Error ? err.message : String(err), failures: failureLog.since,
       });
+      failureLog.at = Date.now();
+      failureLog.since = 0;
     }
   }
   // A rebuild ended meanwhile: what this call read was a vocabulary half built, and the rebuild
   // forgot every verdict. Nothing of it is kept or named.
   if (generationOf(db) !== generation) return { fixes: [], complete: false, learned: 0 };
   await saveStoredFixes(db, learned, generation);
+  // The same, for a rebuild that ended while the save yielded between its chunks.
+  if (generationOf(db) !== generation) return { fixes: [], complete: false, learned: 0 };
   const fixes: string[] = [];
   for (const word of words) {
     const fix = cache.get(word)?.fix;
     if (fix && !seen.has(fix) && !fixes.includes(fix)) fixes.push(fix);
   }
-  return { fixes, complete, learned: learned.length };
+  return { fixes, complete, learned: failed ? 0 : learned.length };
 }

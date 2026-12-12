@@ -10,13 +10,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
-import { _resetSpellingFailureLogForTesting, _vocabReadsForTesting, forgetSpellingCorrections } from '../../src/lib/hybrid-search/stored-typos.js';
+import { _onSaveChunkForTesting, _resetSpellingFailuresForTesting, _vocabReadsForTesting, forgetSpellingCorrections } from '../../src/lib/hybrid-search/stored-typos.js';
 import { setSqliteCallObserver } from '../../src/lib/sqlite.js';
 
 const opened: SearchIndex[] = [];
 const dirs: string[] = [];
 afterEach(() => {
   setSqliteCallObserver(null);
+  _onSaveChunkForTesting(null);
   for (const i of opened) { try { i.close(); } catch { /* closed */ } }
   opened.length = 0;
   for (const d of dirs) fs.rmSync(d, { recursive: true, force: true });
@@ -130,17 +131,45 @@ describe('stored typos', () => {
     expect(_vocabReadsForTesting()).toBe(reads);
   });
 
-  it('a failed vocabulary read is logged once, with its reason, and names no fix', async () => {
-    _resetSpellingFailureLogForTesting();
+  it('a failed vocabulary read is logged with its reason, at most once in ten minutes, names no fix, and is no progress', async () => {
+    _resetSpellingFailuresForTesting();
     const warned: string[] = [];
-    const { index, file } = fileIndex((level, msg, data) => { if (level === 'warn' && /spelling/.test(msg)) warned.push(`${msg} ${JSON.stringify(data)}`); });
+    const logger = (level: string, msg: string, data?: Record<string, unknown>) => { if (level === 'warn' && /spelling/.test(msg)) warned.push(`${msg} ${JSON.stringify(data)}`); };
+    const { index, file } = fileIndex(logger);
     // The worker opens the file by its name, which is gone; this connection keeps its own.
     fs.rmSync(file);
     const first = await index.spellingCorrections('the quorvade step');
-    expect(first.complete).toBe(false);
-    expect(first.fixes).toEqual([]);
-    await index.spellingCorrections('the permisson for ledger');
+    expect(first).toEqual({ fixes: [], complete: false, learned: 0 });
+    // A second index failing within the ten minutes: counted, not logged again.
+    const other = fileIndex(logger);
+    fs.rmSync(other.file);
+    expect((await other.index.spellingCorrections('the permisson for ledger')).complete).toBe(false);
     expect(warned).toHaveLength(1);
     expect(warned[0]).toMatch(/error/);
+  });
+
+  it('after a failed read the index reads nothing for a minute: the text is indexed without new fixes', async () => {
+    _resetSpellingFailuresForTesting();
+    const { index, file } = fileIndex();
+    fs.rmSync(file);
+    await index.spellingCorrections('the quorvade step');
+    const reads = _vocabReadsForTesting();
+    expect(await index.spellingCorrections('the permisson for ledger')).toEqual({ fixes: [], complete: false, learned: 0 });
+    expect(_vocabReadsForTesting()).toBe(reads);
+  });
+
+  // Review of 2026-12-12: a save of more than one chunk yields between them, and a rebuild that
+  // ended in that yield left the call naming fixes read from the half-built vocabulary.
+  it('a rebuild that ends while the save yields between its chunks leaves the call naming no fix', async () => {
+    const index = newIndex();
+    // 201 words in 101 docs each (spelled right: 201 verdicts, two chunks of the save), and a typo.
+    const words = Array.from({ length: 201 }, (_, i) => `cmn${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + Math.floor(i / 26))}word`);
+    for (let d = 0; d < 101; d++) index.upsert({ kind: 'task', ref: `w-${d}`, title: words.join(' '), updatedAt: Date.parse('2026-01-01') });
+    _onSaveChunkForTesting(() => forgetSpellingCorrections(index.db));
+    const text = `${words.join(' ')} the quorvade step`;
+    expect(await index.spellingCorrections(text)).toEqual({ fixes: [], complete: false, learned: 0 });
+    _onSaveChunkForTesting(null);
+    // Nothing of it was kept: the next call reads again and names the fix.
+    expect((await index.spellingCorrections(text)).fixes).toEqual(['quorvane']);
   });
 });
