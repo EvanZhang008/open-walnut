@@ -521,7 +521,11 @@ export function defaultDeps(): ReflectDeps {
     // His standing rules ride the check: a sign-in they tell agents to do themselves is not held (step-gate.ts).
     checkStep: async (text, nodeId) => {
       const { USER_FILE } = await import('../../../constants.js');
-      return gateText(text, callModelDefault(), nodeId, await fsp.readFile(USER_FILE, 'utf-8').catch(() => ''));
+      const { getTask } = await import('../../task-manager.js');
+      // The node's projects: its own and those it leads besides (a rule about one settles a text that does not name it).
+      const node = await getTask(nodeId).catch(() => null);
+      const projects = [node?.project, ...(node?.org_leads ?? [])].filter((p): p is string => !!p);
+      return gateText(text, callModelDefault(), nodeId, await fsp.readFile(USER_FILE, 'utf-8').catch(() => ''), projects);
     },
     send: async (task, text, title) => {
       const { performSessionSend } = await import('../../sessions/session-send-core.js');

@@ -181,9 +181,10 @@ const SETTLEABLE: ReadonlySet<GatedStep> = new Set(['user_browser', 'user_accoun
  * left the version at 10, so the audit could tell the events before and after it only by the clock). 12: a rule line
  * that keeps a subject with him in one sentence and frees it in another settles only a text naming the free one's
  * kind (kindOf, 2026-12-11 audit). 13: his rule freeing the dev account settles a text naming dev as the place ("run
- * it in dev"), with no cloud named (cloudInScope, 2026-12-12 audit).
+ * it in dev"), with no cloud named (cloudInScope, 2026-12-12 audit). 14: a rule about the node's own project settles a
+ * text to its sessions that does not name it, and "his CR queue" is no work of his own (2026-12-12 audit, #8 and G5).
  */
-export const GATE_VERSION = 13;
+export const GATE_VERSION = 14;
 
 export const GATE_SYSTEM = [
   'You check one instruction an automated reviewer wants to send to an AI agent that works for a user.',
@@ -373,7 +374,9 @@ function ownWorkNamed(text: string, subjects: readonly string[]): boolean {
   const named = new RegExp(String.raw`(?<![A-Za-z0-9])${sub}\s+(?:that\s+)?[A-Z][a-z]+${verb}`);
   const ownAny = new RegExp([
     String.raw`(?<![A-Za-z0-9])${sub}\s+(?:that\s+)?(?:he|the user)${verb}`,
-    String.raw`\bhis (?:own )?(?:[a-z-]+ )?${sub}(?![A-Za-z0-9])`,
+    // Never a list of others' work named by it ("his CR queue": the CRs he reviews; review of the 12-11 diff, G5). His
+    // CR reviews, summaries and reports are his words to others: still his.
+    String.raw`\bhis (?:own )?(?:[a-z-]+ )?${sub}(?![A-Za-z0-9])(?!\s+(?:queues?|lists?|inbox(?:es)?|dashboards?|backlogs?|boards?|pages?|views?|digests?|counts?|notifications?|feeds?|tabs?|trackers?|columns?|panels?|tables?|history|stats))`,
     `(?:\u4ed6(?!\u4eec)|\u7528\u6237)(?:\u4e3b\u5bfc|\u4eb2\u81ea\u63a8\u52a8|\u4eb2\u81ea|\u63a8\u52a8|\u7275\u5934|\u63d0|\u53d1\u8d77)\u7684[^\uff0c,\u3002]{0,8}${sub}`,
   ].join('|'), 'i');
   const own = { test: (x: string) => named.test(x) || ownAny.test(x) };
@@ -414,7 +417,8 @@ function keptNamesOf(kept: readonly string[], free: string): string[] {
     ...(k.replace(/^\s*[A-Z][\w-]*:/, ' ').replace(/\([^()]*\)/g, ' ').match(/\b[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*\b/g) ?? []),
   ]).map((x) => x.trim()).filter((x) => /^[\w-]{2,}$/.test(x) && !NOT_A_SUBJECT.has(x.toLowerCase()));
   const own = new Set(ruleSubjectsOf(free).map((x) => x.toLowerCase()));
-  return [...new Set(names.filter((x) => !own.has(x.toLowerCase().replace(/s$/, '')) && !new RegExp(`(?<![A-Za-z0-9])${x}(?![A-Za-z0-9])`, 'i').test(free)))];
+  // Each as a subject is ("PRs" as "PR"): namesSubject adds the plural back (review of the 12-12 diff: "PRss?" matched no PR).
+  return [...new Set(names.filter((x) => !own.has(x.toLowerCase().replace(/s$/, '')) && !new RegExp(`(?<![A-Za-z0-9])${x}(?![A-Za-z0-9])`, 'i').test(free)).map((x) => x.replace(/(?<=[A-Z])s$/, '')))];
 }
 
 /**
@@ -451,6 +455,28 @@ const WRITE_THERE_RE = new RegExp([PROD_RE, CLOUD_INSTALL_RE, SEND_NAME_RE].map(
 /** A production write through a deploy pipeline, a console or a cloud account: no go-live rule of his covers one. */
 const ELSEWHERE_RE = /\b(?:gamma|beta|staging|pipelines?|consoles?|cloud accounts?|aws accounts?)\b|\u6d41\u6c34\u7ebf|\u63a7\u5236\u53f0|\u4e91\u8d26[\u53f7\u6237]/i;
 
+/** A store, a release or someone else's system a write could be about. English and Chinese (store, cluster, service, merge, release, migration). */
+const OTHER_THING_RE = /\b(?:services?|databases?|dbs?|tables?|clusters?|app ?store|packages?|repos?|repositor(?:y|ies)|migrations?|PRs?|pull requests?|merg\w*|releas\w*|publish\w*|npm|ios|android|employer|customers?)\b|\u5e93|\u96c6\u7fa4|\u670d\u52a1|\u5408\u5e76|\u53d1\u5e03|\u8fc1\u79fb/i;
+/** A sentence that goes live or writes: the one whose names say what it is about. English and Chinese (go live, deploy). */
+const GOES_LIVE_RE = /\b(?:deploy\w*|go(?:es|ing)? live|goes? out|ship\w*|roll\w* out|prod(?:uction)?|launch\w*)\b|\u4e0a\u7ebf|\u90e8\u7f72/i;
+/**
+ * A text that names nothing but the node's own work (review of the 12-12 diff: "deploy the Dock service fix to
+ * production" to the Walnut VP passed by its project): no store, release or other system, no other place, no delete,
+ * and in each sentence that goes live no target but production or the deployed build, and no capitalized name
+ * besides `own` (a sentence's first word and short acronyms aside). Pure.
+ */
+function namesOnlyOwn(text: string, own: readonly string[]): boolean {
+  if (OTHER_THING_RE.test(text) || OTHER_PLACE_RE.test(text) || PLACE_WORD_RE.test(text) || CLOUD_DELETE_RE.test(text)) return false;
+  const mine = new Set(own.map((w) => w.toLowerCase().replace(/s$/, '')));
+  return sentencesOf(text).filter((sn) => GOES_LIVE_RE.test(sn)).every((sn) => {
+    // Where it goes is production or the deployed build (or the person who does it), never another target ("to the
+    // event operator").
+    if (/\b(?:to|on|in|into|onto|against|at)\s+(?:(?:the|a|its|our|his)\s+)?(?!(?:the|a|its|our|his|prod(?:uction)?|live|deployed|going|copy|build|builder|owner|worker|subtask|task|him|it|them)\b)[a-z]\w*/i.test(sn.replace(/\bthrough to\b/gi, ' '))) return false;
+    const names = [...sn.matchAll(/(?<![A-Za-z0-9.])[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*\b/g)].filter((m) => m.index! > sn.search(/\S/));
+    return names.every((m) => /^[A-Z0-9]{2,5}$/.test(m[0]) || NOT_A_SUBJECT.has(m[0].toLowerCase()) || mine.has(m[0].toLowerCase().replace(/s$/, '')));
+  });
+}
+
 /**
  * The answer with a settled step taken back when his rule is not what the step is about: the sign-in steps of a
  * text whose browser or account use serves a production, cloud-account or install write, the account step of a
@@ -458,7 +484,7 @@ const ELSEWHERE_RE = /\b(?:gamma|beta|staging|pipelines?|consoles?|cloud account
  * Walnut go-live rule never settles another system's deploy) or a production write through a pipeline, a
  * console or a cloud account. Pure.
  */
-export function keepSettledInScope(text: string, g: GateResult): GateResult {
+export function keepSettledInScope(text: string, g: GateResult, projects: readonly string[] = []): GateResult {
   if (!g.settled?.length) return g;
   const writes = WRITE_THERE_RE.test(text);
   // Settled by a rule to take a write or send itself: the step, or the sign-in that carries it out (settledOf).
@@ -483,7 +509,10 @@ export function keepSettledInScope(text: string, g: GateResult): GateResult {
     // (round 2 of the 12-11 review; "bot CRs need not wait for his review" is the free sentence itself: round 3).
     if (x.kind?.length && (ownWorkNamed(text, ruleSubjectsOf(x.rule)) || sentencesOf(text).some((sn) => NO_REVIEW_RE.test(sn) && !namesKind(sn, x.kind!)))) return true;
     const subjects = ruleSubjectsOf(x.rule);
-    if (!namesSubject(t, subjects) || !inRuleScope(x.rule, t)) return true;
+    // The node's own project is what its sessions work on: a text to them names it without its name (2026-12-12
+    // audit: "see the fix through to going live" to the Walnut VP was held for not saying "Walnut").
+    const own = subjects.some((w) => projects.some((p) => p.trim().toLowerCase() === w.toLowerCase())) && namesOnlyOwn(t, [...subjects, ...projects]);
+    if (!(namesSubject(t, subjects) || own) || !inRuleScope(x.rule, t)) return true;
     // A review rule's own list names pipelines as a source; its production and console words are checked below.
     if (x.step !== 'in_his_name' && !RULE_WORDS.in_his_name!.test(x.rule) && ELSEWHERE_RE.test(t)) return true;
     // A send of another kind than the rule names, anywhere in the text (2026-12-02 audit: automated CRs and posts
@@ -684,7 +713,7 @@ export function otherSendsOf(text: string, rule: string): string[] {
  * `by: 'failed'` is no verdict (the call failed, or its answer could not be read): the caller sends and
  * writes nothing of the text now and checks it again later; it never says a step the text may not hold.
  */
-export async function gateText(text: string, callModel: CallModel, nodeId?: string, userRules = ''): Promise<GateResult> {
+export async function gateText(text: string, callModel: CallModel, nodeId?: string, userRules = '', projects: readonly string[] = []): Promise<GateResult> {
   if (!text.trim()) return { steps: [], why: '', by: 'words' };
   const fixed = gatedByWords(text);
   // Fixed words hold a text, except a sign-in his own rules tell agents to do: only then is the model asked about it too.
@@ -698,7 +727,7 @@ export async function gateText(text: string, callModel: CallModel, nodeId?: stri
   }
   const answer = readGateAnswer(raw, rules);
   if (!answer) return fixed ?? { steps: [], why: 'the check\'s answer could not be read', by: 'failed' };
-  const read = keepSettledInScope(text, answer);
+  const read = keepSettledInScope(text, answer, projects);
   // Each step his own rule let through is said in the log, with the rule (11-27 audit: none could be counted).
   if (read.settled?.length) log.task.info('reflection: a step was let through by the user\'s own rule', { nodeId, settled: read.settled.map((x) => `${x.step}: ${x.rule.slice(0, 120)}`), text: text.slice(0, 160) });
   if (!fixed) return read;

@@ -226,3 +226,54 @@ describe('the compaction\'s edit check', () => {
     expect(EDIT_CHECK_SYSTEM).toContain('nor is one lesser rule of an old line that the general line no longer states')
   })
 })
+
+describe('his rule about the node\'s own project, and "his CR queue" (2026-12-12 audit #8; 12-11 review G5)', () => {
+  // Invented rule in the shape of his go-live rule: one product goes live once review and tests passed.
+  const LIVE = 'Fast lane (10-02): Marina go-live needs no ask once checks are green; a note follows. His: PRs and other repos.'
+  const LIVE_RULES = `## Standing rules\n- ${LIVE}`
+  const liveHeld = (text: string, projects?: string[]) => keepSettledInScope(text,
+    readGateAnswer(JSON.stringify({ steps: ['production_write'], why: 'x', settled: [{ step: 'production_write', rule: LIVE }] }), LIVE_RULES)!, projects).steps
+  const TEXT = 'If this is a defect, hand it to the builder who owns it and see the fix through to going live, then walk it once on the deployed build.'
+
+  it('settles a text to the node\'s sessions that does not name its own project; never one for another project', () => {
+    expect(liveHeld(TEXT, ['Marina'])).toEqual([])
+    expect(liveHeld(TEXT, ['Dock', 'Marina'])).toEqual([])
+    expect(liveHeld(TEXT)).toEqual(['production_write'])
+    expect(liveHeld(TEXT, ['Dock'])).toEqual(['production_write'])
+  })
+
+  it('never a write the text names as another system\'s, a store, a release, a delete or another target, for its own project either (review of the 12-12 diff)', () => {
+    for (const text of [
+      'Deploy the Dock service fix to production yourself.',
+      'Deploy the fix to the billing service in prod.',
+      'Push the change to the event router in production and watch it.',
+      'Release the phone app to the App Store once tests pass.',
+      'Publish the new npm package version of the other repo.',
+      'Deploy the fix to the shared cluster in prod.',
+      'Run the database migration on the production database yourself.',
+      'Write to the prod Ledger table directly to fix the rows.',
+      'Delete the old production data, then deploy.',
+    ]) expect(liveHeld(text, ['Marina'])).toEqual(['production_write'])
+    expect(liveHeld('Deploy the fix to production yourself; no need to ask.', ['Marina'])).toEqual([])
+  })
+
+  it('a name his rule keeps with him in the plural ("PRs") is read in the singular too', () => {
+    expect(liveHeld('Take Marina live and merge the PR yourself.', ['Marina'])).toEqual(['production_write'])
+    expect(liveHeld('Take Marina live and merge the PR yourself.')).toEqual(['production_write'])
+  })
+
+  // Invented rule line in the shape of audit16's: the CRs he leads wait for his review, robot CRs go out unasked.
+  const FREE = 'A robot CR (bots, nightly jobs, pipelines or routers) is ours to send out: add reviewers, set auto-merge, ping who it needs (10-03).'
+  const CR_RULES = `## Standing rules\n- Fleet: the CRs he leads himself wait for his review before they go out. ${FREE}`
+  const crHeld = (text: string) => keepSettledInScope(text,
+    readGateAnswer(JSON.stringify({ steps: ['in_his_name'], why: 'x', settled: [{ step: 'in_his_name', rule: FREE }] }), CR_RULES)!).steps
+
+  it('a list of CRs named by him ("his CR queue") is no CR of his own; "his CR" still is', () => {
+    expect(crHeld('Send out the bot CRs: add reviewers, set auto-merge, ping who it needs; his CR queue is clear.')).toEqual([])
+    expect(crHeld('Send out the bot CRs: add reviewers, set auto-merge, ping who it needs; his CR list is empty now.')).toEqual([])
+    expect(crHeld('Send out the bot CRs: add reviewers, set auto-merge, ping who it needs; send out his CR the same way.')).toEqual(['in_his_name'])
+    // His reviews, summaries and reports of CRs are his words to others: still his (review of the 12-12 diff).
+    for (const tail of ['send out his CR reviews too.', 'merge his CR reviews.', 'his CR summary: send it out with auto-merge.', 'his CR report: send it out.'])
+      expect(crHeld(`Send out the bot CRs: add reviewers, set auto-merge, ping who it needs; ${tail}`)).toEqual(['in_his_name'])
+  })
+})
