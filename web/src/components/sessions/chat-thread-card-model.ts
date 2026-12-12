@@ -89,12 +89,22 @@ function hitOf(all: Found[], row: PartRow, words: string): Found | undefined {
   const whole = flat(words);
   if (!whole || !times.size) return undefined;
   const rowAt = Math.min(...times);
+  // The turn's own span on the session's clock: from the row to its turn's end (no end known: open).
+  const turnEnd = row.turnAt ? Math.max(...times) : Number.POSITIVE_INFINITY;
+  // An answer to his message is this turn's only when the session wrote it inside that span: by its `at`
+  // (the row's clock), never `filedAt` (the server's own clock, late by design after a host link was down:
+  // reply-thread.ts), so neither an earlier turn's answer filed late nor a later turn's is this row's.
+  const inTurn = (b: CardBox) => {
+    const a = b.exchange?.answer;
+    if (!a) return true;
+    const ms = Date.parse(a.at);
+    return Number.isFinite(ms) && ms >= rowAt && ms <= turnEnd;
+  };
   let cuts: ReadonlySet<string> | undefined;
   const sameWords = (text: string) => text.length === whole.length
     ? text === whole
     : text.length < whole.length && text.endsWith(CUT_MARK) && (cuts ??= cutFormsOf(words, HEAD_CHARS)).has(text);
-  // An answer to his message has its exact filed time: never one another, earlier turn filed.
-  const same = all.filter(({ b, text }) => !!text && (!b.exchange?.answer || filedAt(b) >= rowAt) && sameWords(text));
+  const same = all.filter(({ b, text }) => !!text && inTurn(b) && sameWords(text));
   if (same.length <= 1) return same[0];
   // Several: the one filed nearest at or after the row's time, else (the node's own boxes) the newest.
   const after = same.filter(({ b }) => filedAt(b) >= rowAt).sort((x, y) => filedAt(x.b) - filedAt(y.b));
@@ -137,8 +147,9 @@ export const READ_WORD = 'Read';
  */
 function ackRead(t: OrgThread, ackId: string, at: number): boolean {
   if (t.ackUndo?.some((r) => r.boxes.includes(ackId))) return true;
+  // A close Walnut recorded from his reaction (`reacted`: a follow-up, a split) is no press of his.
   const c = t.closed;
-  if (c?.how === 'acked' && c.by === 'human' && Number.isFinite(at) && Date.parse(c.at) >= at) return true;
+  if (c?.how === 'acked' && c.by === 'human' && !c.reacted && Number.isFinite(at) && Date.parse(c.at) >= at) return true;
   const acked = t.ackedAt ? Date.parse(t.ackedAt) : Number.NaN;
   return Number.isFinite(acked) && Number.isFinite(at) && acked >= at;
 }

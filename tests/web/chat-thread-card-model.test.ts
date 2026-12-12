@@ -31,7 +31,7 @@ const OLD_WORDS = `${OPENING} The garlic is not up yet.`
 const NEW_WORDS = `${OPENING} The garlic shows its first shoots.`
 const EMPTY: ReadonlySet<string> = new Set()
 
-type Msg = { id: string; at: string; text: string; answer?: { at: string; text: string } }
+type Msg = { id: string; at: string; text: string; answer?: { at: string; text: string; filedAt?: string } }
 function thread(messages: Msg[]): OrgThread {
   return {
     id: T_ID, title: 'Bed 3', titled: true, state: 'answered', createdAt: at(120), updatedAt: at(1),
@@ -116,6 +116,20 @@ describe('a part its turn\'s end filed after the reply row (ReplyThread.turnAt)'
     // Read already: still not this row's, so not greyed either.
     const read = { ...earlier, messages: earlier.messages.map((m) => ({ ...m, readAt: at(35) })) } as unknown as OrgThread
     expect(partStandingOf(read, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS)).foot).not.toBe('read')
+  })
+
+  it('an earlier turn\'s answer the server filed late (filedAt after the row): still not this row\'s (review 2 F1)', () => {
+    // Written at at(40) on the session's clock; the host link was down, so the server filed it at at(2), after this row.
+    const late = thread([{ id: 'tm-00000000ab11', at: at(45), text: 'How is bed 3?', answer: { at: at(40), filedAt: at(2), text: NEW_WORDS } }])
+    expect(partAnswerOf(late, EMPTY, NOW, { ...saved(ROW_AT), turnAt: END_AT }, closedPart(NEW_WORDS))).toBeNull()
+    expect(partAnswerOf(late, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toBeNull()
+  })
+
+  it('a later turn\'s answer with the same words: not the earlier row\'s, whose turn ended before it', () => {
+    // This row's turn ended at END_AT; the answer was written after that, by a later turn.
+    const afterEnd = new Date(Date.parse(END_AT) + 60_000).toISOString()
+    const later = thread([{ id: 'tm-00000000ab11', at: at(45), text: 'How is bed 3?', answer: { at: afterEnd, text: NEW_WORDS } }])
+    expect(partAnswerOf(later, EMPTY, NOW, { ...saved(ROW_AT), turnAt: END_AT }, closedPart(NEW_WORDS))).toBeNull()
   })
 
   it('the same words in an answer a merged thread brought, filed by an earlier turn: none (review 1 M2)', () => {
@@ -210,6 +224,11 @@ describe('a part found by its words when no answer was filed at its row (2026-12
     // His close came before these words were filed: it read nothing of them.
     const before = summarized({ closed: { how: 'acked', at: at(25), by: 'human' } } as Extra)
     expect(partStandingOf(before, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY)).how).not.toBe('acknowledged')
+  })
+
+  it('a close Walnut recorded from his reaction (a follow-up, a split): no press of his, so not "acknowledged"', () => {
+    const reacted = summarized({ closed: { how: 'acked', at: at(5), by: 'human', reacted: true } } as Extra)
+    expect(partStandingOf(reacted, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY)).how).not.toBe('acknowledged')
   })
 
   it('a card the node closed, or one his new message reopened: not greyed by his close (review 1 M1)', () => {
