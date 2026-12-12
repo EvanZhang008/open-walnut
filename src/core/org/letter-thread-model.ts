@@ -14,6 +14,7 @@
  * the threads file lock.
  */
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
+import { clipTo as clip } from './thread-answer-max.js';
 import { heldThreadId, holdsHeld, liveHeld, openHeldThread, settleHeldThread, type HeldOutcome } from './held-thread-model.js';
 
 export const LETTER_THREAD_TITLE_MAX = 120;
@@ -42,7 +43,6 @@ export function letterThreadId(letterId: string): string {
 }
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
-const clip = (s: string, max: number): string => { const t = s.trim(); return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`; };
 
 /** The field as read from disk: kept only whole, else dropped (the thread reads as an ordinary one). */
 export function normalizeThreadLetter(v: unknown): ThreadLetter | undefined {

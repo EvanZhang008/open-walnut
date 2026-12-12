@@ -8,8 +8,9 @@
  *    "Acknowledged" and the store the Threads list draws reads its box as read.
  *  - Seed tray: an answer he read already: greyed "Read", no key.
  *  - Rain barrel: a newer update replaced the part 20 seconds later (the older words kept beside it as
- *    the earlier note, behind Earlier, never read by him): "Updated since", no grey, no key.
- *  - Mulch: no box holds the words and nothing newer: "Not on its card".
+ *    the earlier note, behind Earlier, never read by him): no foot at all, no grey, no key.
+ *  - Mulch: no box holds the words and nothing newer: no foot at all.
+ *  (The quiet foot lines for those two wait for a design, 2026-12-12: such a card draws no foot, as on main.)
  *  At a 337 px column nothing in a foot overlaps or leaves its card.
  *
  * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
@@ -25,7 +26,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view'
-import { NOT_ON_CARD, READ_WORD, UPDATED_SINCE } from '../../../web/src/components/sessions/chat-thread-card-model'
+import { READ_WORD } from '../../../web/src/components/sessions/chat-thread-card-model'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -152,11 +153,11 @@ test('four cards say where each stands; a press on the summary\'s card holds thr
   await expect(seed.getByTestId('thread-ack-stay-label')).toContainText(READ_WORD)
   // Replaced by newer words he never read: never greyed, never "Read".
   await expect(rain).toHaveAttribute('data-foot', 'replaced')
-  await expect(rain.getByTestId('chat-thread-card-foot-note')).toHaveText(UPDATED_SINCE)
   await expect(rain).not.toHaveAttribute('data-ack-stay-box', '')
-  await expect(rain.getByTestId('chat-thread-card-ack')).toHaveCount(0)
-  await expect(mulch.getByTestId('chat-thread-card-foot-note')).toHaveText(NOT_ON_CARD)
-  await expect(mulch.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+  await expect(rain.locator('.chat-thread-card-foot')).toHaveCount(0)
+  // No box holds the words, nothing newer: no foot either.
+  await expect(mulch).toHaveAttribute('data-foot', 'missing')
+  await expect(mulch.locator('.chat-thread-card-foot')).toHaveCount(0)
   const row = reply(hist)
   await shot(page, row, 'four-cards-light')
   await page.emulateMedia({ colorScheme: 'dark' })
@@ -181,7 +182,8 @@ test('four cards say where each stands; a press on the summary\'s card holds thr
 test('at a 337 px column every foot fits its card and nothing overlaps', async ({ page }) => {
   await pinPageFlags(page, FLAGS, ['top_thread'])
   const { hist, panel, errors } = await openChat(page)
-  await expect(cardOf(hist, T.mulch).getByTestId('chat-thread-card-foot-note')).toBeVisible({ timeout: 30_000 })
+  // The cards have their standing (the first test's press greyed the herb card, so wait on the mulch card's).
+  await expect(cardOf(hist, T.mulch)).toHaveAttribute('data-foot', 'missing', { timeout: 30_000 })
   // The narrowest column the chat is drawn in.
   // Its width only: the panel keeps its height, so the reply stays in view for the still.
   await panel.evaluate((el) => { const s = (el as HTMLElement).style; s.width = '337px'; s.minWidth = '337px'; s.maxWidth = '337px' })

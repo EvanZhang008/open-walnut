@@ -15,8 +15,9 @@
  * A press the server did not take comes off, the shared words saying why (thread-write-failure.tsx).
  * Every card of a finished row says where it stands (2026-12-11: two of four cards had no foot): its
  * Acknowledge; greyed once read, by his press here, in the Threads list or another way, after a reload
- * too ("Acknowledged" where his Acknowledge read it, else "Read"); or one quiet line where its box
- * holds other words now ("Updated since") or never held them ("Not on its card").
+ * too ("Acknowledged" where his Acknowledge read it, else "Read"). A card with nothing to press and
+ * nothing read (its box replaced, kept, updated since or gone: PartFoot) draws no foot, its look
+ * waiting for a design (2026-12-12).
  *
  * Nothing in it moves the words: the head reads the thread's store, never the reply's end line, so a
  * reply still written shows the frame from its opening line on and the end line arriving changes
@@ -44,7 +45,7 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
-import { NOT_ON_CARD, ON_CARD, READ_WORD, UPDATED_SINCE, chatPresses, partStandingOf, pressKey, type ChatPress, type PartFoot } from './chat-thread-card-model';
+import { READ_WORD, chatPresses, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -57,9 +58,6 @@ export interface ChatWordsProps { cwd?: string | undefined; host?: string | unde
 /** The card's own frame: its greyed state is read by the stay's styles and its label's quiet scope. */
 export const CHAT_CARD_ROWS = '[data-testid="chat-thread-card"]';
 const UNKNOWN_TITLE = 'A thread';
-
-/** The quiet foot line of a part with nothing to press (chat-thread-card-model.ts PartFoot); null: the foot has its key or its label. */
-const FOOT_NOTE: Record<PartFoot, string | null> = { ack: null, read: null, replaced: UPDATED_SINCE, kept: ON_CARD, updated: UPDATED_SINCE, missing: NOT_ON_CARD };
 
 /** The word for a thread the chat cannot read here: moved to another task, or no longer kept. */
 function elsewhereWord(at: ReplyThread): string | null {
@@ -108,7 +106,6 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const storeRead = standing?.foot === 'read';
   const greyed = !!press || storeRead;
   const word = press || standing?.how === 'acknowledged' ? undefined : READ_WORD;
-  const note = !greyed && !failed ? FOOT_NOTE[standing?.foot ?? 'ack'] : null;
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
   const merged = at.id !== piece.thread && !at.gone;
@@ -172,7 +169,6 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
           </span>
         </div>
       )}
-      {note && <div className="org-thread-entry-meta chat-thread-card-foot" data-testid="chat-thread-card-foot-note">{note}</div>}
     </section>
   );
 }

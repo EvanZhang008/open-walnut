@@ -9,7 +9,7 @@
  * draws no cards, so nothing is drawn twice (writtenIsShown). Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { NOT_ON_CARD, PART_BOX_KINDS, UPDATED_SINCE, partAnswerOf, partStandingOf, writtenIsShown } from '../../web/src/components/sessions/chat-thread-card-model'
+import { PART_BOX_KINDS, partAnswerOf, partStandingOf, writtenIsShown } from '../../web/src/components/sessions/chat-thread-card-model'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
 import { replyKeyOf } from '../../src/core/org/thread-reply-view'
@@ -107,6 +107,24 @@ describe('a part its turn\'s end filed after the reply row (ReplyThread.turnAt)'
     expect(partAnswerOf(other, EMPTY, NOW, { ...saved(ROW_AT), turnAt: END_AT }, closedPart(OLD_WORDS))).toBeNull()
   })
 
+  it('the same words in an answer an earlier turn filed: none, neither its Acknowledge nor greyed (review 1 M2)', () => {
+    // His older message answered with the very words this later row's part says again.
+    const earlier = thread([{ id: 'tm-00000000ab11', at: at(45), text: 'How is bed 3?', answer: { at: at(40), text: NEW_WORDS } }])
+    const row = { ...saved(ROW_AT), turnAt: END_AT }
+    expect(partAnswerOf(earlier, EMPTY, NOW, row, closedPart(NEW_WORDS))).toBeNull()
+    expect(partAnswerOf(earlier, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toBeNull()
+    // Read already: still not this row's, so not greyed either.
+    const read = { ...earlier, messages: earlier.messages.map((m) => ({ ...m, readAt: at(35) })) } as unknown as OrgThread
+    expect(partStandingOf(read, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS)).foot).not.toBe('read')
+  })
+
+  it('the same words in an answer a merged thread brought, filed by an earlier turn: none (review 1 M2)', () => {
+    const t = thread([{ id: 'tm-00000000ab11', at: at(45), text: 'How is bed 3?', answer: { at: at(40), text: NEW_WORDS } }])
+    const merged = { ...t, merged: ['th-00000000ab02'], messages: t.messages.map((m) => ({ ...m, mergedFrom: 'th-00000000ab02' })) } as unknown as OrgThread
+    expect(partAnswerOf(merged, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS))).toBeNull()
+    expect(partStandingOf(merged, EMPTY, NOW, saved(ROW_AT), closedPart(NEW_WORDS)).foot).not.toBe('read')
+  })
+
   it('read already: its box, no Acknowledge', () => {
     const t = filedLate()
     const read = { ...t, messages: t.messages.map((m) => ({ ...m, readAt: at(5) })) } as unknown as OrgThread
@@ -177,10 +195,30 @@ describe('a part found by its words when no answer was filed at its row (2026-12
   })
 
   it('his press read it and closed the card: read, acknowledged; closed another way: kept', () => {
-    const pressed = summarized({ ackUndo: [{ at: at(5), boxes: ['description'] }], closed: { at: at(5), by: 'human' } } as Extra)
+    const pressed = summarized({ ackUndo: [{ at: at(5), boxes: ['description'] }], closed: { how: 'acked', at: at(5), by: 'human' } } as Extra)
     expect(partStandingOf(pressed, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: { box: 'description', ack: null }, foot: 'read', how: 'acknowledged' })
-    const closed = summarized({ closed: { at: at(5), by: 'agent' } } as Extra)
+    const closed = summarized({ closed: { how: 'acked', at: at(5), by: 'agent' } } as Extra)
     expect(partStandingOf(closed, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY)).foot).toBe('kept')
+  })
+
+  it('his press closed the card, as served once its Undo record is gone (no ackUndo, no entriesRead): still greyed, acknowledged (review 1 M1)', () => {
+    // The store keeps only the close (threads-model.ts: closed { how: 'acked', by: 'human' }); the Undo record lasts 15 minutes.
+    const served = summarized({ closed: { how: 'acked', at: at(5), by: 'human' } } as Extra)
+    expect(served.ackUndo).toBeUndefined()
+    expect(served.entriesRead).toBeUndefined()
+    expect(partStandingOf(served, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: { box: 'description', ack: null }, foot: 'read', how: 'acknowledged' })
+    // His close came before these words were filed: it read nothing of them.
+    const before = summarized({ closed: { how: 'acked', at: at(25), by: 'human' } } as Extra)
+    expect(partStandingOf(before, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY)).how).not.toBe('acknowledged')
+  })
+
+  it('a card the node closed, or one his new message reopened: not greyed by his close (review 1 M1)', () => {
+    const byNode = summarized({ closed: { how: 'acked', at: at(5), by: 'agent' } } as Extra)
+    expect(partStandingOf(byNode, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY)).foot).toBe('kept')
+    // Reopened: his Follow up takes the close off (threads-model.ts), so only the summary's own Acknowledge is left.
+    const reopened = summarized()
+    expect(reopened.closed).toBeUndefined()
+    expect(partStandingOf(reopened, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: { box: 'description', ack: SUMMARY_ACK }, foot: 'ack' })
   })
 
   it('the stored text is the part cut short by the store\'s own cut: its box', () => {
@@ -206,23 +244,29 @@ describe('a part found by its words when no answer was filed at its row (2026-12
     const t = summarized({ reply: LATER, replyAt: at(5) })
     const got = partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))
     expect(got).toEqual({ answer: null, foot: 'updated' })
-    expect(UPDATED_SINCE).toBeTruthy()
   })
 
   it('a part whose words no box holds, with nothing newer: not on its card', () => {
     const t = summarized({ reply: LATER, replyAt: at(40) })
     expect(partStandingOf(t, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))).toEqual({ answer: null, foot: 'missing' })
-    expect(NOT_ON_CARD).toBeTruthy()
   })
 
-  it('two boxes with the same words: the one filed nearest at or after the row, else the newest', () => {
+  it('two boxes with the same words: the one filed nearest at or after the row; answers filed before it never', () => {
     const t = thread([
       { id: 'tm-00000000ab31', at: at(50), text: 'Bed 3?', answer: { at: at(49), text: NEW_WORDS } },
       { id: 'tm-00000000ab32', at: at(30), text: 'Bed 3 again?', answer: { at: at(29), text: NEW_WORDS } },
       { id: 'tm-00000000ab33', at: at(10), text: 'Bed 3 once more?', answer: { at: at(9), text: NEW_WORDS } },
     ])
     expect(partAnswerOf(t, EMPTY, NOW, saved(at(35)), closedPart(NEW_WORDS))?.box).toBe('tm-00000000ab32')
-    expect(partAnswerOf(t, EMPTY, NOW, saved(at(5)), closedPart(NEW_WORDS))?.box).toBe('tm-00000000ab33')
+    // All three answers were filed by earlier turns: none is this row's (review 1 M2).
+    expect(partAnswerOf(t, EMPTY, NOW, saved(at(5)), closedPart(NEW_WORDS))).toBeNull()
+  })
+
+  it('the node\'s own box filed before the row with the same words: the newest of them, never an older answer', () => {
+    // The summary is a write of the node's, so its time may come before the row; the answer is another turn's.
+    const t = summarized({ replyAt: at(25) })
+    const withOld = { ...t, messages: [...t.messages, { id: 'tm-00000000ab22', at: at(40), text: 'And the beds?', via: 'chat', sid: SID, readAt: at(38), answer: { at: at(39), text: SUMMARY, part: true, sid: SID } }] } as unknown as OrgThread
+    expect(partAnswerOf(withOld, EMPTY, NOW, saved(ROW_AT), closedPart(SUMMARY))?.box).toBe('description')
   })
 
   it('a row with no entry for the thread and an unread answer with the words: its box and Acknowledge', () => {

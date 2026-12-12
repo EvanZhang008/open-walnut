@@ -10,6 +10,7 @@
  */
 import crypto from 'node:crypto';
 import type { OrgThread, ThreadsFile, ThreadWriter } from './threads-model.js';
+import { clipTo as clip } from './thread-answer-max.js';
 import { holdsHeld, liveHeld, markOf, type HeldKind, type Marks } from './held-marks.js';
 
 // The reads of whether a thread still holds its item are pure, for the web too (held-marks.ts).
@@ -57,7 +58,6 @@ export type HeldOutcome =
   | { kind: 'off' };
 
 const REPLY_MAX = 2000;
-const clip = (s: string, max: number): string => { const t = s.trim(); return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`; };
 
 /**
  * The item no longer waits on him: its thread, while it still waits on him for it (holdsHeld),

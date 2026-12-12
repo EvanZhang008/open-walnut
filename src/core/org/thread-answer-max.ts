@@ -28,15 +28,50 @@ export function clipTo(s: string, max: number): string {
 }
 
 /**
- * `stored` is `whole` cut short by the store's cut (clipTo): it ends with the cut mark, and the words
- * before the mark start `whole`, spaces flattened on both sides; at least `min` characters of them,
- * so a few shared opening words are never the same words. Pure.
+ * Every cap the store cuts words with (clipTo; threads-model.ts clip, and the held, choice and letter
+ * threads): the summary, an answer, a message, an opener, a title, an ask, a label, a quoted answer,
+ * a stand-in title, and the earlier note's head (reply-earlier-of.ts cuts it the same way, from the
+ * flattened words). Guard: tests/core/org/store-cut-caps.test.ts reads the callers from the source and
+ * fails on a cap not listed here.
+ */
+export const STORE_CUT_CAPS: readonly number[] = [
+  80, // threads-model.ts fallbackTitle
+  120, // THREAD_TITLE_MAX, LETTER_THREAD_TITLE_MAX, a choice's title, a question quoted in a refusal
+  200, // a choice's option label
+  300, // a choice's answer quoted
+  EARLIER_MAX, // 400: THREAD_ASK_MAX, a letter's ask, the earlier note
+  THREAD_REPLY_MAX, // 2000: the summary, a held or letter thread's reply
+  8000, // THREAD_MESSAGE_MAX
+  THREAD_ANSWER_MAX, // 16_000: a whole summary, an opener, a letter's text
+];
+
+const flat = (s: string) => s.replace(/\s+/gu, ' ').trim();
+
+/**
+ * The forms the store's cut can give of `whole`, spaces flattened: clipTo at every cap of
+ * STORE_CUT_CAPS it is longer than, of the words as written and of them flattened (the earlier note
+ * flattens before it cuts); only those keeping at least `min` characters before the mark, so a few
+ * shared opening words are never the same words. Computed once per part, then looked up per box. Pure.
+ */
+export function cutFormsOf(whole: string, min: number): ReadonlySet<string> {
+  const out = new Set<string>();
+  const flatWhole = flat(whole);
+  for (const cap of STORE_CUT_CAPS) {
+    for (const w of [whole, flatWhole]) {
+      if (w.trim().length <= cap) continue;
+      const cut = flat(clipTo(w, cap));
+      if (cut.length - CUT_MARK.length >= min) out.add(cut);
+    }
+  }
+  return out;
+}
+
+/**
+ * `stored` is `whole` cut short by the store's own cut: clipTo(whole, cap) for a cap the store cuts
+ * with (STORE_CUT_CAPS) is the stored text, spaces flattened on both sides; at least `min` characters
+ * before the mark. Pure.
  */
 export function isCutShortOf(stored: string, whole: string, min: number): boolean {
-  const flat = (s: string) => s.replace(/\s+/gu, ' ').trim();
   const s = flat(stored);
-  if (!s.endsWith(CUT_MARK)) return false;
-  const head = s.slice(0, -CUT_MARK.length).trimEnd();
-  const w = flat(whole);
-  return head.length >= min && head.length < w.length && w.startsWith(head);
+  return s.endsWith(CUT_MARK) && s.length <= flat(whole).length && cutFormsOf(whole, min).has(s);
 }

@@ -12,8 +12,11 @@
  * the words only choose between boxes of those times (one row answering two of his messages). A part
  * filed at neither (one that became the card's summary has no answer time; a row with no entry for the
  * thread has no `turnAt`) is the box whose words ARE the part's, or those cut short by the store's own
- * cut (thread-answer-max.ts clipTo), time only choosing between several (2026-12-11: 10 of 33 cards
- * missed so). So an Acknowledge reads only the words this card draws. Its Acknowledge is
+ * cut (thread-answer-max.ts isCutShortOf replays it), time only choosing between several (2026-12-11:
+ * 10 of 33 cards missed so). An answer to one of his messages is taken by its words only when it was
+ * filed at or after the row: an answer another, earlier turn filed is never this row's, the same words
+ * or not (a merged thread's too); only the node's own boxes (summary, opener, earlier updates), whose
+ * time is a write's, may be older. So an Acknowledge reads only the words this card draws. Its Acknowledge is
  * that box's, the very same write: none when the box is read already, or the answer was replaced or
  * is gone. None either while the row streams (its time is the client's, and the store's answer still
  * grows: he has not seen it whole), on a part whose end line has not come, or on a row with no time.
@@ -24,7 +27,7 @@ import { cardView } from '@open-walnut/thread-view';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread } from '@/api/org-threads';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
-import { isCutShortOf } from '../../../../src/core/org/thread-answer-max';
+import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -55,15 +58,21 @@ export const PART_BOX_KINDS: Record<BoxKind, true | string> = {
   decision: 'the decision\'s question drawn with its choices: a chat card draws no decision (left for later), so it never stands for one',
 };
 
-type Found = { b: CardBox; open: boolean };
-/** When a box's words were filed: its answer's time, else the box's own. */
-const filedAt = (b: CardBox): number => Date.parse(b.exchange?.answer?.at ?? b.at);
+/** A box of the card, whether it is open, and its words as the card draws a part's (`drawn`), flattened once per run. */
+type Found = { b: CardBox; open: boolean; text: string };
+/** When a box's words were filed: its answer's time (the later of `at` and `filedAt`), else the box's own; no time: never newer. */
+function filedAt(b: CardBox): number {
+  const a = b.exchange?.answer;
+  const ms = a ? Math.max(...[a.at, a.filedAt].map((x) => (x ? Date.parse(x) : Number.NaN)).filter(Number.isFinite)) : Date.parse(b.at);
+  return Number.isFinite(ms) ? ms : Number.NEGATIVE_INFINITY;
+}
 
 /** The boxes of `t`'s card, open and behind Earlier, each with whether it is open. */
 function foundBoxesOf(t: OrgThread, shared: ReadonlySet<string>, now: number): Found[] {
   const card = cardView(t, shared, { reply: true });
   const boxes = boxesOfCard(t, card, shared, false, now);
-  return [...boxes.open.map((b) => ({ b, open: true })), ...boxes.earlier.map((b) => ({ b, open: false }))];
+  const found = (b: CardBox, open: boolean): Found => ({ b, open, text: PART_BOX_KINDS[b.kind] === true && b.text ? drawn(b.text) : '' });
+  return [...boxes.open.map((b) => found(b, true)), ...boxes.earlier.map((b) => found(b, false))];
 }
 
 /** The box a part is: filed at the row's time or its entry's (several: by the words' start), else the one whose words ARE the part's. */
@@ -75,13 +84,19 @@ function hitOf(all: Found[], row: PartRow, words: string): Found | undefined {
   const said = head(words);
   const timed = filed.length === 1 ? filed[0] : said ? filed.find(({ b }) => !!b.text && head(b.text) === said) : undefined;
   if (timed) return timed;
-  // By its words: the very words this card draws, or those cut short by the store's own cut (clipTo).
+  // By its words: the very words this card draws, or those cut short by the store's own cut (its
+  // forms made once for the part; a box's words flattened once, compared only when the length can match).
   const whole = flat(words);
-  if (!whole) return undefined;
-  const same = all.filter(({ b }) => PART_BOX_KINDS[b.kind] === true && !!b.text && (drawn(b.text) === whole || isCutShortOf(drawn(b.text), whole, HEAD_CHARS)));
-  if (same.length <= 1) return same[0];
-  // Several: the one filed nearest at or after the row's time, else the newest.
+  if (!whole || !times.size) return undefined;
   const rowAt = Math.min(...times);
+  let cuts: ReadonlySet<string> | undefined;
+  const sameWords = (text: string) => text.length === whole.length
+    ? text === whole
+    : text.length < whole.length && text.endsWith(CUT_MARK) && (cuts ??= cutFormsOf(words, HEAD_CHARS)).has(text);
+  // An answer to his message has its exact filed time: never one another, earlier turn filed.
+  const same = all.filter(({ b, text }) => !!text && (!b.exchange?.answer || filedAt(b) >= rowAt) && sameWords(text));
+  if (same.length <= 1) return same[0];
+  // Several: the one filed nearest at or after the row's time, else (the node's own boxes) the newest.
   const after = same.filter(({ b }) => filedAt(b) >= rowAt).sort((x, y) => filedAt(x.b) - filedAt(y.b));
   return after[0] ?? [...same].sort((x, y) => filedAt(y.b) - filedAt(x.b))[0];
 }
@@ -97,28 +112,33 @@ export function partAnswerOf(t: OrgThread, shared: ReadonlySet<string>, now: num
  *   read     its box, read by him as the store records it (an answer's known mark, the summary's read):
  *            greyed, said "Acknowledged" where his Acknowledge read it (`how`), else "Read"
  *   replaced its box sits behind Earlier only because newer words replaced it (an earlier update,
- *            `history`): no record he read it, so never "Read"; drawn as "Updated since" (amendment 1 of
- *            2026-12-11; the step after gives it an Acknowledge of its own, with a mark the store keeps)
+ *            `history`): no record he read it, so never "Read" (amendment 1 of 2026-12-11; the step
+ *            after gives it an Acknowledge of its own, with a mark the store keeps)
  *   kept     its box, open with nothing to press and no read of his recorded (a card closed another way, an
- *            answer still asked about): its words are on the card, "On its card"
- *   updated  no box holds these words, and the card has words filed after this row: "Updated since"
- *   missing  no box holds them, and nothing newer: "Not on its card"
+ *            answer still asked about)
+ *   updated  no box holds these words, and the card has words filed after this row
+ *   missing  no box holds them, and nothing newer
+ * The card draws a foot only for `ack` and `read` (and a failed press); the other four draw none, their
+ * look waiting for a design (2026-12-12).
  *   null     no foot yet: the row streams, the part's end line has not come, or the row has no time
  */
 export type PartFoot = 'ack' | 'read' | 'replaced' | 'kept' | 'updated' | 'missing';
 export interface PartStanding { answer: PartAnswer | null; foot: PartFoot | null; how?: 'acknowledged' | 'read' }
 
-/** The foot words of a part no box holds (PartFoot). */
-export const UPDATED_SINCE = 'Updated since';
-export const NOT_ON_CARD = 'Not on its card';
-/** The foot words of a part whose box is open with nothing to press. */
-export const ON_CARD = 'On its card';
 /** The stay's label on a box read another way than by his Acknowledge. */
 export const READ_WORD = 'Read';
 
-/** His Acknowledge read the box `ackId` filed at `at`: a press of his on it in reach of its Undo, or his Acknowledge of the card after it. Pure. */
+/**
+ * His Acknowledge read the box `ackId` filed at `at`: a press of his on it in reach of its Undo, his
+ * Acknowledge of the card after it, or his own close of the card after it (a press that closes the card
+ * stores only the close (`closed`, its how 'acked' and by 'human'), with no read of the box nor `ackedAt`:
+ * thread-answer-ack.ts; its Undo record lasts 15 minutes, review 1 M1). His new message reopens the
+ * card, taking the close off. Pure.
+ */
 function ackRead(t: OrgThread, ackId: string, at: number): boolean {
   if (t.ackUndo?.some((r) => r.boxes.includes(ackId))) return true;
+  const c = t.closed;
+  if (c?.how === 'acked' && c.by === 'human' && Number.isFinite(at) && Date.parse(c.at) >= at) return true;
   const acked = t.ackedAt ? Date.parse(t.ackedAt) : Number.NaN;
   return Number.isFinite(acked) && Number.isFinite(at) && acked >= at;
 }
