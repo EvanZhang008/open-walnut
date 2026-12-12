@@ -108,7 +108,8 @@ function dueAt(snap: ChangeSnapshot | undefined, url: string, now: number, wokeA
   const at = plannedAt(snap, url, now)
   // A read that came due while the machine slept waits its share of the stagger after the wake
   // (only a wake this watcher lived through: one before its start is the restart's stagger above).
-  if (at === null || wokeAt === undefined || startedAt === null || wokeAt <= startedAt || at > wokeAt) return at
+  // A link never read (0) stays due at once.
+  if (at === null || at === 0 || wokeAt === undefined || startedAt === null || wokeAt <= startedAt || at > wokeAt) return at
   return Math.max(at, wokeAt + staggerOf(url))
 }
 

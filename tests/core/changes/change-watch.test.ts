@@ -557,6 +557,15 @@ describe('review fixes', () => {
       clock += 60 * MIN
       await changeWatchTick(wakeDeps)
       expect(reads.flat().length).toBe(20)
+      // Another sleep: a link added while it slept (never read) is read at once after the wake.
+      reads = []
+      task('t-new', ['cr:https://review.acme.dev/r/3999'])
+      answers.set('https://review.acme.dev/r/3999', open())
+      clock += 60 * MIN
+      wokeAt = clock
+      await changeWatchTick(wakeDeps)
+      expect(reads.flat()).toContain('https://review.acme.dev/r/3999')
+      expect(reads.flat().length).toBeLessThan(10)
     } finally {
       watch.stop()
     }
