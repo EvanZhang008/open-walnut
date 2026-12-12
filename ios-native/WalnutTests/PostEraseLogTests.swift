@@ -130,7 +130,10 @@ final class PostEraseLogTests: XCTestCase {
     }
 
     /// A response written just after the erase (a transfer that finished as it
-    /// was cancelled) is cleared by the erase's later pass.
+    /// was cancelled) does not outlive it. On the iOS 26.2 simulator no removal took one out
+    /// of the shared cache's memory once it had been there 300 ms or more, so this failed 18
+    /// runs in 30 until the shared cache kept nothing (`AppHTTP.keepNoSharedCache`); the erase's
+    /// passes themselves are checked on a cache of its own (the purge test below).
     func testAResponseCachedJustAfterTheEraseIsClearedToo() async throws {
         let url = URL(string: "https://late.walnut.invalid/api/v1/tasks?probe=\(UUID().uuidString)")!
         try erase()
@@ -193,6 +196,10 @@ final class PostEraseLogTests: XCTestCase {
         XCTAssertEqual(config.requestCachePolicy, .reloadIgnoringLocalCacheData)
         XCTAssertNil(AppHTTP.session.configuration.urlCache)
         XCTAssertEqual(AppHTTP.session.configuration.requestCachePolicy, .reloadIgnoringLocalCacheData)
+        // Nor does the shared cache a framework's loads write to: what reached its memory could
+        // not be removed again (AppHTTP.keepNoSharedCache).
+        XCTAssertEqual(URLCache.shared.memoryCapacity, 0, "the shared HTTP cache keeps responses in memory")
+        XCTAssertEqual(URLCache.shared.diskCapacity, 0, "the shared HTTP cache keeps responses on disk")
     }
 
     func testTheUnregisterResultNamesNoTokenAndNoServer() {

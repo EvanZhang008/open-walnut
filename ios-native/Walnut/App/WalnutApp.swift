@@ -25,6 +25,8 @@ struct WalnutApp: App {
         // Arm the activation gate before anything else so every subsystem
         // below can ask "are we actually in front of the user?".
         _ = LaunchGate.shared
+        // Before anything loads: the shared HTTP cache keeps nothing (`AppHTTP.keepNoSharedCache`).
+        AppHTTP.keepNoSharedCache()
         // A UI test starts from no kept view choices (UITestLaunch), whatever the run before left.
         ViewMemory.eraseWhenAsked()
         #if DEBUG

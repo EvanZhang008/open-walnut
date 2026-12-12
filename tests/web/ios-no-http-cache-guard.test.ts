@@ -86,4 +86,27 @@ describe('iOS: no session keeps an HTTP cache', () => {
     expect(src).toMatch(/requestCachePolicy\s*=\s*\.reloadIgnoringLocalCacheData/)
     expect(src).toMatch(/static let session = URLSession\(configuration: DemoMode\.configured\(URLSessionConfiguration\.default\.keepingNoHTTPCache\(\)\)\)/)
   })
+
+  // The shared cache is where a framework's loads through URLSession.shared land. On the iOS 26.2
+  // simulator no removal call took a response out of its memory once it had been there 300 ms or
+  // more, so one written just after Disconnect outlived the erase (2026-12-12, PostEraseLogTests
+  // failed 18 runs in 30): it keeps nothing at all, set before anything that loads, and nothing
+  // gives it room. What an older version left on disk is removed through the cache it replaces.
+  it('the shared cache keeps nothing, set before anything that loads', () => {
+    const http = sources.find((s) => s.rel === 'Walnut/API/AppHTTP.swift')!.src
+    expect(http).toMatch(/static func keepNoSharedCache\(\)\s*\{\s*URLCache\.shared\.removeAllCachedResponses\(\)\s*URLCache\.shared = URLCache\(memoryCapacity: 0, diskCapacity: 0, directory: nil\)\s*\}/)
+    const app = sources.find((s) => s.rel === 'Walnut/App/WalnutApp.swift')!.src
+    const init = app.slice(app.indexOf('init() {'))
+    const at = init.indexOf('AppHTTP.keepNoSharedCache()')
+    expect(at, 'WalnutApp.init never calls AppHTTP.keepNoSharedCache()').toBeGreaterThan(0)
+    expect(at, 'the shared cache is set after the crash reporter, which can upload').toBeLessThan(init.indexOf('CrashReporter.shared.start()'))
+    const offenders: string[] = []
+    for (const { rel, src } of sources) {
+      for (const m of src.matchAll(/\bURLCache\s*\.\s*shared\s*(?:=|\.\s*(?:memoryCapacity|diskCapacity)\s*=)(?!=)/g)) {
+        if (rel === 'Walnut/API/AppHTTP.swift' && !m[0].includes('Capacity')) continue
+        offenders.push(`${rel}:${line(src, m.index!)}: ${m[0].trim()}`)
+      }
+    }
+    expect(offenders, 'only AppHTTP.keepNoSharedCache sets the shared cache').toEqual([])
+  })
 })
