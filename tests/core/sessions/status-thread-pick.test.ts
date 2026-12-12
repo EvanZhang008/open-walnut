@@ -10,14 +10,16 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-status-thread-pick'))
 
-import { byNeed, needRank, noteListed, lastListed, resetListed } from '../../../src/core/sessions/status-thread-pick.js'
+import { byNeed, needName, needRank, noteListed, lastListed, resetListed } from '../../../src/core/sessions/status-thread-pick.js'
+import { setHandedWorkRead } from '../../../src/core/org/handed-work-read.js'
 import { listForQuestion, THREAD_LIST_MAX, threadQuestionBlock } from '../../../src/core/sessions/status-threads.js'
+import { pickForReminder } from '../../../src/core/sessions/status-thread-remind.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
 
 const NOW = Date.parse('2026-11-24T10:00:00.000Z')
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString()
-afterEach(() => { setThreadsKept(false); resetListed() })
+afterEach(() => { setThreadsKept(false); resetListed(); setHandedWorkRead(() => undefined) })
 
 /** A thread the node keeps pending, its summary written `min` minutes ago. */
 const quiet = (n: number, min: number): OrgThread => ({
@@ -48,6 +50,30 @@ describe('the question lists the threads that need a line', () => {
     expect(needRank(behind, NOW)).toBe(2)
     const lined = { ...behind, reply: 'The gate is on order too.', replyAt: ago(1), updatedAt: ago(1) } as OrgThread
     expect(needRank(lined, NOW)).toBe(7)
+  })
+
+  it('a hand-off still waiting for its result is owed whatever its state and description, due once its task stopped, and never a short item at a reminder', () => {
+    // 2026-12-12 (tests/e2e/reply-handed-on.test.ts): a status answer's progress became the description of an
+    // answered card whose question holds only the hand-off's holding words; it ranked as the plain rest, so the
+    // question after the handed task finished left it out (behind the 12 still waiting, or as a short reminder item).
+    const handOff = { text: 'I passed this to the hen house task.', at: ago(15), interim: true, handedTo: ['task-hens'] }
+    const held = { ...quiet(5, 5), state: 'answered', reply: 'The hen house task is 60% done.', messages: [{ id: 'tm-00000005', at: ago(20), text: 'why is the door loose?', via: 'chat', answer: handOff }] } as OrgThread
+    // No handed work known (a tool, a test): owed.
+    expect(needName(held, NOW)).toBe('owed')
+    expect(needName({ ...held, state: 'working' } as OrgThread, NOW)).toBe('owed')
+    // Its task works: still owed, the task has it.
+    setHandedWorkRead(() => (id) => (id === 'task-hens' ? { working: true, at: ago(10) } : undefined))
+    expect(needName(held, NOW)).toBe('owed')
+    // Its task stopped: the node owes the result now, as his words after a summary.
+    setHandedWorkRead(() => (id) => (id === 'task-hens' ? { working: false, at: ago(3) } : undefined))
+    expect(needName(held, NOW)).toBe('behind')
+    // Listed in full at a reminder, after its own write since the last reminder.
+    const listedBefore = new Map([[held.id, NOW - 10 * 60_000]])
+    const atReminder = pickForReminder([held], true, NOW, listedBefore, NOW - 60 * 60_000).picked
+    expect(atReminder.map((t) => [t.id, t.reminder])).toEqual([[held.id, undefined]])
+    // Its result filled the question: a plain answered card.
+    const filled = { ...held, messages: [{ ...held.messages[0], answer: { text: 'A new bolt; it closes tight.', at: ago(2) } }] } as OrgThread
+    expect(needName(filled, NOW)).toBe('rest')
   })
 
   it('a held title brings the thread it reads like right after it (review: their merge was never asked)', () => {

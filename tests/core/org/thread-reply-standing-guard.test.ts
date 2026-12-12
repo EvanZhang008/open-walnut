@@ -78,6 +78,7 @@ const HELD_READERS: Record<string, string> = {
   'src/core/org/thread-handed-result.ts': 'heldAsks and withResultOf: only the requests of holding words still owed are read and linked',
   'src/core/org/thread-recheck.ts': 'threadRecheckBody: the reminder quotes only the held questions still owed',
   'src/core/sessions/user-asks-threads.ts': 'threadWordsOf: an ask whose message on a thread holds only holding words is still owed to the lead\'s note, the Stop hook and the wake',
+  'src/core/sessions/status-thread-pick.ts': 'resultDue: a question on a hand-off\'s holding words whose tasks all stopped is owed its result now, so the status question ranks it with his words after a summary',
 }
 
 /** The readers of the verdict, each with the call that takes it from the rule. */

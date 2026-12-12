@@ -12,6 +12,9 @@
  */
 import { summaryBehindHim, summaryOwed, threadOverdue } from '../org/thread-view.js';
 import { asksHimNow } from '../org/thread-summary-content.js';
+import { owesAnswer } from '../org/thread-done-kind.js';
+import { heldOpen } from '../org/thread-answer-facts.js';
+import { handedWorkNow, type HandedWorkOf } from '../org/handed-work-read.js';
 import type { OrgThread } from '../org/threads-model.js';
 
 type Pickable = OrgThread & { asked?: boolean; joined?: unknown; held?: { like: string }; wrote?: boolean; untitled?: boolean; retitle?: boolean; near?: readonly string[]; besideOnly?: boolean };
@@ -35,6 +38,12 @@ const listedAt = new Map<string, Map<string, number>>();
  * (status-thread-asked.ts; the tidy check reads the same words, thread-capture.ts).
  * `overdue: false` leaves the overdue clock out: with threads_reminder on, an overdue thread brings
  * the reminder instead of a line of its own each turn (status-thread-remind.ts).
+ * A question of his that holds only holding words is owed whatever its state and description
+ * (owesAnswer), and one handed to tasks that all stopped waits on the node for its result now, as
+ * his words after the summary do (resultDue). 2026-12-12: once a status answer's words became an
+ * answered hand-off card's description (status-thread-line.ts readablePlan), it ranked as the plain
+ * rest, so the question after its task finished left it out, behind the 12 that still waited or as a
+ * short reminder item already written.
  */
 export function needRank(t: Pickable, now: number, opts: { overdue?: boolean } = {}): number {
   return NEED_RANK[needName(t, now, opts)];
@@ -44,12 +53,25 @@ export function needRank(t: Pickable, now: number, opts: { overdue?: boolean } =
 export function needName(t: Pickable, now: number, opts: { overdue?: boolean } = {}): NeedName {
   if (t.asked || (t.state !== 'needs' && asksHimNow(t.reply))) return 'asks';
   if (t.joined || t.held) return 'joined';
-  if (summaryBehindHim(t)) return 'behind';
+  if (summaryBehindHim(t) || resultDue(t)) return 'behind';
   if (opts.overdue !== false && threadOverdue(t, now)) return 'overdue';
-  if (summaryOwed(t)) return 'owed';
+  if (summaryOwed(t) || owesAnswer(t)) return 'owed';
   if (t.untitled || t.retitle) return 'title';
   if (t.wrote) return 'wrote';
   return 'rest';
+}
+
+/**
+ * A question of his on a hand-off's holding words whose tasks are all known and none works: the
+ * node owes its result now. While one works, or with no handed work known, it is no more than owed
+ * (the overdue clock reads the same handed work, thread-view.ts threadOverdue). Pure but for the reader.
+ */
+export function resultDue(t: Pick<OrgThread, 'state' | 'messages'>, work: HandedWorkOf | undefined = handedWorkNow()): boolean {
+  if (!work || t.state === 'needs') return false;
+  return t.messages.some((m) => {
+    const to = m.answer?.handedTo;
+    return !!to?.length && heldOpen(t, m) && to.every((id) => work(id)?.working === false);
+  });
 }
 
 /** When the question last listed each of the task's threads. */

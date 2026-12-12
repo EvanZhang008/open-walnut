@@ -79,6 +79,7 @@ const RECORD: Record<string, string> = {
   'src/ops/org-answer-shapes.ts': 'the node\'s own read (thread_get `interim`): the record, as its reminder is, so the two name the same held question (review r1, M1)',
   'src/core/org/thread-view.ts': 'what is read (holdReplaced marks exchanges known), which boxes a card draws (cardView), and the schedule that lists a card (threadOverdue, overdueShown)',
   'src/core/sessions/status-thread-line.ts': 'a writer: whether a status line may mark the card answered',
+  'src/core/sessions/status-thread-pick.ts': 'which threads the status question asks first (resultDue): it makes the node give what the record still owes, as the reminder does, never a line told to him',
   'src/core/sessions/user-asks-threads.ts': 'whether a task\'s ask is answered by the thread: a state of the ask',
   'src/web/routes/org-threads-v1.ts': '`hold_replaced`, which the phone reads as known: what is unread must not move with the fact',
   'web/src/components/org/ack-stay.ts': 'an answer he has not read is left: what is unread',

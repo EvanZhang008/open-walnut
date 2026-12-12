@@ -90,6 +90,7 @@ const NOT_SIGHT: Record<string, string> = {
   'src/core/org/thread-card-entries.ts > cardEntriesOf': 'holding words are never an entry: the card draws them as the held row, whose key asks unreadReplyOf',
   'src/core/org/thread-done-kind.ts > doneKind': 'a card that owes an answer never reads finished',
   'src/core/org/thread-done-kind.ts > owesAnswer': 'the node still owes his question its answer',
+  'src/core/sessions/status-thread-pick.ts > resultDue': 'the node owes a handed question its result now that its tasks stopped: which threads the status question asks first, never his sight',
   'src/core/org/thread-ended.ts > hisWordOpen': 'his question is still open: owed, so never closed by itself',
   'src/core/org/thread-question.ts > isQuestionThread': 'whether a thread is his own question still owed its answer (a merge keeps it apart)',
   'src/core/org/thread-question.ts > ownQuestionRefusal': 'a merge may not take his own question while it is still owed its answer',
