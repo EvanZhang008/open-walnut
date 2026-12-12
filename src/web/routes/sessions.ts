@@ -916,6 +916,7 @@ import {
 } from '../../core/sessions/session-lifecycle.js'
 import { SessionControlError } from '../../core/sessions/session-controls.js'
 import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessions/history-not-written.js'
+import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
 import { copyHeldWait, requestReadWait } from '../../core/hosts/polled-read-wait.js'
 import { newPageTally, outsideCallerReads, runWithPageTally, type PageTally } from '../../core/hosts/read-progress.js'
@@ -1979,7 +1980,10 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // A full read is shared: one still arriving when this request had to
       // answer ("Still loading") goes on, and the client's next request joins
       // it rather than starting over. A delta (?since=) is always fresh.
-      const readKey = `history\u0000${sessionId}\u0000${tail && tail > 0 ? 'tail' : 'all'}\u0000${turnCount}`
+      // Only a read begun after the session last changed (a turn's end, its host's link back) is joined:
+      // the count of its last change is part of the key (sessions/host-history-inflight.ts).
+      const changeSeq = isRemoteHost(record?.host) ? historyChangeSeq(sessionId, record!.host!) : 0
+      const readKey = `history\u0000${sessionId}\u0000${tail && tail > 0 ? 'tail' : 'all'}\u0000${turnCount}\u0000${changeSeq}`
       // A session of this machine kept only in remote storage downloads first: say so while it does.
       fromRemote = req.query.since === undefined && !isRemoteHost(record?.host)
         ? await import('../../core/history-remote/loading.js').then(async (L) => ({ L, remote: await L.remoteOnlyHere(sessionId, record?.cwd) }))

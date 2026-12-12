@@ -51,6 +51,7 @@ const SEES_QUIET_TURNS: Record<string, string> = {
   'src/core/search/wiring.ts': 'reindexes the transcript, which really changed',
   'src/core/session-changes-prewarm.ts': 'warms the Changed tab cache: harmless',
   'src/core/usage/session-cost.ts': 'refreshes a session cost someone already read, in the background: harmless',
+  'src/core/sessions/host-history-inflight.ts': 'counts a turn end as a change of the transcript so no history read begun before it is joined; sends nothing and writes no phase',
   'src/core/history-ready-refresh.ts': 'refreshes a read-only first-paint view after a compaction changed the transcript; sends no user message or phase update',
   'src/core/sessions/queue-after-turn.ts': 'releases the messages held for the turn\'s end: a quiet turn ends too, and what waited for it goes',
   'src/core/session-git-status.ts': 'recounts the session\'s git changes (debounced; a tree a quiet turn left unchanged changes no count)',

@@ -63,7 +63,7 @@ import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../pr
 import { isHostAwayError } from '../hosts/remote-read-error.js'
 import { requestNotSent } from '../session-channel/leader-links.js'
 import { countForPage, currentReadAsk, outsideCallerReads, type PageTally } from '../hosts/read-progress.js'
-import { _forgetHostReadsInFlightForTesting, sharedHostRead } from './host-history-inflight.js'
+import { _forgetHostReadsInFlightForTesting, changesNow, keepsNewest, noteHostLinkBack, sharedHostRead } from './host-history-inflight.js'
 import { _resetFinalRangesForTesting, finalRangeAnswer, noteHostConfirmed } from './host-history-final-range.js'
 import { getConfig } from '../config-manager.js'
 import { experimentalEnabled } from '../experimental.js'
@@ -148,8 +148,11 @@ export function noteHostReadsHistory(host: string, state: 'answers' | 'old' | 'd
   if (state === 'answers') answering.add(host)
   else answering.delete(host)
   if (was && state !== 'answers') leftAt.set(host, Date.now())
-  if (state === 'answers') { leftAt.delete(host); gaveUpAt.delete(host); waitedOut.delete(host); wakeWaiters(host, true) }
-  else if (state === 'old') wakeWaiters(host, false)
+  if (state === 'answers') {
+    leftAt.delete(host); gaveUpAt.delete(host); waitedOut.delete(host); wakeWaiters(host, true)
+    // Back: what its sessions wrote meanwhile no event said, so no read begun before is joined (host-history-inflight.ts).
+    if (!was) noteHostLinkBack(host)
+  } else if (state === 'old') wakeWaiters(host, false)
   // A host's first report after the leader started ends its expected window, whatever it says.
   if (state !== 'down' || Date.now() - callerSince >= bootGraceMs) reportedSince.add(host)
   // Only a change ends an episode: a host whose calls fail keeps reporting `answers` (every view patch).
@@ -248,7 +251,7 @@ async function viaHost<T>(sid: string, host: string, member: HostHistoryRead, ex
     return await unavailable(sid, host, key, member, `the host ${host} does not answer reads now`, true, { gateShut: true }) as T
   }
   const read = () => sharedHostRead(key, host, () => readOnHost(sid, host, member, extra, key),
-    async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T)
+    async (got) => (got === READ_HERE_MARK ? await inTranscriptReadOf(sid, here) : got) as T, sid)
   // A range inside the file is the same bytes every time: its kept copy answers with no ask (host-history-final-range.ts).
   if (member === 'readSessionHistoryRange') {
     const final = await finalRangeAnswer(host, sid, key, extra, () => { void outsideCallerReads(read).catch(() => {}) })
@@ -282,6 +285,8 @@ async function drawsHiddenParts(): Promise<boolean> {
 }
 
 async function readOnHost(sid: string, host: string, member: HostHistoryRead, extra: unknown[], key: string): Promise<unknown> {
+  // The change count this read begins at: a read begun later that kept its answer first is not undone.
+  const seq = changesNow()
   const crypto = await import('node:crypto')
   const id = crypto.randomBytes(9).toString('hex')
   // Forgotten here (a restart, the budget, the idle drop) but kept on disk: its version is asked
@@ -335,6 +340,8 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   }
   if (answer.k !== 'full') return unavailable(sid, host, key, member, `the host ${host} answered ${answer.k}`)
   const value = await fromWire(answer.wire)
+  // A read begun after the session changed kept its answer first: that one stays (it has the newer rows).
+  if (!keepsNewest(key, seq)) return value
   keep(key, { sid, member, version: answer.version, value }, answer.chars)
   noteHostConfirmed(key)
   if (keptOnDisk(member)) saveKeptAnswer(host, key, { version: answer.version, chars: answer.chars, wire: answer.wire })

@@ -32,6 +32,7 @@ const LEADER_DATA_ONLY: Record<string, string> = {
   'src/core/time-tracking/agent-time.ts': 'agent time: counted on the leader',
   'src/core/time-tracking/detail-store.ts': 'time detail: kept on the leader',
   'src/core/search.ts': 'search: the leader indexes the forwarded turns',
+  'src/core/sessions/host-history-inflight.ts': "history reads: a turn's end tells the leader its host reads of the session from before are not the answer now; it judges nothing",
   'src/core/search/wiring.ts': 'search: the leader indexes the forwarded turns',
   'src/core/subagents/on-host.ts': 'the subagents registry: kept on the leader, its runs answer through forwarded facts',
   'src/core/triage/runs.ts': 'triage runs: the leader keeps them',
@@ -159,6 +160,8 @@ const LATE_RULES: Record<string, LateRule> = {
   'src/core/time-tracking/agent-time.ts': 'own time',
   'src/core/time-tracking/detail-store.ts': 'own time',
   'src/core/search.ts': 'merges',
+  // A late turn's end still says the reads from before it are not the answer now: no read joins them.
+  'src/core/sessions/host-history-inflight.ts': 'merges',
   'src/core/search/wiring.ts': 'merges',
   'src/core/subagents/on-host.ts': 'merges',
   // Settles a run once (settledTasks, and a COMPLETE run is never settled again): never starts one.
