@@ -305,6 +305,20 @@ export function keptWhole(part: unknown): boolean {
   return m.whole === true || (m.whole === undefined && typeof m.from === 'string' && m.from.length > 0);
 }
 
+/**
+ * A part that is someone's message: kept whole (keptWhole), or carrying its message id (a script's
+ * no-reply note, his words below a thread copied to a leader). The fold cap never pushes it out
+ * and the age limit never expires it: it is delivered, or dropped only for a target that is gone
+ * (2026-12-12, the Reflection VP's audit: 12 of his thread messages copied to a project lead were
+ * pushed out by the cap while the batch waited for the lead). Only Walnut's own notices, which
+ * carry no message id, are capped.
+ */
+export function neverPushedOut(part: unknown): boolean {
+  if (keptWhole(part)) return true;
+  const mid = metaOf(part).mid;
+  return typeof mid === 'string' && mid.length > 0;
+}
+
 /** Bytes of whole notes (a task's, with a message id) waiting for `sid`, in the hold or taken by a message. */
 export function wholeBytesHeld(sid: string): number {
   let bytes = 0;
@@ -323,7 +337,7 @@ export function wholeBytesHeld(sid: string): number {
 
 /** A notice past its age limit that may go: none of its parts is a task's own note. */
 export function expiredByAge(v: Held, now: number): boolean {
-  return now - v.at > HOLD_MAX_MS && !(v.parts ?? []).some(keptWhole);
+  return now - v.at > HOLD_MAX_MS && !(v.parts ?? []).some(neverPushedOut);
 }
 
 /**
@@ -335,7 +349,7 @@ export function foldCapOf(key: string): number {
   return FOLD_CAPS.get(key) ?? FOLD_PARTS_MAX;
 }
 
-/** The newest `cap` of `all`, but every `whole` part kept: `out` is what the cap pushes out, oldest first; `kept` says which stay. */
+/** The newest `cap` of `all`, but every part that is someone's message kept (neverPushedOut): `out` is what the cap pushes out, oldest first; `kept` says which stay. */
 function capParts(all: unknown[], cap: number): { parts: unknown[]; out: unknown[]; kept: boolean[] } {
   let over = all.length - cap;
   if (over <= 0) return { parts: all, out: [], kept: all.map(() => true) };
@@ -343,7 +357,7 @@ function capParts(all: unknown[], cap: number): { parts: unknown[]; out: unknown
   const out: unknown[] = [];
   const kept: boolean[] = [];
   for (const p of all) {
-    const goes = over > 0 && !keptWhole(p);
+    const goes = over > 0 && !neverPushedOut(p);
     kept.push(!goes);
     if (goes) { out.push(p); over--; } else parts.push(p);
   }

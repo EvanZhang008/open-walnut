@@ -143,6 +143,29 @@ describe('one notice per leader session', () => {
   });
 });
 
+describe('never lost to the cap', () => {
+  it('more of his messages than a notice keeps, while the batch waits: none is pushed out, none ages out', async () => {
+    // 2026-12-12, the Reflection VP's audit: 12 of his thread messages copied to a project lead were
+    // pushed out by the cap while the batch waited for the lead.
+    const t0 = Date.now() - 10 * MIN;
+    const n = foldCapOf(BELOW_NOTICE_KEY) + 5;
+    for (let i = 0; i < n; i++) await hold(i, t0 + i * 1000);
+    expect(partsHeld().map((p) => p.mid)).toEqual(Array.from({ length: n }, (_, i) => `tm-garden-${i}@${LEADER}`));
+    for (const i of [0, 4]) expect((await heldNoteState(`tm-garden-${i}@${LEADER}`)).state).toBe('waiting');
+    const { expiredByAge, HOLD_MAX_MS } = await import('../../../src/core/sessions/held-notices-store.js');
+    expect(expiredByAge(held.get(LEADER)!.get(BELOW_NOTICE_KEY)!, Date.now() + HOLD_MAX_MS + MIN)).toBe(false);
+  });
+
+  it('a script\'s notes with their message ids past the cap are all kept; Walnut\'s own, with none, are capped', async () => {
+    const now = Date.now();
+    for (let i = 0; i < FOLD_PARTS_MAX + 3; i++) {
+      await holdQuietNote(LEADER, { key: 'automation: digest@host', label: 'automation: digest' }, { at: now + i, mid: `qm-digest-${i}`, text: `digest ${i}. No reply needed.`, by: 'script' });
+    }
+    const mids = [...(held.get(LEADER)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ mid?: string }>).map((p) => p.mid).filter((m) => m?.startsWith('qm-digest-'));
+    expect(mids).toHaveLength(FOLD_PARTS_MAX + 3);
+  });
+});
+
 describe('late filings', () => {
   it('words he wrote over an hour before they were filed are no news: no leader is told', async () => {
     const { tellBelow } = await import('../../../src/core/org/thread-below-notice.js')
