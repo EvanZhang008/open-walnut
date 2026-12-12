@@ -16,7 +16,10 @@
  *     leader hears `hub_unreachable`): the run goes back to its wait at once, with no second copy;
  *   - the new ask withdrawn because the old one stands (the leader's word, `earlierStands`): the run
  *     goes back to the old ask in the same run and reads its answer, never "withdrawn";
- *   - an ask withdrawn because the person denied the same step as the other ask: "denied", exit 1.
+ *   - an ask withdrawn because the person denied the same step as the other ask: "denied", exit 1,
+ *     also for the new ask when it says both (the old one stands, and he denied it): the run that
+ *     asked again and a rerun that holds only the new ask's saved request both end on his no, and
+ *     neither asks the step anew.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -24,7 +27,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { APPROVE_EXIT, runApprove, type ApproveArgs, type OpCallResult } from '../../../src/core/approvals/cli-core.js'
 import { approvalDigest } from '../../../src/core/approvals/digest.js'
-import { loadToken, sha256Hex, supersedesProofOf } from '../../../src/core/approvals/cli-token.js'
+import { loadToken, saveToken, sha256Hex, supersedesProofOf } from '../../../src/core/approvals/cli-token.js'
 import { CALL_ID_ARG } from '../../../src/lib/op-call-id.js'
 import { opFailure } from '../../../src/lib/wait-through-restart.js'
 
@@ -255,7 +258,39 @@ describe('the leader says which of the two asks stays', () => {
     expect(fs.readdirSync(dir)).toEqual([])
   })
 
-  it('he denied the old ask on the Mac: the new ask is withdrawn so, and the run ends "denied" by the old ask\'s own answer', async () => {
+  // What the companion's store writes on the new ask when he denied the old one on the Mac (store.ts withdrawAskedAgain).
+  const deniedOnMac = { earlierStands: true, deniedElsewhere: true }
+
+  it('he denied the old ask on the Mac: the run that asked again ends "denied" on the new ask\'s own record, with no further read of the old one', async () => {
+    // The old ask is not read again: the Mac may be alive and out of the host's reach.
+    const w = world({ waitX: [askAgain, needsLeader], again: 'made', waitY: yWithdrawn(deniedOnMac) })
+    // A clock that moves with every reading: a run sent back to the old ask would wait its time out there.
+    let now = Date.now()
+    const code = await runApprove(
+      { what: 'Push the marina release', detail: DETAIL, timeoutMs: 60_000, json: false, askerSession: SESSION },
+      { call: w.call, say: (l) => { w.said.push(l) }, out: () => undefined, sleep: async () => undefined, tokenDir: dir, now: () => (now += 1_000) },
+    )
+    expect(code).toBe(APPROVE_EXIT.denied)
+    expect(w.names()).toEqual(['approval_request', `approval_wait:${X}`, 'approval_request:again', `approval_wait:${Y}`])
+    expect(w.said.join('\n')).toContain('Denied: the person denied this same step, asked as another approval.')
+    expect(w.said.join('\n')).not.toMatch(/not approved|withdrawn/)
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+
+  it.each([['an ordinary ask', false], ['a single-use ask', true]] as const)('he denied the old ask on the Mac, and the same command is run again with only the new ask saved (%s): "denied", and the step is not asked anew', async (_kind, singleUse) => {
+    const w = world({ singleUse, waitX: [needsLeader], waitY: yWithdrawn(deniedOnMac) })
+    // The run that asked again gave up waiting on the new ask and left it open and saved.
+    saveToken({
+      id: Y, waitToken: 'tok-y', what: w.y.what, detail: DETAIL, detailSha256: sha256Hex(DETAIL), singleUse,
+      createdAt: w.y.createdAt, expiresAt: w.y.expiresAt, untilBack: true, session: `s:${SESSION}`, ...(singleUse ? { envelope: w.y.detail } : {}),
+    }, dir)
+    expect(await w.run()).toBe(APPROVE_EXIT.denied)
+    expect(w.names()).toEqual([`approval_wait:${Y}`])
+    expect(w.said.join('\n')).toContain('Denied: the person denied this same step, asked as another approval.')
+    expect(fs.readdirSync(dir)).toEqual([])
+  })
+
+  it('a new ask that says only that the old one stands, read by a run that asked again: back to the old ask, whose own answer is his no', async () => {
     const xDenied = (): OpCallResult => ({ ok: true, result: { approval: { ...ask(X, 'a'.repeat(64), false), status: 'denied', answer: { ...tap, decision: 'deny', device: { name: 'Test Mac', kind: 'mac-app' } } }, used: true } })
     const w = world({ waitX: [askAgain, xDenied], again: 'made', waitY: yWithdrawn({ earlierStands: true }) })
     expect(await w.run()).toBe(APPROVE_EXIT.denied)

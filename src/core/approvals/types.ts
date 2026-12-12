@@ -180,16 +180,19 @@ export interface ApprovalRecord {
    */
   askedAgainAs?: string
   /**
-   * On the leader's own ask, withdrawn because the person denied the same step as the ask asked
-   * again for it, which nobody waited on (supersedes.ts; `supersededBy` names that ask): its
-   * command ends "denied", never "withdrawn".
+   * Withdrawn because the person denied the same step as the other ask of its command
+   * (supersedes.ts; `supersededBy` names that ask): the leader's own ask, when he denied the ask
+   * asked again for it, which nobody waited on; and that ask asked again, when he denied the
+   * leader's (beside `earlierStands`). Every run that reads it ends "denied", never "withdrawn",
+   * and never asks the step anew.
    */
   deniedElsewhere?: true
   /**
    * On an ask asked again for an earlier one, withdrawn on the leader's word because the earlier ask
    * stands and decides the step (its command waits there, or he denied it there; store.ts
    * withdrawAskedAgain, `supersededBy` names that ask): a command that waits on this one goes back
-   * to the earlier ask and reads its answer (cli-ask-again.ts), never "withdrawn".
+   * to the earlier ask and reads its answer (cli-ask-again.ts), never "withdrawn". With
+   * `deniedElsewhere` too when he denied it there: his no is read from this record first.
    */
   earlierStands?: true
   /**

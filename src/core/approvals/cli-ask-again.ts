@@ -15,8 +15,10 @@
  *     said X is kept there (409), or Y failed its checks (and is withdrawn by this run). The leader
  *     never withdraws X for a Y this run did not wait on.
  * A Y this run holds may be withdrawn on the leader's word because X stands (the leader saw this
- * run's ask reach it too, or the person denied X there): the record says so (`earlierStands`), and
- * the run goes back to X and reads its answer (backToEarlier), never "withdrawn".
+ * run's ask reach it too): the record says so (`earlierStands`), and the run goes back to X and
+ * reads its answer (backToEarlier), never "withdrawn". Withdrawn because the person denied X, Y
+ * also says his no itself (`deniedElsewhere`): the run ends "denied" on Y's record (cli-core.ts),
+ * and so does the same command run again, which holds Y's saved request and no X to go back to.
  */
 import { askOnce } from '../../lib/wait-through-restart.js'
 import { isApprovalId, removeToken, saveToken, sha256Hex, supersedesProofOf, type SavedApproval } from './cli-token.js'

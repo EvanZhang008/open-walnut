@@ -38,8 +38,10 @@
  *
  * His answer to one of the two is his answer to the step:
  *   - he denied X: an open Y is withdrawn on the companion, whoever waits on it, saying that X
- *     stands (earlierStands): a command that waits on Y goes back to X, reads his no there and ends
- *     "denied", and the step never runs on a later yes to Y;
+ *     stands and that he denied the step (earlierStands and deniedElsewhere). Every run that reads
+ *     Y ends "denied" on that record: the run that asked again, and the same command run again,
+ *     which holds only Y's saved request and would ask the step anew for a Y that only "ended".
+ *     The step never runs on a later yes to Y;
  *   - he denied a Y nobody waits on: X is withdrawn, bound to Y and marked (deniedElsewhere), so
  *     the command that waits on X ends "denied" too;
  *   - he approved X while the command waits on Y: nobody approves Y in his place. Y stays, and X
@@ -194,7 +196,7 @@ export async function settleAskedAgain(y: AskedAgain, seen: { waited?: boolean }
     }
     if (s.do === 'withdraw_earlier') {
       const reason = s.denied ? deniedElsewhereReason('on the cloud companion', y.id) : supersededReason(y.id)
-      const out = await cancelInternal(y.supersedes.id, reason, y.id, s.denied ? { mark: 'deniedElsewhere' } : {})
+      const out = await cancelInternal(y.supersedes.id, reason, y.id, s.denied ? { marks: ['deniedElsewhere'] } : {})
       if (out.status !== 'canceled') return { do: 'nothing', why: 'ended' }
       log.web.info('approvals: an ask here was asked again on the cloud companion while this leader was away; withdrawn here', { approvalId: y.supersedes.id, askedAgainAs: y.id, ...(s.denied ? { denied: true } : {}) })
     }

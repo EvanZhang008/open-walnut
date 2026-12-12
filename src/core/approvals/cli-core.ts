@@ -267,7 +267,7 @@ export interface ApprovalLite {
   answer?: { decision: string; mode: string; at: string; device?: { name?: string; kind?: string } }
   /** Withdrawn because the person denied this same step as the other ask of this command (types.ts). */
   deniedElsewhere?: boolean
-  /** An ask made again, withdrawn because the earlier one stands and decides the step (types.ts): the run goes back to that one. */
+  /** An ask made again, withdrawn because the earlier one stands and decides the step (types.ts): the run goes back to that one, unless the record also says he denied the step. */
   earlierStands?: boolean
 }
 
@@ -453,6 +453,15 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
             if (args.json) io.out(record(a))
             return APPROVE_EXIT.denied
           }
+          if (a.status === 'canceled' && a.deniedElsewhere === true) {
+            // He said no to this same step, as the other ask of this command: a no, never "ask anew".
+            // Read before `earlierStands` (an ask made again that he denied as the earlier one says
+            // both): the record itself is his answer, for a rerun that holds no earlier ask, and for
+            // a run whose earlier ask is on a leader this host may not reach.
+            io.say('Denied: the person denied this same step, asked as another approval.')
+            if (args.json) io.out(record(a))
+            return APPROVE_EXIT.denied
+          }
           if (a.status === 'canceled' && a.earlierStands === true && before) {
             // Withdrawn on the leader's word: the ask this run asked again for stands, and its answer is this step's.
             backToEarlier(ask, before.ask)
@@ -460,12 +469,6 @@ async function approveLoop(args: ApproveArgs, io: ApproveIo): Promise<number> {
             before = undefined
             last = ask.first
             continue
-          }
-          if (a.status === 'canceled' && a.deniedElsewhere === true) {
-            // He said no to this same step, as the other ask of this command: a no, never "ask anew".
-            io.say('Denied: the person denied this same step, asked as another approval.')
-            if (args.json) io.out(record(a))
-            return APPROVE_EXIT.denied
           }
           if (a.status === 'expired' || a.status === 'canceled') {
             if (auto) return ENDED

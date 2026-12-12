@@ -657,8 +657,14 @@ Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, 
   companion made from that same call, its answer lost on the way, is withdrawn as its state arrives.
 - **His answer to one of the two is his answer to the step.** He denied X on the Mac (in the
   moment it is back, or while the Mac is alive and split from the host): an open Y is withdrawn on
-  the companion whoever waits on it ("Denied on your Mac as the same step (X)"), its command goes
-  back to X and ends "denied", and a later yes to Y cannot run the step. He denied a Y nobody waits
+  the companion whoever waits on it ("Denied on your Mac as the same step (X)"), and the withdrawn
+  Y says his no itself (`deniedElsewhere`, beside `earlierStands`). Every run that reads Y ends
+  "denied" on that record and asks nothing again: the run that asked again, with no further read of
+  X (the Mac may be out of the host's reach), and the same command run again later, which holds
+  only Y's saved request and would read a Y that says only "X stands" as ended and ask the step
+  anew. A later yes to Y cannot run the step. X can still be open for him to deny after the command
+  took Y: that mark reaches the Mac with the companion's next state pass (about a minute), so X and
+  Y are both open that long. He denied a Y nobody waits
   on: X is withdrawn the same way and its command ends "denied". He approved X while the command
   waits on Y: nobody approves Y in his place, so Y stays and X names it (`askedAgainAs` on X, in
   `GET /api/v1/approvals/X` and the list): he is asked the step once more, on Y. Never two spends.

@@ -968,10 +968,12 @@ export async function cancelApproval(id: string, token: string | undefined, reas
  * took this one, and the leader withdraws its own instead); the same locked write as that mark, so
  * exactly one of the two holds. `denied`: he denied the step on the leader, whoever waits. Either
  * way the record says the earlier ask stands (types.ts earlierStands), which its command reads.
+ * Denied, it also says his no itself (deniedElsewhere): a run that holds only this ask (the same
+ * command run again) has no earlier ask to go back to, and must never read it as ended and ask anew.
  */
 export async function withdrawAskedAgain(id: string, earlier: { id: string; how: 'kept' | 'denied' }, reason: string): Promise<ApprovalView> {
   return cancelInternal(id, reason, earlier.id, {
-    mark: 'earlierStands',
+    marks: earlier.how === 'denied' ? ['earlierStands', 'deniedElsewhere'] : ['earlierStands'],
     refuse: (rec) => (rec.supersedes !== earlier.id ? new ApprovalError(409, 'not_asked_again', 'This approval was not asked again for that one; it is not withdrawn.')
       : earlier.how === 'kept' && rec.askerWaitedAt ? new ApprovalError(409, 'asker_waits', 'The asking command waits on this approval; it is not withdrawn.')
         : null),
@@ -982,12 +984,12 @@ export async function withdrawAskedAgain(id: string, earlier: { id: string; how:
  * Cancel without the asker's token: for Walnut's own approvals (one whose step ended, an old
  * device-key ask). `supersededBy`: the ask its own asker made in its place (supersedes.ts), so it
  * is not one he left unanswered. `how.refuse`: judged on the record inside the locked write; what
- * it returns is thrown and nothing is withdrawn. `how.mark`: what the withdrawn record says of the
+ * it returns is thrown and nothing is withdrawn. `how.marks`: what the withdrawn record says of the
  * other ask of the same step (types.ts).
  */
 export async function cancelInternal(
   id: string, reason: string, supersededBy?: string,
-  how: { mark?: 'deniedElsewhere' | 'earlierStands'; refuse?: (rec: ApprovalRecord) => ApprovalError | null } = {},
+  how: { marks?: Array<'deniedElsewhere' | 'earlierStands'>; refuse?: (rec: ApprovalRecord) => ApprovalError | null } = {},
 ): Promise<ApprovalView> {
   let out: ApprovalRecord | undefined
   let refused: ApprovalError | null = null
@@ -1002,7 +1004,7 @@ export async function cancelInternal(
       rec.canceledReason = reason.slice(0, 200)
       rec.canceledAt = new Date().toISOString()
       if (supersededBy) rec.supersededBy = supersededBy
-      if (how.mark) rec[how.mark] = true
+      for (const mark of how.marks ?? []) rec[mark] = true
       stampLedRev(rec)
       out = rec
     }

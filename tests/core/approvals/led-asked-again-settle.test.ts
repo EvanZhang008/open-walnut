@@ -16,18 +16,25 @@
  *   - the same by the command's next wait on X, in both orders, and never by a wait without X's token;
  *   - a Y its command did take is never withdrawn that way: the companion's store refuses, in the
  *     one write that also marks it, and X goes instead;
- * and "a step he denied runs on a later yes":
- *   - he denied X (before Y's state arrived, or after): an open Y is withdrawn, whoever waits on it;
+ * and "a step he denied runs on a later yes, or is asked once more":
+ *   - he denied X (before Y's state arrived, or after): an open Y is withdrawn, whoever waits on it,
+ *     and says that he denied the step (2026-12-12 review: the same command run again, which holds
+ *     only Y's saved request, read that Y as "ended" and asked the step anew). Every Y withdrawn for
+ *     X passes yWithdrawnForX, which holds the record's mark to the reason of the withdrawal;
  *   - he denied a Y nobody waits on: X is withdrawn as denied;
  *   - he approved X while the command waits on Y: Y stays, and X names it;
  *   - a claim that does not hold changes nothing, whatever state X is in.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import crypto from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import request from 'supertest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { DETAIL, SID, makeWorld, until, type World } from '../../helpers/led-handback-world.js'
-import { supersedesProofOf } from '../../../src/core/approvals/cli-token.js'
+import { APPROVE_EXIT, runApprove, type OpCallResult } from '../../../src/core/approvals/cli-core.js'
+import { saveToken, sha256Hex, supersedesProofOf } from '../../../src/core/approvals/cli-token.js'
 import { askKeyHashOf } from '../../../src/core/approvals/ask-again.js'
 
 const constantsBase = createMockConstants('walnut-led-asked-again-settle')
@@ -80,9 +87,9 @@ type MacAsk = Awaited<ReturnType<typeof macAsk>>
 type Made = Awaited<ReturnType<World['ask']>>
 
 /** The Mac's own ask X, as the command made it before the Mac went away. */
-const macAsk = () => w.mac.store.createApproval({ what: WHAT, detail: DETAIL, detailRole: 'technical', outsideSwitch: true, untilBack: true, requester: w.asker })
+const macAsk = (o: { singleUse?: true } = {}) => w.mac.store.createApproval({ what: WHAT, detail: DETAIL, detailRole: 'technical', outsideSwitch: true, untilBack: true, requester: w.asker, ...o })
 /** The same step asked again on the companion: Y, with its claim on X. `askKey`: the op id of the asking call. */
-const askedAgain = (x: MacAsk, o: { askKey?: string; proof?: string } = {}) => w.ask(WHAT, { plain: true, ...(o.askKey ? { askKey: o.askKey } : {}), supersedes: { id: x.approval.id, proof: o.proof ?? supersedesProofOf(x.waitToken) } })
+const askedAgain = (x: MacAsk, o: { askKey?: string; proof?: string; singleUse?: true } = {}) => w.ask(WHAT, { ...(o.singleUse ? {} : { plain: true as const }), ...(o.askKey ? { askKey: o.askKey } : {}), supersedes: { id: x.approval.id, proof: o.proof ?? supersedesProofOf(x.waitToken) } })
 const xNow = async (x: MacAsk) => (await w.mac.store.getApproval(x.approval.id))!
 const yNow = async (y: Made) => (await w.companion.store.getApproval(y.approval.id))!
 const openOnMac = async () => ((await request(w.macApp).get('/api/v1/approvals')).body.approvals as Array<{ id: string }>).map((a) => a.id).sort()
@@ -110,11 +117,14 @@ async function yWithdrawnForX(y: Made, x: MacAsk, reason: RegExp) {
   const ended = await until(async () => { const r = await yNow(y); return r.status === 'canceled' ? r : null }, 'the companion\'s ask is withdrawn')
   expect(ended).toMatchObject({ status: 'canceled', supersededBy: x.approval.id, earlierStands: true })
   expect(ended.canceledReason).toMatch(reason)
+  // His no travels with the record, and only his no: a run that reads this ask and never held X ends "denied" on it.
+  expect(ended.deniedElsewhere).toBe(reason === DENIED_ON_MAC ? true : undefined)
   expect(ended.answer).toBeUndefined()
   // The Mac hears of it (a drain that was still running may have taken that state already).
   await until(async () => { await w.drain(); return (await w.mac.mirrors.ledMirror(y.approval.id))?.view.status === 'canceled' }, 'the Mac hears of the withdrawal')
 }
 const KEPT = /^Its command waits on the ask on your Mac instead \(apr-/
+const DENIED_ON_MAC = /^Denied on your Mac as the same step \(apr-/
 /** The op id of the asking call: every copy of the call carries it. */
 const ASKING_CALL = 'oc-askedagain_0001'
 
@@ -264,7 +274,6 @@ describe('a new ask its command did take is the one that stays', () => {
 })
 
 describe('his answer to one of the two is his answer to the step', () => {
-  const DENIED_ON_MAC = /^Denied on your Mac as the same step \(apr-/
   const deny = (x: MacAsk) => w.mac.store.answerApproval(x.approval.id, { decision: 'deny', digest: x.approval.digest, device: MAC })
 
   it('he denied X on the Mac before the new ask\'s state arrived: the new ask is withdrawn, so a later yes to it cannot run the step', async () => {
@@ -292,6 +301,65 @@ describe('his answer to one of the two is his answer to the step', () => {
     // What the answer route starts once the store took his answer.
     await w.mac.effects.askedAgainSeenHere(x.approval.id)
     await yWithdrawnForX(y, x, DENIED_ON_MAC)
+  })
+
+  /**
+   * The same command run again on the host, with only the new ask's saved request (the run that
+   * asked again gave up waiting and left it): the CLI's own loop, reading the companion's store as
+   * a host does (the host view). A new ask of the step, were one made, is the Mac's: it is back.
+   */
+  async function commandRunAgain(y: Made, singleUse: boolean) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-asked-again-rerun-'))
+    try {
+      saveToken({
+        id: y.approval.id, waitToken: y.waitToken, what: WHAT, detail: DETAIL, detailSha256: sha256Hex(DETAIL), singleUse,
+        createdAt: y.approval.createdAt, expiresAt: y.approval.expiresAt, untilBack: true, session: `s:${SID}`,
+        ...(singleUse ? { envelope: y.approval.detail } : {}),
+      }, dir)
+      const calls: string[] = []
+      const said: string[] = []
+      const call = async (name: string, a: Record<string, unknown>): Promise<OpCallResult> => {
+        calls.push(`${name}:${String(a.id ?? 'new')}`)
+        if (name === 'approval_wait' && a.id === y.approval.id) {
+          return { ok: true, result: w.companion.ledAsks.hostAnswer(await w.companion.store.waitApproval(y.approval.id, String(a.token), 0, typeof a.reader === 'string' ? a.reader : undefined)) }
+        }
+        if (name === 'approval_wait') return { ok: true, result: await w.mac.store.waitApproval(String(a.id), String(a.token), 0) }
+        if (name === 'approval_request') {
+          try { return { ok: true, result: await macAsk(singleUse ? { singleUse: true } : {}) } } catch (err) { return { ok: false, status: 409, message: err instanceof Error ? err.message : String(err) } }
+        }
+        return { ok: false, status: 400, message: `nothing answers ${name} here` }
+      }
+      // The run's own clock moves with every reading, so a run left waiting gives up after a few reads.
+      let now = Date.now()
+      const code = await runApprove(
+        { what: WHAT, detail: DETAIL, timeoutMs: 60_000, json: false, askerSession: SID, ...(singleUse ? { singleUse: true } : {}) },
+        { call, say: (l) => { said.push(l) }, out: () => undefined, sleep: async () => undefined, tokenDir: dir, now: () => (now += 20_000) },
+      )
+      return { code, calls, said: said.join('\n'), saved: fs.readdirSync(dir) }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  }
+
+  it.each([['an ordinary ask', false], ['a single-use ask', true]] as const)('he denied X on the Mac, and the same command is run again with only the new ask saved (%s): it ends "denied" and asks nothing again', async (_kind, singleUse) => {
+    const x = await macAsk(singleUse ? { singleUse: true } : {})
+    const y = await askedAgain(x, singleUse ? { singleUse: true } : {})
+    // The run that asked again took the new ask, gave up waiting and left it open and saved.
+    await commandWaitsOn(y)
+    // He denies X on the Mac before the Mac hears that the command took the new ask.
+    await deny(x)
+    expect(await w.drain()).toMatchObject({ failed: 0 })
+    await until(async () => (await yNow(y)).status === 'canceled', 'the companion\'s ask is withdrawn')
+    const rerun = await commandRunAgain(y, singleUse)
+    expect(rerun.calls, rerun.said).toEqual([`approval_wait:${y.approval.id}`])
+    expect(rerun.code, rerun.said).toBe(APPROVE_EXIT.denied)
+    expect(rerun.said).toContain('Denied: the person denied this same step, asked as another approval.')
+    expect(rerun.saved).toEqual([])
+    // What the host read of the withdrawn ask says his no, and nothing new is on his devices: the
+    // Mac lists no open ask, its own or the companion's.
+    expect(w.companion.ledAsks.hostViewOf((await w.companion.store.waitApproval(y.approval.id, y.waitToken, 0)).approval)).toMatchObject({ status: 'canceled', deniedElsewhere: true, earlierStands: true })
+    await yWithdrawnForX(y, x, DENIED_ON_MAC)
+    expect(await openOnMac()).toEqual([])
   })
 
   it('a claim that does not hold withdraws nothing for an X he denied: the claim is checked before the state', async () => {
