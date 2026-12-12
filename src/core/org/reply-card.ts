@@ -78,12 +78,10 @@ export { turnEndWords } from './turn-end-late.js';
 export function tagsReplies(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined): boolean {
   return replyTagNow() && asksThreads(task);
 }
-
 export type { CardRefusal } from './reply-card-told.js';
 export { opWroteThisTurn } from './reply-card-op.js';
 export { holdCards, noteStopCheck, noteStopWrite, STOP_WRITE_WAIT_MS, stopCheckLive } from './reply-card-held.js';
 export { readBefore, replyTurnOf, type ReadMarkRecord } from './reply-turn-read.js';
-
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
 /**
@@ -266,10 +264,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // His messages still queued are named on it, so no merge of this reply reads them answered (reply-queued.ts fenceTurn).
     const turn = fenceTurn(input.turn ?? replyTurnOf(sessionId, task, input.endedAt ? Date.parse(input.endedAt) : input.now ?? Date.now(), input.record), nowFile, saw.queued);
     const newer = input.outrun && input.endedAt ? writtenSince(nowFile, input.endedAt) : undefined;
-    // threads_apart_own_card: his tangent a line marks apart leaves for its own card before any line is applied, never for an older end's line nor one the Stop check wrote; every line of the turn then names it (reply-card-apart.ts).
-    const apart = await (await import('./reply-card-apart.js')).apartFirst(task.id, sessionId, cards, turn, (c) => !!newer?.has(c.thread) || [needsKey(c), closeKey(c)].some((k) => mine.asked.has(k) || mine.refused.has(k) || stillWriting.has(k)));
-    // A held line its record named at the Stop check and the reply's own line for it now name one card: the reply's (the later) is kept, one line per slot.
-    if (apart) { cards = apart(cards).filter((c, i, all) => !all.slice(i + 1).some((d) => lineSlot(d) === lineSlot(c))); blocks = blocks.map(apart); reads = reads.map((r) => ({ ...r, cards: apart(r.cards) })); nowFile = await store.readThreads(task.id); }
+    // threads_apart_own_card: his tangent a line marks apart leaves for its own card first, and every line of the turn names it (reply-card-apart.ts apartFirst).
+    const apart = await (await import('./reply-card-apart.js')).apartFirst(task.id, sessionId, { cards, blocks, reads }, turn, { mine, stillWriting, ...(newer ? { newer } : {}) }); if (apart) ({ cards, blocks, reads, file: nowFile } = apart);
     if (!input.wordless) {
       const moved = noteRead(sessionId, await store.readThreads(task.id), (t, m) => sawMessage(t, m, saw));
       // threads_reply_is_card: the mark is kept on the session's record too, for the turn after a restart (reply-turn-read.ts).

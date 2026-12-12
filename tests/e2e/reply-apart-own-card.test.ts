@@ -35,7 +35,6 @@ import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
 import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { listTasksByIds } from '../../src/core/task-manager.js'
 import { apartOutTo } from '../../src/core/org/reply-thread.js'
-import { readCardTags } from '../../src/lib/card-tag.js'
 import { cliTakesAndAnswers, filedUnder, flow, setTag, say, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f023'
@@ -77,9 +76,9 @@ afterAll(async () => {
 })
 
 /** A separate piece of work of the bed (its own sub-card, titled), then his message right after it, filed there by timing. */
-async function seedThen(seedAsk: string, seedTitle: string, next: string): Promise<{ seed: string; rows: Awaited<ReturnType<typeof cliTakesAndAnswers>> }> {
+async function seedThen(seedAsk: string, seedTitle: string, next: string, seedApart = true): Promise<{ seed: string; rows: Awaited<ReturnType<typeof cliTakesAndAnswers>> }> {
   const { rows, id: seed } = await asks(seedAsk)
-  await turnEnds(rows, `Ordered.\n\n${line(seed, ` title="${seedTitle}" under="${bed}" apart="placing an order with the seed shop"`)}`)
+  await turnEnds(rows, `Ordered.\n\n${line(seed, ` title="${seedTitle}" under="${bed}"${seedApart ? ' apart="placing an order with the seed shop"' : ''}`)}`)
   await settled(seed)
   expect((await thread(seed)).branchOf?.id).toBe(bed)
   await say(next)
@@ -110,8 +109,7 @@ describe('a tangent the reply marks apart is its own card', () => {
     expect(left.branchOf?.id).toBe(bed)
     expect(left.apartOut?.map((e) => e.to)).toEqual([own.id])
     // The chat card's rule for that line (web hidden-card-lines-model.ts threadNow) opens the new card.
-    const tag = readCardTags(reply).cards[0]!
-    expect(apartOutTo(left, tag)).toBe(own.id)
+    expect(apartOutTo(left, { title: 'Shed door paint', apart: 'painting the shed is its own job' })).toBe(own.id)
     // B3: the same lines applied again (an end heard twice, a late end after a restart): nothing more moves, the seed card keeps its title.
     const count = (await threads()).length
     const task = (await listTasksByIds([flow.taskId]))[0]!
@@ -126,7 +124,7 @@ describe('a tangent the reply marks apart is its own card', () => {
     await switches(false)
     try {
       const tangent = 'Also the compost heap wants turning this week.'
-      const { seed, rows } = await seedThen('Can you order the fence posts too?', 'Fence posts', tangent)
+      const { seed, rows } = await seedThen('Can you order the fence posts too?', 'Fence posts', tangent, false)
       await turnEnds(rows, `Turn it once with a fork, then cover it.\n\n${line(seed, ' title="Compost turning" apart="turning the compost is another matter"')}`)
       await leaves(tangent, seed)
       const own = (await holding(tangent))!
@@ -148,7 +146,8 @@ describe('a tangent the reply marks apart is its own card', () => {
   }, 120_000)
 
   it('B2: a decision line kept apart is put up once, on the new card, never on the card it was filed on', async () => {
-    const tangent = 'Should we also get a water butt for the shed?'
+    // Not a question: with threads_each_question a question opens its own card, never a join by timing.
+    const tangent = 'Also we want a water butt for the shed.'
     const { seed, rows } = await seedThen('Can you order the leek seedlings?', 'Leek seedlings', tangent)
     const reply = `A 200 litre butt fits by the shed.\n\n<walnut-card thread="${seed}" state="needs" title="Water butt" apart="a water butt is a purchase of its own" ask="Buy the 200 litre water butt?" summary="One fits by the shed downpipe." options="Buy it; Wait till spring" kind="spending" why="it costs money"/>`
     expect((await stopHook(reply)).decision).toBeUndefined()
