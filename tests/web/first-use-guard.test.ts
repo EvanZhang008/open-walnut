@@ -44,7 +44,10 @@ describe('first-use defaults', () => {
         if (entry.isDirectory()) { scan(file); continue; }
         if (!/\.(?:ts|mts)$/.test(file)) continue;
         scanned++;
-        offenders.push(...glyphReads(file, read(file)));
+        // A file that never names the arrow has no read of it (an alias starts from one too): parsing
+        // all 1,150 specs took 12 to 20 s on a busy host, against this test's 15 s.
+        const text = read(file);
+        if (text.includes('.sfe-arrow')) offenders.push(...glyphReads(file, text));
       }
     };
     scan('tests/e2e/browser');
