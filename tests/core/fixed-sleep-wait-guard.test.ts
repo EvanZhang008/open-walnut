@@ -31,38 +31,39 @@ import { exportedSleepNames, fakeAdvanceNames, fixedSleepArg, fixedSleepSites, s
 /** Frontend-rooted suites the quick config leaves to their own configs (vitest.quick.config.ts). */
 const FRONTEND_DIRS = ['tests/web/notes-roundtrip/', 'tests/web/diff-view/', 'tests/web/markdown/', 'tests/web/workflow-graph/']
 
-function quickTierFiles(repo: string): string[] {
-  const slowDirs = SLOW_TEST_DIRS.map((dir) => dir.replace(/\*\*$/, ''))
-  const slowFiles = new Set<string>(SLOW_TEST_FILES)
-  const out: string[] = []
-  const walk = (dir: string): void => {
-    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-      if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
-      const full = path.join(dir, entry.name)
-      if (entry.isDirectory()) { walk(full); continue }
-      if (!entry.name.endsWith('.test.ts') || entry.name.endsWith('.live.test.ts')) continue
-      const rel = path.relative(repo, full).split(path.sep).join('/')
-      if (slowFiles.has(rel) || [...slowDirs, ...FRONTEND_DIRS].some((dir) => rel.startsWith(dir))) continue
-      out.push(rel)
-    }
-  }
-  walk(path.join(repo, 'tests'))
-  return out.sort()
-}
-
-/** The sleep helpers a file under tests/ exports (SLEEP_DEF), by name. */
-function exportedSleepHelpers(repo: string): Set<string> {
-  const out = new Set<string>()
+/**
+ * The text of every source file under tests/ by its repo path, read once: the scan reads each file
+ * for the sleep helpers it exports, then the quick tier's for their sites (2026-12-12: two walks
+ * read the tree twice, part of what held the worker's loop 16 s on a loaded host).
+ */
+function testSources(repo: string): Map<string, string> {
+  const out = new Map<string, string>()
   const walk = (dir: string): void => {
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
       const full = path.join(dir, entry.name)
       if (entry.isDirectory()) { walk(full); continue }
       if (!/\.(ts|tsx|mts)$/.test(entry.name)) continue
-      for (const name of exportedSleepNames(fs.readFileSync(full, 'utf8'))) out.add(name)
+      out.set(path.relative(repo, full).split(path.sep).join('/'), fs.readFileSync(full, 'utf8'))
     }
   }
   walk(path.join(repo, 'tests'))
+  return out
+}
+
+function quickTierFiles(sources: ReadonlyMap<string, string>): string[] {
+  const skipDirs = [...SLOW_TEST_DIRS.map((dir) => dir.replace(/\*\*$/, '')), ...FRONTEND_DIRS]
+  const slowFiles = new Set<string>(SLOW_TEST_FILES)
+  return [...sources.keys()]
+    .filter((rel) => rel.endsWith('.test.ts') && !rel.endsWith('.live.test.ts'))
+    .filter((rel) => !slowFiles.has(rel) && !skipDirs.some((dir) => rel.startsWith(dir)))
+    .sort()
+}
+
+/** The sleep helpers a file under tests/ exports (SLEEP_DEF), by name. */
+function exportedSleepHelpers(sources: ReadonlyMap<string, string>): Set<string> {
+  const out = new Set<string>()
+  for (const text of sources.values()) for (const name of exportedSleepNames(text)) out.add(name)
   return out
 }
 
@@ -175,6 +176,27 @@ describe('fixed sleep then expect', () => {
     expect(site(['async function waitFor(ms: number) { await sleep(ms) }'], 'await waitFor(5)')).toEqual([])
   })
 
+  it('skips a text only where no site can be (the prefilters that keep the scan fast never hide one)', () => {
+    const site = (defs: string[], call: string, after = '  expect(x).toBe(1)') => fixedSleepSites([...defs, 'it(async () => {', `  ${call}`, after].join('\n'))
+    const at = (defs: string[], call: string) => [{ line: defs.length + 2, sleep: call }]
+    // An expect with a space before its bracket, and a sleep whose last line is followed by a comment.
+    expect(fixedSleepSites('await sleep(50)\nexpect (x).toBe(1)')).toEqual([{ line: 1, sleep: 'await sleep(50)' }])
+    const commented = ['async function nap() {', '  await sleep(50)', '  // the store settles', '}']
+    expect(site(commented, 'await nap()')).toEqual(at(commented, 'await nap()'))
+    // A chain whose only sleep is a defaulted helper's bare call, and one through a fake-timer file.
+    const bare = ['const settle = (ms = 30) => new Promise((r) => setTimeout(r, ms))', 'async function twice() { await settle() }']
+    expect(site(bare, 'await twice()')).toEqual(at(bare, 'await twice()'))
+    const timers = ['vi.useFakeTimers()', 'async function nap() { await new Promise((r) => setTimeout(r, 40)) }']
+    expect(site(timers, 'await nap()')).toEqual(at(timers, 'await nap()'))
+    // No expect, or no sleep by any name: nothing to find.
+    expect(site(['async function nap() { await sleep(50) }'], 'await nap()', '  done()')).toEqual([])
+    expect(site(['async function nap() { await settleStore() }'], 'await nap()')).toEqual([])
+    // An imported helper with no sleep in this file at all.
+    expect(fixedSleepSites("import { nap } from './h.js'\nawait nap(40)\nexpect(x).toBe(1)", new Set(['nap']))).toEqual([{ line: 2, sleep: 'await nap(40)' }])
+    expect(exportedSleepNames('export async function nap() {\n  await sleep(50)\n}')).toEqual(['nap'])
+    expect(exportedSleepNames('async function nap() {\n  await sleep(50)\n}')).toEqual([])
+  })
+
   it('no quick-tier test waits a fixed time and then asserts the work it waited for', () => {
     const repo = path.resolve(__dirname, '../..')
     const allowed = new Map<string, number>()
@@ -184,10 +206,11 @@ describe('fixed sleep then expect', () => {
       allowed.set(key(entry.file, entry.sleep), (allowed.get(key(entry.file, entry.sleep)) ?? 0) + 1)
     }
     const offenders: string[] = []
-    const shared = exportedSleepHelpers(repo)
-    for (const file of quickTierFiles(repo)) {
+    const sources = testSources(repo)
+    const shared = exportedSleepHelpers(sources)
+    for (const file of quickTierFiles(sources)) {
       if (file === 'tests/core/fixed-sleep-wait-guard.test.ts') continue
-      for (const site of fixedSleepSites(fs.readFileSync(path.join(repo, file), 'utf8'), shared)) {
+      for (const site of fixedSleepSites(sources.get(file)!, shared)) {
         const k = key(file, site.sleep)
         const left = allowed.get(k) ?? 0
         if (left > 0) allowed.set(k, left - 1)

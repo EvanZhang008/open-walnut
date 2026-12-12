@@ -11,7 +11,11 @@ const ARG = String.raw`${ATOM}(?:\s*[-+*/]\s*${ATOM})*`
 /** The sleep helpers every file is read for, whatever it defines. */
 export const BASE_SLEEPS: readonly string[] = ['sleep', 'delay', 'wait', 'pause']
 const sleepRes = new Map<string, RegExp>()
+/** The same list asks again for each of a file's lines: its pattern is found without building the key. */
+const sleepResByList = new WeakMap<readonly string[], RegExp>()
 function sleepRe(names: readonly string[]): RegExp {
+  const known = sleepResByList.get(names)
+  if (known) return known
   const key = [...new Set(names)].sort().join('|')
   let re = sleepRes.get(key)
   if (!re) {
@@ -21,6 +25,7 @@ function sleepRe(names: readonly string[]): RegExp {
     )
     sleepRes.set(key, re)
   }
+  sleepResByList.set(names, re)
   return re
 }
 
@@ -43,14 +48,28 @@ const SLEEP_DEF = new RegExp(
   'g',
 )
 
+/** The setTimeout every SLEEP_DEF match holds: on two names, the second a parameter (never a number). */
+const SLEEP_DEF_END = /setTimeout\(\s*\w+\s*,\s*[A-Za-z_$][\w$]*\s*\)/
+
+/** The last text read for SLEEP_DEF and its matches: one file is asked several times in a row. */
+let sleepDefsRead: { text: string; matches: RegExpMatchArray[] } | null = null
+function sleepDefs(text: string): RegExpMatchArray[] {
+  if (sleepDefsRead?.text === text) return sleepDefsRead.matches
+  // SLEEP_DEF ends in `setTimeout(resolve, ms)` on a named parameter: a text without one has none,
+  // and is not scanned (most files only sleep a literal, `setTimeout(r, 50)`).
+  const matches = SLEEP_DEF_END.test(text) ? [...text.matchAll(SLEEP_DEF)] : []
+  sleepDefsRead = { text, matches }
+  return matches
+}
+
 /** The names `text` defines as a fixed sleep on its ms parameter (SLEEP_DEF). */
 export function sleepHelperNames(text: string): string[] {
-  return [...new Set([...text.matchAll(SLEEP_DEF)].map((m) => m[1]))]
+  return [...new Set(sleepDefs(text).map((m) => m[1]))]
 }
 
 /** SLEEP_DEF names whose ms parameter has a default of 2 ms or more: `await settle()` sleeps it. */
 function defaultSleepNames(text: string): string[] {
-  return [...new Set([...text.matchAll(SLEEP_DEF)].filter((m) => m[3] && !/^[01]$/.test(m[3]) && new RegExp(`^${ARG}$`).test(m[3])).map((m) => m[1]))]
+  return [...new Set(sleepDefs(text).filter((m) => m[3] && !/^[01]$/.test(m[3]) && new RegExp(`^${ARG}$`).test(m[3])).map((m) => m[1]))]
 }
 
 /** The index of the bracket closing the one at `open` (quotes skipped), or -1. */
@@ -162,6 +181,8 @@ const FAKE_ADVANCE = /\b(?:vi|jest)\.(?:advanceTimersByTime|advanceTimersToNextT
  * one, and a helper ending in `await wait(10)` read as a real sleep).
  */
 export function fakeAdvanceNames(text: string): string[] {
+  // Every FAKE_ADVANCE name holds "Timer": a text without it is not scanned for one.
+  if (!text.includes('Timer') || !FAKE_ADVANCE.test(text)) return []
   return [...new Set(fnDefs(text).filter((d) => FAKE_ADVANCE.test(d.body)).map((d) => d.name))]
 }
 
@@ -171,12 +192,23 @@ export function ownSleeps(text: string): string[] {
   return [...BASE_SLEEPS, ...sleepHelperNames(text)].filter((n) => !fake.has(n))
 }
 
+/** callOf's patterns, made once per set of names (a file asks the same ones for each of its lines). */
+const callRes = new Map<string, { fn: RegExp | null; method: RegExp | null }>()
+
 /** A standalone awaited call of one of `fns` (`await name(...)`) or `methods` (`await x.name(...)`); `bare`: with no arguments only. */
 function callOf(line: string, fns: readonly string[], methods: readonly string[] = [], bare = false): boolean {
-  const args = bare ? String.raw`\(\s*\)` : String.raw`\(.*\)`
-  const tail = String.raw`\s*;?\s*(?:\/\/.*)?$`
-  if (fns.length && new RegExp(String.raw`^\s*await\s+(?:${fns.join('|')})${args}${tail}`).test(line)) return true
-  return methods.length > 0 && new RegExp(String.raw`^\s*await\s+[\w$?!.\[\]]+?\??\.(?:${methods.join('|')})${args}${tail}`).test(line)
+  const key = `${fns.join('|')}\u0000${methods.join('|')}\u0000${bare}`
+  let res = callRes.get(key)
+  if (!res) {
+    const args = bare ? String.raw`\(\s*\)` : String.raw`\(.*\)`
+    const tail = String.raw`\s*;?\s*(?:\/\/.*)?$`
+    res = {
+      fn: fns.length ? new RegExp(String.raw`^\s*await\s+(?:${fns.join('|')})${args}${tail}`) : null,
+      method: methods.length ? new RegExp(String.raw`^\s*await\s+[\w$?!.\[\]]+?\??\.(?:${methods.join('|')})${args}${tail}`) : null,
+    }
+    callRes.set(key, res)
+  }
+  return (res.fn?.test(line) ?? false) || (res.method?.test(line) ?? false)
 }
 
 /** The helpers of one file a call of which is a fixed sleep. */
@@ -190,6 +222,24 @@ export interface SleepEndings {
 }
 
 /**
+ * Whether `text` has a fixed sleep (fixedSleepArg's shapes, unanchored) or a bare call of one of
+ * `sleeps` that can be the last statement of a function: an arrow's body, or a sleep with only `;`,
+ * line comments and the block's closing brace (or a `.then(`) after it. Every chain of helpers
+ * ending in a sleep bottoms out in one; a text without one ends no helper in a sleep.
+ */
+function mayEndInSleep(text: string, sleeps: readonly string[]): boolean {
+  const names = sleeps.join('|')
+  const sleep = String.raw`(?:new\s+Promise(?:<[^>]*>)?\(\s*\(?\s*(\w+)\s*\)?\s*=>\s*\{?\s*setTimeout\(\s*\1\s*,\s*${ARG}\s*\)\s*;?\s*\}?\s*\)` +
+    String.raw`|(?:${names})\(\s*(?:${ARG})?\s*\)|setTimeout\(\s*${ARG}\s*\))`
+  const prefix = String.raw`(?:return\s+)?(?:await\s+)?`
+  // Two patterns, each with the one capture its setTimeout's resolver refers back to. The second
+  // leaves out where its statement starts: a superset, and it scans much faster than one tried at
+  // every line start.
+  return new RegExp(String.raw`=>\s*${prefix}${sleep}`).test(text) ||
+    new RegExp(String.raw`${sleep}(?:\s*\.then\(|(?:[\s;]|\/\/[^\n]*)*\})`).test(text)
+}
+
+/**
  * The helpers `text` defines whose call ends in a fixed sleep, whatever came before it: the last
  * statement of the body (a block's, a one-line block's, or an expression's), read as awaited, is a
  * fixed sleep or a call of another such helper (2026-12-11: thread-answer-reads.test.ts's
@@ -198,11 +248,15 @@ export interface SleepEndings {
  * endings, one-line bodies and methods the first version missed, some 400 sites).
  */
 export function sleepEndings(text: string, sleeps: readonly string[] = ownSleeps(text)): SleepEndings {
+  const bare = defaultSleepNames(text).filter((n) => sleeps.includes(n))
+  // Every helper the rounds below find ends, at the bottom of its chain, in a statement that starts
+  // with a sleep (a fixed one, or a bare call of a defaulted one): a text with no such statement
+  // start ends no helper in a sleep, and its functions are not read at all.
+  if (!mayEndInSleep(text, sleeps)) return { fns: [], methods: [], bare }
   const fake = new Set(fakeAdvanceNames(text))
   const defs = fnDefs(text).filter((d) => !fake.has(d.name))
   const fns = new Set<string>()
   const methods = new Set<string>()
-  const bare = defaultSleepNames(text).filter((n) => sleeps.includes(n))
   // A helper ending in a call of another one ends in its sleep too: read until nothing new joins.
   for (let round = 0; round < 5; round++) {
     const before = fns.size + methods.size
@@ -236,6 +290,19 @@ function importedNames(text: string): string[] {
 }
 
 const EXPECT = /\bexpect(?:\.soft)?\s*\(/
+/** The same test as EXPECT on a whole text, found by its word first (a scan from a `\b` is slow). */
+function hasExpect(text: string): boolean {
+  const rest = /(?:\.soft)?\s*\(/y
+  for (let at = text.indexOf('expect'); at >= 0; at = text.indexOf('expect', at + 1)) {
+    if (at > 0 && /\w/.test(text[at - 1])) continue
+    rest.lastIndex = at + 'expect'.length
+    if (rest.test(text)) return true
+  }
+  return false
+}
+
+/** How every sleep line the reader knows starts (fixedSleepArg's and callOf's patterns). */
+const AWAIT_LINE = /^\s*await\s/
 
 /**
  * The `n` code lines after line `i`: blank lines and comment lines do not count, so a comment
@@ -252,28 +319,54 @@ function nextCodeLines(lines: readonly string[], i: number, n: number): string[]
 }
 
 /**
+ * Every sleep the reader knows ends in a `setTimeout`, a base sleep's call (`sleep(`) or a call of a
+ * name another file exports (`nap(`): a text with none of them holds no sleep, by any name it
+ * defines (2026-12-12: the guard read every test file whole and held its worker's loop 16 s on a
+ * loaded host, past the quick layer's test time; most files hold no sleep at all).
+ */
+const MAY_SLEEP = new RegExp(String.raw`setTimeout|\b(?:${BASE_SLEEPS.join('|')})\(`)
+function maySleep(text: string, shared: ReadonlySet<string> = new Set()): boolean {
+  if (text.includes('setTimeout')) return true
+  if (BASE_SLEEPS.some((name) => text.includes(`${name}(`)) && MAY_SLEEP.test(text)) return true
+  for (const name of shared) if (text.includes(`${name}(`)) return true
+  return false
+}
+
+/**
  * Sites in one file's text: the trimmed sleep line of each fixed sleep followed within 3 code lines by
  * an expect. Its sleeps are the base names, the ones it defines, the helpers that end in one, and
  * `shared`: the sleep helpers other test files export, as far as it imports them.
  */
 export function fixedSleepSites(text: string, shared: ReadonlySet<string> = new Set()): Array<{ line: number; sleep: string }> {
+  // Most files hold no sleep or no expect: a site needs both, so their text is not read further.
+  if (!hasExpect(text) || !maySleep(text, shared)) return []
+  // Every sleep shape is a line that starts with `await`: only such a line with an expect after it
+  // can be a site, and a file with none is not read for its helpers.
+  const lines = text.split('\n')
+  const candidates: number[] = []
+  lines.forEach((line, i) => {
+    if (AWAIT_LINE.test(line) && nextCodeLines(lines, i, 3).some((next) => EXPECT.test(next))) candidates.push(i)
+  })
+  if (candidates.length === 0) return []
   const fake = new Set(fakeAdvanceNames(text))
   const imported = importedNames(text).filter((n) => shared.has(n) && !fake.has(n))
   const names = [...ownSleeps(text), ...imported]
   const ending = sleepEndings(text, names)
   const fns = [...ending.fns, ...imported]
-  const lines = text.split('\n')
   const sites: Array<{ line: number; sleep: string }> = []
-  lines.forEach((line, i) => {
-    const sleeps = fixedSleepArg(line, names) !== null || callOf(line, fns, ending.methods) || callOf(line, ending.bare, [], true)
-    if (!sleeps) return
-    if (nextCodeLines(lines, i, 3).some((next) => EXPECT.test(next))) sites.push({ line: i + 1, sleep: line.trim() })
-  })
+  for (const i of candidates) {
+    const line = lines[i]
+    if (fixedSleepArg(line, names) !== null || callOf(line, fns, ending.methods) || callOf(line, ending.bare, [], true)) sites.push({ line: i + 1, sleep: line.trim() })
+  }
   return sites
 }
 
+/** Where an exported name starts, as the filter below reads it. */
+const EXPORTED_FN = /export\s+(?:async\s+)?(?:const|let|function)\s/
+
 /** The sleep helpers `text` exports by name (a SLEEP_DEF helper, or a function that ends in a sleep). */
 export function exportedSleepNames(text: string): string[] {
+  if (!EXPORTED_FN.test(text) || !maySleep(text)) return []
   const e = sleepEndings(text)
   return [...new Set([...sleepHelperNames(text), ...e.fns])]
     .filter((name) => new RegExp(String.raw`export\s+(?:async\s+)?(?:const|let|function)\s+${name}\b`).test(text))
