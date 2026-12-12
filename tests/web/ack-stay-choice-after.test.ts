@@ -52,6 +52,17 @@ const posted = (t: Thread, min = 2): Thread => ({ ...t, updatedAt: iso(min), mes
 const listed = (t: Thread) => new Set([t.id])
 
 describe('the stay model after his choice', () => {
+  it('his words filed after his choice stay left out while only holding words are under them, and are drawn once a real answer is', () => {
+    const t = decision('th-basil0000102')
+    const m = stayChose(NO_STAYS, t, T0, WORD, false)
+    const filed = filedRead(t, NOW)
+    const his = filed.messages[filed.messages.length - 1]!
+    const held = { ...filed, messages: [...filed.messages.slice(0, -1), { ...his, answer: { text: 'On it.', at: iso(2), interim: true, part: true } }] } as unknown as Thread
+    expect(drawStays([held], m)![0]!.messages.map((x) => x.id), 'holding words are no answer').toEqual(t.messages.map((x) => x.id))
+    const answered = { ...filed, messages: [...filed.messages.slice(0, -1), { ...his, answer: { text: 'Planted by the wall.', at: iso(3) } }] } as unknown as Thread
+    expect(drawStays([answered], m)![0]!.messages.map((x) => x.id), 'a real answer is drawn').toEqual([...t.messages.map((x) => x.id), his.id])
+  })
+
   it('M1: his Acknowledge of the card\'s last other box, the server\'s answer landed, keeps the card drawn as at his choice, saying what he chose', () => {
     const t = decision('th-basil0000101')
     let m = stayChose(NO_STAYS, t, T0, WORD, true)

@@ -5,7 +5,7 @@
  *
  * Pure: the hook (useAckStay.tsx) holds the model and its clock.
  */
-import { summaryAt } from '@open-walnut/thread-view';
+import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import type { StayHold } from './thread-moves';
 import { DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, newerForHim, placeOf, placeOnly, readBase, type AckStays, type Stay } from './ack-stay';
@@ -120,12 +120,13 @@ function heldRowOf(s: Stay): OrgThread | null {
  * card he replied on is drawn from what it holds now, never the row frozen at his press): what came on
  * it is drawn, in the place it had (inPlace), its reads since undone (asAtPress: no box goes behind
  * Earlier, the card never gets shorter) and his own words filed since left out while they wait for an
- * answer (the field's place shows them: stay-said.tsx; news for him ends the grey first: settleStays). Pure.
+ * answer, holding words included (waitsForAnswer; the field's place shows them: stay-said.tsx; news for him ends the grey first: settleStays). Pure.
  */
 export function heldLive(t: OrgThread, s: Stay): OrgThread {
   const had = new Set(s.row.messages.map((m) => m.id));
-  const own = t.messages.some((m) => !had.has(m.id) && !m.answer);
-  const kept = own ? { ...t, messages: t.messages.filter((m) => had.has(m.id) || !!m.answer) } : t;
+  // Holding words under them ("on it") are no answer: his words still wait, and the field's place shows them.
+  const waiting = (m: OrgThread['messages'][number]) => !had.has(m.id) && waitsForAnswer(t, m);
+  const kept = t.messages.some(waiting) ? { ...t, messages: t.messages.filter((m) => !waiting(m)) } : t;
   return inPlace(asAtPress(kept, s.row), s.row, HELD_FIELDS);
 }
 
