@@ -11,7 +11,7 @@ import {
   BYPASS_REFUSAL, daemonHeads, errorHeads, installProbePlugin, judgeNewLeaderOldHost, judgeNewPair, judgeOldLeader,
   normalizeText, outcomeDiffs, outcomesOf, probeServerSource, readProbeOut, startStatuses,
 } from '../../scripts/release-rehearsal/plugin-job-probe.mjs'
-import { judgeAll } from '../../scripts/release-rehearsal/mixed-leader-host.mjs'
+import { judgeAll, LAST_UNNAMED_RELEASE, namesJob, PAIRINGS } from '../../scripts/release-rehearsal/mixed-leader-host.mjs'
 
 const REFUSED = `Walnut API error (bad_request): ${BYPASS_REFUSAL}. Change the caller's mode first.`
 const capped = [
@@ -94,10 +94,52 @@ describe('the verdicts', () => {
   it('B passes only when both bypass starts are refused by the ceiling, 403 each', () => {
     const newPair = run('new-leader+new-host', 'new', 'new', vouched, { startStatuses: [202, 202], modes: { 'bypass-create': 'bypass', 'bypass-start': 'bypass' } })
     expect(judgeNewPair(newPair)).toEqual([])
-    expect(judgeNewLeaderOldHost(run('new-leader+old-host', 'new', 'old', capped), { oldBaseline: control, newBaseline: newPair })).toEqual([])
-    expect(judgeNewLeaderOldHost(run('new-leader+old-host', 'new', 'old', vouched, { startStatuses: [202, 202] }), { oldBaseline: control, newBaseline: newPair }).join('\n'))
+    expect(judgeNewLeaderOldHost(run('new-leader+old-host', 'new', 'old', capped), { names: false, oldBaseline: control, newBaseline: newPair })).toEqual([])
+    expect(judgeNewLeaderOldHost(run('new-leader+old-host', 'new', 'old', vouched, { startStatuses: [202, 202] }), { names: false, oldBaseline: control, newBaseline: newPair }).join('\n'))
       .toContain('not refused by the ceiling')
     expect(judgeNewPair(run('new-leader+new-host', 'new', 'new', vouched, { startStatuses: [202, 202], modes: { 'bypass-create': 'default' } })).join('\n')).toContain('not bypass')
+  })
+
+  // 2026-12-12, older 0.6.48: its daemon already names the job, its own pair started both in
+  // bypass, and B held to a refusal failed on a release doing right.
+  it('B, an older release that names the job: answered as the new pair, and fails when capped or when its own pair disagrees', () => {
+    const newPair = run('new-leader+new-host', 'new', 'new', vouched, { startStatuses: [202, 202], modes: { 'bypass-create': 'bypass', 'bypass-start': 'bypass' } })
+    const vouchingControl = run('old-leader+old-host', 'old', 'old', vouched, { startStatuses: [202, 202] })
+    const asNew = run('new-leader+old-host', 'new', 'old', vouched, { startStatuses: [202, 202], modes: { 'bypass-create': 'bypass', 'bypass-start': 'bypass' } })
+    expect(judgeNewLeaderOldHost(asNew, { names: true, oldBaseline: vouchingControl, newBaseline: newPair })).toEqual([])
+    expect(judgeNewLeaderOldHost(run('new-leader+old-host', 'new', 'old', capped), { names: true, oldBaseline: vouchingControl, newBaseline: newPair }).join('\n'))
+      .toContain('did not go through for the vouched job')
+    expect(judgeNewLeaderOldHost({ ...asNew, errorHeads: ['ERR [session] relay frame rejected'] }, { names: true, oldBaseline: vouchingControl, newBaseline: newPair }).join('\n'))
+      .toContain('did not log')
+    // A release named by its version as naming the job, whose own pair capped it: the premise is wrong.
+    expect(judgeNewLeaderOldHost(asNew, { names: true, oldBaseline: control, newBaseline: newPair }).join('\n')).toContain('its own pair did not let both bypass starts through')
+    // A daemon that names no job stays capped even when its old leader let the job through:
+    // the control's answer never decides what B must do.
+    expect(judgeNewLeaderOldHost(asNew, { names: false, oldBaseline: vouchingControl, newBaseline: newPair }).join('\n')).toContain('not refused by the ceiling')
+  })
+
+  it('reads whether a release names the job from its version: after the last one that names none', () => {
+    expect(LAST_UNNAMED_RELEASE).toBe('0.6.37')
+    expect(namesJob('0.6.37')).toBe(false)
+    expect(namesJob('0.6.9')).toBe(false)
+    expect(namesJob('0.6.38')).toBe(true)
+    expect(namesJob('0.6.48')).toBe(true)
+    expect(namesJob('0.7.0')).toBe(true)
+    expect(namesJob('0.6.48-nightly.20261211.2869')).toBe(true)
+    expect(PAIRINGS['new-leader+unnamed-host']).toEqual({ leader: 'new', host: 'old', older: 'unnamed' })
+  })
+
+  it('the unnamed pairing is judged capped, and by no control of another release', () => {
+    const newPair = run('new-leader+new-host', 'new', 'new', vouched, { startStatuses: [202, 202], modes: { 'bypass-create': 'bypass', 'bypass-start': 'bypass' } })
+    const vouchingControl = run('old-leader+old-host', 'old', 'old', vouched, { startStatuses: [202, 202] })
+    const unnamedCapped = { ...run('new-leader+unnamed-host', 'new', 'old', capped), older: 'unnamed' }
+    const unnamedThrough = { ...run('new-leader+unnamed-host', 'new', 'old', vouched, { startStatuses: [202, 202] }), older: 'unnamed' }
+    const asNew = run('new-leader+old-host', 'new', 'old', vouched, { startStatuses: [202, 202], modes: { 'bypass-create': 'bypass', 'bypass-start': 'bypass' } })
+    const ok = judgeAll([vouchingControl, newPair, asNew, unnamedCapped], { olderNamesJob: true })
+    expect(ok['new-leader+unnamed-host']).toEqual({ ok: true, problems: [] })
+    expect(ok['new-leader+old-host'].ok).toBe(true)
+    const bad = judgeAll([vouchingControl, newPair, asNew, unnamedThrough], { olderNamesJob: true })
+    expect(bad['new-leader+unnamed-host'].problems.join('\n')).toContain('not refused by the ceiling')
   })
 
   it('a mixed pairing fails on a daemon error its own release did not log, and on a daemon the leader replaced', () => {

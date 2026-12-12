@@ -168,20 +168,29 @@ export function judgeOldLeader(run, baseline) {
 }
 
 /**
- * B (new leader, old host daemon): the job is answered as the anonymous outside caller, capped:
- * both bypass starts refused with the ceiling's sentence, as the old release refused them
- * (`oldBaseline`); no error line the new leader with a new daemon (`newBaseline`) did not log.
+ * B (new leader, old host daemon). `names`: whether that release's daemon names the job
+ * (mixed-leader-host.mjs namesJob, read from its version). One that names it is answered as the
+ * new pair, and its own pair (`oldBaseline`) must have let both bypass starts through too, else
+ * the rehearsal's premise is wrong (2026-12-12, older 0.6.48: B was held to a refusal for a
+ * daemon that names the job). One that names none is answered as the anonymous outside caller,
+ * capped: both bypass starts refused with the ceiling's sentence, 403 each, as its own release
+ * refused them when its pair is given. Either way no error line the new pair (`newBaseline`) did not log.
  */
-export function judgeNewLeaderOldHost(run, { oldBaseline, newBaseline }) {
-  const problems = basicProblems(run)
-  for (const step of ['bypass-create', 'bypass-start']) {
-    if (!refused(run.outcomes[step])) problems.push(`${step} was not refused by the ceiling: ${JSON.stringify(run.outcomes[step] ?? null)}`)
-  }
-  if (oldBaseline) for (const step of ['bypass-create', 'bypass-start']) {
-    if (refused(oldBaseline.outcomes[step]) !== refused(run.outcomes[step])) problems.push(`${step} refused differently than the old release did`)
+export function judgeNewLeaderOldHost(run, { names = false, oldBaseline = null, newBaseline = null } = {}) {
+  const problems = names ? judgeNewPair(run) : basicProblems(run)
+  const letThrough = (o) => STEPS.slice(1).every((step) => o.outcomes[step]?.ok)
+  if (names) {
+    if (oldBaseline && !letThrough(oldBaseline)) problems.push(`the older release names the job, yet its own pair did not let both bypass starts through: ${JSON.stringify(oldBaseline.outcomes)}`)
+  } else {
+    for (const step of ['bypass-create', 'bypass-start']) {
+      if (!refused(run.outcomes[step])) problems.push(`${step} was not refused by the ceiling: ${JSON.stringify(run.outcomes[step] ?? null)}`)
+    }
+    if (oldBaseline) for (const step of ['bypass-create', 'bypass-start']) {
+      if (refused(oldBaseline.outcomes[step]) !== refused(run.outcomes[step])) problems.push(`${step} refused differently than the old release did`)
+    }
+    if (!run.startStatuses?.length || run.startStatuses.some((s) => s !== 403)) problems.push(`task start routes answered ${JSON.stringify(run.startStatuses)}, not 403 each`)
   }
   if (newBaseline) for (const h of newHeads(run.errorHeads, newBaseline.errorHeads)) problems.push(`error line the new leader with a new daemon did not log: ${h}`)
-  if (!run.startStatuses?.length || run.startStatuses.some((s) => s !== 403)) problems.push(`task start routes answered ${JSON.stringify(run.startStatuses)}, not 403 each`)
   return problems
 }
 

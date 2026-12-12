@@ -16,7 +16,11 @@
  *   old-leader+new-host         A: the new standalone daemon, which names the job in the
  *                               relay frame's `caller` (vouched), under the old leader.
  *   new-leader+new-host         the contrast: the job vouched for, its bypass starts go through.
- *   new-leader+old-host         B: the old daemon names no job; the new leader caps the call.
+ *   new-leader+old-host         B: an older daemon that names the job (every release after
+ *                               LAST_UNNAMED_RELEASE) is answered as the new pair is; one that
+ *                               names none has its call capped by the new leader.
+ *   new-leader+unnamed-host     B with LAST_UNNAMED_RELEASE's daemon, whatever --older is: the
+ *                               new leader caps the call of a daemon that names no job.
  *
  * How each daemon becomes the leader's: a leader keeps a daemon that answers the version it
  * expects. The old leader (a compiled file) expects its own file's daemon version, so the new
@@ -56,6 +60,23 @@ export const PAIRINGS = {
   'old-leader+new-host': { leader: 'old', host: 'new' },
   'new-leader+new-host': { leader: 'new', host: 'new' },
   'new-leader+old-host': { leader: 'new', host: 'old' },
+  'new-leader+unnamed-host': { leader: 'new', host: 'old', older: 'unnamed' },
+}
+
+/**
+ * The last release whose daemon names no plugin job in a relay frame's `caller`: 0.6.37
+ * (published 2026-11-20); the naming landed on main 2026-11-21 and 0.6.38 (2026-11-28) has it.
+ * Whether --older names the job is read from its version, never inferred from its own pair,
+ * whose answer a lax old leader would also give.
+ */
+export const LAST_UNNAMED_RELEASE = '0.6.37'
+const parts = (v) => String(v).split('-')[0].split('.').map((n) => Number(n) || 0)
+/** Does the daemon of release `version` name the plugin job that made a call? */
+export function namesJob(version) {
+  const a = parts(version)
+  const b = parts(LAST_UNNAMED_RELEASE)
+  for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) > (b[i] ?? 0)
+  return false
 }
 
 function parseArgs(argv) {
@@ -91,8 +112,8 @@ export async function olderManifest(older) {
 const COMMON_ENV = { WALNUT_PLUGIN_JOBS_IN_TEST: '1', WALNUT_NO_AUTO_UPDATE: '1' }
 
 /** The older release installed once; every old leader and old daemon runs from it. */
-export async function installOlder(work, manifest) {
-  const w = new IsolatedWalnut({ work, name: 'older-install', extraEnv: COMMON_ENV })
+export async function installOlder(work, manifest, name = 'older-install') {
+  const w = new IsolatedWalnut({ work, name, extraEnv: COMMON_ENV })
   await w.install(`${PACKAGE}@${manifest.version}`, allowedScripts(manifest))
   const launcher = w.bin
   const file = path.join(w.prefix, 'lib/node_modules', PACKAGE, 'node_modules/@open-walnut', target, 'walnut')
@@ -149,20 +170,22 @@ async function runPairing(name, pairing, { work, older, newSrc, out }) {
   // The new leader's shims go in the pairing's own dir before the walnut that runs them is made.
   const dir = path.join(work, name)
   fs.mkdirSync(dir, { recursive: true })
-  const extraEnv = { ...COMMON_ENV }
+  // The pairing's host is the daemon program in this walnut's dir: every leader must keep or run it,
+  // never take the dir over in its own process (in_process_daemon, on by default since 2026-11-24).
+  // An older leader that has it stops a pre-started daemon and serves the dir itself (2026-12-12,
+  // 0.6.48: "in-process daemon: stopping the daemon program that serves this dir first"); one
+  // older than it ignores the variable.
+  const extraEnv = { ...COMMON_ENV, WALNUT_IN_PROCESS_DAEMON: '0' }
   let bin = older.launcher
   if (pairing.leader === 'new') {
     bin = path.join(dir, 'new-leader')
     fs.writeFileSync(bin, sh([`exec ${q(process.execPath)} ${q(path.join(newSrc, 'src/cli.ts'))} "$@"`]), { mode: 0o755 })
     extraEnv.WALNUT_DAEMON_BINARIES_DIR = daemonSlot(dir, pairing.host, ctx)
-    // The pairing's host is the daemon program in this walnut's dir: the new leader must run it, never
-    // take the dir over in its own process (in_process_daemon, on by default since 2026-11-24).
-    extraEnv.WALNUT_IN_PROCESS_DAEMON = '0'
   }
   const w = new IsolatedWalnut({ work, name, extraEnv, bin })
   const jobOut = path.join(w.dir, 'job-out.jsonl')
   installProbePlugin(w.walnutHome, { out: jobOut, cwd: w.project })
-  const run = { name, ...pairing, leaderVersion: pairing.leader === 'old' ? older.printed : `source ${newSrc}`, expectedDaemonVersion: daemonVersion, dir: w.dir }
+  const run = { name, ...pairing, olderVersion: older.version, leaderVersion: pairing.leader === 'old' ? older.printed : `source ${newSrc}`, expectedDaemonVersion: daemonVersion, dir: w.dir }
   try {
     if (pairing.leader === 'old' && pairing.host !== 'old') run.preStartedPid = await preStartDaemon(w, pairing.host, ctx)
     await w.start({ timeoutMs: 300_000 })
@@ -228,7 +251,7 @@ async function runPairing(name, pairing, { work, older, newSrc, out }) {
 }
 
 /** Each pairing's problems, judged against the control and the new pair. */
-export function judgeAll(runs) {
+export function judgeAll(runs, { olderNamesJob } = {}) {
   const by = Object.fromEntries(runs.map((r) => [r.name, r]))
   const control = by['old-leader+old-host']
   const newPair = by['new-leader+new-host']
@@ -239,11 +262,12 @@ export function judgeAll(runs) {
       if (r.name === 'old-leader+old-host') problems.push(...judgeOldLeader(r, r))
       else if (r.leader === 'old') problems.push(...(control && !control.error ? judgeOldLeader(r, control) : ['no control run to compare with']))
       else if (r.name === 'new-leader+new-host') problems.push(...judgeNewPair(r))
-      else problems.push(...judgeNewLeaderOldHost(r, { oldBaseline: control?.error ? null : control, newBaseline: newPair?.error ? null : newPair }))
+      else if (r.older === 'unnamed') problems.push(...judgeNewLeaderOldHost(r, { names: false, newBaseline: newPair?.error ? null : newPair }))
+      else problems.push(...judgeNewLeaderOldHost(r, { names: olderNamesJob, oldBaseline: control?.error ? null : control, newBaseline: newPair?.error ? null : newPair }))
     }
     // A daemon's errors under a leader of the other release that the same daemon did not log
     // under its own release's leader: the new daemon's against the new pair, the old one's against the control.
-    const own = r.host === 'old' ? control : r.host === 'new' ? newPair : null
+    const own = r.older === 'unnamed' ? null : r.host === 'old' ? control : r.host === 'new' ? newPair : null
     if (!r.error && own && own !== r && !own.error && r.leader !== (r.host === 'old' ? 'old' : 'new')) {
       for (const h of newHeads(r.daemonErrorHeads ?? [], own.daemonErrorHeads ?? [])) problems.push(`daemon error line its own release's leader did not cause: ${h}`)
     }
@@ -265,14 +289,19 @@ async function main() {
   const older = await installOlder(work, manifest)
   process.stdout.write(`older install: ${older.printed}; its daemon: ${older.daemonVersion}\n`)
   const names = opts.only ?? Object.keys(PAIRINGS)
+  let unnamed = null
+  if (names.some((n) => PAIRINGS[n].older === 'unnamed')) {
+    unnamed = await installOlder(work, await olderManifest(LAST_UNNAMED_RELEASE), 'unnamed-install')
+    process.stdout.write(`unnamed install: ${unnamed.printed}; its daemon: ${unnamed.daemonVersion}\n`)
+  }
   const runs = []
   for (const name of names) {
     process.stdout.write(`\n▶ ${name}\n`)
-    const run = await runPairing(name, PAIRINGS[name], { work, older, newSrc: opts.newSrc, out })
+    const run = await runPairing(name, PAIRINGS[name], { work, older: PAIRINGS[name].older === 'unnamed' ? unnamed : older, newSrc: opts.newSrc, out })
     runs.push(run)
     process.stdout.write(`  ${run.error ? `error: ${run.error}` : `done=${run.done} outcomes=${JSON.stringify(run.outcomes)} modes=${JSON.stringify(run.modes)}`} (${run.secs}s)\n`)
   }
-  const verdicts = judgeAll(runs)
+  const verdicts = judgeAll(runs, { olderNamesJob: namesJob(older.version) })
   const summary = { older: { version: older.version, printed: older.printed, daemonVersion: older.daemonVersion }, newSrc: opts.newSrc, at: new Date().toISOString(), verdicts, runs: runs.map(({ records, ...r }) => r) }
   fs.writeFileSync(path.join(out, 'summary.json'), JSON.stringify(summary, null, 2))
   process.stdout.write('\n')
