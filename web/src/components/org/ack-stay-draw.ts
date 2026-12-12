@@ -36,7 +36,8 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // stays so, and one held for its place stays drawn as it was last read till the timer (heldRowOf).
     if (!row) { if (!heldRowOf(s)) edit().delete(id); continue; }
     // Only its place is held (news ended its grey): it stays till the timer, drawn live, its newest row kept for when the list lets it go.
-    if (placeOnly(s)) { if (row !== s.row) edit().set(id, { ...s, row }); continue; }
+    // A read of the same row (a new object, the thread not changed since) changes nothing: the model stays the same.
+    if (placeOnly(s)) { if (row !== s.row && row.updatedAt !== s.row.updatedAt) edit().set(id, { ...s, row }); continue; }
     // News ends a stay: on a list that holds every press, its grey only (placeOf), never its place.
     const gone = () => { if (every) edit().set(id, placeOf(row, s)); else edit().delete(id); };
     // A card with greyed boxes is drawn live: only news on a greyed box's own question takes that box out.
