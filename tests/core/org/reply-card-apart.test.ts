@@ -40,7 +40,7 @@ describe('apartAsks: only a line with a new title, or a new reason on a card wit
   it('a new title with a real reason asks', () => expect(apartAsks(t, tangentLine(id))).toBe(true))
   it('the card\'s own title again never asks, whatever the reason', () => expect(apartAsks(t, { ...tangentLine(id), title: ' carrot  seed ORDER ' })).toBe(false))
   // QA r27 (the lead's item 1): the session wrote state, under= and apart= alone, and the tangent stayed a box on the card.
-  it('no title on a card with no reason of its own asks: the reason is his tangent\'s alone (r27)', () => expect(apartAsks(t, { thread: id, apart: 'painting the shed is its own job' })).toBe(true))
+  it('no title on a card with no reason of its own asks: his tangent leaves, a sub-card under the matter card its under= names, else its own top card (r27)', () => expect(apartAsks(t, { thread: id, apart: 'painting the shed is its own job' })).toBe(true))
   it('no title on a card with a reason of its own never asks: a reworded reason may restate its placement', () => {
     const placed = { ...t, apart: { reason: 'ordering from the seed shop', at: at(0), by: 'agent' as const, from: [] } }
     expect(apartAsks(placed, { thread: id, apart: 'painting the shed is its own job' })).toBe(false)

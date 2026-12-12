@@ -9,6 +9,7 @@
  * stayed a box on the sub-card and Walnut's later reads moved it elsewhere (a status split on the
  * lead, the join check onto the matter card on the child), its card line pointing at the sub-card.
  * Now it leaves for a card of its own at the turn's end, its answer on it, the reply's line on it.
+ * Rounds 6 and 7: the same with apart= and no under=: his tangent is its own top card.
  *
  * The file using it mocks constants.js and the daemon file reader first (one flow per file).
  */
@@ -113,6 +114,39 @@ export function apartBareWalk(who: Who, sid: string): void {
       // Walnut's later reads leave it there.
       await new Promise((r) => setTimeout(r, 6000))
       expect((await holding(tangent))?.id).toBe(own.id)
+    }, 150_000)
+
+    // The user's Threads rule (r27 item 1): with under= the tangent is a sub-card under that matter card (above); with apart= alone, its own top card.
+    it('a line with apart= and no under= gives his tangent its own top card, with its answer and the reply\'s line', async () => {
+      await say('Which mulch suits the south plot best?')
+      const r6 = await cliTakesAndAnswers()
+      const mulch = filedUnder(r6[0]!)
+      const reply6 = `Bark mulch suits the south plot.\n\n<walnut-card thread="${mulch}" state="answered" title="South plot mulch"/>`
+      expect((await stopHook(reply6)).decision).toBeUndefined()
+      await turnEnds(r6, reply6)
+      await settled(mulch)
+      expect((await thread(mulch)).branchOf).toBeUndefined()
+      // Another piece of work, no question: filed on the mulch card by timing.
+      const tangent = 'Also clear out the shed gutters, that is a separate job.'
+      await say(tangent)
+      const r7 = await cliTakesAndAnswers()
+      expect(filedUnder(r7[0]!)).toBe(mulch)
+      const reply7 = `I will clear the gutters on Saturday.\n\n<walnut-card thread="${mulch}" state="answered" apart="clearing the gutters is a separate job"/>`
+      expect((await stopHook(reply7)).decision).toBeUndefined()
+      await turnEnds(r7, reply7)
+      await vi.waitFor(async () => expect((await holding(tangent))?.id).not.toBe(mulch), { timeout: 20_000, interval: 200 })
+      const own = (await holding(tangent))!
+      expect(own.messages.map((m) => m.text)).toEqual([tangent])
+      await vi.waitFor(async () => {
+        const t = await thread(own.id)
+        expect(t.state).toBe('answered')
+        expect(t.branchOf, 'a top card, under nothing').toBeUndefined()
+        const res = await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
+        const page = ((await res.json()) as { threads: Array<{ id: string; messages: Array<{ answer?: { text?: string } }> }> }).threads
+        expect(page.find((x) => x.id === own.id)?.messages[0]?.answer?.text ?? '').toContain('clear the gutters')
+      }, { timeout: 20_000, interval: 200 })
+      expect((await thread(mulch)).apartOut?.map((e) => e.to)).toEqual([own.id])
+      await vi.waitFor(async () => expect(await drawn()).toEqual([own.id]), { timeout: 20_000, interval: 300 })
     }, 150_000)
   })
 }
