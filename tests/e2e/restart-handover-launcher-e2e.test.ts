@@ -31,15 +31,21 @@ const MOCK_CLI = path.join(REPO, 'tests/providers/mock-claude.mjs')
 const roots: string[] = []
 const launchers: ChildProcess[] = []
 // Every server pid the launcher's ready mark or the lock named: the only processes the cleanup ends besides the launcher it started.
-const serverPids = new Set<number>()
+// Each with what it was when first seen (its start time and command), so a pid reused since is never signalled.
+const serverPids = new Map<number, string>()
+const identity = (pid: number): string => spawnSync('ps', ['-o', 'lstart=,command=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim()
+const noteServer = (pid: number) => { if (pid > 1 && !serverPids.has(pid)) { const id = identity(pid); if (id) serverPids.set(pid, id) } }
 afterAll(async () => {
   // The launcher it started stops its server, then itself (its own process group).
   for (const l of launchers) {
     if (l.pid) { try { process.kill(-l.pid, 'SIGTERM') } catch { /* gone */ } }
   }
   const until = Date.now() + 15_000
-  while ([...serverPids].some(alive) && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
-  for (const pid of serverPids) { if (alive(pid)) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } } }
+  while ([...serverPids.keys()].some(alive) && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
+  for (const [pid, was] of serverPids) {
+    // Still the process this test saw, not another one that got its pid since.
+    if (alive(pid) && identity(pid) === was) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+  }
   for (const l of launchers) {
     if (l.pid) { try { process.kill(-l.pid, 'SIGKILL') } catch { /* gone */ } }
   }
@@ -123,7 +129,7 @@ describe('a deploy\'s restart by handover, through the real launcher and walnut 
     const ready = () => kv(path.join(w.L, 'ready'))
     expect(await waitUntil(() => ready().handover === '1', 240_000), read(path.join(w.L, 'launcher.log'))).toBe(true)
     const oldPid = Number(ready().pid)
-    serverPids.add(oldPid)
+    noteServer(oldPid)
 
     // A session the old server runs, started at once (the mocked CLI echoes the message).
     const history = async (id: string) => (await request(port, { path: `/api/sessions/${id}/history` }).catch(() => ({ body: '' }))).body
@@ -168,7 +174,7 @@ describe('a deploy\'s restart by handover, through the real launcher and walnut 
         if (!newPid && lock && lock !== oldPid) newPid = lock
         const cur = Number(ready().pid)
         if (!newPid && cur && cur !== oldPid) newPid = cur
-        if (newPid) serverPids.add(newPid)
+        if (newPid) noteServer(newPid)
         if (newPid) {
           const oldFiles = openFilesUnder(oldPid, under)
           const newFiles = openFilesUnder(newPid, under)
