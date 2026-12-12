@@ -64,7 +64,7 @@ describe('the ledger hands every step to the teller', () => {
   it('one observer, called for each step once it is written, installed by the ledger\'s start', () => {
     const src = read('src/core/sessions/delivery-ledger.ts')
     expect(src).toMatch(/await fsp\.appendFile\(fileOf\(row\.at\)[^\n]*\n\s*try \{ stepObserver\?\.\(row\); \}/)
-    expect(src).toContain('stepObserver = m.observeDeliveryStep;')
+    expect(src).toContain('stepObserver = observeDeliveryStep;')
     // The only step not written (so not told) is the second report of one park.
     const body = src.slice(src.indexOf('export function recordDelivery('), src.indexOf('export function recordQueuedRow('))
     expect([...body.matchAll(/\breturn chain;/g)]).toHaveLength(2)

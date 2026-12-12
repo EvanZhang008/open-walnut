@@ -35,6 +35,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
+import { observeDeliveryStep, startUndeliveredTell } from './undelivered-tell.js';
 
 export const DELIVERY_LEDGER_DIR = (): string => path.join(WALNUT_HOME, 'cache', 'delivery-ledger');
 export const DELIVERY_KEEP_DAYS = 14;
@@ -281,18 +282,15 @@ export function startDeliveryLedger(): { stop: () => void } {
   setDeliveryTaskResolver(async (sid) => (await (await import('../session-tracker.js')).getSessionByClaudeId(sid))?.taskId ?? undefined);
   void recordDelivery({ step: 'server_start' });
   void pruneDeliveryLedger();
-  let observing = true;
-  let stopTell: (() => void) | null = null;
-  void import('./undelivered-tell.js').then((m) => {
-    if (!observing) return;
-    stepObserver = m.observeDeliveryStep;
-    stopTell = m.startUndeliveredTell();
-  }).catch(() => {});
+  // Installed before this returns (a static import): a step recorded by the boot's first lap is
+  // told to its sender too, never written alone.
+  stepObserver = observeDeliveryStep;
+  const stopTell = startUndeliveredTell();
   bus.subscribe(SUBSCRIBER, (event) => { void onDeliveryEvent(event); }, {
     global: true,
     interest: [...DELIVERY_LEDGER_EVENTS],
   });
-  return { stop: () => { observing = false; stepObserver = null; stopTell?.(); bus.unsubscribe(SUBSCRIBER); setDeliveryTaskResolver(null); } };
+  return { stop: () => { stepObserver = null; stopTell(); bus.unsubscribe(SUBSCRIBER); setDeliveryTaskResolver(null); } };
 }
 
 export async function pruneDeliveryLedger(nowMs = Date.now()): Promise<void> {

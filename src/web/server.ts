@@ -1855,6 +1855,16 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   const { initDirectories } = await import('../core/init.js')
   await initDirectories()
 
+  // ── Where each message to a session got to, one line per step (src/core/sessions/delivery-ledger.ts).
+  // Started, and awaited, once the data folder exists and before anything that moves a message: the ledger records from bus events,
+  // so a step taken before it subscribes is never written. 2026-12-11: a deploy's first retry lap
+  // retired four parked rows before the ledger started, and none of them read `dropped` after.
+  // Ratchet: tests/web/delivery-ledger-boot-order.test.ts.
+  if (bootPolicy('session-request-sweep')) {
+    await import('../core/sessions/delivery-ledger.js').then((m) => { m.startDeliveryLedger() })
+      .catch((err) => log.web.warn('delivery ledger: not started', { error: err instanceof Error ? err.message : String(err) }))
+  }
+
   // An ephemeral server runs over a snapshot of another Walnut's data: every pid
   // in its sessions store belongs to a process some other daemon spawned. Clear
   // them before any subsystem reads one, and refuse to start if that fails
@@ -5218,8 +5228,6 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // A delivered ask stamps its request reached, which the silent-target notice reads after any
     // restart (src/core/sessions/request-reached.ts).
     void import('../core/sessions/request-reached.js').then((m) => m.startRequestReachedWatch()).catch(() => {})
-    // Where each message to a session got to, one line per step (src/core/sessions/delivery-ledger.ts).
-    void import('../core/sessions/delivery-ledger.js').then((m) => m.startDeliveryLedger()).catch(() => {})
     // Answers a dead server settled but never queued go out now, then with every sweep below
     // (src/core/sessions/reply-outbox.ts).
     const owedReplies = () => void import('../core/sessions/reply-outbox.js')
