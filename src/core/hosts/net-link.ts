@@ -8,7 +8,7 @@
 import { log } from '../../logging/index.js'
 import { link } from './link.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
-import { netLinkUp } from '../net/net-link-up.js'
+import { netLinkHasPath, netLinkUp } from '../net/net-link-up.js'
 
 const FORWARD_TIMEOUT_MS = 30_000
 
@@ -81,7 +81,7 @@ async function netPeerLink(endpoint: string, timeoutMs: number): Promise<PeerLin
     const s = await local.send('net.status', {}, timeoutMs) as { node?: { peers?: Array<{ id?: string; link?: PeerLink }> } | null }
     if (!s.node) return undefined
     const l = s.node.peers?.find((p) => p.id === endpoint)?.link
-    return l && l.path !== undefined && l.path !== 'none' ? l : null
+    return netLinkHasPath(l) ? l! : null
   } catch { return undefined }
 }
 

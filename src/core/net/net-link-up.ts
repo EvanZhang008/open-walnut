@@ -10,7 +10,16 @@
  * walnut-net says no `live`: its links are judged by their path alone, as before.
  */
 export function netLinkUp(link: unknown): boolean {
+  return netLinkHasPath(link) && (link as { live?: unknown }).live !== false
+}
+
+/**
+ * Whether walnut-net holds a connection with a path (direct or through a relay), quiet or not: what
+ * a silent Walnut link is held on (net-link.ts netPeerConnection). A quiet connection is not closed,
+ * so a redial would still ride it; only being linked asks that it still hears its peer.
+ */
+export function netLinkHasPath(link: unknown): boolean {
   if (!link || typeof link !== 'object') return false
-  const l = link as { path?: unknown; live?: unknown }
-  return typeof l.path === 'string' && l.path !== 'none' && l.live !== false
+  const l = link as { path?: unknown }
+  return typeof l.path === 'string' && l.path !== 'none'
 }
