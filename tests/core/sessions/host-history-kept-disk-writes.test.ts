@@ -78,7 +78,7 @@ describe('how often a kept host answer is written to disk', () => {
   it('the host\'s `same` after a restart still moves the file\'s last use: a copy read back is not a copy just touched', async () => {
     saveKeptAnswer(HOST, KEY, copyOf('one'))
     await restart()
-    const [name] = await fsp.readdir(dir())
+    const [name] = (await fsp.readdir(dir())).filter((n) => n.endsWith(".jsonl"))
     const file = path.join(dir(), name!)
     const longAgo = new Date(Date.now() - 25 * 60_000)
     fs.utimesSync(file, longAgo, longAgo)
@@ -96,7 +96,7 @@ describe('how often a kept host answer is written to disk', () => {
     expect(dueIn()).toBeLessThanOrEqual(KEPT_DISK_FIRST_WRITE_MS)
     await restart()
     // Torn: the load drops the file, and the answer read again is written soon.
-    const [name] = await fsp.readdir(dir())
+    const [name] = (await fsp.readdir(dir())).filter((n) => n.endsWith(".jsonl"))
     await fsp.writeFile(path.join(dir(), name!), 'not a copy')
     expect(await loadKeptAnswer(HOST, KEY)).toBeNull()
     saveKeptAnswer(HOST, KEY, copyOf('three'))
@@ -131,7 +131,7 @@ describe('how often a kept host answer is written to disk', () => {
   it('each write is counted in the disk-write tally, by its bytes', async () => {
     saveKeptAnswer(HOST, KEY, copyOf('one'))
     await flushKeptAnswers()
-    const [name] = await fsp.readdir(dir())
+    const [name] = (await fsp.readdir(dir())).filter((n) => n.endsWith(".jsonl"))
     const size = (await fsp.stat(path.join(dir(), name!))).size
     expect(diskWritesSince()).toEqual([{ kind: 'host-answers/<id>.jsonl', bytes: size, writes: 1 }])
   })

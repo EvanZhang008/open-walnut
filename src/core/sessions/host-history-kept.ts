@@ -10,7 +10,7 @@ import type { HostHistoryRead } from '../session-channel/host-calls.js'
 import type { SessionHistoryMessage } from '../session-history.js'
 import type { HistoryWire } from './host-history-answer.js'
 import { ONE_OFF_READS, slowLineDue } from './host-history-delta.js'
-import { _resetKeptAnswersForTesting, flushKeptAnswers, keptAnswerDropped, keptOnDisk, loadKeptAnswer } from './host-history-kept-disk.js'
+import { _resetKeptAnswersForTesting, flushKeptAnswers, keptAnswerDropped, keptOnDisk, keptVersionOnDisk, loadKeptAnswer } from './host-history-kept-disk.js'
 import { currentReadAsk } from '../hosts/read-progress.js'
 
 /**
@@ -68,7 +68,44 @@ const diskWaitMs = (): number => {
  * later is still held for the next read).
  */
 export async function heldFromDisk(host: string, sid: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | undefined> {
+  return (await loadHeld(host, sid, member, key, false)).held
+}
+
+/**
+ * A kept answer's version known from beside its copy on disk (host-history-kept-disk.ts
+ * keptVersionOnDisk) while the copy is still loading: an ask may name it, and takes the copy for the
+ * host's `same` or delta once `loading` ends (none kept then: the copy was not that version after all).
+ */
+export interface PendingKept extends KeptAnswer { loading: Promise<void> }
+
+/**
+ * heldFromDisk for an ask of the host: when the copy is not loaded in time but its side record names
+ * its version, that version, the copy still loading (2026-12-12: after a wake, with the loop held for
+ * seconds, three reads asked with no version and the host answered 0.6 to 9.8 MB whole).
+ */
+export async function heldForAsk(host: string, sid: string, member: HostHistoryRead, key: string): Promise<KeptAnswer | PendingKept | undefined> {
   if (!keptOnDisk(member)) return undefined
+  // Beside the load, from its start: a few hundred bytes, never the copy.
+  const side = keptVersionOnDisk(host, key).catch(() => null)
+  const { held, withinMs, landed } = await loadHeld(host, sid, member, key, true)
+  if (held) return held
+  const version = await side
+  const now = kept.peek(key)
+  if (now) return now
+  // Loaded, with no copy to keep (none, or not its version): nothing was late.
+  if (landed) return undefined
+  const loading = diskLoads.get(key)?.done
+  const n = slowLineDue(`diskLate\u0000${sid}\u0000${member}`)
+  if (version && loading) {
+    if (n) (await import('../../logging/index.js')).log.session.info('host history read asked with its version from beside the copy: the copy was not loaded in time', { host, sessionId: sid, member, waitedMs: withinMs, ...(n > 1 ? { lines: n } : {}) })
+    return { sid, member, version, value: undefined, loading }
+  }
+  if (n) (await import('../../logging/index.js')).log.session.info('host history read asked without its copy on disk: the load was not done in time', { host, sessionId: sid, member, waitedMs: withinMs, ...(n > 1 ? { lines: n } : {}) })
+  return undefined
+}
+
+async function loadHeld(host: string, sid: string, member: HostHistoryRead, key: string, quiet: boolean): Promise<{ held: KeptAnswer | undefined; withinMs: number; landed: boolean }> {
+  if (!keptOnDisk(member)) return { held: undefined, withinMs: 0, landed: true }
   const withinMs = diskWaitMs()
   let loaded = diskLoads.get(key)?.done
   if (!loaded) {
@@ -88,11 +125,11 @@ export async function heldFromDisk(host: string, sid: string, member: HostHistor
   const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, withinMs) })
   await Promise.race([loaded.then(() => { landed = true }), late]).finally(() => clearTimeout(timer))
   // Asked without its version, so the host answers whole: said (throttled), as a cause of whole answers.
-  if (!landed) {
+  if (!landed && !quiet) {
     const n = slowLineDue(`diskLate\u0000${sid}\u0000${member}`)
     if (n) (await import('../../logging/index.js')).log.session.info('host history read asked without its copy on disk: the load was not done in time', { host, sessionId: sid, member, waitedMs: withinMs, ...(n > 1 ? { lines: n } : {}) })
   }
-  return kept.peek(key)
+  return { held: kept.peek(key), withinMs, landed }
 }
 
 /**

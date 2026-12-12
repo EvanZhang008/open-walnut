@@ -56,7 +56,7 @@ import type { HistoryAnswer, HistoryReadTag } from './host-history-answer.js'
 import { HOST_READ_SLOW_MS, askHostRead, logSlowRead, newReadSteps } from './host-history-delta.js'
 import { forgetKeptAnswer, keptOnDisk, saveKeptAnswer, touchKeptAnswer } from './host-history-kept-disk.js'
 import {
-  STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, fromWire, heldFromDisk, keep, kept, servesWhileAway, staleLoad,
+  STALE_ANSWER_MARGIN_MS, _resetKeptHostAnswersForTesting, fromWire, heldForAsk, heldFromDisk, keep, kept, servesWhileAway, staleLoad, type PendingKept,
 } from './host-history-kept.js'
 import { thisHostKey } from './session-row-owner.js'
 import { linkFailureKind, markLinkFailure, type LinkFailureKind } from '../../providers/link-failure.js'
@@ -91,6 +91,8 @@ let known: Set<string> | null = null
 let knownLoad: Promise<Set<string>> | null = null
 let forceHere = false
 let deadlineMs = HOST_HISTORY_DEADLINE_MS
+/** How long a host's `same` or delta about a copy still loading from disk waits for that copy. */
+const PENDING_COPY_WAIT_MS = 10_000
 /** After the leader side starts, how long a host known on disk may go without its first report before its stale reads warn. */
 export const BOOT_GRACE_MS = 180_000
 let bootGraceMs = BOOT_GRACE_MS
@@ -291,9 +293,27 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   const id = crypto.randomBytes(9).toString('hex')
   // Forgotten here (a restart, the budget, the idle drop) but kept on disk: its version is asked
   // about, so an unchanged answer is `same` again instead of the whole answer (host-history-kept-disk.ts).
-  const held = kept.peek(key) ?? await heldFromDisk(host, sid, member, key)
+  const held = kept.peek(key) ?? await heldForAsk(host, sid, member, key)
+  // Asked with the version beside a copy still loading: the host's `same` or delta is about that copy,
+  // taken once its load ends (none: it was not that version, and the read asks again whole).
+  const pending = held && 'loading' in held ? held as PendingKept : undefined
+  // At most PENDING_COPY_WAIT_MS: a copy not loaded by then is not taken, and the read asks again whole.
+  const settle = async (): Promise<void> => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<void>((resolve) => { timer = setTimeout(resolve, PENDING_COPY_WAIT_MS) })
+    await Promise.race([pending!.loading.catch(() => {}), late]).finally(() => clearTimeout(timer))
+    const e = kept.peek(key)
+    if (e && e.version === pending!.version) Object.assign(pending!, { value: e.value, chars: e.chars, diskUsedAt: e.diskUsedAt })
+  }
+  // What is kept is the version the host was asked about: a copy that loaded as another version is
+  // not the answer to its `same` (the read asks again whole).
+  const keptAsAsked = (): boolean => {
+    const e = kept.peek(key)
+    return !!e && (!pending || e.version === pending.version)
+  }
   const call = (m: string, args: unknown[], read?: HistoryReadTag) =>
-    withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>
+    (withDeadline(caller!(host, { sid, target: 'history', member: m, args, ...(read ? { read } : {}) }, deadlineMs), deadlineMs) as Promise<HistoryAnswer>)
+      .then(async (a) => { if (pending && (a.k === 'same' || a.k === 'delta')) await settle(); return a })
   // Each row's asides cross only while this server draws hidden parts (host-history-answer.ts).
   const asides = (await drawsHiddenParts()) ? { asides: true as const } : {}
   const startedAt = Date.now()
@@ -303,10 +323,11 @@ async function readOnHost(sid: string, host: string, member: HostHistoryRead, ex
   try {
     answer = await askHostRead({
       host, sid, member, extra, id, held, asides, call,
-      stillKept: () => kept.has(key), dropKept: () => { kept.delete(key); staleLoad(key); forgetKeptAnswer(host, key) },
+      stillKept: keptAsAsked, dropKept: () => { kept.delete(key); staleLoad(key); forgetKeptAnswer(host, key) },
       keepHeld: () => {
-        if (!held || held.chars === undefined || kept.has(key)) return kept.has(key)
-        keep(key, held, held.chars)
+        if (!held || held.chars === undefined || kept.has(key)) return keptAsAsked()
+        // A pending copy is kept as a plain answer (its load is over).
+        keep(key, pending ? { sid: pending.sid, member: pending.member, version: pending.version, value: pending.value, ...(pending.diskUsedAt !== undefined ? { diskUsedAt: pending.diskUsedAt } : {}) } : held, held.chars)
         return true
       },
     }, steps)

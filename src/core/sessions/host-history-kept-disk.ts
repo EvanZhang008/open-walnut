@@ -32,6 +32,14 @@
  * file's mtime is its last use (a write, a load, the host's `same`), so the copies that save the most
  * are the last to go when the folder is pruned. Walnut-owned bookkeeping: an older Walnut never reads
  * this folder, and a format it does not know is dropped.
+ *
+ * Beside each copy, a small side record (`<name>.ver`, written after the copy) names the version the
+ * copy holds and the copy it belongs to: its size, inode and a hash of its last bytes. A read whose
+ * copy does not load in time (a loop held for seconds after a wake, 2026-12-12: three whole answers of
+ * 0.6 to 9.8 MB) still asks with that version (keptVersionOnDisk), and the copy goes on loading for the
+ * host's `same` or delta. A side record that does not match its copy (a crash between the two writes,
+ * a copy written again by an older Walnut, which ignores these files), or that cannot be read, is not
+ * used: the read waits for the copy as before.
  */
 import crypto from 'node:crypto'
 import { constants as fsConstants } from 'node:fs'
@@ -101,6 +109,16 @@ export interface LoadedKept extends KeptOnDisk { usedAt: number }
 
 const fileOf = (host: string, key: string): string =>
   path.join(HOST_ANSWERS_CACHE_DIR, `${crypto.createHash('sha1').update(`${host}\u0000${key}`).digest('hex')}.jsonl`)
+/** The side record of a copy's file: the version it holds and which copy that is (keptVersionOnDisk). */
+const sideOf = (file: string): string => file.replace(/\.jsonl$/, '.ver')
+/** The side record's own format; another is not read. */
+export const KEPT_SIDE_FORMAT = 1
+/** How many of a copy's last bytes its side record hashes. */
+const SIDE_TAIL_BYTES = 4096
+/** `at`: where the line that names the version begins (the header, or the step appended last). */
+interface SideRecord { f: number; version: string; at: number; size: number; ino: number; tail: string }
+/** What of the version's line is read to find its name: the header's or step's fields before its rows. */
+const SIDE_LINE_BYTES = 1024
 interface Pending { host: string; key: string; copy: KeptOnDisk; timer: ReturnType<typeof setTimeout>; due: number }
 const pending = new Map<string, Pending>()
 /** When each file was last written or touched. */
@@ -278,6 +296,7 @@ async function loadFile(file: string, host: string, key: string): Promise<Loaded
   forgetClocks(file)
   log.session.info('kept host answer on disk dropped: not the version it is stamped with', { host, file: path.basename(file) })
   await fsp.unlink(file).catch(() => {})
+  await fsp.unlink(sideOf(file)).catch(() => {})
   return null
 }
 
@@ -307,7 +326,11 @@ export function forgetKeptAnswer(host: string, key: string): void {
   if (queued) { clearTimeout(queued.timer); pending.delete(file) }
   forgetClocks(file)
   // After the write in flight, whose end notes its version: the file it wrote goes, and so does that note.
-  void (writing.get(file) ?? Promise.resolve()).then(() => { fileGone(file); return fsp.unlink(file) }).catch(() => {})
+  void (writing.get(file) ?? Promise.resolve()).then(async () => {
+    fileGone(file)
+    await fsp.unlink(sideOf(file)).catch(() => {})
+    return fsp.unlink(file)
+  }).catch(() => {})
 }
 
 /** The file is going: nothing was written or read back that a next write could wait on. */
@@ -347,6 +370,76 @@ async function appendStep(file: string, text: string): Promise<boolean> {
   }
 }
 
+/** The hash of the file's last SIDE_TAIL_BYTES and its size and inode, read in one small read (null: gone). */
+async function copyMark(file: string): Promise<{ size: number; ino: number; tail: string } | null> {
+  let handle: fsp.FileHandle | undefined
+  try {
+    handle = await fsp.open(file, 'r')
+    const st = await handle.stat()
+    const length = Math.min(SIDE_TAIL_BYTES, st.size)
+    const buf = Buffer.alloc(length)
+    await handle.read(buf, 0, length, st.size - length)
+    return { size: st.size, ino: st.ino, tail: crypto.createHash('sha1').update(buf).digest('hex') }
+  } catch {
+    return null
+  } finally {
+    await handle?.close().catch(() => {})
+  }
+}
+
+/** The side record of `file`, after the copy is written: the version it holds, and which copy that is. */
+async function writeSide(file: string, version: string, at: number, wrote?: { bytes: number; ino: number }): Promise<void> {
+  const mark = await copyMark(file)
+  // Gone, or not the file this write made (another process of this Walnut wrote it since): no side record.
+  if (!mark || (wrote && (mark.size !== wrote.bytes || mark.ino !== wrote.ino))) { await fsp.unlink(sideOf(file)).catch(() => {}); return }
+  const side = JSON.stringify({ f: KEPT_SIDE_FORMAT, version, at, ...mark } satisfies SideRecord)
+  // Not in the disk-write tally: a few hundred bytes per write of its copy, which the tally counts.
+  await writeFileAtomic(sideOf(file), side, 0o600)
+}
+
+/**
+ * The version the copy kept for (host, key) holds, from its side record, without loading the copy:
+ * null when there is none, it is not this copy's (another size, inode or end), a write of the copy is
+ * under way, or it cannot be read. A copy waiting for its write is the one in memory: its version.
+ */
+/** Whether the line at `at` of `file` is a copy's header or step that names `version`. */
+async function namesVersionAt(file: string, at: number, version: string): Promise<boolean> {
+  let handle: fsp.FileHandle | undefined
+  try {
+    handle = await fsp.open(file, 'r')
+    const buf = Buffer.alloc(SIDE_LINE_BYTES)
+    const { bytesRead } = await handle.read(buf, 0, SIDE_LINE_BYTES, at)
+    const text = buf.subarray(0, bytesRead).toString('utf8')
+    return (text.startsWith('{"f":') || text.startsWith('{"s":')) && text.split('\n', 1)[0]!.includes(`"version":${JSON.stringify(version)}`)
+  } catch {
+    return false
+  } finally {
+    await handle?.close().catch(() => {})
+  }
+}
+
+export async function keptVersionOnDisk(host: string, key: string): Promise<string | null> {
+  let file: string
+  try { file = fileOf(host, key) } catch { return null }
+  const queued = pending.get(file)
+  if (queued) return queued.copy.version
+  if (writing.has(file)) return null
+  try {
+    const side = JSON.parse(await fsp.readFile(sideOf(file), 'utf8')) as Partial<SideRecord>
+    if (side?.f !== KEPT_SIDE_FORMAT || typeof side.version !== 'string' || !side.version || typeof side.at !== 'number') return null
+    const mark = await copyMark(file)
+    if (!mark || mark.size !== side.size || mark.ino !== side.ino || mark.tail !== side.tail) return null
+    // The copy's own stamp, at the line the side record names: a copy that only looks the same (an
+    // inode used again, a head changed at the same length) names another version there.
+    if (!(await namesVersionAt(file, side.at, side.version))) return null
+    // Written meanwhile: the mark was of the file before it.
+    if (writing.has(file) || pending.has(file)) return null
+    return side.version
+  } catch {
+    return null
+  }
+}
+
 /** The whole file, replaced: its rows as this process then knows them (none for a value, or when it cannot be statted). */
 async function writeWhole(file: string, text: string, version: string, hashes: Uint32Array | null): Promise<(KeptFileRows & { ino: number }) | undefined> {
   await fsp.mkdir(HOST_ANSWERS_CACHE_DIR, { recursive: true })
@@ -373,10 +466,13 @@ function flush(file: string): Promise<void> {
       const held = known && await stillHeld(file, known) ? known : undefined
       let out = await encodeKept(entry.host, entry.key, entry.copy, held)
       let rows: (KeptFileRows & { ino: number }) | undefined
+      // Where the line naming this version begins: the step's start, else the header's.
+      let versionAt = 0
       // The change alone, after what the file holds (a crash that cuts it short costs the step:
       // the load takes the answer above it, and the next write is whole).
       if (out.append && held && await appendStep(file, out.text)) {
         rows = { version: entry.copy.version, hashes: out.hashes!, bytes: held.bytes + Buffer.byteLength(out.text), ino: held.ino }
+        versionAt = held.bytes
       } else {
         // A step that did not reach the file (it is gone, or the write failed part way): the whole answer.
         if (out.append) out = await encodeKept(entry.host, entry.key, entry.copy)
@@ -386,6 +482,9 @@ function flush(file: string): Promise<void> {
       if (out.isVersion) noteVersionOnDisk(file, entry.copy.version, rows)
       else fileGone(file)
       noteDiskWrite(file, Buffer.byteLength(out.text))
+      // After the copy: a crash between the two leaves a side record of the copy before, which no longer matches it.
+      if (out.isVersion) await writeSide(file, entry.copy.version, versionAt, rows).catch(() => {})
+      else await fsp.unlink(sideOf(file)).catch(() => {})
     } catch (err) {
       log.session.debug('kept host answer not written to disk', { host: entry.host, error: err instanceof Error ? err.message : String(err) })
     }
@@ -416,11 +515,20 @@ export async function pruneKeptAnswers(opts: { maxAgeMs?: number; maxBytes?: num
       maxAgeMs: opts.maxAgeMs ?? KEPT_DISK_MAX_AGE_MS, maxBytes: opts.maxBytes ?? KEPT_DISK_MAX_BYTES, now,
       entry: (name) => name.endsWith('.jsonl'),
       live: (file) => pending.has(file) || writing.has(file),
-      // Gone: the next answer of it is written again.
-      removed: fileGone,
+      // Gone: the next answer of it is written again, and its side record goes with it.
+      removed: (file) => { fileGone(file); void fsp.unlink(sideOf(file)).catch(() => {}) },
     })
     // A write cut by a crash leaves its temporary file: gone once it is surely not being written.
-    for (const name of await fsp.readdir(HOST_ANSWERS_CACHE_DIR).catch(() => [] as string[])) {
+    const names = await fsp.readdir(HOST_ANSWERS_CACHE_DIR).catch(() => [] as string[])
+    const copies = new Set(names.filter((name) => name.endsWith('.jsonl')))
+    for (const name of names) {
+      // A side record whose copy is gone (removed by an older Walnut, which knows no side records).
+      if (name.endsWith('.ver') && !copies.has(name.replace(/\.ver$/, '.jsonl'))) {
+        const file = path.join(HOST_ANSWERS_CACHE_DIR, name.replace(/\.ver$/, '.jsonl'))
+        // Looked at again just before: a copy written since the listing keeps its side record.
+        if (!pending.has(file) && !writing.has(file) && !(await fsp.stat(file).then(() => true, () => false))) await fsp.unlink(path.join(HOST_ANSWERS_CACHE_DIR, name)).catch(() => {})
+        continue
+      }
       if (!ATOMIC_TEMP_RE.test(name)) continue
       const file = path.join(HOST_ANSWERS_CACHE_DIR, name)
       const st = await fsp.stat(file).catch(() => null)

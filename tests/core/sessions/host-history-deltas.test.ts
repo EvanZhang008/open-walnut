@@ -419,7 +419,7 @@ describe('an answer this leader forgot is never pulled whole over the link again
     expect(reads().length).toBe(1)
     // Unused for an hour (a copy in memory would have been dropped): the host's failure, as before.
     await restartLeader({ hostAnswers: false })
-    const [name] = await fsp.readdir(keptDir())
+    const [name] = (await fsp.readdir(keptDir())).filter((n) => n.endsWith(".jsonl"))
     const anHourAgo = new Date(Date.now() - 60 * 60_000)
     await fsp.utimes(path.join(keptDir(), name!), anHourAgo, anHourAgo)
     await expect(tail()).rejects.toThrow()
@@ -473,7 +473,7 @@ describe('an answer this leader forgot is never pulled whole over the link again
     await writeTurns(10, 500)
     await whole()
     await flushKeptAnswers()
-    const [name] = await fsp.readdir(keptDir())
+    const [name] = (await fsp.readdir(keptDir())).filter((n) => n.endsWith(".jsonl"))
     const file = path.join(keptDir(), name!)
     const text = await fsp.readFile(file, 'utf8')
     await fsp.writeFile(file, text.replace('answer 3 ', 'not the host answer 3 '))
