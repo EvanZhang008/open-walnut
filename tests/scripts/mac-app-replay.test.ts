@@ -94,6 +94,22 @@ describe('the Mac app replay', () => {
     expect(r.spawns()).toEqual([])
   })
 
+  it('opens the console before the login-session check answers (main.swift attachExistingServer)', async () => {
+    // 2026-12-12: a busy server answered /api/config up to 30 s late (three asks of 10 s) and the
+    // window showed the progress screen all that time. The console opens at once; the check runs beside it.
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-replay-'))
+    const port = await freePort()
+    const file = path.join(dir, 'server.cjs')
+    fs.writeFileSync(file, serverScript([]).replace("res.setHeader('content-type'", "if (req.url.startsWith('/api/config')) return; res.setHeader('content-type'"))
+    const server = runServer(file, port)
+    await until(() => false, 600)
+    const r = new MacAppReplay({ home: dir, ports: [port], command: () => ({ cmd: process.execPath, args: ['-e', ''], env: {} }), isWalnutServer: () => true, listener: () => server.pid ?? null })
+    replays.push(r)
+    r.start()
+    expect(await until(() => r.attachedPort() === port, 3_000)).toBe(true)
+    expect(r.kills()).toEqual([])
+  })
+
   it('spawns its own server where none answers, restarts it when it exits, and finds the next one', async () => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mac-replay-'))
     const port = await freePort()

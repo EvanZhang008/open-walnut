@@ -10,9 +10,9 @@
  *   checkExistingServer      GET / (2 s): 200 -> the orphan check (the app's own recorded child
  *                            listening there: stop it, start our own) or attachExistingServer;
  *                            no answer -> the next port; past the last -> tryStartServerOnPort(0)
- *   attachExistingServer     GET /api/config (3 tries): `loginSession.problems` with
- *                            user_lookup or dns_config -> replaceEndedSessionServer (stops the
- *                            listener, once a launch) else attach, and the same check again in 90 s
+ *   attachExistingServer     attach, and beside it GET /api/config (3 tries): `loginSession.problems`
+ *                            with user_lookup or dns_config -> replaceEndedSessionServer (stops the
+ *                            listener, once a launch) else the same check again in 90 s
  *   tryStartServerOnPort     spawn `walnut web --port <p>`; its output naming
  *                            "listening on http://localhost:<p>" -> ownsServer, pollForServer
  *                            (GET / every 0.5 s, 60 tries); an exit before that line ->
@@ -264,9 +264,11 @@ export class MacAppReplay {
 
   private async attachExistingServer(port: number): Promise<void> {
     if (this.replacedEnded) return this.attachServer(port)
+    // The console opens first; the check runs beside it.
+    this.attachServer(port)
     const problems = await this.askLoginSession(port, 3)
+    if (this.stopped || this.replacedEnded || this.serverPort !== port) return
     if (!problems || !problems.length) {
-      this.attachServer(port)
       this.scheduleEndedRecheck(port)
       return
     }

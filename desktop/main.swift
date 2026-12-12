@@ -1077,16 +1077,21 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     /// current session (this app) can start one that does. A busy server may miss
     /// the first ask, so it is asked up to three times, and once more a while after
     /// the console opened. Replaced at most once per launch.
+    ///
+    /// The console opens first and the check runs beside it: a busy server answered it up to 30 s
+    /// late (three asks of 10 s), all of it behind the progress screen, while the page itself draws
+    /// from what it kept and fills in as the server answers (web/src/console-boot.ts). Problems
+    /// found take the window back to the loading screen and replace the server, as the recheck does.
     func attachExistingServer(port: Int) {
         guard !replacedEndedSessionServer, ServerLoginSession.ownSessionWorks() else { return attachServer(port: port) }
-        statusLabel?.stringValue = "Connecting to Walnut on port \(port)..."
+        attachServer(port: port)
         askLoginSession(port: port, attempts: 3) { [weak self] problems in
-            guard let self = self else { return }
+            guard let self = self, !self.replacedEndedSessionServer, self.serverPort == port else { return }
             guard let problems = problems, !problems.isEmpty else {
-                self.attachServer(port: port)
                 self.scheduleEndedSessionRecheck(port: port)
                 return
             }
+            self.showLoadingScreen()
             self.replaceEndedSessionServer(port: port, problems: problems)
         }
     }
@@ -1662,7 +1667,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             window.title = "Walnut — localhost:\(port)"
             webContentWatchdog?.pageReloaded(webView: page, window: window)
             DesktopLogger.shared.log("webview_reused", fields: ["port": String(port)])
-            page.load(URLRequest(url: url))
+            loadConsole(page, url: url)
             return
         }
         // A page already in the window (a recycle, a server found again after a restart) is
@@ -1778,9 +1783,40 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         webViewReducesGlass = WebContentPolicy.reduceGlass(UserDefaults.standard)
         webContentWatchdog?.attach(webView: webView, window: window)
 
-        let request = URLRequest(url: url)
-        webView.load(request)
+        loadConsole(webView, url: url)
         if let old = replaced { WebContentWatchdog.retireReplacedPage(old) { [weak self] in self?.webView } }
+    }
+
+    /// How long the console's page waits for the server's index.html before the window takes
+    /// WebKit's cached copy instead.
+    static let cachedStartAfter: TimeInterval = 1.5
+    var cachedStart: DispatchWorkItem?
+    var consoleCommitted = false
+
+    /// Loads the console, from the server when it answers within `cachedStartAfter`, else from the
+    /// copy in WebKit's HTTP cache (`.returnCacheDataElseLoad`: the network only when there is none).
+    /// 2026-12-12: after a wake the server's event loop stalled for seconds and every start waited
+    /// on it; the hashed chunks are immutable in the cache, so a cached index.html starts with no
+    /// answer at all. After a deploy that copy is the build before: the page runs it (the server
+    /// keeps older builds' chunks, src/web/static-mirror.ts), and the watchdog's bundle check
+    /// (WebContentWatchdog, every sample) loads the new build in place once the window is hidden or
+    /// the user is idle (WebContentPolicy idleForStaleBundle), as for a window left open across a deploy.
+    func loadConsole(_ page: WKWebView, url: URL) {
+        cachedStart?.cancel()
+        consoleCommitted = false
+        page.load(URLRequest(url: url))
+        // Only the console's root: a deep page (a recycle lands the user back where they were) is
+        // seldom in the cache, and taking the cache there would only start its request again.
+        guard url.path.isEmpty || url.path == "/" else { return }
+        let item = DispatchWorkItem { [weak self, weak page] in
+            // Not when the window shows the loading or error screen meanwhile, or another page.
+            guard let self = self, let page = page, page === self.webView, self.window.contentView === page,
+                  !self.consoleCommitted else { return }
+            DesktopLogger.shared.log("console_start_from_cache", fields: ["afterSec": String(Self.cachedStartAfter)])
+            page.load(URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad))
+        }
+        cachedStart = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.cachedStartAfter, execute: item)
     }
 
     /// Replaces the WKWebView (and with it the WebContent process) at the page
@@ -2067,6 +2103,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc func openSettings() {
         guard let webView = webView, let port = serverPort else { return }
+        // The person's own page: a cached start of the console (loadConsole) must not replace it.
+        cachedStart?.cancel()
         webView.load(URLRequest(url: URL(string: "http://localhost:\(port)/settings")!))
     }
 
@@ -2460,6 +2498,14 @@ extension AppDelegate: WKNavigationDelegate {
         if (error as NSError).domain == NSURLErrorDomain && (error as NSError).code == NSURLErrorCancelled { return }
         if serverProcess?.isRunning == false {
             showError("The Walnut server has stopped unexpectedly.")
+        }
+    }
+
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        // The server's page (or the cached one) is in: no cached start after this (loadConsole).
+        if webView === self.webView {
+            consoleCommitted = true
+            cachedStart?.cancel()
         }
     }
 
