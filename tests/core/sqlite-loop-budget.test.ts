@@ -5,9 +5,13 @@
  * holds the stores to it is tests/core/loop-sqlite-budget.test.ts.
  */
 import { afterEach, describe, expect, it } from 'vitest'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import Database from '../../src/lib/sqlite.js'
 import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../src/core/blocking-calls.js'
-import { _setLoopSqliteBudgetForTesting, siteKey, takeLoopSqliteOverBudget } from '../../src/core/sqlite-loop-budget.js'
+import { _setLoopSqliteBudgetForTesting, _setLoopSqliteStorageClockForTesting, siteKey, takeLoopSqliteOverBudget } from '../../src/core/sqlite-loop-budget.js'
+import { evictFromOsCache } from '../helpers/real-size-home.js'
 
 afterEach(() => _resetBlockingCallsForTesting())
 
@@ -50,6 +54,44 @@ describe('the loop budget of a synchronous SQLite call', () => {
       expect(over.map((o) => [o.what, o.n])).toEqual([['transaction', 1]])
     } finally {
       db.close()
+    }
+  })
+
+  // 2026-12-12: the ledger prune's batch spends 3 ms of CPU and reads 130 KB here, under both
+  // budgets, and held production 104 to 114 ms after each start: its pages were not in the OS cache.
+  it.skipIf(process.platform !== 'linux')('judges a call by the pages it fetched from storage, where a drive asks for that clock', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-storage-clock-'))
+    const file = path.join(dir, 'cold.sqlite')
+    const setup = new Database(file)
+    setup.exec('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)')
+    const put = setup.prepare('INSERT INTO t (id, v) VALUES (?, ?)')
+    setup.transaction(() => { for (let i = 0; i < 200; i++) put.run(i, 'x'.repeat(2_000)) })()
+    setup.pragma('wal_checkpoint(TRUNCATE)')
+    setup.close()
+    installBlockingCallTiming()
+    _setLoopSqliteBudgetForTesting({ testClocks: true })
+    const db = new Database(file, { readonly: true })
+    // No page kept by the connection: every read asks the OS (its cache, or the storage).
+    db.exec('PRAGMA cache_size = 0')
+    const readAll = () => (db.prepare('SELECT sum(length(v)) AS n FROM t').get() as { n: number }).n
+    try {
+      // About 100 pages (400 KB), cold: under the CPU and read budgets, far over the storage one.
+      expect(await evictFromOsCache([file])).toBe(true)
+      expect(readAll()).toBe(400_000)
+      expect(takeLoopSqliteOverBudget().filter((o) => o.n > 0)).toEqual([])
+      expect(await evictFromOsCache([file])).toBe(true)
+      _setLoopSqliteStorageClockForTesting()
+      expect(readAll()).toBe(400_000)
+      const over = takeLoopSqliteOverBudget()
+      expect(over).toHaveLength(1)
+      expect(over[0]).toMatchObject({ n: 1 })
+      expect(over[0]!.maxStorageKb).toBeGreaterThan(100)
+      // Warm, the same read fetches nothing.
+      expect(readAll()).toBe(400_000)
+      expect(takeLoopSqliteOverBudget().filter((o) => o.n > 0)).toEqual([])
+    } finally {
+      db.close()
+      fs.rmSync(dir, { recursive: true, force: true })
     }
   })
 

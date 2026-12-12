@@ -13,6 +13,33 @@
 import fs from 'node:fs'
 import path from 'node:path'
 
+/**
+ * Drop `files` from the OS cache (Linux), as a start on a loaded Mac finds them: the next read of
+ * each page is fetched from storage. Flushed first: a dirty page stays cached. False where it
+ * cannot (another OS, no libc).
+ */
+export async function evictFromOsCache(files: readonly string[]): Promise<boolean> {
+  if (process.platform !== 'linux') return false
+  const { dlopen, FFIType } = await import('bun:ffi')
+  const libc = dlopen('libc.so.6', { posix_fadvise: { args: [FFIType.i32, FFIType.i64, FFIType.i64, FFIType.i32], returns: FFIType.i32 } })
+  try {
+    const POSIX_FADV_DONTNEED = 4
+    for (const file of files) {
+      if (!fs.existsSync(file)) continue
+      const fd = fs.openSync(file, 'r+')
+      try {
+        fs.fsyncSync(fd)
+        if (libc.symbols.posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED) !== 0) return false
+      } finally {
+        fs.closeSync(fd)
+      }
+    }
+    return true
+  } finally {
+    libc.close()
+  }
+}
+
 /** Seeded PRNG (an LCG): the same numbers every run. */
 export function rng(seed: number): () => number {
   let s = seed >>> 0

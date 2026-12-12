@@ -14,6 +14,12 @@
  * (Linux /proc/thread-self/io rchar: SQLite reads every page it does not cache with pread). The
  * second is what CPU time misses: on the Mac a call that reads pages the disk must fetch waits for
  * them off the CPU (the ledger's prune deleted a few hundred rows in 1,000 ms of which 215 on the CPU).
+ *
+ * A third test clock, for a drive that models a start (its files no longer in the OS cache): the
+ * bytes the thread fetched from storage (Linux read_bytes, the reads the OS cache did not answer).
+ * A read the cache answers costs microseconds; one it does not costs the Mac milliseconds under
+ * load: the ledger prune's first batches after a start held production 104 to 114 ms (2026-12-12),
+ * and on a copy of his ledger the same batch spends 3 ms of CPU and fetches about 32 pages once evicted.
  */
 import fs from 'node:fs';
 
@@ -24,6 +30,8 @@ export const LOOP_SQLITE_BUDGET_MS = 25;
  * must fetch costs about 1 to 2 ms on a loaded Mac, so this is about the time budget again.
  */
 export const LOOP_SQLITE_READ_BUDGET_BYTES = 1 << 20;
+/** Bytes one call may fetch from storage (third test clock): 8 pages, at about 3 ms a page. */
+export const LOOP_SQLITE_STORAGE_BUDGET_BYTES = 32 << 10;
 
 export interface OverBudget {
   /** The caller: the first function past the wrapper, with its file (no line: lines move). */
@@ -44,6 +52,8 @@ export interface OverBudget {
   /** Test clocks: the most CPU ms and KB read of one call. */
   maxCpuMs?: number;
   maxReadKb?: number;
+  /** Test clocks, where the storage clock runs: the most KB one call fetched from storage. */
+  maxStorageKb?: number;
 }
 
 const tally = new Map<string, OverBudget>();
@@ -51,6 +61,8 @@ const tally = new Map<string, OverBudget>();
 const TALLY_MAX = 200;
 let budgetMs = LOOP_SQLITE_BUDGET_MS;
 let readBudget = LOOP_SQLITE_READ_BUDGET_BYTES;
+/** The storage clock's budget, or null when no drive asked for it (a warm drive reads nothing from storage). */
+let storageBudget: number | null = null;
 let testClocks = false;
 
 /** Whether calls are judged by the test clocks (thread CPU and bytes read) instead of wall time. */
@@ -58,13 +70,14 @@ export function loopBudgetTestClocks(): boolean {
   return testClocks;
 }
 
-/** A sample of the test clocks on this thread: CPU ms and bytes read so far; null where unavailable. */
-export interface ClockSample { cpuMs: number; readBytes: number | null }
+/** A sample of the test clocks on this thread: CPU ms, bytes read and bytes fetched from storage so far; null where unavailable. */
+export interface ClockSample { cpuMs: number; readBytes: number | null; storageBytes: number | null }
 
 export function sampleTestClocks(): ClockSample | null {
   try {
     const cpu = process.threadCpuUsage();
-    return { cpuMs: (cpu.user + cpu.system) / 1000, readBytes: threadReadBytes() };
+    const io = threadIo();
+    return { cpuMs: (cpu.user + cpu.system) / 1000, readBytes: io ? ioField(io, RCHAR) : null, storageBytes: io ? ioField(io, READ_BYTES) : null };
   } catch {
     return null;
   }
@@ -78,27 +91,32 @@ export function sampleTestClocks(): ClockSample | null {
 let ioFd: number | null | undefined;
 const ioBuf = Buffer.alloc(512);
 const RCHAR = Buffer.from('rchar:');
+const READ_BYTES = Buffer.from('\nread_bytes:');
 
-function threadReadBytes(): number | null {
+/** The counters' length in ioBuf, read now; null where unavailable. */
+function threadIo(): number | null {
   if (process.platform !== 'linux' || ioFd === null) return null;
   try {
     ioFd ??= fs.openSync('/proc/thread-self/io', 'r');
-    const len = fs.readSync(ioFd, ioBuf, 0, ioBuf.length, 0);
-    let at = ioBuf.indexOf(RCHAR);
-    if (at < 0 || at >= len) return null;
-    at += RCHAR.length;
-    let n = 0;
-    for (; at < len; at++) {
-      const c = ioBuf[at]!;
-      if (c === 0x20) continue;
-      if (c < 0x30 || c > 0x39) break;
-      n = n * 10 + (c - 0x30);
-    }
-    return n;
+    return fs.readSync(ioFd, ioBuf, 0, ioBuf.length, 0);
   } catch {
     ioFd = null;
     return null;
   }
+}
+
+function ioField(len: number, name: Buffer): number | null {
+  let at = ioBuf.indexOf(name);
+  if (at < 0 || at >= len) return null;
+  at += name.length;
+  let n = 0;
+  for (; at < len; at++) {
+    const c = ioBuf[at]!;
+    if (c === 0x20) continue;
+    if (c < 0x30 || c > 0x39) break;
+    n = n * 10 + (c - 0x30);
+  }
+  return n;
 }
 
 /**
@@ -119,6 +137,7 @@ export function siteKey(site: string | null): string {
 export function noteLoopSqliteCall(what: () => string, ms: number, before: ClockSample | null, site: () => string | null): void {
   let cpuMs: number | undefined;
   let readKb: number | undefined;
+  let storageKb: number | undefined;
   /** The call's cost as a share of the budget, on the clock that weighs most. */
   let level: number;
   if (testClocks && before) {
@@ -130,6 +149,11 @@ export function noteLoopSqliteCall(what: () => string, ms: number, before: Clock
     const read = now?.readBytes != null && before.readBytes !== null ? Math.max(0, now.readBytes - before.readBytes - 256) : 0;
     readKb = read / 1024;
     level = Math.max(cpuMs / budgetMs, read / readBudget);
+    if (storageBudget !== null && now?.storageBytes != null && before.storageBytes !== null) {
+      const fetched = Math.max(0, now.storageBytes - before.storageBytes);
+      storageKb = fetched / 1024;
+      level = Math.max(level, fetched / storageBudget);
+    }
     if (level < 0.25) return;
   } else {
     level = ms / budgetMs;
@@ -148,6 +172,7 @@ export function noteLoopSqliteCall(what: () => string, ms: number, before: Clock
   if (ms > row.maxMs) { row.maxMs = ms; row.what = what(); }
   if (cpuMs !== undefined && cpuMs > (row.maxCpuMs ?? 0)) row.maxCpuMs = cpuMs;
   if (readKb !== undefined && readKb > (row.maxReadKb ?? 0)) row.maxReadKb = readKb;
+  if (storageKb !== undefined && storageKb > (row.maxStorageKb ?? 0)) row.maxStorageKb = storageKb;
 }
 
 function rounded(r: OverBudget): OverBudget {
@@ -155,6 +180,7 @@ function rounded(r: OverBudget): OverBudget {
     ...r, maxMs: Math.round(r.maxMs),
     ...(r.maxCpuMs !== undefined ? { maxCpuMs: Math.round(r.maxCpuMs) } : {}),
     ...(r.maxReadKb !== undefined ? { maxReadKb: Math.round(r.maxReadKb) } : {}),
+    ...(r.maxStorageKb !== undefined ? { maxStorageKb: Math.round(r.maxStorageKb) } : {}),
   };
 }
 
@@ -170,5 +196,11 @@ export function _setLoopSqliteBudgetForTesting(next: { ms?: number; readBytes?: 
   budgetMs = next?.ms ?? LOOP_SQLITE_BUDGET_MS;
   readBudget = next?.readBytes ?? LOOP_SQLITE_READ_BUDGET_BYTES;
   testClocks = next?.testClocks ?? false;
+  storageBudget = null;
   tally.clear();
+}
+
+/** Tests: judge the storage clock too (at `bytes`, by default its budget), or stop (null), for a drive that models a start. */
+export function _setLoopSqliteStorageClockForTesting(bytes: number | null = LOOP_SQLITE_STORAGE_BUDGET_BYTES): void {
+  storageBudget = bytes;
 }

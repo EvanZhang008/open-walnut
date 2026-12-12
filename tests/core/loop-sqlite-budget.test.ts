@@ -11,8 +11,10 @@
  * This builds a home of that size (tests/helpers/real-size-home.ts) and runs each store's calls as
  * the server runs them, with the blocking-call ledger judging every outermost call on this thread
  * by two clocks a loaded machine does not lengthen: its CPU time, and the bytes it read from its
- * files (Linux; a page the Mac's disk must fetch is what CPU time misses). A caller over the budget
- * fails the test unless BASELINE names it, with at most that many calls.
+ * files (Linux; a page the Mac's disk must fetch is what CPU time misses). A drive that models a
+ * start drops its files from the OS cache first and adds a third clock, the bytes fetched from
+ * storage (src/core/sqlite-loop-budget.ts). A caller over the budget fails the test unless BASELINE
+ * names it, with at most that many calls.
  *
  * The verdict keeps a margin, because the clocks differ a little between machines (a CI runner, a
  * dev host at load 40 or 150): only bytes read are the same on every Linux machine, CPU time is not.
@@ -43,10 +45,11 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-loop-sqlite-
 import { WALNUT_HOME } from '../../src/constants.js'
 import { _resetBlockingCallsForTesting, installBlockingCallTiming } from '../../src/core/blocking-calls.js'
 import {
-  LOOP_SQLITE_BUDGET_MS, LOOP_SQLITE_READ_BUDGET_BYTES, _setLoopSqliteBudgetForTesting, takeLoopSqliteOverBudget, type OverBudget,
+  LOOP_SQLITE_BUDGET_MS, LOOP_SQLITE_READ_BUDGET_BYTES, LOOP_SQLITE_STORAGE_BUDGET_BYTES, _setLoopSqliteBudgetForTesting,
+  _setLoopSqliteStorageClockForTesting, takeLoopSqliteOverBudget, type OverBudget,
 } from '../../src/core/sqlite-loop-budget.js'
 import { setWalCheckpointsOffLoop } from '../../src/lib/sqlite.js'
-import { BUSY_HOST, fillLedger, fillSearchIndex, fillSessions, fillTasks, fillThreads } from '../helpers/real-size-home.js'
+import { BUSY_HOST, evictFromOsCache, fillLedger, fillSearchIndex, fillSessions, fillTasks, fillThreads } from '../helpers/real-size-home.js'
 
 /**
  * Callers still over the budget in this scenario: how many of their calls may reach half of it, and
@@ -72,6 +75,11 @@ const BASELINE: Record<string, [number, string]> = {
   'probeSet query.ts': [19, 'the coverage probes: a MATCH per query word over the candidate docs'],
   'searchKeyword query.ts': [20, 'the df gate: a bounded MATCH count per word, up to 15% of the docs'],
   'vocabCounts query.ts': [4, 'the exact doc counts of the query words and their forms'],
+  // The applied-ops ledger, its prune driven as a start finds the file (first driven cold
+  // 2026-12-12): its rows are read ahead on a worker (287 batches over the budget before, max 196 KB
+  // from storage), and what is left is a batch's b-tree rebalancing, which fetches neighbour pages
+  // no row read names (about 15 in the heaviest batch).
+  'pruneLedgerStep ledger.ts': [60, 'a batch\'s b-tree rebalancing fetches sibling and interior pages from storage'],
   // Attachments.
   'backfillAttachments': [1, 'four small columns read past each row\'s text'],
 }
@@ -93,6 +101,7 @@ async function drive<T>(family: string, fn: () => Promise<T> | T): Promise<T> {
         ? {
           ...had, n: had.n + o.n, near: (had.near ?? 0) + (o.near ?? 0), noted: (had.noted ?? 0) + (o.noted ?? 0),
           maxMs: Math.max(had.maxMs, o.maxMs), maxCpuMs: Math.max(had.maxCpuMs ?? 0, o.maxCpuMs ?? 0), maxReadKb: Math.max(had.maxReadKb ?? 0, o.maxReadKb ?? 0),
+          ...(had.maxStorageKb !== undefined || o.maxStorageKb !== undefined ? { maxStorageKb: Math.max(had.maxStorageKb ?? 0, o.maxStorageKb ?? 0) } : {}),
         }
         : { ...o, site, family })
     }
@@ -168,9 +177,17 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
     ledger._setLedgerFileForTesting(file)
     await drive('recordApplied', () => ledger.recordApplied({ hostKey: 'local', home: '/home/u/.open-walnut', opId: 'after-start' }, { outcome: 'applied', status: 200, source: 'http' }))
     await drive('recordApplied', () => ledger.recordApplied({ hostKey: 'local', home: '/home/u/.open-walnut', opId: 'next' }, { outcome: 'applied', status: 200, source: 'http' }))
-    // The prune's batches, as its timer runs them, until no row is due.
+    // The prune's batches, as its timer runs them, until no row is due. Its first pass comes a minute
+    // after a start, and the rows it deletes are a month old: their pages are not in the OS cache
+    // (production 2026-12-12: 104 to 114 ms of wall time after each start, for about 3 ms of CPU here).
+    expect(await evictFromOsCache([file, `${file}-wal`])).toBe(true)
+    _setLoopSqliteStorageClockForTesting()
     let steps = 0
-    while (await drive('pruneLedgerStep', () => ledger.pruneLedgerStep()) === 'more') steps++
+    try {
+      while (await drive('pruneLedgerStep', () => ledger.runPruneStep()) === 'more') steps++
+    } finally {
+      _setLoopSqliteStorageClockForTesting(null)
+    }
     expect(steps).toBeGreaterThan(0)
     const { default: Database } = await import('../../src/lib/sqlite.js')
     const left = new Database(file, { readonly: true })
@@ -261,17 +278,17 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
   }, 60_000)
 
   it('every caller over the budget is in BASELINE, at most that many times, and BASELINE holds no caller that is not', () => {
-    const halfCpu = LOOP_SQLITE_BUDGET_MS / 2
-    const halfKb = LOOP_SQLITE_READ_BUDGET_BYTES / 2 / 1024
     /** The call's cost as a share of the budget, on its heavier clock, and which clock that is. */
     const level = (o: OverBudget) => {
       const cpu = (o.maxCpuMs ?? 0) / LOOP_SQLITE_BUDGET_MS
       const read = (o.maxReadKb ?? 0) * 1024 / LOOP_SQLITE_READ_BUDGET_BYTES
+      const storage = (o.maxStorageKb ?? 0) * 1024 / LOOP_SQLITE_STORAGE_BUDGET_BYTES
+      if (storage > cpu && storage > read) return { share: storage, clock: 'storage' }
       return cpu >= read ? { share: cpu, clock: 'cpu' } : { share: read, clock: 'read' }
     }
     const line = (o: OverBudget & { family: string }) => {
       const l = level(o)
-      return `${o.family}: ${o.site}: ${o.n} over, ${o.near} from half, ${o.noted} from a quarter of the budget; heaviest ${o.maxCpuMs ?? 0} ms CPU, ${o.maxReadKb ?? 0} KB read, ${o.maxMs} ms wall (${Math.round(l.share * 100)}% of the budget, on ${l.clock}); ${o.what}`
+      return `${o.family}: ${o.site}: ${o.n} over, ${o.near} from half, ${o.noted} from a quarter of the budget; heaviest ${o.maxCpuMs ?? 0} ms CPU, ${o.maxReadKb ?? 0} KB read, ${o.maxStorageKb !== undefined ? `${o.maxStorageKb} KB from storage, ` : ''}${o.maxMs} ms wall (${Math.round(l.share * 100)}% of the budget, on ${l.clock}); ${o.what}`
     }
     const problems: string[] = []
     const under: Array<OverBudget & { family: string }> = []
@@ -279,7 +296,7 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on the loop th
       const entry = BASELINE[o.site]
       if (entry) {
         if ((o.near ?? 0) > entry[0]) problems.push(`${o.site}: ${o.near} call(s) at or over half the loop budget, BASELINE allows ${entry[0]} (${o.family}; ${o.what}). Make the call cheap or move it off the loop thread.`)
-        if ((o.maxCpuMs ?? 0) < halfCpu && (o.maxReadKb ?? 0) < halfKb) problems.push(`${o.site}: its heaviest call is under half the loop budget on both clocks: delete it from BASELINE.`)
+        if (level(o).share < 0.5) problems.push(`${o.site}: its heaviest call is under half the loop budget on every clock: delete it from BASELINE.`)
       } else if (o.n > 0) {
         problems.push(`${o.site}: ${o.n} call(s) over the loop budget and not in BASELINE (${o.family}; ${o.what}). Make the call cheap or move it off the loop thread.`)
       } else {

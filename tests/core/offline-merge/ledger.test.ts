@@ -18,7 +18,7 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
   deliverToSession: vi.fn(async () => ({ delivery: 'queued' })),
 }))
 
-import { LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, reserveOp, _setLedgerFileForTesting } from '../../../src/core/offline-merge/ledger.js'
+import { LEDGER_TTL_MS, lookupApplied, pruneLedgerStep, recordApplied, reserveOp, _pruneSettledForTesting, _setLedgerFileForTesting } from '../../../src/core/offline-merge/ledger.js'
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, getTask } from '../../../src/core/task-manager.js'
 import { closeDb } from '../../../src/core/task-db.js'
@@ -163,10 +163,12 @@ describe('applied-ops ledger', () => {
         try { return (db.prepare('SELECT count(*) AS n FROM applied_ops').get() as { n: number }).n } finally { db.close() }
       }
       expect(count()).toBe(31)
+      // Each batch reads its rows ahead on a worker first (real time): settled before the count.
       await vi.advanceTimersByTimeAsync(60_000)
+      await _pruneSettledForTesting()
       expect(count()).toBeLessThan(31)
       // A batch every 250 ms, at least a row each, until none is due.
-      for (let i = 0; i < 30 && count() > 1; i++) await vi.advanceTimersByTimeAsync(250)
+      for (let i = 0; i < 30 && count() > 1; i++) { await vi.advanceTimersByTimeAsync(250); await _pruneSettledForTesting() }
       expect(count()).toBe(1)
     } finally {
       _setLedgerFileForTesting(null)
