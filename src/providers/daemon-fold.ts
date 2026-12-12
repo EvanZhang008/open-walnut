@@ -60,7 +60,7 @@ export interface SessionSnapshot {
   wakeupAt?: number | null
   lastResult: { isError: boolean; numTurns?: number; endOffset: number } | null
   pid: number | null
-  /** Normalized via isTurnCompleteExit by the daemon when dead. */
+  /** Normalized by the daemon's reap when dead (settledTurnEnd below). */
   exitCode: number | null
   /** Identity of the stream FILE the fold was computed over
    *  (`dev:ino:birthtimeMs` at open/adopt time). `v` is only comparable
@@ -534,7 +534,7 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
 /**
  * Combine the pure fold with imperatively-tracked daemon facts into the wire
  * snapshot. Pure over its input — the daemon wiring (pendingCtrl interception,
- * process liveness, isTurnCompleteExit normalization) happens in the caller.
+ * process liveness, the reap's exit-code normalization) happens in the caller.
  */
 /** A background task of the fold still in flight: neither terminal nor ended by a level. */
 function bgInFlight(t: Pick<FoldState['bgTasks'][string], 'terminal' | 'endedPerLevel'>): boolean {
@@ -568,6 +568,16 @@ export function settledTurnEnd(s: FoldState, o: { fromOffset: number; pendingCtr
   for (const id of Object.keys(s.bgTasks)) if (bgInFlight(s.bgTasks[id]!)) return false
   if (Object.keys(s.cronIds).length > 0 || Object.keys(s.pendingCronCreates).length > 0) return false
   return !isWakeupArmed(s.wakeupAt > 0 ? s.wakeupAt : null, o.nowMs)
+}
+
+/**
+ * Whether the fold shows a turn of THIS process finished (its result past `fromOffset`, where the
+ * process began writing) and none open: the adopt of a CLI an older daemon spawned marks its
+ * stderr only then (daemon-standalone.ts adoptStderrMark). A resumed process still in its first
+ * turn, or one that has not finished a turn of its own, is not: all it wrote to stderr counts.
+ */
+export function foldShowsOwnFinishedTurn(s: Pick<FoldState, 'turnActive' | 'lastResult'>, fromOffset: number): boolean {
+  return !s.turnActive && !!s.lastResult && s.lastResult.endOffset > fromOffset
 }
 
 export function assembleSnapshot(input: {

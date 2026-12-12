@@ -128,15 +128,17 @@ export interface CoreSessionData {
    *  stderr tail read only what this process wrote: a resumed CLI that fails at
    *  startup writes only to stderr, so the whole-file tail was the previous
    *  turn's `result` and its exit 1 was reported as a clean 0 (Claude Code
-   *  2.1.314 now exits 1 with a message on every startup failure). Unset for an
-   *  adopted process: its start is unknown, and the whole tail is read as before. */
+   *  2.1.314 now exits 1 with a message on every startup failure). An adopted
+   *  process takes them from its registry entry (its spawn's record); unset when
+   *  no spawn recorded them, and then the whole stream is read as this process's. */
   outputStartOffset?: number
   stderrStartOffset?: number
   /** The daemon's fold of this session's stream (daemon-fold.ts): a death is judged by it
-   *  (settledTurnEnd). Absent in adapters that keep none: they keep the last-line check. */
+   *  (settledTurnEnd). Every daemon session has one; a record without one never reads clean. */
   foldState?: FoldState
-  /** Bytes the `.err` held when the fold last took a result of this process (the tailer sets it):
-   *  what the CLI wrote to stderr before its last finished turn is never the cause of its death. */
+  /** Bytes the `.err` held before the read that brought this process's last non-error result
+   *  (the tailer sets it; the spawn sets it to stderrStartOffset): what the CLI wrote to stderr
+   *  before its last finished turn is never the cause of its death. */
   stderrAtLastResult?: number
   /** Budget stops retain CLI stop hooks; their owner confirms SIGINT/SIGTERM without a force kill. */
   budgetGracefulStop?: boolean
@@ -281,6 +283,18 @@ export interface UserMarkerInput {
 }
 
 /** How far back a send-dedupe-v1 check reads the stream file for a line's lifecycle frames. */
+/**
+ * The exit code a CLI's death is recorded with. A process a signal ended has no code of its own:
+ * it reads as the shell's 128 + n (SIGTERM 143, SIGKILL 137), so the reap can tell a signal from
+ * the CLI's own failure (until 2026-12-12 it read 1, a CLI's own code). `signals` is
+ * os.constants.signals.
+ */
+export function cliExitCode(code: number | null, signal: string | null, signals: Readonly<Record<string, number>>): number {
+  if (code !== null) return code
+  const n = signal ? signals[signal] : undefined
+  return typeof n === 'number' ? 128 + n : 1
+}
+
 export const DEDUPE_SCAN_BYTES = 8 * 1024 * 1024
 /** One async read of that window: the check scans piece by piece and yields to the loop between reads. */
 export const DEDUPE_SCAN_CHUNK_BYTES = 256 * 1024
@@ -780,41 +794,6 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
       && clock() - session.spawnTs < fifoBootHoldMaxMs
   }
 
-  /**
-   * Read the last line of the JSONL output and decide whether the CLI
-   * completed a turn cleanly. `claude -p --input-format stream-json` writes
-   * a final {"type":"result","stop_reason":"end_turn"} line and then exits 0
-   * at the end of every turn — so "last line is a result with stop_reason"
-   * is the authoritative signal that the process died because the turn was
-   * over, not because of a crash, OOM, or other failure.
-   */
-  function isTurnCompleteExit(jsonlPath: string, fromOffset = 0): boolean {
-    try {
-      const stat = fs.statSync(jsonlPath)
-      // Only lines this process wrote count (see outputStartOffset).
-      if (stat.size <= fromOffset) return false
-      const readLen = Math.min(stat.size - fromOffset, 8192)
-      const start = Math.max(fromOffset, stat.size - readLen)
-      const fd = fs.openSync(jsonlPath, 'r')
-      const buf = Buffer.alloc(readLen)
-      fs.readSync(fd, buf, 0, readLen, start)
-      fs.closeSync(fd)
-      const text = buf.toString('utf-8')
-      const lines = text.split('\n').map((l) => l.trim()).filter(Boolean)
-      if (lines.length === 0) return false
-      const last = lines[lines.length - 1]
-      const parsed = JSON.parse(last) as { type?: string; stop_reason?: string; subtype?: string }
-      if (parsed.type !== 'result') return false
-      // Accept any stop_reason that represents a CLI-initiated clean exit:
-      // end_turn (normal), tool_use (completed after tool), max_tokens, etc.
-      // Only reject if the line signals an outright error.
-      if (parsed.subtype === 'error_max_turns' || parsed.subtype === 'error_during_execution') return false
-      return true
-    } catch {
-      return false
-    }
-  }
-
   function readRegistry(): Record<string, RegistryEntry> {
     try {
       const raw = fs.readFileSync(registryFile, 'utf-8')
@@ -905,33 +884,48 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     session.state = 'dead'
     if (drainFoldFn) { try { drainFoldFn(session) } catch {} }
 
-    // Did the process end with nothing in flight? A session the daemon folds is judged by the
-    // fold, the same reading the snapshot and the status use (daemon-fold.ts settledTurnEnd):
-    // the last turn of THIS process ended with a result that is no failure, and no background
-    // task, team, cron, wakeup or prompt is left. Then the death lost nothing: an adopted CLI
-    // (no exit code seen, -1) or one a signal ended reads as a clean end of its turn. Before
+    // When this process was last seen alive. A death the daemon watched (the exit of its child,
+    // the 1 s poll of an adopted pid, a send that found no reader) is noticed at once, so now is
+    // its time. A reconcile reap finds a pid that died while no daemon watched it (a host reboot,
+    // a restart that took minutes): it died no later than the last write to its stream or its
+    // stderr, and "now" could be long after (2026-12-12 review: a /loop session's 270 s wakeup,
+    // past by the time the new daemon reaps, read as nothing pending and the loop stopped
+    // silently).
+    const statOf = (file: string): { size: number; mtimeMs: number } | null => { try { return fs.statSync(file) } catch { return null } }
+    const outStat = statOf(session.jsonlPath)
+    const errPath = session.jsonlPath + '.err'
+    const errStat = statOf(errPath)
+    const now = clock()
+    const diedBy = reason.startsWith('reconcile-')
+      ? Math.min(now, Math.max(outStat?.mtimeMs ?? 0, errStat?.mtimeMs ?? 0))
+      : now
+
+    // Did the process end with nothing in flight? Judged by the daemon's fold, the same reading
+    // the snapshot and the status use (daemon-fold.ts settledTurnEnd): the last turn of THIS
+    // process ended with a result that is no failure, and no background task, team, cron,
+    // wakeup (still due at its death) or prompt is left. Then the death lost nothing: an adopted
+    // CLI (no exit code seen, -1) or one a signal ended reads as a clean end of its turn. Before
     // 2026-12-12 the check read only the stream's last line, and Claude Code ends every turn with
-    // lines after its result, so no adopted CLI that ended while idle ever read clean. A session
-    // with no fold (an adapter or a test double) keeps the last-line check.
-    const cleanExit = session.foldState
-      ? settledTurnEnd(session.foldState, { fromOffset: session.outputStartOffset ?? 0, pendingCtrl: session.pendingCtrl, nowMs: clock() })
-      : isTurnCompleteExit(session.jsonlPath, session.outputStartOffset ?? 0)
+    // lines after its result, so no adopted CLI that ended while idle ever read clean. Every
+    // daemon session carries a fold (daemon-session-types.ts); a record without one is judged
+    // not clean, the cautious reading.
+    const cleanExit = !!session.foldState
+      && settledTurnEnd(session.foldState, { fromOffset: session.outputStartOffset ?? 0, pendingCtrl: session.pendingCtrl, nowMs: diedBy })
     // An exit code that says what happened (0, or a CLI's own 1 with its message) is kept: only an
     // unknown one (-1: nobody saw it) or a signal's (128 + n) is replaced by the clean verdict.
     const codeSaysNothing = code === -1 || (code > 128 && code < 160)
-    let jsonlAgeMs: number | null = null
-    try { jsonlAgeMs = clock() - fs.statSync(session.jsonlPath).mtimeMs } catch {}
+    const jsonlAgeMs: number | null = outStat ? now - outStat.mtimeMs : null
     // A DELIBERATE stop is not a failure, and the JSONL tail cannot tell us it
     // happened. Both writers (our idle scanner, and any `stop` RPC via cmdStop)
     // stamp `intentionalStopAt` before signalling; the death then lands here
     // through whichever path notices it (usually orphan-poll ESRCH → code -1).
     // Verified production case: the last line was a `control_response` (the
     // reply to a Walnut-issued control request — a routine shape), so
-    // isTurnCompleteExit said false, exitCode stayed -1, and
+    // the last-line check of the time said false, exitCode stayed -1, and
     // projectProcessStatus painted a red "Error" over a healthy, fully
     // resumable session that was stopped on purpose.
     // Checked FIRST and unconditionally: the flag carries information the tail
-    // simply does not contain, which is why isTurnCompleteExit is left alone.
+    // simply does not contain.
     const intentionalStop = session.intentionalStopAt != null
     if (intentionalStop && code !== 0) {
       logger('info', 'reapSession: intentional stop, normalizing exit code', {
@@ -1053,8 +1047,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     // Drain tail of stderr for diagnostics before broadcast.
     let stderrTail: string | undefined
     try {
-      const errPath = session.jsonlPath + '.err'
-      const errStat = fs.statSync(errPath)
+      if (!errStat) throw new Error('no stderr file')
       // What this process wrote (a resume appends to the previous process's), and only after its
       // last finished turn: what it printed before that (the user's shell start-up, written when
       // the CLI first runs a command: 2026-12-12, a prompt theme's `tput` with no terminal, hours
@@ -1087,7 +1080,7 @@ export function createDaemonCore<S extends CoreSessionData = CoreSessionData>(
     // C1: death snapshots push IMMEDIATELY (skip the 50ms coalesce), and MUST
     // run BEFORE the exit fan-out below — the adapter's exit broadcast clears
     // session.subscribers, so a later push would fan out to an empty set.
-    // exitCode is already normalized via isTurnCompleteExit above.
+    // exitCode is already normalized by the fold's verdict above.
     if (pushSnapshotFn) { try { pushSnapshotFn(sid, true) } catch {} }
 
     // Legacy exit fan-out to per-session watchers (backcompat).

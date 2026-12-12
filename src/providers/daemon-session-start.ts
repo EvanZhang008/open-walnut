@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { type SessionMode, lockLiveFifo, type DaemonCore } from './daemon-core.js'
+import { type SessionMode, cliExitCode, lockLiveFifo, type DaemonCore } from './daemon-core.js'
 import { Subscribers, type TaskState, type SessionData, type SpawnInfo, type SessionGate, type SendOutcome, type DaemonCronRuntime } from './daemon-session-types.js'
 import { initialFoldState, type FoldState } from './daemon-fold.js'
 import type { StreamFoldResult, createStreamFold } from './stream-fold-core.js'
@@ -693,15 +693,16 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       // session ~100ms after its spawn (observed live: respawn under the same
       // sid died instantly with "proc-exit code 1").
       if (sessions.get(sid) !== sessionData) return
-      // A process a signal ended has no exit code: it reads as the shell's 128 + n (SIGKILL 137),
-      // so the reap knows a signal ended it (until 2026-12-12 it read 1, a CLI's own failure).
-      const bySignal = signal ? os.constants.signals[signal] : undefined
-      reapSession(sid, code ?? (typeof bySignal === 'number' ? 128 + bySignal : 1), 'proc-exit')
+      // A process a signal ended reads as 128 + n, never as the CLI's own failure (daemon-core.ts cliExitCode).
+      reapSession(sid, cliExitCode(code, signal, os.constants.signals), 'proc-exit')
     }))
 
     // What this process writes starts here (reapSession reads only that).
     sessionData.outputStartOffset = cronStartOffset
     sessionData.stderrStartOffset = stderrStartOffset
+    // No turn of its own has ended yet: everything it writes to stderr counts. Written at spawn so
+    // a registry entry without the mark means an older writer (the adopt fallback keys on that).
+    sessionData.stderrAtLastResult = stderrStartOffset
     // The cron bookkeeping keys on the process identity, which includes the start time: set here so
     // an exit during the read below finds it, and set again once the start time has landed.
     const armCronMetadata = () => {

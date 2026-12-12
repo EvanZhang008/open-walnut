@@ -1,83 +1,89 @@
 /**
- * Every signal this process sends is logged with what it reached: the target's start time and
- * command line, read before the signal goes out, and the code that sent it.
+ * Every signal this process sends through `process.kill` is logged with what it reached: the
+ * target's start time, read before the signal goes out, and the code that sent it; its command
+ * line follows in a second line, read after.
  *
  * 2026-12-10 to 12-12, a dev host: five Claude CLIs Walnut ran ended on a SIGTERM that no stop of
  * Walnut's asked for (no stop or idle reap logged, no OOM, no update; their debug logs show the
  * CLI's own graceful shutdown). Nothing on the host records who sends a signal, so the sender
  * could not be named. With this, a signal the process manager sends to a pid that is no longer
  * its own (a recorded id the kernel has since given to a CLI) shows in its log as `signal sent`
- * with that CLI's command line and the stack that sent it; a CLI that ends on a signal with no
- * such line was signalled by another process.
+ * with that process's start time and the stack that sent it.
  *
- * It wraps `process.kill` once per process (installSignalAudit), so every caller is covered,
- * whatever helper it goes through. Existence probes (signal 0) are not logged. Only Linux has the
- * target read (two small /proc files); elsewhere the line names the pid and the stack only.
+ * What it covers: every call of `process.kill` in this process after installSignalAudit, whatever
+ * helper it goes through. What it does not: `ChildProcess.kill` and the timeouts of `execFile` or
+ * `spawn` (Node signals those children itself, not through `process.kill`), anything sent before
+ * the install or by another process (the process manager being replaced during a handover, a
+ * shell command, a test runner). So a CLI that ends on a signal with no line naming its pid and
+ * start time was signalled by one of those, not by a `process.kill` here.
+ *
+ * Before the signal only /proc/<pid>/stat is read (readProcStartTime, the one start-time reader):
+ * it never waits on the target, where /proc/<pid>/cmdline takes the target's memory lock and can
+ * hang on a process stuck in the kernel, the kind a stop signals. The command line is read
+ * asynchronously after the signal, off the event loop, with credentials masked (a reused pid's
+ * argv may hold a token). Existence probes (signal 0) are not logged. Linux only for the target;
+ * elsewhere the line names the pid and the stack.
  */
+import { withoutCredentials } from '../core/credential-text.js'
+import { readProcStartTime } from './daemon-core.js'
 
 type Log = (level: string, msg: string, data?: Record<string, unknown>) => void
 
 export interface SignalAuditDeps {
-  readFileSync: (p: string, enc: 'utf-8') => string
+  fs: { readFileSync: (p: string, enc: 'utf-8') => string; existsSync: (p: string) => boolean }
+  /** Asynchronous read of a small file (the target's command line, after the signal). */
+  readFile: (p: string) => Promise<string>
   platform: string
   log: Log
   now?: () => number
 }
 
-/** What a pid names right now: its start time (clock ticks since boot), parent, group and command line. */
-export interface SignalTarget {
-  startTime: string | null
-  ppid: number | null
-  pgid: number | null
-  command: string | null
-}
-
 const COMMAND_MAX = 200
+const FRAMES = 8
 /** More lines than this in a minute are counted, not written (a loop that signals). */
 const LINES_PER_MINUTE = 120
 const AUDITED = Symbol.for('walnut.signal-audit')
 
-/** Linux: /proc/<pid>/stat fields after the command (which may hold spaces and parens), and its cmdline. */
-export function readSignalTarget(pid: number, deps: Pick<SignalAuditDeps, 'readFileSync' | 'platform'>): SignalTarget | null {
+/** The audit's state on the process: the deps a later runtime in the same process replaces. */
+interface AuditState { deps: SignalAuditDeps }
+
+/** A target's start time (clock ticks since boot, `thread-of-<tgid>` for a thread), Linux only. */
+export function signalTargetStartTime(pid: number, deps: Pick<SignalAuditDeps, 'fs' | 'platform'>): string | null {
   if (deps.platform !== 'linux' || !Number.isSafeInteger(pid) || pid <= 0) return null
-  let stat: string
-  try { stat = deps.readFileSync(`/proc/${pid}/stat`, 'utf-8') } catch { return null }
-  const close = stat.lastIndexOf(')')
-  if (close < 0) return null
-  // After "pid (comm) ": state(3) ppid(4) pgrp(5) ... starttime(22).
-  const f = stat.slice(close + 2).trim().split(/\s+/)
-  const num = (s: string | undefined) => (s !== undefined && /^\d+$/.test(s) ? Number(s) : null)
-  let command: string | null = null
   try {
-    command = deps.readFileSync(`/proc/${pid}/cmdline`, 'utf-8').split('\0').filter(Boolean).join(' ').slice(0, COMMAND_MAX) || null
-  } catch { /* gone in between */ }
-  return { startTime: f[19] ?? null, ppid: num(f[1]), pgid: num(f[2]), command }
+    return readProcStartTime(deps.fs as Parameters<typeof readProcStartTime>[0], pid) ?? null
+  } catch { return null }
 }
 
-/** The frames of the code that called process.kill, this module's own left out. */
-function callerFrames(): string[] {
-  const stack = new Error().stack ?? ''
-  return stack.split('\n').slice(1)
-    .map((l) => l.trim().replace(/^at /, ''))
-    .filter((l) => l && !l.includes('daemon-signal-audit'))
-    .slice(0, 4)
+/** A /proc cmdline as one line, credentials masked, at most COMMAND_MAX characters. */
+export function commandLineText(raw: string): string | null {
+  const joined = raw.split('\0').filter(Boolean).join(' ')
+  return joined ? withoutCredentials(joined).slice(0, COMMAND_MAX) : null
 }
 
 /**
- * Wrap `proc.kill` so every signal it sends (not the 0 probe) is logged. Once per process: a second
- * call (a runtime started again in the same server) changes nothing.
+ * Wrap `proc.kill` so every signal it sends (not the 0 probe) is logged. Once per process: a later
+ * call (a runtime started again in the same server) only hands the audit its own log, so the lines
+ * go to the runtime that runs now, never to a stopped one's sink.
  */
 export function installSignalAudit(proc: { kill: (pid: number, signal?: string | number) => boolean }, deps: SignalAuditDeps): boolean {
-  const holder = proc as unknown as Record<symbol, unknown>
-  if (holder[AUDITED]) return false
+  const holder = proc as unknown as Record<symbol, AuditState | undefined>
+  const installed = holder[AUDITED]
+  if (installed) { installed.deps = deps; return false }
+  const state: AuditState = { deps }
   const original = proc.kill.bind(proc)
-  const now = deps.now ?? Date.now
   let windowStart = 0
   let lines = 0
   let dropped = 0
   const audited = (pid: number, signal?: string | number): boolean => {
     if (signal === 0 || signal === '0') return original(pid, signal)
-    const target = readSignalTarget(Math.abs(pid), deps)
+    const d = state.deps
+    const target = Math.abs(pid)
+    const startTime = signalTargetStartTime(target, d)
+    // The frames of the code that called kill, this wrapper left out (named, so it holds in the
+    // compiled binary too, where file names are gone).
+    const trace: { stack?: string } = {}
+    try { Error.captureStackTrace(trace, audited) } catch { /* no stack */ }
     const sig = signal ?? 'SIGTERM'
     let error: string | undefined
     try {
@@ -87,21 +93,25 @@ export function installSignalAudit(proc: { kill: (pid: number, signal?: string |
       throw err
     } finally {
       try {
-        const t = now()
+        const t = (d.now ?? Date.now)()
         if (t - windowStart >= 60_000) {
-          if (dropped > 0) deps.log('warn', 'signal sent: lines not written in the last minute', { dropped })
+          if (dropped > 0) d.log('warn', 'signal sent: lines not written in the last minute', { dropped })
           windowStart = t; lines = 0; dropped = 0
         }
         if (++lines <= LINES_PER_MINUTE) {
-          deps.log('info', 'signal sent', {
-            pid: Math.abs(pid), group: pid < 0, signal: sig, ...(error ? { error } : {}),
-            target, by: callerFrames(),
-          })
+          const by = (trace.stack ?? '').split('\n').slice(1).map((l) => l.trim().replace(/^at /, '')).filter(Boolean).slice(0, FRAMES)
+          d.log('info', 'signal sent', { pid: target, group: pid < 0, signal: sig, ...(error ? { error } : {}), startTime, by })
+          if (startTime && !error) {
+            d.readFile(`/proc/${target}/cmdline`).then((raw) => {
+              const command = commandLineText(raw)
+              if (command) d.log('info', 'signal sent: target command line', { pid: target, startTime, command })
+            }, () => { /* gone since */ })
+          }
         } else dropped++
       } catch { /* the log never stops a signal */ }
     }
   }
   proc.kill = audited
-  holder[AUDITED] = true
+  holder[AUDITED] = state
   return true
 }

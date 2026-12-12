@@ -491,6 +491,7 @@ const MASKERS: Record<string, string> = {
   'src/providers/daemon-agent-subs.ts': 'host, kept with its source: a team inbox gist beside the message it is cut from',
   'src/providers/daemon-standalone.ts': 'host, exit: an offline search snippet, cut on each search by the rule of the running daemon',
   'src/providers/external-session-scan-core.ts': 'host, sends its source: a found session title goes with the words it is cut from; the leader cuts and keeps it',
+  'src/providers/daemon-signal-audit.ts': "host, exit: a signalled process's command line in the daemon's log line, cut as it is written and never read back",
 }
 
 /**
@@ -508,6 +509,7 @@ const HOST_KIND_PROOF: Record<string, RegExp> = {
   'src/providers/daemon-standalone.ts': /createOfflineSearch\(\{ clean: withoutCredentials \}\)/,
   'src/providers/daemon-agent-subs.ts': /text,\n\s*\/\/[^\n]*\n\s*summary: withoutCredentials\(/,
   'src/providers/external-session-scan-core.ts': /titleSource: picked\.source/,
+  'src/providers/daemon-signal-audit.ts': /return joined \? withoutCredentials\(joined\)/,
 }
 
 describe('every server file that masks says where its text goes', () => {

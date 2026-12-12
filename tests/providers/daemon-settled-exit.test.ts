@@ -21,7 +21,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { buildDeps, makeTestSession, createDaemonCore } from '../helpers/daemon-core-fixtures.js'
-import { foldLine, foldLines, initialFoldState, settledTurnEnd, detachedBgIdsOf, isWakeupArmed, type FoldState } from '../../src/providers/daemon-fold.js'
+import os from 'node:os'
+import { foldLine, foldLines, initialFoldState, settledTurnEnd, foldShowsOwnFinishedTurn, WAKEUP_FIRE_GRACE_MS, type FoldState } from '../../src/providers/daemon-fold.js'
+import { cliExitCode } from '../../src/providers/daemon-core.js'
+import { stderrMarkAfterRead } from '../../src/providers/daemon-session-tailer.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
@@ -157,6 +160,91 @@ describe('reapSession judges a death by the fold', () => {
     expect(drained, 'drained once, after the state is dead (the tailer reads no more)').toEqual(['dead'])
     expect(session.exitCode).toBe(0)
   })
+
+  it('a wakeup still due when the CLI died is pending, even if the restart that reaps it comes later', () => {
+    // A /loop turn armed a 270 s wakeup and ended; the host went down for 10 minutes. The new
+    // daemon's reconcile reaps the dead pid after the wakeup's time: it is judged at the CLI's
+    // last write, not at the reap, so the loop is not taken for a clean end (2026-12-12 review).
+    const armedAt = NOW - 10 * 60_000
+    const wake = j({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_w', content: 'Next wakeup scheduled' }] }, tool_use_result: { scheduledFor: armedAt + 270_000 } })
+    const lines = turn(wake)
+    const core = createDaemonCore(ctx.deps)
+    for (const name of ['restart', 'watched']) {
+      const session = adopted(name, lines)
+      fs.utimesSync(session.jsonlPath, armedAt / 1000, armedAt / 1000)
+      fs.utimesSync(session.jsonlPath + '.err', armedAt / 1000, armedAt / 1000)
+    }
+    expect(NOW > armedAt + 270_000 + WAKEUP_FIRE_GRACE_MS, 'the wakeup is past at the reap').toBe(true)
+    core.reapSession('restart', -1, 'reconcile-dead')
+    expect(ctx.sessions.get('restart')!.exitCode).toBe(-1)
+    // A death the daemon watched is noticed at once: its time is now, the wakeup had fired.
+    core.reapSession('watched', -1, 'orphan-poll-dead')
+    expect(ctx.sessions.get('watched')!.exitCode).toBe(0)
+  })
+
+  it('a resumed CLI that dies in its first turn quotes what it wrote to stderr', () => {
+    // Its spawn put the mark at stderrStartOffset (all it writes counts); an adopt of an older
+    // daemon's entry with no mark leaves none while its own first turn is open.
+    const prev = turn()
+    const jsonlPath = path.join(ctx.tmpDir, 'jsonl-first')
+    fs.writeFileSync(jsonlPath, text(prev))
+    fs.writeFileSync(jsonlPath + '.err', TPUT)
+    const outputStartOffset = fs.statSync(jsonlPath).size
+    const stderrStartOffset = fs.statSync(jsonlPath + '.err').size
+    fs.appendFileSync(jsonlPath, text([INIT, USER, RUNNING]))
+    fs.appendFileSync(jsonlPath + '.err', 'Error: API connection lost\n')
+    const session = makeTestSession({ pid: 8090, jsonlPath, parented: false })
+    const foldState = fold([...prev, INIT, USER, RUNNING])
+    expect(foldShowsOwnFinishedTurn(foldState, outputStartOffset), 'the adopt fallback gives no mark here').toBe(false)
+    Object.assign(session, { foldState, outputStartOffset, stderrStartOffset, stderrAtLastResult: stderrStartOffset })
+    ctx.sessions.set('first', session)
+    const core = createDaemonCore(ctx.deps)
+    core.reapSession('first', -1, 'orphan-poll-dead')
+    expect(session.exitCode).toBe(-1)
+    expect(death().stderr).toBe('Error: API connection lost')
+  })
+})
+
+describe('the pieces the verdict and the stderr mark stand on', () => {
+  it('a signal exit a parent sees reads 128 + n, its own code stays', () => {
+    expect(cliExitCode(null, 'SIGTERM', os.constants.signals)).toBe(143)
+    expect(cliExitCode(null, 'SIGKILL', os.constants.signals)).toBe(137)
+    expect(cliExitCode(1, null, os.constants.signals)).toBe(1)
+    expect(cliExitCode(0, null, os.constants.signals)).toBe(0)
+    expect(cliExitCode(null, null, os.constants.signals)).toBe(1)
+  })
+
+  it('the stderr mark moves on a new finished turn, never on a failed one, never back', () => {
+    const ok = { isError: false, endOffset: 500 }
+    expect(stderrMarkAfterRead(10, 200, ok, 40)).toBe(40)
+    // A failed turn: what it wrote to stderr before its result stays quoted.
+    expect(stderrMarkAfterRead(10, 200, { isError: true, endOffset: 500 }, 40)).toBe(10)
+    // No new result in this read, or no size from before it: the mark stays.
+    expect(stderrMarkAfterRead(10, 500, ok, 40)).toBe(10)
+    expect(stderrMarkAfterRead(10, 200, ok, undefined)).toBe(10)
+    expect(stderrMarkAfterRead(60, 200, ok, 40)).toBe(60)
+  })
+
+  it('the adopt fallback marks only a CLI with a finished turn of its own and none open', () => {
+    const done = fold(turn())
+    const end = done.lastResult!.endOffset
+    expect(foldShowsOwnFinishedTurn(done, 0)).toBe(true)
+    expect(foldShowsOwnFinishedTurn(done, end), 'the result is the previous process\'s').toBe(false)
+    expect(foldShowsOwnFinishedTurn(fold([...turn(), USER, RUNNING]), 0), 'a turn is open').toBe(false)
+    expect(foldShowsOwnFinishedTurn(initialFoldState(), 0)).toBe(false)
+  })
+
+  it('the tailer takes the stderr size before it reads, and marks through stderrMarkAfterRead', () => {
+    const tailer = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-session-tailer.ts'), 'utf-8')
+    expect(tailer).toMatch(/beforeRead: async \(\) => \{[\s\S]*?s\.stderrSizeBeforeRead = await stderrSizeWithin\(stderrPath/)
+    expect(tailer).toMatch(/s\.stderrAtLastResult = stderrMarkAfterRead\(s\.stderrAtLastResult, resultBefore, s\.foldState\.lastResult, s\.stderrSizeBeforeRead\)/)
+    // pushStderrTail (after the result, after an async stat) no longer moves it.
+    const push = tailer.slice(tailer.indexOf('async function pushStderrTail('), tailer.indexOf('function ensureWatcher('))
+    expect(push).not.toContain('stderrAtLastResult')
+    const runtime = daemonRuntimeText()
+    expect(runtime).toMatch(/sessionData\.stderrAtLastResult = stderrStartOffset/)
+    expect(runtime).toMatch(/if \(!foldShowsOwnFinishedTurn\(fold, from\)\) return \{\}/)
+  })
 })
 
 /**
@@ -175,25 +263,61 @@ describe('guard: a clean verdict never hides work, and it is the fold', () => {
     return out
   }
 
-  it('at every prefix, a clean verdict means nothing was in flight', () => {
+  /**
+   * What was in flight after `lines`, read from the raw lines by a reader of its own, not the fold:
+   * a guard that asked the fold would only restate settledTurnEnd. It knows the work kinds a CLI
+   * leaves running after its result (a task started and not ended, a cron created and not
+   * deleted, a wakeup still due) and whether the last turn ended without failing, so a fold that
+   * forgets one of them (a new kind of line, a field renamed) fails here.
+   */
+  function rawInFlight(lines: string[], nowMs: number): string | null {
+    const open = new Set<string>()
+    const crons = new Set<string>()
+    let turnOpen = false
+    let lastResult: { isError: boolean } | null = null
+    let wakeAt = 0
+    for (const line of lines) {
+      let o: Record<string, any>
+      try { o = JSON.parse(line) } catch { continue }
+      if (o.type === 'system' && o.subtype === 'task_started' && o.task_id) open.add(o.task_id)
+      if (o.type === 'system' && o.subtype === 'task_notification' && o.task_id) open.delete(o.task_id)
+      if (o.type === 'system' && o.subtype === 'task_updated' && ['completed', 'failed', 'killed', 'stopped'].includes(o.patch?.status)) open.delete(o.task_id)
+      if (o.type === 'system' && o.subtype === 'session_state_changed') turnOpen = o.state !== 'idle'
+      if (o.type === 'user' && !(Array.isArray(o.message?.content) && o.message.content.some((c: any) => c?.type === 'tool_result'))) turnOpen = true
+      if (o.type === 'result') { lastResult = { isError: o.is_error === true || /^error/.test(String(o.subtype)) }; turnOpen = false }
+      if (o.type === 'assistant') for (const c of o.message?.content ?? []) if (c?.type === 'tool_use' && c.name === 'CronCreate') crons.add(c.id)
+      if (o.type === 'assistant') for (const c of o.message?.content ?? []) if (c?.type === 'tool_use' && c.name === 'CronDelete') crons.clear()
+      if (typeof o.tool_use_result?.scheduledFor === 'number') wakeAt = Math.max(wakeAt, o.tool_use_result.scheduledFor)
+    }
+    if (!lastResult) return 'no turn ended'
+    if (lastResult.isError) return 'the last turn failed'
+    if (turnOpen) return 'a turn is open'
+    if (open.size > 0) return `task ${[...open][0]} still runs`
+    if (crons.size > 0) return 'a cron is set'
+    if (wakeAt && wakeAt + WAKEUP_FIRE_GRACE_MS > nowMs) return 'a wakeup is due'
+    return null
+  }
+
+  it('at every prefix, a clean verdict means nothing was in flight by an independent reading', () => {
     const wrong: string[] = []
     let cleanSeen = 0
+    let busySeen = 0
     for (const [name, lines] of streams()) {
       let f = initialFoldState()
       let v = 0
       for (let i = 0; i < lines.length; i++) {
         v += Buffer.byteLength(lines[i]!) + 1
         f = foldLine(f, lines[i]!, v)
+        const busy = rawInFlight(lines.slice(0, i + 1), NOW)
+        if (busy) busySeen++
         if (!settledTurnEnd(f, { fromOffset: 0, pendingCtrl: null, nowMs: NOW })) continue
         cleanSeen++
-        const inFlight = f.turnActive || !f.lastResult || f.lastResult.isError || detachedBgIdsOf(f).length > 0
-          || Object.values(f.bgTasks).some((t) => !t.terminal && !t.endedPerLevel)
-          || Object.keys(f.cronIds).length > 0 || isWakeupArmed(f.wakeupAt || null, NOW) || f.teamActive
-        if (inFlight) wrong.push(`${name} line ${i + 1}`)
+        if (busy) wrong.push(`${name} line ${i + 1}: ${busy}`)
       }
     }
     expect(wrong).toEqual([])
     expect(cleanSeen, 'the streams hold clean turn ends').toBeGreaterThan(0)
+    expect(busySeen, 'and points with work in flight').toBeGreaterThan(0)
   })
 
   it('the completed-turn recording and the incident shape end clean; work left in flight does not', () => {
@@ -210,7 +334,9 @@ describe('guard: a clean verdict never hides work, and it is the fold', () => {
     const core = fs.readFileSync(path.join(ROOT, 'src/providers/daemon-core.ts'), 'utf-8')
     const at = core.indexOf('function reapSession(')
     const body = core.slice(at, core.indexOf('\n  }\n', at))
-    expect(body).toMatch(/session\.foldState\s*\?\s*settledTurnEnd\(session\.foldState/)
+    expect(body).toMatch(/!!session\.foldState\s*&&\s*settledTurnEnd\(session\.foldState/)
+    // Judged at the CLI's last sign of life when a reconcile finds it dead (item: wakeup across a restart).
+    expect(body).toMatch(/nowMs: diedBy/)
     // Drained before the verdict, after the state is dead.
     expect(body.indexOf("session.state = 'dead'")).toBeLessThan(body.indexOf('drainFoldFn(session)'))
     expect(body.indexOf('drainFoldFn(session)')).toBeLessThan(body.indexOf('settledTurnEnd('))

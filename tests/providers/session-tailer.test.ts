@@ -234,6 +234,23 @@ function makeTailer(overrides: Partial<SessionTailerOptions> = {}) {
 }
 
 describe('createSessionTailer', () => {
+  it('beforeRead runs once the stat finds new bytes and before they are read, never on an idle tick', async () => {
+    const order: string[] = []
+    const t = makeTailer({ beforeRead: async () => { order.push(`before:${t.file.calls.read.length}`) } })
+    await t.tailer.tick()
+    expect(order, 'nothing new: no note taken').toEqual([])
+    t.file.append('{"n":1}\n')
+    await t.tailer.tick()
+    expect(order).toEqual(['before:0'])
+    expect(t.delivered()).toEqual([{ line: '{"n":1}', v: 8 }])
+    // A hook that throws never stops the read.
+    const u = makeTailer({ beforeRead: async () => { throw new Error('stat failed') } })
+    u.file.append('{"n":2}\n')
+    await u.tailer.tick()
+    expect(u.delivered()).toEqual([{ line: '{"n":2}', v: 8 }])
+    expect(u.errors).toEqual([])
+  })
+
   it('starts one interval at the given period and the default of 100 ms', () => {
     const t = makeTailer({ intervalMs: 250 })
     expect(t.clock.set.map((s) => s.ms)).toEqual([250])

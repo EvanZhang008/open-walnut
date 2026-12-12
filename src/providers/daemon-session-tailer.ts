@@ -72,6 +72,33 @@ export interface DaemonSessionTailerDeps<W extends { data: WsData; readyState: n
   closeClient: (ws: W) => void
 }
 
+/** How long the stderr stat before a read may take; past it the mark stays where it was. */
+export const STDERR_MARK_STAT_MS = 2_000
+
+/** The size of a stderr file within `ms`, or undefined (no file, a failed or slow stat). */
+export async function stderrSizeWithin(file: string, ms: number): Promise<number | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); timer.unref?.() })
+  try {
+    return await Promise.race([fs.promises.stat(file).then((st) => st.size, () => undefined), late])
+  } finally { clearTimeout(timer) }
+}
+
+/**
+ * The stderr mark after a read of the stream: moved to where stderr stood before the read
+ * (`sizeBeforeRead`) when the read brought a new result that is no failure; else where it was.
+ * Only forward: a mark never goes back.
+ */
+export function stderrMarkAfterRead(
+  mark: number | undefined,
+  resultEndBefore: number | undefined,
+  result: { isError: boolean; endOffset: number } | null,
+  sizeBeforeRead: number | undefined,
+): number | undefined {
+  if (!result || result.endOffset === resultEndBefore || result.isError || typeof sizeBeforeRead !== 'number') return mark
+  return Math.max(mark ?? 0, sizeBeforeRead)
+}
+
 export function createDaemonSessionTailer<W extends { data: WsData; readyState: number }>(deps: DaemonSessionTailerDeps<W>) {
   const { SERVICE_MODE, TAILER_CARRY_MAX, TAILER_TICK_READ_MAX, sessions, core, cliOwner, offlineHost, liveSettings, usageBudget, budgetControl, cronMetadata, cronMetadataConfig, cronProcess, hookActions, applyTaskEvent, appendSpawnJournal, namedSessionId, streamEpochOf, pushSnapshot, persistRegistry, writeFifoRaw, checkCronFires, checkDurableCronCreate, checkTurnRetry, turnSnapshots, parsedFor, wsId, setInterval, clearInterval, logMsg, sendEvent, socketBuffered, closeClient } = deps
 
@@ -112,9 +139,6 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
     let tail = ''
     try {
       const { size } = await fs.promises.stat(stderrPath)
-      // Where stderr stood at this finished turn: a later death quotes only what came after
-      // (daemon-core.ts reapSession; shell start-up noise is written long before a death).
-      if (sessions.get(sid) === s && s.state === 'running') s.stderrAtLastResult = size
       if (size <= 0) return
       const readLen = Math.min(size, 4096)
       const handle = await fs.promises.open(stderrPath, 'r')
@@ -201,6 +225,14 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
       // Publish the last COMPLETE-line boundary (not the read cursor) so replay/attach never hand a
       // client a mid-line offset.
       onBoundary: (boundary) => { const s = sessions.get(sid); if (s?.watcher) s.watcher.offset = boundary },
+      // Where stderr stood before this read's lines were written, for the mark below (bounded: a
+      // stuck stat leaves the mark where it was, the cautious side).
+      beforeRead: async () => {
+        const s = sessions.get(sid)
+        if (!s) return
+        s.stderrSizeBeforeRead = undefined
+        s.stderrSizeBeforeRead = await stderrSizeWithin(stderrPath, STDERR_MARK_STAT_MS)
+      },
       onLines: (batch, { overflowed: cronMetadataGap, carryBytes, cursor }) => {
       const s = sessions.get(sid)
       if (!s) return
@@ -208,6 +240,7 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
         sid, carryBytes, cap: TAILER_CARRY_MAX, offset: cursor,
       })
       let sawResult = false
+      const resultBefore = s.foldState.lastResult?.endOffset
       // The cron tracker's view of this process, once per slice (cronProcess builds it anew each call).
       const cronProc = cronProcess(s)
       cronMetadata.configure(sid, cronProc, cronMetadataConfig())
@@ -439,6 +472,11 @@ export function createDaemonSessionTailer<W extends { data: WsData; readyState: 
         if (!sawResult && line.includes('"type":"result"')) sawResult = true
       }
       if (cronMetadataGap) cronMetadata.replay(sid, cronProcess(s), !!s.cronMetadataLoading, true)
+      // The stderr mark: where stderr stood before the read that brought this process's last
+      // finished turn. A later death quotes only what came after it (daemon-core.ts reapSession;
+      // shell start-up noise is written long before a death). A failed turn (is_error) moves no
+      // mark: what it wrote to stderr before its result may be why it failed, and stays quoted.
+      if (s.state === 'running') s.stderrAtLastResult = stderrMarkAfterRead(s.stderrAtLastResult, resultBefore, s.foldState.lastResult, s.stderrSizeBeforeRead)
       // ── C1: after each tailer batch, push the snapshot if it changed (this
       // also covers pendingCtrl set/clear — both happen inside this loop).
       pushSnapshot(sid, false)
