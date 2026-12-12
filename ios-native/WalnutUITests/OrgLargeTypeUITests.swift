@@ -88,14 +88,13 @@ final class OrgLargeTypeUITests: XCTestCase {
         picker.tap()
         // The chat's own Brief button is under this page in the stack: the menu's row is the one on screen.
         let rows = app.buttons.matching(NSPredicate(format: "label == 'Brief'"))
-        var brief: XCUIElement?
-        let deadline = Date().addingTimeInterval(5)
-        while brief == nil, Date() < deadline {
-            brief = rows.allElementsBoundByIndex.first { $0.isHittable && $0.identifier != "org.bar.brief" }
-            if brief == nil { Thread.sleep(forTimeInterval: 0.25) }
-        }
+        let brief = waitForReachable(rows, timeout: 5, also: { $0.identifier != "org.bar.brief" })
         attach(app, "org-page-ax5-menu")
-        try XCTUnwrap(brief, "the picker's menu has no Brief").tap()
+        guard let brief else {
+            XCTFail("the picker's menu has no Brief a finger can reach: \(pressOnUnreachableRow(app, rows, picker))")
+            return
+        }
+        brief.tap()
         XCTAssertTrue(waitFor(picker) { $0.label.contains("Brief") }, "picking Brief left the picker on \(picker.label)")
         attach(app, "org-page-ax5-brief")
     }
@@ -161,6 +160,21 @@ final class OrgLargeTypeUITests: XCTestCase {
         let segmented = app.segmentedControls["org.node.tabs"]
         XCTAssertTrue(segmented.waitForExistence(timeout: 15), "the node page has no segmented picker at the default size")
         XCTAssertEqual(segmented.buttons.count, 3)
+    }
+
+    /// What a red needs when the menu's row never reads hittable (CI run 48913276453: the menu sat
+    /// open and still on the screen, its one Brief row read not hittable at every look for 5 s, and
+    /// the app had taken 6.3 s to go idle after the picker's tap). A press at the row's middle tells
+    /// a menu that only the accessibility tree calls unreachable from a menu that takes no touch.
+    /// The test fails either way.
+    private func pressOnUnreachableRow(_ app: XCUIApplication, _ rows: XCUIElementQuery, _ picker: XCUIElement) -> String {
+        let all = rows.allElementsBoundByIndex
+        let seen = all.map { "\($0.identifier) \($0.frame)" }.joined(separator: ", ")
+        guard let row = all.last(where: { $0.identifier != "org.bar.brief" }) else { return "no menu row at all (\(seen))" }
+        row.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let picked = waitFor(picker) { $0.label.contains("Brief") }
+        attach(app, "org-page-ax5-menu-pressed")
+        return "rows \(seen); a press at the row's middle " + (picked ? "picked Brief" : "left the picker on \(picker.label)")
     }
 
     private func waitFor(_ element: XCUIElement, timeout: TimeInterval = 5, _ check: (XCUIElement) -> Bool) -> Bool {
