@@ -185,6 +185,9 @@ test('on: a VP\'s rules are added, refused past 3 sentences, edited, kept, and d
   await expect(panel.getByTestId('or-item-rule-1')).toContainText(rule)
 
   await panel.getByTestId('or-edit-rule-1').click()
+  // The caret starts after the words: typing goes on from their end (a walk on the user's data typed at the start).
+  await expect.poll(() => panel.getByTestId('or-input-rule').evaluate((el: HTMLTextAreaElement) => [el.selectionStart, el.value.length].join('/')))
+    .toBe(`${rule.length}/${rule.length}`)
   await panel.screenshot({ path: `${SHOTS}/editing.png` })
   await panel.getByTestId('or-input-rule').fill('Verify every cause in the actual run before you report it.')
   await panel.getByTestId('or-save-rule').click()

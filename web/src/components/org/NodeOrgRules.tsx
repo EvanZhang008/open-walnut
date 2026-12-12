@@ -68,6 +68,8 @@ function Draft({ kind, initial, seed, onSave, onCancel, busy, label, onDirty }: 
   const n = text.trim() ? sentenceCount(tidyRuleText(text)) : 0;
   const ready = !!text.trim() && !problem && !busy;
   const area = useRef<HTMLTextAreaElement>(null);
+  // An Edit opens with the caret after the words, so typing goes on from their end (autoFocus puts it at the start).
+  useEffect(() => { const el = area.current; if (el) el.setSelectionRange(el.value.length, el.value.length); }, []);
   const mic = useRef<BoxMicHandle | null>(null);
   // Save (the key or Enter) waits for words still being dictated, then saves them too.
   const gate = useSendAfterDictation([mic], () => { if (ready) onSave(tidyRuleText(text), tidyRuleText(source)); }, label);
