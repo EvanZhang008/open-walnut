@@ -22,6 +22,7 @@ import { promisify } from 'node:util'
 import zlib from 'node:zlib'
 import { log } from '../logging/index.js'
 import { fetchErrorCode, fetchErrorDetail, fetchErrorText, isFetchAbort } from '../lib/fetch-error.js'
+import { awakeTimeoutSignal } from '../lib/awake-deadline.js'
 import { thisMachine } from './own-machine.js'
 import { answered, noteRoundFailure, noteRoundReached, noteWriteTaken } from './replication/round-outage.js'
 import { DISK_FULL_ERROR, DISK_FULL_STATUS } from './replication/disk-full.js'
@@ -363,7 +364,8 @@ export async function postToCloudApprovals(call: Record<string, unknown>, opts: 
       method: 'POST',
       headers: { Authorization: `Bearer ${ep.token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify(call),
-      signal: AbortSignal.timeout(opts.timeoutMs),
+      // Counted awake: a Mac that slept under the call does not cut it short on wake.
+      signal: awakeTimeoutSignal(opts.timeoutMs),
     })
     const body = await res.json().catch(() => null) as Record<string, unknown> | null
     // The door checks the credential before it reads the body, and its refusal carries no `code`
