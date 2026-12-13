@@ -526,7 +526,9 @@ test.describe('Session timeline collapsed rows', () => {
 
     const left = async (l: Locator) => (await l.boundingBox())!.x
     const prose = await left(history.locator('.markdown-body p', { hasText: 'Timeline prose baseline' }))
-    const fold = await left(turn.locator(':scope > .tool-run-toggle'))
+    // The turn's line is pulled left by its own padding, so its chevron, not its hover fill, sits on
+    // the text's edge (step-rows.css): the chevron is what lines up with the prose.
+    const fold = await left(turn.locator(':scope > .tool-run-toggle .process-fold-chevron'))
     const tool = await left(callsIn(runsIn(body)).first())
     const system = await left(lines.first())
     console.log(`ALIGNMENT_PROBE fold=${fold} prose=${prose} tool=${tool} system=${system}`)
