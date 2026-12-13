@@ -412,16 +412,19 @@ test('a Reply on a card he acknowledged long before: a thread that follows it; h
   await fern.getByTestId('chat-thread-card-reply').click()
   await fieldOf(fern).fill('CR_FERNREPLY do the ferns need shade?')
   const sent = fern.getByTestId('chat-thread-card-sent')
-  const bubble = sent.getByTestId('org-thread-bubble').filter({ hasText: 'CR_FERNREPLY' })
   const notSent = fern.getByTestId('org-thread-follow-failed')
-  // The field empties at his Enter: his words show under the card at once, on their way. The stand-in
-  // session is found dead after the walks before and started again with --resume, and a send meanwhile
-  // is refused: his words are back in the field with "Not sent", and he sends again, as a person would
-  // (2026-12-13: the walk failed so in two runs). The claim is where his words show, not how fast.
+  // The field empties at his Enter and his words show under the card at once, on their way ("Sending").
+  // The walk waits for the state that means the server took the send (the card's wait line, drawn only
+  // then) or for "Not sent" (his words back in the field). Only "Not sent" sends again, as a person
+  // would: a refusal seen in two pre-land runs (2026-12-13) while the stand-in session, found dead (exit
+  // code 0) after the walks before, was being started again with --resume. Its reason is
+  // kept on the test as an annotation. A bubble drawn at Enter is never read as taken.
+  const waits = sent.getByTestId('chat-thread-card-waits')
   for (let i = 0; i < 4; i++) {
     await fieldOf(fern).press('Enter')
-    await expect(bubble.or(notSent).first()).toBeVisible({ timeout: 20_000 })
-    if (await bubble.count()) break
+    await expect(waits.or(notSent).first()).toBeVisible({ timeout: 60_000 })
+    if (await waits.count()) break
+    test.info().annotations.push({ type: 'not sent', description: (await notSent.textContent({ timeout: 1_000 }).catch(() => null)) ?? '' })
     await expect(fieldOf(fern)).toHaveValue('CR_FERNREPLY do the ferns need shade?')
   }
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 5_000 })
