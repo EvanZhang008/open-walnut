@@ -11,7 +11,7 @@
  *   review lines (approved, merged, ...)  a new revision
  *   failed checks                         a new revision, or the checks green
  *   a stage failed or blocked             a new commit, or the stage running or done
- *   deployed to the last stage            a new commit
+ *   deployed to every stage               a new commit
  */
 
 import type { ChangeNews } from './cadence.js'
@@ -24,7 +24,9 @@ function subjectOf(n: ChangeNews, snap: ChangeSnapshot): string {
   const commit = snap.deploy?.commit ?? '?'
   if (n.kind === 'checks_failed') return `checks@${rev}:`
   if (n.kind === 'stage_failed' || n.kind === 'stage_blocked') return `stage@${commit}:${n.stage ?? n.text}`
-  if (n.kind === 'deployed') return `deployed@${commit}:`
+  // `deployed-every`, not `deployed`: a line kept under the older rule (the last stage listed
+  // reached, 2026-12-13) was told too early, so the real end of the same commit is news.
+  if (n.kind === 'deployed') return `deployed-every@${commit}:`
   return `review@${rev}:${n.kind}`
 }
 

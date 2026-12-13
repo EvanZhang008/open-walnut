@@ -156,7 +156,7 @@ export function changePillState(snap: Pick<ChangeSnapshot, 'review' | 'deploy' |
   const stuck = deploy?.stages.find((s) => s.status === 'failed' || s.status === 'blocked')
   if (stuck) return { tone: 'blocked', text: `${stuck.name} ${stuck.status === 'failed' ? 'failed' : 'blocked'}` }
   if (review?.state === 'closed') return { tone: 'closed', text: 'Closed' }
-  if (deploy?.done) return { tone: 'done', text: 'Deployed' }
+  if (deployDone(deploy)) return { tone: 'done', text: 'Deployed' }
   if (deploy) {
     const waiting = deploy.stages.find((s) => s.status === 'waiting')
     if (waiting) return { tone: 'waiting', text: `${waiting.name} ${waiting.blocker?.kind === 'bake' ? 'baking' : 'waiting'}` }
@@ -178,7 +178,16 @@ export function changePillState(snap: Pick<ChangeSnapshot, 'review' | 'deploy' |
   return { tone: 'unknown', text: 'No status' }
 }
 
+/** Deployed everywhere: every stage the provider lists is deployed. Decided here from the stages,
+ *  never from the provider's own `done` (2026-12-13: a provider set it once the LAST stage listed
+ *  was reached, a side branch, while eight production stages still waited, and the watcher
+ *  stopped following the change). Every reader of a deploy's end asks this
+ *  (tests/core/changes/deploy-done-guard.test.ts); `done` stays in the shape for older readers. */
+export function deployDone(deploy: Pick<ChangeDeploy, 'stages'> | undefined): boolean {
+  return !!deploy && deploy.stages.length > 0 && deploy.stages.every((s) => s.status === 'done')
+}
+
 /** A change no read can move any more: closed, or deployed to the end. */
 export function changeSettled(snap: Pick<ChangeSnapshot, 'review' | 'deploy'>): boolean {
-  return snap.review?.state === 'closed' || snap.deploy?.done === true
+  return snap.review?.state === 'closed' || deployDone(snap.deploy)
 }

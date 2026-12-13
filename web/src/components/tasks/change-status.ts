@@ -7,6 +7,7 @@
 import {
   type ChangeBlocker, type ChangeBlockerKind, type ChangeDeploy, type ChangeDeployIssue, type ChangeReview, type ChangeReviewState,
   type ChangeSnapshot, type ChangeStage, type ChangeStageStatus, type ChangeTone,
+  deployDone,
 } from '../../../../src/core/changes/model';
 import { linkUrlOfTag } from '../../../../src/core/link-tags';
 import { pointInTime } from '@/utils/time';
@@ -144,7 +145,7 @@ export function changeHeadline(snap: Pick<ChangeSnapshot, 'review' | 'deploy' | 
         next: whoMoves(lead.blocker, lead.status, now), also, stage: lead.name,
       };
     }
-    if (deploy.done) return { tone: 'done', title: `Deployed to all ${stages.length} ${stages.length === 1 ? 'stage' : 'stages'}`, also };
+    if (deployDone(deploy)) return { tone: 'done', title: `Deployed to all ${stages.length} ${stages.length === 1 ? 'stage' : 'stages'}`, also };
     if (deploy.last) return { tone: 'running', title: `Deployed up to ${deploy.last}`, ...(deploy.next ? { detail: `Next: ${deploy.next}` } : {}), next: { person: false, text: 'Moves on by itself' }, also };
     return { tone: 'running', title: 'Merged, not deployed yet', next: { person: false, text: 'Starts by itself' }, also };
   }

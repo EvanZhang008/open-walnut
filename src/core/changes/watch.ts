@@ -120,7 +120,9 @@ function plannedAt(snap: ChangeSnapshot | undefined, url: string, now: number): 
   if (retry !== undefined && retry > now) return retry
   if (!snap) return 0
   if (nextDue.has(url)) return nextDue.get(url)!
-  if (!snap.nextAt) return snap.checkedAt ? null : 0
+  // No next read: finished, or past the follow cap. A snapshot an older rule stopped that the
+  // current one does not call finished (a deploy read done with stages still ahead) is read again.
+  if (!snap.nextAt) return !snap.checkedAt ? 0 : nextReadAt(snap, now) === undefined ? null : startedAt === null ? now : Math.max(now, startedAt + staggerOf(url))
   const stored = Date.parse(snap.nextAt) || 0
   return startedAt === null ? stored : Math.max(stored, startedAt + staggerOf(url))
 }

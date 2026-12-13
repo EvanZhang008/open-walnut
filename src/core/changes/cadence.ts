@@ -12,7 +12,7 @@
  *            deploy reaching its end.
  */
 
-import { changeSettled, type ChangeSnapshot, type ChangeStage } from './model.js'
+import { changeSettled, deployDone, type ChangeSnapshot, type ChangeStage } from './model.js'
 
 const MIN = 60_000
 export const CHANGE_REVIEW_EVERY_MS = 10 * MIN
@@ -108,7 +108,7 @@ export function changeNews(prev: ChangeSnapshot | undefined, next: ChangeSnapsho
     const why = stage.blocker?.text ?? stage.note
     out.push({ kind, stage: stage.name, text: `${stage.name} ${kind === 'stage_failed' ? 'failed' : 'blocked'}${why ? ` (${why})` : ''}` })
   }
-  if (next.deploy?.done && !prev.deploy?.done) out.push({ kind: 'deployed', text: 'deployed to the last stage' })
+  if (deployDone(next.deploy) && !deployDone(prev.deploy)) out.push({ kind: 'deployed', text: 'deployed to every stage' })
   return out
 }
 

@@ -252,7 +252,7 @@ describe('waking the session', () => {
     ['checks failed', open({ checks: { passed: 3, failed: 2, pending: 0 } }), /2 checks failed/],
     ['a stage failed', deploying([{ name: 'beta', status: 'failed', note: 'Integration Test: 2 failed' }]), /beta failed \(Integration Test: 2 failed\)/],
     ['a stage blocked on an approval', deploying([{ name: 'prod', status: 'blocked', blocker: { kind: 'approval', text: 'needs a manual approval' } }]), /prod blocked \(needs a manual approval\)/],
-    ['deployed to the end', deploying([{ name: 'prod', status: 'done' }], true), /deployed to the last stage[\s\S]*at most 3 links/],
+    ['deployed to the end', deploying([{ name: 'prod', status: 'done' }], true), /deployed to every stage[\s\S]*at most 3 links/],
   ]
 
   it.each(news)('wakes on %s, once, with one short line and the URL', async (_name, answer, line) => {
@@ -702,5 +702,29 @@ describe('a closed task whose change still deploys', () => {
     clock = T0 + 60 * MIN
     await tick()
     expect(reads.length).toBe(before)
+  })
+})
+
+// 2026-12-13: a provider's done (the last stage listed reached, a side branch) stopped the reads
+// of a change whose earlier stages still waited. A snapshot stored that way has no next read;
+// the current rule does not call it finished, so it is read again, and stops once every stage is in.
+describe('a deploy an older rule called finished with stages still ahead', () => {
+  it('is read again, then every 15 minutes, and stops once every stage is deployed', async () => {
+    const ahead = { pipeline: 'p', done: true, stages: [{ name: 'wave-5', status: 'done' }, { name: 'wave-6', status: 'waiting' }, { name: 'lagoon-1', status: 'done' }] }
+    task('t1', [`cr:${CR1}`], { change_status: { [CR1]: { provider: 'acme:reviews', url: CR1, label: 'CR-1001', review: { state: 'merged' }, deploy: ahead, checkedAt: new Date(T0 - 60 * MIN).toISOString() } } } as Partial<Task>)
+    answers.set(CR1, deploying([{ name: 'wave-5', status: 'done' }, { name: 'wave-6', status: 'waiting' }, { name: 'lagoon-1', status: 'done' }], true))
+    clock = T0 + 3 * MIN
+    await tick()
+    expect(reads).toEqual([[CR1]])
+    clock = T0 + 20 * MIN
+    await tick()
+    expect(reads).toHaveLength(2)
+    answers.set(CR1, deploying([{ name: 'wave-5', status: 'done' }, { name: 'wave-6', status: 'done' }, { name: 'lagoon-1', status: 'done' }], true))
+    clock = T0 + 40 * MIN
+    await tick()
+    expect(reads).toHaveLength(3)
+    clock = T0 + 80 * MIN
+    await tick()
+    expect(reads).toHaveLength(3)
   })
 })
