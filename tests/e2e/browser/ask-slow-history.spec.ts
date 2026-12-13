@@ -10,6 +10,14 @@
  * Every history read here is held HOLD_MS, so all a reply can come through is
  * the live stream. Real UI, real daemon, the mock CLI (it answers
  * `I processed your message: <prompt>`).
+ *
+ * The first message carries MOCK_PERSIST_TURNS, so the mock CLI files each turn as its transcript
+ * (the ask's user line, then its reply), as the real CLI does. Without it a session started in the
+ * browser fixture has no transcript: history came from the stream capture, which holds the two
+ * replies and no user line, so once the hung reads answered (first on a slow runner, 2026-12-13
+ * main CI) reply 1 read as narration in one turn with reply 2 and was folded as "An update". Now
+ * the answer holds each ask's user line whenever it comes, so each reply stays its own turn and
+ * the runner's speed changes nothing.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { loadHome, openAskWalnutDrawer, openChatOnLoad } from './draft-helpers'
@@ -17,6 +25,8 @@ import { loadHome, openAskWalnutDrawer, openChatOnLoad } from './draft-helpers'
 const STAMP = Date.now().toString(36)
 const FIRST = `slow history hello ${STAMP}`
 const SECOND = `slow history second ${STAMP}`
+/** The mock files this session's turns as its transcript (its mark outlives the first process). */
+const PERSIST = ' MOCK_PERSIST_TURNS'
 const replyTo = (prompt: string): string => `I processed your message: ${prompt}`
 const HOLD_MS = 40_000
 /** How long a streamed reply may take to show: far under HOLD_MS. */
@@ -54,7 +64,7 @@ test('a new ask streams both replies while every history read hangs', async ({ p
   await expect(composer).toBeVisible({ timeout: 30_000 })
   const quickStart = page.waitForResponse((r) => r.request().method() === 'POST'
     && new URL(r.url()).pathname === '/api/sessions/quick-start')
-  await composer.fill(FIRST)
+  await composer.fill(FIRST + PERSIST)
   await composer.press('Enter')
   const launch = await quickStart
   expect(launch.status(), await launch.text()).toBe(200)
