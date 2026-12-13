@@ -34,6 +34,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { replyKeyOf } from '../../../src/core/org/thread-reply-view'
 import { LATEST_WORDS, MISSING_WORDS, OPEN_WORDS, READ_WORD, UPDATED_WORDS } from '../../../web/src/components/sessions/chat-thread-card-model'
+import { REPLY_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
 import { onShownPage } from './shown-page-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -148,6 +149,11 @@ async function quietFootsShown(hist: Locator): Promise<void> {
   await expect(mulch).toHaveAttribute('data-foot', 'missing')
   await expect(lineOf(mulch)).toHaveText(`${MISSING_WORDS} · ${OPEN_WORDS}`)
   for (const c of [rain, pond, compost, mulch]) await expect(c.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+  // Each quiet line has the card's Reply at its end (chat-card-reply.tsx), and nothing opened under it.
+  for (const c of [rain, pond, compost, mulch]) {
+    await expect(lineOf(c).getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
+    await expect(c.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
+  }
 }
 
 async function shot(page: Page, target: Locator, name: string): Promise<void> {
@@ -194,6 +200,10 @@ test('every card says where it stands; a press on the summary\'s card holds thro
   // Read already: greyed with the stay's label, nothing to press.
   await expect(seed).toHaveAttribute('data-ack-stay-box', '')
   await expect(seed.getByTestId('thread-ack-stay-label')).toContainText(READ_WORD)
+  // The Reply on the Acknowledge's foot and on the greyed one, where he can press it.
+  await expect(herb.getByTestId('chat-thread-card-reply')).toBeVisible()
+  await expect(seed.getByTestId('chat-thread-card-reply')).toBeVisible()
+  await expect(seed.getByTestId('chat-thread-card-reply')).toHaveCSS('pointer-events', 'auto')
   // Nothing to press and nothing read: each its quiet line, never greyed, never an Acknowledge.
   await quietFootsShown(hist)
   // The later reply's card of the rain barrel is its own, with its Acknowledge.
@@ -217,6 +227,7 @@ test('every card says where it stands; a press on the summary\'s card holds thro
   await expect(herb).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
   await expect(herb).toHaveAttribute('data-ack-stay-box', '')
   await expect(herb.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
+  await expect(herb.getByTestId('chat-thread-card-reply')).toBeVisible()
   // The Threads list's box is read, by the store the list draws: his press may close the card, so it
   // leaves the open list; the store's own read of the box (entriesRead.description, or closed) is the proof.
   await expect.poll(() => summaryRead(request), { timeout: 15_000 }).toBe(true)

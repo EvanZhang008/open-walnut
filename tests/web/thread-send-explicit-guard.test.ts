@@ -27,6 +27,7 @@ const THREAD_SENDS: Record<string, { n: number; why: string }> = {
   'web/src/components/org/ThreadAskCard.tsx': { n: 1, why: 'the answer box of a task\'s ask card' },
   'web/src/components/org/PoppedThreadCard.tsx': { n: 1, why: 'his reply in the card of a task below' },
   'web/src/components/sessions/SessionThreadsPane.tsx': { n: 1, why: 'a card\'s Follow up box in the Threads pane beside the chat' },
+  'web/src/components/sessions/chat-card-reply-row.tsx': { n: 1, why: 'the field a chat thread card\'s Reply key opens, on the thread that card is of now' },
   'web/src/components/sessions/ThreadsOnlyView.tsx': { n: 1, why: 'a card\'s own Follow up box in Threads only (never the bottom box)' },
   'web/src/components/org/thread-follow-up-send.ts': { n: 1, why: 'threadFollowUp: the one sender every thread card Follow up box goes through (the card\'s field and each box\'s), on the thread of that card' },
   'web/src/hooks/useSessionSend.ts': { n: 1, why: 'Retry of a failed send names the thread its first try named' },

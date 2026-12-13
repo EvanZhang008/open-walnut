@@ -34,7 +34,7 @@
  * delta redraws them alone. Once the stored card takes their place (storedTookOver) the same box draws
  * the stored answer in the same commit.
  */
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Task } from '@open-walnut/core';
 import { cardView, readMsFor, type CardView } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
@@ -42,7 +42,8 @@ import { DisclosureButton } from '@/components/controls';
 import { fullTime } from '@/utils/time';
 import type { CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
-import { Words, clock } from './thread-card-text';
+import { clock } from './thread-card-text';
+import { Bubble } from './thread-bubble';
 import { sourceOf } from './thread-reply-entries';
 import { useOpenerFrom } from './thread-opener-from';
 import { HandedTo } from './thread-handed-to';
@@ -73,26 +74,6 @@ type Box = CardBox<OrgThreadMessage>;
 
 /** Said where he clicked when the chat on screen holds no row of his message (the panel's toast, as useThreadLanding's jump). */
 export const CHAT_ROW_GONE_TEXT = "Couldn't find this message in the chat.";
-
-/** His words, as the chat's own bubble; with the chat on screen beside the card (`onShow`), a click shows that message there. */
-function Bubble({ m, t, onShow }: { m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null }) {
-  // No chat on screen (Threads only, the Org page): his words, and nothing to press (review round 2, R2-3).
-  if (!onShow) return <div className="org-thread-q"><div className="session-msg session-msg-user org-thread-bubble is-static" data-testid="org-thread-bubble" data-message-id={m.id}><Words m={m} t={t} /></div></div>;
-  const show = (e: MouseEvent) => {
-    // A selection made in the bubble is his, not a click on it; a link in his words opens the link.
-    if ((window.getSelection?.()?.toString() ?? '').trim()) return;
-    if (e.target instanceof Element && e.target.closest('a')) return;
-    onShow(m);
-  };
-  return (
-    <div className="org-thread-q">
-      <div className="session-msg session-msg-user org-thread-bubble" role="button" tabIndex={0} data-hover-tip="Show this message in the chat" data-testid="org-thread-bubble" data-message-id={m.id}
-        onClick={show} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onShow(m); } }}>
-        <Words m={m} t={t} />
-      </div>
-    </div>
-  );
-}
 
 function sourceOfBox(b: Box, t: OrgThread) {
   // The node's earlier update: the card's summary, written by its node.

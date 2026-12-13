@@ -37,6 +37,7 @@ import { SessionPanel } from '@/components/sessions/SessionPanel';
 import { threadsModeOf } from '@/components/sessions/session-threads-model';
 import { threadFocusAsk, topShows, useThreadFocusTick } from './thread-focus';
 import { ReplyThreadContext, ReplyThreadsContext, type ReplyThreadHost } from '@/components/sessions/reply-thread-line';
+import { ChatCardReplyRow } from '@/components/sessions/chat-card-reply-row';
 import { OrgPaneHandle } from './OrgPaneHandle';
 import { TaskBoardPane } from '@/components/board/TaskBoardPane';
 import { LiveActivityLine } from '@/components/board/LiveActivityLine';
@@ -380,7 +381,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // and a new host drew the chat and every bubble again (2026-12-11, org-send-redraw-budget.spec.ts).
   const backing = backingNode(contact);
   const replyHost = useMemo<ReplyThreadHost | null>(() => (threadsId
-    ? { chat: threadsId, showOwn: showOwnThreads, backing }
+    ? { chat: threadsId, showOwn: showOwnThreads, backing, replyField: ChatCardReplyRow }
     : null), [threadsId, showOwnThreads, backing]);
   // A thread line clicked in another chat (Home, Ask Walnut, another node's) asked for one of this
   // node's threads: the side bar shows Threads, which then brings that card into view (thread-focus.ts).

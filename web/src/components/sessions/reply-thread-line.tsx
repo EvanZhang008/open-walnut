@@ -10,7 +10,7 @@
  * The chat's host (the Org page's node, a task's session panel) says whose chat it is and how its
  * own Threads come into view; a thread held elsewhere (moved on, a task's below) opens there.
  */
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type ComponentType } from 'react';
 import type { ReplyThread } from '@open-walnut/reply-thread';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -20,6 +20,7 @@ import { askThreadFocus, topShows } from '@/components/org/thread-focus';
 import { useOpenThread } from '@/components/org/open-thread';
 import { log } from '@/utils/log';
 import type { LiveThread } from './hidden-card-lines-model';
+import type { ChatCardReplyFieldProps } from './chat-card-reply-model';
 import '@/styles/reply-thread-line.css';
 
 export interface ReplyThreadHost {
@@ -29,6 +30,13 @@ export interface ReplyThreadHost {
   showOwn: () => void;
   /** The node that may back its own threads (backingNode of the chat's task: none for an org lead), as its list passes it. */
   backing?: string;
+  /**
+   * The field a chat thread card's Reply opens (chat-card-reply-row.tsx ChatCardReplyRow), given by
+   * the panel that hosts the chat: the composer and its tree stay out of what the chat history
+   * imports (tests/web/route-location-readers-ratchet.test.ts, row-disclosure-ratchet.test.ts). None:
+   * the cards draw no Reply. One component for the app's life, so the host never moves with it.
+   */
+  replyField?: ComponentType<ChatCardReplyFieldProps>;
 }
 
 /** One of the chat's threads as the host read it (the one shape, hidden-card-lines-model.ts LiveThread). */

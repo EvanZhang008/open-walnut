@@ -43,3 +43,14 @@
    [data-stay-live]). thread-ack-stay.css takes the pointer from every control of a greyed box at
    specificity (0,3,1); this names the controls too and outranks it (0,4,1), as org-requests.css does. */
 .chat-thread-card[data-ack-stay-box] :is(button[data-stay-live], [data-stay-live] :is(a[href], button)) { pointer-events: auto; cursor: pointer; }
+/* A greyed card's Reply row (chat-card-reply.tsx) takes the pointer and the keys again, its field the text cursor. */
+.chat-thread-card[data-ack-stay-box] [data-stay-live] :is(a[href], button, textarea, input, [role="button"], [contenteditable]) { pointer-events: auto; }
+.chat-thread-card[data-ack-stay-box] [data-stay-live] :is(textarea, input, [contenteditable]) { cursor: text; }
+/* His Reply (chat-card-reply.tsx): one row under the foot, the box field and Cancel; at a narrow column
+   Cancel wraps under the field whole. Then his words in the list's bubble, and the grey wait line. */
+.chat-thread-card-reply-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.chat-thread-card-reply-row > .org-thread-follow { flex: 1 1 220px; min-width: 0; margin: 0; }
+.chat-thread-card-reply-row > .btn { flex: none; margin-left: auto; }
+.chat-thread-card-sent { display: grid; gap: 4px; justify-items: end; min-width: 0; }
+.chat-thread-card-sent > .org-thread-q { max-width: 100%; }
+.chat-thread-card-waits { margin: 0; }

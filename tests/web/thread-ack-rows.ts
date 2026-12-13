@@ -142,7 +142,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   // The boxed card's body (threads_card_boxes): one box per follow-up of his, each with its own Acknowledge.
   'web/src/components/org/thread-card-boxes.tsx': {
     CardWriteFailure: card('the line saying his write was refused (thread-write-failure.tsx): drawn by the refusal after the copy is put back, never by an acknowledge going through'),
-    'div.org-thread-q': card('his words as plain words where no chat is beside the card (thread-chat-beside.ts): by the surface, never by an acknowledge'),
     'org-thread-entry-head': card('a box\'s label (the node\'s own words, an update): by the box\'s kind'),
     Bubble: card('his messages in a box'),
     LiveRoom: card('the room of a box\'s Acknowledge while its answer is written (threads_card_stream, card-live-words.tsx): by the stream, never by an acknowledge'),

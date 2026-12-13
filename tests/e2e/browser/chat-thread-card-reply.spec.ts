@@ -1,0 +1,251 @@
+/**
+ * Every finished thread card in the chat has a Reply key (experiment threads_chat_cards; 2026-12-12;
+ * web/src/components/sessions/chat-card-reply.tsx, chat-card-reply-model.ts). A key first: its press
+ * opens the Threads list's own box field under the card's foot, focused; Enter files his words as a
+ * Follow up on that thread through the box field's own send, reading nothing; then his words in the
+ * list's bubble and "Waiting for an answer" until the thread holds an answer to them, read from the
+ * stored thread (so after a reload too). Escape or Cancel closes the field with its draft kept and the
+ * focus back on the key; a greyed card stays greyed; a send the server does not take keeps the field
+ * open with his words and its "Not sent" line. At a 420 px column the key and the field stay whole
+ * inside the card.
+ *
+ * The chat's rows are mocked (mock-session-harness.ts) over a real lead task whose threads file is
+ * written before its first read; the lead's own session runs on the stand-in CLI
+ * (tests/providers/mock-claude.mjs), so his Reply is filed by the server and answered by that session.
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { pinPageFlags } from './page-flags'
+import { pickCards } from './chat-cards-mode-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { cardOpenLine } from '../../../src/lib/card-tag'
+import { THREAD_BOX_CAP } from '../../../src/core/org/box-ref'
+import { REPLY_WORDS, WAITING_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PROJECT = `Card reply ${STAMP}`
+const SHOTS = process.env.CHAT_CARD_REPLY_SHOTS ?? 'test-results/chat-card-reply-shots'
+const made: string[] = []
+const lead = { task: '' }
+let releaseServer: RestoreServerFlags | null = null
+const T = { drip: 'th-00000000ce01', seed: 'th-00000000ce02' }
+const FLAGS = ['threads_chat_cards', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
+const START = 'snapshot-clean-turn:Started.'
+
+const now = Date.now()
+const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+const REPLY_AT = at(20)
+const FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
+const ASK = `CR_ASK how are the beds? ${STAMP}`
+const DRIP = 'CR_DRIP Watering moved to 6 am, and mulch goes on the two south beds this week.'
+const SEED = 'CR_SEED The seed tray sprouted: twelve of sixteen cells show leaves.'
+const END = (id: string) => `<walnut-card thread="${id}" state="answered" latest="Garden news"/>`
+const PARTS: Array<[string, string]> = [[T.drip, DRIP], [T.seed, SEED]]
+const WRITTEN = PARTS.map(([id, words]) => [cardOpenLine(id), words, END(id)].join('\n')).join('\n\n')
+const ROWS = [
+  { role: 'user', text: ASK, timestamp: at(21), msgId: 'cr-u1' },
+  { role: 'assistant', text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${END(id)}`).join('\n'), timestamp: REPLY_AT, msgId: 'cr-1' },
+]
+// The stand-in CLI holds its answer this long (its `slow:` prefix), so the wait is seen before it ends.
+const SLOW_MS = 40_000
+const ASKED = `slow:${SLOW_MS} CR_REPLY can the drip line wait until the weekend?`
+
+test.describe.configure({ mode: 'serial' })
+test.setTimeout(300_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(300_000)
+  if (TEST_PORT === 3456) throw new Error('This spec writes tasks and threads: run it on a test server, never production')
+  made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Garden ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+  lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+  made.push(lead.task)
+  const { walnutHome, fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  // threads_box_input: the server keeps the box a Reply names (ThreadMessage.re), which the card reads back.
+  releaseServer = await holdServerFlags(request, walnutHome, { threads_layers: true, threads_ack_stays: true, threads_box_input: true })
+  const old = (id: string) => [{ id, at: at(60), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(58), answer: { at: at(59), text: 'Started.', part: true, sid: MOCK_SESSION_ID } }]
+  const base = (id: string, title: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: FILED_AT, by: 'agent' })
+  const threads = [
+    { ...base(T.drip, 'Drip line'), messages: old('tm-00000000ce11'), reply: DRIP, replyAt: FILED_AT },
+    { ...base(T.seed, 'Seed tray'), messages: [{ id: 'tm-00000000ce21', at: at(21), text: ASK, via: 'chat', sid: MOCK_SESSION_ID, readAt: at(10), answer: { at: REPLY_AT, text: SEED, part: true, sid: MOCK_SESSION_ID } }] },
+  ]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${lead.task}.json`, JSON.stringify({ version: 1, taskId: lead.task, threads }))
+  // The lead's own session, on the stand-in CLI: where his Reply goes, and what answers it.
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: START, taskId: lead.task })
+  let sid = ''
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${lead.task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  await expect.poll(async () => ((await (await request.get(`/api/sessions/${sid}`)).json()) as { session?: { turnEnds?: { last?: string } } }).session?.turnEnds?.last ?? '', { timeout: 60_000 }).not.toBe('')
+})
+
+test.afterAll(async ({ request }) => {
+  for (const id of made) await removeTask(request, id)
+  if (releaseServer) await releaseServer(request)
+})
+
+test.beforeEach(async ({ page }) => {
+  await pinPageFlags(page, FLAGS, ['top_thread'])
+})
+
+async function openChat(page: Page) {
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    const url = new URL(route.request().url())
+    if (url.searchParams.get('raw') !== '1') return route.fallback()
+    const messages = ROWS.map((r) => ({ ...r, ...(r.msgId === 'cr-1' ? { rawText: WRITTEN } : {}) }))
+    await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
+  })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('CR_ASK', { timeout: 60_000 })
+  const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
+  await pickCards(page, panel)
+  return { hist, errors, panel }
+}
+
+const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
+const fieldOf = (card: Locator) => card.getByTestId('org-thread-box-follow-input')
+
+type Stored = { id: string; messages: Array<{ id: string; text: string; re?: string; readsNothing?: boolean; answer?: { text: string } }>; entriesRead?: Record<string, unknown>; closed?: unknown }
+async function stored(request: APIRequestContext, id: string): Promise<Stored | undefined> {
+  const res = await (await request.get(`/api/v1/tasks/${lead.task}/threads`)).json() as { threads?: Stored[] }
+  return res.threads?.find((x) => x.id === id)
+}
+
+async function shot(page: Page, target: Locator, name: string): Promise<void> {
+  fs.mkdirSync(SHOTS, { recursive: true })
+  const box = await target.boundingBox()
+  if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
+}
+
+/** The card's foot keys and its reply row lie inside the card, and no two keys overlap. */
+async function replyFits(card: Locator): Promise<string[]> {
+  return card.evaluate((el) => {
+    const c = el.getBoundingClientRect()
+    const out: string[] = []
+    const parts = Array.from(el.querySelectorAll('.chat-thread-card-foot button, .chat-thread-card-reply-row, .chat-thread-card-reply-row button, .chat-thread-card-reply-row textarea'))
+      .map((x) => ({ x, r: x.getBoundingClientRect() })).filter(({ r }) => r.width > 0 && r.height > 0)
+    for (const { x, r } of parts) if (r.left < c.left - 0.5 || r.right > c.right + 0.5 || r.bottom > c.bottom + 0.5) out.push(`${x.className}: outside its card`)
+    const keys = parts.filter(({ x }) => x.tagName === 'BUTTON' && el.ownerDocument.defaultView!.getComputedStyle(x).visibility === 'visible').map(({ r }) => r)
+    for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
+      const a = keys[i]!, b = keys[j]!
+      if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) out.push('keys overlap')
+    }
+    return out
+  })
+}
+
+test('a send the server does not take keeps the field open with his words and says why', async ({ page }) => {
+  // The server as one that takes no box yet: its send check reads no box capability. This route
+  // answers the page's config reads before the pinned one (the last registered runs first), so it pins
+  // the same flags itself.
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const res = await route.fetch()
+    const json = await res.json() as { sendCapabilities?: string[]; config?: { experimental?: Record<string, boolean> } }
+    const experimental = { ...json.config?.experimental, ...Object.fromEntries(FLAGS.map((f) => [f, true])), top_thread: false }
+    await route.fulfill({ response: res, json: { ...json, config: { ...json.config, experimental }, sendCapabilities: (json.sendCapabilities ?? []).filter((c) => c !== THREAD_BOX_CAP) } })
+  })
+  const { hist, errors } = await openChat(page)
+  const drip = cardOf(hist, T.drip)
+  await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
+  await drip.getByTestId('chat-thread-card-reply').click()
+  await fieldOf(drip).fill('CR_FAIL is the hose long enough?')
+  await fieldOf(drip).press('Enter')
+  await expect(drip.getByTestId('org-thread-follow-failed')).toBeVisible({ timeout: 15_000 })
+  await expect(fieldOf(drip)).toHaveValue('CR_FAIL is the hose long enough?')
+  await expect(drip.getByTestId('chat-thread-card-sent')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test('Reply: a key first; Enter files his words on the thread, reading nothing; the wait shows until the answer, after a reload too', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { hist, errors } = await openChat(page)
+  const drip = cardOf(hist, T.drip)
+  await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
+  const key = drip.getByTestId('chat-thread-card-reply')
+  await expect(key).toHaveText(REPLY_WORDS)
+  // Nothing else until he presses it.
+  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
+  await shot(page, drip, 'reply-key-ack')
+  // Opening the row never moves the card's top (measured once the key is in view: a click scrolls it there first).
+  await key.scrollIntoViewIfNeeded()
+  const top = (await drip.boundingBox())!.y
+  await key.click()
+  await expect(fieldOf(drip)).toBeFocused()
+  expect(Math.abs((await drip.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
+  await shot(page, drip, 'reply-open')
+  // Escape closes it, the draft kept, the focus back on the key; Cancel the same.
+  await fieldOf(drip).fill('CR_DRAFT the beans')
+  await fieldOf(drip).press('Escape')
+  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
+  await expect(key).toBeFocused()
+  await key.click()
+  await expect(fieldOf(drip)).toHaveValue('CR_DRAFT the beans')
+  await drip.getByTestId('chat-thread-card-reply-cancel').click()
+  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
+  await expect(key).toBeFocused()
+  await key.click()
+  await expect(fieldOf(drip)).toHaveValue('CR_DRAFT the beans')
+  // Shift+Enter is a new line; Enter sends.
+  await fieldOf(drip).fill('')
+  await fieldOf(drip).pressSequentially('CR_LINE')
+  await fieldOf(drip).press('Shift+Enter')
+  await expect(fieldOf(drip)).toHaveValue('CR_LINE\n')
+  await fieldOf(drip).fill(ASKED)
+  await fieldOf(drip).press('Enter')
+  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 20_000 })
+  await expect(key).toBeFocused()
+  // Filed on the thread, naming the card's box, reading nothing: his Acknowledge is still there.
+  await expect.poll(async () => (await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.re ?? '', { timeout: 20_000 }).toBe('description')
+  const sent = drip.getByTestId('chat-thread-card-sent')
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 20_000 })
+  await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  await expect(drip).toHaveAttribute('data-foot', 'ack')
+  expect((await stored(request, T.drip))?.entriesRead?.description).toBeUndefined()
+  await shot(page, drip, 'reply-sent')
+  // After a reload: the same, read from the stored thread.
+  await page.reload()
+  await expect(hist).toContainText('CR_DRIP', { timeout: 60_000 })
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
+  const answered = async () => !!(await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.answer
+  if (!(await answered())) await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  // The answer comes: the line goes, his words stay.
+  await expect.poll(answered, { timeout: SLOW_MS + 90_000 }).toBe(true)
+  await expect(sent.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY')
+  expect(errors).toEqual([])
+})
+
+test('a greyed card keeps its grey through a Reply; at a 420 px column the key and the field stay whole in the card', async ({ page }) => {
+  const { hist, panel, errors } = await openChat(page)
+  const seed = cardOf(hist, T.seed)
+  await expect(seed).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
+  await panel.evaluate((el) => { const s = (el as HTMLElement).style; s.width = '420px'; s.minWidth = '420px'; s.maxWidth = '420px' })
+  await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(420)
+  expect(await replyFits(seed)).toEqual([])
+  await shot(page, seed, 'reply-key-read-420')
+  await seed.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
+  const top = (await seed.boundingBox())!.y
+  await seed.getByTestId('chat-thread-card-reply').click()
+  await expect(fieldOf(seed)).toBeFocused()
+  expect(Math.abs((await seed.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
+  expect(await replyFits(seed)).toEqual([])
+  // Still greyed with the row open.
+  await expect(seed).toHaveAttribute('data-ack-stay-box', '')
+  await shot(page, seed, 'reply-open-420')
+  await fieldOf(seed).fill('CR_SEEDREPLY should the tray go outside?')
+  await fieldOf(seed).press('Enter')
+  await expect(seed.getByTestId('chat-thread-card-sent').getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 20_000 })
+  // Replying never acknowledges, and never takes the grey off.
+  await expect(seed).toHaveAttribute('data-ack-stay-box', '')
+  await expect(seed).toHaveAttribute('data-foot', 'read')
+  expect(await replyFits(seed)).toEqual([])
+  await shot(page, seed, 'reply-sent-420')
+  expect(errors).toEqual([])
+})

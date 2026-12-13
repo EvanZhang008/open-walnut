@@ -226,6 +226,7 @@ import '@/styles/session-scroll-glass.css';
 import { IslandHostContext, type IslandHost } from '@/components/chat/island-host';
 import { MessageAboutContext } from './message-about';
 import { ReplyThreadContext, ReplyThreadsContext, type ReplyThreadHost } from './reply-thread-line';
+import { ChatCardReplyRow } from './chat-card-reply-row';
 import { backingNode } from '@open-walnut/thread-groups';
 import { orgNodePath } from '@/apps/mail/mail-route-model';
 import { keepsThreads } from '@open-walnut/keeps-threads';
@@ -1996,7 +1997,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   const replyHost = useMemo<ReplyThreadHost | null>(() => {
     if (!ownId) return null;
     if (outerReplyHost?.chat === ownId) return outerReplyHost;
-    if (ownKeeps) return { chat: ownId, showOwn: showOwnThreads, backing: ownBacking };
+    if (ownKeeps) return { chat: ownId, showOwn: showOwnThreads, backing: ownBacking, replyField: ChatCardReplyRow };
     return null;
   }, [ownId, outerReplyHost, ownKeeps, ownBacking, showOwnThreads]);
   // A link asked for this task's Threads (a thread push): open them once the task shows them on.

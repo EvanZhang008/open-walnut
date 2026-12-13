@@ -16,6 +16,9 @@ export const cardDraftKey = (threadId: string): string => draftKey('thread-follo
 /** One box's field: the thread and the box's stable key. */
 export const boxDraftKey = (threadId: string, key: string): string => draftKey('thread-follow', threadId, 'box', key);
 
+/** A chat thread card's Reply field (sessions/chat-card-reply.tsx): the thread, and the reply row the card is of. */
+export const chatCardDraftKey = (threadId: string, rowAt: string): string => draftKey('thread-follow', threadId, 'chat', rowAt);
+
 /**
  * The card's one field's words, moved into box `key`'s field when that one holds none: written there
  * through the draft door (writeDraft) and gone from the card's key, so they show once. Run before the

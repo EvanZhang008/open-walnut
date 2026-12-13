@@ -53,7 +53,7 @@ const SURFACES: Record<string, string> = {
   'web/src/components/sessions/ChatEarlierBlock.tsx': 'history only',
   'web/src/components/sessions/TaskEarlierSessions.tsx': 'history only',
   // A thread card drawn as boxes (threads_card_boxes): his stored thread messages in the chat's bubble, one per box, oldest first by their time; no live block (its words being written go in their box's answer place).
-  'web/src/components/org/thread-card-boxes.tsx': 'stored thread messages, no stream',
+  'web/src/components/org/thread-bubble.tsx': 'his stored thread messages in the chat\'s bubble (a box, a chat card\'s Reply), no stream',
   // Before a session exists: queued messages and nothing streaming above them.
   'web/src/components/sessions/PendingSessionPanel.tsx': 'no stream',
   'web/src/components/workspaces/WorkspacePreparingPanel.tsx': 'no stream',

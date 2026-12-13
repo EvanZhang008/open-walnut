@@ -47,6 +47,8 @@ import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
 import { PART_FOOTS, READ_WORD, chatPresses, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
+import { replyTargetOf } from './chat-card-reply-model';
+import { useCardReply } from './chat-card-reply';
 import '@/styles/thread-reply-entries.css';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -150,6 +152,9 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless his press is on it.
   const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
   const line = look?.kind === 'line' && !greyed && !failed ? look : null;
+  // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
+  const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
+  const reply = useCardReply({ t, chat: host?.chat, field: host?.replyField, target, rowAt, cardKey: key });
   return (
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? ''}
       {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
@@ -172,10 +177,12 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
             <CardWriteFailure failure={failed} box={failed?.box} />
             <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(word ? { word } : {})} {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
             {(ack || greyed) && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
+            {reply.key}
           </span>
         </div>
       )}
-      {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id} />}
+      {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id}>{reply.key}</FootLine>}
+      {reply.under}
     </section>
   );
 }
