@@ -224,8 +224,9 @@ describe('every answer filed under a message goes through the rule that keeps a 
     expect(code('src/core/org/threads-model.ts')).toMatch(/next\.messages = next\.messages\.map\(\(m\) => \(heldOpen\(cur, m\) \? fileAnswer\(m, said, \{ replace: true, fillsHeld: \(mayFillHeld\(t0, m\) \|\| resultOfHandOff\(m\.answer, said\)\) && lineMayFill\(m\) \}\) : m\)\);/)
     // The answered check reads a holding answer as still waiting, and never goes over a real part.
     expect(code('src/core/org/thread-answered-check.ts')).toMatch(/\(!m\.answer \|\| \(heldOpen\(t, m\) && mayFillHeld\(t, m\)\) \|\| \(!m\.answer\.part && !followed\(m\.answer\)\)\)/)
-    // The turn's end files a part under the messages a holding part answered too.
-    expect(code('src/core/org/reply-part.ts')).toMatch(/now\.has\(m\.id\) \|\| !!also\?\.\(m\) \|\| \(m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\)\)/)
+    // The turn's end files a part under the messages a holding part answered too, unless the words are another thread's answer
+    // (`held` false: reply-part.ts heldFills).
+    expect(code('src/core/org/reply-part.ts')).toMatch(/now\.has\(m\.id\) \|\| !!also\?\.\(m\) \|\| \(held && m\.via !== 'letter' && isInterim\(m\) && mayFillHeld\(t, m\)\)/)
     expect(code('src/web/routes/org-threads-v1.ts')).toMatch(/\{ \.\.\.m, answer: \{ \.\.\.m\.answer, /)
   })
 

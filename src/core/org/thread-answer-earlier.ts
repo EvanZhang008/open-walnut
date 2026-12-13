@@ -53,10 +53,19 @@ export function lastFullAt(t: OwedThread): string {
   return at;
 }
 
+/**
+ * His message asks for an answer of its own: not a letter's, not a plain reaction or a reaction to a
+ * message, not his choice on a decision (`answers`, or `chose` when a Follow up filed it with no ask
+ * id: the choice answered it, review r1, m1), not a dropped delivery. The filter of owedPlain and of
+ * reply-part.ts heldFills. Pure.
+ */
+export function asksOwnAnswer(m: Pick<OwedMessage, 'via' | 'text' | 'answers' | 'chose' | 'reactsTo' | 'delivery'>): boolean {
+  return asksAnswer(m) && m.answers === undefined && m.chose !== true && m.reactsTo === undefined && m.delivery?.state !== 'dropped';
+}
+
 /** His message is owed a full answer written now (see the header). `full`: lastFullAt(t), when the caller has it. Pure. */
 export function owedPlain(t: OwedThread, m: OwedMessage, full = lastFullAt(t)): boolean {
-  // His choice on a decision (`answers`, or `chose` when a Follow up filed it with no ask id) answered it: never owed (review r1, m1).
-  if (m.answer || m.via === 'letter' || !asksAnswer(m) || m.answers !== undefined || m.chose === true || m.reactsTo !== undefined || m.delivery?.state === 'dropped') return false;
+  if (m.answer || !asksOwnAnswer(m)) return false;
   // Taken off, it asks again from then (thread-answer-off.ts): a reply before that never answered it.
   const since = m.answerOff?.at && m.answerOff.at > reachedAt(m) ? m.answerOff.at : reachedAt(m);
   return since > full;

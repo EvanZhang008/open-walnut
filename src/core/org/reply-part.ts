@@ -32,7 +32,7 @@ import { cutEnd } from '../text-cut.js';
 import type { OrgThread, ThreadMessage } from './threads-model.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import { bareHold, isInterim, mayFillHeld, waitsForAnswer } from './thread-answer-facts.js';
-import { lastFullAt, owedPlain } from './thread-answer-earlier.js';
+import { asksOwnAnswer, lastFullAt, owedPlain } from './thread-answer-earlier.js';
 import type { StatusThreadLine } from '../sessions/status-thread-line.js';
 
 /** The most of a reply one description holds: the cap an answer under his message has. */
@@ -97,12 +97,17 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: {
  * turn answered none of his messages on `t` while it answered one of his on another open thread no
  * line of the turn names (`lined`: every thread a line names, a merge line's two included), whose
  * answer these words are, spoken on this card (QA r28, 2026-12-13: q1's holding words took the
- * answer to his question on another thread). `his`: the turn's messages of his on a thread
- * (turnMessages, with the caller's window and saw). The one rule of both the store (partAnswers)
- * and the live card (web card-live-thread.ts liveHeldFills). Pure.
+ * answer to his question on another thread). There only a message still owed an answer counts
+ * (waitsForAnswer and asksOwnAnswer, the filters mayFillHeld and owedPlain use): a bare thanks, a
+ * choice, a dropped delivery or a question already answered (a thread_update of this turn) is no
+ * answer these words could be (review r1, M1). `his`: the turn's messages of his on a thread
+ * (turnMessages, with the caller's window and saw). Read only at the turn's end (partAnswers): which
+ * threads the turn's lines name is known only then, so the live card keeps the fill while it streams
+ * and in this one shape the words move once, at the swap to the stored card (review r1, M2 and M3). Pure.
  */
-export function heldFills<T extends { id: string; closed?: unknown; movedTo?: unknown }>(t: T, threads: readonly T[], lined: ReadonlySet<string>, his: (x: T) => readonly unknown[]): boolean {
-  return his(t).length > 0 || !threads.some((x) => x.id !== t.id && !x.closed && !x.movedTo && !lined.has(x.id) && his(x).length > 0);
+export function heldFills(t: OrgThread, threads: readonly OrgThread[], lined: ReadonlySet<string>, his: (x: OrgThread) => readonly ThreadMessage[]): boolean {
+  if (his(t).length > 0) return true;
+  return !threads.some((x) => x.id !== t.id && !x.closed && !x.movedTo && !lined.has(x.id) && his(x).some((m) => asksOwnAnswer(m) && waitsForAnswer(x, m)));
 }
 
 /**
@@ -112,14 +117,14 @@ export function heldFills<T extends { id: string; closed?: unknown; movedTo?: un
  * waits), as one exchange. `also`: a message the caller counts as the turn's too (reply-part-answers.ts:
  * another read of a turn already filed). `full`: the words are a full answer (thread-answer-earlier.ts
  * fullAnswer), so every message owedBefore names goes with them. `held` false: the words are the
- * answer to a message of his on another thread, spoken on this card (heldFills), so they fill no
- * holding words here. The one rule of both the store
+ * answer to a message of his on another thread, spoken on this card (heldFills, the store's only:
+ * the live card passes none), so they fill no holding words here. The one rule of both the store
  * (partAnswers) and the live card (web card-live-thread.ts liveAnswers). Pure.
  */
 export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false, held = true): string[] {
   const now = new Set(turnMessages(t, turn, saw).filter((m) => !isInterim(m)).map((m) => m.id));
   const owed = new Set(full ? owedBefore(t, turn, saw).map((m) => m.id) : []);
-  return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || (m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m)) && held || owed.has(m.id)).map((m) => m.id);
+  return t.messages.filter((m) => now.has(m.id) || !!also?.(m) || (held && m.via !== 'letter' && isInterim(m) && mayFillHeld(t, m)) || owed.has(m.id)).map((m) => m.id);
 }
 
 /**

@@ -191,9 +191,9 @@ export function partAnswers(
     // the session read that is still owed one (reply-part.ts owedBefore), with this line's words.
     const full = endsMatter(c.state) && !c.carriedState && fullAnswer({ text });
     const owed = new Set(full ? owedBefore(t, turn, (m) => saw(t, m)).map((m) => m.id) : []);
-    // A part on a thread where the turn answered none of his messages, while it answered one of his elsewhere with no line of
-    // its own, is that message's answer spoken on this card: it fills no holding words here (reply-part.ts heldFills, the live
-    // card's rule too).
+    // A part on a thread where the turn answered none of his messages, while one of his still owed an answer waits elsewhere with
+    // no line of its own, is that message's answer spoken on this card: it fills no holding words here (reply-part.ts heldFills,
+    // the store's only; the live card keeps the fill while it streams).
     const messages = partMessageIds(t, turn, (m) => saw(t, m), again ? (m) => !!m.answer?.part && m.answer.at === again : undefined, full, heldFills(t, file.threads, lined, hisOf));
     // Logged only while the thread still owes a message of his an answer (thread-answer-earlier.ts owedPlain, the one rule of
     // what is owed, never a second reading of m.answer: thread-reply-standing-guard): a line on a thread that owes him nothing

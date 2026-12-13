@@ -514,3 +514,35 @@ describe('whether the CLI took his message\'s queue row (reply-queued.ts queueFa
     expect(t([{ id: 'qm-1', text: 'and which paint?', taken: true, sentBy: 'agent' }])).toBe('unsure')
   })
 })
+
+describe('words on one card fill no holding words there only while his question elsewhere is still owed an answer (QA r28, review r1 M1)', () => {
+  // Home: q1 held by holding words, q2 answered in full since, so a result may fill q1 (mayFillHeld). The turn writes
+  // home's result line only; what waits on the other thread decides whether its words are that thread's answer.
+  const ago = (min: number) => new Date(Date.UTC(2026, 11, 13, 12, 0) - min * 60000).toISOString()
+  const H = 'th-0a1b2c3d4e31', X = 'th-0a1b2c3d4e32'
+  const msg = (id: string, min: number, text: string, extra: object = {}) => ({ id, at: ago(min), text, ...extra })
+  const home = { id: H, title: 'Bean poles', state: 'working', messages: [
+    msg('tm-0000000000r1', 12, 'How tall should the poles be?', { answer: { text: 'Checking the seed packet.', at: ago(11), interim: true } }),
+    msg('tm-0000000000r2', 9, 'And how far apart?', { answer: { text: 'About thirty centimetres apart along the row, two rows.', at: ago(8) } }),
+  ] }
+  const other = (m: object) => ({ id: X, title: 'Wind', state: 'working', messages: [m] })
+  const WORDS = 'The poles go two metres tall, the packet says.'
+  const filed = (threads: object[]) => partAnswers({ threads } as never, [{ thread: H, part: WORDS, state: 'answered' }] as never, SAW, { after: ago(8), upTo: ago(0) }, ago(0)).flatMap((p) => p.messages)
+
+  it('no other thread: the result fills q1 (the old rule)', () => {
+    expect(filed([home])).toEqual(['tm-0000000000r1'])
+  })
+  it('his question on the other thread still owed: the words are its answer, q1 keeps its holding words (shape a)', () => {
+    expect(filed([home, other(msg('tm-0000000000r3', 3, 'Do they need a crossbar?'))])).toEqual([])
+  })
+  it('a bare thanks there, a reaction to a message, his choice, a dropped delivery, or a question this turn already answered: q1 is filled', () => {
+    for (const m of [
+      msg('tm-0000000000r4', 3, 'Thanks!'),
+      msg('tm-0000000000r5', 3, 'Do they need a crossbar?', { reactsTo: 'tm-0000000000r9' }),
+      msg('tm-0000000000r6', 3, 'The second one', { answers: 'ask-1' }),
+      msg('tm-0000000000r7', 3, 'The second one', { chose: true }),
+      msg('tm-0000000000r8', 3, 'Do they need a crossbar?', { delivery: { state: 'dropped' } }),
+      msg('tm-0000000000ra', 3, 'Do they need a crossbar?', { answer: { text: 'Yes, one crossbar near the top.', at: ago(2) } }),
+    ]) expect(filed([home, other(m)]), JSON.stringify(m)).toEqual(['tm-0000000000r1'])
+  })
+})
