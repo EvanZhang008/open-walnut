@@ -295,12 +295,14 @@ export function standsAfterAct(t: OrgThread): boolean {
  * write lands, status-threads.ts unseenClaims `passed`; never the raw mark: review r31 r2, m2). A done line for it may close the card as an answered card's would (status-thread-line.ts
  * planThreadWrites `own`; QA r31). A new request of his is neither (review r31 r1, m1). Pure but for the switch.
  */
-export function reactedOnItsCard(t: OrgThread, seenClaimed: boolean, vouched = false): boolean {
+export function reactedOnItsCard(t: OrgThread, seenClaimed: boolean, vouched = false, news = false): boolean {
   const r = reactionOnItsCard(t);
   // A seen claim counts only once the seen judge passed it (`vouched`); for his words on the card, which made the answer
   // known already, it is read by thread-seen-check.ts reactionClaims. Never by length alone: a short new request of his
-  // read as a plain ok, and closing on it hid the result he asked for (review r31 r3, Md1).
-  return !!r && (actsOnly(r.last) || (seenClaimed && vouched));
+  // read as a plain ok, and closing on it hid the result he asked for (review r31 r3, Md1). The judge sorts by subject,
+  // so a follow-up on the same subject passes it: a line that carries new words for him (`news`, a result of what he
+  // asked) is news he has not read, whatever the judge said; only a bare line for his words closes.
+  return !!r && (actsOnly(r.last) || (seenClaimed && vouched && !news));
 }
 
 /**

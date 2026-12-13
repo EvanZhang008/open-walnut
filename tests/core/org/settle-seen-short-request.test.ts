@@ -28,10 +28,12 @@ function filed(his: string) {
   return fileMessage({ ...one.file, threads: [t] } as never, { text: his, via: 'follow-up', sid: SID, at: at(10), threadId: 'th-0101a0b1' })
 }
 
-function run(his: string, seen: boolean, vouched: ReadonlySet<string> = new Set(), file?: ThreadsFile) {
+const RESULT = 'Redone: the north row is 14, not 12 as I said.'
+
+function run(his: string, seen: boolean, vouched: ReadonlySet<string> = new Set(), file?: ThreadsFile, progress: string | undefined = RESULT) {
   const r = filed(his)
   const f = file ?? r.file
-  const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done', progress: 'Redone: the north row is 14, not 12 as I said.', ...(seen ? { seen: true } : {}) }
+  const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done', ...(progress ? { progress } : {}), ...(seen ? { seen: true } : {}) }
   const plan = planThreadWrites(f, [line] as never, [], {}, false, undefined, T0 + 20 * 60_000, vouched)
   let closed: unknown = null
   try { closed = updateThread(f, 'th-0101a0b1', plan.writes[0].patch, 'node', at(20), undefined, { line: true }).thread.closed ?? null } catch { closed = null }
@@ -54,7 +56,7 @@ describe('a seen claim on a card his words reacted on is read by the seen judge 
   const ID = 'th-0101a0b1'
   let asked = 0
   /** His words filed on the card in the store, the judge answering `answer` (a throw: no answer), then the done seen line planned on what it passed. */
-  async function judged(his: string, answer: string | null, opts: { own?: boolean; check?: boolean } = {}) {
+  async function judged(his: string, answer: string | null, opts: { own?: boolean; check?: boolean; progress?: string } = {}) {
     setSettleSeenOwn(opts.own ?? true)
     await updateConfig({ experimental: { threads_seen_check: opts.check ?? true } })
     asked = 0
@@ -63,11 +65,16 @@ describe('a seen claim on a card his words reacted on is read by the seen judge 
     await store.writeThreadsFor(TASK, () => ({ file: r.file, out: null }))
     const passed = new Set<string>()
     await unseenClaims(TASK, [ID], passed, [ID])
-    return { ...run(his, true, passed, await store.readThreads(TASK)), passed }
+    return { ...run(his, true, passed, await store.readThreads(TASK), opts.progress ?? ""), passed }
   }
   afterEach(() => { setSeenJudgeOverride(null); setSettleSeenOwn(false) })
 
-  it('his words about the answer, the judge passing them: the done line closes it', async () => {
+  it('a follow-up on the same subject the judge passes, answered by a done line carrying its result: the card stays open (the result is news)', async () => {
+    const r = await judged('Now redo the north row too.', '"Now redo the north row too." => SAME', { progress: RESULT })
+    expect([...r.passed]).toEqual([ID])
+    expect(r.closed).toBeNull()
+  })
+  it('his words about the answer, the judge passing them: a bare done line closes it', async () => {
     const r = await judged('Great, early June it is.', '"Great, early June it is." => SAME')
     expect(asked).toBe(1)
     expect([...r.passed]).toEqual([ID])

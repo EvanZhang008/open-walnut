@@ -546,7 +546,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
     // threads_settle_seen_own: a done line for his reaction on the card (reactedOnItsCard) closes it as answered (review r31 r1, m2);
     // a seen claim counts only once the seen check read his words as vouching for it (`vouched`: unseenClaims), never the raw mark (r2, m2).
-    const reacted = reactedOnItsCard(t, seen.has(t.id) || !!line.seen, vouched.has(t.id));
+    const reacted = reactedOnItsCard(t, seen.has(t.id) || !!line.seen, vouched.has(t.id), newWords(found, line.progress));
     const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
     const words = line.part ? line.progress : lineWords(t, line.progress);
     const planned: LinePlan = own ? wrote({ close: 'acked', ...(t.state !== 'answered' ? { state: 'answered' as const } : {}), ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);
