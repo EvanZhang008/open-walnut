@@ -21,6 +21,7 @@ import {
   COLD_LOAD_RETRY_MS, DEFAULT_COLD_LOAD_MS, createEmbedder, type Embedder, type EmbedderOptions,
 } from '../../src/lib/hybrid-search/embedder.js';
 import { COLD_LOADS_META_KEY, createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
+import Database from '../../src/lib/sqlite.js';
 
 /** Each wait spans a process start, or an idle release and an exit: generous on a loaded machine. */
 const WAIT = { timeout: 10_000, interval: 10 };
@@ -309,6 +310,40 @@ describe('a cold query worker and the caller\'s wait', () => {
     const warm = idx.warmQueryWorker(60_000);
     expect(await settledAtOnce(warm)).toBe('waiting');
     expect(await warm).toBe(true);
+  });
+
+  it('another connection writing the index file: the kept-loads write is skipped without waiting, the load stays in memory, and the next timed load is stored', async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-embed-cold-'));
+    finishLoad();
+    const idx = openIndex();
+    // The busy timeout each meta write runs under (the connection's own is 5 s).
+    const timeouts: number[] = [];
+    const prepare = idx.db.prepare.bind(idx.db);
+    (idx.db as unknown as { prepare: (sql: string) => unknown }).prepare = (sql: string) => {
+      if (sql.includes('INTO meta')) timeouts.push(Number(idx.db.pragma('busy_timeout', { simple: true })));
+      return prepare(sql);
+    };
+    const other = new Database(path.join(dir, 'search.sqlite'));
+    try {
+      other.exec('BEGIN IMMEDIATE');
+      expect(await idx.warmQueryWorker(30_000)).toBe(true);
+      // Tried once, with no wait for the lock, and skipped: nothing stored, the timeout put back.
+      expect(timeouts).toEqual([0]);
+      expect(idx.readHostMeta(COLD_LOADS_META_KEY)).toBeNull();
+      expect(Number(idx.db.pragma('busy_timeout', { simple: true }))).toBe(5_000);
+      other.exec('COMMIT');
+    } finally {
+      other.close();
+    }
+    // The next cold load is stored, with the skipped one the embedder kept in memory.
+    // (A search of a new text: the warm's own text is answered from the cache for a while.)
+    await idx.suspendEmbedder();
+    idx.resumeEmbedder();
+    idx.upsert({ kind: 'task', ref: 't1', title: 'Orchard fence posts', updatedAt: 1 });
+    await idx.searchSemantic('orchard fence', { semanticDeadlineMs: 30_000 });
+    expect(timeouts).toEqual([0, 0]);
+    const rec = JSON.parse(idx.readHostMeta(COLD_LOADS_META_KEY) ?? '{}') as { loads?: number[] };
+    expect(rec.loads).toHaveLength(2);
   });
 
   it('a release under memory pressure during a background load is no failure: after it, the next search loads again at once', async () => {

@@ -24,6 +24,7 @@ import {
   getMeta,
   hasAnyDoc,
   setMeta,
+  writeWithoutWaiting,
   optimizeIndex,
   type SearchDb,
   type IndexStats,
@@ -524,8 +525,14 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
     }, log, {
       queryIdleMs: options.embedder.queryIdleMs,
       coldLoads: storedColdLoads(getMeta(db, hostMetaKey(COLD_LOADS_META_KEY)) ?? null, hostname()),
+      // Best effort, from the loop: another connection writing the file (the passage worker's
+      // vector pass) skips it rather than holding the loop; the loads stay in memory, and the next
+      // timed load writes them all.
       onColdLoad: (loads) => {
-        if (!closed) setMeta(db, hostMetaKey(COLD_LOADS_META_KEY), JSON.stringify({ host: hostname(), loads }));
+        if (closed) return;
+        try {
+          writeWithoutWaiting(db, () => setMeta(db, hostMetaKey(COLD_LOADS_META_KEY), JSON.stringify({ host: hostname(), loads })));
+        } catch { /* busy, or closed: kept next time */ }
       },
     })
     : loan ? borrowedEmbedder(loan, options.dbPath !== ':memory:' ? options.dbPath : undefined, (max) => (

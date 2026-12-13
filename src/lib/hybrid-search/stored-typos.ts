@@ -20,7 +20,7 @@
  */
 import { createHash } from 'node:crypto';
 import { readOffThread, type ReadQuery } from '../sqlite-read-worker.js';
-import type { SearchDb } from './db.js';
+import { writeWithoutWaiting, type SearchDb } from './db.js';
 import type { LogFn } from './index.js';
 import { editsOne, ftsQuote, TYPO_MIN_FIX_DF, TYPO_MIN_GAIN, TYPO_MIN_WORD, VOCAB_CHUNK, VOCAB_DDL, VOCAB_TABLE } from './query.js';
 
@@ -96,13 +96,6 @@ export function forgetSpellingCorrections(db: SearchDb): void {
   storedFixCache.delete(db);
   ownCountCache.delete(db);
   try { db.prepare('DELETE FROM spelling_fix').run(); } catch { /* an index without the table */ }
-}
-
-/** A best-effort write that never waits for another connection's lock: a wait would hold the loop. */
-function writeWithoutWaiting(db: SearchDb, write: () => void): void {
-  const was = Number(db.pragma('busy_timeout', { simple: true }));
-  db.pragma('busy_timeout = 0');
-  try { write(); } finally { db.pragma(`busy_timeout = ${was}`); }
 }
 
 /** The verdicts the index kept, still within their hour (older ones are dropped from it). */

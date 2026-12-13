@@ -197,6 +197,16 @@ export function deleteMeta(db: SearchDb, key: string): void {
   db.prepare(`DELETE FROM meta WHERE key = ?`).run(key);
 }
 
+/**
+ * A best-effort write that never waits for another connection's lock: a wait would hold the loop
+ * (the connection's busy_timeout is 5 s). Busy, it throws SQLITE_BUSY at once; the caller skips it.
+ */
+export function writeWithoutWaiting(db: SearchDb, write: () => void): void {
+  const was = Number(db.pragma('busy_timeout', { simple: true }));
+  db.pragma('busy_timeout = 0');
+  try { write(); } finally { db.pragma(`busy_timeout = ${was}`); }
+}
+
 /** Drop every content table (NOT meta) so a version bump re-feeds cleanly.
  *  contentless FTS5 has no 'rebuild' command — drop + recreate is the way. */
 function wipeIndex(db: SearchDb): void {
