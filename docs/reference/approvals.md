@@ -763,8 +763,17 @@ Not built, and what happens instead:
   its host joins the note and its call is not named.
 - **A note carries no detail**, so a note says nothing of what Y showed him; the two are matched
   by the asking call alone, and for a session known only by its host's word by the host's name too.
-- **The live cluster proof** (real processes, the Mac stopped mid-wait) is not run by the tests
-  above, which are in process.
+- **The proof on real processes** is `tests/e2e/led-asks-mac-away-live-e2e.test.ts`: a real Mac
+  server stopped mid-run, a real cloud companion that leads the dev box, a real process manager
+  there, and the real `walnut approve`. It covers an ask made while the Mac is away, an ask made
+  on the Mac that goes away mid-wait, a denial, the hand-back and the experiment off; its header
+  says how the experiment and the capability are turned on. Not covered there: a host that runs
+  its own follower Walnut server (its server answers first, then relays), single-use asks, a Mac
+  that is offline or shut down instead of stopped, a companion restart mid-ask.
+- **Measured there, not promised:** an ask made on the Mac reaches the phone about 90 s after
+  the Mac goes (the wait in flight is held that long before the command asks again); with the
+  experiment off the command takes about 80 s to end "kept"; the companion's list can lack
+  `macAway` for one presence tick (5 s) after it starts leading.
 
 ### Strict single-use steps
 
