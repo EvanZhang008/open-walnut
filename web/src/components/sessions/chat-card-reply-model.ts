@@ -74,17 +74,26 @@ function boxWroteAt(t: OrgThread, box: string | null | undefined): number {
   return ms(t.messages.find((m) => m.id === box)?.answer?.at);
 }
 
+/** A write of the node this soon after a card's row, nothing of his in between, is that turn's own filing of the card's words (the server's clock, a moment after the row). */
+const FILED_WITH_PART_MS = 60_000;
+
 /**
- * The span his replies to a card fall in: after the card's own words (the latest of its row, its
- * turn's filing and the time its box was written: a summary is filed a moment after its row) and
- * before the next words the node wrote on `t` (an answer under a message of his, by the session's
- * clock, or its summary); null for a row with no time. Pure.
+ * The span his replies to a card fall in: after the card's own words (its row, its turn's filing, and
+ * what that turn filed a moment after: the card's box and the thread's summary, within
+ * FILED_WITH_PART_MS of the row with nothing of his in between) and before the next words the node
+ * wrote on `t` (an answer under a message of his, by the session's clock, or its summary); null for a
+ * row with no time. The box's and the summary's times are read only as that filing: they are the
+ * thread's times NOW, and a later write moves them (2026-12-13: a card whose part answered his message
+ * ended its span at the summary its own turn filed, and a summary filed again later started a card's
+ * span after his Reply; either way his words showed under no card until a later answer). Pure.
  */
 function replySpanOf(t: OrgThread, row: ReplyRow): { from: number; to: number } | null {
   const starts = [ms(row.at), ms(row.turnAt)].filter(Number.isFinite);
   if (!starts.length) return null;
-  const own = boxWroteAt(t, row.box);
-  if (Number.isFinite(own)) starts.push(own);
+  const rowAt = Math.max(...starts);
+  const filedWith = (x: number) => Number.isFinite(x) && x > rowAt && x - rowAt <= FILED_WITH_PART_MS
+    && !t.messages.some((m) => { const a = ms(m.at); return a > rowAt && a < x; });
+  for (const x of [boxWroteAt(t, row.box), ms(t.replyAt)]) if (filedWith(x)) starts.push(x);
   const from = Math.max(...starts);
   const wrote = [...t.messages.map((m) => ms(m.answer?.at)), ms(t.replyAt)].filter((x) => Number.isFinite(x) && x > from);
   return { from, to: wrote.length ? Math.min(...wrote) : Number.POSITIVE_INFINITY };

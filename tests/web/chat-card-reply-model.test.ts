@@ -180,3 +180,62 @@ describe('a Reply on a card he acknowledged, filed by the server\'s own rule', (
     expect(under(web(r.file.threads), id)).toEqual([['And the pump?', id, true]])
   })
 })
+
+describe('a Reply naming his message\'s box, its card\'s turn also writing the summary, filed by the server\'s own rule', () => {
+  const START = Date.parse('2026-12-12T09:00:00.000Z')
+  const min = (n: number) => new Date(START + n * 60_000).toISOString()
+  const ROW_AT = min(5)
+  const WORDS = 'The seed tray sprouted: twelve of sixteen cells show leaves.'
+  const web = (threads: readonly unknown[]) => threads as unknown as OrgThread[]
+  /** His ask; the node's part under it at the row's time, and its summary the same turn filed a moment later (the server's clock). */
+  function answered() {
+    const asked = fileMessage(emptyThreads('lead-1'), { text: 'How is the seed tray?', via: 'chat', at: min(0), sid: SID })
+    const id = asked.thread.id
+    const withPart = { ...asked.file, threads: asked.file.threads.map((t) => (t.id !== id ? t : { ...t, messages: t.messages.map((m) => ({ ...m, answer: { at: ROW_AT, text: WORDS, part: true, sid: SID } })) })) }
+    const filed = new Date(Date.parse(ROW_AT) + 1_300).toISOString()
+    return { id, mid: asked.message.id, file: updateThread(withPart as never, id, { state: 'answered', reply: WORDS }, 'task:lead-1', filed).file }
+  }
+  /** What the card of row ROW_AT shows, its box as the card finds it (partStandingOf), read from the stored threads alone (a reload: no send held). */
+  function under(threads: OrgThread[], id: string, now: number) {
+    const t = threads.find((x) => x.id === id)!
+    const box = partStandingOf(t, EMPTY, now, { at: ROW_AT, streaming: false }, { words: WORDS, closed: true }).answer?.box ?? null
+    return { box, shown: sentRepliesOf(t, { at: ROW_AT, box }, 'card-seed', new Map(), threads).map((r) => [r.m.text, r.waits]) }
+  }
+
+  it('his words show under the card before any answer, after holding words, and after the answer (then not waiting); under no later card', () => {
+    const { id, mid, file } = answered()
+    const at10 = START + 10 * 60_000
+    const target = replyTargetOf(web(file.threads).find((x) => x.id === id)!, EMPTY, at10, mid)
+    expect(target).toEqual({ threadId: id, re: mid })
+    const r = fileMessage(file, { text: 'Should the tray go outside?', via: 'follow-up', threadId: id, re: target.re!, key: 'send-7', at: min(10), sid: SID })
+    expect(r.message.re).toBe(mid)
+    // Before any answer (a reload, a second window).
+    const before = under(web(r.file.threads), id, at10)
+    expect(before.box).toBe(mid)
+    expect(before.shown).toEqual([['Should the tray go outside?', true]])
+    // Holding words under his Reply, the summary as it was.
+    const hold = web(r.file.threads).map((x) => (x.id !== id ? x : { ...x, state: 'working', messages: x.messages.map((m) => (m.id !== r.message.id ? m : { ...m, answer: { at: min(11), text: 'Checking the forecast.', part: true, sid: SID } })) })) as OrgThread[]
+    expect(under(hold, id, at10).shown).toEqual([['Should the tray go outside?', false]])
+    // The real answer: under his Reply and as the new summary.
+    const real = updateThread(r.file, id, { state: 'answered', reply: 'Yes, from Saturday.' }, 'task:lead-1', min(12)).file
+    const realThreads = web(real.threads).map((x) => (x.id !== id ? x : { ...x, messages: x.messages.map((m) => (m.id !== r.message.id ? m : { ...m, answer: { at: min(12), text: 'Yes, from Saturday.', part: true, sid: SID } })) })) as OrgThread[]
+    expect(under(realThreads, id, at10).shown).toEqual([['Should the tray go outside?', false]])
+    // The answer's own card (a later row) never shows it.
+    const t = realThreads.find((x) => x.id === id)!
+    expect(sentRepliesOf(t, { at: min(12), box: r.message.id }, 'card-later', new Map(), realThreads)).toEqual([])
+  })
+
+  it('a summary filed again later with the card\'s own words never moves the card\'s span past his Reply', () => {
+    const asked = fileMessage(emptyThreads('lead-1'), { text: 'How is the drip line?', via: 'chat', at: min(0), sid: SID })
+    const id = asked.thread.id
+    const card = updateThread(asked.file, id, { state: 'answered', reply: WORDS }, 'task:lead-1', min(5)).file
+    const r = fileMessage(card, { text: 'Can it wait?', via: 'follow-up', threadId: id, re: 'description', key: 'send-8', at: min(10), sid: SID })
+    expect(r.message.re).toBe('description')
+    const row = { at: ROW_AT, box: 'description' }
+    expect(sentRepliesOf(web(r.file.threads).find((x) => x.id === id)!, row, 'card-drip', new Map()).map((x) => x.m.text)).toEqual(['Can it wait?'])
+    // The summary's time read now is later than his Reply (its box stamped again after it): the card's span still starts at its own row.
+    const again = { ...web(r.file.threads).find((x) => x.id === id)!, replyAt: min(11) } as OrgThread
+    expect(sentRepliesOf(again, row, 'card-drip', new Map()).map((x) => [x.m.text, x.waits])).toEqual([['Can it wait?', true]])
+  })
+})
+

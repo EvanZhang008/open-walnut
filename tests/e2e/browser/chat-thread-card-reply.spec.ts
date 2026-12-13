@@ -58,7 +58,7 @@ const ROWS = [
 // the answer's end at [[gate]] until the spec opens the gate, so the wait is seen for as long as needed.
 const GATES = gateFiles(STAMP, 'card-reply')
 /** The drip Reply's gate: opened by the last test, once every other walk has run. */
-const held = { gate: '' }
+const held = { gate: '', seed: '' }
 const ANSWER_LINES = ['<walnut-card open="{thread}"/>', 'CR_ANSWER The drip line can wait [[gate]] until Saturday.', '<walnut-card thread="{thread}" state="answered" latest="Drip line"/>']
 
 test.describe.configure({ mode: 'serial' })
@@ -132,6 +132,7 @@ async function stored(request: APIRequestContext, id: string): Promise<Stored | 
   return (await storedAll(request)).find((x) => x.id === id)
 }
 
+const seedAnswered = async (request: APIRequestContext) => !!(await stored(request, T.seed))?.messages.find((m) => m.text.includes('CR_SEEDREPLY'))?.answer
 const dripAnswered = async (request: APIRequestContext) => !!(await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.answer
 
 async function shot(page: Page, target: Locator, name: string): Promise<void> {
@@ -245,7 +246,7 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   expect(errors).toEqual([])
 })
 
-test('a greyed card keeps its grey through a Reply; at a 420 px column the key and the field stay whole in the card', async ({ page }) => {
+test('a greyed card keeps its grey through a Reply; at a 420 px column the key and the field stay whole in the card; a reload before the answer keeps his words', async ({ page, request }) => {
   const { hist, panel, errors } = await openChat(page)
   const seed = cardOf(hist, T.seed)
   await expect(seed).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
@@ -261,14 +262,27 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   // Still greyed with the row open.
   await expect(seed).toHaveAttribute('data-ack-stay-box', '')
   await shot(page, seed, 'reply-open-420')
-  await fieldOf(seed).fill('CR_SEEDREPLY should the tray go outside?')
+  // The session holds its answer at a gate, so the reload below comes before any answer is stored.
+  const gate = held.seed = await GATES.make('seed')
+  await fieldOf(seed).fill(`${sayDirective(ANSWER_LINES, gate)} CR_SEEDREPLY should the tray go outside?`)
   await fieldOf(seed).press('Enter')
-  await expect(seed.getByTestId('chat-thread-card-sent').getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 20_000 })
+  const sent = seed.getByTestId('chat-thread-card-sent')
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 20_000 })
   // Replying never acknowledges, and never takes the grey off.
   await expect(seed).toHaveAttribute('data-ack-stay-box', '')
   await expect(seed).toHaveAttribute('data-foot', 'read')
   expect(await replyFits(seed)).toEqual([])
   await shot(page, seed, 'reply-sent-420')
+  // Filed naming the card's box, his message there: after a reload BEFORE any answer is stored, his
+  // words and the wait are read from the stored thread alone, under this card only.
+  await expect.poll(async () => (await stored(request, T.seed))?.messages.find((m) => m.text.includes('CR_SEEDREPLY'))?.re ?? '', { timeout: 20_000 }).toBe('tm-00000000ce21')
+  await page.reload()
+  await expect(hist).toContainText('CR_SEED', { timeout: 60_000 })
+  expect(await seedAnswered(request)).toBe(false)
+  console.log('seed stored', JSON.stringify(await stored(request, T.seed)))
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 30_000 })
+  await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
+  await expect(hist.getByTestId('chat-thread-card-sent').filter({ hasText: 'CR_SEEDREPLY' })).toHaveCount(1)
   expect(errors).toEqual([])
 })
 
@@ -353,6 +367,7 @@ test('a Reply on a card he acknowledged long before: a thread that follows it; h
 test('the answer to his Reply arrives: the wait line goes, his words stay', async ({ page, request }) => {
   expect(held.gate, 'the 1440 walk sent the drip Reply').not.toBe('')
   GATES.open(held.gate)
+  if (held.seed) GATES.open(held.seed)
   await expect.poll(() => dripAnswered(request), { timeout: 180_000, intervals: [500, 1000, 2000] }).toBe(true)
   const { hist, errors } = await openChat(page)
   const sent = cardOf(hist, T.drip).getByTestId('chat-thread-card-sent')
