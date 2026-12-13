@@ -226,9 +226,13 @@ describe.each([true, false])('review r31 r2 proofs, threads_settle_seen_own %s',
     const r = his(answeredBy('In early June, to a hand apart.'), 'Good. Now please also redo the numbers for the north row.')
     const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done' as const, progress: 'Redone: the north row is 14, not 12 as I said.', seen: true as const }
     expect(planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000).writes[0]?.patch.close).toBeUndefined()
-    // Passed by the seen check, his words vouch for it: the close rests on that verdict (ON), the store still decides.
+    // Passed by the seen check (it sorts by subject, so a follow-up passes): a line carrying a result is news he has
+    // not read, so it closes nothing; only a bare done line closes on that verdict (ON), and the store still decides.
     const vouched = planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000, new Set(['th-0101a0b1'])).writes[0]?.patch.close
-    expect(vouched).toBe(on ? 'acked' : undefined)
+    expect(vouched).toBeUndefined()
+    const { progress: _result, ...bare } = line
+    const bareClose = planThreadWrites(r.file, [bare], [], {}, false, undefined, T0 + 20 * 60_000, new Set(['th-0101a0b1'])).writes[0]?.patch.close
+    expect(bareClose).toBe(on ? 'acked' : undefined)
   })
 })
 
