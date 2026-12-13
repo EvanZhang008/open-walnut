@@ -180,10 +180,65 @@ describe('never lost to the cap', () => {
       await holdQuietNote(LEADER, { key: 'automation: watch@host', label: 'automation: watch' }, { at: now + i, mid: `qm-watch-${i}`, text: words, by: 'script' });
     }
     const parts = [...(held.get(LEADER)?.values() ?? [])].flatMap((v) => (v.parts ?? []) as Array<{ mid?: string; text?: string }>).filter((p) => p.mid?.startsWith('qm-watch-'));
-    expect(parts.reduce((b, p) => b + Buffer.byteLength(p.text ?? ''), 0)).toBeLessThanOrEqual(WHOLE_HELD_MAX_BYTES);
+    expect(parts.filter((p) => !(p as { cut?: true }).cut).reduce((b, p) => b + Buffer.byteLength(p.text ?? ''), 0)).toBeLessThanOrEqual(WHOLE_HELD_MAX_BYTES);
+    // A script's words live nowhere else, so none is cut to a line: the oldest go, with their fate.
     expect(parts.length).toBeLessThan(n);
+    expect(parts.some((p) => (p as { cut?: true }).cut)).toBe(false);
     expect(parts.at(-1)?.mid).toBe(`qm-watch-${n - 1}`);
     expect((await heldNoteState('qm-watch-0')).state).toBe('dropped');
+  });
+});
+
+describe('his words held for a stopped leader, far past what one message holds', () => {
+  // 2026-12-13: a stopped Main's batch read "3 older ones could not be kept" (pushed out on 12-12,
+  // before the count cap was lifted), and 38 copied to another leader on 12-09 were lost the same way.
+  it('none is ever dropped: each keeps its place, and the oldest name their task, thread and message', async () => {
+    const { updateSessionRecord } = await import('../../../src/core/session-tracker.js');
+    const { WHOLE_HELD_MAX_BYTES } = await import('../../../src/core/sessions/held-notices-store.js');
+    await updateSessionRecord(LEADER, { process_status: 'stopped' });
+    alive.delete(LEADER);
+    const words = '\u6211'.repeat(BELOW_WORDS_MAX);
+    const n = Math.ceil(WHOLE_HELD_MAX_BYTES / Buffer.byteLength(words)) * 2;
+    const t0 = Date.now() - 10 * MIN;
+    for (let i = 0; i < n; i++) await hold(i, t0 + i, words);
+    const parts = partsHeld();
+    expect(parts).toHaveLength(n);
+    // The words kept stay within the bound; each cut one is a short line.
+    const cut = parts.filter((p) => (p as { cut?: true }).cut);
+    expect(cut.length).toBeGreaterThan(0);
+    expect(parts.filter((p) => !(p as { cut?: true }).cut).reduce((b, p) => b + Buffer.byteLength(p.text), 0)).toBeLessThanOrEqual(WHOLE_HELD_MAX_BYTES);
+    for (const p of cut) expect(Buffer.byteLength(p.text)).toBeLessThan(400);
+    expect(parts[0]!.text).toContain('message tm-garden-0');
+    expect(parts[0]!.text).toContain('task-beds');
+    expect(parts.at(-1)!.text).toBe(words);
+    for (let i = 0; i < n; i++) expect((await heldNoteState(`tm-garden-${i}@${LEADER}`)).state).not.toBe('dropped');
+    // The notice it reads says nothing was lost.
+    expect(held.get(LEADER)?.get(BELOW_NOTICE_KEY)?.text).not.toContain('could not be kept');
+  });
+
+  it('the cut lines are kept on disk: a restart reads them back cut, never dropped', async () => {
+    const { WHOLE_HELD_MAX_BYTES, openStore } = await import('../../../src/core/sessions/held-notices-store.js');
+    const words = 'x'.repeat(BELOW_WORDS_MAX);
+    const n = Math.ceil(WHOLE_HELD_MAX_BYTES / BELOW_WORDS_MAX) + 10;
+    const t0 = Date.now() - 10 * MIN;
+    for (let i = 0; i < n; i++) await hold(i, t0 + i, words);
+    expect(partsHeld()[0]).toMatchObject({ cut: true });
+    await _resetHeldStoreForTesting({ keepFile: true });
+    await openStore();
+    expect(partsHeld()).toHaveLength(n);
+    expect(partsHeld()[0]).toMatchObject({ cut: true, mid: `tm-garden-0@${LEADER}` });
+  });
+
+  it('past the hard bound the oldest go, and each reads dropped by its id', async () => {
+    const { HELD_ID_HARD_MAX_BYTES } = await import('../../../src/core/sessions/held-notices-store.js');
+    const t0 = Date.now() - 10 * MIN;
+    // Short words: never cut (no shorter), so only the hard bound holds them.
+    const n = Math.ceil(HELD_ID_HARD_MAX_BYTES / 120) + 20;
+    for (let i = 0; i < n; i++) await hold(i, t0 + i, `w${i}`);
+    expect(partsHeld().length).toBeLessThan(n);
+    expect((await heldNoteState(`tm-garden-0@${LEADER}`)).state).toBe('dropped');
+    expect((await heldNoteState(`tm-garden-${n - 1}@${LEADER}`)).state).not.toBe('dropped');
+    expect(held.get(LEADER)?.get(BELOW_NOTICE_KEY)?.text).toContain('each is still on its own thread');
   });
 });
 

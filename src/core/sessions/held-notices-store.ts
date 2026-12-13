@@ -29,8 +29,10 @@
  * refused at its send, never cut. A topic's fold (topics/topic-delivery.ts) is `whole` too: the
  * member's read mark moved past its posts, which go back to the topic as unread if it is dropped.
  * A part with a message id (a script's note, his words below a thread, a direction notice) is not
- * pushed out by the cap (neverPushedOut), but what one key holds of such parts not kept whole is
- * bounded by WHOLE_HELD_MAX_BYTES: past it the oldest go, each with its fate. A batched notice's
+ * pushed out by the cap (neverPushedOut). The words one key holds of such parts not kept whole are
+ * bounded by WHOLE_HELD_MAX_BYTES: past it the oldest batched ones keep a line naming them (their
+ * words are on a thread or in a chat), a script's note goes with its fate; past
+ * HELD_ID_HARD_MAX_BYTES the oldest go, each with its fate (capParts). A batched notice's
  * parts never age out; a script's note does, after HOLD_MAX_MS.
  * Walnut's own status notices keep the age limit and the cap.
  */
@@ -56,6 +58,10 @@ const FATES_MAX = 2_000;
  * CLI takes as one message.
  */
 export const WHOLE_HELD_MAX_BYTES = 64 * 1024;
+/** What one key holds of parts with an id, cut lines and all: past it the oldest go, each with its fate (capParts). */
+export const HELD_ID_HARD_MAX_BYTES = 128 * 1024;
+/** What one part's own line costs a rendered notice beyond its words and title (its time, its quote marks). */
+const PART_LINE_BYTES = 64;
 /** How long a sender's tell is tried again before it is written on the note's fate as not told. */
 export const TELL_KEEP_MS = 7 * 24 * 60 * 60_000;
 const VERSION = 1;
@@ -97,6 +103,8 @@ export interface Taken { sid: string; at: number; entries: Array<[string, Held]>
 /** What a part of a folded notice may say about itself (a quiet note's do: quiet-notes.ts). */
 export interface PartMeta {
   at?: number; mid?: string; from?: string; task?: string; title?: string;
+  /** Its words were taken out by the byte bound; its text now only names where to read them (capParts). */
+  cut?: true;
   /** A task's own words: kept whole, never pushed out by the cap, never expired by age (keptWhole). */
   whole?: boolean;
   /** The sending session's task: told there when that session is gone (held-notices-sweep.ts). */
@@ -311,7 +319,7 @@ export function keptWhole(part: unknown): boolean {
 /**
  * A part that is someone's message: kept whole (keptWhole), or carrying its message id (a script's
  * no-reply note, his words below a thread copied to a leader). The fold cap never pushes it out
- * (only the byte bound, capParts), or a script's note past its age (expiredByAge): it is delivered, or dropped for a target that is gone
+ * (the byte bound cuts a batched one's words to a line naming them, or pushes a script's out: capParts), or a script's note past its age (expiredByAge): it is delivered, or dropped for a target that is gone
  * (2026-12-12, the Reflection VP's audit: 12 of his thread messages copied to a project lead were
  * pushed out by the cap while the batch waited for the lead). Walnut's own notices (no id, or
  * by 'walnut' with no batch) are still capped and age out.
@@ -362,27 +370,61 @@ export function foldCapOf(key: string): number {
 /** The newest `cap` of `all`, but every part that is someone's message kept (neverPushedOut): `out` is what the cap pushes out, oldest first; `kept` says which stay. */
 function capParts(all: unknown[], cap: number): { parts: unknown[]; out: unknown[]; kept: boolean[] } {
   let over = all.length - cap;
-  // Parts with an id that are not kept whole: never pushed out by the count, but bounded in bytes,
-  // so one rider never grows past what a CLI takes as one message (a script that never stops sending
-  // to a target that never takes it). The oldest go first.
-  const idBytes = (p: unknown) => {
-    const m = metaOf(p) as PartMeta & { text?: unknown };
-    return neverPushedOut(p) && !keptWhole(p) && typeof m.text === 'string' ? Buffer.byteLength(m.text) : 0;
+  // Parts with an id that are not kept whole: never pushed out by the count. What they cost the notice
+  // (words, title, a line each) is bounded (WHOLE_HELD_MAX_BYTES), so a rider stays a size a CLI takes
+  // as one message (at most about HELD_ID_HARD_MAX_BYTES a key, short parts and cut lines included). Past it, the
+  // oldest whose words can be read at their source (a batched part: his words on a thread, a
+  // direction in the worker's chat) keep their place and id, their words cut to a line naming them
+  // (2026-12-13: 3 of his thread messages copied to a stopped Main, and 38 to a leader on 12-09, had
+  // been pushed out unread with nothing left of them). One with no other source (a script's note)
+  // goes, with its fate. Past HELD_ID_HARD_MAX_BYTES, cut lines and all, the oldest go too, with
+  // their fates (a target that never takes them: the hold never grows without end).
+  const idPart = (p: unknown) => neverPushedOut(p) && !keptWhole(p);
+  const textBytes = (p: unknown) => {
+    const t = (metaOf(p) as { text?: unknown }).text;
+    return typeof t === 'string' ? Buffer.byteLength(t) : 0;
   };
-  let overBytes = all.reduce<number>((n, p) => n + idBytes(p), 0) - WHOLE_HELD_MAX_BYTES;
-  if (over <= 0 && overBytes <= 0) return { parts: all, out: [], kept: all.map(() => true) };
+  // What a part costs the notice it is rendered into: its words, its title and a line of its own.
+  const cost = (p: unknown) => textBytes(p) + Buffer.byteLength(metaOf(p).title ?? '') + PART_LINE_BYTES;
+  const words = (p: unknown) => (idPart(p) && !metaOf(p).cut ? cost(p) : 0);
+  let overWords = all.reduce<number>((n, p) => n + words(p), 0) - WHOLE_HELD_MAX_BYTES;
+  const idTotal = all.reduce<number>((n, p) => n + (idPart(p) ? cost(p) : 0), 0);
+  if (over <= 0 && overWords <= 0 && idTotal <= HELD_ID_HARD_MAX_BYTES) return { parts: all, out: [], kept: all.map(() => true) };
+  // First the count and the words bound, oldest first; then the hard bound on what is left.
+  const staying: Array<{ p: unknown; i: number }> = [];
+  const kept: boolean[] = all.map(() => false);
+  all.forEach((p, i) => {
+    if (over > 0 && !neverPushedOut(p)) { over--; return; }
+    const w = words(p);
+    if (overWords > 0 && w > 0) {
+      overWords -= w;
+      if (!metaOf(p).batch) return;
+      const stub = cutPart(p);
+      // A part already as short as its line keeps its words (the hard bound still counts it).
+      if (textBytes(stub) < textBytes(p)) { staying.push({ p: stub, i }); return; }
+    }
+    staying.push({ p, i });
+  });
+  let overHard = staying.reduce<number>((n, s) => n + (idPart(s.p) ? cost(s.p) : 0), 0) - HELD_ID_HARD_MAX_BYTES;
   const parts: unknown[] = [];
-  const out: unknown[] = [];
-  const kept: boolean[] = [];
-  for (const p of all) {
-    const bytes = idBytes(p);
-    const byCount = over > 0 && !neverPushedOut(p);
-    const byBytes = overBytes > 0 && bytes > 0;
-    const goes = byCount || byBytes;
-    kept.push(!goes);
-    if (goes) { out.push(p); if (byCount) over--; overBytes -= bytes; } else parts.push(p);
+  for (const s of staying) {
+    const b = idPart(s.p) ? cost(s.p) : 0;
+    if (overHard > 0 && b > 0) { overHard -= b; continue; }
+    kept[s.i] = true;
+    parts.push(s.p);
   }
+  // What goes is the original part (its fate is recorded by its id), oldest first.
+  const out = all.filter((_, i) => !kept[i]);
   return { parts, out, kept };
+}
+
+/** A batched part whose words the bound takes out: it keeps its place and id, and a line naming where its words are. */
+export function cutPart(part: unknown): unknown {
+  const m = metaOf(part);
+  const id = typeof m.mid === 'string' ? m.mid.split('@')[0] : '';
+  const title = m.title ? `"${[...m.title.replace(/\s+/g, ' ')].slice(0, 120).join('')}"` : '';
+  const where = [title, m.task ? `task ${m.task}` : '', id ? `message ${id}` : ''].filter(Boolean).join(', ');
+  return { ...(part as object), cut: true, text: `[words cut here to keep this notice short; read them where they were written: ${where}]` };
 }
 
 /** A part's own time (a quiet note's, a topic line's), or undefined for one that has none (a riding row's text). */

@@ -64,7 +64,7 @@ export function renderBelow(parts: readonly BelowPart[], dropped = 0): string {
     kind: 'notification',
     attrs: { from: 'Walnut', outcome: QUIET_NOTES_OUTCOME, note: 'his messages on threads of tasks below you, batched: not a request' },
     body: `${count} of his on threads of tasks below you; each went straight to its task, so there is nothing to forward`
-      + `${dropped > 0 ? ` (${dropped} older one${dropped === 1 ? '' : 's'} could not be kept: read the threads named below for them)` : ''}. `
+      + `${dropped > 0 ? ` (${dropped} older one${dropped === 1 ? '' : 's'} could not be kept here: each is still on its own thread, of a task below you)` : ''}. `
       + 'Read the thread when it changes your picture of the work; nothing waits on an answer. '
       // 2026-12-11 (the org reflection): a VP answered each batch by telling him his words had reached their task, while he sat in that task's chat.
       + 'Unless it changes what you must do, answer with the agent-ack line alone: never tell him his words reached their task, he saw them go there.\n\n'

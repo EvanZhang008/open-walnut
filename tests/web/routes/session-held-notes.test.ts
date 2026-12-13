@@ -69,6 +69,10 @@ import { classify } from '../../../src/replica/route-table.js'
 
 const SID = 'sess-target-1'
 const T0 = Date.parse('2026-12-10T04:22:00Z')
+// The clock reads just after T0: a script's note held at T0 ages out after HOLD_MAX_MS (3 days), so
+// on a real clock this test began to fail on 2026-12-13.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(T0 + 10 * 60_000) })
+afterEach(() => { vi.useRealTimers() })
 const notice = (body: string) => buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut' }, body })
 
 function app() {
