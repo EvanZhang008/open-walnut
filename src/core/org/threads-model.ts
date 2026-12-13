@@ -100,7 +100,7 @@ import { carryAnswer, normalizedAnswerOff, takeAnswerOff, type ThreadAnswerOff }
 import { fileAnswer, letterAnswerMissing, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { normalizeRequestFields, validTno, type RequestFields, type RequestThreadFields } from './thread-requests.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
-import { heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
+import { actMarked, heldForHisAct, heldOpen, mayFillHeld, personsReply, resultOfHandOff, waitsForAnswer } from './thread-answer-facts.js';
 import { heldOwed } from './answered-since.js';
 import { fullAnswer } from './thread-answer-earlier.js';
 import { owedBefore } from './reply-part.js';
@@ -1643,10 +1643,8 @@ export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages'
   return !cardAsksHim(t);
 }
 
-/** `m` was filed as his act on an answered card (ThreadMessage.act, actOnAnswered), threads_settle_seen_own on: the one reading of his act. Pure but for the switch. */
-export function actMarked(m: Pick<ThreadMessage, 'act'>): boolean {
-  return m.act === true && settleSeenOwnNow();
-}
+// The one reading of his act's mark (actMarked) lives with the readers the web shares (thread-answer-facts.ts).
+export { actMarked };
 
 /**
  * Every answer on `t` read as of `seenAt` (`readAt`), and the known mark through its last message:

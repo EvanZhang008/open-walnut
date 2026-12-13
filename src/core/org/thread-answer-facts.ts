@@ -39,7 +39,7 @@ import { ownResult, type ThreadWordsOver } from './thread-words-over.js';
 
 interface WithAnswer { answer?: { interim?: boolean; part?: boolean } }
 /** A message of his as the fill rule reads it. */
-interface HisMessage { id: string; at: string; via?: string; text?: string; answer?: { interim?: boolean; part?: boolean; at?: string; text?: string } }
+interface HisMessage { id: string; at: string; via?: string; text?: string; act?: boolean; answer?: { interim?: boolean; part?: boolean; at?: string; text?: string } }
 
 /** The answer is a holding part (ThreadAnswer.interim, written only beside `part`). Pure. */
 export function isInterim(x: WithAnswer): boolean {
@@ -394,9 +394,33 @@ export function unreadReplyOf(x: { messages: ReadonlyArray<{ via?: string; deliv
   return !x.known && answerForHim(x.answer) && x.messages.some((m) => m.via !== 'letter' && personsReply(m));
 }
 
-/** A message of his that asks for an answer at all: not a letter's, not a plain reaction ("thanks, looks good"). Pure. */
-export function asksAnswer(m: Pick<HisMessage, 'via' | 'text'>): boolean {
-  return m.via !== 'letter' && !(m.text !== undefined && readsAsPlainReaction(m.text));
+let actMarkIn: () => boolean = () => false;
+/**
+ * Where threads_settle_seen_own is read for his act's mark: the server's switch (settle-seen-switch.ts)
+ * and the web's flags (web/src/components/org/reads-nothing-switch.ts) each hand theirs in, so the card
+ * face reads the mark as the server does.
+ */
+export function setActMarkRead(fn: () => boolean): void {
+  actMarkIn = fn;
+}
+
+/**
+ * `m` was filed as his act on an answered card (ThreadMessage.act, threads-model.ts actOnAnswered),
+ * threads_settle_seen_own on: the one reading of his act, for the server and the card face alike. Pure
+ * but for the switch.
+ */
+export function actMarked(m: { act?: unknown }): boolean {
+  return m.act === true && actMarkIn();
+}
+
+/**
+ * A message of his that asks for an answer at all: not a letter's, not his act (actMarked: his thanks or
+ * receipt in any form, "ok, understood, thanks." or "makes sense" too, read by its mark first: review r33
+ * r1, the card drew it as a question with no answer yet), not a plain reaction ("thanks, looks good"). Pure
+ * but for the switch.
+ */
+export function asksAnswer(m: Pick<HisMessage, 'via' | 'text' | 'act'>): boolean {
+  return m.via !== 'letter' && !actMarked(m) && !(m.text !== undefined && readsAsPlainReaction(m.text));
 }
 
 /**

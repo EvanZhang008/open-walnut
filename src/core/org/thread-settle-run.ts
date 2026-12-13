@@ -40,8 +40,14 @@ export async function extrasOf(taskId: string, threads: readonly OrgThread[], ta
   return out;
 }
 
+/**
+ * Why a settle pass runs, as its log line says: a turn's end (or a reply under his act), the start sweep,
+ * the switch turned on, or the recheck pass over the cards holding only his act an hour on (act_waited).
+ */
+export type SettleWhy = 'turn' | 'start' | 'switch' | 'act_waited';
+
 /** One node's settled threads closed (but `except`) as of `now`; their ids. A read first: no write when none settles. Never throws. */
-export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch', except?: ReadonlySet<string>, tasks?: TasksNow, upTo?: string, now?: number): Promise<string[]> {
+export async function settleNode(taskId: string, why: SettleWhy, except?: ReadonlySet<string>, tasks?: TasksNow, upTo?: string, now?: number): Promise<string[]> {
   try {
     const { isFollower } = await import('../server-role.js');
     if (isFollower()) return [];
@@ -135,13 +141,13 @@ export async function settleAtTurnEnd(task: Pick<Task, 'id' | 'org_role'> & { th
  * `upTo`; every other thread waits for its own pass. It reads neither keepsThreads nor `kept` from
  * setThreadAnswers: both are safe to skip, the rule reads the stored file. Never throws.
  */
-export async function settleActsReplied(taskId: string, ids: readonly string[], upTo: string, now?: number): Promise<string[]> {
+export async function settleActsReplied(taskId: string, ids: readonly string[], upTo: string, now?: number, why: 'turn' | 'act_waited' = 'turn'): Promise<string[]> {
   try {
     if (!(await settleOn())) return [];
     const store = await import('./threads-store.js');
     const keep = new Set(ids);
     const except = new Set((await store.readThreads(taskId)).threads.map((t) => t.id).filter((id) => !keep.has(id)));
-    return await settleNode(taskId, 'turn', except, undefined, upTo, now);
+    return await settleNode(taskId, why, except, undefined, upTo, now);
   } catch (err) {
     log.task.warn('org threads: threads his act was replied on not settled', { taskId, error: err instanceof Error ? err.message : String(err) });
     return [];
@@ -196,7 +202,7 @@ export async function settleActsWaitedOut(taskId: string, file: ThreadsFile, now
   try {
     await settleSeenOwnOn();
     const ids = actsWaitedOut(file, now);
-    return ids.length ? await settleActsReplied(taskId, ids, new Date(now).toISOString(), now) : [];
+    return ids.length ? await settleActsReplied(taskId, ids, new Date(now).toISOString(), now, 'act_waited') : [];
   } catch (err) {
     log.task.warn('org threads: threads holding only his act not settled', { taskId, error: err instanceof Error ? err.message : String(err) });
     return [];

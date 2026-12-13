@@ -23,6 +23,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { OPEN_WORD_MS, setSettleSeenOwn, settleVerdict } from '../../../src/core/org/thread-settle.js'
 import { heldWhy } from '../../../src/core/org/thread-ended.js'
+import { cardView } from '../../../src/core/org/thread-view.js'
+import { setReplyIsCard } from '../../../src/core/org/reply-is-card-switch.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -61,6 +63,7 @@ const READERS: Record<string, string> = {
   'src/core/org/act-reply-read.ts actWholeReply': 'a whole reply under his act is read by the Done check, and settles as no result',
   'src/core/org/thread-seen-check.ts reactionClaims': 'his act on the card needs no seen judge; only his other words there are judged',
   'src/core/org/thread-ended.ts hisWordOpen': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
+  'src/core/org/thread-answer-facts.ts asksAnswer': 'his act asks no answer: the card face never draws it as a question with no answer yet',
 }
 /** Readings of his words that are no reading of the act. */
 const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsAsReaction)\(/
@@ -68,6 +71,7 @@ const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsA
 const MARK_FIRST: Record<string, RegExp> = {
   'src/core/org/thread-requests-write.ts reactionOf': /\{\s*if \(actMarked\(m\)\) return 'reaction';/,
   'src/core/org/thread-ended.ts hisWordOpen': /!actMarked\(m\) && !isPlainReaction\(m\.text\)/,
+  'src/core/org/thread-answer-facts.ts asksAnswer': /m\.via !== 'letter' && !actMarked\(m\) && !\(m\.text !== undefined && readsAsPlainReaction\(m\.text\)\)/,
 }
 
 /** Each door that files his message as a reaction keeping the card's state, by the message it appends. */
@@ -157,7 +161,7 @@ describe('his act is read by its mark, decided once when filed', () => {
       'web/src/popout/ext-home-model.ts': 'a started ask (may act on the page)',
       'web/src/popout/ext-panel-model.ts': 'an inbound ask (may act on the page)',
     }
-    const MAY = ['src/core/org/threads-model.ts actMarked', 'src/core/org/threads-model.ts normalizeMessage']
+    const MAY = ['src/core/org/thread-answer-facts.ts actMarked', 'src/core/org/threads-model.ts normalizeMessage']
     const reads: string[] = []
     for (const rel of [...sources('src'), ...sources('web/src')]) {
       if (OTHER[rel]) continue
@@ -348,5 +352,36 @@ describe('his act is read by its mark, decided once when filed', () => {
     const none = fileMessage({ ...r.file, threads: [t] }, { text: 'thanks', via: 'follow-up', sid: 's1', at: at(5), threadId: t.id, re: q2.id, reAt: at(3) })
     expect(none.message.act).toBe(true)
     expect(none.thread.state).toBe('answered')
+  })
+  // Review r33 r1 follow-up: the card face (thread-view.ts cardView, its asks: the boxes drawn "No answer yet") read
+  // his words by the plain-reaction list, which lacks "understood" and "makes sense": his act was drawn as a question.
+  it('by behaviour: his act is never drawn on the card face as a question with no answer yet, whatever its words', () => {
+    const T0 = Date.parse('2026-12-13T08:00:00.000Z')
+    const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
+    const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
+    const q = one.thread.messages[0]!
+    const t: OrgThread = { ...one.thread, state: 'answered', replyAt: at(1), messages: [{ ...q, answer: { text: 'In early June.', at: at(1), sid: 's1' } }] }
+    const file = { ...one.file, threads: [t] }
+    setReplyIsCard(true)
+    try {
+      for (const text of ['ok, understood, thanks.', 'makes sense', 'Roger, thanks.', '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002', 'thanks']) {
+        for (const [door, extra] of Object.entries({ box: { re: q.id, reAt: at(1) }, card: {} })) {
+          setSettleSeenOwn(true)
+          const r = fileMessage(file, { text, via: 'follow-up', sid: 's1', at: at(10), threadId: t.id, ...extra } as Parameters<typeof fileMessage>[1])
+          const key = `${door} ${text}`
+          expect(r.message.act, key).toBe(true)
+          expect(cardView(r.thread, new Set(), { reply: true }).asks ?? [], key).toEqual([])
+          // The switch off: the mark is read by no one, the card face as before it.
+          setSettleSeenOwn(false)
+          const before = cardView({ ...r.thread, messages: r.thread.messages.map(({ act: _a, ...m }) => m) }, new Set(), { reply: true }).asks ?? []
+          expect((cardView(r.thread, new Set(), { reply: true }).asks ?? []).length, key).toBe(before.length)
+        }
+      }
+    } finally { setReplyIsCard(false) }
+  })
+
+  it('the web hands in the same switch for the mark the card face reads', () => {
+    expect(code(read('web/src/components/org/reads-nothing-switch.ts'))).toMatch(/setActMarkRead\(\(\) => experimentalOn\('threads_settle_seen_own'\)\);/)
+    expect(code(read('src/core/org/settle-seen-switch.ts'))).toMatch(/setActMarkRead\(seenOwnFlag\.now\);/)
   })
 })

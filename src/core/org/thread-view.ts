@@ -32,7 +32,7 @@ import { boxAskWaits, choiceReadsRead, readsNothingOnItsThread, replyCardRead } 
 import { newestChoice, olderUnreadPossible, onCardAtChoice } from './choice-card-at.js';
 // The card is the conversation (threads_reply_is_card, phase 2): its unread entries, oldest first.
 export { cardEntriesOf, messagesOnEntries, type CardEntry } from './thread-card-entries.js';
-export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, answerForHim, bareHold, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
+export { BARE_HOLD_MAX, HELD_READ_BY_HIM_KEY, actMarked, answerForHim, bareHold, handedResultIn, hasNodeWords, heldBeforeSwitch, heldForHisAct, heldOpen, heldReadMoment, setHeldReadRecorded, holdReplaced, holdingAckRead, isInterim, readableWords, setActMarkRead, setHoldingAckRead, unreadReplyOf, waitsForAnswer } from './thread-answer-facts.js';
 /** What he is told still waits, by the server's mark (`result_since`): the web's boxes and holding rows ask it. */
 export { toldWaits } from './still-waits.js';
 /** Whether threads_reply_is_card is in force, from the config's flags (the web asks this; the server's switch asks the same rule). */
@@ -127,6 +127,8 @@ export interface ViewMessage {
   inBox?: boolean;
   /** His choice on the decision, filed reading its box alone (threads-model.ts ThreadMessage.chose; reads-nothing.ts readsOneBox). */
   chose?: boolean;
+  /** His act on an answered card (threads-model.ts ThreadMessage.act): read only by actMarked, never asking an answer. */
+  act?: boolean;
 }
 
 /** What the view reads of a thread. */
