@@ -900,6 +900,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const readerAnchorOn = useExperimental('chat_reader_anchor');
   const compactionNoteOn = useExperimental('compaction_hold_note');
   const heldNotesOn = useExperimental('held_notes_visible');
+  // Experiment threads_reminder_quiet: a refused Walnut op made good on the same target folds (noActionRows).
+  const reminderQuietOn = useExperimental('threads_reminder_quiet');
   // Where the reader is before a step opens rows above them, for the session it was taken in: the
   // row at the box's top and how far below the top it sits (else, no such row, the distance from
   // the bottom). Kept current by their own scrolling; held until the step's own pass commits, so a
@@ -4615,16 +4617,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const settledNoAction = useRef<Set<string>>(new Set());
   const noActionSet = useMemo(() => {
     // Turns split at every message sent in (history-turn-window.ts), notices included.
-    const settled = noActionRows(messages, false, stripQuestionTag, isRoutedQuestion, isHistorySentRow, isHistoryUserTurn);
+    const foldOptions = { madeGood: reminderQuietOn };
+    const settled = noActionRows(messages, false, stripQuestionTag, isRoutedQuestion, isHistorySentRow, isHistoryUserTurn, foldOptions);
     const keyOf = (i: number) => messages[i].msgId ?? `${messages[i].timestamp}:${i}`;
     if (!isStreaming) {
       settledNoAction.current = new Set([...settled].map(keyOf));
       return settled;
     }
-    const live = noActionRows(messages, true, stripQuestionTag, isRoutedQuestion, isHistorySentRow, isHistoryUserTurn);
+    const live = noActionRows(messages, true, stripQuestionTag, isRoutedQuestion, isHistorySentRow, isHistoryUserTurn, foldOptions);
     for (const i of settled) if (settledNoAction.current.has(keyOf(i))) live.add(i);
     return live;
-  }, [messages, isStreaming]);
+  }, [messages, isStreaming, reminderQuietOn]);
   // Each finished turn's shape (turn-shape.ts): hidden, answered, or open. Like
   // the no-action set, a shape settled while quiet holds while the next turn streams.
   const settledShapes = useRef<Map<string, TurnShape['kind']>>(new Map());

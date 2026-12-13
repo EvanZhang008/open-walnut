@@ -1037,8 +1037,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'threads_reminder_quiet',
     name: 'A threads reminder adds no chat line',
-    summary: 'A turn that only Walnut\'s threads reminder started puts its result on the threads, never a line in your chat.',
-    description: 'When Walnut reminds an agent that keeps Threads about threads overdue for a reply, and that reminder alone started the turn, a reply that ends in plain words on no thread is sent back once, out of your chat: the agent puts what you must read on its thread and ends with only its acknowledgement line, so the turn folds away. A reply that carries a thread\'s line, or a turn that also took your message, is never held. Off: such a reply shows in your chat, as before.',
+    summary: 'A threads reminder\'s turn puts its result on threads; a refused Walnut call fixed later no longer keeps a turn shown.',
+    description: 'When Walnut reminds an agent that keeps Threads about threads overdue for a reply, and that reminder alone started the turn, a reply that ends in plain words on no thread is sent back once, out of your chat: the agent puts what you must read on its thread and ends with only its acknowledgement line, so the turn folds away. A reply that carries a thread\'s line, or a turn that also took your message, is never held. Also, in your chat, a turn that ended on the acknowledgement line folds away even when one of Walnut\'s own calls was refused, as long as a later call of it on the same thread or task went through; any other failure keeps the turn shown. Off: both stay as before.',
     default: false,
   },
 ] as const;

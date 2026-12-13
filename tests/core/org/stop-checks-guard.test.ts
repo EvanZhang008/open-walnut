@@ -28,7 +28,7 @@ import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/o
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import { REMINDER_QUIET_REASON } from '../../../src/core/sessions/reminder-quiet.js'
 import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_THREADS, sentBackReply } from '../../../src/lib/hidden-from-chat.js'
-import { ACK_LINE_ONLY } from '../../../src/lib/turn-end-marker.js'
+import { ACK_LINE_ONLY, WRITE_STILL_FAILS } from '../../../src/lib/turn-end-marker.js'
 
 const ROUTE = 'src/web/routes/api-v1.ts'
 
@@ -215,7 +215,11 @@ describe('the threads reminder\'s hold asks for no words in his chat, once a tur
     // Both ways a thread is written, then the ack line: what it asks for is never words to him.
     expect(REMINDER_QUIET_REASON).toMatch(/thread_update/)
     expect(REMINDER_QUIET_REASON).toMatch(/the thread's line in your reply/)
-    expect(REMINDER_QUIET_REASON).toContain(`Then ${ACK_LINE_ONLY}.`)
+    expect(REMINDER_QUIET_REASON).toContain(`Then ${ACK_LINE_ONLY}`)
+  })
+
+  it('it never asks away the one report of a write that still fails after its fix', () => {
+    expect(REMINDER_QUIET_REASON).toContain(WRITE_STILL_FAILS)
   })
 
   it('a stop that follows a hold (again) never runs it, and the route takes its held reply out of the live chat', () => {

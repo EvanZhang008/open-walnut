@@ -10,7 +10,8 @@
  *     and the turn reads hidden;
  *   - turn C's shape (a reply carrying thread lines): not held;
  *   - a turn that also took a person's message: not held;
- *   - flag off: nothing is held.
+ *   - flag off: nothing is held;
+ *   - each stop of a reminder turn logs one line of what the check did (ids, never the reply).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import fs from 'node:fs/promises'
@@ -30,6 +31,7 @@ import { executeOp } from '../../src/ops/executor.js'
 import { LOCAL_ORIGIN } from '../../src/lib/caller-origin.js'
 import { HIDDEN_FROM_CHAT_MARK } from '../../src/lib/hidden-from-chat.js'
 import { NO_ACTION_TAG, noActionRows } from '../../src/lib/turn-end-marker.js'
+import { log } from '../../src/logging/index.js'
 import { sessionStreamBuffer } from '../../src/web/session-stream-buffer.js'
 import { noteSendRow } from '../../src/core/sessions/reminder-rows.js'
 import { notePersonRow } from '../../src/core/sessions/ack-on-person-rows.js'
@@ -180,14 +182,54 @@ describe('a turn the threads reminder alone started, at the turn end', () => {
         expect(r.status, `${what}: ${text.slice(0, 300)}`).toBe(200)
         expect(text, what).toContain('agent-ack')
       }, { timeout: 20_000, interval: 200 })
-      const rows = (JSON.parse(text) as { messages: Array<{ role: 'user' | 'assistant' | 'system'; text?: string; injected?: boolean; tools?: { name: string; isError?: boolean }[] }> }).messages
+      const rows = (JSON.parse(text) as { messages: Array<{ role: 'user' | 'assistant' | 'system'; text?: string; injected?: boolean; tools?: { name: string; isError?: boolean; input?: unknown }[] }> }).messages
       expect(rows.some((r) => r.text?.includes(WORDS)), what).toBe(false)
       expect(text, what).not.toContain(HIDDEN_FROM_CHAT_MARK)
       if (what === 'web') {
-        // The turn as the chat folds it: the notice, a refusal made good, the ack line alone.
-        const hidden = noActionRows(rows.map((r) => ({ ...r, text: r.text ?? '' })), false)
-        expect([...hidden], JSON.stringify(rows.map((r) => [r.role, r.text?.slice(0, 40), r.tools?.map((t) => `${t.name}${t.isError ? '!' : ''}`)]))).toEqual([rows.length - 1])
+        // The turn as the chat folds it with the experiment on (the web passes it): the notice, a
+        // refusal the same thread's next write made good, the ack line alone. Off: the refusal keeps it drawn.
+        const read = rows.map((r) => ({ ...r, text: r.text ?? '' }))
+        const shape = JSON.stringify(rows.map((r) => [r.role, r.text?.slice(0, 40), r.tools?.map((t) => `${t.name}${t.isError ? '!' : ''}`)]))
+        expect([...noActionRows(read, false, undefined, undefined, undefined, undefined, { madeGood: true })], shape).toEqual([rows.length - 1])
+        expect([...noActionRows(read, false)], shape).toEqual([])
       }
+    }
+  })
+})
+
+describe('a deployed build shows what the check did', () => {
+  it('flag on and every row the reminder\'s: one info line per stop, with the ids and never the reply; mixed rows: none', async () => {
+    await setConfig({ experimental: { threads_reminder_quiet: true } })
+    const info = vi.spyOn(log.session, 'info')
+    const lines = () => info.mock.calls.filter((c) => c[0] === 'threads reminder turn stop').map((c) => c[1] as Record<string, unknown>)
+    try {
+      const ids = turn([{ source: THREAD_RECHECK_SOURCE }], WORDS)
+      await stop()
+      sessionStreamBuffer.appendTextDelta(SID, WORDS, `msg-${turnNo}-b`)
+      await stop()
+      endTurn()
+      turn([{ source: THREAD_RECHECK_SOURCE }], NO_ACTION_TAG)
+      await stop()
+      endTurn()
+      turn([{ source: THREAD_RECHECK_SOURCE }], `${WORDS}\n${CARD}`)
+      await stop()
+      endTurn()
+      const seen = lines()
+      expect(seen.map((l) => [l.held, l.why])).toEqual([
+        [true, 'it ended in words on no thread'],
+        [false, 'already held'],
+        [false, 'ack line only'],
+        [false, 'the reply carries a thread line'],
+      ])
+      expect(seen[0]).toMatchObject({ sessionId: SID, rows: ids })
+      expect(JSON.stringify(seen)).not.toContain(WORDS)
+      info.mockClear()
+      turn([{ source: THREAD_RECHECK_SOURCE }, { source: 'thread-audit' }], WORDS)
+      await stop()
+      endTurn()
+      expect(lines()).toEqual([])
+    } finally {
+      info.mockRestore()
     }
   })
 })

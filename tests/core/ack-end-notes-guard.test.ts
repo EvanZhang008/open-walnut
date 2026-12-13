@@ -11,7 +11,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
-import { ACK_LINE_ONLY, NO_ACTION_TAG, THREADS_WRITE_END } from '../../src/lib/turn-end-marker.js'
+import { ACK_LINE_ONLY, NO_ACTION_TAG, THREADS_WRITE_END, WRITE_STILL_FAILS } from '../../src/lib/turn-end-marker.js'
 import { blankComments, quotedStrings, sourceLiterals } from '../helpers/source-literals.js'
 
 type Entry =
@@ -87,8 +87,8 @@ describe('every notice that asks a node to check its threads or report ends in o
     }
   }
 
-  it('the sentence names the line itself, and the threads ending ends on it', () => {
+  it('the sentence names the line itself, and the threads ending ends on it or on the one line of a write that still fails', () => {
     expect(ACK_LINE_ONLY).toContain(NO_ACTION_TAG)
-    expect(THREADS_WRITE_END.endsWith(`Then ${ACK_LINE_ONLY}.`)).toBe(true)
+    expect(THREADS_WRITE_END.endsWith(`Then ${ACK_LINE_ONLY}, or, ${WRITE_STILL_FAILS}.`)).toBe(true)
   })
 })
