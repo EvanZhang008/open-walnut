@@ -388,11 +388,19 @@ test('a Reply on a card he acknowledged long before: a thread that follows it; h
   expect(await replyFits(fern)).toEqual([])
   await fern.getByTestId('chat-thread-card-reply').click()
   await fieldOf(fern).fill('CR_FERNREPLY do the ferns need shade?')
-  await fieldOf(fern).press('Enter')
   const sent = fern.getByTestId('chat-thread-card-sent')
-  // The field empties at his Enter: his words show under the card at once, on their way, however long
-  // the session's answer to the send takes (2026-12-13: that answer took 20 s once, and his words were
-  // nowhere on the page meanwhile).
+  const bubble = sent.getByTestId('org-thread-bubble').filter({ hasText: 'CR_FERNREPLY' })
+  const notSent = fern.getByTestId('org-thread-follow-failed')
+  // The field empties at his Enter: his words show under the card at once, on their way. The stand-in
+  // session is found dead after the walks before and started again with --resume, and a send meanwhile
+  // is refused: his words are back in the field with "Not sent", and he sends again, as a person would
+  // (2026-12-13: the walk failed so in two runs). The claim is where his words show, not how fast.
+  for (let i = 0; i < 4; i++) {
+    await fieldOf(fern).press('Enter')
+    await expect(bubble.or(notSent).first()).toBeVisible({ timeout: 20_000 })
+    if (await bubble.count()) break
+    await expect(fieldOf(fern)).toHaveValue('CR_FERNREPLY do the ferns need shade?')
+  }
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 5_000 })
   // As the server files a Follow up on a thread closed that long: a thread of its own that follows it. The card he acknowledged stays closed.
   await expect.poll(async () => (await storedAll(request)).find((x) => x.follows === T.fern)?.messages[0]?.text ?? '', { timeout: 20_000 }).toContain('CR_FERNREPLY')
