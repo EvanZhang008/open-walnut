@@ -1,8 +1,8 @@
 /**
  * The Claude CLI a daemon runs for a session whose agent also runs commands, as its Bash tool does
  * (tests/helpers/live-step-session.ts): the live mock CLI (live-daemon.ts LIVE_MOCK_CLI: stream-json
- * in and out, a user line answered "The message reached the CLI.", the same inbox, control and exit
- * files), and beside it a folder of steps.
+ * in and out, a user line answered "The message reached the CLI." as one turn that opens with its
+ * init, the same inbox, control and exit files), and beside it a folder of steps.
  *
  * A step is a file `<sid>.steps/<name>.json` holding `{ argv }`, written by the test. This process
  * starts it as its own child, with the environment and the folder its daemon gave it (the session's
@@ -22,9 +22,8 @@ const inbox = process.argv[3]
 const stepsDir = inbox.replace('.inbox.jsonl', '.steps')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n')
 
-out({ type: 'system', subtype: 'init', session_id: sid })
-out({ type: 'result', subtype: 'success', is_error: false, result: 'ready', session_id: sid })
-out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
+// Nothing at boot: as the real CLI, it prints its init with each line it takes (the guard
+// tests/replica/stand-in-cli-init.test.ts starts it idle and gives it two lines).
 
 let buf = ''
 process.stdin.on('data', (chunk) => {
@@ -42,9 +41,12 @@ process.stdin.on('data', (chunk) => {
     if (msg.type !== 'user') continue
     fs.appendFileSync(inbox, JSON.stringify({ content: msg.message && msg.message.content }) + '\n')
     const text = 'The message reached the CLI.'
-    out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }, session_id: sid })
+    // One turn in the real CLI's order: running, its init, the answer, the result, idle.
+    out({ type: 'system', subtype: 'session_state_changed', state: 'running' })
+    out({ type: 'system', subtype: 'init', session_id: sid })
     out({ type: 'assistant', message: { content: [{ type: 'text', text }] } })
     out({ type: 'result', subtype: 'success', is_error: false, result: text, session_id: sid })
+    out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
   }
 })
 

@@ -24,7 +24,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 const REPO = path.resolve(import.meta.dirname, '../..')
 
 /** The long-running session stand-ins: started idle, then given lines (below). */
-const PER_LINE = ['tests/helpers/replica-mock-cli.cjs', 'tests/fleet/host-image/mock-claude.cjs']
+const PER_LINE = ['tests/helpers/replica-mock-cli.cjs', 'tests/fleet/host-image/mock-claude.cjs', 'tests/helpers/live-step-cli.cjs']
 
 /** Scripts that still print an init at boot, and why that is allowed for now. */
 const BOOT_INIT: Record<string, string> = {
