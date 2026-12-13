@@ -10,8 +10,8 @@
  * Each close is logged with its node and count. Nothing runs on a replica, which keeps no Threads.
  */
 import { log } from '../../logging/index.js';
-import { actsOnly, beforeHisOpenWord, doneDayFile, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
-import type { OrgThread, ThreadsFile } from './threads-model.js';
+import { beforeHisOpenWord, doneDayFile, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
+import { actMarked, type OrgThread, type ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
 
@@ -79,11 +79,13 @@ const lastEnd = new Map<string, string>();
 
 /**
  * The threads holding a message of his newer than `since`: they took a message or a join this turn.
- * With threads_settle_seen_own, his act on a card (an "ok, thanks", thread-settle.ts actsOnly) asks
- * nothing that a reply could still join: that card settles at this turn's end (QA r31). Pure but for the switch.
+ * With threads_settle_seen_own, his act on a card (a thanks: its mark, threads-model.ts actMarked) the node
+ * already replied to asks nothing a reply could still join: that card settles at this turn's end (QA r31).
+ * One with no reply yet (queued behind this turn) is held, here and by the rule (thread-settle.ts waitsOnHim;
+ * review r31 r1, M2). Pure but for the switch.
  */
 export function touchedSince(file: ThreadsFile, since: string): Set<string> {
-  return new Set(file.threads.filter((t) => t.messages.some((m) => m.at > since && !actsOnly({ messages: [m] }))).map((t) => t.id));
+  return new Set(file.threads.filter((t) => t.messages.some((m) => m.at > since && !(actMarked(m) && !!m.answer))).map((t) => t.id));
 }
 
 /** The node's newest answer under one of his messages, up to `upTo`: what came after it is this turn's. Pure. */
@@ -124,6 +126,24 @@ export async function settleAtTurnEnd(task: Pick<Task, 'id' | 'org_role'> & { th
     });
   } catch (err) {
     log.task.warn('org threads: settled threads not read at the turn end', { taskId: task.id, sessionId, error: err instanceof Error ? err.message : String(err) });
+  }
+}
+
+/**
+ * Threads `ids` of node `taskId`, whose act of his just got the node's reply (reply-part-answers.ts
+ * filePartAnswers, threads_settle_seen_own), settle now as at their turn's end, his words read up to
+ * `upTo`; every other thread waits for its own pass. Never throws.
+ */
+export async function settleActsReplied(taskId: string, ids: readonly string[], upTo: string): Promise<string[]> {
+  try {
+    if (!(await settleOn())) return [];
+    const store = await import('./threads-store.js');
+    const keep = new Set(ids);
+    const except = new Set((await store.readThreads(taskId)).threads.map((t) => t.id).filter((id) => !keep.has(id)));
+    return await settleNode(taskId, 'turn', except, undefined, upTo);
+  } catch (err) {
+    log.task.warn('org threads: threads his act was replied on not settled', { taskId, error: err instanceof Error ? err.message : String(err) });
+    return [];
   }
 }
 

@@ -58,7 +58,7 @@ import { handedThisTurn } from './thread-handed-on.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { openNotWaiting } from './thread-view.js';
 import { keepsThreads } from './keeps-threads.js';
-import { settledByWalnut } from './thread-settle.js';
+import { settledByWalnut, settleSeenOwnNow } from './thread-settle.js';
 import { closedByHim } from './thread-closed-by.js';
 import { resetDoneReadsShared } from './done-read.js';
 import { doneReadTimes } from './done-has-result.js';
@@ -185,7 +185,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
       const latest = part?.latest ?? opLatest;
       // The Done check's verdict on the words it read (the reply's part or its summary: reply-part.ts doneLines) wins: read `handed`, they hold the work (`held`: told there).
       const doneHeld = doneHeldLine(file.taskId, t.id, (replyIsCardNow() ? replyPartText(c.part) : '') || c.summary) && !!held?.add(t.id);
-      threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsDecision(c.state) ? { filed: true as const } : {}), ...(doneHeld ? { doneHeld: true as const } : {}) });
+      threads.push({ ...mark, title: t.title, state: c.state as ThreadLineState, ...(progress ? { progress } : {}), ...(part?.part ? { part: true as const } : {}), ...(latest ? { latest } : {}), ...(said && his && !progress && endsDecision(c.state) ? { filed: true as const } : {}), ...(doneHeld ? { doneHeld: true as const } : {}), ...(c.seen && settleSeenOwnNow() ? { seen: true as const } : {}) });
       // threads_reply_is_card: a latest line over the cap is written cut and told after the turn, never held.
       if (part) refused.push(...latestOver(c));
     }

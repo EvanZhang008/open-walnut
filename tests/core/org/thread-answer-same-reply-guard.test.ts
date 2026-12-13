@@ -40,6 +40,7 @@ const SAME_OR_KEPT: Record<string, string> = {
   host: 'the same row\'s session',
   msgId: 'the same row\'s chat message (thread-answer-rows.ts answerOfRow); an answer stored without it is told by the words instead (earlierTurnAnswer)',
   filedAt: 'when it first reached his card: kept from the first write (ThreadAnswer.filedAt)',
+  forAct: 'beside `part` only, written with it by reply-part-answers.ts partAnswer from the line\'s state; a whole reply read from the chat has no line, so never carries it',
 }
 
 function answerFields(): string[] {

@@ -4,7 +4,9 @@
  * reacted to never closed; his "ok, thanks" on the card made it working and stayed open):
  *   - his words about the answer on the card and a bare done seen line: the line closes it;
  *   - his bare thanks on the card with a working line and words: it stays answered, and settles at that turn's end;
- *   - his bare thanks on the card with words only: the same;
+ *   - his bare thanks on the card with words only: it stays answered, the words wait for him (review r31 r1, B3);
+ *   - his bare thanks, then a correction with an answered line: open (B3);
+ *   - his bare "ok" on the card: a request, the card working (B2);
  *   - his words with news of their own answered with words and an answered line: open (the session says a new
  *     answer is in for him; stage notes, r31-seen.md);
  *   - switch off: his bare thanks makes the card working, as before.
@@ -83,12 +85,15 @@ describe('his reaction on the card, threads_settle_seen_own on', () => {
     expect(t.messages[1]?.answer?.interim).toBeUndefined()
   }, 120_000)
 
-  it('his bare thanks on the card, words only: it stays answered and settles', async () => {
+  // Review r31 r1, B3 (the owner's rule): words under his act are nothing new for him only by a done, working or
+  // waiting line; words with no line may hold a result, so they wait for his reaction as any answer does.
+  it('his bare thanks on the card, words only: it stays answered, and the words wait for him', async () => {
     const id = await ask('When do cherries ripen here?', 'Late June to mid July, by variety.')
     await onCard(id, THANKS, 'You are welcome, enjoy the cherries.')
     const t = await card(id)
     expect(t.state).toBe('answered')
-    expect(t.closed).toMatchObject({ by: 'agent', settled: 'chat' })
+    expect(t.messages[1]?.act).toBe(true)
+    expect(t.closed).toBeUndefined()
   }, 120_000)
 
   it('his words with news of their own, answered with words and an answered line: open, the answer before them known', async () => {
@@ -97,6 +102,24 @@ describe('his reaction on the card, threads_settle_seen_own on', () => {
     const t = await card(id)
     expect(t.closed).toBeUndefined()
     expect(t.known?.through).toBe(t.messages[0].id)
+  }, 120_000)
+
+  it('his bare thanks, then a correction with an answered line: open', async () => {
+    const id = await ask('When should the plums be thinned?', 'In early June, to a hand apart.')
+    await onCard(id, THANKS, `Correction: I was wrong, it is early May in your zone.\n\n<walnut-card thread="${id}" state="answered"/>`)
+    const t = await card(id)
+    expect(t.messages[1]?.act).toBe(true)
+    expect(t.messages[1]?.answer?.forAct).toBeUndefined()
+    expect(t.closed).toBeUndefined()
+  }, 120_000)
+
+  it('his bare "ok" on the card is a request: the card goes working', async () => {
+    const id = await ask('How deep should the asparagus go?', 'About twenty centimetres, crowns spread flat.')
+    await say('ok', id)
+    const t = await card(id)
+    expect(t.state).toBe('working')
+    expect(t.messages[1]?.act).toBeUndefined()
+    await questionAfter(await turnEnds(await cliTakes(), 'Noted.'))
   }, 120_000)
 
   it('switch off: his bare thanks on the card makes it working, as before', async () => {

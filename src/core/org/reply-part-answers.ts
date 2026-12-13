@@ -48,7 +48,7 @@ import { doneHeldLine } from './done-turn-end.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import { joinTurnWords, pieceOf } from '../../lib/card-turn.js';
 import { cutEnd } from '../text-cut.js';
-import { isAct, threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
+import { actMarked, threadIdNow, type OrgThread, type ThreadAnswer, type ThreadMessage, type ThreadsFile, type ThreadTextSource } from './threads-model.js';
 import { waitsForAnswer } from './thread-answer-facts.js';
 import { onlyHoldsWork } from './thread-summary-content.js';
 import { earlierTurnAnswer, type TurnOwn } from './thread-answer-write.js';
@@ -58,7 +58,6 @@ import { closesNow, turnLinesNow } from './reply-card-decision.js';
 import { mergeWordsLand } from './reply-card-merged.js';
 import { HANDED_TO_MAX, handedAsksOf, handedByStatelessLine, handedThisTurn } from './thread-handed-on.js';
 import { cardStreamNow } from './card-stream-switch.js';
-import { settleSeenOwnNow } from './settle-seen-switch.js';
 import { queueFateOf, queuedThreadIn, type QueuedLines } from './reply-queued.js';
 import { log } from '../../logging/index.js';
 import type { SaidLine } from './reply-said.js';
@@ -146,10 +145,13 @@ function partHandOff(t: OrgThread, s: Pick<PartLine, 'state' | 'carriedState'>, 
   return { to: (to.length ? to : [...(t.tasks ?? [])]).slice(0, HANDED_TO_MAX), asks };
 }
 
-/** Every message `ids` of `t` is his act (threads-model.ts isAct), threads_settle_seen_own on. Pure but for the switch. */
+/** Every message `ids` of `t` is his act (its mark: threads-model.ts actMarked), threads_settle_seen_own on. Pure but for the switch. */
 function actsOn(t: OrgThread, ids: readonly string[]): boolean {
-  return settleSeenOwnNow() && ids.length > 0 && ids.every((id) => { const m = t.messages.find((x) => x.id === id); return !!m && isAct(m); });
+  return ids.length > 0 && ids.every((id) => { const m = t.messages.find((x) => x.id === id); return !!m && actMarked(m); });
 }
+
+/** The line states whose words under his act hold no new result for him (ThreadAnswer.forAct): an answered line's words may. */
+const NOTHING_NEW_FOR_ACT: ReadonlySet<string> = new Set(['done', 'working', 'waiting']);
 
 /**
  * A part as filed: holding words for a holding line or a hand-off's row (`hand`), never for a close or decision line's
@@ -158,11 +160,13 @@ function actsOn(t: OrgThread, ids: readonly string[]): boolean {
 function partAnswer(s: Pick<PartLine, 'state' | 'carriedState'>, kept: string, words: string, at: string, hand: PartHandOff | undefined, unsure = false, doneHeld = false, acts = false): ThreadAnswer {
   // Words that only hold the work (thread-summary-content.ts onlyHoldsWork) are holding words under any line's state (2026-12-12);
   // so are words the Done check read `handed` (done-turn-end.ts doneHeldLine): its verdict wins, never a final answer (review r1 of the fix, M1).
-  // threads_settle_seen_own: words under his act alone (an "ok, thanks": actsOn) hold nothing he waits for (QA r31).
+  // threads_settle_seen_own: words under his act alone (a thanks: actsOn) hold nothing he waits for (QA r31); those
+  // of a done, working or waiting line add nothing new for him either (forAct), an answered line's may (review r31 r1, B3).
   const holds = unsure || doneHeld || (!s.carriedState && (HOLDING.has(s.state ?? '') || !!hand || onlyHoldsWork(kept)));
   const forAct = acts && !hand;
+  const nothingNew = forAct && NOTHING_NEW_FOR_ACT.has(s.state ?? '');
   return {
-    text: kept, at, part: true, ...(holds && !forAct ? { interim: true } : {}),
+    text: kept, at, part: true, ...(holds && !forAct ? { interim: true } : {}), ...(nothingNew ? { forAct: true } : {}),
     ...(hand ? { handedTo: hand.to } : {}), ...(hand?.asks.length ? { handedAsks: hand.asks } : {}), ...(kept.length < words.length ? { clipped: true } : {}),
   };
 }
@@ -304,4 +308,8 @@ export async function filePartAnswers(x: {
   const source = await (await import('./thread-answers.js')).transcriptSource(sessionId);
   const kept = await (await import('./threads-store.js')).setThreadAnswers(taskId, byMessage(all, source), { upTo: turn.upTo, own, ...(again ? { again } : {}), ...(x.since ? { since: x.since } : {}), ...(x.said ? { said: x.said, ...(x.saidOut ? { saidOut: x.saidOut } : {}) } : {}) });
   log.task.info('reply card lines: parts filed as answers', { taskId, sessionId, threads: all.map((p) => p.thread), kept });
+  // threads_settle_seen_own: a card whose act just got a reply that adds nothing new (forAct) settles now, its turn
+  // over: the settle pass of the turn's end held it while that reply was not filed yet (thread-settle.ts actAwaitsReply).
+  const acted = [...new Set(all.filter((p) => p.answer.forAct).map((p) => p.thread))];
+  if (acted.length) await (await import('./thread-settle-run.js')).settleActsReplied(taskId, acted, turn.upTo);
 }

@@ -10,9 +10,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { actsOnly, reactedOnCard, setSettleSeenOwn, settleVerdict, standsAfterAct } from '../../../src/core/org/thread-settle.js'
+import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadAnswer, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { actsOnly, OPEN_WORD_MS, reactedOnCard, setSettleSeenOwn, settleVerdict, standsAfterAct, waitsOnHim } from '../../../src/core/org/thread-settle.js'
 import { exchangesOf } from '../../../src/core/org/thread-view.js'
+import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js'
+import { readsAsThanks } from '../../../src/core/org/plain-reaction.js'
+import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
+import { requestsOf } from '../../../src/core/org/thread-requests.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 const TASK = 'orchard-lead'
@@ -50,6 +54,21 @@ const onCard = (text: string, via: 'follow-up' | 'chat' = 'follow-up') =>
 
 afterEach(() => setSettleSeenOwn(false))
 
+/** The card of `file` with `answer` under his newest message there. */
+function withReply(file: ThreadsFile, answer: ThreadAnswer): ThreadsFile {
+  const t = file.threads[0]!
+  const msgs = t.messages
+  const next: OrgThread = { ...t, state: 'answered', messages: [...msgs.slice(0, -1), { ...msgs[msgs.length - 1]!, answer }] }
+  return { ...file, threads: [next] }
+}
+/** An answered card whose answer is `text`. */
+function answeredBy(text: string): ThreadsFile {
+  const f = answered()
+  return { ...f, threads: [{ ...f.threads[0]!, messages: [{ ...f.threads[0]!.messages[0]!, answer: { text, at: at(1), sid: SID } }] }] }
+}
+const verdictOf = (f: ThreadsFile, now = T0 + 60 * 60_000) => settleVerdict(f.threads[0]!, f, { now, replyIsCard: true })
+const his = (f: ThreadsFile, text: string, min = 10) => fileMessage(f, { text, via: 'follow-up', sid: SID, at: at(min), threadId: 'th-0101a0b1' })
+
 describe('a reaction of his on the card makes the exchange before it known', () => {
   it('every door that marks his reaction is listed', () => {
     expect(callers()).toEqual(Object.keys(DOORS).sort())
@@ -62,11 +81,13 @@ describe('a reaction of his on the card makes the exchange before it known', () 
     const ex = exchangesOf(r.thread)
     expect(ex[0]!.known).toBe(true)
     expect(actsOnly(ex[1]!)).toBe(true)
+    expect(r.message.act).toBe(true)
+    expect(r.thread.messages[1]!.act).toBe(true)
     expect(reactedOnCard(ex[1]!)).toBe(true)
     expect(standsAfterAct(r.thread)).toBe(true)
-    // The node's reply to his act, as a reply's part files it: still nothing for him.
-    const replied: OrgThread = { ...r.thread, messages: [r.thread.messages[0]!, { ...r.thread.messages[1]!, answer: { text: 'You are welcome.', at: at(10.1), sid: SID, part: true } }] }
-    expect(settleVerdict(replied, { ...r.file, threads: [replied] }, { now: T0 + 60 * 60_000, replyIsCard: true }).closes).toBe(true)
+    // The node's reply to his act, as a working line's part files it (forAct), in his session: still nothing for him.
+    const replied = withReply(r.file, { text: 'You are welcome.', at: at(10.1), sid: SID, part: true, forAct: true })
+    expect(settleVerdict(replied.threads[0]!, replied, { now: T0 + 60 * 60_000, replyIsCard: true }).closes).toBe(true)
   })
 
   it('his words with news of their own on the card: the answer before them known, a request of his', () => {
@@ -98,5 +119,90 @@ describe('a reaction of his on the card makes the exchange before it known', () 
     const r = onCard(THANKS)
     expect(r.thread.state).toBe('working')
     expect(actsOnly(exchangesOf(r.thread)[1]!)).toBe(false)
+  })
+})
+
+// The proofs of review r31 r1 (r31-review/proof*.ts), each ON and OFF: OFF reads as before the switch.
+describe.each([true, false])('review r31 r1 proofs, threads_settle_seen_own %s', (on) => {
+  it('B1: an "ok" to "Shall I add it?" is a request; the result under it is not closed unseen', () => {
+    setSettleSeenOwn(on)
+    const r = his(answeredBy('June works. Shall I add it to the calendar?'), 'ok')
+    expect(r.thread.state).toBe('working')
+    expect(r.message.act).toBeUndefined()
+    const done = withReply(r.file, { text: 'Added. Note the invite moved to June 3, not June 1.', at: at(12), sid: SID, part: true })
+    expect(verdictOf(done).closes).toBe(false)
+  })
+
+  it('B2: a bare consent to an offer that asks with no question mark is a request; so is a bare "ok" or "yes"', () => {
+    setSettleSeenOwn(on)
+    for (const word of ['yes', 'ok', 'sure', 'fine', 'done', '\u597d', '\u53ef\u4ee5', '\u662f\u7684']) {
+      const r = his(answeredBy('June works. I can add it to the calendar for you if you want.'), word)
+      expect(r.thread.state, word).toBe('working')
+      expect(standsAfterAct(r.thread), word).toBe(false)
+    }
+    // A thanks to an answer that asks him (thread-settle.ts cardAsksHim, the settled rule's own check) answers it too.
+    expect(his(answeredBy('The change is ready. Want me to deploy it?'), 'thanks').thread.state).toBe('working')
+    // A thanks for an answer that asks nothing is his act.
+    expect(his(answeredBy('The change is deployed.'), 'thanks').thread.state).toBe(on ? 'answered' : 'working')
+  })
+
+  it('B3: a correction under his thanks, written by an answered line, keeps the card', () => {
+    setSettleSeenOwn(on)
+    const r = his(answered(), 'thanks')
+    expect(r.thread.state).toBe(on ? 'answered' : 'working')
+    const done = withReply(r.file, { text: 'Correction: I was wrong, it is early May in your zone.', at: at(12), sid: SID, part: true })
+    expect(verdictOf(done).closes).toBe(false)
+  })
+
+  it('B3: a reply under his thanks from another session, or while he was away, is never read as seen', () => {
+    setSettleSeenOwn(on)
+    const r = his(answered(), THANKS)
+    expect(verdictOf(withReply(r.file, { text: 'You are welcome.', at: at(10.1), sid: 'sess-other', part: true, forAct: true })).closes).toBe(false)
+    const away = withReply(r.file, { text: 'You are welcome.', at: at(60 * 5), sid: SID, part: true, forAct: true })
+    expect(verdictOf(away, T0 + 6 * 3600_000).closes).toBe(false)
+  })
+
+  it('M1: his thanks the node answered is a reaction, never a numbered request', () => {
+    setSettleSeenOwn(on)
+    const f = withReply(his(answered(), THANKS).file, { text: 'You are welcome.', at: at(10.1), sid: SID, part: true, ...(on ? { forAct: true as const } : {}) })
+    const t = withRequests(emptyThreads(TASK), f, { node: TASK, marks: FIRST_MARKS, at: at(11) }).file.threads[0]!
+    expect(requestsOf(t).length).toBe(on ? 1 : 2)
+  })
+
+  it('M2: his thanks with no reply yet holds the card out of every settle pass while its turn may run', () => {
+    setSettleSeenOwn(on)
+    const r = his(answered(), THANKS)
+    if (!on) { expect(r.thread.state).toBe('working'); return }
+    expect(waitsOnHim(r.thread, r.file, { now: T0 + 11 * 60_000 })).toBe('unanswered')
+    expect(verdictOf(r.file, T0 + 11 * 60_000)).toEqual({ closes: false, why: 'unanswered' })
+    // Its turn long over with no reply: nothing new on it for him.
+    expect(verdictOf(r.file, T0 + 10 * 60_000 + OPEN_WORD_MS + 1).closes).toBe(true)
+  })
+
+  it('m1: a done line for a new request of his after a known answer closes nothing', () => {
+    setSettleSeenOwn(on)
+    const r = his(answeredBy('In early June, to a hand apart.'), 'Good. Now please also redo the numbers for the north row.')
+    const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done' as const, progress: 'Redone: the north row is 14, not 12 as I said.' }
+    const plan = planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000)
+    expect(plan.writes[0]?.patch.close).toBeUndefined()
+  })
+
+  it('m2: a done line for his thanks closes the card as answered', () => {
+    setSettleSeenOwn(on)
+    const r = his(answered(), THANKS)
+    if (!on) return
+    const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done' as const }
+    const plan = planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000)
+    expect(plan.writes[0]?.patch).toMatchObject({ close: 'acked' })
+    const closed = updateThread(r.file, 'th-0101a0b1', plan.writes[0]!.patch, 'node', at(20), undefined, { line: true }).thread
+    expect(closed.closed).toBeTruthy()
+    expect(closed.state).toBe('answered')
+  })
+})
+
+describe('his act is a thanks or a receipt only', () => {
+  it('thanks and receipts read as one; bare consent words never do', () => {
+    for (const s of ['thanks', 'thank you', 'ok, thanks', 'got it', 'noted', 'cheers', 'got it, cheers', THANKS, '\u6536\u5230', '\u77e5\u9053\u4e86', '\u8c22\u8c22']) expect(readsAsThanks(s), s).toBe(true)
+    for (const s of ['yes', 'sure', 'ok', 'fine', 'done', 'looks good', '\u597d', '\u597d\u7684', '\u884c', '\u53ef\u4ee5', '\u662f\u7684', 'thanks, can you redo it', 'ok go ahead', 'thanks?']) expect(readsAsThanks(s), s).toBe(false)
   })
 })

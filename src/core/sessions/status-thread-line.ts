@@ -71,6 +71,12 @@ export interface StatusThreadLine {
    * door (org/reply-card.ts cardLines) and by planThreadWrites from the read of the line's words.
    */
   doneHeld?: true;
+  /**
+   * The reply's card line said he saw the answer (seen="yes"), set by the card turn-end door (org/reply-card.ts
+   * cardLines, threads_settle_seen_own on). Read only for a done line on a card his words reacted on (org/thread-settle.ts reactedOnItsCard),
+   * whose close the seen check reads against his words before it lands (status-threads.ts unseenClaims).
+   */
+  seen?: true;
 }
 /** A new subject the task follows that no thread covers. */
 export interface StatusThreadNew { title: string; state: 'working' | 'waiting'; progress?: string }
@@ -538,9 +544,11 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
     if (replyIsCard && side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
     if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
-    const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reactedOnItsCard(t)) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reactedOnItsCard(t)) && !nodeOpened(t);
+    // threads_settle_seen_own: a done line for his reaction on the card (reactedOnItsCard) closes it as answered (review r31 r1, m2).
+    const reacted = reactedOnItsCard(t, seen.has(t.id) || !!line.seen);
+    const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reacted) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reacted) && !nodeOpened(t);
     const words = line.part ? line.progress : lineWords(t, line.progress);
-    const planned: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);
+    const planned: LinePlan = own ? wrote({ close: 'acked', ...(t.state !== 'answered' ? { state: 'answered' as const } : {}), ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);
     const plan = readablePlan(t, line, replyIsCard ? withReplyMarks(t, line, planned) : planned);
     if (plan === 'nothing_to_read') { outcomes.push({ id: t.id, why: 'nothing_to_read', news: true }); continue; }
     if (plan === 'asks_him') { asked.push(t.id); note('asks_him'); continue; }

@@ -73,7 +73,7 @@ import { choiceSeenReadOn } from './choice-reads-seen.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
-import { readsAsPlainReaction } from './plain-reaction.js';
+import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
 import { settleSeenOwnNow } from './settle-seen-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { ackAnswersOn, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
@@ -110,7 +110,7 @@ import type { CompleteCloseFields } from './thread-complete-close.js';
 export { fileAnswer, letterAnswerMissing, setAnswers, THREAD_ANSWER_MAX, verifiedSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 // A reply he wrote himself: one rule, kept with the answer facts (thread-answer-facts.ts personsReply).
 export { answerShareable, personsReply } from './thread-answer-facts.js';
-import { closeSettles, namingOpenSubCards, reopenSettled, settledByWalnut } from './thread-settle.js';
+import { cardAsksHim, closeSettles, namingOpenSubCards, reopenSettled, settledByWalnut } from './thread-settle.js';
 import { closedByHim, opensForLine, reopened, reopenedState, settledUpdate } from './thread-closed-by.js';
 import { withoutOpeningTagsIn } from './thread-open-tags.js';
 import { branchesAfterMerge, normalizeBranchOf, normalizeBranchRefused, type BranchVia, type ThreadBranchOf, type ThreadBranchRefused } from './thread-layers.js';
@@ -241,6 +241,14 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * without it keeps reading what it read.
    */
   chose?: true;
+  /**
+   * His act on an answered card, decided once when it was filed (fileMessage, actOnAnswered, with
+   * threads_settle_seen_own on): a thanks or a receipt, never a new request. Every reader of the act
+   * reads this mark (actMarked), never his words again (tests/core/org/settle-seen-act-guard.test.ts).
+   * Additive: absent on data written before it and on every message filed with the switch off, which
+   * read as before; an older release keeps it and never reads it.
+   */
+  act?: true;
 }
 
 /**
@@ -883,6 +891,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.notLive !== undefined && next.notLive !== true) delete next.notLive;
   if (next.inBox !== undefined && next.inBox !== true) delete next.inBox;
   if (next.chose !== undefined && next.chose !== true) delete next.chose;
+  if (next.act !== undefined && next.act !== true) delete next.act;
   if (next.delivery?.earlierRows !== undefined && !(Array.isArray(next.delivery.earlierRows) && next.delivery.earlierRows.every(isStr))) {
     const { earlierRows: _bad, ...delivery } = next.delivery;
     next.delivery = delivery;
@@ -1462,10 +1471,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // threads_settle_seen_own: his bare "ok, thanks" typed on an answered card is his act on it, never a
     // new request (2026-12-13, QA r31: the card went working and no line or settle could close it again).
     // It reads the answers before it, and the card keeps its state (thread-settle.ts actsOnly).
+    // The act is decided here, once, and kept as a mark on the message (ThreadMessage.act): every reader reads the mark.
     if (target === named && actOnAnswered(named, message, inBox || reopened)) {
-      const next: OrgThread = { ...recordReaction(named, input.at), messages: [...named.messages, message], updatedAt: input.at, by: 'human' };
+      const acted: ThreadMessage = { ...message, act: true };
+      const next: OrgThread = { ...recordReaction(named, input.at), messages: [...named.messages, acted], updatedAt: input.at, by: 'human' };
       delete next.forNow;
-      return { file: replace(file, next, input.at), thread: next, message, created: false, duplicate: false };
+      return { file: replace(file, next, input.at), thread: next, message: acted, created: false, duplicate: false };
     }
     // A message joined only for coming right after his last one moves nothing (2026-11-23, the user,
     // of an answered card that left his view when he chatted on: "我随便一聊，它就直接就消失"): the
@@ -1542,23 +1553,22 @@ function recordReaction(t: OrgThread, at: string): OrgThread {
 
 /**
  * His message on card `t` only acts on its answer (threads_settle_seen_own on): `t` answered, the
- * message a plain "ok, thanks" (plain-reaction.ts) with no picture, not a letter's, not typed in one of
- * its boxes nor opening it again (`otherDoor`). The lead's rule: an ok or a thanks is an act, not a
- * request. Pure but for the switch.
+ * message a thanks or a receipt (plain-reaction.ts readsAsThanks: never a bare consent such as "yes" or
+ * "ok", which may say yes to something) with no picture, not a letter's, not typed in one of its boxes
+ * nor opening it again (`otherDoor`), and nothing on the card asks him anything (thread-settle.ts
+ * cardAsksHim, the settled rule's own ask check). The lead's rule: a thanks is an act, not a request.
+ * Decided only when the message is filed (fileMessage), kept as its `act` mark. Pure but for the switch.
  */
-export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages'>, m: Pick<ThreadMessage, 'text' | 'via' | 'images'>, otherDoor = false): boolean {
-  if (!settleSeenOwnNow() || otherDoor || t.closed || t.state !== 'answered' || !isAct(m)) return false;
-  // An "ok" to an answer that ends asking him (an offer, a "shall I?") answers it: the node's turn, as before.
-  const newest = [...t.messages].reverse().find((x) => x.answer)?.answer?.text ?? '';
-  return !ASKS_AT_END.test(newest);
+export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages' | 'reply'>, m: Pick<ThreadMessage, 'text' | 'via' | 'images'>, otherDoor = false): boolean {
+  if (!settleSeenOwnNow() || otherDoor || t.closed || t.state !== 'answered') return false;
+  if (m.via === 'letter' || m.images?.length || !readsAsThanks(m.text)) return false;
+  // A reply to an answer that asks him something (an offer, a "shall I?") answers it: the node's turn, as before.
+  return !cardAsksHim(t);
 }
 
-/** Ends in a question mark, past closing marks and quotes. */
-const ASKS_AT_END = new RegExp('[?\\uff1f][\\s*_\'"\\u201d\\u2019)\\]\\uff09\\u300d\\u0060]*$');
-
-/** `m` is his act, never a request: a plain reaction with no picture, not a letter's. Pure. */
-export function isAct(m: { text: string; via?: string; images?: readonly string[] }): boolean {
-  return m.via !== 'letter' && !m.images?.length && readsAsPlainReaction(m.text);
+/** `m` was filed as his act on an answered card (ThreadMessage.act, actOnAnswered), threads_settle_seen_own on: the one reading of his act. Pure but for the switch. */
+export function actMarked(m: Pick<ThreadMessage, 'act'>): boolean {
+  return m.act === true && settleSeenOwnNow();
 }
 
 /**

@@ -49,11 +49,36 @@ const PUNCT = /[\s.,;:!~\-()'"\u3001\u3002\uff0c\uff01\uff1b\uff1a\u2026\uff5e]+
 
 /** `text` only reacts to what came before it: an ok, a thanks, a "looks good" (the rule above). Pure. */
 export function readsAsPlainReaction(text: string): boolean {
+  return onlyPhrases(text, [APPROVAL_RE, APPROVAL_ZH_RE, EMOJI]);
+}
+
+/**
+ * Thanks and receipt phrases, English (whole words) and Chinese (escapes: thanks, many thanks, received,
+ * understood, got it): the words of his act on an answer (threads_settle_seen_own, threads-model.ts
+ * actOnAnswered). A bare consent word (yes, sure, ok, fine, done) is none: it may say yes to something.
+ */
+const THANKS = ['thank you very much', 'thank you so much', 'thanks very much', 'thanks so much', 'thanks a lot', 'thank you', 'thanks', 'thank', 'thx', 'ty', 'got it', 'noted', 'cheers'];
+const THANKS_ZH = ['\u77e5\u9053\u4e86', '\u660e\u767d\u4e86', '\u8f9b\u82e6\u4e86', '\u8c22\u8c22', '\u591a\u8c22', '\u611f\u8c22', '\u6536\u5230', '\u660e\u767d'];
+const THANKS_RE = wholeWords(THANKS);
+const THANKS_ZH_RE = new RegExp(THANKS_ZH.join('|'), 'g');
+
+/**
+ * `text` thanks him or says it got the answer, and holds nothing else but approval words ("ok, thanks",
+ * "got it, cheers"): never a bare consent ("yes", "ok"). Pure.
+ */
+export function readsAsThanks(text: string): boolean {
+  const s = text.normalize('NFKC').trim().toLowerCase();
+  if (!s.match(THANKS_RE) && !s.match(THANKS_ZH_RE)) return false;
+  return onlyPhrases(text, [THANKS_RE, THANKS_ZH_RE, APPROVAL_RE, APPROVAL_ZH_RE, EMOJI]);
+}
+
+/** `text` is short, asks nothing, holds one of `phrases` and nothing left once they, the filler words and the punctuation are taken out. Pure. */
+function onlyPhrases(text: string, phrases: readonly RegExp[]): boolean {
   const s = text.normalize('NFKC').trim().toLowerCase();
   if (!s || s.length > REACTION_MAX || ASKS.test(s)) return false;
   let approved = false;
   const take = (re: RegExp) => (x: string): string => x.replace(re, () => { approved = true; return ' '; });
-  const left = [take(APPROVAL_RE), take(APPROVAL_ZH_RE), take(EMOJI)]
+  const left = phrases.map(take)
     .reduce((x, f) => f(x), s)
     .replace(EMOJI_MODIFIER, '')
     .replace(FILLER_RE, ' ')
