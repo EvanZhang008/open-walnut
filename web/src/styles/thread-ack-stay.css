@@ -62,12 +62,16 @@
 }
 /* The card stays text he can select, copy and find. What he could DO on it takes no pointer
    (stay-label.tsx quietControls takes it out of the keyboard's way); what is live keeps it: its words
-   (each words renderer marks its root [data-stay-live], utils/stay-live.ts), so a link, a file path,
-   a picture or a code block's Copy in them still opens, and a key marked live (the chat card's title,
-   its Parent link and Reply; the request view's Reply, Change answer and open field). One rule for
-   every greyed card and box. A part of the words that writes ([data-stay-quiet]: an island's Send to
-   AI) is quiet all the same. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-key), summary, input, select, textarea, [role="button"]):not([data-stay-live], [data-stay-live] *) {
+   (each words renderer marks its root [data-stay-live], utils/stay-live.ts): in the node's words a
+   link, a file path, a picture or a code block's keys still open; inside his own bubble (a quiet key
+   that shows the message in the chat) only a link does, since a picture there is no control and its
+   click would reach the bubble. And a key marked live (the chat card's title, its Parent link and
+   Reply; the request view's Reply, Change answer and open field). One rule for every greyed card and
+   box. A part of the words that writes ([data-stay-quiet], the part itself or inside it: an island's
+   Send to AI) is quiet all the same. What sits in the stay's own label (its Undo, Clear all, Reopen,
+   the "Moved to" link) is the label's to open: never taken here, so no rule there leans on the
+   sheets' order (the same as stay-label.tsx isLive). */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-key), summary, input, select, textarea, [role="button"]):not([data-stay-live], [data-stay-live] *, .thread-ack-stay-label, .thread-ack-stay-label *) {
   pointer-events: none;
   cursor: default;
 }
@@ -76,8 +80,8 @@
    inherited. Only the controls: plain words inside a quiet key (a greyed choice's label) stay as dead
    as the key, so it shows no hover; and what turns the pointer off for its own reasons inside the
    words (an overlay, a key that is off) keeps it off. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button, summary, input, select, textarea, [role="button"], [contenteditable]):is([data-stay-live], [data-stay-live] *):not(:disabled, [data-stay-quiet] *) { pointer-events: auto; }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) [data-stay-quiet] :is(a[href], button, summary, input, select, textarea, [role="button"]) {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button, summary, input, select, textarea, [role="button"], [contenteditable]):is([data-stay-live], [data-stay-live] *):not(:disabled, [data-stay-quiet], [data-stay-quiet] *) { pointer-events: auto; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button, summary, input, select, textarea, [role="button"]):is([data-stay-quiet], [data-stay-quiet] *) {
   pointer-events: none;
   cursor: default;
 }

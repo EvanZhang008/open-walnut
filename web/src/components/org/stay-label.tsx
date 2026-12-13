@@ -63,7 +63,11 @@ function quietControls(card: HTMLElement): () => void {
     if (isLive(el)) continue;
     was.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled') });
     el.setAttribute('tabindex', '-1');
-    el.setAttribute('aria-disabled', 'true');
+    // aria-disabled passes to every focusable inside it (ARIA), so a quiet key holding a live one (his
+    // bubble, a link in his words) is not marked: the link would read as off. It still takes no focus
+    // and its own click is refused below.
+    const holdsLive = Array.from(el.querySelectorAll(CONTROLS)).some(isLive);
+    if (!holdsLive) el.setAttribute('aria-disabled', 'true');
   }
   const refuse = (e: Event) => {
     // Judged by the control the click lands on, the nearest: a link in his words inside a bubble

@@ -43,7 +43,7 @@
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
-import { loadHome } from './draft-helpers'
+import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags, type PageFlags } from './page-flags'
 import { holdServerFlags } from './server-flags'
@@ -51,7 +51,7 @@ import { CLEAR_ALL_WORD, clearAllName } from '../../../web/src/components/org/st
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { cssColorToRgba } from './css-color'
-import { markTopAtPress, movedSincePress } from './chat-cards-mode-helpers'
+import { markTopAtPress, movedSincePress, writesFrom } from './chat-cards-mode-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -99,6 +99,9 @@ const caseOf = (name: string): Case => CASES.find((c) => c.name === name)!
 /** A link in the words of a box (case `link`): it opens on a greyed box as on any other. */
 const LINK_WORDS = 'the bed plan'
 const LINK_URL = 'https://garden.example/beds/plan'
+/** A link in his own words, on a box beside the chat. */
+const SHED_WORDS = 'the shed plan'
+const SHED_URL = 'https://garden.example/shed/plan'
 const TOPICS = ['tomato stakes', 'bean poles', 'compost heap', 'rain barrel', 'seed order', 'shed roof', 'garden gate', 'apple tree']
 const nodes = new Map<string, { project: string; lead: string; ids: string[] }>()
 /** Each page's pinned flags, to turn one over while it is open (page-flags.ts `set`). */
@@ -721,13 +724,78 @@ test('a link in the words of a greyed box takes the pointer, the keyboard and th
   expect(loud, 'the keys of a greyed box that act stay quiet').toEqual([])
   await expect(box.getByTestId('org-thread-entry-ack'), 'its Acknowledge stays gone').toBeHidden()
   // His click opens the link as on a box not greyed; the box stays greyed, in place, and nothing is written.
-  const writes: string[] = []
-  page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/threads')) writes.push(`${r.method()} ${r.url()}`) })
+  const writes = writesFrom(page)
   await markTopAtPress(card)
   const popup = context.waitForEvent('page')
   await link.click()
   expect((await popup).url()).toBe(LINK_URL)
   await framesDrawn(page, 6)
+  await expect(box).toHaveAttribute('data-ack-stay-box', '')
+  await expect(box.getByTestId('org-thread-entry-ack')).toBeHidden()
+  expect(await movedSincePress(card), 'the card keeps its top').toBeLessThanOrEqual(1)
+  expect(writes, 'a click on a link writes nothing').toEqual([])
+})
+
+// The case the nearest-control rule is for: beside the chat his own words are a bubble that shows the
+// message in the chat (thread-bubble.tsx), a quiet key on a greyed box; a link in those words still opens.
+test('beside the chat, a link in his own words on a greyed box opens; the bubble around it stays quiet', async ({ page, context, request }) => {
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  await context.route('https://garden.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Shed plan</title>' }))
+  const task = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Shed work ${STAMP}`, project: `Allotment shed ${STAMP}`, source: 'local' })).task.id
+  made.push(task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true })
+  const now = Date.now()
+  const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
+  const id = 'th-0000000ee5b1'
+  // Two unread answers, one box each with its own Acknowledge; his words in the first hold a link.
+  fs.writeFileSync(`${walnutHomeOfRun}/org/threads/${task}.json`, JSON.stringify({ version: 1, taskId: task, threads: [{
+    id, title: `The shed roof ${STAMP}`, titled: true, state: 'answered', createdAt: at(60), updatedAt: at(1),
+    messages: [
+      { id: 'tm-0000000ee5c1', at: at(40), text: `Does [${SHED_WORDS}](${SHED_URL}) still hold?`, via: 'chat', readsNothing: true, answer: { text: 'It holds; the felt is new.', at: at(38) } },
+      { id: 'tm-0000000ee5c2', at: at(39), text: 'And the gutter?', via: 'chat', readsNothing: true, answer: { text: 'Cleared on Sunday.', at: at(1) } },
+    ],
+  }] }))
+  await send(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: 'snapshot-clean-turn:Started.', taskId: task })
+  let sid = ''
+  await expect.poll(async () => (sid = (await (await request.get(`/api/tasks/${task}`)).json()).task?.session_id ?? ''), { timeout: 90_000 }).not.toBe('')
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, BOXED)
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  const chip = panel.getByTestId('session-threads-chip')
+  await expect(chip).toBeVisible({ timeout: 30_000 })
+  if ((await chip.getAttribute('aria-pressed')) !== 'true') await chip.click()
+  const pane = panel.getByTestId('session-threads-pane')
+  const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  if (await card.getByTestId('org-thread-folded').count()) await card.getByTestId('org-thread-show').click()
+  const [first] = await boxIds(card)
+  const box = card.locator(`[data-ack-id="${first}"]`)
+  const bubble = box.getByTestId('org-thread-bubble')
+  // The chat is on screen beside the list: his words are the bubble that shows the message there.
+  await expect(bubble).toHaveAttribute('role', 'button')
+  const answered = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes(id), { timeout: 30_000 })
+  await box.getByTestId('org-thread-entry-ack').click()
+  await answered
+  await expect(box).toHaveAttribute('data-ack-stay-box', '')
+  // The bubble is quiet (no focus, no pointer); it carries no aria-disabled, which would pass to the
+  // link inside it (ARIA): the link in it is live.
+  expect(await bubble.evaluate((el) => ({ tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled'), pointer: getComputedStyle(el).pointerEvents }))).toEqual({ tab: -1, off: null, pointer: 'none' })
+  const link = bubble.getByRole('link', { name: SHED_WORDS })
+  await expect(link).toHaveAttribute('href', SHED_URL)
+  expect(await link.evaluate((el) => ({ tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled'), pointer: getComputedStyle(el).pointerEvents }))).toEqual({ tab: 0, off: null, pointer: 'auto' })
+  // His click opens the link; what the bubble's click does (the message lit in the chat, or the toast
+  // that it is not there) does not happen, nothing is written, the box stays greyed and keeps its top.
+  const writes = writesFrom(page)
+  await markTopAtPress(card)
+  const popup = context.waitForEvent('page')
+  await link.click()
+  expect((await popup).url()).toBe(SHED_URL)
+  await framesDrawn(page, 6)
+  await expect(panel.locator('.session-history .user-messages-highlight')).toHaveCount(0)
+  // The bubble's other effect, its toast when the row is not in the chat (thread-card-boxes.tsx CHAT_ROW_GONE_TEXT): no toast at all.
+  await expect(page.locator('.thread-toast')).toHaveCount(0)
   await expect(box).toHaveAttribute('data-ack-stay-box', '')
   await expect(box.getByTestId('org-thread-entry-ack')).toBeHidden()
   expect(await movedSincePress(card), 'the card keeps its top').toBeLessThanOrEqual(1)

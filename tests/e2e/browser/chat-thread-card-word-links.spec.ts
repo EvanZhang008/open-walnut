@@ -16,7 +16,8 @@ import { expect, test, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { markTopAtPress, movedSincePress, pickCards } from './chat-cards-mode-helpers'
+import { markTopAtPress, movedSincePress, pickCards, writesFrom } from './chat-cards-mode-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
@@ -121,12 +122,13 @@ test('a link in the words of a greyed chat card takes the pointer, the keyboard 
   }
   expect(reached, 'Tab reaches the link in the greyed card\'s words').toBe(true)
   // His click opens it as on a card not greyed; the card stays greyed, keeps its top, and nothing is written.
-  const writes: string[] = []
-  page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/threads')) writes.push(`${r.method()} ${r.url()}`) })
+  const writes = writesFrom(page)
   await markTopAtPress(card)
   const popup = context.waitForEvent('page')
   await link.click()
   expect((await popup).url()).toBe(LINK_URL)
+  // A few frames drawn first, so a move that comes late is seen.
+  await framesDrawn(page, 6)
   await expect(card).toHaveAttribute('data-ack-stay-box', '')
   await expect(ack).toBeHidden()
   expect(await movedSincePress(card), 'the card keeps its top').toBeLessThanOrEqual(1)

@@ -44,6 +44,16 @@ const WORDS_PARTS: Record<string, { writes: boolean; why: string }> = {
   'web/src/components/chat/IslandResultCard.tsx': { writes: true, why: 'Send to AI sends the island\'s result to the session; its x dismisses it: quiet on a greyed card' },
   'web/src/components/common/Lightbox.tsx': { writes: false, why: 'a picture opened whole, and its close: nothing written, the card unchanged' },
 }
+/**
+ * Every key a renderer's HTML helpers write as a string (code-block.ts), by its action name, with what
+ * it does: wired by code-block-actions.ts's one document listener, never a React handler. None writes.
+ */
+const HTML_KEYS: Record<string, string> = {
+  copy: 'copies the block to the clipboard',
+  wrap: 'wraps its long lines; kept in this tab only (sessionStorage)',
+  fold: 'shows fewer lines of a long block; kept in this tab only',
+  expand: 'shows every line of a long block; kept in this tab only',
+}
 
 /** Each JSX opening tag of `name` (any name when `name` is a pattern), whole to its closing `>` at depth 0. */
 function openingTags(code: string, name: string): Array<{ at: number; text: string }> {
@@ -117,9 +127,11 @@ describe('the words of a greyed card stay live', () => {
     expect(label).toMatch(/\bSTAY_LIVE_SELECTOR\b/)
     expect(label).toMatch(/\bSTAY_QUIET_SELECTOR\b/)
     const css = fs.readFileSync('web/src/styles/thread-ack-stay.css', 'utf8')
-    expect(css).toContain(`:not([${LIVE_ATTR}], [${LIVE_ATTR}] *)`)
-    expect(css).toContain(`:is([${LIVE_ATTR}], [${LIVE_ATTR}] *) { pointer-events: auto; }`)
-    expect(css).toContain(`[${QUIET_ATTR}] :is(`)
+    // Taken from what is not live: neither the words nor the stay's own label (stay-label.tsx isLive reads both).
+    expect(css).toContain(`:not([${LIVE_ATTR}], [${LIVE_ATTR}] *, .thread-ack-stay-label, .thread-ack-stay-label *)`)
+    // Given back to the live, but a quiet part: the marked element itself or inside it (isLive's closest()).
+    expect(css).toContain(`:is([${LIVE_ATTR}], [${LIVE_ATTR}] *):not(:disabled, [${QUIET_ATTR}], [${QUIET_ATTR}] *) { pointer-events: auto; }`)
+    expect(css).toContain(`:is([${QUIET_ATTR}], [${QUIET_ATTR}] *) {`)
   })
 
   it('every words container reached from a greyable card is a marked renderer or listed', () => {
@@ -146,5 +158,31 @@ describe('the words of a greyed card stay live', () => {
     for (const [f, p] of Object.entries(WORDS_PARTS)) {
       expect(/\.\.\.STAY_QUIET\b/.test(codeOf(f)), `${f}: ${p.why}`).toBe(p.writes)
     }
+  })
+
+  it('every key a renderer\'s HTML helpers write as a string is listed by its action; none writes', () => {
+    // The .ts helpers reached from the renderers, followed through their own imports.
+    const seen = new Set<string>()
+    const todo = Object.keys(RENDERERS).flatMap(importsOf).filter((f) => f.endsWith('.ts'))
+    while (todo.length) {
+      const f = todo.pop()!
+      if (seen.has(f)) continue
+      seen.add(f)
+      todo.push(...importsOf(f).filter((p) => p.endsWith('.ts')))
+    }
+    expect(seen).toContain('web/src/utils/code-block.ts')
+    const actions: string[] = []
+    for (const f of seen) {
+      const code = codeOf(f)
+      for (const m of code.matchAll(/<button\b[^>]*>/g)) {
+        const action = /data-md-code-action="(\w+)"/.exec(m[0])?.[1]
+        expect(action, `${f}:${code.slice(0, m.index).split('\n').length} writes a <button> with no data-md-code-action: give it one and list it in HTML_KEYS`).toBeTruthy()
+        actions.push(action!)
+      }
+    }
+    for (const a of actions) expect(HTML_KEYS[a], `the "${a}" key in a card's words: list it in HTML_KEYS with what it does (quiet it if it writes)`).toBeTruthy()
+    expect([...new Set(actions)].sort(), 'HTML_KEYS lists only keys still written').toEqual(Object.keys(HTML_KEYS).sort())
+    // Their one listener sends nothing to the server.
+    expect(codeOf('web/src/utils/code-block-actions.ts')).not.toMatch(/\bfetch\(|\bsendBeacon\(|from '@\/api\//)
   })
 })

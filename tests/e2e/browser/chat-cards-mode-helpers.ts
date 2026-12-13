@@ -55,6 +55,22 @@ export async function markTopAtPress(card: Locator): Promise<void> {
   })
 }
 
+/**
+ * What the page sends on its own a moment after what came before the click, never a card's or a
+ * thread's: its view choices (a mode picked before it, api/ui-prefs) and its page use (a chat panel
+ * shown, api/page-visits, sent in a batch).
+ */
+const NOT_CARD_WRITES = new Set(['/api/ui-prefs', '/api/page-visits'])
+/** Every write the page sends from now on (any request to /api/ but a GET, less NOT_CARD_WRITES), as "METHOD url": a click that only opens must leave it empty. */
+export function writesFrom(page: Page): string[] {
+  const writes: string[] = []
+  page.on('request', (r) => {
+    const at = new URL(r.url()).pathname
+    if (r.method() !== 'GET' && at.startsWith('/api/') && !NOT_CARD_WRITES.has(at)) writes.push(`${r.method()} ${r.url()}`)
+  })
+  return writes
+}
+
 /** How far the card's top is now from where it was when his press landed (markTopAtPress); NaN when no press landed. */
 export async function movedSincePress(card: Locator): Promise<number> {
   return card.evaluate((el) => Math.abs(el.getBoundingClientRect().top - Number((el as HTMLElement).dataset.topAtPress ?? Number.NaN)))
