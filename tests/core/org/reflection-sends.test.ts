@@ -15,7 +15,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import type { Task } from '../../../src/core/types.js'
 import { confirmSendCheck, reflectForNode, type ReflectDeps } from '../../../src/core/org/reflection/pipeline.js'
 import type { ReflectionThread } from '../../../src/core/org/reflection/candidates.js'
-import { readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
+import { guidanceFileOf, readDayEntries, reflectionDayFileOf } from '../../../src/core/org/reflection/records.js'
 import { DAILY_CALLS_MAX, DAILY_CALLS_EASE_DAYS, DAILY_CALLS_RESERVED, CHAT_SENDS_PER_DAY_MAX, LEFT_WAIT_MAX_MS, localDate, pacedCalls, readReflectionState, updateReflectionState } from '../../../src/core/org/reflection/state.js'
 
 const NOW = Date.parse('2026-11-19T20:00:00Z')
@@ -186,18 +186,37 @@ describe('the day\'s judge budget', () => {
   })
 
   // 2026-12-13 audit: of the moments one node judged 8 hours or more after the budget left them, 9 of 10 were fixed.
-  it(`drops unjudged anger the budget left waiting past ${LEFT_WAIT_MAX_MS / 3600_000} hours, and says so; anger that waited less and an ask or defect are judged`, async () => {
+  // The Reflection VP (12-13): no late correction, but his angry words are still judged for their lesson.
+  it(`judges anger the budget left waiting past ${LEFT_WAIT_MAX_MS / 3600_000} hours for its lesson only, and names it in the record; anger that waited less and a defect are corrected as usual`, async () => {
     await setCalls(0)
-    await updateReflectionState(vp.id, (s) => { s.leftAt = { 'msg:w-1:long': new Date(NOW - LEFT_WAIT_MAX_MS - 60_000).toISOString(), 'msg:w-1:short': new Date(NOW - 3600_000).toISOString() } }, NOW)
-    await updateReflectionState(vp.id, (s) => { s.leftAt!['msg:w-1:defect'] = new Date(NOW - LEFT_WAIT_MAX_MS - 60_000).toISOString() }, NOW)
-    const { d } = deps({ messages: [{ id: 'long', at: iso(30), text: 'this is stupid' }, { id: 'short', at: iso(20), text: 'this is so dumb' }, { id: 'defect', at: iso(25), text: 'the list used to show' }] })
+    const longAgo = new Date(NOW - LEFT_WAIT_MAX_MS - 60_000).toISOString()
+    await updateReflectionState(vp.id, (s) => { s.leftAt = { 'msg:w-1:long': longAgo, 'msg:w-1:short': new Date(NOW - 3600_000).toISOString(), 'msg:w-1:defect': longAgo } }, NOW)
+    const lesson = 'Say what a page lost before it ships.'
+    const { d, sent } = deps({ messages: [{ id: 'long', at: iso(30), text: 'this is stupid' }, { id: 'short', at: iso(20), text: 'this is so dumb' }, { id: 'defect', at: iso(25), text: 'the list used to show' }] })
+    // Judged newest first: short, defect, then the late one, whose lesson differs from the others'.
+    let call = 0
+    d.callModel = async () => (++call === 3 ? answer({ user_quote: 'this is stupid', guidance: lesson }) : answer())
     const r = await reflectForNode(vp, 'Marina VP', [vp, worker], d)
-    // Anger that waited too long goes; anger that waited less, and a defect however long it waited, are judged.
-    expect(r.findings.map((f) => f.candidate.key).sort()).toEqual(['msg:w-1:defect', 'msg:w-1:short'])
+    // All three are judged: none is dropped unjudged.
+    expect(r.findings.map((f) => f.candidate.key).sort()).toEqual(['msg:w-1:defect', 'msg:w-1:long', 'msg:w-1:short'])
+    const long = r.findings.find((f) => f.candidate.key === 'msg:w-1:long')!.entry!
+    // No correction goes, nor waits for a later send; its lesson is kept.
+    expect(long.corrected).toBe('off')
+    expect(long.notSent).toBe('late')
+    expect(long.held).toBeUndefined()
+    expect(long.rule.kind).not.toBe('none')
+    expect(await fs.readFile(guidanceFileOf(vp.id), 'utf-8')).toContain(lesson)
+    // The task got one correction this pass, never the late one's.
+    expect(sent).toHaveLength(1)
+    expect(sent[0].text).not.toContain(lesson)
     const s = await readReflectionState(vp.id, NOW)
-    expect(s.seen['msg:w-1:long']?.verdict).toBe('skipped_dropped')
+    expect(s.seen['msg:w-1:long']?.verdict).toBe('bad_decision')
     expect(s.leftAt?.['msg:w-1:long']).toBeUndefined()
-    expect(await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')).toContain('Judge wait: anger or long talks that waited past 8 awake hours for a judge call are dropped unjudged (1 at')
+    const day = await fs.readFile(reflectionDayFileOf(vp.id, localDate(NOW)), 'utf-8')
+    expect(day).toContain(`Judge wait: 1 anger or long talk waited past 8 awake hours for a judge call and was judged for the lesson only, no correction sent`)
+    expect(day).toContain(`"${worker.title}"`)
+    expect(day).toContain('judged late: it waited past 8 awake hours for a judge call, so only its lesson was kept')
+    expect(r.skipped).toBe(0)
   })
 
   // 2026-12-12 audit: a node spent its day's calls by 08:00 and judged nothing for 16 hours.

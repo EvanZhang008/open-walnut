@@ -22,7 +22,7 @@ import { withFileLock } from '../../../utils/file-lock.js';
 import { normalizeForQuote, type Finding } from './judge.js';
 import type { ReflectionSignal } from './signals.js';
 import { GUIDANCE_LINES_MAX } from './guidance-budget.js';
-import { applyOwnGuidanceWrite } from './state.js';
+import { applyOwnGuidanceWrite, LEFT_WAIT_MAX_MS } from './state.js';
 import { log } from '../../../logging/index.js';
 
 /** New lines a day (a merge is none): more than a few a day churns what every session reads. */
@@ -38,6 +38,7 @@ const NOT_SENT_WHY: Record<NonNullable<DayEntry['notSent']>, string> = {
   duty_off: 'the node\'s reflection switch is off', org_off: 'the org is off', gone: 'the task or the node is gone', off: 'cause not recorded',
   card_corrected: 'the same ask or card got a correction a short while ago, and he wrote nothing about it since',
   handled_since: 'what it is about was done or answered since (his words were hours old, or the card he reads now has it)',
+  late: `judged late: it waited past ${LEFT_WAIT_MAX_MS / 3600_000} awake hours for a judge call, so only its lesson was kept`,
 };
 
 export interface GuidanceLine { text: string; from?: string; date?: string }
@@ -192,7 +193,7 @@ export interface DayEntry {
   /** A held correction never sent (it waited too long, or more waited for its task): when it was dropped. */
   heldDropped?: string;
   /** With `off`: why it was not sent (pipeline.ts SendCheck). */
-  notSent?: 'no_session' | 'task_done' | 'not_managed' | 'duty_off' | 'org_off' | 'gone' | 'off' | 'card_corrected' | 'handled_since';
+  notSent?: 'no_session' | 'task_done' | 'not_managed' | 'duty_off' | 'org_off' | 'gone' | 'off' | 'card_corrected' | 'handled_since' | 'late';
   /** With `handled_since`: the words of what happened since that show it done, as the check quoted them. */
   handledQuote?: string;
   /** Sent to the task's session now, about a turn of an earlier one. */
