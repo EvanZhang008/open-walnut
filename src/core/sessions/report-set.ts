@@ -176,7 +176,7 @@ export async function setTaskReport(
   // A close-only ask on his cited words stands on words of his in the record (org/close-only-ask.ts), read before any lock.
   if (setter && 'taskId' in setter && (raw as ReportChange | null)?.state === 'needs') {
     const c = raw as ReportChange & Record<string, unknown>;
-    const refusal = await (await import('../org/close-only-ask.js')).closeAskWordsRefusal(taskId, setter.taskId, { kind: c.user_kind ?? c.userKind, words: c.user_kind_words ?? c.userKindWords, question: text(c.ask) });
+    const refusal = await (await import('../org/close-ask-doors.js')).closeAskWordsRefusal(taskId, setter.taskId, { kind: c.user_kind ?? c.userKind, words: c.user_kind_words ?? c.userKindWords, question: text(c.ask) });
     if (refusal) throw new ReportChangeError(refusal.replace(/^Not sent to the user:/, 'Not put on the user:'), 'user_kind', 409);
   }
   // Read by meaning before any lock (org/card-whole.ts): a person's own line is never asked.

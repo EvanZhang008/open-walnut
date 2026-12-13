@@ -238,7 +238,7 @@ async function saveStatusAnswer(
   // Nothing stored: its thread lines and phase move nothing either.
   if (newerMeanwhile) return false;
   // An ask that only asked whether to close the task was read as no ask (org/close-only-ask.ts): the session hears it is its own call.
-  if (settled.kindless_ask) await (await import('../org/close-only-ask.js')).tellCloseAsk(sessionId, taskId, settled.waiting_on);
+  if (settled.kindless_ask) await (await import('../org/close-ask-doors.js')).tellCloseAsk(sessionId, taskId, settled.waiting_on);
   // Only a task that is no Org node places its ask on a thread (status-threads.ts placesAskOnThread),
   // with ask_threads on in a thread opened for it when none takes it (org/ask-threads.ts).
   const { askScopeOf } = await import('../org/ask-threads.js');

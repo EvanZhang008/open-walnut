@@ -761,9 +761,9 @@ async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor, ma
   return { sig: wholeSig(face), read };
 }
 
-/** A close-only ask handed him on cited words that are not his in the record: 409 `user_kind` (close-only-ask.ts closeAskWordsRefusal). */
+/** A close-only ask handed him on cited words that are not his in the record: 409 `user_kind` (close-ask-doors.ts closeAskWordsRefusal). */
 async function refuseCloseAskWords(taskId: string, input: { user_kind?: unknown; user_kind_words?: unknown }, title: string | undefined, ask: string | undefined): Promise<void> {
-  const { closeAskWordsRefusal } = await import('./close-only-ask.js');
+  const { closeAskWordsRefusal } = await import('./close-ask-doors.js');
   const refusal = await closeAskWordsRefusal(taskId, taskId, { kind: input.user_kind, words: input.user_kind_words, question: ask, title });
   if (refusal) throw new ThreadError('user_kind', 409, refusal.replace(/^Not sent to the user:/, 'Not handed to the user:'));
 }
