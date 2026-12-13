@@ -117,12 +117,38 @@ export async function userInTaskChat(
   taskId: string | undefined, sessions: readonly Pick<SessionRecord, 'claudeSessionId' | 'chatInputAt'>[],
   withinMs: number, now = Date.now(),
 ): Promise<boolean> {
+  return (await userInTaskChatBy(taskId, sessions, withinMs, now)).length > 0;
+}
+
+/** What a person is in the chat by, now or within the window: what made userInTaskChat say yes. */
+export type HereSignal = 'typed' | 'heartbeat' | 'streaming';
+
+/**
+ * userInTaskChat's signals, each that holds (empty: he is away from it). The same rule as
+ * awayStateOf: a signal counts while its latest moment is under `withinMs` old; streaming counts now.
+ */
+export async function userInTaskChatBy(
+  taskId: string | undefined, sessions: readonly Pick<SessionRecord, 'claudeSessionId' | 'chatInputAt'>[],
+  withinMs: number, now = Date.now(),
+): Promise<HereSignal[]> {
   let streaming = false;
   try {
     const { sseConnCount } = await import('../../web/sse-channels.js');
     streaming = sessions.some((s) => sseConnCount(`session:${s.claudeSessionId}`) > 0);
   } catch { /* no web server in this process */ }
-  return !awayStateOf({ taskId: taskId ?? '', sessions, heartbeats: seen, streaming, now, afterMs: withinMs }).away;
+  const within = (at: number) => at > 0 && now - Math.min(at, now) < withinMs;
+  let typed = false;
+  let heartbeat = within(seen.get(`task:${taskId ?? ''}`) ?? 0);
+  for (const s of sessions) {
+    const at = s.chatInputAt ? Date.parse(s.chatInputAt) : NaN;
+    if (Number.isFinite(at) && within(at)) typed = true;
+    if (within(seen.get(`session:${s.claudeSessionId}`) ?? 0)) heartbeat = true;
+  }
+  const out: HereSignal[] = [];
+  if (typed) out.push('typed');
+  if (heartbeat) out.push('heartbeat');
+  if (streaming) out.push('streaming');
+  return out;
 }
 
 /**

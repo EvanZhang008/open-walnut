@@ -198,12 +198,19 @@ const USER_HERE_FALLBACK_MS = 15 * 60_000;
 export async function userHereIn(
   s: Pick<SessionRecord, 'claudeSessionId' | 'chatInputAt' | 'taskId'>, withinMs: number, now = Date.now(),
 ): Promise<boolean> {
+  return (await userHereBy(s, withinMs, now)).length > 0;
+}
+
+/** What makes a person here (userHereIn): 'typed', 'heartbeat', 'streaming', or 'unknown' when it could not be read. */
+export async function userHereBy(
+  s: Pick<SessionRecord, 'claudeSessionId' | 'chatInputAt' | 'taskId'>, withinMs: number, now = Date.now(),
+): Promise<string[]> {
   try {
-    const { userInTaskChat } = await import('../org/user-away.js');
-    return await userInTaskChat(s.taskId, [s], withinMs, now);
+    const { userInTaskChatBy } = await import('../org/user-away.js');
+    return await userInTaskChatBy(s.taskId, [s], withinMs, now);
   } catch {
     // Unknown: keep it, a wrong stop costs the user a cold resume while he types.
-    return true;
+    return ['unknown'];
   }
 }
 

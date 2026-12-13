@@ -41,12 +41,13 @@ import { mapLimit } from '../utils/map-limit.js'
 import { readLoopCpuUs } from './stall-recorder-hold.js'
 import os from 'node:os'
 import {
-  localIdleExitMs, localLiveLimit, hostLiveLimit, isLocalLiveProcess, isHostLiveProcess, mustStay, exitsLast, userHereIn, userHereWindowMs, evictionOrder,
+  localIdleExitMs, localLiveLimit, hostLiveLimit, isLocalLiveProcess, isHostLiveProcess, mustStay, exitsLast, userHereIn, userHereBy, userHereWindowMs, evictionOrder,
   EVICT_MIN_QUIET_MS,
   type EvictionCandidate, type LiveRunnerView,
 } from './sessions/live-sessions.js'
 import { cliHostOf, execHostOf } from './sessions/session-row-owner.js'
 import { IdleStopDeclined, idleStopRefusalLasts } from './sessions/idle-stop-declined.js'
+import { IdleExitHeldLog, outlivingSourcesOf, type IdleHeldWhy } from './sessions/idle-exit-held.js'
 import { isHostProbeStalled, noteProbeAnswered, noteProbeTimeout } from './sessions/host-probe-stalls.js'
 
 /** Best effort: an unreadable task is not the main agent's. */
@@ -415,6 +416,8 @@ export class SessionHealthMonitor {
    * forward) re-arms the warning, while a session sitting still stays silent.
    */
   private willReapWarnedBase = new Map<string, number>()
+  /** Why a session past its idle exit was kept, one row per episode (sessions/idle-exit-held.ts). */
+  private idleHeld = new IdleExitHeldLog()
   /** One warning per confirmed delivery, not one warning per 30-second tick. */
   private hungWarnedDelivery = new Map<string, number>()
   /** Idle stops the owner refused, kept across restarts (sessions/idle-stop-declined.ts). */
@@ -1289,7 +1292,7 @@ export class SessionHealthMonitor {
     const { getRegisteredSessionManager } = await import('../providers/session-manager.js')
 
     // Import sessionRunner for team-active + cron-armed + background-work + permission checks (lazy, cached by Node module system)
-    let runner: { isTeamActive(id: string): boolean; isCronArmed?(id: string): boolean; isBackgroundWorkActive?(id: string): boolean | Promise<boolean>; hasWorkOutlivingTurn?(id: string): boolean; hasPendingPermission?(id: string): boolean } | undefined
+    let runner: { isTeamActive(id: string): boolean; isCronArmed?(id: string): boolean; isBackgroundWorkActive?(id: string): boolean | Promise<boolean>; hasWorkOutlivingTurn?(id: string): boolean; outlivingWorkOf?(id: string): readonly string[]; hasPendingPermission?(id: string): boolean } | undefined
     try {
       const { sessionRunner } = await import('../providers/claude-code-session.js')
       runner = sessionRunner
@@ -1310,6 +1313,17 @@ export class SessionHealthMonitor {
       const isRemote = !!execHostOf(session)
       let idleTimeoutMs = configOverrideMs
         ?? (isRemote ? DEFAULT_REMOTE_IDLE_TIMEOUT_MS : DEFAULT_LOCAL_IDLE_TIMEOUT_MS)
+      // The idle exit (sessions/live-sessions.ts), sooner under this machine's memory pressure, and the
+      // exit it gets when no rule below keeps it: from that quiet on, every keep is logged once per
+      // episode with its reason (sessions/idle-exit-held.ts; 2026-12-13, a session kept 85 minutes
+      // past it with no row saying why).
+      let shortMs = idleExitMs ?? Number.POSITIVE_INFINITY
+      if (!isRemote && memoryPressureShedding()) shortMs = Math.min(shortMs, PRESSURE_IDLE_TIMEOUT_MS)
+      let dueMs = Math.min(shortMs, idleTimeoutMs)
+      /** The rule that gave it a timeout above its exit, if any. */
+      let raised: IdleHeldWhy | null = null
+      const held = (why: IdleHeldWhy | null, quietMs: number | null, baseMs: number) =>
+        this.idleHeld.note(session, { why, raised, quietMs, episodeBaseMs: baseMs, dueMs, timeoutMs: idleTimeoutMs })
       // Cron-armed sessions (/loop): the CLI's scheduler only looks idle
       // between fires, and killing the process kills a non-durable loop
       // (incident 2026-08-07: a 5-min /loop died at the 2h idle kill with no
@@ -1322,6 +1336,7 @@ export class SessionHealthMonitor {
       const cronArmed = runner?.isCronArmed?.(session.claudeSessionId) ?? false
       if (cronArmed) {
         idleTimeoutMs = Math.max(idleTimeoutMs, CRON_ARMED_IDLE_TIMEOUT_MS)
+        raised = { reason: 'cron' }
       }
       // Work the session started that runs on after its turn: a detached background
       // command (a Bash run_in_background, a backgrounded agent) or an armed wakeup.
@@ -1335,9 +1350,12 @@ export class SessionHealthMonitor {
       // command that ended while Walnut was not listening no longer counts.
       // A reconcile that outlived its probe ceiling still runs: the set was not refreshed this tick,
       // and what it was about to adopt (an attach's commands) is not known yet. Unknown is never none.
-      const outlivingWork = this.pendingBgInFlight.has(session.claudeSessionId) || (runner?.hasWorkOutlivingTurn?.(session.claudeSessionId) ?? false)
+      const reconcileInFlight = this.pendingBgInFlight.has(session.claudeSessionId)
+      const outlivingWork = reconcileInFlight || (runner?.hasWorkOutlivingTurn?.(session.claudeSessionId) ?? false)
       if (outlivingWork) {
         idleTimeoutMs = Math.max(idleTimeoutMs, OUTLIVING_WORK_IDLE_TIMEOUT_MS)
+        // Its sources are read only when its row is written.
+        raised ??= { reason: 'outliving-work', sources: () => outlivingSourcesOf(session.claudeSessionId, runner, reconcileInFlight) }
       }
       const mgr = getRegisteredSessionManager(session.claudeSessionId)
       // Under memory pressure a local CLI whose turn is over gives its memory
@@ -1353,19 +1371,23 @@ export class SessionHealthMonitor {
       // user is in now keep the plain timeout (2026-11-11, the Operations VP; the pressure rule had
       // reaped both VPs at 15 minutes).
       // On every host (live-sessions.ts); memory pressure shortens it only here, whose pressure it is.
-      if (!cronArmed && !outlivingWork && turnOver) {
-        let shortMs = idleExitMs ?? Number.POSITIVE_INFINITY
-        if (!isRemote && memoryPressureShedding()) shortMs = Math.min(shortMs, PRESSURE_IDLE_TIMEOUT_MS)
-        if (shortMs < idleTimeoutMs) {
+      if (!cronArmed && !outlivingWork && shortMs < idleTimeoutMs) {
+        if (!turnOver) {
+          raised = { reason: 'turn-running' }
+        } else {
           // A task this tick could not read counts as an org node: never stopped early on a guess.
           const orgNode = session.taskId ? (taskMap.has(session.taskId) ? exitsLast(taskMap.get(session.taskId)) : true) : false
-          if (!orgNode && !await userHereIn(session, shortMs, now)) idleTimeoutMs = shortMs
+          const here = orgNode ? [] : await userHereBy(session, shortMs, now)
+          if (orgNode) raised = { reason: 'org-node' }
+          else if (here.length > 0) raised = { reason: 'user-here', here }
+          else idleTimeoutMs = shortMs
         }
       }
       // Still in a login session macOS ended (its daemon was replaced): stopped soon
       // after its turn, so the next message resumes it in the current session.
       if (!isRemote && !cronArmed && !outlivingWork && turnOver && isEndedSessionCli(session)) {
         idleTimeoutMs = Math.min(idleTimeoutMs, ENDED_SESSION_IDLE_TIMEOUT_MS)
+        dueMs = Math.min(dueMs, ENDED_SESSION_IDLE_TIMEOUT_MS)
       }
 
       // (The old WAIT-task exemption was deleted with the WAIT phase,
@@ -1378,11 +1400,15 @@ export class SessionHealthMonitor {
       // Skip team-active sessions — lead session is polling for in-process teammate
       // results (Claude Code team mode). No JSONL output during poll loop sleep, but
       // the session is NOT idle — teammates are working on the remote/local host.
+      // Before its quiet is read: timed from what this server heard, else (nothing heard since a
+      // restart) from its attach, the clock 'no-quiet-clock' uses below.
+      const heardAt = mgr ? (mgr.lastEventAt > 0 ? mgr.lastEventAt : (mgr.attachedAt ?? 0)) : 0
+      const heardQuietMs = () => (heardAt > 0 ? quietMsOf(session, heardAt, now) : null)
       if (runner?.isTeamActive(session.claudeSessionId)) {
         log.session.debug('health monitor: skipping idle check — team active', {
           sessionId: session.claudeSessionId, taskId: session.taskId,
         })
-        continue
+        await held({ reason: 'team-active' }, heardQuietMs(), heardAt); continue
       }
 
       // Skip sessions waiting for permission — they re-emit every 60s for visibility.
@@ -1392,7 +1418,7 @@ export class SessionHealthMonitor {
         log.session.debug('health monitor: skipping idle check — pending permission', {
           sessionId: session.claudeSessionId, taskId: session.taskId,
         })
-        continue
+        await held({ reason: 'permission' }, heardQuietMs(), heardAt); continue
       }
 
       // Determine last activity time:
@@ -1408,7 +1434,8 @@ export class SessionHealthMonitor {
           // server restarts every 30 to 60 minutes, none ever reached its timeout (0 of 86 idle
           // stops on 12-10 were on clouddev, where 62 sessions had been quiet over 2 hours).
           const seeded = await this.quietSince(session, mgr, now)
-          if (seeded == null) continue
+          // No clock at all (no transcript found, a host session never attached): timed from the attach.
+          if (seeded == null) { await held({ reason: 'no-quiet-clock' }, mgr.attachedAt ? quietMsOf(session, mgr.attachedAt, now) : null, mgr.attachedAt ?? 0); continue }
           lastActiveMs = seeded
         }
       } else if (session.outputFile && !session.outputFile.startsWith('remote://')) {
@@ -1448,6 +1475,7 @@ export class SessionHealthMonitor {
       const episodeBaseMs = Number.isNaN(warnStatusChangeMs)
         ? lastActiveMs : Math.max(lastActiveMs, warnStatusChangeMs)
       const remainingMs = Math.max(0, idleTimeoutMs - quietMsOf(session, episodeBaseMs, now))
+      const episodeQuietMs = quietMsOf(session, episodeBaseMs, now)
 
       // ── Cheap discriminator BEFORE any daemon round trip ────────────────
       // Out of the warn window the tick can neither warn nor reap, so nothing
@@ -1468,12 +1496,13 @@ export class SessionHealthMonitor {
       // probe ceiling counts as outliving work above, so it is never reaped on it).
       if (remainingMs > WILL_REAP_WARN_WINDOW_MS) {
         this.willReapWarnedBase.delete(session.claudeSessionId)
-        continue
+        // Past its exit but far from its timeout: only a rule that raised the timeout keeps it.
+        await held(null, episodeQuietMs, episodeBaseMs); continue
       }
 
       // ── Candidates only (inside the 5-min warn window): expensive probes ──
       // Check if process is actually alive before spending time on idle check.
-      if (!await cachedIsAlive(session)) continue
+      if (!await cachedIsAlive(session)) { await held({ reason: 'not-alive' }, episodeQuietMs, episodeBaseMs); continue }
 
       // Skip sessions running a dynamic workflow / background subagents — they can run
       // for many minutes (up to the CLI's 10-min bg-wait ceiling) with no main-turn
@@ -1483,21 +1512,23 @@ export class SessionHealthMonitor {
       // Bounded (see probeWithTimeout): on timeout assume ACTIVE. The false branch
       // of this check leads to killing the session, so an unknown answer must never
       // be read as "idle" — that would reap a live workflow because a host was slow.
-      if (await probeWithTimeout(
-        () => runner?.isBackgroundWorkActive?.(session.claudeSessionId) ?? false, true,
+      // 'unknown' (it timed out or failed) is read as active, as before; the row says which it was.
+      const bgActive = await probeWithTimeout<boolean | 'unknown'>(
+        () => runner?.isBackgroundWorkActive?.(session.claudeSessionId) ?? false, 'unknown',
         'isBackgroundWorkActive', session.claudeSessionId, cliHostOf(session),
-      )) {
+      )
+      if (bgActive !== false) {
         log.session.debug('health monitor: skipping idle check — background work active', {
-          sessionId: session.claudeSessionId, taskId: session.taskId,
+          sessionId: session.claudeSessionId, taskId: session.taskId, answer: bgActive,
         })
-        continue
+        await held({ reason: bgActive === true ? 'background-active' : 'probe-unknown' }, episodeQuietMs, episodeBaseMs); continue
       }
 
       // Warning is emitted only AFTER every exemption above, so a session any
       // of them spares is never announced as a reap candidate.
       this.emitWillReap(session, { remainingMs, idleDurationMs, idleTimeoutMs, episodeBaseMs })
 
-      if (idleDurationMs < idleTimeoutMs) continue
+      if (idleDurationMs < idleTimeoutMs) { await held(null, episodeQuietMs, episodeBaseMs); continue }
 
       // Second-line defense: if the session record shows a recent status
       // transition (e.g. NEED_ACTION → IN_PROGRESS triggered by a
@@ -1518,17 +1549,17 @@ export class SessionHealthMonitor {
             lastStatusChange: session.last_status_change,
             ageMs: quietMsOf(session, statusChangeMs, now),
           })
-          continue
+          await held({ reason: 'recent-turn-start' }, episodeQuietMs, episodeBaseMs); continue
         }
       }
 
       // The owner declined this process's idle stop a moment ago: its answer stands
       // until the backoff ends or the session runs another process.
-      if (this.idleStopDeclined.holds(session.claudeSessionId, session.pid, now)) continue
+      if (this.idleStopDeclined.holds(session.claudeSessionId, session.pid, now)) { await held({ reason: 'stop-declined' }, episodeQuietMs, episodeBaseMs); continue }
 
       // A host session: its own host says whether a turn is open. This server's view of it can be
       // a record read after an attach (a turn the host started itself, a long silent step).
-      if (isRemote && !await hostSaysQuiet(mgr)) continue
+      if (isRemote && !await hostSaysQuiet(mgr)) { await held({ reason: 'host-busy' }, episodeQuietMs, episodeBaseMs); continue }
 
       const idleMinutes = Math.round(idleDurationMs / 60_000)
       log.session.info('health monitor: idle timeout — killing session', {
@@ -1545,6 +1576,7 @@ export class SessionHealthMonitor {
       // 5s, SIGTERM, 2s), so it runs after the scan, a few at a time, instead of
       // one after another inside this loop.
       this.transcriptActivity.delete(session.claudeSessionId)
+      this.idleHeld.forget(session.claudeSessionId)
       reaps.push((tools) => this.reapIdleSession(session, mgr, idleMinutes, updateSessionRecord, tools))
     }
 
@@ -1571,11 +1603,12 @@ export class SessionHealthMonitor {
 
     // Bounded memory: drop warn state for sessions that left the scan set
     // (same discipline as snapshotPullAt / reconcileAttemptAt).
-    if (this.willReapWarnedBase.size > 200) {
+    if (this.willReapWarnedBase.size > 200 || this.idleHeld.size > 200) {
       const liveIds = new Set(sessions.map((s) => s.claudeSessionId))
       for (const sid of this.willReapWarnedBase.keys()) {
         if (!liveIds.has(sid)) this.willReapWarnedBase.delete(sid)
       }
+      this.idleHeld.prune(liveIds)
     }
     await this.idleStopDeclined.tidy(now)
 

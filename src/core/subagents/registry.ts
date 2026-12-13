@@ -1009,8 +1009,17 @@ async function carryOn(live: Live): Promise<void> {
 
 /** Its caller has subagents answering now: its own process stays alive for their answers (live-sessions.ts mustStay). */
 export function hasRunningLightSubagents(parentSid: string): boolean {
-  for (const l of runs.values()) if (l.run.parentSid === parentSid && !l.settled && (l.run.status === 'running' || l.pending.length > 0)) return true
+  for (const l of runs.values()) if (l.run.parentSid === parentSid && !l.settled && (l.run.status === 'running' || takesPending(l))) return true
   return false
+}
+
+/**
+ * Messages still waiting that will be answered. A closing run never runs them (runNext returns), and
+ * they stay in `pending` until its close settles: counted, they kept its caller's process alive for
+ * as long as that close took, and for good when the close never returned.
+ */
+function takesPending(l: Live): boolean {
+  return l.pending.length > 0 && !l.closing && !l.run.closed
 }
 
 /** The notification a parent gets for a run whose end no call returned. */
