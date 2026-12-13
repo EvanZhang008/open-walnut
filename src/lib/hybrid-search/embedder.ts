@@ -272,7 +272,22 @@ export interface EmbedderOptions {
   /** How long the query lane may sit idle before it is reaped (default
    *  DEFAULT_QUERY_IDLE_MS; 0 keeps it resident). */
   queryIdleMs?: number;
+  /** Test seam: the clock of the cold-load timing and its retry (default Date.now). */
+  now?: () => number;
+  /** Test seam: the cold load counted before this embedder has timed one (default DEFAULT_COLD_LOAD_MS). */
+  coldLoadMs?: number;
 }
+
+/**
+ * How long a cold query worker takes to answer (start, model load, first embed), counted before
+ * this embedder has timed a load of its own: the shortest of the 18 cold loads read in production
+ * logs (3.4 to 5.0 s). A caller whose wait is shorter than the load is answered at once (see
+ * embedQuery): in every one of those loads its wait would have run out before the model answered.
+ */
+export const DEFAULT_COLD_LOAD_MS = 3_400;
+/** After a cold load fails, the next is tried after this long, doubling up to COLD_LOAD_RETRY_MAX_MS. */
+export const COLD_LOAD_RETRY_MS = 30_000;
+const COLD_LOAD_RETRY_MAX_MS = 10 * 60_000;
 
 /**
  * The query worker is released after this long without a query. Measured
@@ -281,7 +296,9 @@ export interface EmbedderOptions {
  * resident query worker held that memory almost entirely for nothing. At 10
  * minutes the worker is absent about 72% of the time, and about 25 queries a
  * day arrive to a cold worker: those rank by keyword (the model loads in the
- * background in 1.6 to 3.8 s and the next query is semantic again).
+ * background, 3.4 to 5.0 s in production in 2026-12, and the next query is
+ * semantic again). A query that starts a load but did not wait for it counts:
+ * the release is timed from the end of its job.
  */
 export const DEFAULT_QUERY_IDLE_MS = 10 * 60_000;
 
@@ -582,6 +599,45 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
     }
   }
 
+  // ── the query worker's cold load: timed on this machine, so a caller is never made to wait out a
+  // deadline the load cannot meet (2026-12: a cold load took 3.4 to 5.0 s, the agents' searches
+  // waited 2.5 s for it and then ranked by keyword anyway, two thirds of the searches) ──
+  const clock = options.now ?? Date.now;
+  /** The last cold load's time, start to first answer (DEFAULT_COLD_LOAD_MS before the first). */
+  let coldLoadMs = options.coldLoadMs ?? DEFAULT_COLD_LOAD_MS;
+  /** When the load in progress began (a job submitted to a stopped query lane, not answered yet). */
+  let loadingSince: number | null = null;
+  let loadToken = 0;
+  let loadFailures = 0;
+  /** After a failed load, no new one before this. */
+  let loadRetryAt = 0;
+  /** Time the load `job` starts: its answer is the load's time, its failure (not a release) a retry later. */
+  function timeLoad(job: Promise<unknown>): void {
+    const token = ++loadToken;
+    const since = clock();
+    loadingSince = since;
+    job.then(() => {
+      if (token !== loadToken) return;
+      coldLoadMs = clock() - since;
+      loadingSince = null;
+      loadFailures = 0;
+    }, (err: unknown) => {
+      if (token !== loadToken) return;
+      loadingSince = null;
+      // Released meanwhile (idle, memory pressure, shutdown): no fault of the load.
+      if (embedFailureKind(err) === 'terminated') return;
+      loadFailures++;
+      const retryMs = Math.min(COLD_LOAD_RETRY_MAX_MS, COLD_LOAD_RETRY_MS * 2 ** (loadFailures - 1));
+      loadRetryAt = clock() + retryMs;
+      log('warn', 'hybrid-search: the query embed worker did not load; searches rank by keyword until it is tried again', {
+        error: err instanceof Error ? err.message : String(err), failures: loadFailures, retryMs,
+      });
+    });
+  }
+  /** The model is loading and its expected rest is longer than `deadlineMs`. */
+  const loadOutlasts = (deadlineMs: number): boolean =>
+    loadingSince !== null && coldLoadMs - (clock() - loadingSince) > deadlineMs;
+
   const rescoreStats: RescoreStats = { ok: 0, suspended: 0, disposed: 0, unavailable: 0, timeout: 0, failed: 0 };
   /** Fallback reasons already warned about (a failure by its message, at most a few kept). */
   const rescoreWarned = new Set<string>();
@@ -664,10 +720,14 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       // /api/search submit the same text again: three inferences racing for
       // the CPU, each slower for the others, and in production 104 of 117
       // queries on 2026-09-28 lost the 150ms deadline.
+      const cold = !queryLane.running();
+      // A load failed a moment ago: none is started again before its retry (each search would).
+      if (cold && clock() < loadRetryAt) return rescue();
       let promise = inflight.get(cacheKey);
       if (!promise) {
         const job = queryLane.submit({ texts: [prefixed], ...(wantRecall ? { recallK: wantRecall } : {}) });
         if (!job) return rescue();
+        if (cold) timeLoad(job.promise);
         promise = job.promise.then((msg) => {
           const reply = embedReply(msg, 1);
           if (!disposed) remember(cacheKey, { vec: reply.rows[0], recall: reply.recall, at: Date.now() });
@@ -680,6 +740,9 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         settled.catch(() => {}); // settled after we gave up ≠ unhandled
         inflight.set(cacheKey, promise);
       }
+      // The model is loading and will not answer within this caller's wait: answered now, as a
+      // missed deadline is (the same 'timeout' for the search), and the load goes on for the next.
+      if (loadOutlasts(deadlineMs)) return rescue();
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         // The deadline timer stays REF'd: it is short-lived, cleared in

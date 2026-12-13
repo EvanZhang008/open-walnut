@@ -1,0 +1,165 @@
+/**
+ * A cold query worker and a caller that will not wait for it (embedder.ts embedQuery).
+ *
+ * 2026-12: the query worker's cold load took 3.4 to 5.0 s in production, it was cold for about two
+ * thirds of the searches (it is released after 10 minutes idle and under memory pressure), and the
+ * agents' searches waited their whole 2.5 s for it and then ranked by keyword anyway. A caller whose
+ * wait is shorter than the load is now answered at once, the load goes on in the background for the
+ * next search, and a caller whose wait the load fits waits as before.
+ *
+ * "At once" is checked without a clock: the answer must settle before a setImmediate turn, which
+ * an answer that waits on any timer cannot do. The cold-load timing runs on an injected clock.
+ * The worker is a stand-in whose load ends when the test writes a file (fixtures/loading-embed-worker.cjs).
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  COLD_LOAD_RETRY_MS, DEFAULT_COLD_LOAD_MS, createEmbedder, type Embedder, type EmbedderOptions,
+} from '../../src/lib/hybrid-search/embedder.js';
+
+const LOADING_WORKER = new URL('./fixtures/loading-embed-worker.cjs', import.meta.url).pathname;
+
+let dir = '';
+let embedder: Embedder | null = null;
+const warns: string[] = [];
+let now = 1_000_000;
+
+const marks = (): string[] => {
+  const file = path.join(dir, 'marks.txt');
+  return fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
+};
+const spawns = () => marks().filter((m) => m === 'spawn').length;
+const exits = () => marks().filter((m) => m === 'exit').length;
+/** Ends the stand-in's model load. */
+const finishLoad = () => fs.writeFileSync(path.join(dir, 'loaded'), '');
+
+function make(options: EmbedderOptions = {}, knobs: Record<string, unknown> = {}): Embedder {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-embed-cold-'));
+  const all = { markerFile: path.join(dir, 'marks.txt'), loadFile: path.join(dir, 'loaded'), ...knobs };
+  embedder = createEmbedder(
+    { modelId: 'fake/loading:' + JSON.stringify(all), dims: 4, workerPath: LOADING_WORKER },
+    (level, msg) => { if (level === 'warn') warns.push(msg); },
+    { now: () => now, ...options },
+  );
+  return embedder;
+}
+
+/** What `p` settled to before a setImmediate turn, or 'waiting': an answer held by a timer never settles that soon. */
+async function settledAtOnce<T>(p: Promise<T>): Promise<T | 'waiting'> {
+  return Promise.race([p, new Promise<'waiting'>((resolve) => setImmediate(() => resolve('waiting')))]);
+}
+
+afterEach(async () => {
+  await embedder?.dispose();
+  embedder = null;
+  warns.length = 0;
+  if (dir) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('a cold query worker and the caller\'s wait', () => {
+  it('guard: a caller whose wait is shorter than the load is answered at once, never after its whole wait', async () => {
+    // The wait is longer than this test may run: an embedder that waits it out fails here.
+    const e = make({ coldLoadMs: 120_000 });
+    expect(await settledAtOnce(e.embedQuery('cold query', 60_000))).toBeNull();
+  });
+
+  it.each([
+    ['the agents\' search op', 2500],
+    ['the mention palette', 2000],
+    ['the web search box (the library default)', 150],
+  ])('%s (%i ms): answered at once on a cold worker, and the load starts in the background', async (_who, waitMs) => {
+    const e = make();
+    expect(waitMs).toBeLessThan(DEFAULT_COLD_LOAD_MS);
+    expect(await settledAtOnce(e.embedQuery('cold query', waitMs))).toBeNull();
+    await vi.waitFor(() => expect(spawns()).toBe(1));
+    // The load ends: the next search of the same text is answered from the cache, the model's own answer.
+    finishLoad();
+    await vi.waitFor(async () => expect((await e.embedQuery('cold query', waitMs))?.source).toBe('cache'));
+  });
+
+  it('several searches during one background load start one load, and each is answered at once', async () => {
+    const e = make();
+    expect(await settledAtOnce(e.embedQuery('first', 2500))).toBeNull();
+    now += 500;
+    expect(await settledAtOnce(e.embedQuery('second', 2500))).toBeNull();
+    expect(await settledAtOnce(e.embedQuery('first', 2000))).toBeNull();
+    await vi.waitFor(() => expect(spawns()).toBe(1));
+    finishLoad();
+    // Both texts were embedded by that one worker.
+    await vi.waitFor(async () => expect((await e.embedQuery('second', 2500))?.source).toBe('cache'));
+    expect((await e.embedQuery('first', 2500))?.source).toBe('cache');
+    expect(spawns()).toBe(1);
+  });
+
+  it('a caller whose wait the load fits waits for it, as before', async () => {
+    const e = make();
+    const answer = e.embedQuery('cold query', DEFAULT_COLD_LOAD_MS + 60_000);
+    expect(await settledAtOnce(answer)).toBe('waiting');
+    await vi.waitFor(() => expect(spawns()).toBe(1));
+    finishLoad();
+    expect((await answer)?.source).toBe('worker');
+  });
+
+  it('a warm worker answers within the caller\'s wait, as before', async () => {
+    const e = make();
+    finishLoad();
+    expect((await e.embedQuery('warm up', 30_000))?.source).toBe('worker');
+    // Warm: a short wait is no reason to skip the worker.
+    expect((await e.embedQuery('another query', 150))?.source).toBe('worker');
+  });
+
+  it('the load is timed on this machine: once a load is measured, a wait it fits waits and a shorter one does not', async () => {
+    const e = make({ queryIdleMs: 100 });
+    finishLoad();
+    // A cold load the clock says took 800 ms.
+    const first = e.embedQuery('one', 30_000);
+    now += 800;
+    expect((await first)?.source).toBe('worker');
+    // Released after idle: cold again.
+    await vi.waitFor(() => expect(exits()).toBe(1));
+    expect(await settledAtOnce(e.embedQuery('two', 500))).toBeNull();
+    // This load is timed at 800 ms too.
+    now += 800;
+    await vi.waitFor(() => expect(spawns()).toBe(2));
+    await vi.waitFor(() => expect(exits()).toBe(2));
+    const fits = e.embedQuery('three', 1_000);
+    expect(await settledAtOnce(fits)).toBe('waiting');
+    expect((await fits)?.source).toBe('worker');
+  });
+
+  it('a load that fails is not tried again by every search: the next waits for the retry, then one load starts', async () => {
+    const e = make({}, { crashOnLoad: true });
+    expect(await settledAtOnce(e.embedQuery('q1', 2500))).toBeNull();
+    await vi.waitFor(() => expect(warns.some((w) => /did not load/.test(w))).toBe(true));
+    // Inside the retry: answered at once, no worker started.
+    for (const q of ['q2', 'q3', 'q4']) expect(await settledAtOnce(e.embedQuery(q, 2500))).toBeNull();
+    expect(spawns()).toBe(1);
+    now += COLD_LOAD_RETRY_MS;
+    expect(await settledAtOnce(e.embedQuery('q5', 2500))).toBeNull();
+    await vi.waitFor(() => expect(spawns()).toBe(2));
+  });
+
+  it('a release under memory pressure during a background load is no failure: after it, the next search loads again at once', async () => {
+    const e = make();
+    expect(await settledAtOnce(e.embedQuery('q1', 2500))).toBeNull();
+    await vi.waitFor(() => expect(spawns()).toBe(1));
+    await e.suspend();
+    // Suspended: answered at once, nothing started.
+    expect(await settledAtOnce(e.embedQuery('q2', 2500))).toBeNull();
+    e.resume();
+    expect(await settledAtOnce(e.embedQuery('q3', 2500))).toBeNull();
+    await vi.waitFor(() => expect(spawns()).toBe(2));
+    expect(warns.filter((w) => /did not load/.test(w))).toEqual([]);
+  });
+
+  it('a load started by a search that did not wait is released after the idle time like any other', async () => {
+    const e = make({ queryIdleMs: 100 });
+    expect(await settledAtOnce(e.embedQuery('q1', 2500))).toBeNull();
+    await vi.waitFor(() => expect(spawns()).toBe(1));
+    finishLoad();
+    // The job ends, the idle time runs from there, and the worker (and its model) goes.
+    await vi.waitFor(() => expect(exits()).toBe(1));
+  });
+});
