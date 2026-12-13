@@ -377,7 +377,10 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // Paging state belongs to one session; a version bump (turn boundary) keeps it.
     if (pagedSessionRef.current !== sessionId) {
       pagedSessionRef.current = sessionId;
-      // Another session's cursor says nothing of this one's.
+      // Another session's cursor says nothing of this one's: a bump in the render that switches
+      // (the version is reset after it) is this session's first load, never a delta at the old
+      // session's cursor and anchor (tests/web/turn-end-read-hook.test.ts).
+      cursorRef.current = 0;
       cursorKnownRef.current = false;
       // Once per session, never again when an offscreen column comes back into
       // view: what it already showed must not leave the screen while it re-checks.

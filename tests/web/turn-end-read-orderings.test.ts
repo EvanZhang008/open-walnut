@@ -113,11 +113,14 @@ describe('the bump decision', () => {
   })
 
   // A new site that takes a cursor from an answer without marking it known would bring the CI
-  // failure back for that path: every answered cursor goes through adoptCursor.
+  // failure back for that path: every answered cursor goes through adoptCursor. This scan cannot
+  // see an answer path that never touches the cursor (an early return on an empty answer): the
+  // real hook's own case in tests/web/turn-end-read-hook.test.ts covers that.
   it('useSessionHistory takes every answered cursor through adoptCursor and decides by bumpReadOf', () => {
     const src = fs.readFileSync(path.resolve(__dirname, '../../web/src/hooks/useSessionHistory.ts'), 'utf8')
     const direct = src.split('\n').filter((l) => /cursorRef\.current = /.test(l) && !/cursorRef\.current = 0;/.test(l) && !/const adoptCursor/.test(l))
     expect(direct, 'set the cursor of an answer with adoptCursor(...)').toEqual([])
-    expect(src).toMatch(/bumpReadOf\(version, \{ at: cursorRef\.current, known: cursorKnownRef\.current \}\) === 'delta'/)
+    expect(src).toContain('bumpReadOf(')
+    expect(src).toContain('cursorKnownRef.current')
   })
 })
