@@ -513,6 +513,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_settle_seen_own',
+    name: 'A card closes as read only for your words about it',
+    description: 'With "Threads with nothing left for you close" on, a card whose answer you were given in the chat closes by itself only once you wrote on that card or about it (a reply about it, an ok or thanks, a follow-up that builds on it), as its agent read your words. Words you wrote in the same chat about something else no longer count as your having read it, so its answer waits for you. A card its agent marked done still closes by itself a day after its newest answer, as before. Off: any later message of yours in that chat counts as your having read the answer, as before. "Every experiment on" does not turn this on: it changes which cards close, so it keeps its own switch.',
+    summary: 'A card closes as read only once you wrote on it or about it, not about something else.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_apart_own_card',
     name: 'A new subject right after your last message gets its own card',
     description: 'A chat message of yours sent within minutes of your last one is filed on that one\'s card. When the agent\'s reply then says it is another matter (a card line for that card with a new title and a reason to keep it apart), your message moves to a card of its own with that title, under the thread the line names if it names one, and the reply\'s line, its answer and the chat\'s card all go there. A line that only repeats the card\'s title or reason moves nothing. Off: your message stays on the card it was filed on, as before. "Every experiment on" does not turn this on: it moves your messages between cards, so it keeps its own switch.',

@@ -10,7 +10,7 @@
  * Each close is logged with its node and count. Nothing runs on a replica, which keeps no Threads.
  */
 import { log } from '../../logging/index.js';
-import { beforeHisOpenWord, doneDayFile, settleFile, settleOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
+import { beforeHisOpenWord, doneDayFile, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -53,6 +53,8 @@ export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch
     let extras: ReadonlyMap<string, ThreadExtras> = new Map();
     const { replyIsCardNow } = await import('./reply-is-card-switch.js');
     const replyIsCard = replyIsCardNow();
+    // threads_settle_seen_own, read fresh: the rule reads it sync (thread-settle.ts settleSeenOwnNow).
+    await settleSeenOwnOn();
     const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: Date.now(), tasks: known.byId, extras, replyIsCard, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
     if (!settleFile(read, opts()).closed.length) return [];
     extras = await extrasOf(taskId, read.threads, known);

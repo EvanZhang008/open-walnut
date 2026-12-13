@@ -38,7 +38,7 @@ import { awayAfterMs } from './away-after.js';
 import { heldWhy, type EndedTask } from './thread-ended.js';
 import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
-import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ViewThread } from './thread-view.js';
+import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
 import { answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
@@ -55,6 +55,17 @@ export const setSettle = flag.set;
 // The finished kind of thread follows the same switch on the server (thread-done-kind.ts); its look is the web's.
 setDoneKindRead(() => ({ counts: flag.now(), group: false }));
 
+/**
+ * threads_settle_seen_own (2026-12-13, the lead's decision on his words, rq-9ed814be4ec5): rule 3 counts
+ * as seen only his words on or about this card, never words he wrote in the same chat about something
+ * else. Read sync by the pure rule, set on every config change (user-status-sync.ts) and read fresh by
+ * each settle pass (thread-settle-run.ts).
+ */
+const seenOwnFlag = experimentCache('threads_settle_seen_own');
+export const settleSeenOwnNow = seenOwnFlag.now;
+export const settleSeenOwnOn = seenOwnFlag.on;
+export const setSettleSeenOwn = seenOwnFlag.set;
+
 /** A summary written this soon after a seen chat answer was written in that same turn (its card line, or the status answer right after). */
 export const SUMMARY_TURN_MS = 2 * 60_000;
 
@@ -62,6 +73,7 @@ export const SUMMARY_TURN_MS = 2 * 60_000;
 export const SETTLE_STAYS = [
   'closed', 'node_opened', 'needs', 'not_answered', 'watched', 'acknowledged', 'decision', 'unanswered', 'running',
   'asks', 'not_chat', 'judged', 'away', 'not_seen_since', 'summary_later', 'shared_answer', 'proof_unseen',
+  'not_seen_on_card',
 ] as const;
 export type SettleStay = typeof SETTLE_STAYS[number];
 /**
@@ -211,6 +223,19 @@ function answerUnseen(t: OrgThread, file: ThreadsFile): SettleStay | null {
   return null;
 }
 
+/**
+ * He reacted to this card's answer: the exchange reads as known on the card itself (thread-view.ts
+ * exchangesOf `known`: a later word of his filed on this card that reads what came before it, a read
+ * mark, his Acknowledge, or the node's seen mark, which the Threads rules give only where he reacted to
+ * the answer in his own words: thread-rules.ts CARD_SEEN, checked by thread-seen-check.ts). The ONE
+ * check by which a close Walnut makes by itself on his having seen an answer asks whether he did
+ * (tests/core/org/settle-seen-own-guard.test.ts). With threads_settle_seen_own off, a later word of his
+ * anywhere in that chat counts as well (settleVerdict), as before. Pure.
+ */
+export function reactedOnCard(x: Pick<ThreadExchange, 'known'>): boolean {
+  return x.known;
+}
+
 /** Whether `t` settles now, and if not the first condition that keeps it. Pure. */
 export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts): SettleVerdict {
   const stay = (why: SettleStay): SettleVerdict => ({ closes: false, why });
@@ -225,7 +250,9 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   // 2. Nothing asks him.
   const newest = [...t.messages].reverse().find((m) => m.answer)?.answer;
   if (asksHimNow(t.reply) || (newest && (asksHimNow(newest.text) || endsAsking(newest.text)))) return stay('asks');
-  // 3. He saw every answer not known yet.
+  // 3. He saw every answer not known yet. threads_settle_seen_own: only his words on or about this
+  // card (reactedOnCard); his words in that chat about something else read nothing here.
+  const ownOnly = settleSeenOwnNow();
   const composerOnly = !!opts.replyIsCard;
   const his = hisChatMessages(file, opts.upTo, composerOnly);
   const awayMs = opts.awayMs ?? awayAfterMs();
@@ -240,8 +267,9 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
     const after = why ? null : wroteAfter(his, m.sid!, a);
     // A known one (he reacted to it) needs nothing more; it still dates the turn a summary was written in.
     if (after) turns.push({ asked: m.at, answered: a.at, sid: m.sid! });
-    if (x.known) continue;
+    if (reactedOnCard(x)) continue;
     if (why) return stay(why);
+    if (ownOnly) return stay('not_seen_on_card');
     if (!after) return stay('not_seen_since');
     if (after > seenAt) seenAt = after;
   }
@@ -250,17 +278,22 @@ export function settleVerdict(t: OrgThread, file: ThreadsFile, opts: SettleOpts)
   const read = threadReactionAt(t);
   const marked = t.known?.by === 'human' && !!t.known.at && !!s && t.known.at >= s;
   if (s && t.reply?.trim() && !readAfter({ at: s, text: summaryReadText(t) }, read) && !marked) {
+    // threads_settle_seen_own: a summary is seen only by his reaction on this card (read above) or a
+    // known mark written on it since (his, or the node's seen mark on his words about it).
+    if (ownOnly && !(t.known?.at && t.known.at >= s)) return stay('not_seen_on_card');
     // A card a line's words went above an unread result (thread-words-over.ts): the result keeps its
     // own time, and it too must have been written in a turn he saw (review r1: the line's turn alone
     // settled a result he never read).
     const kept = wordsOverOrigin(t);
-    for (const when of kept ? [s, kept.at] : [s]) {
+    for (const when of ownOnly ? [] : kept ? [s, kept.at] : [s]) {
       const turn = turns.find((x) => !!when && when >= x.asked && Date.parse(when) - Date.parse(x.answered) <= SUMMARY_TURN_MS && (!t.reply_sid || t.reply_sid === x.sid));
       const after = turn ? wroteAfter(his, turn.sid, { at: when, text: summaryReadText(t) }) : null;
       if (!after) return stay('summary_later');
       if (after > seenAt) seenAt = after;
     }
   }
+  // With threads_settle_seen_own, what he read on the card is as of his reaction there or its known mark.
+  if (ownOnly) seenAt = [read, t.known?.at ?? ''].sort().pop() ?? '';
   return { closes: true, seenAt: seenAt || new Date(opts.now).toISOString() };
 }
 
