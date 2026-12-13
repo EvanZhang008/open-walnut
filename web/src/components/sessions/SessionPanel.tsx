@@ -260,6 +260,7 @@ import { ThreadsChipCount, ThreadsOfChat } from './threads-of-chat';
 import '@/components/org/done-kind-switch';
 import '@/styles/session-threads.css';
 import { recordVisit } from '@/api/page-visits';
+import { modelBackfillAsks, newModelBackfill } from './model-backfill';
 
 /**
  * Below this viewport width a split view opens with the chat column collapsed:
@@ -1146,6 +1147,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEvent('task:updated', followTaskEvent);
   useEvent('task:completed', followTaskEvent);
 
+  const modelBackfill = useRef(newModelBackfill());
   useEvent('session:status-changed', (data) => {
     const d = data as { sessionId?: string; threadMeta?: SessionThreadMeta[] };
     if (d.sessionId === sessionId) {
@@ -1165,8 +1167,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
       // status-changed fires right after the init-model write; refetch while the
       // record is still model-less (self-limiting: stops once model is present).
       // ACP engines report their model as acpModel (the record's `model` field
-      // stays empty by design), so the backfill is a native-engine repair.
-      if (session && !session.model && !engineUi.isAcp) {
+      // stays empty by design), so the backfill is a native-engine repair. Only for a status that
+      // is news and ends no running turn (model-backfill.ts): a turn's result reads it anyway.
+      if (session && !session.model && !engineUi.isAcp && modelBackfillAsks(modelBackfill.current, sessionId, (data as { process_status?: string }).process_status)) {
         rereadRecord();
       }
     }
