@@ -330,19 +330,31 @@ export function searchReplicaPut(body: Record<string, unknown>): Promise<Replica
       })
     }
     const index = await openIndex()
+    const w = await wiring()
     // One doc a transaction, the loop free between: a put is up to 256 KB of docs and their
     // vectors, and the whole of it in one transaction held a busy dev host's loop 26 to 86 ms warm
     // and 160 to 290 ms with its pages cold (4 docs, 87 vectors), 98 s of its loop in 15 hours
-    // (2026-12-13). Each doc and its stamp are one transaction, so a stop between slices leaves
-    // whole docs, and the next round sends the rest again.
+    // (2026-12-13). Each doc and its stamp are one transaction, so a stop between docs leaves
+    // whole docs, and the next round sends the rest again. The index closed between two docs (a
+    // shutdown, memory pressure): the put ends there, refused as a copy that is off.
     const r = { stored: 0, keptVectors: 0 }
-    for (let i = 0; i < docs.length; i += PUT_SLICE_DOCS) {
-      if (i > 0) await yieldLoop()
-      const part = index.replica.importDocs(docs.slice(i, i + PUT_SLICE_DOCS))
-      r.stored += part.stored
-      r.keptVectors += part.keptVectors
+    try {
+      for (let i = 0; i < docs.length; i += PUT_SLICE_DOCS) {
+        if (i > 0) {
+          await yieldLoop()
+          if (!w.searchV2IndexOpen() || w.getSearchV2Index() !== index) {
+            log.memory.info('search replica: the copy closed during a put; the rest comes next round', { stored: r.stored, left: docs.length - i })
+            return { ok: false, status: 400, error: 'search_copy_off' }
+          }
+        }
+        const part = index.replica.importDocs(docs.slice(i, i + PUT_SLICE_DOCS))
+        r.stored += part.stored
+        r.keptVectors += part.keptVectors
+      }
+    } finally {
+      // Whatever ended the put: the docs it stored must not hide behind the memo.
+      if (r.stored > 0) void forgetSearchMemo()
     }
-    if (r.stored > 0) void forgetSearchMemo()
     let inSync = false
     if (typeof body.digest === 'string') {
       await refreshMap(index)

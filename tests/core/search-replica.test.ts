@@ -21,6 +21,11 @@ import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-search-replica', { CLOUD_MODE: true }))
+// The search memo's reset, counted: a put that stored docs must clear it however it ends.
+vi.mock('../../src/core/search.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/search.js')>()
+  return { ...real, clearSearchResultCache: vi.fn(real.clearSearchResultCache) }
+})
 
 import { WALNUT_HOME, TASKS_DIR } from '../../src/constants.js'
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js'
@@ -37,6 +42,7 @@ import { searchKeyKept, searchNoteKeyPrefix, type SearchKeep } from '../../src/c
 import { replicaKey, refOfReplicaKey } from '../../src/core/search/replica-refs.js'
 import { companionSearchReady } from '../../src/core/search/companion-ready.js'
 import { drainBackfill, paragraphs, vecRows } from '../lib/text-embed-index.js'
+import { clearSearchResultCache } from '../../src/core/search.js'
 import type { CompanionSearchMode } from '../../src/core/replication/search-replica-wire.js'
 import { hostPrivacyOf } from '../../src/core/replication/host-private.js'
 
@@ -344,6 +350,40 @@ describe('the companion copy of the search index', () => {
     expect(limits.length).toBeGreaterThan(0)
     expect(Math.max(...limits)).toBeLessThanOrEqual(store.FULL_PASS_SLICE)
     expect(store.FULL_PASS_SLICE).toBeLessThanOrEqual(64)
+  })
+
+  it('a put stops between two docs (the copy closed on shutdown, or a doc that fails): the docs stored stay, the round ends cleanly, the memo is cleared, the next round sends the rest', async () => {
+    const forgot = vi.mocked(clearSearchResultCache)
+    const docCount = () => (copy().db.prepare('SELECT COUNT(*) AS n FROM doc').get() as { n: number }).n
+    // The copy closes right after the put's first doc, as a shutdown between two docs closes it.
+    let replica = copy().replica
+    let importDocs = replica.importDocs.bind(replica)
+    const closing = vi.spyOn(replica, 'importDocs').mockImplementation((docs) => {
+      const r = importDocs(docs)
+      void wiring.closeSearchV2Index()
+      return r
+    })
+    forgot.mockClear()
+    expect(await round()).toEqual({ action: 'failed', error: 'search_copy_off' })
+    await vi.waitFor(() => expect(forgot).toHaveBeenCalled())
+    expect(docCount()).toBe(1)
+    closing.mockRestore()
+    // A doc that cannot be stored, the second of the put: the first stays, the memo is cleared.
+    replica = copy().replica
+    importDocs = replica.importDocs.bind(replica)
+    let n = 0
+    const failing = vi.spyOn(replica, 'importDocs').mockImplementation((docs) => {
+      if (++n === 2) throw new Error('disk I/O error')
+      return importDocs(docs)
+    })
+    forgot.mockClear()
+    expect(await round()).toMatchObject({ action: 'failed' })
+    await vi.waitFor(() => expect(forgot).toHaveBeenCalled())
+    expect(docCount()).toBe(2)
+    // The next round asks for the two left and ends level.
+    failing.mockRestore()
+    expect(await round()).toMatchObject({ action: 'synced', need: 2, sent: 2, inSync: true })
+    expect(docCount()).toBe(4)
   })
 
   it('a task written here while the Mac is away goes into the copy; the Mac\'s own version replaces it later', async () => {
