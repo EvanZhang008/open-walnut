@@ -339,8 +339,14 @@ for (const anchorOn of [false, true]) {
     const toc = panel.locator('.session-toc')
     await expect(toc.locator('.session-toc-tick')).toHaveCount(2, { timeout: 30_000 })
     const jump = async (label: string) => {
-      const outline = await openOutline(toc)
-      await outline.locator('.session-toc-row', { hasText: label }).first().click()
+      // The way in is tried again from outside the outline: its panel was seen closed again with
+      // the pointer still where this test left it, and the click then waited out the whole test
+      // (2026-12-13, WebKit on a Linux dev host, 4 runs of 6; what closed it was not found, 8 runs
+      // with a recorder on never showed it). What is measured here is where the jump lands.
+      await expect(async () => {
+        const outline = await openOutline(toc)
+        await outline.locator('.session-toc-row', { hasText: label }).first().click({ timeout: 5_000 })
+      }).toPass({ timeout: 60_000 })
       await scrollSettled(hist)
       const box = (await hist.boundingBox())!
       await page.mouse.move(box.x + box.width + 300, box.y + 20)
@@ -363,6 +369,14 @@ for (const anchorOn of [false, true]) {
 }
 
 // ─── 6. The box narrows and comes back ──────────────────────────────────────────────────────
+
+/**
+ * The page drew since: a change of the box's size is seen, and a line put back, only in a frame.
+ * 2026-12-13, WebKit on a Linux dev host: after the Files window first opened the page drew no
+ * frame for over 2 s (its timers ran, it was visible and focused), the test read the place in
+ * between and saw the line 412 px off; the first frame after put it back, 0 px off.
+ */
+const drawn = (hist: Locator) => hist.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
 
 /** Replies of long paragraphs: each wraps to more lines in a narrow column. */
 const wideLine = (i: number, n: number) => `LG_WIDE ${i}.${n} ` + Array.from({ length: 28 }, (_w, k) => `word${k}`).join(' ') + '.'
@@ -393,6 +407,7 @@ async function wideChat(page: Page, anchorOn: boolean) {
   const narrow = async () => {
     await chat.panel.locator('.session-header-tool').filter({ hasText: 'Files' }).first().click()
     await expect.poll(() => chat.hist.evaluate((el) => el.clientWidth), { timeout: 15_000 }).toBeLessThan(width - 60)
+    await drawn(chat.hist)
     await expect.poll(() => chat.hist.evaluate((el) => getComputedStyle(el).scrollPaddingTop)).toBe('340px')
     await scrollSettled(chat.hist)
   }
@@ -400,6 +415,7 @@ async function wideChat(page: Page, anchorOn: boolean) {
   const back = async () => {
     await page.keyboard.press('Escape')
     await expect.poll(() => chat.hist.evaluate((el) => el.clientWidth), { timeout: 15_000 }).toBe(width)
+    await drawn(chat.hist)
     await scrollSettled(chat.hist)
     await page.waitForTimeout(1000)
   }
