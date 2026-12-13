@@ -40,7 +40,7 @@ import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
 import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
-import { actMarked, answerShareable, isAcknowledgement, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
+import { actMarked, answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { wordsOverOrigin } from './thread-words-over.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
@@ -296,9 +296,10 @@ export function reactedOnItsCard(t: OrgThread, seenClaimed: boolean, vouched = f
   const before = ex[ex.length - 2];
   const last = ex[ex.length - 1];
   if (!before?.answer || !before.known || !last?.messages.length) return false;
-  // A seen claim counts once the seen check passed it (`vouched`), or, where it had no claim to read (his words on the
-  // card made the answer known already), when his words there are a plain acknowledgement by the close rule's own reading.
-  return actsOnly(last) || (seenClaimed && (vouched || last.messages.every((m) => isAcknowledgement(m.text))));
+  // A seen claim counts only once the seen check passed it (`vouched`). Where it had no claim to read (his words on the
+  // card made the answer known already), only his act counts: a short new request of his reads as a plain ok by length
+  // alone, and closing on it hid the result he asked for (review r31 r3, Md1).
+  return actsOnly(last) || (seenClaimed && vouched);
 }
 
 /** Whether `t` settles now, and if not the first condition that keeps it. Pure. */

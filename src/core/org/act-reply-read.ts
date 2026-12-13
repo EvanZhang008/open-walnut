@@ -2,7 +2,7 @@
  * threads_settle_seen_own: the node's whole reply (no card line) under his act on an answered card
  * ("ok, thanks": ThreadMessage.act) is read by the Done check (done-has-result.ts), once, as a card
  * line's words are (review r31 r2, M2: sessions skip the line most often on a courtesy reply, and each
- * thanks then made one more answer to react to). Read as holding no result (ack, handed, merged), the
+ * thanks then made one more answer to react to). Read as holding no result (ack, merged), the
  * answer is marked nothing new for him (ThreadAnswer.forAct) and the card settles now as at its
  * turn's end (thread-settle-run.ts settleActsReplied). A result, a question, a read that could not
  * tell or gave no answer (a timeout, a test run, background AI or the Done check off) leave it as any
@@ -14,7 +14,8 @@ import { exchangesOf } from './thread-view.js';
 import { doneCardsToRead, doneHasResultOn, doneReadKind, judgeDoneCards, noteDoneRead, type DoneKind, type LineLike } from './done-has-result.js';
 
 /** The Done check's kinds that hold no result for him. */
-const NO_RESULT: ReadonlySet<DoneKind | 'none'> = new Set<DoneKind | 'none'>(['ack', 'handed', 'merged']);
+// A promise of more (handed) is news for him: the card stays open until the result comes (review r31 r3).
+const NO_RESULT: ReadonlySet<DoneKind | 'none'> = new Set<DoneKind | 'none'>(['ack', 'merged']);
 
 /** The newest exchange of `t`, when it is his act alone answered by a whole reply of the act's own session, not marked yet. Pure but for the switch. */
 function actWholeReply(t: OrgThread): { text: string; at: string } | null {
