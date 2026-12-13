@@ -90,16 +90,19 @@
    (the card's reply box, or the decision box's own: .org-answer-words):
    the stay's label stands in that field's kept room (over it, centred, when it is the answer's last
    part; at the answer's foot, over the field and the hidden "Your reply is sent." below it, when that
-   note is drawn), so it covers no choice. */
+   note is drawn), so it covers no choice. The label's place there is a decision's alone (choices drawn
+   before the field): a card with a field and no choices, greyed by "Acknowledge n replies", keeps its
+   label over that key (below), never at the row's foot over Snooze with the key's room left blank
+   (2026-12-13, thread-reply-stays.spec.ts: a 56 px blank). */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> :is(.org-thread-follow, .org-answer-words)) > .org-answer-options {
   visibility: visible;
 }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> :is(.org-thread-follow, .org-answer-words)) > .thread-ack-stay-label.is-start {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> .org-answer-options):has(> :is(.org-thread-follow, .org-answer-words)) > .thread-ack-stay-label.is-start {
   top: auto;
   bottom: 0;
   transform: none;
 }
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> :is(.org-thread-follow, .org-answer-words):last-child) > .thread-ack-stay-label.is-start {
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.ask-card-answer, .org-thread-box-choices):has(> .org-answer-options):has(> :is(.org-thread-follow, .org-answer-words):last-child) > .thread-ack-stay-label.is-start {
   bottom: calc((var(--input-line) - 28px) / 2);
 }
 /* The card stays text he can select, copy and find. What he could DO on it takes no pointer
