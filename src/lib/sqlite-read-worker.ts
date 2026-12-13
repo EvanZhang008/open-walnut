@@ -59,7 +59,16 @@ try {
   // Closed before the answer: the parent ends the worker on it, which could cut a close made after
   // it short with the read transaction still open (as sqlite.ts's inspect worker does).
   db.exec('COMMIT'); db.close(); db = null
-  parentPort.postMessage({ ok: true, results })
+  const chunk = workerData.chunkRows
+  if (chunk > 0) {
+    // In parts: each message is taken by the loop in one step, so none is large.
+    results.forEach((rows, query) => {
+      for (let at = 0; at < rows.length; at += chunk) parentPort.postMessage({ part: true, query, rows: rows.slice(at, at + chunk) })
+    })
+    parentPort.postMessage({ ok: true, results: null })
+  } else {
+    parentPort.postMessage({ ok: true, results })
+  }
 } catch (error) {
   try { db && db.close() } catch {}
   db = null
@@ -87,12 +96,16 @@ function readInPlace(db: Database, queries: readonly ReadQuery[], prelude: reado
  * `prelude`: statements the worker's connection runs first, outside the read (a TEMP view it reads, such as an
  * FTS vocabulary: TEMP objects are the connection's own, so a read-only one may make them).
  */
-export function readOffThread(db: Database, queries: readonly ReadQuery[], opts: { deadlineMs?: number; prelude?: readonly string[] } = {}): Promise<ReadRows[]> {
+export function readOffThread(db: Database, queries: readonly ReadQuery[], opts: { deadlineMs?: number; prelude?: readonly string[]; chunkRows?: number } = {}): Promise<ReadRows[]> {
   const file = db.name
   const prelude = opts.prelude ?? []
   if (!file || file === ':memory:') return Promise.resolve().then(() => readInPlace(db, queries, prelude))
+  // `chunkRows`: the rows come back in messages of at most this many, each taken by the loop in its
+  // own step (a 35 MB answer as one message held the loop 81 to 132 ms to decode, 2026-12-13).
+  const chunkRows = opts.chunkRows && opts.chunkRows > 0 ? Math.floor(opts.chunkRows) : 0
+  const parts: ReadRows[] = queries.map(() => [])
   return new Promise((resolve, reject) => {
-    const worker = sqliteWorker(READ_WORKER, { workerData: { file, queries, prelude, tablesSql: TABLES_SQL, busyTimeout: 5_000 } })
+    const worker = sqliteWorker(READ_WORKER, { workerData: { file, queries, prelude, tablesSql: TABLES_SQL, busyTimeout: 5_000, chunkRows } })
     let settled = false
     const deadlineMs = opts.deadlineMs ?? READ_OFF_THREAD_DEADLINE_MS
     // Awake time: a read armed before the Mac slept is not timed out the moment it wakes.
@@ -105,8 +118,13 @@ export function readOffThread(db: Database, queries: readonly ReadQuery[], opts:
       if (err) reject(err)
       else resolve(results ?? [])
     }
-    worker.once('message', (m: { ok: boolean; results?: ReadRows[]; message?: string }) => {
-      settle(m.ok ? undefined : new Error(m.message ?? 'the database read failed'), m.results)
+    worker.on('message', (m: { ok?: boolean; part?: true; query?: number; rows?: ReadRows; results?: ReadRows[] | null; message?: string }) => {
+      if (m.part) {
+        const into = parts[m.query ?? -1]
+        if (into && m.rows) for (const row of m.rows) into.push(row)
+        return
+      }
+      settle(m.ok ? undefined : new Error(m.message ?? 'the database read failed'), m.results ?? parts)
     })
     worker.once('error', (err) => settle(err instanceof Error ? err : new Error(String(err))))
     worker.once('exit', (code) => settle(new Error(`the database read worker exited with code ${code}`)))
