@@ -18,6 +18,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
 import { createMockConstants } from '../helpers/mock-constants.js'
+import { untilSessionSettled } from '../helpers/session-settled.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-sign-in-ask'))
 
@@ -193,6 +194,10 @@ describe('an ask answered above stays answered (2026-11-05)', () => {
   it('the answer holds for one part of it asked again, in a report or a letter item, and a second answer keeps the first', async () => {
     const res = await call('POST', '/api/v1/messages', { to: worker.id, title: 'Decided', text: 'Launch month: milestone 9, low confidence. The rest as proposed.', answers_ask: true, expect_reply: false }, LEAD_SID)
     expect(res.status, await res.clone().text()).toBe(202)
+    // The answer goes into the worker's session as a turn: its next turn starts after that one has
+    // ended. Read before it ends, the turn's own "running" (written whenever its CLI comes up, late
+    // on a loaded host) read the task as Working (2026-12-13, clouddev, 3 runs in 4).
+    await untilSessionSettled(worker.sid, { what: 'the answer delivered as its turn' })
     const recorded = (await getTask(worker.id)).ask_answered!
     await updateTaskRaw(worker.id, { ask_answered: { ...recorded, at: new Date(Date.now() + 120_000).toISOString() }, asks_answered: [{ ...recorded, at: new Date(Date.now() + 120_000).toISOString() }] } as never, { source: 'test' })
     // One part of it, in other words, from its own next turn: not on the user again.
