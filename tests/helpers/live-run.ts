@@ -154,9 +154,27 @@ async function adoptDaemons(procs: LiveProcs, servers: LiveServer[]): Promise<vo
 }
 
 /**
- * Lines of the daemons' own logs (`<base>/<dir>/daemon-*.log`) that record a SIGKILL: the test never
- * sends one, and a daemon's stop ladder should never need one for a mock CLI either.
+ * One line of a daemon's own log, when it records a SIGKILL that may have reached a process; else
+ * null. The test never sends one, and a daemon's stop ladder should never need one for a mock CLI.
+ *
+ * A line is judged by what it records, not by the word: since the signal audit
+ * (src/providers/daemon-signal-audit.ts) the daemon logs every `process.kill` it makes, its
+ * outcome included, and a reap's group SIGKILL for the MCP servers a CLI may leave behind goes to
+ * a group that is already empty (`error: ESRCH`): it reached no process, so it is no kill. A line
+ * that is not the daemon's JSON, or any other line naming SIGKILL, still counts. The answer is the
+ * line in short: its fields, and each stack frame by its file's name, so the frame that sent it shows.
  */
+export function daemonKillOf(line: string): string | null {
+  if (!/SIGKILL|cleaning dead session process group/.test(line)) return null
+  let o: Record<string, unknown> | null = null
+  try { const v = JSON.parse(line); if (v && typeof v === 'object' && !Array.isArray(v)) o = v as Record<string, unknown> } catch { /* not the daemon's JSON */ }
+  if (!o) return line.slice(0, 600)
+  if (o.msg === 'signal sent' && (o.signal !== 'SIGKILL' || o.error === 'ESRCH')) return null
+  const by = Array.isArray(o.by) ? o.by.map((f) => String(f).replace(/\(([^()]*\/)?([^/()]+)\)$/, '($2)')) : undefined
+  return JSON.stringify({ ...o, ...(by ? { by } : {}) }).slice(0, 1_200)
+}
+
+/** The lines of the daemons' own logs (`<base>/<dir>/daemon-*.log`) that daemonKillOf counts. */
 async function daemonKills(base: string): Promise<string[]> {
   const hits: string[] = []
   for (const d of await fsp.readdir(base, { withFileTypes: true }).catch(() => [])) {
@@ -164,7 +182,10 @@ async function daemonKills(base: string): Promise<string[]> {
     for (const f of await fsp.readdir(path.join(base, d.name)).catch(() => [] as string[])) {
       if (!/^daemon-.*\.log$/.test(f)) continue
       const text = await fsp.readFile(path.join(base, d.name, f), 'utf8').catch(() => '')
-      for (const line of text.split('\n')) if (/SIGKILL|cleaning dead session process group/.test(line)) hits.push(`${d.name}/${f}: ${line.slice(0, 300)}`)
+      for (const line of text.split('\n')) {
+        const hit = daemonKillOf(line)
+        if (hit) hits.push(`${d.name}/${f}: ${hit}`)
+      }
     }
   }
   return hits
