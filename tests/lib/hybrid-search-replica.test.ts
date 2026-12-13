@@ -69,7 +69,7 @@ const docRow = (index: SearchIndex, kind: string, ref: string) => index.db.prepa
 const idents = (index: SearchIndex, docId: number) => (index.db.prepare(
   'SELECT token FROM ident WHERE doc_id = ? ORDER BY token',
 ).all(docId) as Array<{ token: string }>).map((r) => r.token);
-const tagMap = (index: SearchIndex) => new Map(index.replica.tags(0, 1_000).map((t) => [`${t.kind}:${t.ref}`, t.tag]));
+const tagMap = async (index: SearchIndex) => new Map((await index.replica.tags(0, 1_000)).map((t) => [`${t.kind}:${t.ref}`, t.tag]));
 
 describe('index-to-index copy', () => {
   it('a copy answers keyword and semantic searches without embedding a passage', async () => {
@@ -121,7 +121,7 @@ describe('index-to-index copy', () => {
     await drainBackfill(src.index);
     const copy = open();
     copyAll(src.index, copy.index);
-    expect([...tagMap(copy.index).keys()].sort()).toEqual(['note:/home/notes/lantern.md', 'session:s-1', 'task:t-1']);
+    expect([...(await tagMap(copy.index)).keys()].sort()).toEqual(['note:/home/notes/lantern.md', 'session:s-1', 'task:t-1']);
 
     // The same doc written again (a local serializer producing the same text): stamp stays.
     copy.index.upsert({
@@ -129,12 +129,12 @@ describe('index-to-index copy', () => {
       summary: 'Before Friday', note: 'Renew with the marina tool.', updatedAt: 1_500,
       identifiers: ['t-1', 'CR-AB12'],
     });
-    expect(tagMap(copy.index).has('task:t-1')).toBe(true);
+    expect((await tagMap(copy.index)).has('task:t-1')).toBe(true);
     // A local edit: the doc is no longer the source's copy.
     copy.index.upsert({ kind: 'task', ref: 't-1', title: 'Rotate it, edited here', updatedAt: 1_600 });
-    expect(tagMap(copy.index).has('task:t-1')).toBe(false);
+    expect((await tagMap(copy.index)).has('task:t-1')).toBe(false);
     copy.index.remove('session', 's-1');
-    expect([...tagMap(copy.index).keys()]).toEqual(['note:/home/notes/lantern.md']);
+    expect([...(await tagMap(copy.index)).keys()]).toEqual(['note:/home/notes/lantern.md']);
   });
 
   it('same text arriving with fewer vectors keeps the copy\'s set; new text or a complete set replaces it', async () => {
@@ -154,7 +154,7 @@ describe('index-to-index copy', () => {
     const r = copyAll(src.index, copy.index, () => 'rebuilt');
     expect(r).toEqual({ stored: 1, keptVectors: 1 });
     expect(vecRows(copy.index, copyNote)).toEqual(full);
-    expect(tagMap(copy.index).get('note:/home/notes/lantern.md')).toBe('rebuilt');
+    expect((await tagMap(copy.index)).get('note:/home/notes/lantern.md')).toBe('rebuilt');
 
     // Re-embedded on the source: the complete set replaces (here: equal bytes).
     await drainBackfill(src.index);
@@ -203,7 +203,7 @@ describe('index-to-index copy', () => {
     });
     extra.push(other);
     expect(other.vectorsWiped).toBe(true);
-    expect(other.replica.tags(0, 100)).toEqual([]);
+    expect(await other.replica.tags(0, 100)).toEqual([]);
     expect(other.stats().docs).toBe(3);
   });
 });

@@ -352,6 +352,48 @@ describe('the companion copy of the search index', () => {
     expect(store.FULL_PASS_SLICE).toBeLessThanOrEqual(64)
   })
 
+  it('a stamp dropped here while the full pass reads it off the loop: the copy still comes level with the Mac\'s version', async () => {
+    await round()
+    store._resetSearchReplicaStoreForTesting({ totalMb: () => totalMb, macAway: async () => macAway, model: () => companionModel })
+    const replica = copy().replica
+    const tags = replica.tags.bind(replica)
+    let wrote = false
+    vi.spyOn(replica, 'tags').mockImplementation((after: number, limit: number) => {
+      const read = tags(after, limit)
+      // A write of this box's while the slice is read on the worker (before or after its snapshot).
+      if (!wrote) { wrote = true; copy().upsert({ kind: 'task', ref: 't-1', title: 'Edited here during the pass', updatedAt: 9_000 }) }
+      return read
+    })
+    await round()
+    // The write reached the map (as a doc to read again, if the slice's snapshot was before it): by
+    // the next round at the latest the Mac's version is back.
+    await round()
+    expect(wrote).toBe(true)
+    expect(copyDoc('task', 't-1')?.title).toBe('Rotate the cedar gateway certificate')
+    calls = []
+    expect(await round()).toEqual({ action: 'in-sync' })
+  })
+
+  it('the copy closed while its full pass waits on the worker: that round fails, the next reads every stamp again and is level', async () => {
+    await round()
+    store._resetSearchReplicaStoreForTesting({ totalMb: () => totalMb, macAway: async () => macAway, model: () => companionModel })
+    const replica = copy().replica
+    const tags = replica.tags.bind(replica)
+    let closed = false
+    vi.spyOn(replica, 'tags').mockImplementation((after: number, limit: number) => {
+      const read = tags(after, limit)
+      if (!closed) { closed = true; wiring.resetSearchV2IndexForTests() }
+      return read
+    })
+    const failed = await round()
+    expect(failed).toMatchObject({ action: 'failed' })
+    expect(String((failed as { error?: unknown }).error)).toMatch(/reader is closed/)
+    expect(companionSearchReady()).toBe(false)
+    calls = []
+    expect(await round()).toEqual({ action: 'in-sync' })
+    expect(companionSearchReady()).toBe(true)
+  })
+
   it('a put stops between two docs (the copy closed on shutdown, or a doc that fails): the docs stored stay, the round ends cleanly, the memo is cleared, the next round sends the rest', async () => {
     const forgot = vi.mocked(clearSearchResultCache)
     const docCount = () => (copy().db.prepare('SELECT COUNT(*) AS n FROM doc').get() as { n: number }).n
@@ -398,7 +440,7 @@ describe('the companion copy of the search index', () => {
       bus.emit(EventNames.TASK_CREATED, { task }, ['web-ui'], { source: 'api' })
       await vi.waitFor(() => expect(copyDoc('task', task.id)?.title).toBe('Buy lantern oil for the porch'), { timeout: 8_000, interval: 250 })
       // Written here, not sent by the Mac: no stamp, so the copy no longer matches the Mac's.
-      expect(copy().replica.tagsOf([copyDoc('task', task.id)!.id])).toEqual([])
+      expect(await copy().replica.tagsOf([copyDoc('task', task.id)!.id])).toEqual([])
       // The Mac is back with the write relayed: its row wins and the copy is level again.
       macAway = false
       src.upsert({ kind: 'task', ref: task.id, title: 'Buy lantern oil for the porch', meta: 'Project: Home\n\nv1', updatedAt: 7_000, identifiers: [task.id] })

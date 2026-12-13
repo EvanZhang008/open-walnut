@@ -45,6 +45,8 @@ import {
   replicaStatesOf,
   replicaTags,
   replicaTagsOf,
+  replicaTagsOfQuery,
+  replicaTagsQuery,
   type ReplicaDoc,
   type ReplicaImportResult,
   type ReplicaStateRow,
@@ -61,7 +63,7 @@ import {
   type KeywordHit,
 } from './query.js';
 import { forgetSpellingCorrections, spellingCorrections } from './stored-typos.js';
-import { keptReader } from '../sqlite-read-worker.js';
+import { keptReader, ReaderClosedError } from '../sqlite-read-worker.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
@@ -419,8 +421,9 @@ export interface SearchIndex {
     statesOf(ids: number[]): ReplicaStateRow[];
     exportDocs(keys: Array<{ kind: string; ref: string }>): ReplicaDoc[];
     importDocs(docs: Array<ReplicaDoc & { tag: string }>): ReplicaImportResult;
-    tags(afterId: number, limit: number): ReplicaTagRow[];
-    tagsOf(ids: number[]): ReplicaTagRow[];
+    /** The copy's stamps, read off the loop (stampsOffLoop). Rejects with ReaderClosedError once the handle closed. */
+    tags(afterId: number, limit: number): Promise<ReplicaTagRow[]>;
+    tagsOf(ids: number[]): Promise<ReplicaTagRow[]>;
   };
   /** Escape hatch for the embedding worker and tests; not part of the
    *  stable surface. */
@@ -438,6 +441,9 @@ const noopLog: LogFn = () => {};
 /** A tiny passage any healthy worker embeds: the control in the backfill's
  *  blame rule (see backfillVectors). */
 export const EMBED_HEALTH_PROBE_TEXT = 'search index health check';
+
+/** A stamp read (stampsOffLoop) not answered by then is read on the loop instead. */
+const STAMP_READ_DEADLINE_MS = 10_000;
 
 /** Host entries are namespaced so they can never shadow a version gate. */
 const hostMetaKey = (key: string): string => `host:${key}`;
@@ -608,6 +614,32 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   /** The coverage probes read on a worker (query.ts keywordHitsOffLoop): the same hits. */
   function runKeywordOffLoop(query: string, searchOptions: SearchOptions, limit?: number): Promise<KeywordHit[]> {
     return keywordHitsOffLoop(db, query, keywordOptions(searchOptions, limit), (probes, deadlineMs) => probeReader.read(probes, { deadlineMs }));
+  }
+
+  /** A stamp read the kept reader failed (read here instead): warned at most once a minute. */
+  const stampFallback = { at: 0, since: 0 };
+  /**
+   * A copy's stamps (replica.ts), read on the kept reader: a host server reads them all after each
+   * start, when the copy's pages are out of the OS cache, and on the loop that pass held a host's
+   * loop seconds in every 5 s (2026-12-13). Each read is its own snapshot of committed rows, as a
+   * read here is. A worker that fails or is late: read here, the same rows.
+   */
+  async function stampsOffLoop(q: { sql: string; args: unknown[] }, here: () => ReplicaTagRow[]): Promise<ReplicaTagRow[]> {
+    try {
+      const [rows] = await probeReader.read([q], { deadlineMs: STAMP_READ_DEADLINE_MS });
+      return (rows ?? []) as unknown as ReplicaTagRow[];
+    } catch (err) {
+      if (err instanceof ReaderClosedError) throw err;
+      stampFallback.since += 1;
+      if (Date.now() - stampFallback.at >= 60_000) {
+        log('warn', 'hybrid-search: a copy\'s stamps could not be read on a worker; read on the loop instead', {
+          error: err instanceof Error ? err.message : String(err), failures: stampFallback.since,
+        });
+        stampFallback.at = Date.now();
+        stampFallback.since = 0;
+      }
+      return here();
+    }
   }
 
   function toScored(hit: KeywordHit, semantic: string): ScoredHit {
@@ -1146,8 +1178,8 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       statesOf: (ids) => replicaStatesOf(db, ids),
       exportDocs: (keys) => exportReplicaDocs(db, keys),
       importDocs: (docs) => replicaWriter.importDocs(docs),
-      tags: (afterId, limit) => replicaTags(db, afterId, limit),
-      tagsOf: (ids) => replicaTagsOf(db, ids),
+      tags: (afterId, limit) => stampsOffLoop(replicaTagsQuery(db, afterId, limit), () => replicaTags(db, afterId, limit)),
+      tagsOf: (ids) => (ids.length === 0 ? Promise.resolve([]) : stampsOffLoop(replicaTagsOfQuery(db, ids), () => replicaTagsOf(db, ids))),
     },
     close: () => {
       closed = true; // in-flight backfill/searches bail instead of touching a closed handle

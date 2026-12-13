@@ -135,21 +135,39 @@ export function exportReplicaDocs(db: SearchDb, keys: Array<{ kind: string; ref:
   return out;
 }
 
+/**
+ * The stamps' reads, as statements a worker can run too (index.ts reads them off the loop). A
+ * stamp's doc gives only its kind and ref, from the doc_head index: the planner takes the table's
+ * rowid for the join, and a doc row is a long body (9 KB on average on a host's copy), so each
+ * stamp read a page of its own. On a copy of a host's 22,266 stamps with its pages out of the OS
+ * cache, the full pass read 9.1 s in all, up to 97 ms a slice of 50; through doc_head 0.5 s and
+ * 8.5 ms (2026-12-13), the same rows.
+ */
+function tagsSelect(db: SearchDb): string {
+  return `SELECT d.id, d.kind, d.ref, t.tag FROM replica_tag t JOIN doc d${docHeadHint(db)} ON d.id = t.doc_id`;
+}
+
 /** One slice of the copy's stamps in id order (docs with no stamp are left out). */
-export function replicaTags(db: SearchDb, afterId: number, limit: number): ReplicaTagRow[] {
-  return db.prepare(
-    `SELECT d.id, d.kind, d.ref, t.tag FROM replica_tag t JOIN doc d ON d.id = t.doc_id
-     WHERE t.doc_id > ? ORDER BY t.doc_id LIMIT ?`,
-  ).all(afterId, limit) as ReplicaTagRow[];
+export function replicaTagsQuery(db: SearchDb, afterId: number, limit: number): { sql: string; args: unknown[] } {
+  return { sql: `${tagsSelect(db)} WHERE t.doc_id > ? ORDER BY t.doc_id LIMIT ?`, args: [afterId, limit] };
 }
 
 /** The stamps of these docs (a doc with no stamp, or no row, is left out). */
+export function replicaTagsOfQuery(db: SearchDb, ids: number[]): { sql: string; args: unknown[] } {
+  return { sql: `${tagsSelect(db)} WHERE t.doc_id IN (${ids.map(() => '?').join(',')})`, args: ids };
+}
+
+/** replicaTagsQuery, read here. */
+export function replicaTags(db: SearchDb, afterId: number, limit: number): ReplicaTagRow[] {
+  const q = replicaTagsQuery(db, afterId, limit);
+  return db.prepare(q.sql).all(...q.args) as ReplicaTagRow[];
+}
+
+/** replicaTagsOfQuery, read here. */
 export function replicaTagsOf(db: SearchDb, ids: number[]): ReplicaTagRow[] {
   if (ids.length === 0) return [];
-  return db.prepare(
-    `SELECT d.id, d.kind, d.ref, t.tag FROM replica_tag t JOIN doc d ON d.id = t.doc_id
-     WHERE t.doc_id IN (${ids.map(() => '?').join(',')})`,
-  ).all(...ids) as ReplicaTagRow[];
+  const q = replicaTagsOfQuery(db, ids);
+  return db.prepare(q.sql).all(...q.args) as ReplicaTagRow[];
 }
 
 export interface ReplicaImportResult {

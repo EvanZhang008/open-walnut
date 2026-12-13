@@ -43,10 +43,12 @@ const STATE_FILE = () => path.join(WALNUT_HOME, 'cache', 'search-replica.json')
 const MASS_REMOVE_FLOOR = 200
 const SCAN_SLICE = 500
 /**
- * The full pass after open reads this many stamps per slice, yielding between them. It runs at a
- * host server's boot, when the copy's pages are cold and the box is busy: on 2026-12-05 a clouddev
- * swap's pass read 500 per slice at 150 to 217 ms each, held its loop 3.4 s of every 5 s for 10 s,
- * and a history read in that window took 4.5 s. Fifty keeps one slice to a few ms there.
+ * The full pass after open reads this many stamps per slice. It runs at a host server's boot, when
+ * the copy's pages are cold and the box is busy, so the slices are read on the index's kept reader
+ * (index.ts stampsOffLoop), never on the loop: on the loop, 500 a slice held a clouddev swap's loop
+ * 3.4 s of every 5 s (2026-12-05), and 50 a slice still 0.6 to 2.4 s of every 5 s for 40 s after a
+ * start (2026-12-13), while history reads waited 15 to 25 s. Small, so a search's read on the same
+ * worker waits behind one slice at most.
  */
 export const FULL_PASS_SLICE = 50
 /** While the Mac is away, the query worker is kept loaded: re-warmed this often (its idle reap is 10 min). */
@@ -118,38 +120,60 @@ const yieldLoop = () => new Promise<void>((resolve) => setImmediate(resolve))
 /** Docs of a bodies put one transaction takes (searchReplicaPut). */
 export const PUT_SLICE_DOCS = 1
 
-/** The copy's stamps, current: a full pass after open, then only the docs a write touched. */
+/**
+ * The copy's stamps, current: a full pass after open, then only the docs a write touched.
+ *
+ * Each slice is read off the loop, from its own snapshot of committed rows, while this box may
+ * write the copy between and during the reads (its own task writes, which run outside the round's
+ * serial chain; the round's own writes, a put's or a manifest's, are done before it refreshes).
+ * Every write reports its doc (onSearchIndexDocChange), and the report lands in `dirty` after the
+ * clear below: a write the read did not see is read again by the next refresh, as between two slices
+ * on the loop before. A read that fails (the copy closed mid-pass) leaves the map to be built again.
+ */
 async function refreshMap(index: SearchIndex): Promise<void> {
-  if (allDirty || !mapBuilt) {
-    allDirty = false
+  try {
+    if (allDirty || !mapBuilt) {
+      allDirty = false
+      mapBuilt = false
+      dirty.clear()
+      map.clear()
+      for (let after = 0; ;) {
+        const rows = await index.replica.tags(after, FULL_PASS_SLICE)
+        if (rows.length === 0) break
+        for (const r of rows) {
+          const key = replicaKey(r.kind, r.ref, WALNUT_HOME)
+          if (key) map.set(r.id, key, r.tag)
+        }
+        after = rows[rows.length - 1]!.id
+      }
+      mapBuilt = true
+      return
+    }
+    if (dirty.size === 0) return
+    const ids = [...dirty]
     dirty.clear()
-    map.clear()
-    for (let after = 0; ;) {
-      const rows = index.replica.tags(after, FULL_PASS_SLICE)
-      if (rows.length === 0) break
+    for (let i = 0; i < ids.length; i += SCAN_SLICE) {
+      const slice = ids.slice(i, i + SCAN_SLICE)
+      let rows
+      try {
+        rows = await index.replica.tagsOf(slice)
+      } catch (err) {
+        // Not read: these and the slices after them are read again next time.
+        for (const id of ids.slice(i)) dirty.add(id)
+        throw err
+      }
+      const found = new Set<number>()
       for (const r of rows) {
         const key = replicaKey(r.kind, r.ref, WALNUT_HOME)
-        if (key) map.set(r.id, key, r.tag)
+        if (!key) continue
+        map.set(r.id, key, r.tag)
+        found.add(r.id)
       }
-      after = rows[rows.length - 1]!.id
-      await yieldLoop()
+      for (const id of slice) if (!found.has(id)) map.delete(id)
     }
-    mapBuilt = true
-    return
-  }
-  if (dirty.size === 0) return
-  const ids = [...dirty]
-  dirty.clear()
-  for (let i = 0; i < ids.length; i += SCAN_SLICE) {
-    const slice = ids.slice(i, i + SCAN_SLICE)
-    const found = new Set<number>()
-    for (const r of index.replica.tagsOf(slice)) {
-      const key = replicaKey(r.kind, r.ref, WALNUT_HOME)
-      if (!key) continue
-      map.set(r.id, key, r.tag)
-      found.add(r.id)
-    }
-    for (const id of slice) if (!found.has(id)) map.delete(id)
+  } catch (err) {
+    if (!mapBuilt) allDirty = true
+    throw err
   }
 }
 
