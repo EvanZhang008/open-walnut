@@ -13,6 +13,8 @@
  *  2. A picture above the reader that loads late: (a) above the view, (b) in view above the line read.
  *  3. Any late growth: a taller min-height set by the test on (a) a row above the view, (b) a row in
  *     view above the line read, (c) a row under the line read.
+ *  4. A jump to a message from the outline (a pin): hidden lines land late inside the target, between
+ *     its top and the middle of the box. The target stays where the jump put it.
  *
  * Each test is written as the product should behave (the line within 1 px) and prints one LATE_GROWTH
  * line with what it measured. The chat's rows and stream are mocked (mock-session-harness.ts); the
@@ -23,8 +25,9 @@ import { MOCK_SESSION_ID } from './mock-session-harness'
 import { pinPageFlags } from './page-flags'
 import { pickCards } from './chat-cards-mode-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
+import { openOutline } from './outline-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
-import { ANCHOR_ON, fillerRows, heightOf, openChat, pinExperiment, readingAt, report, wheelToMiddle, worstDrift } from './chat-late-growth-helpers'
+import { ANCHOR_ON, at, fillerRows, heightOf, openChat, pinExperiment, readingAt, report, scrollSettled, wheelToMiddle, worstDrift } from './chat-late-growth-helpers'
 
 test.describe.configure({ timeout: 180_000 })
 
@@ -231,4 +234,64 @@ test.describe('thread cards', () => {
     expect(worst, seen).toBeLessThanOrEqual(1)
     expect(errors).toEqual([])
   })
+})
+
+// ─── 4. A jump to a message, then hidden lines land late inside the target ────────────────────────
+
+const OPEN_A = cardOpenLine('th-00000000ee01')
+const END_A = '<walnut-card thread="th-00000000ee01" state="answered" latest="the first part"/>'
+const OPEN_B = cardOpenLine('th-00000000ee02')
+const END_B = '<walnut-card thread="th-00000000ee02" state="working"/>'
+
+test('after a jump to a message from the outline, hidden lines that land late between its top and the middle leave the target where the jump put it', async ({ page }, info) => {
+  await pinExperiment(page, true)
+  const said = Array.from({ length: 10 }, (_, n) => `LG_T ${n} the target answer, line ${n}.`)
+  const rows = [
+    ...fillerRows(6),
+    { role: 'user', text: 'LG_TARGET_ASK where is it?', timestamp: at(40), msgId: 'lg-tu' },
+    { role: 'assistant', timestamp: at(41), msgId: 'lg-target', text: said.join('\n\n'), hidden: [END_A, OPEN_B, END_B].join('\n') },
+    ...fillerRows(6, 12).map((r) => ({ ...r, timestamp: at(50 + Number(String(r.msgId).slice(4))) })),
+  ]
+  // As written: two lines after its second paragraph (above the middle once the jump centres it), one at its end.
+  const written = { 'lg-target': [said[0], '', said[1], END_A, '', OPEN_B, said.slice(2).join('\n\n'), END_B].join('\n') }
+  let land!: () => void
+  const hold = { wait: new Promise<void>((done) => { land = done }) }
+  const pin = { msgId: 'lg-target', label: 'LG_T target', role: 'assistant', timestamp: at(41), pinnedAt: at(60) }
+  const { hist, errors, rawReads, panel } = await openChat(page, rows, { written, hold, record: { pinnedMessages: [pin] }, first: 'LG_ASK' })
+  await expect(hist).toContainText('LG_FILL 23.5', { timeout: 30_000 })
+  await expect.poll(() => rawReads.length, { timeout: 30_000 }).toBeGreaterThan(0)
+  // The jump, as a person makes it: the outline's row of the pin.
+  const toc = panel.locator('.session-toc')
+  await expect(toc.locator('.session-toc-tick')).toHaveCount(1, { timeout: 30_000 })
+  const outline = await openOutline(toc)
+  await outline.locator('.session-toc-row').first().click()
+  await scrollSettled(hist)
+  // The pointer leaves the outline (it closes), without a wheel or a press in the chat.
+  const box = (await hist.boundingBox())!
+  await page.mouse.move(box.x + box.width + 300, box.y + 20)
+  await scrollSettled(hist)
+  const top = said[0]
+  const before = await expectFurtherUp(hist, top)
+  const middle = (await readingAt(hist))!
+  // The target is in the upper half: its first line above the middle, the middle line inside it.
+  expect(before.line).toBeGreaterThanOrEqual(0)
+  expect(before.line).toBeLessThan(before.boxHeight / 2)
+  expect(middle.row).toBe('lg-target')
+  const rowTop = () => hist.evaluate((el) => Math.round((el.querySelector('[data-message-id="lg-target"] .session-msg')!.getBoundingClientRect().top - el.getBoundingClientRect().top) * 10) / 10)
+  const rowBefore = await rowTop()
+  const marksAbove = () => hist.evaluate((el, w) => {
+    const p = [...el.querySelectorAll('.session-msg p')].find((x) => x.textContent === w)!.getBoundingClientRect()
+    return [...el.querySelectorAll('[data-message-id="lg-target"] [data-testid="hidden-mark"]')].filter((m) => { const r = m.getBoundingClientRect(); return r.height > 0 && r.bottom <= p.top + 1 }).reduce((s, m) => s + m.getBoundingClientRect().height, 0)
+  }, middle.text)
+  const marksBefore = await marksAbove()
+  land()
+  await expect.poll(() => hist.locator('[data-message-id="lg-target"] [data-testid="hidden-mark"]').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(3)
+  // The lines landed between the target's top and the middle line.
+  await expect.poll(marksAbove, { timeout: 15_000 }).toBeGreaterThan(marksBefore + 10)
+  const { worst, signed, final, seen } = await worstDrift(page, hist, top, before.line)
+  const mid = await worstDrift(page, hist, middle.text, (await readingAt(hist, middle.text))!.line)
+  const after = (await readingAt(hist, top))!
+  report('4-jump', { run: info.repeatEachIndex, grewBetween: Math.round(await marksAbove() - marksBefore), targetMoved: final, targetWorst: signed, rowTopMoved: Math.round(((await rowTop()) - rowBefore) * 10) / 10, middleLine: middle.text, middleMovedAfter: mid.final, scrollTopDelta: after.scrollTop - before.scrollTop, fromEnd: before.fromEnd, targetLineAtJump: before.line })
+  expect(worst, seen).toBeLessThanOrEqual(1)
+  expect(errors).toEqual([])
 })

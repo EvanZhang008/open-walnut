@@ -11,6 +11,9 @@
  *     in flight, or while not reading; a hold that kept a row of its own leaves the line to put back;
  *   - once a kept place has landed, what the box shows then is the place, with no commit to read it;
  *   - a pressed control is the place for a moment only, and plain text never;
+ *   - a jump's target is the place through the jump's own scroll and a window step, until the
+ *     reader scrolls on or the box has been still for a while, only while its top is in view,
+ *     and is found again by its id when it is drawn again;
  *   - a write the browser takes back in the observer's phase stands again a frame later;
  *   - rows the layer release has out come back before a commit is measured, and its pass is not
  *     ended for a row that only changed size;
@@ -19,7 +22,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, act, Fragment, useLayoutEffect } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
-import { PRESS_MS, useReaderAnchor, type ReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
+import { JUMP_MS, PRESS_MS, useReaderAnchor, type ReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
 import { releaseRows, type FrameClock } from '../../web/src/components/sessions/release-offscreen-layers';
 import { chat, drawAgain, installPage, noBox, page, RELEASE, six, sixRows, type Chat } from './reader-anchor-model';
 
@@ -27,15 +30,19 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => t
 
 /** The timers a press starts, run by hand (every other timer is the page's own). */
 let pressTimers: Array<() => void> = [];
+/** The timers a jump's target starts (one at the jump, one more with each scroll). */
+let jumpTimers: Array<() => void> = [];
 const realSetTimeout = globalThis.setTimeout;
 
 beforeAll(installPage);
 beforeEach(() => {
   page.reset();
   pressTimers = [];
+  jumpTimers = [];
   vi.spyOn(performance, 'now').mockImplementation(() => page.clock);
   vi.spyOn(globalThis, 'setTimeout').mockImplementation(((cb: () => void, ms?: number, ...rest: unknown[]) => {
     if (ms === PRESS_MS) { pressTimers.push(cb); return 0; }
+    if (ms === JUMP_MS) { jumpTimers.push(cb); return 0; }
     return realSetTimeout(cb, ms, ...rest);
   }) as typeof setTimeout);
 });
@@ -327,6 +334,125 @@ describe('useReaderAnchor', () => {
     await draw(() => { c.above[3] = 70; });
     expect(put).toEqual([[50, 'commit'], [20, 'commit']]);
     expect(pressTimers.length).toBe(0);
+  });
+
+  it('after a jump to a message, what lands late inside it above the middle leaves it where the jump put it', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[3]!);
+    // The jump's own scroll: the target's top is 100 px under the box's top.
+    c.scrollBy(200);
+    still();
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    expect(c.state.scrollTop).toBe(1700);
+    // What lands above the target is put back, as for any place.
+    await draw(() => { c.above[1] = 30; });
+    expect(put).toEqual([[30, 'commit']]);
+  });
+
+  it('the jump\'s own scroll keeps its target however far it goes and however late its frames come; a key that scrolls lets it go', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[3]!);
+    // More than a quarter of a screen in all, the second frame late (a busy page): the target is at the box's top.
+    c.scrollBy(150);
+    page.clock += 400;
+    c.scrollBy(150);
+    still();
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    // Typing in a field is no scroll.
+    const field = document.createElement('textarea');
+    document.body.appendChild(field);
+    const key = (on: Element) => { const e = new window.Event('keydown', { bubbles: true }); Object.defineProperty(e, 'key', { value: 'PageUp' }); on.dispatchEvent(e); };
+    key(field);
+    still();
+    await draw(() => { c.above[3] = 60; });
+    expect(put).toEqual([]);
+    // The reader scrolls on with a key, the focus on the page (no wheel): the middle is the place.
+    key(document.body);
+    c.scrollBy(-250);
+    still();
+    await draw(() => { c.above[3] = 80; });
+    expect(put).toEqual([[20, 'commit']]);
+  });
+
+  it('a window step keeps a jump\'s target (it steps to draw it); a wheel lets it go at once', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[3]!);
+    await draw(() => { c.above[0] = 40; }, (a) => a.moved());
+    expect(put).toEqual([]);
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    c.box.dispatchEvent(new window.Event('wheel'));
+    still();
+    await draw(() => { c.above[3] = 70; });
+    expect(put).toEqual([[20, 'commit']]);
+  });
+
+  it('a press on the box\'s scrollbar lets go of a jump\'s target; one on its padding does not', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[3]!);
+    const pressAt = (x: number) => { const e = new window.Event('pointerdown', { bubbles: true }); Object.defineProperty(e, 'clientX', { value: x }); c.box.dispatchEvent(e); };
+    // The box is 500 px wide: 20 px in from its left edge is its padding.
+    pressAt(20);
+    still();
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    pressAt(505);
+    still();
+    await draw(() => { c.above[3] = 80; });
+    expect(put).toEqual([[30, 'commit']]);
+  });
+
+  it('a jump\'s target taller than the box, its top above the view: the middle line is held, as with no jump', async () => {
+    // Row 1 is 1200 px tall in a box of 800, centred: its top is 200 px above the view.
+    const c = chat([six(0), [...six(1), ...six(7)], six(2), six(3)], 800);
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[1]!);
+    // Late lines land under its top, above the view: the lines in view stay where they are.
+    await draw(() => { c.above[1] = 50; });
+    expect(put).toEqual([[50, 'commit']]);
+    expect(c.state.scrollTop).toBe(850);
+  });
+
+  it('a jump\'s target is the place for a while after the box last scrolled, then the middle is', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[3]!);
+    expect(jumpTimers.length).toBe(1);
+    // The jump's scroll: its time runs from the last scroll event.
+    c.scrollBy(200);
+    expect(jumpTimers.length).toBe(2);
+    still();
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    jumpTimers[1]!();
+    await draw(() => { c.above[3] = 65; });
+    expect(put).toEqual([[15, 'commit']]);
+  });
+
+  it('Back from a jump lets go of its target', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[3]!);
+    anchor().at(null);
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([[50, 'commit']]);
+  });
+
+  it('a jump\'s target drawn again as another element is the row that wears its id', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    anchor().at(c.rows[3]!);
+    c.redrawRow(3);
+    // The place is read again (a window step): the target is the new element.
+    await draw(() => {}, (a) => a.moved());
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
   });
 
   it('a line drawn again on every word of a reply keeps the place, with no search of the chat and no new read of it', async () => {

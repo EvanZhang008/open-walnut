@@ -161,7 +161,10 @@ export function readerPlaceIn(box: HTMLElement, pressed?: Element | null): Reade
     }
   };
   const at = pressed && pressed !== box && pressed.isConnected && box.contains(pressed) ? standing(pressed) : null;
-  if (pressed && at && at.bottom > edge.top && at.top < edge.bottom) {
+  // Only while its top is in view: one that starts above the view (a message taller than the box,
+  // centred by a jump) would be held by a top nobody sees, and what lands under that top, above
+  // the view, would move every line the reader does see.
+  if (pressed && at && at.top >= edge.top - 1 && at.top < edge.bottom) {
     // The control pressed, then what it stands in, out to its row: what the press opens is drawn
     // under it, so their tops stay where they are when the control itself is drawn again.
     lines.push(isLine(pressed) ? lineMark(box, pressed, at.top - edge.top) : ownMark(pressed, at.top - edge.top));

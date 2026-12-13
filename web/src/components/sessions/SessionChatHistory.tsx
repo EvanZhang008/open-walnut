@@ -2389,6 +2389,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           if (range && rect && (rect.width || rect.height)) {
             const box = el.getBoundingClientRect();
             const delta = (rect.top + rect.height / 2) - (box.top + box.height / 2);
+            // The passage is the reader's place from here on (reader-anchor.ts).
+            readerAnchor.at(range.startContainer.parentElement ?? target);
             el.scrollTo({ top: el.scrollTop + delta, behavior });
             flashRange(range);
             landed();
@@ -2400,12 +2402,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             sessionId, msgId, via,
           });
         }
+        // The message is the reader's place from here on (reader-anchor.ts).
+        readerAnchor.at(target);
         target.scrollIntoView({ behavior, block: 'center' });
         landed();
         target.classList.add('user-messages-highlight');
         setTimeout(() => target.classList.remove('user-messages-highlight'), 1500);
       });
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
   }, [messages, sessionId, quotePaint, olderHidden, olderWindowed, loadFullHistory, revealFolded, showRows]);
 
   // The second half of a jump to an unloaded row: the full history has landed (or
@@ -2516,7 +2521,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (!el || top === null) return;
     jumpReturnTop.current = null;
     setCanGoBack(false);
+    // The reader leaves the jump's target: where Back lands is their place (reader-anchor.ts).
+    readerAnchor.at(null);
     el.scrollTo({ top, behavior: 'smooth' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
   }, []);
 
   /**
