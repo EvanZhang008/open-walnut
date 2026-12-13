@@ -29,6 +29,7 @@ const LISTED: Record<string, Why> = {
   'src/lib/card-turn.ts:turnPairsRow': { why: 'the log row: thread ids and counts, no words' },
   'src/lib/card-turn.ts:turnTextOutsidePairs': { why: 'the text outside every pair, the words of no thread\'s card' },
   'src/lib/card-stream.ts:endLines': { why: 'the live card\'s ends: each thread\'s newest line state in the turn (answered or done; a merge or close line files none), never its words, which come joined from cardStreamParts' },
+  'src/lib/card-stream.ts:lineThreads': { why: 'the live card\'s held fill: which threads the turn\'s lines and openings name (a merge line\'s two too), never their words' },
   'src/core/org/reply-card-decision.ts:turnLinesNow': { why: 'names each message\'s lines as the threads are now, before every reader joins them' },
   'src/core/org/reply-card-earlier.ts:earlierLines': { why: 'the state and latest of the newest line per thread; its caller joins the words (reply-card.ts applyReplyCards: joined(earlierLines(...)))' },
   'src/core/org/reply-card-apart.ts:apartFirst': { why: 'renames the thread each message\'s lines speak for after his tangent left for its own card (threads_apart_own_card); reads no words' },

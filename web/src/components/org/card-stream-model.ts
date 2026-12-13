@@ -3,7 +3,7 @@
  * words a turn's messages hold so far, when the stored card takes their place, and which threads
  * being written a list lifts into sight and when they go back. No React, no socket: tests/web reads it.
  */
-import { cardStreamParts, endLines } from '../../../../src/lib/card-stream';
+import { cardStreamParts, endLines, lineThreads } from '../../../../src/lib/card-stream';
 import { fullAnswer } from '../../../../src/core/org/thread-answer-earlier';
 import { TURN_CARDS_WRITTEN_MS } from '../../../../src/core/org/reply-card-wait';
 import type { StreamState } from '@/cache/session-cache';
@@ -74,20 +74,23 @@ export const NEW_WATCH: TurnWatch = { from: 0, endedAt: null, seen: false, ran: 
  * unchanged), whether a new turn began, and whether it just ended (then the words wait END_WAIT_MS
  * for the stored card at most). A turn ends at its result or error (the cache stops streaming), and
  * also when the status leaves running with the stream still open, so no "Writing" is ever left on
- * a card. `unshown`: the blocks he never reads (render-filter.ts neverReadBlocks). Pure.
+ * a card. `unshown`: the blocks he never reads (render-filter.ts neverReadBlocks). `lined`: every
+ * thread the turn's lines name so far (lib/card-stream.ts lineThreads), with the cards. Pure.
  */
-export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'completedLen'> & { isStreaming: boolean }) | undefined, status: string | undefined, now: number, unshown: ReadonlySet<number> = NO_BLOCKS): { w: TurnWatch; cards: LiveCards | null; newTurn: boolean; ended: boolean } {
+export function watchStep(w: TurnWatch, s: (Pick<StreamState, 'blocks' | 'completedLen'> & { isStreaming: boolean }) | undefined, status: string | undefined, now: number, unshown: ReadonlySet<number> = NO_BLOCKS): { w: TurnWatch; cards: LiveCards | null; lined?: string[]; newTurn: boolean; ended: boolean } {
   let { ran, halted } = w;
   if (status === 'running') { ran = true; halted = false; }
   if (ran && status !== undefined && status !== 'running') { ran = false; if (s?.isStreaming) halted = true; }
   if (s?.isStreaming && !halted) {
     const newTurn = w.endedAt !== null || !w.seen || s.completedLen > w.from;
     const from = newTurn ? s.completedLen : w.from;
-    return { w: { from, endedAt: null, seen: true, ran, halted }, cards: liveCardsOf(turnTexts(s, from, unshown), false), newTurn, ended: false };
+    const texts = turnTexts(s, from, unshown);
+    return { w: { from, endedAt: null, seen: true, ran, halted }, cards: liveCardsOf(texts, false), lined: lineThreads(texts), newTurn, ended: false };
   }
   if (w.endedAt !== null) return { w: { ...w, ran, halted }, cards: null, newTurn: false, ended: false };
   // Its words read once more, nothing still being written; none for a turn this page never saw stream.
-  return { w: { ...w, endedAt: now, ran, halted }, cards: s && w.seen ? liveCardsOf(turnTexts(s, w.from, unshown), true) : NONE, newTurn: false, ended: true };
+  const texts = s && w.seen ? turnTexts(s, w.from, unshown) : undefined;
+  return { w: { ...w, endedAt: now, ran, halted }, cards: texts ? liveCardsOf(texts, true) : NONE, lined: texts ? lineThreads(texts) : [], newTurn: false, ended: true };
 }
 
 /**

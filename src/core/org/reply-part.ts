@@ -93,14 +93,27 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: {
 }
 
 /**
+ * Whether a part on thread `t` may fill holding words there (partMessageIds `held`): not when the
+ * turn answered none of his messages on `t` while it answered one of his on another open thread no
+ * line of the turn names (`lined`: every thread a line names, a merge line's two included), whose
+ * answer these words are, spoken on this card (QA r28, 2026-12-13: q1's holding words took the
+ * answer to his question on another thread). `his`: the turn's messages of his on a thread
+ * (turnMessages, with the caller's window and saw). The one rule of both the store (partAnswers)
+ * and the live card (web card-live-thread.ts liveHeldFills). Pure.
+ */
+export function heldFills<T extends { id: string; closed?: unknown; movedTo?: unknown }>(t: T, threads: readonly T[], lined: ReadonlySet<string>, his: (x: T) => readonly unknown[]): boolean {
+  return his(t).length > 0 || !threads.some((x) => x.id !== t.id && !x.closed && !x.movedTo && !lined.has(x.id) && his(x).length > 0);
+}
+
+/**
  * The ids of his messages a turn's part is filed under, oldest first: the turn's messages
  * (turnMessages) that are not holding words, and every earlier one held by holding words that the
  * result may fill (thread-answer-facts.ts mayFillHeld: never while a newer message of his there still
  * waits), as one exchange. `also`: a message the caller counts as the turn's too (reply-part-answers.ts:
  * another read of a turn already filed). `full`: the words are a full answer (thread-answer-earlier.ts
  * fullAnswer), so every message owedBefore names goes with them. `held` false: the words are the
- * answer to a message of his on another thread, spoken on this card (reply-part-answers.ts
- * strayAnswer), so they fill no holding words here. The one rule of both the store
+ * answer to a message of his on another thread, spoken on this card (heldFills), so they fill no
+ * holding words here. The one rule of both the store
  * (partAnswers) and the live card (web card-live-thread.ts liveAnswers). Pure.
  */
 export function partMessageIds(t: Pick<OrgThread, 'messages' | 'replyAt' | 'reply' | 'reply_by' | 'state'>, turn: { after?: string; upTo: string } | undefined, saw: (m: ThreadMessage) => boolean, also?: (m: ThreadMessage) => boolean, full = false, held = true): string[] {

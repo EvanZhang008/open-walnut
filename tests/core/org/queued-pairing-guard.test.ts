@@ -86,10 +86,15 @@ const PAIRING: Record<string, Record<string, string>> = {
   turnMessages: {
     'src/core/org/reply-card.ts > cardLines': 'the messages a hand-off line answers, read with sawMessage',
     'src/core/org/reply-part-answers.ts > partAnswers': 'the messages a part is filed under, with the saw predicate its caller hands it',
-    'src/core/org/reply-part-answers.ts > strayAnswer': 'whether the turn answered a message of his on a thread it wrote no line for, with the saw predicate partAnswers hands it',
     'src/core/org/reply-part.ts > hisInTurn': 'whether the turn answered any message of the thread, with its caller\'s saw predicate',
     'src/core/org/reply-part.ts > owedBefore': 'how far the session read (the turn\'s newest message of his it saw), for the messages a full answer also goes under, with its caller\'s saw predicate',
     'src/core/org/reply-part.ts > partMessageIds': 'the messages a part is filed under, with the saw predicate its caller hands it',
+    'web/src/components/org/card-live-thread.ts > liveHeldFills': 'each thread\'s messages the live turn answered, for heldFills, never one the session\'s queue still holds',
+  },
+  // Whether a part fills holding words on its thread: the store's and the live card's one rule (QA r28, 2026-12-13).
+  heldFills: {
+    'src/core/org/reply-part-answers.ts > partAnswers': 'the turn\'s end: a part on a thread where the turn answered none of his messages while it answered one with no line elsewhere fills no holding words',
+    'web/src/components/org/card-live-thread.ts > liveHeldFills': 'the same rule while the words are written, over the threads the page holds',
   },
   // The one rule of which messages a part goes under, the store's and the live card's (2026-12-10 review 2, F2).
   partMessageIds: {
