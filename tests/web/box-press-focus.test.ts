@@ -9,7 +9,7 @@
  * it on the card's head), and his words' box was drawn already (no box read as new). Read at his press,
  * before the send, they hold. Invented garden data.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 
 const { boxPressOf, focusAfterWords } = await import('../../web/src/components/org/ack-stay-focus')
@@ -103,6 +103,26 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
     await frames()
     expect(active).toBe(record)
     c.list.remove()
+  })
+  it('the record coming later than the field\'s 3 s on a busy page: the focus still follows into it (round z, 1440 to 390 px, long words)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const c = card()
+      active = c.send
+      const press = boxPressOf(ID)
+      active = c.head
+      const drawn = c.addBox('local-1796600000003')
+      focusAfterWords(ID, press)
+      await frames()
+      expect(active).toBe(drawn)
+      vi.advanceTimersByTime(8_000)
+      drawn.closest('li')!.remove()
+      active = c.head
+      const record = c.addBox('tm-plums00003')
+      await frames()
+      expect(active, 'the record\'s field, 8 s on').toBe(record)
+      c.list.remove()
+    } finally { vi.useRealTimers() }
   })
   it('read only at the answer, as before round z, the same page leaves the focus on the head (the cause)', async () => {
     const c = card()

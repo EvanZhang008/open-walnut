@@ -4,6 +4,7 @@
  * would act on what he did not see), never a scroll.
  */
 import { CARD_ROWS } from './leave-motion-parts';
+import { isLocalWords } from './thread-drawn-now';
 
 /**
  * The focus in the card or box he greys (its Acknowledge is hidden, which would drop the focus to the
@@ -117,7 +118,8 @@ export function boxPressOf(threadId: string): BoxPress | null {
  * the box he typed in while it takes words still (his words joined its waiting question); else
  * nowhere. `press`: read at his press (boxPressOf), else now. A box not drawn yet (a slow answer, the
  * server's record taking the place of the drawn one) is waited for while nothing else holds the
- * focus, for KEEP_FIELD_MS. Never scrolls.
+ * focus, for KEEP_FIELD_MS, and while the field it placed is his words' box drawn before the server
+ * filed them, till the record takes its place (RECORD_WAIT_MS at most). Never scrolls.
  */
 export function focusAfterWords(threadId: string, press?: BoxPress | null): void {
   if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined' || typeof MutationObserver === 'undefined') return;
@@ -130,6 +132,8 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
   // This card's own head: the list put the focus there when his clicked Send, disabled by the send, let it fall (keepFocusHome).
   const ownHead = (a: Element) => a.matches(LIST_ONWARD.head) && a.closest<HTMLElement>(CARD_ROWS)?.dataset.threadId === threadId;
   let mine: HTMLElement | null = null;
+  // The placed field is in the box his words were drawn in before the server filed them (heardOn): its record comes with the next read.
+  let mineDrawn = false;
   // Where the focus may be while this still places it: nowhere, a group's head or this card's own
   // (OrgThreadsByState keepFocusHome took it from a key that went), the key he pressed, or the field placed here.
   const ours = (a: Element | null) => !a || a === document.body || a === typed || a === mine || a.matches(GROUP_HEAD) || ownHead(a) || !!a.closest('[data-ack-stay-box], [data-ack-stay], [inert]');
@@ -144,14 +148,20 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     if (target) {
       if (active !== target) target.focus({ preventScroll: true });
       mine = target;
+      mineDrawn = isLocalWords({ id: keyOf(target) });
     // No field takes it: off a key a second Enter would press, never off the card's head, the list's home for it.
     } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active) && !ownHead(active)) active.blur();
   };
   const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(place); });
-  const timer = setTimeout(() => stop(), KEEP_FIELD_MS);
+  const begun = Date.now();
+  // A read on a busy page can bring the record later than KEEP_FIELD_MS (2026-12-13, round z: the focus left on the card's head).
+  const expire = () => { if (mineDrawn && Date.now() - begun < RECORD_WAIT_MS) timer = setTimeout(expire, KEEP_FIELD_MS); else stop(); };
+  let timer = setTimeout(expire, KEEP_FIELD_MS);
   function stop() { observer.disconnect(); clearTimeout(timer); if (frame) cancelAnimationFrame(frame); frame = 0; }
   observer.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['inert', 'data-ack-stay', 'data-ack-stay-box'] });
   requestAnimationFrame(() => { frame = requestAnimationFrame(place); });
 }
 /** How long after his words the focus follows his new box's field when it is drawn anew. */
 const KEEP_FIELD_MS = 3000;
+/** How long at most the focus waits for the server's record of his words' box it was placed in. */
+const RECORD_WAIT_MS = 20_000;
