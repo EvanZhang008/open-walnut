@@ -285,18 +285,19 @@ describe('emitSessionStatusChanged', () => {
       previousSessionId: 'status-event-old',
       fromPlanSessionId: 'plan-parent',
       forkedFromSessionId: 'fork-parent',
+      model: null,
       ...status,
       status,
     });
   });
 
   // 2026-12-13 (task 9bceb9f2): an open panel took these from a record read on every status event.
-  it('carries the record\'s model and its stop request state beside the snapshot, never in it', async () => {
+  it('carries the record\'s model (null: none) and its stop request state (only with one) beside the snapshot, never in it', async () => {
     const created = await createSessionRecord('status-event-extras', 'task-status', 'proj');
     let received: BusEvent | undefined;
     bus.subscribe('session-status-extras-test', (event) => { received = event; });
     emitSessionStatusChanged(created);
-    expect(received?.data).not.toHaveProperty('model');
+    expect(received?.data).toHaveProperty('model', null);
     expect(received?.data).not.toHaveProperty('stopRequestState');
     const stopped = await updateSessionRecord(created.claudeSessionId, {
       model: 'claude-test-model',

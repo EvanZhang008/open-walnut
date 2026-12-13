@@ -35,6 +35,8 @@ interface Entry {
   timer: ReturnType<typeof setTimeout> | null;
   /** What the last session event that asked for a read said of the process (statusClass; null: none, or one with no status). */
   askedClass: string | null;
+  /** A session event asked for the next read (refreshSessionSupervisionSoon), not the poll. */
+  eventAsked: boolean;
   /** When the reads started failing after a good one (0: they do not). */
   failingSince: number;
   retry: ReturnType<typeof setTimeout> | null;
@@ -73,7 +75,7 @@ class StaleSupervisionRead extends Error {
 function entryFor(sid: string): Entry {
   let entry = entries.get(sid);
   if (!entry) {
-    entry = { snapshot: EMPTY, listeners: new Set(), holds: 0, revision: 0, read: null, refreshAgain: false, actionError: null, timer: null, askedClass: null, failingSince: 0, retry: null, soon: null };
+    entry = { snapshot: EMPTY, listeners: new Set(), holds: 0, revision: 0, read: null, refreshAgain: false, actionError: null, timer: null, askedClass: null, eventAsked: false, failingSince: 0, retry: null, soon: null };
     entries.set(sid, entry);
   }
   return entry;
@@ -124,6 +126,7 @@ export function subscribeSessionSupervision(sid: string, listener: () => void): 
       entry.retry = null;
       if (entry.soon) clearTimeout(entry.soon);
       entry.soon = null;
+      entry.eventAsked = false;
       release(sid, entry);
     }
   };
@@ -180,6 +183,11 @@ function answerIsTransient(snapshot: SupervisionSnapshot): boolean {
   return snapshot.unavailable || !!value?.stale || (!!value && !value.available && value.startup === 'unavailable');
 }
 
+/** How a snapshot has status events judged: skipped (recovery off), never deduped (transient), or by class. */
+function eventGate(snapshot: SupervisionSnapshot): string {
+  return answerIsTransient(snapshot) ? 'transient' : statusChangesNothing(snapshot.value) ? 'skip' : 'class';
+}
+
 /** The stop request state the shown answer has (null: none). */
 function shownStopState(snapshot: SupervisionSnapshot): string | null {
   return snapshot.value?.stopRequest?.state ?? null;
@@ -209,6 +217,7 @@ export function refreshSessionSupervisionSoon(sid: string, status?: string, stop
     if (asked === entry.askedClass) return;
   }
   entry.askedClass = asked;
+  entry.eventAsked = true;
   if (entry.soon) clearTimeout(entry.soon);
   entry.soon = setTimeout(() => {
     entry.soon = null;
@@ -225,6 +234,13 @@ export function refreshSessionSupervision(sid: string): Promise<void> {
   }
   const revision = entry.revision;
   entry.refreshAgain = false;
+  // An answer no session event asked for (the poll: another device turned recovery on or off, the
+  // host's link went or came back) that changes how events are judged (eventGate) makes the next
+  // status news, whatever the last asked: the events between were judged by the old answer. One an
+  // event asked for keeps that event's class.
+  const byEvent = entry.eventAsked;
+  entry.eventAsked = false;
+  const gateBefore = eventGate(entry.snapshot);
   entry.read = (async () => {
     try {
       const value = await fetchSessionSupervision(sid);
@@ -254,6 +270,7 @@ export function refreshSessionSupervision(sid: string): Promise<void> {
         }
       }
     } finally {
+      if (!byEvent && eventGate(entry.snapshot) !== gateBefore) entry.askedClass = null;
       entry.read = null;
       armPoll(sid, entry);
       if (entry.refreshAgain && entry.listeners.size && !entry.snapshot.writing) void refreshSessionSupervision(sid);

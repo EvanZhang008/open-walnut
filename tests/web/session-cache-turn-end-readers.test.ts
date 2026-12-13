@@ -24,6 +24,12 @@ vi.mock('@/api/ws', () => ({
   },
 }))
 vi.mock('@/api/sessions', async (orig) => ({ ...(await orig<Record<string, unknown>>()), fetchSessionHistory: api.fetchSessionHistory }))
+// Counts the walks over a history for id evidence (the cost of a write that collects nothing).
+const evidence = vi.hoisted(() => ({ calls: 0 }))
+vi.mock('@/cache/promote-blocks', async (orig) => {
+  const m = await orig<typeof import('@/cache/promote-blocks')>()
+  return { ...m, buildIdOnlyEvidence: (rows: Parameters<typeof m.buildIdOnlyEvidence>[0]) => { evidence.calls++; return m.buildIdOnlyEvidence(rows) } }
+})
 
 const { __resetForTesting, getStreamState, initStreamState, readsTurnEnds, setHistoryCache, trackSession } = await import('@/cache/session-cache')
 
@@ -34,6 +40,7 @@ const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(
 beforeEach(() => {
   __resetForTesting()
   api.fetchSessionHistory.mockClear()
+  evidence.calls = 0
   trackSession(SID)
 })
 
@@ -77,6 +84,27 @@ describe('a batch\'s end of a tracked session', () => {
     }
     expect(api.fetchSessionHistory).not.toHaveBeenCalled()
     expect(getStreamState(SID)?.blocks ?? []).toEqual([])
+    release()
+  })
+
+  it('an earlier page loaded in front brings no new rows: a block only its text matches stays', () => {
+    const release = readsTurnEnds(SID)
+    const row = (n: number) => ({ role: 'assistant' as const, text: `answer ${n}`, msgId: `m-${n}` })
+    setHistoryCache(SID, { messages: [row(3)] as never, msgCount: 3, baseOffset: 2 })
+    // A live block of the next turn whose words are, by chance, an earlier row's.
+    initStreamState(SID, [{ type: 'text', content: 'answer 2' }], false)
+    setHistoryCache(SID, { messages: [row(1), row(2), row(3)] as never, msgCount: 3, baseOffset: 0 })
+    expect(getStreamState(SID)?.blocks).toEqual([{ type: 'text', content: 'answer 2' }])
+    release()
+  })
+
+  it('a write with no stream block to collect walks no history', () => {
+    const release = readsTurnEnds(SID)
+    const rows = Array.from({ length: 50 }, (_, i) => ({ role: 'assistant' as const, text: `row ${i}`, msgId: `m-${i}` }))
+    setHistoryCache(SID, { messages: rows as never, msgCount: rows.length })
+    initStreamState(SID, [], false) // a stream state with nothing left in it
+    setHistoryCache(SID, { messages: rows as never, msgCount: rows.length })
+    expect(evidence.calls).toBe(0)
     release()
   })
 

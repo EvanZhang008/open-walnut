@@ -260,7 +260,7 @@ import { ThreadsChipCount, ThreadsOfChat } from './threads-of-chat';
 import '@/components/org/done-kind-switch';
 import '@/styles/session-threads.css';
 import { recordVisit } from '@/api/page-visits';
-import { withEventModel } from './model-backfill';
+import { modelFromStatusEvent, newModelBackfill, type ModelBackfill } from './model-backfill';
 
 /**
  * Below this viewport width a split view opens with the chat column collapsed:
@@ -1147,8 +1147,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEvent('task:updated', followTaskEvent);
   useEvent('task:completed', followTaskEvent);
 
+  const modelBackfill = useRef<ModelBackfill | null>(null);
   useEvent('session:status-changed', (data) => {
-    const d = data as { sessionId?: string; threadMeta?: SessionThreadMeta[]; model?: string };
+    const d = data as { sessionId?: string; threadMeta?: SessionThreadMeta[] };
     if (d.sessionId === sessionId) {
       // The background AI named a question, judged it answered or wrote its
       // takeaway: the event carries the stored list, adopt it in place (the
@@ -1158,8 +1159,13 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
         setSession(prev => prev ? { ...prev, threadMeta: meta } : prev);
       }
       // A record held without a model (a quick start, before the CLI's init wrote it) takes the
-      // model the event carries (model-backfill.ts): no record read for it.
-      if (d.model && !session?.model) setSession((prev) => withEventModel(prev, d));
+      // model the event carries; only an older host's event, which has no model field, reads the
+      // record again, bounded (model-backfill.ts). ACP engines report theirs as acpModel (the
+      // record's `model` stays empty by design): no reread for them.
+      const forModel = modelFromStatusEvent(modelBackfill.current ??= newModelBackfill(), sessionId, session, data);
+      const model = forModel.record?.model;
+      if (model && !session?.model) setSession((prev) => (prev && !prev.model ? { ...prev, model } : prev));
+      if (forModel.reread && !engineUi.isAcp) rereadRecord();
     }
   });
 

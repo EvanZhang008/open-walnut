@@ -151,6 +151,8 @@ describe('versioned session status server-to-store pipeline', () => {
     expect(frame.data.status).toEqual(expectedStatus);
     expect(frame.data).toEqual({
       ...expectedStatus,
+      // Additive beside the snapshot (session-tracker.ts emitSessionStatusChanged): the record has no model.
+      model: null,
       status: expectedStatus,
     });
 

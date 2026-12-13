@@ -115,14 +115,17 @@ export function getHistoryCache(sid: string): CachedHistory | undefined {
 }
 
 export function setHistoryCache(sid: string, data: CachedHistory): void {
-  const heldBefore = historyCache.get(sid)?.messages.length ?? 0;
+  const cursorBefore = historyCache.get(sid)?.msgCount;
   historyCacheSet(sid, data);
   // The open chat's read stands in for this cache's own at a turn's end (readsTurnEnds): the
   // stream blocks it proves absorbed go here, as the background delta's would. Without this the
   // stream state of a chat kept open only grew (2026-12-13, task 9bceb9f2, review of d7ddd88323).
-  if (turnEndReaders.has(sid) && streamStates.has(sid)) {
-    gcAbsorbedBlocks(sid, data.messages.slice(heldBefore), buildIdOnlyEvidence(data.messages));
-  }
+  if (!turnEndReaders.has(sid) || !streamStates.get(sid)?.blocks.length) return;
+  // The rows past the cursor the cache held are this write's new ones (the background delta's
+  // rows): an earlier page loaded in front moves no cursor and brings none. A first write has no
+  // cursor to go by, and proves blocks by id only.
+  const added = cursorBefore === undefined ? 0 : Math.max(0, data.msgCount - cursorBefore);
+  gcAbsorbedBlocks(sid, added ? data.messages.slice(-added) : [], buildIdOnlyEvidence(data.messages));
 }
 
 /**

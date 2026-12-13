@@ -490,8 +490,9 @@ export interface SessionStatusChangedEvent extends SessionStatusSnapshot {
    *  takeaway): the whole stored list, so an open panel adopts it without a
    *  record refetch (it refetches only on result, error and reconnect). */
   threadMeta?: SessionThreadMeta[];
-  /** The record's model, when it has one: a panel that holds a model-less copy takes it from here. */
-  model?: string;
+  /** The record's model (null: none yet): a panel that holds a model-less copy takes it from here.
+   *  Absent only on an event from a host on an older version. */
+  model?: string | null;
   /** The record's stop request state, when it has one. Changes with no status change when a stop
    *  is asked, withdrawn or fails; the recovery bar reads its state again on it. */
   stopRequestState?: 'pending' | 'confirmed' | 'failed';

@@ -691,7 +691,8 @@ describe('session-supervision store: a burst of session events is one read', () 
   // status event whose process status did not change; a host back comes as one too.
   describe('a stop and a host that comes back are news whatever the status says', () => {
     const reads = () => api.fetchSessionSupervision.mock.calls.length;
-    const event = async (sid: string, status: string | undefined, stop?: string | null) => {
+    // `stop`: the event's stopRequestState, absent (undefined) when the record has no stop request.
+    const event = async (sid: string, status: string | undefined, stop?: string) => {
       refreshSessionSupervisionSoon(sid, status, stop);
       await vi.advanceTimersByTimeAsync(300);
     };
@@ -706,7 +707,7 @@ describe('session-supervision store: a burst of session events is one read', () 
       it(`a stop asked on another device of an idle live session reads once (recovery ${enabled ? 'on' : 'off'})`, async () => {
         const SID = `sess-stop-elsewhere-${enabled}`;
         await open(SID, sup({ enabled }));
-        await event(SID, 'idle', null);
+        await event(SID, 'idle');
         const before = reads();
         serveGet(sup({ enabled, stop: 'pending' }));
         await event(SID, 'idle', 'pending');
@@ -741,7 +742,7 @@ describe('session-supervision store: a burst of session events is one read', () 
     it('a send with no stop reads nothing more: one read for running and idle, one for stopped', async () => {
       const SID = 'sess-send-no-stop';
       await open(SID, sup({ enabled: true }));
-      for (const status of ['running', 'idle', 'running', 'idle', 'stopped', 'stopped']) await event(SID, status, null);
+      for (const status of ['running', 'idle', 'running', 'idle', 'stopped', 'stopped']) await event(SID, status);
       expect(reads()).toBe(3);
     });
 
@@ -749,31 +750,57 @@ describe('session-supervision store: a burst of session events is one read', () 
       const SID = 'sess-host-down';
       const down: SessionSupervision = { available: false, startup: 'unavailable', stopRequest: null, supervision: null };
       await open(SID, down);
-      await event(SID, 'running', null);
+      await event(SID, 'running');
       expect(reads()).toBe(2);
       serveGet(sup({ enabled: true }));
-      await event(SID, 'running', null); // the host back: the answer it had was not one to keep
+      await event(SID, 'running'); // the host back: the answer it had was not one to keep
       expect(reads()).toBe(3);
-      await event(SID, 'idle', null);
+      await event(SID, 'idle');
       expect(reads()).toBe(3);
 
       const SID2 = 'sess-on-demand';
       api.fetchSessionSupervision.mockClear();
       await open(SID2, { available: false, startup: 'on-demand', stopRequest: null, supervision: null });
-      for (const status of ['running', 'idle', 'running']) await event(SID2, status, null);
+      for (const status of ['running', 'idle', 'running']) await event(SID2, status);
       expect(reads()).toBe(2);
     });
 
     it('a status skipped while recovery was off is news after this page turns recovery on', async () => {
       const SID = 'sess-recovery-turned-on';
       await open(SID, sup());
-      await event(SID, 'stopped', null); // recovery off: nothing to read
+      await event(SID, 'stopped'); // recovery off: nothing to read
       expect(reads()).toBe(1);
       servePut(sup({ enabled: true }));
       await changeSessionSupervision(SID, true);
       // A restart that failed, its only event `stopped`: read, though a `stopped` came before.
-      await event(SID, 'stopped', null);
+      await event(SID, 'stopped');
       expect(reads()).toBe(2);
+    });
+
+    it('a finished stop request that has not changed reads nothing more on later status events', async () => {
+      const SID = 'sess-stop-finished';
+      await open(SID, sup({ enabled: true, stop: 'confirmed' }));
+      await event(SID, 'running', 'confirmed');
+      expect(reads()).toBe(2);
+      for (const status of ['idle', 'running', 'idle']) await event(SID, status, 'confirmed');
+      expect(reads()).toBe(2);
+    });
+
+    // Recovery turned off and on again on another device, each brought by a read (the poll), while
+    // the events between were skipped: the class asked before the first change is no repeat after.
+    it('a read that changes how events are judged makes the next status news', async () => {
+      const SID = 'sess-recovery-elsewhere';
+      await open(SID, sup({ enabled: true }));
+      await event(SID, 'stopped');
+      expect(reads()).toBe(2);
+      serveGet(sup());
+      await refreshSessionSupervision(SID); // recovery off elsewhere
+      await event(SID, 'running'); // skipped: recovery off
+      serveGet(sup({ enabled: true }));
+      await refreshSessionSupervision(SID); // on again elsewhere
+      expect(reads()).toBe(4);
+      await event(SID, 'stopped'); // a restart that failed: not a repeat of the first `stopped`
+      expect(reads()).toBe(5);
     });
   });
 
