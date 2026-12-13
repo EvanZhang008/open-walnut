@@ -52,6 +52,8 @@ const CHASE_FRAMES = 4;
 export const SCROLL_QUIET_MS = 150;
 /** How long a pressed control is the place: what the press opens is drawn by then. */
 export const PRESS_MS = 2000;
+/** The longest a send's block stays the place: a send that took longer has let the card go (chat-card-reply-model.ts SENDING_HOLD_MS). */
+export const SEND_HOLD_MS = 30_000;
 /** How long a jump's target is the place once the box is still: what the jump brings late (the
  *  lines a slow read draws into the rows it showed) is drawn by then; after it the reader reads on,
  *  and what grows above the line they read must not move it. */
@@ -261,7 +263,8 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       scrolledAt = now();
     };
     /** `send`: Enter, which in a field of a block that draws what it sends (sendsInto) holds that
-     *  block's top, for as long as the field is there: what the send draws lands under that top. */
+     *  block's top, for as long as the field is there (SEND_HOLD_MS at most: a row left open by a
+     *  refused send gives the middle back): what the send draws lands under that top. */
     const press = (target: EventTarget | null, send = false) => {
       const el = target instanceof Element ? pressable(box, target) : null;
       if (!el) return;
@@ -269,7 +272,8 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       letGo();
       const into = send ? sendsInto(el) : null;
       pressed = into ?? el;
-      const due = () => { if (into && el.isConnected && pressed === into) pressTimer = setTimeout(due, PRESS_MS); else toMiddle(); };
+      const until = now() + SEND_HOLD_MS;
+      const due = () => { if (into && el.isConnected && pressed === into && now() < until) pressTimer = setTimeout(due, PRESS_MS); else toMiddle(); };
       pressTimer = setTimeout(due, PRESS_MS);
       adopt();
     };
@@ -278,7 +282,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       && (e as PointerEvent).clientX >= box.getBoundingClientRect().left + (box.clientLeft || 0) + box.clientWidth;
     // The reader scrolls on from a jump's target with the scrollbar, or with a key (below).
     const onPointerDown = (e: Event) => { if (jump && onScrollbar(e)) scrollsOn(); else press(e.target); };
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') press(document.activeElement, e.key === 'Enter'); };
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') press(document.activeElement, e.key === 'Enter' && !e.shiftKey && !e.isComposing); };
     // A key that scrolls the box reaches it only with the focus inside it: with the focus on the
     // page the browser scrolls the box last pressed, and the key is the page's. Typing is no scroll.
     const onPageKey = (e: KeyboardEvent) => {

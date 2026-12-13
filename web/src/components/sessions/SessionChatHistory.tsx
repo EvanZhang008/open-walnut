@@ -34,7 +34,7 @@ import { TaskEarlierSessions } from './TaskEarlierSessions';
 import { DeliveryMetaLine } from './DeliveryMetaLine';
 import { HeldSince, LeftQueueNote, QueueNote, QueuedWaitNote } from './QueuedRowNotes';
 import { latestTurnStartTop, READER_SCROLL_EVENT } from './phone-session-layer';
-import { downInputResumesAtEnd, followResumes, giveCardHold, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
+import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
 import { watchOpenedRows } from './opened-row-reveal';
 import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TimelineContent } from './phone-turn-start';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
@@ -3323,14 +3323,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    *  off himself, before the row opened or while it was open. */
   const cardHold = useRef(noCardHold());
   const holdAtCard = useLeanCallback((): (() => void) => {
-    takeCardHold(cardHold.current, isAtBottom.current, readerLeftSeq.current);
+    takeCardHold(cardHold.current, isAtBottom.current, readerLeftSeq.current, containerRef.current?.scrollHeight ?? 0);
     isAtBottom.current = false;
     let given = false;
     return () => {
       if (given) return;
       given = true;
       const el = containerRef.current;
-      const nearEnd = !!el && windowEnd.below.current === 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_BOTTOM_PX;
+      const nearEnd = !!el && windowEnd.below.current === 0 && heldNearEnd(cardHold.current, el.scrollHeight - el.scrollTop - el.clientHeight, el.scrollHeight, NEAR_BOTTOM_PX);
       if (giveCardHold(cardHold.current, readerLeftSeq.current, nearEnd)) isAtBottom.current = true;
     };
   }, []);

@@ -68,15 +68,23 @@ export function downInputResumesAtEnd(leave: FollowLeave | null, scrollTop: numb
  * A card's hold on following (SessionChatHistory holdAtCard): the rows its cards opened, whether the
  * chat followed its end when the first one took it, and how many times the reader had left by then.
  */
-export interface CardHold { open: number; followed: boolean; leftSeq: number }
+export interface CardHold { open: number; followed: boolean; leftSeq: number; tall: number }
 
-export const noCardHold = (): CardHold => ({ open: 0, followed: false, leftSeq: 0 });
+export const noCardHold = (): CardHold => ({ open: 0, followed: false, leftSeq: 0, tall: 0 });
 
-/** A card's row takes the hold. The first one records what the hold turns off: a later one finds following already off. */
-export function takeCardHold(h: CardHold, following: boolean, leftSeq: number): void {
-  if (h.open === 0) { h.followed = following; h.leftSeq = leftSeq; }
+/** A card's row takes the hold. The first one records what the hold turns off (and how tall the chat stood, `tall`): a later one finds following already off. */
+export function takeCardHold(h: CardHold, following: boolean, leftSeq: number, tall = 0): void {
+  if (h.open === 0) { h.followed = following; h.leftSeq = leftSeq; h.tall = tall; }
   h.open++;
 }
+
+/**
+ * The chat still stands near its end as a card's hold is given back: within `band` of it, not
+ * counting what the chat grew by while the hold stood. His own words are drawn in the card under a
+ * top that does not move, so a long reply leaves him its height from the end: that is not him
+ * leaving it, and the answer that comes next is followed (2026-12-13 review).
+ */
+export const heldNearEnd = (h: CardHold, toEnd: number, tall: number, band: number): boolean => toEnd <= band + Math.max(0, tall - h.tall);
 
 /**
  * A card's row gives the hold back: whether following comes back. Only what the hold itself turned

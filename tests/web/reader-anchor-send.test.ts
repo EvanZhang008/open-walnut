@@ -9,7 +9,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, act, useLayoutEffect } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
-import { PRESS_MS, useReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
+import { PRESS_MS, SEND_HOLD_MS, useReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
 import { SENDS_INTO_ATTR, sendsInto } from '../../web/src/components/sessions/reader-place';
 import { installPage, page, sixRows, type Chat } from './reader-anchor-model';
 
@@ -36,9 +36,10 @@ function cardWithField(c: Chat, into: boolean): HTMLTextAreaElement {
   Object.defineProperty(document, 'activeElement', { configurable: true, get: () => field });
   return field;
 }
-const enter = (el: Element) => {
+const enter = (el: Element, shift = false) => {
   const e = new window.Event('keydown', { bubbles: true });
   Object.defineProperty(e, 'key', { value: 'Enter' });
+  Object.defineProperty(e, 'shiftKey', { value: shift });
   el.dispatchEvent(e);
 };
 
@@ -86,6 +87,30 @@ describe('a send from a field in a block that draws it', () => {
     pressTimers[1]!();
     await draw(() => { c.above[3] = 170; });
     expect(put).toEqual([[20, 'commit']]);
+  });
+
+  it('a row left open (a refused send) gives the middle back after SEND_HOLD_MS', async () => {
+    const c = sixRows();
+    const field = cardWithField(c, true);
+    const { put, draw } = await mount(c);
+    enter(field);
+    await draw(() => { c.above[3] = 120; });
+    expect(put).toEqual([]);
+    // The field is still there well past the longest send: the next moment ends the hold.
+    page.clock += SEND_HOLD_MS + 1;
+    pressTimers[0]!();
+    expect(pressTimers).toHaveLength(1);
+    await draw(() => { c.above[3] = 150; });
+    expect(put).toEqual([[30, 'commit']]);
+  });
+
+  it('Shift+Enter is a new line, not a send: the field is held, as a press on any control is', async () => {
+    const c = sixRows();
+    const field = cardWithField(c, true);
+    const { put, draw } = await mount(c);
+    enter(field, true);
+    await draw(() => { c.above[3] = 120; });
+    expect(put).toEqual([[120, 'commit']]);
   });
 
   it('a field in no such block: Enter holds the field, as a press on any control does', async () => {

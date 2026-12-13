@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { downInputResumesAtEnd, followResumes, giveCardHold, noCardHold, takeCardHold } from '../../web/src/components/sessions/follow-resume'
+import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, noCardHold, takeCardHold } from '../../web/src/components/sessions/follow-resume'
 
 // The reader left at the end of the transcript: scrollTop 3399, gap 0.
 const LEFT = 3399
@@ -146,10 +146,25 @@ describe("a card's hold on following", () => {
     expect(h.open).toBe(0)
   })
 
+  it('what the chat grew by while the hold stood is not him leaving the end: a long reply drawn in the card', () => {
+    const h = noCardHold()
+    takeCardHold(h, true, 3, 5000)
+    // His words made the chat 240 taller under a card top that did not move: 240 from the end, inside the band of 80 plus them.
+    expect(heldNearEnd(h, 240, 5240, 80)).toBe(true)
+    expect(heldNearEnd(h, 330, 5240, 80)).toBe(false)
+    // A chat that got shorter (the row closed, nothing drawn) keeps the plain band.
+    expect(heldNearEnd(h, 81, 4950, 80)).toBe(false)
+    expect(heldNearEnd(h, 80, 4950, 80)).toBe(true)
+    // A second row never moves the height the first one found.
+    takeCardHold(h, false, 3, 9000)
+    expect(h.tall).toBe(5000)
+  })
+
   it('the chat takes and gives the hold through these, and counts every leave of the reader', () => {
     const src = readFileSync(join(__dirname, '..', '..', 'web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
     const hold = src.slice(src.indexOf('const holdAtCard = useLeanCallback('), src.indexOf('const holdForCardSend = useCallback('))
-    expect(hold).toContain('takeCardHold(cardHold.current, isAtBottom.current, readerLeftSeq.current)')
+    expect(hold).toContain('takeCardHold(cardHold.current, isAtBottom.current, readerLeftSeq.current, containerRef.current?.scrollHeight ?? 0)')
+    expect(hold).toContain('heldNearEnd(cardHold.current, el.scrollHeight - el.scrollTop - el.clientHeight, el.scrollHeight, NEAR_BOTTOM_PX)')
     expect(hold).toContain('giveCardHold(cardHold.current, readerLeftSeq.current, nearEnd)')
     // The only place the hold turns following on is behind giveCardHold.
     const ons = hold.split('\n').filter((l) => /isAtBottom\.current\s*=\s*true/.test(l))

@@ -521,7 +521,7 @@ for (const where of ['mid-history', 'live end', 'bottom edge'] as const) {
   test(`a Reply sent from a card: from his Enter until the row closed and after, the card's top does not move (${where})`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
     await readerAnchorOn(page)
-    const rows = [...turns(`CR_BEFORE_${where.replace(' ', '_')}`, 6, 45), ...ROWS, ...(where === 'live end' ? [] : turns(`CR_AFTER_${where.replace(' ', '_')}`, 6, 15))]
+    const rows: Array<Record<string, unknown>> = [...turns(`CR_BEFORE_${where.replace(' ', '_')}`, 6, 45), ...ROWS, ...(where === 'live end' ? [] : turns(`CR_AFTER_${where.replace(' ', '_')}`, 6, 15))]
     const { hist, errors } = await openChat(page, rows, where === 'live end' ? 'CR_FERN' : 'CR_AFTER')
     const card = cardOf(hist, T.seed)
     await expect(card.getByTestId('chat-thread-card-reply')).toBeVisible({ timeout: 30_000 })
@@ -534,7 +534,8 @@ for (const where of ['mid-history', 'live end', 'bottom edge'] as const) {
     }
     await card.getByTestId('chat-thread-card-reply').click()
     await expect(fieldOf(card)).toBeFocused()
-    await fieldOf(card).fill(`CR_HOLD ${where}: should the seed tray go out to the cold frame this week, or wait for the frost to pass?`)
+    // At the live end his words are several lines tall: taller than the row they replace by more than the end band.
+    await fieldOf(card).fill(`CR_HOLD ${where}: should the seed tray go out to the cold frame this week, or wait for the frost to pass?${where === 'live end' ? ' And the beans, the peas and the squash: do they go out with it, or one tray a day?'.repeat(8) : ''}`)
     await settledTop(card)
     const { moved } = await mostMovedThroughSend(card)
     await fieldOf(card).press('Enter')
@@ -542,6 +543,14 @@ for (const where of ['mid-history', 'live end', 'bottom edge'] as const) {
     expect(closed, 'the row closed once the send went').toBe(true)
     await expect(card.getByTestId('chat-thread-card-sent').getByTestId('org-thread-bubble').filter({ hasText: `CR_HOLD ${where}` })).toHaveCount(1)
     expect(most, `the card moved ${Math.round(most)} px through the send`).toBeLessThanOrEqual(1)
+    if (where === 'live end') {
+      // He followed the live end when he opened the row: his own words, however tall, are not him leaving it.
+      rows.push({ role: 'user', text: 'CR_HOLDNEXT how is the compost?', timestamp: new Date().toISOString(), msgId: 'cr-holdnext-u' })
+      rows.push({ role: 'assistant', text: `CR_HOLDNEXTANSWER the compost is warm.\n\n${'The pile was turned and watered again. '.repeat(40)}`, timestamp: new Date().toISOString(), msgId: 'cr-holdnext-a' })
+      await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1, messageIds: ['qm-cr-holdnext'] })
+      await expect(hist).toContainText('CR_HOLDNEXTANSWER', { timeout: 20_000 })
+      await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
+    }
     expect(errors).toEqual([])
   })
 }
