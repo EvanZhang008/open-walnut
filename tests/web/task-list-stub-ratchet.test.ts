@@ -28,7 +28,10 @@
  * the fixture's own pw-task-store-sync got the server's copy of it back the minute the session
  * health monitor moved every fixture task left In Progress to Needs action (about 10 minutes
  * after boot), so home-navigation.spec.ts:1159 failed whenever it ran at that minute. Its last
- * case below drives the helper with a frame about an answered task.
+ * case below drives the helper with a frame about an answered task. The two redraw budget specs
+ * write their task frames inside the page, and those reach the route as the server's, so the same
+ * change dropped them: a spec that writes task frames in the page passes pageSendsTaskFrames on
+ * every answerTaskList call (checked from the source below).
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -137,34 +140,76 @@ describe('answerTaskList', () => {
   const frame = (name: string, data: unknown) => JSON.stringify({ type: 'event', name, data, seq: 1 });
 
   it('keeps the server\'s copy of a task it answered off the page, and passes every other frame', async () => {
-    let socket: ((ws: WebSocketRoute) => void) | undefined;
-    const page = {
-      // The list is asked for once, as the page does at boot, so the answered ids are known.
-      route: async (_url: unknown, handler: (route: Route) => Promise<void>) => {
-        await handler({
-          request: () => ({ url: () => 'http://fixture.test/api/tasks?fields=list' }),
-          fulfill: async () => {},
-          continue: async () => {},
-        } as unknown as Route);
-      },
-      routeWebSocket: async (_url: unknown, handler: (ws: WebSocketRoute) => void) => { socket = handler; },
-    };
-    await answerTaskList(page as unknown as Page, () => [{ id: 'pw-task-store-sync' }]);
-
-    const toPage: string[] = [];
-    let fromServer: ((message: string) => void) | undefined;
-    socket!({
-      connectToServer: () => ({ send: () => {}, onMessage: (h: (message: string) => void) => { fromServer = h; } }),
-      onMessage: () => {},
-      send: (message: string) => { toPage.push(message); },
-    } as unknown as WebSocketRoute);
+    const { toPage, fromServer } = await driven('pw-task-store-sync');
 
     const refetch = frame('task:updated', {});
     const status = frame('session:status-changed', { sessionId: 'pw-store-sync-session' });
-    fromServer!(frame('task:updated', { task: { id: 'pw-task-store-sync', phase: 'NEED_ACTION' } }));
-    fromServer!(frame('task:updated', { task: { id: 'other-worker-task' } }));
-    fromServer!(refetch);
-    fromServer!(status);
+    fromServer(frame('task:updated', { task: { id: 'pw-task-store-sync', phase: 'NEED_ACTION' } }));
+    fromServer(frame('task:updated', { task: { id: 'other-worker-task' } }));
+    fromServer(refetch);
+    fromServer(status);
     expect(toPage).toEqual([refetch, status]);
+  });
+
+  it('with pageSendsTaskFrames, passes the frames about the tasks it answered, the page\'s own among them', async () => {
+    const { toPage, fromServer } = await driven('pw-task-threads-dense', { pageSendsTaskFrames: true });
+    const own = frame('task:updated', { task: { id: 'pw-task-threads-dense', user_status: { state: 'working' } } });
+    fromServer(own);
+    fromServer(frame('task:updated', { task: { id: 'other-worker-task' } }));
+    expect(toPage).toEqual([own]);
+  });
+});
+
+/** answerTaskList on a stand-in page, its list asked for once (as the page does at boot). */
+async function driven(id: string, opts?: { pageSendsTaskFrames?: boolean }): Promise<{ toPage: string[]; fromServer: (message: string) => void }> {
+  let socket: ((ws: WebSocketRoute) => void) | undefined;
+  const page = {
+    route: async (_url: unknown, handler: (route: Route) => Promise<void>) => {
+      await handler({
+        request: () => ({ url: () => 'http://fixture.test/api/tasks?fields=list' }),
+        fulfill: async () => {},
+        continue: async () => {},
+      } as unknown as Route);
+    },
+    routeWebSocket: async (_url: unknown, handler: (ws: WebSocketRoute) => void) => { socket = handler; },
+  };
+  await answerTaskList(page as unknown as Page, () => [{ id }], opts);
+  const toPage: string[] = [];
+  let fromServer: ((message: string) => void) | undefined;
+  socket!({
+    connectToServer: () => ({ send: () => {}, onMessage: (h: (message: string) => void) => { fromServer = h; } }),
+    onMessage: () => {},
+    send: (message: string) => { toPage.push(message); },
+  } as unknown as WebSocketRoute);
+  return { toPage, fromServer: fromServer! };
+}
+
+/** A spec that answers the list and writes task frames inside the page: its frames reach the
+ *  route as the server's (see answerTaskList), so every answerTaskList call of it says so, and
+ *  a spec that says so writes such frames. The marks of a frame written in the page: a
+ *  MessageEvent dispatched or handed to onmessage, in a file that names task:updated. */
+const writesTaskFramesInPage = (src: string) =>
+  src.includes("'task:updated'") && /new MessageEvent\(\s*'message'/.test(src);
+
+describe('answerTaskList for a spec that writes its own task frames', () => {
+  const files = readdirSync(DIR).filter((file) => file.endsWith('.spec.ts'))
+    .map((file) => ({ file, src: readFileSync(join(DIR, file), 'utf8') }))
+    .filter(({ src }) => /\banswerTaskList\(/.test(src));
+
+  it('every call of such a spec passes pageSendsTaskFrames, and only such a spec passes it', () => {
+    const wrong = files.flatMap(({ file, src }) => {
+      const calls = src.match(/answerTaskList\([^\n]*/g) ?? [];
+      const says = calls.filter((c) => c.includes('pageSendsTaskFrames: true')).length;
+      if (writesTaskFramesInPage(src)) return says === calls.length ? [] : [`${file}: ${calls.length - says} call(s) without pageSendsTaskFrames`];
+      return says === 0 ? [] : [`${file}: passes pageSendsTaskFrames but writes no task frame in the page`];
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it('finds the two redraw budget specs, and tells a frame written in the page from a server one', () => {
+    expect(files.filter(({ src }) => writesTaskFramesInPage(src)).map(({ file }) => file).sort())
+      .toEqual(['org-home-redraw-budget.spec.ts', 'org-send-redraw-budget.spec.ts']);
+    expect(writesTaskFramesInPage("sock.onmessage!(new MessageEvent('message', { data })); sendEvent(page, 'task:updated', d)")).toBe(true);
+    expect(writesTaskFramesInPage("await expect(page.getByText('task:updated')).toBeVisible()")).toBe(false);
   });
 });

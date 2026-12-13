@@ -256,7 +256,7 @@ async function open(page: Page, tasks: T[], url: string): Promise<void> {
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await instrument(page)
-  await answerTaskList(page, () => tasks)
+  await answerTaskList(page, () => tasks, { pageSendsTaskFrames: true })
   await page.goto(url)
 }
 
@@ -408,7 +408,7 @@ async function openFourChatsThenOrg(page: Page): Promise<{ rows: number; home: R
   await isolateUiPrefs(page)
   await instrument(page)
   await instrumentSwitch(page)
-  await answerTaskList(page, () => tasks)
+  await answerTaskList(page, () => tasks, { pageSendsTaskFrames: true })
   await page.goto('/')
   await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 30_000 })
   for (const p of ['Atlas', 'Beacon', 'Cedar']) await page.locator('.todo-panel').getByText(p, { exact: true }).first().click()

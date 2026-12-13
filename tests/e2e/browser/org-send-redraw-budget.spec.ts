@@ -203,7 +203,7 @@ test('a send from the chat of an Org node draws each big component a few times a
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await instrument(page)
-  await answerTaskList(page, () => tasks)
+  await answerTaskList(page, () => tasks, { pageSendsTaskFrames: true })
   // The node's Threads (the fixture server does not take this task for a Main): a dozen of them, a
   // thread more for each send so far, whose title and state move as the lead works on it, so every
   // read after a send answers something new.
@@ -317,7 +317,7 @@ test('a task write the Threads do not name draws no Threads list', async ({ page
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await instrument(page)
-  await answerTaskList(page, () => tasks)
+  await answerTaskList(page, () => tasks, { pageSendsTaskFrames: true })
   // The dozen threads, one of them handed to a task below (org-work-7).
   await page.route(`**/api/v1/tasks/${MAIN_TASK}/threads*`, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()

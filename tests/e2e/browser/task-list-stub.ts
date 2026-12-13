@@ -22,17 +22,25 @@ import type { Page, WebSocketRoute } from '@playwright/test'
  * Every other frame, a task event without a task (a refetch, answered here) included,
  * passes untouched. `tests/web/task-list-stub-ratchet.test.ts` holds every spec that
  * answers the list to this.
+ *
+ * `pageSendsTaskFrames`: the spec writes its own task frames inside the page, on the
+ * WebSocket it subclasses before the route is set. Playwright's route opens its server
+ * side through that same class, so a frame the page dispatches there reaches this route
+ * as a server frame, and dropping frames about the answered tasks dropped the spec's own
+ * (2026-12-13: org-send-redraw-budget.spec.ts and org-home-redraw-budget.spec.ts drew
+ * nothing for the task write they measure). Such a spec keeps every frame about a task
+ * it answered, the server's copies too, as this helper did before.
  */
-export async function answerTaskList(page: Page, tasks: () => Array<{ id: string }>): Promise<void> {
+export async function answerTaskList(page: Page, tasks: () => Array<{ id: string }>, opts: { pageSendsTaskFrames?: boolean } = {}): Promise<void> {
+  const answered = new Set<string>()
   await page.route('**/api/tasks?*', async (route) => {
     if (new URL(route.request().url()).pathname !== '/api/tasks') return route.continue()
-    await route.fulfill({ json: { tasks: tasks() } })
+    const list = tasks()
+    if (opts.pageSendsTaskFrames) for (const task of list) answered.add(task.id)
+    await route.fulfill({ json: { tasks: list } })
   })
-  await keepTaskFramesTo(page, ANSWERED)
+  await keepTaskFramesTo(page, answered)
 }
-
-/** The tasks whose frames an answered list keeps: none (see answerTaskList). */
-export const ANSWERED: ReadonlySet<string> = new Set()
 
 /**
  * Drops every event frame about a task outside `ours` (filled by the caller as its list
