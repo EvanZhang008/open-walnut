@@ -41,14 +41,21 @@ import type { ReplicaStepResult } from './task-replica-store.js'
 const STATE_FILE = () => path.join(WALNUT_HOME, 'cache', 'search-replica.json')
 /** From this many docs on, a manifest that would remove more than half of them is refused. */
 const MASS_REMOVE_FLOOR = 200
+/**
+ * The incremental read asks for the stamps of up to this many written docs in one read. On the
+ * worker that one read is up to 364 ms on a host's copy with its pages out of the OS cache, and a
+ * search's probes on the same worker wait behind it; read on the loop (the worker failed), it goes
+ * 25 ids a call with the loop free between (index.ts stampsOfHere).
+ */
 const SCAN_SLICE = 500
 /**
  * The full pass after open reads this many stamps per slice. It runs at a host server's boot, when
  * the copy's pages are cold and the box is busy, so the slices are read on the index's kept reader
- * (index.ts stampsOffLoop), never on the loop: on the loop, 500 a slice held a clouddev swap's loop
- * 3.4 s of every 5 s (2026-12-05), and 50 a slice still 0.6 to 2.4 s of every 5 s for 40 s after a
- * start (2026-12-13), while history reads waited 15 to 25 s. Small, so a search's read on the same
- * worker waits behind one slice at most.
+ * (index.ts stampsOffLoop): on the loop, 500 a slice held a clouddev swap's loop 3.4 s of every 5 s
+ * (2026-12-05), and 50 a slice still 0.6 to 2.4 s of every 5 s for 40 s after a start (2026-12-13),
+ * while history reads waited 15 to 25 s. Small, so a search's probes on the same worker wait behind
+ * one slice of the pass at most (8.5 ms cold through doc_head), and so that, read on the loop (the
+ * worker failed, or refuses in its backoff), each slice is one short call with the loop free between.
  */
 export const FULL_PASS_SLICE = 50
 /** While the Mac is away, the query worker is kept loaded: re-warmed this often (its idle reap is 10 min). */
@@ -145,6 +152,8 @@ async function refreshMap(index: SearchIndex): Promise<void> {
           if (key) map.set(r.id, key, r.tag)
         }
         after = rows[rows.length - 1]!.id
+        // A read on the loop (the worker failed) answers in a microtask: the loop is let go here.
+        await yieldLoop()
       }
       mapBuilt = true
       return
@@ -153,6 +162,7 @@ async function refreshMap(index: SearchIndex): Promise<void> {
     const ids = [...dirty]
     dirty.clear()
     for (let i = 0; i < ids.length; i += SCAN_SLICE) {
+      if (i > 0) await yieldLoop()
       const slice = ids.slice(i, i + SCAN_SLICE)
       let rows
       try {

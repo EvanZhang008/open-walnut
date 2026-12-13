@@ -63,7 +63,7 @@ import {
   type KeywordHit,
 } from './query.js';
 import { forgetSpellingCorrections, spellingCorrections } from './stored-typos.js';
-import { keptReader, ReaderClosedError } from '../sqlite-read-worker.js';
+import { keptReader, readFallback, ReaderClosedError } from '../sqlite-read-worker.js';
 import { createEmbedder, embedFailureKind, RESCORE_BUDGET_MS, type Embedder, type RescoreStats } from './embedder.js';
 import { readMaxCosines } from './doc-vec-cosine.js';
 import { borrowedEmbedder, embedderLoanOf, registerEmbedderLoan } from './borrowed-embedder.js';
@@ -444,6 +444,8 @@ export const EMBED_HEALTH_PROBE_TEXT = 'search index health check';
 
 /** A stamp read (stampsOffLoop) not answered by then is read on the loop instead. */
 const STAMP_READ_DEADLINE_MS = 10_000;
+/** Stamps of the incremental read one call reads on the loop (stampsOfHere): about 18 ms cold. */
+export const STAMPS_HERE_SLICE = 25;
 
 /** Host entries are namespaced so they can never shadow a version gate. */
 const hostMetaKey = (key: string): string => `host:${key}`;
@@ -609,37 +611,50 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
   function runKeyword(query: string, searchOptions: SearchOptions, limit?: number): KeywordHit[] {
     return keywordHits(db, query, keywordOptions(searchOptions, limit));
   }
-  /** The worker the coverage probes of this handle's searches are read on, kept between them and ended in close(). */
+  /**
+   * The worker this handle reads off the loop on, kept between reads and ended in close(): its
+   * searches' coverage probes and, on a follower's copy, the copy's stamps (stampsOffLoop). One
+   * worker, so they share its failure and its 30 s backoff (KEPT_READER_COOLDOWN_MS): a probe read
+   * past its deadline sends the stamp reads to the loop for that long, and a stamp read past its
+   * own sends the searches' probes there.
+   */
   const probeReader = keptReader(db);
   /** The coverage probes read on a worker (query.ts keywordHitsOffLoop): the same hits. */
   function runKeywordOffLoop(query: string, searchOptions: SearchOptions, limit?: number): Promise<KeywordHit[]> {
     return keywordHitsOffLoop(db, query, keywordOptions(searchOptions, limit), (probes, deadlineMs) => probeReader.read(probes, { deadlineMs }));
   }
 
-  /** A stamp read the kept reader failed (read here instead): warned at most once a minute. */
-  const stampFallback = { at: 0, since: 0 };
+  /** The stamp reads' fallback (sqlite-read-worker.ts readFallback, the probes' policy). */
+  const stampFallback = readFallback();
   /**
-   * A copy's stamps (replica.ts), read on the kept reader: a host server reads them all after each
-   * start, when the copy's pages are out of the OS cache, and on the loop that pass held a host's
-   * loop seconds in every 5 s (2026-12-13). Each read is its own snapshot of committed rows, as a
-   * read here is. A worker that fails or is late: read here, the same rows.
+   * A copy's stamps (replica.ts), read on the kept reader (probeReader, shared with the searches'
+   * probes): a host server reads them all after each start, when the copy's pages are out of the OS
+   * cache, and on the loop that pass held a host's loop seconds in every 5 s (2026-12-13). Each read
+   * is its own snapshot of committed rows, as a read here is. A worker that fails or is late (or
+   * refuses during its backoff): read here, the same rows; the caller yields between its reads.
    */
-  async function stampsOffLoop(q: { sql: string; args: unknown[] }, here: () => ReplicaTagRow[]): Promise<ReplicaTagRow[]> {
-    try {
-      const [rows] = await probeReader.read([q], { deadlineMs: STAMP_READ_DEADLINE_MS });
-      return (rows ?? []) as unknown as ReplicaTagRow[];
-    } catch (err) {
-      if (err instanceof ReaderClosedError) throw err;
-      stampFallback.since += 1;
-      if (Date.now() - stampFallback.at >= 60_000) {
-        log('warn', 'hybrid-search: a copy\'s stamps could not be read on a worker; read on the loop instead', {
-          error: err instanceof Error ? err.message : String(err), failures: stampFallback.since,
-        });
-        stampFallback.at = Date.now();
-        stampFallback.since = 0;
+  function stampsOffLoop(q: { sql: string; args: unknown[] }, here: () => ReplicaTagRow[] | Promise<ReplicaTagRow[]>): Promise<ReplicaTagRow[]> {
+    return stampFallback.run(
+      async () => ((await probeReader.read([q], { deadlineMs: STAMP_READ_DEADLINE_MS }))[0] ?? []) as unknown as ReplicaTagRow[],
+      here,
+      (error, failures) => log('warn', 'hybrid-search: a copy\'s stamps could not be read on a worker; read on the loop instead', { error, failures }),
+    );
+  }
+  /**
+   * The stamps of `ids` read here, STAMPS_HERE_SLICE at a time with the loop free between: the
+   * incremental read asks for up to 500 at once, 364 ms in one call on a host's copy with its pages
+   * out of the OS cache (about 0.7 ms an id), against the loop budget's 25 ms.
+   */
+  async function stampsOfHere(ids: number[]): Promise<ReplicaTagRow[]> {
+    const out: ReplicaTagRow[] = [];
+    for (let i = 0; i < ids.length; i += STAMPS_HERE_SLICE) {
+      if (i > 0) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        if (closed) throw new ReaderClosedError();
       }
-      return here();
+      out.push(...replicaTagsOf(db, ids.slice(i, i + STAMPS_HERE_SLICE)));
     }
+    return out;
   }
 
   function toScored(hit: KeywordHit, semantic: string): ScoredHit {
@@ -1179,7 +1194,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       exportDocs: (keys) => exportReplicaDocs(db, keys),
       importDocs: (docs) => replicaWriter.importDocs(docs),
       tags: (afterId, limit) => stampsOffLoop(replicaTagsQuery(db, afterId, limit), () => replicaTags(db, afterId, limit)),
-      tagsOf: (ids) => (ids.length === 0 ? Promise.resolve([]) : stampsOffLoop(replicaTagsOfQuery(db, ids), () => replicaTagsOf(db, ids))),
+      tagsOf: (ids) => (ids.length === 0 ? Promise.resolve([]) : stampsOffLoop(replicaTagsOfQuery(db, ids), () => stampsOfHere(ids))),
     },
     close: () => {
       closed = true; // in-flight backfill/searches bail instead of touching a closed handle

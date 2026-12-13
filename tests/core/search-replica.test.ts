@@ -21,6 +21,21 @@ import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-search-replica', { CLOUD_MODE: true }))
+// The index handles' kept readers, as they are, but for a switch that makes them refuse every read
+// as one does in the backoff after a failure (sqlite-read-worker.ts KEPT_READER_COOLDOWN_MS).
+const keptReads = vi.hoisted(() => ({ refuse: false }))
+vi.mock('../../src/lib/sqlite-read-worker.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/lib/sqlite-read-worker.js')>()
+  return {
+    ...real,
+    keptReader: (...args: Parameters<typeof real.keptReader>) => {
+      const reader = real.keptReader(...args)
+      return Object.assign(Object.create(reader) as typeof reader, {
+        read: (...a: Parameters<typeof reader.read>) => (keptReads.refuse ? Promise.reject(new Error('the database read worker failed a moment ago')) : reader.read(...a)),
+      })
+    },
+  }
+})
 // The search memo's reset, counted: a put that stored docs must clear it however it ends.
 vi.mock('../../src/core/search.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../src/core/search.js')>()
@@ -358,20 +373,81 @@ describe('the companion copy of the search index', () => {
     const replica = copy().replica
     const tags = replica.tags.bind(replica)
     let wrote = false
-    vi.spyOn(replica, 'tags').mockImplementation((after: number, limit: number) => {
-      const read = tags(after, limit)
-      // A write of this box's while the slice is read on the worker (before or after its snapshot).
+    vi.spyOn(replica, 'tags').mockImplementation((after: number, limit: number) => tags(after, limit).then((rows) => {
+      // A write of this box's after the worker read the slice and before the store takes its rows:
+      // the rows still name the stamp the write dropped, so only the dirty set can tell.
       if (!wrote) { wrote = true; copy().upsert({ kind: 'task', ref: 't-1', title: 'Edited here during the pass', updatedAt: 9_000 }) }
-      return read
-    })
-    await round()
-    // The write reached the map (as a doc to read again, if the slice's snapshot was before it): by
-    // the next round at the latest the Mac's version is back.
-    await round()
+      return rows
+    }))
+    // The map took the stale stamp, so this round finds the copy level and sends nothing.
+    expect(await round()).toEqual({ action: 'in-sync' })
+    // The next reads the dirty doc again: the Mac's version comes back.
+    expect(await round()).toMatchObject({ action: 'synced', need: 1, inSync: true })
     expect(wrote).toBe(true)
     expect(copyDoc('task', 't-1')?.title).toBe('Rotate the cedar gateway certificate')
     calls = []
     expect(await round()).toEqual({ action: 'in-sync' })
+  })
+
+  it('a stamp dropped here while the incremental read reads it off the loop: the next round sends the Mac\'s version again', async () => {
+    await round()
+    const replica = copy().replica
+    const tagsOf = replica.tagsOf.bind(replica)
+    let wrote = false
+    vi.spyOn(replica, 'tagsOf').mockImplementation((ids: number[]) => tagsOf(ids).then((rows) => {
+      // The put's own refresh reads the stamp it just wrote; this box edits that doc before the rows are taken.
+      if (!wrote) { wrote = true; copy().upsert({ kind: 'session', ref: 's-1', title: 'Edited here during the read', updatedAt: 9_000 }) }
+      return rows
+    }))
+    src.upsert({ kind: 'session', ref: 's-1', title: 'Debug the retry window, again', note: 'worker budget passage', updatedAt: 2_500 })
+    // The put's refresh took the stamp the edit dropped: level, by the map.
+    expect(await round()).toMatchObject({ action: 'synced', need: 1, inSync: true })
+    expect(wrote).toBe(true)
+    expect(copyDoc('session', 's-1')?.title).toBe('Edited here during the read')
+    // The next round reads the dirty doc again: the Mac's version comes back.
+    expect(await round()).toMatchObject({ action: 'synced', need: 1, inSync: true })
+    expect(copyDoc('session', 's-1')?.title).toBe('Debug the retry window, again')
+    calls = []
+    expect(await round()).toEqual({ action: 'in-sync' })
+  })
+
+  it('a kept reader that failed: the stamps are read on the loop, and the loop is let go between the reads of the full pass and of the incremental read', async () => {
+    for (let i = 0; i < 120; i++) src.upsert({ kind: 'task', ref: `bulk-${i}`, title: `Bulk task ${i}`, updatedAt: 10_000 + i, identifiers: [`bulk-${i}`] })
+    await round()
+    // A start, with the kept reader in its backoff after a failure: every stamp read is read here.
+    await wiring.closeSearchV2Index()
+    store._resetSearchReplicaStoreForTesting({ totalMb: () => totalMb, macAway: async () => macAway, model: () => companionModel })
+    const index = copy()
+    // Each in-place stamp read, with how many loop turns had run when it started.
+    let turns = 0
+    let ticking = true
+    const tick = (): void => { turns++; if (ticking) setImmediate(tick) }
+    setImmediate(tick)
+    const reads: Array<{ incremental: boolean; turns: number }> = []
+    const prepare = index.db.prepare.bind(index.db)
+    ;(index.db as unknown as { prepare: (sql: string) => unknown }).prepare = (sql: string) => {
+      if (sql.includes('FROM replica_tag')) reads.push({ incremental: sql.includes(' IN ('), turns })
+      return prepare(sql)
+    }
+    keptReads.refuse = true
+    try {
+      const full = await store.searchReplicaStatus({ mode, model: 'fake/model', digest: 'not-yet' })
+      expect(full).toMatchObject({ ok: true, docs: 124 })
+      const pass = reads.filter((r) => !r.incremental)
+      expect(pass.length).toBeGreaterThan(2)
+      // This box writes 60 docs: the next step reads their stamps, 25 a call.
+      for (let i = 0; i < 60; i++) index.upsert({ kind: 'task', ref: `bulk-${i}`, title: `Bulk task ${i}, edited here`, updatedAt: 20_000 + i })
+      await store.searchReplicaStatus({ mode, model: 'fake/model', digest: 'not-yet' })
+      const incremental = reads.filter((r) => r.incremental)
+      expect(incremental).toHaveLength(3)
+      // A loop turn between every two reads.
+      for (const [name, list] of [['full pass', pass], ['incremental read', incremental]] as const) {
+        for (let i = 1; i < list.length; i++) expect(list[i]!.turns, `${name}: read ${i} of ${list.length}`).toBeGreaterThan(list[i - 1]!.turns)
+      }
+    } finally {
+      ticking = false
+      keptReads.refuse = false
+    }
   })
 
   it('the copy closed while its full pass waits on the worker: that round fails, the next reads every stamp again and is level', async () => {

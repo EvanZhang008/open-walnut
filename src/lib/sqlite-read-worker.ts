@@ -326,3 +326,41 @@ export function keptReader(db: Database, opts: { cooldownMs?: number; now?: () =
     ended: () => ended,
   }
 }
+
+/** A reader's fallback is said at most once per this long, with the count since the last line. */
+export const READ_FALLBACK_WARN_EVERY_MS = 10 * 60_000
+
+/**
+ * The one policy of a read that goes to a worker and must answer anyway: the worker's rows, or when
+ * the worker fails or is late, the same rows read on the loop (`here`). A closed reader is no
+ * failure: its ReaderClosedError goes to the caller, and nothing is read on a closed handle. A
+ * worker that fails every time costs each read the loop again, so it is said (`warn`), at most once
+ * per READ_FALLBACK_WARN_EVERY_MS. One per kind of read, each with its own count.
+ */
+export interface ReadFallback {
+  run<T>(read: () => Promise<T>, here: () => T | Promise<T>, warn?: (error: string, failures: number) => void): Promise<T>
+  /** For tests: the next failure is said at once. */
+  reset(): void
+}
+
+export function readFallback(): ReadFallback {
+  let at = -Infinity
+  let since = 0
+  return {
+    async run(read, here, warn) {
+      try {
+        return await read()
+      } catch (err) {
+        if (err instanceof ReaderClosedError) throw err
+        since += 1
+        if (Date.now() - at >= READ_FALLBACK_WARN_EVERY_MS) {
+          warn?.(err instanceof Error ? err.message : String(err), since)
+          at = Date.now()
+          since = 0
+        }
+        return here()
+      }
+    },
+    reset() { at = -Infinity; since = 0 },
+  }
+}

@@ -37,7 +37,7 @@
 
 import { foldWidth, tokenize } from './tokenizer.js';
 import { docCards, type SearchDb } from './db.js';
-import { ReaderClosedError, readOffThread, type ReadQuery, type ReadRows } from '../sqlite-read-worker.js';
+import { readFallback, readOffThread, type ReadQuery, type ReadRows } from '../sqlite-read-worker.js';
 import type { LogFn } from './index.js';
 
 /**
@@ -878,10 +878,9 @@ export function keywordHits(db: SearchDb, typed: string, options: KeywordSearchO
  */
 const PROBE_READ_DEADLINE_MS = 5_000;
 
-/** The fallback line: at most one per this long, with the count since the last one. */
-const PROBE_FALLBACK_LOG_EVERY_MS = 10 * 60_000;
-const probeFallbackLog = { at: -Infinity, since: 0 };
-export function _resetProbeFallbackLogForTesting(): void { probeFallbackLog.at = -Infinity; probeFallbackLog.since = 0; }
+/** The probes' fallback (sqlite-read-worker.ts readFallback): its line, with the count since the last. */
+const probeFallback = readFallback();
+export function _resetProbeFallbackLogForTesting(): void { probeFallback.reset(); }
 
 /** Reads a search's probes off the loop thread, or rejects (they are then read here). */
 export type ProbeReader = (probes: readonly ReadQuery[], deadlineMs: number) => Promise<ReadRows[]>;
@@ -906,25 +905,19 @@ export async function keywordHitsOffLoop(
 ): Promise<KeywordHit[]> {
   const plan = searchKeyword(db, typed, options);
   if ('hits' in plan) return plan.hits;
-  let rows: ReadRows[];
-  try {
-    rows = await read(plan.probes, PROBE_READ_DEADLINE_MS);
-    probeReads.offThread += 1;
-  } catch (err) {
-    // The handle closed meanwhile: the search ends as any search on a closed handle does.
-    if (err instanceof ReaderClosedError) throw err;
-    rows = readProbesHere(db, plan.probes);
-    probeReads.here += 1;
-    // A worker that fails every time costs each search its start and holds the loop as before: said, throttled.
-    probeFallbackLog.since += 1;
-    if (Date.now() - probeFallbackLog.at >= PROBE_FALLBACK_LOG_EVERY_MS) {
-      options.log?.('warn', 'hybrid-search: a search\'s coverage probes could not be read on a worker; read on the loop instead', {
-        error: err instanceof Error ? err.message : String(err), failures: probeFallbackLog.since,
-      });
-      probeFallbackLog.at = Date.now();
-      probeFallbackLog.since = 0;
-    }
-  }
+  // The handle closed meanwhile (ReaderClosedError): the search ends as any search on a closed handle does.
+  const rows = await probeFallback.run(
+    async () => {
+      const answered = await read(plan.probes, PROBE_READ_DEADLINE_MS);
+      probeReads.offThread += 1;
+      return answered;
+    },
+    () => {
+      probeReads.here += 1;
+      return readProbesHere(db, plan.probes);
+    },
+    (error, failures) => options.log?.('warn', 'hybrid-search: a search\'s coverage probes could not be read on a worker; read on the loop instead', { error, failures }),
+  );
   return plan.finish(rows);
 }
 
