@@ -6,8 +6,10 @@
  * dist/daemon-binaries/walnut-net-<platform>-<arch>; NET_BIN is null without one (skip the suite).
  *
  * MACHINE SAFETY: HOME, the daemon dirs and the net state are temp paths under one root; every daemon
- * is SIGKILLed after each case, and every walnut-net pid a case named with `netPids` too (one on a
- * lease outlives its daemon); nothing else is signalled.
+ * is SIGKILLed after each case, and every walnut-net pid a case named with `notePid` too (one on a
+ * lease outlives its daemon), only while that pid still has the start time it had when it was
+ * named; nothing else is signalled (2026-12-13 review: a pid of 0 read from a status between a
+ * walnut-net's exit and its restart would have signalled the runner's whole process group).
  */
 import { afterAll, afterEach } from 'vitest'
 import { WebSocket } from 'ws'
@@ -18,6 +20,7 @@ import os from 'node:os'
 import { guardedPath } from '../setup/exec-guard.js'
 import { testBun } from './bun-runtime.js'
 import { onDaemonEarlyExit } from './daemon-early-exit.js'
+import { defaultAdoptIo, processStartOf, stillThere, type ProcStart } from '../../src/providers/net-adopt.js'
 
 export const NET_BIN = (() => {
   const env = process.env.WALNUT_NET_TEST_BIN
@@ -76,8 +79,15 @@ export function netDaemons(prefix: string) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)))
   afterAll(() => { if (root.includes(prefix)) fs.rmSync(root, { recursive: true, force: true }) })
   const live: Daemon[] = []
-  /** walnut-net pids a daemon of this suite reported: ended after each case (one on a lease outlives its daemon). */
-  const netPids = new Set<number>()
+  /** walnut-net pids a daemon of this suite reported, with their start: ended after each case (one on a lease outlives its daemon). */
+  const netPids = new Map<number, ProcStart>()
+  /** Note a walnut-net pid to end after the case: only a real pid (an integer over 1) whose start can be read. */
+  async function notePid(raw: unknown): Promise<void> {
+    const pid = typeof raw === 'number' ? raw : Number.NaN
+    if (!Number.isSafeInteger(pid) || pid <= 1 || pid === process.pid || netPids.has(pid)) return
+    const start = await processStartOf(pid)
+    if (start) netPids.set(pid, start)
+  }
   afterEach(async () => {
     for (const d of live.splice(0)) {
       try { d.ws.close() } catch { /* closed */ }
@@ -87,7 +97,10 @@ export function netDaemons(prefix: string) {
         await exited
       }
     }
-    for (const pid of netPids) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+    for (const [pid, start] of netPids) {
+      // Still the process that was noted: never a pid used again by another.
+      if (await stillThere(defaultAdoptIo, pid, start)) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
+    }
     netPids.clear()
   })
 
@@ -116,5 +129,5 @@ export function netDaemons(prefix: string) {
     return d
   }
 
-  return { root, boot, netPids }
+  return { root, boot, notePid }
 }

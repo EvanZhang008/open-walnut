@@ -3,21 +3,21 @@
  * src/providers/net-adopt.ts, the standalone daemon on bun, native/walnut-net 0.4.0): on, the
  * daemon's shutdown leaves walnut-net running, the next daemon takes it over, and the Mac's link to
  * the host stays the same connection all through; off, the restart ends it and the Mac gets a new
- * link, as before; a new walnut-net binary is replaced; a daemon with the experiment turned off again
- * replaces the leased one at once. Unit cases with a stand-in walnut-net: net-adopt.test.ts.
+ * link, as before; a new walnut-net binary is replaced; a daemon with the experiment turned off after
+ * being on replaces the leased one at once. Unit cases with a stand-in walnut-net: net-adopt.test.ts.
  *
  * Slow tier (tests/setup/slow-tests.ts): each case boots three daemons and real walnut-nets, and a
  * walnut-net start hashes its own binary (about 240 MB for a debug build).
  *
  * MACHINE SAFETY: tests/helpers/net-daemons.ts; a leased walnut-net outlives its daemon, so every
- * pid a daemon reported is SIGKILLed after each case, and its 6 s lease ends it anyway.
+ * pid a daemon reported is SIGKILLed after each case (after a start-time check), and its 120 s lease ends it anyway.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { alive, BUN, NET_BIN, netDaemons, openWs, rpcOn, until, type Daemon } from '../helpers/net-daemons.js'
 
-const { root, boot, netPids } = netDaemons('wn-net-restart-')
+const { root, boot, notePid } = netDaemons('wn-net-restart-')
 
 /** One host daemon and one Mac daemon, linked: the Mac reaches the host's daemon through a forward. */
 async function linked(dir: string, env: Record<string, string>) {
@@ -43,7 +43,7 @@ async function linked(dir: string, env: Record<string, string>) {
 /** The Mac's connection to the host as its walnut-net reports it: its id, or null with none. */
 async function macConn(mac: Daemon, hostId: string): Promise<number | null> {
   const st = await mac.rpc({ cmd: 'net.status' })
-  netPids.add(Number(st.pid))
+  await notePid(st.pid)
   const peer = ((st.node as { peers?: Array<{ id: string; link?: { conn?: number } }> })?.peers ?? []).find((p) => p.id === hostId)
   return typeof peer?.link?.conn === 'number' ? peer.link.conn : null
 }
@@ -51,7 +51,7 @@ async function macConn(mac: Daemon, hostId: string): Promise<number | null> {
 async function netPidOf(d: Daemon): Promise<number> {
   // A walnut-net start hashes its binary (a debug build is about 240 MB): slow on a loaded machine.
   const st = await until(async () => { const s = await d.rpc({ cmd: 'net.status' }); return s.running ? s : null }, 'walnut-net running', 90_000)
-  netPids.add(Number(st.pid))
+  await notePid(st.pid)
   return Number(st.pid)
 }
 
@@ -88,7 +88,8 @@ function watchLink(mac: Daemon, hostId: string): { stop: () => Promise<Array<num
   return { stop: async () => { watching = false; await run; return seen } }
 }
 
-const SURVIVES = { WALNUT_NET_SURVIVES_RESTART: '1', WALNUT_NET_LEASE_SECS: '6' }
+// Long enough that a loaded host's drain and boot (each up to about 40 s at load 140) never run it out.
+const SURVIVES = { WALNUT_NET_SURVIVES_RESTART: '1', WALNUT_NET_LEASE_SECS: '120' }
 
 describe.skipIf(!NET_BIN || !BUN)('a restart of the host daemon (net_survives_restart)', () => {
   it('on: walnut-net keeps running, the next daemon takes it over, and the Mac\'s link never drops', async () => {
@@ -146,8 +147,8 @@ describe.skipIf(!NET_BIN || !BUN)('a restart of the host daemon (net_survives_re
     await until(async () => !alive(netPid), 'the older walnut-net to end', 15_000)
   }, 240_000)
 
-  it('rollback: a daemon with the experiment off replaces the leased walnut-net at once', async () => {
-    const dir = path.join(root, 'rollback')
+  it('the experiment turned off after being on: the next daemon replaces the leased walnut-net at once', async () => {
+    const dir = path.join(root, 'turned-off')
     const { host, port } = await linked(dir, SURVIVES)
     const netPid = await netPidOf(host)
     await stopDaemon(host)
