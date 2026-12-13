@@ -26,6 +26,41 @@ function cardsHolding(target: Partial<Element> | null): ReadonlySet<string> {
   return out;
 }
 
+/** A box's scroll offsets as last seen (at arming, then at each of its scroll events). */
+type Seen = WeakMap<Element, { top: number; left: number }>;
+const offsets = (el: Element) => ({ top: el.scrollTop || 0, left: el.scrollLeft || 0 });
+/** What a scroll event scrolled: the element, or the page's own scroller for the document. */
+const scrolledBy = (t: EventTarget | null): Element | null =>
+  (t as Partial<Document> | null)?.scrollingElement ?? ((t as Partial<Element> | null)?.getBoundingClientRect ? (t as Element) : null);
+const inRect = (r: DOMRect, x: number, y: number) => x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+
+/**
+ * The threads whose cards held the point where his wheel began, before it scrolled anything. Chromium
+ * reads a wheel's target once the list has scrolled under the pointer (the compositor scrolls first), so
+ * a wheel that starts just above a held card was read inside it, which keeps it (2026-12-12, every-press
+ * news case at 800 px: 36 px above the card, a 40 px wheel). How far each box above the target scrolled
+ * since its last scroll event is this wheel's own scroll (its scroll event comes after the input); the
+ * point moved back by it is where he began. Null when that point was outside the Threads list.
+ */
+function cardsWhereWheelBegan(e: Event, list: Element, seen: Seen): ReadonlySet<string> | null {
+  let dx = 0, dy = 0;
+  for (let el: Element | null = e.target as Element; el; el = el.parentElement) {
+    const was = seen.get(el);
+    if (was) { const now = offsets(el); dx += now.left - was.left; dy += now.top - was.top; }
+  }
+  if (!dx && !dy) return cardsHolding(e.target as Element);
+  const { clientX, clientY } = e as Partial<MouseEvent>;
+  if (typeof clientX !== 'number' || typeof clientY !== 'number') return cardsHolding(e.target as Element);
+  const x = clientX - dx, y = clientY - dy;
+  if (!inRect(list.getBoundingClientRect(), x, y)) return null;
+  const out = new Set<string>();
+  for (const card of list.querySelectorAll(THREAD_CARD)) {
+    const id = card.getAttribute('data-thread-id');
+    if (id && inRect(card.getBoundingClientRect(), x, y)) out.add(id);
+  }
+  return out;
+}
+
 /**
  * Calls `letGo` at his next input in a Threads list (AT_END, AT_ONCE) while `on`, with the threads
  * whose cards the input was in (`inside`): what the list keeps past a turn so nothing moves at its end
@@ -38,8 +73,19 @@ export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>
   useEffect(() => {
     if (!on) return;
     let frame = 0;
+    // Each box over a Threads list as last seen, so a wheel is judged where it began (cardsWhereWheelBegan).
+    const seen: Seen = new WeakMap();
+    for (const list of document.querySelectorAll(THREADS_LIST)) {
+      for (let el: Element | null = list; el; el = el.parentElement) seen.set(el, offsets(el));
+    }
+    const scrolled = (e: Event) => { const el = scrolledBy(e.target); if (el) seen.set(el, offsets(el)); };
     // Read by shape, not instanceof: a target from another window (a popped-out list) counts too.
-    const listed = (e: Event) => { const el = e.target as Partial<Element> | null; return el?.closest?.(THREADS_LIST) ? cardsHolding(el) : null; };
+    const listed = (e: Event) => {
+      const el = e.target as Partial<Element> | null;
+      const list = el?.closest?.(THREADS_LIST);
+      if (!list) return null;
+      return e.type === 'wheel' ? cardsWhereWheelBegan(e, list, seen) : cardsHolding(el);
+    };
     const now = (e: Event) => { const inside = listed(e); if (inside) go(inside); };
     const after = (e: Event) => {
       const inside = listed(e);
@@ -47,11 +93,13 @@ export function useLetGoOnInput(on: boolean, letGo: (inside: ReadonlySet<string>
       if (frame) cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => { frame = 0; go(inside); });
     };
+    document.addEventListener('scroll', scrolled, { capture: true, passive: true });
     for (const x of AT_END) document.addEventListener(x, after, { capture: true, passive: true });
     for (const x of AT_ONCE) document.addEventListener(x, now, { capture: true, passive: true });
     // Only a frame asked for is cancelled: a list whose hold ends before any press asks none (a DOM with no frames too).
     return () => {
       if (frame) cancelAnimationFrame(frame);
+      document.removeEventListener('scroll', scrolled, true);
       for (const x of AT_END) document.removeEventListener(x, after, true);
       for (const x of AT_ONCE) document.removeEventListener(x, now, true);
     };
