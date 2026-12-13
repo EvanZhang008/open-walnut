@@ -370,7 +370,16 @@ function copyWrite<T>(handle: DatabaseType, fn: () => T): T {
   }
 }
 
-/** copyWrite in an IMMEDIATE transaction of its own (a savepoint inside an open one). */
+/**
+ * copyWrite in an IMMEDIATE transaction of its own (a savepoint inside an open one). Its BEGIN
+ * IMMEDIATE waits for a held write lock inside SQLite (busy_timeout, the loop thread blocked).
+ * The copy's rounds take the lock with the loop free instead (applySessionCopyInSlices,
+ * copyWriteWhenFree); three callers still come here, known and left so: claimStartingRow,
+ * handOwnRowBack and the stale-disown cleanup (ownRowsTheLeaderDisowns). Each is a write of one
+ * row behind a synchronous API (a start's claim, a row given back, a sweep's drop), rare, and an
+ * await there would change what its callers can rely on when it returns. (applySessionCopy, the
+ * one-transaction write, comes here too; only tests call it.)
+ */
 function asCopyWriter<T>(handle: DatabaseType, fn: () => T): T {
   return handle.transaction(() => copyWrite(handle, fn)).immediate();
 }
@@ -628,7 +637,9 @@ function applyCopyIn(handle: DatabaseType, change: CopyChange): CopyApplied {
     if (!own) return null;
     // Its host column and judge mark first, by the one SQL definition (judgedRowSql), parsed in
     // SQLite: most rows of a put are the leader's, and only an own row is decoded.
-    if (prepared(handle, `SELECT host = ? AND ${JUDGED_ROW} FROM sessions WHERE claude_session_id = ?`, 'pluck').get(own, id) !== 1) return null;
+    // A CASE, not AND: a result column does not stop at a false host, and the payload of every
+    // row of the put would be parsed.
+    if (prepared(handle, `SELECT CASE WHEN host = ? THEN ${JUDGED_ROW} ELSE 0 END FROM sessions WHERE claude_session_id = ?`, 'pluck').get(own, id) !== 1) return null;
     const raw = get.get(id) as Record<string, any> | undefined;
     if (!raw) return null;
     const rec = decodeSessionRow(raw);
@@ -972,11 +983,20 @@ export function closeCompanionSessionCopy(): void {
   copyRowsPending = [];
 }
 
+/** Bumped by every closeDb: a write that waited for the lock across one gives up (waitForLockThenRun). */
+let closes = 0;
+
+/** Tests: whether a connection of the store is open (the shared handle or the apply connection). */
+export function _sessionDbOpenForTesting(): boolean {
+  return db !== null || applyHandle !== null;
+}
+
 /**
  * Close the handle. Safe to call when already closed or never opened.
  * Intended for test teardown and graceful shutdown.
  */
 export function closeDb(): void {
+  closes += 1;
   closeCompanionSessionCopy();
   forgetOwnRowGuard();
   if (applyHandle) {
@@ -1165,6 +1185,7 @@ function runLocked<T>(handle: DatabaseType, fn: (db: DatabaseType) => T): T {
 
 async function waitForLockThenRun<T>(handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): Promise<T> {
   const start = performance.now();
+  const closesAtStart = closes;
   let tries = 1;
   let delay = 1;
   let looked = false;
@@ -1183,7 +1204,14 @@ async function waitForLockThenRun<T>(handleNow: () => DatabaseType, fn: (db: Dat
     }
     await new Promise<void>((resolve) => setTimeout(resolve, Math.min(delay, lockBudgetMs - waited)));
     delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
-    // A wipe or a close in the wait replaced the connection: try on the one there is now.
+    // The store closed during the wait (a shutdown, a test's teardown): give up, never open it
+    // again behind the close and commit there, which would leave its handles open after it.
+    if (closes !== closesAtStart) {
+      lockWaitStats.gaveUp += 1;
+      log.session.info('session-db: a write waiting for the lock gave up, the store closed', { tries });
+      throw Object.assign(new Error('session-db: the store closed while this write waited for the lock'), { code: 'SESSION_DB_CLOSED' });
+    }
+    // A test's wipe in the wait replaced the connection: try on the one there is now.
     const handle = handleNow();
     if (tryBeginImmediate(handle)) {
       const total = performance.now() - start;
