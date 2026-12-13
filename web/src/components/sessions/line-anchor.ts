@@ -11,8 +11,8 @@
  * text; a row's share does not land on the same line once it rewraps.
  *
  * So the anchor is a character: the first character of the first line drawn
- * below the box's visible top edge, and how far that line's top sat from the
- * edge. After a resize, the box scrolls so the line holding that character sits
+ * below the box's visible top edge (more than half of it below: firstCharBelow),
+ * and how far that line's top sat from the edge. After a resize, the box scrolls so the line holding that character sits
  * at the same distance from the edge again. A picture (or another replaced
  * element) at the top is its own anchor. The visible top edge is under the
  * session panel's glass header when the header floats over the box.
@@ -110,13 +110,21 @@ function anchorTop(a: LineAnchor, el: HTMLElement): number | null {
   return r.height > 0 ? r.top : null;
 }
 
-/** In `node`, the first character whose line ends below `edge` (its lines run top to bottom). */
+/**
+ * A line the reader sees under `edge`: more than half of it below. A line the edge hides more of
+ * (its last few px showing) is not the one read on top: kept as the anchor, the line read under it
+ * moved by however that pair rewrapped (2026-12-13, CI WebKit, side by side: the chat kept a line
+ * 3 px of which showed, and the line read under it went 45 px down).
+ */
+const showsBelow = (r: { top: number; bottom: number }, edge: number): boolean => (r.top + r.bottom) / 2 > edge;
+
+/** In `node`, the first character on a line the reader sees under `edge` (its lines run top to bottom). */
 function firstCharBelow(node: Text, edge: number): { offset: number; top: number } | null {
   const range = document.createRange();
   range.selectNodeContents(node);
   const rects = Array.from(range.getClientRects()).filter((r) => r.height > 0);
-  if (rects.length === 0 || rects[rects.length - 1].bottom <= edge) return null;
-  if (rects[0].bottom > edge) {
+  if (rects.length === 0 || !showsBelow(rects[rects.length - 1], edge)) return null;
+  if (showsBelow(rects[0], edge)) {
     const top = charTop(node, 0);
     return top === null ? null : { offset: 0, top };
   }
@@ -128,7 +136,7 @@ function firstCharBelow(node: Text, edge: number): { offset: number; top: number
     range.setStart(node, mid);
     range.setEnd(node, mid + 1);
     const r = Array.from(range.getClientRects()).find((x) => x.height > 0) ?? range.getBoundingClientRect();
-    if (r.height > 0 && r.bottom > edge) hi = mid; else lo = mid + 1;
+    if (r.height > 0 && showsBelow(r, edge)) hi = mid; else lo = mid + 1;
   }
   const top = charTop(node, lo);
   return top === null ? null : { offset: lo, top };
@@ -151,7 +159,8 @@ export function readLineAnchor(el: HTMLElement): LineAnchor | null {
       // A sticky or fixed box does not move with the scroll: no anchor for it.
       const pos = getComputedStyle(n as Element).position;
       if (pos === 'sticky' || pos === 'fixed') return NodeFilter.FILTER_REJECT;
-      if (REPLACED.has((n as Element).tagName)) return r.height > 0 ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      // A picture is the top line by the same rule as text: more than half of it below the edge.
+      if (REPLACED.has((n as Element).tagName)) return r.height > 0 && showsBelow(r, edge) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_SKIP;
     },
   });

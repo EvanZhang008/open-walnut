@@ -53,8 +53,9 @@ async function openSession(page: Page): Promise<Locator> {
 }
 
 /**
- * Pick, in each pane, the character at the start of its top visible line (the box's top,
- * or the panel header's bottom where the glass header floats over it), and keep it on
+ * Pick, in each pane, the character at the start of its top visible line, the first more than
+ * half below the visible edge (the box's top, or the panel header's bottom where the glass
+ * header floats over it), and keep it on
  * window.__probes. Returns each probe's line top below that edge and a few characters.
  */
 async function pickProbes(page: Page): Promise<Record<Pane, { dy: number; text: string }>> {
@@ -77,6 +78,17 @@ async function pickProbes(page: Page): Promise<Record<Pane, { dy: number; text: 
       for (let y = edge + 4; y < edge + 80 && !hit; y += 6) {
         const r = (document as unknown as { caretRangeFromPoint: (x: number, y: number) => Range | null }).caretRangeFromPoint(box.left + box.width * 0.35, y)
         if (r && r.startContainer.nodeType === Node.TEXT_NODE && (r.startContainer as Text).data.trim()) hit = { node: r.startContainer as Text, offset: Math.min(r.startOffset, (r.startContainer as Text).data.length - 1) }
+        // The top line is the first the reader sees more than half of (as the line anchor reads
+        // it): caretRangeFromPoint at edge + 4 lands on a line the edge hides all but 2 px of in
+        // Chromium and on the line under it in WebKit, so a hit on a line mostly behind the edge
+        // goes on down to the next.
+        if (hit) {
+          const g = document.createRange()
+          g.setStart(hit.node, hit.offset)
+          g.setEnd(hit.node, hit.offset + 1)
+          const gr = g.getBoundingClientRect()
+          if ((gr.top + gr.bottom) / 2 <= edge) hit = null
+        }
       }
       if (!hit) throw new Error(`no text at the top of ${name}`)
       // Back, in text order within its block, to the first character of that line: the
@@ -107,7 +119,13 @@ async function pickProbes(page: Page): Promise<Record<Pane, { dy: number; text: 
 
 /** Each probe's line top below its pane's visible edge now (null: the probe is not drawn). */
 async function probeTops(page: Page): Promise<Record<Pane, number | null>> {
-  return page.evaluate((scopes) => {
+  return page.evaluate(async (scopes) => {
+    // Read what a painted frame shows: after two animation frames one whole rendering update
+    // (its ResizeObservers, where the line anchor puts the line back) ran since the change. A
+    // read with no frame since forces a layout no frame paints when the browser gives frames
+    // slowly (2026-12-13, WebKit on a loaded host: a fullscreen round read 1426 px off, exactly
+    // the scroll the line anchor wrote at the next frame).
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())))
     const w = window as unknown as { __probes: Record<string, { node: Text; offset: number }> }
     const out: Record<string, number | null> = {}
     for (const [name, sel] of Object.entries(scopes)) {
@@ -277,8 +295,9 @@ test.describe('Reading split top-line anchor', () => {
       await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2)
       await page.mouse.down()
       await page.mouse.move(d.x + d.width / 2, d.y + 60, { steps: 4 })
-      const dragging = await divider.evaluate((el) => getComputedStyle(el, '::after').backgroundColor)
-      expect(dragging, 'the grip changes colour while dragging').not.toBe(band.grip)
+      // The grip's colour has a 0.12 s transition (web/src/styles/reader-split.css): read it as
+      // the hover check above does, until the transition has moved it, never once at pointerdown.
+      await expect.poll(() => divider.evaluate((el) => getComputedStyle(el, '::after').backgroundColor), { message: 'the grip changes colour while dragging' }).not.toBe(band.grip)
       await shot(page, '2-divider-dragging')
       await page.mouse.move(d.x + d.width / 2, d.y + 120, { steps: 4 })
       await page.mouse.up()
