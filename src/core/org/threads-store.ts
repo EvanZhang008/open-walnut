@@ -761,6 +761,13 @@ async function refuseNotWhole(taskId: string, t: OrgThread, door: ThreadDoor, ma
   return { sig: wholeSig(face), read };
 }
 
+/** A close-only ask handed him on cited words that are not his in the record: 409 `user_kind` (close-only-ask.ts closeAskWordsRefusal). */
+async function refuseCloseAskWords(taskId: string, input: { user_kind?: unknown; user_kind_words?: unknown }, title: string | undefined, ask: string | undefined): Promise<void> {
+  const { closeAskWordsRefusal } = await import('./close-only-ask.js');
+  const refusal = await closeAskWordsRefusal(taskId, taskId, { kind: input.user_kind, words: input.user_kind_words, question: ask, title });
+  if (refusal) throw new ThreadError('user_kind', 409, refusal.replace(/^Not sent to the user:/, 'Not handed to the user:'));
+}
+
 /** A card the door read: the signature of the face it read, and what the read came to (card-whole.ts DoorRead). */
 export interface JudgedCard { sig: string; read: DoorRead }
 
@@ -898,6 +905,8 @@ export async function openNodeThreadChecks(taskId: string, input: OpenThreadInpu
   // The thread's own refusals (a missing kind, an unclear card): a dry run on the file as it is, before a model is asked.
   const dry = needs && by !== 'human' ? openThread(await readThreads(taskId), input, by, new Date().toISOString(), source).thread : null;
   if (needs) await refuseSameAskThread(taskId, input.title, by, input, [input.title, input.ask, input.reply, input.text]);
+  // A close-only ask on his cited words stands on words of his in the record (close-only-ask.ts).
+  if (dry) await refuseCloseAskWords(taskId, input, input.title, input.ask);
   // The task's other asks: named as replaced, or said to be other decisions (thread-supersede.ts).
   const { refuseOtherOpenAsks, namedElsewhere, namedRefusal } = await import('./thread-supersede.js');
   // The card it makes, read by meaning: whatever it refers to must be on it (card-whole.ts).
@@ -1045,6 +1054,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
       // word on his message): a dry run, before any model is asked.
       const dry = updateThread(await readThreads(taskId), id, rest, by, new Date().toISOString(), source, door.author ? { author: true } : {}).thread;
       await refuseSameAskThread(taskId, rest.ask?.trim() || cur.ask || rest.title?.trim() || cur.title, by, rest, [rest.title ?? cur.title, rest.ask ?? cur.ask, rest.reply ?? cur.reply]);
+      await refuseCloseAskWords(taskId, rest, rest.title ?? cur.title, rest.ask ?? cur.ask);
       // A task around already asks him this subject on a thread of its own: one decision, one card.
       await (await import('./thread-same-subject.js')).refuseSameSubjectAsk(taskId, rest.title?.trim() || cur.title, [...(cur.tasks ?? []), ...(rest.add_tasks ?? [])], by, rest);
       // The card it makes, read by meaning (card-whole.ts).

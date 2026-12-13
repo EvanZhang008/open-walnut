@@ -8,9 +8,11 @@
  * One case per door a status answer can make a card needs through, each with the close ask:
  *   1. FOR_USER_ASK with a kind of his, placed on the card his message went to (held ask, threads_one_card);
  *   2. the same in Chinese, the card named by FOR_USER_ASK_THREAD;
+ * and, as controls that pass without the rule too (a thread line never makes needs; kept so a change there is caught):
  *   3. a FOR_USER_THREAD line whose words are the ask (asks_him, never needs);
  *   4. a FOR_USER_THREAD_NEW subject whose words are the ask;
- * and the explicit doors the session can use for the same ask: thread_update into needs, task_report_set.
+ * and the explicit doors the session can use for the same ask: thread_update into needs, task_report_set,
+ * also with user_kind_words that are not his in the record (review r1: any text got past).
  * A real ask of his kind still puts the card in needs (the control). Invented garden data.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -109,14 +111,14 @@ describe('a status answer that only asks to close the task never makes a card ne
     expect((await getTask(flow.taskId))!.status_report!.state).not.toBe('needs')
   }, 90_000)
 
-  it('door 3: a FOR_USER_THREAD line whose words are the ask: the card keeps its result', async () => {
+  it('control (door 3, passes without the rule): a FOR_USER_THREAD line whose words are the ask: the card keeps its result', async () => {
     const RESULT = 'Water the seedlings every second morning until they flower.'
     const id = await resultThenAsk('How often should the seedlings be watered?', RESULT, (p, tid) =>
       `FOR_USER_STATE: working\nFOR_USER_NOW: Allotment plan.\nFOR_USER_THREAD: ${refOf(p, tid, /seedlings/i)} | answered | ${CLOSE_EN}`)
     await keptResult(id, RESULT)
   }, 90_000)
 
-  it('door 4: a FOR_USER_THREAD_NEW subject whose words are the ask opens out of his Needs you', async () => {
+  it('control (door 4, passes without the rule): a FOR_USER_THREAD_NEW subject whose words are the ask opens out of his Needs you', async () => {
     flow.statusAnswer = `FOR_USER_STATE: working\nFOR_USER_NOW: Allotment plan.\nFOR_USER_THREAD_NEW: working | Allotment close-out | ${CLOSE_EN}`
     await questionAfter(await noticeTurnEnds(NOTICE, 'Looked over the allotment plan.'))
     const threads = await wire()
@@ -134,6 +136,18 @@ describe('a status answer that only asks to close the task never makes a card ne
     const set = await asSession('task_report_set', { id: flow.taskId, report: { state: 'needs', ask: CLOSE_EN, user_kind: 'user_own', user_kind_why: why } })
     expect(set.ok).toBe(false)
     expect(String(set.message ?? set.error)).toMatch(/task_complete/)
+  }, 90_000)
+
+  it('cited words that are not his in the record do not let the close ask through either door', async () => {
+    const id = (await wire()).find((t) => t.state === 'answered' && !t.closed)!.id
+    const cited = { user_kind: 'user_own', user_kind_why: 'he asked to decide when it ends', user_kind_words: 'ask me before you close the task' }
+    const moved = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, ...cited })
+    expect(moved.ok).toBe(false)
+    expect(String(moved.message ?? moved.error)).toMatch(/not one message of his in Walnut's record/)
+    expect((await wire()).find((t) => t.id === id)!.state).toBe('answered')
+    const set = await asSession('task_report_set', { id: flow.taskId, report: { state: 'needs', ask: CLOSE_EN, ...cited } })
+    expect(set.ok).toBe(false)
+    expect(String(set.message ?? set.error)).toMatch(/not one message of his in Walnut's record/)
   }, 90_000)
 
   it('control: a real ask of his kind on the same shape still waits on him', async () => {

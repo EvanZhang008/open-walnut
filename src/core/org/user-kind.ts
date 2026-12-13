@@ -23,7 +23,7 @@
  * The kinds mirror the team charter (team-charter.ts) and the approval rules (answer-approval.ts).
  */
 import { askClarityRefusal, type CardShown, type ChoiceShape } from './ask-clarity.js';
-import { asksOnlyToClose, CLOSE_ASK_RULE } from './close-only-ask.js';
+import { asksOnlyToClose, CLOSE_ASK_RULE, closeRuleReadsPast, namesOtherThing } from './close-only-ask.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { USER_KIND_LEAD_WORDS } from '../human-inbox/walnut-letters/thread-words.js';
 
@@ -51,7 +51,7 @@ export const USER_KIND_WHY_MIN = 10;
 /** The rule in one paragraph, for the refusal, the op help and the core instructions. */
 export const NOT_THE_USERS_DECISION =
   'Never the user\'s: undoing something an agent broke or changed (a build, an install, a test run, a file), choosing between '
-  + 'reasonable options, anything reversible, and a question whose answer you can read or try. Decide those, do them, and tell '
+  + 'reasonable options, anything reversible (closing your own task too: task_complete), and a question whose answer you can read or try. Decide those, do them, and tell '
   + 'your team (or the user, in a line afterwards) what you chose. A code change, commit, or opening or publishing a change request '
   + 'in the team\'s own repo/package is team work, not outward; messages to people, public pushes and steps outside that code still need the user\'s words.';
 
@@ -225,11 +225,15 @@ export function userKindVerdict(input: UserKindInput, opts: { askWords?: string 
         + 'Only if this step goes beyond what they agreed to, name what is new in it in user_kind_why.',
     };
   }
-  // Whether to close the task is never his (org/close-only-ask.ts), unless his own earlier words are cited for it.
-  // A card's question is its ask, under its title (a request's title is his own words).
+  // Whether to close the task is never his (org/close-only-ask.ts): only with user_own (a kind of his
+  // the session named otherwise keeps it his), unless his own earlier words are cited for it (their
+  // record is checked before the door's lock: closeAskWordsRefusal). A card is judged by its title
+  // and its ask together: a title naming another thing (an account, a PR) is about that thing.
   const heads = input.shown?.headlines.filter((h) => h.trim()) ?? [];
   const question = heads.length > 1 ? heads[heads.length - 1] : input.subject;
-  if (known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined && !str(input.userKindWords ?? input.user_kind_words) && asksOnlyToClose(question)) {
+  const title = heads.length > 1 ? heads.slice(0, -1).join('\n') : '';
+  if (known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined && closeRuleReadsPast(kind) && !str(input.userKindWords ?? input.user_kind_words)
+    && asksOnlyToClose(question) && !namesOtherThing(title)) {
     return { ok: false, message: `Not sent to the user: ${CLOSE_ASK_RULE}` };
   }
   const cited = known && why.length >= USER_KIND_WHY_MIN ? citedWordsRefusal(why, input, opts.askWords) : null;

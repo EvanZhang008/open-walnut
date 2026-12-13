@@ -89,6 +89,9 @@ export async function admitUserKindLetter(input: LetterInput, sender: LetterSend
   const subject = [input.subject, input.text].filter((v): v is string => typeof v === 'string').join('\n');
   const detail = [input.markdown, input.html].filter((v): v is string => typeof v === 'string').join('\n');
   const verdict = userKindVerdict({ ...input, subject, detail, labels: choiceLabels(input.actions), choices: choiceShapes(input.actions) });
+  // A close-only ask on his cited words stands on words of his in the record (org/close-only-ask.ts).
+  const closeWords = verdict.ok ? await (await import('../org/close-only-ask.js')).closeAskWordsRefusal(sender.taskId!, sender.taskId!, { kind: input.user_kind ?? input.userKind, words: input.user_kind_words, question: subject }) : null;
+  if (closeWords) throw new LetterError(closeWords, 'user_kind', 409);
   if (!verdict.ok) {
     log.notif.info('human-inbox: decision letter refused, no user kind named', { senderTaskId: sender.taskId });
     throw new LetterError(verdict.message, 'user_kind', 409);
