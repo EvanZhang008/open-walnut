@@ -159,9 +159,10 @@ function partAnswer(s: Pick<PartLine, 'state' | 'carriedState'>, kept: string, w
   // Words that only hold the work (thread-summary-content.ts onlyHoldsWork) are holding words under any line's state (2026-12-12);
   // so are words the Done check read `handed` (done-turn-end.ts doneHeldLine): its verdict wins, never a final answer (review r1 of the fix, M1).
   // threads_settle_seen_own: words under his act alone (an "ok, thanks": actsOn) hold nothing he waits for (QA r31).
-  const holds = !(acts && !hand) && (unsure || doneHeld || (!s.carriedState && (HOLDING.has(s.state ?? '') || !!hand || onlyHoldsWork(kept))));
+  const holds = unsure || doneHeld || (!s.carriedState && (HOLDING.has(s.state ?? '') || !!hand || onlyHoldsWork(kept)));
+  const forAct = acts && !hand;
   return {
-    text: kept, at, part: true, ...(holds ? { interim: true } : {}),
+    text: kept, at, part: true, ...(holds && !forAct ? { interim: true } : {}),
     ...(hand ? { handedTo: hand.to } : {}), ...(hand?.asks.length ? { handedAsks: hand.asks } : {}), ...(kept.length < words.length ? { clipped: true } : {}),
   };
 }

@@ -116,6 +116,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/threads-model.ts > nodeWordOf': 'the node\'s newest word before a message, for his reaction to it',
   'src/core/org/threads-model.ts > normalizeMessage': 'the stored shape of an answer',
   'src/core/org/thread-open-tags.ts > cleanMessage': 'the stored words of an answer, a raw opening tag taken off on read',
+  'src/core/org/threads-model.ts > actOnAnswered': 'whether the node\'s newest words end asking him, for his ok to answer them (holding words that ask are asked too)',
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
   'src/core/org/threads-model.ts > preserveReaction': 'an old known mark gives read times to the answers it covered; holding words with real words are left to his own act there (heldForHisAct), and the held fact is asked when reading',
   'src/core/org/threads-model.ts > withoutErrorAnswer': 'an engine error kept as an answer comes off',

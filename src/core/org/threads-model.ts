@@ -1550,8 +1550,11 @@ export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages'
   if (!settleSeenOwnNow() || otherDoor || t.closed || t.state !== 'answered' || !isAct(m)) return false;
   // An "ok" to an answer that ends asking him (an offer, a "shall I?") answers it: the node's turn, as before.
   const newest = [...t.messages].reverse().find((x) => x.answer)?.answer?.text ?? '';
-  return !/[?\uff1f][\s*_`'"\u201d\u2019)\]\uff09\u300d]*$/.test(newest);
+  return !ASKS_AT_END.test(newest);
 }
+
+/** Ends in a question mark, past closing marks and quotes. */
+const ASKS_AT_END = new RegExp('[?\\uff1f][\\s*_\'"\\u201d\\u2019)\\]\\uff09\\u300d\\u0060]*$');
 
 /** `m` is his act, never a request: a plain reaction with no picture, not a letter's. Pure. */
 export function isAct(m: { text: string; via?: string; images?: readonly string[] }): boolean {
