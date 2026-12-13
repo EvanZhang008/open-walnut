@@ -117,6 +117,8 @@ interface SessionFileExplorerProps {
   missingNote?: string;
   /** Phone: the layer of the view hosting this explorer; the file layer registers above it. */
   phoneParentId?: string;
+  /** false: a host that is one phone layer itself (the FileViewer overlay) owns Back; the open file registers none. */
+  phoneFileLayer?: boolean;
 }
 
 interface TreeNode {
@@ -252,7 +254,7 @@ function lastSegment(p: string): string {
   return trimmed.slice(trimmed.lastIndexOf('/') + 1) || trimmed;
 }
 
-export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initialEndLine, initialTerm, openNonce, memoryScope, onSelectCode, barRightSlot, onHostNote, missingNote, phoneParentId }: SessionFileExplorerProps) {
+export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initialEndLine, initialTerm, openNonce, memoryScope, onSelectCode, barRightSlot, onHostNote, missingNote, phoneParentId, phoneFileLayer = true }: SessionFileExplorerProps) {
   const fileHostName = useHostDisplayLabel(onHostNote?.host ?? null);
   const sessionHostName = useHostDisplayLabel(onHostNote?.sessionHost ?? null);
   // Shown per open (the nonce), dismissible like the not-found note below.
@@ -302,7 +304,7 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
   // Phone: the tree OR one file; an open file is a layer (back returns to the tree, C78).
   const phone = usePhoneLayout();
   usePhoneLayerWithBar({
-    id: `file:${selectedFile ?? ''}`, kind: 'file', active: phone && !!selectedFile,
+    id: `file:${selectedFile ?? ''}`, kind: 'file', active: phone && !!selectedFile && phoneFileLayer,
     // The folder: the file's own name is the doc bar's, once on screen.
     title: selectedFile ? (folderNameIn(parentPath(selectedFile), hostHome) || selectedFile) : '', withAction: false,
     // A resize to desktop keeps the open file.

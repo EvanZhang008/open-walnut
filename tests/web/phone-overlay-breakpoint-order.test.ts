@@ -58,6 +58,8 @@ class FakeHistory {
 
 type Store = typeof import('../../web/src/hooks/usePhoneOverlayHistory')
 type Phone = typeof import('../../web/src/hooks/usePhoneLayout')
+type Scope = typeof import('../../web/src/hooks/phone-layer-scope')
+let scopeMod: Scope
 let store: Store
 let phoneMod: Phone
 
@@ -84,6 +86,7 @@ beforeAll(async () => {
   doc = dom.document as unknown as Document
   store = await import('../../web/src/hooks/usePhoneOverlayHistory')
   phoneMod = await import('../../web/src/hooks/usePhoneLayout')
+  scopeMod = await import('../../web/src/hooks/phone-layer-scope')
 })
 
 afterAll(() => {
@@ -110,9 +113,9 @@ async function setPhone(v: boolean): Promise<void> {
 const FILE = '/repo/agent-links.png'
 
 /** A letter's file viewer: its open file is the reader's own state, so it lives while the panel does. */
-function FileOwner() {
+function FileOwner({ initial = FILE }: { initial?: string | null }) {
   const phone = phoneMod.usePhoneLayout()
-  const [file, setFile] = useState<string | null>(FILE)
+  const [file, setFile] = useState<string | null>(initial)
   store.usePhoneOverlay({ id: `file:${file ?? ''}`, kind: 'file', open: phone && !!file, keepOnBreakpoint: FILE_KEEPS, onClose: () => setFile(null) })
   return createElement('div', { 'data-file': file ?? 'none' })
 }
@@ -242,5 +245,83 @@ describe('leaving the phone layout, whichever media listener runs first', () => 
     const norm = (s: Seen[]) => s.map((x) => ({ ...x, ids: x.ids.slice().sort() }))
     expect(norm(remount)).toEqual(norm(first))
     expect(errors).toEqual([])
+  })
+})
+
+const PANE = 'settings-pane:mail'
+
+/** A Settings pane: no keep flag, its rules file opened inside its scope (SettingsPage.tsx). */
+function Pane({ open, onClose, file }: { open: boolean; onClose: () => void; file: string | null }) {
+  const phone = phoneMod.usePhoneLayout()
+  store.usePhoneOverlay({ id: PANE, kind: 'settings-pane', open: phone && open, bar: { title: 'Mail' }, onClose })
+  return createElement(scopeMod.PhoneLayerScope, { id: open ? PANE : null }, open ? createElement(FileOwner, { initial: file }) : null)
+}
+
+function PaneShell({ file }: { file: string | null }) {
+  const [pane, setPane] = useState(true)
+  useEffect(() => { install() }, [])
+  return createElement(Fragment, null,
+    createElement(Pane, { open: pane, onClose: () => setPane(false), file }),
+    createElement('div', { 'data-pane': pane ? 'open' : 'closed' }),
+  )
+}
+
+async function mountPane(order: Order, file: string | null): Promise<void> {
+  if (order === 'after a remount') install()
+  container = doc.createElement('div')
+  doc.body.appendChild(container)
+  root = createRoot(container, { onUncaughtError: (e: unknown) => { errors.push(e) }, onCaughtError: (e: unknown) => { errors.push(e) } })
+  await step(() => root!.render(createElement(PaneShell, { file })))
+}
+
+const topDepth = () => store.markerDepth(hist().state)
+
+describe('a file viewer opened inside a layer sits on it', () => {
+  for (const order of ['first load', 'after a remount'] as const) {
+    it(`${order}: both register in one tick, the file lands above the pane, and Back closes the file alone`, async () => {
+      await mountPane(order, FILE)
+      await setPhone(true)
+      expect(errors).toEqual([])
+      expect(store.phoneOverlayIds()).toEqual([PANE, `file:${FILE}`])
+      expect(hist().i).toBe(2)
+      expect(store.markerId(hist().state)).toBe(`file:${FILE}`)
+      await step(() => hist().back())
+      expect(attr('file')).toBe('none')
+      expect(attr('pane')).toBe('open')
+      expect(store.phoneOverlayIds()).toEqual([PANE])
+      expect(topDepth()).toBe(1)
+    })
+
+    it(`${order}: a wider window keeps the pane that holds the open file, and both come back in order`, async () => {
+      await mountPane(order, FILE)
+      await setPhone(true)
+      await setPhone(false)
+      expect(errors).toEqual([])
+      expect(seen()).toMatchObject({ ids: [], history: 0, depth: 0, file: FILE })
+      expect(attr('pane')).toBe('open')
+      await setPhone(true)
+      expect(store.phoneOverlayIds()).toEqual([PANE, `file:${FILE}`])
+      expect(hist().i).toBe(2)
+    })
+
+    it(`${order}: with no file open the pane still closes on a wider window`, async () => {
+      await mountPane(order, null)
+      await setPhone(true)
+      expect(store.phoneOverlayIds()).toEqual([PANE])
+      await setPhone(false)
+      expect(errors).toEqual([])
+      expect(attr('pane')).toBe('closed')
+      expect(hist().i).toBe(0)
+    })
+  }
+
+  it('the keep rule: a kept layer keeps every layer it sits on, a closing one breaks the chain', () => {
+    const L = (id: string, keepOnBreakpoint: boolean, parentId?: string, closing?: boolean) => ({ id, keepOnBreakpoint, parentId, closing })
+    const pane = L('pane', false); const file = L('file', true, 'pane'); const sheet = L('sheet', false)
+    expect([...store.keptAcrossBreakpoint([pane, file, sheet])].map((x) => x.id).sort()).toEqual(['file', 'pane'])
+    const closingPane = L('pane', false, undefined, true); const file2 = L('file', true, 'pane')
+    expect([...store.keptAcrossBreakpoint([closingPane, file2])].map((x) => x.id)).toEqual(['file'])
+    const a = L('a', false); const b = L('b', false, 'a'); const c = L('c', true, 'b')
+    expect([...store.keptAcrossBreakpoint([a, b, c])].map((x) => x.id).sort()).toEqual(['a', 'b', 'c'])
   })
 })

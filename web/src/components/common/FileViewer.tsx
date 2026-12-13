@@ -12,9 +12,10 @@
  * asks the person to pick a machine (2026-11-23, Evan: "Why walnut not auto pic the
  * host it need me to pick"; tests/web/file-viewer-never-asks-machine.test.ts).
  */
-import { useState, useLayoutEffect, useCallback } from 'react';
+import { useState, useLayoutEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
+import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory';
 import { SessionFileExplorer } from '../sessions/SessionFileExplorer';
 import { useHostDisplayLabel, useHostRoute } from '@/hooks/useHostDisplayLabel';
 import { remoteHostTag } from '@/utils/host-display-label';
@@ -64,8 +65,24 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
   const hostName = useHostDisplayLabel(remote);
   const hostVia = useHostRoute(remote);
 
+  // On a phone the viewer is ONE layer, on whatever layer opened it (its PhoneLayerScope: a
+  // letter's panel, a Settings pane): Back, from the file or the tree beside it, returns to what
+  // opened it, and a wider window keeps it with its opener (2026-12-13: Back closed only the file,
+  // the viewer stayed on its tree, and the next Back closed the panel under it). Every UI close
+  // goes through the layer, so it leaves no history entry behind.
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const layer = usePhoneOverlay({
+    id: `file-viewer:${filePath}`,
+    kind: 'file',
+    open: true,
+    keepOnBreakpoint: true,
+    onClose: () => onCloseRef.current(),
+  });
+  const close = layer.close;
+
   // Escape closes (the newest dialog only), and the page behind stops scrolling.
-  useModalOverlay(onClose);
+  useModalOverlay(close);
 
   const handleCopyPath = useCallback(() => {
     navigator.clipboard.writeText(filePath).then(() => {
@@ -77,7 +94,7 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
   const filename = filePath.split('/').pop() ?? filePath;
 
   const overlay = (
-    <div className="file-viewer-overlay wn-scrim" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="file-viewer-overlay wn-scrim" onClick={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="file-viewer-panel file-viewer-panel-explorer wn-dialog">
         <div className="file-viewer-header wn-dialog-head" data-fit-header="">
           <div className="file-viewer-title" data-fit-title="">
@@ -93,7 +110,7 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
             >
               {copied ? 'Copied!' : 'Copy Path'}
             </button>
-            <button className="btn btn-icon file-viewer-close wn-dialog-close" onClick={onClose} title="Close (Esc)" aria-label="Close">
+            <button className="btn btn-icon file-viewer-close wn-dialog-close" onClick={close} title="Close (Esc)" aria-label="Close">
               {ICON_CLOSE}
             </button>
           </div>
@@ -119,6 +136,7 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
               initialLine={target.line}
               initialEndLine={target.endLine}
               onHostNote={target.elsewhere ? { host: target.host, ...(everywhere ? { found: true } : { sessionHost: askedHost }) } : undefined}
+              phoneFileLayer={false}
             />
           )}
         </div>

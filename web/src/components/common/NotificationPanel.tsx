@@ -27,6 +27,7 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { useSystemHealth } from '@/hooks/useSystemHealth';
 import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory';
+import { PhoneLayerScope } from '@/hooks/phone-layer-scope';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { PhonePullToRefresh } from '@/components/tasks/PhonePullToRefresh';
 import {
@@ -322,8 +323,9 @@ export function NotificationPanel({ open, onClose: ownerClose, sidebarCollapsed 
   // styles apply a transform — that turns the sidebar into the containing
   // block for position:fixed, dragging the "fixed" panel off-screen with the
   // slide animation. Rendering at the body level keeps fixed truly viewport-fixed.
+  // Every layer opened inside the panel (a letter's file) sits on it (phone-layer-scope.ts).
   return createPortal(
-    <>
+    <PhoneLayerScope id={open ? 'notifications' : null}>
       {/* Backdrop: a click outside closes; a light scrim over the page right of the panel. */}
       <div ref={setBackdropEl} className="notification-panel-backdrop" onClick={onClose} data-testid="notification-panel-backdrop" />
 
@@ -477,7 +479,7 @@ export function NotificationPanel({ open, onClose: ownerClose, sidebarCollapsed 
 
       {/* Split hosts this same reader in its right column; every other entry uses the overlay. */}
       {!inboxSplit && letterReader}
-    </>,
+    </PhoneLayerScope>,
     document.body,
   );
 }

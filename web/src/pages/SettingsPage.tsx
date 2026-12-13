@@ -58,6 +58,7 @@ import { recordVisit, settingsVisitKey } from '@/api/page-visits'
 import { rememberLocation } from '@/utils/last-location'
 import { useSettingsGutter } from '@/components/settings/useSettingsGutter'
 import { keepTiledProps } from '@/utils/webkit-layer-tiling'
+import { PhoneLayerScope } from '@/hooks/phone-layer-scope'
 
 const SKELETON_DELAY_MS = 150
 
@@ -343,7 +344,8 @@ function SettingsPageLayout({ model, paneId, targetId, rowTarget, hash }: Layout
           <SettingsPaneStickyBar phoneHost={phonePane.layer === 'pane' ? phoneActions : null} />
           <div className="settings-pane-inner" key={paneId}>
             <SettingsPaneBack paneId={paneId} metaFor={model.metaFor} />
-            {body}
+            {/* A layer the pane opens (its rules file) sits on the pane's own layer (phone-layer-scope.ts). */}
+            <PhoneLayerScope id={phonePane.layer === 'pane' ? `settings-pane:${paneId}` : null}>{body}</PhoneLayerScope>
             {/* On Remote Hosts, while it has a host to report, its Copy diagnostics copies the hosts. */}
             {labelled && <SettingsBuildLine section={paneId === 'remote-hosts' && config && hasStatusHosts(config) ? 'hosts' : 'all'} />}
             {anchorRoom > 0 && <div className="settings-pane-anchor-room" aria-hidden="true" style={{ height: anchorRoom }} />}

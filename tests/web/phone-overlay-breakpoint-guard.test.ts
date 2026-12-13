@@ -21,6 +21,7 @@ const KEEPS: Record<string, string> = {
   'components/sessions/SessionFileExplorer.tsx': 'the open file; the desktop shows it beside the tree (2026-11-07: a resize closed it)',
   'components/chat/AskWalnutSlot.tsx': 'the phone chat page; the desktop shows the same chat in its slot',
   'pages/MemoryPage.tsx': 'the open memory file; the desktop shows it beside the list',
+  'components/common/FileViewer.tsx': 'the file viewer overlay; the desktop shows the same dialog, over whatever opened it',
   'components/common/NotificationPanel.tsx': 'the same panel on the desktop; a file opened from a letter in it sits over it (2026-12-13: a resize closed the panel and the file)',
 }
 /** Owners whose layer closes: the desktop draws it differently or not at all, and it holds no work a close would end. */

@@ -18,7 +18,8 @@
  * Id convention (one layer per id at a time):
  *   drawer, chat, asks, notifications, search, calendar-tasks,
  *   session:<sid>, draft:<id>, task-detail:<taskId>, note:<path>,
- *   settings-pane:<paneId>, board:<taskId>, file:<path>, plan:<id>, sheet:<name>
+ *   settings-pane:<paneId>, board:<taskId>, file:<path>, file-viewer:<path>,
+ *   plan:<id>, sheet:<name>
  *
  * Three traps this file encodes:
  * - `history.back()` is asynchronous. A push issued before its popstate lands
@@ -39,6 +40,7 @@
 import { useCallback, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { PHONE_LAYOUT_QUERY, isPhoneLayout, usePhoneLayout } from './usePhoneLayout';
 import { RouteShownContext } from '@/contexts/RouteShownContext';
+import { PhoneLayerParentContext } from './phone-layer-scope';
 import { log } from '@/utils/log';
 
 export type PhoneOverlayKind =
@@ -81,7 +83,8 @@ export interface PhoneOverlayOptions {
   /**
    * The layer this one sits on: it registers only once that one is open, so a
    * child whose effect runs first (React runs child effects before the parent's)
-   * still lands above it, on a reload or a rotation back to phone.
+   * still lands above it, on a reload or a rotation back to phone. A wider window
+   * that keeps this layer keeps that one too. Unset: the enclosing PhoneLayerScope's.
    */
   parentId?: string;
 }
@@ -171,6 +174,8 @@ interface LiveEntry extends StackItem {
   getElement?: () => HTMLElement | null;
   deepLinkBaseUrl?: string;
   keepOnBreakpoint: boolean;
+  /** The layer it sits on (PhoneOverlayOptions.parentId). */
+  parentId?: string;
   /** A UI close whose back has not landed yet: a breakpoint still closes it. */
   closing?: boolean;
 }
@@ -338,12 +343,12 @@ function closeAllForBreakpoint(): void {
   if (stack.length === 0) return;
   const dropped = [...stack].reverse();
   const depth = canUseHistory() ? markerDepth(window.history.state) : 0;
+  const kept = keptAcrossBreakpoint(dropped);
   stack = [];
   notify();
   let closed = 0;
   for (const e of dropped) {
-    // A layer the user was already closing still closes: its back lands after the stack is gone.
-    if (e.keepOnBreakpoint && !e.closing) continue;
+    if (kept.has(e)) continue;
     closed += 1;
     try { e.onClose({ fromHistory: true, breakpoint: true }); } catch { /* owner's problem, keep closing */ }
   }
@@ -358,6 +363,26 @@ function closeAllForBreakpoint(): void {
   log.info('phone-overlay', 'left phone layout, dropped layers', {
     count: dropped.length, closed, kept: dropped.length - closed, depth, deferred,
   });
+}
+
+/**
+ * The layers a wider window keeps: each `keepOnBreakpoint` one, and every layer it sits on
+ * (parentId, up the chain), since closing that one unmounts what it holds (a letter's open file
+ * in the panel, a rules file in its Settings pane). A layer the user was already closing still
+ * closes, and so does what sits on it: its back lands after the stack is gone.
+ */
+export function keptAcrossBreakpoint<T extends { id: string; keepOnBreakpoint: boolean; closing?: boolean; parentId?: string }>(layers: readonly T[]): Set<T> {
+  const byId = new Map(layers.map((e) => [e.id, e] as const));
+  const kept = new Set<T>();
+  for (const e of layers) {
+    if (!e.keepOnBreakpoint || e.closing) continue;
+    let at: T | undefined = e;
+    for (let hops = 0; at && !at.closing && !kept.has(at) && hops <= layers.length; hops += 1) {
+      kept.add(at);
+      at = at.parentId ? byId.get(at.parentId) : undefined;
+    }
+  }
+  return kept;
 }
 
 function install(): void {
@@ -390,6 +415,7 @@ function openEntry(opts: PhoneOverlayOptions): LiveEntry {
     reclaimed.bar = opts.bar ?? null;
     reclaimed.getElement = opts.getElement;
     reclaimed.keepOnBreakpoint = opts.keepOnBreakpoint === true;
+    reclaimed.parentId = opts.parentId;
     const at = reclaimed.pushed ? stack.findIndex((x) => x.pushed && x.depth > reclaimed.depth) : -1;
     if (at < 0) stack.push(reclaimed); else stack.splice(at, 0, reclaimed);
     notify();
@@ -399,6 +425,7 @@ function openEntry(opts: PhoneOverlayOptions): LiveEntry {
     id: opts.id, kind: opts.kind, depth: 0, pushed: false, token: ++tokenSeq,
     bar: opts.bar ?? null, onClose: opts.onClose, getElement: opts.getElement,
     deepLinkBaseUrl: opts.deepLinkBaseUrl, keepOnBreakpoint: opts.keepOnBreakpoint === true,
+    parentId: opts.parentId,
   };
   stack.push(e);
   // A release still unsettled may take entries off history first: push after it.
@@ -515,10 +542,12 @@ export function usePhoneOverlay(o: PhoneOverlayOptions): { close: () => void } {
   // not on screen there, so they hold no entry and never take the top bar
   // (2026-11-04: the home chat's layer named Routines "Walnut" with a Back button).
   const onScreen = useContext(RouteShownContext) !== false;
-  const optsRef = useRef(o);
-  optsRef.current = o;
+  // A layer opened inside another one's PhoneLayerScope sits on it unless it names its own.
+  const scopeParent = useContext(PhoneLayerParentContext);
+  const parentId = o.parentId ?? scopeParent ?? undefined;
+  const optsRef = useRef<PhoneOverlayOptions>(o);
+  optsRef.current = parentId === o.parentId ? o : { ...o, parentId };
   const entryRef = useRef<LiveEntry | null>(null);
-  const parentId = o.parentId;
   const parentOpen = useSyncExternalStore(
     subscribePhoneOverlays,
     () => !parentId || isPhoneOverlayOpen(parentId),
@@ -556,6 +585,7 @@ export function usePhoneOverlay(o: PhoneOverlayOptions): { close: () => void } {
     if (!e) return;
     e.getElement = o.getElement;
     e.keepOnBreakpoint = o.keepOnBreakpoint === true;
+    e.parentId = parentId;
     const next = o.bar ?? null;
     if (barEqual(e.bar, next)) return;
     e.bar = next;
