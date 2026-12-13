@@ -864,18 +864,34 @@ test('Z: turning into a decision changes no box: the same two boxes, in the same
   const view = await open(page, cards.z.sid)
   const card = cardIn(view, cards.z.id)
   await expect(boxesOf(card)).toHaveCount(2, { timeout: 30_000 })
-  const read = async () => ({
-    kinds: await boxesOf(card).evaluateAll((els) => els.map((e) => e.getAttribute('data-kind'))),
-    fields: await boxesOf(card).evaluateAll((els) => els.map((e) => !!e.querySelector('[data-testid="org-thread-box-follow-input"]'))),
-    acks: await boxesOf(card).evaluateAll((els) => els.map((e) => !!e.querySelector('[data-testid="org-thread-entry-ack"]'))),
-    text: await boxesOf(card).allInnerTexts(),
-    // Each box's top from the card's own top, and on the page.
-    tops: await boxesOf(card).evaluateAll((els) => els.map((e) => { const c = e.closest('[data-testid="org-thread"]')!.getBoundingClientRect().top; const t = e.getBoundingClientRect().top; return { inCard: Math.round(t - c), page: Math.round(t) } })),
-    // The foot's tools, outside the boxes: a held card's Snooze is its ask's (action-snooze), a thread's its own.
-    foot: await card.locator('[data-testid="action-snooze"], [data-testid="org-thread-snooze"], [data-testid="org-thread-watch"], [data-testid="org-thread-layer-menu-btn"]').evaluateAll((els) => els
-      .filter((e) => !e.closest('[data-testid="org-thread-entry"]'))
-      .map((e) => ({ 'action-snooze': 'snooze', 'org-thread-snooze': 'snooze', 'org-thread-watch': 'watch' } as Record<string, string>)[e.getAttribute('data-testid')!] ?? 'menu')),
+  // One look at the card, taken in the page at one instant. Six reads one after another met a card
+  // drawn again between them: a box one read had taken was off the page by the time its place was
+  // asked, and `closest` found no card (2026-12-13, this walk red in 2 runs of 3).
+  const look = () => card.evaluate((c) => {
+    // The card itself drawn again since it was found: look again.
+    if (!c.isConnected) return null
+    const els = Array.from(c.querySelectorAll<HTMLElement>('[data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"]'))
+    const top = c.getBoundingClientRect().top
+    const tool: Record<string, string> = { 'action-snooze': 'snooze', 'org-thread-snooze': 'snooze', 'org-thread-watch': 'watch' }
+    return {
+      kinds: els.map((e) => e.getAttribute('data-kind')),
+      fields: els.map((e) => !!e.querySelector('[data-testid="org-thread-box-follow-input"]')),
+      acks: els.map((e) => !!e.querySelector('[data-testid="org-thread-entry-ack"]')),
+      text: els.map((e) => e.innerText),
+      // Each box's top from the card's own top, and on the page.
+      tops: els.map((e) => { const t = e.getBoundingClientRect().top; return { inCard: Math.round(t - top), page: Math.round(t) } }),
+      // The foot's tools, outside the boxes: a held card's Snooze is its ask's (action-snooze), a thread's its own.
+      foot: Array.from(c.querySelectorAll('[data-testid="action-snooze"], [data-testid="org-thread-snooze"], [data-testid="org-thread-watch"], [data-testid="org-thread-layer-menu-btn"]'))
+        .filter((e) => !e.closest('[data-testid="org-thread-entry"]'))
+        .map((e) => tool[e.getAttribute('data-testid')!] ?? 'menu'),
+    }
   })
+  type Look = Awaited<ReturnType<typeof look>>
+  const read = async (): Promise<NonNullable<Look>> => {
+    const got: { v: Look } = { v: null }
+    await expect.poll(async () => (got.v = await look()) !== null, { timeout: 15_000 }).toBe(true)
+    return got.v!
+  }
   const before = await read()
   expect(before.kinds).toEqual(['update', 'answer'])
   expect(before.fields).toEqual([true, true])
