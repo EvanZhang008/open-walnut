@@ -144,6 +144,8 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
       asked.setAttribute('data-testid', 'org-thread-bubble')
       asked.setAttribute('data-message-id', 'tm-plums00009')
       waiting.closest('li')!.prepend(asked)
+      // Box C, after B: live, its own field, his words never reach it (a rule that takes any live box would put the focus here).
+      const other = c.addBox('tm-plums00010')
       active = by === 'click' ? c.send : c.field
       const press = boxPressOf(ID)
       expect(press?.said).toEqual(new Set(['tm-plums00009']))
@@ -157,11 +159,77 @@ describe('his clicked Send on a box: the focus goes to his new box', () => {
       focusAfterWords(ID, press)
       await frames()
       expect(active, `by ${by}: the focus in the field of the box his words joined`).toBe(waiting)
+      expect(active, `by ${by}: never the box his words did not reach`).not.toBe(other)
       c.list.remove()
     }
   })
   it('the focus elsewhere at his press (another card, the page): no press is read', () => {
     active = null
     expect(boxPressOf(ID)).toBeNull()
+  })
+  // Review rz M2: a clicked Send in WebKit (the Mac app, iOS) focuses nothing and blurs his field, so the
+  // focus is on the page at his press. The press is found by his box's own key.
+  it('a clicked Send that left the focus on the page (WebKit): read by his box\'s key, the focus goes to his new box', async () => {
+    const c = card()
+    active = null
+    const press = boxPressOf(ID, 'tm-plums00001')
+    expect(press?.typed, 'his box\'s own field').toBe(c.field)
+    expect(press?.before).toEqual(new Set(['tm-plums00001']))
+    const mine = c.addBox('local-1796600000011')
+    focusAfterWords(ID, press)
+    await frames()
+    expect(active).toBe(mine)
+    expect(boxPressOf(ID, 'tm-plums00099'), 'a box not drawn: no press').toBeNull()
+    c.list.remove()
+  })
+  // Review rz m5: stop() before the first frame runs cancels it; nothing places after it.
+  it('stopped before its first frame (its time up): nothing is placed after', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const c = card()
+      active = c.field
+      const press = boxPressOf(ID)
+      c.addBox('tm-plums00007')
+      focusAfterWords(ID, press)
+      vi.advanceTimersByTime(3_001)
+      await frames()
+      expect(active, 'the focus where he left it').toBe(c.field)
+      c.list.remove()
+    } finally { vi.useRealTimers() }
+  })
+})
+
+// Review rz M1 (the task owner's decision 2026-12-13): once his box's field holds the focus and is still
+// on the page, his focus anywhere else ends the follow; nothing is pulled back.
+describe('his focus moved after the field was placed: never taken back', () => {
+  it('a click on a group head: the focus stays on that head', async () => {
+    const c = card()
+    const gh = document.createElement('button'); gh.setAttribute('data-testid', 'org-thread-group-head'); gh.focus = () => { active = gh }
+    c.list.prepend(gh)
+    active = c.field
+    const press = boxPressOf(ID)
+    const mine = c.addBox('local-1796600000005')
+    focusAfterWords(ID, press)
+    await frames()
+    expect(active).toBe(mine)
+    gh.focus()
+    c.list.appendChild(document.createElement('div'))
+    await frames()
+    expect(active, 'his group head keeps the focus').toBe(gh)
+    c.list.remove()
+  })
+  it('a click on plain words elsewhere (the focus to the page): the page keeps it', async () => {
+    const c = card()
+    active = c.field
+    const press = boxPressOf(ID)
+    const mine = c.addBox('local-1796600000006')
+    focusAfterWords(ID, press)
+    await frames()
+    expect(active).toBe(mine)
+    active = null
+    c.list.appendChild(document.createElement('div'))
+    await frames()
+    expect(document.activeElement, 'the page keeps it').toBe(document.body)
+    c.list.remove()
   })
 })

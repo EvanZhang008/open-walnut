@@ -25,8 +25,12 @@ export interface OrgThreadsState {
    * card he replied on stayed in Needs you; on his data a read takes seconds).
    */
   heard: (threadId: string, saved?: OrgThread, words?: string, box?: HeardBox) => void;
-  /** His press on a box's own Send (threads_box_input), told before its send goes: a list that holds his presses reads where his focus is then (useAckStay.tsx). */
-  boxPress?: (threadId: string) => void;
+  /**
+   * His press on a box's own Send (threads_box_input), told before its send goes: a list that holds
+   * his presses reads that box and the card then (useAckStay.tsx). Returns what lets the record go
+   * when the send fails.
+   */
+  boxPress?: (threadId: string, box: HeardBox) => () => void;
   /**
    * He acted on a thread's card (experiment threads_leave_at_once, thread-left.ts): it is drawn out of
    * his sight now, on every surface of the node; settle it with the write's outcome (a failure brings

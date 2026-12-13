@@ -10,8 +10,12 @@ import { boxFollowUpOn } from '../../../../src/core/org/thread-box-follow-up';
 import { withRecord } from './thread-row-merge';
 import { ackAnswerOn } from '../../../../src/core/org/thread-answer-ack';
 
-/** The box of the card his words were typed in (threads_box_input): its ack id, and what its Acknowledge reads (none: it draws none). */
-export interface HeardBox { re: string; seen: AckSeen | null }
+/**
+ * The box of the card his words were typed in (threads_box_input): its ack id, what its Acknowledge
+ * reads (none: it draws none), and its key on the page (`key`: thread-card-boxes.tsx `data-entry`;
+ * where the focus follows from, ack-stay-focus.ts boxPressOf).
+ */
+export interface HeardBox { re: string; seen: AckSeen | null; key?: string }
 
 /** The id of his words drawn before the server files them (heardOn): never a message of the server's. */
 const LOCAL_WORDS = 'local-';

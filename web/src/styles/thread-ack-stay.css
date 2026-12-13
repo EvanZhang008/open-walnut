@@ -204,7 +204,7 @@
 /* An Undo that did not go says so where the card's own failure line is, in the row the stay hides. */
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) .org-thread-write-failed[data-how="undo"] { visibility: visible; }
 
-/* On the group's head: how many he acknowledged there, and the ring with the time left. */
+/* On the group's head: how many he acknowledged or handled there (and closed by its node), and the ring with the time left. */
 .thread-ack-stay-head {
   display: inline-flex;
   align-items: center;

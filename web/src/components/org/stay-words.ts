@@ -46,6 +46,8 @@ export const UNDONE_WORD = 'Undone';
 export const REOPEN_WORD = 'Reopen';
 /** The ring's hover text on a group's greyed count says when they leave: timed from his last Acknowledge (each press starts the clock again), */
 export const RING_AFTER_ACK = 'after your last Acknowledge';
+/** or from his last action when a press of his other than Acknowledge is among them (the group's head says "handled": ThreadGroupHead.tsx groupStayed), */
+export const RING_AFTER_PRESS = 'after your last action';
 /** or, with no press of his in the list, from the first close (a node's close joins a running clock: node-close-stay.ts). */
 export const RING_AFTER_CLOSE = 'after the first close';
 

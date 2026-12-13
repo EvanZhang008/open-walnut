@@ -100,22 +100,39 @@ const saidIn = (el: Element): string[] => Array.from(el.querySelectorAll<HTMLEle
 
 /**
  * His press on one box's own Send (threads_box_input), read as he presses it, before the send: the
- * key he pressed (the field, or the Send key a click focused), the keys of the card's boxes then, and
- * the ids of his words drawn in them then (`said`: a box holding words of his not among them is the
- * one his words joined).
+ * key he pressed (the field, or the Send key a click focused), his box's key, the keys of the card's
+ * boxes then, and the ids of his words drawn in them then (`said`: a box holding words of his not
+ * among them is the one his words joined).
  * Read later, at the send's answer, both were gone (round z, 2026-12-13): his clicked Send is disabled
  * as the field empties, so the focus fell to the page and the list put it on the card's head
  * (OrgThreadsByState keepFocusHome), and his words' box was drawn already, so no box read as new.
  */
-export interface BoxPress { typed: HTMLElement; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
+export interface BoxPress { typed: HTMLElement; key: string; card: HTMLElement; before: ReadonlySet<string>; said: ReadonlySet<string> }
 
-/** The press on the card `threadId` now (BoxPress), or null when the focus is not in that card. */
-export function boxPressOf(threadId: string): BoxPress | null {
+/**
+ * The press on the box `key` of the card `threadId` now (BoxPress), found by that box's key, never by
+ * where the focus is: a clicked Send in WebKit (the Mac app, iOS) focuses nothing and blurs his field,
+ * so the focus is on the page (review rz M2). The card the focus is in comes first (one card drawn on
+ * two surfaces). No key (a send from no box's own field): read where the focus is. Null when that box
+ * or card is not drawn, or, with no key, when the focus is not in the card.
+ */
+export function boxPressOf(threadId: string, key?: string): BoxPress | null {
   if (typeof document === 'undefined' || typeof HTMLElement === 'undefined') return null;
-  const typed = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-  const card = typed?.closest<HTMLElement>(CARD_ROWS);
-  if (!typed || !card || card.dataset.threadId !== threadId) return null;
-  return { typed, card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')), said: new Set(saidIn(card)) };
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const inCard = active?.closest<HTMLElement>(CARD_ROWS);
+  const focused = inCard?.dataset.threadId === threadId ? inCard : null;
+  let typed: HTMLElement | null = null;
+  let card: HTMLElement | null = null;
+  if (key === undefined) [typed, card] = [focused ? active : null, focused];
+  else {
+    const cards = Array.from(document.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`));
+    for (const c of focused ? [focused, ...cards.filter((x) => x !== focused)] : cards) {
+      const field = Array.from(c.querySelectorAll<HTMLElement>(BOX_FIELDS)).find((f) => keyOf(f) === key);
+      if (field) { card = c; typed = active && field.closest(BOX_ROW)?.contains(active) ? active : field; break; }
+    }
+  }
+  if (!typed || !card) return null;
+  return { typed, key: key ?? keyOf(typed), card, before: new Set(Array.from(card.querySelectorAll<HTMLElement>(BOX_ROW)).map((b) => b.dataset.entry ?? '')), said: new Set(saidIn(card)) };
 }
 
 /**
@@ -127,27 +144,32 @@ export function boxPressOf(threadId: string): BoxPress | null {
  * still; else nowhere. `press`: read at his press (boxPressOf), else now. A box not drawn yet (a slow answer, the
  * server's record taking the place of the drawn one) is waited for while nothing else holds the
  * focus, for KEEP_FIELD_MS, and while the field it placed is his words' box drawn before the server
- * filed them, till the record takes its place (RECORD_WAIT_MS at most). Never scrolls.
+ * filed them, till the record takes its place (RECORD_WAIT_MS at most). Once a field is placed and
+ * still drawn, his focus anywhere else ends it: nothing is pulled back (review rz M1). Never scrolls.
  */
 export function focusAfterWords(threadId: string, press?: BoxPress | null): void {
   if (typeof document === 'undefined' || typeof requestAnimationFrame === 'undefined' || typeof MutationObserver === 'undefined') return;
   const at = press ?? boxPressOf(threadId);
   if (!at) return;
-  const { typed, card: from, before, said } = at;
+  const { typed, key: typedKey, card: from, before, said } = at;
   const list = from.closest<HTMLElement>('[data-testid=org-threads]') ?? document.body;
-  const typedKey = keyOf(typed);
   const cardNow = () => (from.isConnected ? from : list.querySelector<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`));
   // This card's own head: the list put the focus there when his clicked Send, disabled by the send, let it fall (keepFocusHome).
   const ownHead = (a: Element) => a.matches(LIST_ONWARD.head) && a.closest<HTMLElement>(CARD_ROWS)?.dataset.threadId === threadId;
   let mine: HTMLElement | null = null;
   // The placed field is in the box his words were drawn in before the server filed them (heardOn): its record comes with the next read.
   let mineDrawn = false;
-  // Where the focus may be while this still places it: nowhere, a group's head or this card's own
-  // (OrgThreadsByState keepFocusHome took it from a key that went), the key he pressed, or the field placed here.
-  const ours = (a: Element | null) => !a || a === document.body || a === typed || a === mine || a.matches(GROUP_HEAD) || ownHead(a) || !!a.closest('[data-ack-stay-box], [data-ack-stay], [inert]');
+  // Where the focus may be while this still places it. With the field placed here still drawn: only
+  // there (he moved it: a group head, another card, the page). Before that, or once the record took
+  // its place: nowhere, a group's head or this card's own (OrgThreadsByState keepFocusHome took it
+  // from a key that went), the key he pressed, or a greyed part.
+  const ours = (a: Element | null) => (mine?.isConnected ? a === mine
+    : !a || a === document.body || a === typed || a.matches(GROUP_HEAD) || ownHead(a) || !!a.closest('[data-ack-stay-box], [data-ack-stay], [inert]'));
   let frame = 0;
+  let stopped = false;
   const place = () => {
     frame = 0;
+    if (stopped) return;
     const active = document.activeElement;
     if (!ours(active)) { stop(); return; }
     const card = cardNow();
@@ -161,14 +183,15 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     // No field takes it: off a key a second Enter would press, never off the card's head, the list's home for it.
     } else if (active instanceof HTMLElement && active !== document.body && card?.contains(active) && !ownHead(active)) active.blur();
   };
-  const observer = new MutationObserver(() => { if (!frame) frame = requestAnimationFrame(place); });
+  const observer = new MutationObserver(() => { if (!stopped && !frame) frame = requestAnimationFrame(place); });
   const begun = Date.now();
   // A read on a busy page can bring the record later than KEEP_FIELD_MS (2026-12-13, round z: the focus left on the card's head).
-  const expire = () => { if (mineDrawn && Date.now() - begun < RECORD_WAIT_MS) timer = setTimeout(expire, KEEP_FIELD_MS); else stop(); };
+  const expire = () => { if (stopped) return; if (mineDrawn && Date.now() - begun < RECORD_WAIT_MS) timer = setTimeout(expire, KEEP_FIELD_MS); else stop(); };
   let timer = setTimeout(expire, KEEP_FIELD_MS);
-  function stop() { observer.disconnect(); clearTimeout(timer); if (frame) cancelAnimationFrame(frame); frame = 0; }
+  function stop() { stopped = true; observer.disconnect(); clearTimeout(timer); if (frame) cancelAnimationFrame(frame); frame = 0; }
   observer.observe(list, { childList: true, subtree: true, attributes: true, attributeFilter: ['inert', 'data-ack-stay', 'data-ack-stay-box'] });
-  requestAnimationFrame(() => { frame = requestAnimationFrame(place); });
+  // Both frames recorded, so stop() before either runs cancels it (review rz m5).
+  frame = requestAnimationFrame(() => { frame = stopped ? 0 : requestAnimationFrame(place); });
 }
 /** How long after his words the focus follows his new box's field when it is drawn anew. */
 const KEEP_FIELD_MS = 3000;

@@ -248,10 +248,13 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   }, [given.update, live, every]);
 
   // His press on a box's own Send, read before its send (ack-stay-focus.ts BoxPress): where his focus goes after it (heard).
+  // One per card and box (two sends in flight on one card each keep their own); a send that failed lets it go (review rz m4).
   const pressed = useRef(new Map<string, BoxPress>());
-  const boxPress = useLeanCallback((threadId: string): void => {
-    const p = boxPressOf(threadId);
-    if (p) pressed.current.set(threadId, p); else pressed.current.delete(threadId);
+  const boxPress = useLeanCallback((threadId: string, box: HeardBox): (() => void) => {
+    const at = pressKey(threadId, box);
+    const p = boxPressOf(threadId, box.key);
+    if (p) pressed.current.set(at, p); else pressed.current.delete(at);
+    return () => { if (pressed.current.get(at) === p) pressed.current.delete(at); };
   }, []);
 
   // His Follow up from one box's own field (threads_box_input): that box greys with "Followed up", one
@@ -259,6 +262,9 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
   // the card keeps its place, his new question live in it.
   const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string, box?: HeardBox): void => {
     const seen = box?.seen;
+    // Taken whatever is drawn now: no record outlives the send it was read for.
+    const press = box ? pressed.current.get(pressKey(threadId, box)) : undefined;
+    if (box) pressed.current.delete(pressKey(threadId, box));
     // Judged on the rows the stay draws from (`live`: a held card's row the list no longer holds included), as his Acknowledge is.
     const row = seen ? (drawStays(live, latest.current) ?? []).find((t) => t.id === threadId) : undefined;
     const now = live?.find((t) => t.id === threadId);
@@ -268,8 +274,6 @@ export function useAckStay(given: OrgThreadsState, key: string, opts?: AckStayOp
       const before = stay && !stay.whole ? (boxSeen.current.get(threadId) ?? []).filter((s) => stay.boxes.has(s.id)) : [];
       const last = patchLeaves(ackAnswersPatch([...before, seen]), now, live ?? undefined) === 'ack';
       // Never onward to a button (focusOnward is his Acknowledge's): a second Enter would acknowledge a box he may not have read.
-      const press = pressed.current.get(threadId);
-      pressed.current.delete(threadId);
       focusAfterWords(threadId, press);
       boxSeen.current.set(threadId, [...before, seen]);
       setHeld((h) => ({ key: h.key, m: stayFollowed(h.m, row, seen.id, Date.now(), last, words ?? '') }));
@@ -486,3 +490,6 @@ export function useChoiceHeld(threadId: string): boolean {
 
 /** An approval drawn on a card (ThreadApprovals.tsx): what his answer on it greys when the card stays his. */
 const APPROVAL_ROWS = '.approval-thread-box';
+
+/** Where his press on one box's own Send is kept (useAckStay pressed): by card and box. */
+function pressKey(threadId: string, box: HeardBox): string { return `${threadId}\n${box.re}`; }

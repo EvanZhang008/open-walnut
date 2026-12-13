@@ -8,12 +8,12 @@
  * that takes it out of the set. Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { ACK_STAY_MS, NO_STAYS, cardGreyed, stayAcked } from '../../web/src/components/org/ack-stay'
+import { ACK_STAY_MS, NO_STAYS, cardGreyed, stayAcked, stayChose } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { nodeCloseGroup, nodeClosesBetween, nodeCloseWords, stayNodeClosed } from '../../web/src/components/org/node-close-stay'
 import { setDoneKindRead } from '../../src/core/org/thread-groups'
-import { ringTitle, stayedWords } from '../../web/src/components/org/ThreadGroupHead'
-import { RING_AFTER_ACK, RING_AFTER_CLOSE } from '../../web/src/components/org/stay-words'
+import { groupStayed, ringTitle, stayedWords } from '../../web/src/components/org/ThreadGroupHead'
+import { REPLIED_WORD, RING_AFTER_ACK, RING_AFTER_CLOSE, RING_AFTER_PRESS } from '../../web/src/components/org/stay-words'
 import { listedForHim } from '../../src/core/org/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -133,5 +133,20 @@ describe('the group head', () => {
   it('its ring times them from his last Acknowledge, or from the first close while no press of his is greyed', () => {
     expect(ringTitle(true)).toBe(`They leave together 5 minutes ${RING_AFTER_ACK}`)
     expect(ringTitle(false)).toBe(`They leave together 5 minutes ${RING_AFTER_CLOSE}`)
+    expect(ringTitle(true, false), 'a press other than Acknowledge among them').toBe(`They leave together 5 minutes ${RING_AFTER_PRESS}`)
+  })
+  // QA 2026-12-10, review rz m2: a reply greys the card whole and is "handled" on the head, never "acknowledged".
+  it('counts his Acknowledge as acknowledged and his reply as handled, a node\'s close apart', () => {
+    const now = T0 + 60_000
+    const gate = row('th-gate00000001', 'garden gate')
+    let m = stayAcked(NO_STAYS, BEANS, now)
+    m = stayChose(m, SHED, now, REPLIED_WORD, false, 'Use the slate.')
+    m = stayNodeClosed(m, [[gate, nodeClosed(gate, 'Hung.')]], now)
+    const cards = [BEANS, SHED, gate]
+    expect(cards.every((t) => cardGreyed(m, t.id))).toBe(true)
+    expect(groupStayed([BEANS], m)).toEqual({ acked: 1, closed: 0, other: 0 })
+    expect(groupStayed([SHED], m)).toEqual({ acked: 0, closed: 0, other: 1 })
+    expect(groupStayed(cards, m)).toEqual({ acked: 1, closed: 1, other: 1 })
+    expect(stayedWords(1, 1, 1)).toBe('\u00b7 1 acknowledged, 1 handled, 1 closed')
   })
 })

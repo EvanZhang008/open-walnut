@@ -7,15 +7,16 @@
  *
  * Its count is GroupCount, the one count every group head draws, folded or not: while cards of the
  * group stand greyed after his Acknowledge (experiment threads_ack_stays, ack-stay.ts) it leaves them
- * out at once and adds how many and one small ring with the time left before they leave together:
- * "For your information 5, 2 acknowledged" and the ring. With none greyed (the switch off too) it is the count alone.
+ * out at once and adds how many, by what greyed them, and one small ring with the time left before they
+ * leave together: "For your information 5, 2 acknowledged, 1 handled" and the ring (groupStayed). With
+ * none greyed (the switch off too) it is the count alone.
  */
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
-import { ACK_STAY_MS } from './ack-stay';
+import { ACK_STAY_MS, type AckStays } from './ack-stay';
 import { stayedIn } from './ack-stay-draw';
 import { AckStayContext } from './useAckStay';
-import { RING_AFTER_ACK, RING_AFTER_CLOSE } from './stay-words';
+import { RING_AFTER_ACK, RING_AFTER_CLOSE, RING_AFTER_PRESS } from './stay-words';
 import { fullMotion } from '@/utils/motion';
 
 export const GROUP_NEWS_LABEL = 'Something here is new for you';
@@ -50,17 +51,31 @@ export function GroupCount({ count, cards = [] }: Counted) {
   const greyed = stayedIn(cards, m);
   const shown = <span className="org-thread-group-count" data-testid="org-thread-group-count">{count - greyed}</span>;
   if (!greyed) return shown;
-  // Cards its node closed stay greyed on the same clock (node-close-stay.ts): they are said apart, never as acknowledged.
-  const closed = cards.filter((t) => !!m.stays.get(t.id)?.closer).length;
-  // Counted by what he did: his Acknowledge is "acknowledged", any other press (a choice, a Follow up, a
-  // Snooze, a fold) "handled" (the old list's stay report, 2026-12-10: a Snooze counted as acknowledged).
-  const other = cards.filter((t) => { const s = m.stays.get(t.id); return !!s?.whole && !s.closer && !!s.word; }).length;
-  const pressed = [...m.stays.values()].some((s) => !s.closer);
-  return <>{shown}<AckStayRing n={greyed - closed - other} closed={closed} other={other} title={ringTitle(pressed)} deadline={m.deadline} /></>;
+  const { acked, closed, other } = groupStayed(cards, m, greyed);
+  const pressed = [...m.stays.values()].filter((s) => !s.closer);
+  // The clock runs from his last press of any kind: "Acknowledge" only while every press of his is one.
+  const title = ringTitle(pressed.length > 0, pressed.every((s) => !s.word && !s.followed?.size));
+  return <>{shown}<AckStayRing n={acked} closed={closed} other={other} title={title} deadline={m.deadline} /></>;
 }
 
-/** The ring's hover text: when the greyed cards leave, from his last Acknowledge, or from the first close while none of his is greyed in the list. Pure. */
-export const ringTitle = (pressed: boolean): string => `They leave together ${MINUTES} minutes ${pressed ? RING_AFTER_ACK : RING_AFTER_CLOSE}`;
+/**
+ * How a group's `greyed` cards (stayedIn) are said on its head. Cards its node closed stay greyed on
+ * the same clock (node-close-stay.ts): "closed", never acknowledged. Of his own: his Acknowledge is
+ * "acknowledged", any other press that greys a card whole (a reply, a choice, a Snooze, a fold)
+ * "handled" (QA 2026-12-10: a Snooze counted as acknowledged). Pure.
+ */
+export function groupStayed(cards: readonly { id: string }[], m: AckStays, greyed = stayedIn(cards, m)): { acked: number; closed: number; other: number } {
+  const closed = cards.filter((t) => !!m.stays.get(t.id)?.closer).length;
+  const other = cards.filter((t) => { const s = m.stays.get(t.id); return !!s?.whole && !s.closer && !!s.word; }).length;
+  return { acked: greyed - closed - other, closed, other };
+}
+
+/**
+ * The ring's hover text: when the greyed cards leave, from his last Acknowledge (`acksOnly`: every
+ * press of his greyed in the list is one), from his last action (another press among them: the
+ * head says "handled"), or from the first close while none of his is greyed in the list. Pure.
+ */
+export const ringTitle = (pressed: boolean, acksOnly = true): string => `They leave together ${MINUTES} minutes ${!pressed ? RING_AFTER_CLOSE : acksOnly ? RING_AFTER_ACK : RING_AFTER_PRESS}`;
 
 /** What the head says of its greyed cards: "· 2 acknowledged", "· 3 closed", "· 2 acknowledged, 1 handled, 3 closed". Pure. */
 export function stayedWords(acked: number, closed: number, other = 0): string {
@@ -84,7 +99,7 @@ const STEP_MS = ACK_STAY_MS / RING_STEPS;
 export const ringSteps = (left: number): number => Math.max(0, Math.min(RING_STEPS - 1, Math.floor((Math.max(0, left) - 1) / STEP_MS)));
 
 /**
- * "N acknowledged" after a middle dot, and the ring of the time left, moving a step at a time: one
+ * "N acknowledged" (and "N handled", "N closed": stayedWords) after a middle dot, and the ring of the time left, moving a step at a time: one
  * timeout to the next step, never per frame. With less motion (Reduce Motion, styles/motion.css's
  * data-motion) the ring is not drawn (thread-ack-stay.css) and nothing is timed.
  */
