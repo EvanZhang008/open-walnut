@@ -23,6 +23,7 @@ import { PROD, cardSel, copyOf, endTimer, openCard, preparePage, resting } from 
 import { loadHome } from './draft-helpers'
 import { holdApprovalsLock } from './approvals-lock'
 import { armStayLookGuard, expectNoStayLookFaults } from './stay-look-guard'
+import { stretchTimersOver } from '../../helpers/wall-clock-cures'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -663,6 +664,10 @@ test('800 px: his own question on a card in its stay ends the stay at once and f
   const { ids: [, pressed, next], lead } = await open(page, 800, 'his-message')
   const card = await openCard(page, pressed)
   const from = await card.evaluate((el) => el.closest<HTMLElement>('[data-testid="org-thread-group"]')!.dataset.group!)
+  // "At once, never at the stay's end": the stay's own clock (300 s, stay-clock.ts armDeadline) and every
+  // other timer of the page longer than 20 s wait ten minutes, so a card filed by the stay's end outlasts
+  // this test and only his question can file it (tests/helpers/wall-clock-cures.ts stretchTimersOver).
+  const unstretch = await stretchTimersOver(page, 20_000)
   await snooze(page, card)
   await expect(card, 'greyed in place').toHaveAttribute('data-ack-stay', '', { timeout: 2_000 })
   await page.waitForTimeout(1_500)
@@ -676,7 +681,7 @@ test('800 px: his own question on a card in its stay ends the stay at once and f
   if ((await working.getAttribute('data-open')) !== 'true') await working.getByTestId('org-thread-group-head').click()
   await expect.poll(() => drawnIn(page, 'working'), { timeout: 10_000, message: 'filed in Working' }).toContain(pressed)
   console.log(`his question filed the card ${Date.now() - asked} ms after it was sent`)
-  expect(Date.now() - asked, 'at once, never at the stay\'s end (300 s)').toBeLessThan(20_000)
+  await unstretch()
   expect(await drawnIn(page, from), 'gone from where it stood').not.toContain(pressed)
   await expect(card, 'its stay is over: live').not.toHaveAttribute('data-ack-stay', '')
   await expect(card.locator('[data-ack-stay-box]')).toHaveCount(0)
