@@ -246,11 +246,6 @@ test('a turn after paging extends the view by delta and keeps the pages', async 
   await box.press('Enter');
   await expect(panel.locator('.session-history')).toContainText('processed your message', { timeout: 60_000 });
 
-  if (!BOUND) {
-    // The pages are still there, untouched, and the new turn arrived once.
-    await expect.poll(async () => (await markers(panel)).length).toBe(held.length);
-    expect(await markers(panel)).toEqual(expectedTurns(0, WHALE_TURNS));
-  }
   // The mock CLI echoes the words in its reply, so count the user's own bubble, not the text.
   await expect(panel.locator('.session-msg-user', { hasText: prompt }), 'the new turn is shown once').toHaveCount(1);
   // It got there by delta, not by a full rebuild that would have dropped the pages.
@@ -258,19 +253,15 @@ test('a turn after paging extends the view by delta and keeps the pages', async 
   await expect.poll(() => fetches.some((u) => u.includes('since=')), { timeout: 30_000 }).toBe(true);
   await page.waitForTimeout(1500);
   expect(fetches.filter((u) => !u.includes('since=') && !u.includes('before='))).toEqual([]);
-  if (!BOUND) {
-    expect(await markers(panel)).toEqual(expectedTurns(0, WHALE_TURNS));
-    await expect(panel.locator('.session-msg-user', { hasText: prompt })).toHaveCount(1);
-    expect(await earlierBtn(panel).count()).toBe(0);
-    return;
-  }
-  // With the window's end the send took the box to the live end, which draws at most the cap. The
-  // pages are still held, untouched: back up to the start without one more page from the server,
-  // then every turn once, in order, down to the new turn shown once.
+  // The send took the box to the live end. A reader who follows the end draws only the default
+  // tail (render-window.ts `follow`; with the window's end, at most the cap), so the rows above it
+  // are held, not drawn. The pages are still held, untouched: back up to the start without one
+  // more page from the server, then every turn once, in order, down to the new turn shown once.
   await readToTheStart(panel);
   expect(fetches.filter((u) => u.includes('before=')), 'the pages were kept, not fetched again').toEqual([]);
   expect((await markers(panel))[0]).toBe(held[0]);
-  expect(await readDown(panel)).toEqual(expectedTurns(0, WHALE_TURNS));
+  expect(await earlierBtn(panel).count()).toBe(0);
+  expect(BOUND ? await readDown(panel) : await markers(panel)).toEqual(expectedTurns(0, WHALE_TURNS));
   await expect(panel.locator('.session-msg-user', { hasText: prompt })).toHaveCount(1);
   expect(fetches.filter((u) => u.includes('before=')), 'reading down asked for no page').toEqual([]);
 });
