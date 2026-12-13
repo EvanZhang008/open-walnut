@@ -14,6 +14,7 @@ import { requestOpenOnPage } from '@/utils/taskbar-minimize';
 import { closeChip, closeRecent, moveTaskbarChip, takeFromTaskbar, useTaskbarLists } from '@/pages/sessionTaskbarStore';
 import { useTaskbarSettings } from '@/hooks/useTaskbarSettings';
 import { SessionTaskbar } from './SessionTaskbar';
+import { sideOpenNav } from '@/components/org/org-side-history';
 
 export function AppTaskbar() {
   const phone = usePhoneLayout();
@@ -26,11 +27,12 @@ export function AppTaskbar() {
   const restore = (sessionId: string) => {
     if (location.pathname === '/org' || location.pathname.startsWith('/org/')) {
       // The Org page opens it its own way (a node's chat selects its node, anything else opens
-      // beside the page, replacing the history entry on a desktop).
+      // beside the page); before the page answers, the same history rule (org-side-history.ts).
       if (requestOpenOnPage(sessionId)) { takeFromTaskbar(sessionId); return; }
       const params = new URLSearchParams(location.search);
+      const nav = sideOpenNav(params.get('open'), `session:${sessionId}`);
       params.set('open', `session:${sessionId}`);
-      navigate({ pathname: location.pathname, search: `?${params.toString()}` });
+      navigate({ pathname: location.pathname, search: `?${params.toString()}` }, nav);
       takeFromTaskbar(sessionId);
       return;
     }

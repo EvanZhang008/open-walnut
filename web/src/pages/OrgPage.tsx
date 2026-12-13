@@ -58,6 +58,7 @@ import { useOrgSettings } from '@/components/org/useOrgSettings';
 import { useAvatarEditor } from '@/components/org/useAvatarEditor';
 import { OrgNodeDetail, type OrgAnswers, type OrgTab } from '@/components/org/OrgNodeDetail';
 import type { AnswerFailure } from '@/components/org/OrgInlineAnswer';
+import { closeGoesBack, entryIndex, entryState, sideMark, poppedSideClosed, sideOpenNav, type SidePlace } from '@/components/org/org-side-history';
 import { OrgSidePanel, parseSideTarget, sideTargetParam, type OrgSideTarget } from '@/components/org/OrgSidePanel';
 import {
   adoptLegacyPins, homeLocksFor, HOME_OFF_MAX, HOME_OFF_VIEW, orgStripToggleLock, orgStripView, pinsOfNode, readNodeOpen,
@@ -409,15 +410,26 @@ export function OrgPage() {
   // Only for the node the URL names, once it is the one shown: a link to a row the list has not
   // brought yet shows the default node meanwhile, and a project its VP leads shows that VP.
   const nodePlaced = !phone && !nodeArriving && !(restoring.current && !urlPlaced) && (!nodeParam || nodeParam === selected.key);
+  const lastPlace = useRef<(SidePlace & { idx: number | null }) | null>(null);
   useEffect(() => {
     if (!nodePlaced) return;
+    const prev = lastPlace.current;
+    const idx = entryIndex();
+    lastPlace.current = { node: selected.key, open: openParam, idx };
+    // A history move lands on another entry; the page's own writes here replace (same entry). The
+    // router renders a Back inside the popstate itself, so no listener of ours would hear it first,
+    // and its navigation type still says POP when the page writes right after (useSearchParamsNow).
+    const popped = !!prev && prev.idx !== idx;
     if (openParam) { writeNodeOpen(selected.key, openParam); return; }
+    // Back closed the panel (org-side-history.ts): the user let it go, so it does not come back.
+    if (poppedSideClosed(prev, lastPlace.current, popped)) { writeNodeOpen(selected.key, null); return; }
     // Kept for when the window is wide again: laid over the node, it would cover the chat unasked.
     const kept = overlays ? null : readNodeOpen(selected.key);
     if (!kept) return;
     restoredSide.current?.add(kept);
+    // history: a restore (the node's kept panel, not an opening), so it replaces.
     setParams(() => { const next = liveParams(); next.set('open', kept); return next; },
-      { replace: true, state: (window.history.state as { usr?: unknown } | null)?.usr ?? null });
+      { replace: true, state: entryState() });
   }, [nodePlaced, overlays, selected.key, openParam, setParams]);
 
   // A phone pushes the pick (Back returns to the list); the desktop replaces it. A new pick
@@ -442,6 +454,7 @@ export function OrgPage() {
       // The node's own free panel comes back with it (readNodeOpen); a phone shows the node alone, and
       // a window that lays side panels over the node never covers its chat with one unasked.
       const kept = phone || overlays || rowOf(channelsRef.current, key)?.key !== key ? null : readNodeOpen(key);
+      // history: a restore (the picked node's kept panel comes back with it).
       if (kept) { restoredSide.current?.add(kept); next.set('open', kept); } else next.delete('open');
       return next;
     }, phone ? { state: { orgPick: true } } : { replace: true });
@@ -464,28 +477,23 @@ export function OrgPage() {
       const next = liveParams();
       next.delete('tab');
       return next;
-    }, { replace: true, state: (window.history.state as { usr?: unknown } | null)?.usr ?? null });
+    }, { replace: true, state: entryState() });
   }, [setParams]);
 
-  // The side panel. A phone pushes its first opening (Back closes it); switching what it shows,
-  // and the desktop, replace, keeping the entry's state.
-  // Both refs move at the click, not at the next render, so two fast clicks push once and go back once.
-  const sideOpen = useRef(!!side);
-  sideOpen.current = !!side;
+  // The side panel. An opening pushes one entry, on every layout, so Back returns to where the user
+  // was on Org; another opening from it replaces, and its close goes Back (org-side-history.ts).
   const closing = useRef(false);
   useEffect(() => { closing.current = false; }, [openParam]);
   const openSide = useCallback((t: OrgSideTarget) => {
     log.info('org-page', 'open beside', { kind: t.kind, id: t.id });
-    const push = phone && !sideOpen.current;
-    sideOpen.current = true;
+    // Read from the address bar and its entry at the click, so two fast clicks push once.
+    const nav = sideOpenNav(liveParams().get('open'), sideTargetParam(t));
     setParams(() => {
       const next = liveParams();
       next.set('open', sideTargetParam(t));
       return next;
-    }, push
-      ? { state: { orgSide: true } }
-      : { replace: true, state: (window.history.state as { usr?: unknown } | null)?.usr ?? null });
-  }, [setParams, phone]);
+    }, nav);
+  }, [setParams]);
   // Main or a lead named anywhere on the page is a node of the page: its letter or session selects it,
   // not a second copy beside the page. A self router is still its project's work: opened beside.
   const nodeOf = useCallback((match: (t: Task) => boolean): ChannelRow | undefined => {
@@ -533,14 +541,15 @@ export function OrgPage() {
   const closeSide = useCallback(() => {
     if (closing.current) return;
     closing.current = true;
-    sideOpen.current = false;
     setSideInbox(null);
     // The user closed the node's free panel: it no longer comes back with the node. (A phone keeps
     // none, and its × never closes the one a wide window keeps.)
     if (!phone && !topicOfKey(shownKey.current)) writeNodeOpen(shownKey.current, null);
-    if ((window.history.state as { usr?: { orgSide?: boolean } } | null)?.usr?.orgSide) { navigate(-1); return; }
+    if (closeGoesBack()) { navigate(-1); return; }
+    // Opened over a kept panel (or by a link): this entry loses the panel and its mark, so a later
+    // opening pushes again and Back from here returns to the panel it was opened over.
     setParams(() => { const next = liveParams(); next.delete('open'); return next; },
-      { replace: true, state: (window.history.state as { usr?: unknown } | null)?.usr ?? null });
+      { replace: true, state: sideMark() ? null : entryState() });
   }, [navigate, setParams, phone]);
 
   /** The Home locks a panel of the strip shows (one, or none for the page's own). */

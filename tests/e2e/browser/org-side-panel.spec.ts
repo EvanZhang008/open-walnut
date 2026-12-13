@@ -5,6 +5,8 @@
  *   - a task with no session shows what it is and how to start one; × closes the panel
  *   - a reload keeps the opened task; Home opens it on home instead
  *   - a narrow window lays the panel over the detail; a phone shows it alone and Back returns
+ *   - on a wide window Back closes what was opened beside the page and stays on Org (2026-12-13:
+ *     it went to Home); over a kept panel it returns to that panel; × agrees with Back
  * The fixture is shared, so this file makes its own project and removes what it made.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -148,6 +150,72 @@ test('a reload keeps the opened task; Home opens it on home', async ({ page }) =
   await side(page).getByTestId('org-side-home').click()
   await expect(page).toHaveURL(/\/(\?|$)/)
   await expect(page.locator(`.main-page-session-column .session-panel[data-session-id="${ids.alphaSid}"]`)).toBeVisible({ timeout: 30_000 })
+})
+
+const openBeta = (page: Page) => openTaskFromRail(page, ids.beta, () => expect(side(page).getByTestId('org-side-title')).toHaveText(`Side beta ${STAMP}`, { timeout: 5_000 }))
+/** Back on Home: the Org page is gone. */
+const onHome = async (page: Page) => {
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/')
+  await expect(page.getByTestId('org-page')).toHaveCount(0)
+}
+/** The lead with no panel beside it: a panel the node kept from an earlier test is closed first. */
+async function openLeadBare(page: Page): Promise<void> {
+  await openLead(page)
+  await page.waitForTimeout(500)
+  if (await side(page).count()) {
+    await side(page).locator('.session-panel-close, [data-testid="org-side-close"]').first().click()
+    await expect(side(page)).toHaveCount(0)
+  }
+}
+const onLead = async (page: Page) => {
+  await expect(page).toHaveURL(/\/org\?/)
+  await expect(page.getByTestId('org-detail-title')).toHaveText(`${PROJECT} VP`)
+}
+
+test('Back closes the task opened beside the page and stays on Org; another opening is the same one step', async ({ page }) => {
+  await openLeadBare(page)
+  await openAlpha(page)
+  await page.goBack()
+  await expect(side(page)).toHaveCount(0)
+  await onLead(page)
+  await expect(page).not.toHaveURL(/open=/)
+  // Opened again, then another task beside it: one Back still closes the panel.
+  await openAlpha(page)
+  await openBeta(page)
+  await page.goBack()
+  await expect(side(page)).toHaveCount(0)
+  await onLead(page)
+  // Forward brings the last one back; the next Back leaves Org for the page before it.
+  await page.goForward()
+  await expect(side(page).getByTestId('org-side-title')).toHaveText(`Side beta ${STAMP}`)
+  await page.goBack()
+  await expect(side(page)).toHaveCount(0)
+  await page.goBack()
+  await onHome(page)
+})
+
+test('× agrees with Back: after it, Back leaves Org, no empty step and no panel coming back', async ({ page }) => {
+  await openLeadBare(page)
+  await openAlpha(page)
+  await side(page).locator('.session-panel-close, [data-testid="org-side-close"]').first().click()
+  await expect(side(page)).toHaveCount(0)
+  await onLead(page)
+  await page.goBack()
+  await onHome(page)
+})
+
+test('a task opened over the kept panel: Back returns to the kept one, still on Org', async ({ page }) => {
+  await openLead(page)
+  await openAlpha(page)
+  // Off to Home and back: the node shows its kept panel again, as the user left it.
+  await side(page).getByTestId('org-side-home').click()
+  await onHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(side(page)).toHaveAttribute('data-session-id', ids.alphaSid, { timeout: 30_000 })
+  await openBeta(page)
+  await page.goBack()
+  await expect(side(page)).toHaveAttribute('data-session-id', ids.alphaSid)
+  await onLead(page)
 })
 
 test('a narrow window lays the panel over the detail, which keeps its width', async ({ page }) => {
