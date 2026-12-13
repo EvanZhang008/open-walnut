@@ -339,6 +339,27 @@ function bufferMainDelta(state: StreamState, kind: PendingDelta['kind'], delta: 
 /** Tracks in-flight background fetches to avoid duplicate HTTP requests. */
 const inflightBgFetches = new Set<string>();
 
+/**
+ * Sessions an open chat on a shown page reads at each turn's end itself (SessionChatHistory's
+ * coalesced read, which writes this cache and reclaims the stream blocks it absorbs): the
+ * background delta below would be the same read again. 2026-12-12 (task 9bceb9f2): on a loaded
+ * runner a send read its open chat's history three times, this cache's delta at the batch's end
+ * beside the chat's own two.
+ */
+const turnEndReaders = new Map<string, number>();
+
+/** The caller reads `sid` at each turn's end until it calls the release. */
+export function readsTurnEnds(sid: string): () => void {
+  turnEndReaders.set(sid, (turnEndReaders.get(sid) ?? 0) + 1);
+  let held = true;
+  return () => {
+    if (!held) return;
+    held = false;
+    const n = (turnEndReaders.get(sid) ?? 1) - 1;
+    if (n > 0) turnEndReaders.set(sid, n); else turnEndReaders.delete(sid);
+  };
+}
+
 function registerGlobalListeners(): void {
   // Every session event is flight-recorded BEFORE its handler runs — the ring
   // buffer is the replay input for tests/web/chat-lab/ when the render-filter
@@ -664,7 +685,7 @@ function registerGlobalListeners(): void {
   onSessionEvent('session:batch-completed', (data: unknown) => {
     const sid = (data as { sessionId?: string })?.sessionId;
     if (!sid || !trackedSessions.has(sid)) return;
-    runWhenVisible(`session-cache:delta:${sid}`, () => { void deltaRefreshHistory(sid); });
+    runWhenVisible(`session-cache:delta:${sid}`, () => { if (!turnEndReaders.has(sid)) void deltaRefreshHistory(sid); });
   });
 
   // ── WS reconnect — refresh all tracked sessions ──
@@ -743,5 +764,6 @@ export function __resetForTesting(): void {
   streamStates.clear();
   trackedSessions.clear();
   inflightBgFetches.clear();
+  turnEndReaders.clear();
   subagentCache.clear();
 }

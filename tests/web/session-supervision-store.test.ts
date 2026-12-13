@@ -588,4 +588,47 @@ describe('session-supervision store: a burst of session events is one read', () 
     await vi.advanceTimersByTimeAsync(1_000);
     expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
   });
+
+  // 2026-12-12 (task 9bceb9f2), the send guard red in main's full runs: on a loaded runner a send's
+  // end came as `stopped` three times, 10 to 300 ms apart, and the poll landed inside the send.
+  it('a status repeated by the events after it asks for nothing, however far apart they come', async () => {
+    const SID = 'sess-burst-2';
+    reader(SID);
+    await flush();
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(1);
+    refreshSessionSupervisionSoon(SID, 'running');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
+    // The turn's end, its status sent again past the burst's quiet each time.
+    for (const gap of [0, 260, 300]) { await vi.advanceTimersByTimeAsync(gap); refreshSessionSupervisionSoon(SID, 'stopped'); }
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(3);
+    // The next send's statuses are news again; an event with no status (a reconnect) always asks.
+    refreshSessionSupervisionSoon(SID, 'running');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(4);
+    refreshSessionSupervisionSoon(SID);
+    await vi.advanceTimersByTimeAsync(300);
+    refreshSessionSupervisionSoon(SID, 'running');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(6);
+  });
+
+  it('the poll reads 15 s after the last read, never in the middle of an event\'s reads', async () => {
+    const SID = 'sess-poll-after';
+    reader(SID);
+    await flush();
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    refreshSessionSupervisionSoon(SID, 'running');
+    await vi.advanceTimersByTimeAsync(300);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
+    // 15 s after the subscribe's read: the event's read was 5 s ago, so the poll waits.
+    await vi.advanceTimersByTimeAsync(4_800);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(10_300);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(4);
+  });
 });

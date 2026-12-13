@@ -30,7 +30,10 @@ interface Entry {
   read: Promise<void> | null;
   refreshAgain: boolean;
   actionError: string | null;
-  timer: ReturnType<typeof setInterval> | null;
+  /** The poll's next read, POLL_MS after the last read ended (null: no subscriber). */
+  timer: ReturnType<typeof setTimeout> | null;
+  /** The process status of the last session event that asked for a read (null: none, or one with no status). */
+  askedStatus: string | null;
   /** When the reads started failing after a good one (0: they do not). */
   failingSince: number;
   retry: ReturnType<typeof setTimeout> | null;
@@ -53,6 +56,12 @@ const READ_RETRY_MS = 1_500;
  * for the burst, once it has gone quiet this long.
  */
 const EVENT_REREAD_MS = 250;
+/**
+ * The poll: a read this long after the last read ended, whatever asked for that one. A fixed
+ * interval also read in the middle of a send's own reads (2026-12-12, task 9bceb9f2: a third read
+ * in a send's window, on a loaded runner).
+ */
+const POLL_MS = 15_000;
 
 const entries = new Map<string, Entry>();
 
@@ -63,7 +72,7 @@ class StaleSupervisionRead extends Error {
 function entryFor(sid: string): Entry {
   let entry = entries.get(sid);
   if (!entry) {
-    entry = { snapshot: EMPTY, listeners: new Set(), holds: 0, revision: 0, read: null, refreshAgain: false, actionError: null, timer: null, failingSince: 0, retry: null, soon: null };
+    entry = { snapshot: EMPTY, listeners: new Set(), holds: 0, revision: 0, read: null, refreshAgain: false, actionError: null, timer: null, askedStatus: null, failingSince: 0, retry: null, soon: null };
     entries.set(sid, entry);
   }
   return entry;
@@ -86,19 +95,29 @@ export function getSessionSupervision(sid: string): SupervisionSnapshot {
   return entries.get(sid)?.snapshot ?? EMPTY;
 }
 
+/** The poll's next read, POLL_MS from now, while someone subscribes (a hidden page skips its turn). */
+function armPoll(sid: string, entry: Entry): void {
+  if (entry.timer) clearTimeout(entry.timer);
+  entry.timer = null;
+  if (!entry.listeners.size) return;
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') void refreshSessionSupervision(sid);
+    else armPoll(sid, entry);
+  }, POLL_MS);
+}
+
 export function subscribeSessionSupervision(sid: string, listener: () => void): () => void {
   const entry = entryFor(sid);
   entry.listeners.add(listener);
-  if (!entry.timer) {
-    entry.timer = setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') void refreshSessionSupervision(sid);
-    }, 15_000);
+  if (!entry.timer && !entry.read) {
+    armPoll(sid, entry);
     void refreshSessionSupervision(sid);
   }
   return () => {
     entry.listeners.delete(listener);
     if (!entry.listeners.size) {
-      if (entry.timer) clearInterval(entry.timer);
+      if (entry.timer) clearTimeout(entry.timer);
       entry.timer = null;
       if (entry.retry) clearTimeout(entry.retry);
       entry.retry = null;
@@ -127,10 +146,17 @@ export function holdSessionSupervision(sid: string): () => void {
   };
 }
 
-/** A read for a session event: one for a burst of them (EVENT_REREAD_MS), only while someone reads. */
-export function refreshSessionSupervisionSoon(sid: string): void {
+/**
+ * A read for a session event: one for a burst of them (EVENT_REREAD_MS), only while someone reads.
+ * `status`, the process status the event carries: an event that repeats the status the last one
+ * asked with says nothing new about the process (a send's end comes as two or three `stopped`
+ * events, 10 to 300 ms apart, 2026-12-12), and asks for nothing. An event with none always asks.
+ */
+export function refreshSessionSupervisionSoon(sid: string, status?: string): void {
   const entry = entries.get(sid);
   if (!entry?.listeners.size) return;
+  if (status !== undefined && status === entry.askedStatus) return;
+  entry.askedStatus = status ?? null;
   if (entry.soon) clearTimeout(entry.soon);
   entry.soon = setTimeout(() => {
     entry.soon = null;
@@ -177,6 +203,7 @@ export function refreshSessionSupervision(sid: string): Promise<void> {
       }
     } finally {
       entry.read = null;
+      armPoll(sid, entry);
       if (entry.refreshAgain && entry.listeners.size && !entry.snapshot.writing) void refreshSessionSupervision(sid);
       release(sid, entry);
     }

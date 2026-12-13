@@ -5,6 +5,7 @@ import { sessionReplaced } from '@/stores/session-status-store';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore, useContext, memo, isValidElement, type MutableRefObject, type ReactNode } from 'react';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
+import { readsTurnEnds } from '@/cache/session-cache';
 import { pageOfStreamBlock } from '@/utils/stream-block-page';
 import { sendFailureWords } from '@/utils/operation-error-words';
 import { insideAwayHome } from '@/utils/home-away';
@@ -985,6 +986,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const shownSignal = useContext(RouteShownSignalContext);
   const linesAsk = useRowLinesAsk();
   const ownHistory = useSessionHistory(readTimeline ? null : sessionId, historyVersion, shownSignal, linesAsk);
+  // While shown, this chat reads its session at each turn's end (bumpHistory): the session cache's
+  // own background read of it would be the same read again.
+  useEffect(() => (readTimeline || !sessionId ? undefined : whileShown(shownSignal, () => readsTurnEnds(sessionId))), [readTimeline, sessionId, shownSignal]);
   // A reader shows the publisher's history; until the publisher's first commit it
   // is still loading (never an empty session).
   const history = readTimeline ? (shared?.history ?? { ...ownHistory, loading: true, firstCheckPending: true }) : ownHistory;

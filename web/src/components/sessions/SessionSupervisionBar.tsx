@@ -66,8 +66,8 @@ export function useSessionSupervision(sid: string): SupervisionSnapshot {
   const read = useCallback(() => getSessionSupervision(sid), [sid]);
   const snapshot = useSyncExternalStore(subscribe, read, read);
   useEvent('session:status-changed', (data) => {
-    const event = data as { sessionId?: string };
-    if (shown && event.sessionId === sid) refreshSessionSupervisionSoon(sid);
+    const event = data as { sessionId?: string; process_status?: string };
+    if (shown && event.sessionId === sid) refreshSessionSupervisionSoon(sid, event.process_status);
   });
   useEvent('_ws:reconnected', () => { if (shown) refreshSessionSupervisionSoon(sid); });
   return snapshot;
