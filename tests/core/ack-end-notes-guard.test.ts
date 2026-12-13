@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import { ACK_LINE_ONLY, NO_ACTION_TAG, THREADS_WRITE_END } from '../../src/lib/turn-end-marker.js'
+import { blankComments, quotedStrings, sourceLiterals } from '../helpers/source-literals.js'
 
 type Entry =
   /** In the family: the files whose notes under this source must use the constant. */
@@ -50,8 +51,11 @@ function setLiteral(file: string, name: string): string[] {
   const src = fs.readFileSync(file, 'utf8')
   const at = src.indexOf(`${name}: ReadonlySet<string> = new Set([`)
   expect(at, `${name} in ${file}`).toBeGreaterThan(0)
-  const body = src.slice(at, src.indexOf('])', at))
-  return [...body.slice(body.indexOf('[') + 1).matchAll(/'([^']+)'|([A-Z_][A-Z0-9_]+)/g)].map((m) => m[1] ?? m[2])
+  const body = blankComments(src.slice(at, src.indexOf('])', at)))
+  const list = body.slice(body.indexOf('[') + 1)
+  // Its quoted sources, and the constants it names (read with the shared reader: a comment is no entry).
+  const names = sourceLiterals(list).reduceRight((t, l) => `${t.slice(0, l.start)}${' '.repeat(l.end - l.start)}${t.slice(l.end)}`, list).match(/\b[A-Z_][A-Z0-9_]+\b/g) ?? []
+  return [...quotedStrings(list), ...names]
 }
 
 /** A file's code without its comments. */
