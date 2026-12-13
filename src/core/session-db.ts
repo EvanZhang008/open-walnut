@@ -337,14 +337,36 @@ export function sessionIdsInStore(opts: { exceptHost?: string } = {}): string[] 
  * The ids of the rows host `hostKey` runs and judges itself (sessions/session-row-owner.ts
  * judgedByHost, rowOwnedHere on that host): host `hostKey`, `judge: 'host'` (kept in the payload),
  * found in SQL without reading a row whole. `handle`: a transaction's own connection.
+ *
+ * Answered by the judged rows' own index (JUDGED_HOST_LATE_INDEX): its few hundred entries and their
+ * rows' cells, no payload (0.5 ms on that store). Before that index is built (the first minutes after an upgrade) the same query
+ * reads the host's payloads: on clouddev's store 4,981 rows and 37.6 MB for 872 ids, 72 ms of CPU
+ * warm and 3.2 s cold, called on every round of the sessions copy (about twice a minute) and held
+ * 450 s of its loop in 15 hours (2026-12-13).
  */
 export function ownSessionIdsInStore(hostKey: string, handle: DatabaseType | null = getDb()): string[] {
   if (!handle || !hostKey) return [];
-  return prepared(handle,
-    `SELECT claude_session_id FROM sessions WHERE host = ? AND instr(payload, '"judge"') > 0 AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.judge') END = 'host'`,
-    'pluck',
-  ).all(hostKey) as string[];
+  return prepared(handle, `SELECT claude_session_id FROM sessions WHERE host = ? AND ${JUDGED_ROW}`, 'pluck').all(hostKey) as string[];
 }
+
+/**
+ * A row its host judges: its payload says `judge: 'host'`. The planner takes the judged rows' index
+ * only for a WHERE that names both terms as written here; json_valid comes first so a malformed
+ * payload never reaches json_extract.
+ */
+const JUDGED_ROW = `json_valid(payload) AND json_extract(payload, '$.judge') = 'host'`;
+export const JUDGED_HOST_INDEX = 'sessions_judged_host';
+/**
+ * The judged rows by host (added 2026-12-13): a few hundred entries, built after the open on every
+ * handle of a sessions file, a host replica's copy too (it changes no row). An older build keeps it
+ * up to date on its own writes and never reads it.
+ */
+const JUDGED_HOST_LATE_INDEX: LateIndex = {
+  name: JUDGED_HOST_INDEX,
+  table: 'sessions',
+  sql: `CREATE INDEX IF NOT EXISTS ${JUDGED_HOST_INDEX} ON sessions(host, claude_session_id) WHERE ${JUDGED_ROW}`,
+  warm: 'SELECT max(length(payload)) FROM sessions',
+};
 
 /**
  * The session channel's position for one host (core/session-channel/channel.ts): the fact log
@@ -1984,7 +2006,7 @@ const PAYLOAD_LATE_INDEXES: LateIndex[] = ([
 /** SCHEMA_SQL and the indexes built after it, on every handle that opens a sessions file. */
 function initSessionSchema(handle: DatabaseType, file: string): void {
   handle.exec(SCHEMA_SQL);
-  ensureLateIndexes(handle, PAYLOAD_LATE_INDEXES, { report: lateIndexReport(file) });
+  ensureLateIndexes(handle, [...PAYLOAD_LATE_INDEXES, JUDGED_HOST_LATE_INDEX], { report: lateIndexReport(file) });
 }
 
 // ── Schema ─────────────────────────────────────────────────────────────────
