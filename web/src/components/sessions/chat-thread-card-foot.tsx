@@ -13,6 +13,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { log } from '@/utils/log';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { LATEST_WORDS, OPEN_WORDS, type FootLook } from './chat-thread-card-model';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 /** Every chat thread card, as the card marks its frame. */
 export const CHAT_CARD_ROWS = '[data-testid="chat-thread-card"]';
@@ -44,7 +45,7 @@ export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOp
     jumpTo(to, { block: 'center' });
     to.querySelector<HTMLElement>('[data-testid="chat-thread-card-title"]')?.focus({ preventScroll: true });
   };
-  return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest}>{LATEST_WORDS}</button>;
+  return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{LATEST_WORDS}</button>;
 }
 
 export function FootLine({ look, state, threadId, onOpen, children }: {
@@ -69,7 +70,7 @@ export function FootLine({ look, state, threadId, onOpen, children }: {
             {words ? ' · ' : null}
             {look.link === 'latest'
               ? <LatestLink threadId={threadId} onOpen={onOpen} />
-              : <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-line-link" onClick={onOpenClick}>{OPEN_WORDS}</button>}
+              : <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-line-link" onClick={onOpenClick} {...STAY_LIVE}>{OPEN_WORDS}</button>}
           </>
         )}
       </span>

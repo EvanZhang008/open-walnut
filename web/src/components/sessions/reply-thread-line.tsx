@@ -167,6 +167,7 @@ export function ThreadOpenLink({ thread, title, testId = 'msg-reply-thread-open'
       title={opens ? (bare ? 'Open this thread' : `Open the thread \u201c${title}\u201d`) : 'This thread is no longer kept'}
       onClick={(e) => { e.stopPropagation(); open(thread); }}
       {...dataBare}
+      {...STAY_LIVE}
     >
       {arc}
       <span className="msg-reply-thread-title">{title}</span>
