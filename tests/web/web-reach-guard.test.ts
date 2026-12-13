@@ -109,5 +109,9 @@ describe('the web build reaches no WASM package through the server source', () =
       }
     }
     expect(wasm).toEqual([]);
+    // A server-side switch read in the browser reads the server's default, never the user's setting: the web is
+    // handed the value instead (review r33 r2: settle-seen-switch.ts must stay out of the web build).
+    const serverOnly = ['src/core/org/settle-seen-switch.ts'].filter((f) => via.has(path.join(root, f)));
+    expect(serverOnly, 'a server switch module reached from web/src').toEqual([]);
   });
 });

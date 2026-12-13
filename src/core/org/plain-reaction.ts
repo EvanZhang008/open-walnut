@@ -74,14 +74,11 @@ const THANKS_ZH = [
 const THANKS_RE = wholeWords(THANKS);
 const THANKS_ZH_RE = new RegExp(THANKS_ZH.join('|'), 'g');
 /**
- * A receipt word said twice in a row ("understood understood" in Chinese reads "look into it a bit",
- * a request in common use: review r33 r1, m2) is no act; a thanks word said twice is still a thanks.
- * The receipt words: every thanks phrase but a thanks itself (thank, thx, tks, ty, cheers, appreciate,
- * and in Chinese the thank character and thanks for the trouble).
+ * The Chinese "understand" doubled reads "look into it a bit", a request in common use (review r33 r1, m2): no
+ * act. Every other receipt said twice ("received received, thanks", "got it, got it") stays a receipt (review
+ * r33 r2, M1: a rule over every receipt turned his doubled "received, thanks" into a request again).
  */
-const IS_THANKS_WORD = /thank|thx|tks|^ty$|cheers|appreciat|\u8c22|\u8f9b\u82e6/;
-const RECEIPTS = [...THANKS, ...THANKS_ZH].filter((w) => !IS_THANKS_WORD.test(w));
-const DOUBLED_RECEIPT = new RegExp(String.raw`(?<![a-z0-9'])(${RECEIPTS.map(escape).join('|')})[\s.,;:!~\-\u3001\u3002\uff0c\uff01\uff1b\uff1a\u2026\uff5e]*\1(?![a-z0-9'])`);
+const DOUBLED_RECEIPT = /\u4e86\u89e3[\s.,;:!~\-\u3001\u3002\uff0c\uff01\uff1b\uff1a\u2026\uff5e]*\u4e86\u89e3/;
 /**
  * Consent words: they may say yes to an offer ("yes, thanks" to "I can add it if you want"), so they never
  * ride with a thanks in his act (review r31 r2, M1). In Chinese (escapes): can do, fine, yes, right, right.
