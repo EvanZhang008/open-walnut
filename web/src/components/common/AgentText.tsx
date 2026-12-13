@@ -9,6 +9,7 @@ import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import { renderMarkdownWithRefs, type RenderMarkdownOptions } from '@/utils/markdown';
 import { claimAgentLinkClick } from '@/utils/open-anywhere';
 import { shortLinkLabelsHtml } from '@/utils/short-link-labels';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 /**
  * `task` / `host` / `sessionId` / `cwd` name where the words came from, so a path in them opens
@@ -61,6 +62,8 @@ export function AgentText({ text, className, testId, compact = false, inline = f
     title={title}
     data-testid={testId}
     data-agent-text="true"
+    // Words: what they link to opens on a greyed thread card too (utils/stay-live.ts).
+    {...STAY_LIVE}
     onPointerDownCapture={(e) => { press.current = e.button === 0 ? { x: e.clientX, y: e.clientY, dragged: false } : null; }}
     onPointerMoveCapture={(e) => {
       const start = press.current;

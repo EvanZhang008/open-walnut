@@ -13,6 +13,7 @@ import type { StayClear } from './ack-stay-release';
 import { typedOf } from './stay-sent';
 import { nodeCloseWords } from './node-close-stay';
 import type { Writers } from './closed-reason';
+import { STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/stay-live';
 
 /**
  * A box of a card (an answer with its own Acknowledge) he acknowledged while the card stays for him:
@@ -41,26 +42,34 @@ export function useBoxStay(threadId: string, ackId: string | undefined, at?: str
   };
 }
 
-/** What he could act on in a card: none of it works while the card is greyed. */
+/** What he could act on in a card: what he could DO on it is gone while the card is greyed. */
 const CONTROLS = 'a[href], button, input, select, textarea, summary, [contenteditable], [tabindex]';
-/** What still works on a greyed card: the stay's own label (its Undo), and a key marked live (a greyed reply card's Reply, request-view-cards.tsx). */
-const STAY_LIVE = '.thread-ack-stay-label, [data-stay-live]';
+/**
+ * What still works on a greyed card: the stay's own label (its Undo), a key marked live (the chat
+ * card's title and Reply, a greyed reply card's Reply: request-view-cards.tsx), and its words, whose
+ * renderers mark their root live (utils/stay-live.ts), less a part of them marked quiet (it writes).
+ */
+const STAY_LIVE = `.thread-ack-stay-label, ${STAY_LIVE_SELECTOR}`;
+const isLive = (el: Element): boolean => !!el.closest(STAY_LIVE) && !el.closest(STAY_QUIET_SELECTOR);
 
 /**
  * Its controls out of the keyboard's way and closed to a click while `card` is greyed (a click a
- * screen reader sends included), each put back as it was when it is not. The returned undo does it.
+ * screen reader sends included), each put back as it was when it is not; what is live (isLive: a
+ * link in its words, say) is left as it is. The returned undo does it.
  */
 function quietControls(card: HTMLElement): () => void {
   const was = new Map<HTMLElement, { tab: string | null; off: string | null }>();
   for (const el of Array.from(card.querySelectorAll<HTMLElement>(CONTROLS))) {
-    if (el.closest(STAY_LIVE)) continue;
+    if (isLive(el)) continue;
     was.set(el, { tab: el.getAttribute('tabindex'), off: el.getAttribute('aria-disabled') });
     el.setAttribute('tabindex', '-1');
     el.setAttribute('aria-disabled', 'true');
   }
   const refuse = (e: Event) => {
-    // The stay's own label (its Undo) is the one thing in it that works.
-    if (!(e.target instanceof Element) || !e.target.closest(CONTROLS) || e.target.closest(STAY_LIVE)) return;
+    // Judged by the control the click lands on, the nearest: a link in his words inside a bubble
+    // that shows the message takes the click, the bubble around it does not.
+    const control = e.target instanceof Element ? e.target.closest(CONTROLS) : null;
+    if (!control || isLive(control)) return;
     e.preventDefault();
     e.stopPropagation();
   };
@@ -111,7 +120,8 @@ export function DecisionStayLabel({ threadId }: { threadId: string }) {
  * "Acknowledged" while `on`, drawn in the row of controls it stands in for (a card's, or a box's
  * foot where its Acknowledge is) and placed there by the layout (thread-ack-stay.css: at the row's
  * start, or at its end over the hidden Acknowledge), so it moves with the row when the list is
- * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile.
+ * resized. The controls of the card or box around it (`scope`) take no focus and no click meanwhile;
+ * what its words link to still opens (quietControls isLive).
  * The new Threads screen's greyed reply cards say theirs with it too (request-view-cards.tsx).
  * `clear`: his Clear all of the list's greyed cards (threads_ack_clear), after Undo, on the side away
  * from the row's edge, so Undo keeps its place; every caller passes its list's (null: none drawn).

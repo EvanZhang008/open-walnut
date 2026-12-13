@@ -11,7 +11,8 @@
  * (chat-thread-card-model.ts partAnswerOf), the same write as on the Threads list, so both agree at
  * once. After his press the card is greyed in place with the stay's label ("Acknowledged", Undo:
  * stay-label.tsx StayLabel), never moved or taken away; his Undo takes that one press back. The
- * title and the Parent link only go somewhere, so they stay live on the greyed card ([data-stay-live]).
+ * title and the Parent link only go somewhere, so they stay live on the greyed card ([data-stay-live]),
+ * as do the links in its words (the words renderer marks its own root live: utils/stay-live.ts).
  * A press the server did not take comes off, the shared words saying why (thread-write-failure.tsx).
  * Every card of a finished row says where it stands (2026-12-11: two of four cards had no foot): its
  * Acknowledge; greyed once read, by his press here, in the Threads list or another way, after a reload

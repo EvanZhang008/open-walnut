@@ -13,6 +13,7 @@ import { copyTextRobust } from '@/utils/clipboard';
 import { ISLAND_RESULT_MAX, isCommandLike } from './island-runtime';
 import { dismissIslandResult, markIslandResultSent, readIsland, type IslandResult } from './island-store';
 import { NoticeClose } from '@/components/common/NoticeClose';
+import { STAY_QUIET } from '@/utils/stay-live';
 import './island-result.css';
 
 type SendState = 'idle' | 'sending' | 'failed';
@@ -83,7 +84,8 @@ export function IslandResultCard({ storeKey, result, onChange, sendResult }: {
   };
 
   return (
-    <div className="island-result" data-sent={result.sent ? 'true' : 'false'} role="group" aria-label="Result from this block">
+    // It sends to the session: quiet on a greyed thread card, though it sits in the card's live words (utils/stay-live.ts).
+    <div className="island-result" data-sent={result.sent ? 'true' : 'false'} role="group" aria-label="Result from this block" {...STAY_QUIET}>
       <div className="island-result-head">
         <span className="island-result-title">{result.sent ? 'Sent to the AI' : 'Result for the AI'}</span>
         {!result.sent && <span className="island-result-note">Nothing is sent until you press Send.</span>}{/* empty-state-ok: a help line beside the result's title */}

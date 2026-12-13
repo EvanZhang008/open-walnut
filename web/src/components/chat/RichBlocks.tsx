@@ -45,6 +45,7 @@ import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { shortLinkLabelsHtml } from '@/utils/short-link-labels';
 import { useEntityLabelsVersion } from '@/hooks/useEntityLabels';
 import { useStableHtml } from '@/hooks/useStableHtml';
+import { STAY_LIVE } from '@/utils/stay-live';
 import {
   splitRichChunks, scopeStyleHtml, hasRichContent, extractAppHtml, isAppComplete,
   collapseHtmlBlankLines, stripTransparentWrapper, richScopeId, richChunkKey, type RichChunk,
@@ -143,6 +144,8 @@ export function RichMarkdown({ text, cwd, host, inlineImages, scope, onClick, ho
         key="plain"
         ref={setHost}
         className="markdown-body"
+        // Words: what they link to opens on a greyed thread card too (utils/stay-live.ts).
+        {...STAY_LIVE}
         onClick={onClick}
         // Stable prop identity, NOT an inline literal: React 19 rewrites
         // innerHTML on every re-render of this element unless the prop object
@@ -155,7 +158,7 @@ export function RichMarkdown({ text, cwd, host, inlineImages, scope, onClick, ho
 
   const chunks = split.tail ? [...split.stable, split.tail] : split.stable;
   return (
-    <div key="rich" ref={setHost} className="rich-blocks" data-rblk={scopeId} onClick={onClick}>
+    <div key="rich" ref={setHost} className="rich-blocks" data-rblk={scopeId} {...STAY_LIVE} onClick={onClick}>
       {chunks.map((chunk, i) => {
         const key = richChunkKey(scopeId, i);
         if (chunk.kind === 'app') return <AppChunk key={key} chunk={chunk} messageScope={scope} />;

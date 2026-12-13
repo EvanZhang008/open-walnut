@@ -60,9 +60,21 @@
 [data-ack-stay-box] :is(.org-thread-entry-ack, .org-thread-box-menu, .org-thread-box-choices) {
   visibility: hidden;
 }
-/* The card stays text he can select, copy and find; what is left to click in it takes no pointer
-   (stay-label.tsx quietControls takes it out of the keyboard's way). */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-key), summary, input, select, textarea, [role="button"]) {
+/* The card stays text he can select, copy and find. What he could DO on it takes no pointer
+   (stay-label.tsx quietControls takes it out of the keyboard's way); what is live keeps it: its words
+   (each words renderer marks its root [data-stay-live], utils/stay-live.ts), so a link, a file path,
+   a picture or a code block's Copy in them still opens, and a key marked live (the chat card's title,
+   its Parent link and Reply; the request view's Reply, Change answer and open field). One rule for
+   every greyed card and box. A part of the words that writes ([data-stay-quiet]: an island's Send to
+   AI) is quiet all the same. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(a[href], button:not(.thread-ack-stay-key), summary, input, select, textarea, [role="button"]):not([data-stay-live], [data-stay-live] *) {
+  pointer-events: none;
+  cursor: default;
+}
+/* Given back to what is live and all inside it, also where a quiet control around it (a bubble that
+   shows the message in the chat) took the pointer from it: pointer-events is inherited. */
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is([data-stay-live], [data-stay-live] *) { pointer-events: auto; }
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) [data-stay-quiet] :is(a[href], button, summary, input, select, textarea, [role="button"]) {
   pointer-events: none;
   cursor: default;
 }

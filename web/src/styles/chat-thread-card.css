@@ -39,13 +39,8 @@
 /* A quiet foot line (chat-thread-card-foot.tsx): its words at the start, its keys at the end; a narrow
    column wraps the keys under it whole. */
 .chat-thread-card-foot-words { margin-right: auto; min-width: 0; }
-/* The title and the Parent link only go somewhere: live on the greyed card (stay-label.tsx
-   [data-stay-live]). thread-ack-stay.css takes the pointer from every control of a greyed box at
-   specificity (0,3,1); this names the controls too and outranks it (0,4,1), as org-requests.css does. */
-.chat-thread-card[data-ack-stay-box] :is(button[data-stay-live], [data-stay-live] :is(a[href], button)) { pointer-events: auto; cursor: pointer; }
-/* A greyed card's Reply row (chat-card-reply.tsx) takes the pointer and the keys again, its field the text cursor. */
-.chat-thread-card[data-ack-stay-box] [data-stay-live] :is(a[href], button, textarea, input, [role="button"], [contenteditable]) { pointer-events: auto; }
-.chat-thread-card[data-ack-stay-box] [data-stay-live] :is(textarea, input, [contenteditable]) { cursor: text; }
+/* The title, the Parent link, the Reply row and the words stay live on the greyed card
+   ([data-stay-live]): thread-ack-stay.css gives them the pointer back by its one rule. */
 /* His Reply (chat-card-reply.tsx): one row under the foot, the box field and Cancel; at a narrow column
    Cancel wraps under the field whole. His words sent from the card, in the list's bubble with the grey
    wait line, sit between the card's words and its foot. */

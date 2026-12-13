@@ -23,7 +23,9 @@
  *    press on one greys that box in place, no card on screen moves and the card keeps its height
  *    until the timer, which lets the box go in the one close; his press on the other later starts
  *    the timer again and greys the card as one; a message of his on the card ends the box's grey;
- *    a fresh load shows the card without that box, read on the server; stills of a greyed box;
+ *    a fresh load shows the card without that box, read on the server; stills of a greyed box; a
+ *    link in a greyed box's words takes the pointer, the keyboard and the click (it opens, the box
+ *    stays greyed in place, nothing is written), its other keys that act stay quiet;
  *  - Clear all (threads_ack_clear, stay-label.tsx StayLabel `clear`): three cards greyed in place, a
  *    fourth greyed and put back by its Undo; with the switch off no such key; turned on, every greyed
  *    card's label row keeps its height and Undo its left edge; Clear all on the middle card lets the
@@ -49,6 +51,7 @@ import { CLEAR_ALL_WORD, clearAllName } from '../../../web/src/components/org/st
 import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { cssColorToRgba } from './css-color'
+import { markTopAtPress, movedSincePress } from './chat-cards-mode-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -63,7 +66,7 @@ const RAIL = '[data-testid="org-rail"]'
 const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 
-type Case = { name: string; width: number; height: number; theme: 'light' | 'dark'; motion?: 'full' | 'reduced'; flags?: string[]; topics?: number; watched?: boolean; twoBoxes?: boolean }
+type Case = { name: string; width: number; height: number; theme: 'light' | 'dark'; motion?: 'full' | 'reduced'; flags?: string[]; topics?: number; watched?: boolean; twoBoxes?: boolean; link?: boolean }
 const CASES: Case[] = [
   { name: 'together', width: 1440, height: 900, theme: 'light' },
   { name: 'news', width: 1440, height: 900, theme: 'light' },
@@ -85,6 +88,7 @@ const CASES: Case[] = [
   { name: 'box-news', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-load', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-resize', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
+  { name: 'box-link', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true, link: true },
   { name: 'box-still-1440-light', width: 1440, height: 900, theme: 'light', flags: BOXED, twoBoxes: true },
   { name: 'box-still-800-dark', width: 800, height: 600, theme: 'dark', flags: BOXED, twoBoxes: true },
   { name: 'clear', width: 1280, height: 900, theme: 'light' },
@@ -92,6 +96,9 @@ const CASES: Case[] = [
   { name: 'clear-out', width: 1280, height: 900, theme: 'light' },
 ]
 const caseOf = (name: string): Case => CASES.find((c) => c.name === name)!
+/** A link in the words of a box (case `link`): it opens on a greyed box as on any other. */
+const LINK_WORDS = 'the bed plan'
+const LINK_URL = 'https://garden.example/beds/plan'
 const TOPICS = ['tomato stakes', 'bean poles', 'compost heap', 'rain barrel', 'seed order', 'shed roof', 'garden gate', 'apple tree']
 const nodes = new Map<string, { project: string; lead: string; ids: string[] }>()
 /** Each page's pinned flags, to turn one over while it is open (page-flags.ts `set`). */
@@ -122,7 +129,7 @@ test.beforeAll(async ({ request }) => {
       messages: c.twoBoxes && n === 0
         // Two unread answers, one box each with its own Acknowledge (both asked before either answer).
         ? [
-          { id: tm(n), at: at(40), text: `How deep do the ${topic} go?`, via: 'chat', readsNothing: true, answer: { text: `The ${topic} go about a spade deep; the soil is loose there.`, at: at(38) } },
+          { id: tm(n), at: at(40), text: `How deep do the ${topic} go?`, via: 'chat', readsNothing: true, answer: { text: `The ${topic} go about a spade deep; the soil is loose there.${c.link ? ` The bed plan: [${LINK_WORDS}](${LINK_URL}).` : ''}`, at: at(38) } },
           { id: `${tm(n)}b`, at: at(39), text: 'And do they need feeding?', via: 'chat', readsNothing: true, answer: { text: 'Once in spring, with the compost from the heap.', at: at(1) } },
         ]
         : [{
@@ -693,6 +700,38 @@ test('a greyed box keeps its Acknowledged label inside its foot, clear of the ti
   await expect(box).toHaveAttribute('data-ack-stay-box', '')
   await place()
   await shoot(800, 600)
+})
+
+test('a link in the words of a greyed box takes the pointer, the keyboard and the click; the keys that act stay quiet', async ({ page, context }) => {
+  const c = caseOf('box-link')
+  await context.route('https://garden.example/**', (route) => route.fulfill({ contentType: 'text/html', body: '<title>Bed plan</title>' }))
+  const { id, card, boxes } = await twoBoxCard(page, c)
+  await acknowledgeBox(page, id, boxes[0]!)
+  const box = card.locator(`[data-ack-id="${boxes[0]}"]`)
+  await expect(box).toHaveAttribute('data-ack-stay-box', '')
+  const link = box.getByRole('link', { name: LINK_WORDS })
+  await expect(link).toHaveAttribute('href', LINK_URL)
+  // Live: the pointer, the tab order, no aria-disabled.
+  expect(await link.evaluate((el) => ({ tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled'), pointer: getComputedStyle(el).pointerEvents }))).toEqual({ tab: 0, off: null, pointer: 'auto' })
+  // Every other control of the box, but the stay's own keys, stays quiet: out of the tab order, no pointer.
+  const loud = await box.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [role="button"]'))
+    .filter((b) => !b.closest('[data-stay-live], .thread-ack-stay-label'))
+    .filter((b) => b.tabIndex >= 0 || getComputedStyle(b).pointerEvents !== 'none')
+    .map((b) => b.dataset.testid ?? b.className))
+  expect(loud, 'the keys of a greyed box that act stay quiet').toEqual([])
+  await expect(box.getByTestId('org-thread-entry-ack'), 'its Acknowledge stays gone').toBeHidden()
+  // His click opens the link as on a box not greyed; the box stays greyed, in place, and nothing is written.
+  const writes: string[] = []
+  page.on('request', (r) => { if (r.method() !== 'GET' && r.url().includes('/threads')) writes.push(`${r.method()} ${r.url()}`) })
+  await markTopAtPress(card)
+  const popup = context.waitForEvent('page')
+  await link.click()
+  expect((await popup).url()).toBe(LINK_URL)
+  await framesDrawn(page, 6)
+  await expect(box).toHaveAttribute('data-ack-stay-box', '')
+  await expect(box.getByTestId('org-thread-entry-ack')).toBeHidden()
+  expect(await movedSincePress(card), 'the card keeps its top').toBeLessThanOrEqual(1)
+  expect(writes, 'a click on a link writes nothing').toEqual([])
 })
 
 test('a fresh load shows the card without the box he acknowledged, read on the server', async ({ page, context, request }) => {

@@ -476,9 +476,10 @@ function focusAfterWords(threadId: string): void {
 const KEEP_FIELD_MS = 3000;
 
 /**
- * What a greyed card's row carries: its look (thread-ack-stay.css: its controls take no pointer) and
- * when it leaves. It stays readable text (selected, copied, found in the page); AckStayLabel takes
- * its controls out of the keyboard's way. Nothing for any other card.
+ * What a greyed card's row carries: its look (thread-ack-stay.css: what he could do on it takes no
+ * pointer, what its words link to still opens) and when it leaves. It stays readable text (selected,
+ * copied, found in the page); AckStayLabel takes its controls out of the keyboard's way, the links in
+ * its words aside. Nothing for any other card.
  */
 export function ackStayAttrs(m: AckStays, threadId: string): { 'data-ack-stay'?: ''; 'data-ack-until'?: string } {
   return cardGreyed(m, threadId) ? { 'data-ack-stay': '', 'data-ack-until': String(m.deadline) } : {};
