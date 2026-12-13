@@ -34,6 +34,8 @@ const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : Number.NaN);
 
 export const REPLY_WORDS = 'Reply';
 export const WAITING_WORDS = 'Waiting for an answer';
+/** A second Enter on a card whose Reply the server has not taken yet: said on the field's "Not sent" line (FollowUpRefused). */
+export const STILL_SENDING = 'Not sent: your last Reply from this card is still on its way.';
 /** Who his undelivered Reply was on its way to, in the Threads list's words for it (ThreadSentWords deliveryNote): the card names no task. */
 export const UNDELIVERED_OWNER = 'its task';
 
@@ -177,6 +179,14 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
  */
 export interface PendingReply { text: string; at: string; id?: string }
 
+/** Whether card `key` has a Reply the server has not yet taken (no id): a second one waits for it, so no second entry can take its id. */
+export function sendingFrom(key: string): boolean { const p = pending.get(key); return !!p && !p.id; }
+
+/** The bubble the card draws for its Reply on its way: none for pictures alone (the bubble draws words only; the "Sending" line still shows). Pure. */
+export function pendingBubbleOf(p: PendingReply | null | undefined, cardKey: string): OrgThreadMessage | null {
+  return p && p.text.trim() ? { id: `sending:${cardKey}`, at: p.at, text: p.text } as OrgThreadMessage : null;
+}
+
 /** Whether the card still draws its pending Reply: none of its Replies read from the stored threads is it. Pure. */
 export function pendingShown(p: PendingReply | undefined, replies: readonly SentReply[]): p is PendingReply {
   return !!p && !replies.some((r) => !!p.id && (r.m.id === p.id || r.m.key === p.id));
@@ -206,4 +216,11 @@ export const chatReplies = {
   sending(key: string, text: string, at: string): void { pending = new Map([...pending, [key, { text, at }]]); tell(); },
   /** The send from card `key` did not go: its words are back in the field. */
   failed(key: string): void { if (!pending.has(key)) return; const next = new Map(pending); next.delete(key); pending = next; tell(); },
+  /**
+   * The send from card `key` went. Taken with no id (a resend of a send still waiting, a redirect
+   * followed, an answer naming no message: useSessionSend says true without onAnswer), the card has
+   * nothing to match it by, so it stops drawing it: the stored thread shows what was filed on its
+   * next read (2026-12-13 review: such a Reply said "Sending" until a reload, or showed twice).
+   */
+  went(key: string): void { if (sendingFrom(key)) this.failed(key); },
 };

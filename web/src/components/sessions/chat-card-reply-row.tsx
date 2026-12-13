@@ -22,8 +22,8 @@ import { resolveTaskSessionId } from '@/utils/session-status';
 import { log } from '@/utils/log';
 import { FollowUp } from '@/components/org/thread-card-answer';
 import { chatCardDraftKey } from '@/components/org/thread-box-draft';
-import { threadFollowUp } from '@/components/org/thread-follow-up-send';
-import { REPLY_WORDS, chatReplies, type ChatCardReplyFieldProps } from './chat-card-reply-model';
+import { FollowUpRefused, threadFollowUp } from '@/components/org/thread-follow-up-send';
+import { REPLY_WORDS, STILL_SENDING, chatReplies, sendingFrom, type ChatCardReplyFieldProps } from './chat-card-reply-model';
 
 export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: ChatCardReplyFieldProps) {
   const ref = useRef<HTMLDivElement>(null);
@@ -40,10 +40,13 @@ export function ChatCardReplyRow({ t, chat, target, rowAt, cardKey, onClose }: C
     log.info('chat-thread-card', 'reply sent from the chat card', { taskId: chat, sessionId, threadId: target.threadId, boxId: re ?? '' });
     // From a box: no `at`, no `seen`, so the server reads nothing with it and replying never acknowledges.
     // The field empties at his Enter: the card draws his words on their way until the answer (chatReplies.sending).
+    // One Reply on its way per card: a second Enter before the server took the first sends nothing and
+    // keeps its words in the field (FollowUp's "Not sent" line says why), so no second entry takes the first one's id.
+    if (sendingFrom(cardKey)) throw new FollowUpRefused(STILL_SENDING);
     chatReplies.sending(cardKey, text, new Date().toISOString());
     const ok = await threadFollowUp(send, sessionId)(target.threadId, text, images, re ? { re } : undefined, (id) => chatReplies.add(cardKey, id))
       .catch((e: unknown) => { chatReplies.failed(cardKey); throw e; });
-    if (ok) onClose();
+    if (ok) { chatReplies.went(cardKey); onClose(); }
     else chatReplies.failed(cardKey);
     if (!ok) log.warn('chat-thread-card', 'reply from the chat card not sent', { taskId: chat, sessionId, threadId: target.threadId });
     return ok;

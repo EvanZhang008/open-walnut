@@ -18,8 +18,7 @@ import { jumpTo } from '@/hooks/scroll-jump';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import type { OrgThreadMessage } from '@/api/org-threads';
-import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type ReplyTarget } from './chat-card-reply-model';
+import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, sentRepliesOf, type ChatCardReplyFieldProps, type ReplyTarget } from './chat-card-reply-model';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
@@ -81,8 +80,8 @@ function SentReplies({ t, threads, rowAt, turnAt, box, nextAt, cardKey }: { t: O
   // His words on their way from this card, until the stored thread holds them (chatReplies.sending).
   const p = useSyncExternalStore(chatReplies.subscribe, () => chatReplies.pendingAll().get(cardKey));
   const going = pendingShown(p, replies) ? p : null;
-  const goingMessage = useMemo((): OrgThreadMessage | null => (going ? { id: `sending:${cardKey}`, at: going.at, text: going.text } as OrgThreadMessage : null), [going, cardKey]);
-  if (!replies.length && !goingMessage) return null;
+  const goingMessage = useMemo(() => pendingBubbleOf(going, cardKey), [going, cardKey]);
+  if (!replies.length && !going) return null;
   const last = replies[replies.length - 1];
   return (
     <div className="chat-thread-card-sent" data-testid="chat-thread-card-sent">

@@ -7,7 +7,7 @@
  * checked against where his words really land. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { cardTimesOf, chatReplies, nextCardAtOf, pendingShown, replyTargetOf, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
+import { cardTimesOf, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, replyTargetOf, sendingFrom, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { threadNow } from '../../web/src/components/sessions/hidden-card-lines-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -324,5 +324,34 @@ describe('his Reply on its way: drawn under the card from his Enter until the st
     chatReplies.failed('card-fg')
     expect(chatReplies.pendingAll().get('card-fg')).toBeUndefined()
     expect(pendingShown(undefined, [])).toBe(false)
+  })
+
+  it('a send that went with no id (a resend of a waiting send, a redirect, an answer naming no message): the card stops drawing it', () => {
+    chatReplies.sending('card-fh', 'Is the hose long enough?', at(5))
+    chatReplies.went('card-fh')
+    expect(chatReplies.pendingAll().get('card-fh')).toBeUndefined()
+  })
+
+  it('a send that went with its id: the card keeps drawing it until the stored thread holds it', () => {
+    chatReplies.sending('card-fi', 'Is the hose long enough?', at(5))
+    chatReplies.add('card-fi', 'send-fi')
+    chatReplies.went('card-fi')
+    expect(chatReplies.pendingAll().get('card-fi')?.id).toBe('send-fi')
+  })
+
+  it('one Reply on its way per card: while the first has no id, the card says a second must wait; once taken, it may go', () => {
+    expect(sendingFrom('card-fj')).toBe(false)
+    chatReplies.sending('card-fj', 'Water at dawn?', at(5))
+    expect(sendingFrom('card-fj')).toBe(true)
+    expect(sendingFrom('card-other')).toBe(false)
+    chatReplies.add('card-fj', 'send-fj')
+    expect(sendingFrom('card-fj')).toBe(false)
+    expect([...chatReplies.all()].filter(([, card]) => card === 'card-fj')).toEqual([['send-fj', 'card-fj']])
+  })
+
+  it('pictures alone on their way: no bubble is drawn (never an empty one); words draw theirs', () => {
+    expect(pendingBubbleOf({ text: '  ', at: at(5) }, 'card-fk')).toBeNull()
+    expect(pendingBubbleOf(null, 'card-fk')).toBeNull()
+    expect(pendingBubbleOf({ text: 'Water at dawn?', at: at(5) }, 'card-fk')).toMatchObject({ id: 'sending:card-fk', text: 'Water at dawn?' })
   })
 })
