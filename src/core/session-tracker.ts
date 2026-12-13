@@ -204,7 +204,8 @@ const sessionStoreStats = {
   // ended inside an open transaction, or another connection committed (seen by a write's patch; a
   // read's rescan counts as externalScans).
   dropUnnamed: 0, dropOpenTx: 0, dropForeign: 0,
-  // Reads that found rows the store's connection changed outside a locked section (should stay 0).
+  // Reads that found rows the store's writer changed outside a locked section: on a leader none should;
+  // on a host replica each is a copy put (its apply writes no section).
   unlockedWrites: 0,
 };
 // What the store's reads cost, on every `memory sample` and `memory burst` line: a full scan reads
