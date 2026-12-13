@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { AGENT_REF_CHANNEL, openAgentRef, parseAgentRef } from '@/utils/agent-ref-open';
 import { randomId } from '@/utils/random-id';
 import { openFileAnywhere } from '@/utils/open-anywhere';
+import { takeFromUrl } from '@/utils/url-taken';
 
 export const OPEN_REF_PATIENCE_MS = 2500;
 
@@ -28,7 +29,9 @@ export function OpenAgentRefPage() {
     const { path, line, endLine } = parsed.ref;
     openFileAnywhere({ path, ...(line ? { line } : {}), ...(endLine ? { endLine } : {}), anywhere: true });
   };
-  useEffect(() => { if (parsed) window.history.replaceState(window.history.state, '', '/open-ref'); }, [parsed]);
+  // The reference leaves the address (its token must not stay in the history); it lives in this
+  // component from here on, so this document is never mounted again for late prefs (url-taken.ts).
+  useEffect(() => { if (parsed) takeFromUrl('/open-ref'); }, [parsed]);
   useEffect(() => {
     if (!confirmed || !parsed || expiredFile) return;
     openAgentRef(parsed.ref, navigate);

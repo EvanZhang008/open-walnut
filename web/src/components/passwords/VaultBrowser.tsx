@@ -26,6 +26,7 @@ import { GeneratorPanel } from './GeneratorPanel'
 import { AgentActivity } from './AgentActivity'
 import { NoticeClose } from '@/components/common/NoticeClose'
 import { RecentAgentUse } from './RecentAgentUse'
+import { takeFromUrl } from '@/utils/url-taken'
 import {
   GridIcon, StarIcon, UserKeyIcon, ClockIcon, CodeIcon, NoteIcon, CardIcon, ShieldIcon, TrashIcon, PlusIcon, SearchIcon,
   LockIcon, ImportIcon, DiceIcon, KeyIcon, RobotIcon,
@@ -150,7 +151,7 @@ export function VaultBrowser({ status, onLocked }: { status: VaultStatus; onLock
     if (!asked) return
     params.delete('item')
     const rest = params.toString()
-    window.history.replaceState(window.history.state, '', `${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
+    takeFromUrl(`${window.location.pathname}${rest ? `?${rest}` : ''}${window.location.hash}`)
     setSection('all')
     setSelectedId(asked)
   }, [setSection, setSelectedId])

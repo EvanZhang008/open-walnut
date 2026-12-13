@@ -21,12 +21,18 @@
  *     and drafts start from this browser's copy, and the server's are applied when they answer
  *     (ui-prefs-sync.ts, draft-mirror.ts). tests/web/console-boot-waits.test.ts lists every
  *     request a start makes before its mount and fails on a new wait.
+ *   - One start has no copy to draw from: a first run (no stored sign-in answer, no pref of this
+ *     browser's). It waits for the server's sign-in answer in any case, so it reads the prefs
+ *     next, before its render (FIRST_RUN_WAITS, at most BOOT_TIMEOUT_MS), and is drawn once.
+ *     2026-12-12: drawn on defaults instead, it was mounted a second time when the prefs
+ *     answered a moment later; a press landing then found its target gone, and /open-ref lost
+ *     the reference its first mount had taken off the address (url-taken.ts).
  * */
 import type { ComponentType } from 'react';
 import { lastSignInAnswer, rememberSignInAnswer, resolveSignInGate, type SignInGate } from './api/sign-in-gate';
 import { getUnpairedState, subscribeUnpaired } from './api/unpaired';
 import { initDraftSync } from './utils/drafts';
-import { initUiPrefsSync } from './utils/ui-prefs-sync';
+import { hasStoredPrefs, initUiPrefsSync } from './utils/ui-prefs-sync';
 
 /** Each probe's deadline in turn; past the list, the last one again. A server that answers in 8 s gets in on the second ask. */
 export const PROBE_DEADLINES_MS: readonly number[] = [5_000, 10_000, 20_000, 30_000];
@@ -35,9 +41,12 @@ export const REPROBE_WAIT_MS = 4_000;
 /** A browser with no last answer says the server did not answer once it has waited this long. */
 export const NO_ANSWER_WORDS_MS = 10_000;
 
+/** What let the console mount: this browser's stored "signed in", or the server's answer to this start. */
+export type BootStart = 'stored-answer' | 'server-answer';
+
 export interface SignInGateHost {
   /** Mount the console (main.tsx bootApp). Called at most once by this module. */
-  boot(): void;
+  boot(start: BootStart): void;
   /** Show the sign-in page alone; `probeFailed`: with its "did not answer" line and Try again. */
   showSignIn(probeFailed: boolean): void;
   /** The launch logo's line: the server has not answered yet (true), or it has (false). */
@@ -70,10 +79,10 @@ export function startSignInGate(host: SignInGateHost, deps: GateDeps = realDeps)
   let timer: unknown = null;
   let answered = false;
   let words = false;
-  const boot = () => {
+  const boot = (start: BootStart) => {
     if (booted) return;
     booted = true;
-    host.boot();
+    host.boot(start);
   };
   const heard = () => {
     answered = true;
@@ -97,7 +106,7 @@ export function startSignInGate(host: SignInGateHost, deps: GateDeps = realDeps)
     asking = deps.resolve(deadline).then((gate) => {
       asking = null;
       if (gate !== 'probe-failed') heard();
-      if (gate === 'app') { rememberSignInAnswer('app'); boot(); return; }
+      if (gate === 'app') { rememberSignInAnswer('app'); boot('server-answer'); return; }
       if (gate === 'sign-in') {
         rememberSignInAnswer('sign-in');
         // A console already up goes through the refusal's own listener (main.tsx).
@@ -113,7 +122,7 @@ export function startSignInGate(host: SignInGateHost, deps: GateDeps = realDeps)
 
   const known = lastSignInAnswer();
   // After the caller's module has run to its end (main.tsx declares what bootApp uses below this call).
-  if (!host.pairing && known === 'app') queueMicrotask(boot);
+  if (!host.pairing && known === 'app') queueMicrotask(() => boot('stored-answer'));
   // A browser last refused shows the sign-in page while it asks (with its "did not answer" line
   // once a probe gets no answer).
   if (!host.pairing && known === 'sign-in') host.showSignIn(false);
@@ -130,14 +139,20 @@ export function startSignInGate(host: SignInGateHost, deps: GateDeps = realDeps)
 
 /** Everything the console's first render waits for, by name: the app's own code, never an answer from the server. */
 export const MOUNT_WAITS = ['app code and stylesheets'] as const;
+/** What a first run waits for besides (it has heard the server once already, and holds no pref to draw from). */
+export const FIRST_RUN_WAITS = ['the user\'s prefs, at most BOOT_TIMEOUT_MS'] as const;
 
 /**
  * Start the prefs and drafts sync without waiting for the server, and resolve with the app's
  * shell once its code is in. Both syncs install their storage hooks before this returns, so every
  * write the first render makes is seen; the server's copies arrive through their late paths.
+ * `start` is what let the console mount (SignInGateHost.boot): only a first run waits for more.
  */
-export function whenMountReady(shellReady: Promise<ComponentType>): Promise<ComponentType> {
-  void initUiPrefsSync({ firstRead: 'background' }).catch(() => undefined);
+export function whenMountReady(shellReady: Promise<ComponentType>, start: BootStart = 'stored-answer'): Promise<ComponentType> {
+  // A first run (FIRST_RUN_WAITS): drawn once, on the user's prefs. Every other start draws from
+  // this browser's copy at once.
+  const firstRun = start === 'server-answer' && !hasStoredPrefs();
+  const prefs = initUiPrefsSync({ firstRead: firstRun ? 'before-render' : 'background' }).catch(() => undefined);
   void initDraftSync({ firstRead: 'background' }).catch(() => undefined);
-  return shellReady;
+  return firstRun ? Promise.all([shellReady, prefs]).then(([Shell]) => Shell) : shellReady;
 }

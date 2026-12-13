@@ -8,13 +8,16 @@
  * touched it (nothing of theirs is on it yet), so it happens at once then. Otherwise a remount
  * would move the page under them (scroll, open menus, a half-read panel): it waits until the
  * page has been hidden for a while, the moment a stale build's reload waits for too
- * (stale-assets.ts), and never with unsaved text. Until it happens, a component still showing
+ * (stale-assets.ts), and never with unsaved text, nor in a document whose page took a value off
+ * its own URL (url-taken.ts: the second mount could not read it again). Until it happens, a component still showing
  * its default may save it again: with no press, key or scroll since the merge that write is the
  * default, and the merged value is put straight back (ui-prefs-sync.ts queue), so neither the
  * server nor the remount ever gets it; after one, the write is the person's own change and
  * syncs as usual (a component that saves a whole object may carry an old field along then:
  * the cost of never dropping a change they made).
  */
+
+import { __resetUrlTakenForTests, urlValueTaken } from './url-taken';
 
 export interface LatePrefsHost {
   /** Mount the app again, so every useState initializer reads the user's values. */
@@ -79,8 +82,9 @@ export function touchedSinceLateMerge(): boolean { return touchedSinceMerge; }
 /** The person set this key: the UI shows their value now. */
 export function forgetStale(key: string): void { stale.delete(key); }
 
+// Never a document that took a value from its URL (url-taken.ts): a second mount would not find it.
 function canRemountNow(): boolean {
-  try { return !!host && host.canRemount(); } catch { return false; }
+  try { return !!host && !urlValueTaken() && host.canRemount(); } catch { return false; }
 }
 
 function remountNow(): void {
@@ -127,4 +131,5 @@ export function __resetLateRemountForTests(): void {
   touchedSinceMerge = false;
   watchingSince = 0;
   stale.clear();
+  __resetUrlTakenForTests();
 }

@@ -550,7 +550,9 @@ describe('a first read that does not hold the render', () => {
     expect(remount).toHaveBeenCalledTimes(1)
   })
 
-  it('a first run (nothing stored): the page drawn on defaults mounts once more on the user\'s prefs while untouched', async () => {
+  // A first run never comes this way (console-boot.ts reads its prefs before the render): this is
+  // a browser told "signed in" that holds no pref yet.
+  it('nothing stored: the page drawn on defaults mounts once more on the user\'s prefs while untouched', async () => {
     await boot({}, 'background')
     const remount = vi.fn()
     mod.setLatePrefsHost({ remount, canRemount: () => true })
@@ -559,5 +561,33 @@ describe('a first read that does not hold the render', () => {
     await vi.advanceTimersByTimeAsync(1_000)
     expect(local.getItem(COLUMNS)).toBe(USERS_COLUMNS)
     expect(remount).toHaveBeenCalledTimes(1)
+  })
+
+  // 2026-12-12: /open-ref took its reference off the address at its first mount; the prefs
+  // answered a moment later, the app mounted again, and the page read "not valid" from a bare URL.
+  it('a page that took a value from its URL is never mounted again: not in view, not at a hidden moment', async () => {
+    await boot({}, 'background')
+    const remount = vi.fn()
+    mod.setLatePrefsHost({ remount, canRemount: () => true })
+    localStorage.setItem(COLUMNS, DEFAULT_COLUMNS)
+    const { markUrlValueTaken } = await import('../../web/src/utils/url-taken')
+    markUrlValueTaken()
+    server.mode = 'ok'
+    await vi.advanceTimersByTimeAsync(1_000)
+    // The prefs are in storage for the next load; what is drawn stays.
+    expect(local.getItem(COLUMNS)).toBe(USERS_COLUMNS)
+    expect(remount).not.toHaveBeenCalled()
+    doc.setVisibility('hidden')
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(remount).not.toHaveBeenCalled()
+  })
+
+  it('hasStoredPrefs: a stamp of this browser\'s or the server\'s counts, a default written at a mount does not', async () => {
+    await boot({}, 'background')
+    expect(mod.hasStoredPrefs()).toBe(false)
+    local.setItem(META, JSON.stringify({ [COLUMNS]: 0 }))
+    expect(mod.hasStoredPrefs()).toBe(false)
+    local.setItem(META, JSON.stringify({ [COLUMNS]: 500 }))
+    expect(mod.hasStoredPrefs()).toBe(true)
   })
 })

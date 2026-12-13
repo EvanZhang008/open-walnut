@@ -41,6 +41,7 @@ import { watchEditorBox } from './editor-box';
 import type { CanvasView } from './drawing-open-rule';
 import { StylePanelToggle, stylePanelWanted } from './style-panel';
 import { isBoolean, usePageView } from '@/utils/view-memory';
+import { takeFromUrl } from '@/utils/url-taken';
 
 // A list item too long for its box wraps under its own text (text-lists.ts).
 installListWrap();
@@ -333,7 +334,7 @@ export default function ExcalidrawCanvas({ scene, sceneKey, theme, autoFocus = f
       const taken = takeAddLibrary(window.location.hash);
       if (!taken) return;
       // Cleared first, even when the value is bad, so a reload never reads it again.
-      history.replaceState(history.state, '', `${window.location.pathname}${window.location.search}${taken.rest}`);
+      takeFromUrl(`${window.location.pathname}${window.location.search}${taken.rest}`);
       if (taken.source) latest.current.onLibrarySource?.(taken.source);
     };
     take();

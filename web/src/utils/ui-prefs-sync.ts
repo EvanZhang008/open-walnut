@@ -582,9 +582,20 @@ function applyLatePrefs(prefs: Record<string, PrefEntry>): void {
  * hooks in place, so the first render never waits on the server. The read goes the late way
  * (applyLatePrefs): writes before it answers are held, the server's values win over them, and
  * what changed is shown by a remount. A browser that started from its own stored prefs remounts
- * only at a hidden moment (its copy differs only by another device's change); a first run, with
- * nothing stored, may remount in view while the person has not touched the page.
+ * only at a hidden moment (its copy differs only by another device's change); one with nothing
+ * stored may remount in view while the person has not touched the page. A first run that waited
+ * for the server's sign-in answer anyway does not come here: console-boot.ts reads its prefs
+ * before the render, so it is drawn once.
  */
+/**
+ * Whether this browser holds a pref of the user's (a value it stamped itself or took from the
+ * server; defaults written at a mount are stamped 0). False on a first run: there is nothing to
+ * draw the first render from but defaults.
+ */
+export function hasStoredPrefs(): boolean {
+  return Object.values(readMeta()).some((ts) => ts > 0);
+}
+
 export async function initUiPrefsSync(opts: { firstRead?: 'before-render' | 'background' } = {}): Promise<void> {
   meta = readMeta();
 
@@ -606,7 +617,7 @@ export async function initUiPrefsSync(opts: { firstRead?: 'before-render' | 'bac
     serverRead = true;
   } else if (opts.firstRead === 'background') {
     // A first run has no pref this browser stamped itself (defaults written at a mount are stamped 0).
-    allowVisibleRemount(!Object.values(meta).some((ts) => ts > 0));
+    allowVisibleRemount(!hasStoredPrefs());
     listenUntilRead(true);
     watchInteraction(true);
     void attemptLateRead(EVENT_RETRY_TIMEOUT_MS);

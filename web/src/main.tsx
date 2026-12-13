@@ -52,7 +52,7 @@ import { installAuthFetch } from './api/auth-fetch';
 import { STORAGE_KEY as DEVICE_TOKEN_KEY, startSignInRenewal, syncDeviceCookie } from './api/device-token';
 import { getUnpairedState, subscribeUnpaired } from './api/unpaired';
 import { hasPendingPairCode } from './api/browser-pair';
-import { startSignInGate, whenMountReady } from './console-boot';
+import { startSignInGate, whenMountReady, type BootStart } from './console-boot';
 import { SIGN_IN_NO_ANSWER } from './components/common/sign-in-copy';
 import { UnpairedNotice } from './components/common/UnpairedNotice';
 import { installOpenLinks } from './utils/open-link';
@@ -101,11 +101,11 @@ let gateRoot = signInRoot;
 let booted = false;
 const gate = startSignInGate({
   pairing,
-  boot: () => {
+  boot: (start) => {
     booted = true;
     gateRoot?.unmount();
     gateRoot = null;
-    bootApp();
+    bootApp(start);
   },
   // index.html's launch logo, with the words a sign-in page would say under it (its data-line style).
   noAnswerWords: (shown) => {
@@ -219,7 +219,7 @@ function MountCommitted(): null {
   return null;
 }
 
-function bootApp(): void {
+function bootApp(start: BootStart): void {
   // A browser signed in with a code renews its sign-in before it runs out (api/device-token.ts).
   startSignInRenewal();
   // Persist browser console logs to disk (view with: open-walnut logs -s browser)
@@ -323,6 +323,7 @@ function bootApp(): void {
   // The mount waits for the app's own code only (shellReady, asked at the top of this file, so it
   // is mostly in by now), never the server: layout prefs and unsent drafts start from this
   // browser's copy, and the server's arrive when it answers (console-boot.ts whenMountReady).
+  // A first run alone, with no copy to start from, reads its prefs first (FIRST_RUN_WAITS).
   startPhase('boot:app-code');
   const shown = shellReady.then((one) => one, (error: unknown) => {
     console.error('[boot] the app failed to load', { error: String((error as Error)?.stack ?? error) });
@@ -330,7 +331,7 @@ function bootApp(): void {
     // recovery reloads a page whose chunks went away with a deploy).
     return (() => { throw error; }) as ComponentType;
   });
-  void whenMountReady(shown).then((Shell) => {
+  void whenMountReady(shown, start).then((Shell) => {
     endPhase('boot:app-code');
     // Refused while the code came in: the sign-in page alone, never the console.
     if (getUnpairedState() !== 'ok') { if (!signedOutRoot) showSignedOutAlone(); return; }
