@@ -15,6 +15,8 @@ import { log } from '../logging/index.js';
 import { sortedNames } from '../lib/dir-order.js';
 import { isByteCeilingError } from './byte-ceiling.js';
 import { linkFailureKind } from '../providers/link-failure.js';
+import { firstHeldOrRestored, prefixFirst } from '../providers/fs-find-core.js';
+import { MANIFEST_SUFFIX } from '../providers/transcript-archive-names.js';
 
 // ── Path helpers ──
 
@@ -179,16 +181,17 @@ export async function findLocalJsonlPath(sessionId: string, cwd?: string): Promi
     if (await restoreArchivedAt(path.dirname(filePath), sessionId, 'a session file lookup')) return filePath;
   }
 
-  // Fallback: search all project directories
+  // Fallback: search all project directories, a long cwd's own folders first, one access per
+  // folder up to FIND_WINDOW at once (in series, 1,910 folders were two loop turns each on the
+  // server's own loop); an archived copy comes back plain, restored in order.
   try {
-    const dirs = sortedNames(await fsp.readdir(projectsDir));
-    for (const dir of dirs) {
-      const filePath = path.join(projectsDir, dir, `${sessionId}.jsonl`);
-      if (await fileExists(filePath)) return filePath;
-    }
-    for (const dir of dirs) {
-      if (await restoreArchivedAt(path.join(projectsDir, dir), sessionId, 'a session file lookup')) return path.join(projectsDir, dir, `${sessionId}.jsonl`);
-    }
+    const dirs = prefixFirst(sortedNames(await fsp.readdir(projectsDir)), cwd ? sessionFolderPrefix(cwd) : undefined);
+    const dir = await firstHeldOrRestored(dirs, {
+      held: (d) => fileExists(path.join(projectsDir, d, `${sessionId}.jsonl`)),
+      kept: (d) => fileExists(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)),
+      restore: (d) => restoreArchivedAt(path.join(projectsDir, d), sessionId, 'a session file lookup'),
+    });
+    if (dir !== null) return path.join(projectsDir, dir, `${sessionId}.jsonl`);
   } catch (err) {
     log.session.debug('failed to scan projects dir for session', {
       projectsDir,

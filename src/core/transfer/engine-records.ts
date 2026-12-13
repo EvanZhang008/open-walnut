@@ -40,6 +40,7 @@ import { interruptedByShutdown } from '../server-stopping.js';
 import { errClause } from '../../utils/format.js';
 import { LOCAL_HOST } from './planner.js';
 import { transfersDir } from './workspace.js';
+import { forEachBounded } from '../../providers/fs-find-core.js';
 
 /** What a move carried of the engine's records (Task.engine_switch.records). */
 export interface EngineRecordsCarry {
@@ -354,15 +355,18 @@ async function carryDurableCrons(io: RecordsIo, i: CarryRecordsInput, out: Engin
   } catch (e) { if (interruptedByShutdown(e)) throw e; miss(out, `The folder's scheduled tasks (${from}) did not come: ${errClause(e)}. They stay on the old host.`, { kind: 'scheduled' }); }
 }
 
+/** Calls to the host in flight at once while a copy's folders are checked for a transcript. */
+const RECORDS_FIND_WINDOW = 16;
+
 /** A session's transcript in a copy of an engine dir (`<dir>/projects/<F>/<sid>.jsonl`), looked for in each folder. */
-async function findIn(io: RecordsIo, host: string, engineDir: string, sid: string): Promise<{ kind: 'one'; path: string } | { kind: 'none' | 'many' }> {
-  const folders = await io.list(host, join(engineDir, 'projects'));
-  const hits: string[] = [];
-  for (const f of folders ?? []) {
-    if (f.type !== 'directory' && f.type !== 'dir') continue;
-    const p = join(engineDir, 'projects', f.name, `${sid}.jsonl`);
-    if (await io.exists(host, p)) hits.push(p);
-  }
+export async function findIn(io: Pick<RecordsIo, 'list' | 'exists'>, host: string, engineDir: string, sid: string): Promise<{ kind: 'one'; path: string } | { kind: 'none' | 'many' }> {
+  const folders = (await io.list(host, join(engineDir, 'projects')) ?? []).filter((f) => f.type === 'directory' || f.type === 'dir');
+  // One check per folder, each a call to the host: RECORDS_FIND_WINDOW at once, never one after another
+  // (1,910 folders were 1,910 round trips in series) nor all at once (a flood on the host's link).
+  const held: boolean[] = new Array(folders.length).fill(false);
+  const at = (name: string) => join(engineDir, 'projects', name, `${sid}.jsonl`);
+  await forEachBounded(folders, async (f, n) => { held[n] = await io.exists(host, at(f.name)); }, RECORDS_FIND_WINDOW);
+  const hits = folders.filter((_, n) => held[n]).map((f) => at(f.name));
   return hits.length === 1 ? { kind: 'one', path: hits[0]! } : { kind: hits.length ? 'many' : 'none' };
 }
 

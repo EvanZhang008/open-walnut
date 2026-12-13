@@ -16,12 +16,13 @@
  * folder, whose name ends in a hash: sessionFolderPrefix in core/session-file-reader.ts); the
  * caller walks everything only when that pass finds nothing.
  *
- * firstInOrder and prefixFirst do the same for the lookups that stat or access one name in each
- * folder (history-ready-core.ts, session-changes-core.ts): bounded parallel probes, the first in
- * order wins, as in their serial loops.
+ * firstInOrder, firstHeldOrRestored, forEachBounded and prefixFirst do the same for the lookups
+ * that stat or access one name in each folder: bounded parallel probes, the first in order wins,
+ * as in their serial loops. Every lookup of the class uses these (the source ratchet
+ * tests/providers/project-folder-lookups-ratchet.test.ts finds a new serial one; the guard
+ * tests/providers/project-folder-lookups-bounded.test.ts counts their loop turns).
  *
- * Imported by daemon-fs-read.ts, history-ready-core.ts and session-changes-core.ts. Pure: the fs
- * it reads is handed in.
+ * Pure: imports nothing, the fs it reads is handed in.
  */
 
 export interface FsFindDirent {
@@ -42,18 +43,41 @@ export interface FsFindWalk {
   dirPrefix?: string
   limit?: number
   window?: number
+  /** Subfolder walks started and not finished, at most, beyond the one each folder is merging. */
+  walkCap?: number
 }
 
 /** The hits an fs.find answers at most (the serial walk's cap). */
 export const FIND_LIMIT = 10
 /** Folder reads one directory keeps in flight ahead of the merge, and all of a walk keeps. */
 export const FIND_WINDOW = 64
+/**
+ * Walks started ahead of the merge, all folders together. Reads are bounded by the window, but a
+ * walk waiting for its read slot is a pending promise too: with each folder starting up to the
+ * window of subfolder walks, a tree 16 folders wide at maxDepth 4 had 69,904 of them pending at
+ * once, and one 32 wide 1,082,400, about 1 GB of heap; with this cap 739 and 779
+ * (tests/providers/daemon-fs-find-bounded.test.ts measures the first). A folder always
+ * starts the subfolder it is merging (so the walk never stalls) and starts more ahead only under
+ * this cap. Every other pending walk is the merge child of a pending walk, so the pending ones
+ * form chains of at most maxDepth below an ahead-started walk or below a root: at most about
+ * WALK_CAP x (maxDepth + 1) + roots x maxDepth.
+ */
+export const WALK_CAP = 4 * FIND_WINDOW
 
 /** The files under `roots` (in order) that answer `opts.name`, and how many directories were read. */
-export async function findWalk(roots: readonly string[], opts: FsFindWalk): Promise<{ found: string[]; dirs: number }> {
+export async function findWalk(roots: readonly string[], opts: FsFindWalk): Promise<{ found: string[]; dirs: number; peakWalks: number }> {
   const limit = opts.limit ?? FIND_LIMIT
   const window = Math.max(1, opts.window ?? FIND_WINDOW)
+  const walkCap = opts.walkCap ?? WALK_CAP
   let dirs = 0
+  // Subfolder walks started and not finished (the roots not counted), and their most at once.
+  let walks = 0
+  let peakWalks = 0
+  const startWalk = (dir: string, depth: number): Promise<string[]> => {
+    walks++
+    if (walks > peakWalks) peakWalks = walks
+    return walk(dir, depth, false).catch(() => [] as string[]).finally(() => { walks-- })
+  }
   // Set once the answer is final: walks still running (sibling subtrees started ahead of the
   // merge, at any depth) read nothing more, so the host stops reading when the reply goes out.
   let done = false
@@ -96,15 +120,24 @@ export async function findWalk(roots: readonly string[], opts: FsFindWalk): Prom
     const started = new Map<number, Promise<string[]>>()
     let ahead = 0
     for (let i = 0; i < kids.length; i++) {
-      // Keep up to `window` subfolder walks started ahead of the merge.
+      // Keep up to `window` subfolder walks started ahead of the merge: the one merged now always,
+      // the ones after it only while the whole walk holds fewer than walkCap.
       for (; !done && ahead < kids.length && started.size < window; ahead++) {
         const k = kids[ahead]
-        if ('dir' in k) started.set(ahead, walk(k.dir, depth + 1, false).catch(() => []))
+        if (!('dir' in k)) continue
+        if (ahead > i && walks >= walkCap) break
+        started.set(ahead, startWalk(k.dir, depth + 1))
       }
       const k = kids[i]
       let got: string[]
       if ('file' in k) got = [k.file]
-      else { got = await started.get(i)!; started.delete(i) }
+      else {
+        const next = started.get(i)
+        // Not started: the answer is final (`done`) and nothing more is read.
+        if (next === undefined) return out
+        got = await next
+        started.delete(i)
+      }
       for (const f of got) {
         out.push(f)
         // The rest of this folder is not needed: no more of its subfolders start here, and the
@@ -124,7 +157,7 @@ export async function findWalk(roots: readonly string[], opts: FsFindWalk): Prom
     }
   }
   done = true
-  return { found, dirs }
+  return { found, dirs, peakWalks }
 }
 
 /**
@@ -167,4 +200,51 @@ export function prefixFirst(dirs: readonly string[], prefix: string | undefined)
   if (!prefix) return [...dirs]
   const named = dirs.filter((d) => d.startsWith(prefix))
   return named.length === 0 ? [...dirs] : [...named, ...dirs.filter((d) => !d.startsWith(prefix))]
+}
+
+/**
+ * `fn` over every item, up to `window` at once (each call gets the item's index, so a caller
+ * keeps results in item order). The first error to settle rejects it, once the calls in flight
+ * settle. A lane starts no call once it has seen the error: the failing lane at once, every other
+ * lane when its own call settles, so up to window - 1 more calls can start after the throw (one
+ * per other lane), none after those. Which error wins is the order they settle in, not item
+ * order: a caller that needs the first in order catches in `fn` and decides afterwards
+ * (daemon-cron-host.ts findCronTranscript).
+ */
+export async function forEachBounded<T>(
+  items: readonly T[],
+  fn: (item: T, index: number) => Promise<void>,
+  window: number = FIND_WINDOW,
+): Promise<void> {
+  let next = 0
+  let failure: { error: unknown } | null = null
+  const lane = async (): Promise<void> => {
+    while (failure === null && next < items.length) {
+      const i = next++
+      try { await fn(items[i], i) } catch (error) { failure ??= { error } }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, window), items.length) }, lane))
+  if (failure !== null) throw (failure as { error: unknown }).error
+}
+
+/**
+ * The first folder, in the given order, that holds a session's plain transcript (`held`); else
+ * the first that keeps an archive of it (`kept`) which `restore` brings back plain. The probes
+ * run up to FIND_WINDOW at once; the restores one at a time, in order, as the serial loops that
+ * this replaces (session-file-reader.ts findLocalJsonlPath, session-changes-core.ts
+ * resolveJsonlPathHostLocal) did. A probe that throws is a no.
+ */
+export async function firstHeldOrRestored(
+  dirs: readonly string[],
+  io: { held(dir: string): Promise<boolean>; kept(dir: string): Promise<boolean>; restore(dir: string): Promise<boolean> },
+): Promise<string | null> {
+  const plain = await firstInOrder(dirs, async (d) => ((await io.held(d)) ? d : null))
+  if (plain && 'value' in plain) return plain.value
+  const keeps: boolean[] = new Array(dirs.length).fill(false)
+  await forEachBounded(dirs, async (d, i) => { keeps[i] = await io.kept(d).catch(() => false) })
+  for (let i = 0; i < dirs.length; i++) {
+    if (keeps[i] && (await io.restore(dirs[i]))) return dirs[i]
+  }
+  return null
 }

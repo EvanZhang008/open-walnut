@@ -8,6 +8,7 @@ import type { CronRestoreConfig } from './daemon-cron-transcript.js'
 import type { CronProcessIdentity } from './daemon-cron-supervision.js'
 import type { CronProcessProbe } from './daemon-cron-observer.js'
 import { libprocStartTime } from './proc-start-time.js'
+import { forEachBounded } from './fs-find-core.js'
 import { psProgram } from '../utils/ps-program.js'
 
 export function cliEnvTrue(value: string | undefined): boolean {
@@ -148,13 +149,21 @@ export async function findCronTranscript(sid: string, cwd: string, claudeHome: s
   }
   const direct = path.join(projects, encoded, `${sid}.jsonl`)
   if (encoded.length <= 200 && await exists(direct)) return direct
-  let found: string | null = null
-  for (const entry of await fs.readdir(projects, { withFileTypes: true })) {
-    if (!entry.isDirectory()) continue
-    const candidate = path.join(projects, entry.name, `${sid}.jsonl`)
-    if (!await exists(candidate)) continue
+  // Every folder is looked at (two copies are an error), up to FIND_WINDOW at once: in series,
+  // 1,910 folders were 1,910 loop turns. Each folder's outcome is kept by its index and decided
+  // in folder order, so the first event in that order wins, as in the serial loop: a stat error
+  // or an abort (exists throws at once once aborted, with no stat), or the second copy.
+  const folders = (await fs.readdir(projects, { withFileTypes: true })).filter((e) => e.isDirectory())
+  const outcomes: (boolean | { error: unknown })[] = new Array(folders.length).fill(false)
+  await forEachBounded(folders, async (entry, i) => {
+    try { outcomes[i] = await exists(path.join(projects, entry.name, `${sid}.jsonl`)) } catch (error) { outcomes[i] = { error } }
+  })
+  let found: string | undefined
+  for (const [i, outcome] of outcomes.entries()) {
+    if (outcome === false) continue
+    if (outcome !== true) throw outcome.error
     if (found) throw new Error('Multiple canonical transcripts match this session')
-    found = candidate
+    found = path.join(projects, folders[i]!.name, `${sid}.jsonl`)
   }
   if (!found) throw Object.assign(new Error('Canonical transcript is missing'), { code: 'ENOENT' })
   return found

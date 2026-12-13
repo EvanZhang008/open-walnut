@@ -22,6 +22,7 @@ import { createDaemonFsRead } from '../../src/providers/daemon-fs-read.js'
 import { FIND_WINDOW, findWalk, type FsFindDirent } from '../../src/providers/fs-find-core.js'
 import { locateTranscriptReadOnly } from '../../src/providers/history-ready-core.js'
 import { resolveJsonlPathHostLocal } from '../../src/providers/session-changes-core.js'
+import { inTurns } from '../helpers/fs-turns.js'
 import { archiveTranscripts, findNameMatch, setRemoteFetcher } from '../../src/providers/transcript-archive.js'
 import { resetRemoteFailures } from '../../src/providers/transcript-remote-retry.js'
 import { OFFLOAD_KEEP_MS, fetchRemoteArchive, offloadArchived } from '../../src/providers/transcript-offload.js'
@@ -53,42 +54,6 @@ function finder(home: string, projectsDirs: string[]): Find {
     const a = await cmd(c)
     return { ok: a.ok, ...(a.data ?? {}), ...(a.error ? { error: a.error } : {}) }
   }
-}
-
-/** Run `fn` with every readdir, stat and access held until the whole batch waiting at that moment
- *  is released: one release is one loop turn of the lookup. */
-async function inTurns<T>(fn: () => Promise<T>): Promise<{ value: T; turns: number; calls: number; widest: number }> {
-  let waiting: Array<{ result: Promise<unknown>; release: () => void }> = []
-  // readdir calls: what fs.find makes.
-  let calls = 0
-  const spies: Array<{ mockRestore(): void }> = []
-  for (const name of ['readdir', 'stat', 'access'] as const) {
-    const real = (fs.promises[name] as (...a: unknown[]) => Promise<unknown>).bind(fs.promises)
-    spies.push(vi.spyOn(fs.promises, name).mockImplementation(((...a: unknown[]) => {
-      if (name === 'readdir') calls++
-      const result = real(...a)
-      result.catch(() => { /* handed to the caller on release */ })
-      return new Promise((resolve, reject) => { waiting.push({ result, release: () => { result.then(resolve, reject) } }) })
-    }) as never))
-  }
-  let done = false
-  const run = fn().finally(() => { done = true })
-  let turns = 0
-  // The most reads in flight at once: the walk's bound.
-  let widest = 0
-  while (!done) {
-    await new Promise((r) => setImmediate(r))
-    if (waiting.length === 0) continue
-    const batch = waiting
-    waiting = []
-    widest = Math.max(widest, batch.length)
-    await Promise.allSettled(batch.map((b) => b.result))
-    turns++
-    for (const b of batch) b.release()
-  }
-  // Each call spies afresh on the real functions (a spy of a spy would hold its own reads).
-  for (const spy of spies) spy.mockRestore()
-  return { value: await run, turns, calls, widest }
 }
 
 /** The serial walk fs.find had until 2026-12-13, as the reference for its answer and order. */
@@ -128,43 +93,13 @@ describe('fs.find over 2,000 project folders: loop turns are bounded', () => {
     fs.writeFileSync(lastFile(), '{"type":"user"}\n')
   }, 120_000)
   const lastFile = () => path.join(projects, '-zzz-last', `${SID_LAST}.jsonl`)
-  const claudeHome = path.join(home, '.claude')
-  const NOWHERE = '6e000000-0000-4000-8000-000000000000'
-
-  // The same class: the history first screen's lookup (a stat per folder, read-only) and the
-  // changes panel's (an access per folder, then a restore). Red on the serial loops: one turn per folder.
-  it('history first screen (locateTranscriptReadOnly): the last folder, nowhere, and a long cwd, each bounded', async () => {
-    const last = await inTurns(() => locateTranscriptReadOnly(SID_LAST, undefined, claudeHome))
-    expect(last.value).toMatchObject({ path: lastFile(), archived: false })
-    expect(last.turns).toBeLessThanOrEqual(150)
-    expect(last.widest).toBeLessThanOrEqual(FIND_WINDOW)
-    const none = await inTurns(() => locateTranscriptReadOnly(NOWHERE, undefined, claudeHome))
-    expect(none.value).toBeNull()
-    expect(none.turns).toBeLessThanOrEqual(150)
-    const own = await inTurns(() => locateTranscriptReadOnly(SID, LONG_CWD, claudeHome))
-    expect(own.value).toMatchObject({ path: hashedFile })
-    expect(own.turns).toBeLessThanOrEqual(3)
-  }, 60_000)
-
-  it('changes panel (resolveJsonlPathHostLocal): the last folder, nowhere, and a long cwd, each bounded', async () => {
-    const last = await inTurns(() => resolveJsonlPathHostLocal(SID_LAST, undefined, claudeHome))
-    expect(last.value).toBe(lastFile())
-    expect(last.turns).toBeLessThanOrEqual(150)
-    expect(last.widest).toBeLessThanOrEqual(FIND_WINDOW)
-    const none = await inTurns(() => resolveJsonlPathHostLocal(NOWHERE, undefined, claudeHome))
-    expect(none.value).toBeNull()
-    expect(none.turns).toBeLessThanOrEqual(150)
-    const own = await inTurns(() => resolveJsonlPathHostLocal(SID, LONG_CWD, claudeHome))
-    expect(own.value).toBe(hashedFile)
-    expect(own.turns).toBeLessThanOrEqual(3)
-  }, 60_000)
 
   it('finds a transcript in a hashed-name folder in a bounded number of turns (a serial walk takes one per folder)', async () => {
     const find = finder(home, [projects])
     const { value, turns, calls, widest } = await inTurns(() => find({ path: '~/.claude/projects', name: `${SID}.jsonl`, maxDepth: 1 }))
     expect(value).toMatchObject({ ok: true, files: [hashedFile] })
     // The root and its 2,002 folders.
-    expect(calls).toBe(2003)
+    expect(calls.readdir).toBe(2003)
     expect(turns).toBeLessThanOrEqual(150)
     // Concurrent, but never more than the window at once.
     expect(widest).toBeGreaterThan(1)
@@ -182,8 +117,9 @@ describe('fs.find over 2,000 project folders: loop turns are bounded', () => {
     const find = finder(home, [projects])
     const { value, turns, calls } = await inTurns(() => find({ path: '~/.claude/projects', name: `${SID}.jsonl`, maxDepth: 1, dirPrefix: PREFIX }))
     expect(value).toMatchObject({ ok: true, files: [hashedFile], dirs: 2 })
-    expect(calls).toBe(2)
-    expect(turns).toBeLessThanOrEqual(2)
+    expect(calls.readdir).toBe(2)
+    // The roots' realpath (counted since the helper holds every fs call), the root, the folder.
+    expect(turns).toBeLessThanOrEqual(3)
   }, 60_000)
 })
 

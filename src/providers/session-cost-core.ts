@@ -21,10 +21,10 @@ import { execFile } from 'node:child_process';
 import type { ChildProcessUse } from './daemon-child-spawn.js';
 import { withPrivateTmp } from '../lib/cli-private-tmp.js';
 import { constants } from 'node:fs';
-import { lstat, open, readdir, realpath, stat } from 'node:fs/promises';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { normalizeUsageModel, scanCanonicalSessionUsage, type CanonicalCostState, type SessionFoldState } from './usage-scan-core.js';
+import { firstSessionFolder, normalizeUsageModel, scanCanonicalSessionUsage, type CanonicalCostState, type SessionFoldState } from './usage-scan-core.js';
 
 export interface SessionCostRequest {
   engine: string;
@@ -179,27 +179,23 @@ export function bucketRows(rows: UsageRow[], thresholds: number[], zone?: string
 async function claudeFiles(projectsDir: string, sessionId: string, cwd?: string): Promise<{ path: string; agentId?: string }[]> {
   let projects: string[];
   // Sorted: the first project holding the sid wins, and bun lists in file system order.
-  try { projects = (await readdir(projectsDir, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name).sort(); }
+  try { projects = (await fsp.readdir(projectsDir, { withFileTypes: true })).filter(e => e.isDirectory()).map(e => e.name).sort(); }
   catch { return []; }
-  if (cwd) {
-    // The CLI names a project dir after the canonical cwd with every non-alphanumeric replaced.
-    const canonical = (await realpath(cwd).catch(() => cwd)).normalize('NFC');
-    const name = canonical.replace(/[^a-zA-Z0-9]/g, '-');
-    const index = projects.findIndex(p => p === name || (name.length > 200 && p.startsWith(`${name.slice(0, 200)}-`)));
-    if (index > 0) projects.unshift(...projects.splice(index, 1));
-  }
-  const isFile = (p: string) => lstat(p).then((s) => s.isFile(), () => false);
-  for (const project of projects) {
-    let main = path.join(projectsDir, project, `${sessionId}.jsonl`);
-    // An archived session (transcript-archive.ts) is read as its archive, never restored for a cost read.
-    if (!(await isFile(main))) {
-      if (!(await isFile(main + '.gz'))) continue;
-      main += '.gz';
-    }
+  const isFile = (p: string) => fsp.lstat(p).then((s) => s.isFile(), () => false);
+  // The first project holding it (firstSessionFolder: the cwd's folder first, then sorted, up to
+  // FIND_WINDOW at once). An archived session (transcript-archive.ts) is read as its archive,
+  // never restored for a cost read.
+  const hit = await firstSessionFolder(projects, cwd, async (project) => {
+    const plain = path.join(projectsDir, project, `${sessionId}.jsonl`);
+    if (await isFile(plain)) return plain;
+    return (await isFile(plain + '.gz')) ? plain + '.gz' : null;
+  });
+  if (hit) {
+    const { project, value: main } = hit;
     const files: { path: string; agentId?: string }[] = [{ path: main }];
     const agents = path.join(projectsDir, project, sessionId, 'subagents');
     try {
-      for (const entry of await readdir(agents, { withFileTypes: true })) {
+      for (const entry of await fsp.readdir(agents, { withFileTypes: true })) {
         if (!entry.isFile()) continue;
         if (entry.name.endsWith('.jsonl')) files.push({ path: path.join(agents, entry.name), agentId: entry.name.slice(0, -6) });
         else if (entry.name.endsWith('.jsonl.gz')) files.push({ path: path.join(agents, entry.name), agentId: entry.name.slice(0, -9) });
@@ -248,7 +244,7 @@ function uuidV7Days(id: string): string[] {
 
 async function findInDir(dir: string, suffix: string): Promise<string | undefined> {
   try {
-    for (const name of await readdir(dir)) if (name.startsWith('rollout-') && name.endsWith(suffix)) return path.join(dir, name);
+    for (const name of await fsp.readdir(dir)) if (name.startsWith('rollout-') && name.endsWith(suffix)) return path.join(dir, name);
   } catch { /* missing */ }
   return undefined;
 }
@@ -267,7 +263,7 @@ async function codexRollout(codexHome: string, sessionId: string): Promise<strin
   }
   // Bounded walk: years / months / days, newest first.
   const base = path.join(codexHome, 'sessions');
-  const list = async (dir: string) => (await readdir(dir).catch(() => [] as string[])).filter(n => /^\d+$/.test(n)).sort().reverse();
+  const list = async (dir: string) => (await fsp.readdir(dir).catch(() => [] as string[])).filter(n => /^\d+$/.test(n)).sort().reverse();
   for (const y of await list(base)) for (const m of await list(path.join(base, y))) for (const d of await list(path.join(base, y, m))) {
     const hit = await findInDir(path.join(base, y, m, d), suffix);
     if (hit) return hit;
@@ -315,7 +311,7 @@ function foldCodexLine(fold: CodexFold, line: string): void {
  * read next time.
  */
 export async function foldCodexRollout(file: string, prior?: CodexFold): Promise<CodexFold> {
-  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
+  const handle = await fsp.open(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
   try {
     const st = await handle.stat();
     if (!st.isFile()) return { dev: st.dev, ino: st.ino, offset: 0, model: 'unknown', rows: [] };
@@ -407,7 +403,7 @@ export function resetSessionCostCachesForTests(): void { cache.clear(); folds.cl
 
 async function totalSize(files: string[]): Promise<number> {
   let total = 0;
-  for (const file of files) total += (await stat(file).catch(() => null))?.size ?? 0;
+  for (const file of files) total += (await fsp.stat(file).catch(() => null))?.size ?? 0;
   return total;
 }
 const cache = new Map<string, CacheEntry>();
@@ -417,7 +413,7 @@ const OPENCODE_TTL_MS = 30_000;
 async function stampOf(files: string[]): Promise<string> {
   const parts: string[] = [];
   for (const file of files) {
-    const s = await stat(file).catch(() => null);
+    const s = await fsp.stat(file).catch(() => null);
     parts.push(s ? `${file}:${s.size}:${s.mtimeMs}` : `${file}:-`);
   }
   return parts.join('|');

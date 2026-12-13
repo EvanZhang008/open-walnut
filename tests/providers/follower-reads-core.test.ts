@@ -314,6 +314,42 @@ describe('answers for a whole repository are cut to the Walnut\'s scope (WP6 fix
     expect(rf.settle(sock, 2, { files: [], dirs: 40 })).toEqual({ files: [] })
   })
 
+  // fs.find with dirPrefix (a long cwd's folder first) decides on the host whether to walk every
+  // folder, before the gate cuts the answer to the follower's scope. That cut never empties an
+  // answer the walk had: a transcript is in scope by its session id (sessionFileOf), whatever
+  // folder holds it, and the gate only passes a find for an id the follower owns.
+  it('fs.find with a prefix: the copy in the prefix folder and the one elsewhere are both in scope', async () => {
+    const projects = path.join(base, 'claude', 'projects')
+    const long = '-work-' + 'deep-'.repeat(60)
+    const prefix = long.slice(0, 200) + '-'
+    for (const d of [prefix + 'h4sh', '-other-folder']) {
+      fs.mkdirSync(path.join(projects, d), { recursive: true })
+      fs.writeFileSync(path.join(projects, d, 'sa.jsonl'), '{}\n')
+    }
+    const rf = createFollowerReads({
+      path, homeDir: path.join(base, 'home'), claudeProjectsDirs: [projects],
+      realpath: (p) => { try { return fs.realpathSync(p) } catch { return null } },
+      sliceOwner: (sid) => slice[sid], journalOwner: () => undefined, liveSessions: () => live,
+      journalSize: () => -1, readJournal: () => '', replica: { list: () => null, read: () => null, readMany: () => null }, log: () => {},
+    })
+    const { createDaemonFsRead } = await import('../../src/providers/daemon-fs-read.js')
+    const find = createDaemonFsRead({ HOME_DIR: path.join(base, 'home'), CLAUDE_CONFIG_HOME: path.join(base, 'claude'), CLAUDE_PROJECTS_DIRS: [projects], childUse: {} as never }).answers['fs.find'] as unknown as
+      (c: Record<string, unknown>) => Promise<{ data: Record<string, unknown> }>
+    const sock = {}
+    let id = 10
+    for (const cmd of [{ path: projects, name: 'sa.jsonl', maxDepth: 1, dirPrefix: prefix }, { path: projects, name: 'sa.jsonl', maxDepth: 1 }]) {
+      const d = rf.gate(A, { cmd: 'fs.find', ...cmd })
+      expect(passes(d)).toBe(true)
+      const answer = (await find({ cmd: 'fs.find', ...cmd })).data
+      expect((answer.files as string[]).length).toBeGreaterThan(0)
+      if ('pass' in d && d.scope) rf.hold(sock, ++id, d.scope)
+      // Every file the host answered stays: in scope by its id, the prefix folder's and the other's alike.
+      expect(rf.settle(sock, id, answer)).toEqual({ files: answer.files })
+    }
+    // B owns no `sa`: refused before the host walks anything.
+    expect(refused(rf.gate(B, { cmd: 'fs.find', path: projects, name: 'sa.jsonl', maxDepth: 1, dirPrefix: prefix }))).toBe(true)
+  })
+
   it('settle: no scope leaves the answer as it is; an error answer only lets the scope go', () => {
     const r = make()
     const sock = {}

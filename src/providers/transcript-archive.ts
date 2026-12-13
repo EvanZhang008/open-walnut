@@ -837,7 +837,7 @@ const isPassingFailure = (e: unknown): boolean => e instanceof Error && (e as { 
  * Every start asks (thousands of project dirs on a long-used machine): the checks run a batch at
  * a time off the event loop, never one sync stat per dir.
  */
-async function archivedDirsOf(projectsDirs: string[], sid: string): Promise<string[]> {
+export async function archivedDirsOf(projectsDirs: string[], sid: string): Promise<string[]> {
   const out: string[] = []
   for (const root of [...new Set(projectsDirs)]) {
     let projects: fs.Dirent[]

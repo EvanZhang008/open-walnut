@@ -57,6 +57,8 @@ export interface StreamFoldDeps<F extends { v: number }, T> {
   progressBytes?: number
   /** A resume starts a fresh file at this size or more (0 turns it off). */
   rotateBytes?: number
+  /** The bounded in-order probe of fs-find-core.ts: a transcript looked for in every project folder. */
+  firstInOrder: typeof import('./fs-find-core.js').firstInOrder
 }
 
 export interface StreamFoldResult<F, T> {
@@ -188,13 +190,14 @@ export function createStreamFold<F extends SpanningFold, T>(deps: StreamFoldDeps
     for (const dir of projectsDirs) {
       let slugs: string[]
       try { slugs = await fsp.readdir(dir) } catch { continue }
-      for (const slug of slugs) {
+      // The first project in listing order holding it, up to the probe's window at once (in
+      // series, 1,910 projects were 1,910 loop turns while a resume waited).
+      const hit = await deps.firstInOrder(slugs, async (slug) => {
         const file = deps.path.join(dir, slug, name)
-        try {
-          const st = await fsp.stat(file)
-          if (st.isFile() && st.size > 0) return file
-        } catch { /* not in this project */ }
-      }
+        const st = await fsp.stat(file).catch(() => null)
+        return st && st.isFile() && st.size > 0 ? file : null
+      })
+      if (hit && 'value' in hit) return hit.value
     }
     return null
   }

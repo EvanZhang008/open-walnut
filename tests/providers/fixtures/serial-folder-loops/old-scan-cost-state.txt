@@ -1,0 +1,40 @@
+// The serial cost-state lookup as it was before 2026-12-13 (src/providers/usage-scan-core.ts at 0d051b8754): a sample for project-folder-lookups-ratchet.test.ts, never loaded.
+async function directories(dir: string, diag: UsageScanDiagnostics) {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  } catch { diag.unreadable_files++; return []; }
+}
+export async function scanCostState(options: { projectsDir: string; sessionId: string; cwd?: string; stats?: CostStateScanStats }): Promise<CanonicalCostState | undefined> {
+  if (!options.sessionId || path.basename(options.sessionId) !== options.sessionId || options.sessionId === '..') {
+    throw new Error('Cost-state session ID must be a filename component');
+  }
+  await assertRoot(options.projectsDir);
+  const diag = diagnostics();
+  const projects = (await directories(options.projectsDir, diag)).filter(entry => entry.isDirectory()).map(entry => entry.name);
+  if (options.cwd) {
+    const canonical = (await realpath(options.cwd).catch(() => options.cwd!)).normalize('NFC');
+    const name = canonical.replace(/[^a-zA-Z0-9]/g, '-');
+    const index = projects.findIndex(project => project === name || (name.length > 200 && project.startsWith(`${name.slice(0, 200)}-`)));
+    if (index > 0) projects.unshift(...projects.splice(index, 1));
+  }
+  for (const project of projects) {
+    const plain = { path: path.join(options.projectsDir, project, `${options.sessionId}.jsonl`), sessionId: options.sessionId };
+    let file = plain;
+    try { const stat = await lstat(file.path); if (!stat.isFile() || !stat.size) continue; }
+    catch {
+      // Only the archive is there: read it whole through gunzip (transcript-archive.ts).
+      file = { ...plain, path: plain.path + '.gz' };
+      try { if (!(await lstat(file.path)).isFile()) continue; } catch { continue; }
+      let latest: CanonicalCostState | undefined;
+      for await (const row of readObjects(file, diag)) latest = costState(row, file.sessionId) ?? latest;
+      return latest;
+    }
+    const last = await lastCostState(file, diag, options.stats ?? { bytesRead: 0 });
+    if (last !== SHRANK) return last;
+    let latest: CanonicalCostState | undefined;
+    for await (const row of readObjects(file, diag)) latest = costState(row, file.sessionId) ?? latest;
+    return latest;
+  }
+  return undefined;
+}

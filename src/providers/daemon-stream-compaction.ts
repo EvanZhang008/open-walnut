@@ -16,6 +16,7 @@ import { foldLine, initialFoldState, type FoldState } from './daemon-fold.js'
 import { createStreamCompact } from './stream-compact-core.js'
 import { eachInBatches } from './daemon-core.js'
 import { createStreamFold } from './stream-fold-core.js'
+import { firstInOrder } from './fs-find-core.js'
 import type { CliOwner } from './cli-owner-core.js'
 import type { DaemonSessionGate } from './daemon-cron-controller.js'
 import type { createFoldCheckpoint } from './fold-checkpoint-core.js'
@@ -75,6 +76,7 @@ export function createDaemonStreamCompaction<W extends object>(deps: DaemonStrea
     checkpoint: foldCheckpoint, maxLineBytes: TAILER_CARRY_MAX, now: Date.now,
     log: (level, msg, meta) => logMsg(level, msg, meta),
     rotateBytes: Number.isFinite(streamRotateEnv) ? streamRotateEnv : undefined,
+    firstInOrder,
   })
   /** The CLI's config dir, as every CLI this daemon spawns inherits it (host-local transcript readers). */
   const CLAUDE_CONFIG_HOME = daemonEnv.CLAUDE_CONFIG_DIR || path.join(HOME_DIR, '.claude')

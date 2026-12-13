@@ -280,6 +280,47 @@ describe('findCronTranscript', () => {
     const error = await findCronTranscript(SID, '/home/walnut/repo', home, signal()).catch((e: unknown) => e)
     expect((error as NodeJS.ErrnoException).code).toBe('EACCES')
   })
+
+  // The scan looks at many folders at once; the answer is still the first event in folder order
+  // (the serial loop's), whichever stat settles first.
+  const inListingOrder = (order: string[]): void => {
+    const real = fsp.readdir.bind(fsp) as (p: string, o: { withFileTypes: true }) => Promise<import('node:fs').Dirent[]>
+    vi.spyOn(fsp, 'readdir').mockImplementation((async (p: string, o: { withFileTypes: true }) =>
+      (await real(p, o)).sort((a, b) => order.indexOf(a.name) - order.indexOf(b.name))) as never)
+  }
+  /** stat answers for the folders in `fails` with that error, the later in the listing the sooner. */
+  const failingStat = (fails: Record<string, string>, order: string[]): void => {
+    const real = fsp.stat.bind(fsp) as (p: string) => Promise<import('node:fs').Stats>
+    vi.spyOn(fsp, 'stat').mockImplementation((async (p: string) => {
+      const folder = path.basename(path.dirname(p))
+      if (!(folder in fails)) return real(p)
+      for (let i = order.indexOf(folder); i < order.length; i++) await new Promise((r) => setImmediate(r))
+      throw errno(fails[folder]!)
+    }) as never)
+  }
+
+  it('answers "two copies" when they come before a folder whose stat fails', async () => {
+    const home = await claudeHome()
+    const order = ['alpha', 'beta', 'zeta']
+    await seed(home, 'alpha')
+    await seed(home, 'beta')
+    await fsp.mkdir(path.join(home, 'projects', 'zeta'))
+    inListingOrder(order)
+    failingStat({ zeta: 'EACCES' }, order)
+
+    await expect(findCronTranscript(SID, '/nowhere', home, signal())).rejects.toThrow(/Multiple canonical/)
+  })
+
+  it('throws the first failing folder in order, not the first failure to settle', async () => {
+    const home = await claudeHome()
+    const order = ['alpha', 'gamma', 'zeta']
+    for (const dir of order) await fsp.mkdir(path.join(home, 'projects', dir))
+    inListingOrder(order)
+    failingStat({ gamma: 'EIO', zeta: 'EACCES' }, order)
+
+    const error = await findCronTranscript(SID, '/nowhere', home, signal()).catch((e: unknown) => e)
+    expect((error as NodeJS.ErrnoException).code).toBe('EIO')
+  })
 })
 
 describe('probeCronProcess', () => {

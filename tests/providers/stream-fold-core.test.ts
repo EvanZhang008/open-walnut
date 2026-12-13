@@ -13,6 +13,7 @@ import crypto from 'node:crypto'
 import { foldLine, initialFoldState, type FoldState } from '../../src/providers/daemon-fold.js'
 import { createFoldCheckpoint } from '../../src/providers/fold-checkpoint-core.js'
 import { createStreamFold } from '../../src/providers/stream-fold-core.js'
+import { firstInOrder } from '../../src/providers/fs-find-core.js'
 
 interface Task { tasks: Record<string, { status: string; t: number }>; updatedAt: number; recentTransitions: Array<{ t: number }>; n: number }
 const emptyTask = (): Task => ({ tasks: {}, updatedAt: 0, recentTransitions: [], n: 0 })
@@ -36,6 +37,7 @@ function make(opts: { chunkBytes?: number; progressBytes?: number; rotateBytes?:
     checkpoint, maxLineBytes: opts.maxLineBytes ?? 1024 * 1024, now: Date.now,
     log: (_l, msg, meta) => logs.push({ msg, meta }),
     chunkBytes: opts.chunkBytes, progressBytes: opts.progressBytes, rotateBytes: opts.rotateBytes,
+    firstInOrder,
   })
   return { sf, checkpoint, logs }
 }

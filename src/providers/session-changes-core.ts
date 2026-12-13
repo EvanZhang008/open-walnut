@@ -25,7 +25,7 @@ import { createHash } from 'node:crypto';
 import { parseBashFileOps } from '../core/bash-file-ops.js';
 import { restoreArchivedAt } from './transcript-archive.js';
 import { MANIFEST_SUFFIX } from './transcript-archive-names.js';
-import { firstInOrder, prefixFirst } from './fs-find-core.js';
+import { firstHeldOrRestored, prefixFirst } from './fs-find-core.js';
 import { loadChangesCheckpoint, saveChangesCheckpoint } from './changes-checkpoint.js';
 import { leaderHomeMarkAt, readOnlyGitEnv } from '../lib/leader-home-gate.js';
 
@@ -663,22 +663,15 @@ export async function resolveJsonlPathHostLocal(
   // Sorted: the first dir holding the sid wins, and bun lists in file system order. A long
   // cwd's own folders (named with its prefix) come first.
   try { dirs = prefixFirst((await fsp.readdir(projectsDir)).sort(), cwd ? sessionFolderPrefixCore(cwd) : undefined); } catch { return null; }
-  // One access per folder, up to FIND_WINDOW at once (in series, 1,910 folders were 1,910 loop turns).
-  const plain = await firstInOrder(dirs, async (d) => {
-    const candidate = path.join(projectsDir, d, `${sessionId}.jsonl`);
-    try { await fsp.access(candidate); return candidate; } catch { return null; }
+  // One access per folder, up to FIND_WINDOW at once (in series, 1,910 folders were 1,910 loop
+  // turns); an archived session (transcript-archive.ts) comes back plain, restored in order.
+  const exists = (p: string) => fsp.access(p).then(() => true, () => false);
+  const dir = await firstHeldOrRestored(dirs, {
+    held: (d) => exists(path.join(projectsDir, d, `${sessionId}.jsonl`)),
+    kept: (d) => exists(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)),
+    restore: (d) => restoreArchivedAt(path.join(projectsDir, d), sessionId, 'session changes'),
   });
-  if (plain && 'value' in plain) return plain.value;
-  // An archived session (transcript-archive.ts) comes back plain: the folders holding its
-  // manifest found the same way, then restored one at a time in order (as restoreArchivedAt does).
-  const kept = new Set<string>();
-  await firstInOrder(dirs, async (d) => {
-    try { await fsp.access(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)); kept.add(d); } catch { /* none here */ }
-    return null;
-  });
-  for (const d of dirs.filter((x) => kept.has(x))) {
-    if (await restoreArchivedAt(path.join(projectsDir, d), sessionId, 'session changes')) return path.join(projectsDir, d, `${sessionId}.jsonl`);
-  }
+  if (dir !== null) return path.join(projectsDir, dir, `${sessionId}.jsonl`);
   return null;
 }
 

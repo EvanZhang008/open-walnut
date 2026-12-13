@@ -1,10 +1,11 @@
 import { constants, createReadStream } from 'node:fs';
-import { lstat, open, readdir, realpath, type FileHandle } from 'node:fs/promises';
+import fsp, { open, type FileHandle } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setImmediate } from 'node:timers/promises';
 import { createGunzip } from 'node:zlib';
 import { Readable } from 'node:stream';
+import { firstInOrder } from './fs-find-core.js';
 
 export interface CanonicalUsageRecord {
   responseId: string;
@@ -144,13 +145,13 @@ function yieldBudget(diag: UsageScanDiagnostics): () => Promise<void> | undefine
 
 async function directories(dir: string, diag: UsageScanDiagnostics) {
   try {
-    const entries = await readdir(dir, { withFileTypes: true });
+    const entries = await fsp.readdir(dir, { withFileTypes: true });
     return entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   } catch { diag.unreadable_files++; return []; }
 }
 
 async function assertRoot(dir: string): Promise<void> {
-  if (!(await lstat(dir)).isDirectory()) throw new Error('Canonical projects path must be a directory');
+  if (!(await fsp.lstat(dir)).isDirectory()) throw new Error('Canonical projects path must be a directory');
 }
 
 const ARCHIVED = '.jsonl.gz';
@@ -195,7 +196,7 @@ async function* canonicalFiles(root: string, diag: UsageScanDiagnostics): AsyncG
   }
   for (const sessionDir of subagentDirs) {
     const agentsDir = path.join(sessionDir, 'subagents');
-    try { if (!(await lstat(agentsDir)).isDirectory()) continue; }
+    try { if (!(await fsp.lstat(agentsDir)).isDirectory()) continue; }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') diag.unreadable_files++;
       continue;
@@ -214,7 +215,7 @@ async function* canonicalFiles(root: string, diag: UsageScanDiagnostics): AsyncG
 async function* readObjects(file: LogFile, diag: UsageScanDiagnostics, end?: number): AsyncGenerator<JsonObject> {
   let handle: FileHandle | undefined;
   try {
-    if (!(await lstat(file.path)).isFile()) { diag.skipped_non_regular_files++; return; }
+    if (!(await fsp.lstat(file.path)).isFile()) { diag.skipped_non_regular_files++; return; }
     // Nonblocking plus fstat protects the lstat/open race from ever consuming a FIFO.
     handle = await open(file.path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     const stat = await handle.stat();
@@ -525,7 +526,7 @@ function parseLine(buf: Buffer, start: number, end: number, diag: UsageScanDiagn
 async function foldArchived(state: SessionFoldState, file: LogFile, sessionId: string, diag: UsageScanDiagnostics,
   pause: () => Promise<void> | undefined, progress: { read: number }): Promise<void> {
   try {
-    const st = await lstat(file.path);
+    const st = await fsp.lstat(file.path);
     if (!st.isFile()) { diag.skipped_non_regular_files++; return; }
     diag.files_scanned++;
     const known = state.files.get(file.path);
@@ -562,7 +563,7 @@ async function foldTail(state: SessionFoldState, file: LogFile, sessionId: strin
   if (file.path.endsWith('.jsonl.gz')) return foldArchived(state, file, sessionId, diag, pause, progress);
   let handle: FileHandle | undefined;
   try {
-    if (!(await lstat(file.path)).isFile()) { diag.skipped_non_regular_files++; return; }
+    if (!(await fsp.lstat(file.path)).isFile()) { diag.skipped_non_regular_files++; return; }
     handle = await open(file.path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     const stat = await handle.stat();
     if (!stat.isFile()) { diag.skipped_non_regular_files++; return; }
@@ -669,7 +670,7 @@ async function scanLogFiles(source: AsyncIterable<LogFile>, diag: UsageScanDiagn
   const pause = yieldBudget(diag);
   for await (const file of source) {
     let size: number;
-    try { size = (await lstat(file.path)).size; } catch { diag.unreadable_files++; continue; }
+    try { size = (await fsp.lstat(file.path)).size; } catch { diag.unreadable_files++; continue; }
     files.push({ file, size });
     let line = 0;
     for await (const row of readObjects(file, diag, size)) {
@@ -784,7 +785,7 @@ const SHRANK = Symbol('shrank');
 async function lastCostState(file: LogFile, diag: UsageScanDiagnostics, stats: CostStateScanStats): Promise<CanonicalCostState | undefined | typeof SHRANK> {
   let handle: FileHandle | undefined;
   try {
-    if (!(await lstat(file.path)).isFile()) { diag.skipped_non_regular_files++; return; }
+    if (!(await fsp.lstat(file.path)).isFile()) { diag.skipped_non_regular_files++; return; }
     // Nonblocking plus fstat protects the lstat/open race from ever consuming a FIFO.
     handle = await open(file.path, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     const stat = await handle.stat();
@@ -822,6 +823,32 @@ async function lastCostState(file: LogFile, diag: UsageScanDiagnostics, stats: C
   finally { await handle?.close().catch(() => {}); }
 }
 
+/**
+ * The first project folder, in the given order, whose probe answers for one session: the order of
+ * a serial loop over the sorted folders with the cwd's own folder moved first (the CLI names it
+ * after the canonical cwd, every non-alphanumeric a '-'; a name over 200 is cut and hashed). Up to
+ * FIND_WINDOW probes run at once (firstInOrder): in series, 1,910 folders were 1,910 to 3,820
+ * loop turns. The cost lookups (scanCostState here, session-cost-core.ts claudeFiles) share it.
+ */
+export async function firstSessionFolder<T>(
+  projects: readonly string[],
+  cwd: string | undefined,
+  probe: (project: string) => Promise<T | null>,
+): Promise<{ project: string; value: T } | null> {
+  const order = [...projects];
+  if (cwd) {
+    const canonical = (await fsp.realpath(cwd).catch(() => cwd)).normalize('NFC');
+    const name = canonical.replace(/[^a-zA-Z0-9]/g, '-');
+    const index = order.findIndex(project => project === name || (name.length > 200 && project.startsWith(`${name.slice(0, 200)}-`)));
+    if (index > 0) order.unshift(...order.splice(index, 1));
+  }
+  const hit = await firstInOrder(order, async (project) => {
+    const value = await probe(project);
+    return value === null ? null : { project, value };
+  });
+  return hit && 'value' in hit ? hit.value : null;
+}
+
 export async function scanCostState(options: { projectsDir: string; sessionId: string; cwd?: string; stats?: CostStateScanStats }): Promise<CanonicalCostState | undefined> {
   if (!options.sessionId || path.basename(options.sessionId) !== options.sessionId || options.sessionId === '..') {
     throw new Error('Cost-state session ID must be a filename component');
@@ -829,31 +856,26 @@ export async function scanCostState(options: { projectsDir: string; sessionId: s
   await assertRoot(options.projectsDir);
   const diag = diagnostics();
   const projects = (await directories(options.projectsDir, diag)).filter(entry => entry.isDirectory()).map(entry => entry.name);
-  if (options.cwd) {
-    const canonical = (await realpath(options.cwd).catch(() => options.cwd!)).normalize('NFC');
-    const name = canonical.replace(/[^a-zA-Z0-9]/g, '-');
-    const index = projects.findIndex(project => project === name || (name.length > 200 && project.startsWith(`${name.slice(0, 200)}-`)));
-    if (index > 0) projects.unshift(...projects.splice(index, 1));
-  }
-  for (const project of projects) {
-    const plain = { path: path.join(options.projectsDir, project, `${options.sessionId}.jsonl`), sessionId: options.sessionId };
-    let file = plain;
-    try { const stat = await lstat(file.path); if (!stat.isFile() || !stat.size) continue; }
+  // A folder answers with a non-empty plain transcript, or, when there is no plain file at all,
+  // with its archive (a plain entry that is empty or not a file passes the folder by).
+  const hit = await firstSessionFolder(projects, options.cwd, async (project) => {
+    const plain = path.join(options.projectsDir, project, `${options.sessionId}.jsonl`);
+    try { const stat = await fsp.lstat(plain); return stat.isFile() && stat.size ? { path: plain, archived: false } : null; }
     catch {
-      // Only the archive is there: read it whole through gunzip (transcript-archive.ts).
-      file = { ...plain, path: plain.path + '.gz' };
-      try { if (!(await lstat(file.path)).isFile()) continue; } catch { continue; }
-      let latest: CanonicalCostState | undefined;
-      for await (const row of readObjects(file, diag)) latest = costState(row, file.sessionId) ?? latest;
-      return latest;
+      try { return (await fsp.lstat(plain + '.gz')).isFile() ? { path: plain + '.gz', archived: true } : null; } catch { return null; }
     }
+  });
+  if (!hit) return undefined;
+  const file = { path: hit.value.path, sessionId: options.sessionId };
+  if (!hit.value.archived) {
     const last = await lastCostState(file, diag, options.stats ?? { bytesRead: 0 });
     if (last !== SHRANK) return last;
-    let latest: CanonicalCostState | undefined;
-    for await (const row of readObjects(file, diag)) latest = costState(row, file.sessionId) ?? latest;
-    return latest;
   }
-  return undefined;
+  // Only the archive is there (read whole through gunzip, transcript-archive.ts), or the plain
+  // file shrank under the tail read: fold it from the start.
+  let latest: CanonicalCostState | undefined;
+  for await (const row of readObjects(file, diag)) latest = costState(row, file.sessionId) ?? latest;
+  return latest;
 }
 
 /**
