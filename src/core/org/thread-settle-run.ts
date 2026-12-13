@@ -10,7 +10,7 @@
  * Each close is logged with its node and count. Nothing runs on a replica, which keeps no Threads.
  */
 import { log } from '../../logging/index.js';
-import { beforeHisOpenWord, doneDayFile, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
+import { beforeHisOpenWord, doneDayFile, OPEN_WORD_MS, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
 import { actMarked, type OrgThread, type ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -40,8 +40,8 @@ export async function extrasOf(taskId: string, threads: readonly OrgThread[], ta
   return out;
 }
 
-/** One node's settled threads closed (but `except`); their ids. A read first: no write when none settles. Never throws. */
-export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch', except?: ReadonlySet<string>, tasks?: TasksNow, upTo?: string): Promise<string[]> {
+/** One node's settled threads closed (but `except`) as of `now`; their ids. A read first: no write when none settles. Never throws. */
+export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch', except?: ReadonlySet<string>, tasks?: TasksNow, upTo?: string, now?: number): Promise<string[]> {
   try {
     const { isFollower } = await import('../server-role.js');
     if (isFollower()) return [];
@@ -49,13 +49,13 @@ export async function settleNode(taskId: string, why: 'turn' | 'start' | 'switch
     const read = await store.readThreads(taskId);
     const known = tasks ?? await tasksNow();
     // A sweep never reads a message of his that a running turn still has to answer (thread-settle.ts beforeHisOpenWord).
-    if (why !== 'turn') upTo ??= beforeHisOpenWord(read, Date.now());
+    if (why !== 'turn') upTo ??= beforeHisOpenWord(read, now ?? Date.now());
     let extras: ReadonlyMap<string, ThreadExtras> = new Map();
     const { replyIsCardNow } = await import('./reply-is-card-switch.js');
     const replyIsCard = replyIsCardNow();
     // threads_settle_seen_own, read fresh: the rule reads it sync (thread-settle.ts settleSeenOwnNow).
     await settleSeenOwnOn();
-    const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: Date.now(), tasks: known.byId, extras, replyIsCard, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
+    const opts = (): SettleOpts & { except?: ReadonlySet<string> } => ({ now: now ?? Date.now(), tasks: known.byId, extras, replyIsCard, ...(except ? { except } : {}), ...(upTo ? { upTo } : {}) });
     if (!settleFile(read, opts()).closed.length) return [];
     extras = await extrasOf(taskId, read.threads, known);
     if (!settleFile(read, opts()).closed.length) return [];
@@ -135,13 +135,13 @@ export async function settleAtTurnEnd(task: Pick<Task, 'id' | 'org_role'> & { th
  * `upTo`; every other thread waits for its own pass. It reads neither keepsThreads nor `kept` from
  * setThreadAnswers: both are safe to skip, the rule reads the stored file. Never throws.
  */
-export async function settleActsReplied(taskId: string, ids: readonly string[], upTo: string): Promise<string[]> {
+export async function settleActsReplied(taskId: string, ids: readonly string[], upTo: string, now?: number): Promise<string[]> {
   try {
     if (!(await settleOn())) return [];
     const store = await import('./threads-store.js');
     const keep = new Set(ids);
     const except = new Set((await store.readThreads(taskId)).threads.map((t) => t.id).filter((id) => !keep.has(id)));
-    return await settleNode(taskId, 'turn', except, undefined, upTo);
+    return await settleNode(taskId, 'turn', except, undefined, upTo, now);
   } catch (err) {
     log.task.warn('org threads: threads his act was replied on not settled', { taskId, error: err instanceof Error ? err.message : String(err) });
     return [];
@@ -169,6 +169,36 @@ export async function closeDoneDays(taskId: string, file: ThreadsFile, now: numb
     return closed;
   } catch (err) {
     log.task.warn('org threads: done threads not closed', { taskId, error: err instanceof Error ? err.message : String(err) });
+    return [];
+  }
+}
+
+/**
+ * Threads of `file` whose newest message is his act (threads-model.ts actMarked) with no reply, past the
+ * hour the rule holds it for a turn that may still answer it (thread-settle.ts actAwaitsReply,
+ * OPEN_WORD_MS). Pure but for the switch.
+ */
+export function actsWaitedOut(file: ThreadsFile, now: number): string[] {
+  return file.threads.filter((t) => {
+    const m = t.messages[t.messages.length - 1];
+    return !t.closed && t.state === 'answered' && !!m && actMarked(m) && !m.answer && now - Date.parse(m.at) >= OPEN_WORD_MS;
+  }).map((t) => t.id);
+}
+
+/**
+ * His act no reply came under (no turn ran for it, or one that filed nothing), an hour on: those cards
+ * settle on the overdue reminder's pass over the nodes (thread-recheck.ts, every few minutes), as the
+ * done threads' day does, never a timer per card. Without it such a card waited for the node's next
+ * turn or a restart, and with no other turn it never closed (QA r33). `file`: the node's threads as that
+ * pass read them, no write when none is due. Never throws.
+ */
+export async function settleActsWaitedOut(taskId: string, file: ThreadsFile, now: number): Promise<string[]> {
+  try {
+    await settleSeenOwnOn();
+    const ids = actsWaitedOut(file, now);
+    return ids.length ? await settleActsReplied(taskId, ids, new Date(now).toISOString(), now) : [];
+  } catch (err) {
+    log.task.warn('org threads: threads holding only his act not settled', { taskId, error: err instanceof Error ? err.message : String(err) });
     return [];
   }
 }

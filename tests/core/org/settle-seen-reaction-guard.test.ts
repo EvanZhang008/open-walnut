@@ -29,6 +29,7 @@ const THANKS = '\u597d\u7684\uff0c\u8c22\u8c22'
 /** The functions of threads-model.ts that mark his reaction (recordReaction), and the door each is. */
 const DOORS: Record<string, string> = {
   fileMessage: 'his message filed on a card: a late filing, the chat bare reaction, his act on an answered card, his follow-up',
+  boxActOn: 'his act typed in one box of an answered card, once no unread box is left on it (QA r33)',
   preserveReaction: 'an older inferred reaction made a mark before his messages move (a split, a move)',
 }
 

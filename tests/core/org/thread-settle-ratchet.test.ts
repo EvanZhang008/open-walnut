@@ -70,7 +70,8 @@ describe('every way a thread closes or reads as known without his reaction', () 
     expect(rule).toMatch(/const his = hisChatMessages\(file, opts\.upTo, composerOnly\);/)
     expect(rule).toMatch(/!typedInChat\(m, composerOnly\)/)
     const run = fs.readFileSync(path.join(ROOT, 'src/core/org/thread-settle-run.ts'), 'utf8')
-    expect(run).toMatch(/const opts = \(\): SettleOpts & \{ except\?: ReadonlySet<string> \} => \(\{ now: Date\.now\(\), tasks: known\.byId, extras, replyIsCard,/)
+    // Its clock is the pass's own when the recheck pass hands one in (settleActsWaitedOut), else the time of the call.
+    expect(run).toMatch(/const opts = \(\): SettleOpts & \{ except\?: ReadonlySet<string> \} => \(\{ now: (?:now \?\? )?Date\.now\(\), tasks: known\.byId, extras, replyIsCard,/)
     for (const rel of sources('src')) {
       if (rel === 'src/core/org/thread-settle.ts' || rel === 'src/core/org/thread-settle-run.ts') continue
       expect(fs.readFileSync(path.join(ROOT, rel), 'utf8'), rel).not.toMatch(/\bsettle(?:Verdict|File)\(/)

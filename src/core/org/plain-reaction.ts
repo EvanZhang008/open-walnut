@@ -56,9 +56,21 @@ export function readsAsPlainReaction(text: string): boolean {
  * Thanks and receipt phrases, English (whole words) and Chinese (escapes: thanks, many thanks, received,
  * understood, got it): the words of his act on an answer (threads_settle_seen_own, threads-model.ts
  * actOnAnswered). A bare consent word (yes, sure, ok, fine, done) is none: it may say yes to something.
+ * Every way he says he has it counts, several in a row too ("ok, understood, thanks.": QA r33, the
+ * receipt word "understood" was missing in English). Chinese, longer first: understood (three forms),
+ * thanks for the trouble, thanks, many thanks, grateful, received, got it (two forms), know, understand,
+ * and the bare thank character, which takes the particles after it ("thanks la"); every Chinese phrase
+ * must take the whole message with the companions (onlyPhrases), so "do not know" is never his act.
  */
-const THANKS = ['thank you very much', 'thank you so much', 'thanks very much', 'thanks so much', 'thanks a lot', 'thank you', 'thanks', 'thank', 'thx', 'ty', 'got it', 'noted', 'cheers'];
-const THANKS_ZH = ['\u77e5\u9053\u4e86', '\u660e\u767d\u4e86', '\u8f9b\u82e6\u4e86', '\u8c22\u8c22', '\u591a\u8c22', '\u611f\u8c22', '\u6536\u5230', '\u660e\u767d'];
+const THANKS = [
+  'thank you very much', 'thank you so much', 'thanks very much', 'thanks so much', 'much appreciated', 'appreciate it',
+  'thanks a lot', 'thanks again', 'many thanks', 'thank you', 'thank u', 'makes sense', 'appreciated', 'understood',
+  'got it', 'thanks', 'thank', 'thx', 'tks', 'ty', 'noted', 'cheers', 'roger',
+];
+const THANKS_ZH = [
+  '\u77e5\u9053\u4e86', '\u660e\u767d\u4e86', '\u6653\u5f97\u4e86', '\u8f9b\u82e6\u4e86', '\u8c22\u8c22', '\u591a\u8c22',
+  '\u611f\u8c22', '\u6536\u5230', '\u660e\u767d', '\u4e86\u89e3', '\u61c2\u4e86', '\u6653\u5f97', '\u77e5\u9053', '\u8c22',
+];
 const THANKS_RE = wholeWords(THANKS);
 const THANKS_ZH_RE = new RegExp(THANKS_ZH.join('|'), 'g');
 /**

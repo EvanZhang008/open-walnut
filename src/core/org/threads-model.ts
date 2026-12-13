@@ -72,6 +72,7 @@ import { decisionBoxSeen } from './choice-reads.js';
 import { choiceSeenReadOn } from './choice-reads-seen.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
+import { BRANCH_OUT } from './box-ref.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
 import { settleSeenOwnNow } from './settle-seen-switch.js';
@@ -1463,10 +1464,17 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const reopened = !!named && (closedByHimJustNow(named, input.at, input.reopenWithin ?? FOLLOW_UP_REOPENS_MS) || settledByWalnut(named));
   // threads_each_question (thread-question.ts): a question he types in the chat opens its own thread, never joins one.
   const ownQuestion = !input.threadId && input.via === 'chat' && eachQuestionNow() && asksQuestion(text);
-  const recent = !input.threadId && !ownQuestion && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
+  const lastTalk = !input.threadId && !ownQuestion && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
-  // (2026-11-23: his "Done" became a third thread of one issue).
-  const reaction = !named && !recent && !ownQuestion && input.joinRecent && input.via === 'chat' && isPlainReaction(text) ? latestAnswered(file, input.at) : undefined;
+  // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: every reaction the
+  // widened rule reads (plain-reaction.ts: several phrases in a row, "ok, understood, thanks." in Chinese) joins
+  // too, where the older rule's two words at most made it a new request on a card of its own; and right after
+  // his last word on that same answered card it joins as his reaction, never as words left for the node to
+  // place (QA r33).
+  const bare = !named && !ownQuestion && !!input.joinRecent && input.via === 'chat' && (isPlainReaction(text) || (settleSeenOwnNow() && readsAsPlainReaction(text)));
+  const newest = bare ? latestAnswered(file, input.at) : undefined;
+  const reaction = newest && (!lastTalk || (settleSeenOwnNow() && newest === lastTalk)) ? newest : undefined;
+  const recent = reaction ? undefined : lastTalk;
   const target = named ?? recent ?? reaction;
   if (inBox || readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
   // Typed in one box of the named card: about that box alone, read as its Acknowledge reads it, only
@@ -1489,7 +1497,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // Filed after the node's newer write (thread-late.ts): in its place by time, the standing state and its options kept.
     if (late(target)) {
       // threads_settle_seen_own: his thanks typed on the answered card is his act here too (review r31 r2, m5: found by the act guard's behaviour test).
-      const acts = target === named && actOnAnswered(named, message, inBox || reopened);
+      const acts = (target === named || target === reaction) && actOnAnswered(target, message, inBox || reopened);
       const filed: ThreadMessage = recent && !named ? { ...message, joined: 'recent' } : acts ? { ...message, act: true } : message;
       const next = withLateMessage(readsNothingOnItsThread(filed) ? target : recordReaction(target, input.at), filed);
       if (named) delete next.forNow;
@@ -1498,17 +1506,24 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     }
     // A bare reaction moves nothing: it is his "ok" to what the node said, never an answer to a
     // decision nor a new turn for the node (review 2026-11-23).
+    // threads_settle_seen_own: a thanks or a receipt joined so is his act on that answer, decided as on its card (QA r33).
     if (target === reaction) {
-      const next: OrgThread = { ...recordReaction(target, input.at), messages: [...target.messages, message], updatedAt: input.at, by: 'human' };
-      return { file: replace(file, next, input.at), thread: next, message, created: false, duplicate: false, joined: 'reaction' };
+      const filed: ThreadMessage = actOnAnswered(target, message) ? { ...message, act: true } : message;
+      const next: OrgThread = { ...recordReaction(target, input.at), messages: [...target.messages, filed], updatedAt: input.at, by: 'human' };
+      return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'reaction' };
     }
     // threads_settle_seen_own: his bare "ok, thanks" typed on an answered card is his act on it, never a
     // new request (2026-12-13, QA r31: the card went working and no line or settle could close it again).
     // It reads the answers before it, and the card keeps its state (thread-settle.ts actsOnly).
     // The act is decided here, once, and kept as a mark on the message (ThreadMessage.act): every reader reads the mark.
-    if (target === named && actOnAnswered(named, message, inBox || reopened)) {
+    // Typed in one box of the card (threads_box_input, every answered card's field there): his act too when
+    // the box is kept and names what its Acknowledge drew (QA r33: every thanks from a card's box made the card
+    // working). It reads that box alone, as its Acknowledge does; the whole card only once no unread box is left.
+    const boxReads = !!box && (Array.isArray(boxSeen) ? boxSeen.length > 0 : !!boxSeen) && !input.reReplies?.includes(BRANCH_OUT);
+    if (target === named && actOnAnswered(named, message, reopened || (inBox && !boxReads))) {
       const acted: ThreadMessage = { ...message, act: true };
-      const next: OrgThread = { ...recordReaction(named, input.at), messages: [...named.messages, acted], updatedAt: input.at, by: 'human' };
+      const next: OrgThread = boxReads ? boxActOn(named, acted, boxSeen, input.at, sharedAnswers(file.threads))
+        : { ...recordReaction(named, input.at), messages: [...named.messages, acted], updatedAt: input.at, by: 'human' };
       delete next.forNow;
       return { file: replace(file, next, input.at), thread: next, message: acted, created: false, duplicate: false };
     }
@@ -1585,11 +1600,26 @@ function recordReaction(t: OrgThread, at: string): OrgThread {
   };
 }
 
+/** The states his act in a box hands back to the node: none, the card keeps its state (boxFollowUpOn `turnStates`). */
+const ACT_KEEPS_STATE: ReadonlySet<string> = new Set();
+
+/**
+ * Card `t` once his act `acted` typed in one of its boxes is filed (fileMessage): the box `seen` names read
+ * as its Acknowledge reads it (boxFollowUpOn), the card's state kept; with no unread box left, his reaction
+ * to the whole card recorded as on the card's other doors (recordReaction). Pure.
+ */
+function boxActOn(t: OrgThread, acted: ThreadMessage, seen: Parameters<typeof boxFollowUpOn>[1], at: string, shared: ReadonlySet<string>): OrgThread {
+  const read = boxFollowUpOn({ ...t, messages: [...t.messages, acted], updatedAt: at, by: 'human' as const }, seen, at, shared, ACT_KEEPS_STATE);
+  // His act holds no answer: recordReaction leaves it as it is.
+  return (cardView(read, shared, { reply: true }).entries ?? []).length ? read : recordReaction(read, at);
+}
+
 /**
  * His message on card `t` only acts on its answer (threads_settle_seen_own on): `t` answered, the
  * message a thanks or a receipt (plain-reaction.ts readsAsThanks: never a bare consent such as "yes" or
- * "ok", which may say yes to something) with no picture, not a letter's, not typed in one of its boxes
- * nor opening it again (`otherDoor`), and nothing on the card asks him anything (thread-settle.ts
+ * "ok", which may say yes to something) with no picture, not a letter's, not opening it again nor typed in
+ * a box of it that reads nothing (`otherDoor`; a kept box that reads its entries is his act on that box,
+ * QA r33), and nothing on the card asks him anything (thread-settle.ts
  * cardAsksHim, the settled rule's own ask check). The lead's rule: a thanks is an act, not a request.
  * Decided only when the message is filed (fileMessage), kept as its `act` mark. Pure but for the switch.
  */

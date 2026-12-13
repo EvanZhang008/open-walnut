@@ -20,7 +20,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { emptyThreads, fileMessage, normalizeThreads, type OrgThread } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, type OrgThread } from '../../../src/core/org/threads-model.js'
 import { setSettleSeenOwn } from '../../../src/core/org/thread-settle.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
@@ -54,6 +54,7 @@ const READERS: Record<string, string> = {
   'src/core/org/thread-settle.ts settleVerdict': 'the summary written in the act turn by a line that adds nothing new',
   'src/core/org/thread-settle.ts waitsOnHim': 'holding words under his act owe him nothing',
   'src/core/org/thread-settle-run.ts touchedSince': 'a card whose act was replied to settles at that turn end',
+  'src/core/org/thread-settle-run.ts actsWaitedOut': 'a card holding only his act with no reply, an hour on, settles on the recheck pass',
   'src/core/org/reply-part-answers.ts actsOn': 'the words under his act hold nothing for him (forAct, no holding words)',
   'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
   'src/core/org/act-reply-read.ts actWholeReply': 'a whole reply under his act is read by the Done check, and settles as no result',
@@ -68,7 +69,7 @@ const MARK_FIRST: Record<string, RegExp> = {
 
 /** Each door that files his message as a reaction keeping the card's state, by the message it appends. */
 const DOORS: Record<string, string> = {
-  'messages: [...target.messages, message]': 'the chat\'s bare reaction joined to the card (joined: reaction): no act, filed before the switch',
+  'messages: [...target.messages, filed]': 'the chat\'s bare reaction joined to the newest answer (joined: reaction): his act when a thanks (QA r33)',
   'messages: [...named.messages, acted]': 'his act on an answered card: the message with its act mark',
 }
 
@@ -122,7 +123,7 @@ describe('his act is read by its mark, decided once when filed', () => {
     expect(found.sort()).toEqual(Object.keys(DOORS).sort())
     // The mark is written in one place: the act's door (fileMessage).
     expect([...new Set(mark)]).toEqual(['src/core/org/threads-model.ts'])
-    expect(code(read('src/core/org/threads-model.ts'))).toMatch(/if \(target === named && actOnAnswered\(named, message, inBox \|\| reopened\)\) \{\n\s*const acted: ThreadMessage = \{ \.\.\.message, act: true \};/)
+    expect(code(read('src/core/org/threads-model.ts'))).toMatch(/if \(target === named && actOnAnswered\(named, message, reopened \|\| \(inBox && !boxReads\)\)\) \{\n\s*const acted: ThreadMessage = \{ \.\.\.message, act: true \};/)
   })
 
   it('the act door writes the mark, it survives a read of the stored file, and the switch off writes none', () => {
@@ -162,6 +163,59 @@ describe('his act is read by its mark, decided once when filed', () => {
     expect(reads.sort()).toEqual(MAY)
   })
 
+  // QA r33: on the Threads screen every answered card's field is a box (threads_card_boxes, threads_box_input),
+  // so a thanks there is filed with the box it names: a kept box that reads its entries makes it his act.
+  it('by behaviour: a thanks in the kept box of the answer is his act; a box that reads nothing is not', () => {
+    const T0 = Date.parse('2026-12-13T08:00:00.000Z')
+    const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
+    const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
+    const q = one.thread.messages[0]!
+    const t: OrgThread = { ...one.thread, state: 'answered', replyAt: at(1), messages: [{ ...q, answer: { text: 'In early June.', at: at(1), sid: 's1' } }] }
+    const file = { ...one.file, threads: [t] }
+    const thanks = (extra: Record<string, unknown>, text = '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002') =>
+      fileMessage(file, { text, via: 'follow-up', sid: 's1', at: at(10), threadId: 'th-0101a0b1', ...extra } as Parameters<typeof fileMessage>[1])
+    setSettleSeenOwn(true)
+    const kept = thanks({ re: q.id, reAt: at(1) })
+    expect(kept.message.act).toBe(true)
+    expect(kept.message.re).toBe(q.id)
+    expect(kept.thread.state).toBe('answered')
+    expect(kept.thread.known?.through).toBe(q.id)
+    // Not live from the card (no Acknowledge time): the box reads nothing, so his words are no act, as before.
+    expect(thanks({ re: q.id }).message.act).toBeUndefined()
+    // A consent word in the box stays a request.
+    const consent = thanks({ re: q.id, reAt: at(1) }, 'yes, thanks')
+    expect(consent.message.act).toBeUndefined()
+    expect(consent.thread.state).toBe('working')
+    setSettleSeenOwn(false)
+    const off = thanks({ re: q.id, reAt: at(1) })
+    expect(off.message.act).toBeUndefined()
+    expect(off.thread.state).toBe('working')
+  })
+
+  // QA r33, the chat's own composer: the older join rule (thread-question.ts isPlainReaction) takes two words at most, so
+  // QA's three phrases past the join window (SAME_CONVERSATION_MS) opened a card of their own, a new request; within
+  // it they joined as words left for the node to place (`recent`), no act either.
+  it('by behaviour: QA\'s words in the composer join the newest answer as his act, within the join window and past it', () => {
+    const T0 = Date.parse('2026-12-13T08:00:00.000Z')
+    const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
+    const one = fileMessage(emptyThreads('orchard-lead'), { text: 'How far apart should the beans go?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
+    const t: OrgThread = { ...one.thread, state: 'answered', replyAt: at(1), messages: [{ ...one.thread.messages[0]!, answer: { text: 'Fifteen centimetres in the row.', at: at(1), sid: 's1' } }] }
+    const file = { ...one.file, threads: [t] }
+    const ack = (min: number) => fileMessage(file, { text: '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002', via: 'chat', sid: 's1', at: at(min), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
+    setSettleSeenOwn(true)
+    for (const min of [2, 10]) {
+      const r = ack(min)
+      expect(r.thread.id, `${min} min`).toBe('th-0101a0b1')
+      expect(r.joined, `${min} min`).toBe('reaction')
+      expect(r.message.act, `${min} min`).toBe(true)
+      expect(r.thread.state, `${min} min`).toBe('answered')
+    }
+    setSettleSeenOwn(false)
+    expect(ack(2).joined).toBe('recent')
+    expect(ack(2).message.act).toBeUndefined()
+    expect(ack(10).created).toBe(true)
+  })
+
   it('by behaviour: a thanks his newest word on an answered card carries the act mark through every via and door', () => {
     const T0 = Date.parse('2026-12-13T08:00:00.000Z')
     const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
@@ -180,8 +234,7 @@ describe('his act is read by its mark, decided once when filed', () => {
     }
     // Doors that leave his thanks his newest word on the card, still answered, with no act, and why.
     const NO_ACT: Record<string, string> = {
-      'chat joined': 'the chat\'s bare reaction joined to the newest answer, no card named (joined: reaction)',
-      'follow-up box': 'typed in one box of the card: read as that box\'s Acknowledge reads it (threads_box_input), its own door',
+      'follow-up box': 'typed in a box that names nothing of the card (a stale id): it reads nothing, so it is no act (QA r33: a kept box is)',
       'letter live': 'a letter is never his act (actOnAnswered)', 'letter notLive': 'a letter is never his act',
       'letter late': 'a letter is never his act', 'letter box': 'a letter is never his act',
     }
@@ -200,6 +253,8 @@ describe('his act is read by its mark, decided once when filed', () => {
     }
     // The act's own door, his thanks typed on the card, is among them; with the switch off it made the card working, as before.
     expect(acted).toContain('follow-up live')
+    // The chat's own composer: his thanks joined to the newest answer is his act too (QA r33).
+    expect(acted).toContain('chat joined')
     expect(off.get('follow-up live')!.state).toBe('working')
   })
 })

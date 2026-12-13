@@ -120,6 +120,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-settle.ts > actAwaitsReply': 'whether his act has any reply yet, holding words too: its turn ran',
   'src/core/org/act-reply-read.ts > actWholeReply': 'the whole reply under his act, read by the Done check: a part or one marked already is the line path\'s, holding words included',
   'src/core/org/act-reply-read.ts > readActReplies': 'marks that same whole reply nothing new for him, only while the card still holds it (actWholeReply again under the lock)',
+  'src/core/org/thread-settle-run.ts > actsWaitedOut': 'his act with no reply of any kind, holding words too: a card with one settles at its turn end or by its reply (QA r33)',
   'src/core/org/thread-settle-run.ts > touchedSince': 'whether his act has any reply yet, holding words too: its turn ran, so its card settles at that turn end',
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
   'src/core/org/threads-model.ts > preserveReaction': 'an old known mark gives read times to the answers it covered; holding words with real words are left to his own act there (heldForHisAct), and the held fact is asked when reading',

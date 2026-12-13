@@ -258,7 +258,10 @@ export async function runThreadRecheck(nowMs = Date.now()): Promise<string[]> {
       const file = await store.readThreads(node.id).catch(() => null);
       if (!file?.threads.length) continue;
       // A done thread a day after its newest answer closes on this same pass (org/thread-settle-run.ts).
-      await (await import('./thread-settle-run.js')).closeDoneDays(node.id, file, nowMs);
+      const settleRun = await import('./thread-settle-run.js');
+      await settleRun.closeDoneDays(node.id, file, nowMs);
+      // A card holding only his act with no reply, an hour on, settles on this same pass (QA r33).
+      await settleRun.settleActsWaitedOut(node.id, file, nowMs);
       const threads = await store.withTaskAsks(node.id, file.threads, all);
       let due = threadsDueRecheck(threads, nowMs, all);
       if (!due.length) continue;
