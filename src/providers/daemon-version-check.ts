@@ -479,6 +479,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/claude-check-core.ts',
   // fs.ls with its per-entry and whole-listing budgets: same rule.
   'src/providers/fs-ls-core.ts',
+  // fs.find's walk, its folder reads in a bounded window: same rule.
+  'src/providers/fs-find-core.ts',
   // The credential files the fs read and write refusals name, with their temps and copies: same rule.
   'src/providers/credential-files-core.ts',
   // The gzipped manifest lists of replica.sync, and the trigger checks no server took yet: same rule.

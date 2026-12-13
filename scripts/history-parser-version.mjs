@@ -26,6 +26,7 @@ export const ROOTS = ['src/core/history-parse.ts', 'src/providers/history-ready-
 /** Path helpers: they decide where a transcript is, never what its rows are. */
 export const LOCATE_ONLY = new Set([
   'src/providers/session-changes-core.ts',
+  'src/providers/fs-find-core.ts',
   'src/providers/transcript-archive.ts',
   'src/core/bash-file-ops.ts',
 ]);

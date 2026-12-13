@@ -15,7 +15,7 @@ import { getConfig } from './config-manager.js'
 import { byteCeilingError, isByteCeilingError } from './byte-ceiling.js'
 import { rangeBytes } from './range-gz.js'
 import { claudeProjectsSearchRoots, TRANSCRIPT_FIND_DEPTH } from './claude-config-dir.js'
-import { encodeProjectPath, isSafeForProjectEncoding, type SessionFileReader } from './session-file-reader.js'
+import { encodeProjectPath, isSafeForProjectEncoding, sessionFolderPrefix, type SessionFileReader } from './session-file-reader.js'
 import type { FileGitCommit } from './file-history-git.js'
 
 // Shared with the test double of this reader (tests/helpers/mock-local-daemon-reader.ts),
@@ -739,11 +739,14 @@ export class DaemonFileReader implements SessionFileReader {
    * One RPC per search root (claude-config-dir.ts) — used by callers that want
    * to stat/range-read afterwards (e.g. the session-changes incremental cache
    * for hashed-cwd sessions, where a full read just to learn the path would
-   * defeat the point).
+   * defeat the point). With the session's `cwd`, a long one's folder (its name
+   * ends in a hash) is looked for first among the folders named like it
+   * (`dirPrefix`); a Walnut server that predates it ignores it and walks all.
    */
-  async findSessionPath(sessionId: string, timeoutMs?: number, walked?: FindWalked): Promise<string | null> {
+  async findSessionPath(sessionId: string, timeoutMs?: number, walked?: FindWalked, cwd?: string): Promise<string | null> {
     await this.resolve()
     const conn = await link(this.host)
+    const dirPrefix = cwd ? sessionFolderPrefix(cwd) : undefined
     // The resolved transcripts root first (the local CLAUDE_CONFIG_DIR), then the
     // default one, which a daemon walks together with its own CLAUDE_CONFIG_DIR.
     for (const root of claudeProjectsSearchRoots(this.host)) {
@@ -751,6 +754,7 @@ export class DaemonFileReader implements SessionFileReader {
         path: root,
         name: sessionId + '.jsonl',
         maxDepth: TRANSCRIPT_FIND_DEPTH,
+        ...(dirPrefix ? { dirPrefix } : {}),
       }, timeoutMs)
       if (walked) {
         walked.roots++
@@ -855,8 +859,8 @@ export class DaemonFileReader implements SessionFileReader {
    * remote path where the file was located (useful for caching so we don't
    * have to search again next time).
    */
-  async findSession(sessionId: string): Promise<{ content: string; path: string } | null> {
-    const filePath = await this.findSessionPath(sessionId)
+  async findSession(sessionId: string, cwd?: string): Promise<{ content: string; path: string } | null> {
+    const filePath = await this.findSessionPath(sessionId, undefined, undefined, cwd)
     if (!filePath) return null
     // Read via readFile so whale files chunk through fs.readRange. This is the
     // HOT path for hashed-cwd sessions (encoded cwd >200 chars → no exactPath →

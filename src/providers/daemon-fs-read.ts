@@ -15,6 +15,7 @@ import { createFsLs } from './fs-ls-core.js'
 import { CREDENTIAL_FILE_NAMES, refusedWithCopies } from './credential-files-core.js'
 import { resolvePathHostLocal } from './path-resolve-core.js'
 import { findNameMatch, plainFindResults, restoreForRead } from './task-dir-core.js'
+import { findWalk } from './fs-find-core.js'
 import { grepReferencesHostLocal } from './search-grep-core.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { ok, fail, type Answer, type Answers } from './daemon-module-deps.js'
@@ -299,34 +300,29 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
       if (!seenRoots.has(key)) { seenRoots.add(key); roots.push(root) }
     }
 
+    // Optional (an older daemon ignores it and walks everything): first only the root folders
+    // whose name starts with this, the folder of a long cwd whose name ends in a hash.
+    const prefix = cmd.dirPrefix
+    const dirPrefix = typeof prefix === 'string' && prefix.length > 0 && prefix.length <= 255
+      && !prefix.includes('/') && !prefix.includes('\0') && maxDepth >= 1 ? prefix : undefined
+
     try {
-      const found: string[] = []
-      // The folders read: what a slow find walked (a history read's marks, history-read-marks.ts).
-      let dirs = 0
-      async function walk(dir: string, depth: number) {
-        if (depth > maxDepth || found.length >= 10) return
-        let entries: fs.Dirent[]
-        try {
-          entries = await fs.promises.readdir(dir, { withFileTypes: true })
-        } catch {
-          return
-        }
-        dirs++
-        for (const e of entries) {
-          if (found.length >= 10) return
-          const full = path.join(dir, e.name)
-          if (e.isFile() && findNameMatch(e.name, name)) {
-            found.push(full)
-            if (found.length >= 10) return
-          } else if (e.isDirectory()) {
-            await walk(full, depth + 1)
-          }
-        }
+      const pass = async (only?: string) => {
+        const { found, dirs } = await findWalk(roots, {
+          name, maxDepth, match: findNameMatch, join: path.join, ...(only !== undefined ? { dirPrefix: only } : {}),
+          readdir: (dir) => fs.promises.readdir(dir, { withFileTypes: true }),
+        })
+        // A `<sid>.jsonl` find also matches an archived `<sid>.jsonl.gz`, or the manifest of one kept
+        // only in remote storage: answer it restored, as its plain path. `dirs` (the folders read)
+        // is what a slow find walked (a history read's marks, history-read-marks.ts).
+        return { files: await plainFindResults(found, name), dirs }
       }
-      for (const root of roots) await walk(root, 0)
-      // A `<sid>.jsonl` find also matches an archived `<sid>.jsonl.gz`, or the manifest of one kept
-      // only in remote storage: answer it restored, as its plain path.
-      return ok({ files: await plainFindResults(found, name), dirs })
+      const first = await pass(dirPrefix)
+      // Nothing usable in those folders (the CLI named it from another path, a symlink; only a lock,
+      // or an archive that could not come back): the whole walk, as without a prefix.
+      if (dirPrefix === undefined || first.files.length > 0) return ok(first)
+      const all = await pass()
+      return ok({ files: all.files, dirs: first.dirs + all.dirs })
     } catch (err: unknown) {
       return fail('fs.find failed: ' + (err as Error).message)
     }

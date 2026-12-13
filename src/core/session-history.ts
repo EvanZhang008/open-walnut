@@ -2524,7 +2524,7 @@ const PLAN_TAIL_PIECE_BYTES = 1024 * 1024;
  * (2026-10-31: about 700 whole reads, 4 GB, an hour from one host).
  */
 async function locateTranscript(
-  reader: { stat(p: string): Promise<{ mtimeMs: number; size: number; epoch?: string } | null>; findSessionPath(sessionId: string, timeoutMs?: number, walked?: FindWalked): Promise<string | null> },
+  reader: { stat(p: string): Promise<{ mtimeMs: number; size: number; epoch?: string } | null>; findSessionPath(sessionId: string, timeoutMs?: number, walked?: FindWalked, cwd?: string): Promise<string | null> },
   sessionId: string,
   cwd: string | undefined,
   daemonHost: string,
@@ -2550,7 +2550,8 @@ async function locateTranscript(
   let found: string | null;
   const walked: FindWalked = { roots: 0 };
   try {
-    found = await reader.findSessionPath(sessionId, undefined, walked);
+    // A long cwd's hashed folder is looked for first among the folders named like it.
+    found = await reader.findSessionPath(sessionId, undefined, walked, cwd);
   } catch {
     return null; // not located; the caller's own read decides what failed
   } finally {

@@ -26,13 +26,17 @@ import { linkFailureKind } from '../providers/link-failure.js';
  *   /Users/foo/bar       → -Users-foo-bar
  *   /Users/foo-bar/baz   → -Users-foo-bar-baz    (dash gets re-encoded)
  *   /Users/foo_bar/baz   → -Users-foo-bar-baz    (underscore collides with dash)
- * Caveat: paths >200 chars are truncated + hashed (Bun.hash) by Claude Code —
- * not yet handled here; callers that rely on exact parity for long paths
- * should use `isSafeForProjectEncoding` to detect and skip.
+ * Caveat: paths >200 chars are truncated + hashed by Claude Code, which is not
+ * replicated here; callers that rely on exact parity for long paths should use
+ * `isSafeForProjectEncoding` to detect and skip, and `sessionFolderPrefix` to
+ * narrow a search to the folders such a name can be.
  */
 export function encodeProjectPath(cwd: string): string {
   return cwd.replace(/[^a-zA-Z0-9]/g, '-');
 }
+
+/** Claude Code's cap on an encoded cwd before it truncates the name and adds a hash. */
+const PROJECT_FOLDER_MAX = 200;
 
 /**
  * Returns true if Claude Code would encode this cwd without the >200 char
@@ -40,7 +44,19 @@ export function encodeProjectPath(cwd: string): string {
  * don't replicate Bun.hash). Most real cwds are far under this limit.
  */
 export function isSafeForProjectEncoding(cwd: string): boolean {
-  return cwd.replace(/[^a-zA-Z0-9]/g, '-').length <= 200;
+  return cwd.replace(/[^a-zA-Z0-9]/g, '-').length <= PROJECT_FOLDER_MAX;
+}
+
+/**
+ * What the transcript folder of a long cwd (isSafeForProjectEncoding false) starts with:
+ * Claude Code names it `<encoded cwd cut to 200 chars>-<hash>` and, looking for a session of
+ * such a cwd, reads the projects folders whose name starts with this same prefix (the hash is
+ * not computed here).
+ * Undefined for a cwd whose folder name is the plain encoding.
+ */
+export function sessionFolderPrefix(cwd: string): string | undefined {
+  const encoded = encodeProjectPath(cwd);
+  return encoded.length > PROJECT_FOLDER_MAX ? encoded.slice(0, PROJECT_FOLDER_MAX) + '-' : undefined;
 }
 
 /** Build the canonical JSONL path for a session (local absolute path). */
@@ -120,9 +136,10 @@ export interface SessionFileReader {
   /** Locate a session's canonical JSONL under ~/.claude/projects (recursive find).
    *  Returns { content, path } or null. Used to resolve the project dir when cwd
    *  is unknown/unsafe, without a caller-side fs scan. */
-  findSession(sessionId: string): Promise<{ content: string; path: string } | null>;
-  /** The same find, path only (no read of the transcript). */
-  findSessionPath(sessionId: string, timeoutMs?: number): Promise<string | null>;
+  findSession(sessionId: string, cwd?: string): Promise<{ content: string; path: string } | null>;
+  /** The same find, path only (no read of the transcript). A long `cwd` narrows it first
+   *  to the folders its hashed name can be (sessionFolderPrefix). */
+  findSessionPath(sessionId: string, timeoutMs?: number, walked?: { roots: number; dirs?: number }, cwd?: string): Promise<string | null>;
 }
 
 // ── Factory ──
@@ -361,7 +378,7 @@ export async function readSessionJsonlContent(
             // /local/home/user) and Claude Code stored the file under the
             // resolved path's encoding, or a remembered path went stale.
           }
-          const findResult = await reader.findSession(sessionId);
+          const findResult = await reader.findSession(sessionId, cwd);
           if (findResult) return withFoundCwd(await mergeSyntheticFromLocalStreams(findResult.content), srcLabel, findResult.path, findResult.content.length);
           return null;
         })();
@@ -501,7 +518,7 @@ export async function sessionDataDirCandidates(
   const reader = await createFileReader(host);
   try {
     // ~/.claude/projects/<enc>/<sid>.jsonl
-    const found = await reader.findSessionPath(sessionId, DATA_DIR_FIND_TIMEOUT_MS);
+    const found = await reader.findSessionPath(sessionId, DATA_DIR_FIND_TIMEOUT_MS, undefined, cwd);
     if (found) {
       jsonl?.onFound?.(found);
       return [found.replace(/\.jsonl$/, '')];

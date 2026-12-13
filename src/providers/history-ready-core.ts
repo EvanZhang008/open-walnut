@@ -55,7 +55,8 @@ import {
 import { historyTurnWindowLimit, isHistoryUserTurn } from '../lib/history-turn-window.js';
 import { readTurnMarker } from '../lib/turn-end-marker.js';
 import { HISTORY_PARSER_VERSION } from '../core/history-parser-version.js';
-import { encodeProjectPathCore, isSafeForProjectEncodingCore } from './session-changes-core.js';
+import { encodeProjectPathCore, isSafeForProjectEncodingCore, sessionFolderPrefixCore } from './session-changes-core.js';
+import { firstInOrder, prefixFirst } from './fs-find-core.js';
 import { rewindDeadSetAtPath, type RewindProbeCut } from './transcript-rewind-core.js';
 import { ARCHIVE_SUFFIX, MANIFEST_SUFFIX } from './transcript-archive-names.js';
 
@@ -229,26 +230,29 @@ export async function locateTranscriptReadOnly(
     const st = await statFile(p);
     if (st) return { path: p, archived: false, size: st.size, mtimeMs: st.mtimeMs };
   }
-  let dirs: string[] | null;
-  if (opts.listDirs) dirs = await opts.listDirs();
-  else { try { dirs = (await fsp.readdir(projects)).sort(); } catch { dirs = null; } }
-  if (!dirs) return null;
+  let listed: string[] | null;
+  if (opts.listDirs) listed = await opts.listDirs();
+  else { try { listed = (await fsp.readdir(projects)).sort(); } catch { listed = null; } }
+  if (!listed) return null;
+  // A long cwd's own folders (named with its prefix) first, then the rest, in sorted order.
+  const dirs = prefixFirst(listed, cwd ? sessionFolderPrefixCore(cwd) : undefined);
   const late = (): boolean => opts.deadline !== undefined && now() > opts.deadline;
-  for (const d of dirs) {
-    if (late()) return { timedOut: true };
+  // One stat per folder, up to FIND_WINDOW at once (in series, 1,910 folders were 1,910 loop
+  // turns: about 15 s on a booting host, past the deadline); the first in order wins.
+  const plain = await firstInOrder(dirs, async (d): Promise<Located | null> => {
     const p = path.join(projects, d, `${sessionId}.jsonl`);
     const st = await statFile(p);
-    if (st) return { path: p, archived: false, size: st.size, mtimeMs: st.mtimeMs };
-  }
-  for (const d of dirs) {
-    if (late()) return { timedOut: true };
+    return st ? { path: p, archived: false, size: st.size, mtimeMs: st.mtimeMs } : null;
+  }, { stop: late });
+  if (plain) return 'stopped' in plain ? { timedOut: true } : plain.value;
+  const kept = await firstInOrder(dirs, async (d): Promise<Located | { offloaded: true } | null> => {
     const manifest = path.join(projects, d, `${sessionId}${MANIFEST_SUFFIX}`);
-    if (!(await statFile(manifest))) continue;
+    if (!(await statFile(manifest))) return null;
     const gz = path.join(projects, d, `${sessionId}.jsonl${ARCHIVE_SUFFIX}`);
     const st = await statFile(gz);
-    if (st) return { path: gz, archived: true, size: st.size, mtimeMs: st.mtimeMs };
-    return { offloaded: true };
-  }
+    return st ? { path: gz, archived: true, size: st.size, mtimeMs: st.mtimeMs } : { offloaded: true };
+  }, { stop: late });
+  if (kept) return 'stopped' in kept ? { timedOut: true } : kept.value;
   return null;
 }
 
@@ -728,7 +732,8 @@ export function createHistoryReady(deps: HistoryReadyDeps): HistoryReady {
         const st = await statFile(known);
         if (st) return { path: known, archived: false, size: st.size, mtimeMs: st.mtimeMs };
       }
-      const found = await locateTranscriptReadOnly(sessionId, undefined, claudeHome, {
+      // The cwd orders the search: a long cwd's own folders first.
+      const found = await locateTranscriptReadOnly(sessionId, cwd, claudeHome, {
         deadline: now() + LOCATE_MAX_MS, listDirs: () => listDirs(claudeHome), now,
       });
       if (found && 'path' in found) {

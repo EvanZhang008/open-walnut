@@ -861,7 +861,7 @@ async function computeSessionChangesInner(
   if (jsonlPath && !resolvedPath) {
     try {
       if (!(await reader.stat(jsonlPath))) {
-        resolvedPath = (await reader.findSessionPath(sessionId)) ?? undefined;
+        resolvedPath = (await reader.findSessionPath(sessionId, undefined, undefined, cwd)) ?? undefined;
         if (resolvedPath) jsonlPath = resolvedPath;
       }
     } catch { /* stat failed: the read below decides */ }
@@ -869,7 +869,8 @@ async function computeSessionChangesInner(
   if (!jsonlPath) {
     if (!resolvedPath) {
       try {
-        resolvedPath = (await reader.findSessionPath(sessionId)) ?? undefined;
+        // A long cwd's hashed folder first, among the folders named like it.
+        resolvedPath = (await reader.findSessionPath(sessionId, undefined, undefined, cwd)) ?? undefined;
       } catch {
         // find failed — legacy full read below.
       }

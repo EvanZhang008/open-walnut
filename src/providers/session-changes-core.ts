@@ -24,6 +24,8 @@ import type { ChildProcessUse } from './daemon-child-spawn.js';
 import { createHash } from 'node:crypto';
 import { parseBashFileOps } from '../core/bash-file-ops.js';
 import { restoreArchivedAt } from './transcript-archive.js';
+import { MANIFEST_SUFFIX } from './transcript-archive-names.js';
+import { firstInOrder, prefixFirst } from './fs-find-core.js';
 import { loadChangesCheckpoint, saveChangesCheckpoint } from './changes-checkpoint.js';
 import { leaderHomeMarkAt, readOnlyGitEnv } from '../lib/leader-home-gate.js';
 
@@ -484,6 +486,14 @@ export function isSafeForProjectEncodingCore(cwd: string): boolean {
   return encodeProjectPathCore(cwd).length <= 200;
 }
 
+/** What a long cwd's folder name starts with (`<encoded cut to 200>-<hash>`); undefined for a
+ *  cwd whose folder is the plain encoding. The host twin of core/session-file-reader.ts
+ *  sessionFolderPrefix. */
+export function sessionFolderPrefixCore(cwd: string): string | undefined {
+  const encoded = encodeProjectPathCore(cwd);
+  return encoded.length > 200 ? encoded.slice(0, 200) + '-' : undefined;
+}
+
 /** cwd from the first user line of JSONL content (Claude Code writes it there). */
 export function extractCwdFromJsonl(content: string): string | undefined {
   for (const line of content.split('\n')) {
@@ -650,14 +660,23 @@ export async function resolveJsonlPathHostLocal(
   // Scan project dirs for <sid>.jsonl (hashed-cwd sessions / unknown cwd).
   const projectsDir = path.join(claudeHome, 'projects');
   let dirs: string[];
-  // Sorted: the first dir holding the sid wins, and bun lists in file system order.
-  try { dirs = (await fsp.readdir(projectsDir)).sort(); } catch { return null; }
-  for (const d of dirs) {
+  // Sorted: the first dir holding the sid wins, and bun lists in file system order. A long
+  // cwd's own folders (named with its prefix) come first.
+  try { dirs = prefixFirst((await fsp.readdir(projectsDir)).sort(), cwd ? sessionFolderPrefixCore(cwd) : undefined); } catch { return null; }
+  // One access per folder, up to FIND_WINDOW at once (in series, 1,910 folders were 1,910 loop turns).
+  const plain = await firstInOrder(dirs, async (d) => {
     const candidate = path.join(projectsDir, d, `${sessionId}.jsonl`);
-    try { await fsp.access(candidate); return candidate; } catch { /* keep scanning */ }
-  }
-  // An archived session (transcript-archive.ts) comes back plain.
-  for (const d of dirs) {
+    try { await fsp.access(candidate); return candidate; } catch { return null; }
+  });
+  if (plain && 'value' in plain) return plain.value;
+  // An archived session (transcript-archive.ts) comes back plain: the folders holding its
+  // manifest found the same way, then restored one at a time in order (as restoreArchivedAt does).
+  const kept = new Set<string>();
+  await firstInOrder(dirs, async (d) => {
+    try { await fsp.access(path.join(projectsDir, d, sessionId + MANIFEST_SUFFIX)); kept.add(d); } catch { /* none here */ }
+    return null;
+  });
+  for (const d of dirs.filter((x) => kept.has(x))) {
     if (await restoreArchivedAt(path.join(projectsDir, d), sessionId, 'session changes')) return path.join(projectsDir, d, `${sessionId}.jsonl`);
   }
   return null;

@@ -355,6 +355,7 @@ SOURCES=(
   src/providers/dtach-build-core.ts
   src/providers/claude-check-core.ts
   src/providers/fs-ls-core.ts
+  src/providers/fs-find-core.ts
   src/providers/credential-files-core.ts
   src/providers/replica-sync-gz.ts
   src/providers/trigger-unsent-checks.ts
