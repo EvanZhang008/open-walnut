@@ -5,7 +5,7 @@
  * thread of the matter he is on, as one more request there (threads_requests numbers it #n), and a
  * new thread is the exception the session marks with one line:
  *
- * 1. `quote`: it quotes the node's words (his `>` block, or a span between quote marks, at least
+ * 1. `quote`: it quotes the node's words (his `>` block, or a span between matched quote marks, at least
  *    QUOTE_MIN_WIDTH wide) found on exactly one open thread (its summary, its earlier note, the
  *    node's opener, an answer under his messages, or its card's "title: ask" that the web's alert
  *    quote sends). Once he quotes (hasQuote), the quote alone decides: one that fits no thread, two
@@ -21,7 +21,7 @@
  *
  * Each is filed with the join mark (ThreadMessage.joined 'recent'), so the session's line with a
  * title and apart= takes it out to a card of its own (reply-card-apart.ts), and the status question
- * asks as for any join; `home` says which rule placed it, and goes wherever the join mark goes
+ * asks as for any join; only the `recent` home goes to the quick model's subject judge (judgedJoin); `home` says which rule placed it, and goes wherever the join mark goes
  * (threads-model.ts withoutJoin). A question filed so is always his new request there, the node's
  * turn (M3). Its title rule (P4): a new thread is never named by the words he quoted (withoutQuoted,
  * quotedTitle).
@@ -29,7 +29,7 @@
  * Pure (the switch is read by the caller, thread-matter-home-switch.ts).
  */
 import { widthUnits } from '../../lib/thread-latest.js';
-import { QUOTE_MIN_WIDTH, quoteTokens } from './thread-quote-tokens.js';
+import { QUOTE_MIN_WIDTH, quoteTokens, type QuoteToken } from './thread-quote-tokens.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { requestsOf } from './thread-requests.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
@@ -39,6 +39,14 @@ import type { OrgThread, ThreadsFile } from './threads-model.js';
 /** Which rule placed his message on the matter's thread (ThreadMessage.home). */
 export type MatterHome = 'quote' | 'recent' | 'answered';
 export const MATTER_HOMES: readonly MatterHome[] = ['quote', 'recent', 'answered'];
+
+/**
+ * A join the quick model's subject judge reads (thread-join-check.ts checkJoinedMessage): one the
+ * three-minute rule placed, or one with no home (the switch off). The judge reads his earlier
+ * messages there, never the node's words he quoted or just got, so a `quote` or `answered` home is
+ * never handed to it (review step 2a r2, R1); the session's line with apart= is its way out. Pure.
+ */
+export const judgedJoin = (home: MatterHome | undefined): boolean => !home || home === 'recent';
 
 /** Within this of the node's newest words on one thread, his next chat message answers them. */
 export const JUST_ANSWERED_MS = 2 * 3_600_000;
@@ -57,7 +65,41 @@ function wordsOf(text: string): string[] {
   return quoteTokens(text).flatMap((x) => (x.k === 'w' ? [x.t.replace(MD_MARKS, '')] : [])).filter(Boolean);
 }
 
-/** Each span he quotes, as its words: his `>` blocks, then each span between two quote marks in the rest. Only those QUOTE_MIN_WIDTH wide. Pure. */
+/**
+ * The marks that close a span each opening mark starts: a quote is a span between matched marks
+ * (review step 2a r2, R2). Straight and curly double marks pair with one another (a phone types
+ * either), corner brackets and guillemets each with their own, and apostrophe-like marks with one
+ * another; those open only at a word's start and close only at a word's end (QuoteToken edge), so a
+ * plural possessive ("the growers' list") or a lone apostrophe ("'tis") is never a quote.
+ */
+const DOUBLE_MARKS = '"\u201c\u201d\u201e\u201f\uff02\u301d\u301e\u301f';
+const SINGLE_MARKS = "'\u2018\u2019\u201a\u201b";
+const CLOSES: Readonly<Record<string, string>> = {
+  ...Object.fromEntries([...DOUBLE_MARKS].map((c) => [c, DOUBLE_MARKS])),
+  ...Object.fromEntries([...SINGLE_MARKS].map((c) => [c, SINGLE_MARKS])),
+  '\u00ab': '\u00bb', '\u00bb': '\u00ab', '\u2039': '\u203a', '\u203a': '\u2039', '\u300c': '\u300d', '\u300e': '\u300f',
+};
+
+/** Each span between matched quote marks (CLOSES), as its words; an opening mark nothing closes quotes nothing. Pure. */
+function markedSpans(toks: readonly QuoteToken[]): string[][] {
+  const spans: string[][] = [];
+  // A family of closing marks not found after one opening mark is not found after a later one either: each text is read once.
+  const unclosed = new Set<string>();
+  for (let i = 0; i < toks.length; i++) {
+    const x = toks[i]!;
+    if (x.k !== 'q' || x.edge === 'tail') continue;
+    const closes = CLOSES[x.c ?? ''];
+    if (!closes || unclosed.has(closes)) continue;
+    let j = i + 1;
+    for (; j < toks.length; j++) { const y = toks[j]!; if (y.k === 'q' && y.edge !== 'head' && closes.includes(y.c ?? '')) break; }
+    if (j === toks.length) { unclosed.add(closes); continue; }
+    spans.push(toks.slice(i + 1, j).flatMap((w) => (w.k === 'w' ? [w.t.replace(MD_MARKS, '')] : [])).filter(Boolean));
+    i = j;
+  }
+  return spans;
+}
+
+/** Each span he quotes, as its words: his `>` blocks, then each span between matched quote marks in the rest (markedSpans). Only those QUOTE_MIN_WIDTH wide. Pure. */
 export function quotedSpans(text: string): string[][] {
   const spans: string[][] = [];
   const rest: string[] = [];
@@ -68,12 +110,7 @@ export function quotedSpans(text: string): string[][] {
     rest.push(line);
   }
   if (block) spans.push(wordsOf(block.join('\n')));
-  // Between a quote mark and the next one: a pair at a time.
-  let open: string[] | null = null;
-  for (const x of quoteTokens(rest.join('\n'))) {
-    if (x.k === 'q') { if (open) { spans.push(open.map((w) => w.replace(MD_MARKS, '')).filter(Boolean)); open = null; } else open = []; continue; }
-    if (x.k === 'w' && open) open.push(x.t);
-  }
+  spans.push(...markedSpans(quoteTokens(rest.join('\n'))));
   return spans.filter((s) => s.length && widthUnits(s.join(' ')) >= QUOTE_MIN_WIDTH);
 }
 

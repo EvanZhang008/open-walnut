@@ -1897,7 +1897,8 @@ async function experimentSwitched(): Promise<boolean> {
   // His chat message goes to the matter he is on (org/thread-matter-home.ts): read by the filing and every merge.
   (await import('./org/thread-matter-home-switch.js')).setMatterHome(experimentalEnabled(flags, 'threads_matter_home'));
   // A tangent a line marks apart leaves for its own card (org/reply-card-apart.ts): the way back out of the matter's thread.
-  (await import('./org/reply-card-apart-switch.js')).setApartOwnCard(experimentalEnabled(flags, 'threads_apart_own_card'));
+  // Never from a fallback config (its card-line paths read the config themselves; review step 2a r2, R6).
+  if (!isFallbackConfig(config)) (await import('./org/reply-card-apart-switch.js')).setApartOwnCard(experimentalEnabled(flags, 'threads_apart_own_card'));
   // A card with an open sub-card under it stays open (org/thread-layers-switch.ts): the settle rules and the branch write.
   layers.setBranchKeepsParent(experimentalEnabled(flags, 'threads_branch_keeps_parent'));
   // Rule 3 of the settled close reads only his words on or about the card (org/thread-settle.ts reactedOnCard, org/settle-seen-switch.ts).

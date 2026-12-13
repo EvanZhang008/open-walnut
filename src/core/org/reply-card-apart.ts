@@ -34,7 +34,6 @@ import type { CardTag } from '../../lib/card-tag.js';
 import type { LineRefusal } from './reply-card-told.js';
 import { log } from '../../logging/index.js';
 
-export { apartOwnCardFlag };
 /** The records a card keeps, newest last. */
 export const APART_OUT_MAX = 8;
 /** The row of a line kept apart that leaves his tangent where it was filed, with the code of why (apartWhyNot). */

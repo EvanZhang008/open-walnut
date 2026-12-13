@@ -28,7 +28,12 @@ import { matterHomeNow } from './thread-matter-home-switch.js';
 const flag = experimentCache('threads_each_question');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
 export const setEachQuestion = flag.set;
-export const eachQuestionNow = flag.now;
+/**
+ * The experiment as last read, stepping aside while threads_matter_home is in effect: his question is
+ * a request on its matter's thread then, never a thread of its own, so the prompt's rule, the
+ * question-thread merge holds and the one-reply merge all go quiet (review step 2a r2, R4).
+ */
+export const eachQuestionNow = (): boolean => flag.now() && !matterHomeNow();
 /** The experiment, read from the config now. */
 export const eachQuestionOn = flag.on;
 
@@ -225,8 +230,8 @@ export function questionAnswered(q: Pick<ThreadMessage, 'id' | 'answer' | 'sid' 
 export function ownQuestionRefusal(
   from: Pick<OrgThread, 'id' | 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'id' | 'messages'>, by: ThreadWriter, heAsked = false, turn?: ReplyTurn,
 ): string | null {
-  // threads_matter_home: his question is a request on its matter's thread, so no join waits for its answer (thread-matter-home.ts).
-  if (!eachQuestionNow() || matterHomeNow() || by === 'human' || heAsked) return null;
+  // threads_matter_home steps in through eachQuestionNow: his question is a request on its matter's thread, so no join waits for its answer.
+  if (!eachQuestionNow() || by === 'human' || heAsked) return null;
   const q = ownQuestionOf(from);
   if (!q || (!AWAITS_ANSWER.has(from.state) && !heldOpen(from, q)) || questionAnswered(q, turn, from)) return null;
   const said = wordsKey(q.text);

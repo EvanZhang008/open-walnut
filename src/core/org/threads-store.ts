@@ -35,6 +35,7 @@ import {
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { withRequests, type NamedReply, type RequestActs } from './thread-requests-write.js';
 import { replyBox } from './thread-requests.js';
+import { judgedJoin } from './thread-matter-home.js';
 import { noteThreadsWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { threadsRequestsNow } from './thread-requests-switch.js';
@@ -695,7 +696,8 @@ export async function fileThreadMessage(taskId: string, input: FileMessageInput,
   const asksBranch = !res.duplicate && !res.created && !!input.threadId && asksBranchOut(input.reReplies);
   if (!res.duplicate && !asksBranch) emit({ taskId, kind: 'filed', threadId: res.thread.id, ...(res.created ? { opened: 1 } : {}) });
   // Joined only for its timing: its subject is checked now, and it leaves for a thread of its own unless it is that one (thread-join-check.ts).
-  if (!res.duplicate && res.joined === 'recent' && !answeredAsk) void import('./thread-join-check.js').then((m) => m.checkJoinedMessage(taskId, res.thread.id, res.message.id));
+  // A home his quote or the answer he just got placed is never judged (thread-matter-home.ts judgedJoin).
+  if (!res.duplicate && res.joined === 'recent' && judgedJoin(res.home) && !answeredAsk) void import('./thread-join-check.js').then((m) => m.checkJoinedMessage(taskId, res.thread.id, res.message.id));
   const branched = asksBranch ? await branchOutFiled(taskId, res.thread.id, res.message.id, input) : null;
   if (asksBranch) emit({ taskId, kind: 'filed', threadId: res.thread.id });
   return { ...res, ...(branched ? { thread: branched } : {}), node: taskId };

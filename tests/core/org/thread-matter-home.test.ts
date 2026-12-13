@@ -14,13 +14,13 @@ import {
   emptyThreads, fallbackTitle, fileMessage, mergeThreads, normalizeThreads, SAME_CONVERSATION_MS, splitThreadMessage, updateThread,
   type FileMessageResult, type OrgThread, type ThreadsFile,
 } from '../../../src/core/org/threads-model.js'
-import { setEachQuestion } from '../../../src/core/org/thread-question.js'
+import { eachQuestionNow, isQuestionThread, setEachQuestion } from '../../../src/core/org/thread-question.js'
 import { matterHomeNow, setMatterHome } from '../../../src/core/org/thread-matter-home-switch.js'
 import { setApartOwnCard } from '../../../src/core/org/reply-card-apart-switch.js'
 import { clearJoin } from '../../../src/core/sessions/status-thread-split.js'
 import { setThreadsRequests } from '../../../src/core/org/thread-requests-switch.js'
 import { setReplyTag } from '../../../src/core/org/reply-card-switch.js'
-import { justAnswered, quotedHome, quotedSpans, withoutQuoted } from '../../../src/core/org/thread-matter-home.js'
+import { hasQuote, judgedJoin, justAnswered, quotedHome, quotedSpans, withoutQuoted } from '../../../src/core/org/thread-matter-home.js'
 import { threadHintText, type ThreadHintState } from '../../../src/core/org/thread-capture.js'
 
 const TASK = 'garden-matter-home'
@@ -109,6 +109,81 @@ describe('quote: his quote of the node\'s words on one open thread', () => {
   })
 })
 
+describe('a quote is a > block or a span between matched quote marks (review r2, R2)', () => {
+  const POSS = "the growers' list and the neighbours' plots both lost their labels"
+
+  it('plural possessives are no quote: 60 s after his message it joins by the three-minute rule, as with the switch off', () => {
+    expect(hasQuote(POSS)).toBe(false)
+    for (const sw of [false, true]) {
+      if (sw) on(); else setMatterHome(false)
+      const one = chat(emptyThreads(TASK), 'the plant labels in the shed are all faded', 0)
+      const two = chat(one.file, POSS, 60)
+      expect(two.thread.id).toBe(one.thread.id)
+      expect(two.joined).toBe('recent')
+      expect(two.home).toBe(sw ? 'recent' : undefined)
+    }
+  })
+
+  it('a lone apostrophe, a closing mark with no opening one, or two marks of other kinds quote nothing', () => {
+    expect(quotedSpans("'tis the season to cover the dahlias before the frost")).toEqual([])
+    expect(quotedSpans('the trellis \u300d leans on the shed wall and the fence posts \u300d')).toEqual([])
+    expect(quotedSpans('the \u300cgreen bean rows by the north fence" are flooded')).toEqual([])
+  })
+
+  it('matched marks still quote: single, double, curly, corner brackets, and a possessive inside a double quote', () => {
+    expect(quotedSpans("he said 'water the seedlings every morning' twice")).toEqual([['water', 'the', 'seedlings', 'every', 'morning']])
+    expect(quotedSpans('\u201cTie them to the fence\u201d was the answer')).toEqual([['tie', 'them', 'to', 'the', 'fence']])
+    expect(quotedSpans('\u300ctomato stakes are leaning\u300d')).toEqual([['tomato', 'stakes', 'are', 'leaning']])
+    expect(quotedSpans('"the growers\' list is on the shed door" ok')).toEqual([['the', 'growers', 'list', 'is', 'on', 'the', 'shed', 'door']])
+  })
+})
+
+describe('only the three-minute rule\'s home goes to the subject judge (review r2, R1)', () => {
+  it('judgedJoin: a quote or an answered home never, the recent home and a plain join yes', () => {
+    expect(judgedJoin('quote')).toBe(false)
+    expect(judgedJoin('answered')).toBe(false)
+    expect(judgedJoin('recent')).toBe(true)
+    expect(judgedJoin(undefined)).toBe(true)
+  })
+})
+
+describe('his words on a home read what he answered (review r2, R3)', () => {
+  it('an answered home marks the answer under his message read and known, as on its card', () => {
+    const one = chat(emptyThreads(TASK), 'when should I sow the carrots?', 0)
+    const f = answer(one.file, one.thread.id, 'Mid April, once the soil is above 7 C.', 60)
+    on()
+    const r = chat(f, 'and what depth do they need in sandy soil?', 1800)
+    expect(r.home).toBe('answered')
+    const first = r.thread.messages.find((m) => m.id === one.message.id)!
+    expect(first.readAt).toBe(at(1800))
+    expect(r.thread.known?.through).toBe(one.message.id)
+  })
+
+  it('a quote home too; a question the three-minute rule placed reads nothing before the judge', () => {
+    const one = chat(emptyThreads(TASK), 'when should I sow the carrots?', 0)
+    const f = answer(one.file, one.thread.id, 'Mid April, once the soil is above 7 C.', 60)
+    on()
+    const q = chat(f, '> Mid April, once the soil is above 7 C\nhow do I measure that?', 1800)
+    expect(q.home).toBe('quote')
+    expect(q.thread.messages.find((m) => m.id === one.message.id)!.readAt).toBe(at(1800))
+    const r = chat(f, 'and what depth do they need?', 90)
+    expect(r.home).toBe('recent')
+    expect(r.thread.messages.find((m) => m.id === one.message.id)!.readAt).toBeUndefined()
+  })
+})
+
+describe('each question steps aside while the matter home is on (review r2, R4)', () => {
+  it('eachQuestionNow reads off, and his question\'s thread is no question thread', () => {
+    setEachQuestion(true)
+    const t = chat(emptyThreads(TASK), Q1, 0).thread
+    expect(eachQuestionNow()).toBe(true)
+    expect(isQuestionThread(t)).toBe(true)
+    on()
+    expect(eachQuestionNow()).toBe(false)
+    expect(isQuestionThread(t)).toBe(false)
+  })
+})
+
 describe('recent: right after his previous message, a question too', () => {
   it('his question a minute after his last message goes where that one went, with each question on', () => {
     const { f, t3 } = garden()
@@ -156,7 +231,10 @@ describe('answered: right after the node answered him on one thread', () => {
     expect(justAnswered(answer(one.file, one.thread.id, R1, 60), at(900))?.id).toBe(one.thread.id)
   })
 
-  it('a summary alone, written in a turn he did not start, is no answer to him (M4)', () => {
+  // What this proves: a summary written with no answer under his message counts for nothing in the pure model. In
+  // production the write layer files every summary under his newest request, whatever turn wrote it, so a cron or
+  // hand-off turn's summary still counts there (no turn mark on a reply; stage3 step2a-left, a condition for the switch).
+  it('a summary alone, with no answer under his message, is no answer to him in the pure model (M4)', () => {
     const g = garden()
     const f = updateThread(g.f, g.t3, { reply: OIL }, NODE, at(1300)).file
     on()

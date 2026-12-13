@@ -1585,11 +1585,14 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // there, or his question right after his last message there, are a new request on that matter
     // (thread-matter-home.ts; never a card waiting on his decision): the node's turn again, as for
     // any word of his on a card. Marked joined, so the session's line with a title and apart= takes
-    // it out when it is another matter (reply-card-apart.ts).
+    // it out when it is another matter (reply-card-apart.ts). His quote of it, or his words on the answer he just got, read what he answered as any word of his
+    // on a card does (recordReaction; review step 2a r2, R3); a question the three-minute rule placed
+    // reads nothing until the subject judge has checked it, as any join by timing.
     if (request && !named) {
       const filed: ThreadMessage = { ...message, ...joinMark };
-      const { snoozed: _hs, ...back } = target;
-      const next: OrgThread = { ...back, messages: [...target.messages, filed], updatedAt: input.at, by: 'human', ...(target.state === 'answered' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
+      const { snoozed: _hs, ...unsnoozed } = target;
+      const back = home === 'recent' || readsNothingOnItsThread(filed) ? unsnoozed : recordReaction(unsnoozed, input.at);
+      const next: OrgThread = { ...back, messages: [...back.messages, filed], updatedAt: input.at, by: 'human', ...(target.state === 'answered' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
       return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'recent', home };
     }
     // His own message in a snoozed thread brings it back; one he closed minutes ago opens again.

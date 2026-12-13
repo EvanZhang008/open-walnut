@@ -118,6 +118,37 @@ describe('the verdict', () => {
   })
 })
 
+// threads_matter_home (thread-matter-home.ts judgedJoin): the judge reads his earlier messages, never the node's
+// words he quoted or just got, so only the three-minute rule's home is handed to it (review step 2a r2, R1).
+describe('a home placed by his quote or the answer he just got is never judged', () => {
+  const homed = (home: 'quote' | 'answered' | 'recent') => {
+    const p = pair()
+    const f = { ...p.f, threads: p.f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === p.joined ? { ...m, home } : m)) })) } as ThreadsFile
+    return { ...p, f }
+  }
+  for (const home of ['quote', 'answered'] as const) {
+    it(`${home}: no judge call, the message stays where it was filed`, async () => {
+      const p = homed(home)
+      await store.writeThreadsFor(NODE, () => ({ file: p.f, out: null }))
+      let calls = 0
+      setJoinJudgeOverride(async () => { calls++; return 'NEW' })
+      expect(await checkJoinedMessage(NODE, p.thread, p.joined)).toBeNull()
+      expect(calls).toBe(0)
+      expect(splitJoined(p.f, p.thread, p.joined, at(50)).out).toBeNull()
+      const after = await store.readThreads(NODE)
+      expect(after.threads.find((t) => t.id === p.thread)!.messages.find((m) => m.id === p.joined)).toMatchObject({ joined: 'recent', home })
+    })
+  }
+  it('recent: judged as any join by timing, NEW takes it out', async () => {
+    const p = homed('recent')
+    await store.writeThreadsFor(NODE, () => ({ file: p.f, out: null }))
+    let calls = 0
+    setJoinJudgeOverride(async () => { calls++; return 'NEW' })
+    expect(await checkJoinedMessage(NODE, p.thread, p.joined)).toBe('new')
+    expect(calls).toBe(1)
+  })
+})
+
 // 2026-11-26, a trial with a real session on a lead: "ok got it, thanks, the first one is clear"
 // was filed by timing under his newest thread, judged another subject, taken out, and ended as a
 // card of its own, while the thread it thanked for closed without it.
@@ -248,6 +279,11 @@ describe('a remark goes with the thread it is about', () => {
   it('the move is refused when the thread closed, waits on him or moved meanwhile, or the message is no longer joined', () => {
     const p = answered()
     expect(moveRemark(p.f, p.water, p.remark, p.prune, at(350))).not.toBeNull()
+    // The rule that placed it named the thread it left: the move takes it off (review step 2a r2, R5).
+    const homedRemark = { ...p.f, threads: p.f.threads.map((t) => ({ ...t, messages: t.messages.map((m) => (m.id === p.remark ? { ...m, home: 'recent' as const } : m)) })) } as ThreadsFile
+    const movedOn = moveRemark(homedRemark, p.water, p.remark, p.prune, at(350))!.threads.find((t) => t.id === p.prune)!.messages.find((m) => m.id === p.remark)!
+    expect(movedOn.joined).toBe('recent')
+    expect(movedOn.home).toBeUndefined()
     const with_ = (id: string, over: object) => ({ ...p.f, threads: p.f.threads.map((t) => (t.id === id ? { ...t, ...over } : t)) }) as ThreadsFile
     expect(moveRemark(with_(p.prune, { closed: { how: 'acked', at: at(345), by: 'human' } }), p.water, p.remark, p.prune, at(350))).toBeNull()
     expect(moveRemark(with_(p.prune, { state: 'needs' }), p.water, p.remark, p.prune, at(350))).toBeNull()

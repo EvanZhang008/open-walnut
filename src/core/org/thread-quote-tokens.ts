@@ -14,9 +14,11 @@ export const QUOTE_MIN_WIDTH = 12;
 
 /**
  * One piece of a text as the quote rule reads it: a word (lower case, sentence marks off its two
- * ends), a quote mark, or a line edge.
+ * ends), a quote mark, or a line edge. A quote mark keeps the mark (`c`), and an apostrophe-like one
+ * where it stood (`edge`: at a word's start or its end), so a reader can pair marks
+ * (thread-matter-home.ts quotedSpans: "growers'" is no quote).
  */
-export type QuoteToken = { k: 'w'; t: string } | { k: 'q' } | { k: 'l' };
+export type QuoteToken = { k: 'w'; t: string } | { k: 'q'; c?: string; edge?: 'head' | 'tail' } | { k: 'l' };
 
 /** Quote marks that split a text wherever they stand: double, CJK corner, guillemet and fullwidth marks. */
 const SPLIT_QUOTES = /(["\u201c\u201d\u201e\u201f\u00ab\u00bb\u300c-\u300f\u301d-\u301f\uff02])/u;
@@ -37,12 +39,12 @@ function piece(raw: string, out: QuoteToken[]): void {
   const tail: QuoteToken[] = [];
   for (;;) {
     while (a < b && MARK.test(chars[a])) a++;
-    if (a < b && EDGE_QUOTE.test(chars[a])) { head.push({ k: 'q' }); a++; continue; }
+    if (a < b && EDGE_QUOTE.test(chars[a])) { head.push({ k: 'q', c: chars[a], edge: 'head' }); a++; continue; }
     break;
   }
   for (;;) {
     while (b > a && MARK.test(chars[b - 1])) b--;
-    if (b > a && EDGE_QUOTE.test(chars[b - 1])) { tail.unshift({ k: 'q' }); b--; continue; }
+    if (b > a && EDGE_QUOTE.test(chars[b - 1])) { tail.unshift({ k: 'q', c: chars[b - 1], edge: 'tail' }); b--; continue; }
     break;
   }
   out.push(...head);
@@ -64,7 +66,7 @@ export function quoteTokens(text: string): QuoteToken[] {
     for (const run of line.replace(LINE_LEAD, '').split(/\s+/u)) {
       for (const part of run.split(SPLIT_QUOTES)) {
         if (!part) continue;
-        if (SPLIT_QUOTES.test(part)) out.push({ k: 'q' });
+        if (SPLIT_QUOTES.test(part)) out.push({ k: 'q', c: part });
         else piece(part, out);
       }
     }

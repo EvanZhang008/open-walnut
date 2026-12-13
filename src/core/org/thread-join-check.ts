@@ -34,6 +34,7 @@ import { randomBytes } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import { mergeThreads, splitMessageInto, splitThreadMessage, ThreadError, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { asksQuestion } from './thread-question.js';
+import { judgedJoin } from './thread-matter-home.js';
 import { snoozedNow } from './thread-view.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 
@@ -210,11 +211,11 @@ export async function judgeJoin(t: Pick<OrgThread, 'title' | 'messages'>, messag
   }
 }
 
-/** The message still joined there by timing, its first message aside. Pure. */
+/** The message still joined there by timing, its first message aside; never one his quote or the answer he just got placed (judgedJoin). Pure. */
 function stillJoined(t: OrgThread | undefined, messageId: string): ThreadMessage | undefined {
   if (!t || t.closed || t.movedTo) return undefined;
   const i = t.messages.findIndex((m) => m.id === messageId);
-  return i > 0 && t.messages[i].joined === 'recent' ? t.messages[i] : undefined;
+  return i > 0 && t.messages[i].joined === 'recent' && judgedJoin(t.messages[i].home) ? t.messages[i] : undefined;
 }
 
 /**
