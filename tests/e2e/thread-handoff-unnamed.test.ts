@@ -39,7 +39,8 @@ import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 import { addTask } from '../../src/core/task-manager.js'
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { setThreadAnswers } from '../../src/core/org/threads-store.js'
-import { AWAITING_NAMED_MAX, handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff.js'
+import { AWAITING_NAMED_MAX } from '../../src/core/org/thread-handoff.js'
+import { handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff-line.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 
 let server: Server

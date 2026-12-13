@@ -25,7 +25,7 @@ import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { cardStreamNow } from '../../src/core/org/card-stream-switch.js'
 import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
 import { cardOpenLine, cardTagLine } from '../../src/lib/card-tag.js'
-import type { HandOffResult } from '../../src/core/org/thread-handoff.js'
+import type { HandOffResult } from '../../src/core/org/thread-handoff-line.js'
 import { cliTakes, filedUnder, flow, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea3d7'

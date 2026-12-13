@@ -44,8 +44,6 @@ import { oneIdNow } from './thread-one-id.js';
 import { holdsHanded } from './thread-one-id-view.js';
 import { marksOnly } from '../../lib/threads-change.js';
 
-export { handOffLine, type HandOffResult } from './thread-handoff.js';
-
 /** The task fields the rule reads. */
 export type FollowTask = Pick<Task, 'id' | 'title' | 'org_role' | 'parent_task_id' | 'project' | 'org_leads' | 'phase' | 'status' | 'created_at' | 'org_name' | 'threads_on'>;
 

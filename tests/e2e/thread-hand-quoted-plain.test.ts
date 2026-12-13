@@ -31,7 +31,7 @@ import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { oneIdNow } from '../../src/core/org/thread-one-id.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { setAnsweredJudgeOverride } from '../../src/core/org/thread-answered-check.js'
-import type { HandOffResult } from '../../src/core/org/thread-handoff.js'
+import type { HandOffResult } from '../../src/core/org/thread-handoff-line.js'
 import { cliTakes, errorTurnEnds, filedUnder, flow, noticeTurnEnds, questionAfter, say, setTag, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000ea2d7'

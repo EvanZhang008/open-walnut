@@ -12,7 +12,8 @@ import type { Task } from '../types.js';
 import { orgDisplayTitle } from './org-tree.js';
 import { isOpen, threadIdNow, type OrgThread, type ThreadWriter } from './threads-model.js';
 import { oneIdOn, openTask, sameIdTaskLine, stayWords } from './thread-one-id.js';
-import { AWAITING_NAMED_MAX, HAND_QUOTE_WINDOW_MS, awaitingThreads, handOffParties, sameIdDecision, type HandOffResult } from './thread-handoff.js';
+import { AWAITING_NAMED_MAX, HAND_QUOTE_WINDOW_MS, awaitingThreads, handOffParties, sameIdDecision } from './thread-handoff.js';
+import type { HandOffResult } from './thread-handoff-line.js';
 import { handOffTo, isNode, moveEnd as end, orgNodesAbove, ownersKey, runMove, type FollowTask, type OrgPlaces } from './thread-follow.js';
 
 /** Every route that hands work to another task, and so may hand a thread on with it (guard test). */

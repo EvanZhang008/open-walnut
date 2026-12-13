@@ -123,10 +123,8 @@ import { closeWhyOf, finishedCloseRefusal, FINISHED_DOOR, nodeClosesNow } from '
 
 export { isPlainReaction };
 
-export const THREAD_STATES = ['new', 'working', 'needs', 'answered', 'pending'] as const;
-export type ThreadState = typeof THREAD_STATES[number];
-/** The states his view keeps out of sight (unless overdue with something for him: thread-view.ts shownToHim). */
-export const HIDDEN_STATES: ReadonlySet<ThreadState> = new Set(['new', 'working', 'pending']);
+import { HIDDEN_STATES, READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState } from './threads-model-facts.js';
+export { HIDDEN_STATES, READ_REFUSAL, THREAD_STATES, THREAD_TITLE_MAX, type ThreadState };
 export const THREAD_CLOSE_HOWS = ['acked', 'dropped'] as const;
 export type ThreadCloseHow = typeof THREAD_CLOSE_HOWS[number];
 /** Where a thread message came from (defined with the row match, thread-row-words.ts, which the web shares). */
@@ -136,7 +134,6 @@ import { boxAnswersDecision, replyBoxSeen } from './thread-requests-ack.js';
 /** Who made a change: the user, or a task's session. */
 export type ThreadWriter = 'human' | 'agent' | `task:${string}`;
 
-export const THREAD_TITLE_MAX = 120;
 export const THREAD_ASK_MAX = 400;
 export { THREAD_REPLY_MAX };
 export const THREAD_MESSAGE_MAX = 8000;
@@ -1888,9 +1885,6 @@ function knownThrough(file: ThreadsFile, t: OrgThread, upTo: number, by: ThreadW
   }
   throw notReacted('marked known', nodeWordAt(t, upTo));
 }
-
-/** In a refusal of a claim his words were read against (thread-seen-check.ts): the op's hint offers no user_words retry for it (ops/org-threads.ts). */
-export const READ_REFUSAL = 'Walnut read those words and they do not react to it';
 
 function notReacted(what: string, at: string, words?: string, read = false): ThreadError {
   const quoted = !!words?.trim();

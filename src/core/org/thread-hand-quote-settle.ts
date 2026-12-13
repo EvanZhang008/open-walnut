@@ -38,7 +38,8 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import type { HandQuoteMark, OrgThread } from './threads-model.js';
 import type { QuoteSettle, QuoteStay } from './thread-hand-quote.js';
-import { AWAITING_MAX_MS, HAND_QUOTE_WINDOW_MS, type HandOffResult } from './thread-handoff.js';
+import { AWAITING_MAX_MS, HAND_QUOTE_WINDOW_MS } from './thread-handoff.js';
+import type { HandOffResult } from './thread-handoff-line.js';
 
 /** A mark the turn-end hook left this long is settled by the follow pass (the hook runs within seconds of a turn end). */
 export const QUOTE_SETTLE_AFTER_MS = HAND_QUOTE_WINDOW_MS;

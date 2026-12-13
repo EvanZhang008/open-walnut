@@ -50,7 +50,7 @@ import { createSessionRecord, updateSessionRecord } from '../../src/core/session
 import { ensureMainTask, ensureProjectLead } from '../../src/core/org/org-store.js'
 import { fileThreadMessage, readThreads, setThreadAnswers, threadTaskIds } from '../../src/core/org/threads-store.js'
 import { runThreadFollowPass } from '../../src/core/org/thread-follow.js'
-import { handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff.js'
+import { handOffLine, type HandOffResult } from '../../src/core/org/thread-handoff-line.js'
 import { oneIdNow } from '../../src/core/org/thread-one-id.js'
 import { eachQuestionNow } from '../../src/core/org/thread-question.js'
 import { handQuotedOn } from '../../src/core/org/thread-hand-quote.js'

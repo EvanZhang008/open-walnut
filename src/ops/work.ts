@@ -8,7 +8,7 @@ import type { OpCall } from './core.js';
 import { defineOp, getOp } from './registry.js';
 import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult } from './doc-page.js';
 import { startTask, TASK_START_INPUT, THREAD_HANDOFF_ARG } from './task-execution.js';
-import { handOffLine, type HandOffResult } from '../core/org/thread-follow.js';
+import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js';
 import { deliveryWaitLine, NO_REPLY_ASKED, sendBehindSlowHostLine, REPLY_ARRIVES_HINT, withOutcome } from './outcome.js';
 import { MESSAGE_TEXT_HINT } from '../core/team-charter.js';
 import { USER_SPOKE_TEXT, USER_WORDS_BACK, userSaidLine, type UserSaid } from '../core/sessions/user-spoke.js';

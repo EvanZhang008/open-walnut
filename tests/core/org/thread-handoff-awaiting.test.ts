@@ -10,7 +10,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, setAnswers, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { AWAITING_MAX_MS, AWAITING_NAMED_MAX, awaitingThreads, handOffLine } from '../../../src/core/org/thread-handoff.js'
+import { AWAITING_MAX_MS, AWAITING_NAMED_MAX, awaitingThreads } from '../../../src/core/org/thread-handoff.js'
+import { handOffLine } from '../../../src/core/org/thread-handoff-line.js'
 
 const NODE = 'orchard-handoff-node'
 const NOW = Date.parse('2026-11-20T12:00:00.000Z')

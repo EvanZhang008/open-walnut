@@ -7,7 +7,8 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { moveTargetOf, orgNodesAbove, orgPlaces, ownerNodeOf, ownersKey, planThreadFollows, handOffLine, type FollowTask } from '../../../src/core/org/thread-follow.js'
+import { moveTargetOf, orgNodesAbove, orgPlaces, ownerNodeOf, ownersKey, planThreadFollows, type FollowTask } from '../../../src/core/org/thread-follow.js'
+import { handOffLine } from '../../../src/core/org/thread-handoff-line.js'
 import { addMovedMessages, emptyThreads, enteredNeeds, fileMessage, mergeThreads, movedAway, moveThreadIn, moveThreadOut, normalizeThreads, setAnswers, updateThread, ThreadError, type OrgThread } from '../../../src/core/org/threads-model.js'
 
 const at = (min: number) => new Date(Date.UTC(2026, 10, 8, 4, min)).toISOString()

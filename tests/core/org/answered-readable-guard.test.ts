@@ -314,8 +314,9 @@ function walk(dir: string, out: string[] = []): string[] {
   return out
 }
 const code = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '')
-// A file that handles threads (review r1 of 2026-12-11, B m2: the scan counted only literal 'answered').
-const THREADISH = /\bOrgThread\b|threads-model\.js|threads-store\.js|\bThreadPatch\b/
+// A file that handles threads (review r1 of 2026-12-11, B m2: the scan counted only literal 'answered'),
+// the store's plain facts (threads-model-facts.ts: its states) included.
+const THREADISH = /\bOrgThread\b|threads-model(?:-facts)?\.js|threads-store\.js|\bThreadPatch\b/
 // A write of a state: `state: <value>` in an object, or `.state = <value>`. Every value counts (a
 // literal 'answered', TARGET[...], o.state, a state read from a request body) but a literal of another
 // state, which writes no answered, and a type.

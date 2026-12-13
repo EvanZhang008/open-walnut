@@ -7,7 +7,7 @@
  */
 import { describe, it, expect } from 'vitest'
 import { handedFrom, handedPointer, isBelow, oneIdDecision, sameIdLineFor, sameIdTaskLine, stayWords, type OneIdStay } from '../../../src/core/org/thread-one-id.js'
-import { handOffLine } from '../../../src/core/org/thread-follow.js'
+import { handOffLine } from '../../../src/core/org/thread-handoff-line.js'
 import { emptyThreads, fileMessage, moveThreadIn, moveThreadOut, updateThread, type OrgThread } from '../../../src/core/org/threads-model.js'
 import type { Task } from '../../../src/core/types.js'
 import type { FollowTask } from '../../../src/core/org/thread-follow.js'

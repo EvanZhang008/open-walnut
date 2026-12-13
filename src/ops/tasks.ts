@@ -7,7 +7,7 @@ import { LIST_MAX } from '../lib/zod-rules.js'
 import { BRIEF_READ_ANSWER, BRIEF_WRITE_ANSWER } from './org-answer-shapes.js'
 import type { AnswerFit } from './answer.js'
 import { REVIEW_SCORE_INPUT } from './review-score-input.js'
-import { handOffLine, type HandOffResult } from '../core/org/thread-follow.js'
+import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js'
 import { sameIdLineFor } from '../core/org/thread-one-id.js'
 import { defineOp } from './registry.js'
 import { DOC_ANSWER_MAX_CHARS, DOC_PART_INPUT, askedPart, pageOnce, pagedResult } from './doc-page.js'
@@ -15,7 +15,7 @@ import { materializeBinding } from './executor.js'
 import { taskRefTag } from '../utils/entity-refs.js'
 import { awayAnswer, dispatchHint, withOutcome } from './outcome.js'
 import { startNeedsLeaderWords, startRunsOnMacWords, startTask, TASK_START_INPUT, taskView } from './task-execution.js'
-import { PHASE_ORDER } from '../core/phase.js'
+import { PHASE_ORDER } from '../core/phase-order.js'
 import { isInboxProject } from '../core/inbox-project.js'
 import { agentStatusView, summaryAt, SUMMARY_IS_HISTORY } from '../core/user-status.js'
 import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM, USER_KIND_WORDS_PARAM, DESIGN_REVIEW_PARAM } from '../core/org/user-kind.js'
@@ -43,7 +43,7 @@ import {
 } from '../core/task-bulk-get.js'
 
 const PRIORITY = z.enum(['immediate', 'important', 'backlog', 'none'])
-// Derived from PHASE_ORDER, never a hardcoded copy: phase.ts is the ONE place
+// Derived from PHASE_ORDER, never a hardcoded copy: phase-order.ts is the ONE place
 // the lifecycle is declared, so adding/renaming a phase there reaches every
 // surface (MCP tool schema, CLI help, gateway) without a second edit.
 const TASK_PHASE = z.enum(PHASE_ORDER)

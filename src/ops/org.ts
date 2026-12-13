@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineOp } from './registry.js';
 import { startTask, THREAD_HANDOFF_ARG } from './task-execution.js';
-import { handOffLine, type HandOffResult } from '../core/org/thread-follow.js';
+import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js';
 import { NO_REPLY_ASKED, sendBehindSlowHostLine, REPLY_ARRIVES_HINT, withOutcome } from './outcome.js';
 import { MESSAGE_TEXT_HINT } from '../core/team-charter.js';
 import { fitPage, line, nextPageCall, objOf, pageBudget, pageOf, pageWords, pick, receiptBase } from './org-answer-shapes.js';

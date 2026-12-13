@@ -97,6 +97,7 @@
  */
 
 import { log } from '../logging/index.js'
+import { PHASE_TO_STATUS, STATUS_TO_DEFAULT_PHASE, PHASE_ORDER, VALID_PHASES } from './phase-order.js'
 import { isExternalImportTask, isPluginRunTask, isProgramRunTask, type TaskPhase, type TaskStatus, type Task, type TurnRetryReason } from './types.js';
 import { isQuietTurn } from './sessions/quiet-turn.js'
 import { taskSideOnLeader } from './sessions/judge-of.js'
@@ -108,35 +109,8 @@ import {
   type InjectedLineClass,
 } from './task-wait-resume.js'
 
-// ── Phase → Status (5 → 3) ──
-
-export const PHASE_TO_STATUS: Record<TaskPhase, TaskStatus> = {
-  TODO: 'todo',
-  WAITING: 'todo',
-  IN_PROGRESS: 'in_progress',
-  NEED_ACTION: 'in_progress',
-  COMPLETE: 'done',
-};
-
-// ── Status → Default Phase (3 → 5, for migration) ──
-
-export const STATUS_TO_DEFAULT_PHASE: Record<TaskStatus, TaskPhase> = {
-  todo: 'TODO',
-  in_progress: 'IN_PROGRESS',
-  done: 'COMPLETE',
-};
-
-// ── Ordered phases (for cycle) ──
-
-export const PHASE_ORDER: TaskPhase[] = [
-  'TODO',
-  'WAITING',
-  'IN_PROGRESS',
-  'NEED_ACTION',
-  'COMPLETE',
-];
-
-export const VALID_PHASES = new Set<string>(PHASE_ORDER);
+// The phase tables live in phase-order.ts (no runtime imports), re-exported here.
+export { PHASE_TO_STATUS, STATUS_TO_DEFAULT_PHASE, PHASE_ORDER, VALID_PHASES };
 
 /** Phases the BACKGROUND session machine must never overwrite.
  *  COMPLETE is terminal because it is a deliberate statement that the work is

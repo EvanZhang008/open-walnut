@@ -1,6 +1,6 @@
 import { DELEGATE_WORDS_SHORT } from '../core/delegate-words.js'
 import { z } from 'zod'
-import { handOffLine, type HandOffResult } from '../core/org/thread-follow.js'
+import { handOffLine, type HandOffResult } from '../core/org/thread-handoff-line.js'
 import { SESSION_EFFORT_IDS, SESSION_ENGINE_IDS, SESSION_MODE_IDS } from '../core/types.js'
 import { engineCaps } from '../core/agents/engine-registry.js'
 import { fallbackStartWords } from '../core/agents/fallback-engine-words.js'
