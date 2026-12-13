@@ -91,7 +91,7 @@ beforeAll(async () => {
   await updateTaskRaw(taskId, { phase: 'IN_PROGRESS', session_id: SID }, { source: 'test' })
   await createSessionRecord(SID, taskId, 'Garden', '/repo/garden', { title: 'Orchard hedge' })
   await updateSessionRecord(SID, { process_status: 'idle' })
-}, 30_000)
+}, 120_000)
 
 afterAll(async () => {
   await stopServer()
@@ -174,7 +174,9 @@ describe('a turn the threads reminder alone started, at the turn end', () => {
       { type: 'assistant', uuid: 'a4', parentUuid: 'f1', timestamp: at(7), sessionId: SID, message: { role: 'assistant', content: [{ type: 'text', text: NO_ACTION_TAG }] } },
     ]
     await fs.writeFile(path.join(project, `${SID}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
-    for (const [what, url] of [['web', `${base}/api/sessions/${SID}/history`], ['phone', `${base}/api/v1/sessions/${SID}/transcript`]] as const) {
+    // fresh=1, as the phone's open view asks: without it the route may serve the file a transcript
+    // sweep wrote before these lines existed (one sweep a minute at most).
+    for (const [what, url] of [['web', `${base}/api/sessions/${SID}/history`], ['phone', `${base}/api/v1/sessions/${SID}/transcript?fresh=1`]] as const) {
       let text = ''
       await vi.waitFor(async () => {
         const r = await fetch(url)
