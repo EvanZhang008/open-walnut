@@ -141,7 +141,7 @@ describe('chat open measurement', () => {
     expect(hook).toMatch(/if \(cancelled\) return;\s*stage\('idbReady'\)/);
     expect(hook.indexOf('const stage = sessionOpenStageRecorder')).toBeGreaterThan(hook.indexOf('if (version > 0)'));
     expect(hook).toMatch(/const readable = noteReady\(partial\.messages, 'network'\);\s*setMessages\(partial\.messages\);\s*if \(readable\) stage\('historyAdopted'\)/);
-    expect(hook).toMatch(/if \(result\.stale\) \{\s*if \(result\.messages\.length > shown\(\)\) \{\s*const readable = noteReady/);
+    expect(hook).toMatch(/if \(result\.stale\) \{\s*if \(beatsScreen\(result\.messages\)\) \{\s*const readable = noteReady/);
   });
 
   it('a first host-ready view is cold, not a cached visit', () => {
