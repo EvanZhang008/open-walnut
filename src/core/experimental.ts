@@ -60,6 +60,13 @@ export const EXPERIMENTAL_FEATURES = [
     default: false,
   },
   {
+    id: 'chat_reader_anchor',
+    name: 'Session chats keep the line you read',
+    summary: 'When something above the line you are reading changes height, that line stays where it is.',
+    description: 'When you read a session chat away from its newest message, the line you are reading stays still while things above it change height after they appeared: a thread card that gains replies, a picture that finishes loading, a code block that finishes formatting, hidden lines shown later. Right after you click a button or a link in the chat, what you clicked stays under the pointer instead. Nothing is corrected while the chat is scrolling. Off: only some of these changes keep your place, as before.',
+    default: false,
+  },
+  {
     id: 'chat_hidden_parts',
     name: 'Hidden parts shown in session chats',
     summary: 'What Walnut hides in a session chat shows where it was written, in its own colour.',

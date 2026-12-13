@@ -64,6 +64,7 @@ import { useWindowEnd, useWindowEndCommit } from './useWindowEnd';
 import { useExperimental } from '@/hooks/useExperimental';
 import { placeAfterScroll, placeIn, placeToPut, putPlaceBack, stepFromTopOfAll, takePlace, type ReaderPlace } from './reader-row';
 import { useLateDrawHold } from './late-draw-hold';
+import { useReaderAnchor } from './reader-anchor';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS, isHistorySentRow, isHistoryUserTurn, isQuestionTurnRow, questionTurnIds, type HistoryRowIds } from '@open-walnut/history-turn-window';
 import { parseHistoryUnavailable, visibleHistoryUnavailable } from './history-unavailable';
 import { shouldRefetchForTurnPrompt, turnPromptMissing, PROMPT_REFETCH_RETRY_DELAYS_MS } from './turn-prompt-refetch';
@@ -887,6 +888,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Experiment chat_render_window_bound (useWindowEnd.ts): the window has an end, and the reader's
   // place is kept by the message rows on screen (reader-row.ts). Off, today's code paths, untouched.
   const windowBoundOn = useExperimental('chat_render_window_bound');
+  const readerAnchorOn = useExperimental('chat_reader_anchor');
   const compactionNoteOn = useExperimental('compaction_hold_note');
   const heldNotesOn = useExperimental('held_notes_visible');
   // Where the reader is before a step opens rows above them, for the session it was taken in: the
@@ -1963,6 +1965,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     containerRef, isAtBottom, messages, renderNonce: `${messages.length}:${truncationOffset}:${windowNudge}`, showRow: showRows,
     loaded: !loading && !phase2Pending && messages.length > 0,
     older: (olderHidden > 0 || olderWindowed) && !olderUnavailable, loadOlder: loadFullHistory,
+    // From here on what grows above the reader is the anchor's to put back (reader-anchor.ts).
+    onLanded: () => readerAnchor.landed(),
   });
   // The reading pane never lets go of its place: a send, a bubble or "to the end"
   // below is the chat's, and a release would write "at the bottom" under its key.
@@ -3969,6 +3973,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // goes before the pass's, and a commit with neither reads nothing.
     const put = placeToPut(el, held, taken);
     if (!put || !el) return;
+    // This commit is the step's: where it leaves the box (also at its top, on purpose) is the
+    // reader's place from here on (reader-anchor.ts).
+    readerAnchor.moved();
     const p = put.place;
     if (held?.growth && stepFromTopOfAll(held, el.clientHeight, isAtBottom.current)) {
       // The reader is at the top of what was drawn: the rows the growth step opened above are theirs
@@ -5313,7 +5320,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const el = box.querySelector<HTMLElement>(`[data-msg-index="${anchor.index}"]:not(.session-msg--threaded)`);
     if (!el) return;
     const delta = el.getBoundingClientRect().top - anchor.top;
-    if (Math.abs(delta) >= 1) box.scrollTop += delta;
+    if (Math.abs(delta) >= 1) {
+      box.scrollTop += delta;
+      // It kept its own row: the line the reader reads is the anchor's to put back.
+      readerAnchor.held();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
   }, [foldSig]);
   const groupFoldedRef = useRef(groupFolded);
   groupFoldedRef.current = groupFolded;
@@ -6210,7 +6222,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     committedRows.current = { messages, from: hiddenCount, blocks };
     committedAbsorbed.current = absorbedNow;
     const box = containerRef.current;
-    if (hold && box && !isAtBottom.current) restoreReaderRow(box, hold);
+    if (hold && box && !isAtBottom.current) {
+      restoreReaderRow(box, hold);
+      // It kept its own row: the line the reader reads is the anchor's to put back.
+      readerAnchor.held();
+    }
   });
   // What the raw read brings is drawn after its rows (each reply as written, the lines no chat
   // draws: seconds after, on a long transcript), beside and inside rows already on screen. A reader
@@ -6219,10 +6235,30 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // scroll the box, so the window's restore and the held row above are finished first and this only
   // puts the line back where it was seen. Not while a step holds the place (its growth may leave
   // the box where it is on purpose), a jump lands the box, or the pass takes it to the end.
-  useLateDrawHold(containerRef, writtenReplies, () => !isAtBottom.current && !stepPlace.current && !windowEnd.focus.current && !windowEvents.toEnd, (by) => {
+  useLateDrawHold(containerRef, writtenReplies, () => !readerAnchorOn && !isAtBottom.current && !stepPlace.current && !windowEnd.focus.current && !windowEvents.toEnd, (by) => {
     ignoreScrollUntil.current = Date.now() + 100;
     scrollLog('content', `LATE-DRAW by=${Math.round(by)}`, containerRef.current);
   });
+  // With the experiment chat_reader_anchor on, one hold keeps the reader's place across everything
+  // that changes the rows (reader-anchor.ts), also what no commit of this component draws: a thread
+  // card that gains rows, a picture that loads, a code block laid out late. It takes the late
+  // draw hold's place, and stands back for whoever moves the reader: the chat's end, a jump, a
+  // pass to the end, a window step, a kept place landing, the passage asked about, a selection
+  // (its own hold keeps it), a page that is away. The last layout effect of all: every other
+  // writer of this commit is finished, and a box one of them moved is left as it stands, unless
+  // it was a hold that kept a row of its own (`held`: the fold's row, the absorbed row).
+  const readerAnchor = useReaderAnchor({
+    boxRef: containerRef,
+    chat: sessionId,
+    shown: shownSignal,
+    reading: () => !isAtBottom.current && !stepPlace.current && !windowEnd.focus.current && !windowEvents.toEnd && !pendingJump.current
+      && !readingPlace.landing() && !askHold.current && !selectionActive() && isShown(shownSignal),
+    onPut: (by, why) => {
+      ignoreScrollUntil.current = Date.now() + 100;
+      scrollLog('content', `READER-ANCHOR ${why} by=${Math.round(by)}`, containerRef.current);
+    },
+  }, readerAnchorOn);
+  useLayoutEffect(() => { readerAnchor.settle(); });
 
   // ── The comment card: the target question beside its passage (Conversation Mode).
   const cardLayerRef = useRef<HTMLDivElement | null>(null);

@@ -149,6 +149,10 @@ const rowsOut = new WeakMap<HTMLElement, () => void>();
 export function endLayerRelease(box: HTMLElement): void {
   rowsOut.get(box)?.();
 }
+/** A pass has rows of `box` out of the layout now. */
+export function layerReleaseOut(box: HTMLElement): boolean {
+  return rowsOut.has(box);
+}
 /** How a pass ended: `left` holds the rows it never took out (a scroll or cancel ended it early). */
 export type PassEnd = (left: readonly HTMLElement[]) => void;
 

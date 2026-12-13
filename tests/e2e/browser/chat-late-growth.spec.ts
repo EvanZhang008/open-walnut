@@ -1,0 +1,234 @@
+/**
+ * Late growth above a reader further up in a session chat never moves the line they read.
+ *
+ * The chat box has `overflow-anchor: none`, so whatever grows after the rows are drawn must have its
+ * reader's place put back by hand. With the experiment chat_reader_anchor on, one hold does that for
+ * every cause (web/src/components/sessions/reader-anchor.ts): it keeps the line in the middle of the box
+ * after each commit of the chat and whenever a row changes size by itself. These tests build the ways a
+ * chat grows late with no hold of their own and measure how far the line read moves (and, after a jump,
+ * the target). 2026-12-12, with the experiment off: 200 px for 200 px of growth, 152 px for a picture.
+ *
+ *  1. Thread card rows (experiment threads_chat_cards) that come when the threads store answers late:
+ *     a card above the view and one in view above the line read gain their parent line and foot.
+ *  2. A picture above the reader that loads late: (a) above the view, (b) in view above the line read.
+ *  3. Any late growth: a taller min-height set by the test on (a) a row above the view, (b) a row in
+ *     view above the line read, (c) a row under the line read.
+ *
+ * Each test is written as the product should behave (the line within 1 px) and prints one LATE_GROWTH
+ * line with what it measured. The chat's rows and stream are mocked (mock-session-harness.ts); the
+ * thread cards need a real lead task on the test server (made here and removed after).
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { MOCK_SESSION_ID } from './mock-session-harness'
+import { pinPageFlags } from './page-flags'
+import { pickCards } from './chat-cards-mode-helpers'
+import { removeTask, send } from './thread-reply-card-helpers'
+import { cardOpenLine } from '../../../src/lib/card-tag'
+import { ANCHOR_ON, fillerRows, heightOf, openChat, pinExperiment, readingAt, report, wheelToMiddle, worstDrift } from './chat-late-growth-helpers'
+
+test.describe.configure({ timeout: 180_000 })
+
+const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+
+/** The reader is further up: more than 300 px of the chat stand under the view. */
+async function expectFurtherUp(hist: Locator, words: string) {
+  const r = (await readingAt(hist, words))!
+  expect(r.fromEnd, `the reader is further up (${r.fromEnd} px from the end)`).toBeGreaterThan(300)
+  return r
+}
+
+// ─── 3. Any late growth ─────────────────────────────────────────────────────────────────────
+
+/** Which row of the chat stands where, measured now: the last one wholly above the view, the last one wholly in view above the line read, and the first one wholly under it. */
+const rowsAround = (hist: Locator, words: string) => hist.evaluate((box, want) => {
+  const edge = box.getBoundingClientRect()
+  const line = [...box.querySelectorAll('.session-msg p')].find((p) => p.textContent === want)!.getBoundingClientRect()
+  const rows = [...box.querySelectorAll('[data-message-id]')].filter((r) => !r.parentElement?.closest('[data-message-id]'))
+  const id = (r: Element | undefined) => r?.getAttribute('data-message-id') ?? null
+  return {
+    aboveView: id(rows.filter((r) => r.getBoundingClientRect().bottom < edge.top).at(-1)),
+    inViewAbove: id(rows.filter((r) => { const b = r.getBoundingClientRect(); return b.top >= edge.top && b.bottom <= line.top && b.height > 0 }).at(-1)),
+    underLine: id(rows.find((r) => { const b = r.getBoundingClientRect(); return b.top >= line.bottom && b.top < edge.bottom }))
+  }
+}, words)
+
+for (const where of ['aboveView', 'inViewAbove', 'underLine'] as const) {
+  test(`late growth: a taller min-height on a row ${where === 'aboveView' ? 'above the view' : where === 'inViewAbove' ? 'in view above the line read' : 'under the line read'} leaves the line read still`, async ({ page }, info) => {
+    await pinExperiment(page, false)
+    const rows = fillerRows(10)
+    const { hist, errors } = await openChat(page, rows, { first: 'LG_ASK 0' })
+    await expect(hist).toContainText('LG_FILL 19.5', { timeout: 30_000 })
+    const words = 'LG_FILL 9.3 a line of an older answer.'
+    await wheelToMiddle(page, hist, words)
+    const before = await expectFurtherUp(hist, words)
+    const target = (await rowsAround(hist, words))[where]
+    expect(target, `a row ${where} exists`).not.toBeNull()
+    const sel = `[data-message-id="${target}"]`
+    const tall = await heightOf(hist, sel)
+    // The row grows by 200 px, as anything drawn late would grow it.
+    await hist.evaluate((box, s) => { const el = box.querySelector(s) as HTMLElement; el.style.minHeight = `${el.getBoundingClientRect().height + 200}px` }, sel)
+    await expect.poll(() => heightOf(hist, sel)).toBeGreaterThanOrEqual(tall + 199)
+    const { worst, signed, final, seen } = await worstDrift(page, hist, words, before.line)
+    const after = (await readingAt(hist, words))!
+    report(`3-${where}`, { run: info.repeatEachIndex, row: target, grew: Math.round((await heightOf(hist, sel)) - tall), moved: final, worst: signed, scrollTopDelta: after.scrollTop - before.scrollTop, scrollHeightDelta: after.scrollHeight - before.scrollHeight, fromEnd: before.fromEnd })
+    expect(worst, seen).toBeLessThanOrEqual(1)
+    expect(errors).toEqual([])
+  })
+}
+
+// ─── 2. A picture that loads late ───────────────────────────────────────────────────────────────
+
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><rect width="240" height="160" fill="#4a78aa"/></svg>'
+
+for (const where of ['aboveView', 'inViewAbove'] as const) {
+  test(`late picture: one ${where === 'aboveView' ? 'above the view' : 'in view above the line read'} loads late and the line read stays`, async ({ page }, info) => {
+    await pinExperiment(page, false)
+    const rows = fillerRows(8)
+    const url = `/api/images/lg-late-${where}-${info.repeatEachIndex}.png`
+    // Above the view: in an answer far above. In view: after the first paragraph of the answer read.
+    const host = where === 'aboveView' ? 'lg-f3' : 'lg-f9'
+    const row = rows.find((r) => r.msgId === host)!
+    const paras = (row.text as string).split('\n\n')
+    row.text = [paras[0], `![Late chart](${url})`, ...paras.slice(1)].join('\n\n')
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    await page.route(`**${url}`, async (route) => { await gate; await route.fulfill({ contentType: 'image/svg+xml', body: PICTURE }) })
+    try {
+      const { hist, errors } = await openChat(page, rows, { first: 'LG_ASK 0' })
+      await expect(hist).toContainText('LG_FILL 15.5', { timeout: 30_000 })
+      const image = hist.getByRole('img', { name: 'Late chart' })
+      await expect(image).toBeAttached()
+      const words = 'LG_FILL 9.4 a line of an older answer.'
+      await wheelToMiddle(page, hist, words)
+      const before = await expectFurtherUp(hist, words)
+      const imgBox = await image.evaluate((el, box) => { const r = el.getBoundingClientRect(); const e = (box as Element).getBoundingClientRect(); return { top: r.top - e.top, height: r.height } }, (await hist.elementHandle())!)
+      // Where the picture stands before it loads: above the view, or in view above the line read.
+      if (where === 'aboveView') expect(imgBox.top + imgBox.height).toBeLessThan(0)
+      else { expect(imgBox.top).toBeGreaterThanOrEqual(0); expect(imgBox.top).toBeLessThan(before.line) }
+      release()
+      await expect.poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(240)
+      await expect.poll(() => image.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(imgBox.height + 50)
+      const { worst, signed, final, seen } = await worstDrift(page, hist, words, before.line)
+      const after = (await readingAt(hist, words))!
+      const grew = Math.round((await image.evaluate((el) => el.getBoundingClientRect().height)) - imgBox.height)
+      report(`2-${where}`, { run: info.repeatEachIndex, grew, moved: final, worst: signed, scrollTopDelta: after.scrollTop - before.scrollTop, scrollHeightDelta: after.scrollHeight - before.scrollHeight, fromEnd: before.fromEnd })
+      expect(worst, seen).toBeLessThanOrEqual(1)
+      expect(errors).toEqual([])
+    } finally {
+      release()
+    }
+  })
+}
+
+// ─── 1. Thread card rows that land late ─────────────────────────────────────────────────────────
+
+test.describe('thread cards', () => {
+  const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+  const PROJECT = `Late cards ${STAMP}`
+  const made: string[] = []
+  const lead = { task: '' }
+  const FLAGS = ['threads_chat_cards', 'threads_modes', 'reply_thread_line', 'threads_layers', 'threads_card_boxes', 'threads_reply_is_card', 'threads_reply_tag', 'threads_one_matter', 'threads_ack_stays']
+  const T = { parent: 'th-00000000ef01', a: 'th-00000000ef02', b: 'th-00000000ef03' }
+  const now = Date.now()
+  const ago = (min: number) => new Date(now - min * 60_000).toISOString()
+  const A_AT = ago(40)
+  const B_AT = ago(20)
+  const filed = (iso: string) => new Date(Date.parse(iso) + 1_300).toISOString()
+  const PART_A = 'LG_PART_A The first bed is planted.'
+  const PART_B = 'LG_PART_B The second bed is watered.'
+  const AFTER = Array.from({ length: 8 }, (_, n) => `LG_AFTER ${n} a line after the card.`)
+  const END_CA = `<walnut-card thread="${T.a}" state="answered" latest="Planted"/>`
+  const END_CB = `<walnut-card thread="${T.b}" state="answered" latest="Watered"/>`
+  const WRITTEN = {
+    'lg-c1': [cardOpenLine(T.a), PART_A, END_CA].join('\n'),
+    'lg-c2': [cardOpenLine(T.b), PART_B, END_CB, '', AFTER.join('\n\n')].join('\n'),
+  }
+  const stamp = (rows: Array<Record<string, unknown>>, base: number) => rows.map((r, i) => ({ ...r, timestamp: ago(base - i * 0.01) }))
+  const ROWS = [
+    ...stamp(fillerRows(4), 60),
+    { role: 'user', text: `LG_CARD_ASK one ${STAMP}`, timestamp: ago(41), msgId: 'lg-cu1' },
+    { role: 'assistant', text: PART_A, hidden: [cardOpenLine(T.a), END_CA].join('\n'), timestamp: A_AT, msgId: 'lg-c1', wrote: [{ id: T.a, title: `First bed ${STAMP}`, turnAt: filed(A_AT) }] },
+    ...stamp(fillerRows(2, 8), 35),
+    { role: 'user', text: `LG_CARD_ASK two ${STAMP}`, timestamp: ago(21), msgId: 'lg-cu2' },
+    { role: 'assistant', text: [PART_B, ...AFTER].join('\n\n'), hidden: [cardOpenLine(T.b), END_CB].join('\n'), timestamp: B_AT, msgId: 'lg-c2', wrote: [{ id: T.b, title: `Second bed ${STAMP}`, turnAt: filed(B_AT) }] },
+    ...stamp(fillerRows(3, 12), 15),
+  ]
+  const thread = (id: string, title: string, rowAt: string, row: string, part: string) => ({
+    id, title: `${title} ${STAMP}`, titled: true, state: 'answered', createdAt: ago(45), updatedAt: filed(rowAt),
+    branchOf: { id: T.parent, by: 'node', at: ago(45), via: 'said' },
+    messages: [{ id: `tm-${id.slice(3)}`, at: ago(45), text: 'How is the bed?', via: 'chat', sid: MOCK_SESSION_ID, answer: { at: filed(rowAt), text: part, part: true, sid: MOCK_SESSION_ID } }],
+    turnWrites: [{ sid: MOCK_SESSION_ID, at: filed(rowAt), row }],
+  })
+  const THREADS = [
+    { id: T.parent, title: `Planting ${STAMP}`, titled: true, state: 'working', createdAt: ago(90), updatedAt: ago(90), messages: [{ id: 'tm-00000000ef11', at: ago(90), text: 'Plan the planting.', via: 'chat' }] },
+    thread(T.a, 'First bed', A_AT, 'lg-c1', PART_A),
+    thread(T.b, 'Second bed', B_AT, 'lg-c2', PART_B),
+  ]
+
+  test.beforeAll(async ({ request }) => {
+    test.setTimeout(300_000)
+    if (TEST_PORT === 3456) throw new Error('This spec writes tasks: run it on a test server, never production')
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Beds ${STAMP}`, project: PROJECT, source: 'local' })).task.id)
+    lead.task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
+    made.push(lead.task)
+  })
+
+  test.afterAll(async ({ request }) => {
+    for (const id of made) await removeTask(request, id)
+  })
+
+  /** The lead's threads list, answered only once `gate` is open; every read of it counted. */
+  async function holdThreads(page: Page) {
+    let open!: () => void
+    const gate = new Promise<void>((r) => { open = r })
+    const reads = { n: 0, answered: 0 }
+    await page.route((url) => url.pathname === `/api/v1/tasks/${lead.task}/threads`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      reads.n++
+      await gate
+      reads.answered++
+      await route.fulfill({ json: { threads: THREADS } })
+    })
+    return { open, reads }
+  }
+
+  test('thread cards: rows a card gains when the threads store answers late leave the line read still', async ({ page }, info) => {
+    await pinPageFlags(page, { ...Object.fromEntries(FLAGS.map((f) => [f, true])), chat_reader_anchor: ANCHOR_ON }, ['top_thread', 'chat_hidden_parts'])
+    const store = await holdThreads(page)
+    const { hist, errors, panel } = await openChat(page, ROWS, { written: WRITTEN, record: { taskId: lead.task, project: PROJECT }, first: 'LG_CARD_ASK' })
+    await pickCards(page, panel)
+    const card = (id: string) => `[data-testid="chat-thread-card"][data-thread-id="${id}"]`
+    const row = (id: string) => `[data-message-id="${id}"]`
+    await expect(hist).toContainText(AFTER[7]!, { timeout: 30_000 })
+    await expect.poll(() => store.reads.n, { timeout: 30_000 }).toBeGreaterThan(0)
+    expect(store.reads.answered).toBe(0)
+    const words = AFTER[3]!
+    await wheelToMiddle(page, hist, words)
+    const before = await expectFurtherUp(hist, words)
+    // The first reply with a card stands above the view, the second one's part in view above the line read.
+    const place = (sel: string) => hist.evaluate((box, s) => { const r = box.querySelector(s)!.getBoundingClientRect(); const e = box.getBoundingClientRect(); return { top: r.top - e.top, bottom: r.bottom - e.top } }, sel)
+    expect((await place(row('lg-c1'))).bottom).toBeLessThan(0)
+    const partB = (await readingAt(hist, PART_B))!
+    expect(partB.line).toBeGreaterThanOrEqual(0)
+    expect(partB.line).toBeLessThan(before.line)
+    const ha = await heightOf(hist, row('lg-c1'))
+    const above = () => hist.evaluate((box, w) => {
+      const line = [...box.querySelectorAll('.session-msg p')].find((p) => p.textContent === w)!.getBoundingClientRect()
+      return Math.round(line.top - box.querySelector('[data-message-id="lg-c2"]')!.getBoundingClientRect().top)
+    }, words)
+    const aboveBefore = await above()
+    // The store answers now: each card draws what it reads from it (its title, parent line and foot).
+    store.open()
+    await expect(hist.locator(card(T.b)).getByTestId('chat-thread-card-title')).toHaveText(`Second bed ${STAMP}`, { timeout: 15_000 })
+    await expect(hist.locator(card(T.a))).toHaveCount(1)
+    // What landed between the top of the reply read and its line read, and in the reply above the view.
+    await expect.poll(async () => (await above()) - aboveBefore, { timeout: 15_000 }).toBeGreaterThan(10)
+    const { worst, signed, final, seen } = await worstDrift(page, hist, words, before.line)
+    const after = (await readingAt(hist, words))!
+    const grewA = Math.round((await heightOf(hist, row('lg-c1'))) - ha)
+    const grewB = (await above()) - aboveBefore
+    report('1-cards', { run: info.repeatEachIndex, grewA, grewB, moved: final, worst: signed, scrollTopDelta: after.scrollTop - before.scrollTop, scrollHeightDelta: after.scrollHeight - before.scrollHeight, fromEnd: before.fromEnd })
+    expect(worst, seen).toBeLessThanOrEqual(1)
+    expect(errors).toEqual([])
+  })
+})

@@ -1,0 +1,285 @@
+/**
+ * The reader's place in a session chat, held across everything that changes the rows.
+ *
+ * The chat box has `overflow-anchor: none` (and WebKit anchors nothing), so whenever something above
+ * the line a reader reads changes height, the box keeps its scroll offset and that line moves. Each
+ * cause used to get a hold of its own, with an anchor of its own (a window step, a row absorbed, a
+ * fold, the hidden lines a slow read brings), and what had none moved the line: a thread card that
+ * gains rows when its store answers, an image that loads, a code block laid out late, a tool result
+ * filled into a row already drawn. 2026-12-12, the user's chat: 68 px, and up to 704 px; measured
+ * with nothing holding: 200 px for a row 200 px taller, 152 px for a picture, 115 px for two cards.
+ *
+ * Here is the one hold. It keeps ONE place, what the reader is looking at:
+ *   - the line of text at the middle of the box, with the next few after it. What lands above it
+ *     moves the rows above it up and leaves it still; what lands under it moves only what is under
+ *     it; so less than half of the view ever moves. A row is no anchor: late lines stand INSIDE
+ *     the row they belong to, above its words. A line drawn again as another element (a reply drawn
+ *     as written, a streamed reply on each delta) is found by its row, tag, words and place among
+ *     those;
+ *   - the first rows in view, for when none of those lines is drawn any more;
+ *   - for a moment after a press on a control in the box, that control: what a press opens grows
+ *     away from the pointer, and the thing pressed stays under it (holding the middle would take a
+ *     control above it away).
+ * The place is read while nothing is changing (never in render), moves with every scroll, and is
+ * put back (`settle`) after each commit of the chat, before it paints, and whenever a row changes
+ * size by itself (a ResizeObserver over the rows: a child's own commit, a picture, a code block).
+ *
+ * Whoever MOVES the reader is not held: a jump, the live end, a kept place landing (`reading` says
+ * when; once it is over, `landed`), a window step (`moved`), a scroll in flight (the reader's, or a smooth jump: a write would
+ * stop it half way), and any writer that moved the box since the place was read: its place stands
+ * and is read as the new one, unless it says it only held a row of its own (`held`), which leaves
+ * the line to put back. A change of the box's own size is line-anchor.ts's.
+ */
+import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import type { RouteShownSignal } from '@/contexts/RouteShownContext';
+import { LAYER_RELEASE_ATTR } from '@/utils/layer-release-mark';
+import { endLayerRelease, layerReleaseOut } from './release-offscreen-layers';
+import { keepFrom, placeShift, pressable, readerPlaceIn, type ReaderPlace } from './reader-place';
+
+/** Frames a write made in the ResizeObserver phase is watched: WebKit can take it back at the frame's commit. */
+const CHASE_FRAMES = 4;
+/** The box is still once no scroll came for this long (SessionChatHistory's STEP_SCROLL_QUIET_MS). */
+export const SCROLL_QUIET_MS = 150;
+/** How long a pressed control is the place: what the press opens is drawn by then. */
+export const PRESS_MS = 2000;
+export interface ReaderAnchorArgs {
+  boxRef: RefObject<HTMLElement | null>;
+  /** The chat this box draws: a place never crosses to another chat. */
+  chat: string;
+  /** The reader is somewhere to be held: off the chat's end, the page shown, and nothing landing
+   *  the box (a jump, a kept place, a pass to the end). Asked whenever a place is read or put back. */
+  reading: () => boolean;
+  /** The page the box is on (null: always shown): a page that shows again has its place read again. */
+  shown?: RouteShownSignal | null;
+  /** The box was scrolled by `by` to put the place back; `why`: 'commit' or 'resize'. */
+  onPut?: (by: number, why: 'commit' | 'resize') => void;
+}
+export interface ReaderAnchor {
+  /** After a commit of the chat, as its last layout effect: the place goes back where it stood. */
+  settle(): void;
+  /** This commit moved the reader on purpose, or left the box where it is on purpose (a window
+   *  step): the place is what the box shows after it. Called before `settle`. */
+  moved(): void;
+  /** A hold of this commit scrolled the box to keep a row of its own where it was: the reader was
+   *  not moved, and the line is still to put back. Called right after that write, before `settle`. */
+  held(): void;
+  /** A landing that held the box is over (a kept place's hold): what the box shows now is the
+   *  place, read at once (no commit follows, and what grows next is to be put back). */
+  landed(): void;
+}
+
+const NO_ANCHOR: ReaderAnchor = { settle() {}, moved() {}, held() {}, landed() {} };
+/** The hook's one answer for the component's life: it keeps the door, never a render. */
+const through = (door: RefObject<ReaderAnchor>): ReaderAnchor => ({
+  settle: () => door.current.settle(),
+  moved: () => door.current.moved(),
+  held: () => door.current.held(),
+  landed: () => door.current.landed(),
+});
+const now = (): number => performance.now();
+
+/** Holds the reader's place in the box (see the top of this file). `on` false: nothing is read or written. */
+export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderAnchorArgs, on: boolean): ReaderAnchor {
+  const live = useRef({ reading, onPut });
+  live.current = { reading, onPut };
+  const door = useRef<ReaderAnchor>(NO_ANCHOR);
+  // A layout effect: the place of another chat is gone before this chat's first commit settles.
+  useLayoutEffect(() => {
+    const box = boxRef.current;
+    if (!on || !box) return;
+    let place: ReaderPlace | null = null;
+    /** The control the reader pressed: the place for PRESS_MS, or until they scroll on. */
+    let pressed: Element | null = null;
+    let pressTimer: ReturnType<typeof setTimeout> | undefined;
+    /** The box's size when the place was read. */
+    let w = box.clientWidth;
+    let h = box.clientHeight;
+    /** A write made in the ResizeObserver phase, watched for a few frames. */
+    let chase: { before: number; wrote: number; frames: number; raf: number } | null = null;
+    /** Where a hold of this commit left the box (`held`), until this commit settles: no move of the reader. */
+    let heldTop = NaN;
+    /** The last scroll event that told of a move (this hold's own writes tell of none: the place is read after each). */
+    let scrolledAt = -Infinity;
+
+    const stopChase = () => {
+      if (chase?.raf) cancelAnimationFrame(chase.raf);
+      chase = null;
+    };
+    /** The place is what the box shows now. Nothing is measured while the reader is not reading
+     *  (a chat that follows its end commits on every word of a reply). */
+    const adopt = () => {
+      if (!live.current.reading()) { place = null; return; }
+      w = box.clientWidth;
+      h = box.clientHeight;
+      place = h > 0 ? readerPlaceIn(box, pressed) : null;
+    };
+    /** The browser itself brought the box up to its new end: the rows got shorter in all, and the
+     *  box stands at its end, higher than it was. Never a reader's small scroll up from the end. */
+    const clampedSince = (p: ReaderPlace, top: number) => {
+      const full = box.scrollHeight;
+      return top < p.scrollTop && full < p.scrollHeight && top >= full - box.clientHeight - 1;
+    };
+    const watchWrite = (before: number, wrote: number) => {
+      stopChase();
+      const tick = () => {
+        const c = chase;
+        if (!c) return;
+        c.raf = 0;
+        const top = box.scrollTop;
+        // Neither where this hold left the box nor where it was before: another writer's place stands.
+        if (top !== c.wrote && top !== c.before) { chase = null; return; }
+        if (top === c.before) box.scrollTop = c.wrote;
+        if (--c.frames > 0) c.raf = requestAnimationFrame(tick);
+        else chase = null;
+      };
+      chase = { before, wrote, frames: CHASE_FRAMES, raf: requestAnimationFrame(tick) };
+    };
+    /** Put the place back where it stood; whatever happens, `place` is true for the box after it. */
+    const settle = (why: 'commit' | 'resize') => {
+      const theirs = heldTop;
+      heldTop = NaN;
+      const p = place;
+      if (!p || !live.current.reading()) { adopt(); return; }
+      // WebKit took this hold's last write back: it stands again before anything is measured.
+      if (chase && box.scrollTop === chase.before) box.scrollTop = chase.wrote;
+      const top = box.scrollTop;
+      const clamped = clampedSince(p, top);
+      const kept = top === p.scrollTop || clamped || top === theirs;
+      // Not this hold's to put back: the box changed size (line-anchor.ts keeps its top line),
+      // another writer moved it since the place was read (a jump, a window step), or it is
+      // scrolling (the reader's own scroll, a smooth jump: a write would stop it half way).
+      // What the box shows now is the place.
+      if (box.clientWidth !== w || box.clientHeight !== h || !kept || now() - scrolledAt < SCROLL_QUIET_MS) { stopChase(); adopt(); return; }
+      // Rows WebKit's layer release has out for this frame keep the height they went out with:
+      // what this commit drew into them would take its room a frame later. They come back first.
+      // (A row that changes size by itself tells the observer again when it is back.)
+      if (why === 'commit' && layerReleaseOut(box)) endLayerRelease(box);
+      const shift = placeShift(box, p);
+      if (!shift) { adopt(); return; }
+      if (Math.abs(shift.by) < 0.5) {
+        if (top !== p.scrollTop) adopt();
+        else { keepFrom(box, p, shift.mark, shift.el); p.scrollHeight = box.scrollHeight; }
+        return;
+      }
+      box.scrollTop = top + shift.by;
+      const wrote = box.scrollTop;
+      adopt();
+      if (wrote === top) return;
+      live.current.onPut?.(wrote - top, why);
+      if (why === 'resize') watchWrite(top, wrote);
+    };
+
+    const onScroll = () => {
+      const top = box.scrollTop;
+      if (chase && (top === chase.wrote || top === chase.before)) return;
+      stopChase();
+      const p = place;
+      const by = p ? top - p.scrollTop : NaN;
+      if (by === 0) return;
+      // The browser's own clamp after rows got shorter (WebKit tells of it before the observer
+      // runs): the rows did not move with it, the place goes back now.
+      if (p && clampedSince(p, top)) { settle('resize'); return; }
+      scrolledAt = now();
+      if (!p) { adopt(); return; }
+      // The rows moved with the box: so did the place. A quarter of a screen on, the lines it
+      // names are no longer what the reader looks at: it is read again.
+      for (const m of p.lines) m.top -= by;
+      for (const m of p.rows) m.top -= by;
+      p.scrollTop = top;
+      p.moved += by;
+      if (Math.abs(p.moved) > h / 4) { letGo(); adopt(); }
+    };
+    /** The pressed control is the place no more. */
+    const letGo = () => {
+      clearTimeout(pressTimer);
+      pressed = null;
+    };
+    /** The middle is the place again, read as the box stands (what is not settled yet goes back first). */
+    const toMiddle = () => {
+      if (!pressed) return;
+      letGo();
+      settle('resize');
+      adopt();
+    };
+    // The reader scrolls on: before the box moves, the place is the middle again.
+    const scrollsOn = () => {
+      toMiddle();
+      scrolledAt = now();
+    };
+    const press = (target: EventTarget | null) => {
+      const el = target instanceof Element ? pressable(box, target) : null;
+      if (!el) return;
+      settle('resize');
+      letGo();
+      pressed = el;
+      pressTimer = setTimeout(toMiddle, PRESS_MS);
+      adopt();
+    };
+    const onPointerDown = (e: Event) => press(e.target);
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') press(document.activeElement); };
+    box.addEventListener('scroll', onScroll, { passive: true });
+    box.addEventListener('wheel', scrollsOn, { passive: true });
+    box.addEventListener('touchmove', scrollsOn, { passive: true });
+    box.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
+    box.addEventListener('keydown', onKeyDown, { capture: true });
+
+    // A row that changes size by itself: a child's own commit (a thread card when its store
+    // answers), a picture, a code block laid out late. After layout, before the frame is drawn.
+    const sizes = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver((entries) => {
+      // A row the layer release has out keeps its height on purpose: that pass's doing, no growth.
+      if (entries.every((e) => e.target.hasAttribute(LAYER_RELEASE_ATTR))) return;
+      settle('resize');
+    });
+    /** The wrappers with no box of their own, watched by their children. */
+    const wrappers = new WeakSet<Element>();
+    const rows = sizes && typeof MutationObserver !== 'undefined' ? new MutationObserver((records) => {
+      for (const r of records) {
+        for (const n of r.removedNodes) if (n instanceof Element) unwatch(n);
+        for (const n of r.addedNodes) if (n instanceof Element) watch(n);
+      }
+    }) : null;
+    /** Watch a row's size; a wrapper with no box of its own (a live row) is watched by its children. */
+    const watch = (el: Element) => {
+      if (!sizes) return;
+      if (el.firstElementChild && getComputedStyle(el).display === 'contents') {
+        wrappers.add(el);
+        rows?.observe(el, { childList: true });
+        for (const child of el.children) watch(child);
+      } else sizes.observe(el);
+    };
+    /** A row that left the chat is let go of, with what a wrapper was watched by: an observer keeps its targets. */
+    const unwatch = (el: Element) => {
+      if (!sizes) return;
+      if (wrappers.has(el)) for (const child of el.children) unwatch(child);
+      else sizes.unobserve(el);
+    };
+    rows?.observe(box, { childList: true });
+    for (const row of box.children) watch(row);
+
+    door.current = {
+      settle: () => settle('commit'),
+      moved: () => { stopChase(); letGo(); place = null; },
+      held: () => { heldTop = box.scrollTop; },
+      // A control pressed stays the place: the press that ended the landing is heard here first.
+      landed: () => { stopChase(); adopt(); },
+    };
+    adopt();
+    // Shown again: what the box shows now is the place (nothing was read while it was away).
+    const unwatchShown = shown?.watch((here) => { if (here) { stopChase(); adopt(); } });
+    return () => {
+      unwatchShown?.();
+      door.current = NO_ANCHOR;
+      stopChase();
+      clearTimeout(pressTimer);
+      sizes?.disconnect();
+      rows?.disconnect();
+      box.removeEventListener('scroll', onScroll);
+      box.removeEventListener('wheel', scrollsOn);
+      box.removeEventListener('touchmove', scrollsOn);
+      box.removeEventListener('pointerdown', onPointerDown, { capture: true });
+      box.removeEventListener('keydown', onKeyDown, { capture: true });
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the box of this chat, once
+  }, [boxRef, chat, on, shown]);
+  return useMemo(() => through(door), []);
+}

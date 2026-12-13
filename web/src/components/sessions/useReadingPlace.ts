@@ -75,11 +75,16 @@ export interface UseReadingPlaceArgs {
   /** ...unless the history has older rows than it holds (the lazy tail): then those are fetched. */
   older: boolean;
   loadOlder: () => void;
+  /** The landing is over (its hold ended, by its time or the reader's input): the box is the reader's again. */
+  onLanded?: () => void;
 }
 
 export interface ReadingPlaceApi {
   /** A kept place owns this page's landing now: no forced scroll to the bottom. */
   held: MutableRefObject<boolean>;
+  /** A kept place is landing now (it waits for its rows, or its hold keeps the box): `held` stays
+   *  true long after, for as long as the place stands. */
+  landing: () => boolean;
   /** The page showed a kept place at its end and nothing came since (its last row is one the
    *  reader saw there): the phone's open-time landing keeps that end (phone-turn-start.ts). */
   keepsEnd: () => boolean;
@@ -165,7 +170,9 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     const stop = () => {
       cancelAnimationFrame(raf);
       for (const t of HOLD_STOPPERS) el.removeEventListener(t, onInput);
-      if (hold.current?.stop === stop) hold.current = null;
+      if (hold.current?.stop !== stop) return;
+      hold.current = null;
+      argsRef.current.onLanded?.();
     };
     // The key or press that brought this page back is still being dispatched
     // (a listener added now hears it): only input after the hold began is his.
@@ -446,6 +453,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     hold.current.follow();
     return true;
   }, []);
+  const landing = useLeanCallback((): boolean => pending.current !== null || hold.current !== null, []);
   const keepsEnd = useLeanCallback((): boolean => {
     const p = shownPlace.current;
     if (!p?.atBottom) return false;
@@ -455,5 +463,5 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     return !!id && p.rows.some((r) => r.id === id);
   }, [containerRef]);
 
-  return { held, keepsEnd, placeAt, adopt, release, keep, carryRow, resized };
+  return { held, landing, keepsEnd, placeAt, adopt, release, keep, carryRow, resized };
 }

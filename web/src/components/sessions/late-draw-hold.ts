@@ -28,6 +28,7 @@
  */
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { endLayerRelease } from './release-offscreen-layers';
+import { alike, firstUnder, inFlow, isLine, standing } from './reader-place';
 
 /** How many lines a place remembers: the first still drawn after the commit puts it back. */
 const MARKS = 4;
@@ -48,18 +49,6 @@ interface Mark {
 }
 export interface LatePlace { marks: Mark[] }
 
-/** Laid out in the rows' own flow: an element stuck to an edge or laid over the rows keeps its own place. */
-const inFlow = (style: CSSStyleDeclaration): boolean => style.position !== 'sticky' && style.position !== 'fixed' && style.position !== 'absolute';
-/** A line of text: no child of it is a block, so nothing can be drawn inside it above its words. */
-const isLine = (el: Element): boolean => {
-  for (const child of el.children) {
-    const display = getComputedStyle(child).display;
-    if (display !== 'none' && !display.startsWith('inline')) return false;
-  }
-  return true;
-};
-/** The elements of `row` with a tag and words, in order. */
-const alike = (row: Element, tag: string, words: string): Element[] => [...row.getElementsByTagName(tag)].filter((el) => el.textContent === words);
 const rowKeyOf = (row: Element): Mark['row'] => {
   for (const key of ROW_KEYS) {
     const value = row.getAttribute(key);
@@ -67,38 +56,6 @@ const rowKeyOf = (row: Element): Mark['row'] => {
   }
   return null;
 };
-/**
- * Where an element stands. One that draws no box of its own (`display: contents`: the wrapper of a
- * live row) stands where its children do; `boxless` says so, and null that nothing of it is drawn.
- */
-function standing(el: Element): { top: number; bottom: number; boxless: boolean } | null {
-  const r = el.getBoundingClientRect();
-  if (r.height > 0) return { top: r.top, bottom: r.bottom, boxless: false };
-  if (r.width > 0 || r.top !== 0 || getComputedStyle(el).display !== 'contents') return null;
-  let top = Infinity;
-  let bottom = -Infinity;
-  for (const child of el.children) {
-    const at = standing(child);
-    if (at) { top = Math.min(top, at.top); bottom = Math.max(bottom, at.bottom); }
-  }
-  return bottom > top ? { top, bottom, boxless: true } : null;
-}
-/** The first child that reaches under `y`: the rows above the middle are never measured one by one. */
-function firstUnder(children: HTMLCollection, y: number): number {
-  let lo = 0;
-  let hi = children.length;
-  while (lo < hi) {
-    // A child with nothing drawn says nothing of where it is: the next drawn one after it answers.
-    let mid = (lo + hi) >> 1;
-    let at = standing(children[mid]!);
-    while (!at && mid + 1 < hi) at = standing(children[++mid]!);
-    if (!at) hi = (lo + hi) >> 1;
-    else if (at.bottom > y) hi = (lo + hi) >> 1;
-    else lo = mid + 1;
-  }
-  return lo;
-}
-
 /** The reader's place in `box`: null when nothing is drawn at or under its middle. */
 export function latePlaceIn(box: HTMLElement): LatePlace | null {
   const edge = box.getBoundingClientRect();

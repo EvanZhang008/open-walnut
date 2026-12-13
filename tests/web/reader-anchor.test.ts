@@ -1,0 +1,454 @@
+/**
+ * The reader's place in a session chat is held across everything that changes the rows
+ * (web/src/components/sessions/reader-anchor.ts useReaderAnchor).
+ *
+ * 2026-12-12: each cause of late growth had a hold of its own, and what had none moved the line a
+ * reader read (a row 200 px taller: 200 px; a picture: 152 px; two thread cards: 115 px). The
+ * browser spec (tests/e2e/browser/chat-late-growth.spec.ts) holds the flows; these hold the rules no
+ * browser run meets every time (what the place is: reader-anchor-place.test.ts):
+ *   - the place is put back after a commit and when a row changes size by itself;
+ *   - never over another writer's move, a window step, a change of the box's own size, a scroll
+ *     in flight, or while not reading; a hold that kept a row of its own leaves the line to put back;
+ *   - once a kept place has landed, what the box shows then is the place, with no commit to read it;
+ *   - a pressed control is the place for a moment only, and plain text never;
+ *   - a write the browser takes back in the observer's phase stands again a frame later;
+ *   - rows the layer release has out come back before a commit is measured, and its pass is not
+ *     ended for a row that only changed size;
+ *   - nothing is left watching after a row leaves, the chat changes or the box goes.
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement, act, Fragment, useLayoutEffect } from '../../web/node_modules/react/index.js';
+import { createRoot } from '../../web/node_modules/react-dom/client.js';
+import { PRESS_MS, useReaderAnchor, type ReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
+import { releaseRows, type FrameClock } from '../../web/src/components/sessions/release-offscreen-layers';
+import { chat, drawAgain, installPage, noBox, page, RELEASE, six, sixRows, type Chat } from './reader-anchor-model';
+
+vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => true, useExperimentalFlags: () => ({}), experimentalOn: () => true }));
+
+/** The timers a press starts, run by hand (every other timer is the page's own). */
+let pressTimers: Array<() => void> = [];
+const realSetTimeout = globalThis.setTimeout;
+
+beforeAll(installPage);
+beforeEach(() => {
+  page.reset();
+  pressTimers = [];
+  vi.spyOn(performance, 'now').mockImplementation(() => page.clock);
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((cb: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === PRESS_MS) { pressTimers.push(cb); return 0; }
+    return realSetTimeout(cb, ms, ...rest);
+  }) as typeof setTimeout);
+});
+afterEach(() => vi.restoreAllMocks());
+
+/** The box has been still for longer than a scroll takes to end. */
+const still = () => { page.clock += 500; };
+const press = (el: Element) => el.dispatchEvent(new window.Event('pointerdown', { bubbles: true }));
+
+describe('useReaderAnchor', () => {
+  let root: ReturnType<typeof createRoot> | undefined;
+  afterEach(async () => {
+    await act(async () => { root?.unmount(); });
+    root = undefined;
+  });
+  interface Shown { readonly shown: boolean; watch: (cb: (now: boolean) => void) => () => void }
+  /** A chat with the hold on: `draw` commits (the change is in the page before the chat's layout effects run). */
+  async function mount(c: Chat, opts: { reading?: () => boolean; on?: boolean; shown?: Shown } = {}) {
+    const put: Array<[number, string]> = [];
+    const boxRef = { current: c.box };
+    const chatId = { now: 'c' };
+    let anchor: ReaderAnchor | undefined;
+    let before: (() => void) | undefined;
+    function Probe(_p: { n: number }) {
+      anchor = useReaderAnchor({ boxRef, chat: chatId.now, reading: opts.reading ?? (() => true), shown: opts.shown, onPut: (by, why) => put.push([by, why]) }, opts.on ?? true);
+      const a = anchor;
+      // The chat's own effects of this commit, then its last one: the place goes back.
+      useLayoutEffect(() => { before?.(); before = undefined; a.settle(); });
+      return null;
+    }
+    function Draws({ n, change }: { n: number; change: () => void }) { useLayoutEffect(() => { change(); }, [n]); return null; } // eslint-disable-line react-hooks/exhaustive-deps
+    root = createRoot(document.createElement('div'));
+    let n = 0;
+    const draw = (change: () => void = () => {}, chatEffect?: (a: ReaderAnchor) => void) => act(async () => {
+      before = chatEffect ? () => chatEffect(anchor!) : undefined;
+      n++;
+      root!.render(createElement(Fragment, null, createElement(Draws, { n, change }), createElement(Probe, { n })));
+    });
+    await draw();
+    return { put, draw, chatId, anchor: () => anchor! };
+  }
+
+  it('after a commit that draws above the line read, the line is back where it was', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    await draw(() => { c.above[1] = 33; c.above[2] = 35; });
+    expect(c.state.scrollTop).toBe(1568);
+    expect(put).toEqual([[68, 'commit']]);
+    // A commit that draws nothing above: no write.
+    await draw(() => { c.above[5] = 40; });
+    expect(c.state.writes).toBe(1);
+  });
+
+  it('a row that grows by itself, with no commit of the chat, is held the same way', async () => {
+    const c = sixRows();
+    const { put } = await mount(c);
+    c.above[1] = 120;
+    page.resized(c.rows[1]!);
+    expect(c.state.scrollTop).toBe(1620);
+    expect(put).toEqual([[120, 'resize']]);
+  });
+
+  it('a write the browser takes back at the frame\'s end stands again on the next frame', async () => {
+    const c = sixRows();
+    await mount(c);
+    c.above[1] = 120;
+    page.resized(c.rows[1]!);
+    c.state.scrollTop = 1500;
+    page.frame();
+    expect(c.state.scrollTop).toBe(1620);
+    // Another writer moved the box meanwhile: its place stands, the watch ends.
+    c.state.scrollTop = 900;
+    page.frame();
+    page.frame();
+    expect(c.state.scrollTop).toBe(900);
+  });
+
+  it('the place moves with the reader\'s own scroll', async () => {
+    const c = sixRows();
+    const { put } = await mount(c);
+    c.scrollBy(100);
+    still();
+    c.above[1] = 40;
+    page.resized(c.rows[1]!);
+    expect(c.state.scrollTop).toBe(1640);
+    expect(put).toEqual([[40, 'resize']]);
+    // Past a quarter of a screen the place is read again: the line at the middle now.
+    c.scrollBy(300);
+    still();
+    c.above[4] = 25;
+    page.resized(c.rows[4]!);
+    // The middle is on row 3's last line now: what lands at row 4's top is under it.
+    expect(c.state.scrollTop).toBe(1940);
+    c.above[3] = 15;
+    page.resized(c.rows[3]!);
+    expect(c.state.scrollTop).toBe(1955);
+  });
+
+  it('while the box scrolls nothing is written: a write would stop a scroll in flight half way', async () => {
+    const c = sixRows();
+    const { put } = await mount(c);
+    c.scrollBy(100);
+    c.above[1] = 40;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([]);
+    expect(c.state.scrollTop).toBe(1600);
+    // Still again: what the box showed then is the place, and what lands now is put back.
+    still();
+    c.above[1] = 70;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([[30, 'resize']]);
+    // A wheel that has not moved the box yet says the same.
+    c.box.dispatchEvent(new window.Event('wheel'));
+    c.above[1] = 90;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([[30, 'resize']]);
+  });
+
+  it('another writer moved the box in this commit: its place stands, and is the place from then on', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    // 50 px land above while a jump takes the box to 1530: put back, the line would be at 1550.
+    await draw(() => { c.above[1] = 50; }, () => { c.box.scrollTop = 1530; });
+    expect(c.state.scrollTop).toBe(1530);
+    expect(put).toEqual([]);
+    await draw(() => { c.above[0] = 10; });
+    expect(c.state.scrollTop).toBe(1540);
+  });
+
+  it('a hold of the same commit that kept a row of its own leaves the line to put back', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    // 50 px land above the view and 30 px in the row read, above its line. The older hold puts
+    // its top row back (50 px) and says so: the line read is still 30 px down.
+    await draw(() => { c.above[1] = 50; c.above[3] = 30; }, (anchor) => { c.box.scrollTop = 1550; anchor.held(); });
+    expect(put).toEqual([[30, 'commit']]);
+    expect(c.state.scrollTop).toBe(1580);
+    // Its own scroll event, told a frame later, is no scroll of the reader.
+    c.box.dispatchEvent(new window.Event('scroll'));
+    c.above[1] = 60;
+    page.resized(c.rows[1]!);
+    expect(c.state.scrollTop).toBe(1590);
+  });
+
+  it('a window step leaves the box where it is on purpose: nothing is put back in that commit', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    await draw(() => { c.above[1] = 50; }, (anchor) => anchor.moved());
+    expect(c.state.scrollTop).toBe(1500);
+    expect(put).toEqual([]);
+    await draw(() => { c.above[0] = 10; });
+    expect(c.state.scrollTop).toBe(1510);
+  });
+
+  it('holds nothing while the reader is not reading (the chat\'s end, a jump), and nothing of then later', async () => {
+    const c = sixRows();
+    let reading = true;
+    const { put, draw } = await mount(c, { reading: () => reading });
+    // The place was read; then the reader goes to the chat's end (the box follows it).
+    reading = false;
+    await draw(() => { c.above[1] = 33; });
+    c.above[1] = 40;
+    page.resized(c.rows[1]!);
+    reading = true;
+    await draw();
+    expect(put).toEqual([]);
+    expect(c.state.writes).toBe(0);
+    await draw(() => { c.above[2] = 20; });
+    expect(put).toEqual([[20, 'commit']]);
+  });
+
+  it('a kept place that landed: what the box shows when its hold ends is the place, with no commit to read it', async () => {
+    const c = sixRows();
+    let landing = true;
+    const { put, anchor } = await mount(c, { reading: () => !landing });
+    // The landing's own hold keeps the box meanwhile: nothing of then is this hold's.
+    c.above[1] = 40;
+    page.resized(c.rows[1]!);
+    landing = false;
+    anchor().landed();
+    // The first thing to grow after it, a row by itself: put back.
+    c.above[1] = 70;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([[30, 'resize']]);
+    expect(c.state.scrollTop).toBe(1530);
+  });
+
+  it('the press that ends a landing: the control pressed is the place, as after any press', async () => {
+    const c = sixRows();
+    let landing = true;
+    const { put, draw, anchor } = await mount(c, { reading: () => !landing });
+    const control = c.lines[2]![4]!;
+    control.setAttribute('role', 'button');
+    // One press: this hold hears it first (capture), then the landing's hold, which it ends.
+    press(control);
+    landing = false;
+    anchor().landed();
+    // Opened under the control, above the middle line: holding the middle would scroll by 50.
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    expect(c.state.scrollTop).toBe(1500);
+  });
+
+  it('a change of the box\'s own size is not this hold\'s: nothing is written', async () => {
+    const c = sixRows();
+    const { put } = await mount(c);
+    c.state.width = 400;
+    c.above[1] = 80;
+    page.resized(...c.rows);
+    expect(put).toEqual([]);
+    expect(c.state.scrollTop).toBe(1500);
+  });
+
+  it('rows that got shorter and the browser\'s clamp: the line goes back where it was', async () => {
+    // Four rows of 600 (2400), the reader at 1500 of 1600 at most; row 0 then loses two lines.
+    const c = chat([0, 1, 2, 3].map(six), 1500);
+    const { put } = await mount(c);
+    c.lines[0]!.splice(4).forEach((p) => p.remove());
+    // The end is now 1400 and the browser brought the box there itself: the line read is 200 px
+    // higher in the page and stands 100 px higher in the box. It goes back down by those 100.
+    expect(c.box.scrollTop).toBe(1400);
+    page.resized(c.rows[0]!);
+    expect(put).toEqual([[-100, 'resize']]);
+    expect(c.box.scrollTop).toBe(1300);
+  });
+
+  it('the clamp told as a scroll before the observer runs (WebKit) is no scroll of the reader', async () => {
+    const c = chat([0, 1, 2, 3].map(six), 1500);
+    const { put } = await mount(c);
+    c.lines[0]!.splice(4).forEach((p) => p.remove());
+    c.box.dispatchEvent(new window.Event('scroll'));
+    expect(put).toEqual([[-100, 'resize']]);
+    page.resized(c.rows[0]!);
+    expect(c.box.scrollTop).toBe(1300);
+  });
+
+  it('a reader\'s small scroll up from the box\'s end is no clamp: it is theirs', async () => {
+    // The reading pane never follows its end: a reader at the end of it is reading.
+    const c = chat([0, 1, 2, 3].map(six), 1600);
+    const { put } = await mount(c);
+    c.scrollBy(-0.6);
+    expect(put).toEqual([]);
+    expect(c.box.scrollTop).toBe(1599.4);
+  });
+
+  it('after a press on a control, what the press opens under it leaves the control where it is', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    const control = c.lines[2]![4]!;
+    control.setAttribute('role', 'button');
+    press(control);
+    // Opened under the control, above the middle line: holding the middle would scroll by 50.
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    expect(c.state.scrollTop).toBe(1500);
+    // Once the reader scrolls on, the middle is the place again.
+    c.box.dispatchEvent(new window.Event('wheel'));
+    c.scrollBy(250);
+    still();
+    await draw(() => { c.above[3] = 80; });
+    expect(put).toEqual([[30, 'commit']]);
+  });
+
+  it('a pressed control is the place for a moment only: then the middle is, as the box stands', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    const control = c.lines[2]![4]!;
+    control.setAttribute('role', 'button');
+    press(control);
+    expect(pressTimers.length).toBe(1);
+    await draw(() => { c.above[3] = 50; });
+    pressTimers[0]!();
+    // What landed while the control was the place stays: nothing is put back late.
+    expect(put).toEqual([]);
+    await draw(() => { c.above[3] = 65; });
+    expect(put).toEqual([[15, 'commit']]);
+  });
+
+  it('a press on plain text, or on a control stuck to an edge, is no place: the middle stays', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    press(c.lines[2]![4]!);
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([[50, 'commit']]);
+    const header = c.lines[2]![5]!;
+    header.setAttribute('role', 'button');
+    header.setAttribute('data-position', 'sticky');
+    press(header);
+    await draw(() => { c.above[3] = 70; });
+    expect(put).toEqual([[50, 'commit'], [20, 'commit']]);
+    expect(pressTimers.length).toBe(0);
+  });
+
+  it('a line drawn again on every word of a reply keeps the place, with no search of the chat and no new read of it', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    const searched = vi.spyOn(c.box, 'querySelectorAll');
+    const styled = vi.spyOn(globalThis, 'getComputedStyle');
+    await draw(() => drawAgain(c, 3));
+    await draw(() => drawAgain(c, 3));
+    expect(put).toEqual([]);
+    expect(searched).not.toHaveBeenCalled();
+    // Reading a place asks every element it walks how it is laid out: keeping one asks nothing.
+    expect(styled).not.toHaveBeenCalled();
+    await draw(() => { drawAgain(c, 3); c.above[1] = 25; });
+    expect(put).toEqual([[25, 'commit']]);
+    expect(c.state.scrollTop).toBe(1525);
+  });
+
+  it('a row added later is watched too, a wrapper with no box by its children, and none of them once it left', async () => {
+    const c = sixRows();
+    const { put } = await mount(c);
+    const wrapper = noBox();
+    c.box.insertBefore(wrapper, c.rows[1]!);
+    wrapper.appendChild(c.rows[1]!);
+    page.changed(c.box, [wrapper], [c.rows[1]!]);
+    expect(page.watched(wrapper)).toBe(false);
+    expect(page.watched(c.rows[1]!)).toBe(true);
+    c.above[1] = 45;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([[45, 'resize']]);
+    // The live row ends: its wrapper leaves with what was in it, and nothing of it stays watched.
+    wrapper.remove();
+    page.changed(c.box, [], [wrapper]);
+    expect(page.watched(c.rows[1]!)).toBe(false);
+  });
+
+  it('rows the layer release has out come back before a commit is measured; a row that only changed size does not end its pass', async () => {
+    // 20 rows of 600 px, the reader at 6000: rows 0 and 1 are far above the view and out for a frame.
+    const c = chat(Array.from({ length: 20 }, (_r, i) => six(i)), 6000);
+    const { put, draw } = await mount(c);
+    const releaseFrames: Array<() => void> = [];
+    const clock: FrameClock = { request: (cb) => releaseFrames.push(cb), cancel: () => {} };
+    releaseRows(c.box, [c.rows[0]!, c.rows[1]!], () => false, undefined, clock, 2);
+    expect(c.rows[0]!.hasAttribute(RELEASE)).toBe(true);
+    // The release's own change of those rows tells the observer (here one is kept a hair off its
+    // height, as a rounded one would be): that is the pass's doing, nothing is written for it.
+    const pinned = c.rows[0]!.getAttribute('style')!;
+    c.rows[0]!.setAttribute('style', pinned.replace(/--layer-release-h:\s*[\d.]+px/, '--layer-release-h: 599px'));
+    page.resized(c.rows[0]!, c.rows[1]!);
+    expect(put).toEqual([]);
+    c.rows[0]!.setAttribute('style', pinned);
+    // A row under the reader that grew by itself: nothing to put back, and the pass goes on.
+    c.above[15] = 30;
+    page.resized(c.rows[15]!);
+    expect(c.rows[0]!.hasAttribute(RELEASE)).toBe(true);
+    expect(put).toEqual([]);
+    // Hidden lines are drawn into the rows that are out: they keep the height they went out with.
+    await draw(() => { c.above[0] = 64; c.above[1] = 64; });
+    expect(c.rows[0]!.hasAttribute(RELEASE)).toBe(false);
+    expect(put).toEqual([[128, 'commit']]);
+    expect(c.state.scrollTop).toBe(6128);
+    for (const cb of releaseFrames.splice(0)) cb();
+    expect(c.state.scrollTop).toBe(6128);
+  });
+
+  it('a page that shows again has its place read again: what grew while it was away is not put back', async () => {
+    const c = sixRows();
+    let here = true;
+    let tell: (now: boolean) => void = () => {};
+    const shown = { get shown() { return here; }, watch: (cb: (now: boolean) => void) => { tell = cb; return () => {}; } };
+    const { put } = await mount(c, { reading: () => here, shown });
+    here = false;
+    c.above[1] = 90;
+    here = true;
+    tell(true);
+    c.above[2] = 15;
+    page.resized(c.rows[2]!);
+    expect(put).toEqual([[15, 'resize']]);
+  });
+
+  it('another chat in the same box starts from its own place: the old one is gone before its first commit settles', async () => {
+    const c = sixRows();
+    const { put, draw, chatId } = await mount(c);
+    chatId.now = 'd';
+    // The rows are another chat's now; some wear the ids the old chat had (a session carried on).
+    await draw(() => { c.above[1] = 50; });
+    expect(put).toEqual([]);
+    expect(c.state.scrollTop).toBe(1500);
+    await draw(() => { c.above[1] = 60; });
+    expect(put).toEqual([[10, 'commit']]);
+  });
+
+  it('nothing is left watching or waiting once the box goes', async () => {
+    const c = sixRows();
+    let reads = 0;
+    await mount(c, { reading: () => { reads++; return true; } });
+    const control = c.lines[2]![4]!;
+    control.setAttribute('role', 'button');
+    press(control);
+    c.above[1] = 120;
+    page.resized(c.rows[1]!);
+    expect(page.frames.size).toBe(1);
+    const cleared = vi.spyOn(globalThis, 'clearTimeout');
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+    expect(page.frames.size).toBe(0);
+    expect(page.sizeObservers.every((o) => o.targets.size === 0)).toBe(true);
+    expect(page.rowObservers.every((o) => o.targets.size === 0)).toBe(true);
+    expect(cleared).toHaveBeenCalled();
+    const before = reads;
+    c.scrollBy(50);
+    press(control);
+    c.box.dispatchEvent(new window.Event('wheel'));
+    expect(reads).toBe(before);
+  });
+
+  it('off: nothing is read, watched or written', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c, { on: false });
+    await draw(() => { c.above[1] = 33; });
+    expect(page.sizeObservers.length).toBe(0);
+    expect(put).toEqual([]);
+    expect(c.state.writes).toBe(0);
+  });
+});
