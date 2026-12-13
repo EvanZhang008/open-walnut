@@ -214,9 +214,11 @@ export function setSeenJudgeOverride(fn: ((input: string) => Promise<string>) | 
  * Each claim is one short call, side by side, for the newest SEEN_THREADS_MAX answers; a claim
  * beyond them was not read, so it is unseen too (unsure is unseen). Empty with the experiment off
  * and with nothing only time vouches for; a claim the judge gives no answer on is not unseen, nor
- * is any when it answered none (no fast model here: the earlier rule stands whole). Never throws.
+ * is any when it answered none (no fast model here: the earlier rule stands whole). `passed`, when
+ * given, is filled with the claims the judge read his words as vouching for (threads_settle_seen_own:
+ * the only seen claim a plan may rest on, thread-settle.ts reactedOnItsCard). Never throws.
  */
-export async function unseenClaims(taskId: string, ids: readonly string[]): Promise<Set<string>> {
+export async function unseenClaims(taskId: string, ids: readonly string[], passed?: Set<string>): Promise<Set<string>> {
   const none = new Set<string>();
   try {
     if (!ids.length || !(await seenCheckOn())) return none;
@@ -239,6 +241,7 @@ export async function unseenClaims(taskId: string, ids: readonly string[]): Prom
         return null;
       }
     }));
+    for (const [i, c] of claims.entries()) if (verdicts[i] === true) passed?.add(c.t.id);
     const unread = claims.filter((_, i) => verdicts[i] === null).map((c) => c.t.id);
     const answered = unread.length < claims.length;
     const unseen = new Set([...claims.filter((_, i) => verdicts[i] === false), ...(answered ? every.slice(SEEN_THREADS_MAX) : [])].map((c) => c.t.id));

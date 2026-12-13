@@ -40,7 +40,7 @@ import { asksHimNow } from './thread-summary-content.js';
 import { asksQuestion } from './thread-question.js';
 import { exchangesOf, heldOpen, readAfter, seenFrom, summaryAt, summaryReadText, waitsForAnswer, threadReactionAt, uncheckedJoin, type ThreadExchange, type ViewThread } from './thread-view.js';
 import type { Task } from '../types.js';
-import { actMarked, answerShareable, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
+import { actMarked, answerShareable, isAcknowledgement, markSeen, ThreadError, type OrgThread, type ThreadMessage, type ThreadSettled, type ThreadsFile } from './threads-model.js';
 import { doneDayPassed, proofsIn, setDoneKindRead } from './thread-done-kind.js';
 import { wordsOverOrigin } from './thread-words-over.js';
 import { closedByHim, reopened, settledByWalnut } from './thread-closed-by.js';
@@ -260,7 +260,8 @@ function actAwaitsReply(m: ThreadMessage, now: number): boolean {
 /**
  * The exchange is his act alone (actsOnly) and the node's reply under it holds nothing new for him
  * (2026-12-13, QA r31: each reaction of his made a new answer to react to): no reply, or one a done,
- * working or waiting line filed (ThreadAnswer.forAct, reply-part-answers.ts), in the act's own session,
+ * working or waiting line filed, or a whole reply the Done check read as no result (ThreadAnswer.forAct,
+ * reply-part-answers.ts, act-reply-read.ts), in the act's own session,
  * while he was there (`present`). An answered line with words, a whole reply, a letter's or another
  * session's reply, or one written while he was away is read as any answer (review r31 r1, B3). Pure but for the switch.
  */
@@ -285,17 +286,19 @@ export function standsAfterAct(t: OrgThread): boolean {
 /**
  * His reaction filed on card `t` came after an answer it read (the answer before it known by it), and
  * nothing but the node's reply to it is on it since: his act (actsOnly), or his words the line's seen
- * mark names (`seenClaimed`: the seen check reads them before the write lands, status-threads.ts
- * unseenClaims). A done line for it may close the card as an answered card's would (status-thread-line.ts
+ * mark names (`seenClaimed`: only a claim the seen check read his words as vouching for, before the
+ * write lands, status-threads.ts unseenClaims `passed`; never the raw mark: review r31 r2, m2). A done line for it may close the card as an answered card's would (status-thread-line.ts
  * planThreadWrites `own`; QA r31). A new request of his is neither (review r31 r1, m1). Pure but for the switch.
  */
-export function reactedOnItsCard(t: OrgThread, seenClaimed: boolean): boolean {
+export function reactedOnItsCard(t: OrgThread, seenClaimed: boolean, vouched = false): boolean {
   if ((t.state !== 'working' && t.state !== 'answered') || !settleSeenOwnNow()) return false;
   const ex = exchangesOf(t);
   const before = ex[ex.length - 2];
   const last = ex[ex.length - 1];
   if (!before?.answer || !before.known || !last?.messages.length) return false;
-  return actsOnly(last) || seenClaimed;
+  // A seen claim counts once the seen check passed it (`vouched`), or, where it had no claim to read (his words on the
+  // card made the answer known already), when his words there are a plain acknowledgement by the close rule's own reading.
+  return actsOnly(last) || (seenClaimed && (vouched || last.messages.every((m) => isAcknowledgement(m.text))));
 }
 
 /** Whether `t` settles now, and if not the first condition that keeps it. Pure. */

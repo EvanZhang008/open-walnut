@@ -52,10 +52,11 @@ export interface ThreadAnswer {
    */
   interim?: true;
   /**
-   * Beside `part` only, threads_settle_seen_own: the part under his act alone (ThreadMessage.act) that a
-   * done, working or waiting line filed (reply-part-answers.ts partAnswer): no new result for him, so it
-   * needs no reaction of his to be seen (thread-settle.ts actAnswered). An answered line's words never
-   * get it. An older build keeps the field unread.
+   * threads_settle_seen_own: the answer under his act alone (ThreadMessage.act) that holds no new result
+   * for him, so it needs no reaction of his to be seen (thread-settle.ts actAnswered): a part a done,
+   * working or waiting line filed (reply-part-answers.ts partAnswer), or a whole reply with no line the
+   * Done check read as no result (act-reply-read.ts). An answered line's words never get it. An older
+   * build keeps the field unread.
    */
   forAct?: true;
   /**

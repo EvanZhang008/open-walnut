@@ -118,6 +118,8 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-open-tags.ts > cleanMessage': 'the stored words of an answer, a raw opening tag taken off on read',
   'src/core/org/thread-settle.ts > cardAsksHim': 'whether the node\'s newest words ask him, for the settled rule and for his thanks to answer them (holding words that ask are asked too)',
   'src/core/org/thread-settle.ts > actAwaitsReply': 'whether his act has any reply yet, holding words too: its turn ran',
+  'src/core/org/act-reply-read.ts > actWholeReply': 'the whole reply under his act, read by the Done check: a part or one marked already is the line path\'s, holding words included',
+  'src/core/org/act-reply-read.ts > readActReplies': 'marks that same whole reply nothing new for him, only while the card still holds it (actWholeReply again under the lock)',
   'src/core/org/thread-settle-run.ts > touchedSince': 'whether his act has any reply yet, holding words too: its turn ran, so its card settles at that turn end',
   'src/core/org/threads-model.ts > recordReaction': 'read marks on what the node said before his reaction',
   'src/core/org/threads-model.ts > preserveReaction': 'an old known mark gives read times to the answers it covered; holding words with real words are left to his own act there (heldForHisAct), and the held fact is asked when reading',

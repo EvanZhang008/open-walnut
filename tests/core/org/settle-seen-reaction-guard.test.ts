@@ -200,9 +200,49 @@ describe.each([true, false])('review r31 r1 proofs, threads_settle_seen_own %s',
   })
 })
 
+// The proofs of review r31 r2 (r31-review/proof-r2.ts, proof2-seen.ts), each ON and OFF.
+describe.each([true, false])('review r31 r2 proofs, threads_settle_seen_own %s', (on) => {
+  const OFFER = 'June works. I can add it to the calendar for you if you want.'
+  it('M1: a consent with a thanks on an offer is a request: the card goes working, and the result under it waits for him', () => {
+    setSettleSeenOwn(on)
+    // Chinese: "can do, thanks".
+    for (const word of ['yes, thanks', 'sure, thanks', 'perfect, thanks', 'yes please, thanks', '\u53ef\u4ee5\uff0c\u8c22\u8c22']) {
+      const r = his(answeredBy(OFFER), word)
+      expect(r.thread.state, word).toBe('working')
+      expect(r.message.act, word).toBeUndefined()
+      expect(standsAfterAct(r.thread), word).toBe(false)
+      const done = withReply(r.file, { text: 'Added to the calendar for June 3.', at: at(12), sid: SID, part: true, forAct: true })
+      expect(verdictOf(done, T0 + 30 * 60_000).closes, word).toBe(false)
+    }
+  })
+
+  it('M1: "ok, thanks" and its Chinese form stay his act', () => {
+    setSettleSeenOwn(on)
+    for (const word of ['ok thanks', THANKS]) expect(his(answeredBy('In early June.'), word).message.act, word).toBe(on ? true : undefined)
+  })
+
+  it('m2: a done line with a seen claim the seen check did not pass closes nothing for a new request', () => {
+    setSettleSeenOwn(on)
+    const r = his(answeredBy('In early June, to a hand apart.'), 'Good. Now please also redo the numbers for the north row.')
+    const line = { id: 'th-0101a0b1', title: 'Plums', state: 'done' as const, progress: 'Redone: the north row is 14, not 12 as I said.', seen: true as const }
+    expect(planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000).writes[0]?.patch.close).toBeUndefined()
+    // Passed by the seen check, his words vouch for it: the close rests on that verdict (ON), the store still decides.
+    const vouched = planThreadWrites(r.file, [line], [], {}, false, undefined, T0 + 20 * 60_000, new Set(['th-0101a0b1'])).writes[0]?.patch.close
+    expect(vouched).toBe(on ? 'acked' : undefined)
+  })
+})
+
 describe('his act is a thanks or a receipt only', () => {
   it('thanks and receipts read as one; bare consent words never do', () => {
     for (const s of ['thanks', 'thank you', 'ok, thanks', 'got it', 'noted', 'cheers', 'got it, cheers', THANKS, '\u6536\u5230', '\u77e5\u9053\u4e86', '\u8c22\u8c22']) expect(readsAsThanks(s), s).toBe(true)
     for (const s of ['yes', 'sure', 'ok', 'fine', 'done', 'looks good', '\u597d', '\u597d\u7684', '\u884c', '\u53ef\u4ee5', '\u662f\u7684', 'thanks, can you redo it', 'ok go ahead', 'thanks?']) expect(readsAsThanks(s), s).toBe(false)
+  })
+
+  it('a consent word never rides with a thanks (review r31 r2, M1); the ok words still do', () => {
+    // Chinese: can do / fine / yes / right / right, each with a thanks.
+    for (const s of ['yes, thanks', 'yep thanks', 'yeah, thanks', 'sure, thanks', 'fine, thanks', 'done, thanks', 'k thanks', 'kk thanks', 'perfect, thanks', 'yes please, thanks',
+      '\u53ef\u4ee5\uff0c\u8c22\u8c22', '\u884c\uff0c\u8c22\u8c22', '\u662f\u7684\u8c22\u8c22', '\u5bf9\uff0c\u8c22\u8c22', '\u5bf9\u7684\uff0c\u8c22\u8c22']) expect(readsAsThanks(s), s).toBe(false)
+    // Chinese: ok, thanks (two forms).
+    for (const s of ['ok, thanks', 'ok thanks', 'okay, thank you', 'great, thanks', 'got it, cheers', THANKS, '\u597d\u8c22\u8c22']) expect(readsAsThanks(s), s).toBe(true)
   })
 })

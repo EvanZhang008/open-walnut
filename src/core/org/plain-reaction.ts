@@ -61,15 +61,27 @@ const THANKS = ['thank you very much', 'thank you so much', 'thanks very much', 
 const THANKS_ZH = ['\u77e5\u9053\u4e86', '\u660e\u767d\u4e86', '\u8f9b\u82e6\u4e86', '\u8c22\u8c22', '\u591a\u8c22', '\u611f\u8c22', '\u6536\u5230', '\u660e\u767d'];
 const THANKS_RE = wholeWords(THANKS);
 const THANKS_ZH_RE = new RegExp(THANKS_ZH.join('|'), 'g');
+/**
+ * Consent words: they may say yes to an offer ("yes, thanks" to "I can add it if you want"), so they never
+ * ride with a thanks in his act (review r31 r2, M1). In Chinese (escapes): can do, fine, yes, right, right.
+ * The ok words stay companions: "ok, thanks" is his act (the owner's rule).
+ */
+const CONSENT = new Set(['yes', 'yep', 'yeah', 'sure', 'fine', 'done', 'k', 'kk', 'perfect']);
+const CONSENT_ZH = new Set(['\u53ef\u4ee5', '\u884c', '\u662f\u7684', '\u5bf9', '\u5bf9\u7684']);
+/** The approval words that may ride with a thanks in his act: every approval word but a consent. */
+const COMPANION_RE = wholeWords(APPROVAL.filter((w) => !CONSENT.has(w)));
+const COMPANION_ZH_RE = new RegExp(APPROVAL_ZH.filter((w) => !CONSENT_ZH.has(w)).join('|'), 'g');
 
 /**
- * `text` thanks him or says it got the answer, and holds nothing else but approval words ("ok, thanks",
- * "got it, cheers"): never a bare consent ("yes", "ok"). Pure.
+ * `text` thanks him or says it got the answer, and holds nothing else but approval words that consent
+ * to nothing ("ok, thanks", "got it, cheers"): never a bare consent ("yes", "ok"), never a consent with
+ * a thanks ("yes, thanks", "sure, thanks"). Only for his act; readsAsPlainReaction keeps every approval
+ * word. Pure.
  */
 export function readsAsThanks(text: string): boolean {
   const s = text.normalize('NFKC').trim().toLowerCase();
   if (!s.match(THANKS_RE) && !s.match(THANKS_ZH_RE)) return false;
-  return onlyPhrases(text, [THANKS_RE, THANKS_ZH_RE, APPROVAL_RE, APPROVAL_ZH_RE, EMOJI]);
+  return onlyPhrases(text, [THANKS_RE, THANKS_ZH_RE, COMPANION_RE, COMPANION_ZH_RE, EMOJI]);
 }
 
 /** `text` is short, asks nothing, holds one of `phrases` and nothing left once they, the filler words and the punctuation are taken out. Pure. */

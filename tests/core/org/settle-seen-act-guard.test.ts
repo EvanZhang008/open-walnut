@@ -10,7 +10,12 @@
  *   - the thanks reading of his words (readsAsThanks) is called only where the act is decided;
  *   - every door that files his message as a reaction keeping the card's state (a thread built from
  *     recordReaction with his message appended), found by what it writes, is listed in DOORS: the act's
- *     door appends the marked message; a new such door fails until it is listed.
+ *     door appends the marked message; a new such door fails until it is listed;
+ *   - no code reads the stored mark (`.act`) but actMarked and the stored file's normalizer (review r31
+ *     r2, m5: a direct read also skips the switch); the files whose `.act` is another object's are listed;
+ *   - by behaviour: a thanks filed on an answered card through every via and every way of filing it
+ *     that leaves it his newest word on the card still answered carries the act mark (switch on), and
+ *     with the switch off every door files it as before (no mark, the act's door makes the card working).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -51,6 +56,7 @@ const READERS: Record<string, string> = {
   'src/core/org/thread-settle-run.ts touchedSince': 'a card whose act was replied to settles at that turn end',
   'src/core/org/reply-part-answers.ts actsOn': 'the words under his act hold nothing for him (forAct, no holding words)',
   'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
+  'src/core/org/act-reply-read.ts actWholeReply': 'a whole reply under his act is read by the Done check, and settles as no result',
 }
 /** Readings of his words that are no reading of the act. */
 const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsAsReaction)\(/
@@ -114,7 +120,7 @@ describe('his act is read by its mark, decided once when filed', () => {
     }
     expect(found.sort()).toEqual(Object.keys(DOORS).sort())
     // The mark is written in one place: the act's door (fileMessage).
-    expect(mark).toEqual(['src/core/org/threads-model.ts'])
+    expect([...new Set(mark)]).toEqual(['src/core/org/threads-model.ts'])
     expect(code(read('src/core/org/threads-model.ts'))).toMatch(/if \(target === named && actOnAnswered\(named, message, inBox \|\| reopened\)\) \{\n\s*const acted: ThreadMessage = \{ \.\.\.message, act: true \};/)
   })
 
@@ -132,5 +138,67 @@ describe('his act is read by its mark, decided once when filed', () => {
     expect(back.threads[0]!.messages[1]!.act).toBe(true)
     setSettleSeenOwn(false)
     expect(thanks(answered()).message.act).toBeUndefined()
+  })
+
+  it('no code reads the stored act mark but actMarked and the normalizer', () => {
+    // Files whose `.act` is another object's field, never a message of his.
+    const OTHER: Record<string, string> = {
+      'src/core/sessions/held-notices-sweep.ts': 'a held notice verdict',
+      'src/core/leader/switch/standby-page.ts': 'a key of the standby page',
+      'web/src/components/sessions/SessionChatHistory.tsx': 'a hold step',
+      'web/src/components/org/hold-order.ts': 'a hold step',
+      'web/src/popout/PopoutExtPanel.tsx': 'a home preset',
+      'web/src/popout/ExtHome.tsx': 'a home choice or preset (may act on the page)',
+      'web/src/popout/ext-home-model.ts': 'a started ask (may act on the page)',
+      'web/src/popout/ext-panel-model.ts': 'an inbound ask (may act on the page)',
+    }
+    const MAY = ['src/core/org/threads-model.ts actMarked', 'src/core/org/threads-model.ts normalizeMessage']
+    const reads: string[] = []
+    for (const rel of [...sources('src'), ...sources('web/src')]) {
+      if (OTHER[rel]) continue
+      for (const f of functions(code(read(rel)))) if (/(?:\?\.|\.)act\b(?!\s*\()/.test(f.body)) reads.push(`${rel} ${f.name}`)
+    }
+    expect(reads.sort()).toEqual(MAY)
+  })
+
+  it('by behaviour: a thanks his newest word on an answered card carries the act mark through every via and door', () => {
+    const T0 = Date.parse('2026-12-13T08:00:00.000Z')
+    const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
+    const answered = () => {
+      const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
+      const t: OrgThread = { ...one.thread, state: 'answered', replyAt: at(1), messages: [{ ...one.thread.messages[0]!, answer: { text: 'In early June.', at: at(1), sid: 's1' } }] }
+      return { ...one.file, threads: [t] }
+    }
+    const VIAS = ['chat', 'follow-up', 'letter', 'import', 'split'] as const
+    const WAYS: Record<string, Record<string, unknown>> = {
+      live: { threadId: 'th-0101a0b1' },
+      notLive: { threadId: 'th-0101a0b1', notLive: true },
+      late: { threadId: 'th-0101a0b1', filedLate: { nodeTurnEnd: at(12) } },
+      box: { threadId: 'th-0101a0b1', re: 'th-0101a0b1' },
+      joined: { joinRecent: 60 * 60_000 },
+    }
+    // Doors that leave his thanks his newest word on the card, still answered, with no act, and why.
+    const NO_ACT: Record<string, string> = {
+      'chat joined': 'the chat\'s bare reaction joined to the newest answer, no card named (joined: reaction)',
+      'follow-up box': 'typed in one box of the card: read as that box\'s Acknowledge reads it (threads_box_input), its own door',
+      'letter live': 'a letter is never his act (actOnAnswered)', 'letter notLive': 'a letter is never his act',
+      'letter late': 'a letter is never his act', 'letter box': 'a letter is never his act',
+    }
+    const acted: string[] = []
+    const off = new Map<string, { state: string; act: unknown }>()
+    for (const on of [false, true]) {
+      setSettleSeenOwn(on)
+      for (const via of VIAS) for (const [way, extra] of Object.entries(WAYS)) {
+        const key = `${via} ${way}`
+        const r = fileMessage(answered(), { text: 'thanks', via, sid: 's1', at: at(10), ...extra } as Parameters<typeof fileMessage>[1])
+        if (!on) { expect(r.message.act, key).toBeUndefined(); off.set(key, { state: r.thread.state, act: r.message.act }); continue }
+        const newest = r.thread.id === 'th-0101a0b1' && r.thread.state === 'answered' && r.thread.messages.at(-1)?.id === r.message.id
+        if (r.message.act) { acted.push(key); expect(r.thread.state, key).toBe('answered') } else if (newest) expect(NO_ACT[key], `${key}: his thanks kept the card answered with no act mark`).toBeDefined()
+        else expect(r.thread.state, key).toBe(off.get(key)!.state)
+      }
+    }
+    // The act's own door, his thanks typed on the card, is among them; with the switch off it made the card working, as before.
+    expect(acted).toContain('follow-up live')
+    expect(off.get('follow-up live')!.state).toBe('working')
   })
 })

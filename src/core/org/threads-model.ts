@@ -1456,7 +1456,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (target && (isOpen(target) || reopened)) {
     // Filed after the node's newer write (thread-late.ts): in its place by time, the standing state and its options kept.
     if (late(target)) {
-      const filed: ThreadMessage = recent && !named ? { ...message, joined: 'recent' } : message;
+      // threads_settle_seen_own: his thanks typed on the answered card is his act here too (review r31 r2, m5: found by the act guard's behaviour test).
+      const acts = target === named && actOnAnswered(named, message, inBox || reopened);
+      const filed: ThreadMessage = recent && !named ? { ...message, joined: 'recent' } : acts ? { ...message, act: true } : message;
       const next = withLateMessage(readsNothingOnItsThread(filed) ? target : recordReaction(target, input.at), filed);
       if (named) delete next.forNow;
       const joined = target === reaction ? 'reaction' as const : recent && !named ? 'recent' as const : undefined;

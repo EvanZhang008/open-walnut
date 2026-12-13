@@ -412,7 +412,9 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     // not only their time (org/thread-seen-check.ts). The write the claim rests on is refused for
     // the threads it names, so their answer stays on his card.
     const claimed = [...new Set([...(marks.seen ?? []).map((m) => m.id), ...lines.filter((l) => l.state === 'done').map((l) => l.id)])];
-    const unseen = claimed.length ? await (await import('../org/thread-seen-check.js')).unseenClaims(taskId, claimed) : undefined;
+    // The claims his words vouch for (the judge's own verdict): the only seen claim a done line's close for his reaction rests on.
+    const vouched = new Set<string>();
+    const unseen = claimed.length ? await (await import('../org/thread-seen-check.js')).unseenClaims(taskId, claimed, vouched) : undefined;
     let held: string[] = [];
     let asked: string[] = [];
     let restated: string[] = [];
@@ -431,7 +433,7 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
       // Each line and mark as it names a thread now: a merge since the answer's list put its thread under another.
       const now = <T extends { id: string }>(of: readonly T[]) => linesNow(cur, of, (l) => l.id, (l, id) => ({ ...l, id })).lines;
       const a = { lines: now(said.lines), marks: { ...(said.marks.titles ? { titles: now(said.marks.titles) } : {}), ...(said.marks.seen ? { seen: now(said.marks.seen) } : {}) } };
-      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op);
+      const p = planThreadWrites(cur, a.lines, opened, a.marks, !from, from ? undefined : op, undefined, vouched);
       held = p.held;
       asked = p.asked;
       restated = p.restated;

@@ -4,7 +4,9 @@
  * reacted to never closed; his "ok, thanks" on the card made it working and stayed open):
  *   - his words about the answer on the card and a bare done seen line: the line closes it;
  *   - his bare thanks on the card with a working line and words: it stays answered, and settles at that turn's end;
- *   - his bare thanks on the card with words only: it stays answered, the words wait for him (review r31 r1, B3);
+ *   - his bare thanks on the card with courtesy words only, which the Done check reads as no result: it settles
+ *     (review r31 r2, M2); with words only that hold a result: it stays answered, the words wait for him (B3);
+ *   - his "yes, thanks" to an offer: a request, the card working, the result under it waits for him (r2, M1);
  *   - his bare thanks, then a correction with an answered line: open (B3);
  *   - his bare "ok" on the card: a request, the card working (B2);
  *   - his words with news of their own answered with words and an answered line: open (the session says a new
@@ -55,10 +57,20 @@ async function onCard(id: string, words: string, reply: string): Promise<void> {
   await sleep(1_000)
 }
 const card = async (id: string) => of(await all(), id)!
+/** Card `id` once the chat's whole reply under his newest message is filed there (a read of the threads reads the chat). */
+async function replyFiled(id: string) {
+  await vi.waitFor(async () => {
+    await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads`)
+    expect((await card(id)).messages.at(-1)?.answer).toBeDefined()
+  }, { timeout: 30_000, interval: 1_000 })
+  await sleep(2_000)
+  return card(id)
+}
 
 beforeAll(async () => {
   setSeenJudgeOverride(async () => '"his words" => SAME')
-  setDoneJudgeOverride(async (input) => input.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.stringify({ id: (JSON.parse(l) as { id: string }).id, kind: 'result', why: 'by its words' })).join('\n'))
+  // A courtesy reply ("You are welcome...") reads as an acknowledgement, anything else as a result.
+  setDoneJudgeOverride(async (input) => input.split('\n').filter((l) => l.startsWith('{')).map((l) => { const c = JSON.parse(l) as { id: string; summary: string }; return JSON.stringify({ id: c.id, kind: /^you are welcome/i.test(c.summary) ? 'ack' : 'result', why: 'by its words' }) }).join('\n'))
   await startFlow({ sid: SID, title: 'Orchard helper', project: 'Garden' })
   flow.statusAnswer = 'FOR_USER_STATE: working\nFOR_USER_NOW: Orchard plan.'
   await setTag(true, SWITCHES)
@@ -85,15 +97,36 @@ describe('his reaction on the card, threads_settle_seen_own on', () => {
     expect(t.messages[1]?.answer?.interim).toBeUndefined()
   }, 120_000)
 
-  // Review r31 r1, B3 (the owner's rule): words under his act are nothing new for him only by a done, working or
-  // waiting line; words with no line may hold a result, so they wait for his reaction as any answer does.
-  it('his bare thanks on the card, words only: it stays answered, and the words wait for him', async () => {
+  // Review r31 r2, M2: a reply with no line under his act is nothing new for him when the Done check reads it as no
+  // result (a courtesy reply); words with no line that hold a result wait for his reaction as any answer does (r1, B3).
+  it('his bare thanks on the card, courtesy words only: it stays answered and settles', async () => {
     const id = await ask('When do cherries ripen here?', 'Late June to mid July, by variety.')
     await onCard(id, THANKS, 'You are welcome, enjoy the cherries.')
-    const t = await card(id)
+    const t = await replyFiled(id)
     expect(t.state).toBe('answered')
     expect(t.messages[1]?.act).toBe(true)
+    expect(t.closed).toMatchObject({ by: 'agent', settled: 'chat' })
+  }, 120_000)
+
+  it('his bare thanks on the card, words only that hold a result: it stays answered, and the words wait for him', async () => {
+    const id = await ask('When do figs ripen here?', 'Late August, by variety.')
+    await onCard(id, THANKS, 'One more thing: the early crop on last year\'s wood ripens in late June.')
+    const t = await replyFiled(id)
+    expect(t.state).toBe('answered')
+    expect(t.messages[1]?.act).toBe(true)
+    expect(t.messages[1]?.answer?.forAct).toBeUndefined()
     expect(t.closed).toBeUndefined()
+  }, 120_000)
+
+  it('his "yes, thanks" to an offer is a request: the card goes working, and the result under it waits for him', async () => {
+    const id = await ask('When should the pruning day be?', 'June works. I can add it to the calendar for you if you want.')
+    await say('yes, thanks', id)
+    const w = await card(id)
+    expect(w.state).toBe('working')
+    expect(w.messages[1]?.act).toBeUndefined()
+    await questionAfter(await turnEnds(await cliTakes(), `Added to the calendar for June 3.\n\n<walnut-card thread="${id}" state="done"/>`))
+    await sleep(6_000)
+    expect((await card(id)).closed).toBeUndefined()
   }, 120_000)
 
   it('his words with news of their own, answered with words and an answered line: open, the answer before them known', async () => {

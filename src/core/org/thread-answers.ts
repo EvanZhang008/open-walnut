@@ -300,8 +300,11 @@ async function resolveOnce(taskId: string, endedAt: string | null): Promise<numb
   }
   if (!found.size) return 0;
   // A hand-off after this turn's end is a later turn's (thread-handed-on.ts): the end bounds it, on the server's clock.
-  const kept = await store.setThreadAnswers(taskId, found, { upTo: endedAt ?? new Date().toISOString() });
+  const upTo = endedAt ?? new Date().toISOString();
+  const kept = await store.setThreadAnswers(taskId, found, { upTo });
   if (kept) log.task.info('org threads: answers kept', { taskId, kept });
+  // threads_settle_seen_own: a whole reply under his act is read by the Done check, and settles when it holds no result (act-reply-read.ts); nothing waits for it.
+  if (kept) void import('./act-reply-read.js').then((m) => m.readActReplies(taskId, upTo), () => undefined);
   return kept;
 }
 
