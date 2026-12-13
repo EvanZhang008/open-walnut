@@ -1,4 +1,5 @@
 import type { Page, WebSocketRoute } from '@playwright/test'
+import { deletedTaskId } from '../../../src/core/task-deleted-id'
 
 /**
  * A page whose task list a spec answers itself, and nothing else's tasks on it.
@@ -30,29 +31,71 @@ import type { Page, WebSocketRoute } from '@playwright/test'
  * (2026-12-13: org-send-redraw-budget.spec.ts and org-home-redraw-budget.spec.ts drew
  * nothing for the task write they measure). Such a spec keeps every frame about a task
  * it answered, the server's copies too, as this helper did before.
+ *
+ * And it answers the list as the page holds it: each row as the last `task:updated` or
+ * `task:completed` frame about it that reached the page carried it, a row a `task:deleted`
+ * frame took out left out, the rest as `tasks()` makes them (every frame the page plays
+ * passes the route: Playwright's mock opens the server side through the spec's WebSocket
+ * class, so `__emit` and `onmessage` there are server frames to it). The page reads the list
+ * again on its own: a `task:groups-changed` from the fixture server asks for it 2 s later
+ * (web/src/hooks/useTasks.ts scheduleBulkRefetch). Answered with the rows as the spec first
+ * made them, older than its own frames, the store took that as a write of each row the frames
+ * had moved, and drew it inside whatever the spec was counting (2026-12-13, task 9bceb9f2:
+ * org-send-redraw-budget.spec.ts, the threads step's SessionPanelBody 1 with the draws of the
+ * Main task's write). A server answers with the row its last frame carried, which the store
+ * keeps as the same object (task-list-merge.ts mergeFetchedTasks). A task created by a frame
+ * is not among them: its id was never answered, so its frame is dropped above.
  */
 export async function answerTaskList(page: Page, tasks: () => Array<{ id: string }>, opts: { pageSendsTaskFrames?: boolean } = {}): Promise<void> {
   const answered = new Set<string>()
+  const played = opts.pageSendsTaskFrames ? new PlayedRows() : null
   await page.route('**/api/tasks?*', async (route) => {
     if (new URL(route.request().url()).pathname !== '/api/tasks') return route.continue()
     const list = tasks()
     if (opts.pageSendsTaskFrames) for (const task of list) answered.add(task.id)
-    await route.fulfill({ json: { tasks: list } })
+    await route.fulfill({ json: { tasks: played ? played.over(list) : list } })
   })
-  await keepTaskFramesTo(page, answered)
+  await keepTaskFramesTo(page, answered, played ? (text) => played.note(text, answered) : undefined)
+}
+
+/** The rows the frames that reached the page carried, by id, and the ids they deleted. */
+class PlayedRows {
+  private rows = new Map<string, { id: string }>()
+  private gone = new Set<string>()
+
+  note(text: string, answered: ReadonlySet<string>): void {
+    let frame: { type?: string; name?: string; data?: { task?: { id?: unknown } } }
+    try { frame = JSON.parse(text) } catch { return }
+    if (frame?.type !== 'event') return
+    const task = frame.data?.task
+    if ((frame.name === 'task:updated' || frame.name === 'task:completed') && typeof task?.id === 'string' && answered.has(task.id)) {
+      this.rows.set(task.id, task as { id: string })
+      this.gone.delete(task.id)
+    } else if (frame.name === 'task:deleted') {
+      // Who it names, read as the page reads it (useTasks.ts).
+      const id = deletedTaskId(frame.data)
+      if (id) { this.gone.add(id); this.rows.delete(id) }
+    }
+  }
+
+  over<T extends { id: string }>(list: T[]): T[] {
+    return list.filter((t) => !this.gone.has(t.id)).map((t) => (this.rows.get(t.id) as T | undefined) ?? t)
+  }
 }
 
 /**
  * Drops every event frame about a task outside `ours` (filled by the caller as its list
  * answers arrive). For a spec that passes the real list through with a change of its own
- * instead of answering it with a fixed one.
+ * instead of answering it with a fixed one. `passed`: told each frame that goes on to the page.
  */
-export async function keepTaskFramesTo(page: Page, ours: ReadonlySet<string>): Promise<void> {
+export async function keepTaskFramesTo(page: Page, ours: ReadonlySet<string>, passed?: (text: string) => void): Promise<void> {
   await page.routeWebSocket(/\/ws(\?|$)/, (ws: WebSocketRoute) => {
     const server = ws.connectToServer()
     ws.onMessage((message) => server.send(message))
     server.onMessage((message) => {
-      if (foreignTaskFrame(typeof message === 'string' ? message : message.toString('utf8'), ours)) return
+      const text = typeof message === 'string' ? message : message.toString('utf8')
+      if (foreignTaskFrame(text, ours)) return
+      passed?.(text)
       ws.send(message)
     })
   })

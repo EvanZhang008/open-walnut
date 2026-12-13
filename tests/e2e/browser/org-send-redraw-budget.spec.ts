@@ -112,8 +112,6 @@ async function instrument(page: Page): Promise<void> {
       checkDCE() {}, onCommitFiberUnmount() {}, onPostCommitFiberRoot() {}, onScheduleFiberRoot() {},
       onCommitFiberRoot() { if (w.__countOn) w.__rootCommits++ },
     }
-    // A task row this spec plays as the server's (a task:updated frame) goes to the list's answer too (answerAsPlayed).
-    w.__played = (task: Record<string, unknown>) => { void w.__pwRowPlayed?.(task); return task }
     const ch = new MessageChannel()
     const q: Array<() => void> = []
     ch.port1.onmessage = () => { q.shift()?.() }
@@ -154,7 +152,7 @@ async function instrument(page: Page): Promise<void> {
               const rev = (w.__revision = (w.__revision ?? w.__status.statusRevision) + 2)
               const status = (state: string, delta: number) => ({ sessionId, status: { ...w.__status, process_status: state, statusRevision: rev + delta, statusUpdatedAt: new Date().toISOString() } })
               event('session:status-changed', status('running', 0), 60)
-              event('task:updated', { task: w.__played({ ...w.__task, updated_at: new Date().toISOString(), user_status: { state: 'working', now: `Reading the notes for send ${n}`, at: new Date().toISOString() } }) }, 120)
+              event('task:updated', { task: { ...w.__task, updated_at: new Date().toISOString(), user_status: { state: 'working', now: `Reading the notes for send ${n}`, at: new Date().toISOString() } } }, 120)
               event('session:status-changed', status('idle', 1), 900)
               // The node's Threads: the ask opens a thread at once, the delivery moves it, the lead titles it a moment later.
               for (const [version, after] of [[1, 14], [2, 48], [3, 700]] as const) {
@@ -182,23 +180,6 @@ async function instrument(page: Page): Promise<void> {
       }
     }
   })
-}
-
-/**
- * The task list answered as the server would answer it now: each row as the last task:updated
- * frame this spec played for it (`__played`), else as the spec made it. The page reads the list
- * again on its own (a `task:groups-changed` from the fixture server asks for it 2 s later,
- * useTasks.ts scheduleBulkRefetch), and a list answered with the rows as they were before the
- * spec's frames is a real change of the Main task's row: it drew the page's roots, the node and
- * its chat panel inside whichever count was open (2026-12-13, task 9bceb9f2: the threads step's
- * SessionPanelBody 1 in 1 of 2 runs on a loaded host; the frame came from the fixture's own
- * imported session). A server's answer holds the row its last frame carried, which the store
- * keeps as it is (task-list-merge.ts mergeFetchedTasks: an equal row stays the same object).
- */
-async function answerAsPlayed(page: Page, tasks: T[]): Promise<void> {
-  const played = new Map<string, T>()
-  await page.exposeFunction('__pwRowPlayed', (row: T) => { played.set(row.id, row) })
-  await answerTaskList(page, () => tasks.map((t) => played.get(t.id) ?? t), { pageSendsTaskFrames: true })
 }
 
 /** Until the page draws nothing for 600 ms. */
@@ -248,7 +229,8 @@ test('a send from the chat of an Org node draws each big component a few times a
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await instrument(page)
-  await answerAsPlayed(page, tasks)
+  // As the page holds it, its own frames' rows too (task-list-stub.ts).
+  await answerTaskList(page, () => tasks, { pageSendsTaskFrames: true })
   // The node's Threads (the fixture server does not take this task for a Main): a dozen of them, a
   // thread more for each send so far, whose title and state move as the lead works on it, so every
   // read after a send answers something new.
@@ -318,7 +300,7 @@ test('a send from the chat of an Org node draws each big component a few times a
     await page.evaluate((id) => (window as any).__emit('org-threads:changed', { taskId: id, kind: 'thread' }), MAIN_TASK)
   })
   const taskWrote = await step(async () => {
-    await page.evaluate(() => (window as any).__emit('task:updated', { task: (window as any).__played({ ...(window as any).__task, updated_at: new Date().toISOString(), user_status: { state: 'working', now: 'Reading another file', at: new Date().toISOString() } }) }))
+    await page.evaluate(() => (window as any).__emit('task:updated', { task: { ...(window as any).__task, updated_at: new Date().toISOString(), user_status: { state: 'working', now: 'Reading another file', at: new Date().toISOString() } } }))
   })
 
   const report = {
@@ -365,7 +347,8 @@ test('a task write the Threads do not name draws no Threads list', async ({ page
   await serveProductionBundle(page)
   await isolateUiPrefs(page)
   await instrument(page)
-  await answerAsPlayed(page, tasks)
+  // As the page holds it, its own frames' rows too (task-list-stub.ts).
+  await answerTaskList(page, () => tasks, { pageSendsTaskFrames: true })
   // The dozen threads, one of them handed to a task below (org-work-7).
   await page.route(`**/api/v1/tasks/${MAIN_TASK}/threads*`, async (route) => {
     if (route.request().method() !== 'GET') return route.fallback()
@@ -384,7 +367,7 @@ test('a task write the Threads do not name draws no Threads list', async ({ page
     await clearOfTheMinute(page)
     await page.evaluate(() => { (window as any).__walnutRenderCounts = {} })
     const task = tasks.find((t) => t.id === id)!
-    await page.evaluate((t) => (window as any).__emit('task:updated', { task: (window as any).__played({ ...t, updated_at: new Date().toISOString(), user_status: { state: 'working', now: `Reading file ${Date.now()}`, at: new Date().toISOString() } }) }), task)
+    await page.evaluate((t) => (window as any).__emit('task:updated', { task: { ...t, updated_at: new Date().toISOString(), user_status: { state: 'working', now: `Reading file ${Date.now()}`, at: new Date().toISOString() } } }), task)
     await page.waitForTimeout(1_000)
     await quiet(page)
     return page.evaluate(() => ({ ...(window as any).__walnutRenderCounts }))

@@ -158,19 +158,46 @@ describe('answerTaskList', () => {
     fromServer(frame('task:updated', { task: { id: 'other-worker-task' } }));
     expect(toPage).toEqual([own]);
   });
+
+  // 2026-12-13 (task 9bceb9f2): org-send-redraw-budget.spec.ts played the Main task's status
+  // lines in the page, and a task:groups-changed from the fixture made the page read the list
+  // again 2 s later; answered with the row as the spec first made it, the store took it as a
+  // write of that row and drew the page's roots and the node's chat inside a counted step.
+  it('with pageSendsTaskFrames, answers the list again with each row as the last frame about it carried', async () => {
+    const { fromServer, ask } = await driven('pw-task-threads-dense', { pageSendsTaskFrames: true });
+    const row = { id: 'pw-task-threads-dense', user_status: { state: 'working', now: 'Reading the notes' } };
+    fromServer(frame('task:updated', { task: row }));
+    fromServer(frame('task:updated', { task: { id: 'other-worker-task' } }));
+    expect(await ask()).toEqual([row]);
+    const done = { ...row, phase: 'COMPLETE' };
+    fromServer(frame('task:completed', { task: done }));
+    expect(await ask()).toEqual([done]);
+    fromServer(frame('task:deleted', { id: 'pw-task-threads-dense', task: done }));
+    expect(await ask()).toEqual([]);
+  });
+
+  it('without pageSendsTaskFrames, answers the list as the spec makes it', async () => {
+    const { fromServer, ask } = await driven('pw-task-store-sync');
+    fromServer(frame('task:updated', { task: { id: 'pw-task-store-sync', phase: 'NEED_ACTION' } }));
+    expect(await ask()).toEqual([{ id: 'pw-task-store-sync' }]);
+  });
 });
 
-/** answerTaskList on a stand-in page, its list asked for once (as the page does at boot). */
-async function driven(id: string, opts?: { pageSendsTaskFrames?: boolean }): Promise<{ toPage: string[]; fromServer: (message: string) => void }> {
+/** answerTaskList on a stand-in page, its list asked for once (as the page does at boot); `ask` asks for it again. */
+async function driven(id: string, opts?: { pageSendsTaskFrames?: boolean }): Promise<{ toPage: string[]; fromServer: (message: string) => void; ask: () => Promise<unknown> }> {
   let socket: ((ws: WebSocketRoute) => void) | undefined;
+  let list: ((route: Route) => Promise<void>) | undefined;
+  const ask = async (): Promise<unknown> => {
+    let answer: unknown;
+    await list!({
+      request: () => ({ url: () => 'http://fixture.test/api/tasks?fields=list' }),
+      fulfill: async (r: { json: { tasks: unknown } }) => { answer = r.json.tasks; },
+      continue: async () => {},
+    } as unknown as Route);
+    return answer;
+  };
   const page = {
-    route: async (_url: unknown, handler: (route: Route) => Promise<void>) => {
-      await handler({
-        request: () => ({ url: () => 'http://fixture.test/api/tasks?fields=list' }),
-        fulfill: async () => {},
-        continue: async () => {},
-      } as unknown as Route);
-    },
+    route: async (_url: unknown, handler: (route: Route) => Promise<void>) => { list = handler; await ask(); },
     routeWebSocket: async (_url: unknown, handler: (ws: WebSocketRoute) => void) => { socket = handler; },
   };
   await answerTaskList(page as unknown as Page, () => [{ id }], opts);
@@ -181,7 +208,7 @@ async function driven(id: string, opts?: { pageSendsTaskFrames?: boolean }): Pro
     onMessage: () => {},
     send: (message: string) => { toPage.push(message); },
   } as unknown as WebSocketRoute);
-  return { toPage, fromServer: fromServer! };
+  return { toPage, fromServer: fromServer!, ask };
 }
 
 /** A spec that answers the list and writes task frames inside the page: its frames reach the
