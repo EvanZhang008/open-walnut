@@ -41,6 +41,8 @@ export interface NetConfigureRequest {
   /** Walnut Connect (capability net-web-v1): the paired phones, and the server's connect door (a unix socket). */
   phones?: unknown
   webSocket?: unknown
+  /** The experiment net_survives_restart as the leader has it (capability net-adopt-v1); not written to walnut-net's config. */
+  survivesRestart?: unknown
 }
 
 export type ParsedNetConfig = {

@@ -213,6 +213,9 @@ SOURCES=(
   src/providers/net-config-core.ts
   src/providers/net-control.ts
   src/providers/net-adopt.ts
+  src/providers/net-takeover.ts
+  src/providers/net-core-commands.ts
+  src/providers/net-fetch.ts
   src/providers/machine-id-core.ts
   src/providers/host-mcp-core.ts
   src/providers/host-http-core.ts

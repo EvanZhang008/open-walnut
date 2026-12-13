@@ -123,10 +123,13 @@ function setup(name: string) {
   const m = machine()
   machines.push(m)
   const stateDir = path.join(dir, 'net')
-  const supervisor = (opts: { survives: boolean; bin?: string }) => createNetSupervisor({
-    spawn: m.spawn, stateDir, portFile, bin: () => opts.bin ?? binA, survivesRestart: opts.survives, holdMs: 40, adoptIo: m.io,
+  const logs: Array<{ msg: string; fields?: Record<string, unknown> }> = []
+  const supervisor = (opts: { survives: boolean; bin?: string | null; previousBin?: string }) => createNetSupervisor({
+    spawn: m.spawn, stateDir, portFile, bin: () => (opts.bin === undefined ? binA : opts.bin), survivesRestart: opts.survives, holdMs: 40, adoptIo: m.io,
+    log: (_level, msg, fields) => { logs.push({ msg, fields }) },
+    ...(opts.previousBin ? { previousBin: () => opts.previousBin!, fetchBin: () => new Promise<string>(() => {}) } : {}),
   })
-  return { m, stateDir, binA, binB, supervisor, configFile: path.join(stateDir, 'config.json') }
+  return { m, stateDir, binA, binB, supervisor, logs, configFile: path.join(stateDir, 'config.json') }
 }
 
 const holdsOf = (m: ReturnType<typeof machine>, pid: number) => m.ops.filter((o) => o.pid === pid && o.op === 'hold').length
@@ -301,8 +304,8 @@ describe('walnut-net survives a restart of the daemon (net_survives_restart)', (
     expect(m.alive().map((r) => r.pid)).not.toContain(first.pid)
   })
 
-  it('one taken over that stops answering (its pid alive) is its exit after two missed looks, and a new one starts', async () => {
-    const { m, supervisor } = setup('hung')
+  it('one taken over that stops answering (its pid alive) is ended after two missed looks, and only then a new one starts', async () => {
+    const { m, supervisor, logs } = setup('hung')
     const a = supervisor({ survives: true })
     await a.configure({ relayMode: 'none', members: [] })
     const [first] = m.runs()
@@ -313,7 +316,12 @@ describe('walnut-net survives a restart of the daemon (net_survives_restart)', (
 
     first.silence()
     await vi.waitFor(async () => expect(await b.status()).toMatchObject({ running: true, adopted: false }), { timeout: 10_000 })
-    expect(m.alive().filter((r) => r.pid !== first.pid)).toHaveLength(1)
+    // Never two: the hung one was signalled (after its start check) and gone before the new start.
+    expect(m.signals).toContainEqual({ pid: first.pid, sig: 'SIGTERM' })
+    expect(first.alive).toBe(false)
+    expect(m.alive()).toHaveLength(1)
+    // Its exit names why it ended (the new start's ready line clears lastError).
+    expect(logs).toContainEqual(expect.objectContaining({ msg: 'walnut-net exited', fields: expect.objectContaining({ why: expect.stringContaining('stopped answering') }) }))
   })
 
   it('a daemon stopped while it looks at the one running leaves it alone (its lease, or the next daemon, decides)', async () => {
@@ -329,5 +337,49 @@ describe('walnut-net survives a restart of the daemon (net_survives_restart)', (
     expect(m.ops.filter((o) => o.op === 'stop')).toEqual([])
     expect(m.signals).toEqual([])
     expect(m.runs()).toHaveLength(1)
+  })
+
+  it('while this version downloads, the one running the older download is kept, not replaced twice', async () => {
+    const { m, supervisor, binA } = setup('previous')
+    const a = supervisor({ survives: true })
+    await a.configure({ relayMode: 'none', members: [] })
+    const [first] = m.runs()
+    await a.shutdown()
+    // The next daemon is a newer version, not downloaded yet; binA is its older download.
+    const b = supervisor({ survives: true, bin: null, previousBin: binA })
+    b.start()
+    await vi.waitFor(async () => expect(await b.status()).toMatchObject({ running: true, pid: first.pid, adopted: true }))
+    expect(m.runs()).toHaveLength(1)
+    expect(m.ops.filter((o) => o.op === 'stop')).toEqual([])
+  })
+
+  it('a host daemon takes the experiment from the leader in net.configure and keeps it for its restarts', async () => {
+    const { m, supervisor, stateDir } = setup('told')
+    const a = supervisor({ survives: false })
+    await a.configure({ relayMode: 'none', members: [] })
+    const [first] = m.runs()
+    expect(first.leased).toBe(false)
+    await a.configure({ relayMode: 'none', members: [], survivesRestart: true })
+    expect(fs.readFileSync(path.join(stateDir, 'survives-restart'), 'utf8').trim()).toBe('1')
+    // Told while it ran as before: that one is not restarted for it, and ends at this shutdown.
+    expect(m.runs()).toHaveLength(1)
+    expect(first.alive).toBe(true)
+    await a.shutdown()
+    await vi.waitFor(() => expect(first.alive).toBe(false))
+    // The next daemon (nothing in its own options) starts on a lease, and leaves it running.
+    const b = supervisor({ survives: false })
+    b.start()
+    await vi.waitFor(async () => expect(await b.status()).toMatchObject({ running: true, leased: true }))
+    const [second] = m.alive()
+    await b.shutdown()
+    expect(second.alive).toBe(true)
+    // Told off again: the daemon after that takes it over no more, and ends it.
+    const c = supervisor({ survives: false })
+    c.start()
+    await vi.waitFor(async () => expect(await c.status()).toMatchObject({ running: true }))
+    await c.configure({ relayMode: 'none', members: [], survivesRestart: false })
+    expect(fs.readFileSync(path.join(stateDir, 'survives-restart'), 'utf8').trim()).toBe('0')
+    await c.shutdown()
+    await vi.waitFor(() => expect(m.alive()).toEqual([]))
   })
 })

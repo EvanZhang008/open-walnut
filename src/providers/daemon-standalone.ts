@@ -7780,8 +7780,8 @@ async function startDaemon(): Promise<{ kind: 'started'; port: number } | { kind
       // The resumable runs it ended answer the reads waiting on them before the sockets close.
       // The standby watch ends with this runtime (a failure of its stop fails no stop): the next one starts it again on its own program.
       // walnut-net ends with it too, unless net_survives_restart is on and it runs on a lease: then it
-      // keeps every host link up for the next runtime to take over (net-core.ts shutdown).
-      const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), NET_SURVIVES_RESTART ? netSupervisor.shutdown() : netSupervisor.stop(), hostExec.untilEnded(3_000), standbyWatch.stop().catch(() => {})]), drainCap])
+      // keeps every host link up for the next runtime to take over (net-core.ts shutdown; off, it is stop()).
+      const settled = await Promise.race([Promise.allSettled([daemonCommands.close(), cronRuntime?.close(), netSupervisor.shutdown(), hostExec.untilEnded(3_000), standbyWatch.stop().catch(() => {})]), drainCap])
       clearTimeout(drainTimer)
       if (settled === 'cap') logMsg('warn', 'daemon shutdown: work still running after the drain limit; exiting without it', { limitMs: SHUTDOWN_DRAIN_MAX_MS })
       const drained = settled === 'cap' ? [] : settled

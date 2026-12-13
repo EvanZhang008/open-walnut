@@ -211,7 +211,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/providers/claude-code-session.ts': [UNREAD, UNREAD, UNREAD, UNREAD, UNREAD],
   'src/providers/stream-relay-core.ts': [UNREAD],
   'src/providers/host-exec-matcher.ts': [UNREAD],
-  'src/providers/net-core.ts': [UNREAD],
+  'src/providers/net-fetch.ts': [UNREAD],
   'src/web/terminal/terminal-manager.ts': [UNREAD],
   'src/web/routes/files-locate.ts': [UNREAD],
   'src/web/routes/device-twins.ts': [UNREAD],

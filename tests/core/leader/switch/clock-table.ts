@@ -396,7 +396,7 @@ export const REARMING: Record<string, Clock[]> = {
   ],
   'src/providers/stream-relay-core.ts': [['none', 'One-shot connect deadline of a relayed port stream (network); not a repeat and writes no file.']],
   'src/providers/host-exec-matcher.ts': [['none', 'CPU watch of the pattern matcher child process (host_exec wait patterns); kills a slow line, writes nothing.']],
-  'src/providers/net-core.ts': [['none', 'Retry of the walnut-net binary download (30 min backoff cap); writes only the net state dir, which is never under the synced data dir.']],
+  'src/providers/net-fetch.ts': [['none', 'Retry of the walnut-net binary download (30 min backoff cap); writes only the net state dir, which is never under the synced data dir.']],
   'src/providers/daemon-standalone.ts': [
     ['not-server', 'Relay to the cloud companion re-armed for the awake time it still has after this machine slept (inside the host daemon).'],
     ['not-server', 'Gateway relay resend timer inside the host daemon process.'],
