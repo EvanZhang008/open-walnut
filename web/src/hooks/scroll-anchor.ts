@@ -173,6 +173,19 @@ export function stepScrollInput(input: ScrollInput, e: { type: string; buttons?:
 }
 
 /**
+ * Whether a commit's keep may put back a pull short of the end (enginePull `quiet`): only when nothing
+ * but the commit's own DOM changes can have moved the box since its render began. The page made no
+ * scroll of its own since (`marks`), no frame was drawn in between (`frames`: a scroll of his, a
+ * wheel's tail or a momentum fling, is applied and dispatched only at a frame), and the row held was not
+ * picked again since (`held.at`: his scroll's own event repicked it, and the render's scroll is not
+ * where the mark stands). Else the old rule holds: put back only at the end of the range (review of
+ * 5b7f82e7ad: a render that yielded across frames read 60 px of his wheel as the engine's and undid it). Pure.
+ */
+export function quietSinceRender(render: { at: number; marks: number; frames: number }, held: { at?: number }, now: { marks: number; frames: number }): boolean {
+  return now.marks === render.marks && now.frames === render.frames && (held.at ?? -Infinity) <= render.at;
+}
+
+/**
  * How far the engine pulled the box up during one commit (px, 0 for none): the mark sat at the end of
  * the range (`atEnd`, taken at `at`), the box is higher now than as the commit's render began
  * (`before`), and no input that scrolls came since the mark. WebKit pulls a box at its end up by the
@@ -184,8 +197,8 @@ export function stepScrollInput(input: ScrollInput, e: { type: string; buttons?:
  * part in its place (an approval box drawn live, then greyed) lays the box out in between, and the
  * box is pulled up by as much as the part is taller than what it had left below its view (2026-12-13,
  * the old Threads list in WebKit at 800 px: his Approve moved the card 57 px, his Follow up 158 px).
- * So with `quiet` (no scroll of the page's own since `before`: nothing but the engine moved the box)
- * the pull is put back wherever the mark sat. `mark.at`: when `before` was read; input of his since
+ * So with `quiet` (quietSinceRender: nothing but the commit's own DOM changes moved the box since
+ * `before`) the pull is put back wherever the mark sat. `mark.at`: when `before` was read; input of his since
  * then makes the move his. Pure.
  */
 export function enginePull(mark: { atEnd?: boolean; at?: number }, before: number | null, scrollTop: number, input: ScrollInput, quiet = false): number {

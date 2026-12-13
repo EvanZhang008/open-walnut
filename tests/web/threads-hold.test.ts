@@ -9,7 +9,7 @@ import fs from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import { inHeldOrder, readCard, somethingUnder, THREAD_CARD_ROWS } from '../../web/src/components/org/useThreadsHold'
 import { stepHold } from '../../web/src/components/org/hold-order'
-import { anchoredScrollTop, endClamp, enginePull, putBackPull, heldPlace, holdsRows, moreRoom, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
+import { anchoredScrollTop, endClamp, enginePull, putBackPull, quietSinceRender, heldPlace, holdsRows, moreRoom, releaseScrollTop, roomBelow, SCROLL_INPUT_EVENTS, slackStep, standInStep, stepScrollInput, type ScrollInput } from '../../web/src/hooks/scroll-anchor'
 import { THREAD_GROUPS } from '../../src/core/org/thread-groups'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
@@ -227,6 +227,24 @@ describe('a pull at the end of the range that no input made', () => {
     expect(enginePull({ atEnd: false, at: 1000 }, 123, 123, none, true)).toBe(0)
     expect(enginePull({ atEnd: false, at: 1000 }, null, 66, none, true)).toBe(0)
   })
+  // Review of 5b7f82e7ad: a render that yields across frames (useTasks' transition) read S0; his wheel's tail
+  // then scrolled 60 px up and its scroll event picked the row again at S1. Read from S0 as the engine's,
+  // the keep wrote the box back to S0 and undid his scroll.
+  it('short of the end only in the frame its render began, the row not picked again since: his scroll between them is never undone', () => {
+    const render = { at: 1000, marks: 3, frames: 7 }
+    // The same frame, nothing since: the commit's own pull (his Approve, his Follow up).
+    expect(quietSinceRender(render, { at: 900 }, { marks: 3, frames: 7 })).toBe(true)
+    expect(quietSinceRender(render, {}, { marks: 3, frames: 7 })).toBe(true)
+    // His scroll's event picked the row again after the render began; a frame was drawn in between
+    // (a wheel's tail, a fling, applied at a frame); a scroll of the page's own: never short of the end.
+    expect(quietSinceRender(render, { at: 1010 }, { marks: 3, frames: 7 })).toBe(false)
+    expect(quietSinceRender(render, { at: 900 }, { marks: 3, frames: 8 })).toBe(false)
+    expect(quietSinceRender(render, { at: 900 }, { marks: 4, frames: 7 })).toBe(false)
+    // Then the old rule: his 60 px short of the end are his; at the end of the range the pull is still put back.
+    const quiet = quietSinceRender(render, { at: 1010 }, { marks: 3, frames: 7 })
+    expect(enginePull({ atEnd: false, at: 1000 }, 1000, 940, none, quiet)).toBe(0)
+    expect(enginePull({ atEnd: true, at: 1000 }, 1000, 940, none, quiet)).toBe(60)
+  })
   // 2026-11-25: WebKit pulled 376px in a commit of the list alone, which the ResizeObserver saw first.
   // WebKit also blurs a focused box as its card is removed: the owner's repick comes in that commit.
   it('is read on a commit (from the render), on a child\'s resize and on the owner\'s repick (from the mark), never on a scroll, in a box that knows the row being read', () => {
@@ -235,8 +253,11 @@ describe('a pull at the end of the range that no input made', () => {
     expect(hook).toMatch(/const pickRead = \(\) => \{[\s\S]{0,80}keep\(box, 'repick'\);/)
     expect(hook).toContain('box.addEventListener(SCROLL_REPICK_EVENT, pickRead);')
     // On a commit his input and the page's own scrolls are counted from the render; else from the mark.
-    expect(hook).toContain("const pulledFrom = from === 'commit' ? { atEnd: held.atEnd, ...beforeAt.current } : held;")
-    expect(hook).toContain(': since !== null && readingRef.current ? enginePull(pulledFrom, since, box.scrollTop, input.current, programmaticScrollCount() === pulledFrom.marks) : 0;')
+    expect(hook).toContain("const pulledFrom = from === 'commit' ? { atEnd: held.atEnd, at: beforeAt.current.at } : held;")
+    // Short of the end only on a commit, in its render's frame (quietSinceRender); a resize and a repick keep the end-only rule.
+    expect(hook).toContain("const quiet = from === 'commit' && quietSinceRender(beforeAt.current, held, { marks: programmaticScrollCount(), frames: framesDrawn(false) });")
+    expect(hook).toContain(': since !== null && readingRef.current ? enginePull(pulledFrom, since, box.scrollTop, input.current, quiet) : 0;')
+    expect(hook).toContain('beforeAt.current = { at: performance.now(), marks: programmaticScrollCount(), frames: framesDrawn(before.current !== null) };')
     // Two keeps as a commit: the render's own, and the page shown again (hidden Home, 2026-12-10), which
     // reads no pull: it clears the scroll read before the render first, so `since` is null there.
     expect(hook.match(/keep\(box, 'commit'\)/g)).toHaveLength(2)
