@@ -1353,6 +1353,8 @@ export interface QuickStartTaskMeta {
   /** 'project' sends the new task to its project's outside service (after Walnut's check);
    *  absent or 'local' keeps it local. */
   sync?: 'local' | 'project';
+  /** The draft's Pure leader row (Task.pure_leader): true On, false Off, null Auto; left out, no change. */
+  pure_leader?: boolean | null;
 }
 
 /** The quick-start route's answer. `sessionId` is present when the engine takes a preassigned id

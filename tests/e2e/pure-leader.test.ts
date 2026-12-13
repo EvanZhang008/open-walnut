@@ -8,7 +8,8 @@
  *   3. on under the experiment: the prompt carries the block, a running session spawned before hears
  *      it, the hand-on hint rides a message, and the spawn's hooks hold the leader's reminder;
  *   4. off again: the block leaves the prompt and a session spawned on hears it is gone;
- *   5. Main or a VP with the field set reads no block (they always lead).
+ *   5. Auto: on with 3 open subtasks, off below and when Off; a task is made with its setting;
+ *   6. Main or a VP with the field set reads no block (they always lead).
  * Only the Claude CLI is mocked (no CLI runs: the messages wait in the queue).
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
@@ -78,8 +79,10 @@ describe('Pure leader on a task', () => {
     expect((await getTask(leaderId)).pure_leader).toBe(true)
     expect((await patch(leaderId, { pure_leader: null })).status).toBe(200)
     expect((await getTask(leaderId)).pure_leader).toBeUndefined()
-    // false is stored as absent too (presence-only).
+    // Off is stored (false), so Auto never turns it on; null is Auto again.
     expect((await patch(leaderId, { pure_leader: false })).status).toBe(200)
+    expect((await getTask(leaderId)).pure_leader).toBe(false)
+    expect((await patch(leaderId, { pure_leader: null })).status).toBe(200)
     expect('pure_leader' in (await getTask(leaderId))).toBe(false)
   })
 
@@ -112,6 +115,60 @@ describe('Pure leader on a task', () => {
     const gone = instructionNoticeFor({ appliedAppendSystemPrompt: spawnedOn, engine: 'claude-code' } as never, leader, { ignoreTold: false })
     expect(gone).toContain('is gone; none of its lines apply any more')
     expect(gone).toContain('You lead this task')
+  })
+
+  it('Auto: a 3rd subtask makes it a Pure leader, it stays one while one is open; Off holds it off', async () => {
+    const auto = (await addTask({ title: 'Region capacity review', project: 'Orchard' })).task.id
+    const kids: string[] = []
+    for (const t of ['Count east', 'Count west']) kids.push((await addTask({ title: t, project: 'Orchard', parent_task_id: auto })).task.id)
+    await refreshPromptInputs()
+    expect(defaultInstructions(await getTask(auto))).not.toContain(HEAD)
+    kids.push((await addTask({ title: 'Count north', project: 'Orchard', parent_task_id: auto })).task.id)
+    await refreshPromptInputs()
+    const on = defaultInstructions(await getTask(auto))
+    expect(on).toContain(HEAD)
+    expect(on).toContain('it is on Auto')
+    // Off holds it off with three open.
+    expect((await patch(auto, { pure_leader: false })).status).toBe(200)
+    expect(defaultInstructions(await getTask(auto))).not.toContain(HEAD)
+    expect((await patch(auto, { pure_leader: null })).status).toBe(200)
+    // One done: still a leader of three while two are open; all done, Auto is off.
+    expect((await patch(kids[0], { phase: 'COMPLETE' })).status).toBe(200)
+    await refreshPromptInputs()
+    expect(defaultInstructions(await getTask(auto))).toContain(HEAD)
+    for (const k of kids.slice(1)) expect((await patch(k, { phase: 'COMPLETE' })).status).toBe(200)
+    await refreshPromptInputs()
+    expect(defaultInstructions(await getTask(auto))).not.toContain(HEAD)
+  })
+
+  it('a task is made with its setting: POST /api/tasks and a quick start\'s taskMeta', async () => {
+    const made = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Lead the audit', project: 'Orchard', pure_leader: true }) })
+    expect(made.status).toBeLessThan(300)
+    const id = ((await made.json()) as { task: { id: string } }).task.id
+    expect((await getTask(id)).pure_leader).toBe(true)
+    const off = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Do it yourself', project: 'Orchard', pure_leader: false }) })
+    expect((await getTask(((await off.json()) as { task: { id: string } }).task.id)).pure_leader).toBe(false)
+    const bad = await fetch(`${base}/api/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x', pure_leader: 'yes' }) })
+    expect(bad.status).toBe(400)
+    // The agent's task_create goes through /api/v1 (src/ops/executor.ts).
+    const v1 = await fetch(`${base}/api/v1/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Lead the review', project: 'Orchard', pure_leader: true }) })
+    const v1Body = await v1.json() as { task?: { id: string }; id?: string }
+    expect(v1.status, JSON.stringify(v1Body)).toBeLessThan(300)
+    expect((await getTask((v1Body.task?.id ?? v1Body.id)!)).pure_leader).toBe(true)
+    const v1Bad = await fetch(`${base}/api/v1/tasks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'x', pure_leader: 'yes' }) })
+    expect(v1Bad.status).toBe(400)
+    const quick = async (body: Record<string, unknown>) => {
+      const res = await fetch(`${base}/api/sessions/quick-start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd: WALNUT_HOME, ...body }) })
+      expect(res.status, await res.clone().text()).toBeLessThan(300)
+      return ((await res.json()) as { taskId: string }).taskId
+    }
+    const started = await quick({ message: 'Plan the migration', taskMeta: { pure_leader: true } })
+    expect((await getTask(started)).pure_leader).toBe(true)
+    // On an existing task the draft's pick is written before its session starts.
+    expect(await quick({ message: 'go on', taskId: started, taskMeta: { pure_leader: false } })).toBe(started)
+    expect((await getTask(started)).pure_leader).toBe(false)
+    const badMeta = await fetch(`${base}/api/sessions/quick-start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ cwd: WALNUT_HOME, message: 'x', taskMeta: { pure_leader: 'on' } }) })
+    expect(badMeta.status).toBe(400)
   })
 
   it('Main or a VP with the field set reads no block', async () => {

@@ -955,6 +955,11 @@ tasksRouter.post('/', async (req: Request, res: Response, next: NextFunction) =>
     const director = parseDirectorInput(req.body.director)
     if (!director.ok) { res.status(400).json({ error: director.error }); return }
     body.director = director.value === 'yes' || director.value === 'no' ? director.value : undefined
+    // Pure leader from the start (Task.pure_leader): true On, false Off; null or left out is Auto.
+    if (req.body.pure_leader !== undefined && req.body.pure_leader !== null && typeof req.body.pure_leader !== 'boolean') {
+      res.status(400).json({ error: 'pure_leader must be true, false or null' }); return
+    }
+    body.pure_leader = typeof req.body.pure_leader === 'boolean' ? req.body.pure_leader : undefined
     // This is the web console's create, which sends no caller. A session that reaches
     // it anyway (the `api` op, a raw request) meets the same related-open-tasks check
     // as POST /api/v1/tasks (related-open-tasks.ts), and a worker files in another

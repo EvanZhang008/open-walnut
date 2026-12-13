@@ -317,8 +317,9 @@ describe('nothing refuses Main\'s or a VP\'s own command', () => {
 })
 
 // A task the user turned Pure leader on for (core/org/pure-leader.ts; 2026-12-10, the user: "for detiala
-// or subtask, acreate the subagtne or usubtask"): the same reminder at its 3rd command, in its words.
-// Starting a subagent of any kind is handing on, never counted; its browser steps are its own work.
+// or subtask, acreate the subagtne or usubtask"): the reminder in its own words, at its 1st command
+// (2026-12-12, the user: "你自己不应该做任何的 action"), once a turn. Starting a subagent of any kind is
+// handing on, never counted; its browser steps are its own work.
 describe('a Pure leader\'s work reminder', () => {
   const LEADER_CALLS: Array<[string, Record<string, unknown>, boolean]> = [
     ['Agent', { description: 'fix it', prompt: 'edit x', subagent_type: 'general-purpose' }, false],
@@ -338,13 +339,16 @@ describe('a Pure leader\'s work reminder', () => {
     const sid = `sid-leader-${Math.random().toString(36).slice(2)}`
     const said: string[] = []
     for (let i = 0; i < 3; i++) said.push(await callAsync(tool, input, sid, 'leader'))
-    expect(said[2] !== '', 'the 3rd of the same call is reminded only when it counts').toBe(counts)
-    if (counts) expect(said[2]).toBe(orgWorkReminder('leader'))
+    expect(said[0] !== '', 'the 1st of the same call is reminded only when it counts').toBe(counts)
+    if (counts) expect(said[0]).toBe(orgWorkReminder('leader'))
+    // Once a turn: the 2nd and 3rd say nothing more.
+    expect(said.slice(1)).toEqual(['', ''])
   }, 30_000)
 
   it('names subagents and subtasks, and only reminds', () => {
     const text = orgWorkReminder('leader')
-    expect(text).toContain('3rd command')
+    expect(text).toContain('a command of your own')
+    expect(text).toContain('no action and draw no conclusion yourself')
     expect(text).toContain('Agent tool')
     expect(text).toContain('task_create')
     expect(text).not.toMatch(/team/)

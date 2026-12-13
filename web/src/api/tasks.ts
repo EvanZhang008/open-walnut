@@ -221,6 +221,8 @@ export interface CreateTaskInput {
   focus_tier?: string;
   /** Born a Director under its VP (Task.director; src/core/task-director.ts). */
   director?: 'yes';
+  /** Pure leader from the start (Task.pure_leader): true On, false Off; left out, Auto. */
+  pure_leader?: boolean;
 }
 
 export interface UpdateTaskInput {

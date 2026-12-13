@@ -11,6 +11,7 @@
  * This file is the pure half (the row it starts from, the launch it sends, the task "for later" it
  * files), so the rules are graded without a DOM. The drawer owns the state (useAskObjectDraft.ts).
  */
+import { pureLeaderValue } from '@/components/sessions/pure-leader-choice';
 import type { CreateTaskInput } from '@/api/tasks';
 import { ASK_WALNUT_PROJECT, type DraftColumn } from '@/components/sessions/draft-column';
 import { enterWalnutDraft, launchMetaFor } from '@/components/sessions/draft-ownership';
@@ -45,6 +46,8 @@ function taskMetaOf(draft: DraftColumn, tierKnown: TierKnown): NonNullable<AskSe
     ...(meta.endDate ? { end_date: meta.endDate } : {}),
     // The launch bar's Sync chip: Local unless the person picked the project's service.
     ...(meta.sync ? { sync: meta.sync } : {}),
+    // The + menu's Pure leader row (pure-leader-choice.ts), Start Task only: an ask has none.
+    ...(meta.pureLeader && !draft.walnut ? { pure_leader: pureLeaderValue(meta.pureLeader) } : {}),
   };
 }
 
@@ -125,6 +128,8 @@ export function askTaskForLater(input: {
     // project's service, as a launch's does (quick-start), so what the chip said is what happens.
     ...(input.draft.meta.sync === 'project' ? {} : { source: 'local' }),
     ...(tier ? { pinned: true, ...(input.tierKnown(tier) !== false ? { focus_tier: tier } : {}) } : { pinned: false }),
+    // The + menu's Pure leader row: On or Off rides the create; Auto is no value.
+    ...(meta.pureLeader === 'on' || meta.pureLeader === 'off' ? { pure_leader: meta.pureLeader === 'on' } : {}),
     ...(meta.dueDate ? { due_date: meta.dueDate } : {}),
     ...(meta.startDate ? { start_date: meta.startDate } : {}),
     ...(meta.endDate ? { end_date: meta.endDate } : {}),

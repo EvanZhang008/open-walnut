@@ -2850,9 +2850,10 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     const { title, project, priority, due_date: dueDate, start_date: startDate,
       end_date: endDate, description, pinned, focus_tier: focusTier, group_id: groupId,
       launch_cwd: launchCwd, launch_host: launchHost, user_words: userWords, idempotency_key: idempotencyKey, tags,
-      confirm_new: confirmNew, new_reason: newReason, local, director: directorRaw } = (req.body ?? {}) as {
+      confirm_new: confirmNew, new_reason: newReason, local, director: directorRaw, pure_leader: pureLeaderRaw } = (req.body ?? {}) as {
       local?: unknown
       director?: unknown
+      pure_leader?: unknown
       title?: unknown
       project?: unknown
       user_words?: unknown
@@ -2896,6 +2897,10 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
     const directorParse = parseDirectorInput(directorRaw)
     if (!directorParse.ok) { sendError(res, 400, 'bad_request', directorParse.error); return }
     const director = directorParse.value === 'yes' || directorParse.value === 'no' ? directorParse.value : undefined
+    // pure_leader (additive, 2026-12-12; task_create): Task.pure_leader, true On, false Off; null or left out is Auto.
+    if (pureLeaderRaw !== undefined && pureLeaderRaw !== null && typeof pureLeaderRaw !== 'boolean') {
+      sendError(res, 400, 'bad_request', 'pure_leader must be true, false or null'); return
+    }
     const { addTaskIdempotently, validateIdempotencyKey, TaskCreateConflict } = await import('../../core/task-create-idempotency.js')
     if (idempotencyKey !== undefined) {
       try { validateIdempotencyKey(idempotencyKey) }
@@ -3084,6 +3089,7 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
         ...(pluginOnly ? { plugin_only: pluginOnly } : {}),
         ...(local === true ? { source: 'local' as const } : {}),
         ...(director ? { director } : {}),
+        ...(typeof pureLeaderRaw === 'boolean' ? { pure_leader: pureLeaderRaw } : {}),
         asyncPush: true,
       }
       // Human/AI create surface (phone Quick Add, `walnut add`, the task_create

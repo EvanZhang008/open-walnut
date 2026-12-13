@@ -96,6 +96,7 @@ import { TaskQuickActions } from './TaskQuickActions';
 import * as ICONS from '@/components/common/Icons';
 import { useFocusBarContextSafe } from '@/contexts/FocusBarContext';
 import { useStoreTask, useTasksContextSafe } from '@/contexts/TasksContext';
+import { useDraftPureLeaderChoices } from './use-pure-leader-row';
 import '@/styles/walnut-agent.css';
 import { COMPOSER_INSERT_EVENT, type ComposerInsertDetail } from '@/utils/composer-insert';
 import { useFocusRequest } from '@/utils/focus-when-shown';
@@ -699,6 +700,7 @@ export function DraftSessionPanel({
   const boundTask = useStoreTask(boundTaskId);
   // '' for the Inbox, the draft's own word for it, whether the task says `Inbox` or ''.
   const boundProject = boundTask ? projectGroupKey(boundTask.project) : null;
+  const draftPlusChoices = useDraftPureLeaderChoices(draft, { fork: isFork, walnut: isWalnut, plainChat: !!plainChat }, boundTask, isBound, onMetaChange);
   // The launch bar's project chip on a bound draft moves the task NOW, the same
   // write as the header kebab's Project row: Start reuses the existing task and
   // never refiles it, so a draft-only pick would be a control that does nothing.
@@ -910,10 +912,10 @@ export function DraftSessionPanel({
             : isWalnut
               ? askLabel
               : 'Start the session'}
-      // Only offered where the parse actually runs. A fork has nothing to
-      // guess at, Ask Walnut has no launch pills, and a column with no
-      // onAiParse has nowhere to put the answer — a switch that changes
-      // nothing about the composer in front of you is worse than none.
+      plusMenuChoices={draftPlusChoices}
+      // Only offered where the parse actually runs. A fork has nothing to guess at, Ask Walnut has no launch
+      // pills, and a column with no onAiParse has nowhere to put the answer — a switch that changes nothing
+      // about the composer in front of you is worse than none.
       plusMenuToggles={onAiParse && !isFork && !isWalnut ? [{
         id: 'quick-parse',
         // Kept as short as its neighbours ("Attach image", "Commands") so the
@@ -924,9 +926,8 @@ export function DraftSessionPanel({
           ? 'A model reads what you type and fills the folder, project and date pills. Off by default: on a Claude Code provider each guess starts a whole CLI process, which is slow enough to hold up the rest of the page.'
           : 'Off. Turn on to let a model read what you type and fill the folder, project and date pills — one background request per sentence.',
         onToggle: setQuickParseEnabled,
-        // The other half of "mounting a composer costs nothing": the flag is
-        // read when the menu that draws this switch opens, so the row tells the
-        // truth for someone who turned it on and reloaded without typing yet.
+        // The other half of "mounting a composer costs nothing": the flag is read when the menu that draws this
+        // switch opens, so the row tells the truth for someone who turned it on and reloaded without typing yet.
         onMenuOpen: ensureQuickParseLoaded,
       }] : undefined}
       draftKey={draftComposerKey(draft.id)}

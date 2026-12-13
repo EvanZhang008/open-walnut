@@ -95,6 +95,9 @@ export interface QuickStartTaskMeta {
    *  keeps it in Walnut (the draft's default), 'project' sends it to the project's service once
    *  Walnut checked it is not private (core/private-tasks/). */
   sync?: 'local' | 'project';
+  /** The draft's Pure leader row (pure-leader-choice.ts): left out, the new task's Auto, or a bound
+   *  task's own setting unchanged. A choice about THIS task, never part of a folder's launch memory. */
+  pureLeader?: 'auto' | 'on' | 'off';
 }
 
 interface Props {

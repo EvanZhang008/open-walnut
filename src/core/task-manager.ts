@@ -1587,6 +1587,8 @@ export interface AddTaskInput {
   /** Born a Director ('yes') or a leader that is not one ('no'); omitted = auto (Task.director).
    *  An org node takes none (OrgNodeDirectorError). */
   director?: import('./types.js').DirectorChoice;
+  /** Pure leader from the start (Task.pure_leader): true On, false Off; left out, Auto. */
+  pure_leader?: boolean;
   /** The plugin whose own view is the only place the task shows (see Task.plugin_only). Such a
    *  task never syncs (born local) and is never pinned. */
   plugin_only?: string;
@@ -3731,6 +3733,7 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
       ...(input.org_role ? { org_role: input.org_role } : {}),
       ...(input.router_area_id ? { router_area_id: input.router_area_id } : {}),
       ...(input.director === 'yes' || input.director === 'no' ? { director: input.director } : {}),
+      ...(typeof input.pure_leader === 'boolean' ? { pure_leader: input.pure_leader } : {}),
       ...(keptBy ? { plugin_only: keptBy } : {}),
       ...(syncHold ? { sync_hold: syncHold } : {}),
       // Born pinned (interactive/AI creates — newTaskPinDefault), in the tier
@@ -4986,7 +4989,7 @@ export interface UpdateTaskInput {
   threads_on?: boolean | null;
   /** Threads only for this task (Task.threads_only); false or null clears it. */
   threads_only?: boolean | null;
-  /** Pure leader for this task (Task.pure_leader); false or null clears it. */
+  /** Pure leader for this task (Task.pure_leader): true On, false Off, null back to Auto. */
   pure_leader?: boolean | null;
   /** A Director under its VP (Task.director): 'yes' / 'no' stored, 'auto' or null deletes it.
    *  An org node refuses yes / no (OrgNodeDirectorError, task-director.ts). */
@@ -5524,8 +5527,8 @@ export async function updateTask(
   if (updates.threads_only !== undefined) { if (updates.threads_only) task.threads_only = true; else delete task.threads_only; }
   // Off from anywhere (the ⋮ menu, his words, another client) clears Threads only: turned on again, it is On.
   else if (updates.threads_on === false) delete task.threads_only;
-  // Stored as presence-only (true or absent): false and null clear it.
-  if (updates.pure_leader !== undefined) { if (updates.pure_leader) task.pure_leader = true; else delete task.pure_leader; }
+  // Kept as said: true On, false Off, null back to Auto (pure-leader.ts pureLeaderSetting).
+  if (updates.pure_leader !== undefined) { if (updates.pure_leader === null) delete task.pure_leader; else task.pure_leader = updates.pure_leader; }
   applyDirector(task, updates.director);
   // Track parent change for plugin notification (fired after writeStore)
   let parentChangeAction: (() => void) | undefined;

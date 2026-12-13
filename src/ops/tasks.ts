@@ -156,6 +156,8 @@ const DEFAULT_TASK_LIST_LIMIT = 50
  */
 /** Task.director, as task_update and task_create take it (core/org/org-directors.ts). */
 const DIRECTOR_DESCRIPTION = 'Director under its VP on the Org page: auto (default: a task with open subtasks is one), yes, no'
+/** Task.pure_leader (core/org/pure-leader.ts): the + menu's Pure leader row, for an agent too. */
+const PURE_LEADER_DESCRIPTION = 'Pure leader (it plans and hands all work on, no command or conclusion of its own): true On, false Off; omitted, Auto (on with 3+ subtasks, one still open)'
 
 const TASK_LIST_ALWAYS = ['id', 'title', 'phase', 'project', 'updated_at'] as const
 const TASK_LIST_WHEN_SET = [
@@ -677,6 +679,7 @@ defineOp({
     description: z.string().optional().describe('Longer body text (write-only)'),
     tags: z.array(z.string()).max(LIST_MAX).optional().describe('Initial task tags'),
     director: z.enum(['yes', 'no']).optional().describe(`${DIRECTOR_DESCRIPTION}; omit for auto`),
+    pure_leader: z.boolean().optional().describe(PURE_LEADER_DESCRIPTION),
     local: z.boolean().optional().describe('true keeps the task out of the outside service its project syncs to (a private matter: the user\'s own promotion or performance, feedback on a colleague, pay, health, immigration, money, family, a job search, a personal side project). Default: the project\'s service, after Walnut checks it is not private'),
     pinned: z.boolean().optional().describe('Join the pinned board. Default: your task\'s (from inside a task), otherwise true. false keeps the task off the board'),
     // Exact ids only — this rides straight to the server, which validates

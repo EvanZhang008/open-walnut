@@ -41,6 +41,7 @@ import { TaskDetailModal } from '@/components/tasks/TaskDetailModal';
 import { OutsideTaskDetail } from '@/components/tasks/OutsideTaskDetail';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
 import { shownTaskOf } from '@/components/sessions/panel-task-copy';
+import { pureLeaderValue } from '@/components/sessions/pure-leader-choice';
 import { PendingSessionPanel } from '@/components/sessions/PendingSessionPanel';
 import { seedLaunchPrompt } from '@/components/sessions/launch-prompt-seed';
 import { DraftSessionPanel } from '@/components/sessions/DraftSessionPanel';
@@ -2557,7 +2558,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // `pinnedTier: null` = explicitly NOT pinned (a draft whose tier the user
   // unpinned): sent as `pinned: false`, because a create that says nothing is
   // pinned to Satellite by the server (newTaskPinDefault).
-  const handleCreate = useLeanCallback(async (input: { title: string; priority: string; project?: string; description?: string; due_date?: string; start_date?: string; end_date?: string; pinnedTier?: string | null; capture?: boolean; local?: boolean }) => {
+  const handleCreate = useLeanCallback(async (input: { title: string; priority: string; project?: string; description?: string; due_date?: string; start_date?: string; end_date?: string; pinnedTier?: string | null; capture?: boolean; local?: boolean; pure_leader?: boolean }) => {
     const tier = input.pinnedTier;
     // Quick-capture ("Add to <tier>…" inline rows, Focus Dock) routes to the user's
     // configured Default Platform + Project instead of the active tab's project — so a
@@ -2597,6 +2598,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         ...(input.capture ? { source: captureSource } : {}),
         // Local by the creator's choice (the draft's Sync chip): never sent to the project's service.
         ...(input.local ? { source: 'local' } : {}),
+        ...(typeof input.pure_leader === 'boolean' ? { pure_leader: input.pure_leader } : {}),
         ...(tier ? { pinned: true, ...(tierKnown ? { focus_tier: tier } : {}) } : tier === null ? { pinned: false } : {}),
       },
       tier
@@ -3215,6 +3217,9 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         ...(metaSnapshot.startDate ? { start_date: metaSnapshot.startDate } : {}),
         ...(metaSnapshot.endDate ? { end_date: metaSnapshot.endDate } : {}),
         ...(metaSnapshot.sync ? { sync: metaSnapshot.sync } : {}),
+        // The draft's Pure leader row (pure-leader-choice.ts): only once picked, and never for an ask
+        // (a pick before the draft became one stays in its meta, the row hidden).
+        ...(metaSnapshot.pureLeader && !opts?.walnutAgent ? { pure_leader: pureLeaderValue(metaSnapshot.pureLeader) } : {}),
       } : undefined;
       // ACP engines are local-only: if the user picked one and then confirmed a
       // remote-host path (the toggle disables but meta keeps the stale value),
@@ -3598,6 +3603,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         ...(meta?.endDate ? { end_date: meta.endDate } : {}),
         // The draft's Sync chip: in a project that syncs, Local unless the user picked its service.
         local: meta?.sync !== 'project' && !!projectService(draft?.project, projectRegistry.sourceByName),
+        // The draft's Pure leader row: On or Off rides the create; Auto is no value.
+        ...(meta?.pureLeader === 'on' || meta?.pureLeader === 'off' ? { pure_leader: meta.pureLeader === 'on' } : {}),
       });
     } catch {
       // The create rejected (useTasks already showed the operation-error banner and

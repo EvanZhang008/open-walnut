@@ -106,6 +106,7 @@ const SAMPLE: InstructionTask[] = [
   { id: 'w1', project: 'Garden' },
   { id: 'w2', project: 'Garden', threads_on: true },
   { id: 'w3', project: 'Garden', threads_on: true, threads_only: true },
+  { id: 'p1', project: 'Garden', pure_leader: true },
   { id: 'l1', project: 'Garden', org_role: 'lead' },
   { id: 'm1', project: 'Inbox', org_role: 'main' },
   { id: 'a1', project: 'Ask Gardener', walnut_agent: true },
@@ -114,7 +115,7 @@ const SAMPLE: InstructionTask[] = [
 describe('one key never stands for two different default instructions', () => {
   const EXPERIMENTS = [
     'task_threads', 'threads_modes', 'threads_kept_by_walnut', 'threads_reply_tag', 'threads_reply_is_card', 'threads_each_question',
-    'threads_one_matter', 'ask_threads', 'threads_close_settled', 'brief_off', 'threads_layers', 'real_use_watch',
+    'threads_one_matter', 'ask_threads', 'threads_close_settled', 'brief_off', 'threads_layers', 'real_use_watch', 'pure_leader',
   ];
   const states: Array<{ name: string; set: () => Promise<void> }> = [
     { name: 'the base', set: async () => {} },

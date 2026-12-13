@@ -56,7 +56,7 @@ export interface HintPlan {
 }
 
 /** The role and agent the audience rules see, from the session's task. */
-export function hintTargetOf(sessionId: string, task: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null | undefined): HintTarget {
+export function hintTargetOf(sessionId: string, task: Pick<Task, 'id' | 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null | undefined): HintTarget {
   if (!task) return { sessionId };
   let role: MessageHintRole = 'other';
   if (task.org_role === 'main') role = 'main';
@@ -689,7 +689,7 @@ export async function prepareQueuedHintedSend(
  */
 export async function stateHintsAfterCompaction(
   record: SessionRecord,
-  task?: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null,
+  task?: Pick<Task, 'id' | 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null,
   config?: HintConfig,
   now = Date.now(),
 ): Promise<string> {
@@ -740,7 +740,7 @@ const HOST_TRIGGERS: ReadonlySet<string> = new Set(['every_turn', 'session_start
 export function hostReplyTail(
   record: HintRecord & { claudeSessionId: string },
   config: HintConfig,
-  task?: Pick<Task, 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null,
+  task?: Pick<Task, 'id' | 'org_role' | 'agent_id' | 'parent_task_id' | 'walnut_agent' | 'project' | 'pure_leader'> | null,
 ): string | null {
   const hints = effectiveHints(config).filter((h) => h.placement === 'after');
   const plan = planHints({ hints, target: hintTargetOf(record.claudeSessionId, task), record, config, only: HOST_TRIGGERS });

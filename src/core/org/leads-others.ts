@@ -11,6 +11,10 @@
  * and which tasks have an open subtask, kept here from the store's in-memory rows. That set is a
  * prompt input (sessions/prompt-inputs.ts refreshPromptInputs fills it, promptInputsKey names it), so
  * a session whose role changed is told the difference once, by the instruction notice.
+ *
+ * 2026-12-12, the user: "当它有三个以上的 subtask，那其实它就应该只做一个 pure leader": the same read
+ * also keeps the tasks with PURE_LEADER_AUTO_SUBTASKS or more subtasks, one still open, which a Pure leader left
+ * on Auto (pure-leader.ts isPureLeader) leads as one.
  */
 import { log } from '../../logging/index.js';
 import { pureLeaderNow } from './pure-leader-switch.js';
@@ -30,21 +34,53 @@ export function leadsOthers(task: LeaderTask, hasOpenSubtask: boolean): boolean 
 
 type Row = { parent_task_id?: string; phase?: string };
 
-/** The ids of the tasks with an open subtask, as last read; the rows it was read from; a number that moves when it changes. */
+/**
+ * How many direct subtasks make a task on Auto a Pure leader, one of them still open (2026-12-12, the
+ * user: "三个以上的 subtask"). Counted done or not, so a leader of three stays one while it wraps up the
+ * last two instead of turning back into a worker at the first that completes; off once none is open.
+ */
+export const PURE_LEADER_AUTO_SUBTASKS = 3;
+
+/**
+ * The ids of the tasks with an open subtask, and of those with PURE_LEADER_AUTO_SUBTASKS or more, as
+ * last read; the rows they were read from; a number that moves when either changes (only a crossing
+ * of either line moves it, so a 4th or 5th subtask costs no prompt rebuild).
+ */
 let openParents: ReadonlySet<string> = new Set();
+let busyParents: ReadonlySet<string> = new Set();
 let readFrom: readonly Row[] | null = null;
 let generation = 0;
 
-/** The ids of the tasks with an open (not COMPLETE) subtask among `rows`. Pure. */
-export function openParentsOf(rows: readonly Row[]): Set<string> {
-  const out = new Set<string>();
-  for (const t of rows) if (t.parent_task_id && t.phase !== 'COMPLETE') out.add(t.parent_task_id);
+/** How many direct subtasks each task has among `rows`, and how many of them are open (not COMPLETE). Pure. */
+export function subtaskCounts(rows: readonly Row[]): Map<string, { all: number; open: number }> {
+  const out = new Map<string, { all: number; open: number }>();
+  for (const t of rows) {
+    if (!t.parent_task_id) continue;
+    const c = out.get(t.parent_task_id) ?? { all: 0, open: 0 };
+    c.all += 1;
+    if (t.phase !== 'COMPLETE') c.open += 1;
+    out.set(t.parent_task_id, c);
+  }
   return out;
 }
 
-function setOpenParents(next: Set<string>): void {
-  if (next.size === openParents.size && [...next].every((id) => openParents.has(id))) return;
+/** Does a task with these counts lead on Auto: PURE_LEADER_AUTO_SUBTASKS or more subtasks, one still open. Pure. */
+export const autoLeads = (c: { all: number; open: number } | undefined): boolean => !!c && c.all >= PURE_LEADER_AUTO_SUBTASKS && c.open > 0;
+
+/** The ids of the tasks with an open (not COMPLETE) subtask among `rows`. Pure. */
+export function openParentsOf(rows: readonly Row[]): Set<string> {
+  return new Set([...subtaskCounts(rows)].filter(([, c]) => c.open > 0).map(([id]) => id));
+}
+
+const sameSet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => a.size === b.size && [...a].every((id) => b.has(id));
+
+function setOpenParents(rows: readonly Row[]): void {
+  const counts = subtaskCounts(rows);
+  const next = new Set([...counts].filter(([, c]) => c.open > 0).map(([id]) => id));
+  const busy = new Set([...counts].filter(([, c]) => autoLeads(c)).map(([id]) => id));
+  if (sameSet(next, openParents) && sameSet(busy, busyParents)) return;
   openParents = next;
+  busyParents = busy;
   generation += 1;
 }
 
@@ -59,7 +95,7 @@ export async function refreshOpenParents(): Promise<void> {
     const rows = await taskStoreSnapshot();
     if (rows === readFrom) return;
     readFrom = rows;
-    setOpenParents(openParentsOf(rows));
+    setOpenParents(rows);
   } catch (error) {
     log.session.warn('leads-others: could not read the task list; the last set of leaders stands', { error: String(error) });
   }
@@ -70,6 +106,11 @@ export function leadsOthersNow(task: LeaderTask): boolean {
   return leadsOthers(task, !!task.id && openParents.has(task.id));
 }
 
+/** Whether the task had PURE_LEADER_AUTO_SUBTASKS or more open subtasks at the last read (refreshOpenParents). */
+export function autoLeadsNow(taskId: string | undefined): boolean {
+  return !!taskId && busyParents.has(taskId);
+}
+
 /** A number that changes whenever the set last read changed (sessions/prompt-inputs.ts promptInputsKey). */
 export function openParentsGeneration(): number {
   return generation;
@@ -78,5 +119,5 @@ export function openParentsGeneration(): number {
 /** Tests: the set as if read from these rows (the next refresh reads the store again). */
 export function _setOpenParentsForTesting(rows: readonly Row[]): void {
   readFrom = null;
-  setOpenParents(openParentsOf(rows));
+  setOpenParents(rows);
 }

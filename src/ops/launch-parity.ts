@@ -55,6 +55,7 @@ export const TASK_META_PARITY: Readonly<Record<string, ParityEntry>> = {
   due_date: { op: 'task_create.due_date' },
   start_date: { op: 'task_create.start_date' },
   end_date: { op: 'task_create.end_date' },
+  pure_leader: { op: ['task_create.pure_leader', 'api'], note: 'a bound draft writes it on its existing task; an agent sets that with PATCH /api/tasks/:id (true On, false Off, null Auto)' },
   sync: { op: 'task_create.local', note: 'the draft\'s Local / <service> chip; local:true is its Local' },
   unread: { none: 'A person can only clear an unread flag the draft\'s AI set; a new task an agent files is read.' },
 }

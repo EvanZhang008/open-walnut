@@ -1027,10 +1027,11 @@ export interface Task {
    *  core/org/keeps-threads.ts threadsOnlyFor): its session page is its threads and he talks to them
    *  only. Read only while it keeps Threads; an older Walnut ignores it and shows the task as On. */
   threads_only?: boolean;
-  /** The user turned Pure leader on for this task (the + menu's Pure leader row, experiment
-   *  pure_leader; core/org/pure-leader.ts): it plans, decides and hands the work he gave it to
-   *  subagents and subtasks, reminded at its 3rd command of a turn, never stopped. Stored as
-   *  presence-only (true or absent); never read on an org node or an ask. */
+  /** Pure leader for this task (the + menu's Pure leader row, also offered when a task is made;
+   *  experiment pure_leader; core/org/pure-leader.ts): true On, false Off, absent Auto, on while it
+   *  has 3 or more open subtasks. A Pure leader plans, splits and hands the work he gave it to
+   *  subagents and subtasks, runs no command and draws no conclusion of its own, reminded and never
+   *  stopped. Never read on an org node or an ask; a Walnut older than Auto reads only true. */
   pure_leader?: boolean;
   /** A Director under its VP on the Org page (src/core/org/org-tree.ts isDirector): 'yes' even
    *  with no team, 'no' for a leader that is not one. Absent = auto: a task with an open subtask

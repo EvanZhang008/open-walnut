@@ -48,6 +48,9 @@ export interface QuickStartTaskMeta {
    *  keeps it local (a launch's default), 'project' gives it the project's source once Walnut's
    *  private-task check passed it (core/private-tasks/). */
   sync?: 'local' | 'project';
+  /** The draft's Pure leader row (Task.pure_leader): true On, false Off, null Auto; left out, no change.
+   *  The one taskMeta pick a launch on an existing task applies too: it is the row the user set there. */
+  pure_leader?: boolean | null;
 }
 
 export interface QuickStartParams {
@@ -620,6 +623,11 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     if (walnutAgent && !updatedTask.walnut_agent && askAgent?.id === GENERAL_AGENT_ID) {
       updatedTask = (await updateTask(updatedTask.id, { walnut_agent: true }, { source })).task;
     }
+    // The New session draft's Pure leader row (2026-12-12, the user: "create session create task的时候都应该能
+    // 选择这个 pure leader"): written before the session starts, so its first prompt reads it.
+    if (taskMeta?.pure_leader !== undefined && (taskMeta.pure_leader ?? undefined) !== updatedTask.pure_leader) {
+      updatedTask = (await updateTask(updatedTask.id, { pure_leader: taskMeta.pure_leader }, { source })).task;
+    }
     // One session per task (one-session-per-task.ts): a task that already
     // holds a conversation continues it; one whose start never got a turn is
     // retired here and replaced by the session below.
@@ -765,6 +773,8 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
         ...(taskMeta?.due_date ? { due_date: taskMeta.due_date } : {}),
         ...(taskMeta?.start_date ? { start_date: taskMeta.start_date } : {}),
         ...(taskMeta?.end_date ? { end_date: taskMeta.end_date } : {}),
+        // The draft's Pure leader row: On or Off rides the create; Auto is no value.
+        ...(typeof taskMeta?.pure_leader === 'boolean' ? { pure_leader: taskMeta.pure_leader } : {}),
         ...(pinNewTask ? { pinned: true } : {}),
         ...(bornTier ? { focus_tier: bornTier } : {}),
         // The per-task Personal-AI marker — task lists key the amber title on

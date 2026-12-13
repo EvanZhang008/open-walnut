@@ -211,8 +211,8 @@ export const EXPERIMENTAL_FEATURES = [
   {
     id: 'pure_leader',
     name: 'Pure leader',
-    description: 'A Pure leader row in the session box\'s + menu, for any task but Main, a VP or an ask. Turned on, the task plans, decides and hands the work you gave it to subagents and subtasks: it splits that work itself and tells you, answers your direct questions with a subagent, and Walnut reminds it at its 3rd command of its own in a turn, never stopping one. Off, the task works as it does today.',
-    summary: 'A Pure leader row in the + menu: the task plans, decides and hands its work to subagents and subtasks.',
+    description: 'A Pure leader row in the session box\'s + menu and in the draft that makes a task or session, for any task but Main, a VP or an ask: Auto (the default: on while the task has 3 or more subtasks, one still open), On or Off. On, the task plans, splits and hands the work you gave it to subagents and subtasks, runs no command and draws no conclusion of its own (its workers read and conclude; a doubt goes back to them or to a fresh agent), has each piece verified before it tells you it is done, and Walnut reminds it at its first command of its own in a turn, never stopping one. Off, the task works as before, however many subtasks it has.',
+    summary: 'Pure leader, Auto, On or Off: a task with 3+ subtasks, or one you turn On, plans, hands on and has it verified.',
     default: false,
   },
   {

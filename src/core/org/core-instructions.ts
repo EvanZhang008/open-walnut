@@ -28,6 +28,17 @@ export type CoreInstructionRole = 'main' | 'lead';
  */
 export const ORG_SELF_COMMAND_LIMIT = 3;
 
+/**
+ * A Pure leader runs none of its own (2026-12-12, the user: "你自己不应该做任何的 action，任何的
+ * conclusion，这都应该是 sub task"): it is reminded at its 1st, and never refused.
+ */
+export const PURE_LEADER_SELF_COMMAND_LIMIT = 1;
+
+/** At which command of its own in a turn a node is reminded to hand the work on. */
+export function selfCommandLimit(role: HandOnRole): number {
+  return role === 'leader' ? PURE_LEADER_SELF_COMMAND_LIMIT : ORG_SELF_COMMAND_LIMIT;
+}
+
 /** 1st, 2nd, 3rd, 4th ... (English: the model reads it). */
 export function ordinal(n: number): string {
   const t = n % 100;
@@ -58,10 +69,14 @@ export function orgHandOnHint(role: HandOnRole): string {
   // 2026-11-19: the source-check rule rides here too, so it is in front of the node when it writes to the user.
   // 2026-11-21: and how a hand-over passes the user's words on (delegate-words.ts), in front of the node when it hands on.
   // A Pure leader has no team: its subagents and subtasks (pure-leader.ts).
-  const rest = role === 'leader' ? `you lead this task: hand the rest on: ${orgHandOn(role)}` : 'hand the rest to your team'
-  return `at most ${ORG_SELF_COMMAND_LIMIT} commands of your own a turn, only to look; ${rest}. `
-    + 'Tell the user as fact only what you checked; else say whose word it is. '
-    + DELEGATE_WORDS_HAND_ON;
+  const own = role === 'leader'
+    ? `you lead this task: no command and no conclusion of your own; hand it on: ${orgHandOn(role)}`
+    : `at most ${ORG_SELF_COMMAND_LIMIT} commands of your own a turn, only to look; hand the rest to your team`
+  // A Pure leader checks nothing itself (pure-leader.ts RULES): its facts are what a worker read.
+  const facts = role === 'leader'
+    ? 'Tell the user as fact only what a worker read at its source; else it is not known yet. '
+    : 'Tell the user as fact only what you checked; else say whose word it is. '
+  return `${own}. ` + facts + DELEGATE_WORDS_HAND_ON;
 }
 
 export function orgSelfWorkRule(role: CoreInstructionRole): string {

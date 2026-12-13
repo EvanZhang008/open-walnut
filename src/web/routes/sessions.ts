@@ -394,6 +394,8 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
         end_date?: string
         /** 'project' gives the task its project's outside source (after the private-task check). */
         sync?: 'local' | 'project'
+        /** The draft's Pure leader row: true On, false Off, null Auto. */
+        pure_leader?: boolean | null
       }
       /** Optional launch intent — 'fix-walnut' wraps the message in a repair briefing. */
       intent?: string
@@ -628,6 +630,10 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
         res.status(400).json({ error: `Invalid taskMeta.pinTier: ${taskMeta.pinTier}. Must be one of: ${validTiers.join(', ')}` })
         return
       }
+    }
+    if (taskMeta?.pure_leader !== undefined && taskMeta.pure_leader !== null && typeof taskMeta.pure_leader !== 'boolean') {
+      res.status(400).json({ error: 'Invalid taskMeta.pure_leader: must be true, false or null' })
+      return
     }
     if (taskMeta?.sync !== undefined && taskMeta.sync !== 'local' && taskMeta.sync !== 'project') {
       res.status(400).json({ error: 'Invalid taskMeta.sync: must be local or project' })
