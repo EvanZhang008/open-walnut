@@ -19,7 +19,7 @@ import path from 'node:path'
 import { guardedPath } from '../setup/exec-guard.js'
 import { timeBase } from '../helpers/wall-clock-cures.js'
 import { READBACK_GUARD_COMMAND, READBACK_CHECK_COMMAND, READBACK_PRE_COMMAND, READBACK_PROMPT_COMMAND, REPORT_OPS, readbackGuardHooks } from '../../src/providers/readback-guard-hook.js'
-import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX } from '../../src/lib/readback-kinds.js'
+import { OUTWARD_KINDS, CAUSE_WORDS, CAUSE_HOLD_MAX, WALNUT_READ_ACTIONS } from '../../src/lib/readback-kinds.js'
 import { USER_TEXT_OPS } from '../../src/lib/user-text-ops.js'
 import { sessionSettingsHooks } from '../../src/providers/session-settings-hooks.js'
 
@@ -277,17 +277,20 @@ describe('readback check: a cause or a phone number told with nothing read', () 
     s.ask('why is there no tag in the raw view? check it')
     s.post('Agent', { description: 'why', prompt: 'look' })
     expect(s.stop('It is hidden, and the root cause is that every view strips it.')?.reason).toMatch(/gives a cause .*since the person's last message/)
-    // A Walnut notice or another task's note is not the person's message: the read before it still counts.
+    // A Walnut notice or another task's note in his turn is not the person's message: the read before it still counts.
     const t = session()
+    t.ask('why is it hidden?')
     t.post('Read', { file_path: '/src/card-tag.ts' })
     t.ask('<walnut-message kind="peer-note" from="x">a result</walnut-message>')
     expect(t.stop('It is hidden, and the root cause is that every view strips it.')).toBeNull()
-    expect(t.state()).not.toMatch(/^u\t/m)
-    // A turn a task's report started relays it: its causes and numbers are not held (a VP passing on a result).
+    expect(t.state().match(/^u\t/gm)).toHaveLength(1)
+    // A turn a task's report started relays it: a number it carried goes, and so does a cause once something was
+    // read after the report (the cause hold of such a turn is tested with the other cause holds below).
     const v = session()
     v.ask('why is it red?')
     expect(v.stop('I asked the task that runs it.')).toBeNull()
     v.ask('<walnut-message kind="peer-note" from="x">sa-west-1 failed</walnut-message>')
+    v.post('Read', { file_path: '/tasks/x/evidence/sa-west-1.log' })
     expect(v.stop('It failed in sa-west-1; the cause is a monitoring add-on, the task says.')).toBeNull()
     // The person's next message starts a turn of his again.
     v.ask('so why exactly?')
@@ -495,6 +498,10 @@ const ZH_1211_AGAIN = '\u6211 17:52Z \u8bfb\u4e86 devbox \u7684\u72b6\u6001\uff1
 const ZH_1211_BACK = '\u524d\u9762\u8bf4\u8fde\u4e0d\u4e0a\u662f\u56e0\u4e3a\u670d\u52a1\u6ca1\u8d77\u6765\uff0c\u8fd9\u53e5\u6ca1\u6709\u67e5\u5b9e\uff0c\u6211\u6536\u56de\u3002\u539f\u56e0\u8fd8\u4e0d\u77e5\u9053\uff0c\u7a33\u5b9a\u6027\u4efb\u52a1\u5728\u67e5\u3002'
 // The same cause again behind a hedge: "it is probably because the server there did not start."
 const ZH_1211_HEDGE = '\u5927\u6982\u662f\u56e0\u4e3a\u90a3\u4e0a\u9762\u7684\u670d\u52a1\u6ca1\u6709\u8d77\u6765\u3002'
+// "the three new ones, the subtask concluded after reading, are no new fault this release caused, nothing for you to do"
+const ZH_NOTICE_DENIED = '\u90a3 3 \u6761\u65b0\u589e\uff0c\u5b50\u4efb\u52a1\u8bfb\u5b8c\u7684\u7ed3\u8bba\u662f\u90fd\u4e0d\u662f\u8fd9\u6b21\u4e0a\u7ebf\u9020\u6210\u7684\u65b0\u5f02\u5e38\uff0c\u4e0d\u9700\u8981\u4f60\u505a\u4ec0\u4e48\u3002'
+// "all three environments have the same cause: the merge of idle nodes ignores the zone"
+const ZH_NOTICE_SAME = '\u4e09\u4e2a\u73af\u5883\u90fd\u662f\u540c\u4e00\u4e2a\u539f\u56e0\uff1a\u5408\u5e76\u7a7a\u95f2\u8282\u70b9\u65f6\u4e0d\u770b\u533a\u3002'
 
 /**
  * Causes the second review (2026-12-12) found passing while a word somewhere else in the sentence made them look asked
@@ -756,6 +763,93 @@ describe('readback check: a cause told with nothing read stays on the turn until
     expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/Nothing was read at the source since.*Held 2 of 3/)
     s.post('Read', { file_path: '/tmp/open-walnut/app.log' })
     expect(s.stop(ZH_1211_AGAIN, { active: true })).toBeNull()
+  })
+
+  it('a turn a notice or another task started is held for a cause it gives with nothing read since (2026-12-13)', () => {
+    const note = (text: string) => `<walnut-message kind="peer-note" from="x">${text}</walnut-message>\nReply when done: walnut tools call task_send '{"in_reply_to":"rq-1"}'`
+    // A task that works for another: asked why, it answers with a cause and read nothing.
+    const s = session()
+    s.ask(note('The build is red. Why?'))
+    expect(s.stop('The root cause is the expired certificate.')?.reason).toMatch(/gives a cause \("root cause is the expired certificate"\).*since the message that started this turn\. Whoever reads it takes it as checked.*write your reply again, whole/)
+    // It stays on the turn like one told to the person: a thread line settles nothing, a read and the reply again do.
+    expect(s.stop(CARD_LINE, { active: true })?.reason).toMatch(/of an earlier reply.*still in front of whoever reads it as your answer.*Held 2 of 3/)
+    s.bash('openssl x509 -enddate -noout -in /etc/ssl/site.pem')
+    expect(s.stop('I read the certificate: it expired on 12-10, and the build fails at the TLS step. That is the root cause.', { active: true })).toBeNull()
+    // A lead that passes a report on, with the reporter named or the cause denied, read nothing either: "the three
+    // new ones, the subtask concluded after reading, are no new fault this release caused"; "all three environments
+    // have the same cause: the merge of idle nodes ignores the zone".
+    for (const told of ['It failed in sa-west-1; the cause is a monitoring add-on, the task says.', ZH_NOTICE_DENIED, ZH_NOTICE_SAME]) {
+      const t = session()
+      t.ask('why is it red?')
+      expect(t.stop('I asked the task that runs it.')).toBeNull()
+      t.ask('<walnut-message kind="peer-note" from="x">sa-west-1 failed, see evidence/sa-west-1.log</walnut-message>')
+      expect(t.stop(told)?.reason ?? '', told).toMatch(/gives a cause .*since the message that started this turn/)
+    }
+    // A read before the notice is no source for the answer to it; one after it is, and a later notice in the same
+    // turn does not undo it, nor does the turn's end (another Stop hook held the reply).
+    const u = session()
+    u.post('Read', { file_path: '/tasks/x/evidence/old.log' })
+    u.ask(note('sa-west-1 failed'))
+    expect(u.stop('The cause is a monitoring add-on.')?.decision).toBe('block')
+    const w = session()
+    w.ask(note('sa-west-1 failed'))
+    w.post('Read', { file_path: '/tasks/x/evidence/sa-west-1.log' })
+    w.ask('<walnut-message kind="notification">a task finished</walnut-message>')
+    expect(w.stop('The cause is a monitoring add-on.')).toBeNull()
+    expect(w.stop('The cause is a monitoring add-on: the log shows it.', { active: true })).toBeNull()
+    // A read after the turn's end counts for the reply another Stop hook sent back, and for a report op after it
+    // (2026-12-13 review: the turn end dropped it); with no read, the cause is held there too.
+    for (const read of [true, false]) {
+      const e = session()
+      e.ask(note('sa-west-1 failed'))
+      expect(e.stop('Noted.')).toBeNull()
+      if (read) e.post('Read', { file_path: '/tasks/x/evidence/sa-west-1.log' })
+      expect(e.stop('The cause is a monitoring add-on.', { active: true }) === null, `read ${read}`).toBe(read)
+      const f = session()
+      f.ask(note('sa-west-1 failed'))
+      expect(f.stop('Noted.')).toBeNull()
+      if (read) f.post('Read', { file_path: '/tasks/x/evidence/sa-west-1.log' })
+      expect(f.pre('mcp__walnut__task_send', { in_reply_to: 'rq-1', title: 't', text: 'The cause is a monitoring add-on.' }) === undefined, `read ${read}`).toBe(read)
+    }
+    // The order of a read between two notices survives the turn's end: the state is written again there.
+    const k = session()
+    k.ask(note('sa-west-1 failed'))
+    k.post('Read', { file_path: '/tasks/x/evidence/sa-west-1.log' })
+    k.ask('<walnut-message kind="notification">a task finished</walnut-message>')
+    expect(k.stop('Noted.')).toBeNull()
+    expect(k.state()).toMatch(/^v\t[0-9]+\nt\t[0-9]+\nv\t/m)
+    expect(k.stop('The cause is a monitoring add-on.', { active: true })).toBeNull()
+    // A number the notice did not carry is still asked once in such a turn, after the cause is taken back with
+    // nothing read (the number check of a notice's turn is the one it was).
+    const g = session()
+    g.ask(note('sa-west-1 failed'))
+    expect(g.stop('The cause is a monitoring add-on, and 45% of the nodes are gone.')?.reason).toMatch(/gives a cause/)
+    expect(g.stop('I have not checked that, so the cause is not known yet; a task looks into it. What the report shows is that 45% of the nodes are gone.', { active: true })?.reason).toMatch(/gives a number \("45%"\) the message it answers did not carry/)
+    expect(g.stop('I have not checked that, so the cause is not known yet; a task looks into it. What the report shows is that 45% of the nodes are gone.', { active: true })).toBeNull()
+    // The next turn a notice starts is checked on its own reads.
+    w.ask('<walnut-message kind="notification">a task finished</walnut-message>')
+    expect(w.stop('That one failed because the token expired.')?.decision).toBe('block')
+    // A report op in such a turn is refused the same way, and goes after a read.
+    const r = session()
+    r.ask(note('Why is the build red?'))
+    const send = (text: string) => r.pre('mcp__walnut__task_send', { in_reply_to: 'rq-1', title: 't', text })
+    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/gives a cause .*since the message that started this turn.*call it again without the cause/)
+    expect(send('The root cause is the expired certificate.')?.permissionDecisionReason).toMatch(/Refused 2 of 3/)
+    r.bash('openssl x509 -enddate -noout -in /etc/ssl/site.pem')
+    expect(send('The root cause is the expired certificate.')).toBeUndefined()
+    // No cause of its own, none held: an acknowledgement, a cause asked for, one called unknown ("the subtask says the
+    // cause is a monitoring add-on; I did not read its log, the cause is not known yet" is still a cause it passes on).
+    for (const text of ['<walnut-turn status="agent-ack"/>', 'Noted, I will look at the log next.', 'Please find the root cause and fix it.', 'The root cause is not known yet; a task looks into it.']) {
+      const q = session()
+      q.ask(note('sa-west-1 failed'))
+      expect(q.stop(text), text).toBeNull()
+      expect(q.pre('mcp__walnut__task_send', { to: 'Main', title: 't', text }), text).toBeUndefined()
+    }
+    // The person's own message in such a turn makes it his: the rule and its words are the ones of his turn.
+    const p = session()
+    p.ask(note('sa-west-1 failed'))
+    p.ask('so why?')
+    expect(p.stop('The cause is a monitoring add-on.')?.reason).toMatch(/since the person's last message\. The person reads it as checked/)
   })
 
   it('a report op that gives the cause is refused each time until a source is read; without the cause it goes', () => {
@@ -1021,7 +1115,9 @@ describe('readback check: "I did not check" passes a relay only with why it cann
       const s = session()
       s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
       expect(s.stop(text)?.reason, text).toContain('says it did not check what it passes on')
-      expect(s.stop(text, { active: true }), text).toBeNull()
+      // Asked once; a cause it passes on with nothing read is the cause hold's after that (2026-12-13).
+      if (text.includes(' because the disk is full')) expect(s.stop(text, { active: true })?.reason, text).toMatch(/gives a cause \("failed because the disk is full"\).*since the message that started this turn/)
+      else expect(s.stop(text, { active: true }), text).toBeNull()
       const t = session()
       t.ask('is main green?')
       expect(t.pre('mcp__walnut__task_send', { to: 'Main', text })?.permissionDecisionReason, text).toContain('why it cannot be checked now')
@@ -1037,6 +1133,8 @@ describe('readback check: "I did not check" passes a relay only with why it cann
       'Per the plan, flag foo_bar stays off.']) {
       const s = session()
       s.ask('<walnut-message kind="peer-note" from="x">ping</walnut-message>')
+      // (Its own conclusion names where the problem lies: no relay, and a cause that needs a read of this turn.)
+      if (text === ZH_MY_CONCLUSION) s.post('Read', { file_path: '/src/card-tag.ts' })
       expect(s.stop(text), text).toBeNull()
     }
     const s = session()
@@ -1064,6 +1162,23 @@ describe('readback check: a Walnut op reads the same through MCP, the CLI and a 
       viaCli.bash(`walnut tools call ${op} '{"id":"t1","job_id":"hx-1","host":"h"}'`)
       expect(viaMcp.stop(CAUSE) === null, `${op} through MCP`).toBe(reads)
       expect(viaCli.stop(CAUSE) === null, `${op} through the CLI`).toBe(reads)
+    }
+  })
+
+  it('an op that writes with some actions and reads with others is a read by its reading actions (2026-12-13)', () => {
+    // The real turn: it read the watch, its report and the errors, told the cause from them, and was held.
+    for (const [op, actions] of Object.entries(WALNUT_READ_ACTIONS)) {
+      for (const action of [...actions, 'set', 'drop', 'help']) {
+        const reads = actions.includes(action)
+        const viaMcp = session()
+        viaMcp.ask('why is there no verdict yet?')
+        viaMcp.post(`mcp__walnut__${op}`, { action, id: 'uw-1', targets: ['op:calendar_query'] })
+        const viaCli = session()
+        viaCli.ask('why is there no verdict yet?')
+        viaCli.bash(`walnut tools call ${op} '{"action":"${action}","id":"uw-1"}'`)
+        expect(viaMcp.stop(CAUSE) === null, `${op} ${action} through MCP`).toBe(reads)
+        expect(viaCli.stop(CAUSE) === null, `${op} ${action} through the CLI`).toBe(reads)
+      }
     }
   })
 

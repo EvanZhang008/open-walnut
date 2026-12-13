@@ -14,7 +14,8 @@
  *
  * One program for four events (POSIX sh + awk: a remote host may have no node):
  * - UserPromptSubmit: a message from the person (not a Walnut notice or another task's note, which
- *   start with <walnut-message) is noted: only reads after it are a source for its answer.
+ *   start with <walnut-message) is noted: only reads after it are a source for its answer. A notice
+ *   is noted too: a cause told in the turn it started needs a read after it.
  * - PostToolUse, every tool: a call that writes outside (src/lib/readback-kinds.ts: a command of an
  *   outward kind, an MCP tool whose name writes, either through Walnut's host_exec or host_mcp_call)
  *   is kept as an open write, with the ids and links it names, and gets one line of context: read
@@ -48,7 +49,7 @@ import { slimAwk, JESC_AWK } from './tmp-path-awk.js'
 import { USER_TEXT_OPS } from '../lib/user-text-ops.js'
 import {
   OUTWARD_KINDS, W, E, GIT, AWS, PROG, MCP_WRITE_WORDS, MCP_NOUN_WORDS, MCP_NAME_STOP_WORDS, WALNUT_PASS_THROUGH, WALNUT_SOURCE_READS, NOT_A_SOURCE_TOOLS,
-  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
+  WALNUT_SOURCE_OPS, WALNUT_STATE_READ, WALNUT_RELAYED_READS, WALNUT_READ_ACTIONS, DONE_EN, DONE_ZH, NEGATED_CLAIM, UNREAD_MARK, CAUSE_CLAIM, CAUSE_BACK_WORDS, CAUSE_SAID_BACK, CAUSE_TAKEN_BACK, CAUSE_BACK_BYTES, CAUSE_SAID, CAUSE_NOUN_END, CAUSE_ASSERTED, CAUSE_ASSERTED_LATER, CAUSE_ASSERTED_LATER_ZH, CAUSE_COMMA, CAUSE_ASKED_BEFORE, CAUSE_NOT_ASSERTED, CAUSE_ASSERTED_BEFORE, CAUSE_NOT_ASSERTED_BEFORE, CAUSE_QUESTION_BEFORE, CAUSE_COND, CAUSE_COND_BYTES, CAUSE_WHY, CAUSE_OWN_AFTER, CAUSE_OPEN_AFTER, CAUSE_WARNS, CAUSE_WARNS_BEFORE, CAUSE_QUESTION_START, CAUSE_QUESTION_END, CAUSE_RHETORICAL, CAUSE_QUESTION_BREAK, CAUSE_NOUN, CAUSE_NEAR_BYTES, CAUSE_MATCH_MAX, CAUSE_SENTENCE_END, CAUSE_HOLD_MAX, REPLY_AGAIN_MIN_BYTES, REPLY_WHOLE_MIN_BYTES, NUMBER_CLAIM, CURRENCY_WORD, RELAY_CLAIM, FLAG_CONTEXT, DONE_ANY_EXTRA, NOT_CHECKED, CANT_CHECK, SENTENCE_END, SPENT_TURN, POINTS_BACK, OWN_CHECK, KNOWN_READ_HOURS, PHONE_NUMBER, WRITE_TOKEN, HIS_WORDS_KEYS, OPEN_WRITE_MINUTES, SOURCE_READ_MINUTES,
 } from '../lib/readback-kinds.js'
 
 /** An ERE as an awk regex literal. */
@@ -180,7 +181,9 @@ function load(   line, f) {
   # time order); PA: the person asked in this turn ("e" ends a turn); PK: prompts are noted at all; BY:
   # the bytes read, so the turn end's swap keeps what other calls append meanwhile.
   # PE, LE: what PA was before the last turn end, and whether nothing came after it (a Stop another hook held).
-  # NA: only notices started this turn; NT: the numbers they carried; LV: the last one; RV: a read came after it;
+  # NA: only notices started this turn; NT: the numbers they carried; LV: the last one; RV: a read came after it; RN: a read came
+  # after the first one of this turn (a routine notice in the middle of a turn undoes no read of it; like RA and RV
+  # a turn end keeps it, so a read after the turn end counts for a Stop another hook held);
   # NE, NTE, ES, EP: NA, NT and what was held (CT) before the last turn end. "U" and "V" are prompts read
   # late (READBACK_PROMPT_COMMAND): their place in the file is not their time, so a read after one is by time.
   # RTS: the checkable things the reads of the last day named (rtoks), oldest first in RL; EK: the k holds.
@@ -188,16 +191,16 @@ function load(   line, f) {
   # RH a source read came after the first time, HS it is settled, HW its words; EHC, ERH, EHS, EHW: before the last turn end.
   # The person's next message ends them and what was asked once for his last one (c s, c p): his answer to it is a new one.
   hzero(); hsave()
-  NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""
+  NW = 0; LR = 0; LU = 0; RA = 0; PA = 0; PK = 0; BY = 0; PE = 0; LE = 0; NA = 0; NT = " "; LV = 0; RV = 0; RN = 0; NE = 0; NTE = " "; ES = 0; EP = 0; RTS = " "; NR = 0; EK = ""
   while ((getline line < F) > 0) {
     BY += length(line) + 1
     split(line, f, "\t")
     if (f[1] == "w") { NW++; WID[NW] = f[2]; WAT[NW] = f[3] + 0; WK[NW] = f[4]; WS[NW] = f[5]; WN[NW] = f[6]; WT[NW] = f[7]; WL[NW] = f[8] }
     else if (f[1] == "d") DN[f[2]] = 1
     else if (f[1] == "x") TOLD[f[2], f[3]] = 1
-    else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1; hread() }
+    else if (f[1] == "t") { if (f[2] + 0 > LR) LR = f[2] + 0; RA = 1; RV = 1; RN = 1; hread() }
     else if (f[1] == "u" || f[1] == "U") { LU = f[2] + 0; RA = f[1] == "U" && LR > LU; PA = 1; PK = 1; LE = 0; delete CT["s"]; delete CT["p"]; hzero() }
-    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { NA = 1; if (length(NT) < 3000) NT = NT f[3] " " } }
+    else if (f[1] == "v" || f[1] == "V") { PK = 1; LE = 0; LV = f[2] + 0; RV = f[1] == "V" && LR > LV; if (!PA) { if (!NA) RN = RV; NA = 1; if (length(NT) < 3000) NT = NT f[3] " " } }
     else if (f[1] == "e") { PE = PA; NE = NA; NTE = NT; ES = ("s" in CT); EP = ("p" in CT); EK = ("ks" in CT) ("kp" in CT); delete CT; PA = 0; NA = 0; NT = " "; PK = 1; LE = 1; hsave(); hzero() }
     else if (f[1] == "c") CT[f[2]] = 1
     else if (f[1] == "h") { HC[f[2]] = f[4] + 0; RH[f[2]] = f[5] + 0; HS[f[2]] = f[6] + 0; HW[f[2]] = f[7] }
@@ -259,8 +262,9 @@ function readt(s, ti, o,   p, r, x, t) {
 }
 # A Walnut op: a source read; a read of another's words (a task's report, a thread: a relay, never a read of
 # what it names); a read of Walnut's own state (a source read for this turn, naming nothing read); or the
-# receipt of the session's own write. Any other op (a send, a move) reads nothing.
-function wop(s, ti, op) { if (op ~ WSRC) readt(s, ti); else if (op ~ WRELAY) return; else if (op ~ WSTATE) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
+# receipt of the session's own write. Any other op (a send, a move) reads nothing. An op that writes with some
+# actions and reads with others is a state read by its reading actions (ar: its arguments).
+function wop(s, ti, op, ar) { if (op ~ WSRC) readt(s, ti); else if (op ~ WRELAY) return; else if (op ~ WSTATE || (op " " dec(rawval(ar, "action"))) ~ WACT) print "t\t" NOW >> F; else if (op ~ /write|create|save|edit|set|post|send/) readt(s, ti, 1) }
 function open_(i, site) { return !(WID[i] in DN) && !((WID[i], site) in TOLD) && NOW - WAT[i] < OPENSECS }
 function ago(d) { return d < 120 ? int(d) " s ago" : int(d / 60) " min ago" }
 function label(c) { gsub(/[^ -~]+/, " ", c); gsub(/[ \t]+/, " ", c); sub(/^ /, "", c); return length(c) > 90 ? substr(c, 1, 87) "..." : c }
@@ -285,7 +289,7 @@ function post(s,   tn, ti, op, cmd, srv, name, sn, k, id, low, rn, i, j, nt, par
     # (Its command as JSON, or as the CLI's --command flag; one in a file (@args.json) is not seen: no read.)
     if (op ~ PASSCMD) { cmd = dec(rawval(ar, "command")); if (cmd == "" && ar ~ /--command/) cmd = ar; if (cmd == "") return }
     else if (op == PASSMCP) { srv = "host " dec(rawval(ar, "server")); name = dec(rawval(ar, "tool")) }
-    else if (op !~ SRCREAD) { wop(s, ti, op); return }
+    else if (op !~ SRCREAD) { wop(s, ti, op, ar); return }
   }
   low = tolower(cmd != "" ? cmd : dec(ti))
   k = ""
@@ -427,7 +431,7 @@ function unknownsaid(p,   r, a, b, c, pre) {
   }
   return 0
 }
-function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o) {
+function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, prose, r, k, a, b, kl, un, dn, m, x, y, z, q, o, c) {
   # Words in quotes are someone's, quoted or an example, never this session's claim (2026-12-08).
   low = cut(cut(tolower(text), ${str('\u300c')}, ${str('\u300d')}, 1), ${str('\u201c')}, ${str('\u201d')}, 1); gsub(${re(NEGATED_CLAIM)}, " ", low)
   w = ""; un = low ~ ${re(UNREAD_MARK)}
@@ -483,10 +487,14 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
   }
   # Asked by the person in this turn: a read since his message, else (no prompt noted) one in the last
   # READSECS; an older read is no source for this answer. A turn only a Walnut notice or another task's
-  # note started relays that report, and is not held for its causes or numbers. Code is not prose.
-  # (The cause is read only where it can hold: a hold of it is open, or nothing was read since his message.)
-  a = HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); m = ""
-  if (a || b) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = causeof(prose) }
+  # note started relays that report: its numbers are held further down, and a cause it gives is held like one
+  # told to the person when nothing was read since the turn's first notice (2026-12-13: the turns of a task
+  # that works for another, and a lead's answer after a report came, are such turns). The first notice, not the
+  # last as for a number: a status notice in the middle of a turn undoes no read of it. A cause the report itself
+  # gave is held too: passing it on as the cause needs one read of its evidence. Code is not prose.
+  # (The cause is read only where it can hold: a hold of it is open, or nothing was read since that message.)
+  a = HC[site] > 0 && !HS[site]; b = (PK ? PA && !RA : NOW - LR >= READSECS) && !(site in CT); c = PK && !PA && NA && !RN && !(HC[site] > 0); m = ""
+  if (a || b || c) { prose = cut(cut(low, "\140\140\140", "\140\140\140"), "\140", "\140"); m = causeof(prose) }
   # A cause this turn already told with nothing read stays on the turn (2026-12-11: asked once, the session wrote
   # one thread line and the cause stayed the person's answer). The reply: until a source was read since and the
   # reply is written again (more than Walnut's tags), or it gives no cause of its own and is a whole reply, takes the
@@ -499,14 +507,16 @@ function claim(site, text, who, again,   low, w, i, n, list, hints, h, why, pros
     else {
       HC[site]++; print "h\t" site "\t" NOW "\t" HC[site] "\t" RH[site] "\t0\t" HW[site] >> F
       if (site == "p") return "Walnut readback: " who " still gives a cause (\"" m "\"), and nothing was read at the source since it was refused. Read the source now (log, code, the service's own state) and " again ", or call it again without the cause, or saying only that the cause is not known yet. Refused " HC[site] " of " HOLDMAX "."
-      return "Walnut readback: the words \"" HW[site] "\" of an earlier reply read as a cause nothing backs, and they are still on the person's screen as your answer. " (RH[site] ? "This reply does not write it again: write your reply again, whole, from what you read since" : "Nothing was read at the source since. Read it now (log, code, the service's own state) and write your reply again, whole, from what you read; or write it again without that cause, saying it was not checked and the cause is not known yet") ". A thread line or a note about something else takes nothing back. Held " HC[site] " of " HOLDMAX "."
+      return "Walnut readback: the words \"" HW[site] "\" of an earlier reply read as a cause nothing backs, and they are still " (PA || !PK ? "on the person's screen" : "in front of whoever reads it") " as your answer. " (RH[site] ? "This reply does not write it again: write your reply again, whole, from what you read since" : "Nothing was read at the source since. Read it now (log, code, the service's own state) and write your reply again, whole, from what you read; or write it again without that cause, saying it was not checked and the cause is not known yet") ". A thread line or a note about something else takes nothing back. Held " HC[site] " of " HOLDMAX "."
     }
   }
-  if (b) {
+  if (b || (c && m != "")) {
     why = ""
     if (m != "") {
-      print "c\t" site >> F; CT[site] = 1; HC[site] = 1; HW[site] = m; print "h\t" site "\t" NOW "\t1\t0\t0\t" m >> F
-      return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? "since the person's last message" : "for " int(READSECS / 60) " min") ". The person reads it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") ". It is sent back until one of them, at most " HOLDMAX " times."
+      # (In a notice's turn the hold itself is the once per turn: a number the notice did not carry is still asked once.)
+      if (b) { print "c\t" site >> F; CT[site] = 1 }
+      HC[site] = 1; HW[site] = m; print "h\t" site "\t" NOW "\t1\t0\t0\t" m >> F
+      return "Walnut readback: " who " gives a cause (\"" m "\"), and nothing was read at the source " (PK ? (PA ? "since the person's last message" : "since the message that started this turn") : "for " int(READSECS / 60) " min") ". " (PA || !PK ? "The person reads" : "Whoever reads it takes") " it as checked. Read the source now (log, code, the service's own state) and " (site == "s" ? "write your reply again, whole, from what you read; or write it again without that cause, saying the cause is not known yet and who looks into it" : again ", or call it again without the cause, or saying only that the cause is not known yet") ". It is sent back until one of them, at most " HOLDMAX " times."
     }
     else if (match(prose, NUMRE)) why = "gives a number (\"" numtext(prose, RSTART, RLENGTH) "\")"
     else if (prose ~ ${re(PHONE_NUMBER)}) why = "gives a phone number"
@@ -536,7 +546,8 @@ function compact(   i, N, k, x) {
   # In the order they came: whether a read followed the message that started the turn is the order of
   # the lines. Only this turn's own message is kept: the next one starts after the "e".
   if (PA) { if (LR && !RA) print "t\t" LR > N; print "u\t" LU > N; if (LR && RA) print "t\t" LR > N }
-  else if (NA) { if (LR && !RV) print "t\t" LR > N; print "v\t" LV "\t" substr(NT, 2, 3000) > N; if (LR && RV) print "t\t" LR > N }
+  # (A read after the turn's first notice and none after its last: a notice before it keeps that order.)
+  else if (NA) { if (LR && !RN) print "t\t" LR > N; if (RN && !RV) { print "v\t" LV > N; print "t\t" LR > N } print "v\t" LV "\t" substr(NT, 2, 3000) > N; if (LR && RV) print "t\t" LR > N }
   else if (LR) print "t\t" LR > N
   if ("s" in CT) print "c\ts" > N
   if ("p" in CT) print "c\tp" > N
@@ -667,6 +678,7 @@ ${PATTERNS}
   WSRC = ${str(names(WALNUT_SOURCE_OPS))}
   WSTATE = ${str(WALNUT_STATE_READ)}
   WRELAY = ${str(names(WALNUT_RELAYED_READS))}
+  WACT = ${str(`^(${Object.entries(WALNUT_READ_ACTIONS).map(([op, acts]) => `${op} (${acts.join('|')})`).join('|')})$`)}
   NOSRCTOOL = ${str(names(NOT_A_SOURCE_TOOLS))}
   REPORTOP = "^(" OPS ")$"
   REPORTCLI = "(^|[^A-Za-z0-9_-])walnut +tools +call +(" OPS ")( |$)"

@@ -191,6 +191,13 @@ export const WALNUT_SOURCE_OPS = ['search', 'note_read', 'note_search', 'memory_
  */
 export const WALNUT_STATE_READ = '(_(read|get|state|list|review|connections|daily|monitor|recordings|samples|series|sleep|status|result|load|tools|check|servers|items|dir|search|history|sessions|templates|providers|context|transcript|timeline|summary|visits)|^(time_report|plugin_settings|op_card_record|org_rules))$'
 
+/**
+ * Walnut ops that write with some actions and read Walnut's own state with others: the op, and the actions that
+ * read (a state read, like the ops above; 2026-12-13: a turn that read usage_watch get, report and errors was held
+ * for the cause it told from them). Every such op of the registry is here (tests/providers/readback-walnut-reads.test.ts).
+ */
+export const WALNUT_READ_ACTIONS: Record<string, readonly string[]> = { usage_watch: ['get', 'list', 'report', 'errors'] }
+
 /** Read-only Walnut ops whose answer is another's words (a task's report, a thread, a letter, a board): a relay, no source. */
 export const WALNUT_RELAYED_READS = ['task_get', 'task_get_bulk', 'task_history', 'thread_get', 'request_get', 'human_inbox_get', 'subagent_read', 'session_transcript', 'brief_read', 'topic_read', 'board_get'] as const
 
