@@ -1,6 +1,6 @@
 /**
- * A reply the turn-end reply-language check sent back (reply-language-stop.ts) leaves the live chat
- * at once. The reply streamed while it was written, so without this the user read it in his open
+ * A reply the turn-end reply-language check sent back (reply-language-stop.ts), or the threads
+ * reminder's hold (reminder-quiet.ts, `source`), leaves the live chat at once. The reply streamed while it was written, so without this the user read it in his open
  * chat for the 10 to 15 seconds the rewrite takes (2026-12-02, CEO for the user: when the reply is
  * held, he sees nothing of it). The saved history leaves it out by itself (history-parse.ts
  * `sentBack`); this is the live side:
@@ -26,15 +26,15 @@ export async function heldReplyCandidate(sessionId: string | undefined): Promise
  * reply's msgId when the Stop call came (heldReplyCandidate); another reply last by now takes
  * nothing. Never throws.
  */
-export async function sendReplyBackLive(sessionId: string, expected?: string): Promise<{ msgIds: string[]; dropped: number }> {
+export async function sendReplyBackLive(sessionId: string, expected?: string, source = 'reply-language-stop'): Promise<{ msgIds: string[]; dropped: number }> {
   try {
     const { sessionStreamBuffer } = await import('../../web/session-stream-buffer.js')
     const out = sessionStreamBuffer.dropSentBackReply(sessionId, expected)
-    if (out.dropped === 0) log.session.warn('reply language: no live reply to take out of the chat', { sessionId, expected: expected ?? null })
-    bus.emit(EventNames.SESSION_REPLY_SENT_BACK, { sessionId, msgIds: out.msgIds }, ['web-ui'], { source: 'reply-language-stop', urgency: 'urgent' })
+    if (out.dropped === 0) log.session.warn('held reply: no live reply to take out of the chat', { sessionId, source, expected: expected ?? null })
+    bus.emit(EventNames.SESSION_REPLY_SENT_BACK, { sessionId, msgIds: out.msgIds }, ['web-ui'], { source, urgency: 'urgent' })
     return out
   } catch (err) {
-    log.session.warn('reply language: the held reply could not leave the live chat', { sessionId, error: err instanceof Error ? err.message : String(err) })
+    log.session.warn('held reply: it could not leave the live chat', { sessionId, source, error: err instanceof Error ? err.message : String(err) })
     return { msgIds: [], dropped: 0 }
   }
 }

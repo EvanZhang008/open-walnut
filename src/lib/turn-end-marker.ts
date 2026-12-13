@@ -38,6 +38,19 @@ export const NO_ACTION_TAG = '<walnut-turn status="agent-ack"/>';
  * session to end its turn on such a wait uses this (tests/core/sessions/own-wait-turn-end.test.ts).
  */
 export const OWN_WAIT_TURN_END = 'end your turn with one plain sentence on what you wait for, never the agent-ack line';
+/**
+ * How a Walnut check's note asks a session to end a turn that needs nothing said: the ack line
+ * alone, so the turn folds away. ONE wording for every note of the family (the needs, letter and
+ * choice re-checks, the threads reminder, the thread and card checks), each with its own first
+ * clause; tests/core/ack-end-notes-guard.test.ts enumerates the family from the send sources.
+ */
+export const ACK_LINE_ONLY = `answer with only the agent-ack line, ${NO_ACTION_TAG}, so the user's chat gets no line`;
+/**
+ * The end of a note that asks a node to write its threads (2026-12-13: three turns the overdue
+ * reminder started ended in words on no thread, two after a refused write made good).
+ */
+export const THREADS_WRITE_END = 'Each thread\'s result goes on the thread itself; a write that is refused names its fix: write it again with that fix. '
+  + `Then ${ACK_LINE_ONLY}.`;
 /** The line's first name, still written by sessions spawned on the old prompt. */
 export const LEGACY_NO_ACTION_TAG = '<walnut-turn status="no-action"/>';
 const TAGS = [NO_ACTION_TAG, LEGACY_NO_ACTION_TAG];
@@ -177,13 +190,32 @@ export function spanEndsInAnswer<M>(messages: readonly M[], from: number, to: nu
   return m.role === 'assistant' && (m.tools?.length ?? 0) === 0;
 }
 
+/** How the CLI names one of Walnut's own ops (`mcp__walnut__thread_update`). */
+const WALNUT_OP_PREFIX = 'mcp__walnut__';
+
+/**
+ * A failed call of one of Walnut's own ops that a LATER call of the same op in the same turn made
+ * good (it succeeded): Walnut refused it and named the fix, the session wrote it again, so the
+ * refusal is no failure the person must see (2026-12-13: two reminder turns that ended on the ack
+ * line stayed drawn for a refused thread_update the next call made good). A failure never made good,
+ * or of any other tool (a Bash call names no op here: `walnut tools call` is not told apart), still
+ * keeps the turn drawn. The phone's TimelineTurnShape.swift needs the same exception. Pure.
+ */
+function madeGood(calls: readonly { name: string; isError?: boolean }[], n: number): boolean {
+  const name = calls[n].name;
+  if (!name.startsWith(WALNUT_OP_PREFIX)) return false;
+  for (let k = n + 1; k < calls.length; k++) if (calls[k].name === name && !calls[k].isError) return true;
+  return false;
+}
+
 /** Tools that put something in front of the person: their turn never folds away. */
 const PERSON_FACING_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode']);
 
 /**
  * Which history rows are a clean acknowledgement: the main assistant's LAST row
  * of a FINISHED turn that something other than a person started (`isPerson`),
- * holding the line and nothing else, in a turn with no failed tool, no question
+ * holding the line and nothing else, in a turn with no failed tool (madeGood: a refused Walnut op
+ * a later call of it made good is none), no question
  * to the person, no plan and no error line. A turn a person started, or a line
  * with words before it, is never one: the words are an answer.
  *
@@ -233,14 +265,16 @@ export function noActionRows(
     if (j === 0 && bounds[0].sent && starts[0] > 0 && !endsInAnswer(-1, starts[0])) return;
     // A person's message anywhere in it makes it their turn (turn-shape.ts splits there too).
     for (let q = j; q <= k; q++) if (bounds[q].sent && isPerson(messages[starts[q]])) return;
+    const calls: { name: string; isError?: boolean; result?: unknown }[] = [];
     for (let i = fromOf(j) + 1; i < end; i++) {
       const m = messages[i];
       if (m.role === 'system' && m.systemVariant === 'error') return;
       for (const t of m.tools ?? []) {
         if (PERSON_FACING_TOOLS.has(t.name)) return;
-        if (t.isError && !isRoutedQuestion(t.name, t.result)) return;
+        calls.push(t);
       }
     }
+    if (calls.some((t, n) => t.isError && !isRoutedQuestion(t.name, t.result) && !madeGood(calls, n))) return;
     out.add(last);
   });
   return out;

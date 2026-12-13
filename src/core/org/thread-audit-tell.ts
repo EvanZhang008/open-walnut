@@ -17,6 +17,7 @@
 import { log } from '../../logging/index.js';
 import type { SessionRecord, Task } from '../types.js';
 import { buildWalnutMessage } from '../peers/walnut-message-tag.js';
+import { THREADS_WRITE_END } from '../../lib/turn-end-marker.js';
 import { auditNote, type AuditFinding } from './thread-audit-rules.js';
 import type { NodeAudit } from './thread-audit-store.js';
 import { THREAD_AUDIT_SOURCE } from './thread-audit-call.js';
@@ -38,7 +39,7 @@ export type Delivery = 'woke' | 'rode' | 'none' | 'failed';
 
 /** The waking note as it goes in: a notification (wake-policy.ts NOTICE_WAKES 'threads-audit'), not a trigger. */
 export function auditMessage(note: string, n: number): string {
-  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: thread check', outcome: 'threads-audit', note: `${n} thing(s) to fix on your threads, no reply needed` }, body: note });
+  return buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut: thread check', outcome: 'threads-audit', note: `${n} thing(s) to fix on your threads, no reply needed` }, body: `${note}\n${THREADS_WRITE_END}` });
 }
 
 /**

@@ -562,6 +562,33 @@ class SessionStreamBuffer {
     return undefined
   }
 
+  /**
+   * The queue rows of every line the buffered turn took (its `user_line` blocks). Undefined when the
+   * turn ended, took no line the CLI named, or took one with no rows named: who started it is then
+   * unknown. For core/sessions/reminder-quiet.ts.
+   */
+  turnLineRowIds(sessionId: string): string[] | undefined {
+    const entry = this.buffers.get(sessionId)
+    if (!entry || entry.turnEnded) return undefined
+    const ids: string[] = []
+    for (const b of entry.blocks) {
+      if (b.type !== 'user_line') continue
+      if (!b.rowIds?.length) return undefined
+      ids.push(...b.rowIds)
+    }
+    return ids.length ? ids : undefined
+  }
+
+  /** The text of the turn's last main-lane reply (dropSentBackReply's: every block of its message), or undefined. */
+  lastReplyText(sessionId: string): string | undefined {
+    const entry = this.buffers.get(sessionId)
+    const last = entry ? this.lastReplyIndex(entry) : -1
+    if (!entry || last < 0) return undefined
+    const msgId = (entry.blocks[last] as StreamingTextBlock).msgId
+    if (!msgId) return (entry.blocks[last] as StreamingTextBlock).content
+    return entry.blocks.flatMap((b) => (b.type === 'text' && !b.parentToolUseId && b.msgId === msgId ? [b.content] : [])).join('\n')
+  }
+
   private lastReplyIndex(entry: BufferEntry): number {
     let last = -1
     for (let i = entry.blocks.length - 1; i >= 0; i--) {

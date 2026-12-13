@@ -16,6 +16,9 @@
  *   off      about threads, and never run for a session that writes card lines;
  *   lines    about threads: every text is in one table, names the line to write and no
  *            thread_update, and the reason ends by asking for the lines and no other words.
+ *   quiet    a turn Walnut's thread reminder alone started (experiment threads_reminder_quiet):
+ *            its one note asks for the threads' own writes (a call or the line) and then the
+ *            agent-ack line alone, so nothing it asks for is words in his chat; held once.
  * The flow on a server is tests/e2e/reply-card-stop-quiet.test.ts.
  */
 import { describe, it, expect } from 'vitest'
@@ -23,10 +26,13 @@ import fs from 'node:fs'
 import { CARD_STOP_CALLS, CARD_STOP_LINES, CARD_STOP_NO_HOLD, SAID_NUDGES, cardStopEnd, cardStopReason, saidNudgeKey } from '../../../src/core/org/reply-card-stop.js'
 import { answeredBeforeHimReason, staleSummaryReason } from '../../../src/core/org/thread-summary-stop.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { REMINDER_QUIET_REASON } from '../../../src/core/sessions/reminder-quiet.js'
+import { HIDDEN_FROM_CHAT_MARK, SENT_BACK_FOR_THREADS, sentBackReply } from '../../../src/lib/hidden-from-chat.js'
+import { ACK_LINE_ONLY } from '../../../src/lib/turn-end-marker.js'
 
 const ROUTE = 'src/web/routes/api-v1.ts'
 
-type Kind = 'answers' | 'off' | 'lines'
+type Kind = 'answers' | 'off' | 'lines' | 'quiet'
 /** Every check the Stop hook runs, in the route's order, with the file that holds its texts. */
 const CHECKS: Record<string, { file: string; kind: Kind }> = {
   unansweredAtStop: { file: 'src/core/sessions/unanswered-at-stop.ts', kind: 'answers' },
@@ -37,6 +43,8 @@ const CHECKS: Record<string, { file: string; kind: Kind }> = {
   replyLanguageAtStop: { file: 'src/core/sessions/reply-language-stop.ts', kind: 'answers' },
   // His own words the turn took, answered with the agent-ack line alone (2026-12-03).
   ackOnPersonAtStop: { file: 'src/core/sessions/ack-on-person.ts', kind: 'answers' },
+  // A turn the threads reminder alone started that ends in words on no thread (2026-12-13).
+  reminderQuietAtStop: { file: 'src/core/sessions/reminder-quiet.ts', kind: 'quiet' },
 }
 
 /** A write on a thread, as an op or one of its arguments. */
@@ -78,7 +86,7 @@ describe('every check of the Stop hook is classified', () => {
 
   it('every reason the route sends back comes from one of them', () => {
     const joined = /const reason = \[([^\]]+)\]/.exec(stopBranch())?.[1] ?? ''
-    expect(joined.split(',').map((x) => x.trim())).toEqual(['language?.reason', 'ack?.reason', 'requests?.reason', 'asks?.reason', 'owed?.reason', 'summaries?.reason', 'cards?.reason'])
+    expect(joined.split(',').map((x) => x.trim())).toEqual(['hidden', 'ack?.reason', 'requests?.reason', 'asks?.reason', 'owed?.reason', 'summaries?.reason', 'cards?.reason'])
   })
 })
 
@@ -196,5 +204,26 @@ describe('the card line check sends back only lines to write', () => {
     // Each of them says so: no line is asked for in its place.
     const said: Record<string, string> = { gone: CARD_STOP_LINES.gone('th-0000000000a1 is closed'), unnamed: CARD_STOP_LINES.unnamed('none') }
     for (const kind of CARD_STOP_NO_HOLD) expect(said[kind], kind).toMatch(/That line is not written; give no line for it\.$/)
+  })
+})
+
+describe('the threads reminder\'s hold asks for no words in his chat, once a turn', () => {
+  it('its one note is hidden from every chat, takes the reply before it out, and ends on the ack line alone', () => {
+    expect(REMINDER_QUIET_REASON.startsWith(HIDDEN_FROM_CHAT_MARK)).toBe(true)
+    expect(REMINDER_QUIET_REASON).toContain(SENT_BACK_FOR_THREADS)
+    expect(sentBackReply(`Stop hook feedback:\n${REMINDER_QUIET_REASON}`)).toBe(true)
+    // Both ways a thread is written, then the ack line: what it asks for is never words to him.
+    expect(REMINDER_QUIET_REASON).toMatch(/thread_update/)
+    expect(REMINDER_QUIET_REASON).toMatch(/the thread's line in your reply/)
+    expect(REMINDER_QUIET_REASON).toContain(`Then ${ACK_LINE_ONLY}.`)
+  })
+
+  it('a stop that follows a hold (again) never runs it, and the route takes its held reply out of the live chat', () => {
+    const branch = stopBranch()
+    const again = branch.slice(branch.indexOf("if (req.query.again === 'true') {"), branch.indexOf('const { checksWithin }'))
+    expect(again).not.toMatch(/reminderQuietAtStop|quiet/)
+    expect(branch).toMatch(/if \(\(language \|\| quiet\) && sid\) await sendReplyBackLive\(/)
+    // One hidden note leads: the reminder's when it holds (the reply leaves every chat, so no translation of it is asked), else the language one.
+    expect(branch).toMatch(/const hidden = quiet\?\.reason \?\? language\?\.reason\n/)
   })
 })

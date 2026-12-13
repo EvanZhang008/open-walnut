@@ -28,6 +28,7 @@ import { agoWords, needsLineText, storedUserState } from '../user-status.js';
 import { briefFreshness, type BriefFreshness, type BriefRefreshRecord } from './brief-fresh.js';
 import { briefNeedsAsks, briefNeedsDecisions } from './brief.js';
 import { sameAskReworded } from '../same-ask.js';
+import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
 
 /** At most one refresh turn per node in this long. */
 export const BRIEF_REFRESH_GAP_MS = 15 * 60_000;
@@ -84,7 +85,7 @@ export function refreshBody(owner: Task, fresh: BriefFreshness, tasks: readonly 
     ...needsLines(changes, name, (id) => byId.get(id)?.user_status?.decision?.new),
     changes.length
       ? 'Bring what the user reads up to date: check what you must (task_get on a task above), then update your Brief with brief_write, tell him in your chat in a few short lines only the Needs you changes above (new, now asking another decision, the same ask with a new fact: only that fact, no longer needed once task_get shows it answered, withdrawn or its task complete, else not asking him right now), never again an ask he was already told and that did not change, and end the turn. This is a refresh: act on something only when it is yours to act on now.'
-      : 'Nothing that needs the user changed since you last told him: do not repeat his Needs you list. Check what you must (task_get on a task above), update your Brief with brief_write, and end the turn with only the agent-ack line, <walnut-turn status="agent-ack"/>, so nothing new shows in his chat. This is a refresh: act on something only when it is yours to act on now.',
+      : `Nothing that needs the user changed since you last told him: do not repeat his Needs you list. Check what you must (task_get on a task above), update your Brief with brief_write, and ${ACK_LINE_ONLY}. This is a refresh: act on something only when it is yours to act on now.`,
     // 2026-11-04: three VPs each told the user "nothing changed, only reworded" at a refresh.
     'When your Brief has no real change for the user (an ask in other words is no change), the agent-ack line is your whole answer: never tell him "no change" or "only reworded".',
   ];

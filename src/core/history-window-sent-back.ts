@@ -7,7 +7,7 @@
  * rewrite's first line, when (and only when) the window ends on a reply and the next lines are such
  * a note; the rows of those borrowed lines belong to the next window and are dropped here.
  */
-import { sentBackForLanguage } from '../lib/hidden-from-chat.js';
+import { sentBackReply } from '../lib/hidden-from-chat.js';
 import type { SessionHistoryMessage } from './session-history.js';
 
 /** How far past a window's end its parse may read for a note: a note and a rewrite's first line. */
@@ -59,7 +59,7 @@ export function sentBackLookahead(ahead: string | readonly string[]): { lines: s
     if (o.type === 'user') {
       // The rewrite may call a tool before its words: its results are user lines of tool_result blocks.
       if (note && toolResultsOnly(o.message?.content)) continue;
-      if (note || !sentBackForLanguage(o.message?.content)) return null;
+      if (note || !sentBackReply(o.message?.content)) return null;
       note = true;
       continue;
     }

@@ -34,9 +34,11 @@ import { handedWorkOf } from './thread-at-work.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
+import { THREADS_WRITE_END } from '../../lib/turn-end-marker.js';
+import { THREAD_RECHECK_SOURCE } from '../sessions/reminder-rows.js';
 
-/** The send source of the note (org-enabled.ts ORG_OFF_BLOCKED_SOURCES, task-wait-resume.ts). */
-export const THREAD_RECHECK_SOURCE = 'thread-recheck';
+/** The send source of the note: one definition, which the queue notes per row (sessions/reminder-rows.ts). */
+export { THREAD_RECHECK_SOURCE };
 /** How often the threads are looked at. */
 export const THREAD_RECHECK_SCAN_MS = 5 * 60_000;
 /** At most this many threads are named in one note (the rest come in the next pass). */
@@ -188,7 +190,8 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number): str
   const head = 'These threads are due a check. Answer missing replies; an unchanged ask is not a reason to remind him again.';
   // A thread that waits on him may have been answered where it lives (answered-there.ts).
   const there = due.some((d) => d.overdue.why === 'needs') ? `\n${ANSWERED_THERE_RECHECK}` : '';
-  return `${head}${there}\n${lines.join('\n')}`;
+  // How the turn ends: its result is on the threads, so his chat gets no line (2026-12-13).
+  return `${head}${there}\n${lines.join('\n')}\n${THREADS_WRITE_END}`;
 }
 
 /**

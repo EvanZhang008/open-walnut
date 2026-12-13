@@ -15,7 +15,7 @@
  * Moved verbatim from session-history.ts (2026-11-11); the history docs there still describe it.
  */
 
-import { hiddenFromChat, sentBackForLanguage } from '../lib/hidden-from-chat.js';
+import { hiddenFromChat, sentBackReply } from '../lib/hidden-from-chat.js';
 import { AI_ONLY_PLACEHOLDER, hasAiOnly, redactAiOnly } from '../lib/ai-only-envelope.js';
 import { hookContextText } from '../lib/walnut-added.js';
 import { NATIVE_PEER_TAGS, nonHumanOrigin, opensTurnLine } from '../lib/history-session-envelope.js';
@@ -1030,7 +1030,7 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     }>;
   }>();
 
-  // Replies a reply-language note sent back (lib/hidden-from-chat.ts sentBackForLanguage), by msgId:
+  // Replies a hidden note sent back (lib/hidden-from-chat.ts sentBackReply: its language, its threads), by msgId:
   // their words go to the `hidden` of the reply after them, never shown as a reply of their own.
   const sentBackIds = new Set<string>();
   let lastReplyId: string | undefined;
@@ -1679,8 +1679,8 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
     // A note Walnut wrote for the model alone (a Stop hook's reason that carries the mark) is in no
     // chat, on any screen (lib/hidden-from-chat.ts).
     if (raw.message.role === 'user' && isInjectedLine(raw) && hiddenFromChat(raw.message.content)) {
-      // The reply before a reply-language note was sent back: the user reads the rewrite after it.
-      if (lastReplyId && sentBackForLanguage(raw.message.content)) sentBackIds.add(lastReplyId);
+      // The reply before a reply-language or threads-reminder note was sent back: the user reads what follows it.
+      if (lastReplyId && sentBackReply(raw.message.content)) sentBackIds.add(lastReplyId);
       // ...but for the raw read, which gives it to a chat that draws hidden parts.
       noteAside('walnut', 'note', asideTextOf(raw.message.content));
       continue;

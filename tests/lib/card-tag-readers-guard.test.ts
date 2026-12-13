@@ -525,6 +525,8 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-only-reply.ts', 'hasCardLine', 'text', 'the whole message (the parser\'s and the stream-convergence sentinel\'s card-only rule)'],
     ['src/core/org/reply-card-unread.ts', 'hasCardLine', 'text', 'each whole message of a turn end that reads no lines, the reply too (a line in any of them is told as not read)'],
     ['src/providers/claude-code-session.ts', 'hasCardLine', 'text', 'a withheld result\'s whole text (is its end said?)'],
+    ['src/core/sessions/reminder-quiet.ts', 'hasCardLine', 'reply', 'the buffered turn\'s whole last reply (a threads reminder\'s turn carries a thread line?)'],
+    ['src/core/sessions/reminder-quiet.ts', 'hasCardLine', 'tail', 'the Stop hook\'s shape, tags whole (the same question)'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of the hidden text'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'cardSpans', 'lines', 'every line of a hidden run drawn in place (hiddenItems): a tag over lines is one item'],
     ['web/src/components/sessions/hidden-card-lines-model.ts', 'readCardTags', 'tag', 'one whole tag, every line cardSpans gave it'],

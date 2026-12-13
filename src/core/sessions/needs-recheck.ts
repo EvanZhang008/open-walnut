@@ -23,6 +23,7 @@ import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
 import { NEEDS_RECHECK_MS, agoWords } from '../user-status.js';
 import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
+import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
 import { snoozeEndedMs } from '../snooze.js';
 import { itemSnoozeEndedMs } from '../action-needed.js';
 import { statusDecision } from '../ask-decision.js';
@@ -63,7 +64,7 @@ export function recheckBody(ask: string, checkedAt: string | undefined, nowMs: n
     'The user may have done it outside Walnut (a sign-in in a terminal, a tap on the phone, a review), and nothing told you. Check it now yourself: run the command, look for the file, read the letter, the review or the state it needed.',
     ANSWERED_THERE_RECHECK,
     'Done: carry on with the work, and your report no longer asks it; if a letter of yours asked it, settle that letter (human_inbox_mark with "settled": one line saying why); if a thread of yours asked it, update that thread (thread_update: answered with one line saying they did it, or close it). '
-      + 'Still needed and nothing changed: answer with only the agent-ack line, <walnut-turn status="agent-ack"/>, so the user\'s chat does not repeat the same status; your report still counts as checked now. '
+      + `Still needed and nothing changed: ${ACK_LINE_ONLY}; your report still counts as checked now. `
       + 'If a script can tell when it is done, arm a trigger on it (trigger_create, wait:false, watches:"ask") so you hear the moment it is: each run of its check counts as this ask\'s check, and this re-check stays quiet while it keeps running.',
   ].join('\n');
 }
@@ -83,7 +84,7 @@ export function choiceRecheckBody(
     own ? `That task's own latest words: "${own.replace(/\s+/g, ' ').slice(0, 300)}".` : '',
     'The task may have moved on, or the user may have answered it elsewhere (in the task\'s chat, on the phone). Check it now: read the task (task_get) and its latest messages.',
     `No longer needed: remove the <walnut-choice id="${choice.id}"> from your Board (board_edit). Still needed: set its checked attribute to the time now (board_edit on its tag, checked="${new Date(nowMs).toISOString().slice(0, 16)}Z"), which records it as checked now. `
-      + 'Then answer with only the agent-ack line, <walnut-turn status="agent-ack"/>, unless something needs saying.',
+      + `Then ${ACK_LINE_ONLY}, unless something needs saying.`,
   ].filter(Boolean).join('\n');
 }
 

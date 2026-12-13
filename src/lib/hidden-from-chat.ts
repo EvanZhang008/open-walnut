@@ -40,4 +40,27 @@ export function sentBackForLanguage(content: unknown): boolean {
   return text.includes(SENT_BACK_FOR_LANGUAGE)
 }
 
+/**
+ * Words every note of the threads reminder's hold carries (core/sessions/reminder-quiet.ts): the reply
+ * before such a note was words on no thread in a turn the reminder alone started, so it is no reply
+ * in any chat; what follows it (the ack line, or a thread's line) is the turn's end.
+ */
+export const SENT_BACK_FOR_THREADS = 'turn was started by Walnut\'s thread reminder'
+
+/** Whether a CLI-injected line is a hidden note that sent the reply before it back for its threads. */
+export function sentBackForThreads(content: unknown): boolean {
+  if (!hiddenFromChat(content)) return false
+  const text = typeof content === 'string' ? content : JSON.stringify(content)
+  return text.includes(SENT_BACK_FOR_THREADS)
+}
+
+/**
+ * Whether a CLI-injected line is a hidden note that took the reply before it out of every chat: for
+ * its language, or for its threads. The one question every chat reader asks (history-parse.ts,
+ * transcript-from-jsonl.ts, history-window-sent-back.ts).
+ */
+export function sentBackReply(content: unknown): boolean {
+  return sentBackForLanguage(content) || sentBackForThreads(content)
+}
+
 const HIDDEN_LINE = new RegExp(`^\\s*Stop hook feedback:\\s*(?:-\\s*)?${HIDDEN_FROM_CHAT_MARK.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`)

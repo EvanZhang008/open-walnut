@@ -1034,6 +1034,13 @@ export const EXPERIMENTAL_FEATURES = [
     description: 'While the app\'s window is hidden or covered (or the tab is in the background), its open chats keep what streams in without drawing it, and the reads a change asks for (a tool\'s decision labels, a session\'s record, a routine, a node\'s threads, the update check) wait. Shown again, the chats show everything that came meanwhile, and each waiting read runs once. Off: a hidden window draws and reads as a shown one does, as before.',
     default: false,
   },
+  {
+    id: 'threads_reminder_quiet',
+    name: 'A threads reminder adds no chat line',
+    summary: 'A turn that only Walnut\'s threads reminder started puts its result on the threads, never a line in your chat.',
+    description: 'When Walnut reminds an agent that keeps Threads about threads overdue for a reply, and that reminder alone started the turn, a reply that ends in plain words on no thread is sent back once, out of your chat: the agent puts what you must read on its thread and ends with only its acknowledgement line, so the turn folds away. A reply that carries a thread\'s line, or a turn that also took your message, is never held. Off: such a reply shows in your chat, as before.',
+    default: false,
+  },
 ] as const;
 
 /**

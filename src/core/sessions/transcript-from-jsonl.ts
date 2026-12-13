@@ -56,7 +56,7 @@ import { hookContextText, walnutAddedOf, type WalnutAddedItem } from '../../lib/
 import { settingChangeNotice, walnutCommandNotice } from './walnut-commands.js'
 import { cliErrorRowText } from './cli-error-reply.js'
 import { queuedCommandText, transformInjectedUserText } from '../history-parse.js'
-import { sentBackForLanguage } from '../../lib/hidden-from-chat.js'
+import { sentBackReply } from '../../lib/hidden-from-chat.js'
 import { drainedSendIsAgent, joinedRun, mergedSendUuidsOf } from '../drained-sends.js'
 import { replyAsRead } from './reply-as-read.js'
 import { replyMessagesOf, writtenTextOf, type ReplyBlock, type ReplyMessage } from './reply-messages.js'
@@ -274,8 +274,8 @@ export function transcriptRowsFromJsonl(main: string, o: { cut?: boolean } = {})
           const block = b as { type?: string; text?: string }
           return block.type === 'text' && typeof block.text === 'string' ? [block.text] : []
         }) : []
-      // A note that sent the reply before it back for its language: that reply is no row (the primary's parse says the same).
-      if (sentBackForLanguage(body) && lastReply) {
+      // A note that sent the reply before it back (its language, its threads): that reply is no row (the primary's parse says the same).
+      if (sentBackReply(body) && lastReply) {
         const said = textRow.get(lastReply)
         const at = said ? messages.indexOf(said) : -1
         if (at >= 0) messages.splice(at, 1)

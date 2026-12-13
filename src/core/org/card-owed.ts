@@ -35,6 +35,7 @@ import { cardWholeOn, judgeCardWhole, notWholeGap, notWholePathLine, type CardFa
 import { markFor, owedNow, type AskReadMark } from './ask-read-mark.js';
 import type { NodeAudit } from './thread-audit-store.js';
 import type { Task } from '../types.js';
+import { ACK_LINE_ONLY } from '../../lib/turn-end-marker.js';
 
 /** One card a door reads, as stored now. */
 export interface OwedCard {
@@ -219,7 +220,7 @@ async function readOne(door: WholeDoor, ref: string, now: number, pass?: OwedPas
 export function owedNote(door: WholeDoor, card: Pick<OwedCard, 'face' | 'rewrite'>, missing: string, full: boolean): string {
   const title = (card.face.title ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
   return `Your card${title ? ` "${title}"` : ''} is up for the user, but the check of what it refers to had no answer when it went, and read now: ${notWholeGap(door, missing, full)}. `
-    + `${notWholePathLine(full)} ${card.rewrite}`;
+    + `${notWholePathLine(full)} ${card.rewrite} Then ${ACK_LINE_ONLY}.`;
 }
 
 /**
