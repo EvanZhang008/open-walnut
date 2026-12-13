@@ -130,7 +130,7 @@ import { THREADS_UPKEEP_RULE } from '../org/thread-upkeep.js'
 import { orgInstructionsAuthor } from '../org/instructions-author.js'
 import { currentUserProfile, userProfileLine } from './user-profile-context.js'
 import { refreshPromptInputs } from './prompt-inputs.js'
-import { approvalsLine, currentApprovalsAsk, currentOutwardLanguage, currentRealUseWatch, currentReplyLanguage, outwardLanguageLine, realUseLine, replyLanguageLine } from './reply-language-context.js'
+import { approvalsLine, currentApprovalsAsk, currentOutwardLanguage, currentRealUseWatch, currentReplyLanguage, outwardLanguageLine, realUseLine, replyLanguageArm, replyLanguageLine } from './reply-language-context.js'
 
 import { TASK_ROUTING_CONTRACT } from '../task-routing-contract.js'
 import { PromptComposer, promptRollback, type PromptBlockId } from './prompt-blocks.js'
@@ -973,7 +973,7 @@ export function composeInstructions(task: InstructionTask | undefined, state: Pr
   c.add('work-rules', workRule
     // The user's Reply language setting: a standing rule, so here (under no heading) and never on a
     // message (reply-language-context.ts).
-    + replyLanguageLine(currentReplyLanguage())
+    + replyLanguageLine(currentReplyLanguage(), replyLanguageArm(task?.id))
     // Its other direction: the language of words other people read (lib/outward-language.ts).
     + outwardLanguageLine(currentOutwardLanguage())
     // The Approvals switch, off by default: it changes what Walnut stops, never whose decision a step is.

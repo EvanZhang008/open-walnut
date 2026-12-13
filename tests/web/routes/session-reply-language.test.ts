@@ -55,7 +55,7 @@ import {
 } from '../../../src/core/sessions/output-mode.js'
 import { composeHinted, parseHinted, renderHintBlock } from '../../../src/core/hints/hint-format.js'
 import { buildSessionContext, defaultInstructions } from '../../../src/core/sessions/session-context.js'
-import { _resetReplyLanguageForTesting, replyLanguageLine } from '../../../src/core/sessions/reply-language-context.js'
+import { _resetReplyLanguageForTesting, ARM_B_SENTENCE, replyLanguageArm, replyLanguageLine } from '../../../src/core/sessions/reply-language-context.js'
 import { parseInstructions } from '../../../src/core/sessions/instruction-diff.js'
 import { parseSessionMessages } from '../../../src/core/session-history.js'
 import { notePlaceCompaction } from '../../../src/core/sessions/place-notice.js'
@@ -152,6 +152,32 @@ describe('the system prompt carries it', () => {
     expect(replyLanguageLine('Answer in French.')).not.toContain(v)
     expect(replyLanguageLine(null)).toBe('')
     expect(replyLanguageLine('')).toBe('')
+  })
+
+  it('the wording trial: half the tasks by id get one more sentence and their own version, the rest the block as it was', () => {
+    const a = replyLanguageLine(RULE, 'A')
+    const b = replyLanguageLine(RULE, 'B')
+    expect(a).toBe(replyLanguageLine(RULE))
+    expect(a).not.toContain(ARM_B_SENTENCE)
+    expect(b).toContain(ARM_B_SENTENCE)
+    // Its own version, read as the same block by the prompt diff: a running session of a B task hears
+    // the new sentence as a changed block, never the setting gone (review 2026-12-13: a suffixed
+    // version did not parse, and the block read as removed).
+    const va = /\((v[0-9a-f]{8})\)/.exec(a)![1]
+    const vb = /\((v[0-9a-f]{8})\)/.exec(b)![1]
+    expect(vb).not.toBe(va)
+    const pa = parseInstructions(a).blocks.get('reply-language')
+    const pb = parseInstructions(b).blocks.get('reply-language')
+    expect(pa?.version).toBe(va)
+    expect(pb?.version).toBe(vb)
+    expect(b.endsWith(`\n${RULE}\n\n`)).toBe(true)
+    // Stable for a task, about half each way, A with no task.
+    const ids = Array.from({ length: 400 }, (_, i) => `task-${i}`)
+    for (const id of ids) expect(replyLanguageArm(id)).toBe(replyLanguageArm(id))
+    const bs = ids.filter((id) => replyLanguageArm(id) === 'B').length
+    expect(bs).toBeGreaterThan(150)
+    expect(bs).toBeLessThan(250)
+    expect(replyLanguageArm(undefined)).toBe('A')
   })
 
   it('every session\'s prompt holds the line just before the team charter; empty setting, no line', async () => {
