@@ -282,8 +282,11 @@ for (const { shape, layout, end } of CASES) {
     // answer writes none (thread-fold.tsx useKeptRoom), so the head moves nothing either.
     if (summary.swap && layout === 'boxes' && shape === 'his-message') {
       expect.soft(Math.abs(summary.swap.stored! - summary.swap.live!), 'the swap keeps the card\'s height (within 1 px)').toBeLessThanOrEqual(1)
-      expect.soft(summary.swap.storedHead, 'the swap keeps the head\'s height').toBe(summary.swap.liveHead)
     }
+    // Every shape: the head's latest line is drawn as it was when the turn began (thread-fold.tsx
+    // latestHeld). The node's own card drew none: the stored answer's line waits for his next input,
+    // so its head moves nothing at the swap either (2026-12-12 review F2: +21 px).
+    if (summary.swap) expect.soft(summary.swap.storedHead, 'the swap keeps the head\'s height').toBe(summary.swap.liveHead)
     // His press and key in the held card after the swap move nothing of it (2026-12-12 review 2,
     // finding 1: the room let go at pointerdown, so his Follow up box moved 21 px before his click).
     if (end === 'ends working') {

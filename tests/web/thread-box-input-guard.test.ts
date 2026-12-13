@@ -99,7 +99,8 @@ describe('every kind of box says whether a live box of it draws its own field', 
   it('the box row draws the field by that table, never behind Earlier', () => {
     const view = codeAlone(read('web/src/components/org/thread-card-boxes.tsx'))
     const row = view.slice(view.indexOf('function CardBoxRow'), view.indexOf('const NO_BOXES'))
-    expect(row).toMatch(/\{follow && !earlier && BOX_INPUT\[b\.kind\] === true && <BoxField /)
+    // Never on the new words alone of a box held above the box he pressed in: its picture draws its field (thread-box-held-above.ts newPartOf).
+    expect(row).toMatch(/\{follow && !earlier && !b\.part && BOX_INPUT\[b\.kind\] === true && <BoxField /)
     // Which boxes get it: the model's live boxes of a card waiting on no decision.
     expect(view).toMatch(/const fields = follow \? inputBoxes\(\{ decision: boxes\.decision, open \}\) : \[\];/)
   })

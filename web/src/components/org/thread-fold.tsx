@@ -83,8 +83,18 @@ export const forgetTurnHolds = (): void => turnHolds.clear();
  * card's own element): kept as long, the card keeps at least the height its live words last drew, so
  * a stored answer that draws fewer controls than the live rooms kept (an Acknowledge a reply that
  * ends Working or Waiting does not bring: 46 px, 2026-12-12) shrinks nothing at the swap either.
+ * The head's latest line is drawn, or not, as it was when the turn began, for as long as the room is
+ * kept (`latest`: the stored card's head draws one of its own). A head that drew one gets the room in
+ * the turn and the stored line takes it at the swap; a head that drew none gets no room at his press
+ * (2026-12-12: a decision's own field grew 21 px above the box he typed in) and `latestHeld`: a line
+ * the stored answer brings stays undrawn past the swap, until the room's release (review F2: 21 px at
+ * the swap). A turn that starts while kept reads what the head draws then, a held line counting as
+ * none (review F1). A card drawn folded holds nothing: its row's line is its only news. Only a card
+ * drawn in a Threads list (`inList`, THREADS_LIST: where his input lets it go) holds the line; any
+ * other place (the compact card above a chat) draws it at the swap, and a turn starting while kept
+ * there reads that drawn line (2026-12-12 review G1: nothing let a held line go above a chat).
  */
-export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid }: { focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string } = {}) {
+export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { focused = false, place, line = false, live = false, sid, latest = false, inList = false }: { focused?: boolean; place?: FoldPlace; line?: boolean; live?: boolean; sid?: string; latest?: boolean; inList?: boolean } = {}) {
   const byState = useExperimental('threads_fold_by_state');
   const group = byState ? foldGroupOf(badge) : badge.group;
   const starts = byState ? !line && cardStartsFolded(badge, place) : undefined;
@@ -114,9 +124,12 @@ export function useThreadFold(t: OrgThread, badge: ThreadBadge, on: boolean, { f
   // Both hooks run on every render: a hook on the right of && is skipped when the left is false.
   const running = useSessionRunning(sid);
   const roomNow = cardStreamIn(useExperimentalFlags()) && inTurn(t, live, running);
-  const room = useKeptRoom(t, roomNow, useLiveSwapped(t));
-  const cardRef = useKeptHeight(roomNow, room && !roomNow);
-  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, cardRef };
+  const kept = useKeptRoom(t, roomNow, useLiveSwapped(t));
+  const had = useLineAtStart(latest, kept, roomNow, !inList);
+  const room = kept && had;
+  const latestHeld = inList && kept && !had && !drawnFolded;
+  const cardRef = useKeptHeight(roomNow, kept && !roomNow);
+  return { ...fold, fold: foldIt, folded: drawnFolded, byDefault: byDefault && !held, byState, room, latestHeld, cardRef };
 }
 
 /**
@@ -162,6 +175,19 @@ function useKeptRoom(t: OrgThread, now: boolean, swapped: boolean): boolean {
   }, [now, kept, swapped, mark, changed]);
   useLetGoOnInput(!now && !!kept, (inside) => { if (!inside.has(t.id)) setKept(null); });
   return now || (kept === '' ? swapped : kept !== null);
+}
+
+/**
+ * Whether the head drew a latest line when `kept` began: `latest` while not kept, then held while it
+ * stays, so a second turn (`now` coming on) in the same kept stretch reads what the head draws: a
+ * held line draws nothing, a line `shown` past the swap (no hold where it is drawn) counts.
+ */
+function useLineAtStart(latest: boolean, kept: boolean, now: boolean, shown: boolean): boolean {
+  const [at, setAt] = useState({ had: latest, now });
+  const had = !kept ? latest : now && !at.now ? at.had || (shown && latest) : at.had;
+  // Derived from the last render (React's "information from previous renders").
+  if (had !== at.had || now !== at.now) setAt({ had, now });
+  return had;
 }
 
 export const THREAD_CLOSE_LABEL = 'Fold it to one line in this list: the thread stays as it is';

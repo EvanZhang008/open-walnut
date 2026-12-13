@@ -81,6 +81,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   heldRead?: true;
   /** A box of his that no longer waits: the server marked it answered past (toldWaits, `result_since`), so its time line is its time alone. */
   waits?: false;
+  /** Only the new words of a box held above the box he pressed in (thread-box-held-above.ts newPartOf): none of his bubbles, no field, no Acknowledge, no menu. */
+  part?: true;
 }
 
 export interface BoxesInput<M extends ViewMessage> {

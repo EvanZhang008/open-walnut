@@ -15,8 +15,9 @@
  *     his question a new box after the decision with the focus in its field, and the card keeps the
  *     decision while the session answers it (C2); a question typed in the decision's own field is
  *     his reply (greyed in place saying "Replied" for the stay while the server holds it as
- *     working; once the stay ends, held in its group while the answer is written, in Working when
- *     the list is read afresh meanwhile, back in Needs you when the task asks again), and
+ *     working; then, its word Working, kept in the group it was drawn in while its turn runs and
+ *     until his next input in the list, nothing above the box he typed in moving; then in the group
+ *     its stored word names; back in Needs you when the task asks again), and
  *     a follow-up from a box after that and the re-ask keeps the decision too (review P4);
  *  N. card V: a thread's own decision (no held ask), old exchanges read, his follow-up typed in its
  *     description box and answered: the decision box first (asked before it) with its question, its
@@ -49,6 +50,7 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { gates as gateFiles, sayDirective } from './card-stream-helpers'
 import { endTimer } from './thread-leave-stay-helpers'
 import { REPLIED_WORD } from '../../../web/src/components/org/stay-words'
+import { onShownPage } from './shown-page-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -76,6 +78,8 @@ const BEANS = 'The bean rows can take what is left, but only after the last fros
 const Y_MORE = 'The beds were dug last week; the compost bin is full and the frost is due in ten days.'
 const FROST_HEAD = 'A hard frost is likely on Friday night,'
 const FROST_TAIL = ' so spread the compost before Thursday and water it in.'
+/** The latest line Y's answer writes on the card (its head drew none before). */
+const Y_LATEST = 'A hard frost is likely on Friday night'
 const frame = (ask: string, words: string) => `Answer to "${ask}": ${words}`
 const Z_UPDATE = 'The rain barrels are full and the overflow runs onto the path; the second barrel needs a new tap before it can be moved.'
 const Z_ANSWER = 'Put the new barrel by the shed: the roof there drains the most, and the path stays dry.'
@@ -248,6 +252,40 @@ async function open(page: Page, sid: string, width = 1440, flags: Record<string,
   await expect(view).toBeVisible({ timeout: 30_000 })
   return view
 }
+/**
+ * The top (or bottom) of the element `sel` names, against the content of the list that scrolls it: its
+ * own scroll (his wheel tick) moves nothing here, so only a move of the page under him is read (2026-12-12
+ * review F3). Found and read in ONE call in the page, never through a locator: a locator's evaluate finds
+ * its element, then reads it in a second round trip, so an element React draws anew in between (the
+ * card's boxes are, once, when the turn starts) is read detached, top 0, a "move" of its whole top
+ * (2026-12-12: -389 px and -208 px, each box drawn in place throughout). Asked of the page that shows
+ * (onShownPage): hidden Home may hold a copy of the card. Null when `sel` names none. The list that
+ * scrolls it is chosen once, at his press (`pick`), and marked (SCROLLER; the page itself when none
+ * scrolls then): every later read measures against that same element, never a new choice by its
+ * height, so content that grows past the list's height later shifts no read (2026-12-12 review G3).
+ */
+const SCROLLER = 'data-spec-edge-scroller'
+const edgeAt = (page: Page, sel: string, edge: 'top' | 'bottom', pick = false) => page.evaluate(([s, which, mark, choose]) => {
+  const el = document.querySelector(s)
+  if (!el) return null
+  if (choose) {
+    for (const old of document.querySelectorAll(`[${mark}]`)) old.removeAttribute(mark)
+    let p = el.parentElement
+    while (p && !(/(auto|scroll)/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight)) p = p.parentElement
+    ;(p ?? document.documentElement).setAttribute(mark, '')
+  }
+  const p = el.closest(`[${mark}]`)
+  if (!p) throw new Error(`the list chosen at his press no longer holds ${s}`)
+  const r = el.getBoundingClientRect()
+  return p === document.documentElement ? r[which] + window.scrollY : r[which] - p.getBoundingClientRect().top + p.scrollTop
+}, [onShownPage(sel), edge, SCROLLER, pick] as const)
+/** A read that must find its element: a missing one fails, saying which read missed it (review G2). */
+const found = (v: number | null, what: string, when: string): number => {
+  expect(v, `${when}: ${what} is drawn`).not.toBeNull()
+  return v as number
+}
+const cardSel = (id: string) => `[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
+
 async function still(card: Locator, name: string): Promise<void> {
   fs.mkdirSync(STILLS, { recursive: true })
   await card.scrollIntoViewIfNeeded()
@@ -398,7 +436,7 @@ test('Y: a Follow up from the unread box by Enter and by the send button keeps t
   await expect(boxesOf(again).last().getByTestId('org-thread-bubble').last()).toHaveText('And for the peas?')
 })
 
-test('a question typed in the decision\'s own field is his reply: greyed in place for the stay, Working while the session answers, back in Needs you when the task asks again', async ({ page, request }) => {
+test('a question typed in the decision\'s own field is his reply: greyed in place for the stay, kept in its group while the session answers, back in Needs you when the task asks again', async ({ page, request }) => {
   test.skip(!WALK, 'stills only')
   test.setTimeout(900_000)
   // The rule his words of 2026-11-20 set: what he types in the decision's own field is his reply to it,
@@ -410,19 +448,69 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
   await heldOn(request, cards.y.task, cards.y.id)
   const gate = await gates.make('decision-field')
   // His question, in the words the mock session reads: it answers on the thread, held at the gate until the card is looked at.
-  const question = sayDirective(['<walnut-card open="{thread}"/>', `${FROST_HEAD} [[gate]]${FROST_TAIL}`, '<walnut-card thread="{thread}" state="answered" latest="A hard frost is likely on Friday night"/>'], gate)
+  const question = sayDirective(['<walnut-card open="{thread}"/>', `${FROST_HEAD} [[gate]]${FROST_TAIL}`, `<walnut-card thread="{thread}" state="answered" latest="${Y_LATEST}"/>`], gate)
   // His bubble draws the gate's path as a short link: it is matched by the words before it.
   const asked = question.slice(0, 60)
   const card = cardIn(await open(page, cards.y.sid), cards.y.id)
   await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
   const field = decisionOf(card).getByPlaceholder(DECISION_FIELD)
   await field.fill(question)
-  const placed = (await card.boundingBox())!
-  const decidedAt = (await decisionOf(card).boundingBox())!
+  const placed = found(await edgeAt(page, cardSel(cards.y.id), 'top', true), 'the card', 'his press')
+  // The group it is drawn in at his press, read, never assumed.
+  const drawnIn = await card.evaluate((el) => el.closest('[data-testid="org-thread-group"]')?.getAttribute('data-group') ?? '')
+  expect(drawnIn).not.toBe('')
   // Does another box of the card wait for him (drawn with its Acknowledge)? Alone, Y still draws an unread
   // answer; in file order the Follow up test before this one has read it. stayChose has a rule for each.
   const othersWait = (await boxesOf(card).and(card.locator('[data-testid="org-thread-entry"]:not([data-kind="decision"])')).filter({ has: page.getByTestId('org-thread-entry-ack') }).count()) > 0
   test.info().annotations.push({ type: 'others-wait', description: String(othersWait) })
+  // The box he reads: the decision box he typed in (alone), else the card's first box (in file order the
+  // card greys whole). Its top, the card's top and the head's bottom are read against the list's content,
+  // so a scroll of his own is never read as a move. The head drew no latest line before his press.
+  const head = card.getByTestId('org-thread-head')
+  const headLine = head.getByTestId('org-thread-latest')
+  await expect(headLine).toHaveCount(0)
+  // The box he reads is followed by its own id (data-entry) from his press on, never by its place in
+  // the list: the same box, whatever element draws it.
+  let entry = (await (othersWait ? decisionOf(card) : boxesOf(card).first()).getAttribute('data-entry'))!
+  expect(entry).toBeTruthy()
+  const ySel = cardSel(cards.y.id)
+  const boxSel = () => `${ySel} [data-testid="org-thread-boxes"] > ol:not(.is-earlier) > [data-testid="org-thread-entry"][data-entry="${entry}"]`
+  const sel = { card: ySel, head: `${ySel} [data-testid="org-thread-head"]` }
+  // The boxes the card draws now, by id, Earlier's marked: what a missed read names.
+  // Each named with the card that draws it (its index among the cards matched, and its nearest named
+  // ancestor), so one box drawn by two cards reads apart from one box drawn twice in a card.
+  const drawnBoxes = () => page.evaluate((s) => {
+    const cards = [...document.querySelectorAll(s)]
+    return [...document.querySelectorAll(`${s} [data-testid="org-thread-entry"]`)].map((b) => {
+      const c = b.closest('[data-testid="org-thread"]')
+      const where = c?.parentElement?.closest('[data-testid]')?.getAttribute('data-testid') ?? '-'
+      const nested = b.parentElement?.closest('[data-testid="org-thread-entry"]') ? ' nested' : ''
+      return `${b.getAttribute('data-entry')}${b.closest('ol.is-earlier') ? ' (earlier)' : ''} [card ${cards.indexOf(c!)} in ${where}${nested}]`
+    }).join(', ')
+  }, onShownPage(ySel))
+  const read = async (when: string) => ({
+    card: found(await edgeAt(page, sel.card, 'top'), 'the card', when),
+    head: found(await edgeAt(page, sel.head, 'bottom'), 'the head', when),
+    box: found(await edgeAt(page, boxSel(), 'top'), `the box he reads (${entry}; drawn: ${await drawnBoxes()})`, when),
+  })
+  const at0 = { ...(await read('his press')), card: placed }
+  const unmoved = async (when: string) => {
+    const now = await read(when)
+    const d = { card: now.card - at0.card, head: now.head - at0.head, box: now.box - at0.box }
+    console.log(`Y decision field px (${othersWait ? 'decision box' : 'first box'}), ${when}: ${JSON.stringify(d)}`)
+    expect(Math.abs(d.card), `${when}: the card's top as at his press`).toBeLessThanOrEqual(1)
+    expect(Math.abs(d.head), `${when}: the head's bottom as at his press`).toBeLessThanOrEqual(1)
+    expect(Math.abs(d.box), `${when}: the top of the box he reads (${entry}) as when it was first read`).toBeLessThanOrEqual(1)
+    return d
+  }
+  // The top of the bubble that holds his words, against the same list: what he reads, whichever box draws it.
+  const wordsAt = () => page.evaluate(([s, words, mark]) => {
+    const b = [...document.querySelectorAll(`${s} [data-testid="org-thread-bubble"]`)].find((e) => e.textContent?.includes(words))
+    const p = b?.closest(`[${mark}]`)
+    if (!b || !p) return null
+    const r = b.getBoundingClientRect()
+    return p === document.documentElement ? r.top + window.scrollY : r.top - p.getBoundingClientRect().top + p.scrollTop
+  }, [onShownPage(ySel), asked, SCROLLER] as const)
   await field.press('Enter')
   const threadNow = async () => ((await (await request.get(`/api/v1/tasks/${cards.y.task}/threads`)).json()) as { threads: Array<{ id: string; state: string; heldAsk?: unknown; messages: Array<{ id: string; text: string; answer?: { text: string } }> }> }).threads.find((t) => t.id === cards.y.id)!
   await expect.poll(async () => (await threadNow()).messages.some((m) => m.text.includes(question)), { timeout: 30_000 }).toBe(true)
@@ -437,7 +525,6 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
     await expect(decision.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
     await expect(card).not.toHaveAttribute('data-ack-stay', '')
     await expect(card.getByTestId('org-thread-state').first()).toHaveText(/Needs you/)
-    expect(Math.abs((await decision.boundingBox())!.y - decidedAt.y), 'the decision box\'s top as at his press').toBeLessThanOrEqual(1)
   } else {
     // Nothing else on it waits for him: the card greys whole in its place, saying "Replied", and its
     // group's head counts it acknowledged.
@@ -446,36 +533,53 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
     await expect(card.getByTestId('org-thread-state').first()).toHaveText(REPLIED_WORD)
     await expect.poll(() => card.evaluate((el) => el.closest('[data-testid="org-thread-group"]')?.querySelector('[data-testid="org-thread-group-head"] [data-testid="thread-ack-stay-head"]')?.textContent ?? null)).toBe('\u00b7 1 acknowledged')
   }
-  expect(Math.abs((await card.boundingBox())!.y - placed.y), 'the card\'s top as at his press').toBeLessThanOrEqual(1)
+  // Nothing above the box he typed in moves at his press or the turn it starts (thread-fold.tsx: the
+  // head's latest line is drawn, or not, as it was when the turn began).
+  await unmoved('the turn\'s start')
   await still(card, `${TAG}-Y-decision-field-replied`)
-  // The stay runs out (the way a page shown again after a sleep sees it): nothing of the card is greyed,
-  // and it goes where it belongs.
+  // The stay runs out (the way a page shown again after a sleep sees it): nothing of the card is greyed.
   expect(await endTimer(page)).toBeGreaterThan(0)
   const ycard = `[data-testid="org-thread"][data-thread-id="${cards.y.id}"]`
   await expect(page.locator(`${ycard}[data-ack-stay], ${ycard} [data-ack-stay-box]`)).toHaveCount(0, { timeout: 15_000 })
-  // While its answer is written the card stays in the group it was drawn in, its state's word already
-  // Working (turn-groups.ts, the user's rule of 2026-12-11: a card open in his list when the writing
-  // starts stays in its place, the list never jumps; no input of his moves it during the turn).
-  const needsGroup = panelOf(page, cards.y.sid).getByTestId('threads-only-view').locator('section[data-testid="org-thread-group"][data-group="needs"]')
-  const writing = cardIn(needsGroup, cards.y.id)
-  await expect(writing).toContainText(FROST_HEAD, { timeout: 30_000 })
-  await expect(writing.getByTestId('org-thread-state').first()).toHaveText(/Working/)
-  // The task's Threads read afresh while the session still answers (the gate holds it): nothing was
-  // drawn before, so the card is where its state puts it.
-  const view = await open(page, cards.y.sid)
-  // A task's own Threads group by state as the Org page does (thread-list-place.ts): the card is in Working, its group folded.
-  const workingGroup = view.locator('section[data-testid="org-thread-group"][data-group="working"]')
-  await expect(workingGroup).toBeVisible({ timeout: 30_000 })
-  const head = workingGroup.getByTestId('org-thread-group-head')
-  if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click()
-  const working = cardIn(workingGroup, cards.y.id)
-  await expect(working.getByTestId('org-thread-state')).toHaveText(/Working/, { timeout: 30_000 })
-  // A working card starts folded to its line (threads_fold_by_state): opened, it shows his message.
-  const show = working.getByRole('button', { name: 'Show', exact: true })
-  if (await show.count()) await show.click()
-  await expect(working.getByTestId('org-thread-bubble').filter({ hasText: asked })).toHaveCount(1)
-  await expect(working.getByTestId('org-answer-option')).toHaveCount(0)
-  await still(working, `${TAG}-Y-decision-field-working`)
+  const view = panelOf(page, cards.y.sid).getByTestId('threads-only-view')
+  // A card in a turn (its session runs with his message waiting on it) stays in the group it was drawn
+  // in until the turn ends, then until his next input in the list outside it (turn-groups.ts): the list
+  // never jumps under him. So it is where he typed, its top as at his press, its own word Working, with
+  // no Working group drawn for it, its options gone and his message drawn once.
+  const groupOf = () => card.evaluate((el) => el.closest('[data-testid="org-thread-group"]')?.getAttribute('data-group') ?? '')
+  const inGroup = (g: string) => view.locator(`section[data-testid="org-thread-group"][data-group="${g}"]`)
+  // The stay let go, so the card is drawn from its stored row again: the decision he typed in is no box
+  // of it any more (the task no longer asks) and a box he had read is behind Earlier. The box he reads
+  // from here on is the one that holds his message: followed by its own id, its top read anew now, and
+  // held through his input while the turn is live and through the swap. The card's top and the head's
+  // bottom are still compared with his press.
+  const mine = boxesOf(card).filter({ has: page.getByTestId('org-thread-bubble').filter({ hasText: asked }) })
+  await expect(mine, 'after the stay: one box holds his message').toHaveCount(1, { timeout: 15_000 })
+  entry = (await mine.getAttribute('data-entry'))!
+  expect(entry, 'after the stay: his message\'s box has an id').toBeTruthy()
+  at0.box = (await read('after the stay, his message\'s box')).box
+  const stillPut = async (when: string) => {
+    expect(await groupOf(), `${when}: the group it was drawn in at his press`).toBe(drawnIn)
+    await unmoved(when)
+    await expect(card.getByTestId('org-thread-state').first()).toHaveText(/Working/)
+    await expect(cardIn(inGroup('working'), cards.y.id)).toHaveCount(0)
+    await expect(card.getByTestId('org-answer-option')).toHaveCount(0)
+    await expect(card.getByTestId('org-thread-bubble').filter({ hasText: asked })).toHaveCount(1)
+  }
+  await stillPut('after the stay')
+  await still(card, `${TAG}-Y-decision-field-working`)
+  // His input in the list outside the card while the turn is live (a wheel tick over its group's head,
+  // useLetGoOnInput): the card in a live turn stays where it was drawn. Measured against the list's
+  // content (topIn), so the tick's own scroll is no move.
+  const tick = async () => {
+    const at = (await inGroup(drawnIn).getByTestId('org-thread-group-head').boundingBox())!
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await page.mouse.wheel(0, -40)
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  }
+  await tick()
+  await stillPut('his input while the turn is live')
+  const words0 = found(await wordsAt(), 'his words', 'before the swap')
   // The session answers; its report asks the same decision again.
   gates.open(gate)
   // Waits on the work, never a set time (review P10: on a busy host the answer took over a minute):
@@ -490,6 +594,37 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
     const said = ((await (await request.get(`/api/v1/sessions/${cards.y.sid}/history?tail=12`)).json()) as { messages?: Array<{ role?: string; text?: string }> }).messages?.map((m) => `${m.role}: ${(m.text ?? '').slice(0, 160)}`)
     throw new Error(`no answer under his message: thread ${JSON.stringify({ state: t.state, messages: t.messages.map((m) => ({ id: m.id, text: m.text.slice(0, 50), answer: m.answer?.text?.slice(0, 80) })) })} chat ${JSON.stringify(said)}`)
   }
+  // The swap (no live words, the stored answer under his message, its stored word no longer Working).
+  // Until his next input outside it (the node writes nothing more on it here), the card waits where it
+  // was drawn, nothing above the box he reads moved, and the stored answer's latest line is held undrawn.
+  await expect(card.getByTestId('org-thread-live')).toHaveCount(0, { timeout: 60_000 })
+  await expect.poll(() => card.getAttribute('data-group'), { timeout: 60_000 }).not.toBe('working')
+  await expect(card).toContainText(FROST_TAIL.trim())
+  const stored = (await card.getAttribute('data-group'))!
+  const ended = await groupOf()
+  const afterTurn = `drawn in ${drawnIn}, before his input in ${ended}, its stored group ${stored}`
+  test.info().annotations.push({ type: 'after the turn', description: afterTurn })
+  expect(ended, 'after the turn, before his next input: the group it was drawn in').toBe(drawnIn)
+  await expect(mine, 'the swap: one box holds his message').toHaveCount(1, { timeout: 15_000 })
+  const was = entry
+  entry = (await mine.getAttribute('data-entry'))!
+  const swap = await unmoved('the swap')
+  // Logged, not asserted: at the swap the store files the answer under his reply alone, so his earlier
+  // follow-ups go behind Earlier and his words move up inside the box that holds them (91 px on
+  // 2026-12-12) while the box's top holds. Holding his words there too is the next slice: the card keeps
+  // the boxes of his press until his next input elsewhere, also when the answer comes.
+  console.log(`Y decision field px, the swap: his message's box ${was} -> ${entry} ${swap.box}, his words ${found(await wordsAt(), 'his words', 'the swap') - words0}, drawn: ${await drawnBoxes()}`)
+  await expect(headLine).toHaveCount(0)
+  // His next input outside the card lets it go: it goes to the group its stored word names (opened if
+  // that group is folded), or stays when that is the same, and the latest line is drawn then.
+  await tick()
+  await expect(inGroup(stored)).toBeVisible({ timeout: 30_000 })
+  const storedHead = inGroup(stored).getByTestId('org-thread-group-head')
+  if ((await storedHead.getAttribute('aria-expanded')) !== 'true') await storedHead.click()
+  const moved = cardIn(inGroup(stored), cards.y.id)
+  await expect(moved).toHaveCount(1, { timeout: 30_000 })
+  if (stored !== drawnIn) await expect(cardIn(inGroup(drawnIn), cards.y.id)).toHaveCount(0)
+  await expect(moved.getByTestId('org-thread-latest').first()).toHaveText(Y_LATEST)
   await ask(request, cards.y.task, Y_ASK, Y_OPTIONS, Y_MORE)
   await heldOn(request, cards.y.task, cards.y.id)
   // Back in Needs you: the decision box with its choices and field, his exchange a box with its answer and an Acknowledge.

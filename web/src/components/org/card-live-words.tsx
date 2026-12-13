@@ -51,7 +51,9 @@ function LiveWriting({ t, children }: { t: OrgThread; children: ReactNode }) {
  * The room of the head's latest line while the card's answer is on its way (thread-fold.tsx `room`):
  * his filed message takes the old line off and the live head draws none (card-live-thread.ts
  * liveHeadOf), so the stored answer's own line grew the card by one line at the swap (2026-12-11:
- * 21 px). One line of the latest line's own class, kept empty, hidden and unread.
+ * 21 px). One line of the latest line's own class, kept empty, hidden and unread; only on a head that
+ * drew a latest line when the turn began. A head with none gains no line above the box he typed in, and
+ * a line its stored answer brings is held undrawn until the room's release (thread-fold.tsx `latestHeld`).
  */
 export function LiveLatestRoom() {
   return <span className="org-thread-latest" aria-hidden="true" data-live-room="" style={{ visibility: 'hidden' }}>{'\u00a0'}</span>;

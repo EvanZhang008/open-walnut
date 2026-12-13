@@ -59,6 +59,7 @@ import { AckStayContext, AckStayDrawnContext, useCardGreyed } from './useAckStay
 import { DecisionStayLabel, useBoxStay } from './stay-label';
 import { DECISION_BOX } from './ack-stay';
 import { withStayPictures } from './thread-box-pictures';
+import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { BOX_INPUT, boxFootOf, boxQuestionName, boxRefOf, boxesInTimeOrder, boxesOfCard, compactCountsOf, compactLineOf, earlierName, earlierNew, cardDraftBox, inputBoxes, readByCard, splitItemsOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { DecisionBox, type DecisionParts } from './thread-decision-box';
 import { FollowUp, type OnFollowUp } from './thread-card-answer';
@@ -201,7 +202,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
       {b.text || live ? <RowWords t={t} text={b.text ?? ''} source={sourceOfBox(b, t)} live={live} /> : null}
       {b.handedTo && <div className="org-thread-box-handed"><HandedTo ids={b.handedTo} tasks={tasks} /></div>}
       {/* Its own Follow up field, above its time line: Tab goes the field, then its Acknowledge and its menu. */}
-      {follow && !earlier && BOX_INPUT[b.kind] === true && <BoxField b={b} t={t} leave={leave} follow={follow} greyed={stay.on || cardStay} />}
+      {follow && !earlier && !b.part && BOX_INPUT[b.kind] === true && <BoxField b={b} t={t} leave={leave} follow={follow} greyed={stay.on || cardStay} />}
       <div className="org-thread-entry-meta">
         <span className="org-thread-entry-by" title={b.at ? fullTime(b.at) : undefined}>
           <LiveWhen t={t} live={live}>{foot}</LiveWhen>
@@ -213,7 +214,7 @@ function CardBoxRow({ b, t, name, now, state, leave, tasks, earlier, chatSid, fo
           {stay.label}
           {ack && live && <LiveRoom ack>Acknowledge</LiveRoom>}
           {ack && !live && <button type="button" className="btn btn-sm org-thread-entry-ack" data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch([ack]), ack.id)}>Acknowledge</button>}
-          {!b.history && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
+          {!b.history && !b.part && (beside || splits.length > 0) && <CardBoxMenu label={his ? 'More for this message' : 'More for this update'} onShow={beside ? () => show(his) : null} splits={splits} />}
         </span>
       </div>
     </li>
@@ -266,6 +267,8 @@ interface CardBoxesProps {
   chatSid?: string | null;
   /** Each live box draws its own Follow up field (threads_box_input), a card waiting on his decision's too. */
   follow?: BoxFollow;
+  /** Drawn in a Threads list (OrgThreads.tsx `inList`): his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts). */
+  holds?: boolean;
 }
 
 /** A card's boxes on their grey ground. */
@@ -273,7 +276,7 @@ export function ThreadCardBoxes(props: CardBoxesProps) {
   return <BoxesGround {...props} />;
 }
 
-function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow }: CardBoxesProps) {
+function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: parts, compact, chatSid = null, follow, holds = false }: CardBoxesProps) {
   const earlierId = useId();
   const groundRef = useRef<HTMLDivElement>(null);
   // The bubble's "Show this message in the chat" is the app's own hover tip (data-hover-tip).
@@ -320,8 +323,14 @@ function BoxesGround({ t, boxes, name, now, state, leave, tasks = [], decision: 
   useBoxesInSight(groundRef, !!compact, t.id, `${newest?.key ?? ''}\n${newest?.at ?? ''}`);
   // The decision box, with the card's parts; a surface that gives it none draws it only where it has words.
   const decision = boxes.decision && (parts || boxes.decision.text) ? boxes.decision : null;
-  // Every box in time order, the decision among them by when it was asked (B3).
-  const drawn = boxesInTimeOrder({ decision, open });
+  // Every box in time order, the decision among them by when it was asked (B3); while his press on the
+  // decision holds the card drawn live, nothing new above the box he pressed in (thread-box-held-above.ts):
+  // in a Threads list only, never compact (its newest box alone, by design).
+  const inTime = boxesInTimeOrder({ decision, open });
+  // Its picture is read off the drawing before the stay's (what he saw at his press), then kept per press.
+  const lastDrawn = useRef<Box[] | null>(null);
+  const drawn = holdAbove(inTime, holds && !compact ? heldAboveOf(stay, inTime, lastDrawn.current, decision?.key) : null);
+  lastDrawn.current = drawn;
   if (!drawn.length && !boxes.earlier.length) return null;
   return (
     <div ref={groundRef} className={decision ? 'org-thread-boxes-ground has-decision' : 'org-thread-boxes-ground'} data-testid="org-thread-boxes">

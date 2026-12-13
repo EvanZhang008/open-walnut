@@ -163,9 +163,10 @@ describe('a live box takes its own field in every open state', () => {
       '!!onFollowUp', // a list that takes no words (read only)
     ])
     expect(termsOf(card, 'boxFields')).toEqual(['boxInput', 'inputBoxes(boxes).length > 0'])
-    // The box draws its field: given one, not behind Earlier, a kind that takes one (BOX_INPUT).
+    // The box draws its field: given one, not behind Earlier, not the new words alone of a box held above
+    // the box he pressed in (its picture draws the field: thread-box-held-above.ts newPartOf), a kind that takes one (BOX_INPUT).
     const draws = [...boxes.matchAll(/\{([^{}\n]*)&& <BoxField /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()).filter(Boolean))
-    expect(draws).toEqual([['follow', '!earlier', 'BOX_INPUT[b.kind] === true']])
+    expect(draws).toEqual([['follow', '!earlier', '!b.part', 'BOX_INPUT[b.kind] === true']])
     // The ground hands each row its field: given fields, a row not behind Earlier.
     const hands = [...boxes.matchAll(/\(([^()\n]*) \? \{ follow: /g)].map((m) => m[1]!.split('&&').map((x) => x.trim()))
     expect(hands).toEqual([['follow', 'fields.length', '!earlier']])

@@ -63,7 +63,9 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'asked', 'ack'
   // A read holding box behind Earlier (threads_holding_ack), still counted by the compact card's line.
   'heldRead',
   // A box of his the server marked answered past (toldWaits, result_since): its time line is its time alone.
-  'waits']
+  'waits',
+  // The new words alone of a box held above the box he pressed in (thread-box-held-above.ts newPartOf): drawn with no bubble, field or menu.
+  'part']
 
 /**
  * Every kind of box (BOX_KINDS) and where an earlier update a newer summary replaced may stand as
