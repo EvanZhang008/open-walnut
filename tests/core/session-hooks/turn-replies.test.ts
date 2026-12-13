@@ -8,6 +8,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { EventNames } from '../../../src/core/event-bus.js'
 import { deriveSessionHookPoints, dropSentBackReplies, noteTurnReply, peekTurnWindow, REPLY_MAX_CHARS, REPLIES_MAX } from '../../../src/core/session-hooks/derive/session.js'
+import { markMessage, MESSAGES_MAX } from '../../../src/core/session-hooks/derive/turn-marks.js'
 import { REPLY_PART_MAX } from '../../../src/core/org/reply-part.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000b001'
@@ -18,9 +19,11 @@ function session() {
   const run = (name: string, data: Record<string, unknown> = {}) => deriveSessionHookPoints({ name, data: { sessionId: SID, ...data } } as never, states, vi.fn())
   const words = (delta: string, msgId: string, more: Record<string, unknown> = {}) => run(EventNames.SESSION_TEXT_DELTA, { delta, msgId, ...more })
   const take = (rowIds: string[], timestamp: number) => deriveSessionHookPoints({ name: EventNames.SESSION_USER_LINE, data: { sessionId: SID, uuid: 'u', rowIds }, timestamp } as never, states, vi.fn())
+  const written = (messageIds: string[]) => run(EventNames.SESSION_MESSAGES_DELIVERED, { count: messageIds.length, messageIds })
+  const tool = () => run(EventNames.SESSION_TOOL_USE, { toolName: 'Bash', toolUseId: 'toolu-x', input: {} })
   const peek = () => peekTurnWindow(states.get(SID))
   const end = () => (run(EventNames.SESSION_RESULT, { result: 'done', isError: false, turnGen: 1 }).find((p) => p.hookPoint === 'onTurnComplete')?.extraPayload as { replies?: string[] } | undefined)?.replies
-  return { run, words, take, peek, end }
+  return { run, words, take, written, tool, peek, end }
 }
 
 describe('the turn\'s messages at its end', () => {
@@ -98,9 +101,46 @@ describe('the turn\'s messages at its end', () => {
     const win = s.peek()
     expect(win.messages).toEqual([{ text: 'Fence: posts in. And the gate.', seq: 2 }, { text: `Seeds: Friday.\n${LINE}`, seq: 4 }])
     expect(win.takes).toEqual([{ rowIds: ['qm-first'], seq: 1, at: t0 }, { rowIds: ['qm-mid'], seq: 3, at: t0 + 1000 }])
-    expect(win.openedAt).toBe(t0)
     // Read, never taken: the turn's end still gets every message.
     expect(s.end()).toHaveLength(2)
-    expect(s.peek()).toEqual({ messages: [], takes: [] })
+    expect(s.peek()).toEqual({ messages: [], takes: [], opening: [] })
+  })
+
+  it('the rows written before anything of the turn was seen are the line that began it; one written after a tool call or a message is mid-turn (review step 2b r2, M2)', () => {
+    const s = session()
+    s.written(['qm-first'])
+    s.tool()
+    s.written(['qm-mid'])
+    s.words('Fence: posts in.', 'm1')
+    expect(s.peek().opening).toEqual(['qm-first'])
+    s.end()
+    // The next turn began with tools only: a line written then is mid-turn, not its start.
+    s.tool()
+    s.written(['qm-late'])
+    expect(s.peek().opening).toEqual([])
+    s.end()
+    s.words('Fence: posts in.', 'm2')
+    s.written(['qm-after-words'])
+    expect(s.peek().opening).toEqual([])
+    // Emptied at the turn's end: the next line written begins the next turn.
+    s.end()
+    s.written(['qm-next'])
+    expect(s.peek().opening).toEqual(['qm-next'])
+  })
+
+  it('the numbers of the turn\'s messages are bounded: the oldest go first, and all go at the turn\'s end (review step 2b r2, minor 3)', () => {
+    let marks = markMessage(undefined, 'k0')
+    for (let i = 1; i < MESSAGES_MAX + 30; i++) marks = markMessage(marks, `k${i}`)
+    expect(marks.messages.size).toBe(MESSAGES_MAX)
+    expect(marks.messages.has('k0')).toBe(false)
+    expect(marks.messages.get(`k${MESSAGES_MAX + 29}`)).toBe(MESSAGES_MAX + 30)
+    // Through the dispatcher's state: a long turn keeps the window's messages numbered, and its end empties them.
+    const s = session()
+    for (let i = 0; i < MESSAGES_MAX + 30; i++) s.words(`Words ${i}.`, `m${i}`)
+    const win = s.peek()
+    expect(win.messages).toHaveLength(REPLIES_MAX)
+    expect(win.messages.every((m) => m.seq > 0)).toBe(true)
+    s.end()
+    expect(s.peek()).toEqual({ messages: [], takes: [], opening: [] })
   })
 })

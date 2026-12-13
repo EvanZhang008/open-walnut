@@ -9,22 +9,25 @@ import type { TurnWindow } from '../session-hooks/turn-window.js';
 
 /**
  * Where his message `m` reached the running turn (review step 2b r1, blocker and M2), from the
- * dispatcher's window (session-hooks/derive/turn-marks.ts):
- *  - the line the CLI took carrying its queue row (`m.key`, or a reply's `delivery.queued`, as
- *    reply-queued.ts pairs them): its place in the turn's order and its time;
- *  - `start`: none seen, and he filed it before the window opened (the turn's first message or line
- *    taken), so the turn began with it in hand;
- *  - `unknown`: none seen, and he filed it after the window opened (a row paired by his words only, a
- *    take the window let go, a host that tells no takes): it reached the turn at some point no one
- *    knows, so no earlier message and no write counts for it, and the line is asked as before 2b. Pure.
+ * dispatcher's window (session-hooks/derive/turn-marks.ts), by his queue row (`m.key`, or a reply's
+ * `delivery.queued`, as reply-queued.ts pairs them), never by a clock:
+ *  - the line the CLI took carrying that row: its place in the turn's order and its time;
+ *  - `start`: the row was written as the line that began the turn (before anything of it was seen),
+ *    so the turn had it in hand from its start;
+ *  - `unknown`: neither seen (a row paired by his words only, a CLI that tells no takes or a take with
+ *    no row ids, a line written mid-turn, a take the window let go, a server restart mid-turn that
+ *    emptied the window): it reached the turn at some point no one knows, so no earlier message and
+ *    no write counts for it, and the line is asked as before 2b (review step 2b r2, M2 and minor 4).
+ * Pure.
  */
 export type Reached = { seq: number; at: number } | 'start' | 'unknown';
-export function reachedTurn(win: TurnWindow, m: Pick<ThreadMessage, 'at' | 'key' | 'delivery'>): Reached {
+export function reachedTurn(win: TurnWindow, m: Pick<ThreadMessage, 'key' | 'delivery'>): Reached {
   const ids = [m.key, m.delivery?.queued].filter((x): x is string => !!x);
+  if (!ids.length) return 'unknown';
   // The last take of its row: a line given again (a retry after a lost one) reached the model then.
-  const take = ids.length ? [...win.takes].reverse().find((k) => k.rowIds.some((r) => ids.includes(r))) : undefined;
+  const take = [...win.takes].reverse().find((k) => k.rowIds.some((r) => ids.includes(r)));
   if (take) return { seq: take.seq, at: take.at };
-  return win.openedAt !== undefined && Date.parse(m.at) > win.openedAt ? 'unknown' : 'start';
+  return win.opening.some((r) => ids.includes(r)) ? 'start' : 'unknown';
 }
 
 /** A message of the turn at place `seq` came after his message reached the turn. Pure. */

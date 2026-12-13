@@ -13,11 +13,11 @@ export interface TurnWindow {
   messages: ReadonlyArray<{ text: string; seq: number }>;
   /** The lines the CLI took since the window opened, oldest first. */
   takes: readonly TurnTake[];
-  /** When the window opened (its first message or line taken), ms; absent when nothing came yet. */
-  openedAt?: number;
+  /** The queue rows of the line that began the turn (written before anything of it was seen); none when unknown. */
+  opening: readonly string[];
 }
 
-export const NO_TURN_WINDOW: TurnWindow = { messages: [], takes: [] };
+export const NO_TURN_WINDOW: TurnWindow = { messages: [], takes: [], opening: [] };
 
 let peek: ((sessionId: string) => TurnWindow) | null = null;
 

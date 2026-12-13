@@ -26,7 +26,7 @@ import type {
 import { isQuietTurn } from '../../sessions/quiet-turn.js';
 import { isOwnEnd } from '../../sessions/turn-end-announcers.js';
 import { log } from '../../../logging/index.js';
-import { eventAt, markMessage, markTake, windowOf, type TurnMarks } from './turn-marks.js';
+import { eventAt, markActive, markMessage, markTake, markWritten, windowOf, type TurnMarks } from './turn-marks.js';
 import type { TurnWindow } from '../turn-window.js';
 
 // ── Per-session derived state ──
@@ -161,13 +161,13 @@ export function dropSentBackReplies(replies: Map<string, string> | undefined, ms
 }
 
 /** Keep one main-lane text delta of the turn for its turn-end hooks (noteTurnReply). */
-function noteReply(state: SessionState, data: Record<string, unknown>, at: number): void {
+function noteReply(state: SessionState, data: Record<string, unknown>): void {
   state.replies = noteTurnReply(state.replies, data);
   const id = data.msgId;
   if (data.parentToolUseId || data.replayed === true) return;
   // Its place in the turn's order, against the lines the CLI took (turn-marks.ts): the window's key (noteTurnReply).
   const key = typeof id === 'string' && id ? id : '_';
-  if (state.replies?.has(key)) state.marks = markMessage(state.marks, key, at);
+  if (state.replies?.has(key)) state.marks = markMessage(state.marks, key);
   if (typeof id !== 'string' || !id) return;
   const ids = state.replyIds ?? (state.replyIds = []);
   if (ids.includes(id)) return;
@@ -287,6 +287,13 @@ export function deriveSessionHookPoints(
       break;
     }
 
+    case EventNames.SESSION_MESSAGES_DELIVERED: {
+      // Rows written to the CLI: before anything of a turn was seen, the line that begins it (turn-marks.ts markWritten).
+      const state = getOrCreateSessionState(states, sessionId);
+      state.marks = markWritten(state.marks, data.messageIds);
+      break;
+    }
+
     case EventNames.SESSION_REPLY_SENT_BACK: {
       dropSentBack(states.get(sessionId), data.msgIds);
       break;
@@ -296,7 +303,9 @@ export function deriveSessionHookPoints(
     case EventNames.SESSION_TOOL_USE: {
       const state = getOrCreateSessionState(states, sessionId);
       state.lastActivityAt = Date.now();
-      if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data, eventAt(event));
+      // Any sign of the turn opens its window: a line written after it is mid-turn (turn-marks.ts).
+      if (data.replayed !== true) state.marks = markActive(state.marks);
+      if (event.name === EventNames.SESSION_TEXT_DELTA) noteReply(state, data);
       // The turn went on after an error line: it no longer ends on it.
       if (!data.parentToolUseId && data.replayed !== true) state.endedOnError = false;
 

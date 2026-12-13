@@ -7,8 +7,9 @@
  *    a merge brings the marks of the thread it took, which count the same;
  *  - only what came after his message reached the turn counts (review step 2b r1): a write the turn
  *    before made, or one made before the CLI took his line mid-turn, and a line in a message written
- *    before that take, answer nothing; a message he wrote after the turn began whose take was never
- *    seen counts nothing earlier than the reply's last lines, as before;
+ *    before that take, answer nothing; his message neither taken nor written as the line that began
+ *    the turn (a CLI that tells no takes, a take with no row ids, a restart mid-turn that emptied the
+ *    window) counts nothing earlier than the reply's last lines, as before (review step 2b r2);
  *  - after a restart, the turn starts at the session record's read mark (reply-turn-read.ts
  *    replyTurnOf): his message an earlier turn read is owed no line;
  *  - the earlier messages cannot be read: the reply's last lines alone are, as before, and it is logged.
@@ -82,8 +83,9 @@ beforeAll(async () => {
   // The dispatcher's window of the turn's messages so far (session-hooks/derive/session.ts peekTurnReplies).
   setTurnWindow((sid) => {
     if (state.earlier instanceof Error) throw state.earlier
-    if (sid !== SID) return { messages: [], takes: [] }
-    return state.win ?? { messages: state.earlier.map((text, i) => ({ text, seq: i + 1 })), takes: [] }
+    if (sid !== SID) return { messages: [], takes: [], opening: [] }
+    // By default his row was the line that began the turn (session-hooks/derive/turn-marks.ts markWritten).
+    return state.win ?? { messages: state.earlier.map((text, i) => ({ text, seq: i + 1 })), takes: [], opening: [ROW] }
   })
   await threads(bed())
   for (let i = 0; i < 5 && !(await cardLinesAtStop(SID, CLOSING, NOW)); i++) { /* loading: try again */ }
@@ -156,7 +158,7 @@ describe('the Stop check reads the whole turn for the lines his message is owed'
 
   it('a write before the CLI took his line mid-turn answers nothing; one after the take does (blocker b)', async () => {
     // The turn began at 8 minutes ago; he wrote at 5; the CLI took his row at 3.
-    const win: TurnWindow = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: CLOSING, seq: 3 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], openedAt: ms(8) }
+    const win: TurnWindow = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: CLOSING, seq: 3 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], opening: [] }
     state.win = win
     await threads(bed({ turnWrites: [{ sid: SID, at: at(4), op: 'thread_update' }] }))
     expect(await stop()).toContain(MISSING)
@@ -167,21 +169,49 @@ describe('the Stop check reads the whole turn for the lines his message is owed'
 
   it('a line in a message written before his line was taken mid-turn names nothing for it; one in a later message does (M2)', async () => {
     await threads(bed())
-    state.win = { messages: [{ text: LINE, seq: 1 }, { text: CLOSING, seq: 3 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], openedAt: ms(8) }
+    state.win = { messages: [{ text: LINE, seq: 1 }, { text: CLOSING, seq: 3 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], opening: [] }
     expect(await stop()).toContain(MISSING)
     resetCardNudges()
-    state.win = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: LINE, seq: 3 }, { text: CLOSING, seq: 4 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], openedAt: ms(8) }
+    state.win = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: LINE, seq: 3 }, { text: CLOSING, seq: 4 }], takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }], opening: [] }
     expect(await stop()).not.toContain(MISSING)
   })
 
-  it('his message filed after the turn began with no take seen: neither an earlier line nor a write answers it, as before (M2 fallback)', async () => {
+  it('his message with no take seen and not the line that began the turn: neither an earlier line nor a write answers it, as before (M2 fallback)', async () => {
+    // The turn began with tools only, he wrote at 5, the first text came at 3 (review step 2b r2, M2): no clock places him.
     await threads(bed({ turnWrites: [{ sid: SID, at: at(2), op: 'thread_update' }] }))
-    state.win = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: LINE, seq: 2 }, { text: CLOSING, seq: 3 }], takes: [], openedAt: ms(8) }
+    state.win = { messages: [{ text: LINE, seq: 1 }, { text: CLOSING, seq: 2 }], takes: [], opening: [] }
     expect(await stop()).toContain(MISSING)
-    // Control: the same turn began after he wrote, so it began with his message in hand.
+    // Control: his row was the line that began the turn, so it began with his message in hand.
     resetCardNudges()
-    state.win = { ...state.win, openedAt: ms(4) }
+    state.win = { ...state.win, opening: [ROW] }
     expect(await stop()).not.toContain(MISSING)
+  })
+
+  it('an older CLI\'s take carries no row id: it places nothing of his, so neither an earlier line nor a write answers him', async () => {
+    await threads(bed({ turnWrites: [{ sid: SID, at: at(2), op: 'thread_update' }] }))
+    state.win = { messages: [{ text: 'Digging the bed.', seq: 1 }, { text: LINE, seq: 3 }, { text: CLOSING, seq: 4 }], takes: [{ rowIds: [], seq: 2, at: ms(3) }], opening: [] }
+    expect(await stop()).toContain(MISSING)
+    // Control: the same take naming his row.
+    resetCardNudges()
+    state.win = { ...state.win, takes: [{ rowIds: [ROW], seq: 2, at: ms(3) }] }
+    expect(await stop()).not.toContain(MISSING)
+  })
+
+  it('a server restart mid-turn empties the window: a write after his message answers nothing, as before (minor 4)', async () => {
+    await threads(bed({ turnWrites: [{ sid: SID, at: at(2), op: 'thread_update' }] }))
+    state.win = { messages: [], takes: [], opening: [] }
+    expect(await stop()).toContain(MISSING)
+    // Control: the window that saw his row begin the turn.
+    resetCardNudges()
+    state.win = { messages: [], takes: [], opening: [ROW] }
+    expect(await stop()).not.toContain(MISSING)
+  })
+
+  it('his message with no queue row (paired by his words only) is placed nowhere: a write answers nothing', async () => {
+    const t = bed({ turnWrites: [{ sid: SID, at: at(2), op: 'thread_update' }] })
+    delete (t.messages[1] as { key?: string }).key
+    await threads(t)
+    expect(await stop()).toContain(MISSING)
   })
 
   it('a merge brings the marks of the thread it took: this session\'s write there after his message counts for it (minor 4)', async () => {
