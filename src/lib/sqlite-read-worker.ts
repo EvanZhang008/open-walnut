@@ -51,11 +51,14 @@ try {
     try { return db.query(q.sql).all(...(q.args || [])) } catch (error) { if (q.emptyOnError) return []; throw error }
   }
   const results = workerData.queries.map(read)
+  // Closed before the answer: the parent ends the worker on it, which could cut a close made after
+  // it short with the read transaction still open (as sqlite.ts's inspect worker does).
+  db.exec('COMMIT'); db.close(); db = null
   parentPort.postMessage({ ok: true, results })
 } catch (error) {
-  parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
-} finally {
   try { db && db.close() } catch {}
+  db = null
+  parentPort.postMessage({ ok: false, message: error && error.message ? error.message : String(error) })
 }
 `
 

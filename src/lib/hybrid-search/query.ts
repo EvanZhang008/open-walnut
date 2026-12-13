@@ -38,6 +38,7 @@
 import { foldWidth, tokenize } from './tokenizer.js';
 import { docCards, type SearchDb } from './db.js';
 import { readOffThread, type ReadQuery, type ReadRows } from '../sqlite-read-worker.js';
+import type { LogFn } from './index.js';
 
 /**
  * FTS5 column weights per field. Sub-stream weights are DERIVED at 60% of the
@@ -214,6 +215,8 @@ export interface KeywordSearchOptions {
   noteOnlyCoverage?: Record<string, number>;
   /** Injected clock for deterministic tests. */
   now?: number;
+  /** Told when the coverage probes' worker read failed and they were read on the loop (throttled). */
+  log?: LogFn;
 }
 
 export interface KeywordHit {
@@ -805,7 +808,7 @@ function compileTerm(
   // credit per term, so the forms find new docs without reranking the old ones.
   const guarded = forms.map((form) => `(${form} NOT ${quoted})`);
   // One-token forms ride the bounded per-candidate probe with the term itself;
-  // phrase forms are matched once over the whole index (see probeSet).
+  // phrase forms are matched once over the whole index (see planSet).
   const tokenForms = [...forms, ...variants].filter((form) => !form.includes(' '));
   const phraseForms = [...forms, ...variants].filter((form) => form.includes(' '));
   const coverExpr = tokenForms.length > 0 ? `(${[quoted, ...tokenForms].join(' OR ')})` : quoted;
@@ -875,6 +878,11 @@ export function keywordHits(db: SearchDb, typed: string, options: KeywordSearchO
  */
 const PROBE_READ_DEADLINE_MS = 5_000;
 
+/** The fallback line: at most one per this long, with the count since the last one. */
+const PROBE_FALLBACK_LOG_EVERY_MS = 10 * 60_000;
+const probeFallbackLog = { at: -Infinity, since: 0 };
+export function _resetProbeFallbackLogForTesting(): void { probeFallbackLog.at = -Infinity; probeFallbackLog.since = 0; }
+
 const probeReads = { offThread: 0, here: 0 };
 /** For tests: the probe batches keywordHitsOffLoop read on the worker, and here after a worker failed. */
 export const _probeReadsForTesting = (): { offThread: number; here: number } => ({ ...probeReads });
@@ -893,9 +901,18 @@ export async function keywordHitsOffLoop(db: SearchDb, typed: string, options: K
   try {
     rows = await readOffThread(db, plan.probes, { deadlineMs: PROBE_READ_DEADLINE_MS });
     probeReads.offThread += 1;
-  } catch {
+  } catch (err) {
     rows = readProbesHere(db, plan.probes);
     probeReads.here += 1;
+    // A worker that fails every time costs each search its start and holds the loop as before: said, throttled.
+    probeFallbackLog.since += 1;
+    if (Date.now() - probeFallbackLog.at >= PROBE_FALLBACK_LOG_EVERY_MS) {
+      options.log?.('warn', 'hybrid-search: a search\'s coverage probes could not be read on a worker; read on the loop instead', {
+        error: err instanceof Error ? err.message : String(err), failures: probeFallbackLog.since,
+      });
+      probeFallbackLog.at = Date.now();
+      probeFallbackLog.since = 0;
+    }
   }
   return plan.finish(rows);
 }

@@ -12,19 +12,21 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSearchIndex, type ScoredHit, type SearchIndex } from '../../src/lib/hybrid-search/index.js';
-import { _probeReadsForTesting } from '../../src/lib/hybrid-search/query.js';
+import { _probeReadsForTesting, _resetProbeFallbackLogForTesting } from '../../src/lib/hybrid-search/query.js';
 import { readOffThread } from '../../src/lib/sqlite-read-worker.js';
 
 const FILLER = 'The crate rides the pallet and the dock crew stacks it before the round. ';
 
 let dir = '';
 let index: SearchIndex;
+const warns: Array<{ msg: string; data?: Record<string, unknown> }> = [];
 
 beforeAll(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-coverage-off-loop-'));
   // Tasks discount a term their note alone holds (the focus probes); sessions do not.
   index = createSearchIndex({
     dbPath: path.join(dir, 'search.sqlite'),
+    logger: (level, msg, data) => { if (level === 'warn') warns.push({ msg, data }); },
     kinds: { task: { weight: 1, noteOnlyCoverage: 0.5 }, session: { weight: 1 } },
   });
   // Enough unrelated rows that the df gate sees the real terms as discriminative, and "crate"
@@ -161,5 +163,32 @@ describe('readOffThread: a statement that asks for no rows on an error', () => {
     expect(none).toEqual([]);
     expect(Number(counted?.[0]?.n)).toBeGreaterThan(0);
     await expect(readOffThread(db, [bad, good])).rejects.toThrow();
+  });
+});
+
+describe('a worker that cannot read the index', () => {
+  it('the probes are read on the loop: the same answer, and one throttled warning with the error', async () => {
+    _resetProbeFallbackLogForTesting();
+    const file = path.join(dir, 'search.sqlite');
+    const q = 'tunnel server replica redesign';
+    const sync = index.search(q, { limit: 30 });
+    // The worker opens the index by its path; the open handle keeps reading the moved file.
+    fs.renameSync(file, `${file}.moved`);
+    try {
+      const before = _probeReadsForTesting();
+      warns.length = 0;
+      const first = await index.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      const second = await index.searchSemantic(q, { limit: 30, semanticDeadlineMs: 0 });
+      const after = _probeReadsForTesting();
+      expect(after.here - before.here).toBe(2);
+      expect(after.offThread).toBe(before.offThread);
+      expect(shape(first)).toEqual(shape(sync));
+      expect(shape(second)).toEqual(shape(sync));
+      const fallback = warns.filter((w) => /coverage probes could not be read on a worker/.test(w.msg));
+      expect(fallback).toHaveLength(1);
+      expect(String(fallback[0]!.data?.error)).not.toBe('');
+    } finally {
+      fs.renameSync(`${file}.moved`, file);
+    }
   });
 });

@@ -560,6 +560,7 @@ export function createSearchIndex(options: SearchIndexOptions): SearchIndex {
       dfThreshold: options.dfThreshold ?? DEFAULT_DF_THRESHOLD,
       kindWeights,
       noteOnlyCoverage,
+      log,
     };
   }
   /** Every read on this thread (the synchronous `search`). */
