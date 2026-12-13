@@ -250,7 +250,11 @@ describe('a host replica\'s snapshot follows the writes of its own process', () 
     const purge = sessionsFollower().step('purge', {})
     // Between two slices of the purge: a resume of the last row is handed to this host.
     while (storedActivities().length === n) await nextTurn()
-    expect(storedActivities().length).toBeGreaterThan(0)
+    // The purge is between two slices, the row it would take later still there: the claim lands mid-purge.
+    const between = storedActivities().map((r) => r.id)
+    expect(between.length).toBeGreaterThan(0)
+    expect(between.length).toBeLessThan(n)
+    expect(between).toContain(last)
     sdb.claimStartingRow(last, row(last, { appliedAppendSystemPrompt: 'the spawn prompt' } as never))
     expect(await purge).toMatchObject({ ok: true })
     expect(storedActivities().map((r) => r.id)).toEqual([last])
@@ -287,6 +291,29 @@ describe('a host replica\'s snapshot follows the writes of its own process', () 
     }
     expect(await activityOf('leader-0')).toBe('waited')
     expect(await activityOf('own-lock')).toBe('waited too')
+  })
+
+  it('a write waiting for the lock when the store closes gives up: nothing reopens the store or commits after the close', async () => {
+    await freshStore()
+    sdb.applySessionCopy({ rows: leaderRows(2), ownHost: KEY })
+    const other = new Database(sdb.SESSION_DB_PATH)
+    other.exec('BEGIN IMMEDIATE')
+    let put: Promise<unknown>
+    try {
+      put = sdb.applySessionCopyInSlices({ rows: [row('leader-0', { activity: 'after the close' })], ownHost: KEY })
+      void put.catch(() => {})
+      for (let turn = 0; turn < 20; turn++) await nextTurn()
+      // A shutdown while the write waits.
+      sdb.allowOwnRowWrites(null)
+      sdb.closeDb()
+      tracker._resetSessionTrackerForTesting()
+    } finally {
+      other.exec('COMMIT')
+      other.close()
+    }
+    await expect(put!).rejects.toThrow('the store closed while this write waited for the lock')
+    expect(sdb._sessionDbOpenForTesting()).toBe(false)
+    expect(storedActivities().find((r) => r.id === 'leader-0')?.act).toBe('v0')
   })
 
   it('a copy put compares the leader\'s rows as stored with the own-row guard on: a changed row is updated in place, an unchanged one written not at all', async () => {

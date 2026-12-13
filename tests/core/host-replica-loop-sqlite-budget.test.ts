@@ -144,6 +144,8 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on a host repl
     expect(hasIndex(sdb.getDb()!, sdb.JUDGED_HOST_INDEX)).toBe(true)
     await drive('sessionCacheRows', () => tracker.listSessions())
     const scans = tracker._sessionStoreStatsForTesting().fullScans
+    const writesBefore = sdb.sessionRowWriteStats()
+    let putRows = 0
     for (let round = 0; round < 3; round++) {
       // The copy's round: the manifest step (its localKeys read the own-row ids), three of the host's own rows left out.
       const left = new Set(judged.slice(round * 3, round * 3 + 3))
@@ -168,6 +170,7 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on a host repl
       expect(rows.filter((r) => ownIds.has(r.claudeSessionId)).length).toBeGreaterThan(0)
       const put = await drive('put', () => sessionsFollower().put({ rows }))
       expect(put).toMatchObject({ ok: true, stored: rows.length })
+      putRows += rows.length
       const afterCopy = await drive('listSessions', () => tracker.listSessions())
       const lastLeader = rows.filter((r) => leaderIds.has(r.claudeSessionId)).pop()!
       expect(afterCopy.find((s) => s.claudeSessionId === lastLeader.claudeSessionId)?.title).toBe(`leader round ${round}`)
@@ -180,8 +183,12 @@ describe.skipIf(process.platform !== 'linux')('synchronous SQLite on a host repl
     }
     // Every write of the process reached the snapshot as a patch: no read scanned the store again.
     expect(tracker._sessionStoreStatsForTesting().fullScans).toBe(scans)
-    // The leader's rows of the puts were compared as stored: changed ones updated in place, none replaced whole.
-    console.info(`session row writes: ${JSON.stringify(sdb.sessionRowWriteStats())}`)
+    // The rows of the puts (each one changed) and the own writes were compared as stored: every
+    // write of the rounds an UPDATE in place, none a whole INSERT OR REPLACE (writes counts both).
+    const writes = sdb.sessionRowWriteStats()
+    console.info(`session row writes in the rounds: ${writes.writes - writesBefore.writes} writes, ${writes.rowsUpdated - writesBefore.rowsUpdated} updated in place, ${putRows} rows put`)
+    expect(writes.rowsUpdated - writesBefore.rowsUpdated).toBeGreaterThanOrEqual(putRows)
+    expect(writes.writes - writesBefore.writes).toBe(writes.rowsUpdated - writesBefore.rowsUpdated)
   }, 300_000)
 
   it('every caller over the budget is in BASELINE, at most that many times, and BASELINE holds no caller that is not', () => {
