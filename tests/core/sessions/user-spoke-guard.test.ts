@@ -294,6 +294,35 @@ describe('an ask only the user approves stands on his words in Walnut\'s record 
     // Found, his words go to the task with the answer.
     expect(c).toMatch(/usersWordsLine\(usersWords\)/)
   })
+  it('only the close rule reads one whole sentence of his as his words: every other caller keeps the whole-message rule (review r28 needs r3)', () => {
+    // A sentence of his is enough to settle "close this task?", never a decision of his kinds (spending, a send).
+    const files: string[] = []
+    const walk = (d: string) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.tsx?$/.test(e.name)) files.push(p) } }
+    walk(path.join(__dirname, '../../../src'))
+    const argsOf = (src: string, at: number): string[] => {
+      const out: string[] = []; let depth = 0, cur = ''
+      for (let i = at; i < src.length; i++) {
+        const ch = src[i]
+        if ('([{'.includes(ch)) { depth++; if (depth === 1 && ch === '(') continue }
+        if (')]}'.includes(ch)) { depth--; if (depth === 0) { if (cur.trim()) out.push(cur.trim()); return out } }
+        if (ch === ',' && depth === 1) { out.push(cur.trim()); cur = ''; continue }
+        cur += ch
+      }
+      return out
+    }
+    const wide: string[] = []
+    let calls = 0
+    for (const f of files) {
+      const c = fs.readFileSync(f, 'utf8')
+      for (const m of c.matchAll(/(?<!function )\bverifyUsersWords\(/g)) {
+        calls++
+        const args = argsOf(c, m.index! + 'verifyUsersWords'.length)
+        if (args.length >= 8 && args[7] !== 'false') wide.push(`${path.relative(path.join(__dirname, '../../..'), f)}: ${args[7]}`)
+      }
+    }
+    expect(calls).toBeGreaterThanOrEqual(4)
+    expect(wide).toEqual(['src/core/org/close-only-ask.ts: true'])
+  })
   it('the check reads his words after the ask, from the task, the caller and threads linked to the task', () => {
     const c = code('src/core/sessions/user-spoke.ts')
     expect(c).toMatch(/async function hisWordsAbout[\s\S]*?userOwnWordsIn\(t\)[\s\S]*?linkedThreadWords\(n\.id, target\.id\)/)
