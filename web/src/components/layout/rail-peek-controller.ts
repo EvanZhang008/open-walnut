@@ -12,6 +12,8 @@
  *   never flickers the pill off and on.
  * A click closes it at once and synchronously (what the click opens is placed against
  * the narrow rail), and that item stays quiet until the pointer moves to another one.
+ * A press that comes inside the hover intent (a quick move and click) cancels the pill
+ * still waiting: it never opens under the press, nor in the page switch the click starts.
  */
 
 /** Hover intent before the first pill: long enough to ignore a pointer passing through. */
@@ -145,6 +147,15 @@ export class RailPeekController {
     this.dismissed = true;
     this.hide(true);
     return true;
+  }
+
+  /**
+   * A press on the rail, before its click: a pill still waiting its intent delay never opens
+   * (2026-12-13: opened between the press and its click, it was mounted and measured inside the
+   * page switch that click started). A pill already up is the click's to close.
+   */
+  press(): void {
+    if (this.pending !== null) this.clearTimer();
   }
 
   /** A click on a row or its pill (also before the pill opened: it cancels the intent delay). */

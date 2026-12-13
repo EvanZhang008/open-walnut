@@ -13,7 +13,7 @@ let occupied = false;
 let railHandlers: RailRowHandlers | null = null;
 
 export type RailRowHandlers = Partial<Pick<DOMAttributes<HTMLElement>,
-  'onPointerMove' | 'onPointerLeave' | 'onFocus' | 'onBlur' | 'onKeyDown' | 'onClickCapture'>>;
+  'onPointerMove' | 'onPointerLeave' | 'onFocus' | 'onBlur' | 'onKeyDown' | 'onPointerDownCapture' | 'onClickCapture'>>;
 const listeners = new Set<() => void>();
 
 function notify(): void {

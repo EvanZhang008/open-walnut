@@ -9,10 +9,10 @@ import { TAGGED_READY, TAGGED_SESSION, TAGGED_TASK } from './threads-fixture'
  * grows that one item out over the page with its name (a pill laid over its row, same
  * icon on the same spot); the other icons stay plain, the rail stays 56px and the page
  * never moves. Moving to the next icon moves the pill there at once. Pinned here too:
- * a pointer passing through or resting shows nothing, a click on the pill does what the
- * icon does and closes it, panels the rail opens are never under it, the keyboard
- * works the same way, touch never shows it, the hamburger still docks the full sidebar,
- * and Org is its own entry.
+ * a pointer passing through or resting, or a quick press, shows nothing; a click on the
+ * pill does what the icon does and closes it, panels the rail opens are never under it,
+ * the keyboard works the same way, touch never shows it, the hamburger still docks the
+ * full sidebar, and Org is its own entry.
  */
 
 const SHOTS = '/tmp/sidebar-pill'
@@ -114,7 +114,7 @@ test('hovering one icon grows only that item out with its name; the next icon ta
   expect(errors).toEqual([])
 })
 
-test('a pointer passing through, a drag, or a page changing under a resting pointer shows nothing', async ({ page, baseURL }) => {
+test('a pointer passing through, a drag, a page changing under a resting pointer, or a press inside the hover delay shows nothing', async ({ page, baseURL }) => {
   await boot(page, baseURL!)
   // Synthetic pointer events in ONE task: a real sweep's timing is at the mercy of a loaded machine.
   const seen = await page.evaluate(async () => {
@@ -144,13 +144,18 @@ test('a pointer passing through, a drag, or a page changing under a resting poin
     // Over a row with no movement (the page reflowed under a resting pointer).
     into(700); fire('pointermove', item, null, 700, at.y); await wait(300); out(); await wait(300)
     const resting = shown
+    // A quick move and press: the press lands inside the hover intent and is held past it.
+    fire('pointermove', main, null, 700, at.y); into(at.x)
+    fire('pointerdown', item, null, at.x, at.y, 1); await wait(300)
+    fire('pointerup', item, null, at.x, at.y); out(); await wait(300)
+    const press = shown
     // Control: the same events with a real move, held there, do show it.
     fire('pointermove', main, null, 700, at.y); into(at.x); await wait(300)
     const control = shown
     out()
-    return { passThrough, drag, resting, control }
+    return { passThrough, drag, resting, press, control }
   })
-  expect(seen).toEqual({ passThrough: false, drag: false, resting: false, control: true })
+  expect(seen).toEqual({ passThrough: false, drag: false, resting: false, press: false, control: true })
 })
 
 test('clicking the pill does what the icon does and closes it; panels open beside the narrow rail', async ({ page, baseURL }) => {
@@ -205,15 +210,25 @@ test('the row under the pill keeps its own events, and the pill follows the row\
   await notes(page).evaluate((el) => { el.querySelector('.sidebar-label')!.textContent = 'Notes 2' })
   await expect(pill(page)).toHaveText('Notes 2')
   await notes(page).evaluate((el) => { el.querySelector('.sidebar-label')!.textContent = 'Notes' })
-  // A press that lands as the pill appears is still the row's click.
+  // A press on the row while its pill is up is still the row's click. (A press before the pill
+  // shows, inside the hover delay, opens none: the synthetic case above.)
   await page.mouse.move(700, 400)
   await expect(pill(page)).toHaveCount(0)
   const mail = await centerOf(page, 'sidebar-core-app-mail')
   await page.mouse.move(mail.x, mail.y)
-  await page.mouse.down()
   await expect(pill(page)).toHaveText('Mail')
+  await page.mouse.down()
   await page.mouse.up()
   await expect(page).toHaveURL(/\/mail/)
+  // A quick move and click is the row's click too, and leaves no pill whatever its timing (inside
+  // the hover delay none opens; past it, the click closes it), resting on the row after.
+  const calendar = await centerOf(page, 'sidebar-core-app-calendar')
+  await page.mouse.move(calendar.x, calendar.y)
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(page).toHaveURL(/\/calendar/)
+  await page.waitForTimeout(300)
+  await expect(pill(page)).toHaveCount(0)
 })
 
 test('right-clicking the pill opens that item\'s menu, and the pill stays while the menu is up', async ({ page, baseURL }) => {

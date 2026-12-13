@@ -110,6 +110,12 @@ export function useRailPeek(options: RailPeekOptions) {
     onKeyDown(e: React.KeyboardEvent<HTMLElement>) {
       if (e.key === 'Escape' && fromRail(e)) peek.escape();
     },
+    // A primary press only: it is the one a click (and a page switch) follows. A right-click's
+    // pill stays with its menu, whenever it came (setOptions `hold`).
+    onPointerDownCapture(e: React.PointerEvent<HTMLElement>) {
+      if (e.pointerType === 'touch' || e.button !== 0 || !fromRail(e)) return;
+      peek.press();
+    },
     onClickCapture(e: React.MouseEvent<HTMLElement>) {
       if (!fromRail(e)) return;
       peek.click(rowOf(e.target));
@@ -143,6 +149,7 @@ export function useRailPeek(options: RailPeekOptions) {
       peek.focusLeft();
     },
     onKeyDown: handlers.onKeyDown,
+    onPointerDownCapture: handlers.onPointerDownCapture,
     onClickCapture: handlers.onClickCapture,
   }).current;
 

@@ -121,6 +121,59 @@ describe('RailPeekController (one item at a time)', () => {
     expect(ctl.item).toBe(null);
   });
 
+  // A quick move and click: the press lands inside the intent delay and its click comes after it.
+  // The pill used to open in between, mounted and measured inside the page switch the click started
+  // (2026-12-13, the Home > Org forced-layout guard). Nothing reported here is nothing mounted:
+  // useRailPeek renders RailItemPill (and its measure()) only for a row this listener reports.
+  it('a press inside the intent delay opens nothing, held past it; its click leaves the row quiet as an open pill\'s does', () => {
+    const { ctl, events } = make();
+    ctl.pointerMove(notes, 0);
+    vi.advanceTimersByTime(30);
+    ctl.press();
+    vi.advanceTimersByTime(RAIL_PEEK_OPEN_MS * 2);
+    expect(events).toEqual([]);
+    ctl.click(notes);
+    // The pointer stays on the row, resting or moving within it: still nothing.
+    ctl.pointerMove(notes, 0);
+    vi.advanceTimersByTime(1000);
+    expect(events).toEqual([]);
+    // Another row opens one, as after a click on an open pill.
+    ctl.pointerMove(mail, 0);
+    vi.advanceTimersByTime(RAIL_PEEK_OPEN_MS);
+    expect(events).toEqual([[mail, true, false]]);
+  });
+
+  it('a press after the intent delay finds the pill up and leaves it to its click, which closes it as before', () => {
+    const { ctl, events } = make();
+    ctl.pointerMove(notes, 0);
+    vi.advanceTimersByTime(80);
+    expect(ctl.item).toBe(notes);
+    ctl.press();
+    vi.advanceTimersByTime(1000);
+    expect(ctl.item).toBe(notes);
+    ctl.click(notes);
+    expect(events).toEqual([[notes, true, false], [null, false, true]]);
+    ctl.pointerMove(notes, 0);
+    vi.advanceTimersByTime(1000);
+    expect(ctl.item).toBe(null);
+  });
+
+  it('a press keeps a keyboard pill and the grace of a pill on its way out', () => {
+    const { ctl } = make();
+    ctl.keyboardFocus(notes);
+    ctl.press();
+    expect(ctl.item).toBe(notes);
+    ctl.focusLeft();
+    ctl.pointerMove(mail, 0);
+    vi.advanceTimersByTime(RAIL_PEEK_OPEN_MS);
+    ctl.pointerMove(null, 0);
+    ctl.press();
+    vi.advanceTimersByTime(RAIL_PEEK_CLOSE_MS - 1);
+    expect(ctl.item).toBe(mail);
+    vi.advanceTimersByTime(1);
+    expect(ctl.item).toBe(null);
+  });
+
   it('a panel beside the rail blocks it until it closes', () => {
     const { ctl } = make();
     ctl.pointerMove(notes, 0);
