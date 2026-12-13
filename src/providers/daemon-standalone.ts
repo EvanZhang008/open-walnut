@@ -3386,7 +3386,7 @@ function cmdFollowerHello(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
   followerSockets.set(home, ws)
   followerSaidOnline.set(home, cmd.answersOnline === true)
   followerWaitMissed.delete(home)
-  logMsg('info', 'follower: a server on this host follows its leader', { wsId: wsId(ws), home, answersLocal: cmd.answersLocal === true, deliversTriggers: cmd.deliversTriggers === true })
+  logMsg('info', 'follower: a server on this host follows its leader', { wsId: wsId(ws), home, answersLocal: cmd.answersLocal === true, deliversTriggers: cmd.deliversTriggers === true, answersOnline: cmd.answersOnline === true })
   sendOk(ws, id, view)
   // Calls that wait for this host's own Walnut server go now (sendGatewayRequest waitForFollower).
   wakeWaitingCalls()
@@ -3399,7 +3399,13 @@ function cmdFollowerReport(ws: ServerWebSocket<WsData>, cmd: Record<string, unkn
   followerEntry.report(home, cmd.report)
   // Whether it takes a same-host send while the leader answers (its `host_call_entry` experiment, on or off).
   const said = cmd.report as { answersOnline?: unknown } | null | undefined
-  if (ws.data && said && typeof said === 'object' && 'answersOnline' in said) { ws.data.answersOnline = said.answersOnline === true; followerSaidOnline.set(home, ws.data.answersOnline) }
+  // Logged when it changes (not each 5 s report): the hello line says the first value, this one each change after.
+  if (ws.data && said && typeof said === 'object' && 'answersOnline' in said) {
+    const was = ws.data.answersOnline === true
+    ws.data.answersOnline = said.answersOnline === true
+    followerSaidOnline.set(home, ws.data.answersOnline)
+    if (was !== ws.data.answersOnline) logMsg('info', 'follower: same-host sends taken by this host\'s Walnut server', { wsId: wsId(ws), home, answersOnline: ws.data.answersOnline })
+  }
   // The entry's socket as the follower says it now (its experiment turned on or off).
   const report = cmd.report as { callSocket?: unknown } | null | undefined
   if (ws.data && report && typeof report === 'object' && 'callSocket' in report) {
@@ -7937,7 +7943,7 @@ const followerSeat: FollowerSeat = (() => {
       followerSockets.set(home, ws)
       followerSaidOnline.set(home, hello.answersOnline === true)
       followerWaitMissed.delete(home)
-      logMsg('info', 'follower: the server in this process follows its leader', { wsId: wsId(ws), home, answersLocal: hello.answersLocal === true, deliversTriggers: hello.deliversTriggers === true })
+      logMsg('info', 'follower: the server in this process follows its leader', { wsId: wsId(ws), home, answersLocal: hello.answersLocal === true, deliversTriggers: hello.deliversTriggers === true, answersOnline: hello.answersOnline === true })
       // Calls that wait for it go once this attach returns (the seat's client is not handed back yet).
       setTimeout(wakeWaitingCalls, 0)
       return client
