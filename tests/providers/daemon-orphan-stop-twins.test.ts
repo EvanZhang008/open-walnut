@@ -21,6 +21,7 @@ import nodePath from 'node:path'
 import ts from 'typescript'
 import { DaemonSessionGate } from '../../src/providers/daemon-cron-controller.js'
 import { daemonRuntimeText } from '../helpers/daemon-runtime-text.js'
+import { awakeBetween } from '../../src/lib/sleep-ledger.js'
 
 const REPO_ROOT = nodePath.resolve(__dirname, '../..')
 const SID = '11111111-2222-4333-8444-555555555555'
@@ -87,6 +88,8 @@ function buildDaemon(world: World) {
   sessions.get = (sid: string) => { ownershipChecks.push(sid); return registryGet(sid) }
   const enoent = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
   const injected: Record<string, unknown> = {
+    // The stop's recent-output check counts awake time (daemon-session-stop.ts): the real ledger, no sleep here.
+    awakeBetween,
     sessions,
     SERVICE_MODE: world.serviceMode,
     // The runtime's late values, asked on use (daemon-session-stop.ts takes getters).

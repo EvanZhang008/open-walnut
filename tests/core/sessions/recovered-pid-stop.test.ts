@@ -24,6 +24,7 @@ import nodeFs from 'node:fs'
 import nodePath from 'node:path'
 import ts from 'typescript'
 import { createMockConstants } from '../../helpers/mock-constants.js'
+import { awakeBetween } from '../../../src/lib/sleep-ledger.js'
 
 const state = vi.hoisted(() => ({ ephemeral: true, conn: null as unknown }))
 
@@ -91,6 +92,8 @@ function productionDaemonDecisions(): Decide {
   const enoent = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
   const journal = new Map([[SID, PROD_HOME]])
   const injected: Record<string, unknown> = {
+    // The stop's recent-output check counts awake time (daemon-session-stop.ts): the real ledger, no sleep here.
+    awakeBetween,
     sessions: new Map([[SID, {
       pid: PID, state: 'running', exitCode: null, bootId: 'boot-1',
       pgidPath: PGID_PATH, jsonlPath: JSONL_PATH, foldState: { turnActive: false },
