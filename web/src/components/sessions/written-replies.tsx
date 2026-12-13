@@ -30,7 +30,7 @@
  * the chat draws are read (its render window, `drawnFrom`, with a margin above): a long chat
  * restored with thousands of held rows reads what is on screen, and more as the window widens.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { fetchSessionHistory, fetchSessionHistoryBefore } from '@/api/sessions';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useHiddenPartsEngine } from '@/hooks/useHiddenPartsEngine';
@@ -38,6 +38,7 @@ import { log } from '@/utils/log';
 import type { HistoryAside, SessionHistoryMessage } from '@/types/session';
 import { PAGE_HOPS, marksAfter, pageHop, readFrom, rowsToRead, settledBy, type WrittenRead, type WrittenRow } from './written-replies-model';
 import { useChatCardsOn } from './chat-cards-mode';
+import { ChatCardsThreads } from './chat-cards-threads';
 
 /** New rows of one turn arrive in a burst: one read for them. */
 const SETTLE_MS = 250;
@@ -84,7 +85,10 @@ export interface WrittenReplies {
 
 /** The written replies of the chat a row is in; null with the experiment off (or outside a session chat). */
 const WrittenRepliesContext = createContext<WrittenReplies | null>(null);
-export const WrittenRepliesProvider = WrittenRepliesContext.Provider;
+/** The chat's written replies, and with them the read of the threads its cards stand on (chat-cards-threads.tsx). */
+export function WrittenRepliesProvider({ value, children }: { value: WrittenReplies | null; children: ReactNode }) {
+  return <WrittenRepliesContext.Provider value={value}><ChatCardsThreads />{children}</WrittenRepliesContext.Provider>;
+}
 
 /**
  * Whether this chat draws hidden parts in place (`on`), the reply with this id as written when the

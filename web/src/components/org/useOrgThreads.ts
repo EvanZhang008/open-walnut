@@ -298,6 +298,12 @@ export function readThreadsAfter(taskId: string, since: number): void {
 }
 export { subscribe as subscribeOrgThreads };
 
+/** A node's threads were read, or their read failed (nothing more to wait for): what a chat asks before it draws its replies as cards. */
+export function orgThreadsSettled(taskId: string | undefined): boolean {
+  const n = taskId ? nodes.get(taskId) : undefined;
+  return !!n && (n.drawn !== null || n.failed);
+}
+
 /** A node's threads as the page last drew them (null: not read yet), for a handler that reads them when it runs and draws nothing for them. */
 export function orgThreadsNow(taskId: string | undefined): readonly OrgThread[] | null {
   return taskId ? nodes.get(taskId)?.drawn ?? null : null;

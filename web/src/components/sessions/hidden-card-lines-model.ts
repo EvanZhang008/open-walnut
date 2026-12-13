@@ -97,10 +97,13 @@ function threadNowIn(id: string, threads: readonly LiveThread[] | null, depth: n
   // The line's tangent left this card for its own (reply-thread.ts apartOutTo, the turn end's rule): that card.
   const apart = line ? apartOutTo(own, line, row ? (e) => row.includes(e.to) : undefined) : null;
   if (apart && depth < 8 && threads.some((t) => t.id === apart)) return threadNowIn(apart, threads, depth + 1);
-  // A merged record (thread-merged-record.ts) opens the thread it went into, here or on its node.
+  // A merged record (thread-merged-record.ts) opens the thread it went into, here or on its node. One
+  // merged across the tree names that task, yet the chat may read that thread itself (a lead's thread
+  // this task answers): followed here, so its card stands on it (2026-12-13: such cards drew no foot).
   if (own?.mergedInto && depth < 8) {
-    if (own.mergedInto.task) return { thread: { id: own.mergedInto.id, node: own.mergedInto.task } };
-    return threadNowIn(own.mergedInto.id, threads, depth + 1);
+    const into = own.mergedInto;
+    if (into.task && !threads.some((t) => t.id === into.id)) return { thread: { id: into.id, node: into.task } };
+    return threadNowIn(into.id, threads, depth + 1);
   }
   if (own?.movedTo) return { thread: { id: own.movedTo.merged ?? id, node: own.movedTo.task }, title: own.title || undefined };
   if (own) return { thread: { id }, title: own.title || undefined };

@@ -162,6 +162,31 @@ export const PART_FOOTS: Record<PartFoot, FootLook> = {
   missing: { kind: 'line', words: MISSING_WORDS, link: 'open' },
 };
 
+/** The word for a thread the chat cannot read here, in the card's head and its foot: moved to another task, or no longer kept. */
+export const MOVED_WORDS = 'Moved';
+export const GONE_WORDS = 'No longer kept';
+
+/**
+ * A finished card of a thread the chat does not read here still draws a foot (2026-12-13: three cards
+ * of a thread merged away drew none): where it went, with the title's own action, or that it is no
+ * longer kept (nothing opens it). Guard: tests/web/chat-thread-card-model.test.ts.
+ */
+export type AwayFoot = 'moved' | 'gone';
+export const AWAY_FOOTS: Record<AwayFoot, Extract<FootLook, { kind: 'line' }>> = {
+  moved: { kind: 'line', words: MOVED_WORDS, link: 'open' },
+  gone: { kind: 'line', words: GONE_WORDS, link: null },
+};
+
+/**
+ * Which away foot the card of `row` draws for the thread `at` (as threadNow found it) that is not read
+ * here; null while the row streams, before the part's end line, or on a row with no time (as a
+ * standing's foot), and for a thread neither moved nor gone. Pure.
+ */
+export function awayFootOf(row: PartRow, part: { closed: boolean }, at: { node?: string | undefined; gone?: boolean | undefined }): AwayFoot | null {
+  if (row.streaming || !part.closed || !row.at) return null;
+  return at.gone ? 'gone' : at.node ? 'moved' : null;
+}
+
 /** The stay's label on a box read another way than by his Acknowledge. */
 export const READ_WORD = 'Read';
 

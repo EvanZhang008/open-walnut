@@ -6,7 +6,8 @@
  *
  * The reply as written is the row's own while it streams (`rawText`), else the chat's read of the
  * replies as written (written-replies.tsx, which reads for this mode too); a row it holds no text
- * for yet, a part of a reply cut per question, or one that is no plain reply is drawn as today.
+ * for yet, a part of a reply cut per question, or one that is no plain reply is drawn as today; so is
+ * every reply until the chat has read its threads, so a card is drawn whole (chat-cards-threads.tsx).
  */
 import { useContext, useEffect, useMemo } from 'react';
 import { chatCardPieces, type ChatPiece } from '../../../../src/lib/card-chat-pieces';
@@ -16,6 +17,7 @@ import type { SessionHistoryMessage } from '@/types/session';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
 import { useChatCardsOn } from './chat-cards-mode';
+import { useChatThreadsSettled } from './chat-cards-threads';
 import { ChatThreadCard, type ChatWordsProps } from './chat-thread-card';
 import { ReplyThreadsContext } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
@@ -30,13 +32,15 @@ import { useWrittenReply } from './written-replies';
  */
 export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText'>, written: string | undefined, shown: string | undefined, eligible: boolean): ChatPiece[] | null {
   const on = useChatCardsOn();
+  // A card's state and foot come from the chat's threads: no card before they are read.
+  const settled = useChatThreadsSettled();
   const { remember } = useWrittenReply(message.msgId);
   const streaming = message.rawText !== undefined;
   // A reply that streamed here hands its text as written to its saved row, which then draws its cards at once.
   useEffect(() => {
     if (on && message.msgId && message.rawText !== undefined) remember?.(message.msgId, message.rawText);
   }, [on, remember, message.msgId, message.rawText]);
-  return useMemo(() => (on && eligible && written && writtenIsShown(written, shown ?? '', streaming) ? chatCardPieces(written, streaming) : null), [on, eligible, written, shown, streaming]);
+  return useMemo(() => (on && settled && eligible && written && writtenIsShown(written, shown ?? '', streaming) ? chatCardPieces(written, streaming) : null), [on, settled, eligible, written, shown, streaming]);
 }
 
 /** The ids, as they are now, of the threads this reply draws as cards: their lines under the reply are not drawn again. */

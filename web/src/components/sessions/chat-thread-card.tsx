@@ -45,7 +45,7 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
-import { PART_FOOTS, READ_WORD, chatPresses, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { AWAY_FOOTS, GONE_WORDS, MOVED_WORDS, PART_FOOTS, READ_WORD, awayFootOf, chatPresses, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { replyTargetOf } from './chat-card-reply-model';
 import { useCardReply } from './chat-card-reply';
@@ -64,8 +64,8 @@ const UNKNOWN_TITLE = 'A thread';
 
 /** The word for a thread the chat cannot read here: moved to another task, or no longer kept. */
 function elsewhereWord(at: ReplyThread): string | null {
-  if (at.gone) return 'No longer kept';
-  if (at.node) return 'Moved';
+  if (at.gone) return GONE_WORDS;
+  if (at.node) return MOVED_WORDS;
   return null;
 }
 
@@ -151,12 +151,14 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const elsewhere = elsewhereWord(at);
   // Nothing to press and nothing read: the standing's quiet line (PART_FOOTS), unless his press is on it.
   const look = standing?.foot ? PART_FOOTS[standing.foot] : null;
-  const line = look?.kind === 'line' && !greyed && !failed ? look : null;
+  // A thread the chat does not read here (moved, no longer kept): where it went, as a quiet line too.
+  const away = !t && threads ? awayFootOf({ at: rowAt, streaming: rowStreaming }, { closed: piece.closed }, at) : null;
+  const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && !greyed && !failed ? look : null;
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
   const reply = useCardReply({ t, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key });
   return (
-    <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? ''}
+    <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? away ?? ''}
       {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
       <div className="chat-thread-card-head" data-testid="chat-thread-card-head">
         {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}

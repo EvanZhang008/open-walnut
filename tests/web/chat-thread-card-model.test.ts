@@ -9,7 +9,7 @@
  * draws no cards, so nothing is drawn twice (writtenIsShown). Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { MISSING_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, partAnswerOf, partStandingOf, writtenIsShown, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { AWAY_FOOTS, GONE_WORDS, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, partAnswerOf, partStandingOf, writtenIsShown, type AwayFoot, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
 import { setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
@@ -336,6 +336,33 @@ describe('every standing draws a foot (class guard, 2026-12-12)', () => {
     expect(PART_FOOTS.missing).toEqual({ kind: 'line', words: MISSING_WORDS, link: 'open' })
     expect(PART_FOOTS.ack.kind).toBe('ack')
     expect(PART_FOOTS.read.kind).toBe('read')
+  })
+})
+
+describe('a finished card of a thread the chat does not read here draws a foot too (2026-12-13)', () => {
+  const ROW_AT = at(20)
+  const SUMMARY = 'The beans climb the netting, and the compost bin was turned this morning.'
+  it('moved: where it went, with the title\'s own action; no longer kept: said, nothing opens it', () => {
+    expect(awayFootOf(saved(ROW_AT), closedPart(SUMMARY), { node: 'task-other-1' })).toBe('moved')
+    expect(awayFootOf(saved(ROW_AT), closedPart(SUMMARY), { gone: true })).toBe('gone')
+    expect(AWAY_FOOTS.moved).toEqual({ kind: 'line', words: MOVED_WORDS, link: 'open' })
+    expect(AWAY_FOOTS.gone).toEqual({ kind: 'line', words: GONE_WORDS, link: null })
+  })
+
+  it('none where a standing draws none either: the row streams, the part\'s end line has not come, a row with no time; nor for a thread read here', () => {
+    expect(awayFootOf({ at: ROW_AT, streaming: true }, closedPart(SUMMARY), { node: 'task-other-1' })).toBeNull()
+    expect(awayFootOf(saved(ROW_AT), { closed: false }, { gone: true })).toBeNull()
+    expect(awayFootOf(saved(''), closedPart(SUMMARY), { gone: true })).toBeNull()
+    expect(awayFootOf(saved(ROW_AT), closedPart(SUMMARY), {})).toBeNull()
+  })
+
+  it('each AwayFoot value, read from the source union, has a foot that draws something (class guard)', () => {
+    const src = readFileSync(join(__dirname, '../../web/src/components/sessions/chat-thread-card-model.ts'), 'utf8')
+    const union = /export type AwayFoot = ([^;]+);/.exec(src)?.[1] ?? ''
+    const values = [...union.matchAll(/'([a-z]+)'/g)].map((m) => m[1]!)
+    expect(values.length).toBeGreaterThan(0)
+    expect(Object.keys(AWAY_FOOTS).sort()).toEqual([...values].sort())
+    for (const v of values) expect((AWAY_FOOTS[v as AwayFoot].words ?? '').length, v).toBeGreaterThan(0)
   })
 })
 

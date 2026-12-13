@@ -150,6 +150,9 @@ describe('where Walnut filed a message he only typed', () => {
     expect(filedRow(filedNew, [...LIVE, { id: P, title: 'Who invented grafting' }])).toEqual({ how: 'new', thread: { id: P }, title: 'Who invented grafting', titled: true })
     // A merged record on another node opens there.
     expect(threadNow(P, [{ id: P, title: 'x', mergedInto: { id: 'th-1a1a1a1a1a1a', task: 'task-other-1' } }])).toEqual({ thread: { id: 'th-1a1a1a1a1a1a', node: 'task-other-1' } })
+    // Merged across the tree, yet this chat reads the thread it went into (a lead's thread this task answers): followed here.
+    expect(threadNow(P, [{ id: P, title: 'x', mergedInto: { id: A, task: 'task-other-1' } }, ...LIVE])).toMatchObject({ thread: { id: A } })
+    expect(threadNow(P, [{ id: P, title: 'x', mergedInto: { id: A, task: 'task-other-1' } }, ...LIVE]).thread.node).toBeUndefined()
   })
 
   it('a just-filed thread the list does not hold yet draws no line, never "New thread" gone and then another', () => {

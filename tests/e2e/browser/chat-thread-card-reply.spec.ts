@@ -18,7 +18,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
-import { pickCards } from './chat-cards-mode-helpers'
+import { markTopAtPress, movedSincePress, pickCards } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { gateFiles } from './gate-files'
@@ -186,12 +186,11 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   // Nothing else until he presses it.
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
   await shot(page, drip, 'reply-key-ack')
-  // Opening the row never moves the card's top (measured once the key is in view: a click scrolls it there first).
-  await key.scrollIntoViewIfNeeded()
-  const top = (await drip.boundingBox())!.y
+  // Opening the row never moves the card's top (read as his press lands).
+  await markTopAtPress(drip)
   await key.click()
   await expect(fieldOf(drip)).toBeFocused()
-  expect(Math.abs((await drip.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
+  expect(await movedSincePress(drip)).toBeLessThanOrEqual(1)
   await shot(page, drip, 'reply-open')
   // Escape closes it, the draft kept, the focus back on the key; Cancel the same.
   await fieldOf(drip).fill('CR_DRAFT the beans')
@@ -244,11 +243,10 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(420)
   expect(await replyFits(seed)).toEqual([])
   await shot(page, seed, 'reply-key-read-420')
-  await seed.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
-  const top = (await seed.boundingBox())!.y
+  await markTopAtPress(seed)
   await seed.getByTestId('chat-thread-card-reply').click()
   await expect(fieldOf(seed)).toBeFocused()
-  expect(Math.abs((await seed.boundingBox())!.y - top)).toBeLessThanOrEqual(1)
+  expect(await movedSincePress(seed)).toBeLessThanOrEqual(1)
   expect(await replyFits(seed)).toEqual([])
   // Still greyed with the row open.
   await expect(seed).toHaveAttribute('data-ack-stay-box', '')
