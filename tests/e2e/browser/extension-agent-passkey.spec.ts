@@ -681,7 +681,7 @@ test('their Approve came from a phone, away from the computer: the tab left ther
   // Done: the agent has the tab back, and, as it gave up waiting long ago, Walnut wakes its task.
   await proof.caption('You are finished and press Approve on the card. That is your Done: the agent gets the tab back and its task is told')
   await page.getByTestId('approval-approve').first().click()
-  await expect.poll(async () => JSON.stringify(await (await page.request.get(`/api/v1/sessions/${sid}/history?tail=50`)).json()).includes(`pressed Done on tab ${tab}: the tab is yours again`), { timeout: 60_000 }).toBe(true)
+  await expect.poll(async () => JSON.stringify(await (await page.request.get(`/api/v1/sessions/${sid}/history?tail=50`)).json()).includes(`gave tab ${tab} back (Done on the tab, or Approve on Walnut's reminder): the tab is yours again`), { timeout: 60_000 }).toBe(true)
   await expect.poll(async () => (await act(page, { action: 'snapshot', tab })).status, { timeout: 20_000 }).toBe(200)
   await expect.poll(async () => (await stillCards(page)).length, { timeout: 20_000 }).toBe(0)
   // Nothing asks again: no second card, however long the tab sits.

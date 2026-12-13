@@ -218,7 +218,7 @@ export function readyNote(o: { site?: string; device?: string }): string {
 
 /** What the task hears when the person finished a sign-in nobody was waiting on. */
 export function doneNote(a: Pick<SignInAsk, 'id' | 'site' | 'tab'>): string {
-  return `The person signed in${a.site ? ` on ${a.site}` : ''} and pressed Done on tab ${a.tab}: the tab is yours again. No call of yours was waiting on that sign-in (request ${a.id}), so Walnut tells you here. Carry on with the step that needed it.`
+  return `The person said they are finished${a.site ? ` on ${a.site}` : ''} and gave tab ${a.tab} back (Done on the tab, or Approve on Walnut's reminder): the tab is yours again. No call of yours was waiting on that sign-in (request ${a.id}), so Walnut tells you here. Take a snapshot to see where the page is now, then carry on with the step that needed it.`
 }
 
 /** The session of the task's that can be told (the one that asked, else its live one); none for a closed task. */
@@ -238,7 +238,7 @@ export function endNote(a: SignInAsk): { outcome: 'ready' | 'done' | 'stopped'; 
   if (!why || END_TOLD[why] !== true) return null
   const at = a.site ? ` (${a.site})` : ''
   if (why === 'ready') return { outcome: 'ready', body: readyNote({ site: a.site ?? a.page }), about: `the person is ready for the passkey step${at}` }
-  if (why === 'done') return { outcome: 'done', body: doneNote(a), about: `the person signed in${at}` }
+  if (why === 'done') return { outcome: 'done', body: doneNote(a), about: `the person is finished${at}` }
   return { outcome: 'stopped', body: stoppedNote(a), about: `the person did not sign in${at}` }
 }
 

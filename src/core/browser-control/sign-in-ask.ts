@@ -56,6 +56,8 @@ export interface SignInAsk {
   still?: number
   /** They were reminded for this ask: once, however often the tab goes to them again (2026-12-13: a second card for one sign-in read as "why u keep asking"). */
   reminded?: true
+  /** They said they are finished (their yes on the reminder) and the browser did not take the tab back yet: handed back as soon as it answers (sign-in-ring.ts doneDue). */
+  doneSaid?: number
   at: number
   end?: { why: SignInEnd; at: number }
   /** The agent read that end in an answer of its own call; absent a moment after the end, Walnut tells its task (sign-in-late.ts). */
@@ -160,8 +162,18 @@ export function markTaken(device: string, tab: number, owner: string, now = Date
   if (!a) return undefined
   a.takenAt = now
   delete a.still
+  // They took the tab anew: a Done they said before that is not for this time.
+  delete a.doneSaid
   asks.changed()
   return a
+}
+
+/** They said they are finished, and the tab could not be given back to the agent yet. */
+export function markDoneSaid(id: string): void {
+  const a = asks.get(id)
+  if (!a || a.end || a.doneSaid) return
+  a.doneSaid = Date.now()
+  asks.changed()
 }
 
 /** The person was reminded that the tab still waits for them: for the time it went to them at `takenAt` (false: it went to them anew meanwhile). */

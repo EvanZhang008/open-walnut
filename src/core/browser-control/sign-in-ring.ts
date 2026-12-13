@@ -32,7 +32,7 @@ import { keptMap } from '../kept-asks.js'
 import { log } from '../../logging/index.js'
 import { siteKey } from '../vault/url-match.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
-import { askSignIn, endSignIn, endedAsks, getAsk, markHeard, markLapsed, markNotStill, markRung, markStill, markTaken, markUnrung, onSignInEnded, openAsk, type SignInAsk } from './sign-in-ask.js'
+import { askSignIn, endSignIn, endedAsks, getAsk, markDoneSaid, markHeard, markLapsed, markNotStill, markRung, markStill, markTaken, markUnrung, onSignInEnded, openAsk, openAsks, type SignInAsk } from './sign-in-ask.js'
 import { endNote, grantReady, idleAsks, lapsedAsks, lateWords, readyNote, stillWords, taskSession, takeReady, tellTask } from './sign-in-late.js'
 import { ownerChanged, tabOwner } from './hub.js'
 import type { ApprovalRequester, ApprovalView } from '../approvals/types.js'
@@ -327,6 +327,48 @@ async function remind(a: SignInAsk, d: RingDeps, now: number): Promise<void> {
   }
 }
 
+/** The asks whose tab is being given back after their Done on the reminder. */
+const finishing = new Set<string>()
+
+/**
+ * Their Done, said on the reminder card: the agent gets the tab back, then the ask ends as done.
+ * Never done while the tab is still theirs in the browser (the computer asleep, their yes from a
+ * phone): the agent would be told the tab is its own, be refused there, and ask them again. Their
+ * Done is kept on the ask instead, and given to the browser as soon as it answers (`doneDue`).
+ */
+async function finishDone(a: SignInAsk, d: RingDeps, first: boolean): Promise<boolean> {
+  if (finishing.has(a.id)) return false
+  finishing.add(a.id)
+  try {
+    if (d.driving(a)) {
+      try {
+        await d.handBack(a)
+      } catch (err) {
+        if (first) log.web.warn('browser sign-in ask: their Done on the reminder is kept, the browser did not take the tab back yet', { device: a.device, owner: a.owner, tab: a.tab, error: err instanceof Error ? err.message : String(err) })
+        markDoneSaid(a.id)
+        return false
+      }
+    }
+    const cur = openAsk(a.device, a.tab, a.owner)
+    if (!cur || cur.id !== a.id) return false
+    if (!first) log.web.info('browser sign-in ask: the browser took the tab back, their Done on the reminder ends the ask', { device: a.device, owner: a.owner, tab: a.tab })
+    return !!endSignIn(a.device, a.tab, 'done', a.owner)
+  } finally {
+    finishing.delete(a.id)
+  }
+}
+
+/** Every Done said on a reminder that the browser did not take yet is tried again; the asks it ended. */
+export async function doneDue(): Promise<string[]> {
+  const d = deps
+  if (!d) return []
+  const due = openAsks().filter((a) => a.doneSaid)
+  const ended = await Promise.all(due.map((a) => finishDone(a, d, false)))
+  const ids = due.filter((_, i) => ended[i]).map((a) => a.id)
+  for (const a of due.filter((_, i) => ended[i])) ownerChanged(a.owner)
+  return ids
+}
+
 /** Every ask whose tab went to the person and was left unfinished by `now` gets its one reminder; the asks it found. */
 export async function remindDue(now = Date.now()): Promise<string[]> {
   const d = deps
@@ -431,11 +473,8 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
   // pressed Approve, the tab came up again and a second reminder followed.
   if (p.still) {
     const waits = openAsk(p.device, p.tab, p.owner)
-    if (waits && deps.driving(p)) {
-      await deps.handBack(p).catch((err) => log.web.warn('browser sign-in ask: handing the tab back after their yes on the reminder failed', { device: p.device, owner: p.owner, tab: p.tab, error: err instanceof Error ? err.message : String(err) }))
-    }
-    const done = waits ? endSignIn(p.device, p.tab, 'done', p.owner) : undefined
-    log.web.info('browser sign-in ask: their yes on the reminder is their Done', { device: p.device, owner: p.owner, tab: p.tab, ended: !!done })
+    const ended = waits ? await finishDone(waits, deps, true) : false
+    log.web.info('browser sign-in ask: their yes on the reminder is their Done', { device: p.device, owner: p.owner, tab: p.tab, ended })
     ownerChanged(p.owner)
     void import('../approvals/store.js').then((s) => s.noteAskerRead(a.id)).catch(() => undefined)
     return
@@ -500,6 +539,7 @@ export function initSignInRing(d: RingDeps): void {
     if (homeWritesStopped()) return
     void lapseDue().catch(() => undefined)
     void remindDue().catch(() => undefined)
+    void doneDue().catch(() => undefined)
   }, LAPSE_CHECK_MS)
   t.unref?.()
 }
@@ -509,6 +549,7 @@ export function _resetSignInRingForTesting(): void {
   prompts.clear()
   ringing.clear()
   reminding.clear()
+  finishing.clear()
 }
 
 /** Tests: what the ring reaches the browser and the task through; answers what it was. */

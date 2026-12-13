@@ -51,7 +51,7 @@ import { approvalsV1Router } from '../../../src/web/routes/approvals-v1.js'
 import * as h from '../../../src/core/browser-control/hub.js'
 import * as store from '../../../src/core/approvals/store.js'
 import { passkeyNote } from '../../../src/core/browser-control/passkey-ask.js'
-import { _resetSignInRingForTesting, _setRingDepsForTesting, _setTellAfterForTesting, lapseDue, remindDue, tellIfUnheard } from '../../../src/core/browser-control/sign-in-ring.js'
+import { _resetSignInRingForTesting, _setRingDepsForTesting, _setTellAfterForTesting, doneDue, lapseDue, remindDue, signInTaken, tellIfUnheard } from '../../../src/core/browser-control/sign-in-ring.js'
 import { ASK_MS, TAKEN_KEEP_MS, _resetSignInAsksForTesting, getAsk, markTaken, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
 import { HOLD_MS } from '../../../packages/browser-extension/src/agent-passkey-page'
 import { withTestRun } from '../../../src/core/test-run.js'
@@ -401,8 +401,10 @@ describe('the person\'s answer always reaches the task', () => {
     await request('POST', '/browser/handback', { tab: TAB }, EXT)
     expect(await tellIfUnheard(asked.body.request)).toBe(true)
     expect(task.told).toHaveLength(1)
-    expect(task.told[0]).toMatchObject({ outcome: 'done', about: `the person signed in (${HOST})` })
-    expect(task.told[0].body).toMatch(new RegExp(`pressed Done on tab ${TAB}: the tab is yours again`))
+    expect(task.told[0]).toMatchObject({ outcome: 'done', about: `the person is finished (${HOST})` })
+    // True for Done on the tab and for their yes on the reminder alike, and the agent looks before it goes on.
+    expect(task.told[0].body).toMatch(new RegExp(`said they are finished on ${HOST.replace(/\./g, '\\.')} and gave tab ${TAB} back \\(Done on the tab, or Approve on Walnut's reminder\\): the tab is yours again`))
+    expect(task.told[0].body).toMatch(/Take a snapshot to see where the page is now, then carry on/)
 
     // The next one, read by the agent's own call.
     const next = await pageAsks()
@@ -575,17 +577,66 @@ describe('a tab that went to the person and was left unfinished', () => {
     expect(await cards()).toHaveLength(0)
   })
 
+  it('their yes on the reminder while the browser does not answer: never "done" with the tab still theirs; kept, and done once the browser takes the tab back', async () => {
+    // The computer asleep, their yes from a phone. Told "the tab is yours again" the agent would be
+    // refused there as theirs and ask them again: the loop this card ended.
+    const id = await takenByCard()
+    await remindDue(afterIdle())
+    const was = _setRingDepsForTesting(undefined)!
+    _setRingDepsForTesting({ ...was, handBack: async () => { throw new Error('the browser does not answer') } })
+    try {
+      await answer((await stillCards())[0].id, 'approve')
+      await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')?.doneSaid).toBeGreaterThan(0))
+      expect(getAsk(id)?.end).toBeUndefined()
+      expect(h.viewOf('agent').tabs.find((t) => t.tab === TAB)?.driving).toBe(true)
+      expect(await doneDue()).toEqual([])
+      expect(getAsk(id)?.end).toBeUndefined()
+      expect(task.told).toEqual([])
+      // Nothing asks them meanwhile.
+      expect(await remindDue(Date.now() + 3 * TAKEN_IDLE_MS)).toEqual([])
+      expect(await cards()).toHaveLength(0)
+    } finally { _setRingDepsForTesting(was) }
+    // The browser is back: the tab goes to the agent, then the ask ends.
+    expect(await doneDue()).toEqual([id])
+    expect(getAsk(id)?.end?.why).toBe('done')
+    expect(endAtHandBack).toBe('open')
+    expect(h.viewOf('agent').tabs.find((t) => t.tab === TAB)?.driving).toBe(false)
+    expect(await tellIfUnheard(id)).toBe(true)
+    expect(task.told[0]).toMatchObject({ outcome: 'done' })
+    expect(await doneDue()).toEqual([])
+  })
+
+  it('a Done said on the reminder is not for a tab they took anew', async () => {
+    const id = await takenByCard()
+    await remindDue(afterIdle())
+    const was = _setRingDepsForTesting(undefined)!
+    _setRingDepsForTesting({ ...was, handBack: async () => { throw new Error('the browser does not answer') } })
+    try {
+      await answer((await stillCards())[0].id, 'approve')
+      await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')?.doneSaid).toBeGreaterThan(0))
+    } finally { _setRingDepsForTesting(was) }
+    expect(markTaken(A.device, TAB, 'agent', Date.now() + 1000)?.id).toBe(id)
+    expect(await doneDue()).toEqual([])
+    expect(getAsk(id)?.end).toBeUndefined()
+  })
+
   it('one reminder for an ask, however often the tab goes to them again', async () => {
     const id = await takenByCard()
     await remindDue(afterIdle())
     expect(await stillCards()).toHaveLength(1)
-    // The tab goes to them once more (the one place every take-over passes, routes/browser-view-v1.ts
-    // takeOver, marks it), and is left again.
+    // The tab goes to them once more, as their Take over in the Browser view does it (routes/
+    // browser-view-v1.ts: the tab's cards are withdrawn, the take-over is marked), and is left again.
+    signInTaken(A.device, TAB, 'agent')
     expect(markTaken(A.device, TAB, 'agent', Date.now() + 1000)?.id).toBe(id)
+    await vi.waitFor(async () => expect(await stillCards()).toHaveLength(0))
+    await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')?.still).toBeUndefined())
     expect(openAsk(A.device, TAB, 'agent')).toMatchObject({ id, reminded: true })
-    expect(openAsk(A.device, TAB, 'agent')?.still).toBeUndefined()
     expect(await remindDue(Date.now() + 3 * TAKEN_IDLE_MS)).toEqual([])
-    expect(await stillCards()).toHaveLength(1)
+    expect(await stillCards()).toHaveLength(0)
+    // And the route does exactly those two things, in the one place every take-over passes.
+    const view = fs.readFileSync(path.join(ROOT, 'src/web/routes/browser-view-v1.ts'), 'utf8')
+    expect(view).toMatch(/markTaken\(at\.device, at\.tab, at\.owner\)/)
+    expect(view).toMatch(/signInTaken\(known\.device, tab, owner\)/)
     // Their Done still ends it.
     await request('POST', '/browser/handback', { tab: TAB }, EXT)
     expect(getAsk(id)?.end?.why).toBe('done')
@@ -672,7 +723,7 @@ describe('a tab that went to the person and was left unfinished', () => {
     expect(getAsk(id)?.end?.why).toBe('done')
     await vi.waitFor(async () => expect(await store.getApproval(card.id)).toMatchObject({ status: 'canceled', canceledReason: 'You signed in' }))
     expect(await tellIfUnheard(id)).toBe(true)
-    expect(task.told[0]).toMatchObject({ outcome: 'done', about: `the person signed in (${HOST})` })
+    expect(task.told[0]).toMatchObject({ outcome: 'done', about: `the person is finished (${HOST})` })
   })
 
   it('an ask they never took is still gone after its hour; one they took, after its days', async () => {
