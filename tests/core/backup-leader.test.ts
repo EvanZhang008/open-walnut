@@ -13,6 +13,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { createLeaderBook } from '../../src/providers/leader-core.js'
 import { createBackupLeader } from '../../src/core/leader/backup-leader.js'
+import { createBackupGateway } from '../../src/core/leader/backup-gateway.js'
 
 const HOME = '/fixture/walnut-home'
 const WALNUT = 'wprimary0001'
@@ -22,7 +23,13 @@ let dirs: string[] = []
 afterEach(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); dirs = [] })
 function tmp(): string { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-leader-')); dirs.push(d); return d }
 
-function cluster(hostNames: string[], opts: { backup?: boolean; stateFile?: string | null } = {}) {
+function cluster(hostNames: string[], opts: {
+  backup?: boolean; stateFile?: string | null
+  /** Whether this box says in its claim that it takes the waits in flight to the Mac. */
+  takesWaits?: (host: string) => Promise<boolean>
+  /** Held between a host granting a claim and its answer being read here. */
+  claimAnswer?: () => Promise<void>
+} = {}) {
   const clock = { now: 5_000_000 }
   const hosts = new Map<string, { book: ReturnType<typeof createLeaderBook>; primaryOpen: boolean; reachable: boolean; failing?: boolean }>()
   const sent: Array<{ host: string; cmd: string; params: Record<string, unknown> }> = []
@@ -41,6 +48,7 @@ function cluster(hostNames: string[], opts: { backup?: boolean; stateFile?: stri
     takeoverMs: T,
     hosts: () => ['__local__', ...[...hosts].filter(([, h]) => h.reachable).map(([n]) => n)],
     stateFile: opts.stateFile === undefined ? null : opts.stateFile,
+    ...(opts.takesWaits ? { takesWaits: opts.takesWaits } : {}),
     request: async (host, cmd, params) => {
       sent.push({ host, cmd, params })
       const h = hosts.get(host)
@@ -50,6 +58,7 @@ function cluster(hostNames: string[], opts: { backup?: boolean; stateFile?: stri
       if (cmd === 'leader.witness') return { ok: true, walnuts: h.book.witness(() => h.primaryOpen), takeoverMs: T }
       if (cmd === 'leader.claim') {
         const r = h.book.backupClaim(params.walnutId, params.epoch)
+        if (r.ok) await opts.claimAnswer?.()
         return r.ok ? { ok: true, epoch: r.record.epoch, holder: r.record.holder } : { ok: false, error: r.message, errorKind: r.code, epoch: r.epoch }
       }
       return { ok: false, error: `unknown command ${cmd}` }
@@ -334,5 +343,78 @@ describe('backup leader: what the heartbeat says of the user\'s setting', () => 
     // Anything but true is a no: an older Mac's heartbeat that says nothing.
     c.leader.noteHeartbeat({ walnutId: WALNUT })
     expect(c.leader.status().backupAllowed).toBe(false)
+  })
+})
+
+describe('backup leader: the waits in flight to the Mac when it takes the lead (providers/wait-hand-core.ts)', () => {
+  const SID = 'aaaaaaaa-1111-4111-8111-111111111111'
+  const claims = (c: ReturnType<typeof cluster>) => c.sent.filter((s) => s.cmd === 'leader.claim').map((s) => s.params)
+  async function lead(opts: Parameters<typeof cluster>[1]) {
+    const c = cluster(['devbox'], opts)
+    c.primaryAlive()
+    await c.sleepFor(T + 5_000)
+    return c
+  }
+
+  it('the claim says takesWaits when this box would answer such a wait', async () => {
+    const asked: string[] = []
+    const c = await lead({ takesWaits: async (host) => { asked.push(host); return true } })
+    expect(claims(c)).toEqual([{ walnutId: WALNUT, epoch: 2, takesWaits: true }])
+    expect(asked).toEqual(['devbox'])
+    expect(c.leader.leadFor('devbox')).toEqual({ walnutId: WALNUT, epoch: 2 })
+  })
+
+  it('a box that would not (the experiment off, no capability, an older wiring, a check that fails) sends the claim it always sent', async () => {
+    for (const takesWaits of [async () => false, undefined, async () => { throw new Error('config unreadable') }]) {
+      const c = await lead(takesWaits ? { takesWaits } : {})
+      expect(claims(c)).toEqual([{ walnutId: WALNUT, epoch: 2 }])
+      expect(c.leader.leadFor('devbox')).toEqual({ walnutId: WALNUT, epoch: 2 })
+    }
+  })
+
+  it('a wait the host hands over right after its grant, read here before the grant itself, is answered as the leader\'s', async () => {
+    let granted = () => {}
+    const reached = new Promise<void>((r) => { granted = r })
+    let read = () => {}
+    const answer = new Promise<void>((r) => { read = r })
+    const c = cluster(['devbox'], { takesWaits: async () => true, claimAnswer: () => { granted(); return answer } })
+    c.primaryAlive()
+    await c.sleepFor(T - 5_000)
+    c.clock.now += 10_000
+    const tick = c.leader.tick()
+    await reached
+    // The host's book names this box; this box has not read that yet.
+    expect(c.hosts.get('devbox')!.book.backupLead(HOME)).toEqual({ walnutId: WALNUT, epoch: 2 })
+    expect(c.leader.leadFor('devbox')).toBeNull()
+
+    const answers: Array<Record<string, any>> = []
+    const gw = createBackupGateway({
+      leader: c.leader,
+      request: async (_host, cmd, params) => { if (cmd === 'gateway-result') answers.push(params); return { ok: true } },
+      sessions: async () => [],
+      findTask: async () => null,
+      executeOp: async () => { throw new Error('a wait on an ask of the Mac\'s runs nothing here') },
+      ledAsks: { takes: async () => true, macTakesBack: async () => true, linkHas: () => true, hold: () => undefined },
+    })
+    const handled = gw.handle('devbox', {
+      relayId: 9, capability: 'tools.call', callerSid: SID, walnutId: WALNUT, epoch: 2,
+      payload: { name: 'approval_wait', args: { id: 'apr-AAAAAAAAAAAA', token: 'tok', wait_ms: 12_000 } },
+    })
+    let settled = false
+    void c.leader.claimSettled('devbox').then(() => { settled = true })
+    await new Promise((r) => setImmediate(r))
+    // Held for the claim on its way: not refused as "this box does not lead this host".
+    expect(settled).toBe(false)
+    expect(answers).toEqual([])
+
+    read()
+    await tick
+    await handled
+    expect(c.leader.leadFor('devbox')).toEqual({ walnutId: WALNUT, epoch: 2 })
+    expect(answers).toHaveLength(1)
+    expect(answers[0]).toMatchObject({ relayId: 9, errorCode: 'needs_leader', detail: { why: 'ask_on_mac', ask_again: true } })
+    // With no claim on its way there is nothing to wait for.
+    await c.leader.claimSettled('devbox')
+    await c.leader.claimSettled('oldbox')
   })
 })

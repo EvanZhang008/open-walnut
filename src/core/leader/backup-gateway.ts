@@ -320,6 +320,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     const frame = typeof raw.callerSid === 'string' && raw.callerSid.startsWith('acp-')
       ? { ...raw, callerSid: (await import('../sessions/acp-caller-sid.js')).canonicalCallerSid(raw.callerSid) }
       : raw
+    // A claim of this host's lead on its way: the host hands over a wait right after it grants one (backup-leader.ts claimSettled).
+    await deps.leader.claimSettled?.(host)
     const lead = leadOf(host, frame)
     const payload = asRecord(frame.payload)
     const ledAsk = deps.ledAsks && frame.capability === 'tools.call' && typeof payload.argsFile !== 'string' && isLedAskOp(payload.name) ? payload.name : null
@@ -438,12 +440,26 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
 /** Answered this much before the host's daemon gives up, so the answer reaches it in time. */
 const ANSWER_MARGIN_MS = 500
 
+/** What the led asks read of this box (led-asks-gateway.ts): one wiring for the gateway's answers and the lead's claim (backup-leader.ts takesWaits). */
+export async function ledAskDeps(): Promise<LedAskDeps> {
+  const [registry, relayProof] = await Promise.all([import('../../web/ws/bridge-registry.js'), import('../approvals/relay-proof.js')])
+  return {
+    takes: async () => (await import('../approvals/led-asks.js')).takesLedAsks(),
+    macTakesBack: async () => {
+      const [{ macDrains }, { LED_ASK_JOURNAL_KIND }] = await Promise.all([import('../companion-journal.js'), import('../approvals/led-asks.js')])
+      return macDrains(LED_ASK_JOURNAL_KIND)
+    },
+    linkHas: (h, capability) => registry.bridgeHasCapability(h, capability),
+    hold: (proof, sid, h, epoch, hostNames) => relayProof.holdLedAsk(proof, sid, h, epoch, hostNames),
+  }
+}
+
 /** Answer one `gateway-request` frame a host's bridge carried (bridge-registry.ts). */
 export async function handleBackupGatewayFrame(host: string, frame: GatewayRequestFrame): Promise<void> {
   const receivedAt = Date.now()
   const { getBackupLeader } = await import('./backup-leader.js')
   const leader = await getBackupLeader()
-  const [registry, relayProof] = await Promise.all([import('../../web/ws/bridge-registry.js'), import('../approvals/relay-proof.js')])
+  const registry = await import('../../web/ws/bridge-registry.js')
   if (!leader) return
   const gateway = createBackupGateway({
     leader,
@@ -469,15 +485,7 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
         return m ? { ambiguous: Number(m[1]) } : null
       }
     },
-    ledAsks: {
-      takes: async () => (await import('../approvals/led-asks.js')).takesLedAsks(),
-      macTakesBack: async () => {
-        const [{ macDrains }, { LED_ASK_JOURNAL_KIND }] = await Promise.all([import('../companion-journal.js'), import('../approvals/led-asks.js')])
-        return macDrains(LED_ASK_JOURNAL_KIND)
-      },
-      linkHas: (h, capability) => registry.bridgeHasCapability(h, capability),
-      hold: (proof, sid, h, epoch, hostNames) => relayProof.holdLedAsk(proof, sid, h, epoch, hostNames),
-    },
+    ledAsks: await ledAskDeps(),
     executeOp: async (name, args, ctx) => {
       const [{ executeOp }, { hostOrigin }, { withAnswerBy }, { gatewayHubTimeoutMs }] = await Promise.all([
         import('../../ops/index.js'), import('../../lib/caller-origin.js'), import('../../lib/answer-by.js'), import('../../providers/gateway-core.js'),

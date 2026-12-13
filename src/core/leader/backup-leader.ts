@@ -40,6 +40,14 @@ export interface BackupLeaderDeps {
   request: (host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>
   /** Where the Walnut id survives a restart (null: keep it in memory only). */
   stateFile: string | null
+  /**
+   * Whether this box, leading `host`, answers a wait that was in flight to the primary (an
+   * `approval_wait` on an ask the primary keeps: led-asks-gateway.ts answersWaitsOnMacAsks). True:
+   * the claim says `takesWaits`, and the host's process manager hands such waits over when it
+   * grants the lead (providers/wait-hand-core.ts). Absent or false: the claim says nothing, and the
+   * host keeps each wait for the primary until the call's own time is over, as before.
+   */
+  takesWaits?: (host: string) => Promise<boolean>
 }
 
 export interface BackupLeaderStatus {
@@ -73,6 +81,8 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   let lastDecision: string | null = null
   /** `goneSince`: the first tick that did not hear the host (cleared by its next good report). */
   const leading = new Map<string, { epoch: number; since: number; goneSince?: number }>()
+  /** Claims on their way to a host, until this box recorded what the host answered (claimSettled). */
+  const claiming = new Map<string, Promise<void>>()
   let ticking: Promise<void> | null = null
   let loaded = false
 
@@ -190,18 +200,37 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     if (decision.action !== 'claim') return
     if (!walnutId) { walnutId = decision.walnutId; void persistWalnut(decision.walnutId) }
     for (const { host, epoch } of decision.claims) {
-      try {
-        const r = await deps.request(host, 'leader.claim', { walnutId: decision.walnutId, epoch }, CLAIM_TIMEOUT_MS)
-        if (r.ok === true && typeof r.epoch === 'number') {
-          leading.set(host, { epoch: r.epoch, since: deps.now() })
-          log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: decision.walnutId, primarySilentMs: quiet })
-        } else {
-          log.leader.info('backup leader: claim refused', { host, epoch, code: r.errorKind ?? null, error: r.error ?? null })
-        }
-      } catch (err) {
-        log.leader.warn('backup leader: claim failed', { host, error: err instanceof Error ? err.message : String(err) })
-      }
+      const claim = claimHost(host, decision.walnutId, epoch, quiet)
+      claiming.set(host, claim)
+      try { await claim } finally { if (claiming.get(host) === claim) claiming.delete(host) }
     }
+  }
+
+  /** One claim of `host`'s lead; never throws. The lead is recorded in the same step its grant is read. */
+  async function claimHost(host: string, id: string, epoch: number, quiet: number): Promise<void> {
+    try {
+      // Asked before the claim: the host hands its waits over the moment it grants it.
+      const takesWaits = deps.takesWaits ? await deps.takesWaits(host).catch(() => false) : false
+      const r = await deps.request(host, 'leader.claim', { walnutId: id, epoch, ...(takesWaits ? { takesWaits: true } : {}) }, CLAIM_TIMEOUT_MS)
+      if (r.ok === true && typeof r.epoch === 'number') {
+        leading.set(host, { epoch: r.epoch, since: deps.now() })
+        log.leader.info('backup leader: leads host', { host, epoch: r.epoch, walnutId: id, primarySilentMs: quiet, ...(takesWaits ? { takesWaits: true } : {}) })
+      } else {
+        log.leader.info('backup leader: claim refused', { host, epoch, code: r.errorKind ?? null, error: r.error ?? null })
+      }
+    } catch (err) {
+      log.leader.warn('backup leader: claim failed', { host, error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+
+  /**
+   * Resolves once no claim of `host`'s lead is on its way. The host hands this box a wait right
+   * after it grants a claim (providers/wait-hand-core.ts), and that frame can be read here before
+   * the grant's own answer was: the gateway waits for this before it asks leadFor, so such a wait
+   * is answered as the leader's and never "this box does not lead this host right now".
+   */
+  function claimSettled(host: string): Promise<void> {
+    return claiming.get(host) ?? Promise.resolve()
   }
 
   /** One decision round; overlapping calls join the running one. */
@@ -244,7 +273,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }
   }
 
-  return { noteHeartbeat, tick, leadFor, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
+  return { noteHeartbeat, tick, leadFor, claimSettled, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
 }
 
 export type BackupLeader = ReturnType<typeof createBackupLeader>
@@ -271,6 +300,10 @@ export async function getBackupLeader(): Promise<BackupLeader | null> {
       hosts: () => registry.bridgeHosts({ executionOnly: true }).map((h) => h.hostAlias),
       request: (host, cmd, params, timeoutMs) => registry.bridgeRequest(host, cmd, params, timeoutMs),
       stateFile: path.join(LEADER_STATE_DIR, 'companion.json'),
+      takesWaits: async (host) => {
+        const [{ answersWaitsOnMacAsks }, { ledAskDeps }] = await Promise.all([import('./led-asks-gateway.js'), import('./backup-gateway.js')])
+        return answersWaitsOnMacAsks(await ledAskDeps(), host)
+      },
     })
   }
   return instance

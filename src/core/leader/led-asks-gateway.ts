@@ -122,6 +122,24 @@ export function askAgainRefusal(): { ok: false; code: 'needs_leader'; message: s
   return { ok: false, code: 'needs_leader', message: ASK_AGAIN_WORDS, detail: { why: ASK_ON_MAC, ask_again: true } }
 }
 
+/** What "ask again" needs of the host and the Mac, beside this box taking led asks: the host's link passes the answer on, and the Mac takes the asks back. */
+async function asksAgainFor(deps: Pick<LedAskDeps, 'linkHas' | 'macTakesBack'>, host: string): Promise<boolean> {
+  return deps.linkHas(host, ASK_AGAIN_CAPABILITY) && await deps.macTakesBack()
+}
+
+/**
+ * Whether this box, leading `host`, tells a session's wait on an ask of the Mac's to ask again
+ * (planLedAsk, all of it that does not depend on the one call). The lead's claim says so
+ * (backup-leader.ts takesWaits), and the host's process manager then hands this box the waits that
+ * were in flight to the Mac the moment it grants the lead (providers/wait-hand-core.ts), instead
+ * of holding each until its command's call ran out of time. False (the experiment off, no
+ * capability, an older Walnut server on the host, a Mac that does not take the asks back): the
+ * claim says nothing and the host hands nothing over, as before.
+ */
+export async function answersWaitsOnMacAsks(deps: Pick<LedAskDeps, 'takes' | 'linkHas' | 'macTakesBack'>, host: string): Promise<boolean> {
+  return await deps.takes() && await asksAgainFor(deps, host)
+}
+
 /**
  * Whether this box takes the call: the hold its op carries (`callerProof`, absent for a wait or a
  * cancel by token from no session), or why not (logged; the caller hears `needsPrimary`, or, with
@@ -138,7 +156,7 @@ export async function planLedAsk(deps: LedAskDeps, c: LedAskCall): Promise<{ tak
     if (ownerOfApprovalId(c.args.id) !== 'companion') {
       // A session's wait on an ask of the Mac's, where its new ask would be considered (see the header).
       const askAgain = c.name === 'approval_wait' && isApprovalId(c.args.id) && session && c.leadEpoch !== undefined
-        && deps.linkHas(c.host, ASK_AGAIN_CAPABILITY) && await deps.macTakesBack()
+        && await asksAgainFor(deps, c.host)
       return askAgain ? { ...no(ASK_ON_MAC), askAgain: true } : no('mac_id')
     }
     // Only a consume, and a withdrawal with no token, name an asker: a wait reads by its token alone.

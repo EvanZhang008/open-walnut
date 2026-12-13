@@ -673,6 +673,30 @@ again, of the companion, and that ask (`supersedes`) is never kept as a note on 
 (`offline-host-core.ts` `holdAwayAsk`). The companion says the word only to a link that named the
 capability (`docs/reference/approvals.md`). Guard: `tests/providers/ask-again-host.test.ts`.
 
+**A wait in flight to a leader that went away goes to the companion as soon as it leads**
+(`takesWaits` in the companion's `leader.claim`, `src/providers/wait-hand-core.ts`, 2026-12-13). A
+relay to the primary with no answer stays in the relay book until its call's own time is over: with
+the companion leading, no server may take it again, so the attempt's end only arms the rest of that
+time (`relayAttemptEnded`), and the caller hears `hub_timeout` ("primary server timed out") up to
+90 s after it called. For one kind of call that wait is pointless: a poll its own caller sends
+again, which the companion would answer at once. When the companion's claim says `takesWaits` and
+the claim is granted, the process manager answers the grant first, then takes each relay of an op
+in `MOVES_WITH_THE_LEAD` (today `approval_wait` alone, with its reason) that is still unanswered
+at the primary out of the book and routes its call afresh with what is left of its time
+(`handWaitsToBackup`, through `relayRoutedAfresh`, the same step a read that falls to the host's
+service takes). The call then meets the rules its caller's next call would meet: this host's own
+Walnut server first where it has one, else the companion. An answer of the primary's that comes
+later finds no relay and is acknowledged `stale` and dropped, as any answer after a timeout is.
+Never moved: any op outside the table (it may have run at the primary), a plugin job's call, a
+relay with under 8 s of its call left, anything while this process manager pauses or stops, and
+everything when the claim does not say the word (an older companion, one with the experiment
+off). The companion counts its lead from the claim's answer, and a wait handed over can be read
+there before that answer is: its gateway waits for a claim of that host still on its way before it
+judges the lead (`backup-leader.ts` `claimSettled`). Not covered: a call that came while the primary
+was already silent and the companion did not lead yet was sent nowhere and waits for a server as
+before (`waitForPrimary`); the claim does not wake it. Guards:
+`tests/providers/wait-hand-core.test.ts`, `tests/integration/wait-hand-twins.test.ts`.
+
 ## A task whose session host is gone is never stuck
 
 **A task whose session host is gone is never stuck** (`src/core/sessions/host-lost.ts`; 2026-11-07:

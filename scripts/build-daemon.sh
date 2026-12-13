@@ -386,6 +386,7 @@ SOURCES=(
   src/providers/attachment-copy-core.ts
   src/providers/follower-reads-core.ts
   src/providers/follower-gateway-core.ts
+  src/providers/wait-hand-core.ts
   src/providers/host-call-token-core.ts
   src/providers/host-call-client-core.ts
   src/providers/follower-trigger-delivery-core.ts

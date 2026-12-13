@@ -41,6 +41,7 @@ import { MANIFESTS } from '../../src/core/capabilities.js'
 import { ownerOfApprovalId } from '../../src/core/approvals/approval-owner.js'
 import { LED_ASKS_EXPERIMENT, LED_ASK_JOURNAL_KIND } from '../../src/core/approvals/led-asks.js'
 import { APPROVE_EXIT, HELD_MARK } from '../../src/core/approvals/cli-core.js'
+import { WAIT_HANDED_LINE } from '../../src/providers/wait-hand-core.js'
 import {
   KEEPER, S, api, companionHearsMac, companionLeads, macGoes, macHoldsDevboxAgain, macIsUp, macReturns, phone,
   setupTwinMac, teardownTwinMac, waitFor, world, type Reply,
@@ -121,6 +122,17 @@ async function macAway(): Promise<void> {
 async function macBack(): Promise<void> {
   await macReturns('asleep')
   await macHoldsDevboxAgain()
+}
+
+/** The dev box's process manager's log, in the order it wrote it (in batches: wait for a record, never read its absence at once). */
+function devboxLog(): Array<Record<string, any>> {
+  const out: Array<Record<string, any>> = []
+  for (const f of fs.readdirSync(world.devbox.dir).filter((x) => /^daemon-.*\.log$/.test(x)).sort()) {
+    for (const l of fs.readFileSync(path.join(world.devbox.dir, f), 'utf8').split('\n')) {
+      try { const r = JSON.parse(l) as Record<string, any>; if (r && typeof r.msg === 'string') out.push(r) } catch { /* not a record */ }
+    }
+  }
+  return out
 }
 
 /** The lines S's CLI was told that speak of an approval (never the test's own marker). */
@@ -257,10 +269,26 @@ describe.skipIf(!liveWallsAvailable())('approvals asked while the Mac is away re
 
       const stopped = Date.now()
       await macAway()
-      // The wait that was on its way to the Mac is given up first (the command gives one call 90 s), then the step is asked again.
+      const led = Date.now()
+      // The wait that was on its way to the Mac goes to the companion the moment it leads (wait-hand-core.ts), and the step is asked again.
       second = await askOnThePhone(WHAT)
       measured.midWaitStopToPhoneMs = since(stopped)
+      measured.midWaitLeadToPhoneMs = since(led)
       expect(step.output()).toContain(`asked again on the cloud companion (id ${second.id}, in place of ${first.id})`)
+      // The order, by the dev box's process manager's own log: the wait in flight was handed to the companion, the
+      // step was asked again after that, and by then the Mac's relay of the wait had not run out its time (its end,
+      // "primary timed out", is what the command used to wait for: the call's whole 90 s).
+      const isHand = (r: Record<string, any>) => r.msg === WAIT_HANDED_LINE && r.op === 'approval_wait' && r.callerSid === S
+      const untilAskedAgain = await waitFor(() => {
+        const log = devboxLog()
+        const hand = log.findIndex(isHand)
+        const again = log.findIndex((r, i) => hand >= 0 && i > hand && r.msg === 'gateway: answered offline' && r.op === 'approval_request')
+        return again > hand ? log.slice(0, again + 1) : null
+      }, 120_000, 'the hand of the wait, then the ask made again, in the dev box\'s log')
+      expect(untilAskedAgain.filter(isHand)).toHaveLength(1)
+      expect(untilAskedAgain.filter((r) => r.msg === 'gateway: primary timed out' && r.op === 'approval_wait')).toEqual([])
+      // And the command never said it lost Walnut: it went from its wait straight to the new ask.
+      expect(step.output()).not.toContain('lost Walnut')
       expect(ownerOfApprovalId(second.id)).toBe('companion')
       expect(second).toMatchObject({ status: 'pending', owner: 'companion', supersedes: first.id, requester: { host: KEEPER, sessionId: S } })
       // The phone is asked the step once: the Mac's ask cannot be read while it is away.

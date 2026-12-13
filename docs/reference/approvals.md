@@ -617,6 +617,29 @@ Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, 
 - **The host's Walnut server passes it on as it is** (`src/providers/follower-gateway-core.ts`
   `ASK_AGAIN_CAPABILITY`): every other `needs_leader` of the companion's still means "it took
   nothing". An older one never names the capability, so the companion never says the word to it.
+- **The wait that was at the Mac goes to the companion the moment it leads**
+  (`src/providers/wait-hand-core.ts`, 2026-12-13). The poll in flight when the Mac went used to stay
+  in the host's relay book until the call's own time ran out (the command gives one call 90 s),
+  and only the command's next poll reached the companion. Now the companion's claim of the lead
+  says `takesWaits` when it would answer such a wait with "ask again" (`led-asks-gateway.ts`
+  `answersWaitsOnMacAsks`: it takes led asks, the host's link named `ask-again-v1`, the Mac takes
+  the asks back), and the host's process manager, as it grants that claim, takes each
+  `approval_wait` still unanswered at the Mac out of its relay book and routes it afresh, the way
+  the command's next poll would have gone (`daemon-standalone.ts` `handWaitsToBackup`). Only an op
+  in the table `MOVES_WITH_THE_LEAD` moves, each with its reason. A wait is a poll its own command
+  repeats; an ask the Mac keeps is never read or spent on the companion; and for an ask the
+  companion keeps, the one thing a wait writes is the first read of an answer, under the reading
+  run's own id, which a second read by that run gets again. A consume, a request, a cancel and
+  every other call stay the Mac's relay until their own end: a call that may have run on one box
+  is never run on another. The Mac's answer to a wait that moved, when it comes after all (it was
+  slow, not away), finds no relay and is dropped as every late answer is, so the command hears one
+  answer; if that answer was a yes the command never read, the step is asked again like any other
+  and the Mac, back, settles the two asks as below. A claim that does not say the word (the
+  experiment off, no `lead-approvals`, an older companion), a process manager that does not know
+  it (an older one), and a wait with under 8 s of its call left move nothing: the relay waits out
+  its time as before. Guards: `tests/providers/wait-hand-core.test.ts` (the table and where the
+  hand runs), `tests/integration/wait-hand-twins.test.ts` (a real process manager),
+  `tests/core/backup-leader.test.ts` (the claim, and a wait read before the grant).
 - **The command asks the same step again, once in a run** (`src/core/approvals/cli-ask-again.ts`
   `askAgainFor`): the same words, as one call however often its answer is lost, with
   `supersedes: X` and `supersedes_proof`, a hash made from X's wait token through the hash the
@@ -699,10 +722,13 @@ Not built, and what happens instead:
   says how the experiment and the capability are turned on. Not covered there: a host that runs
   its own follower Walnut server (its server answers first, then relays), single-use asks, a Mac
   that is offline or shut down instead of stopped, a companion restart mid-ask.
-- **Measured there, not promised:** an ask made on the Mac reaches the phone about 90 s after
-  the Mac goes (the wait in flight is held that long before the command asks again); with the
-  experiment off the command takes about 80 s to end "kept"; the companion's list can lack
-  `macAway` for one presence tick (5 s) after it starts leading.
+- **Measured there, not promised:** an ask made on the Mac that goes away mid-wait is on the
+  phone about 12 s after the Mac goes, which is the time the companion takes to lead in that
+  test's world (a short takeover window; 60 s by default) and well under a second after it leads
+  (three runs: 0.02 to 0.04 s from the lead to the step asked again). Before 2026-12-13 the wait
+  in flight was held for the rest of its call's 90 s first, and the ask reached the phone 91 s
+  after the Mac went. With the experiment off the command takes about 80 s to end "kept"; the
+  companion's list can lack `macAway` for one presence tick (5 s) after it starts leading.
 
 ### Strict single-use steps
 

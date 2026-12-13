@@ -76,6 +76,7 @@ import { createAttachmentCopy } from './attachment-copy-core.js'
 import { createFollowerReads } from './follower-reads-core.js'
 import { isMacGuarded } from '../core/hosts/mac-places.js'
 import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
+import { WAIT_HANDED_LINE, claimTakesWaits, movesWithTheLead } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
 import { LEADER_LINKS_FILE_NAME, LEADER_RESTART_LOOK_MS, createLeaderStopMarks, heldCallStep, leaderDropGraceMs, leaderLinksAtStart, leaderLinksText, leaderRestartHoldMs, leaderTakesCalls, linkDropHoldMs, restartHoldUntil } from './leader-restart-hold.js'
 import { AFTER_WAKE_RELAY_GRACE_MS, armAwake, awakeLeftMs, setAwakeTimeout, type AwakeMark, type AwakeTimer } from '../lib/awake-deadline.js'
@@ -3901,7 +3902,11 @@ function cmdLeaderClaim(ws: ServerWebSocket<WsData>, id: number, cmd: Record<str
     }
     const r = leaderBook.backupClaim(cmd.walnutId, cmd.epoch)
     if (!r.ok) return sendFrame(ws, { id, ok: false, error: r.message, errorKind: r.code, epoch: r.epoch })
-    return sendOk(ws, id, { epoch: r.record.epoch, holder: r.record.holder })
+    sendOk(ws, id, { epoch: r.record.epoch, holder: r.record.holder })
+    // After the grant is on the link: the companion counts its lead from that answer, and answers
+    // a wait handed to it only as the leader (backup-leader.ts claimSettled).
+    if (claimTakesWaits(cmd)) handWaitsToBackup(r.record.home)
+    return
   }
   if (typeof cmd.home !== 'string' || !cmd.home) return sendError(ws, id, 'leader.claim: missing home')
   if (refuseForeignHome(ws, id, cmd, 'leader.claim')) return
@@ -5137,11 +5142,45 @@ function relayFellToService(relayId: number): boolean {
   if (!entry || !call || !call.home || call.caller || call.sentAt === undefined) return false
   const heard = !!call.sentOn && (call.sentOn.data?.lastHeardAt ?? 0) > call.sentAt
   if (!readFallsToService({ readOnly: !!call.readOnly, withoutCopy: ownAnswersOff(call.home), leaderHeardSinceSent: heard, leftMs: call.deadline - Date.now(), minRelayMs: GATEWAY_MIN_RELAY_MS })) return false
+  logMsg('info', 'gateway: the leader did not answer a read; this host\'s service answers it', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts, closed: !call.sentOn })
+  relayRoutedAfresh(relayId, { silentSince: call.sentAt })
+  return true
+}
+
+/**
+ * A relay leaves the server it went to with no answer, and its call is routed afresh with what is
+ * left of its time, as one that just came: out of the book first, so a late answer of that server
+ * finds nothing and is dropped as every stale answer is (cmdGatewayResult), and the caller hears
+ * one answer. Nothing is sent to that server again by this.
+ */
+function relayRoutedAfresh(relayId: number, plan: { silentSince?: number } = {}): void {
+  const entry = gatewayRelayPending.get(relayId)
+  const call = entry?.call
+  if (!entry || !call) return
   gatewayRelayPending.delete(relayId)
   clearTimeout(entry.timer)
-  logMsg('info', 'gateway: the leader did not answer a read; this host\'s service answers it', { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts, closed: !call.sentOn })
-  sendGatewayRequest(call.capability, call.callerSid, call.payload, entry.respond, { deadline: call.deadline, waits: true, home: call.home, silentSince: call.sentAt })
-  return true
+  sendGatewayRequest(call.capability, call.callerSid, call.payload, entry.respond, { deadline: call.deadline, waits: true, home: call.home, ...plan })
+}
+
+/**
+ * The cloud companion came to lead `home` and said in its claim that it takes the waits in flight
+ * to the primary (wait-hand-core.ts): each relay of such an op still unanswered there goes to it
+ * now, by the rules the caller's next call would meet, instead of waiting out the call's time for a
+ * primary that is away. Only an op of that table moves (movesWithTheLead); every other relay may
+ * have run at the primary and stays its relay until its own end. Paused for a handover or stopping,
+ * nothing moves: a call routed then is answered `stopping`, and these relays end as the stop ends them.
+ */
+function handWaitsToBackup(home: string): void {
+  if (daemonCommands.closed) return
+  const now = Date.now()
+  for (const [relayId, entry] of [...gatewayRelayPending]) {
+    const call = entry.call
+    if (!call || call.home !== home) continue
+    const leftMs = call.deadline - now
+    if (!movesWithTheLead({ capability: call.capability, op: call.payload.name, pluginJob: !!call.caller, leftMs, minRelayMs: GATEWAY_MIN_RELAY_MS })) continue
+    logMsg('info', WAIT_HANDED_LINE, { relayId, callerSid: call.callerSid, op: call.payload.name, attempts: call.attempts, leftMs })
+    relayRoutedAfresh(relayId)
+  }
 }
 
 /**
