@@ -20,7 +20,7 @@
  * store keeps of the asking write (`askKeyHash`, ask-again.ts), and the companion's ask of that
  * call carries the same hash on its mirror (led-mirrors.ts). So, while this leader keeps mirrors
  * (the experiment on):
- *   - a keyed note whose hash a mirror of the same asker carries is that ask's own call: dropped,
+ *   - a keyed note whose hash a mirror of the same session of the same asker carries is that ask's own call: dropped,
  *     in both orders (the mirror first: keepAwayAsk; the note first: ledAskTookNotes, and the
  *     sweep's own reading, awayNoteGate). Never by the step's words or by time: another run of the
  *     same command is another call, and its note is kept and asked;
@@ -28,7 +28,12 @@
  *     once since the note was taken here (noteCompanionAsksRead: every ask the companion made
  *     before then has its mirror here), or until AWAY_NOTE_COMPANION_WAIT_MS passed with the
  *     companion not read. Then it goes as before: a step may in that rare case be asked twice, it
- *     is never left with no ask.
+ *     is never left with no ask;
+ *   - a note dropped for the companion's ask stays as a record ended for that ask (never held when
+ *     the mirror came first: recordTaken). When the companion then loses the ask with its data
+ *     (led-mirrors.ts noteLedAskLost), nobody will answer it: the note is open again and its session
+ *     is told to take the step again (ledAskLostReopensNotes). An ask that was answered, denied,
+ *     used, withdrawn or expired reached the person or its asker, and its note stays ended.
  * A note with no hash (an older host), and every note while the experiment is off, goes as before:
  * no mirror is read and nothing waits.
  */
@@ -36,7 +41,7 @@ import { log } from '../../logging/index.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { sameAsker, type AskerNames } from './same-asker.js'
 import type { ApprovalRecord, ApprovalRequester } from './types.js'
-import type { HeldAsk } from './held-asks.js'
+import type { HeldAsk, HoldInput } from './held-asks.js'
 
 /** A held `approval_request` record of a host's journal, as the handover reads it. */
 export interface AwayAskNote {
@@ -64,9 +69,17 @@ export const AWAY_NOTE_COMPANION_WAIT_MS = 3 * 60_000
 const KEY_RE = /^[0-9a-f]{64}$/
 const keyOf = (v: unknown): string | undefined => (typeof v === 'string' && KEY_RE.test(v) ? v : undefined)
 
-/** The ask a store made from the very call a note stands for: the same asking write, for the same asker (same-asker.ts). */
+/**
+ * The ask a store made from the very call a note stands for: the same asking write, for the same
+ * asker (same-asker.ts), from the same session. A call comes from one session, and a call id is no
+ * secret: another session of the task that names the same write does not end this session's note.
+ * Both sides carry the session id the asking host's Walnut server resolved for the call (the note:
+ * its `callerSid`; the companion's ask: the caller its relay named, routes/approvals-led.ts), so a
+ * real copy always matches. The host's name is left to the asker rule (a host's word only): the
+ * two boxes may name one host differently.
+ */
 const sameCall = (ask: { askKeyHash?: string; requester: AskerNames }, key: string, asker: AskerNames): boolean =>
-  ask.askKeyHash === key && sameAsker(ask.requester, asker)
+  ask.askKeyHash === key && sameAsker(ask.requester, asker) && !!asker.sessionId && ask.requester.sessionId === asker.sessionId
 
 /** The cloud companion's ask of the call `key` names, as its mirror here; none unless this leader keeps mirrors, never one lost with the companion's data. */
 async function companionAskOf(key: string, asker: AskerNames): Promise<ApprovalRecord | undefined> {
@@ -115,6 +128,52 @@ async function endTaken(h: HeldAsk, approvalId: string): Promise<void> {
   log.web.info(out === 'told'
     ? 'approvals: the cloud companion asked a call whose note was already told to its session; the note stays told, once'
     : 'approvals: an ask a host kept while the leader was away was asked on the cloud companion by the same call; ended', { heldId: h.id, approvalId, taskId: h.requester.taskId, out })
+  if (out === 'ended') await reopenIfLost(approvalId)
+}
+
+/** The companion asked the note's call before the note came: nothing is held, and the note is recorded ended for that ask, so it is open again if the ask is lost. */
+async function recordTaken(input: HoldInput, approvalId: string): Promise<void> {
+  await (await import('./held-asks.js')).recordTakenElsewhere(input, approvalId)
+  await reopenIfLost(approvalId)
+}
+
+/** The ask was marked lost while a note was being ended for it (the mark's own reopening ran before the note was written): reopened here. */
+async function reopenIfLost(approvalId: string): Promise<void> {
+  if ((await (await import('./led-mirrors.js')).ledMirror(approvalId))?.lost) await ledAskLostReopensNotes(approvalId)
+}
+
+/**
+ * The cloud companion lost an ask with its data (led-mirrors.ts noteLedAskLost): nobody will answer
+ * it, so every note that was ended for it is open again (held-asks.ts reopenTakenElsewhere). No
+ * mirror matches it now, so it goes as any note: the sweep tells its session to take the step
+ * again; one with no room to be held is told now, as a new note with no room is. Each note once,
+ * however often this runs: the reopening is one locked write that leaves none ended for the ask.
+ * Never throws.
+ */
+export async function ledAskLostReopensNotes(approvalId: string): Promise<void> {
+  try {
+    if (!(await (await import('./led-mirrors.js')).keepsLedMirrors())) return
+    const { kick, releaseTold, reopenTakenElsewhere } = await import('./held-asks.js')
+    const { held, tell } = await reopenTakenElsewhere(approvalId)
+    for (const h of tell) {
+      let reached: boolean | 'failed' = 'failed'
+      try { reached = await (await import('./tell-asker.js')).tellHeldAsker({ held: h, kind: 'release' }) } catch (err) {
+        log.web.warn('approvals: telling a reopened note\'s session failed; the sweep tells it', { heldId: h.id, error: err instanceof Error ? err.message : String(err) })
+      }
+      await releaseTold(h.id, reached)
+    }
+    if (!held.length && !tell.length) return
+    log.web.info('approvals: the cloud companion lost an ask a host\'s note was ended for; the note is open again', { approvalId, held: held.map((h) => h.id), toldNow: tell.map((h) => h.id) })
+    kick()
+  } catch (err) {
+    log.web.warn('approvals: reopening the notes of an ask the cloud companion lost failed', { approvalId, error: err instanceof Error ? err.message : String(err) })
+  }
+}
+
+/** At start (store.ts initApprovals): the same for every ask marked lost, for a leader that stopped between the mark and the reopening. */
+export async function reopenNotesOfLostAsks(): Promise<void> {
+  const ids = await (await import('./led-mirrors.js')).lostLedAskIds().catch(() => [] as string[])
+  for (const id of ids) await ledAskLostReopensNotes(id)
 }
 
 /**
@@ -211,11 +270,15 @@ export async function keepAwayAsk(note: AwayAskNote, host: string): Promise<Away
   const step = stepKey(what, requester)
   const singleUse = note.args.single_use === true
   const key = keyOf(note.askKeyHash)
+  const madeAt = new Date(note.madeAt).toISOString()
+  const input: HoldInput = { what, requester, singleUse, madeAt, ...(note.opId ? { note: note.opId } : {}), ...(key ? { askKeyHash: key } : {}) }
   // The cloud companion asked this very call while it led the host (its mirror came first): the
-  // step is on the person's devices as that ask, and the note is its copy.
+  // step is on the person's devices as that ask, and the note is its copy. Not held, and recorded
+  // ended for that ask.
   const led = key ? await companionAskOf(key, requester) : undefined
   if (led) {
-    log.web.info('approvals: an ask a host kept while the leader was away was asked on the cloud companion by the same call; dropped', { host, taskId, approvalId: led.id })
+    await recordTaken(input, led.id)
+    log.web.info('approvals: an ask a host kept while the leader was away was asked on the cloud companion by the same call; not held', { host, taskId, approvalId: led.id })
     return { kept: false, skipped: 'asked_since' }
   }
   // Asked since, the same way (this leader came back inside the CLI's own ask-again window, and a copy got through): moot.
@@ -225,8 +288,7 @@ export async function keepAwayAsk(note: AwayAskNote, host: string): Promise<Away
     log.web.info('approvals: an ask a host kept while the leader was away was asked since; dropped', { host, taskId })
     return { kept: false, skipped: 'asked_since' }
   }
-  const madeAt = new Date(note.madeAt).toISOString()
-  const held = await holdAsk({ what, requester, singleUse, madeAt, ...(note.opId ? { note: note.opId } : {}), ...(key ? { askKeyHash: key } : {}) }, 'leader_away')
+  const held = await holdAsk(input, 'leader_away')
   if ('id' in held) {
     // The mirror of the call's own ask arrived between the read above and the hold: ended, as when it arrives later.
     const ledNow = key ? await companionAskOf(key, requester) : undefined
@@ -254,7 +316,8 @@ export async function keepAwayAsk(note: AwayAskNote, host: string): Promise<Away
     await readCompanionAsks()
     const ledNow = await companionAskOf(key, requester)
     if (ledNow) {
-      log.web.info('approvals: an ask a host kept while the leader was away was asked on the cloud companion by the same call; dropped', { host, taskId, approvalId: ledNow.id })
+      await recordTaken(input, ledNow.id)
+      log.web.info('approvals: an ask a host kept while the leader was away was asked on the cloud companion by the same call; not held', { host, taskId, approvalId: ledNow.id })
       return { kept: false, skipped: 'asked_since' }
     }
   }

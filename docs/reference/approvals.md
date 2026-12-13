@@ -686,12 +686,32 @@ Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, 
     the id the server that runs the call takes). Y's record on the companion keeps the same hash
     from the same call, and its mirror carries it. A note of an older host has no hash.
   - **The Mac decides, by the call** (`src/core/approvals/away-asks.ts`). A note whose hash a
-    mirror carries, for the same asker (`same-asker.ts`), is Y's own call: it is dropped. The
-    mirror first: `keepAwayAsk` holds nothing (`asked_since`). The note first: the mirror's state
-    ends the held note as asked by Y (`ledAskTookNotes`, `endTakenElsewhere`), and the held sweep
-    ends it the same way when it reads first (`awayNoteGate`); its session is told nothing. Never
-    by the step's words or by time: another run of the same command is another call, so its note
-    is kept and asked, and a mirror lost with the companion's data drops no note.
+    mirror carries, for the same asker (`same-asker.ts`) and from the same session, is Y's own
+    call: it is dropped. A call comes from one session, and a call id is no secret: a mirror of
+    another session of the task that names the same call drops nobody's note. Both sides carry the
+    session id the asking host's Walnut server resolved for the call, so a real copy always
+    matches; the host's name is compared only for a session known by its host's word. The
+    mirror first: `keepAwayAsk` holds nothing (`asked_since`) and records the note ended, asked as
+    Y (`recordTakenElsewhere`; ended, it takes none of the task's three held places). The note
+    first: the mirror's state ends the held note as asked by Y (`ledAskTookNotes`,
+    `endTakenElsewhere`), and the held sweep ends it the same way when it reads first
+    (`awayNoteGate`); its session is told nothing. Never by the step's words or by time: another
+    run of the same command is another call, so its note is kept and asked, and a mirror lost
+    with the companion's data drops no note.
+  - **Y lost after its note was dropped.** The companion answers 410 `ask_lost` for Y (it lost
+    its data): nobody will answer Y, and the session that was told "you will be told to take the
+    step again" still waits. `noteLedAskLost` marks the mirror and reopens every note that was
+    ended for Y (`ledAskLostReopensNotes`, `held-asks.ts` `reopenTakenElsewhere`), in both orders:
+    the note is held again with a whole wait ahead, no mirror matches it now, and the sweep tells
+    its session to take the step again. One with no room (its task or its class keeps the most
+    held asks) is told at once, as a new note with no room is; a step another live held ask of the
+    task already stands for joins that one. Each note once: the reopening is one locked write that
+    leaves no note ended for Y, so a second `ask_lost`, or the pass every start of the Mac makes
+    over the mirrors marked lost (`reopenNotesOfLostAsks`, for a Mac that stopped between the mark
+    and the reopening), finds nothing. Only a lost Y reopens: one answered, denied, used,
+    withdrawn or expired reached him or its asker, is never marked lost, and its note stays ended.
+    A note ended for a companion's ask is kept as long as an ask can stay open (30 days), not the
+    seven days of other ended held asks.
   - **A keyed note waits for the companion's asks once.** While the experiment is on and a
     companion is set up, the sweep does not release a keyed note until the companion's journal was
     read to its end once since the note was taken (`companion-journal-drain.ts` says so only for a
@@ -704,7 +724,7 @@ Mac back: takes Y's state (its claim, its proof, that mark) ─► withdraws X, 
     after a restart a note waits for the next read, within the same bound.
   - **Experiment off, no companion set up, or a note with no hash:** exactly as before. No mirror
     is read, nothing waits, the companion is not read.
-  Guards: `tests/replica/away-ask-kept-ratchet.test.ts` (rule 4),
+  Guards: `tests/replica/away-ask-kept-ratchet.test.ts` (rules 4 and 5),
   `tests/core/approvals/away-note-companion.test.ts`, `tests/e2e/away-ask-kept-e2e.test.ts`,
   `tests/providers/offline-host-held-ask.test.ts`.
 
@@ -732,6 +752,11 @@ Not built, and what happens instead:
 - **A note with no room to be held** (the task already keeps three held asks) is told to its
   session at once, after one read of the companion's journal made in place; with the companion
   out of reach that read fails and the step can be asked twice.
+- **Y marked lost and heard of again.** A later record of Y clears the mark (the companion has
+  the ask after all). A reopened note not told yet is ended for Y again; one already told stays
+  told, and the step is asked twice.
+- **The experiment turned off between the mark and the reopening.** Nothing reads the mirrors
+  then, so the note stays ended until the experiment is on again and the Mac starts.
 - **A step noted on a host and asked on the companion by another run of the command** (another
   call id): the note is kept, and the step can be asked twice once the Mac is back. A note keeps
   the hash of the first call that made it: a second run of the command while the note waits on

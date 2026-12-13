@@ -194,6 +194,8 @@ export async function initApprovals(): Promise<void> {
   rearmAskerNotices(file.approvals)
   // And a decided mirror of an ask the companion keeps, that nobody read and nobody was told (led-mirror-effects.ts).
   void import('./led-mirror-effects.js').then((m) => m.rearmMirrorNotices()).catch((err) => log.web.warn('approvals: re-arming the mirrors\' notices failed', { error: String(err) }))
+  // A note ended for an ask the companion then lost, whose reopening a stop cut short, is open again (away-asks.ts).
+  void import('./away-asks.js').then((m) => m.reopenNotesOfLostAsks()).catch((err) => log.web.warn('approvals: reopening the notes of lost asks failed', { error: String(err) }))
   for (const a of file.approvals) armExpiry(a)
   // Held single-use asks: the minute clock and the person's attention release the next (held-asks.ts).
   startHeldSweep(heldSweepDeps())

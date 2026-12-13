@@ -19,6 +19,8 @@
  *   - `lost` is the one other mark: the companion's own store answered that it has no such ask
  *     (led-relay.ts `ask_lost`). The view stays as the companion last said it; the mirror is shown
  *     as withdrawn, "lost with the cloud companion's data". A later record of the ask clears it.
+ *     Nobody will answer a lost ask, so a host's note that was ended for it is open again
+ *     (away-asks.ts ledAskLostReopensNotes): its step is asked after all.
  *
  * A file of its own (`approvals/led-mirrors.json`), never rows of `approvals.json`: a release older
  * than this file never reads it, so it lists no mirror as an ask of its own, lets nobody answer one
@@ -167,23 +169,36 @@ export async function importLedAskState(state: LedAskState): Promise<{ applied: 
 /**
  * The companion's store answered that it has no such ask: the mirror is shown as withdrawn, lost
  * with the companion's data. True when this call marked it (a mirror still open, not marked yet).
+ * A note of the ask's own call that was ended for it is open again, whether this call set the mark
+ * or found it set (the mark and the note are two files: a call that stopped between them is made
+ * whole by the next one, and by reopenNotesOfLostAsks at start). An ask that ended any other way
+ * reached the person or its asker, and is never marked.
  */
 export async function noteLedAskLost(id: string): Promise<boolean> {
   let marked: LedMirror | undefined
+  let lost = false
   await serial(() => updateJsonFile<LedMirrorsFile>(ledMirrorsFile(), EMPTY, (file) => {
     const m = file.mirrors.find((x) => x.id === id)
+    lost = !!m?.lost
     if (!m || m.lost || m.view.status !== 'pending') return file
     m.lost = { at: new Date().toISOString() }
     marked = m
+    lost = true
     return file
   }))
   if (marked) announce(marked)
+  if (lost) await (await import('./away-asks.js')).ledAskLostReopensNotes(id)
   return !!marked
 }
 
 async function mirrors(): Promise<LedMirror[]> {
   if (!(await keepsLedMirrors())) return []
   return (await readJsonFile<LedMirrorsFile>(ledMirrorsFile(), EMPTY)).mirrors
+}
+
+/** The asks marked lost (noteLedAskLost). None unless this server keeps mirrors. */
+export async function lostLedAskIds(): Promise<string[]> {
+  return (await mirrors()).filter((m) => m.lost).map((m) => m.id)
 }
 
 export async function ledMirror(id: string): Promise<LedMirror | undefined> {
