@@ -89,6 +89,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/org/thread-reply.ts#queuedRows': { 'no-text': 'queue row to owner, for the delivered event; the row is on disk in the session queue' },
   'src/core/org/thread-reply.ts#movedRows': { 'no-text': 'queue row to the node its reply\'s thread moved to, for the delivered event; after a restart the sweep places that claim by the ledger' },
   'src/core/org/thread-reply.ts#writtenRows': { 'no-text': 'rows written into a running turn, not yet taken by the CLI; the row is on disk in the session queue, and after a restart the sweep places that claim by the ledger' },
+  'src/core/org/thread-reply.ts#writtenSessions': { 'no-text': 'the session each written row went to, for its take only; after a restart the sweep places that claim and the claim\'s own session stands' },
   'src/core/org/thread-reply.ts#takenRows': { 'no-text': 'rows the CLI took before their delivered event was handled, for that event only' },
   'src/core/org/thread-reply.ts#changedOwners': { 'no-text': 'owners whose Threads changed in the last 250 ms, for one viewers event' },
   'src/core/topics/topic-replies.ts#waiting': { 'no-text': 'which sessions have a topic turn in flight; rebuilt from the topic files at start' },
