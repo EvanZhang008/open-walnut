@@ -23,6 +23,7 @@
  */
 
 import { sharedLoopBudget, type LoopBudget } from './loop-budget.js'
+import type { RangeBytesAnswer } from './daemon-fs-read.js'
 
 export type Frame = Record<string, unknown>
 
@@ -31,6 +32,11 @@ export interface InProcessClientDeps<Ws> {
   handleCommandFrame(ws: Ws, frame: Frame): void
   /** The commands the runtime answers by function, and the call of one (its reply frame). */
   direct?: { has(cmd: unknown): boolean; call(ws: Ws, frame: Frame): Promise<Frame> | null }
+  /**
+   * An fs.readRange called for its bytes (DaemonClient.readRange): its answer, or null when the
+   * runtime answers this one only as a frame.
+   */
+  rangeBytes?(ws: Ws, frame: Frame): Promise<RangeBytesAnswer> | null
   /** The client joined (the runtime's client set). */
   register(ws: Ws): void
   /** The client left: the runtime's disconnect (subscriptions, relays). */
@@ -66,6 +72,8 @@ export interface InProcessClient {
    * before it came). null at once for any other command: send() it.
    */
   call(frame: Frame): Promise<Frame | null> | null
+  /** An fs.readRange frame called for its bytes, never a reply frame (DaemonClient.readRange); null as there. */
+  readRange(frame: Frame): Promise<RangeBytesAnswer | null> | null
   request(cmd: string, params?: Record<string, unknown>): Promise<Frame>
   close(): void
 }
@@ -179,12 +187,29 @@ export function createInProcessClient<Ws>(
     // A reply to a client that closed meanwhile is dropped, as a frame to it would be.
     return answered.then((reply) => (ws.readyState === OPEN ? checked(reply, 'to the client') : null), (err) => (ws.readyState === OPEN ? failed(frame, err) : null))
   }
+  // The command frame is checked as any other; its answer is bytes, never a frame, so it is not.
+  const readRange = (frame: Frame): Promise<RangeBytesAnswer | null> | null => {
+    if (ws.readyState !== OPEN) throw new Error('in-process client of the Walnut server is closed')
+    if (!deps.rangeBytes) return null
+    checked(frame, 'to the runtime')
+    deps.heardFrom(socket)
+    const threw = (err: unknown): RangeBytesAnswer => {
+      const reply = failed(frame, err)
+      return { ok: false, error: typeof reply.error === 'string' ? reply.error : String(err) }
+    }
+    let answered: Promise<RangeBytesAnswer> | null
+    try { answered = deps.rangeBytes(socket, frame) } catch (err) { answered = Promise.resolve(threw(err)) }
+    if (!answered) return null
+    // An answer to a client that closed meanwhile is dropped, as a frame to it would be.
+    return answered.then((got) => (ws.readyState === OPEN ? got : null), (err) => (ws.readyState === OPEN ? threw(err) : null))
+  }
   const client: InProcessClient = {
     send(frame) {
       if (ws.readyState !== OPEN) throw new Error('in-process client of the Walnut server is closed')
       handOver(frame)
     },
     call,
+    readRange,
     request(cmd, params = {}) {
       if (ws.readyState !== OPEN) return Promise.resolve({ ok: false, error: 'client closed' })
       const id = --nextOwnId

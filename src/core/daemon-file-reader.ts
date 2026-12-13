@@ -566,6 +566,36 @@ export class DaemonFileReader implements SessionFileReader {
     return remote && conn.hasCapability?.('fs-read-range-gz-v1') === true ? { gz: true } : {}
   }
 
+  /**
+   * One fs.readRange on `conn`, the link this read took (link(), with every refusal it makes: a
+   * host replica's `__local__` is the leader's machine, never this one). When that link is to the
+   * process manager inside this process, its bytes come back as read (DaemonConnection
+   * readRangeInProcess: no frame, no base64, the same gates and deadline); over any other link the
+   * command's frame, as always.
+   */
+  private async rangeOnce(conn: Awaited<ReturnType<typeof link>>, remotePath: string, start: number, length: number): Promise<{ buf: Buffer; fileSize: number; eof: boolean } | null> {
+    const own = typeof conn.readRangeInProcess === 'function' ? await conn.readRangeInProcess({ path: remotePath, start, length }) : null
+    if (own) {
+      if (!own.ok) {
+        if (/ENOENT|ENOTFILE|no such file/i.test(own.error)) return null
+        throw new Error('fs.readRange transport failure: ' + (own.error || 'unknown'))
+      }
+      return { buf: own.bytes, fileSize: own.fileSize, eof: own.eof || own.bytes.length === 0 }
+    }
+    const res = await conn.send('fs.readRange', { path: remotePath, start, length, ...this.rangeGz(conn) })
+    if (!res.ok) {
+      const errMsg = typeof res.error === 'string' ? res.error : ''
+      if (/ENOENT|ENOTFILE|no such file/i.test(errMsg)) return null
+      throw new Error('fs.readRange transport failure: ' + (errMsg || 'unknown'))
+    }
+    const bytesRead = (res.bytesRead as number) ?? 0
+    return {
+      buf: bytesRead > 0 ? await rangeBytes(res, bytesRead) : Buffer.alloc(0),
+      fileSize: (res.fileSize as number) ?? 0,
+      eof: Boolean(res.eof) || bytesRead === 0,
+    }
+  }
+
   private async readFileRangeBufferOnce(remotePath: string, start: number): Promise<{ buf: Buffer; fileSize: number } | null> {
     await this.resolve()
     const conn = await link(this.host)
@@ -577,18 +607,12 @@ export class DaemonFileReader implements SessionFileReader {
     // a 200 MB file legitimately passes a large `start` and only pulls its window.
     const limit = DaemonFileReader.maxReadBytes()
     for (;;) {
-      const res = await conn.send('fs.readRange', {
-        path: remotePath, start: offset, length: DaemonFileReader.CHUNK_SIZE, ...this.rangeGz(conn),
-      })
-      if (!res.ok) {
-        const errMsg = typeof res.error === 'string' ? res.error : ''
-        if (/ENOENT|ENOTFILE|no such file/i.test(errMsg)) return null
-        throw new Error('fs.readRange transport failure: ' + (errMsg || 'unknown'))
-      }
-      fileSize = (res.fileSize as number) ?? fileSize
-      const bytesRead = (res.bytesRead as number) ?? 0
+      const res = await this.rangeOnce(conn, remotePath, offset, DaemonFileReader.CHUNK_SIZE)
+      if (res === null) return null
+      fileSize = res.fileSize || fileSize
+      const bytesRead = res.buf.length
       if (bytesRead > 0) {
-        chunks.push(await rangeBytes(res, bytesRead))
+        chunks.push(res.buf)
         offset += bytesRead
         totalBytes += bytesRead
         if (totalBytes > limit) {
@@ -622,19 +646,7 @@ export class DaemonFileReader implements SessionFileReader {
     length: number,
   ): Promise<{ buf: Buffer; fileSize: number; eof: boolean } | null> {
     await this.resolve()
-    const conn = await link(this.host)
-    const res = await conn.send('fs.readRange', { path: remotePath, start, length, ...this.rangeGz(conn) })
-    if (!res.ok) {
-      const errMsg = typeof res.error === 'string' ? res.error : ''
-      if (/ENOENT|ENOTFILE|no such file/i.test(errMsg)) return null
-      throw new Error('fs.readRange transport failure: ' + (errMsg || 'unknown'))
-    }
-    const bytesRead = (res.bytesRead as number) ?? 0
-    return {
-      buf: bytesRead > 0 ? await rangeBytes(res, bytesRead) : Buffer.alloc(0),
-      fileSize: (res.fileSize as number) ?? 0,
-      eof: Boolean(res.eof) || bytesRead === 0,
-    }
+    return this.rangeOnce(await link(this.host), remotePath, start, length)
   }
 
   private async readFileChunked(remotePath: string, size: number): Promise<string | null> {

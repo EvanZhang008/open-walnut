@@ -459,7 +459,9 @@ describe('session.message relay', () => {
   // non-regular files with ENOTFILE (which DaemonFileReader maps to null).
   it('daemon: fs.read and fs.readRange stat-before-open and refuse non-regular files (ENOTFILE)', () => {
     const standaloneSrc = readFile(path.join(ROOT, 'src/providers/daemon-standalone.ts'))
-    for (const fn of ['cmdFsRead', 'cmdFsReadRange']) {
+    // fs.readRange's read is readRangeBytes (daemon-fs-read.ts): its command and the server in this process both call it.
+    expect(standaloneSrc).toMatch(/async function cmdFsReadRange\([^]*?await readRangeBytes\(/)
+    for (const fn of ['cmdFsRead', 'readRangeBytes']) {
       const start = standaloneSrc.search(new RegExp(`async function ${fn}\\b`))
       expect(start, `${fn} missing`).toBeGreaterThan(-1)
       const body = standaloneSrc.slice(start, standaloneSrc.indexOf('\n}', start))

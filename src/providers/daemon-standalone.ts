@@ -110,7 +110,7 @@ import { handedOverHomeAt, readHandOverStrict } from '../lib/leader-home-gate.js
 import { resolveAgentCommand } from './agent-command-map.js'
 import { createDaemonGit } from './daemon-git.js'
 import { createDaemonSkills } from './daemon-skills.js'
-import { createDaemonFsRead } from './daemon-fs-read.js'
+import { createDaemonFsRead, type RangeBytesAnswer } from './daemon-fs-read.js'
 import { createDaemonFsWrite, serverImagesDirOf } from './daemon-fs-write.js'
 import { createDaemonChanges } from './daemon-changes.js'
 import { createDaemonTranscripts } from './daemon-transcripts.js'
@@ -1778,6 +1778,36 @@ function callCommand(ws: ServerWebSocket<WsData>, frame: DaemonFrame): Promise<D
       if (out && typeof (out as Promise<unknown>).then === 'function') (out as Promise<unknown>).catch(failed)
     } catch (err) {
       failed(err)
+    }
+  })
+}
+
+/**
+ * An fs.readRange a client in this process calls for its bytes (DaemonClient.readRange): callCommand's
+ * gates and admission, the read itself (daemon-fs-read.ts readRangeBytes), and the bytes handed back
+ * as they were read, never put in a frame. null for another command, or a follower's client (its
+ * reads are cut to their scope in their reply frame, okFrame): that one is called as a frame.
+ */
+function callRangeBytes(ws: ServerWebSocket<WsData>, frame: DaemonFrame): Promise<RangeBytesAnswer> | null {
+  if (frame.cmd !== 'fs.readRange' || ws?.data?.origin === 'follower') return null
+  return new Promise<RangeBytesAnswer>((resolve) => {
+    // A refused command is answered by its error frame; its words are this answer's.
+    const refused = (reply: DaemonFrame) => resolve({ ok: false, error: typeof reply.error === 'string' ? reply.error : 'refused' })
+    const cmd = passCommandGates(ws, frame, refused)
+    if (!cmd) return
+    const id = cmd.id as number
+    // An error is logged as its frame's would be (errorFrame), and answered with the same words.
+    const failed = (answer: Answer) => { if (!answer.ok) refused(errorFrame(ws, id, answer.error, answer.data, answer.level)) }
+    const answered = (got: RangeBytesAnswer) => {
+      if (got.ok) resolve(got)
+      else failed(fail(got.error))
+    }
+    try {
+      const out = admitCommand(cmd, () => fsRead.readRangeBytes(cmd.path as string, cmd.start, cmd.length).then(answered, (err) => failed(handlerThrew(cmd, err))),
+        (refusal) => failed(cutAnswer(cmd, refusal)))
+      if (out && typeof (out as Promise<unknown>).then === 'function') (out as Promise<unknown>).catch((err) => failed(handlerThrew(cmd, err)))
+    } catch (err) {
+      failed(handlerThrew(cmd, err))
     }
   })
 }
@@ -7771,6 +7801,8 @@ function openInProcessClient(onFrame: (frame: DaemonFrame) => void, onClose?: ()
     handleCommandFrame: (socket, frame) => handleCommandFrame(socket, frame),
     // A command the runtime answers by function is called, not sent (callCommand).
     direct: { has: (cmd) => answerFnOf(cmd) !== null, call: (socket, frame) => callCommand(socket, frame) },
+    // fs.readRange answered as its bytes (DaemonClient.readRange): no frame, no base64.
+    rangeBytes: (socket, frame) => callRangeBytes(socket, frame),
     register: (socket) => { wsClients.add(socket); inProcessClients.add(socket) },
     unregister: (socket) => { inProcessClients.delete(socket); handleDisconnect(socket) },
     heardFrom: (socket, readThrough) => heardFrom(socket, readThrough),

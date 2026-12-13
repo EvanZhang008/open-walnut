@@ -128,9 +128,12 @@ describe('transcript archive: every transcript site is listed', () => {
     for (const [file, re] of Object.entries(calls)) expect(textOf(file), file).toMatch(re)
     // The daemon restores in each file command.
     const sa = daemonRuntimeText()
-    for (const fn of ['cmdFsRead', 'cmdFsStat', 'cmdFsReadRange', 'cmdFsLs', 'cmdFsReadBounded']) {
+    // fs.readRange's read is readRangeBytes, which its command and the server in this process call (daemon-fs-read.ts).
+    for (const fn of ['cmdFsRead', 'cmdFsStat', 'readRangeBytes', 'cmdFsLs', 'cmdFsReadBounded']) {
       const body = sa.slice(sa.indexOf(`async function ${fn}(`), sa.indexOf('\n}\n', sa.indexOf(`async function ${fn}(`)))
       expect(body, fn).toMatch(/await restoreForRead\(/)
     }
+    const range = sa.slice(sa.indexOf('async function cmdFsReadRange('))
+    expect(range.slice(0, range.indexOf('\n  }\n')), 'cmdFsReadRange reads through readRangeBytes').toMatch(/await readRangeBytes\(/)
   })
 })

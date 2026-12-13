@@ -1,3 +1,4 @@
+import type { RangeBytesAnswer } from './daemon-fs-read.js'
 import type { FollowerEntry } from './follower-entry-core.js'
 
 /**
@@ -98,6 +99,15 @@ export interface DaemonClient {
    * gates a sent frame passes. null at once for any other command, which goes by send().
    */
   call(frame: Record<string, unknown>): Promise<DaemonFrame | null> | null
+  /**
+   * An fs.readRange command frame, called: its answer as the bytes the read got, never a frame, so
+   * nothing encodes them (daemon-fs-read.ts readRangeBytes). The same gates and admission as call()
+   * (an owner scope, the drain, a cut). null when the client closed first, or at once where the
+   * runtime cannot answer so (a follower's client, whose reads are scoped in their frame; a runtime
+   * built before it): call() it. 2026-12-12: a deep read of a long chat encoded about 110 MB of
+   * transcript to base64 and decoded it back in one process, about 250 MB of its 800 MB.
+   */
+  readRange?(frame: Record<string, unknown>): Promise<RangeBytesAnswer | null> | null
   /** One command, answered by its reply frame (`ok`, `error`, ...). */
   request(cmd: string, params?: Record<string, unknown>): Promise<DaemonFrame>
   close(): void

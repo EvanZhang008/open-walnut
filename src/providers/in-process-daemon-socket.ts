@@ -13,6 +13,7 @@
  * Frames are shared objects, not copies: neither side mutates one it was handed.
  */
 import { EventEmitter } from 'node:events'
+import type { RangeBytesAnswer } from './daemon-fs-read.js'
 
 /** One client of an in-process runtime: what DaemonRuntime.connect() returns. */
 export interface InProcessDaemonClient {
@@ -20,6 +21,8 @@ export interface InProcessDaemonClient {
   send(frame: Record<string, unknown>): void
   /** A command the runtime answers by function: its reply frame; null for any other (send it). */
   call?(frame: Record<string, unknown>): Promise<Record<string, unknown> | null> | null
+  /** An fs.readRange frame called for its bytes (DaemonClient.readRange); null for a runtime that answers it only as a frame. */
+  readRange?(frame: Record<string, unknown>): Promise<RangeBytesAnswer | null> | null
   close(): void
 }
 
@@ -74,6 +77,17 @@ export class InProcessDaemonSocket extends EventEmitter {
     const answered = this.client.call?.(frame)
     if (!answered) return null
     return answered.then((reply) => (reply && this.readyState === OPEN ? reply : null))
+  }
+
+  /**
+   * An fs.readRange frame called for the bytes it read (DaemonClient.readRange), with no frame back:
+   * null when this link closed first, or at once when the runtime answers it only as a frame.
+   */
+  rangeBytes(frame: Record<string, unknown>): Promise<RangeBytesAnswer | null> | null {
+    if (this.readyState !== OPEN || !this.client) throw new Error('the link to the process manager inside this server is closed')
+    const answered = this.client.readRange?.(frame)
+    if (!answered) return null
+    return answered.then((got) => (got && this.readyState === OPEN ? got : null))
   }
 
   /** A command some path built as text: parsed once, then handed over as an object. */

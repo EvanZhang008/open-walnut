@@ -23,7 +23,7 @@
 import { sendStartWithRefs, START_ARG_REFS_CAPABILITY } from './start-arg-refs.js'
 import { HOOK_FILES_CAPABILITY, startParamsFor } from './hook-files.js'
 import { LEADER_STOPPING_COMMAND, LEADER_STOP_NOTICE_CAPABILITY, stopNoticeGoesOn } from './leader-restart-hold.js'
-import { armAwake, awakeLeftMs } from '../lib/awake-deadline.js'
+import { armAwake, awakeLeftMs, setAwakeTimeout, type AwakeTimer } from '../lib/awake-deadline.js'
 
 /** triggers.configure answers a probe for the set it holds (daemon-capabilities.ts). */
 const TRIGGERS_PROBE_CAPABILITY = 'triggers-probe-v1'
@@ -42,6 +42,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
+import type { RangeBytesAnswer } from './daemon-fs-read.js'
 import net from 'node:net'
 import type { Duplex } from 'node:stream'
 import { log } from '../logging/index.js'
@@ -190,7 +191,7 @@ import { linkFailureFields, linkFailureKind, markLinkFailure } from './link-fail
 import { DoorOnlyHostError } from '../core/hosts/host-transports.js'
 import { countLinkLost, judgeHeldLoss, type HeldLinkLoss } from './link-lost-metric.js'
 import { SocketBacklogs } from './link-backlog.js'
-import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
+import { DRAIN_SWAP_WINDOW_MS, daemonSwapExpected, isDaemonDrainRefusal, resendThroughSwap, waitHostLink, wakeHostLink } from './daemon-drain-resend.js'
 import { parseServes, thisWalnutSharedVerdict, walnutKeyOf, REPLACE_BREAKER_MS, SERVES_FILE, type DaemonServes } from './daemon-shared.js'
 import { selfHostConnection } from '../replica/self-host.js'
 import { dispatchOneShotEvent } from './oneshot-client.js'
@@ -3851,6 +3852,52 @@ export class DaemonConnection {
     params: Record<string, unknown> = {},
     timeoutMs: number = DaemonConnection.COMMAND_TIMEOUT_MS,
   ): Promise<DaemonCommandResult> {
+    return this.gatedSend(cmd, params, (p) => this.sendAdmitted(cmd, p, timeoutMs))
+  }
+
+  /**
+   * fs.readRange's bytes from the process manager this link reaches inside this same process, as
+   * it read them: no frame, no base64 (DaemonClient.readRange, daemon-fs-read.ts readRangeBytes).
+   * What send() holds a command to holds this one too: the leader-only and session checks, the
+   * service set hold, the remote-wait meter, a declared home move, and COMMAND_TIMEOUT_MS; the
+   * runtime runs its own gates and admission for it. null when this link is not to such a process
+   * manager (another host, a daemon program, a link down, a runtime that answers only frames):
+   * send() the command then. 2026-12-12: a deep read of a long chat encoded about 110 MB of
+   * transcript to base64 and decoded it back within this process, about 250 MB of its 800 MB.
+   */
+  async readRangeInProcess(params: { path: string; start: number; length: number }): Promise<RangeBytesAnswer | null> {
+    if (!this._connected || !isInProcessDaemonSocket(this.ws)) return null
+    return this.gatedSend('fs.readRange', params, async (p) => {
+      if (this.homeMoveGate) await this.homeMoveGate
+      const ws = this.ws
+      if (!this._connected || !isInProcessDaemonSocket(ws)) return null
+      const frame = { id: ++this.cmdCounter, cmd: 'fs.readRange', ...p, traceId: crypto.randomBytes(4).toString('hex') }
+      // The socket closing under the call (its _connected not yet false) is no answer: send() then,
+      // which marks the link lost and sends again as for any command.
+      let answered: ReturnType<typeof ws.rangeBytes>
+      try { answered = ws.rangeBytes(frame) } catch { return null }
+      if (!answered) return null
+      // The command's deadline, in awake time as sendOnce's (lib/awake-deadline.ts), cleared before this returns.
+      const ms = DaemonConnection.COMMAND_TIMEOUT_MS
+      let timer: AwakeTimer | undefined
+      let timedOut = false
+      const late = new Promise<never>((_, reject) => {
+        timer = setAwakeTimeout(() => { timedOut = true; reject(commandTimeout('fs.readRange', ms, frame.traceId)) }, ms)
+      })
+      try {
+        const got = await Promise.race([answered, late])
+        // A runtime that drains for its stop refuses before reading a byte: send() carries the read to
+        // the next one (daemon-drain-resend.ts), as it does for a frame.
+        return isDaemonDrainRefusal(got) ? null : got
+      } catch (err) {
+        if (timedOut) throw err
+        return null
+      } finally { timer?.clear() }
+    })
+  }
+
+  /** What send() holds every command to before it goes, around `run` (the command's own sending). */
+  private async gatedSend<T>(cmd: string, params: Record<string, unknown>, run: (params: Record<string, unknown>) => Promise<T>): Promise<T> {
     // A replica's own-sessions link does no leader work (ownSessionsOnly): a leader's command on it
     // is refused before it leaves, whichever path asked for it.
     if (this.ownSessionsOnly && LEADER_ONLY_COMMANDS.has(cmd)) throw new Error(`${cmd}: a host replica's own-sessions link sends no leader command`)
@@ -3876,7 +3923,7 @@ export class DaemonConnection {
     try {
       // Periodic work counts its wait on another machine apart from its own time (core/remote-wait.ts):
       // from here, past this Walnut's own holds, the command waits on the host.
-      return await meterRemoteWait(this.hostKey, () => this.sendAdmitted(cmd, params, timeoutMs))
+      return await meterRemoteWait(this.hostKey, () => run(params))
     } finally { admitted() }
   }
 
@@ -4203,7 +4250,7 @@ export class DaemonConnection {
           })
           try { bulkSocket.terminate() } catch {}
         }
-        reject(markLinkFailure(new Error(`daemon command timeout: ${cmd} (${timeoutMs}ms) [traceId=${traceId}]`), 'no-answer'))
+        reject(commandTimeout(cmd, timeoutMs, traceId))
       }
       const timer = chunkBytes !== null ? undefined : setTimeout(onTimeout, timeoutMs)
 
@@ -12334,6 +12381,11 @@ export function pushBridgeConfigToAllHosts(): void {
   const conns = [...new Set(connectionPool.values())].filter((c) => c.connected)
   log.session.info('DaemonConnection: write permission held, bridge config pushed again to every connected host', { hosts: conns.length })
   for (const conn of conns) conn.pushBridgeConfig()
+}
+
+/** A command no answer came for within its deadline (sendOnce, readRangeInProcess): a link failure, no answer. */
+function commandTimeout(cmd: string, ms: number, traceId: unknown): Error {
+  return markLinkFailure(new Error(`daemon command timeout: ${cmd} (${ms}ms) [traceId=${traceId}]`), 'no-answer')
 }
 
 /**

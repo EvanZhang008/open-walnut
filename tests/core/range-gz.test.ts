@@ -101,8 +101,11 @@ describe('class guard: every range read the reader makes may come gzipped', () =
   it('each fs.readRange the reader sends passes rangeGz and unpacks with rangeBytes', () => {
     const src = readFileSync(join(ROOT, 'src/core/daemon-file-reader.ts'), 'utf8')
     const sends = [...src.matchAll(/conn\.send\('fs\.readRange',[^)]*\)/gs)].map((m) => m[0])
-    expect(sends.length).toBeGreaterThanOrEqual(2)
+    // One send, in rangeOnce: the single range read and the chunked one both go through it (and,
+    // with the process manager in this process, past it: ownRangeRead, no frame at all).
+    expect(sends.length).toBeGreaterThanOrEqual(1)
     for (const s of sends) expect(s).toContain('this.rangeGz(conn)')
+    expect([...src.matchAll(/this\.rangeOnce\(/g)].length).toBeGreaterThanOrEqual(2)
     expect(src).not.toMatch(/Buffer\.from\(res\.data as string, 'base64'\)/)
   })
 

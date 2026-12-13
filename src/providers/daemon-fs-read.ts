@@ -28,6 +28,9 @@ export interface DaemonFsReadDeps {
   childUse: ChildProcessUse
 }
 
+/** fs.readRange's read as bytes (createDaemonFsRead readRangeBytes): the error text is the command's. */
+export type RangeBytesAnswer = { ok: true; bytes: Buffer; fileSize: number; eof: boolean } | { ok: false; error: string }
+
 export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
   const { HOME_DIR, CLAUDE_CONFIG_HOME, CLAUDE_PROJECTS_DIRS, childUse } = deps
 
@@ -426,11 +429,34 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
   // Returns base64 (byte-exact — a range can split a UTF-8 char; the CLIENT
   // reassembles bytes then decodes). eof lets the caller stop without a stat race.
   async function cmdFsReadRange(cmd: Record<string, unknown>): Promise<Answer> {
-    let filePath = cmd.path as string
-    const start = typeof cmd.start === 'number' && cmd.start >= 0 ? cmd.start : 0
-    const length = typeof cmd.length === 'number' && cmd.length > 0
-      ? Math.min(cmd.length as number, 4 * 1024 * 1024) : 1024 * 1024
-    if (!filePath) return fail('fs.readRange: missing path')
+    const got = await readRangeBytes(cmd.path as string, cmd.start, cmd.length)
+    if (!got.ok) return fail(got.error)
+    const { bytes, fileSize, eof } = got
+    const bytesRead = bytes.length
+    if (bytesRead === 0) return ok({ data: '', bytesRead: 0, fileSize, eof })
+    // fs-read-range-gz-v1: gzipped off this loop (zlib's thread pool) when the caller asked.
+    const gz = cmd.gz === true && bytesRead >= RANGE_GZ_MIN_BYTES ? await gzipRange(bytes) : null
+    return ok({
+      ...(gz && gz.length < bytesRead ? { dataGz: gz.toString('base64') } : { data: bytes.toString('base64') }),
+      bytesRead,
+      fileSize,
+      eof,
+    })
+  }
+
+  /**
+   * fs.readRange's read, its bytes as read: what the command encodes for its frame, and what a
+   * server running this runtime in its own process reads directly (DaemonRuntime.readRangeBytes),
+   * with no frame and no base64 between it and the bytes. `start` and `length` as the command
+   * takes them (a bad start reads from 0, a bad length 1 MB, at most 4 MB). `bytes` is the
+   * caller's own buffer.
+   */
+  async function readRangeBytes(rawPath: string, rawStart: unknown, rawLength: unknown): Promise<RangeBytesAnswer> {
+    let filePath = rawPath
+    const start = typeof rawStart === 'number' && rawStart >= 0 ? rawStart : 0
+    const length = typeof rawLength === 'number' && rawLength > 0
+      ? Math.min(rawLength, 4 * 1024 * 1024) : 1024 * 1024
+    if (!filePath) return { ok: false, error: 'fs.readRange: missing path' }
 
     if (filePath === '~' || filePath.startsWith('~/')) {
       filePath = HOME_DIR + filePath.slice(1)
@@ -443,29 +469,21 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
       // Same FIFO guard as fs.read: stat BEFORE open (see cmdFsRead).
       const pre = await fs.promises.stat(filePath)
       if (!pre.isFile()) {
-        return fail('fs.readRange failed: not a regular file (ENOTFILE)')
+        return { ok: false, error: 'fs.readRange failed: not a regular file (ENOTFILE)' }
       }
       fh = await fs.promises.open(filePath, 'r')
       const st = await fh.stat()
       if (start >= st.size) {
-        return ok({ data: '', bytesRead: 0, fileSize: st.size, eof: true })
+        return { ok: true, bytes: Buffer.alloc(0), fileSize: st.size, eof: true }
       }
       const toRead = Math.min(length, st.size - start)
       const buf = Buffer.alloc(toRead)
       const { bytesRead } = await fh.read(buf, 0, toRead, start)
-      const bytes = buf.subarray(0, bytesRead)
-      // fs-read-range-gz-v1: gzipped off this loop (zlib's thread pool) when the caller asked.
-      const gz = cmd.gz === true && bytesRead >= RANGE_GZ_MIN_BYTES ? await gzipRange(bytes) : null
-      return ok({
-        ...(gz && gz.length < bytesRead ? { dataGz: gz.toString('base64') } : { data: bytes.toString('base64') }),
-        bytesRead,
-        fileSize: st.size,
-        eof: start + bytesRead >= st.size,
-      })
+      return { ok: true, bytes: buf.subarray(0, bytesRead), fileSize: st.size, eof: start + bytesRead >= st.size }
     } catch (err: unknown) {
       const e = err as NodeJS.ErrnoException
       const code = e.code ?? ''
-      return fail('fs.readRange failed: ' + e.message + (code ? ' (' + code + ')' : ''))
+      return { ok: false, error: 'fs.readRange failed: ' + e.message + (code ? ' (' + code + ')' : '') }
     } finally {
       try { await fh?.close() } catch { /* already closed */ }
     }
@@ -475,5 +493,5 @@ export function createDaemonFsRead<W>(deps: DaemonFsReadDeps) {
     'fs.read': cmdFsRead, 'fs.readImage': cmdFsReadImage, 'fs.readBounded': cmdFsReadBounded, 'fs.readRange': cmdFsReadRange,
     'fs.ls': cmdFsLs, 'fs.find': cmdFsFind, 'fs.stat': cmdFsStat, 'fs.resolvePath': cmdFsResolvePath, 'fs.grep': cmdFsGrep,
   }
-  return { answers, looksLikeImage }
+  return { answers, looksLikeImage, readRangeBytes }
 }

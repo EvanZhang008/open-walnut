@@ -3,7 +3,7 @@
  * re-arming it. A host read (host_exec_read's exec.read, host_mcp_result's mcp.result) answers by
  * its wait plus the timers of its steps (a dial's 15 s, the command's reply margin), and those hold
  * only while each step can: a wait in front of the command's own timer (DaemonConnection.send,
- * sendAdmitted, sendOnce) that nothing bounds would let a read that asked for 20 s hold its caller
+ * gatedSend, sendAdmitted, sendOnce, and readRangeInProcess for a range read in this process) that nothing bounds would let a read that asked for 20 s hold its caller
  * for as long as that wait, whatever the read's own timeout said.
  *
  * Every `await` on that way is listed below with the commands it holds and what bounds it; a new one
@@ -26,10 +26,13 @@ const FILE = path.join(repoRoot, 'src/providers/daemon-connection.ts')
 
 /** [method, a fragment of the awaited line, the commands it holds, what bounds it]. */
 const WAITS: Array<[string, string, string, string]> = [
-  ['send', 'await this._setHold.admit(', 'work only (service-set-hold.ts WORK: exec.run, exec.script, starts); never a read',
+  ['gatedSend', 'await this._setHold.admit(', 'work only (service-set-hold.ts WORK: exec.run, exec.script, starts); never a read',
     'SET_HOLD_MAX_WAIT_MS (15 min), then refused. host_exec with wait_ms can wait that long during a service set move, on purpose: an earlier 503 could let the run start after its caller was told it failed'],
-  ['send', 'await this.leftDaemonSet()', 'leaving duties only (LEAVING_COMMANDS)', 'a read of a local record'],
-  ['send', 'await meterRemoteWait(', 'every command', 'a wrapper: it waits on sendAdmitted, whose waits are below'],
+  ['gatedSend', 'await this.leftDaemonSet()', 'leaving duties only (LEAVING_COMMANDS)', 'a read of a local record'],
+  ['gatedSend', 'await meterRemoteWait(', 'every command', 'a wrapper: it waits on sendAdmitted (or readRangeInProcess\'s read), whose waits are below'],
+  ['readRangeInProcess', 'await this.homeMoveGate', 'fs.readRange to the process manager in this process, on a connection whose Walnut moved home',
+    'as sendAdmitted\'s: the switch confirmation\'s deadline'],
+  ['readRangeInProcess', 'await Promise.race([answered, late])', 'fs.readRange to the process manager in this process', 'its own COMMAND_TIMEOUT_MS awake timer (late)'],
   ['sendAdmitted', 'await this.homeMoveGate', 'every command but leader.configure and ping, on a connection whose Walnut moved home',
     'the switch confirmation has its deadline (home-move.ts HomeMoveHeld), then two leader.configure sends of 15 s each'],
   ['sendAdmitted', 'await sendWholePaced(', 'uploads on a host network link (BULK_UPLOADS)', 'each slice is a send with its own timer'],
@@ -42,7 +45,7 @@ const WAITS: Array<[string, string, string, string]> = [
 
 /** The body of `name` in the class (2-space indented method), up to its closing brace. */
 function methodBody(src: string, name: string): string {
-  const head = new RegExp(`^  (?:private )?async ${name}\\(`, 'm').exec(src)
+  const head = new RegExp(`^  (?:private )?async ${name}(?:<[^>]*>)?\\(`, 'm').exec(src)
   if (!head) throw new Error(`no method ${name} in daemon-connection.ts`)
   const rest = src.slice(head.index)
   const end = rest.search(/\n  \}\n/)
@@ -60,7 +63,8 @@ describe('a command to a host waits only as long as something bounds', () => {
   it('every await in front of the command\'s timer is listed with its bound', () => {
     const unlisted: string[] = []
     const seen = new Set<string>()
-    for (const method of ['send', 'sendAdmitted', 'sendOnce']) {
+    // send() and readRangeInProcess go through gatedSend (its holds), then their own sending.
+    for (const method of ['send', 'gatedSend', 'readRangeInProcess', 'sendAdmitted', 'sendOnce']) {
       let body = methodBody(src, method)
       // sendOnce: from the promise on, the command's own timer holds it (the next test).
       if (method === 'sendOnce') body = body.slice(0, body.indexOf('return new Promise<DaemonCommandResult>'))
