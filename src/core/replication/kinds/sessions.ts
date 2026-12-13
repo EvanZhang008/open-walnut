@@ -190,8 +190,8 @@ function isRow(v: unknown): v is SessionRecord {
 /**
  * No bus event: a session status event reaches hooks and projections, which
  * must never act on a copied row, and while the Mac answers the replica's
- * pages read the Mac's own (the forward). session-tracker's read cache sees
- * the apply connection's commit by `PRAGMA data_version`.
+ * pages read the Mac's own (the forward). session-tracker's read cache patches
+ * in the rows the apply connection records it changed (session-db.ts copyWriter).
  */
 function changed(): void {}
 
@@ -268,7 +268,9 @@ export function sessionsFollower(): RowSetFollower {
       const ids = onCompanion() ? db.companionSessionCopyIds(companionCopyFile()) : db.sessionIdsInStore(own ? { exceptHost: own } : {})
       if (ids.length > 0) {
         if (onCompanion()) db.applyCompanionSessionCopy(companionCopyFile(), { removeIds: ids })
-        else await db.applySessionCopyInSlices({ removeIds: ids })
+        // Each slice checks the owner of every id again: a start that claims a row while the purge
+        // runs (between two slices) keeps it, its prompts and its disown note.
+        else await db.applySessionCopyInSlices({ removeIds: ids, ownHost: own })
       }
       await markCopyOff('sessions')
       state = null
