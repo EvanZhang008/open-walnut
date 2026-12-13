@@ -230,6 +230,13 @@ const lastRun = new Map<string, number>();
 const READ_GAP_MS = 15_000;
 /** Nodes whose read already said, at info, that their host is away (until a read succeeds). */
 const awayTold = new Set<string>();
+/** Each node's newest turn end its chat has been read up to (a read finished, kept answers or not). */
+const readUpTo = new Map<string, number>();
+
+/** Node `taskId`'s chat was read after its turn that ended at `endedMs`, and no read of it runs or waits: its answers stand as that read left them. */
+export function turnEndRead(taskId: string, endedMs: number): boolean {
+  return !running.has(taskId) && !again.has(taskId) && (readUpTo.get(taskId) ?? 0) >= endedMs;
+}
 
 /**
  * Read and keep the answers still missing on node `taskId`'s threads. `endedAt`: a turn of the
@@ -256,6 +263,8 @@ export function resolveThreadAnswers(taskId: string, opts: { endedAt?: string } 
     })
     .finally(() => {
       running.delete(taskId);
+      const upTo = opts.endedAt ? Date.parse(opts.endedAt) : NaN;
+      if (upTo > (readUpTo.get(taskId) ?? 0)) readUpTo.set(taskId, upTo);
       const endedAt = again.get(taskId);
       if (endedAt) { again.delete(taskId); void resolveThreadAnswers(taskId, { endedAt }); }
     });
