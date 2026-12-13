@@ -192,6 +192,30 @@ async function quiet(page: Page): Promise<void> {
   throw new Error('the page kept drawing with nothing happening')
 }
 
+/**
+ * Clear of the Threads list's own minute: the list draws once a wall minute, on its own clock
+ * (OrgThreads.tsx `useMinuteNow`, minute-clock.ts: 50 ms past the minute), whatever any task does.
+ * A count that the next minute could fall into (or that starts within 3 s after one, whose tick
+ * may still be on its way: a late timer) first waits for a draw of the list after that minute (or
+ * for the minute to be 3 s past, should the list draw nothing for it), then for the page to go quiet.
+ * Before (2026-12-13, task 9bceb9f2): a write whose window held the minute counted that draw as
+ * the write's, OrgThreads 1 in 2 of 20 runs; started 500 ms before a minute, in 4 of 4.
+ */
+async function clearOfTheMinute(page: Page, need = 10_000): Promise<void> {
+  const { at, left, drew } = await page.evaluate(() => {
+    const now = Date.now()
+    // The minute 3 s ago or less counts as the next one: its tick may not have drawn yet.
+    const next = Math.ceil((now - 3_000) / 60_000) * 60_000
+    return { at: next, left: next - now, drew: ((window as any).__walnutRenderCounts.OrgThreads ?? 0) as number }
+  })
+  if (left > need) return
+  await page.waitForFunction(({ at, drew }) => {
+    const now = Date.now()
+    return now >= at && (((window as any).__walnutRenderCounts.OrgThreads ?? 0) > drew || now >= at + 3_000)
+  }, { at, drew }, { timeout: Math.max(0, left) + 15_000 })
+  await quiet(page)
+}
+
 interface Send { ackMs: number; draws: Record<string, number>; commits: number; queueReads: number }
 
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
@@ -332,6 +356,8 @@ test('a task write the Threads do not name draws no Threads list', async ({ page
   await expect(page.getByTestId('org-threads')).toBeVisible({ timeout: 30_000 })
   const write = async (id: string): Promise<Record<string, number>> => {
     await quiet(page)
+    // The list's own minute is no write's draw.
+    await clearOfTheMinute(page)
     await page.evaluate(() => { (window as any).__walnutRenderCounts = {} })
     const task = tasks.find((t) => t.id === id)!
     await page.evaluate((t) => (window as any).__emit('task:updated', { task: { ...t, updated_at: new Date().toISOString(), user_status: { state: 'working', now: `Reading file ${Date.now()}`, at: new Date().toISOString() } } }), task)
