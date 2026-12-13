@@ -30,7 +30,7 @@ import { REPLY_WORDS, WAITING_WORDS } from '../../../web/src/components/sessions
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const PROJECT = `Card reply ${STAMP}`
-const SHOTS = process.env.CHAT_CARD_REPLY_SHOTS ?? 'test-results/chat-card-reply-shots'
+const SHOTS = process.env.CHAT_CARD_REPLY_SHOTS ?? 'playwright-report/chat-card-reply-shots'
 const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
@@ -55,6 +55,8 @@ const ROWS = [
 // The stand-in CLI answers his Reply as a card of the thread it was filed under ({thread}), and holds
 // the answer's end at [[gate]] until the spec opens the gate, so the wait is seen for as long as needed.
 const GATES = gateFiles(STAMP, 'card-reply')
+/** The drip Reply's gate: opened by the last test, once every other walk has run. */
+const held = { gate: '' }
 const ANSWER_LINES = ['<walnut-card open="{thread}"/>', 'CR_ANSWER The drip line can wait [[gate]] until Saturday.', '<walnut-card thread="{thread}" state="answered" latest="Drip line"/>']
 
 test.describe.configure({ mode: 'serial' })
@@ -121,6 +123,8 @@ async function stored(request: APIRequestContext, id: string): Promise<Stored | 
   return res.threads?.find((x) => x.id === id)
 }
 
+const dripAnswered = async (request: APIRequestContext) => !!(await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.answer
+
 async function shot(page: Page, target: Locator, name: string): Promise<void> {
   fs.mkdirSync(SHOTS, { recursive: true })
   const box = await target.boundingBox()
@@ -167,7 +171,7 @@ test('a send the server does not take keeps the field open with his words and sa
   expect(errors).toEqual([])
 })
 
-test('Reply: a key first; Enter files his words on the thread, reading nothing; the wait shows until the answer, after a reload too', async ({ page, request }) => {
+test('Reply: a key first; Enter files his words on the thread, reading nothing; the wait shows, after a reload too', async ({ page, request }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const { hist, errors } = await openChat(page)
   const drip = cardOf(hist, T.drip)
@@ -201,7 +205,7 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await fieldOf(drip).pressSequentially('CR_LINE')
   await fieldOf(drip).press('Shift+Enter')
   await expect(fieldOf(drip)).toHaveValue('CR_LINE\n')
-  const gate = await GATES.make('drip')
+  const gate = held.gate = await GATES.make('drip')
   await fieldOf(drip).fill(`${sayDirective(ANSWER_LINES, gate)} CR_REPLY`)
   await fieldOf(drip).press('Enter')
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0, { timeout: 20_000 })
@@ -218,14 +222,8 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await page.reload()
   await expect(hist).toContainText('CR_DRIP', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
-  const answered = async () => !!(await stored(request, T.drip))?.messages.find((m) => m.text.includes('CR_REPLY'))?.answer
-  // Still waiting while the session holds its answer (its gate holds a minute at most); then the answer comes:
-  // the line goes, his words stay.
-  if (!(await answered())) await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
-  GATES.open(gate)
-  await expect.poll(answered, { timeout: 180_000, intervals: [500, 1000, 2000] }).toBe(true)
-  await expect(sent.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
-  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY')
+  // Still waiting while the session holds its answer (its gate holds a minute at most).
+  if (!(await dripAnswered(request))) await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
   expect(errors).toEqual([])
 })
 
@@ -254,5 +252,17 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await expect(seed).toHaveAttribute('data-foot', 'read')
   expect(await replyFits(seed)).toEqual([])
   await shot(page, seed, 'reply-sent-420')
+  expect(errors).toEqual([])
+})
+
+// Last, so a session that never answers costs no other walk its verdict (serial mode skips what follows a failure).
+test('the answer to his Reply arrives: the wait line goes, his words stay', async ({ page, request }) => {
+  expect(held.gate, 'the 1440 walk sent the drip Reply').not.toBe('')
+  GATES.open(held.gate)
+  await expect.poll(() => dripAnswered(request), { timeout: 180_000, intervals: [500, 1000, 2000] }).toBe(true)
+  const { hist, errors } = await openChat(page)
+  const sent = cardOf(hist, T.drip).getByTestId('chat-thread-card-sent')
+  await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
+  await expect(sent.getByTestId('chat-thread-card-waits')).toHaveCount(0, { timeout: 30_000 })
   expect(errors).toEqual([])
 })
