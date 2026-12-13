@@ -24,6 +24,8 @@ const exemptions = {
   inTurn: new Set<string>(),
 };
 
+/** Sessions whose process is gone. */
+const dead = new Set<string>();
 /** Sessions whose background-work probe never answers. */
 const bgHangs = new Set<string>();
 /** Sessions whose background-task reconcile never ends. */
@@ -68,7 +70,7 @@ vi.mock('../../src/utils/process.js', () => ({
 }));
 
 vi.mock('../../src/utils/session-liveness.js', () => ({
-  isSessionProcessAlive: async () => true,
+  isSessionProcessAlive: async (s: { claudeSessionId: string }) => !dead.has(s.claudeSessionId),
   isLocalJsonlFresh: () => 'unknown' as const,
 }));
 
@@ -158,6 +160,7 @@ beforeEach(async () => {
   for (const s of Object.values(exemptions)) s.clear();
   reconcileHangs.clear();
   bgHangs.clear();
+  dead.clear();
   hostMemory.clear();
   hostBusy.clear();
   // The Mac's own setting: a 15-minute idle exit under a 60-minute plain timeout.
@@ -280,5 +283,21 @@ describe('a session past its idle exit is kept with one row saying why', () => {
 
     expect(rows('held-team-restart')).toHaveLength(1);
     expect(rows('held-team-restart')[0]).toMatchObject({ reason: 'team-active', idleMinutes: 20, thresholdMinutes: 15 });
+  });
+});
+
+describe('a session whose process is gone is held by nothing', () => {
+  // 2026-12-13 on production: a session stopped at 17:03Z read "held: not-alive" at 17:18Z, as if a
+  // rule kept it. Its process was gone: a held row there is a wrong answer.
+  it('writes no held row for a dead process past its exit', async () => {
+    const mgr = await seed('held-dead', 20 * MIN);
+    mgr.isAlive = async () => false;
+    dead.add('held-dead');
+    const monitor = new SessionHealthMonitor();
+
+    await monitor.check();
+    await monitor.check();
+
+    expect(rows('held-dead')).toEqual([]);
   });
 });

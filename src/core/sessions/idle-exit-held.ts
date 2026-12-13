@@ -14,7 +14,7 @@ export type IdleHeldReason =
   // Rules that give it a longer timeout than its exit:
   | 'cron' | 'outliving-work' | 'org-node' | 'user-here' | 'turn-running'
   // Checks that keep it this tick whatever its timeout:
-  | 'team-active' | 'permission' | 'no-quiet-clock' | 'not-alive' | 'background-active' | 'probe-unknown'
+  | 'team-active' | 'permission' | 'no-quiet-clock' | 'background-active' | 'probe-unknown'
   | 'recent-turn-start' | 'stop-declined' | 'host-busy'
 
 export interface IdleHeldWhy {

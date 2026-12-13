@@ -16,7 +16,7 @@ const HELD = 'health monitor: idle exit held'
 let info: ReturnType<typeof vi.spyOn>
 const written = () => info.mock.calls.filter((c) => c[0] === HELD).map((c) => (c[1] as { sessionId: string; reason: string }))
 const past = (over: Partial<IdleHeldNote> = {}): IdleHeldNote => ({
-  why: { reason: 'not-alive' }, raised: null, quietMs: 20 * MIN, episodeBaseMs: 1_000, dueMs: 15 * MIN, timeoutMs: 15 * MIN, ...over,
+  why: { reason: 'team-active' }, raised: null, quietMs: 20 * MIN, episodeBaseMs: 1_000, dueMs: 15 * MIN, timeoutMs: 15 * MIN, ...over,
 })
 
 beforeEach(() => { info = vi.spyOn(log.session, 'info') })
@@ -34,7 +34,7 @@ describe('the held-row log', () => {
     expect(await held.note(s, past({ why: { reason: 'host-busy' } }))).toBe(false)
     // A base that moved forward is a new episode.
     expect(await held.note(s, past({ episodeBaseMs: 2_000 }))).toBe(true)
-    expect(written().map((r) => r.reason)).toEqual(['not-alive', 'host-busy', 'not-alive'])
+    expect(written().map((r) => r.reason)).toEqual(['team-active', 'host-busy', 'team-active'])
   })
 
   it('reads outliving sources only for the row it writes', async () => {

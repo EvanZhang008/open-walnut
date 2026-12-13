@@ -1502,7 +1502,7 @@ export class SessionHealthMonitor {
 
       // ── Candidates only (inside the 5-min warn window): expensive probes ──
       // Check if process is actually alive before spending time on idle check.
-      if (!await cachedIsAlive(session)) { await held({ reason: 'not-alive' }, episodeQuietMs, episodeBaseMs); continue }
+      if (!await cachedIsAlive(session)) continue  // Its process is gone: nothing keeps it, so no held row
 
       // Skip sessions running a dynamic workflow / background subagents — they can run
       // for many minutes (up to the CLI's 10-min bg-wait ceiling) with no main-turn

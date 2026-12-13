@@ -22,6 +22,7 @@ const FILE = 'src/core/session-health-monitor.ts'
 const NO_ROW: Array<[fragment: string, why: string]> = [
   ["continue  // Can't stat file", 'no manager and its output file cannot be read: no quiet to time'],
   ['continue  // No manager and no output file', 'no manager and no local output file: no quiet to time'],
+  ['continue  // Its process is gone', 'a dead process is kept by nothing: a held row would say a stopped session was kept'],
 ]
 
 const isComment = (line: string) => /^\s*(\*|\/\/|\/\*)/.test(line)
