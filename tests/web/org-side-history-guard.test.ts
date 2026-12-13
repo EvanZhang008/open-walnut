@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { closeGoesBack, poppedSideClosed, sideMark, sideOpenNav } from '../../web/src/components/org/org-side-history'
+import { closePlan, poppedSideClosed, sideMark, sideOpenNav } from '../../web/src/components/org/org-side-history'
 
 /**
  * What a thing opened beside or over a page does to the browser history
@@ -24,11 +24,12 @@ describe('the Org side panel history rule', () => {
     const state = { orgPick: true }
     expect(sideOpenNav('task:a', 'task:a', state)).toEqual({ replace: true, state })
   })
-  it('the close goes Back only to an entry with no panel', () => {
-    expect(closeGoesBack({ orgSide: true, over: null })).toBe(true)
-    expect(closeGoesBack({ orgSide: true, over: 'task:a' })).toBe(false)
-    expect(closeGoesBack({ orgPick: true })).toBe(false)
-    expect(closeGoesBack(null)).toBe(false)
+  it('the close goes Back from every entry an opening pushed, and closes the panel it was pushed over', () => {
+    expect(closePlan({ orgSide: true, over: null })).toBe('back')
+    // 2026-12-13: a phone opened on a link with a panel, another task, then ×: a step stayed behind.
+    expect(closePlan({ orgSide: true, over: 'task:a' })).toBe('back-then-close')
+    expect(closePlan({ orgPick: true })).toBe('replace')
+    expect(closePlan(null)).toBe('replace')
   })
   it('reads only its own mark', () => {
     expect(sideMark({ orgSide: 'yes' })).toBeNull()
@@ -103,7 +104,11 @@ describe('every opening beside a page follows the rule (a new way in fails here)
     const open = body(src, 'const openSide = useCallback(')
     expect(open).toMatch(/sideOpenNav\(/)
     expect(open).not.toMatch(/replace:\s*true|\bphone\b/)
-    expect(body(src, 'const closeSide = useCallback(')).toMatch(/closeGoesBack\(\)\)\s*\{\s*navigate\(-1\)/)
+    const close = body(src, 'const closeSide = useCallback(')
+    expect(close).toMatch(/closePlan\(\)/)
+    expect(close).toMatch(/plan !== 'replace'\) \{ navigate\(-1\)/)
+    // A close over a panel closes that one too, on the entry it lands on.
+    expect(close).toMatch(/closeAfterBack\.current = entryIndex\(\)/)
   })
 
   it('an App\'s detail page pushes its opening the same way (Back returns to the grid)', () => {

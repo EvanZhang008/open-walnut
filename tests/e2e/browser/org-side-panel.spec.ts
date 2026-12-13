@@ -13,7 +13,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
-import { openTaskFromRail, openTasksBy, showTasks } from './org-view-helpers'
+import { openBeside, openTaskFromRail, openTasksBy, showTasks } from './org-view-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 // Both browser projects load this file at about the same moment: the pid keeps them apart.
@@ -216,6 +216,91 @@ test('a task opened over the kept panel: Back returns to the kept one, still on 
   await page.goBack()
   await expect(side(page)).toHaveAttribute('data-session-id', ids.alphaSid)
   await onLead(page)
+  // Forward to the task opened over it, then its ×: no panel is left, and no step either.
+  await page.goForward()
+  await expect(side(page).getByTestId('org-side-title')).toHaveText(`Side beta ${STAMP}`)
+  await side(page).getByTestId('org-side-close').click()
+  await expect(side(page)).toHaveCount(0)
+  await expect(page).not.toHaveURL(/open=/)
+  await onLead(page)
+  // Over the kept panel again, and from there the kept task itself: its × lands on an entry showing
+  // the same task, closes it there, and the next × still works.
+  await openAlpha(page)
+  await side(page).getByTestId('org-side-home').click()
+  await onHome(page)
+  await page.getByTestId('sidebar-org').click()
+  await expect(side(page)).toHaveAttribute('data-session-id', ids.alphaSid, { timeout: 30_000 })
+  await openBeta(page)
+  await openTaskFromRail(page, ids.alpha, () => expect(side(page)).toHaveAttribute('data-session-id', ids.alphaSid, { timeout: 5_000 }))
+  await side(page).locator('.session-panel-close, [data-testid="org-side-close"]').first().click()
+  await expect(side(page)).toHaveCount(0)
+  await openBeta(page)
+  await side(page).getByTestId('org-side-close').click()
+  await expect(side(page)).toHaveCount(0)
+  await onLead(page)
+})
+
+test('a phone opened on a link to a task, then another task, then ×: no panel and no step are left', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await isolateUiPrefs(page)
+  await loadHome(page)
+  await page.getByRole('button', { name: 'Menu', exact: true }).click()
+  await page.getByTestId('sidebar-org').click()
+  await page.locator(`[data-testid="org-channel"][data-key="${rowKey}"]`).click()
+  await expect(page.getByTestId('org-detail-title')).toHaveText(`${PROJECT} VP`)
+  // A link names the task (an entry no opening pushed).
+  await openBeside(page, `task:${ids.alpha}`)
+  // A task named inside it opens over it, the way a pill in its chat does (openTaskHere).
+  await page.evaluate((taskId) => {
+    window.dispatchEvent(new CustomEvent('walnut:open-task-on-page', { detail: { taskId }, cancelable: true }))
+  }, ids.beta)
+  await expect(side(page).getByTestId('org-side-title')).toHaveText(`Side beta ${STAMP}`, { timeout: 30_000 })
+  await side(page).getByTestId('org-side-close').click()
+  await expect(side(page)).toHaveCount(0)
+  await expect(page).not.toHaveURL(/open=/)
+  await expect(page.getByTestId('org-detail-title')).toHaveText(`${PROJECT} VP`)
+  // × went Back to the link's own entry and closed its panel there: the next Back finds no step
+  // still showing the link's task (it used to bring alpha back).
+  await page.goBack()
+  // Held for a second: the old way brought alpha back only once the Back landed.
+  await expect(async () => {
+    await expect(side(page)).toHaveCount(0)
+    await page.waitForTimeout(250)
+    await expect(side(page)).toHaveCount(0)
+  }).toPass({ timeout: 5_000 })
+  await page.waitForTimeout(1_000)
+  await expect(side(page)).toHaveCount(0)
+})
+
+test('a panel opened or closed beside the page moves the rail in the same frame, never one frame in the old place', async ({ page }) => {
+  // 2026-12-13, his data at 1280 px: the rail beside the chat goes above it while a task stands
+  // beside the page. Back drew one frame with the rail full width, and the Threads list's scroll
+  // keeper held his card in that frame: the list moved 303 px.
+  await page.setViewportSize({ width: 1280, height: 775 })
+  await openLeadBare(page)
+  await openTasksBy(page, 'all')
+  // Every frame before paint: where the rail stands, and whether a panel stands beside the page.
+  await page.evaluate(() => {
+    const w = window as unknown as { __railFrames: string[] }
+    w.__railFrames = []
+    const tick = () => {
+      const rail = document.querySelector('[data-testid="org-rail"]')
+      w.__railFrames.push(`${rail?.getAttribute('data-placement') ?? '-'}|${document.querySelector('[data-testid="org-side"]') ? 'side' : 'none'}`)
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  const frames = () => page.evaluate(() => (window as unknown as { __railFrames: string[] }).__railFrames)
+  const steady = async () => { const f = await frames(); return f[f.length - 1] }
+  await expect.poll(steady).toBe('side|none')
+  await openAlpha(page)
+  await expect.poll(steady).toBe('top|side')
+  await page.goBack()
+  await expect(side(page)).toHaveCount(0)
+  await expect.poll(steady).toBe('side|none')
+  // No frame drew the rail where the other state put it.
+  const seen = [...new Set(await frames())]
+  expect(seen.sort()).toEqual(['side|none', 'top|side'])
 })
 
 test('a narrow window lays the panel over the detail, which keeps its width', async ({ page }) => {

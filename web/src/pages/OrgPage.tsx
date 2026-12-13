@@ -58,7 +58,7 @@ import { useOrgSettings } from '@/components/org/useOrgSettings';
 import { useAvatarEditor } from '@/components/org/useAvatarEditor';
 import { OrgNodeDetail, type OrgAnswers, type OrgTab } from '@/components/org/OrgNodeDetail';
 import type { AnswerFailure } from '@/components/org/OrgInlineAnswer';
-import { closeGoesBack, entryIndex, entryState, sideMark, poppedSideClosed, sideOpenNav, type SidePlace } from '@/components/org/org-side-history';
+import { closePlan, entryIndex, entryState, poppedSideClosed, sideOpenNav, type SidePlace } from '@/components/org/org-side-history';
 import { OrgSidePanel, parseSideTarget, sideTargetParam, type OrgSideTarget } from '@/components/org/OrgSidePanel';
 import {
   adoptLegacyPins, homeLocksFor, HOME_OFF_MAX, HOME_OFF_VIEW, orgStripToggleLock, orgStripView, pinsOfNode, readNodeOpen,
@@ -545,12 +545,27 @@ export function OrgPage() {
     // The user closed the node's free panel: it no longer comes back with the node. (A phone keeps
     // none, and its × never closes the one a wide window keeps.)
     if (!phone && !topicOfKey(shownKey.current)) writeNodeOpen(shownKey.current, null);
-    if (closeGoesBack()) { navigate(-1); return; }
-    // Opened over a kept panel (or by a link): this entry loses the panel and its mark, so a later
-    // opening pushes again and Back from here returns to the panel it was opened over.
+    const plan = closePlan();
+    if (plan === 'back-then-close') closeAfterBack.current = entryIndex();
+    if (plan !== 'replace') { navigate(-1); return; }
     setParams(() => { const next = liveParams(); next.delete('open'); return next; },
-      { replace: true, state: sideMark() ? null : entryState() });
+      { replace: true, state: entryState() });
   }, [navigate, setParams, phone]);
+  // A close from an opening pushed over a panel went Back (closePlan): on the entry it lands on,
+  // that panel closes too, and the node lets it go. After the kept panel's effect above, so its
+  // write of the panel it saw on landing is undone here.
+  // On every render, not on `open`: the entry it lands on may show the very panel the close was
+  // pressed on (opened again from inside the other one), and the close's guard waits for it too.
+  const closeAfterBack = useRef<number | null>(null);
+  useEffect(() => {
+    const from = closeAfterBack.current;
+    if (from === null || entryIndex() === from) return;
+    closeAfterBack.current = null;
+    closing.current = false;
+    if (!phone && !topicOfKey(shownKey.current)) writeNodeOpen(shownKey.current, null);
+    if (!liveParams().get('open')) return;
+    setParams(() => { const next = liveParams(); next.delete('open'); return next; }, { replace: true, state: entryState() });
+  });
 
   /** The Home locks a panel of the strip shows (one, or none for the page's own). */
   const homeIdsOf = useLeanCallback((id: string) => fromHome.filter((h) => h.id === id || sameSession(h.id, id)).map((h) => h.id), [fromHome, sameSession]);
@@ -732,6 +747,7 @@ export function OrgPage() {
             answers={answers}
             onStartChat={startNode}
             tasksLoading={tasksLoading}
+            beside={phone ? 0 : strip.length}
             {...(phone ? { onBack: back } : {})}
           />}
         </section>

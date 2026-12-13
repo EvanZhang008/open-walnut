@@ -50,7 +50,10 @@ describe('OrgPage', () => {
     const drops = [...src.matchAll(/next\.delete\('open'\)/g)].length
     const close = src.match(/const closeSide = useCallback\(\(\) => \{[\s\S]*?\n {2}\}, /)?.[0] ?? ''
     expect(close).toMatch(/writeNodeOpen\(shownKey\.current, null\)/)
-    // closeSide's own delete and select's fallback for a node with none kept.
-    expect(drops).toBe(2)
+    // closeSide's own delete, the same close finishing on the entry its Back lands on
+    // (closeAfterBack, org-side-history.ts closePlan), and select's fallback for a node with none kept.
+    expect(drops).toBe(3)
+    const landed = src.match(/const closeAfterBack = useRef[\s\S]*?\n {2}\}\);/)?.[0] ?? ''
+    expect(landed, 'the close that went Back lets go of the kept panel too').toMatch(/writeNodeOpen\(shownKey\.current, null\)/)
   })
 })

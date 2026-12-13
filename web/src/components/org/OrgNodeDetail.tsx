@@ -114,6 +114,8 @@ interface Props {
   tasksLoading?: boolean;
   /** Phone: back to the list. */
   onBack?: () => void;
+  /** How many panels stand beside the node (OrgPage's strip): its width moves in the commit that changes it. */
+  beside?: number;
 }
 
 /** What the side bar of a node that keeps Threads holds, in words. */
@@ -203,7 +205,7 @@ function TeamBoard({ columns, onPick, emptyText }: {
   );
 }
 
-export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, initialTab, onTabUsed, onSelect: selectRow, onOpenLetterOf, onOpenSession, answers, onStartChat, tasksLoading, onBack }: Props) {
+export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, initialTab, onTabUsed, onSelect: selectRow, onOpenLetterOf, onOpenSession, answers, onStartChat, tasksLoading, onBack, beside = 0 }: Props) {
   const keptChat = useKeptChatScrollers();
   countRender('OrgNodeDetail');
   // What opens instead of this node or beside it (another node, a letter's panel, the chat this
@@ -450,16 +452,23 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // go into its kebab, so the header's right holds only the kebab and the side bar's switch (2026-11-23,
   // the user's pick of ten layouts: design 2).
   const [headNarrow, setHeadNarrow] = useState(false);
+  const measureNow = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
     const el = detailRef.current;
     if (!el) return;
     const measure = () => { setWide(el.clientWidth >= RAIL_SIDE_MIN_WIDTH); setHeadNarrow(el.getBoundingClientRect().width <= HEAD_NARROW_MAX); }; // fractional, as the container query reads it
+    measureNow.current = measure;
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); measureNow.current = null; };
   }, []);
+  // A panel opened or closed beside the node moved its width in this very commit: measured here,
+  // before paint. The observer's answer comes after a frame drawn with the rail where the old width
+  // put it, and the Threads list's scroll keeper held his card in that frame and lost his place
+  // (2026-12-13, his data: Back from a task opened beside the page moved the list 303 px).
+  useLayoutEffect(() => { measureNow.current?.(); }, [beside]);
   const railSide = wide && !onBack;
   // The divider between the chat and the side rail moves the rail (2026-10-31, the user, translated: "this
   // sidebar can't be adjusted ... can't this bar's width be changed?"): dragged, kept, double-click resets.

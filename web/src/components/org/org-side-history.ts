@@ -8,9 +8,9 @@
  *   - Opening another thing from an entry such an opening pushed REPLACES it (keeping the mark):
  *     Back still returns to that same place in one step, however many things were opened. Opening
  *     the thing already shown replaces too: a Back that changes nothing is an empty step.
- *   - The panel's own close goes Back when its entry was pushed over no panel, so the history and
- *     the screen agree and no empty Back is left; else (opened over a kept panel, or by a link or a
- *     reload) it replaces the entry with one without the panel.
+ *   - The panel's own close goes Back from an entry an opening pushed, so the history and the screen
+ *     agree and no empty Back is left; pushed over a panel, that panel closes on the entry it lands
+ *     on too. An entry no opening pushed (a link, a reload, a kept panel) loses the panel in place.
  *   - A Back that takes the panel away is the user's close: the node's kept panel (readNodeOpen) is
  *     let go too, or the page would open it again at once.
  *
@@ -50,10 +50,17 @@ export function sideOpenNav(open: string | null, next: string, state: unknown = 
   return { state: mark };
 }
 
-/** The panel's own close: Back to the entry its opening was pushed over, when that showed no panel. */
-export function closeGoesBack(state: unknown = entryState()): boolean {
+/**
+ * The panel's own close. An entry an opening pushed goes Back to the one it was pushed over
+ * (`back`), and when that one showed a panel, the panel closes there too (`back-then-close`): the
+ * history keeps no step the close left behind. Any other entry (a link, a reload, a kept panel the
+ * page brought back) loses the panel in place (`replace`).
+ */
+export type ClosePlan = 'back' | 'back-then-close' | 'replace';
+export function closePlan(state: unknown = entryState()): ClosePlan {
   const mark = sideMark(state);
-  return !!mark && !mark.over;
+  if (!mark) return 'replace';
+  return mark.over ? 'back-then-close' : 'back';
 }
 
 export interface SidePlace { node: string; open: string | null }
