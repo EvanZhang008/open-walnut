@@ -347,12 +347,25 @@ export function applyAgentMemoryAnswer(
   }
 }
 
+/**
+ * The room the writer's own text has, said before it writes wherever a file under the limit shows its size (the
+ * turn-end ask, agent_memory_read); '' when no kept lines take any of it, and past the limit (overNote says it then).
+ * 2026-12-13: the Walnut VP's kept lines held 2,734 of its 6,000, its ask showed only chars="5409" limit="6000", and
+ * 6 of its rewrites (5,597 to 6,163 characters) were refused for an own text past the 3,266 it never saw.
+ */
+export function agentMemoryRoomWords(own: number, kept: number): string {
+  return kept > 0 && ROOM.sizeAfter(own, kept) <= AGENT_MEMORY_MAX_CHARS ? `Its room: ${ROOM.sizeWords(own, kept)}.` : '';
+}
+
 /** The turn-end ask's MEMORY.md section: the file as it stands, and the rule for what goes in. Always the LAST field. */
 export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: string): string {
   const text = memory?.text.trim() ?? '';
   // Measured as the limit is (agentMemorySizes: Walnut's own lines count in no size).
-  const size = agentMemorySizes(text).chars;
+  const { chars: size, own, kept } = agentMemorySizes(text);
   const writer = agentMemoryWriterNote(memory);
+  // Said before it writes, not only in a refusal: the room its own text has once kept lines take some.
+  const roomWords = agentMemoryRoomWords(own, kept);
+  const room = roomWords ? `\n${roomWords}` : '';
   // The sizes the refusal had: its own text, what the kept lines held, the room (agent-memory-room.ts).
   const refused = memory?.refused
     ? `\nYour last answer (${memory.refused.chars} characters) was NOT written: ${ROOM.sizeWords(memory.refused.chars - (memory.refused.kept ?? 0), memory.refused.kept ?? 0)}.`
@@ -368,7 +381,7 @@ export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: st
     : '';
   return `
 Last, YOUR OWN MEMORY.md (of "${taskTitle.replace(/"/g, "'")}", for you only; not Walnut's global MEMORY.md): ${AGENT_MEMORY_IS}; ${AGENT_MEMORY_ELSEWHERE}.
-${text ? `<own_memory chars="${size}" limit="${AGENT_MEMORY_MAX_CHARS}">\n${text}\n</own_memory>${writer ? `\n${writer}` : ''}` : 'It is empty.'}${overNote(text)}
+${text ? `<own_memory chars="${size}" limit="${AGENT_MEMORY_MAX_CHARS}">\n${text}\n</own_memory>${writer ? `\n${writer}` : ''}` : 'It is empty.'}${overNote(text)}${room}
 A file past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all.${guards}${refused}${left}${moved}
 Answer with exactly one of: "AGENT_MEMORY: unchanged", "AGENT_MEMORY: append: <one new entry>", or "AGENT_MEMORY: replace:" followed by the whole file on the next lines. Write nothing after it.
 AGENT_MEMORY:`;

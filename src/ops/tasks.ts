@@ -21,7 +21,7 @@ import { agentStatusView, summaryAt, SUMMARY_IS_HISTORY } from '../core/user-sta
 import { USER_KINDS, USER_KIND_ABOUT_PARAM, USER_KIND_PARAM, USER_KIND_WHY_PARAM, USER_KIND_WORDS_PARAM, DESIGN_REVIEW_PARAM } from '../core/org/user-kind.js'
 import { WORD_TO_USER_RULE } from '../core/org/thread-rules.js'
 import { laneById, normalizeLanes, placeCard } from '../core/boards/board-lanes.js'
-import { agentMemoryWriterNote, type AgentMemory } from '../core/sessions/agent-memory.js'
+import { agentMemoryRoomWords, agentMemoryWriterNote, type AgentMemory } from '../core/sessions/agent-memory.js'
 import {
   AGENT_MEMORY_ELSEWHERE, AGENT_MEMORY_IS, AGENT_MEMORY_MAX_CHARS, AGENT_MEMORY_ROOM, FROM_THE_USER_FILE, LEFT_OUT_FILE, isAppendedFile,
 } from '../core/sessions/agent-memory-limits.js'
@@ -1176,7 +1176,9 @@ defineOp({
     const tighten = body.tighten_at ?? body.soft_limit ?? Infinity
     // Someone other than the task's own session wrote it last: say who, so its lines are not read as the owner's.
     const writer = agentMemoryWriterNote(body.memory)
-    const over = chars > limit ? ` ${memoryOverLine(body)}` : ''
+    const room = body.memory ? agentMemoryRoomWords(...ownOf(body)) : ''
+    // Over the limit it says why; under it, the room its own text has once kept lines take some (the turn-end ask says the same).
+    const over = chars > limit ? ` ${memoryOverLine(body)}` : (room ? ` ${room}` : '')
     const read = withOutcome(
       body,
       body.memory ? `MEMORY.md of "${body.title}": ${memorySize(chars, limit)}, written ${body.memory.at}.${over}${writer ? ` ${writer}` : ''}${copyNote}`

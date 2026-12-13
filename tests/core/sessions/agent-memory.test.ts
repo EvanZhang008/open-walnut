@@ -178,6 +178,25 @@ describe('the MEMORY.md rules', () => {
     expect(over).toContain(`past ${AGENT_MEMORY_MAX_CHARS} characters is not written at all`)
   })
 
+  // 2026-12-13: a lead whose kept lines held 2,734 of its 6,000 saw only chars="5409" limit="6000" and had 6 rewrites refused.
+  it('the ask names the room its own text has once kept lines take some, and an answer within it lands', () => {
+    const kept = Array.from({ length: 12 }, (_, i) => `- 2026-12-${String(1 + i).padStart(2, '0')} (by the Garden VP): the lagoon gate ${i} stays closed on Sundays, said by the owner of the acme dock`).join('\n')
+    const ownLines = Array.from({ length: 10 }, (_, i) => `- Part ${i}: the dock survey is half done and the acme crew owns the rest.`).join('\n')
+    const text = `${ownLines}\n${kept}`
+    const s = agentMemorySizes(text)
+    expect(s.kept).toBeGreaterThan(0)
+    const room = AGENT_MEMORY_MAX_CHARS - s.kept
+    const ask = agentMemoryPrompt({ text, at: NOW }, 'Garden lead')
+    expect(ask).toContain(`</own_memory>\nIts room: your own text has ${s.own} characters, the lines Walnut keeps (another's, the user's words) take ${s.kept}; keep your own under ${room}.\nA file past`)
+    // The number it says is the one the write is judged by: own text at the room lands, one character more does not.
+    const grow = (n: number) => `${ownLines}\n- ${'w'.repeat(n - s.own - 3)}\n${kept}`
+    expect(agentMemorySizes(grow(room)).own).toBe(room)
+    expect(() => fitAgentMemory(text, grow(room), 'replace', NOW)).not.toThrow()
+    expect(() => fitAgentMemory(text, grow(room + 1), 'replace', NOW)).toThrow(AgentMemoryTooLongError)
+    // No kept lines: no room line (the limit is the room), and the plain file says nothing new.
+    expect(agentMemoryPrompt({ text: ownLines, at: NOW }, 'x')).not.toContain('Its room:')
+  })
+
   it('is read back whole after a compaction, and nothing is said when it is empty', () => {
     expect(agentMemoryAfterCompaction({ title: 'Garden lead' }, { text: '- a', at: NOW }))
       .toBe(`Your own MEMORY.md (for "Garden lead", yours only, not Walnut's global MEMORY.md): ${AGENT_MEMORY_IS}; agent_memory_write changes it.\n- a`)

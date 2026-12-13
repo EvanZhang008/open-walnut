@@ -87,4 +87,11 @@ describe('agent_memory_read and agent_memory_write', () => {
     expect(step.next).toContain('each replace shorter than now lands')
     expect((await write({ chars: 2_000 }, 'append')).outcome).toBe('MEMORY.md of "Garden lead" has a new entry: 2,000 of 6k characters.')
   })
+
+  // 2026-12-13: kept lines took 2,734 of a lead's 6,000 and it learned its own room only from refusals.
+  it('a read under the limit names the room its own text has once kept lines take some', async () => {
+    const withKept = await read(5_409, { ...SIZES, own_chars: 2_675, kept_chars: 2_734 } as never)
+    expect(withKept.outcome).toContain('5,409 of 6k characters, written 2026-12-11T00:00:00Z. Its room: your own text has 2675 characters, the lines Walnut keeps (another\'s, the user\'s words) take 2734; keep your own under 3266.')
+    expect((await read(5_409)).outcome).not.toContain('Its room:')
+  })
 })
