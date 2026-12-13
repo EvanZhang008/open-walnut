@@ -337,18 +337,13 @@ async function writeCards(x: { task: Task; sessionId: string; cards: CardTag[]; 
     // threads_layers: another question of an open thread's matter hangs under it, through thread_update branch_of's own write.
     const unders = cards.filter((y) => y.under && !y.merge && !joined.has(y.thread));
     if (unders.length) {
-      const before = await store.readThreads(task.id);
-      // threads_apart_own_card: a line's under= with apart= stores its reason on the card it places, so the
-      // same line given again restates that placement and never splits his messages off (review r27 M2).
-      const { apartOf } = await import('./thread-for-now.js');
-      const keepsWhy = unders.some((y) => apartOf(y)) && await (await import('./reply-card-apart.js')).apartOwnCardFlag.on();
+      const [before, whyOf] = await Promise.all([store.readThreads(task.id), import('./reply-card-apart.js').then((m) => m.hangWhy(unders))]);
       for (const c of unders) {
         const under = threadIdNow(before, c.under!);
         // Under that matter already (a line given again): nothing to write.
         if (underAlready(before.threads, c.thread, under)) continue;
         try {
-          const why = keepsWhy ? apartOf(c) : null;
-          await store.patchThread(task.id, c.thread, { branch_of: under }, by, undefined, { ...(saidLines ? { said: saidLines, saidOut } : {}), ...(why ? { apartWhy: why } : {}) });
+          await store.patchThread(task.id, c.thread, { branch_of: under }, by, undefined, { ...(saidLines ? { said: saidLines, saidOut } : {}), ...whyOf(c) });
           applied.push(c.thread);
         } catch (err) { refuse(refusal.under(c, err, underHisClose(before, c.under!))); }
       }

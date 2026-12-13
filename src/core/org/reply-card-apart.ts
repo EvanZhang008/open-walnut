@@ -63,6 +63,12 @@ export function apartStays(t: OrgThread | undefined, c: Line): 'no_reason' | 'me
   return norm(c.title) === norm(t.title) ? 'same_title' : null;
 }
 
+/** The door's `apartWhy` for each under= line: the reason its apart= gives, stored on the card its branch places (threads_apart_own_card on), so the same line again restates that hang and never splits his messages off (review r27 M2). */
+export async function hangWhy(unders: readonly Line[]): Promise<(c: Line) => { apartWhy?: string }> {
+  const on = unders.some((y) => apartOf(y)) && (await apartOwnCardFlag.on());
+  return (c) => { const why = on ? apartOf(c) : null; return why ? { apartWhy: why } : {}; };
+}
+
 /** The line asks his tangent on its card to leave (apartStays says why not). Pure. */
 export function apartAsks(t: OrgThread | undefined, c: Line): boolean {
   return apartStays(t, c) === null;
