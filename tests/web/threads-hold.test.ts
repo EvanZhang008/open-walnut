@@ -215,6 +215,18 @@ describe('a pull at the end of the range that no input made', () => {
     expect(enginePull(mark, 5056, 5056, none)).toBe(0)
     expect(enginePull(mark, 5056, 5200, none)).toBe(0)
   })
+  // 2026-12-13, WebKit at 800 px: his Approve swapped the approval's live box for its greyed one in one
+  // commit, the box short of its end was pulled 57 px (its Follow up 158 px), and the card moved on screen.
+  it('short of the end too, when no scroll of the page\'s own came since the render (quiet): the commit\'s own pull', () => {
+    expect(enginePull({ atEnd: false, at: 1000 }, 123, 66, none, true)).toBe(57)
+    // Taken out of the mark's scroll, the card (57 px lower on screen) goes back where it stood.
+    expect(anchoredScrollTop({ top: 160, scrollTop: 123 - 57 }, 217, 66, 217)).toBe(123)
+    // His input since the render, or a pointer held down, still makes it his; a box not higher pulls nothing.
+    expect(enginePull({ atEnd: false, at: 1000 }, 123, 66, { at: 1200, down: false }, true)).toBe(0)
+    expect(enginePull({ atEnd: false, at: 1000 }, 123, 66, { at: 500, down: true }, true)).toBe(0)
+    expect(enginePull({ atEnd: false, at: 1000 }, 123, 123, none, true)).toBe(0)
+    expect(enginePull({ atEnd: false, at: 1000 }, null, 66, none, true)).toBe(0)
+  })
   // 2026-11-25: WebKit pulled 376px in a commit of the list alone, which the ResizeObserver saw first.
   // WebKit also blurs a focused box as its card is removed: the owner's repick comes in that commit.
   it('is read on a commit (from the render), on a child\'s resize and on the owner\'s repick (from the mark), never on a scroll, in a box that knows the row being read', () => {
@@ -222,7 +234,9 @@ describe('a pull at the end of the range that no input made', () => {
     expect(hook).toContain("const since = from === 'commit' ? before.current : from === 'mark' || from === 'repick' ? held.scrollTop : null;")
     expect(hook).toMatch(/const pickRead = \(\) => \{[\s\S]{0,80}keep\(box, 'repick'\);/)
     expect(hook).toContain('box.addEventListener(SCROLL_REPICK_EVENT, pickRead);')
-    expect(hook).toContain(': since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;')
+    // On a commit his input and the page's own scrolls are counted from the render; else from the mark.
+    expect(hook).toContain("const pulledFrom = from === 'commit' ? { atEnd: held.atEnd, ...beforeAt.current } : held;")
+    expect(hook).toContain(': since !== null && readingRef.current ? enginePull(pulledFrom, since, box.scrollTop, input.current, programmaticScrollCount() === pulledFrom.marks) : 0;')
     // Two keeps as a commit: the render's own, and the page shown again (hidden Home, 2026-12-10), which
     // reads no pull: it clears the scroll read before the render first, so `since` is null there.
     expect(hook.match(/keep\(box, 'commit'\)/g)).toHaveLength(2)

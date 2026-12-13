@@ -23,7 +23,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, type RefObject } from '
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { ANCHOR_SLOP_PX, anchoredScrollTop, cutReadTop, endClamp, enginePull, heldPlace, hisSince, moreRoom, putBackByHim, putBackPull, releaseScrollTop, roomBelow, shrunkCopyTop, slackStep, standInStep, SCROLL_HELD_ATTR, SCROLL_INPUT_EVENTS, SCROLL_JUMP_EVENT, SCROLL_PUTBACK_EVENT, SCROLL_RELAID_EVENT, SCROLL_RELEASED_EVENT, SCROLL_REPICK_EVENT, SCROLL_STAY_ATTR, stepJump, stepScrollInput, type JumpHold, type ReadSession, type ScrollInput } from './scroll-anchor';
 import { isTypingField } from '@/utils/focus-unless-typing';
-import { markProgrammaticScroll } from '@/utils/programmatic-scroll';
+import { markProgrammaticScroll, programmaticScrollCount } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
 import { drawn, edgeRoom, followRedrawn, pickAnchor, readAnchor, stillInOrder, type Anchor, type RowKey } from './scroll-anchor-rows';
@@ -91,11 +91,15 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   // back from here while another keeper holds the box (no row is held then).
   const seen = useRef<{ scrollTop: number; at: number } | null>(null);
   const input = useRef<ScrollInput>({ at: 0, down: false });
-  // The box's scroll as this render began, read only while a row is held at the end of the range:
-  // what moved it between here and the commit's keep is the commit's own DOM changes (enginePull).
+  // The box's scroll as this render began, read only while a row is held, with when and the page's own
+  // scroll count then: what moved it between here and the commit's keep, with no input of his and no
+  // scroll of ours since, is the commit's own DOM changes (enginePull), at the end of the range or not
+  // (WebKit, 2026-12-13). His press that began this render came before it, so it makes nothing his.
   const before = useRef<number | null>(null);
+  const beforeAt = useRef({ at: 0, marks: 0 });
   // Not while away, nor in a render before the commit that shows the page (the signal moves after it).
-  before.current = reading && !away() && anchor.current?.atEnd ? ref.current?.scrollTop ?? null : null;
+  before.current = reading && !away() && anchor.current ? ref.current?.scrollTop ?? null : null;
+  beforeAt.current = { at: performance.now(), marks: programmaticScrollCount() };
   const write = (box: HTMLElement, top: number) => {
     const to = Math.max(0, Math.min(box.scrollHeight - box.clientHeight, top));
     if (Math.abs(to - box.scrollTop) < 0.5) return;
@@ -153,7 +157,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   };
   // Whether the box sat at the end of its range as `a` was picked, and when (enginePull).
   const stampEnd = (box: HTMLElement, a: Anchor | null) => {
-    if (a && readingRef.current) { a.atEnd = box.scrollTop >= box.scrollHeight - box.clientHeight - ANCHOR_SLOP_PX; a.at = performance.now(); }
+    if (a && readingRef.current) { a.atEnd = box.scrollTop >= box.scrollHeight - box.clientHeight - ANCHOR_SLOP_PX; a.at = performance.now(); a.marks = programmaticScrollCount(); }
     return a;
   };
   const pick = (box: HTMLElement) => {
@@ -215,8 +219,9 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       // render of the owner: the ResizeObserver sees it first), as the row was marked (2026-11-25:
       // WebKit pulled 376px in such a commit, read as his own scroll, and the place moved 193px).
       const since = from === 'commit' ? before.current : from === 'mark' || from === 'repick' ? held.scrollTop : null;
+      const pulledFrom = from === 'commit' ? { atEnd: held.atEnd, ...beforeAt.current } : held;
       const pull = from === 'putback' ? putBackPull(held, box.scrollTop, input.current, his)
-        : since !== null && readingRef.current ? enginePull(held, since, box.scrollTop, input.current) : 0;
+        : since !== null && readingRef.current ? enginePull(pulledFrom, since, box.scrollTop, input.current, programmaticScrollCount() === pulledFrom.marks) : 0;
       // A copy cut by the top edge that shrank holds its bottom, its line in the box's view (shrunkCopyTop);
       // so does the row he reads, cut there, when news changed its height (cutReadTop).
       const now = place.el.getBoundingClientRect().height;

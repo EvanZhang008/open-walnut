@@ -179,10 +179,17 @@ export function stepScrollInput(input: ScrollInput, e: { type: string; buttons?:
  * height of a row moved in the DOM above the view (out, then in again: a reorder, a row going to
  * another group) and never gives it back; the hook would read that as the person's own scroll
  * (2026-11-25, the Threads list: leaving it let its order follow again, and every card on screen
- * moved 386px). A scroll the page made before the render is in `before`, so it is never undone. Pure.
+ * moved 386px). A scroll the page made before the render is in `before`, so it is never undone.
+ * WebKit pulls a box short of its end too: a commit that takes a part of a row out and puts its new
+ * part in its place (an approval box drawn live, then greyed) lays the box out in between, and the
+ * box is pulled up by as much as the part is taller than what it had left below its view (2026-12-13,
+ * the old Threads list in WebKit at 800 px: his Approve moved the card 57 px, his Follow up 158 px).
+ * So with `quiet` (no scroll of the page's own since `before`: nothing but the engine moved the box)
+ * the pull is put back wherever the mark sat. `mark.at`: when `before` was read; input of his since
+ * then makes the move his. Pure.
  */
-export function enginePull(mark: { atEnd?: boolean; at?: number }, before: number | null, scrollTop: number, input: ScrollInput): number {
-  if (!mark.atEnd || before === null || hisSince(mark, input)) return 0;
+export function enginePull(mark: { atEnd?: boolean; at?: number }, before: number | null, scrollTop: number, input: ScrollInput, quiet = false): number {
+  if (!(mark.atEnd || quiet) || before === null || hisSince(mark, input)) return 0;
   const pull = before - scrollTop;
   return pull > ANCHOR_SLOP_PX ? pull : 0;
 }

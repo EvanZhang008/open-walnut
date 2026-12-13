@@ -18,10 +18,20 @@ const INSTANT_MS = 250;
 export const SMOOTH_SCROLL_MS = 1000;
 
 let openUntil = 0;
+let marks = 0;
 
 /** The page is about to move a scroll box itself; `ms` is how long its scroll events may come. */
 export function markProgrammaticScroll(ms: number = INSTANT_MS): void {
+  marks++;
   openUntil = Math.max(openUntil, performance.now() + ms);
+}
+
+/**
+ * How many scrolls the page has made itself so far: the same count at two reads means none of ours
+ * moved a box between them (useScrollAnchor enginePull: a move then was the engine's own).
+ */
+export function programmaticScrollCount(): number {
+  return marks;
 }
 
 /** A scroll event now follows a scroll the page made itself (false: the person's). */

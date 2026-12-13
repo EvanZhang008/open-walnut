@@ -23,6 +23,8 @@ export interface Anchor extends AnchorMark {
   /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
   atEnd?: boolean;
   at?: number;
+  /** The page's own scroll count then (programmaticScrollCount): the same now, none of ours moved the box since (enginePull). */
+  marks?: number;
 }
 
 export const hasBox = (el: Element) => el.getClientRects().length > 0;
