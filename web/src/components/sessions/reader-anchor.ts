@@ -30,10 +30,15 @@
  * or the room the rows have in the box does (the padding that clears what lies over its top).
  *
  * Whoever MOVES the reader is not held: a jump, the live end, a kept place landing (`reading` says
- * when; once it is over, `landed`), a window step (`moved`), a scroll in flight (the reader's, or a smooth jump: a write would
- * stop it half way), and any writer that moved the box since the place was read: its place stands
- * and is read as the new one, unless it says it only held a row of its own (`held`), which leaves
- * the line to put back. A change of the box's own size is line-anchor.ts's.
+ * when; once it is over, `landed`), a window step that leaves the box where it is on purpose
+ * (`moved`), a scroll in flight (the reader's, or a smooth jump: a write would stop it half way),
+ * and any writer that moved the box since the place was read: its place stands and is read as the
+ * new one. A change of the box's own size is line-anchor.ts's.
+ *
+ * The holds that came before this one each keep a row of their own (a fold's first row, a row
+ * absorbed, a window step's top row). With this hold on they ask it first (`put`): the one place
+ * goes back and they write nothing; only when it holds none, or none of it is drawn any more, do
+ * they keep their row (and say so: `held`, `moved`).
  */
 import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import type { RouteShownSignal } from '@/contexts/RouteShownContext';
@@ -74,6 +79,14 @@ export interface ReaderAnchor {
   /** A hold of this commit scrolled the box to keep a row of its own where it was: the reader was
    *  not moved, and the line is still to put back. Called right after that write, before `settle`. */
   held(): void;
+  /** A hold of this commit that keeps a row of its own (a fold, a row absorbed, a window step)
+   *  asks before it writes: true when the one place was put back where it stood, and the hold
+   *  writes nothing; false, with nothing changed, when this hold has none to put back (it is off,
+   *  the reader is not reading, another writer moved the box, the box is scrolling, or nothing of
+   *  the place is drawn any more): the hold then keeps its row. `step`: a window step, which opens
+   *  rows between a control just pressed ("Load earlier turns") and what the reader reads: that
+   *  control is no place for it. */
+  put(step?: boolean): boolean;
   /** A landing that held the box is over (a kept place's hold): what the box shows now is the
    *  place, read at once (no commit follows, and what grows next is to be put back). */
   landed(): void;
@@ -85,12 +98,13 @@ export interface ReaderAnchor {
   at(el: Element | null, again?: () => Element | null): void;
 }
 
-const NO_ANCHOR: ReaderAnchor = { settle() {}, moved() {}, held() {}, landed() {}, at() {} };
+const NO_ANCHOR: ReaderAnchor = { settle() {}, moved() {}, held() {}, put: () => false, landed() {}, at() {} };
 /** The hook's one answer for the component's life: it keeps the door, never a render. */
 const through = (door: RefObject<ReaderAnchor>): ReaderAnchor => ({
   settle: () => door.current.settle(),
   moved: () => door.current.moved(),
   held: () => door.current.held(),
+  put: (step) => door.current.put(step),
   landed: () => door.current.landed(),
   at: (el, again) => door.current.at(el, again),
 });
@@ -158,39 +172,49 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       };
       chase = { before, wrote, frames: CHASE_FRAMES, raf: requestAnimationFrame(tick) };
     };
-    /** Put the place back where it stood; whatever happens, `place` is true for the box after it. */
-    const settle = (why: 'commit' | 'resize') => {
-      const theirs = heldTop;
-      heldTop = NaN;
+    /**
+     * Put the place back where it stood. Else, with nothing changed, why not: 'none' no place is
+     * held or the reader is not reading; 'theirs' not this hold's to put back: the box changed size
+     * (line-anchor.ts keeps its top line), another writer moved it since the place was read (a
+     * jump, a window step; `theirs`: where a hold of this commit left it, which is no move), or it
+     * is scrolling (the reader's own scroll, a smooth jump: a write would stop it half way);
+     * 'gone' nothing of the place is drawn any more.
+     */
+    const putBack = (why: 'commit' | 'resize', theirs: number): 'put' | 'none' | 'theirs' | 'gone' => {
       const p = place;
-      if (!p || !live.current.reading()) { adopt(); return; }
+      if (!p || !live.current.reading()) return 'none';
       // WebKit took this hold's last write back: it stands again before anything is measured.
       if (chase && box.scrollTop === chase.before) box.scrollTop = chase.wrote;
       const top = box.scrollTop;
-      const clamped = clampedSince(p, top);
-      const kept = top === p.scrollTop || clamped || top === theirs;
-      // Not this hold's to put back: the box changed size (line-anchor.ts keeps its top line),
-      // another writer moved it since the place was read (a jump, a window step), or it is
-      // scrolling (the reader's own scroll, a smooth jump: a write would stop it half way).
-      // What the box shows now is the place.
-      if (box.clientWidth !== w || box.clientHeight !== h || !kept || now() - scrolledAt < SCROLL_QUIET_MS) { stopChase(); adopt(); return; }
+      const kept = top === p.scrollTop || clampedSince(p, top) || top === theirs;
+      if (box.clientWidth !== w || box.clientHeight !== h || !kept || now() - scrolledAt < SCROLL_QUIET_MS) return 'theirs';
       // Rows WebKit's layer release has out for this frame keep the height they went out with:
       // what this commit drew into them would take its room a frame later. They come back first.
       // (A row that changes size by itself tells the observer again when it is back.)
       if (why === 'commit' && layerReleaseOut(box)) endLayerRelease(box);
       const shift = placeShift(box, p);
-      if (!shift) { adopt(); return; }
+      if (!shift) return 'gone';
       if (Math.abs(shift.by) < 0.5) {
         if (top !== p.scrollTop) adopt();
         else { keepFrom(box, p, shift.mark, shift.el); p.scrollHeight = box.scrollHeight; }
-        return;
+        return 'put';
       }
       box.scrollTop = top + shift.by;
       const wrote = box.scrollTop;
       adopt();
-      if (wrote === top) return;
+      if (wrote === top) return 'put';
       live.current.onPut?.(wrote - top, why);
       if (why === 'resize') watchWrite(top, wrote);
+      return 'put';
+    };
+    /** Put the place back where it stood; whatever happens, `place` is true for the box after it:
+     *  where it was not put back, what the box shows now is the place. */
+    const settle = (why: 'commit' | 'resize') => {
+      const theirs = heldTop;
+      heldTop = NaN;
+      const did = putBack(why, theirs);
+      if (did === 'theirs') stopChase();
+      if (did !== 'put') adopt();
     };
 
     const onScroll = () => {
@@ -307,6 +331,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       // A jump's target stays the place: the window steps to draw it, and again as rows come in above it.
       moved: () => { stopChase(); if (!jump) letGo(); place = null; },
       held: () => { heldTop = box.scrollTop; },
+      put: (step) => !(step && pressed && !jump) && putBack('commit', heldTop) === 'put',
       // A control pressed stays the place: the press that ended the landing is heard here first.
       landed: () => { stopChase(); adopt(); },
       at: (el, again) => {

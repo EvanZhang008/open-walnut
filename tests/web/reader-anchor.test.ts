@@ -197,6 +197,98 @@ describe('useReaderAnchor', () => {
     expect(c.state.scrollTop).toBe(1510);
   });
 
+  it('a hold that keeps a row of its own asks first: the one place goes back, and that hold writes nothing', async () => {
+    const c = sixRows();
+    const { put, draw } = await mount(c);
+    let asked: boolean | undefined;
+    // 50 px land above the view and 30 px in the row read, above its line. The older hold would
+    // put its top row back (50 px); asked first, the line read goes back (80 px) in one write.
+    await draw(() => { c.above[1] = 50; c.above[3] = 30; }, (anchor) => {
+      asked = anchor.put();
+      if (!asked) { c.box.scrollTop = 1550; anchor.held(); }
+    });
+    expect(asked).toBe(true);
+    expect(put).toEqual([[80, 'commit']]);
+    expect(c.state.scrollTop).toBe(1580);
+    expect(c.state.writes).toBe(1);
+    // The place is what the box shows now: the next growth above goes back from there.
+    await draw(() => { c.above[1] = 60; });
+    expect(c.state.scrollTop).toBe(1590);
+  });
+
+  it('asked with nothing to put back, it says no and changes nothing: the older hold keeps its row as before', async () => {
+    // The reader is not reading (the chat's end, a jump on its way).
+    let c = sixRows();
+    let reading = true;
+    let m = await mount(c, { reading: () => reading });
+    reading = false;
+    let asked: boolean | undefined;
+    await m.draw(() => { c.above[1] = 50; }, (anchor) => { asked = anchor.put(); });
+    expect(asked).toBe(false);
+    expect(c.state.writes).toBe(0);
+    await act(async () => { root?.unmount(); });
+
+    // Another writer moved the box in this commit (a jump): its place stands.
+    page.reset();
+    c = sixRows();
+    m = await mount(c);
+    await m.draw(() => { c.above[1] = 50; }, (anchor) => { c.box.scrollTop = 1530; asked = anchor.put(); });
+    expect(asked).toBe(false);
+    expect(c.state.scrollTop).toBe(1530);
+    expect(m.put).toEqual([]);
+    await act(async () => { root?.unmount(); });
+
+    // The box is scrolling: a write would stop the scroll half way.
+    page.reset();
+    c = sixRows();
+    m = await mount(c);
+    c.scrollBy(100);
+    await m.draw(() => { c.above[1] = 50; }, (anchor) => { asked = anchor.put(); });
+    expect(asked).toBe(false);
+    expect(c.state.writes).toBe(0);
+    await act(async () => { root?.unmount(); });
+
+    // Nothing of the place is drawn any more (a fold took the rows read): the older hold keeps
+    // the row it knows, and where it leaves the box is the place from then on.
+    page.reset();
+    c = sixRows();
+    m = await mount(c);
+    await m.draw(() => { c.rows[2]!.remove(); c.rows[3]!.remove(); }, (anchor) => {
+      asked = anchor.put();
+      if (!asked) { c.box.scrollTop = 1450; anchor.held(); }
+    });
+    expect(asked).toBe(false);
+    expect(c.state.scrollTop).toBe(1450);
+    expect(m.put).toEqual([]);
+  });
+
+  it('a window step asks too: the line read goes back when rows open above it, but never by a control just pressed', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    let asked: boolean | undefined;
+    // Rows opened above (here 300 px into row 0): the line read is back where it was.
+    await draw(() => { c.above[0] = 300; }, (a) => { asked = a.put(true); });
+    expect(asked).toBe(true);
+    expect(put).toEqual([[300, 'commit']]);
+    // "Load earlier turns", pressed: the rows open between it and what the reader reads, so the
+    // control standing still says nothing. The step keeps its own rows and says the box moved.
+    const control = c.lines[2]![4]!;
+    control.setAttribute('role', 'button');
+    press(control);
+    await draw(() => { c.above[3] = 50; }, (a) => {
+      asked = a.put(true);
+      if (!asked) { a.moved(); c.box.scrollTop = 1850; }
+    });
+    expect(asked).toBe(false);
+    expect(put).toEqual([[300, 'commit']]);
+    expect(c.state.scrollTop).toBe(1850);
+    // A jump's target is a place for a step: the window steps to draw it.
+    anchor().at(c.rows[3]!);
+    await draw(() => { c.above[0] = 340; }, (a) => { asked = a.put(true); });
+    expect(asked).toBe(true);
+    expect(put.at(-1)).toEqual([40, 'commit']);
+  });
+
   it('holds nothing while the reader is not reading (the chat\'s end, a jump), and nothing of then later', async () => {
     const c = sixRows();
     let reading = true;
@@ -600,9 +692,12 @@ describe('useReaderAnchor', () => {
   it('off: nothing is read, watched or written', async () => {
     const c = sixRows();
     const { put, draw } = await mount(c, { on: false });
-    await draw(() => { c.above[1] = 33; });
+    let asked: boolean | undefined;
+    await draw(() => { c.above[1] = 33; }, (anchor) => { asked = anchor.put(); });
     expect(page.sizeObservers.length).toBe(0);
     expect(put).toEqual([]);
     expect(c.state.writes).toBe(0);
+    // The holds that keep a row of their own are told no: they keep it, as with no experiment.
+    expect(asked).toBe(false);
   });
 });

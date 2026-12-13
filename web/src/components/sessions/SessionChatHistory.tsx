@@ -1813,6 +1813,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     pendingBottomDistance.current = null;
     const el = containerRef.current;
     if (!el) return;
+    // The one place first (reader-anchor.ts `put`): the distance from the end only when it holds
+    // none (a press on "Load earlier turns" just now is none for it).
+    if (readerAnchor.put(true)) return;
     // Tripwire: a target above the viewport start clamps to 0 = teleport to
     // the very top. Happens when content COLLAPSED between the "Show earlier"
     // click (dist captured against the tall layout) and this restore (short
@@ -1825,6 +1828,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // recompute isAtBottom correctly (we're far from bottom), but suppress the
     // resize-window race anyway so a concurrent sibling resize can't misread it.
     ignoreScrollUntil.current = Date.now() + 100;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
   }, [truncationOffset, messages, jumpForensics]);
 
   // A page of older history lands ABOVE the rows held, and the render window counts
@@ -4032,25 +4036,30 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // goes before the pass's, and a commit with neither reads nothing.
     const put = placeToPut(el, held, taken);
     if (!put || !el) return;
-    // This commit is the step's: where it leaves the box (also at its top, on purpose) is the
-    // reader's place from here on (reader-anchor.ts).
-    readerAnchor.moved();
     const p = put.place;
     if (held?.growth && stepFromTopOfAll(held, el.clientHeight, isAtBottom.current)) {
       // The reader is at the top of what was drawn: the rows the growth step opened above are theirs
       // to read on, and the box stays where it is. Not a place held for "Load earlier turns" or an
-      // older page, which keeps the rows the reader was on in view.
+      // older page, which keeps the rows the reader was on in view. Where it leaves the box is the
+      // reader's place from here on (reader-anchor.ts).
+      readerAnchor.moved();
       if (windowGrowth >= held.step) stepPlace.current = null;
       return;
     }
-    if (!windowBoundOn) {
-      if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;
-      else el.scrollTop = el.scrollHeight - p.dist;
-    } else if (!putPlaceBack(el, p)) {
-      // Tripwire: content that collapsed since the place was taken clamps the box to its top
-      // (the reported "scrolling up suddenly jumps to top").
-      if (el.scrollHeight - p.dist < 0) jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(p.dist)}`);
-      el.scrollTop = el.scrollHeight - p.dist;
+    // With the experiment chat_reader_anchor on, the one place goes back (reader-anchor.ts `put`:
+    // the line the reader reads, a jump's target), and the rows' own place below only when it
+    // holds none: then where this step leaves the box is the reader's place from here on.
+    if (!readerAnchor.put(true)) {
+      readerAnchor.moved();
+      if (!windowBoundOn) {
+        if (p.row?.isConnected) el.scrollTop += p.row.getBoundingClientRect().top - el.getBoundingClientRect().top - p.top;
+        else el.scrollTop = el.scrollHeight - p.dist;
+      } else if (!putPlaceBack(el, p)) {
+        // Tripwire: content that collapsed since the place was taken clamps the box to its top
+        // (the reported "scrolling up suddenly jumps to top").
+        if (el.scrollHeight - p.dist < 0) jumpForensics('anchor-clamped-to-top', el, ` dist=${Math.round(p.dist)}`);
+        el.scrollTop = el.scrollHeight - p.dist;
+      }
     }
     if (put.fromPass) placeApplied.current = taken;
     ignoreScrollUntil.current = Date.now() + 100;
@@ -5378,7 +5387,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const el = box.querySelector<HTMLElement>(`[data-msg-index="${anchor.index}"]:not(.session-msg--threaded)`);
     if (!el) return;
     const delta = el.getBoundingClientRect().top - anchor.top;
-    if (Math.abs(delta) >= 1) {
+    // The one place first (reader-anchor.ts `put`): this row is kept only when it holds none.
+    if (Math.abs(delta) >= 1 && !readerAnchor.put()) {
       box.scrollTop += delta;
       // It kept its own row: the line the reader reads is the anchor's to put back.
       readerAnchor.held();
@@ -6280,7 +6290,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     committedRows.current = { messages, from: hiddenCount, blocks };
     committedAbsorbed.current = absorbedNow;
     const box = containerRef.current;
-    if (hold && box && !isAtBottom.current) {
+    // The one place first (reader-anchor.ts `put`): the held row is kept only when it holds none.
+    if (hold && box && !isAtBottom.current && !readerAnchor.put()) {
       restoreReaderRow(box, hold);
       // It kept its own row: the line the reader reads is the anchor's to put back.
       readerAnchor.held();
@@ -6300,16 +6311,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // With the experiment chat_reader_anchor on, one hold keeps the reader's place across everything
   // that changes the rows (reader-anchor.ts), also what no commit of this component draws: a thread
   // card that gains rows, a picture that loads, a code block laid out late. It takes the late
-  // draw hold's place, and stands back for whoever moves the reader: the chat's end, a jump, a
-  // pass to the end, a window step, a kept place landing, the passage asked about, a selection
-  // (its own hold keeps it), a page that is away. The last layout effect of all: every other
-  // writer of this commit is finished, and a box one of them moved is left as it stands, unless
-  // it was a hold that kept a row of its own (`held`: the fold's row, the absorbed row).
+  // draw hold's place, and the holds that keep a row of their own ask it first (`put`: the fold's
+  // row, the absorbed row, a window step's rows). It stands back for whoever moves the reader: the
+  // chat's end, a jump, a pass to the end, a kept place landing, the passage asked about, a
+  // selection (its own hold keeps it), a page that is away. The last layout effect of all: every
+  // other writer of this commit is finished, and a box one of them moved is left as it stands,
+  // unless it was a hold that kept a row of its own (`held`).
   const readerAnchor = useReaderAnchor({
     boxRef: containerRef,
     chat: sessionId,
     shown: shownSignal,
-    reading: () => !isAtBottom.current && !stepPlace.current && !windowEnd.focus.current && !windowEvents.toEnd && !pendingJump.current
+    reading: () => !isAtBottom.current && !windowEnd.focus.current && !windowEvents.toEnd && !pendingJump.current
       && !readingPlace.landing() && !askHold.current && !selectionActive() && isShown(shownSignal),
     onPut: (by, why) => {
       ignoreScrollUntil.current = Date.now() + 100;
