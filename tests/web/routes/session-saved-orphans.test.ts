@@ -171,7 +171,7 @@ describe('a session that is gone leaves no saved messages', () => {
     const DELETES: Record<string, string> = {
       'src/core/session-tracker.ts deleteSessionRecords': 'dropSavedOf, on the leader',
       'src/core/session-tracker.ts deleteSessionRowSqlite': 'a rename or a host batch: the id moved (renameSessionId is followed by migrateSessionQueue, which moves them; a host rename by noteHostSessionRenamed)',
-      'src/core/session-db.ts applySessionCopy': 'a replica\'s copy of the leader\'s rows: the leader keeps the saved store',
+      'src/core/session-db.ts applyCopyIn': 'a replica\'s copy of the leader\'s rows: the leader keeps the saved store',
       'src/core/session-db.ts applyCompanionSessionCopy': 'the companion\'s copy of the leader\'s rows: the leader keeps the saved store',
     }
     const files = ['src/core/session-db.ts', 'src/core/session-tracker.ts']

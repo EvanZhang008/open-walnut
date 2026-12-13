@@ -239,8 +239,8 @@ function recordChangedSessionRows(handle: DatabaseType): void {
 
 /**
  * The ids of the session rows `handle` changed since the last call, forgotten as they are read; null
- * when it does not record them (a host's own-row writer or its read-only copy) or the record cannot
- * be read (its temp table gone): the caller then drops what it cannot trust, never fails.
+ * when it does not record them (a host replica's read-only shared handle) or the record cannot be
+ * read (its temp table gone): the caller then drops what it cannot trust, never fails.
  * Call it outside a transaction: inside one, its rows are not stored yet.
  */
 export function takeChangedSessionRows(handle: DatabaseType): string[] | null {
@@ -304,7 +304,7 @@ function openShared(): DatabaseType {
 
 /** Close a shared handle a test's wipe replaced, with the apply connection on its file. */
 function closeShared(old: DatabaseType): void {
-  closeOwnRowWriter();
+  forgetOwnRowGuard();
   if (applyHandle) {
     try { applyHandle.close(); } catch { /* replaced anyway */ }
     applyHandle = null;
@@ -330,7 +330,7 @@ export function openCopyApplyConnection(): DatabaseType {
   try {
     // A REPLACE deletes the row it replaces: the delete triggers (own rows, changed rows) see it too.
     handle.pragma('recursive_triggers = ON');
-    // Set while a copy write runs (asCopyWriter): the own-row guard stands aside for it.
+    // A row each while a copy write runs (copyWrite): the own-row guard stands aside for it.
     handle.exec('CREATE TEMP TABLE IF NOT EXISTS copy_write_open (k INTEGER NOT NULL)');
     recordChangedSessionRows(handle);
   } catch (err) {
@@ -350,20 +350,35 @@ function copyWriter(): DatabaseType {
   return applyHandle ??= openCopyApplyConnection();
 }
 
+/** Copy writes running now (copyWrite, nested ones counted): putSessionRow compares their rows as stored. */
+let copyWriteDepth = 0;
+
 /**
- * Run `fn` in one IMMEDIATE transaction of the apply connection as the copy's writer: the
+ * Run `fn` inside the caller's transaction on the apply connection as the copy's writer: the
  * own-row guard (ownRowWriter's triggers) stands aside for its writes only. The mark is a row of a
- * TEMP table written inside the transaction, so a rollback takes it away too.
+ * TEMP table written inside the transaction, so a rollback takes it away too; each write takes
+ * away only its own row, so a nested one leaves the outer one's mark.
  */
+function copyWrite<T>(handle: DatabaseType, fn: () => T): T {
+  const mark = Number(prepared(handle, 'INSERT INTO temp.copy_write_open (k) VALUES (1)').run().lastInsertRowid);
+  copyWriteDepth += 1;
+  try {
+    return fn();
+  } finally {
+    copyWriteDepth -= 1;
+    prepared(handle, 'DELETE FROM temp.copy_write_open WHERE rowid = ?').run(mark);
+  }
+}
+
+/** copyWrite in an IMMEDIATE transaction of its own (a savepoint inside an open one). */
 function asCopyWriter<T>(handle: DatabaseType, fn: () => T): T {
-  return handle.transaction(() => {
-    prepared(handle, 'INSERT INTO temp.copy_write_open (k) VALUES (1)').run();
-    try {
-      return fn();
-    } finally {
-      prepared(handle, 'DELETE FROM temp.copy_write_open').run();
-    }
-  }).immediate();
+  return handle.transaction(() => copyWrite(handle, fn)).immediate();
+}
+
+/** Tests: run `fn` as a copy write on a host replica's apply connection (a nested copy write, a read inside one). */
+export function _asCopyWriterForTesting<T>(fn: (handle: DatabaseType) => T): T {
+  const handle = copyWriter();
+  return asCopyWriter(handle, () => fn(handle));
 }
 
 /**
@@ -406,22 +421,39 @@ export function sessionIdsInStore(opts: { exceptHost?: string } = {}): string[] 
  * found in SQL without reading a row whole. `handle`: a transaction's own connection.
  *
  * Answered by the judged rows' own index (JUDGED_HOST_LATE_INDEX): its few hundred entries and their
- * rows' cells, no payload (0.5 ms on that store). Before that index is built (the first minutes after an upgrade) the same query
- * reads the host's payloads: on clouddev's store 4,981 rows and 37.6 MB for 872 ids, 72 ms of CPU
- * warm and 3.2 s cold, called on every round of the sessions copy (about twice a minute) and held
+ * rows' cells, no payload (0.5 ms on that store). A file whose index is not built yet (the first
+ * minutes after an upgrade, a build that failed) is read by the statement before it, whose `instr`
+ * passes over payloads with no judge mark: on clouddev's store 4,981 rows and 37.6 MB for 872 ids,
+ * 72 ms of CPU warm and 3.2 s cold, on every round of the sessions copy (about twice a minute),
  * 450 s of its loop in 15 hours (2026-12-13).
  */
 export function ownSessionIdsInStore(hostKey: string, handle: DatabaseType | null = getDb()): string[] {
   if (!handle || !hostKey) return [];
-  return prepared(handle, `SELECT claude_session_id FROM sessions WHERE host = ? AND ${JUDGED_ROW}`, 'pluck').all(hostKey) as string[];
+  // Not a tail call: the loop budget's ledger names this function as the statement's caller.
+  const ids = prepared(handle, ownSessionIdsSql(hasIndex(handle, JUDGED_HOST_INDEX)), 'pluck').all(hostKey) as string[];
+  return ids;
+}
+
+/** The statement ownSessionIdsInStore runs, with the judged rows' index on the file or without it. */
+export function ownSessionIdsSql(indexed: boolean): string {
+  return indexed
+    ? `SELECT claude_session_id FROM sessions WHERE host = ? AND ${JUDGED_ROW}`
+    : `SELECT claude_session_id FROM sessions WHERE host = ? AND instr(payload, '"judge"') > 0 AND ${JUDGED_ROW}`;
 }
 
 /**
- * A row its host judges: its payload says `judge: 'host'`. The planner takes the judged rows' index
- * only for a WHERE that names both terms as written here; json_valid comes first so a malformed
- * payload never reaches json_extract.
+ * Whether the row at `r` (a table alias, or '' for the row itself) is judged by its host: its
+ * payload says `judge: 'host'`. The one SQL definition of it, for the judged rows' index, the
+ * queries the planner answers from that index (the same term, as written here), the own-row
+ * guard's triggers, the copy's owner check and the judge lookup (sessionJudgeInStore). One term,
+ * 0 or 1, so a malformed or NULL payload never reaches json_extract whatever order SQLite takes
+ * the terms in.
  */
-const JUDGED_ROW = `json_valid(payload) AND json_extract(payload, '$.judge') = 'host'`;
+export function judgedRowSql(r = ''): string {
+  const p = r ? `${r}.payload` : 'payload';
+  return `coalesce(CASE WHEN json_valid(${p}) THEN json_extract(${p}, '$.judge') END = 'host', 0)`;
+}
+const JUDGED_ROW = judgedRowSql();
 export const JUDGED_HOST_INDEX = 'sessions_judged_host';
 /**
  * The judged rows by host (added 2026-12-13): a few hundred entries, built after the open on every
@@ -475,13 +507,13 @@ export function anyChannelCursor(): boolean {
 
 /**
  * Who judges one session, without decoding its record: its host column and whether its payload
- * says `judge: 'host'` (a substring test first, so only such a row's payload is parsed). Null: no
- * such row.
+ * says `judge: 'host'` (judgedRowSql, after a substring test for the key, so only a payload that
+ * names a judge is parsed). Null: no such row.
  */
 export function sessionJudgeInStore(claudeSessionId: string, handle: DatabaseType | null = getDb()): { host: string | null; judgedByHost: boolean } | null {
   if (!handle) return null;
-  const row = prepared(handle, 
-    `SELECT host, CASE WHEN instr(coalesce(payload, ''), '"judge":"host"') > 0 AND json_valid(payload) THEN json_extract(payload, '$.judge') = 'host' ELSE 0 END AS judged FROM sessions WHERE claude_session_id = ?`,
+  const row = prepared(handle,
+    `SELECT host, CASE WHEN instr(coalesce(payload, ''), '"judge"') > 0 THEN ${JUDGED_ROW} ELSE 0 END AS judged FROM sessions WHERE claude_session_id = ?`,
   ).get(claudeSessionId) as { host: string | null; judged: number } | undefined;
   return row ? { host: row.host, judgedByHost: row.judged === 1 } : null;
 }
@@ -525,14 +557,6 @@ export function sessionIdentitiesInStore(): string[] {
 }
 
 /**
- * The sessions copy's one write (replication/kinds/sessions.ts): rows in as
- * they came (putSessionRow: every column of a new row, the columns that differ of a stored one), removed ids out, one
- * transaction. On a host replica it runs on the follower apply connection, the
- * only handle that may write the copy; session-tracker's read cache sees the
- * commit through `PRAGMA data_version`. Off a host replica (tests) it uses the
- * shared handle.
- */
-/**
  * Own rows this host removed (a rename's old id, a drop). The leader's copy may still name one as
  * this host's until it applies the channel's record of it: such a row is never stored again
  * (applySessionCopy). A seed the leader hands this host for a start (its row marked this host's
@@ -567,10 +591,33 @@ function ownRowGoneLately(sid: string, now = Date.now()): boolean {
   return true
 }
 
-export function applySessionCopy(change: { rows?: readonly SessionRecord[]; removeIds?: readonly string[]; ownHost?: string }): { keptOwn: number; skippedOwn: number } {
+/** What one copy write did: own rows it kept, rows it skipped, and leader versions it kept as disowns. */
+interface CopyApplied { keptOwn: number; skippedOwn: number; disowned: number }
+type CopyChange = { rows?: readonly SessionRecord[]; removeIds?: readonly string[]; ownHost?: string };
+
+/**
+ * The sessions copy's write (replication/kinds/sessions.ts): removed ids out, then rows in as they
+ * came (putSessionRow: every column of a new row, the columns that differ of a stored one), one
+ * transaction. On a host replica it runs on the apply connection, the one writer of the file in
+ * this process (copyWriter), as a copy write (copyWrite); the store's snapshot patches the rows it
+ * records. Off a host replica (tests) it uses the shared handle. The copy's rounds write through
+ * applySessionCopyInSlices.
+ */
+export function applySessionCopy(change: CopyChange): { keptOwn: number; skippedOwn: number } {
   const shared = getDb();
   if (!shared) throw new Error('session-db: applySessionCopy() called before database was successfully opened');
   const handle = isHostReplica() ? copyWriter() : shared;
+  const r = handle === shared ? handle.transaction(() => applyCopyIn(handle, change)).immediate() : asCopyWriter(handle, () => applyCopyIn(handle, change));
+  return settledCopy(r);
+}
+
+function settledCopy(r: CopyApplied): { keptOwn: number; skippedOwn: number } {
+  if (r.disowned > 0) try { disownNotice?.(); } catch { /* the sweep runs on its own clock too */ }
+  return { keptOwn: r.keptOwn, skippedOwn: r.skippedOwn };
+}
+
+/** The copy write itself, inside the caller's transaction on `handle`. */
+function applyCopyIn(handle: DatabaseType, change: CopyChange): CopyApplied {
   const del = handle.prepare('DELETE FROM sessions WHERE claude_session_id = ?');
   const get = handle.prepare('SELECT * FROM sessions WHERE claude_session_id = ?');
   // This host's own rows (judged here, sessions/session-row-owner.ts): never removed by the copy,
@@ -579,9 +626,9 @@ export function applySessionCopy(change: { rows?: readonly SessionRecord[]; remo
   const own = (change.ownHost ?? '').trim();
   const ownRow = (id: string): SessionRecord | null => {
     if (!own) return null;
-    // Its host column and judge first (no payload parse): most rows of a put are the leader's.
-    const judge = sessionJudgeInStore(id, handle);
-    if (!judge || judge.host !== own || !judge.judgedByHost) return null;
+    // Its host column and judge mark first, by the one SQL definition (judgedRowSql), parsed in
+    // SQLite: most rows of a put are the leader's, and only an own row is decoded.
+    if (prepared(handle, `SELECT host = ? AND ${JUDGED_ROW} FROM sessions WHERE claude_session_id = ?`, 'pluck').get(own, id) !== 1) return null;
     const raw = get.get(id) as Record<string, any> | undefined;
     if (!raw) return null;
     const rec = decodeSessionRow(raw);
@@ -590,40 +637,35 @@ export function applySessionCopy(change: { rows?: readonly SessionRecord[]; remo
   let keptOwn = 0;
   let skippedOwn = 0;
   let disowned = 0;
-  const write = (): void => {
-    for (const id of change.removeIds ?? []) {
-      if (ownRow(id)) { keptOwn++; continue; }
-      deleteSessionPrompts(handle, id);
-      del.run(id);
-      forgetLeaderDisown(handle, id);
-    }
-    for (const r of change.rows ?? []) {
-      const sid = r.claudeSessionId;
-      const mine = ownRow(sid);
-      // A row the leader holds as this host's own that this host removed (it renamed or dropped
-      // it, and the leader has not applied that yet): never stored again, or it would read as an
-      // own row and come back to the leader as a session born again.
-      if (!mine && own && rowOwnedHere(r, own) && ownRowGoneLately(sid)) { skippedOwn++; continue; }
-      // A session a start handed this host (starting-claims.ts): any copy of its row, even one from
-      // before the leader marked it this host's, comes down as this host's, so the own-row writer
-      // takes the session's first writes whatever order the copy and the start arrive in.
-      const claimed = !mine && own && isClaimed(sid) && claimable(r, own);
-      // Only a claim (a start or a resume this host took) or this host's own writer makes a row its
-      // own: a copy that names the row this host's before either (a hand-over whose answer is still
-      // out, the host never got it) stays the leader's copy here, so no send is taken for it and no
-      // CLI of it resumed without the claim's checks.
-      // A copy never carries a prompt (replication drops them): an own row keeps the ones it has.
-      putSessionRow(handle, mine ? mergeLeaderCopy(mine, r) : claimed ? claimedCopy(r, own) : own && rowOwnedHere(r, own) ? { ...r, judge: undefined } : r);
-      // The row is this host's here while the leader's version says it is not: kept, so the host
-      // can give the row back to it once no session of this host holds it (stranded-own-rows.ts).
-      if ((mine || claimed) && !rowOwnedHere(r, own)) { noteLeaderDisown(handle, r); disowned++; }
-      else forgetLeaderDisown(handle, sid);
-    }
-  };
-  if (handle === shared) handle.transaction(write).immediate();
-  else asCopyWriter(handle, write);
-  if (disowned > 0) try { disownNotice?.(); } catch { /* the sweep runs on its own clock too */ }
-  return { keptOwn, skippedOwn };
+  for (const id of change.removeIds ?? []) {
+    if (ownRow(id)) { keptOwn++; continue; }
+    deleteSessionPrompts(handle, id);
+    del.run(id);
+    forgetLeaderDisown(handle, id);
+  }
+  for (const r of change.rows ?? []) {
+    const sid = r.claudeSessionId;
+    const mine = ownRow(sid);
+    // A row the leader holds as this host's own that this host removed (it renamed or dropped
+    // it, and the leader has not applied that yet): never stored again, or it would read as an
+    // own row and come back to the leader as a session born again.
+    if (!mine && own && rowOwnedHere(r, own) && ownRowGoneLately(sid)) { skippedOwn++; continue; }
+    // A session a start handed this host (starting-claims.ts): any copy of its row, even one from
+    // before the leader marked it this host's, comes down as this host's, so the own-row writer
+    // takes the session's first writes whatever order the copy and the start arrive in.
+    const claimed = !mine && own && isClaimed(sid) && claimable(r, own);
+    // Only a claim (a start or a resume this host took) or this host's own writer makes a row its
+    // own: a copy that names the row this host's before either (a hand-over whose answer is still
+    // out, the host never got it) stays the leader's copy here, so no send is taken for it and no
+    // CLI of it resumed without the claim's checks.
+    // A copy never carries a prompt (replication drops them): an own row keeps the ones it has.
+    putSessionRow(handle, mine ? mergeLeaderCopy(mine, r) : claimed ? claimedCopy(r, own) : own && rowOwnedHere(r, own) ? { ...r, judge: undefined } : r);
+    // The row is this host's here while the leader's version says it is not: kept, so the host
+    // can give the row back to it once no session of this host holds it (stranded-own-rows.ts).
+    if ((mine || claimed) && !rowOwnedHere(r, own)) { noteLeaderDisown(handle, r); disowned++; }
+    else forgetLeaderDisown(handle, sid);
+  }
+  return { keptOwn, skippedOwn, disowned };
 }
 
 /** Rows of a copy put one transaction of the sliced apply takes, and removed ids. */
@@ -633,29 +675,52 @@ export const COPY_SLICE_REMOVES = 25;
 /**
  * applySessionCopy in slices, the loop free between them: one transaction of up to
  * COPY_SLICE_ROWS rows (or COPY_SLICE_REMOVES removed ids) at a time. A put is up to 256 KB of
- * rows; each row is read (its own-row check) and written with its prompt state, about 0.5 to 1 ms
- * of CPU a row, so a whole put in one transaction held a host's loop 10 to 40 ms on clouddev's
- * rows (2026-12-13), more under load. The rows are separate sessions, and the copy's bookkeeping
- * (its hashes) follows only once every slice is in: a reader between two slices sees some rows of
- * the put new and some not yet, as it would between two puts, and a stop between slices leaves
- * rows whose hashes the next round finds stale and sends again.
+ * rows; each row is read (its own-row check) and written with its prompt state, so a whole put in
+ * one transaction held a host's loop 10 to 40 ms on clouddev's rows (2026-12-13), more under load.
+ *
+ * - Each slice takes the write lock as the leader's sections do (whenFree): tried at once, else
+ *   waited for with the loop free, never inside SQLite's busy wait on the loop thread.
+ * - Each slice checks every row's owner in its own transaction (`ownHost`): a start that claims a
+ *   row between two slices keeps it.
+ * - The rows go in first, then the removed ids: a rename (its old id removed, its new row put)
+ *   never leaves a reader between two slices with neither id. An id both removed and put is
+ *   removed in its row's slice, just before the row, as one transaction does it.
+ * - The rows are separate sessions, and the copy's bookkeeping (its hashes) follows only once every
+ *   slice is in: a reader between two slices sees some rows of the put new and some not yet, as it
+ *   would between two puts, and a stop between slices leaves rows the next round sends again.
  */
-export async function applySessionCopyInSlices(change: { rows?: readonly SessionRecord[]; removeIds?: readonly string[]; ownHost?: string }): Promise<{ keptOwn: number; skippedOwn: number }> {
-  const removeIds = change.removeIds ?? [];
+export async function applySessionCopyInSlices(change: CopyChange): Promise<{ keptOwn: number; skippedOwn: number }> {
   const rows = change.rows ?? [];
+  const removed = new Set(change.removeIds ?? []);
   let keptOwn = 0;
   let skippedOwn = 0;
   let first = true;
   const step = async (part: { rows?: readonly SessionRecord[]; removeIds?: readonly string[] }): Promise<void> => {
     if (!first) await new Promise<void>((resolve) => setImmediate(resolve));
     first = false;
-    const r = applySessionCopy({ ...part, ownHost: change.ownHost });
+    const r = await copyWriteWhenFree({ ...part, ownHost: change.ownHost });
     keptOwn += r.keptOwn;
     skippedOwn += r.skippedOwn;
   };
+  for (let i = 0; i < rows.length; i += COPY_SLICE_ROWS) {
+    const slice = rows.slice(i, i + COPY_SLICE_ROWS);
+    const again = slice.map((r) => r.claudeSessionId).filter((id) => removed.delete(id));
+    await step({ rows: slice, ...(again.length > 0 ? { removeIds: again } : {}) });
+  }
+  const removeIds = [...removed];
   for (let i = 0; i < removeIds.length; i += COPY_SLICE_REMOVES) await step({ removeIds: removeIds.slice(i, i + COPY_SLICE_REMOVES) });
-  for (let i = 0; i < rows.length; i += COPY_SLICE_ROWS) await step({ rows: rows.slice(i, i + COPY_SLICE_ROWS) });
   return { keptOwn, skippedOwn };
+}
+
+/** One copy write, its write lock taken with the loop free (whenFree). */
+async function copyWriteWhenFree(change: CopyChange): Promise<{ keptOwn: number; skippedOwn: number }> {
+  const handleNow = (): DatabaseType => {
+    const shared = openForWrite();
+    return isHostReplica() ? copyWriter() : shared;
+  };
+  const run = (h: DatabaseType): CopyApplied => (h === db ? applyCopyIn(h, change) : copyWrite(h, () => applyCopyIn(h, change)));
+  const pending = whenFree(handleNow, run);
+  return settledCopy(pending instanceof Promise ? await pending : pending);
 }
 
 /** A copied row as this host's own (host = its key, judge 'host'): the leader's mark, before its copy says it. */
@@ -913,7 +978,7 @@ export function closeCompanionSessionCopy(): void {
  */
 export function closeDb(): void {
   closeCompanionSessionCopy();
-  closeOwnRowWriter();
+  forgetOwnRowGuard();
   if (applyHandle) {
     try { applyHandle.close(); } catch (err) { log.session.warn('session-db apply connection close error', { err: String(err) }); }
     applyHandle = null;
@@ -986,57 +1051,68 @@ export function transactionWhenFree<T>(fn: (db: DatabaseType) => T): T | Promise
   const handle = openForWrite();
   // A host replica's copy is query_only (BEGIN IMMEDIATE is refused there): its sections only
   // read, except a host that runs its sessions, whose sections write its own rows through the
-  // own-row writer (below), which refuses any other row.
+  // own-row writer (below), which refuses any other row. Own rows turned off during a wait: the
+  // shared handle, which refuses the write.
   if (isHostReplica()) {
-    const own = ownRowWriter();
-    if (own) return own.inTransaction ? own.transaction(fn)(own) : own.transaction(fn).immediate(own);
+    if (ownRowWriter()) return whenFree(() => ownRowWriter() ?? openForWrite(), fn);
     return handle.transaction(fn)(handle);
   }
-  // Inside a caller's transaction the lock is held already: a savepoint, as transaction() does.
+  return whenFree(openForWrite, fn);
+}
+
+/**
+ * Run `fn` in one IMMEDIATE transaction on the connection `handleNow` names, its write lock taken
+ * with the loop free. Inside a caller's transaction the lock is held already: a savepoint, as
+ * transaction() does. Free now (the usual case): it runs and commits before this returns, with no
+ * extra turn of the loop, so a caller's order of events is what it was with transaction(). Held:
+ * tried again after a wait (waitForLockThenRun), on the connection `handleNow` names then.
+ */
+function whenFree<T>(handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): T | Promise<T> {
+  const handle = handleNow();
   if (handle.inTransaction) return handle.transaction(fn)(handle);
-  // Free now (the usual case): it runs and commits before this returns, with no extra turn of
-  // the loop, so a caller's order of events is what it was with transaction().
   if (tryBeginImmediate(handle)) return runLocked(handle, fn);
-  return waitForLockThenRun(fn);
+  return waitForLockThenRun(handleNow, fn);
 }
 
 // ── A host's own rows (sessions/session-row-owner.ts rowOwnedHere) ──
 //
 // A host replica's sessions.sqlite is the leader's copy, read only (copy-guard.ts). A host that
-// runs and judges its sessions writes its own rows there: through a connection of its own whose
-// TEMP triggers refuse every write of a row that is not this host's (host = its key, judge
-// 'host'), before and after the write, so the copy's other rows stay the leader's. The follower
-// apply connection (applySessionCopy) stays the one writer of those.
+// runs and judges its sessions writes its own rows there, through the apply connection (the one
+// writer of the file in this process), whose TEMP triggers refuse every write of a row that is not
+// this host's (host = its key, judge 'host'), before and after the write, so the copy's other rows
+// stay the leader's. Only a copy write (copyWrite: applySessionCopy, a start's claim, a row given
+// back) passes them.
 
 /** What a write of another row is refused with. */
 export const NOT_OWN_ROW = 'session-db: this host writes only its own session rows';
 
-let ownRows: { hostKey: string; handle: DatabaseType | null } | null = null;
+/** The host whose own rows may be written, and the connection its guard triggers are on now (null: none yet). */
+let ownRows: { hostKey: string; guarded: DatabaseType | null } | null = null;
 
 /** Turn the own-row writer on for `hostKey` (a host whose service runs its sessions), or off (null). */
 export function allowOwnRowWrites(hostKey: string | null): void {
   const key = (hostKey ?? '').trim();
-  ownRows = key ? { hostKey: key, handle: ownRows?.hostKey === key ? ownRows.handle : null } : null;
+  ownRows = key ? { hostKey: key, guarded: ownRows?.hostKey === key ? ownRows.guarded : null } : null;
 }
 
-/** The own-row writer is the apply connection: closing that (closeShared, closeDb) closes it. */
-function closeOwnRowWriter(): void {
-  if (ownRows) ownRows.handle = null;
+/** The apply connection closes (closeShared, closeDb): the next own-row write puts the guard on the new one. */
+function forgetOwnRowGuard(): void {
+  if (ownRows) ownRows.guarded = null;
 }
 
 /**
  * The connection a host's own rows are written through: the apply connection (copyWriter, the
  * one writer of the file in this process), with TEMP triggers that refuse any write of a row not
- * this host's, before and after the write, except inside a copy write (asCopyWriter). The host key
+ * this host's, before and after the write, except inside a copy write (copyWrite). The host key
  * is a TEMP row the triggers read, so a new key needs no new triggers.
  */
 function ownRowWriter(): DatabaseType | null {
   if (!ownRows || !isHostReplica()) return null;
   const h = copyWriter();
-  if (ownRows.handle === h) return h;
+  if (ownRows.guarded === h) return h;
   h.exec('CREATE TEMP TABLE IF NOT EXISTS own_host (k TEXT NOT NULL); DELETE FROM temp.own_host;');
   h.prepare('INSERT INTO temp.own_host (k) VALUES (?)').run(ownRows.hostKey);
-  const own = (r: string) => `(${r}.host = (SELECT k FROM temp.own_host) AND ${r}.payload IS NOT NULL AND json_valid(${r}.payload) AND json_extract(${r}.payload, '$.judge') = 'host')`;
+  const own = (r: string) => `(${r}.host = (SELECT k FROM temp.own_host) AND ${judgedRowSql(r)})`;
   const guarded = 'NOT EXISTS (SELECT 1 FROM temp.copy_write_open) AND';
   const refuse = `SELECT RAISE(ABORT, '${NOT_OWN_ROW}');`;
   // A stored row of this host is updated where it is (putSessionRow): the update trigger reads the row as stored.
@@ -1053,7 +1129,7 @@ function ownRowWriter(): DatabaseType | null {
     CREATE TEMP TRIGGER IF NOT EXISTS own_prompts_update BEFORE UPDATE ON main.session_prompts WHEN ${guarded} NOT (${ownPrompt('OLD')} AND ${ownPrompt('NEW')}) BEGIN ${refuse} END;
     CREATE TEMP TRIGGER IF NOT EXISTS own_prompts_delete BEFORE DELETE ON main.session_prompts WHEN ${guarded} NOT ${ownPrompt('OLD')} BEGIN ${refuse} END;
   `);
-  ownRows.handle = h;
+  ownRows.guarded = h;
   return h;
 }
 
@@ -1087,7 +1163,7 @@ function runLocked<T>(handle: DatabaseType, fn: (db: DatabaseType) => T): T {
   }
 }
 
-async function waitForLockThenRun<T>(fn: (db: DatabaseType) => T): Promise<T> {
+async function waitForLockThenRun<T>(handleNow: () => DatabaseType, fn: (db: DatabaseType) => T): Promise<T> {
   const start = performance.now();
   let tries = 1;
   let delay = 1;
@@ -1108,7 +1184,7 @@ async function waitForLockThenRun<T>(fn: (db: DatabaseType) => T): Promise<T> {
     await new Promise<void>((resolve) => setTimeout(resolve, Math.min(delay, lockBudgetMs - waited)));
     delay = Math.min(delay * 2, LOCK_RETRY_MAX_MS);
     // A wipe or a close in the wait replaced the connection: try on the one there is now.
-    const handle = openForWrite();
+    const handle = handleNow();
     if (tryBeginImmediate(handle)) {
       const total = performance.now() - start;
       lockWaitStats.waits += 1;
@@ -1746,10 +1822,11 @@ export function putSessionRow(
  * One primary-key seek that compares inside SQLite (the stored payload never becomes a JS string:
  * the store's reads are bounded, tests/core/session-store-prompt-readers.test.ts), against the row
  * as it is NOW on `handle`, never a row the caller read earlier: two writes of one id in a
- * transaction (A to B, then back to A) must both be made. On a host's own-row writer only a row of
- * that host is compared: a write of any other row still reaches the REPLACE, whose triggers refuse
- * it as before (and a row of another owner written as this host's is refused by the UPDATE's own
- * trigger, on the row as stored).
+ * transaction (A to B, then back to A) must both be made. On a host's own-row writer, outside a
+ * copy write, only a row of that host is compared: a write of any other row still reaches the
+ * REPLACE, whose triggers refuse it as before (and a row of another owner written as this host's
+ * is refused by the UPDATE's own trigger, on the row as stored). A copy write (copyWrite, the
+ * guard aside) compares every row: the leader's rows of a put are updated in place, or left alone.
  *
  * What an UPDATE leaves that a REPLACE did not: the row's rowid; a column of an older table that
  * no build names any more (a REPLACE set it NULL, nothing reads it); and the one-session-per-task
@@ -1757,7 +1834,9 @@ export function putSessionRow(
  * the two columns their rule reads (sessions/one-session-per-task.ts).
  */
 function columnsThatDiffer(handle: DatabaseType, cols: readonly string[], bound: Record<string, unknown>, session: SessionRecord): string[] | null {
-  if (ownRows?.handle === handle && !(bound.host === ownRows.hostKey && session.judge === 'host')) return null;
+  // The own-row guard would refuse another row's UPDATE: the whole row goes in, and its triggers say
+  // no. A copy write (the guard aside) compares like any other writer.
+  if (copyWriteDepth === 0 && ownRows?.guarded === handle && !(bound.host === ownRows.hostKey && session.judge === 'host')) return null;
   const key = cols.join(',');
   let sql = differSql.get(key);
   if (!sql) {

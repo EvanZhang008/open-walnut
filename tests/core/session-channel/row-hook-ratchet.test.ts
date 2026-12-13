@@ -21,8 +21,8 @@ const NOTE_WITHIN_LINES = 40
 /** Writes that need no row fact, by the function they are in, with why. */
 const NO_ROW_FACT: Record<string, Record<string, string>> = {
   'src/core/session-db.ts': {
-    applySessionCopy: "the leader's sessions copy on a host: an own row takes only its leader fields, which the leader already holds",
-    putSessionRow: "the store's one row writer: each tracker write notes the row it hands it (writeSessionRowSqlite, completeTaskSessions' writeRow); the copy writers that call it need none (applySessionCopy, applyCompanionSessionCopy above; a start's claim of a copied row, claimStartingRow, whose runner's first own write is the session's born record, a resume's claim announcing its row at once, host-boot.ts taken; an own row given back to the leader, handOwnRowBack, which is the leader's own)",
+    applyCopyIn: "the leader's sessions copy on a host: an own row takes only its leader fields, which the leader already holds",
+    putSessionRow: "the store's one row writer: each tracker write notes the row it hands it (writeSessionRowSqlite, completeTaskSessions' writeRow); the copy writers that call it need none (applyCopyIn, applyCompanionSessionCopy above; a start's claim of a copied row, claimStartingRow, whose runner's first own write is the session's born record, a resume's claim announcing its row at once, host-boot.ts taken; an own row given back to the leader, handOwnRowBack, which is the leader's own)",
     promptBatch: "a strip or unsplit batch of the prompt split (session-prompt-jobs.ts): runLockedSessionRowJob notes every row it names",
     fillTextRefsBatch: "a fill batch of the prompt_text_refs column (session-prompt-jobs.ts): runLockedSessionRowJob notes every row it names",
     refreshPromptStubsIn: "the leader switch's path rewrite of an offline home (leader/switch/home-paths.ts): no server runs on the file, so no row hook listens",
