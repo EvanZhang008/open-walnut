@@ -6,9 +6,12 @@
  * process does. The own-row guard still refuses any row not the host's, except inside a copy write.
  *
  * Scenarios: a write between a read and its use, two readers at once, a copy applied in slices while
- * a list is read, a copy write that fails half way (and a restart between slices), a file without
- * the judged rows' index (an older build's, a malformed payload on it), an empty store, and a commit
- * from another process.
+ * a list is read, a read inside an open write section, a lost change record, a copy write that fails
+ * half way, a put the follower stops half way (its hashes, a restart), a rename across slices, a
+ * start that claims a row while the purge runs, another connection holding the write lock, the
+ * leader's rows of a put compared as stored, a nested copy write, a file without the judged rows'
+ * index (an older build's, a malformed payload on it, a payload written with spaces), an empty
+ * store, and a commit from another process.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -26,8 +29,9 @@ import { _resetServerRoleForTesting } from '../../../src/core/server-role.js'
 import * as sdb from '../../../src/core/session-db.js'
 import * as tracker from '../../../src/core/session-tracker.js'
 import { markSessionStoppedInSqlite } from '../../../src/hooks/session-status-store.js'
+import { sessionCopyHash, sessionsFollower, projectSession, _resetSessionsCopyForTesting } from '../../../src/core/replication/kinds/sessions.js'
 import Database from '../../../src/lib/sqlite.js'
-import { buildLateIndexesNow } from '../../../src/lib/sqlite-late-index.js'
+import { buildLateIndexesNow, hasIndex } from '../../../src/lib/sqlite-late-index.js'
 import type { SessionRecord } from '../../../src/core/types.js'
 
 const KEY = 'devbox'
@@ -40,9 +44,15 @@ const scans = () => tracker._sessionStoreStatsForTesting().fullScans
 const activityOf = async (sid: string) => (await tracker.listSessions()).find((s) => s.claudeSessionId === sid)?.activity
 
 function asHostReplica(): void {
-  process.env.WALNUT_ROLE = 'replica'
-  process.env.WALNUT_HOST_KEY = KEY
+  // The host replica program (it keeps the copies: replication/kinds/gate.ts keepsCopies).
+  Object.assign(process.env, { WALNUT_ROLE: 'replica', WALNUT_PLACEMENT: 'host', WALNUT_HOST_SERVER: '1', WALNUT_HOST_KEY: KEY })
   _resetServerRoleForTesting()
+}
+const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
+/** The rows' activities in the store's order, read through a connection of the test's own. */
+function storedActivities(): Array<{ id: string; act: string | null }> {
+  const db = new Database(sdb.SESSION_DB_PATH, { readonly: true })
+  try { return (db.prepare('SELECT claude_session_id AS id, activity AS act FROM sessions ORDER BY rowid').all() as Array<{ id: string; act: string | null }>) } finally { db.close() }
 }
 
 async function freshStore(): Promise<void> {
@@ -51,12 +61,12 @@ async function freshStore(): Promise<void> {
   tracker._resetSessionTrackerForTesting()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
+  _resetSessionsCopyForTesting()
   asHostReplica()
   sdb.allowOwnRowWrites(KEY)
 }
 
 beforeAll(async () => {
-  for (const k of ['WALNUT_PLACEMENT', 'WALNUT_HOST_SERVER']) delete process.env[k]
   await freshStore()
 })
 
@@ -64,7 +74,7 @@ afterAll(async () => {
   sdb.allowOwnRowWrites(null)
   sdb.closeDb()
   tracker._resetSessionTrackerForTesting()
-  for (const k of ['WALNUT_ROLE', 'WALNUT_HOST_KEY']) delete process.env[k]
+  for (const k of ['WALNUT_ROLE', 'WALNUT_PLACEMENT', 'WALNUT_HOST_SERVER', 'WALNUT_HOST_KEY']) delete process.env[k]
   _resetServerRoleForTesting()
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 })
@@ -121,7 +131,12 @@ describe('a host replica\'s snapshot follows the writes of its own process', () 
     }
     await put
     expect(seen.length).toBeGreaterThan(1)
-    for (const acts of seen) expect(new Set(acts).size).toBeLessThanOrEqual(2)
+    // Each read is between two slices: the first k slices' rows new, every other row as before.
+    for (const acts of seen) {
+      const landed = acts.filter((a) => a === 'v1').length
+      expect(landed % sdb.COPY_SLICE_ROWS).toBe(0)
+      expect(acts).toEqual([...Array(landed).fill('v1'), ...Array(40 - landed).fill('v0')])
+    }
     expect(new Set((await tracker.listSessions()).map((s) => s.activity))).toEqual(new Set(['v1']))
     expect(scans()).toBe(before)
   })
@@ -141,20 +156,173 @@ describe('a host replica\'s snapshot follows the writes of its own process', () 
     expect(await activityOf('leader-0')).toBe('next')
   })
 
-  it('a restart between two slices of a put: the store opens on what was written, and the rest lands after', async () => {
+  it('a put the follower stops half way: the slices in stay after a restart, no row of the put counts as stored, the next round sends it whole', async () => {
     await freshStore()
-    sdb.applySessionCopy({ rows: leaderRows(2 * sdb.COPY_SLICE_ROWS), ownHost: KEY })
-    const rows = leaderRows(2 * sdb.COPY_SLICE_ROWS).map((r) => ({ ...r, activity: 'v1' }))
-    // The first slice, then the process stops (the second slice is the next round's).
-    sdb.applySessionCopy({ rows: rows.slice(0, sdb.COPY_SLICE_ROWS), ownHost: KEY })
+    const first = leaderRows(2 * sdb.COPY_SLICE_ROWS)
+    expect(await sessionsFollower().put({ rows: first })).toMatchObject({ ok: true, stored: first.length })
+    // The second slice cannot be stored (a value JSON cannot write), as a stop in the middle of the put.
+    // The title changes too: the copy's hash leaves out the activity (sessions.ts VOLATILE_SESSION_FIELDS).
+    const next = first.map((r) => ({ ...r, activity: 'v1', title: 'v1' }))
+    next[sdb.COPY_SLICE_ROWS] = { ...next[sdb.COPY_SLICE_ROWS]!, bad: 10n } as never
+    await expect(sessionsFollower().put({ rows: next })).rejects.toThrow()
+    // A restart (the follower's state read again from its file): what the first slice wrote is
+    // there, nothing of the second.
     sdb.allowOwnRowWrites(null)
     sdb.closeDb()
     tracker._resetSessionTrackerForTesting()
+    _resetSessionsCopyForTesting()
     sdb.allowOwnRowWrites(KEY)
+    const follower = sessionsFollower()
     const acts = (await tracker.listSessions()).map((s) => s.activity)
-    expect(acts.filter((a) => a === 'v1')).toHaveLength(sdb.COPY_SLICE_ROWS)
-    await sdb.applySessionCopyInSlices({ rows, ownHost: KEY })
+    expect(acts).toEqual([...Array(sdb.COPY_SLICE_ROWS).fill('v1'), ...Array(sdb.COPY_SLICE_ROWS).fill('v0')])
+    // The follower's hashes still name the first put's rows: the next manifest asks for every row of the stopped put.
+    const good = next.map((r) => ({ ...r, bad: undefined }))
+    const asked = await follower.sync({ entries: good.map((r) => ({ k: r.claudeSessionId, h: sessionCopyHash(projectSession(r)) })), keep: [], leftOut: [] })
+    expect(asked.ok).toBe(true)
+    expect([...((asked as { need?: string[] }).need ?? [])].sort()).toEqual(good.map((r) => r.claudeSessionId).sort())
+    expect(await follower.put({ rows: good })).toMatchObject({ ok: true, stored: good.length })
     expect(new Set((await tracker.listSessions()).map((s) => s.activity))).toEqual(new Set(['v1']))
+  })
+
+  it('a rename across slices (its old id removed, its new row put): every read between two slices holds one of the two ids', async () => {
+    await freshStore()
+    sdb.applySessionCopy({ rows: leaderRows(3 * sdb.COPY_SLICE_ROWS), ownHost: KEY })
+    await tracker.listSessions()
+    // The leader renamed leader-0; its new row is the last of the put.
+    const rows = [...leaderRows(3 * sdb.COPY_SLICE_ROWS - 1, 1).map((r) => ({ ...r, activity: 'v1' })), row('leader-0-renamed', { activity: 'v1' })]
+    const put = sdb.applySessionCopyInSlices({ rows, removeIds: ['leader-0'], ownHost: KEY })
+    let done = false
+    void put.then(() => { done = true })
+    let reads = 0
+    while (!done) {
+      const ids = new Set((await tracker.listSessions()).map((s) => s.claudeSessionId))
+      expect(ids.has('leader-0') || ids.has('leader-0-renamed')).toBe(true)
+      reads++
+      await nextTurn()
+    }
+    await put
+    expect(reads).toBeGreaterThan(1)
+    const ids = (await tracker.listSessions()).map((s) => s.claudeSessionId)
+    expect(ids).toContain('leader-0-renamed')
+    expect(ids).not.toContain('leader-0')
+  })
+
+  it('an id both removed and put in one put is stored, as one transaction stores it', async () => {
+    await freshStore()
+    sdb.applySessionCopy({ rows: leaderRows(2), ownHost: KEY })
+    await sdb.applySessionCopyInSlices({ rows: [row('leader-1', { activity: 'again' })], removeIds: ['leader-0', 'leader-1'], ownHost: KEY })
+    expect(storedActivities()).toEqual([{ id: 'leader-1', act: 'again' }])
+  })
+
+  it('a read inside an open write section sees a copy slice that landed meanwhile', async () => {
+    await freshStore()
+    sdb.applySessionCopy({ rows: leaderRows(4), ownHost: KEY })
+    await tracker.listSessions()
+    const before = scans()
+    await tracker._withSessionWriteLockForTesting(async () => {
+      // A section that awaits between its transactions; a copy put lands in the wait.
+      await sdb.applySessionCopyInSlices({ rows: [row('leader-2', { activity: 'landed' })], ownHost: KEY })
+      expect(await activityOf('leader-2')).toBe('landed')
+    })
+    expect(await activityOf('leader-2')).toBe('landed')
+    expect(scans()).toBe(before)
+  })
+
+  it('a change record that cannot be read drops the snapshot: the next read scans and sees the write', async () => {
+    await freshStore()
+    sdb.applySessionCopy({ rows: leaderRows(4), ownHost: KEY })
+    await tracker.listSessions()
+    const before = scans()
+    sdb.applySessionCopy({ rows: [row('leader-1', { activity: 'unrecorded' })], ownHost: KEY })
+    // The record of that write is lost (its temp table gone with its triggers).
+    sdb.sessionSnapshotHandle()!.exec(`
+      DROP TRIGGER temp.session_rows_changed_insert; DROP TRIGGER temp.session_rows_changed_update;
+      DROP TRIGGER temp.session_rows_changed_delete; DROP TABLE temp.session_rows_changed;`)
+    expect(await activityOf('leader-1')).toBe('unrecorded')
+    expect(scans()).toBe(before + 1)
+  })
+
+  it('a start that claims a row while the purge runs keeps it, its prompts and its disown note', async () => {
+    await freshStore()
+    const n = 4 * sdb.COPY_SLICE_REMOVES
+    sdb.applySessionCopy({ rows: leaderRows(n), ownHost: KEY })
+    const last = `leader-${n - 1}`
+    const purge = sessionsFollower().step('purge', {})
+    // Between two slices of the purge: a resume of the last row is handed to this host.
+    while (storedActivities().length === n) await nextTurn()
+    expect(storedActivities().length).toBeGreaterThan(0)
+    sdb.claimStartingRow(last, row(last, { appliedAppendSystemPrompt: 'the spawn prompt' } as never))
+    expect(await purge).toMatchObject({ ok: true })
+    expect(storedActivities().map((r) => r.id)).toEqual([last])
+    const db = new Database(sdb.SESSION_DB_PATH, { readonly: true })
+    try {
+      expect(sdb.readSessionPrompts(db as never, last).appliedAppendSystemPrompt).toBe('the spawn prompt')
+      expect(db.prepare('SELECT claude_session_id FROM session_leader_disowns').pluck().all()).toEqual([last])
+    } finally { db.close() }
+  })
+
+  it('another connection holding the write lock does not hold the loop: a put and an own-row write wait with the loop free', async () => {
+    await freshStore()
+    await tracker.createSessionRecord('own-lock', '', 'p', '/tmp', { host: KEY, judge: 'host' } as never)
+    sdb.applySessionCopy({ rows: leaderRows(2), ownHost: KEY })
+    const other = new Database(sdb.SESSION_DB_PATH)
+    other.exec('BEGIN IMMEDIATE')
+    let ticks = 0
+    const timer = setInterval(() => { ticks++ }, 5)
+    try {
+      const t0 = performance.now()
+      const put = sdb.applySessionCopyInSlices({ rows: [row('leader-0', { activity: 'waited' })], ownHost: KEY })
+      const own = tracker.updateSessionRecord('own-lock', { activity: 'waited too' })
+      // Both calls came back at once, and the loop runs while they wait.
+      expect(performance.now() - t0).toBeLessThan(100)
+      await new Promise((resolve) => setTimeout(resolve, 120))
+      expect(ticks).toBeGreaterThan(3)
+      other.exec('COMMIT')
+      await put
+      await own
+    } finally {
+      clearInterval(timer)
+      if (other.inTransaction) other.exec('ROLLBACK')
+      other.close()
+    }
+    expect(await activityOf('leader-0')).toBe('waited')
+    expect(await activityOf('own-lock')).toBe('waited too')
+  })
+
+  it('a copy put compares the leader\'s rows as stored with the own-row guard on: a changed row is updated in place, an unchanged one written not at all', async () => {
+    await freshStore()
+    sdb.applySessionCopy({ rows: leaderRows(2), ownHost: KEY })
+    // An own write puts the guard on the apply connection.
+    await tracker.createSessionRecord('own-cmp', '', 'p', '/tmp', { host: KEY, judge: 'host' } as never)
+    const rowidOf = (id: string) => {
+      const db = new Database(sdb.SESSION_DB_PATH, { readonly: true })
+      try { return db.prepare('SELECT rowid FROM sessions WHERE claude_session_id = ?').pluck().get(id) } finally { db.close() }
+    }
+    const id0 = rowidOf('leader-0')
+    let stats = sdb.sessionRowWriteStats()
+    await sdb.applySessionCopyInSlices({ rows: [row('leader-0', { activity: 'changed' })], ownHost: KEY })
+    expect(sdb.sessionRowWriteStats().rowsUpdated).toBe(stats.rowsUpdated + 1)
+    expect(rowidOf('leader-0')).toBe(id0)
+    expect(await activityOf('leader-0')).toBe('changed')
+    stats = sdb.sessionRowWriteStats()
+    await sdb.applySessionCopyInSlices({ rows: [row('leader-0', { activity: 'changed' })], ownHost: KEY })
+    const after = sdb.sessionRowWriteStats()
+    expect(after.rowsUpdated).toBe(stats.rowsUpdated)
+    expect(after.rowsSame).toBe(stats.rowsSame + 1)
+    expect(rowidOf('leader-0')).toBe(id0)
+    // And the guard still refuses the leader's row to the host's own writer.
+    await expect(tracker.updateSessionRecord('leader-1', { human_note: 'x' })).rejects.toThrow(sdb.NOT_OWN_ROW)
+  })
+
+  it('a nested copy write leaves the outer one\'s mark: the outer write goes on past it', async () => {
+    await freshStore()
+    await tracker.createSessionRecord('own-nest', '', 'p', '/tmp', { host: KEY, judge: 'host' } as never)
+    sdb._asCopyWriterForTesting((h) => {
+      sdb.applySessionCopy({ rows: [row('inner')], ownHost: KEY })
+      sdb.putSessionRow(h, row('outer'))
+    })
+    expect(storedActivities().map((r) => r.id).sort()).toEqual(['inner', 'outer', 'own-nest'])
+    await expect(tracker.updateSessionRecord('outer', { human_note: 'x' })).rejects.toThrow(sdb.NOT_OWN_ROW)
   })
 
   it('a commit from another process (the on-stop hook\'s connection) is read: the snapshot scans again', async () => {
@@ -179,39 +347,51 @@ describe('a copy write never takes a whole put in one transaction', () => {
 })
 
 describe('the own-row ids of a host (the judged rows\' index)', () => {
-  it('answered by the index once built, and by the payloads on a file without it (an older build\'s), a malformed payload included', async () => {
+  it('answered by the index once built, and by the statement before it on a file without it (an older build\'s), a malformed payload and one written with spaces included', async () => {
     await freshStore()
     sdb.applySessionCopy({ rows: [row('leader-a', { host: KEY }), row('other-host', { host: 'elsewhere', judge: 'host' } as never)] })
     await tracker.createSessionRecord('own-a', '', 'p', '/tmp', { host: KEY, judge: 'host' } as never)
     await tracker.createSessionRecord('own-b', '', 'p', '/tmp', { host: KEY, judge: 'host' } as never)
-    // A row of this host whose payload is not JSON (written by hand, or by a broken build).
+    // Rows of this host written by hand (or by a broken build): a payload that is not JSON, and one
+    // whose JSON has a space after each colon.
     const raw = new Database(sdb.SESSION_DB_PATH)
     try {
       raw.prepare("INSERT INTO sessions (claude_session_id, host, payload) VALUES ('broken', ?, '{not json')").run(KEY)
+      raw.prepare(`INSERT INTO sessions (claude_session_id, host, payload) VALUES ('spaced', ?, '{"judge": "host", "title": "spaced"}')`).run(KEY)
     } finally { raw.close() }
-    const want = ['own-a', 'own-b']
-    // No index yet: the store's rows had rows at its open, so the index waits for the worker.
-    const handle = sdb.getDb()!
-    const hasIndex = () => !!handle.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(sdb.JUDGED_HOST_INDEX)
-    if (hasIndex()) {
-      const w = new Database(sdb.SESSION_DB_PATH)
-      try { w.exec(`DROP INDEX ${sdb.JUDGED_HOST_INDEX}`) } finally { w.close() }
+    const want = ['own-a', 'own-b', 'spaced']
+    // The plan of a statement, read on a connection of the test's own: an EXPLAIN run through bun
+    // leaves its statement open until it is collected, and the store's handle would read an old snapshot.
+    const planOf = (sql: string) => {
+      const db = new Database(sdb.SESSION_DB_PATH, { readonly: true })
+      try { return (db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(KEY) as Array<{ detail: string }>).map((r) => r.detail).join(' ') } finally { db.close() }
     }
+    const restart = () => {
+      sdb.allowOwnRowWrites(null)
+      sdb.closeDb()
+      tracker._resetSessionTrackerForTesting()
+      sdb.allowOwnRowWrites(KEY)
+    }
+    // A file without the index: the store's table was empty at its open, so the test drops the one made then.
+    const w = new Database(sdb.SESSION_DB_PATH)
+    try { w.exec(`DROP INDEX IF EXISTS ${sdb.JUDGED_HOST_INDEX}`) } finally { w.close() }
+    restart()
+    expect(hasIndex(sdb.getDb()!, sdb.JUDGED_HOST_INDEX)).toBe(false)
+    expect(planOf(sdb.ownSessionIdsSql(false))).not.toContain(sdb.JUDGED_HOST_INDEX)
     expect(sdb.ownSessionIdsInStore(KEY).sort()).toEqual(want)
-    // Built (as two minutes after an open): the same answer, and the plan reads only the index.
-    sdb.allowOwnRowWrites(null)
-    sdb.closeDb()
-    tracker._resetSessionTrackerForTesting()
-    sdb.allowOwnRowWrites(KEY)
-    sdb.getDb()
+    // The copy's owner check and the judge lookup are the same predicate: the spaced row is the
+    // host's own, kept by a removal; the malformed one is no one's.
+    expect(sdb.applySessionCopy({ removeIds: ['spaced'], ownHost: KEY }).keptOwn).toBe(1)
+    expect(sdb.sessionJudgeInStore('spaced')).toEqual({ host: KEY, judgedByHost: true })
+    expect(sdb.sessionJudgeInStore('broken')).toEqual({ host: KEY, judgedByHost: false })
+    // Built (as two minutes after an open): the same answer, and the statement the code runs reads the index.
     await buildLateIndexesNow()
-    const db = sdb.getDb()!
-    expect(!!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?").get(sdb.JUDGED_HOST_INDEX)).toBe(true)
+    restart()
+    expect(hasIndex(sdb.getDb()!, sdb.JUDGED_HOST_INDEX)).toBe(true)
+    expect(planOf(sdb.ownSessionIdsSql(true))).toContain(`INDEX ${sdb.JUDGED_HOST_INDEX} (host=?)`)
     expect(sdb.ownSessionIdsInStore(KEY).sort()).toEqual(want)
-    const plan = (db.prepare(`EXPLAIN QUERY PLAN SELECT claude_session_id FROM sessions WHERE host = ? AND json_valid(payload) AND json_extract(payload, '$.judge') = 'host'`).all(KEY) as Array<{ detail: string }>).map((r) => r.detail).join(' ')
-    expect(plan).toContain(`INDEX ${sdb.JUDGED_HOST_INDEX} (host=?)`)
     // A row made the host's own later is in the index at once.
     await tracker.createSessionRecord('own-c', '', 'p', '/tmp', { host: KEY, judge: 'host' } as never)
-    expect(sdb.ownSessionIdsInStore(KEY).sort()).toEqual([...want, 'own-c'])
+    expect(sdb.ownSessionIdsInStore(KEY).sort()).toEqual([...want, 'own-c'].sort())
   })
 })
