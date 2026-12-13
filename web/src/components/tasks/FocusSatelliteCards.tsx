@@ -223,6 +223,7 @@ export function GroupChip({ groupId, tier, label, path, leafId, project, showPro
           type="button"
           className="btn btn-icon btn-sm navigation-more task-group-chip-more"
           aria-haspopup="menu"
+          aria-expanded={folderMenu.openGroupId === target}
           aria-label={`${label} folder menu`}
           title="Folder actions"
           onClick={(e) => folderMenu.openFrom(e, { groupId: target, label, project, collapsed })}

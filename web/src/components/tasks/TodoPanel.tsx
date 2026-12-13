@@ -1058,6 +1058,7 @@ function FolderHeaderRow({ groupId, label, count, project, depth, folderDepth: n
             type="button"
             className="btn btn-icon btn-sm navigation-more task-group-chip-more"
             aria-haspopup="menu"
+            aria-expanded={folderMenu.openGroupId !== null}
             aria-label={`${label} folder menu`}
             title="Folder actions"
             onClick={(e) => folderMenu.openFrom(e, { groupId, label, project, collapsed })}
@@ -1602,6 +1603,7 @@ function ProjectHeaderRow({
                 className="btn btn-icon btn-sm navigation-more"
                 aria-label={`${projectDisplayName(project)} menu`}
                 aria-haspopup="menu"
+                aria-expanded={projectMenu.isOpen}
                 // See the chevron above: the row is a dnd-kit activator, so a 5px
                 // slip on this glyph would arm a project reorder and eat the click.
                 onPointerDown={(e) => e.stopPropagation()}
@@ -1676,6 +1678,7 @@ function EmptyFolderRow({ groupId, label, project, onRename, onDelete, onMoveToP
           type="button"
           className="btn btn-icon btn-sm navigation-more task-group-chip-more"
           aria-haspopup="menu"
+          aria-expanded={folderMenu.openGroupId !== null}
           aria-label={`${label} folder menu`}
           title="Folder actions"
           onClick={(e) => folderMenu.openFrom(e, { groupId, label, project })}

@@ -8,7 +8,7 @@
  *
  * A key here is a JSX element a person presses: a `<button>`, an element with an onClick, a role of
  * button or combobox, a tag named like a key (`Chip`, `FitButton`), or one that already carries
- * aria-haspopup. Three findings per file:
+ * aria-haspopup. Five findings per file:
  *  - caretNoPopup: a key holding MenuCaret without aria-haspopup (or a MenuCaret in no key at all);
  *  - popupNoCaret: a key with aria-haspopup whose body shows words, without MenuCaret;
  *  - silentOpener: a key whose onClick opens a picker or menu (a toggle of an open state that shows a
@@ -17,7 +17,13 @@
  *  - menuRowNoMark: a row of a menu (role menuitem, or a class named like a menu's or a kebab's row)
  *    that opens more (aria-haspopup: a flyout, a picker, a dialog) and shows words, without the one
  *    DisclosureChevron at its end (standard.md, Big menus 6; 2026-11-23: the task menu's Adopt and
- *    Release a worker rows opened their pickers with no mark).
+ *    Release a worker rows opened their pickers with no mark);
+ *  - popupNoOpenState: a key of the button family (`btn` in its class) that carries aria-haspopup and
+ *    no aria-expanded, so it never takes the family's on look while its menu is open (buttons.css:
+ *    `.btn[aria-haspopup][aria-expanded='true']`; 2026-12-13: twelve keys, the "···" of every row of
+ *    Home among them). A popup named by a spread (the menu hook's `buttonProps`) carries both. Not
+ *    read: a class kept in a variable (`className={cls}`), and a component other than
+ *    SettingsButton that draws the family key itself.
  *
  * A shared key may draw the caret itself on its `caret` prop (SettingsButton: `{caret && <MenuCaret />}`,
  * its own slot 4px after the label). That MenuCaret is the callers', so each `<SettingsButton caret>`
@@ -26,7 +32,7 @@
 import ts from 'typescript';
 
 export interface Finding { line: number; what: string }
-export interface KeyFindings { caretNoPopup: Finding[]; popupNoCaret: Finding[]; silentOpener: Finding[]; menuRowNoMark: Finding[] }
+export interface KeyFindings { caretNoPopup: Finding[]; popupNoCaret: Finding[]; silentOpener: Finding[]; menuRowNoMark: Finding[]; popupNoOpenState: Finding[] }
 
 type El = ts.JsxElement | ts.JsxSelfClosingElement;
 const opening = (el: El) => (ts.isJsxElement(el) ? el.openingElement : el);
@@ -252,6 +258,14 @@ const inMenu = (el: El) => /^(?:menuitem\w*|option|tab)$/.test(attrText(attr(el,
 /** A row of a menu: role menuitem, or a class named like a menu's or a kebab's row (`task-kebab-item`, `chat-plus-menu-item`). */
 const menuRow = (el: El) => /^menuitem/.test(attrText(attr(el, 'role')) ?? '') || /\b[\w-]*(?:menu|kebab)[\w-]*-item\b/.test(attrText(attr(el, 'className')) ?? '');
 
+/** A key of the button family: `btn` is one of the classes its className names, or it is the shared
+ *  SettingsButton, which draws `.btn` and passes its other props on. */
+const familyKey = (el: El) => tagName(el) === 'SettingsButton' || /(?<![\w-])btn(?![\w-])/.test(attrText(attr(el, 'className')) ?? '');
+/** aria-haspopup written on the element itself, and not "false". */
+const ownPopup = (el: El) => {
+  const v = attrText(attr(el, 'aria-haspopup'));
+  return v !== undefined && !/^(?:false|['"]false['"])$/.test(v.trim());
+};
 const lineOf = (sf: ts.SourceFile, n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
 const brief = (el: El) => opening(el).getText().replace(/\s+/g, ' ').slice(0, 100);
 
@@ -265,7 +279,7 @@ function keyAround(n: ts.Node): El | undefined {
 
 export function scanKeys(text: string, fileName = 'x.tsx'): KeyFindings {
   const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const out: KeyFindings = { caretNoPopup: [], popupNoCaret: [], silentOpener: [], menuRowNoMark: [] };
+  const out: KeyFindings = { caretNoPopup: [], popupNoCaret: [], silentOpener: [], menuRowNoMark: [], popupNoOpenState: [] };
   const states = shownStates(sf);
   const seen = new Set<El>();
   const visit = (n: ts.Node) => {
@@ -280,6 +294,7 @@ export function scanKeys(text: string, fileName = 'x.tsx'): KeyFindings {
         const kind = popupKind(n);
         if (asksCaret(n) && kind === undefined && !seen.has(n)) { seen.add(n); out.caretNoPopup.push({ line: lineOf(sf, n), what: brief(n) }); }
         if (kind !== undefined && menuRow(n) && nodeWords(n) && !rowMark(n) && !holdsCaret(n)) out.menuRowNoMark.push({ line: lineOf(sf, n), what: brief(n) });
+        if (ownPopup(n) && familyKey(n) && !menuRow(n) && !attr(n, 'aria-expanded')) out.popupNoOpenState.push({ line: lineOf(sf, n), what: brief(n) });
         if (kind === undefined) {
           const fold = attr(n, 'aria-expanded') && rowMark(n);
           if (!fold && !inMenu(n) && opens(n, sf, states)) out.silentOpener.push({ line: lineOf(sf, n), what: brief(n) });

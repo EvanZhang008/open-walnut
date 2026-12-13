@@ -243,6 +243,11 @@ export function QuickSortView({ query, tiers, onOpen, active }: {
     const box = from.getBoundingClientRect();
     snooze.open(target, { x: box.left, y: box.bottom }, from);
   };
+  // A card's Snooze key is open while its flyout is, and while the date picker it leads to is.
+  const snoozeOpenFor = (kind: Target['kind'], key: string) => {
+    const target = (snooze.state ?? pickDate.state)?.payload;
+    return !!target && target.kind === kind && (target.kind === 'task' ? target.item.task.id : target.project.key) === key;
+  };
 
   // Escape closes an open snooze flyout, never the board under it (the sheet leaves on an Escape
   // nobody prevented).
@@ -341,7 +346,7 @@ export function QuickSortView({ query, tiers, onOpen, active }: {
                 {tierKeyed(tierChoices(item.tier)).map(({ id, key }) => <button key={id} type="button" className="btn quick-sort-btn" data-sort-tier={id} data-sort-key={key} onClick={() => taskTier(item, id)}>{label(id)}{key && <small>{key}</small>}</button>)}
                 </div><div className="quick-sort-moves">
                 <button type="button" className="btn quick-sort-btn" data-sort-action="reply" onClick={() => { setCursor(i); setReplying(item.task.id); }}>Reply<small>R</small></button>
-                <button type="button" className="btn quick-sort-btn" data-sort-action="snooze" aria-haspopup="dialog" onClick={e => openSnooze({ kind: 'task', item }, e.currentTarget)}><span className="quick-sort-btn-line">Snooze<MenuCaret /></span><small>S</small></button>
+                <button type="button" className="btn quick-sort-btn" data-sort-action="snooze" aria-haspopup="dialog" aria-expanded={snoozeOpenFor('task', item.task.id)} onClick={e => openSnooze({ kind: 'task', item }, e.currentTarget)}><span className="quick-sort-btn-line">Snooze<MenuCaret /></span><small>S</small></button>
                 <button type="button" className="btn quick-sort-btn" data-sort-action="done" onClick={() => taskDone(item)}>Done<small>D</small></button>
                 <button type="button" className="btn btn-ghost quick-sort-btn" data-sort-action="skip" onClick={() => taskSkip(item)}>Skip<small>X</small></button>
               </div></div>}
@@ -365,7 +370,7 @@ export function QuickSortView({ query, tiers, onOpen, active }: {
               </div> : <div className="quick-sort-actions"><div className="quick-sort-tiers">
                 {tierKeyed(tiers.map(t => t.id).filter(id => (project.tiers[id] ?? 0) < open)).map(({ id, key }) => <button key={id} type="button" className="btn quick-sort-btn" data-sort-tier={id} data-sort-key={key} onClick={() => projectTier(project, id)}>All {label(id)}{key && <small>{key}</small>}</button>)}
                 </div><div className="quick-sort-moves">
-                <button type="button" className="btn quick-sort-btn" data-sort-action="snooze" aria-haspopup="dialog" onClick={e => openSnooze({ kind: 'project', project }, e.currentTarget)}><span className="quick-sort-btn-line">Snooze all<MenuCaret /></span><small>S</small></button>
+                <button type="button" className="btn quick-sort-btn" data-sort-action="snooze" aria-haspopup="dialog" aria-expanded={snoozeOpenFor('project', project.key)} onClick={e => openSnooze({ kind: 'project', project }, e.currentTarget)}><span className="quick-sort-btn-line">Snooze all<MenuCaret /></span><small>S</small></button>
                 <button type="button" className="btn quick-sort-btn" data-sort-action="tasks" onClick={() => sortProjectTasks(project)}><span className="quick-sort-btn-line">Sort its tasks{ICON_CHEVRON_RIGHT}</span></button>
                 <button type="button" className="btn btn-ghost quick-sort-btn" data-sort-action="skip" onClick={() => projectSkip(project)}>Skip<small>X</small></button>
               </div></div>}

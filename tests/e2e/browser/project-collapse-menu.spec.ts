@@ -511,6 +511,27 @@ async function openProjectMenuFromButton(page: Page, row: Locator, anItem: strin
   return menu
 }
 
+/**
+ * The row's "···" while its menu is open, with the pointer in the menu and so off the row: the key
+ * says it is open (aria-expanded), stays shown and is drawn on (the family's tint). Before
+ * 2026-12-13 it said nothing, so a hover-only key vanished under its own open menu. Returns the
+ * open key's fill, to compare with the closed key's.
+ */
+async function expectMoreKeyOpen(row: Locator, menu: Locator): Promise<string> {
+  const more = row.locator('.navigation-more')
+  await menu.getByRole('menuitem').first().hover()
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await expect(more).toHaveCSS('opacity', '1')
+  return more.evaluate((el) => getComputedStyle(el).backgroundColor)
+}
+
+/** After the menu closed: the key says so and is drawn as a plain key again. */
+async function expectMoreKeyClosed(row: Locator, openFill: string): Promise<void> {
+  const more = row.locator('.navigation-more')
+  await expect(more).toHaveAttribute('aria-expanded', 'false')
+  await expect.poll(() => more.evaluate((el) => getComputedStyle(el).backgroundColor)).not.toBe(openFill)
+}
+
 /** Two projects pinned into Focus: the minimum for the tier to draw labels at
  *  all (a single label separates nothing, so the panel suppresses it). */
 async function pinnedTwoProjectFixture(page: Page, stamp: string) {
@@ -1036,8 +1057,10 @@ test('pressing the "···" on a project row opens its menu and never folds it (
   // The whole point: the press reached the "···", not the row underneath it.
   await expect(label.locator('.collapse-chevron')).toHaveAttribute('aria-expanded', 'true')
   await expect(tierCard(page, f.a1.id)).toBeVisible()
+  const tierOpenFill = await expectMoreKeyOpen(label, tierMenu)
   await page.keyboard.press('Escape')
   await expect(tierMenu).toHaveCount(0)
+  await expectMoreKeyClosed(label, tierOpenFill)
 
   // The main-list half in the Projects view: projA's tasks are all pinned, and the
   // All view lists a pinned task only in its tier.
@@ -1047,9 +1070,25 @@ test('pressing the "···" on a project row opens its menu and never folds it (
   const listMenu = await openProjectMenuFromButton(page, header, 'Collapse project')
   await expect(header.locator('.collapse-chevron')).toHaveAttribute('aria-expanded', 'true')
   await expect(listRow(page, f.projA, f.a1.id)).toBeVisible()
+  const listOpenFill = await expectMoreKeyOpen(header, listMenu)
   await page.screenshot({ path: '/tmp/project-collapse/more-button-does-not-fold.png' })
   await page.keyboard.press('Escape')
   await expect(listMenu).toHaveCount(0)
+  await expectMoreKeyClosed(header, listOpenFill)
+
+  // A picker the menu leads to keeps the key open: the menu has closed, the pointer is in the
+  // picker, and the key is still there to say whose sort this is.
+  const sortMenu = await openProjectMenuFromButton(page, header, 'Collapse project')
+  await sortMenu.getByRole('menuitem', { name: /^Sort/ }).click()
+  await expect(sortMenu).toHaveCount(0)
+  const sortPicker = page.getByRole('listbox', { name: `Sort tasks of ${f.projA}` })
+  await sortPicker.getByRole('option').first().hover()
+  const more = header.locator('.navigation-more')
+  await expect(more).toHaveAttribute('aria-expanded', 'true')
+  await expect(more).toHaveCSS('opacity', '1')
+  await page.keyboard.press('Escape')
+  await expect(sortPicker).toHaveCount(0)
+  await expectMoreKeyClosed(header, listOpenFill)
 })
 
 test('a pointer SLIP on the "···", the chevron and the star still does what the user pressed', async ({ page }) => {

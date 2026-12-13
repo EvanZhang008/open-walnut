@@ -38,6 +38,10 @@ export interface FolderContextMenuHandle {
   openFrom: (event: ReactMouseEvent<HTMLElement>, target: FolderMenuTarget) => void;
   /** Render as a SIBLING of the row (see the note above). */
   node: ReactNode;
+  /** The folder whose menu is open, or a picker that menu led to (the project picker, a field
+   *  picker); else null. The row's "···" key reads it as its aria-expanded, so the key stays
+   *  shown and on until the whole pick is over. */
+  openGroupId: string | null;
 }
 
 export function useFolderContextMenu(actions: FolderMenuActions): FolderContextMenuHandle {
@@ -100,5 +104,7 @@ export function useFolderContextMenu(actions: FolderMenuActions): FolderContextM
     } as unknown as MouseEvent, target);
   };
 
-  return { open: menu.open, openFrom, node };
+  const openGroupId = menu.state?.payload.groupId ?? picker.state?.payload.groupId
+    ?? (settings.openScope?.kind === 'folder' ? settings.openScope.groupId : null);
+  return { open: menu.open, openFrom, node, openGroupId };
 }

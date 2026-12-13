@@ -155,6 +155,7 @@ function PlusControl({ actions, restLabel, wrapClassName }: {
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}
         title={title}
         aria-label={title}
+        aria-haspopup={single ? undefined : 'menu'}
         aria-expanded={single ? undefined : open}
         data-testid="plus-menu-trigger"
       >
@@ -291,6 +292,7 @@ export function ProjectKebabMenu({ project, isFavorite, onToggleFavorite, onView
         onPointerDown={(e) => e.stopPropagation()}
         title="Project actions"
         aria-label={`Actions for ${project}`}
+        aria-haspopup="menu"
         aria-expanded={open}
         aria-busy={busy || undefined}
         disabled={busy}

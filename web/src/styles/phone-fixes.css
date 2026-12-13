@@ -146,7 +146,8 @@
     position: absolute;
     inset: -7px;
   }
-  .app-shell-navigation .session-history .msg-more-btn:active {
+  .app-shell-navigation .session-history .msg-more-btn:active,
+  .app-shell-navigation .session-history .msg-more-btn[aria-expanded='true'] {
     opacity: 1;
   }
   .app-shell-navigation .session-history .session-msg-assistant .msg-more-btn {

@@ -10,7 +10,7 @@
  * row that opens more and so ends with DisclosureChevron: standard.md, Big menus 6), and a key whose
  * dialog is not a choice (a side chat drawer, a comment box, a status pill's card).
  *
- * Four checks over web/src, plugin-store and examples/plugins (menu-key-scan.ts reads the AST),
+ * Five checks over web/src, plugin-store and examples/plugins (menu-key-scan.ts reads the AST),
  * each baseline 0:
  *  1. a MenuCaret sits in a key that carries aria-haspopup;
  *  2. a key with aria-haspopup that shows words holds MenuCaret, when what it opens is a list
@@ -19,7 +19,11 @@
  *  3. a key whose press opens a picker, menu or popover (a toggle of a state the file shows one
  *     under, `toggle*Picker()`, `open*Menu()`, `onOpen*Picker`) carries aria-haspopup;
  *  4. a menu row that opens more (aria-haspopup) and shows words ends with DisclosureChevron
- *     (standard.md, Big menus 6), never a direction icon or no mark at all.
+ *     (standard.md, Big menus 6), never a direction icon or no mark at all;
+ *  5. a key of the button family that carries aria-haspopup carries aria-expanded, so it takes the
+ *     family's on look while its menu is open (2026-12-13: the "···" of every row of Home, the Org
+ *     chart's, Mail's and a phone message's never did, and a row's hover-only key vanished while
+ *     its own menu was open).
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -42,6 +46,17 @@ const CARET_OUTSIDE_KEY: Record<string, string> = {
     "the draft's Project field draws its caret in its value line; the field's own key (FieldOpen, a button laid under the field's parts) carries aria-haspopup",
 }
 
+/**
+ * Family keys that carry aria-haspopup and say no open state: one key of a file (`key` is a piece of
+ * its opening tag), each with why. Keep it short.
+ */
+const NO_OPEN_STATE: Record<string, { key: string; why: string }> = {
+  'web/src/components/sessions/DraftRecentList.tsx': {
+    key: 'draft-v6-rl-browse',
+    why: "\"Browse folders\" is a second door to the Where picker, which opens under the Where field: that field's own key (FieldOpen) says it is open, and one open picker names one key",
+  },
+}
+
 const lines = (r: KeyFindings, k: keyof KeyFindings) => r[k].map((f) => f.line)
 
 describe('a picker key shows MenuCaret and carries aria-haspopup', () => {
@@ -50,7 +65,7 @@ describe('a picker key shows MenuCaret and carries aria-haspopup', () => {
     const draft = '<>\n<button className="composer-model-pill" onClick={() => { setFallbackView(null); setOpen((v) => !v); }}>\n{label}\n</button>\n{open && <ModelPicker onClose={() => setOpen(false)} />}\n</>'
     expect(lines(scanKeys(draft), 'silentOpener')).toEqual([2])
     // Fixed as the composer's pill: aria-haspopup and the caret.
-    expect(scanKeys(draft.replace('onClick', 'aria-haspopup="dialog" aria-expanded={open} onClick').replace('{label}', '{label}<MenuCaret />'))).toEqual({ caretNoPopup: [], popupNoCaret: [], silentOpener: [], menuRowNoMark: [] })
+    expect(scanKeys(draft.replace('onClick', 'aria-haspopup="dialog" aria-expanded={open} onClick').replace('{label}', '{label}<MenuCaret />'))).toEqual({ caretNoPopup: [], popupNoCaret: [], silentOpener: [], menuRowNoMark: [], popupNoOpenState: [] })
     // With aria-haspopup but no caret, a picker dialog still needs one.
     expect(lines(scanKeys(draft.replace('onClick', 'aria-haspopup="dialog" onClick')), 'popupNoCaret')).toEqual([2])
     // A handler named by the key, and a toggle call.
@@ -69,7 +84,7 @@ describe('a picker key shows MenuCaret and carries aria-haspopup', () => {
     expect(scanKeys('<button {...buttonProps}>{words} <MenuCaret /></button>').caretNoPopup).toEqual([])
     // A shared key's own caret slot is its callers': each one asking for it is read as holding it.
     expect(scanKeys('<button {...rest}><span>{children}</span>{caret && <MenuCaret />}</button>').caretNoPopup).toEqual([])
-    expect(scanKeys('<SettingsButton aria-haspopup="listbox" aria-expanded={open} caret onClick={f}>{label}</SettingsButton>')).toEqual({ caretNoPopup: [], popupNoCaret: [], silentOpener: [], menuRowNoMark: [] })
+    expect(scanKeys('<SettingsButton aria-haspopup="listbox" aria-expanded={open} caret onClick={f}>{label}</SettingsButton>')).toEqual({ caretNoPopup: [], popupNoCaret: [], silentOpener: [], menuRowNoMark: [], popupNoOpenState: [] })
     expect(lines(scanKeys('<SettingsButton caret onClick={f}>\n{label}</SettingsButton>'), 'caretNoPopup')).toEqual([1])
     expect(lines(scanKeys('<SettingsButton aria-haspopup="listbox" caret={false}>{label}</SettingsButton>'), 'popupNoCaret')).toEqual([1])
 
@@ -122,6 +137,31 @@ describe('a picker key shows MenuCaret and carries aria-haspopup', () => {
 
   it('a menu row that opens more ends with DisclosureChevron (standard.md, Big menus 6)', () => {
     expect(list('menuRowNoMark'), 'end the row with <DisclosureChevron /> (components/controls); aria-haspopup keeps it pointing at what it opens').toEqual([])
+  })
+
+  it('a family key that carries aria-haspopup says when its menu is open', () => {
+    // The row's More key before the fix, and after; a key outside the family, a menu row, a popup
+    // named by the menu hook's props and aria-haspopup="false" are not this check's.
+    const more = '<button type="button" className="btn btn-icon btn-sm navigation-more" aria-haspopup="menu" onClick={open}>{ICON_MORE}</button>'
+    expect(lines(scanKeys(more), 'popupNoOpenState')).toEqual([1])
+    expect(scanKeys(more.replace('onClick', 'aria-expanded={!!menu} onClick')).popupNoOpenState).toEqual([])
+    expect(lines(scanKeys('<button className={`btn${on ? \' is-on\' : \'\'}`} aria-haspopup="dialog">Snooze<MenuCaret /></button>'), 'popupNoOpenState')).toEqual([1])
+    expect(scanKeys('<button className="home-board-move" aria-haspopup="menu">Move<MenuCaret /></button>').popupNoOpenState).toEqual([])
+    expect(scanKeys('<button role="menuitem" className="btn task-kebab-item" aria-haspopup="menu"><span>More</span><DisclosureChevron /></button>').popupNoOpenState).toEqual([])
+    expect(scanKeys('<button className="btn btn-icon" {...menu.buttonProps}>{ICON_MORE}</button>').popupNoOpenState).toEqual([])
+    expect(scanKeys('<button className="btn" aria-haspopup="false">Go</button>').popupNoOpenState).toEqual([])
+
+    // The shared settings key draws the family key itself.
+    expect(lines(scanKeys('<SettingsButton aria-haspopup="listbox" caret onClick={toggle}>Sort</SettingsButton>'), 'popupNoOpenState')).toEqual([1])
+    expect(scanKeys('<SettingsButton aria-haspopup="listbox" aria-expanded={open} caret onClick={toggle}>Sort</SettingsButton>').popupNoOpenState).toEqual([])
+
+    const kept = (file: string, what: string) => what.includes(NO_OPEN_STATE[file]?.key ?? '\u0000')
+    const open = findings.flatMap(({ file, r }) => r.popupNoOpenState.filter((x) => !kept(file, x.what)).map((x) => `${file}:${x.line}: ${x.what}`))
+    expect(open, 'add aria-expanded (true while the menu, popover or picker this key opens is open): the family draws the key on from it, and a hover-only key stays shown').toEqual([])
+    for (const [file, { key }] of Object.entries(NO_OPEN_STATE)) {
+      const left = findings.find((x) => x.file === file)?.r.popupNoOpenState.filter((x) => x.what.includes(key)) ?? []
+      expect(left.length, `${file}: the kept key "${key}" is found once; when it is gone or fixed, delete its NO_OPEN_STATE entry`).toBe(1)
+    }
   })
 
   it('a key that opens a picker, menu or popover carries aria-haspopup', () => {

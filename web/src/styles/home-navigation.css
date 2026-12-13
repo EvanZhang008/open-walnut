@@ -107,12 +107,14 @@
 /* The shared DisclosureChevron (its look and turn are choice-controls.css's); placed only. */
 .navigation-chevron { flex-shrink: 0; }
 /* A row's More key is the family's icon key (`btn btn-icon btn-sm`); here only when it shows:
-   while its row is under the pointer or holds the focus. */
+   while its row is under the pointer or holds the focus, and while its menu is open (the pointer
+   is in the menu by then, off the row). */
 .navigation-more { flex-shrink: 0; opacity: 0; pointer-events: none; }
 .navigation-heading:hover .navigation-more, .navigation-heading:focus-within .navigation-more,
 .tier-project-label:hover .navigation-more, .tier-project-label:focus-within .navigation-more,
 .todo-group-project-header:hover .navigation-more, .todo-group-project-header:focus-within .navigation-more,
-.task-group-chip:hover .navigation-more, .task-group-chip:focus-within .navigation-more { opacity: 1; pointer-events: auto; }
+.task-group-chip:hover .navigation-more, .task-group-chip:focus-within .navigation-more,
+.navigation-more[aria-expanded='true'] { opacity: 1; pointer-events: auto; }
 .navigation-drop-target { box-shadow: 0 -2px 0 var(--accent); }
 
 /* Three levels, one look each wherever they appear: section (Pinned, Projects) 13px/600 in

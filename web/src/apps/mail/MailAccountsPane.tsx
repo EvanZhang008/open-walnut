@@ -451,6 +451,7 @@ export function MailAccountsPane({
           title="More mail actions"
           aria-label="More mail actions"
           aria-haspopup="menu"
+          aria-expanded={menuPoint !== null}
           onClick={(event) => { setMenuPoint(menuPointFor(event)); }}
         >
           {ICON_MORE}

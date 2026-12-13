@@ -1834,6 +1834,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
             className="btn btn-icon msg-more-btn"
             aria-label="Message actions"
             aria-haspopup="menu"
+            aria-expanded={rowMenu.isOpen}
             title={timestamp ? fullTime(timestamp) : undefined}
             onClick={(e) => { e.stopPropagation(); rowMenu.open(e, undefined); }}
           >

@@ -50,6 +50,9 @@ export interface ProjectContextMenuHandle {
   open: (event: ReactMouseEvent, target: ProjectMenuTarget) => boolean;
   /** Render as a SIBLING of the row (see the note above). */
   node: ReactNode;
+  /** The menu is open, or a picker it led to (sort, project, a field picker). The row's "···"
+   *  key reads it as its aria-expanded, so the key stays shown and on until the whole pick is over. */
+  isOpen: boolean;
   /** A rename/delete request from this menu is in flight. The menu already
    *  disables its own two rows; exposed so a host that draws its own trigger can
    *  show the same state (the kebab does exactly this with its '…' glyph). */
@@ -124,5 +127,5 @@ export function useProjectContextMenu(actions: ProjectMenuActions): ProjectConte
       preventDefault: () => event.preventDefault(),
       stopPropagation: () => event.stopPropagation(),
     }, target);
-  }, node, busy };
+  }, node, isOpen: !!(menu.state || sortPicker.state || projectPicker.state || settings.openScope), busy };
 }

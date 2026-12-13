@@ -36,6 +36,8 @@ export interface BulkTaskSettingsHandle {
   rows: (scope: BulkScope, point: CursorPoint, origin?: HTMLElement | null) => { pinned: ContextMenuItem[]; fields: ContextMenuItem[] };
   /** The field picker; render it beside the menu. */
   node: ReactNode;
+  /** The scope whose field picker is open, else null: the key of the menu that led to it stays open. */
+  openScope: BulkScope | null;
 }
 
 const fieldId = (field: PluginTaskField) => `${field.pluginId}.${field.key}`;
@@ -45,7 +47,7 @@ export function useBulkTaskSettings(): BulkTaskSettingsHandle {
   const focusBar = useFocusBarContextSafe();
   const fields = usePluginTaskFields();
   const confirm = useConfirm();
-  const picker = useCursorFlyout<{ field: PluginTaskField; ids: string[]; common: CommonValue }>();
+  const picker = useCursorFlyout<{ field: PluginTaskField; ids: string[]; common: CommonValue; scope: BulkScope }>();
 
   const membersOf = (scope: BulkScope): Task[] => {
     if (!store) return [];
@@ -96,7 +98,7 @@ export function useBulkTaskSettings(): BulkTaskSettingsHandle {
         onOpen: (id) => {
           const field = fields.find((f) => fieldId(f) === id);
           if (!field) return;
-          picker.open({ field, ids, common: commonValue(members, (t) => readPluginFieldValue(t, field)) }, point, origin);
+          picker.open({ field, ids, common: commonValue(members, (t) => readPluginFieldValue(t, field)), scope }, point, origin);
         },
       })
       : [];
@@ -124,5 +126,5 @@ export function useBulkTaskSettings(): BulkTaskSettingsHandle {
     />
   );
 
-  return { rows, node };
+  return { rows, node, openScope: picker.state?.payload.scope ?? null };
 }

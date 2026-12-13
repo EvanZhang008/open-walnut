@@ -277,6 +277,7 @@ export function OrgChartSheet({ main, rows, routers = [], tasks, onClose, onPick
       aria-label={label}
       title={label}
       aria-haspopup="menu"
+      aria-expanded={!!nodeMenu && (nodeMenu.card?.key ?? null) === (card?.key ?? null)}
       onClick={(e) => { e.stopPropagation(); openNodeMenu(card, e.currentTarget); }}
     >{ICON_MORE}</button>
   );
