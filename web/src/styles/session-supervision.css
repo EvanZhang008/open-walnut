@@ -28,15 +28,8 @@
 .session-supervision-end > .wn-notice-close { margin: -4px -6px -4px 0; }
 .session-supervision-toggle { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .session-supervision-footer { color: var(--fg-muted); }
-.session-supervision-footer button {
-  font: inherit;
-  color: var(--accent);
-  border: 0;
-  background: transparent;
-  padding: 2px 0;
-  cursor: pointer;
-}
-.session-supervision-footer button:disabled { color: var(--btn-off-text); cursor: default; }
+/* The footer's keys (Retry stop, Retry recovery, Check again) are the family's link inside a
+   sentence (`btn btn-link btn-link-inline`, styles/buttons.css): no rule of their own here. */
 .session-supervision[data-state="blocked"],
 .session-supervision[data-state="stop-pending"] { border-color: var(--warning); }
 

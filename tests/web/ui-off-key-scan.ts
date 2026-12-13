@@ -46,7 +46,7 @@ const leavesOffOut = (selector: string) =>
 const NOT_REST = /:(?:hover|active|focus|focus-visible|focus-within)\b|::|\[aria-|\[data-|\.(?:is|has)-[\w-]+|\.mic-starting/;
 
 /** The compounds of a selector, split at top-level combinators only (`:is(a, b)` stays whole). */
-function compoundsOf(selector: string): string[] {
+export function compoundsOf(selector: string): string[] {
   const out: string[] = [];
   let depth = 0;
   let at = 0;

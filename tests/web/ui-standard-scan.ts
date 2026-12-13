@@ -11,7 +11,7 @@ import path from 'node:path';
 import { walk, scanCss, type Decl } from './css-scan';
 import { tokenBreaks, TOKEN_KINDS, type TokenKind } from './ui-token-scan';
 import { valueEnd, openingTags } from './jsx-scan';
-import { keyClasses, offStateClasses, offKeyBreaks, offOverrides, fadesInline, keyTags, OFF_KEY_KINDS, type OffKeyKind } from './ui-off-key-scan';
+import { keyClasses, offStateClasses, offKeyBreaks, offOverrides, fadesInline, keyTags, compoundsOf, OFF_KEY_KINDS, type OffKeyKind } from './ui-off-key-scan';
 
 export { openingTags, OFF_KEY_KINDS };
 
@@ -290,6 +290,13 @@ export function lastCompoundClasses(selector: string): string[] {
  * names only: ONE row or option (`.apps-make-manual-row`) holds keys.
  */
 const ROW_SCOPE = /-(menu|list|options|rows|tree)$/;
+/** A compound without its attributes, negations and pseudo-classes: its tag, classes and id. */
+const strip = (s: string) => s.replace(/\[[^\]]*\]/g, '').replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(/::?[A-Za-z-]+(?:\((?:[^()]|\([^()]*\))*\))?/g, '');
+/** The tag a rule draws by its tag alone (`.scope > summary:hover` gives `summary`), undefined when its last compound names a class or an id. */
+export function bareTag(selector: string): string | undefined {
+  const last = strip(compoundsOf(selector).at(-1) ?? '');
+  return /^[a-z][a-z0-9]*$/.test(last) ? last : undefined;
+}
 /**
  * A rule for a key by its tag alone (`.scope button`, `.scope > button:not(.btn):hover`): the classes
  * of the nearest scope that has any, `[]` for a rule with no scope, undefined when the last compound
@@ -297,17 +304,8 @@ const ROW_SCOPE = /-(menu|list|options|rows|tree)$/;
  * button counts as bare, and such a scope is passed over for the next one up.
  */
 export function bareButtonScope(selector: string): string[] | undefined {
-  const strip = (s: string) => s.replace(/\[[^\]]*\]/g, '').replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').replace(/::?[A-Za-z-]+(?:\((?:[^()]|\([^()]*\))*\))?/g, '');
-  const parts: string[] = [];
-  let depth = 0;
-  let from = 0;
-  for (let i = 0; i <= selector.length; i++) {
-    const c = selector[i];
-    if (c === '(' || c === '[') depth++;
-    else if (c === ')' || c === ']') depth--;
-    else if (depth === 0 && (c === undefined || /[\s>+~]/.test(c))) { if (i > from) parts.push(selector.slice(from, i)); from = i + 1; }
-  }
-  if (strip(parts[parts.length - 1] ?? '') !== 'button') return undefined;
+  const parts = compoundsOf(selector);
+  if (bareTag(selector) !== 'button') return undefined;
   for (let i = parts.length - 2; i >= 0; i--) {
     const cls = [...strip(parts[i]!).matchAll(/\.([A-Za-z0-9_-]+)/g)].map((m) => m[1]!);
     if (cls.length) return cls;

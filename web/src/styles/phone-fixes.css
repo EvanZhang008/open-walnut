@@ -331,7 +331,7 @@
     .todo-recent-ago, .todo-item-due-pill, .tag-chip, .tag-chip-overflow, .task-filter-outside-pill,
     .notification-badge-count, .quiet-moon, .session-panel-badge, .todo-group-count,
     .task-completed-time, .task-blocked-badge, .task-pill-long, .task-team-pill,
-    .session-supervision, .session-supervision button, .session-supervision-footer
+    .session-supervision, .session-supervision-footer
   ) {
     font-size: var(--font-size-sm);
   }
@@ -362,11 +362,10 @@
     min-width: 44px;
     min-height: 44px;
   }
-  /* The supervision card's "Check again" and the session error line. */
-  .app-shell-navigation .session-supervision button {
-    min-height: 44px;
-    padding: 0 10px;
-  }
+  /* The supervision card has no size rule of its own here: its switch, its × and its footer links each
+     take a finger through their own family's 44 px target (choice-controls.css, buttons.css). Until
+     2026-12-13 one rule for every `button` of the card stretched the switch to a 44 px tall blob and
+     pushed the footer's words 10 px off their sentence. */
   /* The composer's mode pill ("Bypass") and its other small pills. */
   .app-shell-navigation :is(.session-panel, .main-page-chat, .draft-session-panel, .ask-walnut-slot) :is(.mode-toggle-pill, .composer-model-pill) {
     min-height: 44px;

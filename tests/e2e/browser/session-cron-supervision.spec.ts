@@ -438,6 +438,20 @@ test('failed changes remain visible and can be retried; unknown startup is not c
   const bar = column.locator('.session-supervision')
   await expect(bar).toContainText('Service running; startup not verified')
   await expect(bar).not.toContainText('at boot')
+  // The card's key is the family's link inside a sentence (until 2026-12-13 bright accent words of
+  // its own, drawn through `.session-supervision-footer button`, with nothing under the pointer).
+  await expect(bar.getByRole('button', { name: 'Retry recovery' })).toHaveClass(/(?:^|\s)btn-link-inline(?:\s|$)/)
+  expect(await bar.getByRole('button', { name: 'Retry recovery' }).evaluate((el) => getComputedStyle(el).textDecorationLine), 'underlined at rest').toBe('underline')
+  // At phone width the card's switch keeps its shape and the link stays on its sentence (until
+  // 2026-12-13 a phone rule for every `button` of the card made the switch 44 px tall and put
+  // 10 px of padding at the link's sides).
+  await page.setViewportSize({ width: 390, height: 800 })
+  const phoneBar = page.locator('.session-supervision').first()
+  await expect(phoneBar).toBeVisible()
+  await expect.poll(() => phoneBar.locator('.toggle-switch').first().evaluate((el) => Math.round(el.getBoundingClientRect().height))).toBeLessThanOrEqual(20)
+  expect(await phoneBar.getByRole('button', { name: 'Retry recovery' }).evaluate((el) => getComputedStyle(el).paddingLeft)).toBe('0px')
+  await page.setViewportSize({ width: 1280, height: 850 })
+  await expect(bar).toBeVisible()
   await bar.getByRole('button', { name: 'Retry recovery' }).click()
   await expect(bar.getByRole('alert')).toContainText('Hook policy unavailable')
   await expect(bar.getByRole('button', { name: 'Retry recovery' })).toBeEnabled()

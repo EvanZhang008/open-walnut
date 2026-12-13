@@ -149,11 +149,11 @@ export function SessionSupervisionBar({ sid, snapshot, onRetryStop, archived }: 
         {requestedEnabled !== null && <span role="status">Saving…</span>}
         {supervision?.retryAt && !stopPending && <span>Retry after {clockTime(supervision.retryAt)}</span>}
         {stopPending || failedStop ? (
-          <button type="button" disabled={writing} onClick={onRetryStop}>{failedStop ? 'Stop again' : 'Retry stop'}</button>
+          <button type="button" className="btn btn-link btn-link-inline" disabled={writing} onClick={onRetryStop}>{failedStop ? 'Stop again' : 'Retry stop'}</button>
         ) : supervision?.state === 'blocked' && value?.available && !unavailable && !archived ? (
-          <button type="button" disabled={writing} onClick={() => change(true)}>Retry recovery</button>
+          <button type="button" className="btn btn-link btn-link-inline" disabled={writing} onClick={() => change(true)}>Retry recovery</button>
         ) : error && !unreachable ? (
-          <button type="button" disabled={writing} onClick={() => { void refreshSessionSupervision(sid); }}>Check again</button>
+          <button type="button" className="btn btn-link btn-link-inline" disabled={writing} onClick={() => { void refreshSessionSupervision(sid); }}>Check again</button>
         ) : null}
       </div>
     </section>

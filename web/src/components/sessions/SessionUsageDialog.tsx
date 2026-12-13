@@ -30,7 +30,7 @@ export function SessionBudgetStatus({ data, onOpen }: { data: SessionUsage | nul
   return (
     <div className="session-budget-status" role="status">
       <span>{label}{data?.budget.stopError ? '. Stop not confirmed.' : ''}</span>
-      <button type="button" onClick={onOpen}>Usage &amp; Budget</button>
+      <button type="button" className="btn btn-link btn-link-inline btn-link-quiet" onClick={onOpen}>Usage &amp; Budget</button>
     </div>
   );
 }

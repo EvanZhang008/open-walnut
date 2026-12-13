@@ -9,8 +9,11 @@
  * rules moved to `--accent-text`, and eleven keys that showed nothing under the pointer underline there,
  * as the link key does.
  *
- * The class: a rule whose last compound names a class written on a `<button>` outside the family, that
- * sets `color: var(--accent)` and draws no fill of its own. A rule for a state (`:hover`,
+ * The class: a rule whose last compound names a class written on a `<button>` outside the family, or
+ * is the bare `button` of a scope (`.card-footer button`: 2026-12-13, a session's supervision card
+ * drew "Retry recovery" so and this guard, reading classes only, never saw it) or the `summary` of a
+ * disclosure, that sets
+ * `color: var(--accent)` and draws no fill of its own. A rule for a state (`:hover`,
  * `[aria-pressed]`, a second class on the key such as `.is-on`) is not read: a picked key's look is the
  * picked row's or the chip's. A few rules keep `--accent`, listed below with their reasons.
  */
@@ -18,9 +21,13 @@ import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { walk, scanCss } from './css-scan'
-import { WEB_SRC, pluginStyles, bareKeyClasses, lastCompoundClasses } from './ui-standard-scan'
+import { WEB_SRC, pluginStyles, bareKeyClasses, lastCompoundClasses, bareTag } from './ui-standard-scan'
 
 const STATE = /:(hover|active|focus|focus-visible|focus-within|disabled|checked|not|is|where|has)\b|\[|::/
+/** A rule for the key at rest: what a `:not()` leaves out (`:not(:disabled)`, `button:not(.btn)`) is not a state of it. */
+const atRest = (s: string) => !STATE.test(s.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, ''))
+/** A key drawn by its tag alone: a scope's `button`, a disclosure's `summary`. */
+const KEY_TAGS = new Set(['button', 'summary'])
 
 /** `file:line selector` of every rule that draws a key's words in `--accent` with no fill (the line is its `color`). */
 export function accentWordKeys(sheets: [string, string][], keys: Set<string>): string[] {
@@ -40,7 +47,7 @@ export function accentWordKeys(sheets: [string, string][], keys: Set<string>): s
       if (!/^(none|transparent|0)\b/.test(fill)) continue
       const own = rule.selectors.filter((s) => {
         const last = lastCompoundClasses(s)
-        return !STATE.test(s) && last.length === 1 && keys.has(last[0]!)
+        return atRest(s) && ((last.length === 1 && keys.has(last[0]!)) || KEY_TAGS.has(bareTag(s) ?? ''))
       })
       if (own.length) out.push(`${rel}:${color.line} ${own.join(', ')}`)
     }
@@ -59,6 +66,7 @@ const KEEPS_ACCENT: Record<string, 'icon' | 'hue card'> = {
   'styles/globals.css .vd-has-filter': 'icon',
   'styles/topics.css .topic-chip.is-host .topic-chip-host': 'icon',
   'styles/globals.css .permission-note-draft-clear': 'hue card',
+  'styles/globals.css .permission-why > summary': 'hue card',
   'styles/org-threads.css .org-thread-link': 'hue card',
   'styles/phone-session.css .app-shell-navigation .permission-request-input-toggle, .app-shell-navigation .permission-command-showall': 'hue card',
   'styles/top-thread.css .top-thread-whole': 'hue card',
@@ -77,6 +85,12 @@ describe("a blue-word key's words are the link key's blue", () => {
   it('finds blue words in --accent on a key with no fill', () => {
     expect(accentWordKeys([['a.css', '.row-more { border: none; background: none; color: var(--accent); }']], keys)).toEqual(['a.css:1 .row-more'])
     expect(accentWordKeys([['a.css', '.list .show-all {\n  background: transparent;\n  color: var(--accent);\n}']], keys)).toEqual(['a.css:3 .list .show-all'])
+    // A key drawn through its tag, a `:not()` on it included.
+    expect(accentWordKeys([['a.css', '.card-footer button { border: 0; background: transparent; color: var(--accent); }']], keys)).toEqual(['a.css:1 .card-footer button'])
+    expect(accentWordKeys([['a.css', '.card-actions > button:not(.btn) { color: var(--accent); }']], keys)).toEqual(['a.css:1 .card-actions > button:not(.btn)'])
+    expect(accentWordKeys([['a.css', '.more > summary { color: var(--accent); }']], keys)).toEqual(['a.css:1 .more > summary'])
+    // What a `:not()` leaves out is not a state: the key at rest is every key that is not off.
+    expect(accentWordKeys([['a.css', '.fix .row-more:not(:disabled) { color: var(--accent); }']], keys)).toEqual(['a.css:1 .fix .row-more:not(:disabled)'])
   })
 
   it('passes --accent-text, a key with a fill, a state rule and a class that is not a key', () => {
@@ -84,6 +98,7 @@ describe("a blue-word key's words are the link key's blue", () => {
     expect(accentWordKeys([['a.css', '.row-more {\n  background: var(--accent-subtle);\n  color: var(--accent);\n}']], keys)).toEqual([])
     expect(accentWordKeys([['a.css', '.row-more:hover { color: var(--accent); }\n.row-more.is-on { color: var(--accent); }\n.row-more[aria-pressed="true"] { color: var(--accent); }']], keys)).toEqual([])
     expect(accentWordKeys([['a.css', '.value { color: var(--accent); }']], keys)).toEqual([])
+    expect(accentWordKeys([['a.css', '.card-footer button:hover { color: var(--accent); }\n.card-footer button[aria-current="true"] { color: var(--accent); }\n.card-footer button { color: var(--accent-text); }']], keys)).toEqual([])
   })
 
   it('no key outside the family draws its words in --accent', () => {

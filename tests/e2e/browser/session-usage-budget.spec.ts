@@ -109,6 +109,9 @@ test('session budget keeps dirty edits, conflicts, pauses and recovery honest', 
   await expect(dialog.getByText('Paused: a request on example-new-model has no price').first()).toBeVisible({ timeout: 12_000 });
   await dialog.getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel.locator('.session-budget-status')).toContainText('Paused: a request on example-new-model has no price');
+  // The line's key is the family's quiet link inside a sentence, not a look of its own.
+  await expect(panel.locator('.session-budget-status').getByRole('button', { name: 'Usage & Budget' })).toHaveClass(/(?:^|\s)btn-link-quiet(?:\s|$)/);
+  expect(await panel.locator('.session-budget-status').getByRole('button', { name: 'Usage & Budget' }).evaluate((el) => getComputedStyle(el).textDecorationLine), 'underlined at rest').toBe('underline');
   await panel.locator('.session-budget-status').getByRole('button', { name: 'Usage & Budget' }).click();
   offline = true;
   await expect(dialog.getByRole('button', { name: 'Retry refresh' })).toBeVisible({ timeout: 12_000 });
