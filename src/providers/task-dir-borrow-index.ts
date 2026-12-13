@@ -51,9 +51,10 @@ export const BORROW_RECORD_MAX_AGE_MS = 24 * 60 * 60_000
  * A folder's time comes from the kernel's coarse clock (one tick behind on Linux, a few ms) or a
  * file system that keeps whole or even seconds, while a walk's begin time is Date.now(): a clone made
  * just after a walk began can read as older than it, and the record would hold over a borrow it
- * never saw. A folder changed within this much before a walk is walked again next time.
+ * never saw (FAT keeps even seconds: 3 s leaves room). A folder changed within this much before a
+ * walk is walked again next time.
  */
-export const CHANGE_CLOCK_SLACK_MS = 2_000
+export const CHANGE_CLOCK_SLACK_MS = 3_000
 /**
  * Folders one call may read in all its walks; the walk it stops in goes on in the next call. Time is
  * the usual bound (`walkMs`): read 16 at a time, 601,426 folders took 27 s on a dev host at load 60.

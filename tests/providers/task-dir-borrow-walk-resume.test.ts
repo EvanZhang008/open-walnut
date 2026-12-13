@@ -105,6 +105,19 @@ describe('a borrow walk too big for one call', () => {
     expect((await index.lenders())?.walked).toBe(0)
   })
 
+  it('a change only one folder down (a clone made in <dir>/x) is a sign too', async () => {
+    const dir = doneDir('one-down')
+    fs.mkdirSync(path.join(dir, 'x'))
+    const old = new Date(Date.now() - 60_000)
+    for (const p of [path.join(dir, 'x'), dir]) fs.utimesSync(p, old, old)
+    const index = createBorrowIndex(fx.root, { now: walkClock, file: indexFile() })
+    expect((await index.lenders())?.walked).toBe(1)
+    expect((await index.lenders())?.walked).toBe(0)
+    const later = new Date(walkClock())
+    fs.utimesSync(path.join(dir, 'x'), later, later)
+    expect((await index.lenders())?.walked).toBe(1)
+  })
+
   it('a call walks only within its share, and answers the rest from their records', async () => {
     doneDir('known-task')
     const index = createBorrowIndex(fx.root, { now: walkClock, file: indexFile() })

@@ -124,7 +124,8 @@ describe('the borrow index', () => {
     expect(first?.lenders.size).toBe(0)
     // Nothing changed: answered from the records.
     expect((await index.lenders())?.walked).toBe(0)
-    // A clone made in a directory changes its time: that directory alone is walked again.
+    // A clone made in a directory changes its time (here stamped after the walk on the test's clock,
+    // which runs ahead of the real one): that directory alone is walked again.
     const borrower = path.join(other, 'borrower')
     git(other, 'clone', '-q', '--shared', lent, borrower)
     // Its commits are on a remote it trusts too, so nothing but the borrow decides.
