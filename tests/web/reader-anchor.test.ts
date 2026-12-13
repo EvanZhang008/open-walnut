@@ -483,6 +483,61 @@ describe('useReaderAnchor', () => {
     expect(put).toEqual([[20, 'commit']]);
   });
 
+  it('a jump made while the chat is not reading has its target read on the first frame the chat reads again, with no scroll or commit to tell of it', async () => {
+    // 2026-12-13, WebKit, the user's chat copy: the window of drawn rows was still stepping to the
+    // target when the jump's one scroll came, nothing told of the chat reading again, and a row
+    // that grew above the target four seconds later moved it 160 px.
+    const c = sixRows();
+    let reading = false;
+    const { put, anchor } = await mount(c, { reading: () => reading });
+    anchor().at(c.rows[3]!);
+    page.frame();
+    expect(page.frames.size, 'it looks again on the next frame').toBe(1);
+    reading = true;
+    page.frame();
+    expect(page.frames.size, 'read: nothing left looking').toBe(0);
+    still();
+    // The target is what was read, not the middle line (in row 3, under its top): what lands
+    // inside the target's row moves nothing, what lands above it is put back.
+    c.above[3] = 50;
+    page.resized(c.rows[3]!);
+    expect(put).toEqual([]);
+    c.above[1] = 120;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([[120, 'resize']]);
+  });
+
+  it('a jump whose target is never read stops looking a jump\'s time after it was made, whatever scrolls since (a reply streaming at the end scrolls on every word)', async () => {
+    const c = sixRows();
+    const { anchor } = await mount(c, { reading: () => false });
+    anchor().at(c.rows[3]!);
+    page.frame();
+    expect(page.frames.size, 'it looks again on the next frame').toBe(1);
+    // A scroll renews the jump's own time, never the look's.
+    page.clock += JUMP_MS - 1000;
+    c.box.dispatchEvent(new window.Event('scroll'));
+    page.frame();
+    expect(page.frames.size, 'still inside the time').toBe(1);
+    page.clock += 2000;
+    page.frame();
+    expect(page.frames.size, 'past the time: nothing left looking').toBe(0);
+    c.box.dispatchEvent(new window.Event('scroll'));
+    expect(page.frames.size, 'a later scroll starts no new look').toBe(0);
+  });
+
+  it('a jump that ends with its target never read stops looking for it', async () => {
+    const c = sixRows();
+    let reading = false;
+    const { anchor } = await mount(c, { reading: () => reading });
+    anchor().at(c.rows[3]!);
+    page.frame();
+    expect(page.frames.size).toBe(1);
+    jumpTimers.at(-1)!();
+    reading = true;
+    page.frame();
+    expect(page.frames.size).toBe(0);
+  });
+
   it('a window step keeps a jump\'s target (it steps to draw it); a wheel lets it go at once', async () => {
     const c = sixRows();
     const { put, draw, anchor } = await mount(c);

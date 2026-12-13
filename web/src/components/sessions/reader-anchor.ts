@@ -138,6 +138,10 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
     let heldTop = NaN;
     /** The last scroll event that told of a move (this hold's own writes tell of none: the place is read after each). */
     let scrolledAt = -Infinity;
+    /** The frame that looks again for a jump's target the chat was not reading at (`seekTarget`). */
+    let seek = 0;
+    /** When it stops looking: a jump's time from the jump itself, which no scroll renews. */
+    let seekUntil = 0;
 
     const stopChase = () => {
       if (chase?.raf) cancelAnimationFrame(chase.raf);
@@ -152,6 +156,26 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       w = box.clientWidth;
       h = box.clientHeight;
       place = h > 0 ? readerPlaceIn(box, pressed) : null;
+    };
+    /**
+     * A jump's target read while the chat was not reading (the jump starts at the chat's end, or
+     * the window of drawn rows is still stepping to the target) is read again once a frame until
+     * it is: nothing tells when the chat reads again, and a jump some engines make in one scroll
+     * sends no later event to read it at (2026-12-13, WebKit, the user's chat copy: the target was
+     * never read, and a row growing above it four seconds later moved it 160 px). Ends with the
+     * jump (its time, or the reader scrolling on), and JUMP_MS after the jump was made at the
+     * latest: each scroll renews the jump's own time, and a reply streaming at the chat's end
+     * scrolls on every word, so a look a frame would otherwise last as long as the reply.
+     */
+    const seekTarget = () => {
+      if (seek || place || !jump || now() > seekUntil) return;
+      const look = () => {
+        seek = 0;
+        if (place || !jump) return;
+        adopt();
+        if (!place && now() <= seekUntil) seek = requestAnimationFrame(look);
+      };
+      seek = requestAnimationFrame(look);
     };
     /** The browser itself brought the box up to its new end: the rows got shorter in all, and the
      *  box stands at its end, higher than it was. Never a reader's small scroll up from the end. */
@@ -216,7 +240,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       heldTop = NaN;
       const did = putBack(why, theirs);
       if (did === 'theirs') stopChase();
-      if (did !== 'put') adopt();
+      if (did !== 'put') { adopt(); seekTarget(); }
     };
 
     const onScroll = () => {
@@ -232,7 +256,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       scrolledAt = now();
       // The jump's time runs from the box's last scroll: its own scroll may take long on a busy page.
       if (jump) { clearTimeout(pressTimer); pressTimer = setTimeout(toMiddle, JUMP_MS); }
-      if (!p) { adopt(); return; }
+      if (!p) { adopt(); seekTarget(); return; }
       // The rows moved with the box: so did the place. A quarter of a screen on, the lines it
       // names are no longer what the reader looks at: it is read again.
       for (const m of p.lines) m.top -= by;
@@ -337,11 +361,11 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
     door.current = {
       settle: () => settle('commit'),
       // A jump's target stays the place: the window steps to draw it, and again as rows come in above it.
-      moved: () => { stopChase(); if (!jump) letGo(); place = null; },
+      moved: () => { stopChase(); if (!jump) letGo(); place = null; seekTarget(); },
       held: () => { heldTop = box.scrollTop; },
       put: (step) => !(step && pressed && !jump) && putBack('commit', heldTop) === 'put',
       // A control pressed stays the place: the press that ended the landing is heard here first.
-      landed: () => { stopChase(); adopt(); },
+      landed: () => { stopChase(); adopt(); seekTarget(); },
       at: (el, again) => {
         stopChase();
         const had = jump;
@@ -351,8 +375,10 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
           const key = el.getAttribute('data-message-id');
           jump = { again: again ?? (() => (key ? box.querySelector(`[data-message-id="${CSS.escape(key)}"]`) : null)) };
           pressTimer = setTimeout(toMiddle, JUMP_MS);
+          seekUntil = now() + JUMP_MS;
         } else if (!had) return;
         adopt();
+        seekTarget();
       },
     };
     adopt();
@@ -362,6 +388,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       unwatchShown?.();
       door.current = NO_ANCHOR;
       stopChase();
+      if (seek) cancelAnimationFrame(seek);
       clearTimeout(pressTimer);
       sizes?.disconnect();
       rows?.disconnect();
