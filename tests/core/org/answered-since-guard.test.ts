@@ -4,19 +4,25 @@
  * (thread-recheck.ts threadRecheckBody), read from the source. Each has a row here; a new term or a
  * new sentence fails until it has one. For each, a thread the node answered after his last message is
  * not due and gets no line, and the row's owed shape still reaches it (so the row is a real one).
- * Invented garden data.
+ * And (2026-12-13) the rule reads only the thread's record: answered-since.ts imports nothing that
+ * holds live task state, and the answered thread of the replay (orchard-thread.ts) reads the same in
+ * every reader whatever the live state of its handed task. Invented garden data.
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { blankComments, sourceLiterals } from '../../helpers/source-literals.js'
-import { answeredSince, owesNothingSince } from '../../../src/core/org/answered-since.js'
+import { answeredSince, heldOwed, owesNothingSince } from '../../../src/core/org/answered-since.js'
 import { threadOverdue, type ThreadOverdue } from '../../../src/core/org/thread-view.js'
 import { threadRecheckBody, threadsDueRecheck } from '../../../src/core/org/thread-recheck.js'
 import { setThreadsKept } from '../../../src/core/org/threads-kept.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
+import { handedWorkOf, type StampedTask } from '../../../src/core/org/thread-at-work.js'
+import { setHandedWorkRead, type HandedWorkOf } from '../../../src/core/org/handed-work-read.js'
+import { needName, resultDue } from '../../../src/core/sessions/status-thread-pick.js'
+import { SUB, at, orchardThread, teammate } from './orchard-thread.js'
 
-afterEach(() => setThreadsKept(false))
+afterEach(() => { setThreadsKept(false); setHandedWorkRead(() => undefined) })
 
 const root = path.resolve(import.meta.dirname, '../../..')
 const read = (f: string) => fs.readFileSync(path.join(root, f), 'utf8')
@@ -129,4 +135,52 @@ describe('every sentence of the reminder has a row', () => {
       expect(body).not.toMatch(SAYS_OWED)
     })
   }
+})
+
+describe('the rule that decides whether an answered thread owes again reads only the record', () => {
+  const src = blankComments(read('src/core/org/answered-since.ts'))
+  /** The modules the rule reads: each holds facts of the thread's record, none a task's live state. */
+  const RECORD_MODULES = ['./thread-answer-facts.js', './thread-reply-standing.js', './thread-reply-view.js', './thread-summary-content.js']
+
+  it('imports only modules of the thread record (a new import must be judged and listed here)', () => {
+    const imports = [...src.matchAll(/^import[^;]*?from '([^']+)'/gm)].map((m) => m[1]!)
+    expect(imports.length).toBeGreaterThan(0)
+    expect(imports.sort()).toEqual([...RECORD_MODULES].sort())
+  })
+
+  it('names no live task state: no handed-work lookup, no task list, no status', () => {
+    for (const live of [/handed-work-read/, /thread-at-work/, /HandedWork/, /handedWork/i, /\bTask\b/, /\btasks\b/, /user_status/, /\.working\b/, /StampedTask/]) {
+      expect(src, String(live)).not.toMatch(live)
+    }
+  })
+
+  // Every live reading of the handed task: what the task list holds and the lookup built from it.
+  const readings: Record<string, { tasks: StampedTask[]; work: HandedWorkOf | undefined }> = {
+    'no lookup at all': { tasks: [], work: undefined },
+    unknown: { tasks: [], work: handedWorkOf([]) },
+    working: { tasks: teammate('working', at(1, 9, 0)), work: handedWorkOf(teammate('working', at(1, 9, 0))) },
+    'stopped before the summary': { tasks: teammate('waiting', at(0, 20, 0)), work: handedWorkOf(teammate('waiting', at(0, 20, 0))) },
+    'stopped after the summary': { tasks: teammate('waiting', at(1, 9, 0)), work: handedWorkOf(teammate('waiting', at(1, 9, 0))) },
+  }
+
+  it('the answered thread of the replay reads the same in every reader for every live reading of its handed task', () => {
+    const t = orchardThread()
+    expect(t.messages.some((m) => m.answer?.handedTo?.includes(SUB) && !m.answer.handedSettledAt)).toBe(true)
+    const answers = Object.entries(readings).map(([name, { tasks, work }]) => {
+      setHandedWorkRead(() => work)
+      const now = Date.parse(at(1, 9, 31))
+      const later = Date.parse(at(1, 15, 0))
+      return [name, {
+        overdue: [threadOverdue(t, now, undefined, work), threadOverdue(t, later, undefined, work)],
+        due: [threadsDueRecheck([t], now, tasks).length, threadsDueRecheck([t], later, tasks).length],
+        pick: [needName(t, now), needName(t, later), resultDue(t, work)],
+        heldOwed: t.messages.map((m) => heldOwed(t, m)),
+      }] as const
+    })
+    const [, first] = answers[0]!
+    for (const [name, a] of answers) expect(a, name).toEqual(first)
+    expect(first.overdue).toEqual([null, null])
+    expect(first.due).toEqual([0, 0])
+    expect(first.heldOwed.some(Boolean)).toBe(false)
+  })
 })

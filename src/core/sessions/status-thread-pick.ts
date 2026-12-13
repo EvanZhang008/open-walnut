@@ -65,14 +65,16 @@ export function needName(t: Pickable, now: number, opts: { overdue?: boolean } =
 /**
  * A question of his on a hand-off's holding words whose tasks are all known and none works: the
  * node owes its result now. While one works, or with no handed work known, it is no more than owed
- * (the overdue clock reads the same handed work, thread-view.ts threadOverdue). Pure but for the reader.
+ * (the overdue clock reads the same handed work, thread-view.ts threadOverdue). On an answered thread
+ * it is owed only by the record (answered-since.ts heldOwed: a settle after the summary), never by
+ * the tasks' live state alone. Pure but for the reader.
  */
 export function resultDue(t: Pick<OrgThread, 'state' | 'messages' | 'reply' | 'replyAt' | 'reply_by'>, work: HandedWorkOf | undefined = handedWorkNow()): boolean {
   if (!work || t.state === 'needs') return false;
   return t.messages.some((m) => {
     const to = m.answer?.handedTo;
-    // The live state, before the settle is stamped (answered-since.ts finishedAfter): asked as soon as its task is seen finished.
-    return !!to?.length && heldOwed(t, m, work) && to.every((id) => work(id)?.working === false);
+    // The live state, before the settle is stamped, on a thread still in the node's hands; an answered one only by its record (heldOwed).
+    return !!to?.length && heldOwed(t, m) && to.every((id) => work(id)?.working === false);
   });
 }
 

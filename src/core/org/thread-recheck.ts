@@ -12,6 +12,9 @@
  * A working thread he does not see is left alone while the node's own work runs on and wakes it
  * (nodeCarriesOn): its next turn's status line says where it stands.
  * No news needs no write or repeated ask. The card shares this clock (thread-view.ts overdueLine).
+ * An answered thread whose summary the node wrote after his question is not reminded again until
+ * something recorded after that summary (his asking message, later holding words, a hand-off's
+ * settle) makes it owe him (answered-since.ts); a handed task's live status never does (2026-12-13).
  *
  * Primary only, never on an ephemeral server (a copied thread would wake a copied node), and not
  * while the org is off; a node whose team or session the user stopped is not woken. `WALNUT_THREAD_RECHECK=0`
@@ -28,7 +31,6 @@ import { heldOwed, owesNothingSince } from './answered-since.js';
 import type { OrgThread, ThreadRecheck } from './threads-model.js';
 import { keepsThreads } from './keeps-threads.js';
 import { handedWorkOf } from './thread-at-work.js';
-import type { HandedWorkOf } from './handed-work-read.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { ANSWERED_THERE_RECHECK } from '../answered-there.js';
 import { STATUS_QUESTION } from '../../lib/internal-lines.js';
@@ -48,8 +50,7 @@ export function personStopped(s: { process_status?: string; status_reason?: stri
   return s.status_changed_by === 'user' || s.status_reason === 'user_stopped' || s.status_reason === 'user_terminated';
 }
 
-/** `work`: the handed work it was found due by, so the body reads a finished hand-off the same way (answered-since.ts). */
-export interface DueThread { thread: OrgThread; overdue: ThreadOverdue; work?: HandedWorkOf }
+export interface DueThread { thread: OrgThread; overdue: ThreadOverdue }
 
 /** The longest gap between two reply reminders of one thread in a row. */
 export const MAX_REPEAT_GAP_MS = 8 * 3600_000;
@@ -108,7 +109,7 @@ export function threadsDueRecheck(
     // The record's schedule, never the told one (toldOverdue): the reminder makes the node do what the
     // record says it still owes, a question held while another one was answered too (review round 3, M3).
     // A thread the node answered after his last message owes nothing (answered-since.ts): no reminder.
-    if (owesNothingSince(t, work)) continue;
+    if (owesNothingSince(t)) continue;
     const o = threadOverdue(t, nowMs, threadDeadline(t, tasks, nowMs), work);
     const r = t.recheck;
     if (!o || (r?.pending && nowMs - Date.parse(r.at) < RETRY_MS)
@@ -117,7 +118,7 @@ export function threadsDueRecheck(
     if (repeats > 0 && r && !r.pending && nowMs < Date.parse(r.at) + repeatGapMs(repeats)) continue;
     if (opts.carriesOn && quietWorking({ thread: t, overdue: o }, shared)
       && nowMs - Math.max(Date.parse(r?.at ?? o.dueAt), Date.parse(o.dueAt)) < MAX_REPEAT_GAP_MS) continue;
-    out.push({ thread: t, overdue: o, work });
+    out.push({ thread: t, overdue: o });
     if (out.length >= MAX_PER_NOTE) break;
   }
   return out;
@@ -156,7 +157,7 @@ const cutWords = (s: string, max: number): string => (s.length > max ? `${s.slic
  */
 export function threadRecheckBody(due: readonly DueThread[], nowMs: number): string {
   // A thread the node answered after his last message owes nothing (answered-since.ts): never a line that says it does.
-  const lines = due.filter(({ thread: t, work }) => !owesNothingSince(t, work)).map(({ thread: t, overdue: o, work }) => {
+  const lines = due.filter(({ thread: t }) => !owesNothingSince(t)).map(({ thread: t, overdue: o }) => {
     const ago = agoWords(nowMs - Date.parse(o.since));
     const hisAgo = agoWords(nowMs - Date.parse(o.hisAt ?? o.since));
     if (o.why === 'needs') {
@@ -166,7 +167,7 @@ export function threadRecheckBody(due: readonly DueThread[], nowMs: number): str
     // threads_reply_is_card: his question holds only the node's holding words ("on it"): it still waits for its answer.
     // By its own words (review round 3, M3): on a card already answered it is not the result he read.
     if (o.holding) {
-      const held = t.messages.filter((m) => heldOwed(t, m, work)).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
+      const held = t.messages.filter((m) => heldOwed(t, m)).map((m) => q(cutWords(m.text, HELD_WORDS_MAX)));
       const asked = held.length > 1 ? `his questions ${held.slice(-HELD_LISTED).join(', ')} have` : `his question ${held[0] ?? q(t.title)} has`;
       // On an answered thread the node's result is another question's answer (answered-since.ts): never
       // "give him the answer" bare (2026-12-12: a node sent the same answer four times).

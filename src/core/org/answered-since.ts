@@ -7,8 +7,13 @@
  * his last message there, and at or after the holding words in question (the same write counts). A
  * message of his after that summary makes the thread owe him again; so do holding words a later write
  * filed after the summary, a held question under another message than the ones the summary's write
- * filed parts under (summaryScope), a hand-off whose task finished after the summary (finishedAfter),
- * and a held question on a thread in any other state (review round 3, M3).
+ * filed parts under (summaryScope), a hand-off whose settle was recorded after the summary
+ * (finishedAfter), and a held question on a thread in any other state (review round 3, M3).
+ * Only the thread's record decides it: a handed task's live status (that it stopped, when its status
+ * was last written) is no record of the hand-off's result, so it never makes an answered thread owe
+ * again (2026-12-13: a long-lived teammate's status, written again every hour or two, brought one
+ * answered question back to the overdue note again and again). The reply clock still reads it
+ * (thread-view.ts handedClock).
  *
  * The one reading for every reader that reminds the node or refuses its close (thread-view.ts
  * overdueBy, thread-recheck.ts, threads-model.ts checkClose, the Stop hook's open asks:
@@ -16,7 +21,6 @@
  * says it waits) keeps the record's reading. Pure.
  */
 import { asksAnswer, heldOpen, recordedAsks, waitsForAnswer, type HoldThread } from './thread-answer-facts.js';
-import type { HandedWorkOf } from './handed-work-read.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { carriedNote, descriptionOf, HOST_MS, type Described } from './thread-reply-view.js';
 import { onlyHoldsWork } from './thread-summary-content.js';
@@ -91,20 +95,13 @@ function summaryScope(t: AnsweredSinceThread, s: string): readonly SinceMessage[
 /**
  * A hand-off row whose task finished after the summary: that summary was written while the
  * teammate still worked, so it cannot hold the result (review 2026-12-12, F3 and round 2, R2-3).
- * Known by its settle (`handedSettledAt` after the summary, the settle that ends the row's hold as
- * thread-answer-facts.ts settleEnds and holdReplaced read it), or, before the row has a stamp, by
- * the live state of its tasks where the reader holds it (`work`, thread-at-work.ts handedWorkOf):
- * every one known and none working, the last change after the summary (or unknown). A hand-off
- * whose task still works is not owed. Pure.
+ * Known by its settle alone (`handedSettledAt` after the summary, the settle that ends the row's
+ * hold as thread-answer-facts.ts settleEnds and holdReplaced read it): a row with no settle is not
+ * owed again on an answered thread, whatever its tasks' live state (2026-12-13). Pure.
  */
-function finishedAfter(a: SinceAnswer | undefined, s: string, work: HandedWorkOf | undefined): boolean {
-  if (a?.handedTo === undefined || !a.at) return false;
-  if (a.handedSettledAt) return (recordedAsks(a) || a.handedSettledAt >= a.at) && a.handedSettledAt > s;
-  if (!work || !a.handedTo.length) return false;
-  const known = a.handedTo.map(work);
-  if (known.some((w) => !w || w.working)) return false;
-  const last = known.map((w) => w!.at ?? '').sort().pop();
-  return !last || last > s;
+function finishedAfter(a: SinceAnswer | undefined, s: string): boolean {
+  if (a?.handedTo === undefined || !a.at || !a.handedSettledAt) return false;
+  return (recordedAsks(a) || a.handedSettledAt >= a.at) && a.handedSettledAt > s;
 }
 
 
@@ -113,10 +110,9 @@ function finishedAfter(a: SinceAnswer | undefined, s: string, work: HandedWorkOf
  * thread, so a message a merge brought in later counts from then), and, with `held` (the message
  * holding words were filed under), past those holding words: the summary answers that message
  * (summaryScope), its holding words were filed at or before the summary or by the same write, and
- * no hand-off they are a row of finished after the summary (finishedAfter, `work` the live state
- * where the reader holds it). Pure.
+ * no hand-off they are a row of was settled after the summary (finishedAfter). The record alone. Pure.
  */
-export function answeredSince(t: AnsweredSinceThread, held?: SinceMessage, work?: HandedWorkOf): boolean {
+export function answeredSince(t: AnsweredSinceThread, held?: SinceMessage): boolean {
   if (!t.state || !ANSWERED_SINCE_STATES.has(t.state)) return false;
   const s = nodeSummaryAt(t);
   // A plain reaction ("ok, thanks") or a letter's message asks nothing (asksAnswer): his reaction to
@@ -130,20 +126,20 @@ export function answeredSince(t: AnsweredSinceThread, held?: SinceMessage, work?
   // queued while the turn ran read answered, and the Stop hook let the turn end).
   if (!held.answer) return true;
   const at = held.answer.at;
-  return !!at && (at <= s || !!scope) && !finishedAfter(held.answer, s, work);
+  return !!at && (at <= s || !!scope) && !finishedAfter(held.answer, s);
 }
 
 /**
  * A question of his on holding words the node still owes: held in the record (heldOpen) and not
  * answered since by the node's own word (answeredSince). Pure.
  */
-export function heldOwed(t: AnsweredSinceThread & HoldThread, m: AnsweredSinceThread['messages'][number] & { answer?: { interim?: boolean; at?: string } }, work?: HandedWorkOf): boolean {
-  return heldOpen(t, m) && !answeredSince(t, m, work);
+export function heldOwed(t: AnsweredSinceThread & HoldThread, m: AnsweredSinceThread['messages'][number] & { answer?: { interim?: boolean; at?: string } }): boolean {
+  return heldOpen(t, m) && !answeredSince(t, m);
 }
 
 /** The thread owes him nothing: answered after his last message, and no holding words filed after that answer. Pure. */
-export function owesNothingSince(t: AnsweredSinceThread & HoldThread & { messages: ReadonlyArray<AnsweredSinceThread['messages'][number] & { answer?: { interim?: boolean; at?: string } }> }, work?: HandedWorkOf): boolean {
-  return answeredSince(t) && !t.messages.some((m) => heldOwed(t, m, work));
+export function owesNothingSince(t: AnsweredSinceThread & HoldThread & { messages: ReadonlyArray<AnsweredSinceThread['messages'][number] & { answer?: { interim?: boolean; at?: string } }> }): boolean {
+  return answeredSince(t) && !t.messages.some((m) => heldOwed(t, m));
 }
 
 /**

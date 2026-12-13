@@ -2391,7 +2391,9 @@ and a thread due only by such a question carries no line). The record's reading 
 `heldOpen`, `holdReplaced`) stays for every writer, for what lists a card and so its group
 (`threadOverdue`, `overdueShown`, the status line's picks), for the node: its reminder
 (`thread-recheck.ts`: it still makes the node answer a question held while another was answered, review
-round 3's M3) and its own read, `thread_get`'s `interim`, which names the same held question the
+round 3's M3; on an answered thread whose summary the node wrote after his question, only something
+recorded after that summary brings the reminder back: his asking message, later holding words, or a
+hand-off's settle, never a handed task's live status, `answered-since.ts`, 2026-12-13) and its own read, `thread_get`'s `interim`, which names the same held question the
 reminder does; for what reads as unread (an exchange's `known`, the route's `hold_replaced`, which the
 phone reads as known) and for the close and merge refusals: no card changes group or unread state with
 the fact. The words are written once (`src/core/org/thread-card-words.ts`), and every file that imports

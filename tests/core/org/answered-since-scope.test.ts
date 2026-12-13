@@ -4,8 +4,9 @@
  *  - R2-1: the reply's own part whose write filed parts under some of his messages, interim ones
  *    too (an unsure queue fate, a line that hands one on), answers THOSE messages: a question held
  *    under another one stays owed; one held under a message that write filed under is answered past.
- *  - R2-3: a hand-off row whose task is seen finished after the summary, before its settle is
- *    stamped, is owed its result where the reader holds the task's live state.
+ *  - R2-3: a hand-off row is owed its result once its settle is recorded after the summary; its
+ *    task's live state alone (seen finished after the summary, no settle) never makes it owed
+ *    (2026-12-13: a long-lived task's status writes brought an answered question back again and again).
  *  - R2-4: the reminder on an answered thread asks for the summary in new words; the same words
  *    change nothing, new words end it.
  * Threads are built through the real writers (updateThread, setAnswers). Invented garden data.
@@ -62,7 +63,7 @@ describe('R2-1: interim parts filed with the summary name the messages it answer
       const t = th(replyTurn(start(), WORDS, day(9, 5), 'tm-b', day(9, 5), part))
       expect(t.replyIs).toBe('reply')
       expect(t.messages[1]!.answer).toMatchObject({ part: true, interim: true })
-      expect(answeredSince(t, t.messages[1]!, works(true, day(9, 5)))).toBe(true)
+      expect(answeredSince(t, t.messages[1]!)).toBe(true)
       expect(heldOwed(t, t.messages[0]!)).toBe(true)
       expect(owesNothingSince(t)).toBe(false)
       expect(threadOverdue(t, later, undefined, works(true, day(9, 5)))).not.toBeNull()
@@ -78,22 +79,21 @@ describe('R2-1: interim parts filed with the summary name the messages it answer
   })
 })
 
-describe('R2-3: a hand-off whose task is seen finished after the summary, before the stamp', () => {
-  const shape = (): OrgThread => ({
+describe('R2-3: a hand-off owed again only by its settle recorded after the summary, never by its task\'s live state', () => {
+  const shape = (settledAt?: string): OrgThread => ({
     id: ID, title: 'Planting plan', state: 'answered', createdAt: day(9, 0), updatedAt: day(11, 0), by: NODE,
     reply: 'The roses go by the south fence, and the mulch waits for the first frost.', replyAt: day(11, 0), reply_by: NODE,
     messages: [
       msg('tm-a', day(9, 0), 'which bed gets the roses?', { text: 'The south bed.', at: day(9, 2), part: true } as Ans),
-      msg('tm-b', day(9, 10), 'and the beans?', held(day(9, 12), { handedTo: [SUB], handedAsks: ['rq-beans'] })),
+      msg('tm-b', day(9, 10), 'and the beans?', held(day(9, 12), { handedTo: [SUB], handedAsks: ['rq-beans'], ...(settledAt ? { handedSettledAt: settledAt } : {}) })),
       msg('tm-c', day(9, 15), 'what about the mulch?'),
     ],
   }) as OrgThread
 
-  it('finished at 12:00, after the 11:00 summary, no settle stamp: its result is due at once', () => {
-    const t = shape()
-    expect(t.messages[1]!.answer!.handedSettledAt).toBeUndefined()
+  it('settled at 12:00, after the 11:00 summary: its result is due at once', () => {
+    const t = shape(day(12, 0))
     expect(resultDue(t, works(false, day(12, 0)))).toBe(true)
-    expect(heldOwed(t, t.messages[1]!, works(false, day(12, 0)))).toBe(true)
+    expect(heldOwed(t, t.messages[1]!)).toBe(true)
     expect(threadOverdue(t, ms(day(13, 0)), undefined, works(false, day(12, 0)))).not.toBeNull()
     const done = [{ id: SUB, phase: 'COMPLETE' as const, due_date: undefined, completed_at: day(12, 0) }]
     const due = threadsDueRecheck([t], ms(day(13, 0)), done)
@@ -101,14 +101,16 @@ describe('R2-3: a hand-off whose task is seen finished after the summary, before
     expect(threadRecheckBody(due, ms(day(13, 0)))).toContain('"and the beans?"')
   })
 
-  it('still working, or finished before the summary: not owed', () => {
+  it('no settle recorded: not owed, still working, finished before the summary or seen finished after it', () => {
     const t = shape()
-    expect(resultDue(t, works(true, day(12, 0)))).toBe(false)
-    expect(heldOwed(t, t.messages[1]!, works(true, day(12, 0)))).toBe(false)
-    expect(resultDue(t, works(false, day(10, 30)))).toBe(false)
-    expect(heldOwed(t, t.messages[1]!, works(false, day(10, 30)))).toBe(false)
-    // No live state at hand (the close, the Stop hook): the record's stamp alone, none yet.
+    expect(t.messages[1]!.answer!.handedSettledAt).toBeUndefined()
+    for (const work of [works(true, day(12, 0)), works(false, day(10, 30)), works(false, day(12, 0)), undefined]) {
+      expect(resultDue(t, work)).toBe(false)
+      expect(threadOverdue(t, ms(day(13, 0)), undefined, work)).toBeNull()
+    }
     expect(heldOwed(t, t.messages[1]!)).toBe(false)
+    const done = [{ id: SUB, phase: 'COMPLETE' as const, due_date: undefined, completed_at: day(12, 0) }]
+    expect(threadsDueRecheck([t], ms(day(13, 0)), done)).toEqual([])
   })
 })
 

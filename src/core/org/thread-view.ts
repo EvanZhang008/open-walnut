@@ -954,7 +954,7 @@ export function toldOverdue(t: ViewThread & { state: string }, now: number = Dat
 function overdueBy(t: ViewThread & { state: string }, now: number, deadline: string | undefined, work: HandedWorkOf | undefined, told: boolean): ThreadOverdue | null {
   const waits = (m: ViewMessage) => (told ? toldWaits(t, m) : waitsForAnswer(t, m));
   // A question on holding words the node answered past on the thread is not owed (answered-since.ts).
-  const held = (m: ViewMessage) => isInterim(m) && waits(m) && !answeredSince(t, m, work);
+  const held = (m: ViewMessage) => isInterim(m) && waits(m) && !answeredSince(t, m);
   // The task's own ask on it keeps the ask's own clock (needs-recheck.ts), never a second one.
   if (t.closed || snoozedNow(t, now) || t.heldAsk) return null;
   // His message joined only for its timing keeps the card's state, so its clock is the reply one (review 2026-11-23).
@@ -969,7 +969,7 @@ function overdueBy(t: ViewThread & { state: string }, now: number, deadline: str
   if (!why || (why === 'needs' && t.letter && !t.letter.done && !t.letter.off)) return null;
   // A question handed on waits on the task while it works: no clock (handedClock null), so a thread whose every waiting question does is not due.
   const clockOf = (m: ViewMessage) => handedClock(m, work);
-  const waiting = t.messages.filter((m) => waits(m) && !(isInterim(m) && answeredSince(t, m, work)));
+  const waiting = t.messages.filter((m) => waits(m) && !(isInterim(m) && answeredSince(t, m)));
   if (why === 'reply' && heldWaits && waiting.every((m) => !!m.answer && clockOf(m) === null)) return null;
   // The node owes a held question from the time he asked it (the oldest held), whatever came since;
   // one handed on, from when its tasks last changed.
