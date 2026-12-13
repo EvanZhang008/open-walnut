@@ -30,6 +30,8 @@ import { boxesOfCard } from '@/components/org/thread-card-boxes-model';
 import { namesBoxOf, takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { toldWaits } from '../../../../src/core/org/still-waits';
 
+const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : Number.NaN);
+
 export const REPLY_WORDS = 'Reply';
 export const WAITING_WORDS = 'Waiting for an answer';
 /** Who his undelivered Reply was on its way to, in the Threads list's words for it (ThreadSentWords deliveryNote): the card names no task. */
@@ -66,11 +68,42 @@ export interface SentReply { m: OrgThreadMessage; t: OrgThread; waits: boolean; 
 
 /**
  * The reply row a card is in: its time, when its turn filed the part when that was later
- * (ReplyThread.turnAt), and the box of the thread's card this part is (null: in none).
+ * (ReplyThread.turnAt), the box of the thread's card this part is (null: in none), and the time of
+ * the next row of the chat with a card of the same thread (none: this is the thread's newest card).
  */
-export interface ReplyRow { at: string; turnAt?: string | undefined; box?: string | null | undefined }
+export interface ReplyRow { at: string; turnAt?: string | undefined; box?: string | null | undefined; nextAt?: string | undefined }
 
-const ms = (iso: string | undefined) => (iso ? Date.parse(iso) : Number.NaN);
+/** A row of the chat as the card times read it: its time and the threads it names as served (`thread`, then `wrote`). */
+interface TimedRow { timestamp?: string | undefined; thread?: { id: string } | undefined; wrote?: readonly { id: string }[] | undefined }
+
+/**
+ * The times of the chat's rows that name each thread (its card's rows), oldest first: one pass over
+ * the chat when its rows change, so each card finds the next card of its thread without a scan. Pure.
+ */
+export function cardTimesOf(rows: readonly TimedRow[]): ReadonlyMap<string, readonly number[]> {
+  const out = new Map<string, number[]>();
+  for (const r of rows) {
+    const at = ms(r.timestamp);
+    if (!Number.isFinite(at)) continue;
+    for (const e of [...(r.thread ? [r.thread] : []), ...(r.wrote ?? [])]) {
+      const list = out.get(e.id) ?? [];
+      if (list[list.length - 1] !== at) list.push(at);
+      out.set(e.id, list);
+    }
+  }
+  for (const list of out.values()) list.sort((a, b) => a - b);
+  return out;
+}
+
+/** The time of the first row after `rowAt` with a card of any of `ids` (the thread now, the thread the part named); undefined: none. Pure. */
+export function nextCardAtOf(times: ReadonlyMap<string, readonly number[]> | null, ids: readonly string[], rowAt: string): string | undefined {
+  const at = ms(rowAt);
+  if (!times || !Number.isFinite(at)) return undefined;
+  let next = Number.POSITIVE_INFINITY;
+  for (const id of new Set(ids)) for (const x of times.get(id) ?? []) if (x > at) { if (x < next) next = x; break; }
+  return Number.isFinite(next) ? new Date(next).toISOString() : undefined;
+}
+
 
 /** When the node wrote the words of box `box` of `t`'s card: its summary, its first post, or its answer under that message of his. */
 function boxWroteAt(t: OrgThread, box: string | null | undefined): number {
@@ -91,18 +124,23 @@ const FILED_WITH_PART_MS = 60_000;
  * row with no time. The box's and the summary's times are read only as that filing: they are the
  * thread's times NOW, and a later write moves them (2026-12-13: a card whose part answered his message
  * ended its span at the summary its own turn filed, and a summary filed again later started a card's
- * span after his Reply; either way his words showed under no card until a later answer). Pure.
+ * span after his Reply; either way his words showed under no card until a later answer). The next
+ * card of the thread in the chat (`row.nextAt`) bounds it: no filing at or after it is this card's,
+ * and the span ends there at the latest, so a Reply shows under one card, the thread's last at or
+ * before it (2026-12-13: a later card that wrote only the summary 45 s after an earlier card's row
+ * gave both the same span, and his Reply showed under both after a reload). Pure.
  */
 function replySpanOf(t: OrgThread, row: ReplyRow): { from: number; to: number } | null {
   const starts = [ms(row.at), ms(row.turnAt)].filter(Number.isFinite);
   if (!starts.length) return null;
   const rowAt = Math.max(...starts);
-  const filedWith = (x: number) => Number.isFinite(x) && x > rowAt && x - rowAt <= FILED_WITH_PART_MS
+  const next = Number.isFinite(ms(row.nextAt)) ? ms(row.nextAt) : Number.POSITIVE_INFINITY;
+  const filedWith = (x: number) => Number.isFinite(x) && x > rowAt && x < next && x - rowAt <= FILED_WITH_PART_MS
     && !t.messages.some((m) => { const a = ms(m.at); return a > rowAt && a < x; });
   for (const x of [boxWroteAt(t, row.box), ms(t.replyAt)]) if (filedWith(x)) starts.push(x);
   const from = Math.max(...starts);
   const wrote = [...t.messages.map((m) => ms(m.answer?.at)), ms(t.replyAt)].filter((x) => Number.isFinite(x) && x > from);
-  return { from, to: wrote.length ? Math.min(...wrote) : Number.POSITIVE_INFINITY };
+  return { from, to: Math.min(next, ...wrote) };
 }
 
 /** His words typed on a card of their thread (a Follow up), not his pick on a decision: the decision card shows that itself. Pure. */

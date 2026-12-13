@@ -161,7 +161,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const line = away ? AWAY_FOOTS[away] : look?.kind === 'line' && !greyed && !failed ? look : null;
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
-  const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key });
+  const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread });
   const latest = light && look?.kind === 'line' && look.link === 'latest' ? { threadId: at.id, onOpen: () => open(at) } : null;
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (

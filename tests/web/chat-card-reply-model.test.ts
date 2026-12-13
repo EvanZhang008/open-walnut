@@ -7,7 +7,7 @@
  * checked against where his words really land. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { chatReplies, replyTargetOf, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
+import { cardTimesOf, chatReplies, nextCardAtOf, replyTargetOf, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { threadNow } from '../../web/src/components/sessions/hidden-card-lines-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -247,3 +247,57 @@ describe('a Reply naming his message\'s box, its card\'s turn also writing the s
   })
 })
 
+describe('two cards of one thread in the chat: each Reply under one card, the thread\'s last at or before it', () => {
+  const START = Date.parse('2026-12-12T09:00:00.000Z')
+  const sec = (n: number) => new Date(START + n * 1000).toISOString()
+  const WORDS = 'The seed tray sprouted: twelve of sixteen cells show leaves.'
+  const web = (threads: readonly unknown[]) => threads as unknown as OrgThread[]
+  const A_AT = sec(300)
+  const B_AT = sec(340)
+  /** Card A's row answers his message at A_AT; card B, a later row of the thread, writes only the summary 45 s after A's row. */
+  function twoCards() {
+    const asked = fileMessage(emptyThreads('lead-1'), { text: 'How is the seed tray?', via: 'chat', at: sec(0), sid: SID })
+    const id = asked.thread.id
+    const withPart = { ...asked.file, threads: asked.file.threads.map((t) => (t.id !== id ? t : { ...t, messages: t.messages.map((m) => ({ ...m, answer: { at: A_AT, text: WORDS, part: true, sid: SID } })) })) }
+    return { id, mid: asked.message.id, file: updateThread(withPart as never, id, { state: 'answered', reply: 'The tray needs more light.' }, 'task:lead-1', sec(345)).file }
+  }
+  // The chat's rows: his ask, card A's row, card B's row (each names the thread as served).
+  const rows = (id: string) => [{ timestamp: sec(0) }, { timestamp: A_AT, thread: { id } }, { timestamp: B_AT, wrote: [{ id }] }]
+  const under = (t: OrgThread, row: { at: string; box?: string | null; nextAt?: string | undefined }, card: string) =>
+    sentRepliesOf(t, row, card, new Map()).map((r) => r.m.text)
+
+  it('the chat gives each card the time of its thread\'s next card, and none to the newest', () => {
+    const times = cardTimesOf([...rows('th-00000000ee01'), { timestamp: sec(400), thread: { id: 'th-00000000ee02' } }])
+    expect(nextCardAtOf(times, ['th-00000000ee01'], A_AT)).toBe(B_AT)
+    expect(nextCardAtOf(times, ['th-00000000ee01'], B_AT)).toBeUndefined()
+    // The thread it was merged into and the one the part named: the nearer next card of either.
+    expect(nextCardAtOf(times, ['th-00000000ee02', 'th-00000000ee01'], A_AT)).toBe(B_AT)
+    expect(nextCardAtOf(null, ['th-00000000ee01'], A_AT)).toBeUndefined()
+  })
+
+  it('a later card that wrote only the summary 45 s after the earlier row: his Reply on it after a reload shows under it alone', () => {
+    const { id, mid, file } = twoCards()
+    const r = fileMessage(file, { text: 'Should the tray go outside?', via: 'follow-up', threadId: id, re: 'description', key: 'send-5', at: sec(400), sid: SID })
+    const t = web(r.file.threads).find((x) => x.id === id)!
+    const times = cardTimesOf(rows(id))
+    expect(under(t, { at: A_AT, box: mid, nextAt: nextCardAtOf(times, [id], A_AT) }, 'card-a')).toEqual([])
+    expect(under(t, { at: B_AT, box: 'description', nextAt: nextCardAtOf(times, [id], B_AT) }, 'card-b')).toEqual(['Should the tray go outside?'])
+  })
+
+  it('two Replies from the two cards: each under its own card', () => {
+    const { id, mid, file } = twoCards()
+    const first = fileMessage(file, { text: 'Is it warm enough?', via: 'follow-up', threadId: id, re: mid, key: 'send-3', at: sec(320), sid: SID })
+    const second = fileMessage(first.file, { text: 'Should the tray go outside?', via: 'follow-up', threadId: id, re: 'description', key: 'send-4', at: sec(400), sid: SID })
+    const t = web(second.file.threads).find((x) => x.id === id)!
+    const times = cardTimesOf(rows(id))
+    expect(under(t, { at: A_AT, box: mid, nextAt: nextCardAtOf(times, [id], A_AT) }, 'card-a')).toEqual(['Is it warm enough?'])
+    expect(under(t, { at: B_AT, box: 'description', nextAt: nextCardAtOf(times, [id], B_AT) }, 'card-b')).toEqual(['Should the tray go outside?'])
+  })
+
+  it('the newest card with no later write of the node: its Reply shows under it, waiting', () => {
+    const { id, file } = twoCards()
+    const r = fileMessage(file, { text: 'Should the tray go outside?', via: 'follow-up', threadId: id, re: 'description', key: 'send-6', at: sec(900), sid: SID })
+    const t = web(r.file.threads).find((x) => x.id === id)!
+    expect(sentRepliesOf(t, { at: B_AT, box: 'description' }, 'card-b', new Map()).map((x) => [x.m.text, x.waits])).toEqual([['Should the tray go outside?', true]])
+  })
+})

@@ -11,15 +11,18 @@
  *
  * On a greyed card it stays live ([data-stay-live], stay-label.tsx): a greyed card stays greyed.
  */
-import { useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
-import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, sentRepliesOf, type ChatCardReplyFieldProps, type ReplyTarget } from './chat-card-reply-model';
+import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, sentRepliesOf, type ChatCardReplyFieldProps, type ReplyTarget } from './chat-card-reply-model';
+
+/** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
+export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
 
 /** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot) and the row while open (`row`, under the foot). */
-export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey }: {
+export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread }: {
   /** The thread the card is of now (undefined: one the chat cannot read here, no Reply). */
   t: OrgThread | undefined; chat: string | undefined;
   /** The chat's threads: a Reply on a closed card is filed as a thread that follows it, and is read from there. */
@@ -32,7 +35,11 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   /** The box of the thread's card this part is (null: in none). */
   box: string | null;
   cardKey: string;
+  /** The thread the part named (the card's thread may be another now, merged into it): its next card bounds the span too. */
+  partThread: string;
 }) {
+  const times = useContext(ChatCardTimesContext);
+  const nextAt = useMemo(() => nextCardAtOf(times, t ? [t.id, partThread] : [partThread], rowAt), [times, t?.id, partThread, rowAt]);
   const [replying, setReplying] = useState(false);
   const keyRef = useRef<HTMLButtonElement>(null);
   const onClose = useLeanCallback(() => {
@@ -46,15 +53,15 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
     <button ref={keyRef} type="button" className="btn btn-sm chat-thread-card-reply-key" data-testid="chat-thread-card-reply" data-stay-live=""
       aria-expanded={replying} onClick={(e) => { e.stopPropagation(); setReplying((v) => !v); }}>{REPLY_WORDS}</button>
   );
-  const sent = <SentReplies t={t} threads={threads} rowAt={rowAt} turnAt={turnAt} box={box} cardKey={cardKey} />;
+  const sent = <SentReplies t={t} threads={threads} rowAt={rowAt} turnAt={turnAt} box={box} nextAt={nextAt} cardKey={cardKey} />;
   const row = replying ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} onClose={onClose} /> : null;
   return { key, sent, row };
 }
 
 /** His words sent from this card, each in the list's own bubble, and the grey line while the last waits. */
-function SentReplies({ t, threads, rowAt, turnAt, box, cardKey }: { t: OrgThread; threads: readonly OrgThread[] | null | undefined; rowAt: string; turnAt: string | undefined; box: string | null; cardKey: string }) {
+function SentReplies({ t, threads, rowAt, turnAt, box, nextAt, cardKey }: { t: OrgThread; threads: readonly OrgThread[] | null | undefined; rowAt: string; turnAt: string | undefined; box: string | null; nextAt: string | undefined; cardKey: string }) {
   const sends = useSyncExternalStore(chatReplies.subscribe, chatReplies.all);
-  const replies = useMemo(() => sentRepliesOf(t, { at: rowAt, turnAt, box }, cardKey, sends, threads ?? undefined), [t, threads, rowAt, turnAt, box, cardKey, sends]);
+  const replies = useMemo(() => sentRepliesOf(t, { at: rowAt, turnAt, box, nextAt }, cardKey, sends, threads ?? undefined), [t, threads, rowAt, turnAt, box, nextAt, cardKey, sends]);
   if (!replies.length) return null;
   const last = replies[replies.length - 1]!;
   return (

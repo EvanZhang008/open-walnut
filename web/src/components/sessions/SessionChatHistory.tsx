@@ -114,6 +114,8 @@ import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@op
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
+import { ChatCardTimesContext } from './chat-card-reply';
+import { cardTimesOf } from './chat-card-reply-model';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
@@ -6821,6 +6823,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // with that key in bodyRows. One whose twin is already there (the live tail
   // is never absorbed) stays a stream block.
   const historyMsgIds = useMemo(() => new Set(messages.flatMap((m) => (m.msgId ? [m.msgId] : []))), [messages]);
+  // Each thread's card rows in this chat, read once per change of the rows: a card's Reply span ends at the thread's next card.
+  const cardTimes = useMemo(() => cardTimesOf(messages), [messages]);
   const streamReplyIds = new Set<string>();
   // Timeline positions of replies drawn as history rows (their own key in
   // bodyRows); every other live item gets a live-row wrapper.
@@ -7103,6 +7107,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
 
   return (
     <RowDisclosureScope.Provider value={sessionId}>
+    <ChatCardTimesContext.Provider value={cardTimes}>
     <WrittenRepliesProvider value={writtenReplies}>
     <ReaderOpenedFolds.Provider value={readerOpened}>
     <WaitingToolsContext.Provider value={waitingTools}>
@@ -7523,6 +7528,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     </WaitingToolsContext.Provider>
     </ReaderOpenedFolds.Provider>
     </WrittenRepliesProvider>
+    </ChatCardTimesContext.Provider>
     </RowDisclosureScope.Provider>
   );
 });
