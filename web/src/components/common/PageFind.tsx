@@ -42,6 +42,7 @@ import { otherWords } from '@/utils/find-near-words';
 import { log } from '@/utils/log';
 import '@/styles/page-find.css';
 import { frameLater } from '@/utils/frame-later';
+import { jumpBlock } from '@/utils/chat-room';
 
 const EMPTY: FindStatus = { count: 0, index: 0, capped: false };
 const NO_ROWS: HiddenRow[] = [];
@@ -556,7 +557,7 @@ export function PageFind() {
             // The words are in the row but not in its visible text (a card's
             // folded body the server read through): land on the row itself.
             beforeScroll(s.root);
-            row.scrollIntoView({ block: 'center' });
+            row.scrollIntoView({ block: jumpBlock(row, s.root as HTMLElement) });
           }
         } else if (Date.now() - want.at > REVEAL_TIMEOUT_MS) {
           stopReveal();

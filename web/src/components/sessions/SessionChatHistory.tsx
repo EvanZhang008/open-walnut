@@ -148,6 +148,7 @@ import { liveAskKeyOf, strictAsksOf } from '@/utils/ask-answer';
 import { isLaterReplyPart, splitIndexOf, splitTaggedReplies } from '@/utils/tagged-reply-split';
 import { ThreadResolvedStrip } from './ThreadResolvedStrip';
 import { flashChatRow } from '@/utils/chat-row-jump';
+import { chatRoom, jumpBlock, roomMiddleShift } from '@/utils/chat-room';
 import { useThreadToast } from './ThreadPanelToast';
 import { useThreadLanding } from '@/hooks/useThreadLanding';
 import { markFlagsOf, useAnsweringKeys, useThreadMarks } from '@/hooks/useThreadMarks';
@@ -2402,8 +2403,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           const range = quotePaint.locatePin({ msgId, quote });
           const rect = range?.getBoundingClientRect();
           if (range && rect && (rect.width || rect.height)) {
-            const box = el.getBoundingClientRect();
-            const delta = (rect.top + rect.height / 2) - (box.top + box.height / 2);
+            // To the middle of the room, never of the box: its top part lies under a thread's card.
+            const delta = roomMiddleShift(rect, chatRoom(el));
             // The passage is the reader's place from here on (reader-anchor.ts), and a kept place
             // still landing lets go (its hold would take the box back).
             adoptPlace();
@@ -2428,7 +2429,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           const row = el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`);
           return row && messageIn(row);
         });
-        target.scrollIntoView({ behavior, block: 'center' });
+        // The room's middle, or the message's start at the room's top when it is taller (chat-room.ts).
+        target.scrollIntoView({ behavior, block: jumpBlock(target, el) });
         landed();
         target.classList.add('user-messages-highlight');
         setTimeout(() => target.classList.remove('user-messages-highlight'), 1500);
@@ -5080,7 +5082,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         if (!current()) return;
         const at = quotePaint.locatePin(passage);
         const rr = at?.getBoundingClientRect();
-        const bb = el.getBoundingClientRect();
         if (!at || !rr || !(rr.width || rr.height)) {
           // Folded away by the switch itself: the jump unfolds it first.
           jumpToPlace(passage.msgId, passage.quote, `card:${via}`, { armBack: false, onLanded: release, stillWanted: current });
@@ -5088,7 +5089,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         }
         isAtBottom.current = false;
         lastUserInput.current = Date.now();
-        el.scrollTop += (rr.top + rr.height / 2) - (bb.top + bb.height / 2);
+        el.scrollTop += roomMiddleShift(rr, chatRoom(el));
         flashRange(at);
         releaseCardReveal();
       });

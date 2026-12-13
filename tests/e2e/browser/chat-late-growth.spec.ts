@@ -15,6 +15,10 @@
  *     view above the line read, (c) a row under the line read.
  *  4. A jump to a message from the outline (a pin): hidden lines land late inside the target, between
  *     its top and the middle of the box. The target stays where the jump put it.
+ *  5. Where a jump puts its target (no experiment): in the room the chat shows rows in, the box less
+ *     what lies over its top. A message that fits lands in the room's middle; one taller than the
+ *     room lands with its start at the room's top (2026-12-13, the user's chat: a thread's card 445 px
+ *     tall, and a reply 1188 px tall jumped to showed its middle, its first 426 px behind the card).
  *
  * Each test is written as the product should behave (the line within 1 px) and prints one LATE_GROWTH
  * line with what it measured. The chat's rows and stream are mocked (mock-session-harness.ts); the
@@ -295,3 +299,60 @@ test('after a jump to a message from the outline, hidden lines that land late be
   expect(worst, seen).toBeLessThanOrEqual(1)
   expect(errors).toEqual([])
 })
+
+// ─── 5. Where a jump puts its target ────────────────────────────────────────────────────────
+
+for (const anchorOn of [false, true]) {
+  test(`a jump from the outline puts a message taller than the room at the room's top, and one that fits in its middle (reader anchor ${anchorOn ? 'on' : 'off'})`, async ({ page }, info) => {
+    await pinExperiment(page, false, { chat_reader_anchor: anchorOn })
+    const tall = Array.from({ length: 40 }, (_, n) => `LG_TALL ${n} a long answer, paragraph ${n}.`)
+    const rows = [
+      ...fillerRows(6),
+      { role: 'user', text: 'LG_TALL_ASK say it all', timestamp: at(40), msgId: 'lg-tall-u' },
+      { role: 'assistant', timestamp: at(41), msgId: 'lg-tall', text: tall.join('\n\n') },
+      { role: 'user', text: 'LG_SHORT_ASK and in short?', timestamp: at(42), msgId: 'lg-short-u' },
+      { role: 'assistant', timestamp: at(43), msgId: 'lg-short', text: 'LG_SHORT one line.' },
+      ...fillerRows(6, 12).map((r) => ({ ...r, timestamp: at(50 + Number(String(r.msgId).slice(4))) })),
+    ]
+    const pins = [
+      { msgId: 'lg-tall', label: 'LG_PIN_TALL', role: 'assistant', timestamp: at(41), pinnedAt: at(60) },
+      { msgId: 'lg-short', label: 'LG_PIN_SHORT', role: 'assistant', timestamp: at(43), pinnedAt: at(61) },
+    ]
+    const { hist, errors, panel } = await openChat(page, rows, { record: { pinnedMessages: pins }, first: 'LG_ASK' })
+    await expect(hist).toContainText('LG_FILL 23.5', { timeout: 30_000 })
+    // A thread's card floats under the header and the chat runs on under it: the box's padding and
+    // scroll padding clear it (chat-reading.css), here 380 px of them.
+    await page.addStyleTag({ content: '.session-panel-body .session-history { padding-top: 380px !important; scroll-padding-top: 380px !important; }' })
+    await expect.poll(() => hist.evaluate((el) => getComputedStyle(el).scrollPaddingTop)).toBe('380px')
+    const geometry = (id: string) => hist.evaluate((el, msg) => {
+      const cs = getComputedStyle(el)
+      const edge = el.getBoundingClientRect()
+      const room = { top: edge.top + parseFloat(cs.scrollPaddingTop), bottom: edge.bottom - (parseFloat(cs.scrollPaddingBottom) || 0) }
+      const r = el.querySelector(`[data-message-id="${msg}"]`)!.getBoundingClientRect()
+      return { roomTop: Math.round(room.top - edge.top), roomH: Math.round(room.bottom - room.top), top: Math.round(r.top - room.top), h: Math.round(r.height), centreOff: Math.round((r.top + r.bottom) / 2 - (room.top + room.bottom) / 2) }
+    }, id)
+    const toc = panel.locator('.session-toc')
+    await expect(toc.locator('.session-toc-tick')).toHaveCount(2, { timeout: 30_000 })
+    const jump = async (label: string) => {
+      const outline = await openOutline(toc)
+      await outline.locator('.session-toc-row', { hasText: label }).first().click()
+      await scrollSettled(hist)
+      const box = (await hist.boundingBox())!
+      await page.mouse.move(box.x + box.width + 300, box.y + 20)
+      await scrollSettled(hist)
+    }
+    await jump('LG_PIN_TALL')
+    const t = await geometry('lg-tall')
+    expect(t.roomTop, 'the card covers the box\'s top').toBe(380)
+    expect(t.h, 'the message is taller than the room').toBeGreaterThan(t.roomH)
+    // Its start stands at the room's top, in view: never above it, behind the card.
+    expect(t.top, JSON.stringify(t)).toBeGreaterThanOrEqual(-1)
+    expect(t.top, JSON.stringify(t)).toBeLessThanOrEqual(12)
+    await jump('LG_PIN_SHORT')
+    const s = await geometry('lg-short')
+    expect(s.h).toBeLessThan(s.roomH)
+    expect(Math.abs(s.centreOff), JSON.stringify(s)).toBeLessThanOrEqual(2)
+    report('5-jump-room', { run: info.repeatEachIndex, anchorOn, tall: t, short: s })
+    expect(errors).toEqual([])
+  })
+}

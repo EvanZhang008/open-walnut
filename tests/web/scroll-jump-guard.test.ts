@@ -59,7 +59,7 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/hooks/useThreadLanding.ts: if (Math.abs(delta) > 0.5) el.scrollTop += delta;': { role: 'own box', why: 'a chat timeline\'s stack page' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop = rec.scrollTop;': { role: 'own box', why: 'a chat timeline\'s stack page' },
   'web/src/hooks/useThreadLanding.ts: el.scrollTop = 0;': { role: 'own box', why: 'a chat timeline\'s stack page' },
-  'web/src/utils/chat-row-jump.ts: row.scrollIntoView({ behavior: \'smooth\', block: \'center\' });': { role: 'own box', why: 'a row of a session\'s chat (Show in chat), outside the Threads list' },
+  'web/src/utils/chat-row-jump.ts: row.scrollIntoView({ behavior: \'smooth\', block: jumpBlock(row) });': { role: 'own box', why: 'a row of a session\'s chat (Show in chat), outside the Threads list' },
   'web/src/utils/open-at-newest.ts: el.scrollTop = el.scrollHeight;': { role: 'own box', why: 'a conversation with its own scroll area, at its end' },
   'web/src/utils/open-at-newest.ts: box.scrollTop += need;': { role: 'down only', why: 'a card\'s conversation opened inline: only ever down, which the keeper never reads as the engine\'s pull (enginePull, endClamp), and its glide owes no scroll since the mark; it stops on his own input (keepAtNewest)' },
   'web/src/utils/focus-unless-typing.ts: target.focus(opts);': { role: 'own box', why: 'a form\'s first field (dialogs); the Threads list passes preventScroll (OrgThreadsByState MoveNote)' },

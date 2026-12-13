@@ -14,33 +14,17 @@
  * opens under the line the reader clicked, as before.
  */
 
+import { chatRoom, type Edges } from '@/utils/chat-room';
 import { READER_SCROLL_EVENT } from './phone-session-layer';
 
 /** The least space kept under an opened row, where the box's own scroll padding keeps less. */
 export const OPENED_ROW_UNDER_PX = 8;
-
-/** A top and a bottom edge, in viewport pixels. */
-export interface Edges { top: number; bottom: number }
 
 /** How far down the box scrolls so an opened row stands in the room. 0: it already does. */
 export function openedRowRevealBy(row: Edges, room: Edges): number {
   const under = row.bottom - room.bottom;
   if (under <= 0) return 0;
   return Math.max(0, Math.min(under, row.top - room.top));
-}
-
-/**
- * The room the rows are read in: the box less what lies over it. The styles
- * already say what that is, as the box's scroll padding (chat-reading.css: clear
- * of the header the history scrolls under and of a strip floating below it;
- * session-scroll-glass.css: clear of the composer when the box runs on under
- * it), which is where a `block: 'nearest'` jump to a row stops too.
- */
-export function chatRoom(el: HTMLElement): Edges {
-  const box = el.getBoundingClientRect();
-  const cs = getComputedStyle(el);
-  const px = (v: string) => parseFloat(v) || 0;
-  return { top: box.top + px(cs.scrollPaddingTop), bottom: box.bottom - Math.max(px(cs.scrollPaddingBottom), OPENED_ROW_UNDER_PX) };
 }
 
 /** The row a disclosure button opens: its tool card, the plan card or the step row around it, else what holds the button. */
@@ -81,7 +65,7 @@ export function watchOpenedRows(el: HTMLElement, opts: { following: () => boolea
       if (mine !== serial || !button.isConnected || button.getAttribute('aria-expanded') !== 'true') return;
       const row = rowOf(button);
       if (!row) return;
-      const by = openedRowRevealBy(row.getBoundingClientRect(), chatRoom(el));
+      const by = openedRowRevealBy(row.getBoundingClientRect(), chatRoom(el, OPENED_ROW_UNDER_PX));
       if (by < 1) return;
       el.scrollTop += by;
       // A row taller than the room: its line is at the top and the end is far

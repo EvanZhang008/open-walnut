@@ -12,6 +12,7 @@
 import type { MouseEvent, ReactNode } from 'react';
 import { log } from '@/utils/log';
 import { jumpTo } from '@/hooks/scroll-jump';
+import { jumpBlock } from '@/utils/chat-room';
 import { LATEST_WORDS, OPEN_WORDS, type FootLook } from './chat-thread-card-model';
 import { STAY_LIVE } from '@/utils/stay-live';
 
@@ -42,7 +43,7 @@ export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOp
     if (!to) { onOpen(); return; }
     log.info('chat-thread-card', 'went to the latest reply of the thread', { threadId });
     // His own act, done for him: the chat's keeper is told first, so it never puts the list back (scroll-jump.ts).
-    jumpTo(to, { block: 'center' });
+    jumpTo(to, { block: jumpBlock(to) });
     to.querySelector<HTMLElement>('[data-testid="chat-thread-card-title"]')?.focus({ preventScroll: true });
   };
   return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest} {...STAY_LIVE}>{LATEST_WORDS}</button>;

@@ -4,13 +4,15 @@
  * Show in chat (components/org/thread-chat-jump.ts) all do it this one way.
  */
 
+import { jumpBlock } from './chat-room';
+
 /** The class that marks a row a moment (globals.css), and for how long. */
 export const ROW_HIGHLIGHT = 'user-messages-highlight';
 export const ROW_HIGHLIGHT_MS = 1500;
 
-/** Scroll `row` to the middle of its chat and mark it a moment. */
+/** Scroll `row` into its chat's room (chat-room.ts: its middle, or the row's start at its top) and mark it a moment. */
 export function flashChatRow(row: Element): void {
-  row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  row.scrollIntoView({ behavior: 'smooth', block: jumpBlock(row) });
   row.classList.add(ROW_HIGHLIGHT);
   window.setTimeout(() => row.classList.remove(ROW_HIGHLIGHT), ROW_HIGHLIGHT_MS);
 }
