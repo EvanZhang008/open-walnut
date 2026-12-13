@@ -165,7 +165,12 @@ function endsAsking(text: string): boolean {
  */
 export function cardAsksHim(t: Pick<OrgThread, 'reply' | 'messages'>): boolean {
   const newest = [...t.messages].reverse().find((m) => m.answer)?.answer;
-  return asksHimNow(t.reply) || (!!newest && (asksHimNow(newest.text) || endsAsking(newest.text)));
+  return asksHimNow(t.reply) || (!!newest && answerAsksHim(newest.text));
+}
+
+/** One answer's words ask him something (asksHimNow, or its last sentence a question: endsAsking). Pure. */
+export function answerAsksHim(text: string): boolean {
+  return asksHimNow(text) || endsAsking(text);
 }
 
 /**
@@ -291,15 +296,23 @@ export function standsAfterAct(t: OrgThread): boolean {
  * planThreadWrites `own`; QA r31). A new request of his is neither (review r31 r1, m1). Pure but for the switch.
  */
 export function reactedOnItsCard(t: OrgThread, seenClaimed: boolean, vouched = false): boolean {
-  if ((t.state !== 'working' && t.state !== 'answered') || !settleSeenOwnNow()) return false;
+  const r = reactionOnItsCard(t);
+  // A seen claim counts only once the seen judge passed it (`vouched`); for his words on the card, which made the answer
+  // known already, it is read by thread-seen-check.ts reactionClaims. Never by length alone: a short new request of his
+  // read as a plain ok, and closing on it hid the result he asked for (review r31 r3, Md1).
+  return !!r && (actsOnly(r.last) || (seenClaimed && vouched));
+}
+
+/**
+ * The shape reactedOnItsCard reads: `t` working or answered, its newest exchange words of his (`last`) after an answer
+ * they made known (`before`). Null with threads_settle_seen_own off. Pure but for the switch.
+ */
+export function reactionOnItsCard(t: OrgThread): { before: ThreadExchange<ThreadMessage>; last: ThreadExchange<ThreadMessage> } | null {
+  if ((t.state !== 'working' && t.state !== 'answered') || !settleSeenOwnNow()) return null;
   const ex = exchangesOf(t);
   const before = ex[ex.length - 2];
   const last = ex[ex.length - 1];
-  if (!before?.answer || !before.known || !last?.messages.length) return false;
-  // A seen claim counts only once the seen check passed it (`vouched`). Where it had no claim to read (his words on the
-  // card made the answer known already), only his act counts: a short new request of his reads as a plain ok by length
-  // alone, and closing on it hid the result he asked for (review r31 r3, Md1).
-  return actsOnly(last) || (seenClaimed && vouched);
+  return before?.answer && before.known && last?.messages.length ? { before, last } : null;
 }
 
 /** Whether `t` settles now, and if not the first condition that keeps it. Pure. */

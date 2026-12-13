@@ -57,6 +57,7 @@ const READERS: Record<string, string> = {
   'src/core/org/reply-part-answers.ts actsOn': 'the words under his act hold nothing for him (forAct, no holding words)',
   'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
   'src/core/org/act-reply-read.ts actWholeReply': 'a whole reply under his act is read by the Done check, and settles as no result',
+  'src/core/org/thread-seen-check.ts reactionClaims': 'his act on the card needs no seen judge; only his other words there are judged',
 }
 /** Readings of his words that are no reading of the act. */
 const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsAsReaction)\(/

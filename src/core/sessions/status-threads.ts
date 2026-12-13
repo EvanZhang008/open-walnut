@@ -414,7 +414,9 @@ export async function applyThreadLines(taskId: string, report: Pick<StatusReport
     const claimed = [...new Set([...(marks.seen ?? []).map((m) => m.id), ...lines.filter((l) => l.state === 'done').map((l) => l.id)])];
     // The claims his words vouch for (the judge's own verdict): the only seen claim a done line's close for his reaction rests on.
     const vouched = new Set<string>();
-    const unseen = claimed.length ? await (await import('../org/thread-seen-check.js')).unseenClaims(taskId, claimed, vouched) : undefined;
+    // A done line's seen claim on a card his words reacted on is read by the same judge (thread-seen-check.ts reactionClaims).
+    const reacting = lines.filter((l) => l.state === 'done' && (l.seen || marks.seen?.some((m) => m.id === l.id))).map((l) => l.id);
+    const unseen = claimed.length ? await (await import('../org/thread-seen-check.js')).unseenClaims(taskId, claimed, vouched, reacting) : undefined;
     let held: string[] = [];
     let asked: string[] = [];
     let restated: string[] = [];

@@ -35,6 +35,7 @@ import { quotedEvidence, verdictWord } from './judge-line.js';
 import { isReactionOnly } from './thread-question.js';
 import { reactedSince, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { exchangesOf, readAfter } from './thread-view.js';
+import { actsOnly, answerAsksHim, reactionOnItsCard } from './thread-settle.js';
 
 const flag = experimentCache('threads_seen_check');
 /** The experiment, read from the config now. */
@@ -151,6 +152,23 @@ export function seenClaims(file: ThreadsFile, claimed: readonly OrgThread[]): Se
     .sort((a, b) => b.word.at.localeCompare(a.word.at));
 }
 
+/**
+ * threads_settle_seen_own: the claims of a done line's seen mark on a card whose newest exchange is his words after an
+ * answer they made known (thread-settle.ts reactionOnItsCard). Time vouches for nothing there (seenClaims has none to
+ * read), so the same judge reads whether his words react to that answer or ask something new (review r31 r3, Md1: a
+ * short new request read as a plain ok closed the card over the result he asked for). His act needs no judge
+ * (actsOnly). A bare ok counts only when the answer asked him nothing: to an offer it is a yes, a request. Pure but for the switch.
+ */
+export function reactionClaims(claimed: readonly OrgThread[]): SeenClaim[] {
+  return claimed.flatMap((t): SeenClaim[] => {
+    const r = reactionOnItsCard(t);
+    if (!r || actsOnly(r.last)) return [];
+    const his = r.last.messages.filter((m) => m.text.trim()).map((m) => ({ at: m.at, text: m.text })).slice(-SEEN_MESSAGES_MAX);
+    const a = r.before.answer!;
+    return his.length ? [{ t, word: { at: a.at, text: a.text }, asked: r.before.messages.at(-1)?.text ?? r.before.opener?.text, his, last: !answerAsksHim(a.text) }] : [];
+  });
+}
+
 /** What the judge reads for one claim: his question, the answer, and what he wrote most recently. Pure. */
 export function seenJudgeInput(c: SeenClaim, marker: string): string {
   const strip = (s: string | undefined, max: number) => (s ?? '').split(marker).join('').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -216,20 +234,27 @@ export function setSeenJudgeOverride(fn: ((input: string) => Promise<string>) | 
  * and with nothing only time vouches for; a claim the judge gives no answer on is not unseen, nor
  * is any when it answered none (no fast model here: the earlier rule stands whole). `passed`, when
  * given, is filled with the claims the judge read his words as vouching for (threads_settle_seen_own:
- * the only seen claim a plan may rest on, thread-settle.ts reactedOnItsCard). Never throws.
+ * the only seen claim a plan may rest on, thread-settle.ts reactedOnItsCard); `reacting` names the done lines' seen
+ * claims read by reactionClaims for it, one call each (none with `passed` absent). Never throws.
  */
-export async function unseenClaims(taskId: string, ids: readonly string[], passed?: Set<string>): Promise<Set<string>> {
+export async function unseenClaims(taskId: string, ids: readonly string[], passed?: Set<string>, reacting: readonly string[] = []): Promise<Set<string>> {
   const none = new Set<string>();
   try {
     if (!ids.length || !(await seenCheckOn())) return none;
     const file = await (await import('./threads-store.js')).readThreads(taskId);
     const want = new Set(ids);
-    const every = seenClaims(file, file.threads.filter((t) => want.has(t.id) && !t.closed && !t.movedTo));
+    const live = (t: OrgThread) => !t.closed && !t.movedTo;
+    const every = seenClaims(file, file.threads.filter((t) => want.has(t.id) && live(t)));
     const claims = every.slice(0, SEEN_THREADS_MAX);
-    if (!claims.length) return none;
+    // `reacting`: the done lines' seen claims on a card his words reacted on (reactionClaims). Their verdict only fills
+    // `passed`: no answer, or one that his words ask something new, leaves the card open, and refuses no write.
+    const timed = new Set(every.map((c) => c.t.id));
+    const onCard = new Set(reacting.filter((id) => want.has(id) && !timed.has(id)));
+    const reactions = passed && onCard.size ? reactionClaims(file.threads.filter((t) => onCard.has(t.id) && live(t))).slice(0, SEEN_THREADS_MAX) : [];
+    if (!claims.length && !reactions.length) return none;
     const started = Date.now();
     const marker = `<<${randomBytes(8).toString('hex')}>>`;
-    const verdicts = await Promise.all(claims.map(async (c): Promise<boolean | null> => {
+    const verdicts = await Promise.all([...claims, ...reactions].map(async (c): Promise<boolean | null> => {
       const input = seenJudgeInput(c, marker);
       try {
         const answer = override ? await override(input) : (await (await import('../fast-model-call.js')).callFastModel({
@@ -241,7 +266,9 @@ export async function unseenClaims(taskId: string, ids: readonly string[], passe
         return null;
       }
     }));
-    for (const [i, c] of claims.entries()) if (verdicts[i] === true) passed?.add(c.t.id);
+    for (const [i, c] of [...claims, ...reactions].entries()) if (verdicts[i] === true) passed?.add(c.t.id);
+    if (reactions.length) log.task.info('org threads: seen claims on a card his words reacted on, read', { taskId, claimed: reactions.map((c) => c.t.id), passed: reactions.filter((_, i) => verdicts[claims.length + i] === true).map((c) => c.t.id), unread: reactions.filter((_, i) => verdicts[claims.length + i] === null).map((c) => c.t.id) });
+    if (!claims.length) return none;
     const unread = claims.filter((_, i) => verdicts[i] === null).map((c) => c.t.id);
     const answered = unread.length < claims.length;
     const unseen = new Set([...claims.filter((_, i) => verdicts[i] === false), ...(answered ? every.slice(SEEN_THREADS_MAX) : [])].map((c) => c.t.id));
