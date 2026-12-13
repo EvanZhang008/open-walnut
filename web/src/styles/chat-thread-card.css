@@ -55,3 +55,19 @@
 .chat-thread-card-sent { display: grid; gap: 4px; justify-items: end; min-width: 0; }
 .chat-thread-card-sent > .org-thread-q { max-width: 100%; }
 .chat-thread-card-waits { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
+/* A light card (chat-thread-card-light.tsx, chat-thread-card-model.ts lightPartOf): the same frame with
+   compact padding, its content one row, the head itself: its badge and its title as a quiet link at normal weight,
+   the part's words in the foot line's quiet small text, wrapping whole when the column is narrow, then
+   Latest reply and the Reply key at the row's end. */
+.chat-thread-card[data-light="true"] { padding: 4px 10px; gap: 4px; }
+.chat-thread-card[data-light="true"] .chat-thread-card-head { align-items: center; }
+.chat-thread-card[data-light="true"] .chat-thread-card-title { font-weight: 400; }
+.chat-thread-card[data-light="true"] .chat-thread-card-title > .btn-link { color: var(--fg-muted); }
+.chat-thread-card-light-words {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--font-size-xs);
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+.chat-thread-card-light-end { flex: none; font-size: var(--font-size-xs); }

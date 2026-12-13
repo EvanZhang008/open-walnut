@@ -28,6 +28,8 @@ import type { ReplyThread } from '@open-walnut/reply-thread';
 import type { OrgThread } from '@/api/org-threads';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
 import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max';
+import { bareHold } from '../../../../src/core/org/thread-answer-facts';
+import type { CardTag } from '@open-walnut/card-tag';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -162,9 +164,35 @@ export const PART_FOOTS: Record<PartFoot, FootLook> = {
   missing: { kind: 'line', words: MISSING_WORDS, link: 'open' },
 };
 
+/** The end line states that say the work goes on: a part ending so, in holding words only, is a light card (lightPartOf). */
+export const LIGHT_STATES: ReadonlySet<string> = new Set(['working', 'waiting']);
+
+/**
+ * A part drawn as ONE compact line (chat-thread-card-light.tsx) instead of a full card: it only says the
+ * work goes on, with nothing for him (2026-12-13, the user, paraphrased: a bare "working on it" is one
+ * light line, quick to scan; real explanation above a working line stays a card he acknowledges). So:
+ * finished (its end line came), that line's state working or waiting, never an update (CardTag `update`:
+ * news for him, read as working), its words bare holding words (bareHold, the store's own cut), and a
+ * standing on a thread the chat reads here (`foot`: none while the row streams or for a thread moved or
+ * gone, which draw as today). A light card asks nothing of him: no Acknowledge, whatever its standing.
+ * The one rule; nothing else re-derives it. Pure.
+ */
+export function lightPartOf(part: { closed: boolean; tag?: CardTag | undefined }, words: string, foot: PartFoot | null): boolean {
+  const tag = part.tag;
+  if (!part.closed || !tag || tag.update || !tag.state || !LIGHT_STATES.has(tag.state) || foot === null) return false;
+  return bareHold(words);
+}
+
 /** The word for a thread the chat cannot read here, in the card's head and its foot: moved to another task, or no longer kept. */
 export const MOVED_WORDS = 'Moved';
 export const GONE_WORDS = 'No longer kept';
+
+/** The head's word for a thread the chat cannot read here: moved to another task, or no longer kept. Pure. */
+export function elsewhereWord(at: { node?: string | undefined; gone?: boolean | undefined }): string | null {
+  if (at.gone) return GONE_WORDS;
+  if (at.node) return MOVED_WORDS;
+  return null;
+}
 
 /**
  * A finished card of a thread the chat does not read here still draws a foot (2026-12-13: three cards

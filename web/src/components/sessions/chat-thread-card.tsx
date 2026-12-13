@@ -19,6 +19,9 @@
  * nothing read (its box replaced, kept, updated since or gone: PartFoot) draws one quiet line instead
  * (chat-thread-card-model.ts PART_FOOTS, 2026-12-12): its words, and where newer words or the thread are.
  *
+ * A finished part that only says the work goes on is a light card (lightPartOf): the same frame, its
+ * content one compact row (chat-thread-card-light.tsx), with no Acknowledge and no greyed label.
+ *
  * Nothing in it moves the words: the head reads the thread's store, never the reply's end line, so a
  * reply still written shows the frame from its opening line on and the end line arriving changes
  * nothing above the words (chat-thread-cards.spec.ts measures it).
@@ -45,8 +48,9 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, GONE_WORDS, MOVED_WORDS, PART_FOOTS, READ_WORD, awayFootOf, chatPresses, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { AWAY_FOOTS, PART_FOOTS, READ_WORD, awayFootOf, elsewhereWord, chatPresses, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
+import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
 import { useCardReply } from './chat-card-reply';
 import '@/styles/thread-reply-entries.css';
@@ -61,13 +65,6 @@ export interface ChatWordsProps { cwd?: string | undefined; host?: string | unde
 /** The card's own frame: its greyed state is read by the stay's styles and its label's quiet scope. */
 export { CHAT_CARD_ROWS };
 const UNKNOWN_TITLE = 'A thread';
-
-/** The word for a thread the chat cannot read here: moved to another task, or no longer kept. */
-function elsewhereWord(at: ReplyThread): string | null {
-  if (at.gone) return GONE_WORDS;
-  if (at.node) return MOVED_WORDS;
-  return null;
-}
 
 export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, streaming, md }: {
   piece: Extract<ChatPiece, { kind: 'card' }>;
@@ -109,7 +106,9 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const failed = marks?.failed;
   // Read by the store (his press here or in the Threads list, or read another way): greyed as after his press, after a reload too.
   const storeRead = standing?.foot === 'read';
-  const greyed = !!press || storeRead;
+  // A light card asks nothing of him: never greyed, never an Acknowledge, whatever its standing.
+  const light = lightPartOf(piece, words, standing?.foot ?? null);
+  const greyed = !light && (!!press || storeRead);
   const word = press || standing?.how === 'acknowledged' ? undefined : READ_WORD;
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
@@ -157,37 +156,42 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   // Every finished card of a thread the chat reads here takes a Reply (chat-card-reply.tsx), greyed or not.
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
   const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key });
+  const latest = light && look?.kind === 'line' && look.link === 'latest' ? { threadId: at.id, onOpen: () => open(at) } : null;
+  // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? away ?? ''}
-      {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
-      <div className="chat-thread-card-head" data-testid="chat-thread-card-head">
+      {...(light ? { 'data-light': 'true' } : {})} {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
+      <div className="chat-thread-card-head" data-testid={light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'}>
         {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}
         <span className="chat-thread-card-title">
           <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>
         </span>
+        {light && <LightRowTail words={words} latest={latest} replyKey={reply.key} />}
       </div>
-      {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
-      {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
-      <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
-        {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
-      </div>
-      {reply.sent}
-      {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
-      {(ack || greyed || failed || (!line && reply.key)) && (
-        <div className="org-thread-entry-meta chat-thread-card-foot">
-          <span className="org-thread-box-end">
-            {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
-            <CardWriteFailure failure={failed} box={failed?.box} />
-            <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(word ? { word } : {})} {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
-            {(ack || greyed) && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
-          </span>
-          {/* Beside the keys' slot, never in it: the greyed label stands over that slot's end (thread-ack-stay.css), and would cover the key. */}
-          {reply.key}
+      {light ? <>{reply.sent}{reply.row}</> : <>
+        {merged && <p className="org-thread-follows" data-testid="chat-thread-card-merged">Merged into this thread</p>}
+        {t && threads && <ThreadParentLine t={t} all={threads} state={state} node={host?.chat} liveLink />}
+        <div className="chat-thread-card-words" data-testid="chat-thread-card-words">
+          {words && <RichMarkdown text={words} cwd={md.cwd} host={md.host} inlineImages={md.inlineImages} scope={scope} />}
         </div>
-      )}
-      {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id}>{reply.key}</FootLine>}
-      {reply.row}
+        {reply.sent}
+        {/* The Reply key has a seat on every card that takes one: this foot, the quiet line below, else this foot for it alone. */}
+        {(ack || greyed || failed || (!line && reply.key)) && (
+          <div className="org-thread-entry-meta chat-thread-card-foot">
+            <span className="org-thread-box-end">
+              {/* A write of his here that did not go, and why, beside the key he pressed (thread-write-failure.tsx). */}
+              <CardWriteFailure failure={failed} box={failed?.box} />
+              <StayLabel on={greyed} scope={CHAT_CARD_ROWS} place="end" clear={null} {...(word ? { word } : {})} {...(press?.undoAt ? { undo: () => void onUndo() } : {})} />
+              {(ack || greyed) && <button type="button" className="btn btn-sm btn-primary org-thread-entry-ack" data-primary="" data-testid="chat-thread-card-ack" onClick={() => void onAck()}>Acknowledge</button>}
+            </span>
+            {/* Beside the keys' slot, never in it: the greyed label stands over that slot's end (thread-ack-stay.css), and would cover the key. */}
+            {reply.key}
+          </div>
+        )}
+        {line && <FootLine look={line} state={badge?.label ?? null} onOpen={() => open(at)} threadId={at.id}>{reply.key}</FootLine>}
+        {reply.row}
+        </>}
     </section>
   );
 }

@@ -9,8 +9,8 @@
  * draws no cards, so nothing is drawn twice (writtenIsShown). Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { AWAY_FOOTS, GONE_WORDS, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, partAnswerOf, partStandingOf, writtenIsShown, type AwayFoot, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
-import { setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
+import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightPartOf, partAnswerOf, partStandingOf, writtenIsShown, type AwayFoot, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { BARE_HOLD_MAX, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
 import { replyKeyOf } from '../../src/core/org/thread-reply-view'
@@ -19,7 +19,7 @@ import { join } from 'node:path'
 import { cutAtTags } from '../../web/src/utils/tagged-reply-split'
 import { stripQuestionTag } from '../../web/src/utils/question-tag'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker'
-import { cardOpenLine } from '../../src/lib/card-tag'
+import { CARD_STATES, cardOpenLine, type CardTag } from '../../src/lib/card-tag'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
 const NOW = Date.parse('2026-12-11T12:00:00.000Z')
@@ -409,5 +409,43 @@ describe('a part under a working or update line, the newest words of its thread,
     expect(second).toEqual({ answer: { box: 'tm-00000000ab53', ack: { id: 'tm-00000000ab53', at: SECOND_AT } }, foot: 'ack' })
     // The second reply as its own row, at its own time: the same.
     expect(partStandingOf(t, EMPTY, NOW, saved(SECOND_AT), closedPart(NEW_WORDS)).foot).toBe('ack')
+  })
+})
+
+describe('lightPartOf: a finished part that only says the work goes on is one compact line', () => {
+  const SHORT = 'Still turning the compost heap.'
+  const LONG = 'x'.repeat(BARE_HOLD_MAX)
+  const tag = (state: CardTag['state'], extra: Partial<CardTag> = {}): CardTag => ({ thread: T_ID, ...(state ? { state } : {}), ...extra })
+  const done = (t?: CardTag) => ({ closed: true, ...(t ? { tag: t } : {}) })
+
+  it('working and waiting with short words: light, on every standing', () => {
+    for (const state of LIGHT_STATES) {
+      for (const foot of Object.keys(PART_FOOTS) as PartFoot[]) expect(lightPartOf(done(tag(state as CardTag['state'])), SHORT, foot)).toBe(true)
+    }
+    expect([...LIGHT_STATES].sort()).toEqual(['waiting', 'working'])
+  })
+
+  it('words at or over the bare-hold length: a full card', () => {
+    expect(lightPartOf(done(tag('working')), LONG, 'kept')).toBe(false)
+    expect(lightPartOf(done(tag('waiting')), LONG.slice(1), 'kept')).toBe(true)
+  })
+
+  it('an update line is news for him: never light', () => {
+    expect(lightPartOf(done(tag('working', { update: true })), SHORT, 'ack')).toBe(false)
+  })
+
+  it('every other state, no tag, no state, an unfinished part, no standing: a full card', () => {
+    for (const state of CARD_STATES.filter((s) => !LIGHT_STATES.has(s))) expect(lightPartOf(done(tag(state)), SHORT, 'kept')).toBe(false)
+    for (const state of ['answered', 'done', 'needs'] as const) expect(CARD_STATES).toContain(state)
+    expect(lightPartOf(done(), SHORT, 'kept')).toBe(false)
+    expect(lightPartOf(done(tag(undefined, { merge: 'th-00000000ab02' })), SHORT, 'kept')).toBe(false)
+    expect(lightPartOf({ closed: false, tag: tag('working') }, SHORT, 'kept')).toBe(false)
+    expect(lightPartOf(done(tag('working')), SHORT, null)).toBe(false)
+  })
+
+  it('the head\'s word for a thread not read here', () => {
+    expect(elsewhereWord({ gone: true })).toBe(GONE_WORDS)
+    expect(elsewhereWord({ node: 'task-1' })).toBe(MOVED_WORDS)
+    expect(elsewhereWord({})).toBeNull()
   })
 })

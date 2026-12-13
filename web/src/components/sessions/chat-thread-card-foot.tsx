@@ -27,6 +27,25 @@ export function latestCardAfter(own: Element, threadId: string): HTMLElement | n
   return last && last !== own && !!(own.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING) ? last : null;
 }
 
+/**
+ * The "Latest reply" link (a quiet foot line's, a light card's: chat-thread-card-light.tsx): scrolls the
+ * chat to the newest card of thread `threadId` drawn after its own card, its title focused; none such in
+ * this chat: the thread opens where the title opens it (`onOpen`).
+ */
+export function LatestLink({ threadId, onOpen }: { threadId: string; onOpen: () => void }) {
+  const onLatest = (e: MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const own = e.currentTarget.closest(CHAT_CARD_ROWS);
+    const to = own ? latestCardAfter(own, threadId) : null;
+    if (!to) { onOpen(); return; }
+    log.info('chat-thread-card', 'went to the latest reply of the thread', { threadId });
+    // His own act, done for him: the chat's keeper is told first, so it never puts the list back (scroll-jump.ts).
+    jumpTo(to, { block: 'center' });
+    to.querySelector<HTMLElement>('[data-testid="chat-thread-card-title"]')?.focus({ preventScroll: true });
+  };
+  return <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-line-link" onClick={onLatest}>{LATEST_WORDS}</button>;
+}
+
 export function FootLine({ look, state, threadId, onOpen, children }: {
   look: Extract<FootLook, { kind: 'line' }>;
   /** The thread's state word as the card's head says it (the `kept` line). */
@@ -39,16 +58,6 @@ export function FootLine({ look, state, threadId, onOpen, children }: {
   children?: ReactNode;
 }) {
   const words = look.words ?? state;
-  const onLatest = (e: MouseEvent<HTMLButtonElement>) => {
-    e.stopPropagation();
-    const own = e.currentTarget.closest(CHAT_CARD_ROWS);
-    const to = own ? latestCardAfter(own, threadId) : null;
-    if (!to) { onOpen(); return; }
-    log.info('chat-thread-card', 'went to the latest reply of the thread', { threadId });
-    // His own act, done for him: the chat's keeper is told first, so it never puts the list back (scroll-jump.ts).
-    jumpTo(to, { block: 'center' });
-    to.querySelector<HTMLElement>('[data-testid="chat-thread-card-title"]')?.focus({ preventScroll: true });
-  };
   const onOpenClick = (e: MouseEvent<HTMLButtonElement>) => { e.stopPropagation(); onOpen(); };
   return (
     <div className="org-thread-entry-meta chat-thread-card-foot" data-testid="chat-thread-card-foot-line">
@@ -57,8 +66,9 @@ export function FootLine({ look, state, threadId, onOpen, children }: {
         {look.link && (
           <>
             {words ? ' · ' : null}
-            <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-line-link"
-              onClick={look.link === 'latest' ? onLatest : onOpenClick}>{look.link === 'latest' ? LATEST_WORDS : OPEN_WORDS}</button>
+            {look.link === 'latest'
+              ? <LatestLink threadId={threadId} onOpen={onOpen} />
+              : <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-line-link" onClick={onOpenClick}>{OPEN_WORDS}</button>}
           </>
         )}
       </span>

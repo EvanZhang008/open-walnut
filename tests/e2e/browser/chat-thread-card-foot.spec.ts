@@ -295,7 +295,10 @@ test('a card is drawn whole: no finished card is ever on the page without its fo
     const look = () => {
       for (const c of Array.from(document.querySelectorAll('[data-testid="chat-thread-card"][data-closed="true"]'))) {
         w.__cardsSeen++
-        if (!c.querySelector('.chat-thread-card-foot')) w.__bareCards++
+        // A light card (one row, chat-thread-card-light.tsx) has no foot by design: it is whole with its state badge and its title.
+        if (c.matches('[data-light="true"]')) {
+          if (!c.querySelector('[data-testid="org-thread-state"]') || !c.querySelector('[data-testid="chat-thread-card-title"]')) w.__bareCards++
+        } else if (!c.querySelector('.chat-thread-card-foot')) w.__bareCards++
       }
     }
     new MutationObserver(look).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-closed', 'data-foot'] })
