@@ -282,6 +282,18 @@ export function cacheBehindScreen(cached: readonly RowIdentity[], screen: readon
 }
 
 /**
+ * Whether rows the server sent while their host is still asked (a loading answer, a degraded
+ * payload) may replace what is shown: more rows than the screen has, and not behind any of
+ * `screens` (Phase 1's rows, which React may not have committed yet, and the committed ones).
+ * More rows do not make a copy newer: after a server restart the copy is the one on disk, up to
+ * 30 minutes old, and the screen can hold a turn streamed since (2026-12-12 review: the newest
+ * turn left the screen until the host answered).
+ */
+export function copyBeatsScreen(rows: readonly RowIdentity[], shownCount: number, ...screens: ReadonlyArray<readonly RowIdentity[]>): boolean {
+  return rows.length > shownCount && !screens.some((screen) => cacheBehindScreen(rows, screen));
+}
+
+/**
  * Whether the rows held above a fork boundary must not stay above a fresh payload. A windowed
  * fork's payload is its own window alone (the server's fork-prefix.ts); held rows above a boundary
  * that did not come from paging to the fork's start are an older server's [ancestors][window]

@@ -9,7 +9,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'node:fs';
-import { stitchHeldOlder, prependOlderPage, foldFullPayload, planDeltaMerge, mergeHistoryBackfill, cacheBehindScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor } from '../../web/src/hooks/history-merge';
+import { stitchHeldOlder, prependOlderPage, foldFullPayload, planDeltaMerge, mergeHistoryBackfill, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor } from '../../web/src/hooks/history-merge';
 
 interface Row { msgId?: string; timestamp?: string; role?: string; text?: string }
 
@@ -234,6 +234,32 @@ describe('a cached copy behind the click\'s own screen is not what the open show
     // The fallback after a failed full read never puts that older copy over newer rows on screen.
     const fallback = hook.slice(hook.indexOf('const fallBackToLateCache'), hook.indexOf('adoptCachedRows(held)'));
     expect(fallback).toContain('cacheBehindScreen(held.messages, messagesRef.current)');
+  });
+
+  // 2026-12-12: after a server restart the open is answered at once from the copy on disk, up to
+  // 30 minutes old, while the host is asked. It has more rows than Phase 1's screen and lacks a
+  // turn streamed since: by row count alone it replaced the screen, and the newest turn was gone
+  // until the host answered.
+  it('a copy sent while its host is asked replaces the screen only when it holds the screen\'s newest row', () => {
+    const copy = range(0, 400);
+    const phase1 = range(395, 405);
+    // More rows, but the screen's newest (m404) is not in it.
+    expect(copyBeatsScreen(copy, phase1.length, phase1, [])).toBe(false);
+    // Behind the committed rows though not behind Phase 1's: either one keeps it off.
+    expect(copyBeatsScreen(copy, 10, range(390, 400), range(398, 410))).toBe(false);
+    // It holds the newest row shown: it fills the screen.
+    expect(copyBeatsScreen(copy, 10, range(390, 400), [])).toBe(true);
+    expect(copyBeatsScreen(copy, 0, [], [])).toBe(true);
+    // Never fewer rows than are shown, as before.
+    expect(copyBeatsScreen(range(395, 400), 10, range(390, 400), [])).toBe(false);
+  });
+
+  it('the open asks it for a loading answer and for a degraded payload, never the row count alone', () => {
+    const hook = fs.readFileSync('web/src/hooks/useSessionHistory.ts', 'utf8');
+    expect(hook).toContain('copyBeatsScreen(rows, shown(), p1Rows, messagesRef.current)');
+    expect(hook).toContain('if (beatsScreen(partial.messages))');
+    expect(hook).toMatch(/if \(result\.stale\) \{\s*if \(beatsScreen\(result\.messages\)\)/);
+    expect(hook).not.toMatch(/\.messages\.length > shown\(\)/);
   });
 });
 

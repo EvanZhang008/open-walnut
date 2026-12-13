@@ -91,12 +91,17 @@ export async function vouchedCopy(host: string, sid: string, member: HostHistory
   if (!held) return undefined
   if (held.diskUsedAt === undefined) return held
   // Refused before at this version: not checked again on every ask (three small reads each).
-  if (refusedVersion.get(key) === held.version) return undefined
+  if (refused.get(key)?.copy === held.version) return undefined
   const version = await keptVersionOnDisk(host, key).catch(() => null)
   if (version === held.version) return held
-  refusedVersion.delete(key)
-  refusedVersion.set(key, held.version)
-  if (refusedVersion.size > REFUSALS_MAX) refusedVersion.delete(refusedVersion.keys().next().value!)
+  // Remembered only when the side record names another copy. One that could not be read (none
+  // yet, a write under way, no descriptor left) may be there on the next ask: remembered, it would
+  // refuse a good copy for the life of the process.
+  if (version !== null) {
+    refused.delete(key)
+    refused.set(key, { copy: held.version, side: version })
+    if (refused.size > REFUSALS_MAX) refused.delete(refused.keys().next().value!)
+  }
   return undefined
 }
 /**
@@ -106,10 +111,14 @@ export async function vouchedCopy(host: string, sid: string, member: HostHistory
  */
 export async function vouchedOnDisk(host: string, key: string): Promise<boolean> {
   const version = await keptVersionOnDisk(host, key).catch(() => null)
-  return version !== null && refusedVersion.get(key) !== version
+  return version !== null && refused.get(key)?.side !== version
 }
-/** The version of each kept answer whose side record did not vouch for it (vouchedCopy), newest last. */
-const refusedVersion = new Map<string, string>()
+/**
+ * Each kept answer whose side record did not vouch for it (vouchedCopy), newest last: the copy's
+ * version, which vouchedCopy meets again, and the version its side record named, which is all
+ * vouchedOnDisk reads.
+ */
+const refused = new Map<string, { copy: string; side: string }>()
 const REFUSALS_MAX = 500
 
 /**
@@ -264,7 +273,7 @@ export function keptHostHistoryUse(): { byMember: Map<string, { entries: number;
 
 /** Tests: forget the kept answers; a restart (`restartOnly`) keeps the copies on disk, a fresh test starts with none. */
 export async function _resetKeptHostAnswersForTesting(o: { restartOnly?: boolean } = {}): Promise<void> {
-  refusedVersion.clear()
+  refused.clear()
   for (const key of diskLoads.keys()) staleLoad(key)
   await Promise.all([...diskLoads.values()].map((l) => l.done))
   await _resetKeptAnswersForTesting({ files: o.restartOnly !== true })

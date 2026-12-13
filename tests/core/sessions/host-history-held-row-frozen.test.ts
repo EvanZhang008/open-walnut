@@ -22,7 +22,8 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
 
 import fsp from 'node:fs/promises'
 import { readSessionHistoryBefore } from '../../../src/core/session-history-pages.js'
-import { rowsFrozen } from '../../../src/core/sessions/host-history-final-range.js'
+import { heldAtCompaction, rowsFrozen } from '../../../src/core/sessions/host-history-final-range.js'
+import { _resetKeptHostAnswersForTesting } from '../../../src/core/sessions/host-history-kept.js'
 import { newPageTally, runWithPageTally } from '../../../src/core/hosts/read-progress.js'
 import type { SessionHistoryMessage } from '../../../src/core/session-history.js'
 import {
@@ -102,10 +103,42 @@ describe('after a leader restart, a window copy holding a row a later line still
     expect({ first: page.asked[0], heldCopies: page.heldCopies }).toEqual({ first: WINDOW_ASK[0], heldCopies: 0 })
   })
 
+  // 2026-12-12 review: the host's confirmation of this run outlives the copy (the idle drop, the
+  // budget). With none in memory and none vouched on disk, the page threw reading the missing copy.
+  it('the window confirmed in this run, its copy gone from memory and from disk: the window is asked, the page never fails', async () => {
+    await probe()
+    await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
+    await _resetKeptHostAnswersForTesting()
+    await probe()
+    sent.length = 0
+    const tally = newPageTally()
+    const page = await runWithPageTally(tally, () => readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`)))
+    expect(page?.messages.length).toBeGreaterThan(0)
+    expect({ asked: reads().map((s) => s.args), heldCopies: tally.heldCopies }).toEqual({ asked: WINDOW_ASK, heldCopies: 0 })
+  })
+
   it('every row up to the held one frozen (the control): the window comes from its copy', async () => {
     await probe()
     await readSessionHistoryBefore(SID, CWD, HOST, heldTs(), want(`fu${HELD}`))
     expect(await pageAfterRestart(`fu${HELD}`, heldTs())).toEqual({ asked: [], heldCopies: 1 })
+  })
+})
+
+describe('heldAtCompaction: a page held at a compaction asks its host', () => {
+  const row = (o: Partial<SessionHistoryMessage> = {}): SessionHistoryMessage => ({ role: 'assistant', text: 'x', ...o }) as SessionHistoryMessage
+  const boundary = row({ role: 'system', systemVariant: 'compact', text: 'Context compacted' } as never)
+  const summary = row({ role: 'user', injected: true, text: 'This session is being continued' } as never)
+  // The CLI writes the boundary, the summary, then the /compact line, shown above the boundary: a
+  // copy taken between those writes lacks that line.
+  const rows = [row(), row(), boundary, summary, row()]
+  it.each([
+    ['the boundary', 2, true],
+    ['the summary after it', 3, true],
+    ['the row after the summary', 4, false],
+    ['a row before the boundary', 1, false],
+    ['the first row', 0, false],
+  ] as const)('held at %s: %s', (_what, at, held) => {
+    expect(heldAtCompaction(rows, at)).toBe(held)
   })
 })
 

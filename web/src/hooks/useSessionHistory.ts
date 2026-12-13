@@ -15,7 +15,7 @@ import {
 } from '@/cache/session-cache';
 import { idbGetHistory } from '@/cache/history-idb';
 import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
-import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
+import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
 import type { SessionHistoryResult } from '@/api/sessions';
@@ -710,6 +710,9 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       // than that (it would re-window the array under the reader). Tracked in a
       // local because messagesRef has not committed yet when Phase 2 is built.
       let p1Count = 0;
+      // Phase 1's rows themselves, for the same reason: a copy that lacks the newest of them is
+      // older than the screen (cacheBehindScreen).
+      let p1Rows: readonly SessionHistoryMessage[] = [];
       (firstScreen ?? startFirstScreen())
         .then((result) => {
           if (dropped()) return;
@@ -719,6 +722,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           if (readable) networkDrew = true;
           if (result.messages.length > 0) {
             p1Count = result.messages.length;
+            p1Rows = result.messages;
             setMessages(result.messages);
           }
           if (result.forkBoundaryIndex != null) setForkBoundaryIndex(result.forkBoundaryIndex);
@@ -763,12 +767,15 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           // (the server's last-good parse, often empty) only fills a view that
           // holds fewer rows. Phase 1's rows count before React commits them.
           const shown = () => Math.max(p1Count, messagesRef.current.length);
+          // A copy the server holds while its host is asked (a loading answer, a degraded payload)
+          // replaces the screen only when it is not older than it (history-merge.ts copyBeatsScreen).
+          const beatsScreen = (rows: readonly SessionHistoryMessage[]) => copyBeatsScreen(rows, shown(), p1Rows, messagesRef.current);
           // copyOk: this open shows a loading answer's rows (below) when they beat Phase 1's, so a copy the
           // server holds comes at once; a Phase 1 that filled the window gains nothing from one.
           fetchJoiningLoad(sessionId, { tail: refreshTail(p1Count), signal: controller.signal, copyOk: p1Count < HISTORY_TAIL_LIMIT }, (from, partial) => {
             if (dropped()) return;
             setLoadingFrom(from);
-            if (partial.messages.length > shown()) {
+            if (beatsScreen(partial.messages)) {
               const readable = noteReady(partial.messages, 'network');
               setMessages(partial.messages);
               if (readable) stage('historyAdopted');
@@ -787,7 +794,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 // NOT seed cursor/cache from it: its total is the server's stale
                 // count and would corrupt the next ?since= delta.
                 if (result.stale) {
-                  if (result.messages.length > shown()) {
+                  if (beatsScreen(result.messages)) {
                     const readable = noteReady(result.messages, 'network');
                     setMessages(result.messages);
                     setForkBoundaryIndex(result.forkBoundaryIndex);

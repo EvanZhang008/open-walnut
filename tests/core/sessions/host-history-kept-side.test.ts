@@ -26,7 +26,7 @@ vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
   getSessionByClaudeId: async (sid: string) => hostRows.get(sid) ?? null,
 }))
 /** While set, each load of a copy holds the loop this long once it has begun (a wake's stalls). */
-const hold = vi.hoisted(() => ({ ms: 0, lateMs: 0, sideSays: undefined as string | undefined }))
+const hold = vi.hoisted(() => ({ ms: 0, lateMs: 0, sideSays: undefined as string | undefined, sideGone: false }))
 vi.mock('../../../src/core/sessions/host-history-kept-disk.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/sessions/host-history-kept-disk.js')>()
   return {
@@ -41,7 +41,8 @@ vi.mock('../../../src/core/sessions/host-history-kept-disk.js', async (orig) => 
       return hold.lateMs > 0 ? new Promise<void>((resolve) => setTimeout(resolve, hold.lateMs)).then(() => load) : load
     },
     // Set: the side record names this version, whatever copy is beside it.
-    keptVersionOnDisk: async (host: string, key: string) => hold.sideSays ?? real.keptVersionOnDisk(host, key),
+    // `sideGone`: it cannot be read this once (a write under way, no descriptor left).
+    keptVersionOnDisk: async (host: string, key: string) => (hold.sideGone ? null : hold.sideSays ?? real.keptVersionOnDisk(host, key)),
   }
 })
 
@@ -51,6 +52,7 @@ import { _resetHistoryPagesForTests } from '../../../src/core/session-history-pa
 import { _resetHostHistoryReadsForTesting, noteHostReadsHistory, setHostHistoryCaller } from '../../../src/core/sessions/host-history-reads.js'
 import { flushKeptAnswers, keptVersionOnDisk, KEPT_SIDE_FORMAT, pruneKeptAnswers, saveKeptAnswer, _resetKeptAnswersForTesting } from '../../../src/core/sessions/host-history-kept-disk.js'
 import { versionOfValueJson } from '../../../src/core/sessions/host-history-delta.js'
+import { copyMayShow, historyCopyToShow } from '../../../src/core/sessions/history-copy-first.js'
 import { FRESH_ANSWER_MS, _setFreshAnswerMsForTesting } from '../../../src/core/sessions/host-history-inflight.js'
 import { createHostSessionRoutes } from '../../../src/core/session-channel/host-routes.js'
 import { StartBundles } from '../../../src/core/session-channel/host-port.js'
@@ -127,6 +129,7 @@ afterEach(() => {
   hold.ms = 0
   hold.lateMs = 0
   hold.sideSays = undefined
+  hold.sideGone = false
   setHostHistoryCaller(null)
 })
 
@@ -194,6 +197,31 @@ describe('a host\'s `same` about the side record\'s version is taken only with a
     expect(again?.length).toBe(first?.length)
     const asks = sent.filter((s) => s.member !== 'readNextPage' && s.member !== 'cancelRead')
     expect(asks.map((s) => [s.known, s.kind])).toEqual([[true, 'same'], [false, 'full']])
+  }, 120_000)
+})
+
+// 2026-12-12 review of the refusal kept per copy (host-history-kept.ts vouchedCopy): it was kept for
+// a side record that could not be read too, so one busy moment refused a good copy until the next
+// restart; and it kept the copy's version where vouchedOnDisk reads the side record's, so an open
+// went on cutting its read to wait for a copy that is refused.
+describe('a copy refused for its side record', () => {
+  it('a side record not read on one ask is read on the next; one naming another copy stays refused and is not waited for', async () => {
+    const sid = session(30)
+    await writeTranscript(sid, 200 * 1024)
+    const first = await readSessionHistory(sid, CWD, HOST, undefined, { skipSubagents: true })
+    expect(first?.length).toBeGreaterThan(0)
+    const record = hostRows.get(sid) as never
+    await restartLeader()
+    hold.sideGone = true
+    expect(await historyCopyToShow(sid, record, HOST, true)).toBeUndefined()
+    hold.sideGone = false
+    expect((await historyCopyToShow(sid, record, HOST, true))?.length).toBe(first?.length)
+    expect(await copyMayShow(sid, record, HOST, true)).toBe(true)
+
+    await restartLeader()
+    hold.sideSays = 'the-version-of-another-copy'
+    expect(await historyCopyToShow(sid, record, HOST, true)).toBeUndefined()
+    expect(await copyMayShow(sid, record, HOST, true)).toBe(false)
   }, 120_000)
 })
 

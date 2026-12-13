@@ -110,12 +110,25 @@ export function rowsFrozen(rows: readonly SessionHistoryMessage[]): boolean {
 }
 
 /**
+ * The held row (`rows[at]`) is a compaction's boundary or the summary after it. The CLI writes the
+ * boundary, the summary, then the `/compact` line, which is shown above the boundary
+ * (history-parse.ts floatCompactCommands): a copy taken between those writes lacks a row the page
+ * shows, and an older page is never asked again. No flag on a row says the line is still to come,
+ * so a page held there asks its host.
+ */
+export function heldAtCompaction(rows: readonly SessionHistoryMessage[], at: number): boolean {
+  const boundary = (m: SessionHistoryMessage | undefined) => m?.role === 'system' && m.systemVariant === 'compact'
+  return boundary(rows[at]) || boundary(rows[at - 1])
+}
+
+/**
  * The window that holds an older page's held row (`beforeId`, stamped `before`) from a copy kept
  * here, or undefined (the page asks its host): one the host answered moments ago (within
  * `recentMs`, of incarnation `epoch`), else, for the window still being written as a probe the host
  * answered now or moments ago says (`confirmed`), a copy answered longer ago (heldRangeCopy) whose
  * rows up to the held one inclusive are frozen (rowsFrozen: a held row floated to the end as still
- * queued would land after rows written since). Each counted on the page's tally.
+ * queued would land after rows written since) and whose held row is not at a compaction
+ * (heldAtCompaction). Each counted on the page's tally.
  */
 export async function heldRowWindow(o: {
   host: string; sid: string; start: number; end: number; epoch: string | undefined; recentMs: number
@@ -130,7 +143,7 @@ export async function heldRowWindow(o: {
   if (!o.confirmed || o.probe.fileSize > o.end) return undefined
   const kept = await heldRangeCopy(o.host, o.sid, o.start, o.end, o.probe)
   const at = kept ? rowPlace(kept.messages, o.beforeId, o.before) : -1
-  if (at < 0 || !rowsFrozen(kept!.messages.slice(0, at + 1))) return undefined
+  if (at < 0 || !rowsFrozen(kept!.messages.slice(0, at + 1)) || heldAtCompaction(kept!.messages, at)) return undefined
   countForPage((t) => { t.heldCopies++ })
   return kept
 }
@@ -152,14 +165,17 @@ export async function heldRangeCopy(host: string, sid: string, start: number, en
   if (probe.epoch === undefined) return undefined
   const key = rangeKey(sid, start, end)
   const held = await vouchedCopy(host, sid, MEMBER, key)
+  // None in memory and none on disk that its side record vouches for. The host's confirmation of
+  // this run (confirmedAt) outlives the copy (the idle drop, the budget) and is no copy by itself.
+  if (!held) return undefined
   // Used (confirmed by its host, in this run or before it) as lately as a copy in memory is kept: an
   // old copy may be of a file cut and grown back in the same incarnation, or of an older parser.
   // The page that takes it keeps the window fresh (host-history-probe-keep.ts keepWindowFresh), so
   // the host's answer replaces it within a round.
-  const usedAt = held?.diskUsedAt ?? confirmedAt.get(key)
+  const usedAt = held.diskUsedAt ?? confirmedAt.get(key)
   // As lately as any copy in memory, not a one-off read's: a restart comes every 30 to 60 minutes.
   if (usedAt === undefined || !usedLately(usedAt)) return undefined
-  const copy = rangeCopyOf(held!.value, probe.epoch)
+  const copy = rangeCopyOf(held.value, probe.epoch)
   if (!copy || copy.fileSize > probe.fileSize) return undefined
   return (await rewoundInPlace(sid)) ? undefined : copy
 }
