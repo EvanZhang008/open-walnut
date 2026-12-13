@@ -68,6 +68,7 @@ const FILE_ANSWER: Record<string, string> = {
  */
 const MESSAGE_ANSWERS: Record<string, string> = {
   'src/core/org/thread-answer-write.ts fileAnswer': 'the one rule',
+  'src/core/org/act-reply-read.ts readActReplies': 'threads_settle_seen_own: marks the whole reply under his act nothing new for him (forAct) after the Done check read it as no result, only while the card still holds that very answer: the same answer, its words and source kept',
   'src/core/org/thread-answer-refs.ts storedMessages': 'the database\'s reference to an earlier copy, read back whole',
   'src/core/org/thread-handed-settle.ts withSettles': 'a hand-off row gains the requests found for it and their settle time: its words and marks are kept as they are',
   'src/core/org/thread-answer-off.ts carryAnswer': 'one message from two copies of a thread: the answer either copy holds, never a new one',
@@ -153,6 +154,7 @@ describe('every answer filed under a message goes through the rule that keeps a 
   const REPLACES: Record<string, string> = {
     'src/core/org/thread-answer-write.ts fileAnswer': 'the one rule: its `replaces` is replacesAnswer\'s, and nothing else',
     'src/core/org/thread-answer-refs.ts storedMessages': 'reads a stored copy back whole: the answer it already held',
+    'src/core/org/act-reply-read.ts readActReplies': 'adds forAct to the stored answer it read, only while the card still holds it: never new words',
     'src/core/org/thread-answer-off.ts carryAnswer': 'keeps the answer one of two copies of the same message holds, never new words',
     'src/core/org/thread-handed-on.ts heldAfterHandOff': 'reshapes the answer being filed before the rule files it (handOffHold), never one stored',
     'src/core/org/thread-handed-settle.ts withSettles': 'adds the requests found and their settle time to a stored hand-off row, its words kept',

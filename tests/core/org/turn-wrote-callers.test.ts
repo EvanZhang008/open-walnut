@@ -49,6 +49,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-reply.ts fileThreadMessage': [1, HIS],
   'src/core/org/thread-reply.ts updateReplyDeliveries': [8, BOOK],
   'src/core/org/thread-settle-run.ts writeThreadsFor': [2, SETTLE],
+  'src/core/org/act-reply-read.ts writeThreadsFor': [1, 'quiet: marks the whole reply under his act nothing new for him (forAct) after the chat\'s answers were filed, outside any turn; then Walnut\'s own settle'],
   'src/core/org/thread-complete-close-run.ts writeThreadsFor': [1, SETTLE],
   'src/core/org/thread-follow.ts fileThreadMessage': [1, HIS],
   'src/core/org/thread-follow.ts moveThread': [2, MOVE],
