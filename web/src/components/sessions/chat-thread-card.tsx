@@ -19,12 +19,15 @@
  * nothing read (its box replaced, kept, updated since or gone: PartFoot) draws one quiet line instead
  * (chat-thread-card-model.ts PART_FOOTS, 2026-12-12): its words, and where newer words or the thread are.
  *
- * A finished part that only says the work goes on is a light card (lightPartOf): the same frame, its
- * content one compact row (chat-thread-card-light.tsx), with no Acknowledge and no greyed label.
+ * A finished part that only says the work goes on is a light card (lightPartOf), from the part's own
+ * end line on: the same frame, its content one compact row (chat-thread-card-light.tsx), no Acknowledge.
  *
- * Nothing in it moves the words: the head reads the thread's store, never the reply's end line, so a
- * reply still written shows the frame from its opening line on and the end line arriving changes
- * nothing above the words (chat-thread-cards.spec.ts measures it).
+ * The head reads the thread's store, never the reply's end line, so a reply still written shows the
+ * frame from its opening line on, and a full card's end line changes nothing above its words
+ * (chat-thread-cards.spec.ts). A light card's end line keeps the frame's top and the head; the padding
+ * narrows and the words move up into the head's row, so the card gets shorter from its bottom. Its keys
+ * come when the whole reply finished, in a seat the row kept, so neither its height nor its top moves
+ * (chat-thread-card-light.spec.ts measures both).
  */
 import { useContext, useMemo, useSyncExternalStore } from 'react';
 import type { ReplyThread } from '@open-walnut/reply-thread';
@@ -106,8 +109,9 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const failed = marks?.failed;
   // Read by the store (his press here or in the Threads list, or read another way): greyed as after his press, after a reload too.
   const storeRead = standing?.foot === 'read';
-  // A light card asks nothing of him: never greyed, never an Acknowledge, whatever its standing.
-  const light = lightPartOf(piece, words, standing?.foot ?? null);
+  // A light card asks nothing of him: never greyed, never an Acknowledge, whatever its standing. Light
+  // from its own end line on, on a thread the chat reads here (one moved or gone keeps its away foot).
+  const light = !!t && lightPartOf(piece, words);
   const greyed = !light && (!!press || storeRead);
   const word = press || standing?.how === 'acknowledged' ? undefined : READ_WORD;
   const ack = answer?.ack ?? null;
@@ -164,7 +168,7 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
       <div className="chat-thread-card-head" data-testid={light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'}>
         {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}
         <span className="chat-thread-card-title">
-          <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
+          <button type="button" className={`btn btn-link btn-link-inline${light ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" data-stay-live="" disabled={!host || !!at.gone}
             title={at.gone ? 'This thread is no longer kept' : 'Open this thread'} onClick={(e) => { e.stopPropagation(); open(at); }}>{title}</button>
         </span>
         {light && <LightRowTail words={words} latest={latest} replyKey={reply.key} />}

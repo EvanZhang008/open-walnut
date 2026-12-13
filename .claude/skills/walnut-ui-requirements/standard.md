@@ -80,6 +80,7 @@ beside `btn` carries only layout (margin, flex, width).
 | `.btn-ghost` | ONLY: an icon alone (`.btn-icon`); the session header's tool keys and Home's toolbar keys (New task, Display); the composer's triggers (Bypass, btw, Note, the mode pill); a dismissal beside a main action (Cancel, Close, Keep, Back, Dismiss, Not now). Every other text action (a row's Edit, Refresh, Show all, Retry) is the plain `.btn`: a text label with no fill reads as bare text, and a row never mixes a bare-text Edit beside a grey Remove | no fill until hover, `--fg-secondary` (never `--fg-muted`: a quiet key still reads at a glance); with `.btn-danger` a red label |
 | `.btn-icon` | an icon alone | the quiet tool, a circle: 28 px (24 px with `.btn-sm`), its svg 16 px (14 px) |
 | `.btn-link` | an action inside text or at a row's end | `--accent-text`, no box, underline on hover |
+| `.btn-link.btn-link-quiet` | a link among quiet words that must not stand out from them (a light chat card's title and its Latest reply) | `--fg-secondary`, the quiet key's grey (never the off grey), underlined at rest with `.btn-link-inline`; off, the off key's words |
 | `.btn-block` | a key that takes the whole line | full width, label centred; `.btn-block.btn-ghost` is a menu or list row, label at the left |
 
 **The close key** of a panel, drawer, popover, reader or pane is the icon key, `btn btn-icon btn-sm`

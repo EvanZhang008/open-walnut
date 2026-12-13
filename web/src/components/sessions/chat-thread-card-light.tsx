@@ -6,6 +6,15 @@
  * part's words in the foot line's quiet small text, wrapping whole in a narrow column, then at the row's
  * end "Latest reply" when newer words of the thread exist (the foot line's own link,
  * chat-thread-card-foot.tsx LatestLink) and the card's Reply key. No Acknowledge: nothing is asked of him.
+ * The title and Latest reply are the family's quiet link (buttons.css .btn-link-quiet), so the link is
+ * no darker than the title. The keys come with the part's standing, when the whole reply finished; the
+ * seat at the row's end is kept from the part's end line on (chat-thread-card.css), so their arrival
+ * changes neither the row's height nor its top. In a card narrower than about 520 px the row is two
+ * lines: the badge, the title and the keys, then the words at full width.
+ *
+ * Left out on purpose, as the row says only that the work goes on: the "Merged into this thread" note,
+ * the Parent line, the word "Updated" (only the "Latest reply" link stays) and the "Not on the card"
+ * line (the title opens the thread, where its words are).
  */
 import type { ReactNode } from 'react';
 import { LatestLink } from './chat-thread-card-foot';
@@ -22,12 +31,11 @@ export function LightRowTail({ words, latest, replyKey }: {
   return (
     <>
       {said && <span className="org-thread-entry-by chat-thread-card-light-words" data-testid="chat-thread-card-words">{said}</span>}
-      {(latest || replyKey) && (
-        <span className="org-thread-box-end chat-thread-card-light-end">
-          {latest && <LatestLink threadId={latest.threadId} onOpen={latest.onOpen} />}
-          {replyKey}
-        </span>
-      )}
+      {/* The keys' seat, there from the end line on, empty while the reply still streams. */}
+      <span className="org-thread-box-end chat-thread-card-light-end">
+        {latest && <LatestLink threadId={latest.threadId} onOpen={latest.onOpen} quiet />}
+        {replyKey}
+      </span>
     </>
   );
 }

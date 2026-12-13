@@ -9,8 +9,8 @@
  * draws no cards, so nothing is drawn twice (writtenIsShown). Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightPartOf, partAnswerOf, partStandingOf, writtenIsShown, type AwayFoot, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
-import { BARE_HOLD_MAX, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
+import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { BARE_HOLD_MAX, bareHold, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
 import { replyKeyOf } from '../../src/core/org/thread-reply-view'
@@ -417,30 +417,64 @@ describe('lightPartOf: a finished part that only says the work goes on is one co
   const LONG = 'x'.repeat(BARE_HOLD_MAX)
   const tag = (state: CardTag['state'], extra: Partial<CardTag> = {}): CardTag => ({ thread: T_ID, ...(state ? { state } : {}), ...extra })
   const done = (t?: CardTag) => ({ closed: true, ...(t ? { tag: t } : {}) })
+  const lightStates = CARD_STATES.filter((s) => LIGHT_STATES[s])
 
-  it('working and waiting with short words: light, on every standing', () => {
-    for (const state of LIGHT_STATES) {
-      for (const foot of Object.keys(PART_FOOTS) as PartFoot[]) expect(lightPartOf(done(tag(state as CardTag['state'])), SHORT, foot)).toBe(true)
-    }
-    expect([...LIGHT_STATES].sort()).toEqual(['waiting', 'working'])
+  it('the states table places every card state; working and waiting are the light ones', () => {
+    expect(Object.keys(LIGHT_STATES).sort()).toEqual([...CARD_STATES].sort())
+    expect(lightStates.sort()).toEqual(['waiting', 'working'])
+  })
+
+  it('working and waiting with short plain words: light', () => {
+    for (const state of lightStates) expect(lightPartOf(done(tag(state)), SHORT)).toBe(true)
   })
 
   it('words at or over the bare-hold length: a full card', () => {
-    expect(lightPartOf(done(tag('working')), LONG, 'kept')).toBe(false)
-    expect(lightPartOf(done(tag('waiting')), LONG.slice(1), 'kept')).toBe(true)
+    expect(lightPartOf(done(tag('working')), LONG)).toBe(false)
+    expect(lightPartOf(done(tag('waiting')), LONG.slice(1))).toBe(true)
   })
 
   it('an update line is news for him: never light', () => {
-    expect(lightPartOf(done(tag('working', { update: true })), SHORT, 'ack')).toBe(false)
+    expect(lightPartOf(done(tag('working', { update: true })), SHORT)).toBe(false)
   })
 
-  it('every other state, no tag, no state, an unfinished part, no standing: a full card', () => {
-    for (const state of CARD_STATES.filter((s) => !LIGHT_STATES.has(s))) expect(lightPartOf(done(tag(state)), SHORT, 'kept')).toBe(false)
+  it('every other state, no tag, no state, an unfinished part: a full card', () => {
+    for (const state of CARD_STATES.filter((s) => !LIGHT_STATES[s])) expect(lightPartOf(done(tag(state)), SHORT)).toBe(false)
     for (const state of ['answered', 'done', 'needs'] as const) expect(CARD_STATES).toContain(state)
-    expect(lightPartOf(done(), SHORT, 'kept')).toBe(false)
-    expect(lightPartOf(done(tag(undefined, { merge: 'th-00000000ab02' })), SHORT, 'kept')).toBe(false)
-    expect(lightPartOf({ closed: false, tag: tag('working') }, SHORT, 'kept')).toBe(false)
-    expect(lightPartOf(done(tag('working')), SHORT, null)).toBe(false)
+    expect(lightPartOf(done(), SHORT)).toBe(false)
+    expect(lightPartOf(done(tag(undefined, { merge: 'th-00000000ab02' })), SHORT)).toBe(false)
+    expect(lightPartOf({ closed: false, tag: tag('working') }, SHORT)).toBe(false)
+  })
+
+  // A light card prints its words as text: markup there would show raw, so words holding any stay a full card.
+  const MARKUP: Array<[string, string]> = [
+    ['a line break', 'Still turning the heap.\nThe second pile waits.'],
+    ['code', 'Still running `sort-seeds` on the list.'],
+    ['emphasis', 'Still turning the **compost** heap.'],
+    ['a link', 'Still reading [the seed guide](https://example.com/seeds).'],
+    ['an image', 'Still sorting ![the bed](bed.png) out.'],
+    ['an HTML tag', 'Still turning the <b>heap</b>.'],
+    ['a table', 'Beds | rows still being counted.'],
+    ['a bare address', 'Still reading https://example.com/seeds today.'],
+    ['a heading', '# Still turning the heap'],
+    ['a quote', '> Still turning the heap'],
+    ['a dash list item', '- Still turning the heap'],
+    ['a star list item', '* Still turning the heap'],
+    ['a plus list item', '+ Still turning the heap'],
+    ['a numbered list item', '1. Still turning the heap'],
+  ]
+  for (const [kind, words] of MARKUP) {
+    it(`words holding ${kind}: a full card`, () => {
+      expect(bareHold(words)).toBe(true)
+      expect(plainOneLine(words)).toBe(false)
+      expect(lightPartOf(done(tag('working')), words)).toBe(false)
+    })
+  }
+
+  it('plain short prose, a path in prose and words with a trailing line break: light', () => {
+    for (const words of [SHORT, 'Still sorting beds/south.txt by row.', `${SHORT}\n`, 'Waiting for 2 more seed packets.']) {
+      expect(plainOneLine(words)).toBe(true)
+      expect(lightPartOf(done(tag('working')), words)).toBe(true)
+    }
   })
 
   it('the head\'s word for a thread not read here', () => {

@@ -30,9 +30,10 @@ export function latestCardAfter(own: Element, threadId: string): HTMLElement | n
 /**
  * The "Latest reply" link (a quiet foot line's, a light card's: chat-thread-card-light.tsx): scrolls the
  * chat to the newest card of thread `threadId` drawn after its own card, its title focused; none such in
- * this chat: the thread opens where the title opens it (`onOpen`).
+ * this chat: the thread opens where the title opens it (`onOpen`). `quiet`: the family's quiet link, as
+ * the light card's title beside it (buttons.css .btn-link-quiet).
  */
-export function LatestLink({ threadId, onOpen }: { threadId: string; onOpen: () => void }) {
+export function LatestLink({ threadId, onOpen, quiet }: { threadId: string; onOpen: () => void; quiet?: boolean }) {
   const onLatest = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     const own = e.currentTarget.closest(CHAT_CARD_ROWS);
@@ -43,7 +44,7 @@ export function LatestLink({ threadId, onOpen }: { threadId: string; onOpen: () 
     jumpTo(to, { block: 'center' });
     to.querySelector<HTMLElement>('[data-testid="chat-thread-card-title"]')?.focus({ preventScroll: true });
   };
-  return <button type="button" className="btn btn-link btn-link-inline" data-testid="chat-thread-card-line-link" onClick={onLatest}>{LATEST_WORDS}</button>;
+  return <button type="button" className={`btn btn-link btn-link-inline${quiet ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-line-link" onClick={onLatest}>{LATEST_WORDS}</button>;
 }
 
 export function FootLine({ look, state, threadId, onOpen, children }: {

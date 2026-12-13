@@ -55,19 +55,29 @@
 .chat-thread-card-sent { display: grid; gap: 4px; justify-items: end; min-width: 0; }
 .chat-thread-card-sent > .org-thread-q { max-width: 100%; }
 .chat-thread-card-waits { margin: 0; font-size: var(--font-size-xs); color: var(--fg-muted); }
-/* A light card (chat-thread-card-light.tsx, chat-thread-card-model.ts lightPartOf): the same frame with
-   compact padding, its content one row, the head itself: its badge and its title as a quiet link at normal weight,
-   the part's words in the foot line's quiet small text, wrapping whole when the column is narrow, then
-   Latest reply and the Reply key at the row's end. */
-.chat-thread-card[data-light="true"] { padding: 4px 10px; gap: 4px; }
+/* A light card (chat-thread-card-light.tsx, chat-thread-card-model.ts lightPartOf): the same frame, its
+   block padding compact and its inline padding the full card's (so its badge, title and Reply key line
+   up with a full card's), its content one row, the head itself: its badge and its title as the quiet
+   link (buttons.css .btn-link-quiet) at normal weight, the part's words in the foot line's quiet small
+   text, wrapping whole, then Latest reply and the Reply key at the row's end. The keys' seat is as tall
+   as the .btn-sm Reply key (buttons.css) from the end line on, so the keys arriving when the reply
+   finished change neither the row's height nor its top. The card is a size container: narrower than
+   520 px, line one holds the badge, the title and at its end the keys, line two the words, whole. */
+.chat-thread-card[data-light="true"] { padding-block: 4px; gap: 4px; container-type: inline-size; }
 .chat-thread-card[data-light="true"] .chat-thread-card-head { align-items: center; }
 .chat-thread-card[data-light="true"] .chat-thread-card-title { font-weight: 400; }
-.chat-thread-card[data-light="true"] .chat-thread-card-title > .btn-link { color: var(--fg-muted); }
+/* The words take what the line leaves (from a zero basis, so long words wrap inside their own column
+   on the title's line instead of dropping under it), never narrower than a few words. */
 .chat-thread-card-light-words {
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 8em;
   font-size: var(--font-size-xs);
   color: var(--fg-muted);
   overflow-wrap: anywhere;
 }
-.chat-thread-card-light-end { flex: none; font-size: var(--font-size-xs); }
+/* Named under the card to outrank the box end's own 4 px gap (thread-card-boxes.css). */
+.chat-thread-card[data-light="true"] .chat-thread-card-light-end { flex: none; min-height: 28px; column-gap: 10px; font-size: var(--font-size-xs); }
+@container (max-width: 520px) {
+  .chat-thread-card-light-end { order: 1; }
+  .chat-thread-card-light-words { order: 2; flex-basis: 100%; }
+}

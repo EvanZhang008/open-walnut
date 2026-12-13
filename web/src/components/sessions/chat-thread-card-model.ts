@@ -29,7 +29,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { boxesOfCard, type BoxKind, type CardBox } from '@/components/org/thread-card-boxes-model';
 import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max';
 import { bareHold } from '../../../../src/core/org/thread-answer-facts';
-import type { CardTag } from '@open-walnut/card-tag';
+import type { CardState, CardTag } from '@open-walnut/card-tag';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
@@ -164,23 +164,47 @@ export const PART_FOOTS: Record<PartFoot, FootLook> = {
   missing: { kind: 'line', words: MISSING_WORDS, link: 'open' },
 };
 
-/** The end line states that say the work goes on: a part ending so, in holding words only, is a light card (lightPartOf). */
-export const LIGHT_STATES: ReadonlySet<string> = new Set(['working', 'waiting']);
+/**
+ * Which end line states say the work goes on: a part ending so, in plain holding words only, is a light
+ * card (lightPartOf). Every state is placed here, so a new state fails the type check until it is.
+ */
+export const LIGHT_STATES: Record<CardState, boolean> = { working: true, waiting: true, answered: false, done: false, needs: false };
+
+/** What makes words markup for the chat's renderer anywhere in them (plainOneLine). */
+const MARKUP_ANYWHERE = ['`', '*', '[', '<', '|', '://'] as const;
+/** What makes words markup at their start: a heading, a quote, a list item. */
+const MARKUP_START = /^(?:#|>|[-*+] |\d+\. )/u;
+
+/**
+ * Words a light card can print as they are: plain prose on one line. A light card draws its words as
+ * text, never through the chat's renderer (chat-thread-card-light.tsx), so words that hold markup
+ * (code, emphasis, a link or an image, an HTML tag, a table, a bare address, a heading, a quote, a
+ * list) or a line break would show as raw markup there, a link not clickable (2026-12-13 review): they
+ * stay a full card, drawn by the renderer. A path in prose (beds/south.txt) is plain text. Pure.
+ */
+export function plainOneLine(words: string): boolean {
+  const said = words.trim();
+  if (/[\r\n]/u.test(said)) return false;
+  if (MARKUP_ANYWHERE.some((m) => said.includes(m))) return false;
+  return !MARKUP_START.test(said);
+}
 
 /**
  * A part drawn as ONE compact line (chat-thread-card-light.tsx) instead of a full card: it only says the
  * work goes on, with nothing for him (2026-12-13, the user, paraphrased: a bare "working on it" is one
  * light line, quick to scan; real explanation above a working line stays a card he acknowledges). So:
- * finished (its end line came), that line's state working or waiting, never an update (CardTag `update`:
- * news for him, read as working), its words bare holding words (bareHold, the store's own cut), and a
- * standing on a thread the chat reads here (`foot`: none while the row streams or for a thread moved or
- * gone, which draw as today). A light card asks nothing of him: no Acknowledge, whatever its standing.
- * The one rule; nothing else re-derives it. Pure.
+ * finished (its own end line came), that line's state working or waiting (LIGHT_STATES), never an update
+ * (CardTag `update`: news for him, read as working), its words bare holding words (bareHold, the store's
+ * own cut) in plain prose on one line (plainOneLine). Decided at the part's own end line, never at the
+ * end of the whole reply: its standing is not asked, so a part does not draw full until the row ends
+ * and then collapse. The caller adds that the chat reads its thread here (a thread moved or gone keeps
+ * its full card with its away foot). A light card asks nothing of him: no Acknowledge, whatever its
+ * standing. The one rule; nothing else re-derives it. Pure.
  */
-export function lightPartOf(part: { closed: boolean; tag?: CardTag | undefined }, words: string, foot: PartFoot | null): boolean {
+export function lightPartOf(part: { closed: boolean; tag?: CardTag | undefined }, words: string): boolean {
   const tag = part.tag;
-  if (!part.closed || !tag || tag.update || !tag.state || !LIGHT_STATES.has(tag.state) || foot === null) return false;
-  return bareHold(words);
+  if (!part.closed || !tag || tag.update || !tag.state || !LIGHT_STATES[tag.state]) return false;
+  return bareHold(words) && plainOneLine(words);
 }
 
 /** The word for a thread the chat cannot read here, in the card's head and its foot: moved to another task, or no longer kept. */

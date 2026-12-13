@@ -260,6 +260,13 @@
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+/* A quiet link (.btn-link.btn-link-quiet): a link that sits among quiet words and must not stand out
+   from them, a light chat card's title and its Latest reply (chat-thread-card-light.tsx). It rests at
+   the quiet key's grey (--fg-secondary, never the off grey: standard.md, the off key), one colour for
+   every link of the row, so none is darker than its title; the underline (.btn-link-inline) tells it
+   from the words, and hover still underlines. Off, it takes the off key's words as every key does. */
+.btn-link.btn-link-quiet,
+.btn-link.btn-link-quiet:hover:not(:disabled):not([aria-disabled='true']) { color: var(--fg-secondary); }
 
 /* ── Full width: a key that takes the whole line (Unlock, Continue), its label centred. A quiet
    full-width key is a row in a menu or list: its label starts at the left. ── */

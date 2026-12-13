@@ -38,6 +38,7 @@ import { loadHome } from './draft-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { closeMenus, pickCards, pickMode, threadsFlyout, threadsValue } from './chat-cards-mode-helpers'
 import { cardOpenLine } from '../../../src/lib/card-tag'
+import { BARE_HOLD_MAX } from '../../../src/core/org/thread-answer-facts'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -60,6 +61,8 @@ const MID = 'CC_MID Between the two, the hose needs a new washer.'
 const PART_B = 'CC_COMPOST The heap is still warm; I turn it again on Friday.'
 const END_A = `<walnut-card thread="${T.tomato}" state="answered" latest="South bed, two feet apart"/>`
 const END_B = `<walnut-card thread="${T.compost}" state="working" latest="Turning it on Friday"/>`
+/** The streamed part's words: longer than bare holding words (BARE_HOLD_MAX), so its card stays full at its end line. */
+const STREAM_WORDS = `CC_STREAM the heap is turned${', and turned again'.repeat(Math.ceil(BARE_HOLD_MAX / 18))}.`
 const WRITTEN = [cardOpenLine(T.tomato), PART_A, END_A, '', MID, '', cardOpenLine(T.compost), PART_B, END_B].join('\n')
 const ROWS = [
   { role: 'user', text: ASK, timestamp: at(21), msgId: 'cc-u1' },
@@ -298,7 +301,8 @@ test('streaming: the card is there from its opening line, and its end line moves
   const card = live.getByTestId('chat-thread-card')
   await expect(card).toHaveCount(1, { timeout: 30_000 })
   await expect(card).toHaveAttribute('data-closed', 'false')
-  await delta('CC_STREAM the heap is turned.\n')
+  // Words longer than bare holding words: a full card, whose end line moves nothing (a bare working part turns light: chat-thread-card-light.spec.ts).
+  await delta(`${STREAM_WORDS}\n`)
   await expect(card.getByTestId('chat-thread-card-words')).toContainText('CC_STREAM')
   const top = async () => {
     const r = await live.boundingBox()
