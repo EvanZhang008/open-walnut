@@ -117,8 +117,12 @@ interface SessionFileExplorerProps {
   missingNote?: string;
   /** Phone: the layer of the view hosting this explorer; the file layer registers above it. */
   phoneParentId?: string;
-  /** false: a host that is one phone layer itself (the FileViewer overlay) owns Back; the open file registers none. */
-  phoneFileLayer?: boolean;
+  /**
+   * 'picked': a host that is one phone layer itself (the FileViewer overlay) owns Back for the file
+   * it was opened on; only a file picked from the tree registers a layer (on the host's, through its
+   * PhoneLayerScope), so Back from it returns to the tree.
+   */
+  phoneFileLayer?: true | 'picked';
 }
 
 interface TreeNode {
@@ -303,8 +307,10 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
   const canonicalRootFromRef = useRef<string | null>(null);
   // Phone: the tree OR one file; an open file is a layer (back returns to the tree, C78).
   const phone = usePhoneLayout();
+  // The file the host opened the explorer on: `cwd` itself, or what the host resolved it to.
+  const openedOn = selectedFile !== null && (selectedFile === cwd || selectedFile === deepLinkFile);
   usePhoneLayerWithBar({
-    id: `file:${selectedFile ?? ''}`, kind: 'file', active: phone && !!selectedFile && phoneFileLayer,
+    id: `file:${selectedFile ?? ''}`, kind: 'file', active: phone && !!selectedFile && (phoneFileLayer === true || !openedOn),
     // The folder: the file's own name is the doc bar's, once on screen.
     title: selectedFile ? (folderNameIn(parentPath(selectedFile), hostHome) || selectedFile) : '', withAction: false,
     // A resize to desktop keeps the open file.
@@ -1746,7 +1752,7 @@ export function SessionFileExplorer({ cwd, host, sessionId, initialLine, initial
   ];
 
   // The deep link's file: `cwd` itself, or what the host resolved it to (`~/x:5` opens `/home/u/x`).
-  const deepLinked = selectedFile !== null && (selectedFile === cwd || selectedFile === deepLinkFile);
+  const deepLinked = openedOn;
 
   // Nothing open beside a shown tree (desktop): the tree takes the room and the preview shrinks
   // to its hint, with no divider to drag; the tree's own width (auto or dragged) returns with a file.

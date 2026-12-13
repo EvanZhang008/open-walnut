@@ -16,6 +16,7 @@ import { useState, useLayoutEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { usePhoneOverlay } from '@/hooks/usePhoneOverlayHistory';
+import { PhoneLayerScope } from '@/hooks/phone-layer-scope';
 import { SessionFileExplorer } from '../sessions/SessionFileExplorer';
 import { useHostDisplayLabel, useHostRoute } from '@/hooks/useHostDisplayLabel';
 import { remoteHostTag } from '@/utils/host-display-label';
@@ -66,10 +67,11 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
   const hostVia = useHostRoute(remote);
 
   // On a phone the viewer is ONE layer, on whatever layer opened it (its PhoneLayerScope: a
-  // letter's panel, a Settings pane): Back, from the file or the tree beside it, returns to what
-  // opened it, and a wider window keeps it with its opener (2026-12-13: Back closed only the file,
-  // the viewer stayed on its tree, and the next Back closed the panel under it). Every UI close
-  // goes through the layer, so it leaves no history entry behind.
+  // letter's panel, a Settings pane), else floating over the screen. Back, from the file or the
+  // tree beside it, returns to what opened it, and a wider window keeps it with its opener
+  // (2026-12-13: Back closed only the file, the viewer stayed on its tree, and the next Back
+  // closed the panel under it). Every UI close goes through the layer, so it leaves no history
+  // entry behind.
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const layer = usePhoneOverlay({
@@ -77,6 +79,9 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
     kind: 'file',
     open: true,
     keepOnBreakpoint: true,
+    // Over whatever is on screen: with no scope (the app root viewer a chat link opens) it still
+    // lands above the session it was opened over when both register at once.
+    floating: true,
     onClose: () => onCloseRef.current(),
   });
   const close = layer.close;
@@ -130,14 +135,15 @@ export function FileViewer({ path: filePath, line, endLine, host: askedHost, sou
               )}
             </div>
           ) : (
-            <SessionFileExplorer
+            // A file picked from the tree is a layer on this one: Back returns to the tree.
+            <PhoneLayerScope id={`file-viewer:${filePath}`}><SessionFileExplorer
               cwd={target.path}
               host={target.host}
               initialLine={target.line}
               initialEndLine={target.endLine}
               onHostNote={target.elsewhere ? { host: target.host, ...(everywhere ? { found: true } : { sessionHost: askedHost }) } : undefined}
-              phoneFileLayer={false}
-            />
+              phoneFileLayer="picked"
+            /></PhoneLayerScope>
           )}
         </div>
         <div className="file-viewer-footer">

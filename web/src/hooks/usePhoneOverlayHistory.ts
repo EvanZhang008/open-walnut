@@ -87,6 +87,12 @@ export interface PhoneOverlayOptions {
    * that keeps this layer keeps that one too. Unset: the enclosing PhoneLayerScope's.
    */
   parentId?: string;
+  /**
+   * true: a layer over whatever is on screen (the file viewer overlay). It registers one task after
+   * the other layers of the same moment, so a rotation back to phone that re-registers a session
+   * and the viewer opened over it puts the viewer on top whichever effect ran first.
+   */
+  floating?: boolean;
 }
 
 export interface OverlayMarker { id: string; kind: PhoneOverlayKind; depth: number }
@@ -176,6 +182,7 @@ interface LiveEntry extends StackItem {
   keepOnBreakpoint: boolean;
   /** The layer it sits on (PhoneOverlayOptions.parentId). */
   parentId?: string;
+  floating: boolean;
   /** A UI close whose back has not landed yet: a breakpoint still closes it. */
   closing?: boolean;
 }
@@ -200,6 +207,7 @@ const releasing = new Map<string, LiveEntry>();
 let releaseBatch: LiveEntry[] = [];
 let releaseSettleScheduled = false;
 let releaseGeneration = 0;
+let floatTimer: ReturnType<typeof setTimeout> | null = null;
 
 interface Snapshot { top: PhoneOverlayTopEntry | null; depth: number }
 let snapshot: Snapshot = { top: null, depth: 0 };
@@ -416,7 +424,9 @@ function openEntry(opts: PhoneOverlayOptions): LiveEntry {
     reclaimed.getElement = opts.getElement;
     reclaimed.keepOnBreakpoint = opts.keepOnBreakpoint === true;
     reclaimed.parentId = opts.parentId;
-    const at = reclaimed.pushed ? stack.findIndex((x) => x.pushed && x.depth > reclaimed.depth) : -1;
+    reclaimed.floating = opts.floating === true;
+    const at = reclaimed.pushed ? stack.findIndex((x) => x.pushed && x.depth > reclaimed.depth)
+      : reclaimed.floating ? -1 : stack.findIndex((x) => x.floating && !x.pushed);
     if (at < 0) stack.push(reclaimed); else stack.splice(at, 0, reclaimed);
     notify();
     return reclaimed;
@@ -425,13 +435,38 @@ function openEntry(opts: PhoneOverlayOptions): LiveEntry {
     id: opts.id, kind: opts.kind, depth: 0, pushed: false, token: ++tokenSeq,
     bar: opts.bar ?? null, onClose: opts.onClose, getElement: opts.getElement,
     deepLinkBaseUrl: opts.deepLinkBaseUrl, keepOnBreakpoint: opts.keepOnBreakpoint === true,
-    parentId: opts.parentId,
+    parentId: opts.parentId, floating: opts.floating === true,
   };
-  stack.push(e);
-  // A release still unsettled may take entries off history first: push after it.
-  if (historySettled()) pushEntry(e);
+  if (e.floating) {
+    // Every media listener of one change runs in the same task: one task later, every layer of
+    // this moment has registered, and the floating one goes above them.
+    stack.push(e);
+    scheduleFloatingPush();
+  } else if (e.parentId && stack.some((x) => x.id === e.parentId && !x.pushed)) {
+    // Its parent (a floating viewer) has not pushed yet: it pushes right after it, in stack order.
+    stack.push(e);
+    scheduleFloatingPush();
+  } else {
+    // Below a floating layer still waiting to push: it stays the top one.
+    const at = stack.findIndex((x) => x.floating && !x.pushed);
+    if (at < 0) stack.push(e); else stack.splice(at, 0, e);
+    // A release still unsettled may take entries off history first: push after it.
+    if (historySettled()) pushEntry(e);
+  }
   notify();
   return e;
+}
+
+function scheduleFloatingPush(): void {
+  if (floatTimer) return;
+  floatTimer = setTimeout(() => {
+    floatTimer = null;
+    // Not settled: flushDeferredPushes pushes it, in stack order, once history is.
+    if (!historySettled()) return;
+    let changed = false;
+    for (const x of stack) if (!x.pushed) { pushEntry(x); changed = true; }
+    if (changed) notify();
+  }, 0);
 }
 
 /** Open flipped false or the owner unmounted without close(): no onClose, except when it is the breakpoint's. */
@@ -479,6 +514,8 @@ function settleReleases(): void {
 /** The UI close path (Back, x, backdrop, Escape, edge swipe). */
 function closeEntry(e: LiveEntry): void {
   if (!stack.includes(e)) return;
+  // Its back is still landing (a second tap on the x): a second back would close the layer under it.
+  if (e.closing && pendingBacks > 0) return;
   const plan = canUseHistory() ? closePlan(e, window.history.state) : { kind: 'direct' as const };
   if (plan.kind === 'back') { e.closing = true; beginBack(); window.history.back(); return; }
   if (plan.kind === 'go') {
@@ -631,6 +668,7 @@ export function __resetPhoneOverlaysForTest(): void {
   releaseBatch = [];
   releaseSettleScheduled = false;
   releaseGeneration += 1;
+  if (floatTimer) { clearTimeout(floatTimer); floatTimer = null; }
   afterBacks.length = 0;
   pushedThisLoad = false;
   installed = false;

@@ -325,3 +325,88 @@ describe('a file viewer opened inside a layer sits on it', () => {
     expect([...store.keptAcrossBreakpoint([a, b, c])].map((x) => x.id).sort()).toEqual(['a', 'b', 'c'])
   })
 })
+
+const SID = 'session:s-1'
+
+/** A session column (kept) and, mounted BEFORE it as the app root viewer is (App.tsx), a floating file viewer. */
+function RootViewer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  store.usePhoneOverlay({ id: `file-viewer:${FILE}`, kind: 'file', open, keepOnBreakpoint: true, floating: true, onClose })
+  return createElement('div', { 'data-viewer': open ? 'open' : 'closed' })
+}
+function Session() {
+  const phone = phoneMod.usePhoneLayout()
+  store.usePhoneOverlay({ id: SID, kind: 'session', open: phone, keepOnBreakpoint: true, bar: { title: 'Session' }, onClose: () => {} })
+  return createElement('div', { 'data-session': 'open' })
+}
+function RootShell() {
+  const [viewer, setViewer] = useState(true)
+  useEffect(() => { install() }, [])
+  // Open as FileViewer is (open: true while mounted): only the hook's own phone flag gates it.
+  return createElement(Fragment, null,
+    createElement(RootViewer, { open: viewer, onClose: () => setViewer(false) }),
+    createElement(Session),
+  )
+}
+
+describe('the app root file viewer floats over the layer it was opened over', () => {
+  for (const order of ['first load', 'after a remount'] as const) {
+    it(`${order}: rotated back to phone, the viewer registers above the session though its effect runs first; Back closes it alone`, async () => {
+      if (order === 'after a remount') install()
+      container = doc.createElement('div')
+      doc.body.appendChild(container)
+      root = createRoot(container, { onUncaughtError: (e: unknown) => { errors.push(e) }, onCaughtError: (e: unknown) => { errors.push(e) } })
+      await step(() => root!.render(createElement(RootShell)))
+      await setPhone(true)
+      expect(errors).toEqual([])
+      expect(store.phoneOverlayIds()).toEqual([SID, `file-viewer:${FILE}`])
+      expect(store.markerId(hist().state)).toBe(`file-viewer:${FILE}`)
+      expect(hist().i).toBe(2)
+      await step(() => hist().back())
+      expect(attr('viewer')).toBe('closed')
+      expect(store.phoneOverlayIds()).toEqual([SID])
+      expect(store.markerId(hist().state)).toBe(SID)
+    })
+  }
+})
+
+const PICKED = '/repo/other.ts'
+
+/** The viewer (floating) with a file picked from its tree: that file is a layer on the viewer's. */
+function ViewerWithPick() {
+  const [viewer, setViewer] = useState(true)
+  const [picked, setPicked] = useState<string | null>(PICKED)
+  useEffect(() => { install() }, [])
+  store.usePhoneOverlay({ id: `file-viewer:${FILE}`, kind: 'file', open: viewer, keepOnBreakpoint: true, floating: true, onClose: () => setViewer(false) })
+  return createElement(Fragment, null,
+    viewer ? createElement(scopeMod.PhoneLayerScope, { id: `file-viewer:${FILE}` }, createElement(PickedFile, { path: picked, onClose: () => setPicked(null) })) : null,
+    createElement('div', { 'data-viewer': viewer ? 'open' : 'closed' }),
+    createElement('div', { 'data-picked': picked ?? 'tree' }),
+  )
+}
+function PickedFile({ path: p, onClose }: { path: string | null; onClose: () => void }) {
+  const phone = phoneMod.usePhoneLayout()
+  store.usePhoneOverlay({ id: `file:${p ?? ''}`, kind: 'file', open: phone && !!p, keepOnBreakpoint: true, onClose })
+  return null
+}
+
+describe('a file picked from the viewer\'s tree', () => {
+  for (const order of ['first load', 'after a remount'] as const) {
+    it(`${order}: it sits on the viewer when both register at once; Back returns to the tree, the next Back closes the viewer`, async () => {
+      if (order === 'after a remount') install()
+      container = doc.createElement('div')
+      doc.body.appendChild(container)
+      root = createRoot(container, { onUncaughtError: (e: unknown) => { errors.push(e) }, onCaughtError: (e: unknown) => { errors.push(e) } })
+      await step(() => root!.render(createElement(ViewerWithPick)))
+      await setPhone(true)
+      expect(errors).toEqual([])
+      expect(store.phoneOverlayIds()).toEqual([`file-viewer:${FILE}`, `file:${PICKED}`])
+      expect(store.markerId(hist().state)).toBe(`file:${PICKED}`)
+      await step(() => hist().back())
+      expect(attr('picked')).toBe('tree')
+      expect(attr('viewer')).toBe('open')
+      await step(() => hist().back())
+      expect(attr('viewer')).toBe('closed')
+      expect(hist().i).toBe(0)
+    })
+  }
+})

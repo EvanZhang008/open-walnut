@@ -33,7 +33,7 @@ const OPENERS: Record<string, Sits> = {
   'components/settings/sections/MailRulesFileRow.tsx': { scope: 'pages/SettingsPage.tsx' },
   // The session's Files view hands its own view layer id to the explorer.
   'components/sessions/SessionPanel.tsx': { parent: 'phoneParentId=' },
-  'components/common/AnywhereFileViewer.tsx': { alone: 'the app root viewer: opened from any surface, it belongs to no layer, so no layer closing takes it' },
+  'components/common/AnywhereFileViewer.tsx': { alone: 'the app root viewer every chat, Brief and board link opens: it belongs to no layer, so no layer closing takes it, and it floats above the layers of the moment it registers (FileViewer floating)' },
   'plugins/views.tsx': { alone: 'a plugin page shows the explorer as the page itself, over no layer' },
 }
 
@@ -45,7 +45,8 @@ const SCOPES: Record<string, { idText: string; layerFile: string }> = {
 
 /** The viewer itself and its lazy wrapper: they are what is opened, not openers. */
 const VIEWER_FILES = ['components/common/FileViewer.tsx', 'components/common/LazyFileViewer.tsx']
-const OPENS_VIEWER = /<(?:FileViewer|LazyFileViewer|SessionFileExplorer)\b|import\(\s*['"]@\/components\/common\/(?:FileViewer|LazyFileViewer)['"]\s*\)/
+// A JSX tag, a createElement call, or a dynamic import of the viewer by any path.
+const OPENS_VIEWER = /<(?:FileViewer|LazyFileViewer|SessionFileExplorer)\b|createElement\(\s*(?:FileViewer|LazyFileViewer|SessionFileExplorer)\b|import\(\s*['"][^'"]*\/(?:FileViewer|LazyFileViewer)['"]\s*\)/
 
 function listFiles(dir: string, out: string[] = []): string[] {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
@@ -68,24 +69,27 @@ function resolveImport(fromRel: string, spec: string): string | null {
   return null
 }
 
-/** Does `from` reach `to` through static or dynamic imports? */
-function reaches(from: string, to: string): boolean {
+/** The files `f` imports (static, dynamic, re-exports). */
+function importsOf(f: string): string[] {
+  const out: string[] = []
+  for (const m of read(f).matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g)) {
+    const r = resolveImport(f, m[1])
+    if (r) out.push(r)
+  }
+  return out
+}
+
+/** Every file `from` reaches through imports, itself included. */
+function reachable(from: string): Set<string> {
   const seen = new Set<string>([from])
   const queue = [from]
-  while (queue.length) {
-    const f = queue.shift()!
-    if (f === to) return true
-    const src = read(f)
-    for (const m of src.matchAll(/(?:from\s+|import\s*\(\s*|import\s+)['"]([^'"]+)['"]/g)) {
-      const r = resolveImport(f, m[1])
-      if (r && !seen.has(r)) { seen.add(r); queue.push(r) }
-    }
-  }
-  return false
+  while (queue.length) for (const r of importsOf(queue.shift()!)) if (!seen.has(r)) { seen.add(r); queue.push(r) }
+  return seen
 }
 
 describe('source guard: every file viewer sits on the layer that opened it', () => {
-  const openers = listFiles(WEB).map(rel).filter((f) => !VIEWER_FILES.includes(f) && OPENS_VIEWER.test(read(f)))
+  const allFiles = listFiles(WEB).map(rel)
+  const openers = allFiles.filter((f) => !VIEWER_FILES.includes(f) && OPENS_VIEWER.test(read(f)))
 
   it('every opener is listed with where its viewer sits, and every listed opener still opens one', () => {
     expect(openers.filter((f) => !(f in OPENERS)), 'a new place opens a file viewer: list it in OPENERS (its scope owner, its parent, or why it sits on no layer)').toEqual([])
@@ -97,7 +101,11 @@ describe('source guard: every file viewer sits on the layer that opened it', () 
       if (!('scope' in sits)) continue
       const owner = sits.scope
       expect(SCOPES[owner], `${owner} is no listed scope owner`).toBeTruthy()
-      expect(reaches(owner, file), `${owner} does not reach ${file}`).toBe(true)
+      const fromOwner = reachable(owner)
+      expect(fromOwner.has(file), `${owner} does not reach ${file}`).toBe(true)
+      // No other way in: every file importing the opener is itself reached from its owner.
+      const importers = allFiles.filter((f) => f !== file && importsOf(f).includes(file))
+      expect(importers.filter((f) => !fromOwner.has(f)), `${file} is rendered outside ${owner}'s scope too: list that place`).toEqual([])
       const { idText, layerFile } = SCOPES[owner]
       const scopeAt = read(owner).match(/<PhoneLayerScope\s+id=\{([^}]*(?:\}[^}]*)?)\}>/)
       expect(scopeAt, `${owner} renders no PhoneLayerScope`).toBeTruthy()
@@ -117,13 +125,17 @@ describe('source guard: every file viewer sits on the layer that opened it', () 
     const call = viewer.slice(viewer.indexOf('usePhoneOverlay({'), viewer.indexOf('});', viewer.indexOf('usePhoneOverlay({')))
     expect(call).toMatch(/id: `file-viewer:\$\{filePath\}`/)
     expect(call).toMatch(/keepOnBreakpoint: true/)
+    // With no scope (the app root viewer every chat, Brief and board link opens) it floats above.
+    expect(call).toMatch(/floating: true/)
     expect(call, 'the viewer names no parent: it takes the PhoneLayerScope it opens in').not.toMatch(/parentId/)
-    expect(viewer).toMatch(/phoneFileLayer=\{false\}/)
+    // Only a file picked from the viewer's tree is a layer, on the viewer's (its own scope).
+    expect(viewer).toMatch(/phoneFileLayer="picked"/)
+    expect(viewer).toMatch(/<PhoneLayerScope id=\{`file-viewer:\$\{filePath\}`\}>/)
     // Every UI close goes through the layer (Escape, the x, the backdrop), so none leaves an entry.
     expect(viewer).toMatch(/useModalOverlay\(close\)/)
     expect(viewer).not.toMatch(/onClick=\{onClose\}|currentTarget\) onClose\(\)/)
     const explorer = read('components/sessions/SessionFileExplorer.tsx')
-    expect(explorer).toMatch(/active: phone && !!selectedFile && phoneFileLayer,/)
+    expect(explorer).toMatch(/active: phone && !!selectedFile && \(phoneFileLayer === true \|\| !openedOn\),/)
     expect(explorer).toMatch(/parentId:\s*phoneParentId,/)
     expect(read('hooks/usePhoneOverlayHistory.ts')).toMatch(/o\.parentId \?\? scopeParent/)
   })

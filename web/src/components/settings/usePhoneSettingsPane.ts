@@ -42,6 +42,8 @@ export function usePhoneSettingsPane(paneId: string, title: string, scroller: HT
     bar: { title, action },
     onClose: () => {
       // Leaving phone layout closes every layer too: a desktop window keeps its sub-page.
+      // Not while a layer opened in the pane (its rules file) is kept: the pane is kept with it, so
+      // paneOpen stays true and back on a phone the pane shows again (keptAcrossBreakpoint).
       if (parent && isPhoneLayout()) {
         setToParent(true)
         navigate({ hash: `#${parent}` }, { replace: true })
