@@ -22,7 +22,7 @@ function body(): string {
 /** The homes, in the order they are tried, and what the switch does to each. */
 const HOMES: Record<string, string> = {
   named: 'he named the thread (Follow up, letter, card answer): unchanged',
-  recent: 'right after his previous message: a question too (no own question), marked home recent',
+  recent: 'right after his previous message: a question too (no own question), never a question to a card waiting on his decision; marked home recent',
   reaction: 'a bare reaction or act on the newest answer: unchanged, no home',
   homed: 'switch only: his quote of the node\'s words (quote) or right after its answer (answered)',
 }
@@ -31,14 +31,19 @@ const HOMES: Record<string, string> = {
 const RETURNS: Array<[snippet: string, does: string]> = [
   ['return { file, thread: t, message: seen, created: false, duplicate: true };', 'the same send again: unchanged'],
   ['return { file: replace(file, next, next.updatedAt), thread: next, message, created: false, duplicate: false };', 'late on a named closed thread: unchanged'],
-  ['...(joined ? { joined } : {}), ...(joined === \'recent\' && home ? { home } : {}) };\n    }', 'late on its home: the join mark carries the home'],
+  ['...(joined ? { joined } : {}), ...(joined === \'recent\' && home ? { home } : {}) };', 'late on its home: the join mark carries the home'],
   ['joined: \'reaction\' };', 'a bare reaction: unchanged'],
   ['message: acted, created: false, duplicate: false };', 'his act on the named card: unchanged'],
-  ['joined: \'recent\', ...(home ? { home } : {}) };', 'recent: home recent with the switch'],
-  ['joined: \'recent\', home };', 'quote or answered: switch only, the node\'s turn again'],
-  ['...(joined === \'recent\' && home ? { home } : {}) };\n  }', 'the general path (a decision answered by a recent message): the join mark carries the home'],
+  ['joined: \'recent\', ...(home ? { home } : {}) };', 'recent, not his request: home recent with the switch, the card keeps its state'],
+  ['joined: \'recent\', home };', 'his request (a quote, right after an answer, or a question by any rule): switch only, the node\'s turn again'],
+  ['duplicate: false, ...(joined ? { joined } : {}) };', 'the general path (his plain answer to a decision by a recent message): unchanged, no home'],
   ['created: true, duplicate: false };', 'a new thread: titled never by his quote with the switch (quotedTitle, fallbackTitle quoteOff)'],
 ]
+
+/** Each `return` statement of a body, from the keyword to its end (the next `;` at the end of a line). */
+function returns(b: string): string[] {
+  return [...b.matchAll(/\breturn\b[\s\S]*?;(?=[ \t]*(?:\n|$))/g)].map((m) => m[0])
+}
 
 describe('fileMessage: every chat home is listed with what threads_matter_home does', () => {
   it('the homes his message can take, in order', () => {
@@ -47,11 +52,20 @@ describe('fileMessage: every chat home is listed with what threads_matter_home d
     expect(line![1]!.split('??').map((s) => s.trim())).toEqual(Object.keys(HOMES))
   })
 
-  it('each return is listed', () => {
+  it('each return is listed, once', () => {
     const b = body()
-    const found = b.split('\n').filter((l) => /\breturn \{/.test(l)).length
-    expect(found, 'a return was added or removed in fileMessage: list it in RETURNS with what the switch does').toBe(RETURNS.length)
-    for (const [snippet, does] of RETURNS) expect(b.includes(snippet), `${does}: ${snippet}`).toBe(true)
+    // Every return statement, whatever it returns (an object, a helper's result, a variable): review step 2a r1, m2.
+    const found = returns(b)
+    expect(found.length, 'a return was added or removed in fileMessage: list it in RETURNS with what the switch does').toBe(RETURNS.length)
+    for (const [snippet, does] of RETURNS) {
+      // Exactly one return holds each snippet: a copied branch does not pass as the one listed.
+      expect(found.filter((r) => r.includes(snippet)).length, `${does}: ${snippet}`).toBe(1)
+    }
+  })
+
+  it('the return count sees a return of a helper\'s result too', () => {
+    const b = 'function f() {\n  if (a) return { x: 1 };\n  if (b) return other(file, input);\n  return { y: 2 };\n}\n'
+    expect(returns(b)).toHaveLength(3)
   })
 
   it('the question rule steps aside only with the switch', () => {

@@ -7,8 +7,10 @@
  *   1. the node answers him on T1; his next question goes to T1 as request #2, no new thread;
  *   2. a quote of T1's reply with a question goes to T1 as #3, and no title comes from the quote;
  *   3. another matter, filed on T1 as the answer he just got, opens its own thread with the
- *      session's one line (title= and apart=, threads_apart_own_card);
- *   4. switch off: his question opens its own thread, as before.
+ *      session's one line (title= and apart=, threads_apart_own_card, on as matterHomeNow reads
+ *      it), keeping its #n and its marks but the join mark and its home;
+ *   4. threads_apart_own_card off (no way back out): no home is used, his question opens its own thread;
+ *   5. switch off: his question opens its own thread, as before.
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines.
  * Mocked: constants, the daemon file reader, the CLI. Invented garden data.
@@ -29,9 +31,10 @@ const SID = '5e55104a-0000-4000-8000-0000000a7e01'
 const REPLY_1 = 'Two spades deep, and take the stones out before you sow.'
 const REPLY_2 = 'Yes, a bucket of sharp sand per metre keeps the roots straight.'
 
-async function switches(home: boolean): Promise<void> {
-  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_requests: true, threads_apart_own_card: true, threads_matter_home: home })
-  await vi.waitFor(() => { expect(matterHomeNow()).toBe(home) }, { timeout: 5000 })
+async function switches(home: boolean, apart = true): Promise<void> {
+  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_requests: true, threads_apart_own_card: apart, threads_matter_home: home })
+  // matterHomeNow reads the three it needs, threads_apart_own_card among them (review r1, M2).
+  await vi.waitFor(() => { expect(matterHomeNow()).toBe(home && apart) }, { timeout: 5000 })
 }
 const threads = async () => (await readThreads(flow.taskId)).threads
 const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
@@ -43,6 +46,8 @@ async function answers(rows: Awaited<ReturnType<typeof asks>>['rows'], reply: st
   const ended = await turnEnds(rows, reply)
   const summary = /summary="([^"]*)"/.exec(reply)?.[1]
   await vi.waitFor(async () => expect((await threads()).some((t) => t.reply === summary && t.replyAt)).toBe(true), { timeout: 15_000, interval: 200 })
+  // The reply under his request (threads_requests): what the just-answered rule reads (review r1, M4).
+  await vi.waitFor(async () => expect((await threads()).some((t) => t.messages.some((m) => rows.some((r) => r.message.includes(m.text)) && m.replies?.some((x) => x.text === summary)))).toBe(true), { timeout: 15_000, interval: 200 })
   await questionAfter(ended)
 }
 
@@ -90,7 +95,9 @@ describe('his chat message goes to the matter he is on', () => {
   it('3. another matter opens its own thread with the session\'s one line', async () => {
     const other = await asks('Can you order tomato seed for the greenhouse?')
     expect(other.id).toBe(t1)
-    const msg = (await thread(t1)).messages.at(-1)!.id
+    const before = (await thread(t1)).messages.at(-1)!
+    const msg = before.id
+    expect(before).toMatchObject({ joined: 'recent', home: 'answered', req: 4 })
     await answers(other.rows, line(t1, 'Ordered two packets of an early variety.', ' title="Tomato seed order" apart="ordering seed is another matter than the carrot bed"'))
     await vi.waitFor(async () => {
       const own = (await threads()).find((t) => !t.closed && t.messages.some((m) => m.id === msg))
@@ -98,9 +105,28 @@ describe('his chat message goes to the matter he is on', () => {
       expect(own?.title).toBe('Tomato seed order')
     }, { timeout: 20_000, interval: 200 })
     expect((await thread(t1)).messages.some((m) => m.id === msg)).toBe(false)
+    // Moved, it keeps its number and its marks; only the join mark and the rule that placed it go (review r1, m3, m5).
+    const moved = (await threads()).find((t) => !t.closed && t.messages.some((m) => m.id === msg))!.messages.find((m) => m.id === msg)!
+    const { joined: _j, home: _h, answer: _a, ...kept } = before
+    expect(moved).toMatchObject(kept)
+    expect(moved.joined).toBeUndefined()
+    expect(moved.home).toBeUndefined()
   }, 90_000)
 
-  it('4. switch off: his question opens its own thread, as before', async () => {
+  it('4. threads_apart_own_card off: no home is used, his question opens its own thread', async () => {
+    await switches(true, false)
+    const before = (await threads()).length
+    const q = await asks('Should the tomato seed be sown under glass?')
+    expect(q.id).not.toBe(t1)
+    const t = await thread(q.id)
+    expect(t.messages).toHaveLength(1)
+    expect(t.messages[0]!.home).toBeUndefined()
+    expect(hintOf(q.rows[0])).not.toContain('it came right after your answer there')
+    expect((await threads()).length).toBe(before + 1)
+    await answers(q.rows, line(q.id, 'Yes, in a cold frame first.', ' title="Sowing tomato seed"'))
+  }, 90_000)
+
+  it('5. switch off: his question opens its own thread, as before', async () => {
     await switches(false)
     const q = await asks('Which mulch keeps the carrot bed moist?')
     expect(q.id).not.toBe(t1)

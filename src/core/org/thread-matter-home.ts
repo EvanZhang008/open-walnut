@@ -8,24 +8,30 @@
  * 1. `quote`: it quotes the node's words (his `>` block, or a span between quote marks, at least
  *    QUOTE_MIN_WIDTH wide) found on exactly one open thread (its summary, its earlier note, the
  *    node's opener, an answer under his messages, or its card's "title: ask" that the web's alert
- *    quote sends). A thread waiting on his decision never takes it: a chat message is never read as
- *    his answer to a decision (thread-one-matter.ts waitsOnHisDecision).
+ *    quote sends). Once he quotes (hasQuote), the quote alone decides: one that fits no thread, two
+ *    threads, or a thread waiting on his decision gives no home, and no later rule runs (review
+ *    step 2a r1, M1). A chat message is never read as his answer to a decision
+ *    (thread-one-matter.ts waitsOnHisDecision).
  * 2. `recent`: sent right after his previous message (threads-model.ts recentConversation, three
- *    minutes), a question too; the old rule kept as it was.
- * 3. `answered`: the node's newest words since his last message are on exactly one open thread,
+ *    minutes), a question too. A question never goes to a thread waiting on his decision that way
+ *    (M3); his plain answer there keeps the old path, with no home.
+ * 3. `answered`: the node answered a message of his on exactly one thread he sees (justAnswered),
  *    within JUST_ANSWERED_MS, and nothing of his came since: he is answering what he just read.
  *    Never a thread waiting on his decision.
  *
  * Each is filed with the join mark (ThreadMessage.joined 'recent'), so the session's line with a
  * title and apart= takes it out to a card of its own (reply-card-apart.ts), and the status question
- * asks as for any join; `home` says which rule placed it. Its title rule (P4): a new thread is never
- * named by the words he quoted (withoutQuoted, quotedTitle).
+ * asks as for any join; `home` says which rule placed it, and goes wherever the join mark goes
+ * (threads-model.ts withoutJoin). A question filed so is always his new request there, the node's
+ * turn (M3). Its title rule (P4): a new thread is never named by the words he quoted (withoutQuoted,
+ * quotedTitle).
  *
  * Pure (the switch is read by the caller, thread-matter-home-switch.ts).
  */
 import { widthUnits } from '../../lib/thread-latest.js';
 import { QUOTE_MIN_WIDTH, quoteTokens } from './thread-quote-tokens.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
+import { requestsOf } from './thread-requests.js';
 import { waitsOnHisDecision } from './thread-one-matter.js';
 import { descriptionOf, earlierNoteOf } from './thread-reply-view.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
@@ -97,19 +103,44 @@ function quotedIn(threads: readonly OrgThread[], text: string): OrgThread[] {
   });
 }
 
+/** He quotes words (quotedSpans): the quote alone decides his message's home then (M1). Pure. */
+export function hasQuote(text: string): boolean {
+  return quotedSpans(text).length > 0;
+}
+
 /** 1: the one open thread whose node words he quotes, not one waiting on his decision. Two or more: none. Pure. */
 export function quotedHome(file: Pick<ThreadsFile, 'threads'>, text: string): OrgThread | undefined {
   const fits = quotedIn(file.threads.filter(takesHis), text);
   return fits.length === 1 && !waitsOnHisDecision(fits[0]!) ? fits[0] : undefined;
 }
 
-/** When the node last wrote on `t` for him: its opener, its summary, an answer under his words. */
-function nodeWordTimes(t: OrgThread): number[] {
-  return [t.opener?.at, t.replyAt, ...t.messages.map((m) => m.answer?.at)]
-    .map((w) => (w ? Date.parse(w) : NaN)).filter(Number.isFinite);
+/** A thread he sees in his list: open, not moved or merged away, not snoozed, not folded out of his sight under another. */
+function inHisList(t: OrgThread, now: number): boolean {
+  return takesHis(t) && !t.foldedUnder && !(t.snoozed && Date.parse(t.snoozed.until) > now);
 }
 
-/** 3: the one thread the node wrote on since his newest message here, within JUST_ANSWERED_MS, open and not waiting on his decision. Pure. */
+/** A reply that answers: the result or news, never holding words, a decision or the node's own first post. */
+const ANSWERS: ReadonlySet<string> = new Set(['answer', 'update']);
+
+/**
+ * When the node answered a request of his on `t` (thread-requests.ts requestsOf: the replies under
+ * his request, numbered or read from the thread as it was before numbers). A reply another session
+ * wrote than the one his request went to is not its answer (a hand-off, another session's summary).
+ */
+function answerTimes(t: OrgThread): number[] {
+  const mine = new Map(t.messages.filter((m) => hisOwnMessage(m)).map((m) => [m.id, m] as const));
+  return requestsOf(t).flatMap((r) => {
+    const head = r.from === 'person' ? r.messageIds.map((id) => mine.get(id)).find(Boolean) : undefined;
+    if (!head) return [];
+    return r.replies.filter((x) => ANSWERS.has(x.kind) && x.from !== 'opener' && x.from !== 'ask' && !(head.sid && x.sid && x.sid !== head.sid));
+  }).map((x) => Date.parse(x.at)).filter(Number.isFinite);
+}
+
+/**
+ * 3: the one thread in his list (inHisList) where the node answered a message of his since his
+ * newest message, within JUST_ANSWERED_MS, not waiting on his decision (review step 2a r1, M4: a
+ * summary written in a cron or hand-off turn, or a thread out of his sight, takes nothing). Pure.
+ */
 export function justAnswered(file: Pick<ThreadsFile, 'threads'>, at: string, within = JUST_ANSWERED_MS): OrgThread | undefined {
   const now = Date.parse(at);
   if (!Number.isFinite(now)) return undefined;
@@ -118,9 +149,9 @@ export function justAnswered(file: Pick<ThreadsFile, 'threads'>, at: string, wit
     const ms = Date.parse(m.at);
     if (hisOwnMessage(m) && Number.isFinite(ms) && ms > his) his = ms;
   }
-  const written = file.threads.filter((t) => nodeWordTimes(t).some((w) => w > his && w <= now + 60_000 && now - w <= within));
+  const written = file.threads.filter((t) => inHisList(t, now) && answerTimes(t).some((w) => w > his && w <= now + 60_000 && now - w <= within));
   const t = written.length === 1 ? written[0]! : undefined;
-  return t && takesHis(t) && !waitsOnHisDecision(t) ? t : undefined;
+  return t && !waitsOnHisDecision(t) ? t : undefined;
 }
 
 /**
@@ -130,8 +161,9 @@ export function justAnswered(file: Pick<ThreadsFile, 'threads'>, at: string, wit
 export function withoutQuoted(text: string): string {
   const lines = text.split('\n');
   const own = lines.filter((l) => !QUOTE_LINE.test(l)).join('\n');
-  const lead = /^\s*["\u201c\u300c\u300e\u00ab][^"\u201d\u300d\u300f\u00bb]*["\u201d\u300d\u300f\u00bb][\s:,.\-\u2014]*/u.exec(own);
-  const out = lead ? own.slice(lead[0].length) : own;
+  const lead = /^\s*["\u201c\u300c\u300e\u00ab]([^"\u201d\u300d\u300f\u00bb]*)["\u201d\u300d\u300f\u00bb][\s:,.\-\u2014]*/u.exec(own);
+  // Only a span as wide as a quote (QUOTE_MIN_WIDTH): a name in quote marks ("Brandywine" seeds) is his own words (review r1, m4).
+  const out = lead && widthUnits(lead[1]!.trim()) >= QUOTE_MIN_WIDTH ? own.slice(lead[0].length) : own;
   return out === text ? text : out;
 }
 

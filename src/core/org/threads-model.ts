@@ -57,7 +57,7 @@ import { mergedTurnWrites, normalizeTurnWrites, type TurnWrite } from './turn-wr
 import { userKindVerdict, type UserKindInput } from './user-kind.js';
 import { askClarityRefusal, choiceLabels, choiceShapes, needsCardRefusal, questionOfCard, showsDesign, type CardShown } from './ask-clarity.js';
 import { returnRefusal, returnedReply, wroteSinceNeeds } from './thread-return.js';
-import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, mergeLosslessNow, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
+import { cardCheckNow, earlierResultOf, forNowMark, joinRefusal, mergeLosslessNow, waitsOnHisDecision, withEarlierOf, withoutEarlier } from './thread-one-matter.js';
 import type { AskOption } from '../user-status.js';
 import { AskOptionsError, checkNeedsOptions, threadOptionsOf } from './thread-options.js';
 import { oneCardNow } from './one-card.js';
@@ -94,7 +94,7 @@ import { normalizeAskRead, type AskReadMark } from './ask-read-mark.js';
 import { ASKS_OUTSIDE_NEEDS, asksHimNow, holdsChoices, summaryPointsElsewhere, summaryRepeatsHim } from './thread-summary-content.js';
 import { ackHoldsResult, isKnown, lineMay, NO_LINE_REPLY } from './thread-known.js';
 import { repeatsAcknowledged } from './thread-ack-repeat.js';
-import { justAnswered, MATTER_HOMES, quotedHome, quotedTitle, withoutQuoted, type MatterHome } from './thread-matter-home.js';
+import { justAnswered, MATTER_HOMES, quotedHome, quotedTitle, hasQuote, withoutQuoted, type MatterHome } from './thread-matter-home.js';
 import { matterHomeNow } from './thread-matter-home-switch.js';
 import { asksQuestion, eachQuestionNow, inReplyTurn, isPlainReaction, mergedState, ownQuestionOf, ownQuestionRefusal, wordsKey, type ReplyTurn } from './thread-question.js';
 import { mergedAway, normalizeMergedRecord, threadsAfterMerge, validMerged, type ThreadMerged, type ThreadOpened } from './thread-merged-record.js';
@@ -190,7 +190,8 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
   /**
    * threads_matter_home: which rule filed it on the matter's thread (thread-matter-home.ts): his quote
    * of the node's words there, his previous message, or the node's answer he just got. Always beside
-   * `joined` 'recent'. Optional: an older release keeps it unread.
+   * `joined` 'recent': whatever takes the join mark off takes it too (withoutJoin). Optional: an older
+   * release keeps it unread.
    */
   home?: MatterHome;
   /**
@@ -1482,10 +1483,15 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // question too (each one its own request there, #n); his quote of the node's words on one open thread first.
   // The send path's filing alone (it sets joinRecent; 0 turns only the 3-minute rule off).
   const homeOn = !input.threadId && input.via === 'chat' && input.joinRecent !== undefined && matterHomeNow();
-  const quoted = homeOn ? quotedHome(file, text) : undefined;
+  // Once he quotes, the quote alone decides: no thread, two, or a decision waiting on him is no home, and no later rule runs (review r1, M1).
+  const quoting = homeOn && hasQuote(text);
+  const quoted = quoting ? quotedHome(file, text) : undefined;
+  const asks = homeOn && asksQuestion(text);
   // threads_each_question (thread-question.ts): a question he types in the chat opens its own thread, never joins one.
   const ownQuestion = !homeOn && !input.threadId && input.via === 'chat' && eachQuestionNow() && asksQuestion(text);
-  const lastTalk = !input.threadId && !ownQuestion && !quoted && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
+  const talk = !input.threadId && !ownQuestion && !quoting && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
+  // threads_matter_home: his question never goes to a card waiting on his decision (M3); his plain answer there keeps today's path, with no home.
+  const lastTalk = talk && asks && waitsOnHisDecision(talk) ? undefined : talk;
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
   // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: his act on that
   // answer joins too (actOnAnswered: a thanks or a receipt, several phrases in a row, "ok, understood,
@@ -1494,7 +1500,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // joins as his act, never as words left for the node to place (QA r33). A card waiting on his decision
   // (needs, an ask, options) or the node's turn (working) keeps the older path: his words answer it or
   // stay his request (review r33 r1, M2).
-  const bare = !named && !ownQuestion && !quoted && !!input.joinRecent && input.via === 'chat';
+  const bare = !named && !ownQuestion && !quoting && !!input.joinRecent && input.via === 'chat';
   const plain = bare && isPlainReaction(text);
   const answeredNewest = bare && (plain || settleSeenOwnNow()) ? latestAnswered(file, input.at) : undefined;
   const actsOnNewest = !!answeredNewest && actOnAnswered(answeredNewest, message);
@@ -1502,9 +1508,12 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const reaction = newest && (!lastTalk || (actsOnNewest && newest === lastTalk)) ? newest : undefined;
   const recent = reaction ? undefined : lastTalk;
   // threads_matter_home: else right after the node's answer on one thread (thread-matter-home.ts justAnswered).
-  const answered = homeOn && !quoted && !recent && !reaction ? justAnswered(file, input.at) : undefined;
+  const answered = homeOn && !quoting && !recent && !reaction ? justAnswered(file, input.at) : undefined;
   const homed = quoted ?? answered;
-  const home: MatterHome | undefined = quoted ? 'quote' : recent && homeOn ? 'recent' : answered ? 'answered' : undefined;
+  const home: MatterHome | undefined = quoted ? 'quote' : recent && homeOn && !waitsOnHisDecision(recent) ? 'recent' : answered ? 'answered' : undefined;
+  // His new request on the matter's thread, the node's turn: by his quote or right after its answer,
+  // and a question by any rule, so the same question reads the same at 60 s and at 300 s (M3).
+  const request = !!home && (home !== 'recent' || asks);
   // The join mark, with the rule that placed it (threads_matter_home); off, the mark alone as before.
   const joinMark = { joined: 'recent' as const, ...(home ? { home } : {}) };
   const target = named ?? recent ?? reaction ?? homed;
@@ -1567,16 +1576,17 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // splits it out). A decision waiting on him is the exception: his words right after his own there
     // answer it (2026-11-20: no card stays on Needs you once he followed it up), and the status
     // question never lists a thread in needs, so nothing else would ever move it.
-    if (recent && !named && target.state !== 'needs') {
+    if (recent && !named && target.state !== 'needs' && !request) {
       const filed: ThreadMessage = { ...message, ...joinMark };
       const next: OrgThread = { ...target, messages: [...target.messages, filed], updatedAt: input.at, by: 'human' };
       return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, joined: 'recent', ...(home ? { home } : {}) };
     }
-    // threads_matter_home: his quote of the node's words there, or his words right after its answer
-    // there, are a new request on that matter (thread-matter-home.ts; never a card waiting on his
-    // decision): the node's turn again, as for any word of his on a card. Marked joined, so the
-    // session's line with a title and apart= takes it out when it is another matter (reply-card-apart.ts).
-    if (homed && target === homed && home) {
+    // threads_matter_home: his quote of the node's words there, his words right after its answer
+    // there, or his question right after his last message there, are a new request on that matter
+    // (thread-matter-home.ts; never a card waiting on his decision): the node's turn again, as for
+    // any word of his on a card. Marked joined, so the session's line with a title and apart= takes
+    // it out when it is another matter (reply-card-apart.ts).
+    if (request && !named) {
       const filed: ThreadMessage = { ...message, ...joinMark };
       const { snoozed: _hs, ...back } = target;
       const next: OrgThread = { ...back, messages: [...target.messages, filed], updatedAt: input.at, by: 'human', ...(target.state === 'answered' || target.state === 'pending' ? { state: 'working' as ThreadState } : {}) };
@@ -1599,7 +1609,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     const choiceSeen = chose ? decisionBoxSeen(target, sharedAnswers(file.threads), input.notLive || input.filedLate ? input.at : undefined) : null;
     // Live from his card, it reads every entry the card showed at his press too (choice-reads-seen.ts).
     const reacted = chose ? choiceSeenReadOn(rest, choiceSeen, live ? input.cardSeen : undefined, input.at, sharedAnswers(file.threads)) : readsNothingOnItsThread(message) ? rest : recordReaction(rest, input.at);
-    const added: OrgThread = { ...reacted, messages: [...reacted.messages, recent ? { ...message, ...joinMark } : message], updatedAt: input.at, by: 'human' };
+    const added: OrgThread = { ...reacted, messages: [...reacted.messages, recent ? { ...message, joined: 'recent' as const } : message], updatedAt: input.at, by: 'human' };
     // From one box (its box kept, or refused on a card that takes box fields no more or never named
     // it): that box read when kept, and the node's turn only once no unread box is left
     // (thread-box-follow-up.ts). His answer to a decision, or words that open a card again, move it as before;
@@ -1614,7 +1624,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     if (named) delete next.forNow;
     const filed = next.messages[next.messages.length - 1];
     const joined = reopened ? 'reopened' as const : recent ? 'recent' as const : undefined;
-    return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}), ...(joined === 'recent' && home ? { home } : {}) };
+    return { file: replace(file, next, input.at), thread: next, message: filed, created: false, duplicate: false, ...(joined ? { joined } : {}) };
   }
   const thread: OrgThread = {
     // threads_matter_home: never titled by the words he quoted (thread-matter-home.ts quotedTitle, withoutQuoted).
@@ -2743,6 +2753,12 @@ export interface SplitOptions {
   along?: readonly string[];
 }
 
+/** The message with its join mark off, and the rule that placed it (`home`) with it: every door that takes the mark off (a split, the line kept apart, the status answer). Pure. */
+export function withoutJoin<M extends Pick<ThreadMessage, 'joined' | 'home'>>(m: M): Omit<M, 'joined' | 'home'> {
+  const { joined: _j, home: _h, ...rest } = m;
+  return rest;
+}
+
 /**
  * Take one message out of a thread into a thread of its own (a wrong merge undone).
  * `closedFrom`: the source closed with this split (nothing was left open on it).
@@ -2765,9 +2781,9 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   // The first message names a thread Walnut titled: it follows the message that is now first.
   if (!from.titled && from.messages.length) from.title = fallbackTitle(from.messages[0].text, lang, matterHomeNow());
   // Out on its own, the question whether it belongs there is answered, and where it came from is its own thread now.
-  const { joined: _j, mergedFrom, ...moved } = msg;
+  const { mergedFrom, ...moved } = withoutJoin(msg);
   const first = hisMessageThread(moved, { id: newId, title: fallbackTitle(msg.text, lang, matterHomeNow()), createdAt: msg.at, updatedAt: at, by }, { split: at });
-  const rest = cur.messages.filter((m) => m.id !== messageId && going.has(m.id)).map(({ joined: _jr, ...m }) => m);
+  const rest = cur.messages.filter((m) => m.id !== messageId && going.has(m.id)).map(withoutJoin);
   const thread: OrgThread = rest.length ? { ...first, messages: [first.messages[0]!, ...rest].sort((a, b) => a.at.localeCompare(b.at)) } : first;
   const settled = opts.keepOpen ? from : ackReaction(from, by, at);
   return {

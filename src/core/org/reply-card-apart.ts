@@ -27,14 +27,14 @@ import { apartOf } from './thread-for-now.js';
 import { inReplyTurn, type ReplyTurn } from './thread-question.js';
 import { splitOutRun } from './thread-join-check.js';
 import { apartOutTo } from './reply-thread.js';
-import { experimentCache } from '../experimental-cache.js';
-import { ThreadError, type OrgThread, type ThreadApartOut, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
+import { apartOwnCardFlag } from './reply-card-apart-switch.js';
+import { ThreadError, withoutJoin, type OrgThread, type ThreadApartOut, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import type { CardTag } from '../../lib/card-tag.js';
 import type { LineRefusal } from './reply-card-told.js';
 import { log } from '../../logging/index.js';
 
-export const apartOwnCardFlag = experimentCache('threads_apart_own_card');
+export { apartOwnCardFlag };
 /** The records a card keeps, newest last. */
 export const APART_OUT_MAX = 8;
 /** The row of a line kept apart that leaves his tangent where it was filed, with the code of why (apartWhyNot). */
@@ -147,7 +147,7 @@ export async function apartAtStop<C extends Line>(file: ThreadsFile, cards: read
   return { now, due };
 }
 
-const unjoined = (m: ThreadMessage): ThreadMessage => { const { joined: _j, ...rest } = m; return rest; };
+const unjoined = (m: ThreadMessage): ThreadMessage => withoutJoin(m);
 
 /**
  * The file with his tangent out of `threadId` into a card of its own (splitOutRun), its first message

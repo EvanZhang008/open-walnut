@@ -34,6 +34,7 @@ import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { followUpJoinsNow, setFollowUpJoins, setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
 import { setMatterHome } from '../org/thread-matter-home-switch.js'
+import { setApartOwnCard } from '../org/reply-card-apart-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
 import { cardFullNow, setCardFull } from '../org/card-full-switch.js'
@@ -80,6 +81,8 @@ async function readSwitches(): Promise<void> {
     setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'))
     // His chat message goes to the matter he is on (org/thread-matter-home.ts): read by the filing and every merge.
     setMatterHome(experimentalEnabled(flags, 'threads_matter_home'))
+    // Its way back out: a line kept apart moves his message to its own card (org/reply-card-apart.ts).
+    setApartOwnCard(experimentalEnabled(flags, 'threads_apart_own_card'))
     // A node closes its own finished thread with its reason: one sentence of its rules (org/thread-node-close.ts withNodeCloses).
     setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'))
     // A task's Pure leader switch (org/pure-leader.ts): its block and its hand-on hint.

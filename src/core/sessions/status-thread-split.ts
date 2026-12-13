@@ -16,7 +16,7 @@
  * applyThreadLines), so a line that closes the first subject closes only what is left of it.
  */
 import type { OrgThread, ThreadsFile, ThreadWriter } from '../org/threads-model.js';
-import { ThreadError } from '../org/threads-model.js';
+import { ThreadError, withoutJoin } from '../org/threads-model.js';
 import { splitOutRun, splitRun } from '../org/thread-join-check.js';
 import { JOIN_CHECK_MS } from '../org/thread-view.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
@@ -98,9 +98,7 @@ export function clearJoin(file: ThreadsFile, messageId: string): ThreadsFile {
     if (!t.messages.some((m) => m.id === messageId && m.joined)) return t;
     hit = true;
     return { ...t, messages: t.messages.map((m) => {
-      if (m.id !== messageId) return m;
-      const { joined: _j, ...rest } = m;
-      return rest;
+      return m.id === messageId ? withoutJoin(m) : m;
     }) };
   });
   return hit ? { ...file, threads } : file;
