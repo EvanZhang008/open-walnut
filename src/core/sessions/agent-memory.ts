@@ -354,7 +354,8 @@ export function applyAgentMemoryAnswer(
  * 6 of its rewrites (5,597 to 6,163 characters) were refused for an own text past the 3,266 it never saw.
  */
 export function agentMemoryRoomWords(own: number, kept: number): string {
-  return kept > 0 && ROOM.sizeAfter(own, kept) <= AGENT_MEMORY_MAX_CHARS ? `Its room: ${ROOM.sizeWords(own, kept)}.` : '';
+  // The file as it is (own + kept), not as it would be once kept lines moved: past the limit overNote says the sizes.
+  return kept > 0 && own + kept <= AGENT_MEMORY_MAX_CHARS ? `Its room: ${ROOM.sizeWords(own, kept)}.` : '';
 }
 
 /** The turn-end ask's MEMORY.md section: the file as it stands, and the rule for what goes in. Always the LAST field. */
@@ -364,7 +365,8 @@ export function agentMemoryPrompt(memory: AgentMemory | undefined, taskTitle: st
   const { chars: size, own, kept } = agentMemorySizes(text);
   const writer = agentMemoryWriterNote(memory);
   // Said before it writes, not only in a refusal: the room its own text has once kept lines take some.
-  const roomWords = agentMemoryRoomWords(own, kept);
+  // A refusal says the same room in its own line.
+  const roomWords = memory?.refused ? '' : agentMemoryRoomWords(own, kept);
   const room = roomWords ? `\n${roomWords}` : '';
   // The sizes the refusal had: its own text, what the kept lines held, the room (agent-memory-room.ts).
   const refused = memory?.refused

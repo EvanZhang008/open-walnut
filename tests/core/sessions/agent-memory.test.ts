@@ -193,6 +193,15 @@ describe('the MEMORY.md rules', () => {
     expect(agentMemorySizes(grow(room)).own).toBe(room)
     expect(() => fitAgentMemory(text, grow(room), 'replace', NOW)).not.toThrow()
     expect(() => fitAgentMemory(text, grow(room + 1), 'replace', NOW)).toThrow(AgentMemoryTooLongError)
+    // Past the limit only by kept lines, the over line says the sizes, once; after a refusal its line says the room, once.
+    const pastByKept = `${ownLines}\n${Array.from({ length: 70 }, (_, i) => `- 2026-11-${String(1 + (i % 28)).padStart(2, '0')} (by the Garden VP): the lagoon gate ${i} stays closed on Sundays, said by the acme dock`).join('\n')}`
+    expect(agentMemorySizes(pastByKept).chars).toBeGreaterThan(AGENT_MEMORY_MAX_CHARS)
+    const overAsk = agentMemoryPrompt({ text: pastByKept, at: NOW }, 'x')
+    expect(overAsk).toContain('over the 6000-character limit only by the lines Walnut keeps')
+    expect(overAsk.split('keep your own under')).toHaveLength(2)
+    const afterRefusal = agentMemoryPrompt({ text, at: NOW, refused: { at: NOW, chars: 6_500, kept: 2_000 } }, 'x')
+    expect(afterRefusal).not.toContain('Its room:')
+    expect(afterRefusal.split('keep your own under')).toHaveLength(2)
     // No kept lines: no room line (the limit is the room), and the plain file says nothing new.
     expect(agentMemoryPrompt({ text: ownLines, at: NOW }, 'x')).not.toContain('Its room:')
   })
