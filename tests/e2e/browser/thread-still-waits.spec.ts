@@ -11,9 +11,9 @@
  *     hand-off settled when its work came back, the result filed under a later message minutes ago): no
  *     box says "Still working", "Still waiting" or "No answer yet", and no line at its top says an
  *     answer is awaited;
- *  2. the opposite cards: holding words with nothing after them say "Still working" and carry the line
- *     that his question still waits; his newest message with no answer says "No answer yet" and carries
- *     a line.
+ *  2. the opposite cards: holding words with nothing after them, under a question he asked after the
+ *     node's last summary, say "Still working" and carry the line that his question still waits; his
+ *     newest message with no answer says "No answer yet" and carries a line.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test'
@@ -68,8 +68,12 @@ test.beforeAll(async ({ request }) => {
         answer: held('The pump question went to the pump task.', 25 * 60 - 2, { handedTo: [pump], handedAsks: [RQ], handedSettledAt: at(60) }) },
       { id: 'tm-00000000f9a6', at: at(3 * 60), text: 'What about the compost?', via: 'chat', readsNothing: true, answer: { text: RESULT, at: at(5), part: true, resultOfAsks: [RQ] } },
     ] },
-    // 2a. The opposite: holding words with nothing after them, for hours.
-    { ...base(T.holding, 'The far bed', 'answered', 4 * 60, { reply: LONG, replyAt: at(4 * 60) }), messages: [
+    // 2a. The opposite: an answered card he asked again on, and that question got holding words with
+    // nothing after them, for hours. The node's summary is older than his question, so it answers
+    // nothing of it (answered-since.ts: a summary written after his last message would, and then no
+    // line says it waits).
+    { ...base(T.holding, 'The far bed', 'answered', 4 * 60, { reply: RESULT, replyAt: at(6 * 60) }), messages: [
+      { id: 'tm-00000000f9b0', at: at(6 * 60 + 1), text: 'Is there compost for the far bed?', via: 'chat', readsNothing: true, answer: { text: RESULT, at: at(6 * 60), part: true } },
       { id: 'tm-00000000f9b1', at: at(4 * 60 + 1), text: 'Is the hose long enough for the far bed?', via: 'chat', readsNothing: true, answer: held(LONG, 4 * 60) },
     ] },
     // 2b. The opposite: his newest message has no answer, an older one has its result.
