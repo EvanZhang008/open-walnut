@@ -20,6 +20,9 @@
  * "complete this purchase" were real decisions of his read as close-only). English: a close word
  * whose object is "task" with at most a determiner between, the task marked or set done, or the task
  * as the subject of a done word ("Is this task finished", "Can this task be closed"). Never "task's".
+ * The clause ends at the task (review r2: "close the task meeting", "complete the task by paying the
+ * invoice", "close the task for Alice" carry the real step after it): only "now", "please" and the
+ * like, the close's own alternative or a question back about it ("can I close it?") may follow.
  */
 const DET = String.raw`(?:(?:this|the|that|my|your|our)\s+)?`;
 const CLOSES_TASK_EN = new RegExp([
@@ -27,6 +30,8 @@ const CLOSES_TASK_EN = new RegExp([
   String.raw`\b(?:mark|marking|set|setting|move|moving)\s+${DET}task\s+(?:as\s+|to\s+)?(?:done|complete|completed|finished|closed|resolved)\b`,
   String.raw`\b(?:is|can|could|should|shall|may)\s+(?:this|the)\s+task\s+(?:now\s+)?(?:be\s+)?(?:marked\s+(?:as\s+)?)?(?:closed|complete|completed|finished|done)\b`,
 ].join('|'), 'i');
+/** What may follow the close in its sentence: nothing that names a step or a thing (no preposition, no noun). */
+const TAIL_EN = /^(?:\s*,?\s*(?:now|please|yet|already|today|for now|as well|then|or (?:keep|leave) (?:it|this task|the task) open|or not|(?:can|shall|should|may) i (?:close|archive|complete|finish) it(?: now)?|want me to|ok|okay|right))*\s*[?.!]*$/i;
 /** A second matter in the close sentence: another clause or an alternative ("or keep it open" and "or not" are the close's own). */
 const SECOND_EN = /\b(?:and|or|then|also|but|after|before|plus)\b/i;
 const OWN_ALTERNATIVE_EN = /\bor\s+(?:(?:keep|leave)\s+(?:it|this task|the task)\s+open|not)\b/gi;
@@ -34,8 +39,25 @@ const OWN_ALTERNATIVE_EN = /\bor\s+(?:(?:keep|leave)\s+(?:it|this task|the task)
 const OTHER_EN = /\b(?:pr|pull request|merge request|issue|ticket|cr|code review|branch|repo|repository|account|instance|cluster|server|stack|bucket|database|db|vpc|security group|domain|subscription|plan|purchase|order|payment|transfer|migration|delete|deleting|remove|removing|cancel|cancelling|discard|reject|send|post|publish|push|deploy|pay|buy|approve|sign|login|log in|password|key|phone|device|machine|thread)\b/i;
 /** Close words in Chinese: close (and its spoken forms), end, finish, mark complete, wrap up, archive. */
 const CLOSE_ZH = /(?:\u5173\u95ed|\u5173\u6389|\u5173\u4e86|\u7ed3\u675f|\u7ed3\u6389|\u5b8c\u7ed3|\u6536\u5c3e|\u6807\u8bb0\u4e3a?\u5b8c\u6210|\u5f52\u6863)/;
-/** The task (Chinese renwu), never "the task's" something (renwu de). */
-const TASK_ZH = /\u4efb\u52a1(?!\u7684)/;
+/**
+ * The close of the task in Chinese, the clause ending at the task (review r2: "end the task meeting",
+ * "close the PR linked to this task", "close the task and the bill" carry another thing after renwu).
+ * Two shapes, spaces dropped: the close then the task ("yao guanbi zhege renwu ma"), or the task as
+ * the topic then the close ("zhege renwu wancheng le, yao guanbi ma", "renwu yi wancheng, keyi guidang
+ * ma", "ba renwu guandiao"). After the task or the close only a question particle, le or a mark.
+ */
+/** this, that, the current (zhege, gai, ci, ben, zhexiang, dangqian). */
+const DET_ZH = String.raw`(?:\u8fd9\u4e2a|\u8fd9\u9879|\u8be5|\u6b64|\u672c|\u5f53\u524d)?`;
+/** Question particles and le, then question or stop marks. */
+const END_ZH = String.raw`[\u5417\u5462\u4e86\u5427\u554a]*[\uff1f?\u3002.\uff01!]*$`;
+/** A request lead: now, want, may, can, whether, want-or-not, need; me. */
+const ASK_ZH = String.raw`(?:\u73b0\u5728)?(?:\u8981\u4e0d\u8981|\u662f\u5426|\u53ef\u4ee5|\u80fd\u5426|\u80fd|\u9700\u8981|\u8981)?(?:\u6211)?(?:\u73b0\u5728)?`;
+/** The task as topic: already, may, done (wancheng, zuowan, jieshu) le, a comma. */
+const TOPIC_ZH = String.raw`(?:\u5df2\u7ecf|\u5df2|\u53ef\u4ee5|\u80fd|\u73b0\u5728)?(?:\u5b8c\u6210|\u505a\u5b8c|\u7ed3\u675f)?\u4e86?[\uff0c,]?`;
+const CLOSES_TASK_ZH = new RegExp([
+  String.raw`^${ASK_ZH}${CLOSE_ZH.source}(?:\u6389)?${DET_ZH}\u4efb\u52a1${END_ZH}`,
+  String.raw`^(?:${ASK_ZH}\u628a)?${DET_ZH}\u4efb\u52a1${TOPIC_ZH}${ASK_ZH}${CLOSE_ZH.source}(?:\u6389|\u5b83)?${END_ZH}`,
+].join('|'));
 /** Another matter in Chinese: delete, send, publish, pay, buy, merge, ticket, account, password, deploy, instance, cluster, subscription, server, branch, domain, database, thread; or, then, also. */
 const OTHER_ZH = /(?:\u5220\u9664|\u53d1\u9001|\u53d1\u5e03|\u4ed8\u8d39|\u8d2d\u4e70|\u5408\u5e76|\u5de5\u5355|\u8d26\u53f7|\u8d26\u6237|\u5bc6\u7801|\u90e8\u7f72|\u5b9e\u4f8b|\u96c6\u7fa4|\u8ba2\u9605|\u670d\u52a1\u5668|\u5206\u652f|\u57df\u540d|\u6570\u636e\u5e93|\u8bdd\u9898|\u8fd8\u662f|\u6216\u8005|\u7136\u540e|\u5e76\u4e14|\u987a\u4fbf)/;
 
@@ -54,8 +76,9 @@ function sentences(text: string): string[] {
 
 /** One sentence that asks only to close the task itself. */
 function closeSentence(s: string): boolean {
-  if (CLOSES_TASK_EN.test(s)) return !SECOND_EN.test(s.replace(OWN_ALTERNATIVE_EN, ''));
-  return CLOSE_ZH.test(s) && TASK_ZH.test(s);
+  const en = CLOSES_TASK_EN.exec(s);
+  if (en) return TAIL_EN.test(s.slice(en.index + en[0].length)) && !SECOND_EN.test(s.slice(0, en.index).replace(OWN_ALTERNATIVE_EN, ''));
+  return CLOSES_TASK_ZH.test(s.replace(/\s+/g, ''));
 }
 
 /** One sentence that only says where things stand: no question, no request, a statement's verb. */
@@ -95,6 +118,10 @@ export const CLOSE_ASK_RULE =
   'Whether to close the task is never the user\'s question: closing is reversible (any new message reopens it), so it is yours. '
   + 'When the work and every request you hold are done, close it with task_complete; otherwise keep working. Nothing was put on the user.';
 
+/** How the session honors his standing "ask me before you close it": his words, pasted as he wrote them. */
+export const HIS_WORDS_WAY =
+  'If he asked you to ask him before closing, paste that message of his, or one whole sentence of it, in user_kind_words exactly as he wrote it, typos included.';
+
 /** A status answer's ask read as no ask for asking only to close (`waitingOn`: its words): the session's next message tells it so. */
 export async function tellCloseAsk(sessionId: string, taskId: string, waitingOn: string | undefined): Promise<void> {
   if (!asksOnlyToClose(waitingOn)) return;
@@ -110,7 +137,9 @@ export interface CloseAskWords {
 /**
  * A close-only ask let through on his cited words (userKindVerdict) stands on words he really wrote:
  * user_kind_words must quote one message of his in Walnut's record (user-spoke.ts verifyUsersWords,
- * the check an answer in his place uses, at any time). Read at each explicit door before its lock;
+ * the check an answer in his place uses, at any time, or one whole sentence of it: quotesHisSentence).
+ * His words anywhere in that record count, a stray "ok" in a thread linked to the task too: a brake
+ * against invented words, not a proof they were about the close. Read at each explicit door before its lock;
  * `taskId`: the task the ask is about; `callerTaskId`: who writes it. A refusal's message, or null. Never throws.
  */
 export async function closeAskWordsRefusal(taskId: string, callerTaskId: string, a: CloseAskWords): Promise<string | null> {
@@ -121,11 +150,11 @@ export async function closeAskWordsRefusal(taskId: string, callerTaskId: string,
     const [{ getTask, listTasks }, { verifyUsersWords }] = await Promise.all([import('../task-manager.js'), import('../sessions/user-spoke.js')]);
     const task = await getTask(taskId).catch(() => null);
     if (!task) return null;
-    const check = await verifyUsersWords(task, callerTaskId, words, await listTasks().catch(() => []), 'close', new Date(0).toISOString());
+    const check = await verifyUsersWords(task, callerTaskId, words, await listTasks().catch(() => []), 'close', new Date(0).toISOString(), Date.now(), true);
     if (check.ok) return null;
   } catch {
     // An unreadable record proves nothing of his: the refusal stands.
   }
   return 'Not sent to the user: the user_kind_words you quote are not one message of his in Walnut\'s record (his task chat, '
-    + `or a thread about the task), so they do not make closing this task his. ${CLOSE_ASK_RULE}`;
+    + `or a thread about the task), so they do not make closing this task his. ${HIS_WORDS_WAY} ${CLOSE_ASK_RULE}`;
 }

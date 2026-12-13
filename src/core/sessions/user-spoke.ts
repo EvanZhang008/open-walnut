@@ -336,9 +336,26 @@ const WHOLE_QUOTE = 12;
 export function quotesHisMessage(w: SpokenWord, userWords: string): boolean {
   const msg = plain(w.text).replace(/ /g, '');
   if (!msg) return false;
-  const parts = [userWords, ...[...userWords.matchAll(/["\u201c\u300c\u300e]([^"\u201d\u300d\u300f]+)["\u201d\u300d\u300f]/g)].map((m) => m[1])]
+  return quoteParts(userWords).some((p) => p === msg || (p.length >= WHOLE_QUOTE && msg.includes(p) && p.length * 2 >= msg.length));
+}
+
+/** The words a caller passes, and each part of them in quotation marks, compared without case, marks or spaces. */
+function quoteParts(userWords: string): string[] {
+  return [userWords, ...[...userWords.matchAll(/["\u201c\u300c\u300e]([^"\u201d\u300d\u300f]+)["\u201d\u300d\u300f]/g)].map((m) => m[1])]
     .map((p) => plain(p).replace(/ /g, '')).filter(Boolean);
-  return parts.some((p) => p === msg || (p.length >= WHOLE_QUOTE && msg.includes(p) && p.length * 2 >= msg.length));
+}
+
+/**
+ * As quotesHisMessage, or the words are one whole sentence of his message, as he wrote it (typos
+ * kept), of at least WHOLE_QUOTE characters: a standing "ask me before you close the task." inside
+ * a longer brief of his (review r2 of the close rule, 2026-12-13). For the close rule's cited words
+ * only (close-only-ask.ts), where letting a quote through puts the ask on him, the safe side. Pure.
+ */
+export function quotesHisSentence(w: SpokenWord, userWords: string): boolean {
+  if (quotesHisMessage(w, userWords)) return true;
+  const said = w.text.split(/(?<=[.?!;])\s+|(?<=[\u3002\uff1f\uff01\uff1b])|\n+/)
+    .map((x) => plain(x).replace(/ /g, '')).filter((x) => x.length >= WHOLE_QUOTE);
+  return quoteParts(userWords).some((p) => said.includes(p));
 }
 
 /** Where his words may answer an ask about `target`, each read once. Never throws. */
@@ -369,10 +386,12 @@ async function hisWordsAbout(
  * caller's own chat when it is no Org node, or in a thread linked to the task on any Org node. A
  * message an agent filed into a thread (via "import") is never his. A typo counts as his: the quote
  * is matched to his record, not to a dictionary. Otherwise the refusal says what to do next.
+ * `wholeSentence`: one whole sentence of his message counts too (quotesHisSentence; the close rule only).
  */
 export async function verifyUsersWords(
   target: Spoken & Pick<Task, 'title'>, callerTaskId: string, userWords: string | undefined,
   everything: ReadonlyArray<Spoken & Pick<Task, 'title'>>, what: string, askSince: string | null, nowMs = Date.now(),
+  wholeSentence = false,
 ): Promise<UsersWordsCheck> {
   const given = (userWords ?? '').trim();
   const where = `${what} of "${target.title}" (${target.id})`;
@@ -385,7 +404,7 @@ export async function verifyUsersWords(
   }
   const sources = await hisWordsAbout(target, callerTaskId, everything);
   const sinceMs = askSince ? Date.parse(askSince) : nowMs - UNPLACED_QUOTE_MS;
-  const found = sources.flatMap((s) => s.words.filter((w) => quotesHisMessage(w, given)).map((w) => ({ w, label: s.label })))
+  const found = sources.flatMap((s) => s.words.filter((w) => quotesHisMessage(w, given) || (wholeSentence && quotesHisSentence(w, given))).map((w) => ({ w, label: s.label })))
     .sort((a, b) => Date.parse(b.w.at) - Date.parse(a.w.at));
   const after = found.filter((f) => Date.parse(f.w.at) > sinceMs);
   if (after.length) return { ok: true, word: after[0].w, where: after[0].label };

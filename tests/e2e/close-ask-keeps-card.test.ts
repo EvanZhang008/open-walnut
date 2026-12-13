@@ -157,4 +157,17 @@ describe('a status answer that only asks to close the task never makes a card ne
     expect((await getTask(flow.taskId))!.status_report!.state).toBe('needs')
     expect(openNeeds(await wire()).length).toBe(1)
   }, 90_000)
+
+  it('review r2: one whole sentence of his message, as he wrote it, lets the close ask through; a corrected quote is told to paste his words', async () => {
+    const RESULT = 'The shed roof is sealed and dry after the rain.'
+    const id = await resultThenAsk('Is the shed roof sealed yet? Ask me befor you close the task. I want to see the roof myself.', RESULT, () => needsAsk(CLOSE_EN))
+    const cited = { user_kind: 'user_own', user_kind_why: 'he asked to decide when it ends' }
+    const fixed = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, ...cited, user_kind_words: 'Ask me before you close the task.' })
+    expect(fixed.ok).toBe(false)
+    expect(String(fixed.message ?? fixed.error)).toMatch(/not one message of his in Walnut's record/)
+    expect(String(fixed.message ?? fixed.error)).toMatch(/one whole sentence of it, in user_kind_words exactly as he wrote it, typos included/)
+    const his = await asSession('thread_update', { id, state: 'needs', ask: CLOSE_EN, ...cited, user_kind_words: 'Ask me befor you close the task.' })
+    expect(String(his.message ?? his.error ?? '')).not.toMatch(/not one message of his in Walnut's record/)
+    expect(String(his.message ?? his.error ?? '')).not.toMatch(/task_complete/)
+  }, 90_000)
 })

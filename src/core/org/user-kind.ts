@@ -23,7 +23,7 @@
  * The kinds mirror the team charter (team-charter.ts) and the approval rules (answer-approval.ts).
  */
 import { askClarityRefusal, type CardShown, type ChoiceShape } from './ask-clarity.js';
-import { asksOnlyToClose, CLOSE_ASK_RULE, closeRuleReadsPast, namesOtherThing } from './close-only-ask.js';
+import { asksOnlyToClose, CLOSE_ASK_RULE, closeRuleReadsPast, HIS_WORDS_WAY, namesOtherThing } from './close-only-ask.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { USER_KIND_LEAD_WORDS } from '../human-inbox/walnut-letters/thread-words.js';
 
@@ -234,7 +234,7 @@ export function userKindVerdict(input: UserKindInput, opts: { askWords?: string 
   const title = heads.length > 1 ? heads.slice(0, -1).join('\n') : '';
   if (known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined && closeRuleReadsPast(kind) && !str(input.userKindWords ?? input.user_kind_words)
     && asksOnlyToClose(question) && !namesOtherThing(title)) {
-    return { ok: false, message: `Not sent to the user: ${CLOSE_ASK_RULE}` };
+    return { ok: false, message: `Not sent to the user: ${CLOSE_ASK_RULE} ${HIS_WORDS_WAY}` };
   }
   const cited = known && why.length >= USER_KIND_WHY_MIN ? citedWordsRefusal(why, input, opts.askWords) : null;
   if (cited) return { ok: false, message: cited };
