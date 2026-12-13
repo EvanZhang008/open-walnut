@@ -11,21 +11,28 @@ import type { Page, WebSocketRoute } from '@playwright/test'
  * Inbox run in Satellite, and every row under it moved 69px).
  *
  * `answerTaskList` answers the list with `tasks()` (read on every request, so a spec
- * may change what it returns) and drops every event frame about a task none of its
- * answers held. Frames about the spec's own ids and every other frame pass untouched.
- * `tests/web/task-list-stub-ratchet.test.ts` holds every spec that answers the list
- * to this.
+ * may change what it returns) and drops every event frame about one task, its own ids
+ * too: the answer is the page's only copy of each task it holds, and a frame about one of
+ * them carries the server's copy instead. A spec that answers a real fixture id (the
+ * fixture session's pw-task-store-sync) got that task back as the server has it whenever
+ * the server wrote it: the session health monitor moves every fixture task left In
+ * Progress with no live session to Needs action about 10 minutes after the fixture boots,
+ * so the case of home-navigation.spec.ts that ran at that minute lost its pin, its project
+ * and its Walnut ask, and the Ask Walnut slot dropped the session it was clicking.
+ * Every other frame, a task event without a task (a refetch, answered here) included,
+ * passes untouched. `tests/web/task-list-stub-ratchet.test.ts` holds every spec that
+ * answers the list to this.
  */
 export async function answerTaskList(page: Page, tasks: () => Array<{ id: string }>): Promise<void> {
-  const ours = new Set<string>()
   await page.route('**/api/tasks?*', async (route) => {
     if (new URL(route.request().url()).pathname !== '/api/tasks') return route.continue()
-    const list = tasks()
-    for (const task of list) ours.add(task.id)
-    await route.fulfill({ json: { tasks: list } })
+    await route.fulfill({ json: { tasks: tasks() } })
   })
-  await keepTaskFramesTo(page, ours)
+  await keepTaskFramesTo(page, ANSWERED)
 }
+
+/** The tasks whose frames an answered list keeps: none (see answerTaskList). */
+export const ANSWERED: ReadonlySet<string> = new Set()
 
 /**
  * Drops every event frame about a task outside `ours` (filled by the caller as its list

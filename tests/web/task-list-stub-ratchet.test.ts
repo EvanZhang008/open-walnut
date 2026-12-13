@@ -23,11 +23,18 @@
  * card was gone after a reload. OWN_RULE names the files that connect the socket and keep
  * its frames by a rule of their own, the one they pass the real list through with; a new
  * file uses the shared helpers.
+ *
+ * 2026-12-13: answerTaskList passed the frames about the tasks it answered. A case answering
+ * the fixture's own pw-task-store-sync got the server's copy of it back the minute the session
+ * health monitor moved every fixture task left In Progress to Needs action (about 10 minutes
+ * after boot), so home-navigation.spec.ts:1159 failed whenever it ran at that minute. Its last
+ * case below drives the helper with a frame about an answered task.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { foreignTaskFrame } from '../e2e/browser/task-list-stub';
+import type { Page, Route, WebSocketRoute } from '@playwright/test';
+import { answerTaskList, foreignTaskFrame } from '../e2e/browser/task-list-stub';
 
 const DIR = join(__dirname, '../e2e/browser');
 
@@ -123,5 +130,41 @@ describe('foreignTaskFrame', () => {
     expect(foreignTaskFrame(frame('task:deleted', { id: 'other-worker-task' }), ours)).toBe(false);
     expect(foreignTaskFrame(JSON.stringify({ type: 'res', id: 'r1', ok: true, payload: { task: { id: 'x' } } }), ours)).toBe(false);
     expect(foreignTaskFrame('not json', ours)).toBe(false);
+  });
+});
+
+describe('answerTaskList', () => {
+  const frame = (name: string, data: unknown) => JSON.stringify({ type: 'event', name, data, seq: 1 });
+
+  it('keeps the server\'s copy of a task it answered off the page, and passes every other frame', async () => {
+    let socket: ((ws: WebSocketRoute) => void) | undefined;
+    const page = {
+      // The list is asked for once, as the page does at boot, so the answered ids are known.
+      route: async (_url: unknown, handler: (route: Route) => Promise<void>) => {
+        await handler({
+          request: () => ({ url: () => 'http://fixture.test/api/tasks?fields=list' }),
+          fulfill: async () => {},
+          continue: async () => {},
+        } as unknown as Route);
+      },
+      routeWebSocket: async (_url: unknown, handler: (ws: WebSocketRoute) => void) => { socket = handler; },
+    };
+    await answerTaskList(page as unknown as Page, () => [{ id: 'pw-task-store-sync' }]);
+
+    const toPage: string[] = [];
+    let fromServer: ((message: string) => void) | undefined;
+    socket!({
+      connectToServer: () => ({ send: () => {}, onMessage: (h: (message: string) => void) => { fromServer = h; } }),
+      onMessage: () => {},
+      send: (message: string) => { toPage.push(message); },
+    } as unknown as WebSocketRoute);
+
+    const refetch = frame('task:updated', {});
+    const status = frame('session:status-changed', { sessionId: 'pw-store-sync-session' });
+    fromServer!(frame('task:updated', { task: { id: 'pw-task-store-sync', phase: 'NEED_ACTION' } }));
+    fromServer!(frame('task:updated', { task: { id: 'other-worker-task' } }));
+    fromServer!(refetch);
+    fromServer!(status);
+    expect(toPage).toEqual([refetch, status]);
   });
 });
