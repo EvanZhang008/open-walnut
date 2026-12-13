@@ -71,6 +71,31 @@ describe('a failing paired UI test carries the app\'s own log lines', () => {
     expect(hide(plain)).toBe(plain)
   })
 
+  it('the app\'s log says what each finger landed on, and how each edge drag was judged', () => {
+    // CI 2026-12-13 (run 49134958724 and RoutinesUITests): a Settings tab tap that the app's log
+    // never followed, and a swipe from the left edge that left the Org page up; neither log told
+    // whether the touch came, or which of the edge swipe, the claim and the lift decided it.
+    const hitch = read('Walnut/Core/UITestTouchHitch.swift')
+    expect(hitch).toMatch(/AppLog\.debug\("touch", "landed"/)
+    expect(hitch).toMatch(/static func holdIfAsked\(_ touch: UITouch, in view: UIView\) \{\s*logLanding\(touch, in: view\)/)
+    expect(read('Walnut/Views/Shared/ReadingPageSwipe.swift')).toMatch(/UITestTouchHitch\.holdIfAsked\(touch, in: view\)/)
+    const edge = read('Walnut/Views/Shared/EdgeSwipeBack.swift')
+    for (const line of ['edge drag landed', 'edge drag not judged: a finger is down', 'edge drag claim', 'edge swipe', 'edge drag lifted']) {
+      expect(edge, line).toContain(`AppLog.info("nav", "${line}"`)
+    }
+  })
+
+  it('the camera\'s UI test runs paired, so a video that is slow to go in names the step that held it', () => {
+    // CI 2026-12-13 (run 49134958724): a video took over 30 s to go in where it takes a quarter
+    // of a second, and the harness, paired to nothing, carried no line of the app's own.
+    const test = read('WalnutUITests/CameraCaptureUITests.swift')
+    expect(test).toMatch(/try ChatPlaceFixtureServer\(\)/)
+    expect(test).toMatch(/UITestLaunch\.launch\(\["-camera-harness", "-walnut\.serverUrl", try XCTUnwrap\(logs\)\.url,/)
+    const model = read('Walnut/Views/Chat/Camera/CameraCaptureModel.swift')
+    expect(model).toMatch(/AppLog\.info\("camera", "video finished", \["writeMs":/)
+    expect(model).toMatch(/AppLog\.info\("camera", "video words in"/)
+  })
+
   it('the evidence upload keeps plain text attachments', () => {
     const py = read('tests/ui-failure-evidence.py')
     expect(py).toMatch(/def is_plain_text\(name, data\):/)

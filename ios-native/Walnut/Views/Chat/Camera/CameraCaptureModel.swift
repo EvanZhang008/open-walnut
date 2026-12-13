@@ -335,16 +335,22 @@ final class CameraCaptureModel {
         defer { removeRecordingDir() }
         let made: CameraClipMaker.Clip
         do {
+            let stopped = ContinuousClock.now
             let url = try await source.stopRecording()
+            let written = ContinuousClock.now
             let name = CameraClipMaker.videoName(at: recordingStartedAt ?? now(), ext: "mov", taken: actions.takenNames())
             made = try await CameraClipMaker.make(recording: url, name: name)
+            AppLog.info("camera", "video finished", ["writeMs": Self.ms(written - stopped), "makeMs": Self.ms(.now - written)])
         } catch {
             guard !closed else { return }
             await backToLive()
             say("The video could not be saved.")
             return
         }
-        await deliver(made.narrated(await words(for: made)))
+        let asked = ContinuousClock.now
+        let narration = await words(for: made)
+        AppLog.info("camera", "video words in", ["ms": Self.ms(.now - asked)])
+        await deliver(made.narrated(narration))
     }
 
     /// What was said in the clip: its speech to text, or at once when the person
@@ -397,6 +403,10 @@ final class CameraCaptureModel {
             stage = .notAdded
             say("This message has no room for another file.")
         }
+    }
+
+    private static func ms(_ d: Duration) -> String {
+        String(d.components.seconds * 1000 + d.components.attoseconds / 1_000_000_000_000_000)
     }
 
     private func removeRecordingDir() {

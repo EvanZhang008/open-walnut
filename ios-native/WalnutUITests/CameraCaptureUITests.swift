@@ -8,9 +8,24 @@ import XCTest
 /// recording with its Photo button, and the video added.
 final class CameraCaptureUITests: XCTestCase {
 
-    override func setUp() {
-        super.setUp()
+    /// Only so the app's own log lines reach this runner (`UITestAppLog`): a failure then carries
+    /// them (`FailureEvidence`), each step of making a video timed ("video finished", "video words
+    /// in"). CI 2026-12-13 (run 49134958724): a video took over 30 s to go in, where it takes a
+    /// quarter of a second, and nothing told which step held it.
+    private var logs: ChatPlaceFixtureServer?
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
         continueAfterFailure = false
+        let server = try ChatPlaceFixtureServer()
+        try server.start()
+        logs = server
+    }
+
+    override func tearDown() {
+        logs?.stop()
+        logs = nil
+        super.tearDown()
     }
 
     private func id(_ identifier: String, in app: XCUIApplication) -> XCUIElement {
@@ -32,8 +47,9 @@ final class CameraCaptureUITests: XCTestCase {
                       "\(element.identifier) read \"\(element.label)\", not \"\(label)\"")
     }
 
-    func testPhotosAndAVideoGoStraightIntoTheMessage() {
-        let app = UITestLaunch.launch(["-camera-harness"])
+    func testPhotosAndAVideoGoStraightIntoTheMessage() throws {
+        let app = UITestLaunch.launch(["-camera-harness", "-walnut.serverUrl", try XCTUnwrap(logs).url,
+                                       "-walnut.deviceToken", "camera-harness-logs"])
         let shutter = id("camera.shutter", in: app)
         XCTAssertTrue(shutter.waitForExistence(timeout: 30))
         XCTAssertTrue(id("camera.on", in: app).waitForExistence(timeout: 30), "Camera on shows while the picture is live")

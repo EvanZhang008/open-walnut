@@ -59,15 +59,18 @@ final class EdgeSwipeBack: NSObject, UIGestureRecognizerDelegate {
     /// Only a touch that lands in the edge zone of a pushed page, one finger at a time; every other
     /// touch never reaches this pan, so nothing waits for it.
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        if let finger, finger.phase != .ended, finger.phase != .cancelled { return false }
-        guard let view = gestureRecognizer.view,
-              touch.location(in: view).x <= ContentPopHold.edgeZone,
-              let nav = Self.pushedStack(from: touch.view) else { return false }
+        guard let view = gestureRecognizer.view, touch.location(in: view).x <= ContentPopHold.edgeZone else { return false }
+        if let finger, finger.phase != .ended, finger.phase != .cancelled {
+            AppLog.info("nav", "edge drag not judged: a finger is down", ["x": Self.points(touch.location(in: view).x)])
+            return false
+        }
+        guard let nav = Self.pushedStack(from: touch.view) else { return false }
         stack = nav
         page = nav.topViewController
         startX = touch.location(in: view).x
         settled = false
         finger = touch
+        AppLog.info("nav", "edge drag landed", ["x": Self.points(startX), "pages": String(nav.viewControllers.count)])
         if let edge = nav.interactivePopGestureRecognizer, !watched.contains(edge) {
             edge.addTarget(self, action: #selector(edgeSwipeMoved(_:)))
             watched.add(edge)
@@ -96,6 +99,9 @@ final class EdgeSwipeBack: NSObject, UIGestureRecognizerDelegate {
     }
 
     @objc private func dragged(_ pan: UIPanGestureRecognizer) {
+        if pan.state != .changed, let window = pan.view {
+            AppLog.info("nav", "edge drag claim", ["state": Self.name(pan.state), "x": Self.points(pan.location(in: window).x)])
+        }
         guard pan.state == .ended, let window = pan.view else { return }
         settle(endX: pan.location(in: window).x, speed: pan.velocity(in: window).x)
     }
@@ -104,6 +110,9 @@ final class EdgeSwipeBack: NSObject, UIGestureRecognizerDelegate {
     /// One the system cancelled (a call, Control Center) is no lift, and settles nothing.
     @objc private func edgeSwipeMoved(_ edge: UIGestureRecognizer) {
         guard !settled, edge === stack?.interactivePopGestureRecognizer else { return }
+        if edge.state != .changed, let window = page?.view.window {
+            AppLog.info("nav", "edge swipe", ["state": Self.name(edge.state), "x": Self.points(edge.location(in: window).x)])
+        }
         if edge.state == .cancelled { settled = true; return }
         guard edge.state == .ended, let window = page?.view.window else { return }
         let speed = (edge as? UIPanGestureRecognizer)?.velocity(in: window).x ?? 0
@@ -116,6 +125,8 @@ final class EdgeSwipeBack: NSObject, UIGestureRecognizerDelegate {
         guard !settled, let nav = stack, let page else { return }
         settled = true
         let goesBack = Self.goesBack(moved: endX - startX, speed: speed, width: nav.view.bounds.width)
+        AppLog.info("nav", "edge drag lifted", ["moved": Self.points(endX - startX), "speed": Self.points(speed),
+                                                "goesBack": String(goesBack), "popRunning": String(nav.transitionCoordinator != nil)])
         guard goesBack else { return }
         let back = { [weak nav, weak page] in
             guard let nav, let page, nav.topViewController === page, nav.viewControllers.count > 1,
@@ -129,6 +140,20 @@ final class EdgeSwipeBack: NSObject, UIGestureRecognizerDelegate {
             return
         }
         back()
+    }
+
+    private static func points(_ v: CGFloat) -> String { String(Int(v.rounded())) }
+
+    private static func name(_ state: UIGestureRecognizer.State) -> String {
+        switch state {
+        case .possible: return "possible"
+        case .began: return "began"
+        case .changed: return "changed"
+        case .ended: return "ended"
+        case .cancelled: return "cancelled"
+        case .failed: return "failed"
+        @unknown default: return "unknown"
+        }
     }
 
     /// The edge swipe's own rule: past half the width and not flicked back, or a flick to the right.
