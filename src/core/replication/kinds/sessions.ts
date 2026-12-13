@@ -252,7 +252,8 @@ export function sessionsFollower(): RowSetFollower {
       const skipped = projected.filter((r) => (carriedAt.get(r.claudeSessionId) ?? 0) > asOf).map((r) => r.claudeSessionId)
       const skip = new Set(skipped)
       const take = projected.filter((r) => !skip.has(r.claudeSessionId))
-      db.applySessionCopy({ rows: take.map(forHostStore), removeIds, ownHost: ownHostKey() })
+      // In slices, the loop free between them (session-db.ts applySessionCopyInSlices).
+      await db.applySessionCopyInSlices({ rows: take.map(forHostStore), removeIds, ownHost: ownHostKey() })
       for (const r of take) { noteLanded(r.claudeSessionId, asOf); carriedAt.delete(r.claudeSessionId) }
       for (const id of removeIds ?? []) carriedAt.delete(id)
       return { skipped }
@@ -267,7 +268,7 @@ export function sessionsFollower(): RowSetFollower {
       const ids = onCompanion() ? db.companionSessionCopyIds(companionCopyFile()) : db.sessionIdsInStore(own ? { exceptHost: own } : {})
       if (ids.length > 0) {
         if (onCompanion()) db.applyCompanionSessionCopy(companionCopyFile(), { removeIds: ids })
-        else db.applySessionCopy({ removeIds: ids })
+        else await db.applySessionCopyInSlices({ removeIds: ids })
       }
       await markCopyOff('sessions')
       state = null
@@ -335,7 +336,7 @@ export async function applyLeaderSessionRows(rows: readonly SessionRecord[], at:
       .filter((r) => isRow(r) && !held.has(r.claudeSessionId) && readAt(r.claudeSessionId) < at)
       .map(projectSession)
     if (taken.length === 0) return 0
-    ;(await import('../../session-db.js')).applySessionCopy({ rows: taken.map(forHostStore), ownHost: ownHostKey() })
+    await (await import('../../session-db.js')).applySessionCopyInSlices({ rows: taken.map(forHostStore), ownHost: ownHostKey() })
     for (const r of taken) {
       s.hashes[r.claudeSessionId] = sessionCopyHash(r)
       noteCarried(r.claudeSessionId, at)

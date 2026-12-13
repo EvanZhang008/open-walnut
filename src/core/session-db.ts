@@ -579,6 +579,9 @@ export function applySessionCopy(change: { rows?: readonly SessionRecord[]; remo
   const own = (change.ownHost ?? '').trim();
   const ownRow = (id: string): SessionRecord | null => {
     if (!own) return null;
+    // Its host column and judge first (no payload parse): most rows of a put are the leader's.
+    const judge = sessionJudgeInStore(id, handle);
+    if (!judge || judge.host !== own || !judge.judgedByHost) return null;
     const raw = get.get(id) as Record<string, any> | undefined;
     if (!raw) return null;
     const rec = decodeSessionRow(raw);
@@ -620,6 +623,38 @@ export function applySessionCopy(change: { rows?: readonly SessionRecord[]; remo
   if (handle === shared) handle.transaction(write).immediate();
   else asCopyWriter(handle, write);
   if (disowned > 0) try { disownNotice?.(); } catch { /* the sweep runs on its own clock too */ }
+  return { keptOwn, skippedOwn };
+}
+
+/** Rows of a copy put one transaction of the sliced apply takes, and removed ids. */
+export const COPY_SLICE_ROWS = 8;
+export const COPY_SLICE_REMOVES = 25;
+
+/**
+ * applySessionCopy in slices, the loop free between them: one transaction of up to
+ * COPY_SLICE_ROWS rows (or COPY_SLICE_REMOVES removed ids) at a time. A put is up to 256 KB of
+ * rows; each row is read (its own-row check) and written with its prompt state, about 0.5 to 1 ms
+ * of CPU a row, so a whole put in one transaction held a host's loop 10 to 40 ms on clouddev's
+ * rows (2026-12-13), more under load. The rows are separate sessions, and the copy's bookkeeping
+ * (its hashes) follows only once every slice is in: a reader between two slices sees some rows of
+ * the put new and some not yet, as it would between two puts, and a stop between slices leaves
+ * rows whose hashes the next round finds stale and sends again.
+ */
+export async function applySessionCopyInSlices(change: { rows?: readonly SessionRecord[]; removeIds?: readonly string[]; ownHost?: string }): Promise<{ keptOwn: number; skippedOwn: number }> {
+  const removeIds = change.removeIds ?? [];
+  const rows = change.rows ?? [];
+  let keptOwn = 0;
+  let skippedOwn = 0;
+  let first = true;
+  const step = async (part: { rows?: readonly SessionRecord[]; removeIds?: readonly string[] }): Promise<void> => {
+    if (!first) await new Promise<void>((resolve) => setImmediate(resolve));
+    first = false;
+    const r = applySessionCopy({ ...part, ownHost: change.ownHost });
+    keptOwn += r.keptOwn;
+    skippedOwn += r.skippedOwn;
+  };
+  for (let i = 0; i < removeIds.length; i += COPY_SLICE_REMOVES) await step({ removeIds: removeIds.slice(i, i + COPY_SLICE_REMOVES) });
+  for (let i = 0; i < rows.length; i += COPY_SLICE_ROWS) await step({ rows: rows.slice(i, i + COPY_SLICE_ROWS) });
   return { keptOwn, skippedOwn };
 }
 
