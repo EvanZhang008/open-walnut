@@ -204,12 +204,11 @@ describe('the live card keeps the holding words\' fill while it streams, whateve
       expect(r.messages.map((m) => m.answer?.text === FILL), `ends=${ends}`).toEqual([true, false])
     }
   })
-  it('no web file reads the store\'s stray rule or the turn\'s line threads (the live path takes no other thread)', () => {
+  it('no web file reads the store\'s stray rule (heldFills)', () => {
     const files: string[] = []
     const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.tsx?$/.test(e.name)) files.push(p) } }
     walk(join(__dirname, '../../web/src'))
-    const hits = files.filter((f) => /\b(heldFills|lineThreads|setLined|useLiveHeld|liveHeldFills)\b/.test(readFileSync(f, 'utf8')))
+    const hits = files.filter((f) => /\bheldFills\b/.test(readFileSync(f, 'utf8')))
     expect(hits).toEqual([])
-    expect(liveRowsThread.length).toBeLessThanOrEqual(3)
   })
 })

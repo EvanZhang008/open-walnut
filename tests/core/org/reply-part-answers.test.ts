@@ -545,4 +545,9 @@ describe('words on one card fill no holding words there only while his question 
       msg('tm-0000000000ra', 3, 'Do they need a crossbar?', { answer: { text: 'Yes, one crossbar near the top.', at: ago(2) } }),
     ]) expect(filed([home, other(m)]), JSON.stringify(m)).toEqual(['tm-0000000000r1'])
   })
+  it('a bare thanks of his on this card too, his question on the other thread still owed: q1 keeps its holding words (review r2, M1b)', () => {
+    const homeThanks = { ...home, messages: [...home.messages, msg('tm-0000000000rb', 4, 'Thanks!')] }
+    expect(filed([homeThanks, other(msg('tm-0000000000r3', 3, 'Do they need a crossbar?'))])).not.toContain('tm-0000000000r1')
+    expect(filed([homeThanks])).toContain('tm-0000000000r1')
+  })
 })

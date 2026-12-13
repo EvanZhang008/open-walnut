@@ -106,7 +106,7 @@ export function turnMessages(t: Pick<OrgThread, 'messages' | 'replyAt'>, turn: {
  * and in this one shape the words move once, at the swap to the stored card (review r1, M2 and M3). Pure.
  */
 export function heldFills(t: OrgThread, threads: readonly OrgThread[], lined: ReadonlySet<string>, his: (x: OrgThread) => readonly ThreadMessage[]): boolean {
-  if (his(t).length > 0) return true;
+  if (his(t).some(asksOwnAnswer)) return true; // a bare thanks on this card answers nothing here either (review r2, M1b)
   return !threads.some((x) => x.id !== t.id && !x.closed && !x.movedTo && !lined.has(x.id) && his(x).some((m) => asksOwnAnswer(m) && waitsForAnswer(x, m)));
 }
 
