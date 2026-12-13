@@ -307,7 +307,6 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await page.reload()
   await expect(hist).toContainText('CR_SEED', { timeout: 60_000 })
   expect(await seedAnswered(request)).toBe(false)
-  console.log('seed stored', JSON.stringify(await stored(request, T.seed)))
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 30_000 })
   await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
   await expect(hist.getByTestId('chat-thread-card-sent').filter({ hasText: 'CR_SEEDREPLY' })).toHaveCount(1)
@@ -348,7 +347,9 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   // His words reach the session as a row of its queue, as the server queues a card's Reply; the chat's queue read finds it.
   await setMockRpc(page, 'session:get-queue', { messages: [{ id: 'qm-cr-early', message: words, status: 'pending', stage: 'written', enqueuedAt: new Date().toISOString(), sentBy: 'person' }] })
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-  await page.waitForTimeout(1_500)
+  // The queue read drew his words as a queued bubble of the timeline (outside the card): the moment that threw the chat before.
+  await expect(hist.locator('.session-msg-received, .session-msg-delivered, .session-msg-queued').filter({ hasText: 'CR_EARLY' })).toHaveCount(1, { timeout: 15_000 })
+  expect(await movedSincePress(card)).toBeLessThanOrEqual(1)
   // Then delivered: the row is in the history, the node's answer under it, and the queue is empty.
   rows.push({ role: 'user', text: words, timestamp: new Date().toISOString(), msgId: 'cr-early-u' })
   rows.push({ role: 'assistant', text: 'CR_EARLYANSWER The tray can wait a week.', timestamp: new Date().toISOString(), msgId: 'cr-early-a' })

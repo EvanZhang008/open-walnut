@@ -15,17 +15,26 @@ import { createElement } from '../../web/node_modules/react/index.js'
 import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { editedBubble, queueRowBubble, type QueueRowWire } from '@/hooks/useSessionSend'
 import { QueuedImageThumbs } from '@/components/sessions/QueuedImageThumbs'
+import { ownSendCount } from '@/components/sessions/own-sends'
+import type { OptimisticMessage } from '@/components/sessions/SessionChatHistory'
 import { attachmentHeaderBlock } from '@open-walnut/attachment-headers'
 
 const row = (over: Partial<QueueRowWire>): QueueRowWire => ({ id: 'qm-1', message: 'hello', status: 'pending', stage: 'waiting', delivered: false, ...over })
 
 describe('queueRowBubble', () => {
-  it('a bubble read from the queue was not typed in this composer: marked adopted, so it never moves the chat (SessionChatHistory Path A-0)', () => {
+  it('a bubble read from the queue was not typed in this composer: marked adopted, so it is no send of his here and never moves the chat (SessionChatHistory Path A-0)', () => {
     // 2026-12-13: a chat card's Reply came back through the queue read and threw the reader to the live end.
-    expect(queueRowBubble(row({}))?.adopted).toBe(true)
+    const adopted = queueRowBubble(row({}))!
+    expect(adopted.adopted).toBe(true)
     expect(queueRowBubble(row({ stage: 'written' }))?.adopted).toBe(true)
-    const src = readFileSync(path.join(__dirname, '../../web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
-    expect(src).toMatch(/const list = \(optimisticMessages \?\? \[\]\)\.filter\(\(m\) => !m\.adopted\)/)
+    // A bubble his composer drew counts as his send; the adopted one does not.
+    const typed: OptimisticMessage = { role: 'user', text: 'hello', timestamp: '2026-12-13T10:00:00.000Z', queueId: 'c-1', status: 'pending' } as OptimisticMessage
+    expect(ownSendCount([typed])).toBe(1)
+    expect(ownSendCount([adopted])).toBe(0)
+    expect(ownSendCount([typed, adopted])).toBe(1)
+    expect(ownSendCount(null)).toBe(0)
+    // On a question page only the page's own count.
+    expect(ownSendCount([typed, adopted], (m) => m.queueId !== 'c-1')).toBe(0)
   })
 
   it('a row the CLI already read has no waiting bubble (the chat shows it from history)', () => {

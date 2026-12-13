@@ -51,6 +51,7 @@ import { COMPACTED_MESSAGE, COMPACTING_MESSAGE, COMPACTION_WAIT_NOTE, compaction
 import { useForegroundActive } from '@/stores/background-agents-store';
 import { streamAgentSettled, knownAgentFromStream, type LiveLane } from './LaneTimeline';
 import { dedupeOptimisticMessages } from './optimistic-dedup';
+import { ownSendCount } from './own-sends';
 import { headsAsLaunch, nextTryLabel, parkedWords } from './parked-bubbles';
 import { AgentWaitNote } from './AgentWaitNote';
 import { HeldNotesLine } from './HeldNotesLine';
@@ -3314,14 +3315,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // Only what this composer sent: a bubble read from the queue or queued elsewhere never moves the
     // chat (2026-12-13: a chat card's Reply, sent from a card of an earlier page, came back through
     // the queue read about 3 s later and threw the reader to the live end, its pages dropped).
-    const list = (optimisticMessages ?? []).filter((m) => !m.adopted);
-    if (!stackMode) return list.length;
-    let n = 0;
-    for (const m of list) {
+    if (!stackMode) return ownSendCount(optimisticMessages);
+    return ownSendCount(optimisticMessages, (m) => {
       const key = rowThreadKey(m.msgId ?? m.userUuid ?? m.walnutMessageId);
-      if (key === currentKey || (pagePending && !threadTree.byKey.has(key))) n++;
-    }
-    return n;
+      return key === currentKey || (!!pagePending && !threadTree.byKey.has(key));
+    });
   }, [optimisticMessages, stackMode, rowThreadKey, currentKey, pagePending, threadTree]);
   // A move to another page brings that page's bubbles along: no send, no follow.
   // A box that mounts with bubbles already there (Main moving into the left
