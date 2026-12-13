@@ -226,6 +226,8 @@ export function queueRowBubble(m: QueueRowWire, draftOrigin?: DraftOrigin): Opti
     ...(m.sentBy === 'person' || m.sentBy === 'agent' ? { sentBy: m.sentBy } : {}),
     ...(m.thread ? { thread: m.thread } : {}),
     ...(draftOrigin ? { draftOrigin } : {}),
+    // Read from the queue, never typed in this composer (OptimisticMessage.adopted).
+    adopted: true,
   };
 }
 
@@ -904,6 +906,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
         role: 'user' as const,
         timestamp: msg.enqueuedAt ?? new Date().toISOString(),
         status: 'received' as const,
+        adopted: true as const,
         ...(msg.sentBy ? { sentBy: msg.sentBy } : {}),
         ...(msg.heldReason ? { heldReason: msg.heldReason, ...(msg.heldRetryAt ? { heldRetryAt: msg.heldRetryAt } : {}) } : {}),
       }];

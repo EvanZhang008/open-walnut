@@ -16,7 +16,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
-import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
+import { MOCK_SESSION_ID, injectEvent, mockSession, open, setMockRpc, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
 import { markTopAtPress, movedSincePress, pickCards } from './chat-cards-mode-helpers'
@@ -102,19 +102,20 @@ test.beforeEach(async ({ page }) => {
   await pinPageFlags(page, FLAGS, ['top_thread'])
 })
 
-async function openChat(page: Page) {
+/** `rows`: the chat's rows (a spec may push more later: the history read serves them). `shows`: words of the chat's first screen. */
+async function openChat(page: Page, rows: Array<Record<string, unknown>> = ROWS, shows = 'CR_ASK') {
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
-  await mockSession(page, ROWS, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
     const url = new URL(route.request().url())
     if (url.searchParams.get('raw') !== '1') return route.fallback()
-    const messages = ROWS.map((r) => ({ ...r, ...(r.msgId === 'cr-1' ? { rawText: WRITTEN } : {}) }))
-    await route.fulfill({ json: { messages, cursor: ROWS.length, delta: false } })
+    const messages = rows.map((r) => ({ ...r, ...(r.msgId === 'cr-1' ? { rawText: WRITTEN } : {}) }))
+    await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
   })
   const hist = await open(page)
   await waitForWs(page)
-  await expect(hist).toContainText('CR_ASK', { timeout: 60_000 })
+  await expect(hist).toContainText(shows, { timeout: 60_000 })
   const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
   await pickCards(page, panel)
   return { hist, errors, panel }
@@ -227,9 +228,11 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 20_000 })
   await expect(sent.getByTestId('chat-thread-card-waits')).toHaveText(WAITING_WORDS)
   // His words sit between the card's words and its foot: the foot stays the card's last line.
-  const sentBox = (await sent.boundingBox())!
-  const footBox = (await drip.locator('.chat-thread-card-foot').boundingBox())!
-  expect(sentBox.y + sentBox.height).toBeLessThanOrEqual(footBox.y + 1)
+  // Both read in one frame: the bubble's long path folds a frame after it draws, so two reads apart compare two layouts.
+  await expect.poll(() => drip.evaluate((el) => {
+    const s = el.querySelector('[data-testid="chat-thread-card-sent"]')!.getBoundingClientRect()
+    return s.bottom - el.querySelector('.chat-thread-card-foot')!.getBoundingClientRect().top
+  }), { timeout: 5_000 }).toBeLessThanOrEqual(1)
   await expect(drip).toHaveAttribute('data-foot', 'ack')
   expect((await stored(request, T.drip))?.entriesRead?.description).toBeUndefined()
   await shot(page, drip, 'reply-sent')
@@ -266,6 +269,58 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await expect(seed).toHaveAttribute('data-foot', 'read')
   expect(await replyFits(seed)).toEqual([])
   await shot(page, seed, 'reply-sent-420')
+  expect(errors).toEqual([])
+})
+
+test('a Reply on a card of an earlier page: the chat stays where he reads, that page and the card in place, through the queue read and the delivered message', async ({ page }) => {
+  // A chat long enough to page: the cards' row, then 24 more turns.
+  const rows: Array<Record<string, unknown>> = [...ROWS]
+  for (let i = 0; i < 24; i++) {
+    rows.push({ role: 'user', text: `CR_LATE ask ${i}: how is the compost?`, timestamp: at(19 - i * 0.5), msgId: `cr-late-u${i}` })
+    rows.push({ role: 'assistant', text: `CR_LATE answer ${i}: the compost is warm.\n\n${'The pile was turned and watered again. '.repeat(8)}`, timestamp: at(19 - i * 0.5 - 0.2), msgId: `cr-late-a${i}` })
+  }
+  const { hist, errors } = await openChat(page, rows, 'CR_LATE answer 23')
+  const drip = cardOf(hist, T.drip)
+  await expect(drip).toHaveCount(0)
+  // Up to the top, "Load earlier turns" until the cards' row is drawn.
+  for (let i = 0; i < 6 && !(await drip.count()); i++) {
+    await hist.hover()
+    await page.mouse.wheel(0, -1_000_000)
+    const more = hist.locator('.session-show-earlier-btn')
+    if (await more.isVisible().catch(() => false)) await more.click()
+    await page.waitForTimeout(400)
+  }
+  await expect(drip).toHaveCount(1, { timeout: 15_000 })
+  await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
+  await drip.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
+  const words = 'CR_EARLY can the mulch wait a week?'
+  await markTopAtPress(drip)
+  await drip.getByTestId('chat-thread-card-reply').click()
+  await fieldOf(drip).fill(words)
+  await fieldOf(drip).press('Enter')
+  const sent = drip.getByTestId('chat-thread-card-sent')
+  await expect(sent.getByTestId('org-thread-bubble').filter({ hasText: 'CR_EARLY' })).toHaveCount(1, { timeout: 20_000 })
+  const toBottom = () => hist.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+  expect(await toBottom()).toBeGreaterThan(2_000)
+  // His words reach the session as a row of its queue, as the server queues a card's Reply; the chat's queue read finds it.
+  await setMockRpc(page, 'session:get-queue', { messages: [{ id: 'qm-cr-early', message: words, status: 'pending', stage: 'written', enqueuedAt: new Date().toISOString(), sentBy: 'person' }] })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.waitForTimeout(1_500)
+  // Then delivered: the row is in the history, the node's answer under it, and the queue is empty.
+  rows.push({ role: 'user', text: words, timestamp: new Date().toISOString(), msgId: 'cr-early-u' })
+  rows.push({ role: 'assistant', text: 'CR_EARLYANSWER The mulch can wait a week.', timestamp: new Date().toISOString(), msgId: 'cr-early-a' })
+  await setMockRpc(page, 'session:get-queue', { messages: [] })
+  await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1, messageIds: ['qm-cr-early'] })
+  await expect(hist).toContainText('CR_EARLYANSWER', { timeout: 20_000 })
+  // For 6 s after: the card stays, its top where his press landed, his words under it, the earlier page kept.
+  for (let i = 0; i < 12; i++) {
+    await expect(drip).toHaveCount(1)
+    expect(await movedSincePress(drip), `card moved ${i * 0.5} s after the delivered row`).toBeLessThanOrEqual(1)
+    await page.waitForTimeout(500)
+  }
+  await expect(sent.getByTestId('org-thread-bubble').filter({ hasText: 'CR_EARLY' })).toHaveCount(1)
+  await expect(hist).toContainText('CR_ASK')
+  expect(await toBottom()).toBeGreaterThan(2_000)
   expect(errors).toEqual([])
 })
 

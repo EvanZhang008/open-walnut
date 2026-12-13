@@ -308,6 +308,10 @@ export interface OptimisticMessage extends SessionHistoryMessage {
   requestedHints?: Record<string, { arg?: string }>;
   /** The thread the send named (a thread card's box): a retry names it again, so words that answered its letter answer it once. */
   threadId?: string;
+  /** Not typed in this panel's composer: read from the session's queue (a chat card's Reply, another
+   *  tab or device) or queued by someone else (session:message-queued). Shown as any bubble, but never
+   *  a send of his here, so it never moves the chat (Path A-0). */
+  adopted?: true;
   /** The composer draft the words came from (SessionSendOptions.draftOrigin): local, never sent. */
   draftOrigin?: DraftOrigin;
   /** Error message when status is 'failed' */
@@ -3299,7 +3303,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     try { return await send(); } finally { cardSendHold.current--; }
   }, []);
   const ownBubbleCount = useMemo(() => {
-    const list = optimisticMessages ?? [];
+    // Only what this composer sent: a bubble read from the queue or queued elsewhere never moves the
+    // chat (2026-12-13: a chat card's Reply, sent from a card of an earlier page, came back through
+    // the queue read about 3 s later and threw the reader to the live end, its pages dropped).
+    const list = (optimisticMessages ?? []).filter((m) => !m.adopted);
     if (!stackMode) return list.length;
     let n = 0;
     for (const m of list) {

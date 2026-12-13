@@ -20,6 +20,14 @@ import { attachmentHeaderBlock } from '@open-walnut/attachment-headers'
 const row = (over: Partial<QueueRowWire>): QueueRowWire => ({ id: 'qm-1', message: 'hello', status: 'pending', stage: 'waiting', delivered: false, ...over })
 
 describe('queueRowBubble', () => {
+  it('a bubble read from the queue was not typed in this composer: marked adopted, so it never moves the chat (SessionChatHistory Path A-0)', () => {
+    // 2026-12-13: a chat card's Reply came back through the queue read and threw the reader to the live end.
+    expect(queueRowBubble(row({}))?.adopted).toBe(true)
+    expect(queueRowBubble(row({ stage: 'written' }))?.adopted).toBe(true)
+    const src = readFileSync(path.join(__dirname, '../../web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
+    expect(src).toMatch(/const list = \(optimisticMessages \?\? \[\]\)\.filter\(\(m\) => !m\.adopted\)/)
+  })
+
   it('a row the CLI already read has no waiting bubble (the chat shows it from history)', () => {
     expect(queueRowBubble(row({ status: 'processing', stage: 'taken', delivered: true }))).toBeNull()
     // An older server's row says neither: it keeps its bubble as before.

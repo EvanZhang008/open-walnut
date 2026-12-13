@@ -72,9 +72,12 @@ export async function mockSession(page: Page, messages: unknown[], status: 'runn
                 }, 10);
                 return;
               }
-              if (parsed.type === 'req' && Object.prototype.hasOwnProperty.call(rpcs, parsed.method)) {
+              // What a spec set later (setMockRpc) answers before what it opened with.
+              const live = (window as any).__mockRpcs as Record<string, unknown> | undefined;
+              const answers = live && Object.prototype.hasOwnProperty.call(live, parsed.method) ? live : rpcs;
+              if (parsed.type === 'req' && Object.prototype.hasOwnProperty.call(answers, parsed.method)) {
                 setTimeout(() => this.dispatchEvent(new MessageEvent('message', {
-                  data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: rpcs[parsed.method] }),
+                  data: JSON.stringify({ type: 'res', id: parsed.id, ok: true, payload: answers[parsed.method] }),
                 })), 10);
                 return;
               }
@@ -117,6 +120,11 @@ export async function waitForStream(page: Page) {
 /** What the stream subscribe answers from now on (the turn ended: an empty buffer). */
 export async function setMockStream(page: Page, stream: { blocks: unknown[]; isStreaming: boolean }) {
   await page.evaluate((s) => { (window as any).__mockStreamNow = s; }, stream);
+}
+
+/** What the socket request `method` answers from now on (a queue that holds a row since, say). */
+export async function setMockRpc(page: Page, method: string, payload: unknown) {
+  await page.evaluate(({ method, payload }) => { (window as any).__mockRpcs = { ...(window as any).__mockRpcs, [method]: payload }; }, { method, payload });
 }
 
 export async function open(page: Page) {
