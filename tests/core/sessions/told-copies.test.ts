@@ -16,7 +16,9 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-told-copi
 import { WALNUT_HOME } from '../../../src/constants.js';
 import { addTask } from '../../../src/core/task-manager.js';
 import { SESSION_FIELD_OWNER, sessionFieldOwner } from '../../../src/core/sessions/session-row-owner.js';
-import { LEADER_TOLD_COPY, leaderToldAtBoundary, toldIntoLeaderCopies } from '../../../src/core/sessions/told-copies.js';
+import { LEADER_NESTED_TOLD, LEADER_TOLD_COPY, leaderToldAtBoundary, nestedToldOf, restartToldOf, toldIntoLeaderCopies } from '../../../src/core/sessions/told-copies.js';
+import { pendingRestartNotice } from '../../../src/core/sessions/restart-notice.js';
+import { createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js';
 import { awaitsLeaderStatement } from '../../../src/core/sessions/instruction-held.js';
 import { HOOK_BOUNDARY_MS } from '../../../src/core/sessions/hook-statement.js';
 import { _resetLeaderPresenceForTesting, _resetServerRoleForTesting, setLeaderPresence } from '../../../src/core/server-role.js';
@@ -38,6 +40,68 @@ describe('every told record a host owns has a leader copy', () => {
     // writes of it are left out and it tells the same thing at every line.
     const told = Object.keys(SESSION_FIELD_OWNER).filter((k) => sessionFieldOwner(k) === 'host' && /(Noted|Told|HookAt)$/.test(k));
     expect(told.sort()).toEqual(Object.keys(LEADER_TOLD_COPY).sort());
+  });
+
+  it('each host field with a told mark inside it (a `told` member of its type) has a leader copy too', () => {
+    // 2026-12-13: `restartLoss.told`, a mark inside a host field, was written by the leader and left
+    // out, so one reboot was told on every message for a day (43 times in one session). The rule
+    // above reads only field names; this one reads each host field's declared type in types.ts,
+    // inline or named (an interface or a type alias), so a new such mark fails here.
+    // Comments left out, so only braces of the code count.
+    const types = readFileSync(new URL('../../../src/core/types.ts', import.meta.url), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+    /** From `from`: the brace block it opens (`block`), or the declaration up to its `;` outside braces (`decl`). */
+    const until = (from: number, stop: 'block' | 'decl') => {
+      let depth = 0;
+      for (let i = from; i < types.length; i++) {
+        const c = types[i];
+        if (c === '{') depth++;
+        else if (c === '}') { depth--; if (stop === 'block' && depth === 0) return types.slice(from, i + 1); }
+        else if (stop === 'decl' && depth === 0 && c === ';') return types.slice(from, i);
+      }
+      return '';
+    };
+    const named = (name: string) => {
+      const at = types.search(new RegExp(`export (?:interface ${name}\\b|type ${name}\\s*=)`));
+      if (at < 0) return '';
+      // An alias with no braces (a union of strings) holds no member.
+      const brace = types.indexOf('{', at), semi = types.indexOf(';', at);
+      return semi >= 0 && semi < brace ? '' : until(brace, 'block');
+    };
+    const recordStart = types.search(/export interface SessionRecord \{/);
+    const recordAt = types.indexOf('{', recordStart);
+    const record = until(recordAt, 'block');
+    const TOLD = /(?:^|[\s{;,])told\??:\s*(?:boolean|true)\b/;
+    const declOf = (k: string) => {
+      // A field of SessionRecord itself is indented two spaces (a member of an inline type, more).
+      const m = new RegExp(`\\n  '?${k}'?\\??:`).exec(record);
+      return m ? until(recordAt + m.index + m[0].length, 'decl') : '';
+    };
+    // The parse reads every field's declaration (the table names every key of the type).
+    expect(Object.keys(SESSION_FIELD_OWNER).filter((k) => !declOf(k).trim())).toEqual([]);
+    const nested = Object.keys(SESSION_FIELD_OWNER).filter((k) => {
+      if (sessionFieldOwner(k) !== 'host') return false;
+      const decl = declOf(k);
+      return TOLD.test(decl) || [...decl.matchAll(/\b([A-Z]\w+)\b/g)].some(([, n]) => TOLD.test(named(n)));
+    });
+    // The parse finds the marks it must (a named type, an inline one), and a field with none is left out.
+    expect(nested).toEqual(expect.arrayContaining(['restartLoss', 'ownFolderMove', 'folderMoved']));
+    expect(nested).not.toContain('cwd');
+    // folderMoved is the host's own mark: its leader writer writes as that host (folder-gone.ts writingAsHost).
+    expect(nested.filter((k) => k !== 'folderMoved').sort()).toEqual(Object.keys(LEADER_NESTED_TOLD).sort());
+    for (const { copy } of Object.values(LEADER_NESTED_TOLD)) expect(sessionFieldOwner(copy)).toBe('leader');
+  });
+
+  it('a leader write of a told mark inside a host field goes to its copy, by what it is of', () => {
+    const loss = { at: '2026-12-12T22:40:00.000Z', cause: 'machine_reboot', lost: [], state: 'skipped', told: true };
+    expect(toldIntoLeaderCopies({ restartLoss: loss, title: 't' })).toEqual({ restartToldByLeader: loss.at, title: 't' });
+    expect(toldIntoLeaderCopies({ ownFolderMove: { from: '/r', why: 'history-conflict', at: 'x', told: true } }))
+      .toEqual({ ownFolderMoveToldByLeader: 'history-conflict:/r' });
+    // A write that is not a told mark is left for the owner rule.
+    const untold = { restartLoss: { ...loss, told: false } };
+    expect(toldIntoLeaderCopies(untold)).toBe(untold);
+    expect(nestedToldOf({ ownFolderMove: { from: '/r', why: 'history-conflict', at: 'y' }, ownFolderMoveToldByLeader: 'history-conflict:/r' }, 'ownFolderMove')).toBe(true);
+    expect(nestedToldOf({ ownFolderMove: { from: '/other', why: 'history-conflict', at: 'y' }, ownFolderMoveToldByLeader: 'history-conflict:/r' }, 'ownFolderMove')).toBe(false);
   });
 
   it('each copy is the leader\'s, and a write moves only told fields into them', () => {
@@ -202,5 +266,34 @@ describe('a host replica adds no notice of its own before the leader\'s told rec
     expect(elsewhere).toEqual([]);
     expect(notice).toMatch(/lookup\(sessionId, Date\.now\(\), true\)/);
     expect(notice).toMatch(/ownLine && awaitsLeaderStatement\(record, now\)/);
+  });
+});
+
+describe('a host\'s session is told of a restart once, on the leader', () => {
+  // 2026-12-13: clouddev rebooted once (12-12 22:27 UTC); the leader's `restartLoss.told` write on
+  // that host's row was left out (a host field), so one session read the notice on 43 messages in a day.
+  const SID = 'told-restart-host-row';
+  const loss = { at: '2026-12-12T22:40:00.000Z', bootAt: '2026-12-12T22:27:00.000Z', cause: 'machine_reboot' as const, lost: [], state: 'skipped' as const, told: false };
+  beforeEach(() => { _resetSessionTrackerForTesting(); });
+
+  it('the leader tells it once and keeps its own mark; a new loss is told again', async () => {
+    const { task } = await addTask({ title: 'Host row restart' });
+    await createSessionRecord(SID, task.id, 'p', '/tmp', { host: 'devbox' } as never);
+    await updateSessionRecord(SID, { judge: 'host', restartLoss: loss } as never);
+    expect((await getSessionByClaudeId(SID))?.restartLoss?.at).toBe(loss.at);
+    const first = await pendingRestartNotice(SID);
+    expect(first?.text).toContain('This computer rebooted');
+    await first!.markTold();
+    const rec = await getSessionByClaudeId(SID);
+    // The host's own field is left as the host wrote it (the tracker moved the leader's mark into
+    // its copy); the leader's copy says it was told.
+    expect(rec?.restartLoss?.told).toBe(false);
+    expect(rec?.restartToldByLeader).toBe(loss.at);
+    expect(restartToldOf(rec!)).toBe(true);
+    for (let i = 0; i < 3; i++) expect(await pendingRestartNotice(SID)).toBeNull();
+    // Another death on the host: a new loss, told once more.
+    expect(restartToldOf({ ...rec!, restartLoss: { ...loss, at: '2026-12-13T10:00:00.000Z' } })).toBe(false);
+    // The leader took the row back: its mark of this loss still counts, so it is not told again.
+    expect(restartToldOf({ ...rec!, judge: undefined })).toBe(true);
   });
 });

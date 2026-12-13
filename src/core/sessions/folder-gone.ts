@@ -43,6 +43,7 @@ const PROBE_MS = 5_000
 
 import { frameAsWalnut } from './send-frame.js'
 import { execHostOf, readHostOf } from './session-row-owner.js'
+import { nestedToldOf } from './told-copies.js'
 import { goesOnFolder, stopFenceOf, type FolderWaitPick } from './folder-wait.js'
 export { FOLDER_GONE_RE, isFolderGoneReason } from './folder-gone-words.js'
 
@@ -654,7 +655,7 @@ export async function pendingFolderMovedNotice(sessionId: string): Promise<{ tex
       if (remade) return remade
       // A VP's or lead's move into its own folder found its history in two places: said once.
       const failed = record?.ownFolderMove
-      if (failed?.why !== 'history-conflict' || failed.told) return null
+      if (failed?.why !== 'history-conflict' || nestedToldOf(record, 'ownFolderMove')) return null
       const { ownFolderConflictNotice } = await import('./org-own-folder.js')
       return {
         text: kit.buildWalnutMessage({

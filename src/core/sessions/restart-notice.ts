@@ -7,13 +7,15 @@
  * It rides on WHICHEVER message reaches the session first: the auto-recover
  * resume, a human typing, a peer task, a trigger. A human who resumes the
  * session before the recovery queue gets to it must not take the facts away
- * from the agent. Told once per loss (`restartLoss.told`). Best effort: nothing
+ * from the agent. Told once per loss (`restartLoss.told`, or on a host's row the leader's copy:
+ * told-copies.ts restartToldOf). Best effort: nothing
  * here ever fails a send.
  */
 
 import { log } from '../../logging/index.js'
 import { createEnvelopeKit } from '../peers/envelope-kit.js'
 import { buildRestartNotice } from './restart-loss.js'
+import { restartToldOf } from './told-copies.js'
 
 const kit = createEnvelopeKit()
 
@@ -35,7 +37,7 @@ export async function pendingRestartNotice(sessionId: string): Promise<PendingRe
     const record = await getSessionByClaudeId(sessionId)
     const loss = record?.restartLoss
     // Unclassified ('pending') has no facts yet; the next message carries it.
-    if (!record || !loss || loss.told || loss.state === 'pending') return null
+    if (!record || !loss || restartToldOf(record) || loss.state === 'pending') return null
     const claim = claims.get(sessionId)
     if (claim && claim.at === loss.at && Date.now() - claim.ms < CLAIM_MS) return null
     claims.set(sessionId, { at: loss.at, ms: Date.now() })
@@ -57,7 +59,7 @@ export async function pendingRestartNotice(sessionId: string): Promise<PendingRe
           // The loss moved on (queued → sent) between read and write: set only the flag.
           if (written) return
           const cur = await getSessionByClaudeId(sessionId)
-          if (cur?.restartLoss?.at !== loss.at || cur.restartLoss.told) return
+          if (cur?.restartLoss?.at !== loss.at || restartToldOf(cur)) return
           await updateSessionRecordConditionally(
             sessionId,
             { restartLoss: { ...cur.restartLoss, told: true } } as Record<string, unknown>,

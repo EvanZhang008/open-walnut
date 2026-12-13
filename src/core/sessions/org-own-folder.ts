@@ -35,6 +35,7 @@ import { isOrgNode } from '../org/org-enabled.js'
 import { isPersonSource } from './send-sent-by.js'
 import { DEFAULT_ENGINE } from '../agents/engine-registry.js'
 import { cliHostOf } from './session-row-owner.js'
+import { nestedToldOf } from './told-copies.js'
 
 const isLocal = (host?: string | null) => !host || host === '__local__' || host === 'local'
 const trimSlash = (p: string) => p.replace(/\/+$/, '') || '/'
@@ -303,7 +304,7 @@ export async function moveToOwnFolderBeforeSpawn(input: {
         line('org node folder: left where it is', { sessionId, taskId, host: host ?? '__local__', from, why, retryMs: backoffOf(why), ...extra })
       }
       await updateSessionRecordConditionally(sessionId, {
-        ownFolderMove: { from, why, at: new Date().toISOString(), ...(files ? { files } : {}), ...(known && record!.ownFolderMove?.told ? { told: true } : {}) },
+        ownFolderMove: { from, why, at: new Date().toISOString(), ...(files ? { files } : {}), ...(known && nestedToldOf(record, 'ownFolderMove') ? { told: true } : {}) },
       } as Partial<SessionRecord>, () => true, { preserveLastActiveAt: true }).catch(() => {})
       return null
     }

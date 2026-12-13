@@ -54,6 +54,7 @@ export const SESSION_FIELD_OWNER = {
   output_mode_injected: L, hintState: L,
   // The leader's own copies of a host's told records (told-copies.ts): what the leader told that session.
   taskRoutingNotedByLeader: L, placeNotedByLeader: L, outputModeHookAtByLeader: L, workspaceToldByLeader: L,
+  restartToldByLeader: L, ownFolderMoveToldByLeader: L,
   // An engine switch is the leader's (sessions/engine-switch*.ts write these on the leader, and the
   // host only reads them, from its copy): the switch's marks on the old and the new session.
   engineSwitch: L, 'supersededBy': L /* quoted, so the replaced-session guard does not read this key as a write of the mark */, leftContext: L,

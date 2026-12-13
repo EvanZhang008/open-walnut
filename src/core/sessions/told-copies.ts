@@ -28,13 +28,52 @@ export const LEADER_TOLD_COPY = {
 
 export type ToldField = keyof typeof LEADER_TOLD_COPY
 
-/** A write's told fields moved to the leader's copies (every other field as it was). */
+/**
+ * Each host field that holds a told mark inside it (a `told` member of its type), the leader field
+ * that keeps the leader's own mark of it, and what one mark is of (`id`: a newer record is told
+ * again). 2026-12-13: the restart notice's `restartLoss.told`, written by the leader on a clouddev
+ * row, was left out, so one reboot (12-12 22:27 UTC) was told again on every message for a day: 43
+ * times in one session. A leader write of such a mark on a host's row is moved into its copy
+ * (toldIntoLeaderCopies), so no writer needs to know whose row it is
+ * (tests/core/sessions/told-copies.test.ts).
+ */
+export const LEADER_NESTED_TOLD = {
+  restartLoss: { copy: 'restartToldByLeader', id: (v: NonNullable<SessionRecord['restartLoss']>) => v.at },
+  // Told once per folder and reason, ever (org-own-folder.ts), whatever time a later failure stamps:
+  // a success that clears the record leaves the mark, so the same conflict there is not said again.
+  ownFolderMove: { copy: 'ownFolderMoveToldByLeader', id: (v: NonNullable<SessionRecord['ownFolderMove']>) => `${v.why}:${v.from}` },
+} as const satisfies { [K in keyof SessionRecord]?: { copy: keyof SessionRecord; id: (v: NonNullable<SessionRecord[K]>) => string } }
+
+type NestedToldField = keyof typeof LEADER_NESTED_TOLD
+
+/** Whether the session was told of `row[field]`, by either server (its own mark, or the leader's copy). */
+export function nestedToldOf(row: Partial<SessionRecord> | null | undefined, field: NestedToldField): boolean {
+  const v = row?.[field] as ({ told?: boolean } & Record<string, unknown>) | undefined
+  if (!v) return false
+  if (v.told) return true
+  const { copy, id } = LEADER_NESTED_TOLD[field]
+  return (row as Record<string, unknown>)[copy] === (id as (x: unknown) => string)(v)
+}
+
+/** Whether the session was told of its restart loss, by either server (restart-notice.ts). */
+export function restartToldOf(row: Partial<SessionRecord> | null | undefined): boolean {
+  return nestedToldOf(row, 'restartLoss')
+}
+
+/** A write's told fields, and the told marks inside host fields, moved to the leader's copies (every other field as it was). */
 export function toldIntoLeaderCopies<P extends Record<string, unknown>>(patch: P): P {
   let out: Record<string, unknown> | null = null
   for (const [field, copy] of Object.entries(LEADER_TOLD_COPY)) {
     if (!(field in patch)) continue
     out ??= { ...patch }
     out[copy] = out[field]
+    delete out[field]
+  }
+  for (const [field, { copy, id }] of Object.entries(LEADER_NESTED_TOLD)) {
+    const v = patch[field] as { told?: boolean } | undefined
+    if (!v || v.told !== true) continue
+    out ??= { ...patch }
+    out[copy] = (id as (x: unknown) => string)(v)
     delete out[field]
   }
   return (out ?? patch) as P

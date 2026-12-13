@@ -4186,6 +4186,10 @@ export interface SessionRecord {
   placeNotedByLeader?: SessionPlaceNoted;
   outputModeHookAtByLeader?: string;
   workspaceToldByLeader?: string;
+  /** The leader's own marks of what it told a host's session inside host fields (told-copies.ts LEADER_NESTED_TOLD):
+   *  the `at` of the restart loss (restart-notice.ts), the reason and folder of a failed own-folder move (folder-gone.ts). */
+  restartToldByLeader?: string;
+  ownFolderMoveToldByLeader?: string;
   /**
    * The uuid of the last compaction boundary Walnut saw in this session's
    * stream. A place note given before it may be gone from the context, so it

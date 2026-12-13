@@ -78,6 +78,7 @@ import { log } from '../logging/index.js'
 import { hasUnreadFirstLine, setStartDeathHandler } from './sessions/start-recovery.js'
 import type { TurnRetrier } from './sessions/turn-run.js'
 import { clause } from '../utils/format.js'
+import { restartToldOf } from './sessions/told-copies.js'
 
 export { AUTO_RECOVER_SOURCE, resolveAutoRecoverConfig }
 export type { AutoRecoverConfig, AutoRecoverDeps, AutoRecoverTask } from './sessions/auto-recover-env.js'
@@ -584,7 +585,8 @@ export class SessionAutoRecover {
     // below take a while (a cold fold of a large stream file).
     // A re-report of a death already told about keeps that: one notice per death.
     const prior = record.restartLoss
-    const toldBefore = !!prior?.told && prior.state !== 'resumed' && prior.revision === record.statusRevision
+    // Told by either server: on a host's row the leader keeps its own mark (sessions/told-copies.ts).
+    const toldBefore = restartToldOf(record) && prior!.state !== 'resumed' && prior!.revision === record.statusRevision
     await this.deps.patchLoss(sid, () => ({ at: nowIso, cause, lost: [], state: 'pending', before }))
     const beforeActive = Date.parse(before.lastActiveAt ?? '')
 
@@ -865,7 +867,7 @@ export class SessionAutoRecover {
         // reports the death as a turn end and rewrites the record (2026-11-04).
         // The host says which.
         // (A resume of ours that waited in the queue for the host is a message behind it.)
-        const ask = !loss.told && !loss.waitingHost
+        const ask = !restartToldOf(rec) && !loss.waitingHost
         const snap = ask ? await this.deps.fetchSnapshot(rec).catch(() => null) : null
         // No fold proves nothing either way (a reboot that cleared the stream
         // files gives none at all): ask again for a few minutes, then resume
