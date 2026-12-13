@@ -131,7 +131,7 @@ registerMemoryHolder({
  * sessionSnapshotHandle: a host replica's apply connection), so this process's own
  * writes never move it; their rows are patched in instead.
  */
-function storeVersion(_db: NonNullable<ReturnType<typeof getDb>>): string {
+function storeVersion(): string {
   return sessionSnapshotVersion();
 }
 
@@ -233,7 +233,7 @@ function patchSessionCacheRows(ids: ReadonlySet<string>): void {
     return;
   }
   if (ids.size === 0) return;
-  if (storeVersion(db) !== sessionStoreCacheDataVersion) {
+  if (storeVersion() !== sessionStoreCacheDataVersion) {
     sessionStoreStats.dropForeign += 1;
     invalidateSessionStoreCache();
     return;
@@ -617,26 +617,37 @@ function cloneSession(s: SessionRecord): SessionRecord {
 }
 
 /**
- * Rows the store's connection changed outside a locked section (no writer should: the enumeration in
- * tests/core/session-store-boot-writers.test.ts keeps it so), patched in before a read trusts the
- * snapshot: such a write leaves data_version alone, so nothing else would tell. Not while a section
- * runs or a transaction is open: the section's own settle takes its rows when it ends.
+ * Rows the store's writer (session-db.ts sessionSnapshotHandle) committed that no section patched
+ * in yet, patched in before a read trusts the snapshot: such a write leaves data_version alone, so
+ * nothing else would tell. On a leader no writer should write outside a section (the enumeration
+ * in tests/core/session-store-boot-writers.test.ts keeps it so); on a host replica each copy slice
+ * does. While a section is open too: what it committed is stored, and a section that awaits
+ * between its transactions would otherwise hide a copy slice that landed meanwhile until it
+ * settles (its settle still patches the rows it named). Not inside an open transaction: those rows
+ * are not stored yet. A record that cannot be read, or a patch that fails once the ids are taken,
+ * drops the snapshot: those rows would stay stale with nothing left to tell.
  */
-function catchUpUnlockedWrites(_db: NonNullable<ReturnType<typeof getDb>>): void {
-  if (sessionStoreCache === null || touchedSessionIds !== null) return;
+function catchUpUnlockedWrites(): void {
+  if (sessionStoreCache === null) return;
   const writer = sessionSnapshotHandle();
   if (!writer || writer.inTransaction) return;
   const ids = takeChangedSessionRows(writer);
-  if (ids === null || ids.length === 0) return;
+  if (ids === null) { invalidateSessionStoreCache(); return; }
+  if (ids.length === 0) return;
   sessionStoreStats.unlockedWrites += 1;
-  patchSessionCacheRows(new Set(ids));
+  try {
+    patchSessionCacheRows(new Set(ids));
+  } catch (err) {
+    invalidateSessionStoreCache();
+    throw err;
+  }
 }
 
 /** The cached snapshot when it describes the database now (no scan), else null. */
-function currentStoreSnapshot(db: NonNullable<ReturnType<typeof getDb>>): readonly SessionRecord[] | null {
+function currentStoreSnapshot(): readonly SessionRecord[] | null {
   if (!STORE_CACHE_ENABLED || sessionStoreCache === null) return null;
-  catchUpUnlockedWrites(db);
-  return sessionStoreCache !== null && storeVersion(db) === sessionStoreCacheDataVersion ? sessionStoreCache : null;
+  catchUpUnlockedWrites();
+  return sessionStoreCache !== null && storeVersion() === sessionStoreCacheDataVersion ? sessionStoreCache : null;
 }
 
 /**
@@ -645,8 +656,9 @@ function currentStoreSnapshot(db: NonNullable<ReturnType<typeof getDb>>): readon
  * their patch. Else null: read the row.
  */
 function wholeReadVersion(db: NonNullable<ReturnType<typeof getDb>>): string | null {
-  if (touchedSessionIds !== null || db.inTransaction) return null;
-  return currentStoreSnapshot(db) !== null ? sessionStoreCacheDataVersion : null;
+  // The writer's transaction too: on a host replica it is the apply connection, not `db`.
+  if (touchedSessionIds !== null || db.inTransaction || sessionSnapshotHandle()?.inTransaction) return null;
+  return currentStoreSnapshot() !== null ? sessionStoreCacheDataVersion : null;
 }
 
 /** A task with more sessions than this reads them in one statement, held nowhere (the Inbox's hundreds). */
@@ -693,8 +705,8 @@ async function loadStoreRows(): Promise<SessionRecord[]> {
   if (!db) {
     throw new Error('readStore: SQLite handle is null');
   }
-  catchUpUnlockedWrites(db);
-  const dataVersion = () => storeVersion(db);
+  catchUpUnlockedWrites();
+  const dataVersion = () => storeVersion();
   const currentDataVersion = dataVersion();
   if (sessionStoreCache === null
     || sessionStoreCacheDataVersion !== currentDataVersion) {
@@ -708,7 +720,7 @@ async function loadStoreRows(): Promise<SessionRecord[]> {
     let after: string;
     // What the writer recorded so far is in the scan: patching it again would only re-read rows.
     const writer = sessionSnapshotHandle();
-    if (writer && !writer.inTransaction && touchedSessionIds === null) takeChangedSessionRows(writer);
+    if (writer && !writer.inTransaction) takeChangedSessionRows(writer);
     do {
       before = dataVersion();
       rows = sessionCacheRows(db);
@@ -1979,10 +1991,10 @@ export async function listSessionsForHealthScan(): Promise<SessionRecord[]> {
   const db = getDb();
   if (!db) return [];
   const cutoff = new Date(Date.now() - HEALTH_SCAN_RECENT_MS).toISOString();
-  // Not while a locked section runs: its own commits leave data_version alone and reach the
-  // snapshot only when the lock releases, so a section that committed one transaction and now
-  // waits for its next would show this tick the rows (pid, status) from before it.
-  const snapshot = touchedSessionIds === null ? currentStoreSnapshot(db) : null;
+  // Not while a locked section runs: then it reads the rows as stored. (A section's commits leave
+  // data_version alone; they reach the snapshot at the next read's catch-up, catchUpUnlockedWrites,
+  // or when the lock releases. This path kept its older, stricter rule.)
+  const snapshot = touchedSessionIds === null ? currentStoreSnapshot() : null;
   if (snapshot) {
     const out: SessionRecord[] = [];
     for (const s of snapshot) {
