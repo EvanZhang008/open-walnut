@@ -178,6 +178,16 @@ export interface KeptReader {
   close(): void
   /** For tests: whether a worker runs, the requests it has not answered, the workers started, and until when reads are refused. */
   readonly state: { running: boolean; pending: number; started: number; coolingUntil: number }
+  /** For tests: resolves once the last worker this reader ended (a close, a failure) has exited. */
+  ended(): Promise<void>
+}
+
+/** A read refused or dropped because its reader was closed (its owner closed): not a failure of the worker. */
+export class ReaderClosedError extends Error {
+  constructor() {
+    super('the database reader is closed')
+    this.name = 'ReaderClosedError'
+  }
 }
 
 let keptWorkersStarted = 0
@@ -197,6 +207,8 @@ export function keptReader(db: Database, opts: { cooldownMs?: number; now?: () =
   let started = 0
   let coolingUntil = 0
   let closed = false
+  let ended: Promise<void> = Promise.resolve()
+  const exitOf = (w: Worker): Promise<void> => new Promise((resolve) => { w.once('exit', () => resolve()) })
 
   /** The worker's answer listener, on only while a read waits: in Bun a 'message' listener keeps an unref()'d worker, and the process, alive. */
   let onMessage: ((m: { id?: number; ok?: boolean; results?: ReadRows[]; message?: string }) => void) | null = null
@@ -214,7 +226,7 @@ export function keptReader(db: Database, opts: { cooldownMs?: number; now?: () =
     const w = worker
     if (pending.size > 0) listen(false)
     worker = null
-    if (w) void w.terminate()
+    if (w) { ended = exitOf(w); void w.terminate() }
     coolingUntil = now() + cooldownMs
     rejectAll(err)
   }
@@ -243,7 +255,7 @@ export function keptReader(db: Database, opts: { cooldownMs?: number; now?: () =
 
   return {
     read(queries, { deadlineMs = READ_OFF_THREAD_DEADLINE_MS } = {}) {
-      if (closed) return Promise.reject(new Error('the database reader is closed'))
+      if (closed) return Promise.reject(new ReaderClosedError())
       if (inPlace) return Promise.resolve().then(() => readInPlace(db, queries, []))
       if (!worker && now() < coolingUntil) return Promise.reject(new Error('the database read worker failed a moment ago'))
       const w = worker ?? (worker = start())
@@ -253,20 +265,29 @@ export function keptReader(db: Database, opts: { cooldownMs?: number; now?: () =
         const timer = setAwakeTimeout(() => fail(new Error(`the database read did not finish in ${deadlineMs} ms`)), deadlineMs)
         if (pending.size === 0) listen(true)
         pending.set(id, { resolve, reject, timer })
-        w.postMessage({ id, queries })
+        try {
+          w.postMessage({ id, queries })
+        } catch (err) {
+          // Arguments that cannot cross (a function, a symbol): this read alone fails, the worker is fine.
+          pending.delete(id)
+          timer.clear()
+          if (pending.size === 0) listen(false)
+          reject(err instanceof Error ? err : new Error(String(err)))
+        }
       })
     },
     close() {
       if (closed) return
       closed = true
       const w = worker
-      const busy = pending.size > 0
-      if (busy) listen(false)
+      if (pending.size > 0) listen(false)
       worker = null
-      rejectAll(new Error('the database reader is closed'))
+      rejectAll(new ReaderClosedError())
       if (!w) return
-      // A worker mid-read (or with reads queued) is ended at once: nobody waits for what it reads.
-      if (busy) { void w.terminate(); return }
+      ended = exitOf(w)
+      // The close waits behind a read in flight: the worker ends that read (its COMMIT), closes its
+      // connection and says so. Ended without closing, a read would keep its read mark, pinning the
+      // WAL of a file opened again, or a removed file's space. One stuck past the grace is ended.
       const grace = setAwakeTimeout(() => void w.terminate(), KEPT_READER_CLOSE_GRACE_MS).unref()
       w.on('message', (m: { closed?: boolean }) => {
         if (!m.closed) return
@@ -278,5 +299,6 @@ export function keptReader(db: Database, opts: { cooldownMs?: number; now?: () =
     get state() {
       return { running: worker !== null, pending: pending.size, started, coolingUntil }
     },
+    ended: () => ended,
   }
 }
