@@ -13,8 +13,9 @@
  * end writes every message's lines): the Stop check holds nothing, and the turn's end stores the
  * placement. A message of his on an open thread whose line
  * is in the turn's first message: no `missing` line is asked. And the Stop check's time on a long turn
- * (12 messages near the per-message cap): its median stays under STOP_MEDIAN_MS, a loose cost guard
- * (the hook runs on every turn of every session; measured at 1 to 4 ms when it was built).
+ * (12 messages near the per-message cap) stays within LONG_TURN_TIMES the time of the same check when
+ * the turn held one short message, timed on the same machine: a loose cost guard, as the hook runs on
+ * every turn of every session (a busy machine slows both alike; a rescan per message would not fit).
  *
  * What's real: server, routes, stores, the send path, the Stop check, the turn-end hooks, the card
  * lines. Mocked: constants, the daemon file reader, the CLI.
@@ -31,13 +32,14 @@ import { oneMatterNow } from '../../src/core/org/thread-one-matter.js'
 import { replyIsCardNow } from '../../src/core/org/reply-is-card-switch.js'
 import { resetCardNudges } from '../../src/core/org/reply-card-stop.js'
 import { cardOpenLine } from '../../src/lib/card-tag.js'
+import { timeBase } from '../helpers/wall-clock-cures.js'
 import { cliTakesAndAnswers, filedUnder, flow, say, setTag, startFlow, stopFlow, stopHook, streamMessage, toolCall, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-00000000f0c3'
 const HOLD = 'is the thread Walnut opened for his message, and your reply did not place it yet'
 const MISSING = 'your reply holds no card line for thread'
-/** The Stop check's median time on a long turn, through the route: far above what it costs, far below a turn's wait. */
-const STOP_MEDIAN_MS = 50
+/** How many times the Stop check's time on a long turn may be its time on a one-message turn (about 1.5 when it was built). */
+const LONG_TURN_TIMES = 5
 
 async function switches(replyIsCard: boolean): Promise<void> {
   await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_one_matter: true, threads_reply_is_card: replyIsCard })
@@ -99,21 +101,18 @@ describe('the Stop check reads the lines of every message of the turn', () => {
   it('a long turn: the Stop check stays cheap (12 messages near the per-message cap, lines in each)', async () => {
     await say('Plan every bed for next spring, please.', hedge)
     const rows = await cliTakesAndAnswers()
-    const body = 'Rows of beans, then onions, then a strip of marigolds against the aphids. '.repeat(220)
-    for (let i = 0; i < 11; i++) await streamMessage(`Bed ${i + 1}: ${body}\n\n<walnut-card thread="${hedge}" state="working"/>`)
     const closing = `The last bed is done too.\n\n<walnut-card thread="${hedge}" state="answered"/>`
+    const check = () => { resetCardNudges(); return stopHook(closing) }
+    // The same check while the turn holds one short message: the base, on this machine now.
+    await streamMessage(`Bed 1: beans.\n\n<walnut-card thread="${hedge}" state="working"/>`)
+    const base = await timeBase(check, 7)
+    const body = 'Rows of beans, then onions, then a strip of marigolds against the aphids. '.repeat(220)
+    for (let i = 1; i < 11; i++) await streamMessage(`Bed ${i + 1}: ${body}\n\n<walnut-card thread="${hedge}" state="working"/>`)
     await streamMessage(closing)
-    const times: number[] = []
-    for (let i = 0; i < 15; i++) {
-      resetCardNudges()
-      const t0 = performance.now()
-      await stopHook(closing)
-      times.push(performance.now() - t0)
-    }
-    times.sort((a, b) => a - b)
-    // eslint-disable-next-line no-console -- the hook's time on record beside its bound (median, fastest, slowest)
-    console.log(`stop check on a long turn: median ${times[7]!.toFixed(1)} ms, min ${times[0]!.toFixed(1)} ms, max ${times[14]!.toFixed(1)} ms`)
-    expect(times[7]!).toBeLessThan(STOP_MEDIAN_MS)
+    const long = await timeBase(check, 7)
+    // eslint-disable-next-line no-console -- the hook's time on record beside its bound (fastest of 7 each)
+    console.log(`stop check: one short message ${base.toFixed(1)} ms, a long turn ${long.toFixed(1)} ms`)
+    expect(long).toBeLessThan(LONG_TURN_TIMES * base)
     await turnEnds(rows, closing)
   }, 90_000)
 })
