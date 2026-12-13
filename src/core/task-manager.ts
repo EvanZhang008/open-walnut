@@ -4,7 +4,7 @@ import path from 'node:path';
 import { hasUnstoredRows, unstoredGeneration, unstoredTasks } from './unstored-rows.js';
 import { cloneOf, freezeCachedTask, pluginTaskCopy, noteFrozenWriteError, sameShallow, STORE_FREEZE_ENABLED, type FrozenTask, type RowFingerprint } from './task-cache-rows.js';
 import { boundRow, frozenReseedTasks, INSERT_COLS, judgeUnchanged, noIdChange, patchShadow, preservesShadowOrder, readDataVersion, rowFingerprint, sameFingerprint, sameIdsAs, shadowFromStoredRows, type PendingRowShadow, type RowShadow } from './task-row-shadow.js';
-import { decodeTaskRows, type DecodedTaskRows } from './task-store-load.js';
+import { decodeTaskRows, decodeTaskRowsInSlices, readTaskRowsOffThread, type DecodedTaskRows } from './task-store-load.js';
 import { INBOX_PROJECT, isInboxProject, projectOrInbox, sameProject } from './inbox-project.js';
 import { migrateInboxProject } from './inbox-migration.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -323,7 +323,8 @@ function shadowFromSnapshot(handle: Parameters<typeof readDataVersion>[0]): RowS
 }
 
 /**
- * A full load's tasks and shadow become the cached snapshot (loadStore's read). The shadow is the rows as read, each the
+ * A full load's tasks and shadow become the cached snapshot (loadStore's own read, or the boot's
+ * read off the loop thread, prewarmTaskStore). The shadow is the rows as read, each the
  * stored-fingerprint of the task decoded from it (task-store-load.ts, which froze them). Without it
  * the first whole-store write after a start or another connection's commit fingerprinted every row
  * (shadowFromSnapshot: 150 ms of CPU for the user's 8.9k tasks, inside the write's transaction).
@@ -345,6 +346,72 @@ function applyLoadedStore(db: NonNullable<ReturnType<typeof getDb>>, decoded: De
     }
   }
   return store;
+}
+
+// ── The boot's load, its rows read off the loop thread ──
+/** The boot's load while it runs (prewarmTaskStore): every loadStore waits for it, then reads the cache it filled or loads in place. */
+let bootLoad: Promise<void> | null = null;
+/** Reads of the rows a write made stale before they were applied, read again this many times in all. */
+const BOOT_LOAD_ATTEMPTS = 3;
+/** WALNUT_TASK_BOOT_LOAD_OFF_THREAD=0: the boot loads in place, as before (an instant revert). */
+const BOOT_LOAD_OFF_THREAD = process.env.WALNUT_TASK_BOOT_LOAD_OFF_THREAD !== '0';
+
+/** The store's state when an off-thread read began: its rows are the store's only while every part still holds. */
+interface StoreMark { db: NonNullable<ReturnType<typeof getDb>>; version: string | null; changes: number; gen: number }
+function storeMark(db: StoreMark['db']): StoreMark {
+  return { db, version: readDataVersion(db), changes: totalChanges(), gen: taskStoreGen };
+}
+/**
+ * No commit since the mark: the same connection (not reopened), no other connection's commit
+ * (data_version, a replica's copy apply on its own connection among them), no row this connection
+ * changed (total_changes), and no snapshot change here (a write's drop or patch). The worker read
+ * after the mark, so with no commit since, its rows are the table's now.
+ */
+function markHolds(mark: StoreMark): boolean {
+  const db = getDb();
+  return db === mark.db && mark.version !== null && mark.changes >= 0 && readDataVersion(db) === mark.version
+    && totalChanges() === mark.changes && taskStoreGen === mark.gen;
+}
+
+/**
+ * The server's first load of the task store, before it listens (server.ts): the rows are read on a
+ * worker thread and decoded on the loop in slices, so the load never holds the loop (2026-12-13: the
+ * one `SELECT * FROM tasks` of a host's boot held it 4,309 ms, 8,853 rows, its file cold). A reader
+ * that comes meanwhile waits for it (loadStore). Rows a commit made stale before they were applied
+ * are read again, BOOT_LOAD_ATTEMPTS in all; when every attempt is stale or the read fails, nothing
+ * is applied and the next reader loads in place, as before. The number of tasks.
+ */
+export async function prewarmTaskStore(): Promise<number> {
+  await ensureInit();
+  if (BOOT_LOAD_OFF_THREAD && STORE_CACHE_ENABLED && taskStoreCache === null && bootLoad === null) {
+    const run = loadOffThread().catch((err) => {
+      log.task.warn('task store boot load failed off the loop thread; the first reader loads in place', { error: err instanceof Error ? err.message : String(err) });
+    }).finally(() => { if (bootLoad === run) bootLoad = null; });
+    bootLoad = run;
+  }
+  return (await readStoreView()).tasks.length;
+}
+
+async function loadOffThread(): Promise<void> {
+  for (let attempt = 1; attempt <= BOOT_LOAD_ATTEMPTS; attempt++) {
+    const db = getDb();
+    if (!db || taskStoreCache !== null) return;
+    const mark = storeMark(db);
+    const startedAt = Date.now();
+    const rows = await readTaskRowsOffThread(db);
+    const readMs = Date.now() - startedAt;
+    const decoded = await decodeTaskRowsInSlices(rows, true);
+    // Checked and applied in one step: nothing runs between.
+    if (taskStoreCache !== null) return;
+    if (!markHolds(mark)) {
+      // `next`: read again, or (the last attempt) leave the load to the first reader, in place.
+      log.task.info('task store boot load: a commit landed while the rows were read', { attempt, rows: rows.length, next: attempt < BOOT_LOAD_ATTEMPTS ? 'read again' : 'load in place' });
+      continue;
+    }
+    applyLoadedStore(db, decoded);
+    log.task.info('task store loaded off the loop thread', { tasks: rows.length, readMs, decodeMs: Date.now() - startedAt - readMs, attempt });
+    return;
+  }
 }
 
 /** Adopt the shadow built by a transaction that committed successfully. */
@@ -528,6 +595,7 @@ export function _resetForTesting(): void {
   rowShadowDataVersion = null;
   pendingRowShadow = null;
   writeLockDepth = 0;
+  bootLoad = null;
   sessionHistoryReady = false;
   sessionHistoryError = undefined;
   // Statements are bound to a connection the caller is about to replace.
@@ -940,6 +1008,8 @@ function readRegistryTables(db: NonNullable<ReturnType<typeof getDb>>): Pick<Tas
 /** The canonical store: the cache while it is current, else a fresh scan that re-seeds it. */
 async function loadStore(): Promise<TaskStore> {
   await ensureInit();
+  // The boot's load is filling the cache: wait for it rather than scan the table on the loop beside it.
+  if (bootLoad !== null) await bootLoad;
   if (STORE_CACHE_ENABLED && taskStoreCache !== null) {
     // Trust the cache only while no OTHER connection has committed since it was
     // filled (same trust boundary as rowShadowIfCurrent — see the cache decl).

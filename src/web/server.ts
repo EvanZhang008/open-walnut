@@ -106,7 +106,7 @@ import { SessionHealthMonitor } from '../core/session-health-monitor.js'
 import { SessionReaper } from '../core/session-reaper.js'
 import { isClaudeCliInstalled } from '../core/claude-cli-detect.js'
 import { subagentRunner } from '../providers/subagent-runner.js'
-import { getTask, listTasks } from '../core/task-manager.js'
+import { getTask, listTasks, prewarmTaskStore } from '../core/task-manager.js'
 import { noteFrozenWriteError } from '../core/task-cache-rows.js'
 import { SyncRetrySchedule } from '../core/sync-retry-schedule.js'
 import { retryUnsyncedCreates, cardedCreatesOf, seedCardedCreates } from '../core/sync-create-retry.js'
@@ -3946,11 +3946,12 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   // Force task-store initialization and migrations before accepting traffic.
   // A successful but incomplete response during lazy initialization is worse
   // than a short connection wait: the SPA can persist the bogus empty state.
+  // Its rows are read off the loop thread (task-manager.ts prewarmTaskStore).
   const taskPrewarmStartedAt = Date.now()
   try {
-    const tasks = await listTasks()
+    const tasks = await prewarmTaskStore()
     log.web.info('startup: task store prewarmed before listen', {
-      tasks: tasks.length,
+      tasks,
       durationMs: Date.now() - taskPrewarmStartedAt,
     })
   } catch (err) {
