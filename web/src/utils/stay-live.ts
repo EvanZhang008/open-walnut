@@ -5,9 +5,14 @@
  * links to). Every words renderer marks its own root live (common/AgentText.tsx, chat/RichBlocks.tsx
  * RichMarkdown), so every block of words on every greyable card is live by the one rule
  * (tests/web/stay-live-words-guard.test.ts). In the node's words, links, file paths, pictures and a code
- * block's keys open; inside his own bubble (thread-bubble.tsx, a quiet key that shows the message in
- * the chat) only links do: a link takes its own click, a picture is no control and its click would
- * reach the bubble, which stays quiet. A part a renderer draws that writes (an island's Send to AI) is
+ * block's keys open. His own words (thread-bubble.tsx) are a plain bubble where no chat of the session
+ * is beside the card (the Org page, a Threads view alone): nothing around a picture there is a control,
+ * so a picture in them opens whole too. Beside the chat his bubble is a quiet key (it shows the message
+ * in the chat), and there only a link opens: a link takes its own click, a picture is no control and
+ * takes the bubble's pointer, which is off. Opening a picture writes nothing either way.
+ * A key that only goes somewhere (opens a task, a thread, a letter, a file: the owner link in a card's
+ * head, a task chip, a thread id) spreads STAY_LIVE on itself and stays live too
+ * (tests/web/stay-live-nav-guard.test.ts). A part a renderer draws that writes (an island's Send to AI) is
  * marked quiet (the part itself or around it) and stays quiet on a greyed card.
  */
 export const STAY_LIVE = { 'data-stay-live': '' } as const;

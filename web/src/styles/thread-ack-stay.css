@@ -63,10 +63,12 @@
 /* The card stays text he can select, copy and find. What he could DO on it takes no pointer
    (stay-label.tsx quietControls takes it out of the keyboard's way); what is live keeps it: its words
    (each words renderer marks its root [data-stay-live], utils/stay-live.ts): in the node's words a
-   link, a file path, a picture or a code block's keys still open; inside his own bubble (a quiet key
-   that shows the message in the chat) only a link does, since a picture there is no control and its
-   click would reach the bubble. And a key marked live (the chat card's title, its Parent link and
-   Reply; the request view's Reply, Change answer and open field). One rule for every greyed card and
+   link, a file path, a picture or a code block's keys still open; so do they in his own words where
+   they are a plain bubble (no chat beside the card); beside the chat his bubble is a quiet key that
+   shows the message there, and only a link in it opens, since a picture is no control and takes the
+   bubble's pointer, which is off. And a key marked live (one that only goes somewhere: the chat card's
+   title, its Parent link, the owner link in a card's head, a task chip; and the chat card's Reply, the
+   request view's Reply, Change answer and open field). One rule for every greyed card and
    box. A part of the words that writes ([data-stay-quiet], the part itself or inside it: an island's
    Send to AI) is quiet all the same. What sits in the stay's own label (its Undo, Clear all, Reopen,
    the "Moved to" link) is the label's to open: never taken here, so no rule there leans on the
