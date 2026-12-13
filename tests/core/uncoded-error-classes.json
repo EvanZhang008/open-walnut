@@ -198,6 +198,7 @@
   "QuickStartError",
   "RacedError",
   "ReadRefusedError",
+  "ReaderClosedError",
   "Refusal",
   "Refused",
   "RefusedCallError",
