@@ -32,7 +32,9 @@
  * - Leaving phone layout (rotate, resize) removes every layer's entry with
  *   `history.go(-depth)`, so no empty back survives a breakpoint. Menus and
  *   sheets close; a `keepOnBreakpoint` layer (session, viewer, board, file,
- *   draft, chat) keeps its owner's state, which desktop then shows.
+ *   draft, chat, task detail, notifications...) keeps its owner's state, which
+ *   desktop then shows. The store's media listener is not always the first to
+ *   see the change: the first release made off phone leaves for all layers.
  */
 import { useCallback, useContext, useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import { PHONE_LAYOUT_QUERY, isPhoneLayout, usePhoneLayout } from './usePhoneLayout';
@@ -362,8 +364,8 @@ function install(): void {
   if (installed || typeof window === 'undefined') return;
   installed = true;
   window.addEventListener('popstate', onPopState);
-  // Registered before any React subscriber, so the layers are closed before
-  // their owners re-render as desktop.
+  // Not always first: an owner re-rendering as desktop may release its layer before this
+  // runs, and that release leaves the phone layout instead (releaseEntry).
   window.matchMedia?.(PHONE_LAYOUT_QUERY).addEventListener('change', (ev) => {
     if (!ev.matches) closeAllForBreakpoint();
   });
@@ -405,8 +407,17 @@ function openEntry(opts: PhoneOverlayOptions): LiveEntry {
   return e;
 }
 
-/** Open flipped false or the owner unmounted without close(): never onClose. */
+/** Open flipped false or the owner unmounted without close(): no onClose, except when it is the breakpoint's. */
 function releaseEntry(e: LiveEntry): void {
+  // A layer let go while the window is no phone any more: the breakpoint is what let it go.
+  // A browser fires media changes in the order their MediaQueryLists were made, so the
+  // owners' own usePhoneLayout can re-render before the store's listener runs (every first
+  // load: they subscribe before AppShell installs it) or after it (a remount of the tree:
+  // the store's list is the oldest). Whichever comes first leaves the phone layout for all
+  // layers, so both orders close, keep and unwind the same (2026-12-13: after a late-prefs
+  // remount a resize closed the panel holding an open file; on first loads it left ghost
+  // history entries instead).
+  if (stack.includes(e) && !isPhoneLayout()) { closeAllForBreakpoint(); return; }
   if (!removeFromStack(e)) return;
   notify();
   releasing.set(e.id, e);
@@ -431,7 +442,7 @@ function settleReleases(): void {
   for (const e of batch) if (releasing.get(e.id) === e) releasing.delete(e.id);
   let lowest = Infinity;
   for (const e of batch) if (e.pushed) lowest = Math.min(lowest, e.depth);
-  // Off phone the breakpoint already unwound everything.
+  // Off phone the breakpoint already unwound everything (releaseEntry runs it first).
   if (lowest !== Infinity && canUseHistory() && isPhoneLayout()) {
     pendingUnwindTo = Math.min(pendingUnwindTo ?? Infinity, lowest - 1);
   }

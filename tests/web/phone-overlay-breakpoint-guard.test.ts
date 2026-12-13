@@ -21,6 +21,7 @@ const KEEPS: Record<string, string> = {
   'components/sessions/SessionFileExplorer.tsx': 'the open file; the desktop shows it beside the tree (2026-11-07: a resize closed it)',
   'components/chat/AskWalnutSlot.tsx': 'the phone chat page; the desktop shows the same chat in its slot',
   'pages/MemoryPage.tsx': 'the open memory file; the desktop shows it beside the list',
+  'components/common/NotificationPanel.tsx': 'the same panel on the desktop; a file opened from a letter in it sits over it (2026-12-13: a resize closed the panel and the file)',
 }
 /** Owners whose layer closes: the desktop draws it differently or not at all, and it holds no work a close would end. */
 const CLOSES: Record<string, string> = {
@@ -28,7 +29,6 @@ const CLOSES: Record<string, string> = {
   'components/tasks/PhoneSearchLayer.tsx': 'phone-only search layer',
   'components/tasks/PhonePhaseSheet.tsx': 'phone-only phase picker',
   'components/layout/AppShell.tsx': 'the phone navigation drawer',
-  'components/common/NotificationPanel.tsx': 'the desktop has its own popover',
   'components/common/PhoneConfirmSheet.tsx': 'a phone-only confirm; a close is a cancel',
   'components/sessions/PromptCards.tsx': 'the full plan view, a phone-only reader',
   'components/notes/usePhoneNoteLayer.tsx': 'phone-only note layer; the desktop shows tree and note side by side',

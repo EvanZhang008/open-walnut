@@ -79,10 +79,11 @@ const CLASSIFIED: Record<string, 'true' | 'none' | 'pass'> = {
   "components/tasks/TaskDetailModal.tsx 'task-detail'": 'true',
   // A plugin's dialog is its own centred modal on the desktop too: a wider window keeps it.
   "plugins/PluginDialogHost.tsx 'sheet'": 'true',
+  // The same panel on the desktop, with the letter and any file opened from it over it.
+  "components/common/NotificationPanel.tsx 'notifications'": 'true',
   'components/sessions/phone-session-layer.tsx o.kind': 'pass',
   "components/chat/AskWalnutSlot.tsx 'asks'": 'none',
   "components/layout/AppShell.tsx 'drawer'": 'none',
-  "components/common/NotificationPanel.tsx 'notifications'": 'none',
   "components/common/PhoneConfirmSheet.tsx 'sheet'": 'none',
   "components/tasks/PhonePhaseSheet.tsx 'sheet'": 'none',
   "components/tasks/PhoneSearchLayer.tsx 'search'": 'none',

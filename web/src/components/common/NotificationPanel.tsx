@@ -77,6 +77,9 @@ export function NotificationPanel({ open, onClose: ownerClose, sidebarCollapsed 
     kind: 'notifications',
     open,
     bar: { title: 'Notifications' },
+    // The desktop shows the same panel, and a letter read in it opens its files over it: closing
+    // it on a wider window took the open file with it (2026-12-13, agent-text-paths nightly).
+    keepOnBreakpoint: true,
     onClose: () => {
       ownerCloseRef.current();
       const next = afterCloseRef.current;
