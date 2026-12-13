@@ -18,6 +18,7 @@ import { computeHistoryAnchor, collectUnsettledIds } from './history-anchor';
 import { planDeltaMerge, foldFullPayload, shiftedForkBoundary, prependOlderPage, mergeHistoryBackfill, sourceCountOf, cacheBehindScreen, copyBeatsScreen, heldForkPrefixIsStale, boundaryAfterFold, bindHeldStart, heldStartFor, type HeldFileStart } from './history-merge';
 import { fillGap, gapIndex, liveGaps, type HistoryGap } from './history-gap';
 import { isPageHidden, visibleInterval } from '@/utils/page-visibility';
+import { bumpReadOf } from './turn-end-read';
 import type { SessionHistoryResult } from '@/api/sessions';
 
 
@@ -228,6 +229,11 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // successful full/delta fetch; reset on session switch. Held in a ref so a
   // `version` bump (turn boundary) reuses it without re-running the initial load.
   const cursorRef = useRef(0);
+  // Whether a read answered the cursor (or a kept copy carried it): a known 0 is an empty session,
+  // read as a delta at its turn's end; an unknown 0 is a first load still on its way (turn-end-read.ts).
+  const cursorKnownRef = useRef(false);
+  /** The cursor a read answered or a kept copy carried. Every answer site goes through here. */
+  const adoptCursor = (at: number) => { cursorRef.current = at; cursorKnownRef.current = true; };
   // messages[] mirror so the delta-append updater has the current base without a
   // stale closure (version-effect reads it synchronously).
   const messagesRef = useRef<SessionHistoryMessage[]>([]);
@@ -330,6 +336,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       setLoadingFrom(null);
       setForkBoundaryIndex(undefined);
       cursorRef.current = 0;
+      cursorKnownRef.current = false;
       baseOffsetRef.current = 0;
       setOlderHidden(0);
       setOlderWindowed(false);
@@ -370,6 +377,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // Paging state belongs to one session; a version bump (turn boundary) keeps it.
     if (pagedSessionRef.current !== sessionId) {
       pagedSessionRef.current = sessionId;
+      // Another session's cursor says nothing of this one's.
+      cursorKnownRef.current = false;
       // Once per session, never again when an offscreen column comes back into
       // view: what it already showed must not leave the screen while it re-checks.
       setFirstCheckPending(true);
@@ -396,10 +405,10 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // the turn-prompt refetch bumped with 0 rows held, and the cancelled first load
     // was replaced by a `since=0` read: a cache adopted at 114-226 ms stayed off
     // screen until the network answered 1.6 s to 30 s later.
-    // The real cursor is the mark: Phase 1's rows carry none, so a bump between
-    // Phase 1 and Phase 2 (a turn end, an error) is still the first load too.
-    const holdsHistory = cursorRef.current > 0;
-    if (version > 0 && holdsHistory) {
+    // A cursor a read answered is the mark, 0 included (an empty session reads its
+    // turn end as a delta; turn-end-read.ts): Phase 1's rows carry none, so a bump
+    // between Phase 1 and Phase 2 (a turn end, an error) is still the first load too.
+    if (bumpReadOf(version, { at: cursorRef.current, known: cursorKnownRef.current }) === 'delta') {
       if (!shown()) {
         setFirstCheckPending(false);
         holdUntilShown(() => setHeldDeltaRun((n) => n + 1));
@@ -439,7 +448,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(full, folded));
             adoptInitialUserText(full.initialUserText);
-            cursorRef.current = folded.cursor;
+            adoptCursor(folded.cursor);
             noteGapFold(folded, heldLen);
             adoptOffset(folded.messages.length, folded.cursor, full.windowed, folded.kept);
             setHistoryCache(sessionId, {
@@ -517,7 +526,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
               });
             }
             // Advance cursor even on an empty delta (nothing new yet — archive lagging).
-            cursorRef.current = plan.cursor;
+            adoptCursor(plan.cursor);
           } else {
             // Server rebuilt (since out of range) → full replace (tail-sliced).
             diagnoseOrdering('refetch-full', sid, result.messages);
@@ -526,7 +535,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(result, folded));
             adoptInitialUserText(result.initialUserText);
-            cursorRef.current = folded.cursor;
+            adoptCursor(folded.cursor);
             noteGapFold(folded, heldLen);
             adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
             setHistoryCache(sessionId, {
@@ -591,7 +600,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       const readable = noteReady(cached.messages);
       setMessages(cached.messages);
       setForkBoundaryIndex(cached.forkBoundaryIndex);
-      cursorRef.current = cached.msgCount;
+      adoptCursor(cached.msgCount);
       gapsRef.current = liveGaps(cached.messages, cached.gaps);
       setGapsState(gapsRef.current);
       baseOffsetRef.current = cached.baseOffset ?? 0;
@@ -647,7 +656,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             initialUserText: result.initialUserText ?? initialUserTextRef.current,
             gaps: folded.gaps,
           });
-          cursorRef.current = folded.cursor;
+          adoptCursor(folded.cursor);
           noteGapFold(folded, heldLen);
           adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
           const before = messagesRef.current;
@@ -816,7 +825,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
                 if (readable) stage('historyAdopted');
                 setForkBoundaryIndex(foldedBoundary(result, folded));
                 adoptInitialUserText(result.initialUserText);
-                cursorRef.current = folded.cursor;
+                adoptCursor(folded.cursor);
                 setGaps(folded.gaps);
                 adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
                 // Write to cache for next visit
@@ -1010,7 +1019,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
             setMessages(folded.messages);
             setForkBoundaryIndex(foldedBoundary(result, folded));
             adoptInitialUserText(result.initialUserText);
-            cursorRef.current = folded.cursor;
+            adoptCursor(folded.cursor);
             noteGapFold(folded, heldLen);
             adoptOffset(folded.messages.length, folded.cursor, result.windowed, folded.kept);
             setHistoryCache(sessionId, {
@@ -1081,7 +1090,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
           const merged = prependOlderPage(held, page.messages);
           keepHeldStart(sessionId, bindHeldStart(merged, page));
           const cursor = cursorRef.current + (merged.length - held.length);
-          cursorRef.current = cursor;
+          adoptCursor(cursor);
           setMessages(merged);
           // A fork's page that reached its start carries the ancestors: mark where the fork begins.
           const forkRow = page.forkBoundaryIndex != null ? page.messages[page.forkBoundaryIndex] : undefined;
@@ -1123,7 +1132,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
         setForkBoundaryIndex(shiftedForkBoundary(result.forkBoundaryIndex, merged.length - result.messages.length));
         adoptInitialUserText(result.initialUserText);
         const fullCursor = (result.cursor ?? result.messages.length) + merged.length - result.messages.length;
-        cursorRef.current = fullCursor;
+        adoptCursor(fullCursor);
         adoptOffset(merged.length, fullCursor, result.windowed);
         setHistoryCache(sessionId, {
           messages: merged,
