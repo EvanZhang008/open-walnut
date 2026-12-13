@@ -212,10 +212,11 @@ export const daemonStatus = (d: LiveDaemon, sid: string): Promise<Record<string,
 
 /**
  * Start session `sid` on `d` running the mock CLI (writeLiveMockCli first), for the Walnut at
- * `originHome`, and register the CLI once it is idle.
+ * `originHome`, and register the CLI once it is idle. `cli`: another mock of this base in its
+ * place, one that takes the same words and leaves the same exit line (live-step-session.ts).
  */
-export async function startLiveMockSession(ctx: LiveDaemonCtx, d: LiveDaemon, sid: string, originHome: string): Promise<LiveCli> {
-  const mock = liveMockCliOf(ctx.base)
+export async function startLiveMockSession(ctx: LiveDaemonCtx, d: LiveDaemon, sid: string, originHome: string, cli?: string): Promise<LiveCli> {
+  const mock = cli ?? liveMockCliOf(ctx.base)
   const reply = await daemonCall(d, { cmd: 'start', sid, cwd: d.dir, message: 'init', args: [process.execPath, mock, sid, path.join(d.dir, `${sid}.inbox.jsonl`)], origin: { home: originHome } }, 20_000)
   if (reply.ok !== true) throw new Error(`${d.name}: start ${sid}: ${JSON.stringify(reply)}`)
   await waitUntil(() => { try { return fs.readFileSync(path.join(d.dir, 'streams', `${sid}.jsonl`), 'utf8').includes('"state":"idle"') } catch { return false } }, 30_000, `${sid} idle`)

@@ -36,6 +36,11 @@
  * leader's boot script answers two hooks of src/core/leader/switch/host-follow.ts on its control port
  * (dropOwnDaemonDuties, announceSwitchStop), so they run inside the leader's own process.
  *
+ * A test that needs a command run inside S (TwinOptions.stepCli): S's CLI is the step CLI
+ * (live-step-session.ts), which starts each command the test names as its own child, with the
+ * environment its daemon gave the session; `companionConfig` adds lines to the companion's own
+ * config.yaml (tests/e2e/led-asks-mac-away-live-e2e.test.ts turns an experiment on there).
+ *
  * Isolation and cleanup are tests/e2e/leader-takeover-live-e2e.test.ts's: walls, LiveProcs, fresh
  * auth.json, a refusing `claude` and `ssh` on the servers' PATH, TERM and proven exits only.
  */
@@ -49,6 +54,7 @@ import { liveEnv } from './live-isolation.js'
 import { BOOT_HEAD, BOOT_TAIL, blankServer, bootLiveServer, finishLive, guardLogOf, liveBase, prepareServer, resumeOnTerm, type LiveServer } from './live-run.js'
 import { builtDaemonBinary, daemonCall, spawnLiveDaemon, startLiveMockSession, stopLiveMockSessions, writeLiveMockCli, type LiveCli, type LiveDaemon, type LiveDaemonCtx } from './live-daemon.js'
 import { startSilentLinkProxy, type SilentLinkProxy } from './silent-link-proxy.js'
+import { writeLiveStepCli } from './live-step-session.js'
 import { testBun } from './bun-runtime.js'
 import { copyLeaderData, freePort } from './leader-data-copy.js'
 
@@ -145,7 +151,7 @@ async function startCompanion(): Promise<void> {
   const { companion, tokens } = world
   await prepareServer(companion, world.base, 'companion')
   await fsp.mkdir(path.join(world.base, 'hub'), { recursive: true })
-  await fsp.writeFile(path.join(companion.data, 'config.yaml'), 'version: 1\nuser:\n  name: Box\n')
+  await fsp.writeFile(path.join(companion.data, 'config.yaml'), ['version: 1', 'user:', '  name: Box', ...(twinOpts.companionConfig ?? []), ''].join('\n'))
   const now = new Date().toISOString()
   await fsp.writeFile(path.join(companion.data, 'auth.json'), JSON.stringify({ devices: [
     { name: 'mac-primary', tokenHash: sha256(tokens.mac), createdAt: now },
@@ -274,6 +280,10 @@ let firstBootSnippet = ''
  */
 export interface TwinOptions {
   macConfig?: string[]; macEnv?: Record<string, string>; companionEnv?: Record<string, string>; leaderSwitch?: boolean; recordCompanionOutward?: boolean
+  /** Lines added to the companion's own config.yaml (its settings are its own file, never a copy of the Mac's). */
+  companionConfig?: string[]
+  /** S runs the step CLI (live-step-session.ts): the test has it run real commands, as its agent's Bash tool would. */
+  stepCli?: boolean
   /** More sessions on the dev box, each started by the Walnut at `home` (another Walnut's, when it is not the Mac's). */
   devboxSessions?: Array<{ sid: string; home: string }>
 }
@@ -594,7 +604,7 @@ export async function setupTwinMac(prefix: string, firstBoot = '', opts: TwinOpt
   world.net.keeper = await startSilentLinkProxy(world.devbox.port)
   world.net.found = await startSilentLinkProxy(world.devbox.port)
   await preparePrimary()
-  world.clis.push(await startLiveMockSession(daemonCtx(), world.devbox, S, world.primary.data))
+  world.clis.push(await startLiveMockSession(daemonCtx(), world.devbox, S, world.primary.data, opts.stepCli ? writeLiveStepCli(world.base) : undefined))
   for (const extra of opts.devboxSessions ?? []) {
     const cli = await startLiveMockSession(daemonCtx(), world.devbox, extra.sid, extra.home)
     // Another Walnut's session is stopped as that Walnut: the leader's stop of it is refused.
