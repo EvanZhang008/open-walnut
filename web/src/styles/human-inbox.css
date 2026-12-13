@@ -229,17 +229,8 @@
   color: var(--warning);
 }
 
-/* A full-width key of the button family: its label, then its line of why under it. */
-.hib-action-btn {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  text-align: left;
-  white-space: normal;
-}
-
-.hib-action-label { font-size: var(--font-size-md); font-weight: 600; }
-.hib-action-desc { font-size: var(--font-size-sm); color: var(--fg-secondary); }
+/* An action (`.hib-action-btn`) is the card family's option row: drawn in
+   components/actions/ask-card.css, its one home. Nothing here restyles it. */
 
 /* Both are the shared AnswerBox (styles/answer-box.css); these only place it. */
 .hib-freetext-box { width: 100%; box-sizing: border-box; }

@@ -51,6 +51,8 @@ import { useThreadPane } from './useThreadPane';
 import { useDraft } from '@/hooks/useDraft';
 import { draftKey } from '@/utils/drafts';
 import '@/styles/human-inbox.css';
+// A letter's actions are the card family's option rows.
+import '@/components/actions/ask-card.css';
 import { ScrollToBottomButton } from '@/components/common/ScrollToBottomButton';
 import { taskPath } from '@/utils/task-path';
 import { openAgentRef, type AgentRef } from '@/utils/agent-ref-open';

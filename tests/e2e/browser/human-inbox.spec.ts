@@ -256,6 +256,25 @@ test('an action_required letter arrives, reads in the reader, and one click answ
   await expect(reader.locator('.hib-actions-head')).toHaveText('Ask AI decision')
   await expect(reader.locator('.hib-actions')).toContainText('They do not directly change email or tasks.')
   await expect(reader.locator('.hib-action-label').first()).toHaveText('Ask AI: Ship it now')
+  // An action is the card family's option row (ask-card.css; until 2026-12-13 a capsule key with a
+  // bold label): a row's 8 px corner, the page's fill inside a hairline, 34 px, its label
+  // 13 px at weight 500 and its why in small grey after it.
+  const actionLook = await reader.locator('.hib-action-btn').first().evaluate((el) => {
+    const key = getComputedStyle(el)
+    const label = getComputedStyle(el.querySelector('.hib-action-label')!)
+    const why = getComputedStyle(el.querySelector('.hib-action-desc')!)
+    const probe = document.createElement('i')
+    probe.style.cssText = 'position:absolute;background:var(--bg);color:var(--fg-muted)'
+    document.body.append(probe)
+    const page = getComputedStyle(probe)
+    const tokens = { fill: page.backgroundColor, muted: page.color }
+    probe.remove()
+    return {
+      corner: key.borderTopLeftRadius, floor: key.minHeight, edge: key.boxShadow.includes('inset'), fill: key.backgroundColor === tokens.fill,
+      size: label.fontSize, weight: label.fontWeight, whySize: why.fontSize, whyGrey: why.color === tokens.muted,
+    }
+  })
+  expect(actionLook).toEqual({ corner: '8px', floor: '34px', edge: true, fill: true, size: '13px', weight: '500', whySize: '12px', whyGrey: true })
 
   // Email-client posture: popups only (so a link is not a dead click), never scripts.
   const frame = reader.locator('.hib-html-frame')

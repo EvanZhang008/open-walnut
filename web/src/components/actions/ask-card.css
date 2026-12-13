@@ -140,13 +140,29 @@
 /* Its options: a list, one row each, its line of why beside it in small grey (cut to the row), the
    recommended row blue with its word at the right. The why is the button's data-detail, drawn
    here, so the button's name stays its label. */
+.hib-actions .btn.hib-action-btn,
 .ask-card-answer .org-answer-options .btn,
 .ask-card-answer .org-answer-check {
   flex: 1 1 100%; min-width: 0; justify-content: flex-start; gap: 10px; text-align: left;
   background: var(--bg); box-shadow: inset 0 0 0 1px var(--border);
   border-radius: var(--radius-sm); /* shape: an option is a row of the card's list, not a key */
 }
-.ask-card-answer .org-answer-options .btn:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 4%, var(--bg)); }
+.ask-card-answer .org-answer-options .btn:hover:not(:disabled),
+.hib-actions .btn.hib-action-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--fg) 4%, var(--bg)); }
+/* A letter's actions in the Inbox reader (LetterView.tsx) are the same option rows (2026-11-20, the
+   user: "it has to be unified"; until 2026-12-13 they were capsule keys, 52 px tall, with a bold label).
+   The reader is no card, so the row's size and words are said here as the card's keys say them
+   above; its why is a span after the label, under it when the row has no room beside it. */
+.hib-actions .btn.hib-action-btn {
+  flex: 0 0 auto; flex-wrap: wrap; align-items: center; row-gap: 0;
+  min-height: 34px; padding: 4px 12px; border: none;
+  color: var(--fg); font-size: var(--font-size-md); font-weight: 500; white-space: normal;
+}
+.hib-actions .hib-action-desc {
+  flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere;
+  font-size: var(--font-size-sm); font-weight: 400; color: var(--fg-muted);
+}
+.hib-actions .btn.hib-action-btn:is(:disabled, [aria-disabled='true']) .hib-action-desc { color: var(--btn-off-text); }
 .ask-card-answer .org-answer-options .btn.btn-primary { box-shadow: none; }
 /* The why wraps under the label when the row has no room beside it, read whole, never cut to a
    hover (2026-11-30: a recommended option's why read "Two days ..." in a narrow rail). */
