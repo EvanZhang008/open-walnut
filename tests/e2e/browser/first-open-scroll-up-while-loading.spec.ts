@@ -140,6 +140,10 @@ test.describe('First open — scroll up while the full history is still loading'
     const earlier = history.locator('.session-show-earlier-btn');
     await expect(history).toContainText(`History message ${TOTAL - 1}`, { timeout: 15000 });
     await expect(earlier).toHaveText('Load earlier turns', { timeout: 15000 });
+    // The copy the reopen paints is the full read's 16 rows: the first rows on screen are the
+    // screen read's 8, and the full read lands 1.5 to 2.6 s after them on a loaded host (measured
+    // 2026-12-13: a reload before it landed kept no copy, and the reopen drew 8 rows).
+    await expect(history).toContainText(`History message ${TOTAL - HELD}`, { timeout: 15000 });
     // Let the visit's copy reach IndexedDB, then reopen.
     await page.waitForTimeout(1500);
     visit = 1;
