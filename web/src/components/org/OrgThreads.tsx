@@ -137,7 +137,7 @@ import { firstAsk, latestLine, openCardLatest } from './thread-reply-card-model'
 import { useOpenerFrom } from './thread-opener-from';
 import { cardAckDrawn, cardAckPatch, cardDrawn } from './thread-card-ack';
 import { CardAckAll } from './CardAckAll';
-import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveHeld, useLiveIdsKey } from './card-stream';
+import { useCardStreamSession, useLiftedLive, useLiveFor, useLiveIdsKey } from './card-stream';
 import { liveHeadOf, liveInRows, liveRow, liveRows, useLiveRowsThread } from './card-live-thread';
 import { useLiveShown } from './card-live-hold';
 import { LiveLatestRoom, LiveRoom } from './card-live-words';
@@ -228,7 +228,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The words its session writes now (threads_card_stream, card-stream.ts), until stored: a typed live row of the
   // row models only, built from `rows` (card-live-thread.ts); every other reader reads the stored thread `t`.
   // Drawn once the page holds a read of the node begun after them (card-live-hold.ts), so they never move.
-  const liveNow = useLiveHeld(useLiveFor(t), t, state.threads), liveSid = useCardStreamSession(), live = useLiveShown(t, liveNow && replyCard && !t.closed ? liveNow : null, liveSid, owner?.id);
+  const liveNow = useLiveFor(t), liveSid = useCardStreamSession(), live = useLiveShown(t, liveNow && replyCard && !t.closed ? liveNow : null, liveSid, owner?.id);
   const rows = useLiveRowsThread(t, live, liveSid);
   /** The whole conversation shown, in place of what the card keeps. */
   const [open, setOpen] = useState(false);

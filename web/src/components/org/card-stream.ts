@@ -44,7 +44,6 @@ import { useExperimentalFlags } from '@/hooks/useExperimental';
 import { serverNow } from '@/hooks/useHostStatus';
 import { pageNow } from './page-clock';
 import type { OrgThread } from '@/api/org-threads';
-import { liveHeldFills } from './card-live-thread';
 import { cardsReadOf, cardStreamIn, END_WAIT_MS, NEW_WATCH, nextLift, nextLiftAt, NO_LIFT, NONE, STREAM_READ_MS, storedTookOver, watchStep, type LiftState, type LiveCard, type LiveCards, type TurnWatch } from './card-stream-model';
 
 export type { LiveCard, LiveCards } from './card-stream-model';
@@ -79,16 +78,6 @@ export class LiveStore {
   idsKey = (): string => this.ids;
   /** The threads the turn holds words for, being written or not, as one sorted key. */
   heldKey = (): string => this.held;
-  private lined = '';
-  /** Every thread the turn's lines name so far (lib/card-stream.ts lineThreads), as one sorted key: a held fill reads it (useLiveHeld). */
-  linedKey = (): string => this.lined;
-  /** Put the threads the turn's lines name (sorted). Called with the cards, from the stream's timer, never at render. */
-  setLined(ids: readonly string[]): void {
-    const key = ids.join(' ');
-    if (key === this.lined) return;
-    this.lined = key;
-    for (const cb of [...this.subs]) cb();
-  }
   /**
    * Put the turn's cards: each unchanged card keeps its object, so its readers do not redraw. A card
    * keeps the time its words were first put (`at`, read by the card as the answer's time: card-live-thread.ts),
@@ -134,8 +123,7 @@ export function useLiveWords(t: Pick<OrgThread, 'id' | 'was'>): LiveCard | undef
 export const useCardStreamSession = (): string | undefined => useContext(CardStreamContext).sid;
 
 /** A thread's live state as the card reads it: still being written, and since when (LiveStore.put): `at` on the server clock estimate, `seen` on the page clock. */
-/** `held: false`: the words fill no holding words on this card (useLiveHeld, the store's heldFills). */
-export interface LiveFor { writing: boolean; at: string; seen: number; ends?: boolean; held?: false }
+export interface LiveFor { writing: boolean; at: string; seen: number; ends?: boolean }
 
 /**
  * Whether thread `t` shows live words now, and whether they are still being written: the card's
@@ -190,18 +178,6 @@ export function useLiveForKey(all: readonly OrgThread[] | null): string {
   }).map((t) => t.id).join(' ') : ''));
 }
 
-/**
- * Thread `t`'s live state with the held fill as the store will read it at the turn's end (card-live-thread.ts liveHeldFills,
- * the store's rule, called): `held: false` when the turn's words on this card answer his question on another thread of `all`
- * that no line of the turn names, so they fill no holding words here (QA r28). `live` itself otherwise.
- */
-export function useLiveHeld(live: LiveFor | null, t: OrgThread, all: readonly OrgThread[] | null): LiveFor | null {
-  const { store, sid } = useContext(CardStreamContext);
-  const lined = useSyncExternalStore(store?.subscribe ?? noSub, () => store?.linedKey() ?? '');
-  const off = useMemo(() => !!live && !!all && !liveHeldFills(t, all, new Set([t.id, ...(lined ? lined.split(' ') : [])]), sid, live.at || undefined), [live, t, all, lined, sid]);
-  return useMemo(() => (live && off ? { ...live, held: false as const } : live), [live, off]);
-}
-
 /** Whether thread `t`'s words are being written now: its "Writing" mark's own slice, never the words (a delta redraws no mark). */
 export function useLiveWriting(t: Pick<OrgThread, 'id' | 'was'>): boolean {
   const { store } = useContext(CardStreamContext);
@@ -252,10 +228,9 @@ export function useCardStream(sid: string | undefined): CardStream {
       const r = watchStep(w, st, sessionStatusStore.getStatus(sid)?.process_status, Date.now(), unshown);
       w = r.w;
       if (r.newTurn) { store.begin(serverNow()); if (drop) { clearTimeout(drop); drop = null; } }
-      if (r.lined) store.setLined(r.lined);
       if (r.cards) store.put(r.cards);
       // Ended: the words wait END_WAIT_MS (the server's bound) at most; useLiveFor swaps in the stored card as the server writes or says it wrote nothing.
-      if (r.ended) { if (drop) clearTimeout(drop); drop = setTimeout(() => { store.setLined([]); store.put(NONE); }, END_WAIT_MS); }
+      if (r.ended) { if (drop) clearTimeout(drop); drop = setTimeout(() => store.put(NONE), END_WAIT_MS); }
     };
     const soon = (data: unknown) => {
       if ((data as { sessionId?: string })?.sessionId !== sid || timer) return;
@@ -265,7 +240,7 @@ export function useCardStream(sid: string | undefined): CardStream {
     // An error turn writes no card: its words go at once.
     const failed = (data: unknown) => {
       const d = data as { sessionId?: string; retryAt?: string };
-      if (d?.sessionId === sid && !d.retryAt) { w = { ...w, endedAt: Date.now() }; store.setLined([]); store.put(NONE); }
+      if (d?.sessionId === sid && !d.retryAt) { w = { ...w, endedAt: Date.now() }; store.put(NONE); }
     };
     // A reply sent back (the turn-end language check) leaves the card as it leaves the chat.
     const listeners: Array<[string, (data: unknown) => void]> = [['session:text-delta', soon], ['session:reply-sent-back', soon], ['session:result', ended], ['session:error', failed]];

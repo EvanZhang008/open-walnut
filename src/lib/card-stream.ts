@@ -101,19 +101,3 @@ export function endLines(texts: readonly string[]): ReadonlySet<string> {
   }
   return new Set([...newest].filter(([, state]) => state === 'answered' || state === 'done').map(([thread]) => thread));
 }
-
-/**
- * Every thread the turn's lines name so far, as the turn's end reads them (core/org/reply-part-answers.ts partAnswers
- * `lined`): a line's thread, a merge line's two, and each thread opened whose line has not come yet (its words are this
- * turn's). For the live card's held fill (core/org/reply-part.ts heldFills); never part of cardStreamParts, so the phone's
- * shared cases are unchanged. It reads which threads, never words. Pure.
- */
-export function lineThreads(texts: readonly string[]): string[] {
-  const msgs = streamMessages(texts);
-  if (!msgs) return [];
-  const reads = readCardTurn(msgs, CARD_STREAM_READ);
-  const out = new Set<string>();
-  for (const r of reads) for (const c of r.cards) { out.add(c.thread); if (c.merge) out.add(c.merge); }
-  for (const seg of reads[reads.length - 1]?.carry?.segs ?? []) out.add(seg.thread);
-  return [...out].sort();
-}

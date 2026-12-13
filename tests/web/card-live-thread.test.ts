@@ -10,11 +10,12 @@
  * The rows of the live card are compared with the rows of the stored one. Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { cardView, setReadsNothingRead, type ViewMessage, type ViewThread } from '../../src/core/org/thread-view'
 import { partWords, REPLY_PART_MAX } from '../../src/core/org/reply-part'
 import { cardDrawn, boxesAckAll } from '../../web/src/components/org/thread-card-ack'
-import { liveAnswers, liveBoxes, liveHeadOf, liveHeldFills, liveRow, liveRows, liveRowsThread, liveWordsOf } from '../../web/src/components/org/card-live-thread'
-import { partAnswers } from '../../src/core/org/reply-part-answers'
+import { liveBoxes, liveHeadOf, liveRow, liveRows, liveRowsThread, liveWordsOf } from '../../web/src/components/org/card-live-thread'
 import { fileMessage } from '../../src/core/org/threads-model'
 import { openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
 import { threadBadge } from '../../web/src/components/org/thread-badge'
@@ -189,38 +190,26 @@ describe('the head while a reply is written is the live state\'s, whichever feed
   })
 })
 
-describe('words that answer his question on another thread fill no holding words on this card, live as stored (QA r28, 2026-12-13)', () => {
-  // Home: q1 held by holding words, q2 answered in full since (so a result may fill q1). Other: his q3, no answer yet.
-  // The turn answers q3 but writes its line for home only: the words are q3's answer spoken on home's card.
-  const WORDS = 'Lash the poles where they cross, about a hand below the tops, so the wind cannot spread them.'
-  const home = { id: 'th-0a1b2c3d4e31', title: 'Bean poles', state: 'answered', messages: [
+describe('the live card keeps the holding words\' fill while it streams, whatever other threads hold (QA r28, review r1 M2 and M3)', () => {
+  // Home: q1 held by holding words, q2 answered in full since. Which threads the turn's lines name is known only at the turn's
+  // end, so the store's stray rule (reply-part.ts heldFills) is never read here: the words draw under q1 from the first delta
+  // to the end, and in the one shape the store files them elsewhere they move once, at the swap to the stored card.
+  const home = { id: 'th-0a1b2c3d4e31', title: 'Bean poles', state: 'working', messages: [
     msg('tm-0000000000r1', 12, 'How tall should the poles be?', { text: 'Checking the seed packet.', minAgo: 11, interim: true }),
     msg('tm-0000000000r2', 9, 'And how far apart?', { text: 'About thirty centimetres apart along the row, two rows.', minAgo: 8 }),
   ] } as unknown as T
-  const other = { id: 'th-0a1b2c3d4e32', title: 'Wind', state: 'working', messages: [msg('tm-0000000000r3', 3, 'Do they need a crossbar?')] } as unknown as T
-  const LIVE = { at: LIVE_AT, ends: true }
-  const filledLive = (held: boolean) => liveAnswers(home as never, undefined, LIVE_AT, true, held).map((m) => m.id)
-  const stored = (threads: T[]) => partAnswers({ threads } as never, [{ thread: home.id, part: WORDS, state: 'answered' }], () => true, { after: at(8), upTo: at(0) }, at(0)).flatMap((p) => p.messages)
-
-  it('the store files none under q1; the live card, with the same rule, draws none there either', () => {
-    expect(stored([home, other])).toEqual([])
-    const held = liveHeldFills(home as never, [home, other] as never, new Set([home.id]), undefined, LIVE_AT)
-    expect(held).toBe(false)
-    expect(filledLive(held)).toEqual(stored([home, other]))
-    const r = liveRowsThread(home as never, { ...LIVE, held: false }).t as unknown as T
-    expect(r.messages.map((m) => m.answer?.text === FILL)).toEqual([false, false])
-    expect(r.messages[0].answer?.text).toBe('Checking the seed packet.')
+  it('streaming and at the end, the words go under q1', () => {
+    for (const ends of [false, true]) {
+      const r = liveRowsThread(home as never, { at: LIVE_AT, ends }).t as unknown as T
+      expect(r.messages.map((m) => m.answer?.text === FILL), `ends=${ends}`).toEqual([true, false])
+    }
   })
-  it('a line names the other thread (a merge line too): the words fill q1 as before, live as stored', () => {
-    const merged = partAnswers({ threads: [home, other] } as never, [{ thread: home.id, part: WORDS, state: 'answered' }, { thread: home.id, merge: other.id }], () => true, { after: at(8), upTo: at(0) }, at(0)).flatMap((p) => p.messages)
-    expect(merged).toEqual(['tm-0000000000r1'])
-    const held = liveHeldFills(home as never, [home, other] as never, new Set([home.id, other.id]), undefined, LIVE_AT)
-    expect(held).toBe(true)
-    expect(filledLive(held)).toEqual(merged)
-  })
-  it('no other question of his waits: the words fill q1 (the old rule), live as stored', () => {
-    expect(stored([home])).toEqual(['tm-0000000000r1'])
-    expect(liveHeldFills(home as never, [home] as never, new Set([home.id]), undefined, LIVE_AT)).toBe(true)
-    expect(filledLive(true)).toEqual(['tm-0000000000r1'])
+  it('no web file reads the store\'s stray rule or the turn\'s line threads (the live path takes no other thread)', () => {
+    const files: string[] = []
+    const walk = (d: string) => { for (const e of readdirSync(d, { withFileTypes: true })) { const p = join(d, e.name); if (e.isDirectory()) walk(p); else if (/\.tsx?$/.test(e.name)) files.push(p) } }
+    walk(join(__dirname, '../../web/src'))
+    const hits = files.filter((f) => /\b(heldFills|lineThreads|setLined|useLiveHeld|liveHeldFills)\b/.test(readFileSync(f, 'utf8')))
+    expect(hits).toEqual([])
+    expect(liveRowsThread.length).toBeLessThanOrEqual(3)
   })
 })
