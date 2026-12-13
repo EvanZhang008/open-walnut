@@ -76,7 +76,9 @@ describe('drill N2: the connect push never replaces another Walnut\'s walnut-net
   it('flag off: the push is the one sent before, byte for byte, shared daemon or not', async () => {
     process.env.WALNUT_HOST_SERVICE_SETS = '0'
     h.conn = { serviceSet: '', daemonServes: sharedServes() }
-    expect(await pushed()).toEqual([{ relays: [RELAY], relayRoots: [], members: [{ id: MAC, name: 'Mac', accept: true }] }])
+    // The same list; a daemon with net-adopt-v1 (every one here) also gets the leader's
+    // net_survives_restart, off in this config.
+    expect(await pushed()).toEqual([{ relays: [RELAY], relayRoots: [], members: [{ id: MAC, name: 'Mac', accept: true }], survivesRestart: false }])
   })
 
   it('flag on and a daemon another Walnut shares: no list is pushed there', async () => {

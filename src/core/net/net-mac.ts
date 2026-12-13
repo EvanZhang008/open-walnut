@@ -26,6 +26,7 @@ import { cutOffByNoRelay, relayChoice, relaysOfChoice, type RelayChoice } from '
 import { machineLinks, noteSeen, runningChoice, waitForModes } from './net-seen.js'
 import { keepWhere, noteWhere, withWhere } from './net-where.js'
 import { needCapability } from '../../providers/daemon-capability-need.js'
+import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js'
 
 /** Why a throwaway server (a developer's test server, or the Demo) takes no part in the host network. */
 async function notOnThisServer(): Promise<string> {
@@ -290,7 +291,15 @@ async function pushToHost(name: string, endpoint: string, s: NetState, relayMove
     out = { host: name, endpoint, told: false, skipped: true, why: "another Walnut runs its walnut-net" }
   } else {
     try {
-      const r = await conn.send('net.configure', hostConfig(s, view.lead, endpoint), 20_000) as { ok?: boolean; error?: string } | undefined
+      // The experiment net_survives_restart rides the list to a daemon that knows it (net-adopt-v1, asked
+      // without noting a need: an older daemon only keeps today's behaviour);
+      // that daemon keeps it for its own restarts (providers/net-adopt.ts).
+      let survives = {}
+      if (conn.hasCapability('net-adopt-v1')) {
+        const { getConfig } = await import('../config-manager.js')
+        survives = { survivesRestart: experimentalEnabled((await getConfig() as { experimental?: ExperimentalFlags }).experimental, 'net_survives_restart') }
+      }
+      const r = await conn.send('net.configure', { ...hostConfig(s, view.lead, endpoint), ...survives }, 20_000) as { ok?: boolean; error?: string } | undefined
       out = r && r.ok === false ? { host: name, endpoint, told: false, why: r.error ?? 'refused' } : { host: name, endpoint, told: true }
     } catch (err) {
       log.session.warn('net: could not hand a machine its member list', { host: name, error: (err as Error).message })
