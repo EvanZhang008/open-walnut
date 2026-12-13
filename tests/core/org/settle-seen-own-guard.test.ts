@@ -6,7 +6,9 @@
  *     "he reacted to this card" check (thread-settle.ts reactedOnCard, gated by threads_settle_seen_own:
  *     with it on, only his words on or about the card count);
  *   - nothing on it for him ('done'): it asks the one "nothing waits on him" check (waitsOnHim).
- * A new reason, or a new function writing such a close, fails until it is listed and goes through its check.
+ * A new reason, or a new function writing such a close (a declaration or an arrow, its reason a literal
+ * or a variable), fails until it is listed and goes through its check; so does a new caller of
+ * settleVerdict that lets a node's own close through (DOORS: closeSettles).
  * (The wider ratchets: tests/core/org/thread-settle-ratchet.test.ts counts every close and known mark;
  * tests/core/org/node-close-doors.test.ts every door a close goes through.)
  */
@@ -27,9 +29,16 @@ function sources(dir: string): string[] {
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8')
 /** Code only: comment lines out, so a rule's words that name a close are no close. */
 const code = (text: string): string => text.split('\n').filter((l) => !/^\s*(\*|\/\/|\/\*)/.test(l)).join('\n')
-/** Top-level functions, each to the next. */
+/** A top-level function's start: a declaration, or a const bound to an arrow or a function expression (review r1 M4). */
+const START = /^(?:export )?(?:(?:async )?function\*? (\w+)|(?:const|let) (\w+)\s*(?::[^=]+)?=\s*(?:async\s+)?(?:function\b|\([^)]*\)\s*(?::[^=]+)?=>|\w+\s*=>))/
+/** Top-level functions, each to the next; the text before the first one is '?'. */
 const functions = (text: string): Array<{ name: string; body: string }> =>
-  text.split(/\n(?=(?:export )?(?:async )?function )/).map((body) => ({ name: /function (\w+)/.exec(body)?.[1] ?? '?', body }))
+  text.split(/\n(?=(?:export )?(?:async )?function|(?:export )?(?:const|let) \w+)/).map((body) => {
+    const m = START.exec(body)
+    return { name: m?.[1] ?? m?.[2] ?? '?', body }
+  })
+/** A close by Walnut written in place: a `closed` object carrying a `settled` reason, a literal or a variable (review r1 M3). */
+const WRITES_CLOSE = /\bclosed: \{[^}]*\bsettled: /
 
 /** Each reason a close by Walnut may carry, and what it rests on. */
 const REASONS: Record<string, 'seen' | 'done'> = { chat: 'seen', day: 'done', complete: 'done' }
@@ -40,8 +49,30 @@ const WRITERS: Record<string, 'seen' | 'done'> = {
   'src/core/org/thread-settle.ts doneDayFile': 'done',
   'src/core/org/thread-complete-close.ts completeCloseFile': 'done',
 }
+/**
+ * Each function that lets a node's own close through without his reaction (it writes no `settled`
+ * reason: the node's close carries its own), and what it rests on (review r1 m6). Found as every
+ * caller of settleVerdict but the writers above.
+ */
+const DOORS: Record<string, 'seen'> = {
+  'src/core/org/thread-settle.ts closeSettles': 'seen',
+}
 /** The two functions that build such a close; only the writers above call them. */
 const BUILDERS = /\b(?:settledThread|completeClosedThread)\(/
+
+/** Every function of `files` (path, code) that writes such a close, as `<path> <function>`. */
+function closeWriters(files: Array<[string, string]>): string[] {
+  const found = new Set<string>()
+  for (const [rel, text] of files) {
+    if (!BUILDERS.test(text) && !WRITES_CLOSE.test(text)) continue
+    for (const f of functions(text)) {
+      if (f.name === 'settledThread' || f.name === 'completeClosedThread') continue
+      if (BUILDERS.test(f.body) || WRITES_CLOSE.test(f.body)) found.add(`${rel} ${f.name}`)
+    }
+  }
+  return [...found].sort()
+}
+const srcFiles = (): Array<[string, string]> => sources('src').map((rel) => [rel, code(read(rel))])
 
 describe('every close Walnut makes by itself goes through its check', () => {
   it('every reason a close by Walnut carries is listed with what it rests on', () => {
@@ -51,16 +82,7 @@ describe('every close Walnut makes by itself goes through its check', () => {
   })
 
   it('every function that writes one is listed, and goes through the check its reason rests on', () => {
-    const found: Record<string, true> = {}
-    for (const rel of sources('src')) {
-      const text = code(read(rel))
-      if (!BUILDERS.test(text) && !/\bsettled: '/.test(text)) continue
-      for (const f of functions(text)) {
-        if (f.name === 'settledThread' || f.name === 'completeClosedThread') continue
-        if (BUILDERS.test(f.body) || /\bclosed: \{[^}]*\bsettled: /.test(f.body)) found[`${rel} ${f.name}`] = true
-      }
-    }
-    expect(Object.keys(found).sort()).toEqual(Object.keys(WRITERS).sort())
+    expect(closeWriters(srcFiles())).toEqual(Object.keys(WRITERS).sort())
     for (const [key, kind] of Object.entries(WRITERS)) {
       const [rel, name] = key.split(' ')
       const body = functions(code(read(rel))).find((f) => f.name === name)!.body
@@ -76,6 +98,40 @@ describe('every close Walnut makes by itself goes through its check', () => {
         expect(WRITERS[`${rel} ${f.name}`], `${rel} ${f.name}`).toBeDefined()
       }
     }
+  })
+
+  it('a new close written with its reason in a variable, in a file that builds none, is found (review r1 M3)', () => {
+    const late = code(['/** A new close. */', 'export function settleLate(t: OrgThread, at: string, why: ThreadSettled): OrgThread {',
+      "  return { ...t, closed: { how: 'acked', at, by: 'agent', settled: why } };", '}'].join('\n'))
+    expect(closeWriters([...srcFiles(), ['src/core/org/thread-settle-late.ts', late]])).toContain('src/core/org/thread-settle-late.ts settleLate')
+  })
+
+  it('a new close written as an arrow function after a listed writer is its own function, not the writer\'s body (review r1 M4)', () => {
+    const rel = 'src/core/org/thread-settle.ts'
+    const late = `${code(read(rel))}\nexport const settleLate = (t: OrgThread, at: string): OrgThread => settledThread(t, at, at, 'day');\n`
+    const found = closeWriters([[rel, late]])
+    expect(found).toContain(`${rel} settleLate`)
+    expect(found).not.toEqual(Object.keys(WRITERS).filter((k) => k.startsWith(rel)).sort())
+    // Nor does a builder call outside any function hide: it is found under '?' and is listed nowhere.
+    expect(closeWriters([[rel, `${code(read(rel))}\nexport const LATE = [settledThread(x, a, a)];\n`]])).toContain(`${rel} ?`)
+  })
+
+  it('every door that lets a node\'s own close through on the settled rule is listed, and goes through it', () => {
+    const found: Record<string, true> = {}
+    for (const rel of sources('src')) {
+      const text = code(read(rel))
+      if (!/\bsettleVerdict\(/.test(text)) continue
+      for (const f of functions(text)) {
+        if (f.name === 'settleVerdict' || WRITERS[`${rel} ${f.name}`]) continue
+        if (/\bsettleVerdict\(/.test(f.body)) found[`${rel} ${f.name}`] = true
+      }
+    }
+    expect(Object.keys(found).sort()).toEqual(Object.keys(DOORS).sort())
+    // closeSettles: the settled switch, then the rule's verdict on the card itself (its rule 3 the gated seen check).
+    const door = functions(code(read('src/core/org/thread-settle.ts'))).find((f) => f.name === 'closeSettles')!.body
+    expect(door).toMatch(/return settleNow\(\) && settleVerdict\(t, file, \{[^}]*\}\)\.closes;/)
+    // The node's own close asks it before its reaction check (threads-model.ts patch close).
+    expect(code(read('src/core/org/threads-model.ts'))).toMatch(/!closeSettles\(file, cur, at\)\) checkClose\(/)
   })
 
   it('the settled rule\'s seen check is the one "he reacted to this card" reader, gated by threads_settle_seen_own', () => {

@@ -5,7 +5,7 @@
  * open. A done card still closes a day on, and with the switch off every case reads as before.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { emptyThreads, fileMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { emptyThreads, fileMessage, updateThread, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { setDoneKindRead } from '../../../src/core/org/thread-done-kind.js'
 import { closeSettles, doneDayFile, setSettle, setSettleSeenOwn, settleFile, settleVerdict } from '../../../src/core/org/thread-settle.js'
 
@@ -23,13 +23,14 @@ function asked(then: 'other_card' | 'ok_on_card' | 'seen_mark' | 'nothing', thre
   const answered: OrgThread = {
     ...one.thread, state: 'answered', reply: 'Prune in late winter, before the buds open.', replyAt: at(1.2), lineReplyAt: at(1.2), reply_by: `task:${TASK}`,
     messages: [{ ...q, answer: { text: 'Late winter, while the trees are dormant.', at: at(1), sid: SID } }, ...(then === 'ok_on_card' ? [okWords] : [])],
-    // The node's seen mark (a card line's seen="yes", known: 'all'), written at the end of the turn his words started.
-    ...(then === 'seen_mark' ? { known: { through: q.id, by: 'agent' as const, at: at(11) } } : {}),
     ...thread,
   }
   let file: ThreadsFile = { ...one.file, threads: [answered] }
   // His next words in that chat on another subject, filed on another card.
   if (then === 'other_card' || then === 'seen_mark') file = fileMessage(file, { text: 'Is the irrigation timer set for tonight?', via: 'chat', sid: SID, at: at(10), newThreadId: 'th-water02' }).file
+  // The node's seen mark, through the one write a card line's seen="yes" and thread_update's seen make
+  // (status-thread-line.ts planThreadWrites: patch known 'all' by the node), at the end of the turn his words started.
+  if (then === 'seen_mark') file = updateThread(file, answered.id, { known: 'all' }, 'agent', at(11)).file
   return { file, id: answered.id }
 }
 
@@ -59,7 +60,12 @@ describe('threads_settle_seen_own: only his words on or about this card read its
 
   it('on: the node\'s seen mark on his words about it (filed elsewhere) closes it; his words alone do not', () => {
     setSettleSeenOwn(true)
-    expect(stays(asked('seen_mark'))).toBe('closes')
+    const marked = asked('seen_mark')
+    // The real mark: his answer carries a read time (his last words), the card a known mark by the node.
+    const t = marked.file.threads.find((x) => x.id === marked.id)!
+    expect(t.messages[0].readAt).toBe(at(10))
+    expect(t.known).toMatchObject({ by: 'agent', at: at(11) })
+    expect(stays(marked)).toBe('closes')
     expect(stays(asked('other_card'))).toBe('not_seen_on_card')
   })
 
