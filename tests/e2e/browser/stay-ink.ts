@@ -6,7 +6,7 @@
  *   a run (2026-12-11: about 170 px where a decision's options were, 140 px where its field was).
  * - deadControls: every key and field in it that is drawn, looks live and takes no pointer: neither
  *   hit by a pointer at its middle nor greyed with the stay's own words colour (--ack-stay-words, read
- *   through css-color.ts). A key that looks live and does nothing (2026-12-11: "I can't seem to click
+ *   through css-color.ts), nor a key turned off wearing the family's off look (--btn-off-text). A key that looks live and does nothing (2026-12-11: "I can't seem to click
  *   the acknowledge").
  *
  * controlRow is one row of small controls as the CSS draws it (buttons.css .btn-sm min-height), read
@@ -89,6 +89,17 @@ export function deadControls(el: Locator): Promise<string[]> {
     host.append(probe)
     const greyWords = toRgba(getComputedStyle(probe).color).join(',')
     probe.remove()
+    // The family's one off look (buttons.css: a key turned off wears --btn-off-text), as the engine draws it on
+    // an off key in the card: a key turned off and drawn so does not look live (the stay leaves such keys out of
+    // its grey, thread-ack-stay.css, the 2026-12-11 03:10Z amendment D3).
+    const offProbe = document.createElement('button')
+    offProbe.className = 'btn btn-sm'
+    offProbe.setAttribute('aria-disabled', 'true')
+    offProbe.style.position = 'absolute'
+    offProbe.style.visibility = 'hidden'
+    host.append(offProbe)
+    const offWords = toRgba(getComputedStyle(offProbe).color).join(',')
+    offProbe.remove()
     const out: string[] = []
     for (const e of Array.from(root.querySelectorAll<HTMLElement>('button, a[href], [role="button"], input, textarea'))) {
       const s = getComputedStyle(e)
@@ -97,6 +108,8 @@ export function deadControls(el: Locator): Promise<string[]> {
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
       if (hit && (hit === e || e.contains(hit))) continue
       if (toRgba(s.color).join(',') === greyWords) continue
+      const off = e.matches(':disabled, [aria-disabled="true"]')
+      if (off && toRgba(s.color).join(',') === offWords) continue
       out.push(e.dataset.testid ?? (e.textContent ?? '').trim().slice(0, 40))
     }
     return out
