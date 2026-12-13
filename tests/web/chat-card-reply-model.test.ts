@@ -262,12 +262,12 @@ describe('two cards of one thread in the chat: each Reply under one card, the th
     return { id, mid: asked.message.id, file: updateThread(withPart as never, id, { state: 'answered', reply: 'The tray needs more light.' }, 'task:lead-1', sec(345)).file }
   }
   // The chat's rows: his ask, card A's row, card B's row (each names the thread as served).
-  const rows = (id: string) => [{ timestamp: sec(0) }, { timestamp: A_AT, thread: { id } }, { timestamp: B_AT, wrote: [{ id }] }]
+  const rows = (id: string) => [{ role: 'user', timestamp: sec(0) }, { role: 'assistant', timestamp: A_AT, thread: { id } }, { role: 'assistant', timestamp: B_AT, wrote: [{ id }] }]
   const under = (t: OrgThread, row: { at: string; box?: string | null; nextAt?: string | undefined }, card: string) =>
     sentRepliesOf(t, row, card, new Map()).map((r) => r.m.text)
 
   it('the chat gives each card the time of its thread\'s next card, and none to the newest', () => {
-    const times = cardTimesOf([...rows('th-00000000ee01'), { timestamp: sec(400), thread: { id: 'th-00000000ee02' } }])
+    const times = cardTimesOf([...rows('th-00000000ee01'), { role: 'assistant', timestamp: sec(400), thread: { id: 'th-00000000ee02' } }])
     expect(nextCardAtOf(times, ['th-00000000ee01'], A_AT)).toBe(B_AT)
     expect(nextCardAtOf(times, ['th-00000000ee01'], B_AT)).toBeUndefined()
     // The thread it was merged into and the one the part named: the nearer next card of either.
@@ -292,6 +292,17 @@ describe('two cards of one thread in the chat: each Reply under one card, the th
     const times = cardTimesOf(rows(id))
     expect(under(t, { at: A_AT, box: mid, nextAt: nextCardAtOf(times, [id], A_AT) }, 'card-a')).toEqual(['Is it warm enough?'])
     expect(under(t, { at: B_AT, box: 'description', nextAt: nextCardAtOf(times, [id], B_AT) }, 'card-b')).toEqual(['Should the tray go outside?'])
+  })
+
+  it('his own row filed under the thread (his first Reply, read back in the history) is no card: his second Reply still shows under the card', () => {
+    const { id, file } = twoCards()
+    const first = fileMessage(file, { text: 'Is it warm enough?', via: 'follow-up', threadId: id, re: 'description', key: 'send-7', at: sec(400), sid: SID })
+    const second = fileMessage(first.file, { text: 'Should the tray go outside?', via: 'follow-up', threadId: id, re: 'description', key: 'send-8', at: sec(500), sid: SID })
+    const t = web(second.file.threads).find((x) => x.id === id)!
+    // His first Reply's row in the chat, `thread` set to the thread it was filed under.
+    const times = cardTimesOf([...rows(id), { role: 'user', timestamp: sec(401), thread: { id } }])
+    expect(nextCardAtOf(times, [id], B_AT)).toBeUndefined()
+    expect(under(t, { at: B_AT, box: 'description', nextAt: nextCardAtOf(times, [id], B_AT) }, 'card-b')).toEqual(['Is it warm enough?', 'Should the tray go outside?'])
   })
 
   it('the newest card with no later write of the node: its Reply shows under it, waiting', () => {

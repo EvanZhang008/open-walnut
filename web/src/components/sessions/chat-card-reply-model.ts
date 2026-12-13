@@ -75,16 +75,20 @@ export interface SentReply { m: OrgThreadMessage; t: OrgThread; waits: boolean; 
  */
 export interface ReplyRow { at: string; turnAt?: string | undefined; box?: string | null | undefined; nextAt?: string | undefined }
 
-/** A row of the chat as the card times read it: its time and the threads it names as served (`thread`, then `wrote`). */
-interface TimedRow { timestamp?: string | undefined; thread?: { id: string } | undefined; wrote?: readonly { id: string }[] | undefined }
+/** A row of the chat as the card times read it: who wrote it, its time and the threads it names as served (`thread`, then `wrote`). */
+interface TimedRow { role?: string | undefined; timestamp?: string | undefined; thread?: { id: string } | undefined; wrote?: readonly { id: string }[] | undefined }
 
 /**
  * The times of the chat's rows that name each thread (its card's rows), oldest first: one pass over
- * the chat when its rows change, so each card finds the next card of its thread without a scan. Pure.
+ * the chat when its rows change, so each card finds the next card of its thread without a scan.
+ * Only the node's rows (assistant) draw cards: his own row carries `thread` too (the thread Walnut
+ * filed it under, a card's Reply among them), and counted it would end the card's span before his
+ * next Reply (2026-12-13 review: after a reload his second Reply showed under no card). Pure.
  */
 export function cardTimesOf(rows: readonly TimedRow[]): ReadonlyMap<string, readonly number[]> {
   const out = new Map<string, number[]>();
   for (const r of rows) {
+    if (r.role !== 'assistant') continue;
     const at = ms(r.timestamp);
     if (!Number.isFinite(at)) continue;
     for (const e of [...(r.thread ? [r.thread] : []), ...(r.wrote ?? [])]) {
