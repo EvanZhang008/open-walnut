@@ -1403,7 +1403,10 @@ a host after a timeout or a `sweep_busy` that round, and asks the least recently
 (the markers' `removeCheckedAt`, `prunedAt`, `buildsCheckedAt`, `reposPrunedAt`). A git call or an `lsof` a sweep started is
 ended by the pause too, and bounded by what is left of the budget. Which repos borrow which objects
 is kept per task directory, on disk under the root (`.walnut-borrow-index.json`), and walked again
-only when one may have changed (`task-dir-borrow-index.ts`); a directory that cannot be read is
+only when one may have changed (`task-dir-borrow-index.ts`); a walk gets half of what is left of
+its sweep's budget, and one too big for that goes on in the next call from its kept cursor while the
+directory shows no sign of change (2026-12-13: two directories of 431,547 and 601,426 folders read
+unknown on every call under a fixed folder budget, and the host freed nothing); a directory that cannot be read is
 unknown, never "no borrows", and while anything is unknown a prune removes no repo and a removal
 keeps every directory with an object store of its own; a known borrower keeps its lender wherever the
 store sits. What is unknown comes back in the answer (`borrowsUnknown`), and the leader warns once a

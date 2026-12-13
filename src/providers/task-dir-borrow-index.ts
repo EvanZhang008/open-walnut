@@ -17,8 +17,15 @@
  * again. Fail-safe:
  *  - only ENOENT or ENOTDIR reads as gone (a folder that vanished borrows nothing); any other
  *    error (EACCES, EIO, EMFILE) leaves that directory `unknown`, never "no borrows";
- *  - a walk that cannot finish (over its budget, an unreadable folder) is `unknown` too, and while
- *    anything is unknown no lender is proven free (task-dir-core.ts keeps every one).
+ *  - a walk that cannot finish (an unreadable folder) is `unknown` too, and while anything is
+ *    unknown no lender is proven free (task-dir-core.ts keeps every one);
+ *  - a walk too big for one call goes on in the next from where it stopped (its cursor is kept on
+ *    disk with the records), as long as the directory shows no sign of change since that walk
+ *    began; any sign starts it over. It is `unknown` until it ends.
+ * 2026-12-13, the same host: two task directories held 431,547 and 601,426 folders (build output
+ * of a workspace, no repo in it). Their walks ran past a fixed 400,000-folder budget, so both read
+ * unknown on every call, every prune kept all 200 of its directories and every removal spent its
+ * budget walking them again before it looked at one directory.
  * The one gap the old whole walk did not have: a clone made deeper than `<dir>/x/` by a process
  * Walnut neither runs nor sees, in a directory unused since, borrowing from a lender the sweep
  * removes within that age.
@@ -39,13 +46,24 @@ import { LSTAT_BATCH, real } from './task-dir-paths.js'
  * would take most of the sweeps' budget. Spread over its last quarter per directory.
  */
 export const BORROW_RECORD_MAX_AGE_MS = 24 * 60 * 60_000
-/** Folders one task directory's walk may read; past it the answer is unknown. */
-export const BORROW_WALK_DIRS = 400_000
+/**
+ * Folders one call may read in all its walks; the walk it stops in goes on in the next call. Time is
+ * the usual bound (`walkMs`): read 16 at a time, 601,426 folders took 27 s on a dev host at load 60.
+ */
+export const BORROW_WALK_DIRS = 1_000_000
+/** Folders read at once in a walk: a big tree's walk is the thread pool's, not one read after another. */
+const WALK_BATCH = 16
+/** Folders still to read that a kept cursor may list; past it the walk keeps none and starts over next call. */
+export const MAX_CURSOR_STACK = 20_000
 /** The file the records are kept in, under the task-dir root (a dot name is never a task id). */
 export const BORROW_INDEX_FILE = '.walnut-borrow-index.json'
 
 /** `dev` and `ino`: the folder walked. Another folder under the same name (moved in, restored with old times) is walked again. */
 interface DirRecord { walkedAt: number; busyAtWalk: boolean; targets: string[]; dev: number; ino: number }
+/** Where a walk too big for one call stopped: the folders still to read (relative to the directory) and what it found so far. */
+export interface WalkCursor { stack: string[]; targets: string[]; walked: number }
+/** A walk under way: begun at `startedAt` (the record it ends in is taken then), on that folder. */
+interface DirWalk extends WalkCursor { startedAt: number; dev: number; ino: number }
 /** A record without every field (dev and ino included) is dropped on load: that directory is walked again. */
 const INDEX_VERSION = 1
 
@@ -54,8 +72,10 @@ export interface BorrowAnswer {
   lenders: Map<string, Set<string>>
   /** Task directories walked this call (the rest answered from their records). */
   walked: number
-  /** Task directories whose borrows are not known (unreadable, too big): while any is listed, no lender is proven free. */
+  /** Task directories whose borrows are not known (unreadable, a walk not ended): while any is listed, no lender is proven free. */
   unknown: string[]
+  /** Of those, the ones whose walk goes on in the next call from where it stopped. */
+  continuing: string[]
 }
 
 /**
@@ -63,10 +83,11 @@ export interface BorrowAnswer {
  * directories were not walked and the first ten, or `all` when no answer came at all (the root
  * could not be read). While it is set, every lender those may borrow from stays.
  */
-export interface BorrowsUnknown { count: number; dirs: string[]; all?: true }
+export interface BorrowsUnknown { count: number; dirs: string[]; all?: true; continuing?: number }
 export function borrowsUnknownOf(answer: BorrowAnswer | null): BorrowsUnknown | undefined {
   if (!answer) return { count: 0, dirs: [], all: true }
-  return answer.unknown.length > 0 ? { count: answer.unknown.length, dirs: answer.unknown.slice(0, 10) } : undefined
+  if (answer.unknown.length === 0) return undefined
+  return { count: answer.unknown.length, dirs: answer.unknown.slice(0, 10), ...(answer.continuing.length ? { continuing: answer.continuing.length } : {}) }
 }
 
 /** The fs reads the index makes (tests inject a failing one: EMFILE, EIO). */
@@ -89,36 +110,48 @@ const isGone = (err: unknown): boolean => {
   return code === 'ENOENT' || code === 'ENOTDIR'
 }
 
-/** One task directory's alternates targets, or null when the walk could not see all of it (or was stopped). */
-export async function walkBorrowers(top: string, opts: { stop?: SweepStop; dirs?: number; fs?: BorrowFs } = {}): Promise<string[] | null> {
+/**
+ * One task directory's alternates targets. A walk the stop or its folder budget (`dirs`) ends is
+ * not done and hands back where it stopped (`cursor`), to go on with `from`; one an unreadable
+ * folder ends has no cursor (`null`): that directory stays unknown and is walked again later.
+ */
+export async function walkBorrowers(top: string, opts: { stop?: SweepStop; dirs?: number; fs?: BorrowFs; from?: WalkCursor } = {}): Promise<
+  { done: true; targets: string[]; walked: number } | { done: false; cursor: WalkCursor | null }
+> {
   const io = opts.fs ?? realFs
-  const targets = new Set<string>()
+  const targets = new Set<string>(opts.from?.targets ?? [])
+  let walked = opts.from?.walked ?? 0
   let budget = opts.dirs ?? BORROW_WALK_DIRS
-  const stack = [top]
+  const stack = opts.from ? opts.from.stack.map((rel) => path.join(top, rel)) : [top]
   while (stack.length > 0) {
-    if (--budget < 0) return null
-    if (budget % 500 === 0 && opts.stop?.()) return null
-    const dir = stack.pop()!
-    let entries: fs.Dirent[]
-    try { entries = await io.readdir(dir) } catch (err) {
-      // Gone while the walk ran (a removal, a test's cleanup): nothing in it borrows anything.
-      if (isGone(err)) continue
-      return null
-    }
-    // A git dir (a .git, a bare repo, a submodule's): read what it borrows, and skip its object store.
-    const gitDir = entries.some((e) => e.name === 'objects' && e.isDirectory()) && entries.some((e) => e.name === 'HEAD')
-    if (gitDir) {
-      const objects = path.join(dir, 'objects')
-      let text = ''
-      try { text = await io.readFile(path.join(objects, 'info', 'alternates')) } catch (err) { if (!isGone(err)) return null }
-      for (const line of text.split('\n')) if (line.trim() && !line.startsWith('#')) targets.add(await real(path.resolve(objects, line.trim())))
-    }
-    for (const e of entries) {
-      if (!e.isDirectory() || e.isSymbolicLink() || e.name === 'node_modules' || (gitDir && e.name === 'objects')) continue
-      stack.push(path.join(dir, e.name))
+    // A batch is read whole before the next check: what was read is never read again.
+    if (budget <= 0 || opts.stop?.()) return { done: false, cursor: { stack: stack.map((d) => path.relative(top, d)), targets: [...targets], walked } }
+    const batch = stack.splice(Math.max(0, stack.length - Math.min(WALK_BATCH, budget)))
+    budget -= batch.length
+    walked += batch.length
+    const read = await Promise.all(batch.map((d) => io.readdir(d).then((entries) => ({ d, entries }), (err: unknown) => ({ d, err }))))
+    for (const r of read) {
+      if ('err' in r) {
+        // Gone while the walk ran (a removal, a test's cleanup): nothing in it borrows anything.
+        if (isGone(r.err)) continue
+        return { done: false, cursor: null }
+      }
+      const { d: dir, entries } = r
+      // A git dir (a .git, a bare repo, a submodule's): read what it borrows, and skip its object store.
+      const gitDir = entries.some((e) => e.name === 'objects' && e.isDirectory()) && entries.some((e) => e.name === 'HEAD')
+      if (gitDir) {
+        const objects = path.join(dir, 'objects')
+        let text = ''
+        try { text = await io.readFile(path.join(objects, 'info', 'alternates')) } catch (err) { if (!isGone(err)) return { done: false, cursor: null } }
+        for (const line of text.split('\n')) if (line.trim() && !line.startsWith('#')) targets.add(await real(path.resolve(objects, line.trim())))
+      }
+      for (const e of entries) {
+        if (!e.isDirectory() || e.isSymbolicLink() || e.name === 'node_modules' || (gitDir && e.name === 'objects')) continue
+        stack.push(path.join(dir, e.name))
+      }
     }
   }
-  return [...targets]
+  return { done: true, targets: [...targets], walked }
 }
 
 /**
@@ -151,22 +184,32 @@ async function lastUsedMs(dir: string, io: BorrowFs): Promise<number | null> {
 }
 
 export interface BorrowIndex {
-  /** What the repos under the root borrow, with what is not known (`unknown`); null when stopped or the root cannot be read. */
-  lenders(opts?: { stop?: SweepStop; busy?: (dir: string, name: string) => boolean | Promise<boolean> }): Promise<BorrowAnswer | null>
+  /**
+   * What the repos under the root borrow, with what is not known (`unknown`); null when stopped or
+   * the root cannot be read. `walkMs`: how long this call may spend walking; once it is spent, the
+   * walk under way keeps its cursor and every directory left to walk is unknown this call, so the
+   * sweep that asked still has time for its own work.
+   */
+  lenders(opts?: { stop?: SweepStop; walkMs?: number; busy?: (dir: string, name: string) => boolean | Promise<boolean> }): Promise<BorrowAnswer | null>
 }
 
+const isStrings = (a: unknown): a is string[] => Array.isArray(a) && a.every((t) => typeof t === 'string')
 const isRecord = (r: unknown): r is DirRecord => !!r && typeof r === 'object'
   && typeof (r as DirRecord).walkedAt === 'number' && typeof (r as DirRecord).busyAtWalk === 'boolean'
-  && Array.isArray((r as DirRecord).targets) && (r as DirRecord).targets.every((t) => typeof t === 'string')
-  && typeof (r as DirRecord).dev === 'number' && typeof (r as DirRecord).ino === 'number'
+  && isStrings((r as DirRecord).targets) && typeof (r as DirRecord).dev === 'number' && typeof (r as DirRecord).ino === 'number'
+const isWalk = (w: unknown): w is DirWalk => !!w && typeof w === 'object'
+  && typeof (w as DirWalk).startedAt === 'number' && typeof (w as DirWalk).walked === 'number'
+  && isStrings((w as DirWalk).stack) && (w as DirWalk).stack.every((rel) => !path.isAbsolute(rel) && !rel.split(path.sep).includes('..'))
+  && isStrings((w as DirWalk).targets) && typeof (w as DirWalk).dev === 'number' && typeof (w as DirWalk).ino === 'number'
 
 /**
- * `file`: where the records are kept across restarts (the daemon: BORROW_INDEX_FILE under the
- * root), read once and written whole after each call that changed one, off the loop and by rename.
- * A file that does not parse is read as empty: every directory is walked again.
+ * `file`: where the records and the walks under way are kept across restarts (the daemon:
+ * BORROW_INDEX_FILE under the root), read once and written whole after each call that changed one,
+ * off the loop and by rename. A file that does not parse is read as empty: every directory is walked again.
  */
-export function createBorrowIndex(root: string, opts: { maxAgeMs?: number; now?: () => number; walkDirs?: number; fs?: BorrowFs; file?: string } = {}): BorrowIndex {
+export function createBorrowIndex(root: string, opts: { maxAgeMs?: number; now?: () => number; walkDirs?: number; maxCursorStack?: number; fs?: BorrowFs; file?: string } = {}): BorrowIndex {
   const records = new Map<string, DirRecord>()
+  const walks = new Map<string, DirWalk>()
   const io = opts.fs ?? realFs
   const now = opts.now ?? Date.now
   const maxAge = opts.maxAgeMs ?? BORROW_RECORD_MAX_AGE_MS
@@ -181,16 +224,17 @@ export function createBorrowIndex(root: string, opts: { maxAgeMs?: number; now?:
     if (loaded || !opts.file) return
     loaded = true
     try {
-      const data = JSON.parse(await fsp.readFile(opts.file, 'utf8')) as { version?: number; records?: Record<string, unknown> }
+      const data = JSON.parse(await fsp.readFile(opts.file, 'utf8')) as { version?: number; records?: Record<string, unknown>; walks?: Record<string, unknown> }
       if (data?.version !== INDEX_VERSION || !data.records || typeof data.records !== 'object') return
       for (const [name, r] of Object.entries(data.records)) if (isTaskDirId(name) && isRecord(r)) records.set(name, r)
+      for (const [name, w] of Object.entries(data.walks ?? {})) if (isTaskDirId(name) && isWalk(w)) walks.set(name, w)
     } catch { /* none yet, or unreadable: walked again */ }
   }
   const save = async (): Promise<void> => {
     if (!opts.file) return
     const tmp = `${opts.file}.${process.pid}.tmp`
     try {
-      await fsp.writeFile(tmp, JSON.stringify({ version: INDEX_VERSION, records: Object.fromEntries(records) }), { mode: 0o600 })
+      await fsp.writeFile(tmp, JSON.stringify({ version: INDEX_VERSION, records: Object.fromEntries(records), walks: Object.fromEntries(walks) }), { mode: 0o600 })
       await fsp.rename(tmp, opts.file)
     } catch { await fsp.rm(tmp, { force: true }).catch(() => {}) /* kept in memory; written next call */ }
   }
@@ -201,52 +245,86 @@ export function createBorrowIndex(root: string, opts: { maxAgeMs?: number; now?:
       try { names = (await io.readdir(root)).map((e) => e.name) } catch { return null }
       const present = new Set(names.filter((n) => isTaskDirId(n)))
       let changed = false
-      for (const name of [...records.keys()]) if (!present.has(name)) { records.delete(name); changed = true }
+      for (const m of [records, walks]) for (const name of [...m.keys()]) if (!present.has(name)) { m.delete(name); changed = true }
       const lenders = new Map<string, Set<string>>()
       let walked = 0
       const unknown: string[] = []
+      const continuing: string[] = []
+      // The call's own share of walking: past it no walk starts or goes on (the sweep's stop still ends everything).
+      const walkEnd = ask.walkMs === undefined ? Number.POSITIVE_INFINITY : now() + Math.max(0, ask.walkMs)
+      const walkStop = (() => ask.stop?.() ?? (now() >= walkEnd ? 'deadline' : null)) as SweepStop
+      let folders = opts.walkDirs ?? BORROW_WALK_DIRS
+      const add = (name: string, targets: string[]) => {
+        for (const t of targets) {
+          let by = lenders.get(t)
+          if (!by) lenders.set(t, by = new Set())
+          by.add(name)
+        }
+      }
       try {
+        // First every directory a record answers; then the walks, new ones before those under way, so
+        // a big walk never starves the small ones and always gets the rest of the share.
+        const pending: Array<{ name: string; dir: string; startedAt: number; busy: boolean; at: { at: number; dev: number; ino: number }; from?: DirWalk }> = []
         for (const name of present) {
           if (ask.stop?.()) return null
           const dir = path.join(root, name)
           // Taken before any sign is read: a use that lands while they are read makes the record stale.
           const startedAt = now()
           const at = await changedAt(dir, io)
-          if (at === 'gone') { if (records.delete(name)) changed = true; continue }
+          if (at === 'gone') { if (records.delete(name) || walks.delete(name)) changed = true; continue }
           const busy = (await ask.busy?.(dir, name)) === true
           const used = at === 'unreadable' ? null : await lastUsedMs(dir, io)
+          // A walk or record holds while the folder is the one walked and shows no sign of change since
+          // the walk began. A begin time ahead of the clock (the clock was set back) proves nothing.
+          const holds = (begun: number, w: { busyAtWalk?: boolean; dev: number; ino: number }): boolean => {
+            const age = now() - begun
+            return !w.busyAtWalk && !busy && used !== null && at !== 'unreadable' && w.dev === at.dev && w.ino === at.ino
+              && begun > used && begun > at.at && age >= 0 && age < maxAgeOf(name)
+          }
           const rec = records.get(name)
-          const age = now() - (rec?.walkedAt ?? 0)
-          // A walk time ahead of the clock (the clock was set back, a record from another machine) is no proof of anything.
-          const fresh = rec && !rec.busyAtWalk && !busy && used !== null && at !== 'unreadable'
-            && rec.dev === at.dev && rec.ino === at.ino
-            && rec.walkedAt > used && rec.walkedAt > at.at && age >= 0 && age < maxAgeOf(name)
-          let targets: string[]
-          if (fresh) targets = rec.targets
-          else {
-            const found = at === 'unreadable' ? null : await walkBorrowers(dir, { stop: ask.stop, dirs: opts.walkDirs, fs: io })
-            walked++
-            if (!found || at === 'unreadable') {
-              if (records.delete(name)) changed = true
-              if (ask.stop?.()) return null
-              // The others still get their records, so the next call has less to walk.
-              unknown.push(name); continue
-            }
-            records.set(name, { walkedAt: startedAt, busyAtWalk: busy, targets: found, dev: at.dev, ino: at.ino })
-            changed = true
-            targets = found
+          if (rec && holds(rec.walkedAt, rec)) { add(name, rec.targets); continue }
+          if (rec) { records.delete(name); changed = true }
+          const prior = walks.get(name)
+          const from = prior && holds(prior.startedAt, prior) ? prior : undefined
+          if (prior && !from) { walks.delete(name); changed = true }
+          if (at === 'unreadable') { unknown.push(name); continue }
+          pending.push({ name, dir, startedAt, busy, at, from })
+        }
+        pending.sort((a, b) => Number(!!a.from) - Number(!!b.from))
+        for (const p of pending) {
+          if (ask.stop?.()) return null
+          // Out of this call's share: unknown now, its walk (if any) goes on next call.
+          if (folders <= 0 || walkStop()) {
+            unknown.push(p.name)
+            // What a walk under way found so far is borrowed for sure: those lenders stay too.
+            if (p.from) { continuing.push(p.name); add(p.name, p.from.targets) }
+            continue
           }
-          for (const t of targets) {
-            let by = lenders.get(t)
-            if (!by) lenders.set(t, by = new Set())
-            by.add(name)
+          const out = await walkBorrowers(p.dir, { stop: walkStop, dirs: folders, fs: io, from: p.from })
+          walked++
+          const begun = p.from?.startedAt ?? p.startedAt
+          changed = true
+          if (!out.done) {
+            folders = 0
+            if (out.cursor) add(p.name, out.cursor.targets)
+            // A live session may change what was read: its walk starts over once it is idle. A cursor too
+            // big to keep (the whole file is read and written on the loop) is dropped: that walk starts over.
+            if (out.cursor && !p.busy && out.cursor.stack.length <= (opts.maxCursorStack ?? MAX_CURSOR_STACK)) {
+              walks.set(p.name, { ...out.cursor, startedAt: begun, dev: p.at.dev, ino: p.at.ino }); continuing.push(p.name)
+            } else walks.delete(p.name)
+            if (ask.stop?.()) return null
+            unknown.push(p.name); continue
           }
+          folders -= out.walked - (p.from?.walked ?? 0)
+          walks.delete(p.name)
+          records.set(p.name, { walkedAt: begun, busyAtWalk: p.busy, targets: out.targets, dev: p.at.dev, ino: p.at.ino })
+          add(p.name, out.targets)
         }
       } finally {
         // What was walked is kept, a stopped call's too: the next one, or the next Walnut server, goes on from there.
         if (changed) await save()
       }
-      return { lenders, walked, unknown }
+      return { lenders, walked, unknown, continuing }
     },
   }
 }

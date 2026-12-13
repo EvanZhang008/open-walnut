@@ -27,7 +27,7 @@ import { findRepos } from '../../src/providers/task-dir-inspect.js'
 import { isRoot, useSweepFixture } from './task-dir-sweep-fixture.js'
 
 const { fx, git, remote, doneDir, marker, lenderAndBorrower } = useSweepFixture()
-const noBorrows = async () => ({ lenders: new Map<string, Set<string>>(), walked: 0, unknown: [] })
+const noBorrows = async () => ({ lenders: new Map<string, Set<string>>(), walked: 0, unknown: [], continuing: [] })
 
 describe('what a finished directory is kept for', () => {
   it('a clean clone with a source tree deeper than six folders is seen whole, and its directory goes', async () => {
@@ -161,13 +161,16 @@ describe('the borrow index', () => {
     expect(fs.existsSync(path.join(dir, 'app'))).toBe(true)
   })
 
-  it('a directory too big to walk is unknown, and the others still get their records', async () => {
+  it('a directory too big for one call is unknown in it, and the others still get their records', async () => {
+    doneDir('small-task')
+    const index = createBorrowIndex(fx.root, { walkDirs: 12 })
+    expect((await index.lenders())?.unknown).toEqual([])
     const big = doneDir('big-task')
     for (let i = 0; i < 30; i++) fs.mkdirSync(path.join(big, `d${i}`))
-    doneDir('small-task')
-    const index = createBorrowIndex(fx.root, { walkDirs: 10 })
     const first = await index.lenders()
     expect(first?.unknown).toEqual(['big-task'])
+    expect(first?.continuing).toEqual(['big-task'])
+    // The small one answers from its record; the big one's walk goes on.
     expect((await index.lenders())?.walked).toBe(1)
   })
 })
@@ -220,7 +223,7 @@ describe('round 1 of the review: a borrow that is not known keeps its lender', (
     git(own, 'clone', '-q', path.join(fx.tmp, 'remote-outside.git'), path.join(own, 'app'))
     const linked = doneDir('linked-only')
     git(seed, 'worktree', 'add', '-q', '--detach', path.join(linked, 'wt'), 'HEAD')
-    const unknownAnswer = async () => ({ lenders: new Map<string, Set<string>>(), walked: 0, unknown: ['someone-else'] })
+    const unknownAnswer = async () => ({ lenders: new Map<string, Set<string>>(), walked: 0, unknown: ['someone-else'], continuing: [] })
     const res = await removeTaskDirs(fx.root, ['own-store', 'linked-only'], { lenders: unknownAnswer })
     expect(res.removed).toEqual(['linked-only'])
     expect(res.kept).toEqual([{ taskId: 'own-store', reasons: ['could not check which repos borrow objects (1 directories not walked)'] }])

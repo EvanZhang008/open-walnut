@@ -6265,8 +6265,12 @@ const sweepGate = createSweepGate()
 /** Which repos borrow which objects, walked per task directory and again only when one may have changed. */
 // Kept on disk under the root, so an update or a restart goes on from what was walked (a whole walk takes many minutes on a big host).
 const taskDirBorrows = createBorrowIndex(TASK_DIR_ROOT, { file: path.join(TASK_DIR_ROOT, BORROW_INDEX_FILE) })
-/** What the repos under the root borrow, walked within the sweep's budget; what it could not walk comes back as the result's `borrowsUnknown`. */
-const taskDirLenders = (stop: SweepStop) => () => taskDirBorrows.lenders({ stop, busy: taskDirBusy })
+/**
+ * What the repos under the root borrow, walked within half of what is left of the sweep's budget
+ * (the rest is the sweep's own; a walk cut there goes on next call); what it could not walk comes
+ * back as the result's `borrowsUnknown`.
+ */
+const taskDirLenders = (stop: SweepStop) => () => taskDirBorrows.lenders({ stop, busy: taskDirBusy, walkMs: (stop.remainingMs?.() ?? 0) / 2 })
 /** The `worktree prune` after a removal: its own child, never ended by the sweep's stop (the files are gone by then). */
 const sweepCleanupGit = gitRunnerWith(childUse)
 
