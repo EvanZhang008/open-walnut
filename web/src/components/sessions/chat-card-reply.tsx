@@ -14,12 +14,15 @@
 import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { jumpTo } from '@/hooks/scroll-jump';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtOf, sentRepliesOf, type ChatCardReplyFieldProps, type ReplyTarget } from './chat-card-reply-model';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
+/** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
+export const ChatCardHoldContext = createContext<(() => void) | null>(null);
 
 /** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot) and the row while open (`row`, under the foot). */
 export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread }: {
@@ -39,6 +42,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   partThread: string;
 }) {
   const times = useContext(ChatCardTimesContext);
+  const holdAtCard = useContext(ChatCardHoldContext);
   const nextAt = useMemo(() => nextCardAtOf(times, t ? [t.id, partThread] : [partThread], rowAt), [times, t?.id, partThread, rowAt]);
   const [replying, setReplying] = useState(false);
   const keyRef = useRef<HTMLButtonElement>(null);
@@ -47,11 +51,21 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
     // Back on the key once the row is gone (the field held the focus).
     requestAnimationFrame(() => keyRef.current?.focus({ preventScroll: true }));
   }, []);
+  // The chat stops following its end before the row grows the card, so the card stays where he pressed;
+  // a row the chat's bottom would cut off comes into view by the smallest move (jumpTo, block nearest).
+  const onOpen = useLeanCallback(() => {
+    holdAtCard?.();
+    setReplying(true);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const row = keyRef.current?.closest('[data-testid="chat-thread-card"]')?.querySelector('[data-testid="chat-thread-card-reply-row"]');
+      if (row) jumpTo(row, { block: 'nearest' });
+    }));
+  }, [holdAtCard]);
   if (!t || !chat || !field || !target) return { key: null, sent: null, row: null };
   const Field = field;
   const key = (
     <button ref={keyRef} type="button" className="btn btn-sm chat-thread-card-reply-key" data-testid="chat-thread-card-reply" data-stay-live=""
-      aria-expanded={replying} onClick={(e) => { e.stopPropagation(); setReplying((v) => !v); }}>{REPLY_WORDS}</button>
+      aria-expanded={replying} onClick={(e) => { e.stopPropagation(); if (replying) setReplying(false); else onOpen(); }}>{REPLY_WORDS}</button>
   );
   const sent = <SentReplies t={t} threads={threads} rowAt={rowAt} turnAt={turnAt} box={box} nextAt={nextAt} cardKey={cardKey} />;
   const row = replying ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} onClose={onClose} /> : null;

@@ -114,7 +114,8 @@ import { isEnvelopeOnly, parseSessionEnvelopes, type EnvelopeSegment } from '@op
 import { NoActionMark, ProcessFoldRow, ReaderOpenedFolds, carryTurnFold, openTurnFold, turnFoldKey, wordsFoldKey } from './TurnFolds';
 import { RowDisclosureScope, disclosureIds } from './row-disclosure';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
-import { ChatCardTimesContext } from './chat-card-reply';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { ChatCardHoldContext, ChatCardTimesContext } from './chat-card-reply';
 import { cardTimesOf } from './chat-card-reply-model';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
@@ -3295,12 +3296,17 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // A count, not a flag: review cards send at once, each from its own box, and
   // one send ending must not let another's bubble move the timeline.
   const cardSendHold = useRef(0);
+  /** The reader is at a card he acts on (its send, the row its Reply opens): the timeline stops
+   *  following its end, so what the card grows by opens under it and never moves it (2026-12-13: a
+   *  chat card's Reply row opened at the live end, and the follow moved the card up by the row's
+   *  height 0.7 s after his press). Following comes back when he brings the view down again. */
+  const holdAtCard = useLeanCallback(() => { isAtBottom.current = false; }, []);
   /** A send from a question's card (the open card, a review card's box): the
    *  reader is at the card, so the timeline stops following its end too. At the
    *  bottom, the question's row the send adds at the end pulled the timeline (and
    *  the passage under the card) 42px up (macOS WebKit, 2026-11-08). */
   const holdForCardSend = useCallback(async (send: () => Promise<boolean>) => {
-    isAtBottom.current = false;
+    holdAtCard();
     cardSendHold.current++;
     try { return await send(); } finally { cardSendHold.current--; }
   }, []);
@@ -7108,6 +7114,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   return (
     <RowDisclosureScope.Provider value={sessionId}>
     <ChatCardTimesContext.Provider value={cardTimes}>
+    <ChatCardHoldContext.Provider value={holdAtCard}>
     <WrittenRepliesProvider value={writtenReplies}>
     <ReaderOpenedFolds.Provider value={readerOpened}>
     <WaitingToolsContext.Provider value={waitingTools}>
@@ -7528,6 +7535,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     </WaitingToolsContext.Provider>
     </ReaderOpenedFolds.Provider>
     </WrittenRepliesProvider>
+    </ChatCardHoldContext.Provider>
     </ChatCardTimesContext.Provider>
     </RowDisclosureScope.Provider>
   );

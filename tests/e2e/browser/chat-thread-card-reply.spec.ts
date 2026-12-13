@@ -141,6 +141,28 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
   if (box) await page.screenshot({ path: `${SHOTS}/${name}.png`, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: Math.min(1280, box.width + 16), height: box.height + 16 } })
 }
 
+/** How far the chat is from its live end (0: at it). */
+const toLiveEnd = (hist: Locator) => hist.evaluate((el) => el.scrollHeight - el.clientHeight - el.scrollTop)
+
+/**
+ * The most the card's top moved from where his press landed (markTopAtPress), sampled at every frame
+ * for `ms` from now in the page: the chat's follow of its end acts about 0.7 s after a growth, so a
+ * read at the click alone never sees it (2026-12-13: the card moved 52 px a moment after the row opened).
+ */
+async function mostMovedFor(card: Locator, ms: number): Promise<number> {
+  return card.evaluate((el, span) => new Promise<number>((done) => {
+    const from = Number((el as HTMLElement).dataset.topAtPress ?? Number.NaN)
+    const end = performance.now() + span
+    let most = 0
+    const step = () => {
+      most = Math.max(most, Math.abs(el.getBoundingClientRect().top - from))
+      if (performance.now() < end) requestAnimationFrame(step)
+      else done(most)
+    }
+    step()
+  }), ms)
+}
+
 /** The card's foot keys and its reply row lie inside the card, and no two keys overlap. */
 async function replyFits(card: Locator): Promise<string[]> {
   return card.evaluate((el) => {
@@ -195,11 +217,13 @@ test('Reply: a key first; Enter files his words on the thread, reading nothing; 
   // Nothing else until he presses it.
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
   await shot(page, drip, 'reply-key-ack')
-  // Opening the row never moves the card's top (read as his press lands).
+  // Opening the row never moves the card's top (read as his press lands), the chat at its live end,
+  // through the 1.5 s after the click in which the chat's follow of its end would act.
+  await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
   await markTopAtPress(drip)
   await key.click()
   await expect(fieldOf(drip)).toBeFocused()
-  expect(await movedSincePress(drip)).toBeLessThanOrEqual(1)
+  expect(await mostMovedFor(drip, 1_500)).toBeLessThanOrEqual(1)
   await shot(page, drip, 'reply-open')
   // Escape closes it, the draft kept, the focus back on the key; Cancel the same.
   await fieldOf(drip).fill('CR_DRAFT the beans')
@@ -254,10 +278,14 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   await expect.poll(async () => Math.round((await panel.boundingBox())?.width ?? 0)).toBe(420)
   expect(await replyFits(seed)).toEqual([])
   await shot(page, seed, 'reply-key-read-420')
+  // The narrow column makes the chat taller than its box: at its live end, opening the row grows the
+  // chat under a reader following its end, and the card must stay where he pressed it all the same.
+  expect(await hist.evaluate((el) => el.scrollHeight > el.clientHeight + 50)).toBe(true)
+  await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
   await markTopAtPress(seed)
   await seed.getByTestId('chat-thread-card-reply').click()
   await expect(fieldOf(seed)).toBeFocused()
-  expect(await movedSincePress(seed)).toBeLessThanOrEqual(1)
+  expect(await mostMovedFor(seed, 1_500)).toBeLessThanOrEqual(1)
   expect(await replyFits(seed)).toEqual([])
   // Still greyed with the row open.
   await expect(seed).toHaveAttribute('data-ack-stay-box', '')
