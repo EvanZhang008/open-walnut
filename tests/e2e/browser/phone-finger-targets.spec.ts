@@ -53,6 +53,16 @@ function routedPages(): string[] {
 /** What the walk reads: every page the router draws, and the Settings panes the audit found. */
 const PAGES = [...routedPages(), '/settings#usage', '/settings#hooks']
 
+/**
+ * Settings panes whose icon keys a pane rule drew 44 px tall (2026-12-13), each with a key it must
+ * show: the Advanced pane's row marks were 24x44, a host row's More 28x44 under a finger. Only
+ * their shape is read here: the hosts Overview has small targets of its own, still to fix.
+ */
+const ICON_KEY_PANES: Record<string, string> = {
+  '/settings#advanced': '.settings-row-actions .btn-icon',
+  '/settings#remote-hosts': '[data-testid="rh-row-more"]',
+}
+
 async function boot(page: Page, url: string): Promise<void> {
   await page.goto(url)
   // The bar holds Menu on a page and Back in a pane (a Settings pane): either way it is up.
@@ -90,12 +100,28 @@ async function settled(page: Page): Promise<void> {
   }, TARGETS)
 }
 
+/**
+ * The icon keys of the page that are not a circle, on screen or scrolled away. An icon key keeps
+ * its circle on a phone: its 44 px is the family's target, never a height a screen's rule gives it
+ * (2026-12-13: 24x44 and 28x44 capsules in three Settings panes). Not a mail action: on a phone it
+ * shows its name under its icon, a column by design.
+ */
+function iconKeyShapes(page: Page): Promise<string[]> {
+  return page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.btn.btn-icon:not(.mail-reader-actions .mail-round-btn)')]
+    .filter((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden')
+    .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.width > 0 && Math.abs(r.width - r.height) > 1)
+    .map(({ el, r }) => `icon key not a circle: .${[...el.classList].join('.')} ${Math.round(r.width)}x${Math.round(r.height)}`))
+}
+
 /** The small targets of the page, its first screen and each screen down its tallest scroller. A
  *  target scrolled up to the top bar is read on the screen before (the bar takes its probes). */
 async function scanPage(page: Page): Promise<string[]> {
   // A link inside a sentence takes the sentence's line, as the standard's link in text does: the
   // shared check skips what is aria-hidden, so the walk hides those (this page is read, then left).
-  await page.evaluate(() => {
+  // Before every read, not once: a sentence whose data arrives late brings its link with it
+  // (2026-12-13: the Usage pane's "Open Sessions" came in after the one pass, on a loaded host).
+  const hideSentenceLinks = () => page.evaluate(() => {
     for (const a of document.querySelectorAll<HTMLElement>('a[href]')) {
       const line = a.parentElement?.textContent?.trim().length ?? 0
       if (getComputedStyle(a).display.startsWith('inline') && !getComputedStyle(a).display.includes('flex') && line > (a.textContent?.trim().length ?? 0) + 12) a.setAttribute('aria-hidden', 'true')
@@ -107,6 +133,9 @@ async function scanPage(page: Page): Promise<string[]> {
   const add = (list: SmallTarget[], screen: number) => {
     for (const t of list) if (screen === 0 || t.y >= 66) out.add(`${t.tag} "${t.label}" ${t.width}x${t.height}`)
   }
+  const shapes = async () => { for (const s of await iconKeyShapes(page)) out.add(s) }
+  await shapes()
+  await hideSentenceLinks()
   add(await findSmallTargets(page, 'body', TARGETS, { covered: true }), 0)
   for (let screen = 1; screen <= 6; screen++) {
     const moved = await page.evaluate(() => {
@@ -122,6 +151,8 @@ async function scanPage(page: Page): Promise<string[]> {
     })
     if (!moved) break
     await settled(page)
+    await shapes()
+    await hideSentenceLinks()
     add(await findSmallTargets(page, 'body', TARGETS, { covered: true }), screen)
   }
   return [...out]
@@ -145,6 +176,14 @@ for (const url of PAGES) {
   test(`${url} gives every control a 44 px target on a phone`, async ({ page }) => {
     await boot(page, url)
     expect(await scanPage(page)).toEqual([])
+  })
+}
+
+for (const [url, key] of Object.entries(ICON_KEY_PANES)) {
+  test(`${url} draws its icon keys as circles on a phone`, async ({ page }) => {
+    await boot(page, url)
+    await expect(page.locator(`${key}:visible`).first()).toBeVisible({ timeout: 20_000 })
+    expect(await iconKeyShapes(page)).toEqual([])
   })
 }
 

@@ -202,10 +202,11 @@ html body .wn-context-menu.rh-add-menu {
   .settings-container .settings-pane.settings-content:has(#remote-hosts) { --settings-pane-column: 920px; }
 }
 
-/* ── 700 px and under: one column; the action and More stay on the name line, 44 px tall ── */
+/* ── 700 px and under: one column; the action and More stay on the name line. More is the
+   family's icon key, a 28 px circle whose 44 px is the family's target (buttons.css): a height of
+   44 px here drew it 28x44 under a finger, since the family's width came after this sheet's
+   (2026-12-13). ── */
 @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
-  /* A 44 px action spans the name and state lines, inside the row (never over its hairline). */
-  .rh-row-more { width: 44px; height: 44px; }
   .rh-details { padding-left: var(--settings-row-pad-x, 14px); }
   .rh-join-command code { min-height: 44px; padding-top: 12px; padding-bottom: 12px; }
   .rh-join-command .btn { min-height: 44px; }
@@ -225,8 +226,6 @@ html body .wn-context-menu.rh-add-menu {
     .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .hf-dash .btn,
     .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .rh-details-head .btn,
     .app-shell-navigation .settings-layout[data-phone-settings] #remote-hosts .settings-pane-header .btn { min-height: 28px; }
-    /* Refresh is a link in the Overview's head: no padding of a box around it. */
-    .rh-row-more { width: 28px; height: 28px; }
   }
 }
 

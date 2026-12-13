@@ -209,7 +209,12 @@
     height: 56px;
   }
 
-  .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .btn {
+  /* A word key is drawn 44 px tall here. An icon key is left out: it keeps its circle and takes
+     the family's 44 px target (buttons.css), where 44 px of height on a 24 or 28 px width drew a
+     capsule (2026-12-13: a host's More, a rule's move keys, the Advanced pane's row keys). In
+     `:where()`, so the rule weighs what it did: a pane's own rule of one more class still wins
+     (the hosts pane's 28 px keys under a mouse). */
+  .app-shell-navigation .settings-layout[data-phone-settings] .settings-pane .btn:where(:not(.btn-icon)) {
     min-height: 44px;
   }
 

@@ -426,7 +426,8 @@ test('N10: Ask Walnut has one bar, a model name (not an id), and finger-sized ch
   if (await draft.count()) {
     await expect(draft.locator('.session-panel-header')).toBeHidden()
     await expect(draft.getByText('Draft', { exact: true })).toBeHidden()
-    const chips = draft.locator('.session-action-chip')
+    // A chip is drawn finger tall; an icon key that carries the chip's class keeps its circle.
+    const chips = draft.locator('.session-action-chip:not(.btn-icon)')
     for (const c of await chips.all()) expect((await c.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   }
   const model = slot.locator('.composer-model-pill').first()

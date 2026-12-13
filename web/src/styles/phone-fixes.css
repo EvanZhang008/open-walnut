@@ -168,7 +168,9 @@
   .app-shell-navigation .ask-walnut-draft .draft-session-panel > .session-panel-header {
     display: none;
   }
-  .app-shell-navigation :is(.session-panel, .draft-session-panel, .ask-walnut-slot) .session-action-chip {
+  /* Not an icon key that carries the chip's class (the draft's folder clear): it keeps its circle
+     and takes the family's 44 px target (buttons.css). In `:where()`: the rule weighs what it did. */
+  .app-shell-navigation :is(.session-panel, .draft-session-panel, .ask-walnut-slot) .session-action-chip:where(:not(.btn-icon)) {
     min-height: 44px;
   }
   /* The header's keys are finger sized too (the family's own look otherwise). */

@@ -12,13 +12,16 @@
  * - each family's phone rule is there and reaches 44 px;
  * - the key's touch outset is its ::before, so a key that draws a ::before of its own (a badge, a
  *   detail line) would have that drawing moved and stretched: every ::before on a key is listed here;
- * - the switch's phone size lives at its definition only (Settings and Routines each had a copy).
+ * - the switch's phone size lives at its definition only (Settings and Routines each had a copy);
+ * - no screen's rule draws an icon key 44 px tall on its 24 or 28 px width (a capsule): its 44 px
+ *   is the family's target.
  */
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import { scanCss, walk, type Decl } from './css-scan';
-import { WEB_SRC, btnCompanions, keyFiles, lastCompoundClasses } from './ui-standard-scan';
+import { FAMILY, WEB_SRC, btnCompanions, keyFiles, lastCompoundClasses, pluginStyles } from './ui-standard-scan';
+import { compoundsOf, specificity } from './ui-off-key-scan';
 
 const PHONE = /max-width:\s*768px/;
 const read = (rel: string) => fs.readFileSync(path.join(WEB_SRC, rel), 'utf8');
@@ -298,5 +301,312 @@ describe('an overlay portalled to the body joins the phone layer', () => {
     const on = "createPortal(<div className={`x-pop wn-overlay${phone ? ' is-phone-layer' : ''}`}><button className=\"btn\">Save</button></div>, document.body)";
     expect(portalCalls(off).some(missesPhoneLayer)).toBe(true);
     expect(portalCalls(on).some(missesPhoneLayer)).toBe(false);
+  });
+});
+
+/**
+ * Phone rules that draw every key of a scope 44 px tall, each with why an icon key in its reach is
+ * still a circle, or why it is not. Keep it short: the rule for a new scope is `:not(.btn-icon)`,
+ * where the family's 44 px target reaches the scope (`.app-shell-navigation` or a phone layer, under
+ * the phone layout's query); a scope it does not reach keeps its height and is named here.
+ */
+const TALL_KEY_SCOPES: Record<string, string> = {
+  'styles/phone-fixes-r4.css :: .app-shell-navigation .mail-app .mail-reader-actions .mail-round-btn': 'on a phone a mail action shows its name under its icon: a column, 52 px tall, not an icon alone',
+  'styles/remote-hosts.css :: .rh-join-command .btn': 'the one key of a join command is a word key (Copy)',
+  'styles/phone-fixes-r4.css :: .app-shell-navigation .fv-html-toolbar > .btn': "the bar's own children are word keys; its icon keys stand in .fv-doc-bar-tools",
+  'components/common/empty-state.css :: .empty-state-actions > button': "an empty state's next steps are word keys",
+  'styles/human-inbox-items.css :: .hii-item button': "a letter item's keys are word keys (Mark read, Talk to CEO, New task)",
+  'styles/human-inbox-items.css :: .hii-selector button': "the task picker is portalled outside the phone layer (PORTAL_WITHOUT_PHONE_LAYER), so the family's target does not reach its close: the 44 px height is that key's tap, and it is drawn 28x44 there (its search box's mic 34x44, the same way)",
+};
+
+/** The two icon keys of the family: `.btn-icon` (28 px) and `.btn-icon.btn-sm` (24 px). */
+type IconKind = 'icon28' | 'icon24';
+const BOTH: IconKind[] = ['icon28', 'icon24'];
+/**
+ * What the family's rule for each weighs (buttons.css: `.btn-icon { width; min-width; min-height }`
+ * and the same on `.btn-icon.btn-sm`). It sets no `height`, so a `height` always reaches the key.
+ */
+const FAMILY_WEIGHT: Record<IconKind, [number, number, number]> = { icon28: [0, 1, 0], icon24: [0, 2, 0] };
+
+/**
+ * Classes the TSX writes beside `btn-icon`, in any `...ClassName` prop, as a string or a template,
+ * each with the icon keys it is on: a rule on one of them sizes an icon key. A template may add
+ * `btn-sm` by a condition, so it counts as both. Not read: a class a ternary or a helper picks, and
+ * one a caller hands to a component that adds `btn-icon` itself; the browser walk measures those.
+ */
+function iconKeyClasses(): Map<string, Set<IconKind>> {
+  const out = new Map<string, Set<IconKind>>();
+  for (const file of keyFiles(['.tsx'])) {
+    const text = fs.readFileSync(file, 'utf8');
+    for (const m of text.matchAll(/[A-Za-z]*[cC]lassName=(?:"([^"]*)"|\{'([^']*)'\}|\{`([^`]*)`\})/g)) {
+      const words = (m[1] ?? m[2] ?? m[3] ?? '').match(/[A-Za-z][\w-]*/g) ?? [];
+      if (!words.includes('btn-icon')) continue;
+      const kinds: IconKind[] = m[3] !== undefined ? BOTH : [words.includes('btn-sm') ? 'icon24' : 'icon28'];
+      for (const w of words) {
+        if (FAMILY.has(w)) continue;
+        const set = out.get(w) ?? out.set(w, new Set()).get(w)!;
+        for (const k of kinds) set.add(k);
+      }
+    }
+  }
+  return out;
+}
+
+const pxOf = (v: string) => { const m = /^(\d+(?:\.\d+)?)px\b/.exec(v.replace(/\s*!important$/, '').trim()); return m ? Number(m[1]) : undefined; };
+/** A phone query: the phone layout's own (768 px), a narrower one, or a touch pointer. */
+const isPhoneQuery = (a: string) => /pointer:\s*coarse/.test(a) || [...a.matchAll(/max-width:\s*(\d+(?:\.\d+)?)px/g)].some((m) => Number(m[1]) <= 768);
+/** Family classes an icon key never carries: a rule on one of them reaches no icon key. */
+const NEVER_ICON = new Set(['btn-link', 'btn-block', 'btn-round']);
+
+/**
+ * Sheets linked after buttons.css (global-styles.ts): a rule of theirs as heavy as the family's
+ * wins. Every other sheet comes before the family's, so its rule must weigh more.
+ */
+const AFTER_FAMILY = (() => {
+  const names = [...read('styles/global-styles.ts').matchAll(/^import '\.\/([\w-]+\.css)';/gm)].map((m) => `styles/${m[1]}`);
+  return new Set(names.slice(names.indexOf('styles/buttons.css') + 1));
+})();
+/**
+ * A rule's `width`, `min-width` or `min-height` reaches an icon key only when it beats the family's
+ * own for that key (2026-12-13: a host row's `.rh-row-more { width: 44px; height: 44px }` lost its
+ * width to `.btn-icon`, kept its height, and drew 28x44).
+ */
+function beatsFamily(rel: string, sel: string, kind: IconKind): boolean {
+  const w = specificity(sel);
+  const f = FAMILY_WEIGHT[kind];
+  const d = w[0] - f[0] || w[1] - f[1] || w[2] - f[2];
+  return d > 0 || (d === 0 && AFTER_FAMILY.has(rel));
+}
+
+const NOT_ARG = /:not\(((?:[^()]|\([^()]*\))*)\)/g;
+const LIST = /:(?:is|where)\(((?:[^()]|\([^()]*\))*)\)/;
+/** Stands where a compound leaves the icon key out. */
+const ICON_OUT = '!no-icon-key!';
+const rawLast = (sel: string) => compoundsOf(withoutHas(sel)).at(-1) ?? '';
+/** The items of a selector list, a comma inside brackets left alone. */
+function splitTop(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let at = 0;
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i];
+    if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (c === ',' && depth === 0) { out.push(list.slice(at, i)); at = i + 1; }
+  }
+  out.push(list.slice(at));
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+/**
+ * A compound as each alternative of its `:is()` / `:where()` lists. A `:not()` with `.btn-icon` as
+ * a whole item becomes ICON_OUT (`:not(.btn-icon.btn-sm)` leaves out the small ones alone); any
+ * other `:not()` is dropped.
+ */
+function alternatives(compound: string): string[] {
+  const expand = (c: string): string[] => {
+    const m = LIST.exec(c);
+    if (!m) return [c];
+    const rest = c.replace(m[0], '');
+    return splitTop(m[1]!).flatMap((x) => expand(/^[A-Za-z*]/.test(rest) ? rest + x : x + rest));
+  };
+  return expand(compound.replace(NOT_ARG, (_m, args: string) => (splitTop(args).includes('.btn-icon') ? ICON_OUT : '')));
+}
+const classesIn = (compound: string) => [...compound.replace(/\[[^\]]*\]/g, '').matchAll(/\.([A-Za-z][\w-]*)/g)].map((m) => m[1]!);
+const isAnyButton = (alt: string) => /^(?:button|\*)(?![\w-])/.test(alt) || /\[role=["']?button["']?\]/.test(alt);
+/** `#id`, `[id=...]`, `[data-testid=...]`: one named element, not any key of a scope. */
+const namesOne = (alt: string) => /#[\w-]+|\[(?:id|data-testid)[~|^$*]?=/.test(alt);
+/** A selector up to its last compound, combinators kept: the scope it reaches into. */
+const scopeOf = (sel: string) => { const s = withoutHas(sel).trim(); return s.slice(0, s.length - rawLast(sel).length).replace(/\s+/g, ' ').trim(); };
+/** A rule of `outer` reaches what stands in `inner`: the same scope, or one around it (never through a child or sibling step). */
+const scopeFits = (inner: string, outer: string) => outer === '' || inner === outer || (!/[>+~]$/.test(outer) && inner.startsWith(`${outer} `));
+
+/** The icon keys one alternative of a rule's last compound can be, or none. */
+function iconKindsOf(alt: string, iconClasses: Map<string, Set<IconKind>>): IconKind[] {
+  if (alt.includes(ICON_OUT)) return [];
+  const classes = classesIn(alt);
+  if (classes.some((c) => NEVER_ICON.has(c))) return [];
+  const own = classes.filter((c) => !FAMILY.has(c));
+  const small = classes.includes('btn-sm');
+  // A class of its own: the icon keys that carry it.
+  if (own.length) return BOTH.filter((k) => own.some((c) => iconClasses.get(c)?.has(k)) && (!small || k === 'icon24'));
+  // Any key of the scope: a family class, a button, a role, every element; never one named element.
+  if (namesOne(alt) || !(classes.length > 0 || isAnyButton(alt))) return [];
+  return small ? ['icon24'] : BOTH;
+}
+
+/**
+ * Rules of one stylesheet, inside a phone query, that draw an icon key 40 px or taller and not as
+ * wide. A rule reaches an icon key when its last compound names `.btn-icon`, a class an icon key
+ * carries, or any key of a scope (a family class, `button`, `[role=button]`, `*`) without leaving
+ * the icon key out. Its `height` always lands; its `min-height`, `width` and `min-width` only where
+ * the rule beats the family's own (beatsFamily). The key is as wide when a width of that size
+ * lands on it too: from the same rule, or from another rule of the sheet under the same query, in
+ * the same scope or one around it, that reaches every key the tall rule does (no state, no
+ * attribute, no class the tall rule does not name beyond `btn` and `btn-icon`) and does not leave
+ * the icon key out.
+ *
+ * Not read: a size that is not in px (`rem`, a `var()`, `calc()`), `block-size`, a height that
+ * comes from padding or a stretching parent, and a companion in another sheet (that one only costs
+ * a finding to name). The browser walk (phone-finger-targets.spec.ts) measures what this cannot.
+ */
+export function tallKeyRules(rel: string, text: string, iconClasses: Map<string, Set<IconKind>>): string[] {
+  const rules = new Map<string, Decl[]>();
+  for (const d of scanCss(rel, text)) {
+    if (!d.atRules.some(isPhoneQuery)) continue;
+    const key = `${d.atRules.join('|')}§${d.selectors.join(',')}`;
+    (rules.get(key) ?? rules.set(key, []).get(key)!).push(d);
+  }
+  const px = (list: Decl[], prop: string) => Math.max(0, ...list.map((d) => (d.prop === prop ? pxOf(d.value) ?? 0 : 0)));
+  const widthOf = (list: Decl[]) => Math.max(px(list, 'width'), px(list, 'min-width'));
+  // What the sheet's phone rules make wide, per query and scope.
+  const wide: { media: string; scope: string; sel: string; classes: string[]; w: number }[] = [];
+  for (const list of rules.values()) {
+    const w = widthOf(list);
+    if (!w) continue;
+    const media = list[0]!.atRules.join('|');
+    for (const sel of list[0]!.selectors) {
+      for (const alt of alternatives(rawLast(sel))) {
+        // A state or an attribute widens only some of the keys.
+        if (alt.includes(ICON_OUT) || /[:[]/.test(alt)) continue;
+        const classes = classesIn(alt);
+        if (classes.length || isAnyButton(alt)) wide.push({ media, scope: scopeOf(sel), sel, classes, w });
+      }
+    }
+  }
+  const out: string[] = [];
+  for (const list of rules.values()) {
+    const height = px(list, 'height');
+    const minHeight = px(list, 'min-height');
+    if (Math.max(height, minHeight) < 40) continue;
+    const media = list[0]!.atRules.join('|');
+    for (const sel of list[0]!.selectors) {
+      const raw = rawLast(sel);
+      if (/::/.test(raw)) continue;
+      const scope = scopeOf(sel);
+      const stretches = alternatives(raw).some((alt) => iconKindsOf(alt, iconClasses).some((kind) => {
+        const lands = beatsFamily(rel, sel, kind);
+        const tall = Math.max(height, lands ? minHeight : 0);
+        if (tall < 40) return false;
+        if (lands && widthOf(list) >= tall) return false;
+        const named = classesIn(alt);
+        return !wide.some((x) => x.media === media && x.w >= tall && scopeFits(scope, x.scope) && beatsFamily(rel, x.sel, kind)
+          && x.classes.every((c) => c === 'btn' || c === 'btn-icon' || named.includes(c)));
+      }));
+      if (stretches) out.push(`${rel} :: ${sel.replace(/\s+/g, ' ').trim()}`);
+    }
+  }
+  return out;
+}
+
+describe('on a phone an icon key keeps its circle', () => {
+  // 2026-12-13, a sweep of the Settings panes at 390 px: a host's More was 28x44, a mail rule's
+  // move keys and the Advanced pane's row marks 24x44. One Settings rule drew every `.btn` of a pane
+  // 44 px tall; an icon key is 24 or 28 px wide, so its on look and its press drew a capsule. Its
+  // 44 px is the family's target (buttons.css), never a height.
+  const phone = (body: string) => `@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { ${body} }`;
+  const none = new Map<string, Set<IconKind>>();
+  const more = new Map([['row-more', new Set(BOTH)]]);
+  const more28 = new Map([['row-more', new Set<IconKind>(['icon28'])]]);
+  const more24 = new Map([['row-more', new Set<IconKind>(['icon24'])]]);
+  const found = (css: string, icons = none, rel = 'a.css') => tallKeyRules(rel, css, icons).length;
+
+  it('finds a scope rule that stretches an icon key, and passes one that leaves it out', () => {
+    expect(found(phone('.pane .btn { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.pane button { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.pane .btn-icon { height: 44px; }'))).toBe(1);
+    expect(found(phone('.list .row-more { min-height: 44px; }'), more)).toBe(1);
+    expect(found('@media (pointer: coarse) { .list button { min-height: 44px; } }')).toBe(1);
+    // Left out, a word key of its own class, a rule outside a phone query, a height under a finger's.
+    expect(found(phone('.pane .btn:not(.btn-icon) { min-height: 44px; }'))).toBe(0);
+    expect(found(phone('.pane .btn:not(.btn-link, .btn-icon) { min-height: 44px; }'))).toBe(0);
+    expect(found(phone('.pane .btn:where(:not(.btn-icon)) { min-height: 44px; }'))).toBe(0);
+    expect(found(phone('.pane .btn.save-key { min-height: 44px; }'))).toBe(0);
+    expect(found('.pane .btn { min-height: 44px; }')).toBe(0);
+    expect(found(phone('.pane .btn { min-height: 28px; }'))).toBe(0);
+  });
+
+  it('reads the other ways a rule names any key of a scope', () => {
+    // A list of keys, a family class other than `btn`, a role, every element.
+    expect(found(phone('.pane :is(button, [role=button]) { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.pane :is(.btn, .chip) { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.bar .btn-ghost { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.app .row .btn-sm { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.pane [role="button"] { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.app .pane > * { min-height: 44px; }'))).toBe(1);
+    // An attribute every key has does not name one element; a test id or an id does.
+    expect(found(phone('.pane .btn[aria-label] { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.pane button[type="button"] { min-height: 44px; }'))).toBe(1);
+    expect(found(phone(".card button[data-testid='card-status'] { min-height: 44px; }"))).toBe(0);
+    expect(found(phone('.card #card-status { min-height: 44px; }'))).toBe(0);
+    // Leaving out the small icon keys alone still stretches the 28 px ones; one item of a list
+    // leaving the icon key out says nothing of the others.
+    expect(found(phone('.pane .btn:not(.btn-icon.btn-sm) { min-height: 44px; }'))).toBe(1);
+    expect(found(phone('.pane :is(.btn:not(.btn-icon), .row-more) { min-height: 44px; }'), more)).toBe(1);
+    expect(found(phone('.pane :is(.btn:not(.btn-icon), .chip) { min-height: 44px; }'))).toBe(0);
+    // A narrower phone query counts; a tablet's does not.
+    expect(found('@media (max-width: 640px) { .pane .btn { min-height: 44px; } }')).toBe(1);
+    expect(found('@media (max-width: 1024px) { .pane .btn { min-height: 44px; } }')).toBe(0);
+    // A link key and a row key are never an icon key.
+    expect(found(phone('.pane .btn-link { min-height: 44px; }'))).toBe(0);
+    expect(found(phone('.pane .btn.btn-block { min-height: 44px; }'))).toBe(0);
+  });
+
+  it('counts a size only where it beats the family\'s own for that key', () => {
+    // The family writes width, min-width and min-height on `.btn-icon` and on `.btn-icon.btn-sm`,
+    // never a height, and its sheet follows a component's: a rule as heavy loses those three.
+    // The host row's More: its width lost, its height landed.
+    expect(found(phone('.row-more { width: 44px; height: 44px; }'), more28)).toBe(1);
+    expect(found(phone('.list .row-more { width: 44px; height: 44px; }'), more28)).toBe(0);
+    // The same rule on a small icon key ties with `.btn-icon.btn-sm`.
+    expect(found(phone('.list .row-more { width: 44px; height: 44px; }'), more24)).toBe(1);
+    expect(found(phone('.app .list .row-more { width: 44px; height: 44px; }'), more24)).toBe(0);
+    // A min-height that loses stretches nothing.
+    expect(found(phone('.row-more { min-height: 44px; }'), more28)).toBe(0);
+    expect(found(phone('.list .row-more { min-width: 44px; min-height: 44px; }'), more24)).toBe(0);
+    expect(found(phone('.row .btn-sm { min-height: 44px; }'))).toBe(0);
+    expect(found(phone('.pane > * { min-height: 44px; }'))).toBe(0);
+    // Any icon key of a scope: both sizes are read.
+    expect(found(phone('.pane .btn-icon { width: 44px; height: 44px; }'))).toBe(1);
+    expect(found(phone('.app .pane .btn-icon { width: 44px; height: 44px; }'))).toBe(0);
+    // A sheet linked after the family's wins at the same weight.
+    expect(AFTER_FAMILY.has('styles/page-head.css')).toBe(true);
+    expect(AFTER_FAMILY.has('styles/buttons.css')).toBe(false);
+    expect(found(phone('.pane .btn-icon { width: 44px; height: 44px; }'), none, 'styles/page-head.css')).toBe(0);
+  });
+
+  it('counts a width from another rule only for the same keys under the same query', () => {
+    expect(found(phone('.app .list .row-more, .app .list .row-add { min-height: 44px; } .app .list .row-more { min-width: 44px; }'), more)).toBe(0);
+    expect(found(phone('.app .pane .btn { min-height: 44px; } .app .pane .btn-icon { width: 44px; }'))).toBe(0);
+    expect(found(phone('.app .pane :is(button, a.btn) { min-height: 44px; } .app .pane .btn-icon { width: 44px; }'))).toBe(0);
+    // A scope around it makes its keys as wide.
+    expect(found(phone('.card :is(button, a[href]) { min-height: 44px; min-width: 44px; } .card .foot .btn { min-height: 44px; }'))).toBe(0);
+    // Too light to land on the small icon key, a width that leaves the icon key out, one for some
+    // of the keys only.
+    expect(found(phone('.app .pane .btn { min-height: 44px; } .app .pane :where(.btn-icon) { width: 44px; }'))).toBe(1);
+    expect(found(phone('.app .pane .btn { min-height: 44px; } .app .pane .btn:not(.btn-icon) { min-width: 44px; }'))).toBe(1);
+    expect(found(phone('.app .pane .btn { min-height: 44px; } .app .pane .btn.btn-primary { min-width: 44px; }'))).toBe(1);
+    expect(found(phone('.app .pane .btn { min-height: 44px; } .app .pane .btn-icon:hover { min-width: 44px; }'))).toBe(1);
+    expect(found(phone('.app .list .row-more { min-height: 44px; } .app .list .row-more.is-open { min-width: 44px; }'), more)).toBe(1);
+    // Another scope, a child step the tall rule does not take, another query, a smaller width.
+    expect(found(phone('.app .pane .btn { min-height: 44px; } .app .other .btn-icon { width: 44px; }'))).toBe(1);
+    expect(found(phone('.app .a .row-more { min-height: 44px; } .app .b .row-more { min-width: 44px; }'), more)).toBe(1);
+    expect(found(phone('.app .pane .btn { min-height: 44px; } .app .pane > .btn-icon { width: 44px; }'))).toBe(1);
+    expect(found(phone('.app .pane > .row .btn { min-height: 44px; } .app .pane > .btn-icon { width: 44px; }'))).toBe(1);
+    expect(found(`${phone('.app .pane .btn { min-height: 44px; }')} @media (pointer: coarse) { .app .pane .btn-icon { width: 44px; } }`)).toBe(1);
+    expect(found(phone('.app .list .row-more { min-height: 52px; min-width: 44px; }'), more)).toBe(1);
+  });
+
+  it('no screen rule draws an icon key taller than it is wide', () => {
+    const iconClasses = iconKeyClasses();
+    // The scan reads the tree: the app has icon keys with a class of their own, a prop's included.
+    expect([...(iconClasses.get('rh-row-more') ?? [])]).toEqual(['icon28']);
+    expect(iconClasses.size).toBeGreaterThan(100);
+    const sheets: [string, string][] = [
+      ...walk(WEB_SRC, ['.css']).map((f): [string, string] => [path.relative(WEB_SRC, f), fs.readFileSync(f, 'utf8')]),
+      ...pluginStyles(),
+    ];
+    const all = sheets.filter(([rel]) => rel !== 'styles/buttons.css').flatMap(([rel, text]) => tallKeyRules(rel, text, iconClasses));
+    expect(all.filter((f) => !TALL_KEY_SCOPES[f]), 'leave the icon key out (`:where(:not(.btn-icon))` keeps the rule\'s weight): it keeps its circle and takes the 44 px target of buttons.css').toEqual([]);
+    expect(Object.keys(TALL_KEY_SCOPES).filter((k) => !all.includes(k)), 'a kept scope that is gone leaves the list').toEqual([]);
   });
 });
