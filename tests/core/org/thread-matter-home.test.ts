@@ -126,12 +126,17 @@ describe('a quote is a > block or a span between matched quote marks (review r2,
 
   it('a lone apostrophe, a closing mark with no opening one, or two marks of other kinds quote nothing', () => {
     expect(quotedSpans("'tis the season to cover the dahlias before the frost")).toEqual([])
+    // An opening elision and a later plural possessive never pair into a quote (the R2 known miss).
+    expect(quotedSpans("'cause the growers' list and the neighbours' plots both lost their labels")).toEqual([])
+    expect(hasQuote("'cause the growers' list and the neighbours' plots both lost their labels")).toBe(false)
     expect(quotedSpans('the trellis \u300d leans on the shed wall and the fence posts \u300d')).toEqual([])
     expect(quotedSpans('the \u300cgreen bean rows by the north fence" are flooded')).toEqual([])
   })
 
   it('matched marks still quote: single, double, curly, corner brackets, and a possessive inside a double quote', () => {
     expect(quotedSpans("he said 'water the seedlings every morning' twice")).toEqual([['water', 'the', 'seedlings', 'every', 'morning']])
+    // A single-quoted span ending in an "s" word at the line's end still quotes.
+    expect(quotedSpans("she wrote 'move the pots under the trellis'")).toEqual([['move', 'the', 'pots', 'under', 'the', 'trellis']])
     expect(quotedSpans('\u201cTie them to the fence\u201d was the answer')).toEqual([['tie', 'them', 'to', 'the', 'fence']])
     expect(quotedSpans('\u300ctomato stakes are leaning\u300d')).toEqual([['tomato', 'stakes', 'are', 'leaning']])
     expect(quotedSpans('"the growers\' list is on the shed door" ok')).toEqual([['the', 'growers', 'list', 'is', 'on', 'the', 'shed', 'door']])

@@ -80,6 +80,18 @@ const CLOSES: Readonly<Record<string, string>> = {
   '\u00ab': '\u00bb', '\u00bb': '\u00ab', '\u2039': '\u203a', '\u203a': '\u2039', '\u300c': '\u300d', '\u300e': '\u300f',
 };
 
+/**
+ * The apostrophe-like mark at `toks[j]` is a plural possessive's, not a closing quote: it ends a word in "s" and a word
+ * follows it on the same line ("'cause the growers' list": the opening elision would pair with it). Only for the
+ * apostrophe family (`closes` is SINGLE_MARKS); a double mark is never an apostrophe. Pure.
+ */
+function possessive(toks: readonly QuoteToken[], j: number, closes: string): boolean {
+  if (closes !== SINGLE_MARKS) return false;
+  const before = toks[j - 1];
+  const after = toks[j + 1];
+  return before?.k === 'w' && /s$/u.test(before.t) && after?.k === 'w';
+}
+
 /** Each span between matched quote marks (CLOSES), as its words; an opening mark nothing closes quotes nothing. Pure. */
 function markedSpans(toks: readonly QuoteToken[]): string[][] {
   const spans: string[][] = [];
@@ -91,7 +103,7 @@ function markedSpans(toks: readonly QuoteToken[]): string[][] {
     const closes = CLOSES[x.c ?? ''];
     if (!closes || unclosed.has(closes)) continue;
     let j = i + 1;
-    for (; j < toks.length; j++) { const y = toks[j]!; if (y.k === 'q' && y.edge !== 'head' && closes.includes(y.c ?? '')) break; }
+    for (; j < toks.length; j++) { const y = toks[j]!; if (y.k === 'q' && y.edge !== 'head' && closes.includes(y.c ?? '') && !possessive(toks, j, closes)) break; }
     if (j === toks.length) { unclosed.add(closes); continue; }
     spans.push(toks.slice(i + 1, j).flatMap((w) => (w.k === 'w' ? [w.t.replace(MD_MARKS, '')] : [])).filter(Boolean));
     i = j;
