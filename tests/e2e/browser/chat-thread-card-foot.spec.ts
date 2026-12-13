@@ -311,8 +311,11 @@ test('a card is drawn whole: no finished card is ever on the page without its fo
   const written = page.waitForResponse((r) => r.url().includes(`/api/sessions/${MOCK_SESSION_ID}/history`) && r.url().includes('raw=1'), { timeout: 120_000 })
   const { hist, errors } = await openChat(page)
   await written
-  // Still plain: the words are there, drawn as the chat draws a reply.
+  // The page takes the written replies in and draws again: three of its frames, not a timer.
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => done())))))
+  // Still plain while its threads are not read: the words are there, and no card.
   await expect(hist).toContainText('CF_HERB')
+  await expect(hist.getByTestId('chat-thread-card')).toHaveCount(0)
   release()
   await expect(cardOf(hist, T.mulch)).toHaveAttribute('data-foot', 'missing', { timeout: 30_000 })
   await expect(cardOf(hist, T.fig)).toHaveAttribute('data-foot', 'moved')
