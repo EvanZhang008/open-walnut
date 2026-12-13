@@ -9,7 +9,7 @@
  * draws no cards, so nothing is drawn twice (writtenIsShown). Invented garden data.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
+import { AWAY_FOOTS, GONE_WORDS, LIGHT_STATES, MISSING_WORDS, MOVED_WORDS, PART_BOX_KINDS, PART_FOOTS, UPDATED_WORDS, awayFootOf, elsewhereWord, lightBadgeOf, lightPartOf, partAnswerOf, plainOneLine, partStandingOf, writtenIsShown, type AwayFoot, type PartFoot } from '../../web/src/components/sessions/chat-thread-card-model'
 import { BARE_HOLD_MAX, bareHold, setHoldingAckRead } from '../../src/core/org/thread-answer-facts'
 import { BOX_KINDS } from '../../web/src/components/org/thread-card-boxes-model'
 import { THREAD_REPLY_MAX, clipTo } from '../../src/core/org/thread-answer-max'
@@ -21,6 +21,8 @@ import { stripQuestionTag } from '../../web/src/utils/question-tag'
 import { stripTurnMarker } from '../../src/lib/turn-end-marker'
 import { CARD_STATES, cardOpenLine, type CardTag } from '../../src/lib/card-tag'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { GROUP_DOT, threadBadge } from '../../web/src/components/org/thread-badge'
+import { groupLabel } from '../../src/core/org/thread-groups'
 
 const NOW = Date.parse('2026-12-11T12:00:00.000Z')
 const SID = 'sess-garden-1'
@@ -409,6 +411,32 @@ describe('a part under a working or update line, the newest words of its thread,
     expect(second).toEqual({ answer: { box: 'tm-00000000ab53', ack: { id: 'tm-00000000ab53', at: SECOND_AT } }, foot: 'ack' })
     // The second reply as its own row, at its own time: the same.
     expect(partStandingOf(t, EMPTY, NOW, saved(SECOND_AT), closedPart(NEW_WORDS)).foot).toBe('ack')
+  })
+})
+
+describe('lightBadgeOf: a light card says its own part\'s state, never the thread\'s now', () => {
+  const tag = (state: CardTag['state']): CardTag => ({ thread: T_ID, ...(state ? { state } : {}) })
+  const thread = (state: string, extra: Record<string, unknown> = {}) => ({ id: T_ID, title: 'Compost', titled: true, state, createdAt: new Date(NOW - 9e6).toISOString(), updatedAt: new Date(NOW - 1e6).toISOString(), messages: [], ...extra }) as unknown as OrgThread
+
+  it('working and waiting: the word and dot the thread badge uses for that state (one table)', () => {
+    expect(lightBadgeOf(tag('working'))).toEqual({ group: 'working', label: groupLabel('working'), dot: GROUP_DOT.working })
+    expect(lightBadgeOf(tag('waiting'))).toEqual({ group: 'waiting', label: groupLabel('waiting'), dot: GROUP_DOT.waiting })
+    // The thread badge of a working thread reads the same word and dot.
+    const own = threadBadge(thread('working'), true, NOW)
+    expect(own.group).toBe('working')
+    expect(lightBadgeOf(tag('working'))).toEqual(own)
+  })
+
+  it('on a thread answered before: still the part\'s working word, never the thread\'s', () => {
+    const answered = thread('answered', { reply: 'The heap is turned.', replyAt: new Date(NOW - 2e6).toISOString(), by: 'agent' })
+    expect(threadBadge(answered, true, NOW).group).not.toBe('working')
+    expect(lightBadgeOf(tag('working'))?.label).toBe(threadBadge(thread('working'), true, NOW).label)
+  })
+
+  it('a part of any other state, or none: no badge of its own (a full card keeps the thread\'s)', () => {
+    for (const state of CARD_STATES.filter((s) => !LIGHT_STATES[s])) expect(lightBadgeOf(tag(state))).toBeNull()
+    expect(lightBadgeOf(tag(undefined))).toBeNull()
+    expect(lightBadgeOf(undefined)).toBeNull()
   })
 })
 

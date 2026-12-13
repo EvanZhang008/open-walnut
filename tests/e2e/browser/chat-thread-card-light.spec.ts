@@ -35,6 +35,7 @@ import { cssColorToRgba } from './css-color'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { LATEST_WORDS } from '../../../web/src/components/sessions/chat-thread-card-model'
 import { REPLY_WORDS } from '../../../web/src/components/sessions/chat-card-reply-model'
+import { groupLabel } from '../../../src/core/org/thread-groups'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -83,7 +84,8 @@ test.beforeAll(async ({ request }) => {
   const old = (id: string) => [{ id, at: at(60), text: 'How is it going?', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(58), answer: { at: at(59), text: 'Started.', part: true, sid: MOCK_SESSION_ID } }]
   const base = (id: string, title: string, state: string) => ({ id, title: `${title} ${STAMP}`, titled: true, state, createdAt: at(60), updatedAt: FILED_AT, by: 'agent' })
   const threads = [
-    { ...base(T.compost, 'Compost heap', 'working'), messages: old('tm-00000000c111'), reply: COMPOST, replyAt: FILED_AT },
+    // Answered before (its stored state now): its light card still says its own part's state, working.
+    { ...base(T.compost, 'Compost heap', 'answered'), messages: old('tm-00000000c111'), reply: COMPOST, replyAt: FILED_AT },
     { ...base(T.seed, 'Seed order', 'waiting'), updatedAt: at(5), messages: old('tm-00000000c121'), reply: SEED_NEWER, replyAt: at(5) },
     { ...base(T.hedge, 'Hedge', 'working'), messages: old('tm-00000000c131'), reply: HEDGE, replyAt: FILED_AT },
     { ...base(T.tomato, 'Tomato bed', 'answered'), messages: old('tm-00000000c141'), reply: TOMATO, replyAt: FILED_AT },
@@ -175,6 +177,10 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
   const { hist, errors, writes } = await openChat(page)
   await cardsDrawn(hist)
   const compost = cardOf(hist, T.compost), seed = cardOf(hist, T.seed), hedge = cardOf(hist, T.hedge), tomato = cardOf(hist, T.tomato), mulch = cardOf(hist, T.mulch)
+  // A light card's badge is its own part's state (its end line), in the thread badge's word for it, whatever the thread's state is now.
+  await expect(rowOf(compost).getByTestId('org-thread-state')).toHaveText(groupLabel('working'))
+  await expect(rowOf(compost).getByTestId('org-thread-state')).toHaveAttribute('data-group', 'working')
+  await expect(rowOf(seed).getByTestId('org-thread-state')).toHaveText(groupLabel('waiting'))
   for (const card of SHORT_LIGHT.map((id) => cardOf(hist, id))) {
     await expect(rowOf(card)).toHaveCount(1)
     await expect(card.getByTestId('chat-thread-card-head')).toHaveCount(0)

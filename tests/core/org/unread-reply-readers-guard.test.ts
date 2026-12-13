@@ -224,6 +224,7 @@ const asksRule = (body: string) => ASKS_DIRECTLY.test(body) || [...ASKERS].some(
 /** Deciders of a card's place or word that rightly do not ask the predicate, each with why. */
 const NOT_DECIDING: Record<string, string> = {
   'src/core/org/thread-groups.ts > groupLabel': 'the word of a group: its caller names the group (threadGroupWhy, or its `stands`)',
+  'web/src/components/org/thread-badge.ts > groupBadge': 'the word and dot of a group: its caller names the group (threadBadge after threadGroupWhy, or a light chat card its own part state)',
   'web/src/components/org/hold-order.ts > usePointerHold': 'the rows held in place under the pointer: its `shown` is its own list, not his sight',
   'web/src/components/org/thread-went.ts > wentOf': 'the words "Moved to <group>" a card the node moved says while it stays: the group it went to, from the groups the list draws',
   'web/src/components/org/OrgThreadsByState.tsx > MoveNote': 'the line "Moved to <group>": the group a card went to, from the groups it is given',

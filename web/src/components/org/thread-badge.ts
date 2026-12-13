@@ -41,3 +41,8 @@ export function threadBadge(t: GroupedThread & { forNow?: string }, listed: bool
   if (group === 'read' && owesAnswer(t)) return { group, label: FOR_INFO_LABEL, dot: GROUP_DOT[group] };
   return { group, label: groupLabel(group), dot: GROUP_DOT[group] };
 }
+
+/** A group's own badge: its word and its dot, as threadBadge's last line draws it (a light chat card says its part's state with it). Pure. */
+export function groupBadge(group: ThreadGroup): ThreadBadge {
+  return { group, label: groupLabel(group), dot: GROUP_DOT[group] };
+}

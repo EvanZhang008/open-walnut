@@ -52,7 +52,7 @@ import { filedPress } from '@/components/org/useAckStay';
 import { ReplyThreadContext, useOpenReplyThread } from './reply-thread-line';
 import { threadNow } from './hidden-card-lines-model';
 import { CHANGED_WORDS, CardWriteFailure, NOT_SAVED_WORDS, failureOfPatch, failureWords, undoGone } from '@/components/org/thread-write-failure';
-import { AWAY_FOOTS, PART_FOOTS, READ_WORD, awayFootOf, elsewhereWord, chatPresses, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
+import { AWAY_FOOTS, PART_FOOTS, READ_WORD, awayFootOf, elsewhereWord, chatPresses, lightBadgeOf, lightPartOf, partStandingOf, pressKey, type ChatPress } from './chat-thread-card-model';
 import { CHAT_CARD_ROWS, FootLine } from './chat-thread-card-foot';
 import { LightRowTail } from './chat-thread-card-light';
 import { replyTargetOf } from './chat-card-reply-model';
@@ -118,7 +118,8 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const ack = answer?.ack ?? null;
   const title = t?.title || where.title || piece.tag?.title || UNKNOWN_TITLE;
   const merged = at.id !== piece.thread && !at.gone;
-  const badge = t ? threadBadge(t, true, now, working, host?.backing, shared) : null;
+  // A light card says its own part's state (lightBadgeOf); a full card the thread's.
+  const badge = t ? (light ? lightBadgeOf(piece.tag) : null) ?? threadBadge(t, true, now, working, host?.backing, shared) : null;
 
   // A press the server did not take is never shown as taken: refused, or read nothing of (skipped as
   // filed anew since he saw it), the grey comes off and the shared words say why beside the key.

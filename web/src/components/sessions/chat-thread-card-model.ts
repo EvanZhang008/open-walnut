@@ -31,6 +31,7 @@ import { CUT_MARK, cutFormsOf } from '../../../../src/core/org/thread-answer-max
 import { bareHold } from '../../../../src/core/org/thread-answer-facts';
 import type { CardState, CardTag } from '@open-walnut/card-tag';
 import type { WriteFailure } from '@/components/org/thread-write-failure';
+import { groupBadge, type ThreadBadge } from '@/components/org/thread-badge';
 import { stripQuestionTag } from '@/utils/question-tag';
 import { stripTurnMarker } from '@/utils/turn-end-marker';
 
@@ -205,6 +206,17 @@ export function lightPartOf(part: { closed: boolean; tag?: CardTag | undefined }
   const tag = part.tag;
   if (!part.closed || !tag || tag.update || !tag.state || !LIGHT_STATES[tag.state]) return false;
   return bareHold(words) && plainOneLine(words);
+}
+
+/**
+ * A light card's badge: its own part's state by its end line (working or waiting), in the word and dot
+ * the thread's badge uses for that state (thread-badge.ts groupBadge), never the thread's state now
+ * (2026-12-13: a light card on a thread answered before read "For your information" beside words that
+ * say the work goes on). Null for any other part: a full card keeps the thread's badge. Pure.
+ */
+export function lightBadgeOf(tag: Pick<CardTag, 'state'> | undefined): ThreadBadge | null {
+  const state = tag?.state;
+  return state === 'working' || state === 'waiting' ? groupBadge(state) : null;
 }
 
 /** The word for a thread the chat cannot read here, in the card's head and its foot: moved to another task, or no longer kept. */
