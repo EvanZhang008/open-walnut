@@ -17,13 +17,11 @@
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import path from 'node:path'
-import { blankComments } from '../helpers/source-literals'
+import { codeOf, greyableFiles, importsOf, openingTags } from '../helpers/greyable-files'
 import { STAY_LIVE, STAY_QUIET } from '../../web/src/utils/stay-live'
 
 const LIVE_ATTR = Object.keys(STAY_LIVE)[0]!
 const QUIET_ATTR = Object.keys(STAY_QUIET)[0]!
-const codeOf = (f: string) => blankComments(fs.readFileSync(f, 'utf8'))
 
 /** The words renderers: each element of theirs that takes HTML, with where its live mark is. */
 const RENDERERS: Record<string, { component: string; nested?: Record<string, string> }> = {
@@ -53,50 +51,6 @@ const HTML_KEYS: Record<string, string> = {
   wrap: 'wraps its long lines; kept in this tab only (sessionStorage)',
   fold: 'shows fewer lines of a long block; kept in this tab only',
   expand: 'shows every line of a long block; kept in this tab only',
-}
-
-/** Each JSX opening tag of `name` (any name when `name` is a pattern), whole to its closing `>` at depth 0. */
-function openingTags(code: string, name: string): Array<{ at: number; text: string }> {
-  const out: Array<{ at: number; text: string }> = []
-  const re = new RegExp(`<(?:${name})\\b`, 'g')
-  for (let m = re.exec(code); m; m = re.exec(code)) {
-    let depth = 0
-    let i = m.index + 1
-    for (; i < code.length; i++) {
-      const c = code[i]
-      if (c === '{') depth++
-      else if (c === '}') depth--
-      else if (c === '>' && depth === 0 && code[i - 1] !== '=') break
-    }
-    out.push({ at: m.index, text: code.slice(m.index, i + 1) })
-  }
-  return out
-}
-
-/** The local .tsx/.ts files `file` imports (`@/` and relative), resolved. */
-function importsOf(file: string): string[] {
-  const out: string[] = []
-  for (const m of codeOf(file).matchAll(/\bfrom\s+'((?:@\/|\.\.?\/)[^']+)'/g)) {
-    const spec = m[1]!
-    const base = spec.startsWith('@/') ? path.join('web/src', spec.slice(2)) : path.join(path.dirname(file), spec)
-    for (const ext of ['.tsx', '.ts', '/index.tsx', '/index.ts']) {
-      const p = `${base}${ext}`.split(path.sep).join('/')
-      if (fs.existsSync(p)) { out.push(p); break }
-    }
-  }
-  return out
-}
-
-/**
- * Every file that draws a greyable card or box: the org folder's components, and each chat file that
- * greys a card in place (it draws a StayLabel or marks a greyed box) with the chat files it imports.
- */
-function greyableFiles(): string[] {
-  const org = fs.readdirSync('web/src/components/org').filter((f) => f.endsWith('.tsx')).map((f) => `web/src/components/org/${f}`)
-  const sessions = fs.readdirSync('web/src/components/sessions').filter((f) => f.endsWith('.tsx')).map((f) => `web/src/components/sessions/${f}`)
-  const greys = sessions.filter((f) => /<StayLabel\b|'data-ack-stay-box'/.test(codeOf(f)))
-  const own = greys.flatMap((f) => importsOf(f).filter((p) => p.startsWith('web/src/components/sessions/') && p.endsWith('.tsx')))
-  return [...new Set([...org, ...greys, ...own])].sort()
 }
 
 describe('the words of a greyed card stay live', () => {

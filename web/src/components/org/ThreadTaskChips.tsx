@@ -7,6 +7,7 @@ import type { Task } from '@open-walnut/core';
 import { userStateOf } from '@open-walnut/org-tree';
 import { shownState } from '@open-walnut/user-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 /** A task's live status dot, the colours of the Task view's tabs (OrgTaskRail TAB_DOT). */
 const TASK_DOT: Record<string, string> = {
@@ -21,7 +22,7 @@ export function TaskChip({ id, task, fallback }: { id: string; task: Task | unde
   const title = task?.title ?? fallback ?? id;
   return (
     // Its name wraps whole (.wn-title), so it needs no hover text; the icon keeps its line (.wn-fixed).
-    <button type="button" className="org-thread-task" data-testid="org-thread-task" data-task-id={id} onClick={() => openTask(id)}>
+    <button type="button" className="org-thread-task" data-testid="org-thread-task" data-task-id={id} {...STAY_LIVE} onClick={() => openTask(id)}>
       {state && <i className={state === 'working' ? 'wn-fixed task-working-pulse' : 'wn-fixed'} style={{ background: TASK_DOT[state] }} />}
       <span className="wn-title">{title}</span>
     </button>

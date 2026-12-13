@@ -22,6 +22,7 @@ import { log } from '@/utils/log';
 import type { LiveThread } from './hidden-card-lines-model';
 import type { ChatCardReplyFieldProps } from './chat-card-reply-model';
 import '@/styles/reply-thread-line.css';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 export interface ReplyThreadHost {
   /** The task whose chat this is. */
@@ -114,7 +115,7 @@ function TaskPart({ id, first = false }: { id: string; first?: boolean }) {
   return (
     <>
       {!first && <span className="msg-reply-thread-sep" aria-hidden="true">{'·'}</span>}
-      <button type="button" className="msg-reply-thread-task" data-testid="msg-reply-thread-task" data-task-id={id}
+      <button type="button" className="msg-reply-thread-task" data-testid="msg-reply-thread-task" data-task-id={id} {...STAY_LIVE}
         onClick={(e) => { e.stopPropagation(); openTask(id); }}>{title ?? id}</button>
     </>
   );

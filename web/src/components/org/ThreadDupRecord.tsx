@@ -32,6 +32,7 @@ import { askThreadFocus } from './thread-focus';
 import { useOpenThread } from './open-thread';
 import { cardCue, cardFrom, cardTarget, cardTitle, cutLine, droppedLine, dupRecordLine, judgedLine, outcomeLine, windowLine } from './thread-dup-row';
 import '@/styles/thread-dup-record.css';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 /** At most one read a minute while the list's threads keep changing, and while the record is open. */
 export const DUP_READ_GAP_MS = 60_000;
@@ -113,7 +114,7 @@ function CardName({ c, node, onOpen }: { c: DupCard; node: string; onOpen: (c: D
   return (
     <li className="thread-dup-card" data-testid="thread-dup-card" data-card-id={c.id} data-now={c.now}>
       {target
-        ? <button type="button" className="btn btn-link wn-title thread-dup-card-link" data-testid="thread-dup-card-link" onClick={() => onOpen(c)}>{title}</button>
+        ? <button type="button" className="btn btn-link wn-title thread-dup-card-link" data-testid="thread-dup-card-link" {...STAY_LIVE} onClick={() => onOpen(c)}>{title}</button>
         : <span className="wn-title thread-dup-card-gone" data-testid="thread-dup-card-text">{title}</span>}
       {cue && <span className="thread-dup-cue" data-testid="thread-dup-card-cue">{cue}</span>}
       {from && <span className="thread-dup-from" data-testid="thread-dup-card-from">{from}</span>}

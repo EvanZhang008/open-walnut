@@ -62,6 +62,7 @@ import { DECISION_FIELD, heldDecisionOf } from './thread-decision-words';
 import type { DecisionParts } from './thread-decision-box';
 import { cardView, decidesHere, hasUnreadReply, isInterim, replyIsCardIn, unreadReplyAbove } from '@open-walnut/thread-view';
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 /** A thread of a task below shares no reply with this node's threads (thread-view.ts sharedAnswers). */
 const NO_SHARED: ReadonlySet<string> = new Set();
@@ -189,7 +190,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
           <span className="org-thread-from" data-testid="org-thread-from" data-origin={origin.from} title={origin.hover}>
             {FROM_BELOW}{' '}{origin.from === 'below' && !origin.found
               ? <span className="org-thread-link is-gone" data-testid="org-thread-owner">{below.title}</span>
-              : <button type="button" className="org-thread-link" data-testid="org-thread-owner" onClick={() => openTask(owner.task_id)}>{owner.title}</button>}
+              : <button type="button" className="org-thread-link" data-testid="org-thread-owner" {...STAY_LIVE} onClick={() => openTask(owner.task_id)}>{owner.title}</button>}
           </span>
           <ThreadIdMark id={t.id} node={node} />
         </>)}

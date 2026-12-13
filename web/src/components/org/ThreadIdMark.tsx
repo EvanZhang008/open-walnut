@@ -18,6 +18,7 @@ import { CopyableId } from '@/components/common/CopyableId';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 import { useOpenThread } from './open-thread';
 import '@/styles/org-threads.css';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 const keep = (e: MouseEvent | KeyboardEvent) => e.stopPropagation();
 
@@ -41,7 +42,7 @@ export function ThreadIdMark({ id, node, open, gone = false, lead = false, alway
   return (
     <>
       {lead && ' \u00b7 '}
-      <span className="org-thread-id" data-testid="org-thread-id" onClick={keep} onKeyDown={keep}>
+      <span className="org-thread-id" data-testid="org-thread-id" {...STAY_LIVE} onClick={keep} onKeyDown={keep}>
         <CopyableId id={id} label="" onOpen={jump} openOff={gone}
           title={jump ? (gone ? 'This thread is no longer kept' : 'Open this thread') : 'Copy this thread\'s id'} />
       </span>

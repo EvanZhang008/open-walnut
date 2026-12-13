@@ -16,6 +16,7 @@ import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
 import { ThreadIdMark } from './ThreadIdMark';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = true, foldable = true }: {
   /** `backing`: the node that may back its own threads (backingNode), as every list passes it. */
@@ -36,7 +37,7 @@ export function MergedThreadRow({ t, node, backing, name, tasks, now, listed = t
       <p className="org-thread-merged" data-testid="org-thread-closed">
         Merged into{' '}
         {where
-          ? <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-merged-into" title={into.taskTitle ? `On ${into.taskTitle}` : undefined} onClick={() => openThread(where, into.id)}>{into.title}</button>
+          ? <button type="button" className="btn btn-sm btn-link btn-link-inline" data-testid="org-thread-merged-into" {...STAY_LIVE} title={into.taskTitle ? `On ${into.taskTitle}` : undefined} onClick={() => openThread(where, into.id)}>{into.title}</button>
           : <span data-testid="org-thread-merged-into">{into.title}</span>}
         {' '}by {whoDid(into.by, { name, node, tasks })}{' \u00b7 '}
         <span title={fullTime(into.at)}>{timeAgo(into.at, { now })}</span>

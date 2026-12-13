@@ -26,6 +26,7 @@ import { ThreadLayerMenu } from './ThreadLayerMenu';
 
 import { FollowUpRefused, type OnFollowUp } from './thread-follow-up-send';
 import type { AckSeen } from './thread-left';
+import { STAY_LIVE } from '@/utils/stay-live';
 export type { OnFollowUp };
 
 /** The box to follow a thread up in, always on its card: no click opens it (2026-11-20, the user:
@@ -99,7 +100,7 @@ export function AskedIn({ a }: { a: NonNullable<OrgThread['askedIn']> }) {
   return (
     <p className="org-thread-follows org-thread-asked-in" data-testid="org-thread-asked-in" data-task-id={a.task} data-answered={a.answered ? 'true' : undefined} data-via={a.via} title={a.ask}>
       {lead}{lead ? ' ' : ''}
-      <button type="button" className="btn btn-link btn-link-inline" data-testid="org-thread-asked-in-task" onClick={() => openTask(a.task)}>{a.title}</button>
+      <button type="button" className="btn btn-link btn-link-inline" data-testid="org-thread-asked-in-task" {...STAY_LIVE} onClick={() => openTask(a.task)}>{a.title}</button>
       {rest}
     </p>
   );

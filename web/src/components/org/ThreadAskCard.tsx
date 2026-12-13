@@ -54,6 +54,7 @@ import { useLeaveMotion } from './useLeaveMotion';
 import { useOrgThreads } from './useOrgThreads';
 import { useOpenThread } from './open-thread';
 import { heldThreadOf, threadShown, waitingThreads } from './thread-ask-model';
+import { STAY_LIVE } from '@/utils/stay-live';
 
 /** The fold line's and the ×'s words, as the list's other rows say them. */
 const FOLD_LABEL = 'Fold it to one line: it still waits on you';
@@ -156,7 +157,7 @@ export function ThreadAskCard({ task, head, onAnswer, foldPlace = 'task-thread-a
           {...(held ? { askSlot: { onAnswer: answeredHeld, ...(tools ? { tools } : {}) } } : {})} />
       </ul>
       {more > 0 && (
-        <button type="button" className="btn btn-link btn-sm thread-ask-card-more" data-testid="thread-ask-card-more"
+        <button type="button" className="btn btn-link btn-sm thread-ask-card-more" data-testid="thread-ask-card-more" {...STAY_LIVE}
           onClick={() => openThread(task.id)}>
           {more} more {more === 1 ? 'thread waits' : 'threads wait'} on you here
         </button>
