@@ -26,7 +26,8 @@
  *     line held).
  * The place is read while nothing is changing (never in render), moves with every scroll, and is
  * put back (`settle`) after each commit of the chat, before it paints, and whenever a row changes
- * size by itself (a ResizeObserver over the rows: a child's own commit, a picture, a code block).
+ * size by itself (a ResizeObserver over the rows: a child's own commit, a picture, a code block)
+ * or the room the rows have in the box does (the padding that clears what lies over its top).
  *
  * Whoever MOVES the reader is not held: a jump, the live end, a kept place landing (`reading` says
  * when; once it is over, `landed`), a window step (`moved`), a scroll in flight (the reader's, or a smooth jump: a write would
@@ -78,8 +79,10 @@ export interface ReaderAnchor {
   landed(): void;
   /** A jump is about to scroll the box to `el` (a message, or the passage in it): it is the place
    *  through the jump's own scroll and until the reader scrolls on, or JUMP_MS after the box was
-   *  last scrolled. Called before that scroll. Null: no jump's target is the place any more (Back). */
-  at(el: Element | null): void;
+   *  last scrolled. Called before that scroll. Null: no jump's target is the place any more (Back).
+   *  `again`: what the target is drawn as now, once `el` left the page (a row drawn again as
+   *  another element); left out, the row that wears `el`'s `data-message-id`. */
+  at(el: Element | null, again?: () => Element | null): void;
 }
 
 const NO_ANCHOR: ReaderAnchor = { settle() {}, moved() {}, held() {}, landed() {}, at() {} };
@@ -89,7 +92,7 @@ const through = (door: RefObject<ReaderAnchor>): ReaderAnchor => ({
   moved: () => door.current.moved(),
   held: () => door.current.held(),
   landed: () => door.current.landed(),
-  at: (el) => door.current.at(el),
+  at: (el, again) => door.current.at(el, again),
 });
 const now = (): number => performance.now();
 
@@ -106,10 +109,10 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
     /** The control the reader pressed (the place for PRESS_MS), or a jump's target: until they scroll on. */
     let pressed: Element | null = null;
     let pressTimer: ReturnType<typeof setTimeout> | undefined;
-    /** `pressed` is a jump's target, with its id (a row drawn again wears it). Only the reader's own
+    /** `pressed` is a jump's target, with what finds it once it was drawn again. Only the reader's own
      *  input lets go of it: the jump's scroll is told by scroll events alone, like a reader's by a
      *  key, and its frames come far apart on a busy page, so no gap between them says whose it is. */
-    let jump: { key: string | null } | null = null;
+    let jump: { again: () => Element | null } | null = null;
     /** The box's size when the place was read. */
     let w = box.clientWidth;
     let h = box.clientHeight;
@@ -128,8 +131,8 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
      *  (a chat that follows its end commits on every word of a reply). */
     const adopt = () => {
       if (!live.current.reading()) { place = null; return; }
-      // A jump's target drawn again as another element is the row that wears its id now.
-      if (jump?.key && pressed && !pressed.isConnected) pressed = box.querySelector(`[data-message-id="${CSS.escape(jump.key)}"]`);
+      // A jump's target drawn again as another element: what it is drawn as now.
+      if (jump && pressed && !pressed.isConnected) pressed = jump.again();
       w = box.clientWidth;
       h = box.clientHeight;
       place = h > 0 ? readerPlaceIn(box, pressed) : null;
@@ -294,6 +297,10 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
     };
     rows?.observe(box, { childList: true });
     for (const row of box.children) watch(row);
+    // The box's own room: what lies over its top (the header, the strip under it: its padding)
+    // gets taller when a thread's card loads, and every row moves down with no row changing size
+    // (2026-12-13, the user's chat: 332 px, a second after a reload).
+    sizes?.observe(box);
 
     door.current = {
       settle: () => settle('commit'),
@@ -302,13 +309,14 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       held: () => { heldTop = box.scrollTop; },
       // A control pressed stays the place: the press that ended the landing is heard here first.
       landed: () => { stopChase(); adopt(); },
-      at: (el) => {
+      at: (el, again) => {
         stopChase();
         const had = jump;
         letGo();
         if (el) {
           pressed = el;
-          jump = { key: el.getAttribute('data-message-id') };
+          const key = el.getAttribute('data-message-id');
+          jump = { again: again ?? (() => (key ? box.querySelector(`[data-message-id="${CSS.escape(key)}"]`) : null)) };
           pressTimer = setTimeout(toMiddle, JUMP_MS);
         } else if (!had) return;
         adopt();

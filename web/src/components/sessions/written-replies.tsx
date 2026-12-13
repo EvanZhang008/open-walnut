@@ -125,8 +125,10 @@ const NO_ROWS: ReadRows = { written: NONE, asides: new Map() };
  * `engineName`: the session's engine as the chat names it, for the labels of its hidden lines.
  * `drawnFrom`: the id of the first row the chat's render window draws, for the session it draws
  * (undefined: no window drawn yet, nothing is read; null: read every row). Null with the experiment off.
+ * `unread`: told, at every draw, whether rows the chat shows still wait for their read (a ref: the
+ * answer itself draws the rows; a kept place that lands waits on it, useReadingPlace `loading`).
  */
-export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }): WrittenReplies | null {
+export function useWrittenReplies(sessionId: string | null | undefined, rows: readonly WrittenRow[], engineName: string, quiet = true, drawnFrom?: { sid: string; id: string | null }, unread?: { current: boolean }): WrittenReplies | null {
   const inPlace = useExperimental('chat_hidden_parts');
   // The chat's thread cards read the replies as written too (chat-thread-card.tsx), with nothing drawn in place.
   const cards = useChatCardsOn();
@@ -165,6 +167,7 @@ export function useWrittenReplies(sessionId: string | null | undefined, rows: re
   }, [on, sessionId, rows, settled, turnEnds, fromId]);
   const needRef = useRef(need);
   needRef.current = need;
+  if (unread) unread.current = need !== null;
   const needKey = need?.key ?? '';
   useEffect(() => {
     const w = work.current;

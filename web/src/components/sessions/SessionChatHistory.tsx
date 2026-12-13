@@ -482,6 +482,8 @@ interface SessionChatHistoryProps {
   workingText?: string;
 }
 
+/** The message a row draws (its words), or the row when it is the message. */
+const messageIn = (row: Element): Element => row.querySelector(':scope > .session-msg') ?? row;
 const NOOP_RELEASE = (): void => {};
 
 /** The reading pane's "at the bottom": always no, and nothing can make it yes. */
@@ -1007,7 +1009,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // the transcript's lines no chat draws beside the row they stand by (read again when a turn ends).
   // Where the render window starts (set after its pass, below): the read reads from there.
   const [writtenFrom, setWrittenFrom] = useState<{ sid: string; id: string | null } | undefined>(undefined);
-  const writtenReplies = useWrittenReplies(sessionId, history.messages, assistantLabel, !isStreaming, writtenFrom);
+  // Rows drawn whose reply as written is not read yet: their hidden lines still have to land.
+  const writtenUnread = useRef(false);
+  const writtenReplies = useWrittenReplies(sessionId, history.messages, assistantLabel, !isStreaming, writtenFrom, writtenUnread);
   const sentBackMsgIds = useSentBackMsgIds(sessionId);
   // A streaming reply whose words do not read in the user's language yet is not drawn until a tool
   // follows it or its turn ends (stream/sent-back.ts heldReplies): the check may send it back. A history
@@ -1961,12 +1965,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     containerRef, isAtBottom, messages, renderNonce: `${messages.length}:${truncationOffset}:${windowNudge}`, showRow: showRows,
     loaded: !loading && !phase2Pending && messages.length > 0,
     older: (olderHidden > 0 || olderWindowed) && !olderUnavailable, loadOlder: loadFullHistory,
+    loading: () => writtenUnread.current,
     // From here on what grows above the reader is the anchor's to put back (reader-anchor.ts).
     onLanded: () => readerAnchor.landed(),
   });
   // The reading pane never lets go of its place: a send, a bubble or "to the end"
   // below is the chat's, and a release would write "at the bottom" under its key.
-  const { carryRow: carryPlaceRow, keepsEnd: placeKeepsEnd } = readingPlace;
+  const { carryRow: carryPlaceRow, keepsEnd: placeKeepsEnd, adopt: adoptPlace } = readingPlace;
   const releasePlace = readerPane ? NOOP_RELEASE : readingPlace.release;
   // The top line stays the top line when the box changes size (fullscreen, the
   // window, the panel's width, the split's divider and its turn): line-anchor.ts.
@@ -2389,7 +2394,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           if (range && rect && (rect.width || rect.height)) {
             const box = el.getBoundingClientRect();
             const delta = (rect.top + rect.height / 2) - (box.top + box.height / 2);
-            // The passage is the reader's place from here on (reader-anchor.ts).
+            // The passage is the reader's place from here on (reader-anchor.ts), and a kept place
+            // still landing lets go (its hold would take the box back).
+            adoptPlace();
             readerAnchor.at(range.startContainer.parentElement ?? target);
             el.scrollTo({ top: el.scrollTop + delta, behavior });
             flashRange(range);
@@ -2402,8 +2409,15 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
             sessionId, msgId, via,
           });
         }
-        // The message is the reader's place from here on (reader-anchor.ts).
-        readerAnchor.at(target);
+        // The message is the reader's place from here on (reader-anchor.ts), and a kept place
+        // still landing lets go (its hold would take the box back). The message itself, not its
+        // row: the hidden lines drawn beside it land above its words, inside the row (2026-12-13,
+        // the user's chat: the row stayed and the message went down 35 px).
+        adoptPlace();
+        readerAnchor.at(messageIn(target), () => {
+          const row = el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`);
+          return row && messageIn(row);
+        });
         target.scrollIntoView({ behavior, block: 'center' });
         landed();
         target.classList.add('user-messages-highlight');
@@ -2411,7 +2425,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       });
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the anchor is one object for the component's life
-  }, [messages, sessionId, quotePaint, olderHidden, olderWindowed, loadFullHistory, revealFolded, showRows]);
+  }, [messages, sessionId, quotePaint, olderHidden, olderWindowed, loadFullHistory, revealFolded, showRows, adoptPlace]);
 
   // The second half of a jump to an unloaded row: the full history has landed (or
   // the load ended without it). Keyed on `messages` because that is what the load

@@ -19,6 +19,8 @@ export interface Chat {
   scrollBy(px: number): void;
   /** The row drawn again as another element that wears the same id, its lines moved into it. */
   redrawRow(i: number): void;
+  /** What lies over the box's top gets this tall: the box's top padding, which every row starts under. */
+  cover(px: number): void;
 }
 
 export const rect = (top: number, height: number) => ({ top, bottom: top + height, height, left: 0, right: 500, width: 500, x: 0, y: top, toJSON() {} }) as DOMRect;
@@ -38,10 +40,12 @@ export function chat(paragraphs: string[][], scrollTop: number): Chat {
     const pinned = rows[i]!.hasAttribute(RELEASE) ? /--layer-release-h:\s*([\d.]+)px/.exec(rows[i]!.getAttribute('style') ?? '') : null;
     return pinned ? Number(pinned[1]) : above[i]! + lines[i]!.length * LINE;
   };
-  const full = () => rows.reduce((sum, _r, k) => sum + heightOf(k), 0);
+  /** The box's top padding (`cover`): part of what scrolls, before the first row. */
+  const pad = () => Number(box.getAttribute('data-pad-top') ?? 0);
+  const full = () => pad() + rows.reduce((sum, _r, k) => sum + heightOf(k), 0);
   // The browser's own clamp: read like the real property, never past the end.
   const top = () => Math.max(0, Math.min(state.scrollTop, full() - state.view));
-  const topOf = (i: number) => rows.slice(0, i).reduce((sum, _r, k) => sum + heightOf(k), 0) - top();
+  const topOf = (i: number) => pad() + rows.slice(0, i).reduce((sum, _r, k) => sum + heightOf(k), 0) - top();
   const rowRect = (row: HTMLElement) => () => (row.isConnected ? rect(topOf(rows.indexOf(row)), heightOf(rows.indexOf(row))) : rect(0, 0));
   const addLine = (i: number, words: string): HTMLElement => {
     const p = document.createElement('p');
@@ -73,6 +77,7 @@ export function chat(paragraphs: string[][], scrollTop: number): Chat {
   return {
     box, rows, lines, above, state,
     scrollBy(px) { state.scrollTop = top() + px; state.scrollTop = top(); box.dispatchEvent(new window.Event('scroll')); },
+    cover(px) { box.setAttribute('data-pad-top', String(px)); },
     redrawRow(i) {
       const old = rows[i]!;
       const row = document.createElement('div');
@@ -154,11 +159,14 @@ export function installPage(): void {
   const dom = parseHTML('<html><body></body></html>');
   Object.assign(globalThis, {
     window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, IS_REACT_ACT_ENVIRONMENT: true,
-    // `data-no-box`: no box of its own; `data-position`: stuck or laid over; `data-pointer`: takes presses (inherited, as the cursor is).
+    // `data-no-box`: no box of its own; `data-position`: stuck or laid over; `data-pointer`: takes presses (inherited, as the cursor is);
+    // `data-pad-top`, `data-pad-bottom`: its padding (the bottom one is not part of this model's layout).
     getComputedStyle: (el: Element) => ({
       display: el.hasAttribute('data-no-box') ? 'contents' : 'block',
       position: el.getAttribute('data-position') ?? 'static',
       cursor: el.closest('[data-pointer]') ? 'pointer' : 'auto',
+      paddingTop: `${el.getAttribute('data-pad-top') ?? 0}px`,
+      paddingBottom: `${el.getAttribute('data-pad-bottom') ?? 0}px`,
     }),
     CSS: { escape: (s: string) => s },
     ResizeObserver: class {

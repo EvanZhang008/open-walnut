@@ -246,6 +246,19 @@ describe('useReaderAnchor', () => {
     expect(c.state.scrollTop).toBe(1500);
   });
 
+  it('what lies over the box\'s top gets taller (a thread\'s card loads): every row moves down, no row changes size, and the line read goes back', async () => {
+    const c = sixRows();
+    const { put } = await mount(c);
+    const line = c.lines[3]![1]!;
+    expect(line.getBoundingClientRect().top).toBe(400);
+    // The box's top padding clears it: 332 px more before the first row, told by the box alone.
+    c.cover(332);
+    expect(line.getBoundingClientRect().top).toBe(732);
+    page.resized(c.box);
+    expect(line.getBoundingClientRect().top).toBe(400);
+    expect(put).toEqual([[332, 'resize']]);
+  });
+
   it('a change of the box\'s own size is not this hold\'s: nothing is written', async () => {
     const c = sixRows();
     const { put } = await mount(c);
@@ -453,6 +466,21 @@ describe('useReaderAnchor', () => {
     await draw(() => {}, (a) => a.moved());
     await draw(() => { c.above[3] = 50; });
     expect(put).toEqual([]);
+  });
+
+  it('a jump\'s target that is the message in its row (hidden lines land above its words, inside the row) is found again as the chat says', async () => {
+    const c = sixRows();
+    const { put, draw, anchor } = await mount(c);
+    // The target: row 2's last line, at 200; the middle line is in row 3.
+    anchor().at(c.lines[2]![5]!, () => c.lines[2]![5]!);
+    drawAgain(c, 2);
+    await draw(() => {}, (a) => a.moved());
+    // What lands between the target and the middle moves nothing: the target is still the place.
+    await draw(() => { c.above[3] = 50; });
+    expect(put).toEqual([]);
+    // What lands above the target, inside its row, moves it: it goes back.
+    await draw(() => { c.above[2] = 35; });
+    expect(put).toEqual([[35, 'commit']]);
   });
 
   it('a line drawn again on every word of a reply keeps the place, with no search of the chat and no new read of it', async () => {

@@ -1,7 +1,7 @@
 /**
  * What the reader of a session chat is looking at, as something that can be found again after the
  * rows changed (reader-anchor.ts holds it; the why is there):
- *   - the line of text at the middle of the box, with the next few after it, each found again by
+ *   - the line of text at the middle of what the box shows, with the next few after it, each found again by
  *     its row, tag, words and place among those;
  *   - the first rows in view, for when none of those lines is drawn any more;
  *   - after a press on a control, that control and what it stands in.
@@ -129,8 +129,21 @@ export function pressable(box: HTMLElement, target: Element): Element | null {
 }
 
 /**
- * The reader's place in `box`: the lines from its middle on (after a press: `pressed`, with the
- * elements it stands in up to its row), and the first rows in view. Null when nothing is drawn there.
+ * The part of the box the reader sees rows in, top and bottom on the page: the box less what lies
+ * over its edges, which its padding clears (the header's glass and the strip under it: a thread's
+ * card there can cover a third of the box, and the middle of the box is then the top of what shows).
+ */
+export function roomOf(box: HTMLElement, edge: DOMRect = box.getBoundingClientRect()): { top: number; bottom: number } {
+  const style = getComputedStyle(box);
+  const top = edge.top + (parseFloat(style.paddingTop) || 0);
+  const bottom = edge.bottom - (parseFloat(style.paddingBottom) || 0);
+  return bottom > top ? { top, bottom } : { top: edge.top, bottom: edge.bottom };
+}
+
+/**
+ * The reader's place in `box`: the lines from the middle of what it shows on (`roomOf`; after a
+ * press: `pressed`, with the elements it stands in up to its row), and the first rows in view.
+ * Null when nothing is drawn there.
  */
 export function readerPlaceIn(box: HTMLElement, pressed?: Element | null): ReaderPlace | null {
   const edge = box.getBoundingClientRect();
@@ -174,7 +187,8 @@ export function readerPlaceIn(box: HTMLElement, pressed?: Element | null): Reade
     }
   } else {
     // The box's own children are the chat's rows, in order down the page: thousands on a long chat.
-    const middle = edge.top + edge.height / 2;
+    const room = roomOf(box, edge);
+    const middle = (room.top + room.bottom) / 2;
     visit(box, firstUnder(box.children, middle), middle, false);
   }
   visit(box, firstUnder(box.children, edge.top), edge.top, true);

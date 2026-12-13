@@ -37,6 +37,15 @@ const HOLD_MS = 1500;
 /** The hold lasts this long after the box last moved on screen, up to HOLD_MAX_MS. */
 const HOLD_SETTLE_MS = 300;
 const HOLD_MAX_MS = 4000;
+/** What lands late above the kept row moves it with the box standing still (the lines a slow read
+ *  draws into rows already shown, a thread's card opening over the box's top): the hold goes on
+ *  this long after it last put the row back for that, up to HOLD_LATE_MAX_MS, so what lands next
+ *  is put back too; and it does not end while rows still wait for such content (`loading`).
+ *  2026-12-13, the user's chat on a busy host: the lines came 2.3 to 3.2 s after a reload (6.4 s
+ *  on a cold one) and a card a second after them, both after the hold's 1.5 s, and the reader came
+ *  back 100 to 332 px off (5 reloads of 13). The reader's own input still ends the hold at once. */
+const HOLD_LATE_MS = 1500;
+const HOLD_LATE_MAX_MS = 10_000;
 /** The longest a kept place waits for its rows (a slow load, an older page of history);
  *  rows that arrive in time are always tried first. */
 const PENDING_MS = 30_000;
@@ -75,6 +84,9 @@ export interface UseReadingPlaceArgs {
   /** ...unless the history has older rows than it holds (the lazy tail): then those are fetched. */
   older: boolean;
   loadOlder: () => void;
+  /** Rows on screen still wait for content that changes their height (the lines a slow read draws
+   *  into them): a landing's hold goes on meanwhile, up to HOLD_LATE_MAX_MS. */
+  loading?: () => boolean;
   /** The landing is over (its hold ended, by its time or the reader's input): the box is the reader's again. */
   onLanded?: () => void;
 }
@@ -91,7 +103,8 @@ export interface ReadingPlaceApi {
   /** When `pageKey`'s place was kept, if it has one (the stack landing defers to it). */
   placeAt: (pageKey: string) => number | undefined;
   /** The stack landing puts this page back itself (a pop in this box, to the
-   *  place this box left it): the kept place lets go of the landing. */
+   *  place this box left it), or a jump takes the reader to a message: the kept
+   *  place lets go of the landing, and its hold ends. */
   adopt: () => void;
   /** The reader asked for the end (a send, the arrow): the kept place lets go now. */
   release: () => void;
@@ -170,6 +183,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     const stop = () => {
       cancelAnimationFrame(raf);
       for (const t of HOLD_STOPPERS) el.removeEventListener(t, onInput);
+      el.removeEventListener(READER_SCROLL_EVENT, onMoved);
       if (hold.current?.stop !== stop) return;
       hold.current = null;
       argsRef.current.onLanded?.();
@@ -178,25 +192,45 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     // (a listener added now hears it): only input after the hold began is his.
     function onInput(e: Event) { if (e.timeStamp > startedAt) stop(); }
     for (const t of HOLD_STOPPERS) el.addEventListener(t, onInput, { passive: true });
+    // Someone moved the reader on purpose and told the box (the find bar going to its match, the
+    // phone's turn start): the box is theirs. Not this hold's own tell, which only ends the load's pin.
+    let telling = false;
+    function onMoved() { if (!telling) stop(); }
+    el.addEventListener(READER_SCROLL_EVENT, onMoved);
     // The box still settling (a path bar leaving above it, a column opening beside it): hold on.
-    const settling = () => { until = Math.min(startedAt + HOLD_MAX_MS, Math.max(until, performance.now() + HOLD_SETTLE_MS)); };
+    const settling = () => { until = Math.max(until, Math.min(startedAt + HOLD_MAX_MS, performance.now() + HOLD_SETTLE_MS)); };
+    /** Where this hold last left the box. */
+    let leftAt = el.scrollTop;
     const follow = () => {
       if (el.clientWidth !== width) { width = el.clientWidth; settling(); }
       const drift = placeDrift(el, place, boxId);
-      if (drift !== null && Math.abs(drift) > 1) el.scrollTop += drift;
+      if (drift !== null && Math.abs(drift) > 1) {
+        el.scrollTop += drift;
+        // The kept row is back, with the box somewhere else than this hold last left it: something
+        // landed late above it, and the next thing to land is put back too. A box that was scrolled
+        // with no word of it (a window step) ends where it was, and gets no more time; nor a row
+        // the box cannot reach (it stands at its end: the write moved nothing, and every frame
+        // would ask for more).
+        if (Math.abs(el.scrollTop - leftAt) >= 1) until = Math.max(until, Math.min(startedAt + HOLD_LATE_MAX_MS, performance.now() + HOLD_LATE_MS));
+      }
+      leftAt = el.scrollTop;
     };
     const tick = () => {
       if (first) {
         first = false;
         // Stop the initial bottom pin even if this hold was hidden before its first frame.
+        telling = true;
         el.dispatchEvent(new Event(READER_SCROLL_EVENT));
+        telling = false;
       }
       if (!shown() || el.clientWidth === 0) { stop(); return; }
       isAtBottom.current = false;
       const top = Math.round(el.getBoundingClientRect().top);
       if (top !== lastTop) { lastTop = top; settling(); }
       follow();
-      if (performance.now() > until) { stop(); return; }
+      const now = performance.now();
+      // Not while rows still wait for their late content: what it brings is this hold's to put back.
+      if (now > until && !(now < startedAt + HOLD_LATE_MAX_MS && argsRef.current.loading?.())) { stop(); return; }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);

@@ -4,7 +4,7 @@
  *
  * The browser spec (tests/e2e/browser/chat-late-growth.spec.ts) holds the flows; these hold the
  * rules no browser run meets every time:
- *   - the place is the line of text at the middle, never the row that holds it;
+ *   - the place is the line of text at the middle of what the box shows, never the row that holds it;
  *   - a line drawn again is found by its row, tag, words and order, in its own row first (a streamed
  *     reply draws its lines again on every word: the whole chat is not searched for that);
  *   - a row is found again by its id, never by its index;
@@ -27,6 +27,22 @@ describe('the place', () => {
     expect(place.lines[0]!.top).toBe(400);
     // The first rows in view stand behind the lines: rows 2 (cut by the top edge) and 3.
     expect(place.rows.map((m) => m.el)).toEqual([c.rows[2], c.rows[3]]);
+  });
+
+  it('with the box\'s top covered (a thread\'s card over a third of it), the place is the line at the middle of what shows', () => {
+    const c = sixRows();
+    // 400 px of the 800 are covered: rows show from 400 to 800, and the middle of that is 600.
+    c.cover(400);
+    const place = readerPlaceIn(c.box)!;
+    expect(place.lines[0]!.top).toBe(600);
+    expect(place.lines[0]!.el).toBe(c.lines[2]![5]);
+    // What lands between the middle of the box (400) and the line read (600) moves the line: it is put back.
+    c.above[2] = 45;
+    expect(placeShift(c.box, place)!.by).toBe(45);
+    // What lies over its bottom (the composer) counts the same: rows show from 400 to 700, the middle is 550.
+    c.above[2] = 0;
+    c.box.setAttribute('data-pad-bottom', '100');
+    expect(readerPlaceIn(c.box)!.lines[0]!.el).toBe(c.lines[2]![4]);
   });
 
   it('what lands inside the row read, above its line, moves the line: the row\'s own top says nothing', () => {

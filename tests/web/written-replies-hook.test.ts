@@ -36,8 +36,10 @@ const never = (signal?: AbortSignal) => new Promise((_, reject) => signal?.addEv
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let out: Replies | null = null
+/** Rows the chat shows still wait for their read (the hook's `unread`). */
+const unread = { current: false }
 function Harness({ sid, rows, from }: { sid: string; rows: Row[]; from: string | null }) {
-  out = useWrittenReplies(sid, rows, 'Claude Code', true, { sid, id: from })
+  out = useWrittenReplies(sid, rows, 'Claude Code', true, { sid, id: from }, unread)
   return null
 }
 async function draw(sid: string, rows: Row[], from: string | null = null) {
@@ -80,6 +82,21 @@ describe('the chat\'s raw read, as the hook runs it', () => {
     expect(out!.byId.get('msg_999')).toBe('Bed 999 is weeded.')
     // A row far above the window is not read.
     expect(out!.read.has('msg_10')).toBe(false)
+  })
+
+  it('says that rows it shows wait for their read, from the first draw until the read answers (a kept place that lands waits on it)', async () => {
+    const rows = chat(0, 40)
+    let answer!: () => void
+    tailRead.mockImplementation((_sid: string, o: { tail: number }) => new Promise((done) => { answer = () => done({ messages: served(rows.slice(-o.tail)) }) }))
+    await draw('s-garden', rows, null)
+    expect(unread.current).toBe(true)
+    await advance(3000)
+    expect(tailRead).toHaveBeenCalledTimes(1)
+    expect(unread.current).toBe(true)
+    await act(async () => { answer() })
+    await advance(250)
+    expect(unread.current).toBe(false)
+    expect(out!.byId.get('msg_39')).toBe('Bed 39 is weeded.')
   })
 
   it('no window drawn yet: nothing is read', async () => {
