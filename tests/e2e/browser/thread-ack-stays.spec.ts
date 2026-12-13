@@ -66,13 +66,14 @@ const RAIL = '[data-testid="org-rail"]'
 const cardSel = (id: string) => `${RAIL} [data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`
 const rowKey = (project: string) => `project:${project.trim().toLowerCase()}`
 
-type Case = { name: string; width: number; height: number; theme: 'light' | 'dark'; motion?: 'full' | 'reduced'; flags?: string[]; topics?: number; watched?: boolean; twoBoxes?: boolean; link?: boolean }
+type Case = { name: string; width: number; height: number; theme: 'light' | 'dark'; motion?: 'full' | 'reduced'; flags?: string[]; topics?: number; watched?: boolean; twoBoxes?: boolean; link?: boolean; chip?: boolean }
 const CASES: Case[] = [
   { name: 'together', width: 1440, height: 900, theme: 'light' },
   { name: 'news', width: 1440, height: 900, theme: 'light' },
   { name: 'reduced', width: 1440, height: 900, theme: 'light', motion: 'reduced' },
   { name: 'off', width: 1440, height: 900, theme: 'light', flags: BASE },
   { name: 'text', width: 1440, height: 900, theme: 'light' },
+  { name: 'chip', width: 1440, height: 900, theme: 'light', chip: true },
   { name: 'watch', width: 1440, height: 900, theme: 'light', watched: true },
   { name: 'fold', width: 1440, height: 900, theme: 'light', flags: FOLD },
   { name: 'fold-dot', width: 1440, height: 900, theme: 'light', flags: FOLD, topics: 2 },
@@ -103,7 +104,7 @@ const LINK_URL = 'https://garden.example/beds/plan'
 const SHED_WORDS = 'the shed plan'
 const SHED_URL = 'https://garden.example/shed/plan'
 const TOPICS = ['tomato stakes', 'bean poles', 'compost heap', 'rain barrel', 'seed order', 'shed roof', 'garden gate', 'apple tree']
-const nodes = new Map<string, { project: string; lead: string; ids: string[] }>()
+const nodes = new Map<string, { project: string; lead: string; plot: string; plotTitle: string; ids: string[] }>()
 /** Each page's pinned flags, to turn one over while it is open (page-flags.ts `set`). */
 const pins = new WeakMap<Page, PageFlags>()
 let walnutHomeOfRun = ''
@@ -121,7 +122,9 @@ test.beforeAll(async ({ request }) => {
   const at = (minAgo: number) => new Date(now - minAgo * 60_000).toISOString()
   for (const [i, c] of CASES.entries()) {
     const project = `Allotment ${c.name} ${STAMP}`
-    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Plot work ${i} ${STAMP}`, project, source: 'local' })).task.id)
+    const plotTitle = `Plot work ${i} ${STAMP}`
+    const plot = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: plotTitle, project, source: 'local' })).task.id
+    made.push(plot)
     const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(lead)
     const hex = (n: number) => `th-${`e${i}f${n}`.padStart(12, '0')}`
@@ -129,6 +132,8 @@ test.beforeAll(async ({ request }) => {
     const threads = TOPICS.slice(0, c.topics ?? TOPICS.length).map((topic, n) => ({
       id: hex(n), title: `The ${topic} ${STAMP}`, titled: true, state: 'answered', createdAt: at(60 + n), updatedAt: at(2 + n),
       ...(c.watched && n === 0 ? { watched: { at: at(50), by: 'human' } } : {}),
+      // Its first card names the plot's task, a chip that opens it (ThreadTaskChips.tsx).
+      ...(c.chip && n === 0 ? { tasks: [plot] } : {}),
       messages: c.twoBoxes && n === 0
         // Two unread answers, one box each with its own Acknowledge (both asked before either answer).
         ? [
@@ -142,7 +147,7 @@ test.beforeAll(async ({ request }) => {
     }))
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, JSON.stringify({ version: 1, taskId: lead, threads }))
-    nodes.set(c.name, { project, lead, ids: threads.map((t) => t.id) })
+    nodes.set(c.name, { project, lead, plot, plotTitle, ids: threads.map((t) => t.id) })
   }
   fs.mkdirSync(SHOTS, { recursive: true })
 })
@@ -438,13 +443,14 @@ test('a greyed card stays text he can select; its controls take no focus and no 
   await page.evaluate(() => getSelection()?.removeAllRanges())
   // Said once, as a status.
   await expect(card.getByRole('status')).toHaveText('Acknowledged')
-  // No control in it is in the keyboard's way: Tab from the card above passes it by.
-  const reachable = await card.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')).filter((b) => b.tabIndex >= 0 && getComputedStyle(b).visibility !== 'hidden').length)
+  // No control in it that acts is in the keyboard's way: Tab from the card above passes them by. A key
+  // that only goes somewhere (its thread id, when shown) stays live (utils/stay-live.ts STAY_LIVE).
+  const reachable = await card.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')).filter((b) => b.tabIndex >= 0 && getComputedStyle(b).visibility !== 'hidden' && !b.closest('[data-stay-live]')).length)
   expect(reachable).toBe(0)
   await page.locator(cardSel(ids[5]!)).getByTestId('org-thread-head').focus()
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab')
-    expect(await page.evaluate((sel) => !!document.activeElement?.closest(sel), `${cardSel(id)}`), `Tab ${i + 1} lands outside the greyed card`).toBe(false)
+    expect(await page.evaluate((sel) => { const a = document.activeElement; return !!a?.closest(sel) && !a.closest('[data-stay-live]') }, `${cardSel(id)}`), `Tab ${i + 1} lands outside the greyed card or on a key of it that only goes somewhere`).toBe(false)
   }
   // A click on its head, a pointer's or one sent to the element (a screen reader's), opens nothing.
   const head = card.getByTestId('org-thread-head')
@@ -456,6 +462,34 @@ test('a greyed card stays text he can select; its controls take no focus and no 
   expect(await head.getAttribute('aria-expanded')).toBe(expanded)
   expect((await card.boundingBox())!.height).toBeCloseTo(tall, 0)
   await expect(card).toHaveCount(1)
+})
+
+// A key on a greyed card that only goes somewhere stays live (utils/stay-live.ts STAY_LIVE): a task chip
+// opens its task beside the node; nothing is written to the thread, the card stays greyed; its
+// Acknowledge, a key that writes, stays quiet (tests/web/stay-live-nav-guard.test.ts).
+test('on a greyed card a task chip opens its task, the card stays greyed, and Acknowledge stays quiet', async ({ page }) => {
+  const c = caseOf('chip')
+  const n = nodes.get(c.name)!
+  const id = n.ids[0]!
+  await openLead(page, c)
+  await acknowledge(page, id)
+  const card = page.locator(`${cardSel(id)}[data-ack-stay]`)
+  await expect(card).toHaveCount(1)
+  const chip = card.getByTestId('org-thread-task')
+  await expect(chip).toHaveAttribute('data-task-id', n.plot)
+  expect(await chip.evaluate((el) => ({ tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled'), pointer: getComputedStyle(el).pointerEvents }))).toEqual({ tab: 0, off: null, pointer: 'auto' })
+  const writes = writesFrom(page)
+  // His Acknowledge, sent as a screen reader sends a click (it is hidden under "Acknowledged"): refused.
+  await card.getByTestId('org-thread-ack').dispatchEvent('click')
+  await framesDrawn(page, 4)
+  await expect(card).toHaveCount(1)
+  // A real mouse click on the chip opens the plot's task beside the node.
+  const box = (await chip.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(page.getByTestId('org-side-title')).toHaveText(n.plotTitle, { timeout: 15_000 })
+  await expect(card).toHaveCount(1)
+  await expect(card.getByRole('status')).toHaveText('Acknowledged')
+  expect(writes.filter((w) => w.includes('/threads') || w.includes(id)), 'the clicks write nothing to the thread').toEqual([])
 })
 
 test('a watched card greys in Watching and in its group, and leaves both', async ({ page }) => {
@@ -785,6 +819,10 @@ test('beside the chat, a link in his own words on a greyed box opens; the bubble
   const link = bubble.getByRole('link', { name: SHED_WORDS })
   await expect(link).toHaveAttribute('href', SHED_URL)
   expect(await link.evaluate((el) => ({ tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled'), pointer: getComputedStyle(el).pointerEvents }))).toEqual({ tab: 0, off: null, pointer: 'auto' })
+  // Beside the chat a picture in his words is no control and takes the quiet bubble's pointer, which is
+  // off: only a link opens here (utils/stay-live.ts). Where no chat is beside, the bubble is plain and a
+  // picture in it opens whole.
+  expect(await bubble.locator('[data-agent-text]').first().evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none')
   // His click opens the link; what the bubble's click does (the message lit in the chat, or the toast
   // that it is not there) does not happen, nothing is written, the box stays greyed and keeps its top.
   const writes = writesFrom(page)
