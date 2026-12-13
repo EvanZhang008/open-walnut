@@ -527,11 +527,13 @@ test('a question typed in the decision\'s own field is his reply: greyed in plac
     await expect(card.getByTestId('org-thread-state').first()).toHaveText(/Needs you/)
   } else {
     // Nothing else on it waits for him: the card greys whole in its place, saying "Replied", and its
-    // group's head counts it acknowledged.
+    // group's head counts it handled: a reply is no Acknowledge, and the head says "acknowledged" only
+    // for his Acknowledge, "handled" for any other press (ThreadGroupHead.tsx, the list stay report of
+    // 2026-12-10: a Snooze counted as acknowledged; the task owner's decision 2026-12-13).
     await expect(card).toHaveAttribute('data-ack-stay', '')
     await expect(card.getByTestId('thread-ack-stay-label').first()).toHaveText(REPLIED_WORD)
     await expect(card.getByTestId('org-thread-state').first()).toHaveText(REPLIED_WORD)
-    await expect.poll(() => card.evaluate((el) => el.closest('[data-testid="org-thread-group"]')?.querySelector('[data-testid="org-thread-group-head"] [data-testid="thread-ack-stay-head"]')?.textContent ?? null)).toBe('\u00b7 1 acknowledged')
+    await expect.poll(() => card.evaluate((el) => el.closest('[data-testid="org-thread-group"]')?.querySelector('[data-testid="org-thread-group-head"] [data-testid="thread-ack-stay-head"]')?.textContent ?? null)).toBe('\u00b7 1 handled')
   }
   // Nothing above the box he typed in moves at his press or the turn it starts (thread-fold.tsx: the
   // head's latest line is drawn, or not, as it was when the turn began).
