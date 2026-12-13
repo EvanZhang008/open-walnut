@@ -285,13 +285,14 @@ export async function lapseDue(now = Date.now()): Promise<string[]> {
   return due.map((a) => a.id)
 }
 
-/** The asks whose reminder is being made, or was tried since the tab went to them: one try per time (in memory; a restart tries once more). */
+/** The asks whose reminder is being made, or was tried since the tab went to them: one try per time (in memory; a restart tries once more). A reminder that was made is on the ask (`reminded`): never a second one. */
 const reminding = new Map<string, number>()
 
 /**
  * The tab went to the person and nothing was finished there (sign-in-late.ts): they may have said
- * yes far from that computer. One card says where the tab waits; it is withdrawn with the ask
- * (their Done). Not one of the rings the hourly limit counts: it follows their own act, once.
+ * yes far from that computer, or finished and not pressed Done. One card asks whether they
+ * finished (its Approve is their Done); it is withdrawn with the ask. Not one of the rings the
+ * hourly limit counts: it follows their own act, once per ask.
  */
 async function remind(a: SignInAsk, d: RingDeps, now: number): Promise<void> {
   if (reminding.get(a.id) === a.takenAt) return
@@ -423,6 +424,20 @@ export async function onSignInAnswer(a: Pick<ApprovalView, 'id' | 'status'>, dep
   }
   if (tabOwner(p.device, p.tab) !== p.owner) {
     log.web.info('browser sign-in ask: approved, but the tab is no longer the task\'s', { device: p.device, owner: p.owner, tab: p.tab })
+    return
+  }
+  // Their yes on the reminder of a tab left with them is their Done: the agent gets the tab back,
+  // then the answer (as for their no, above). Never a second take-over: 2026-12-13 they had finished,
+  // pressed Approve, the tab came up again and a second reminder followed.
+  if (p.still) {
+    const waits = openAsk(p.device, p.tab, p.owner)
+    if (waits && deps.driving(p)) {
+      await deps.handBack(p).catch((err) => log.web.warn('browser sign-in ask: handing the tab back after their yes on the reminder failed', { device: p.device, owner: p.owner, tab: p.tab, error: err instanceof Error ? err.message : String(err) }))
+    }
+    const done = waits ? endSignIn(p.device, p.tab, 'done', p.owner) : undefined
+    log.web.info('browser sign-in ask: their yes on the reminder is their Done', { device: p.device, owner: p.owner, tab: p.tab, ended: !!done })
+    ownerChanged(p.owner)
+    void import('../approvals/store.js').then((s) => s.noteAskerRead(a.id)).catch(() => undefined)
     return
   }
   // The page stopped waiting before this yes (sign-in-late.ts): bringing the tab up now shows them a

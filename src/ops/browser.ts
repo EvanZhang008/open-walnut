@@ -84,7 +84,7 @@ function outcomeOf(args: Record<string, unknown>, body: Record<string, unknown>)
       if (body.still === true) {
         return {
           outcome: String(body.error ?? 'The tab is with the person and nothing was finished there.'),
-          next: `Do not act in the tab. Tell the person once, in one line, that the tab waits at their computer and to ${how}. Then ${again} until it answers done. ${orEnd}`,
+          next: `Do not act in the tab. Tell the person once, in one line, that the tab waits at their computer and to ${how}; never ask them again after that. Then ${again} until it answers done. ${orEnd}`,
         }
       }
       return {

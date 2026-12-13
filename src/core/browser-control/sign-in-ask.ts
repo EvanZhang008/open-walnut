@@ -52,8 +52,10 @@ export interface SignInAsk {
   lapsed?: number
   /** When the tab last went to the person for this ask (their Take over, their yes on a card): from then they are expected to finish and press Done. */
   takenAt?: number
-  /** When they were reminded that the tab still waits for them (sign-in-late.ts): once per time the tab went to them. */
+  /** When they were reminded that the tab still waits for them (sign-in-late.ts); gone once the tab goes to them anew or the card is gone. */
   still?: number
+  /** They were reminded for this ask: once, however often the tab goes to them again (2026-12-13: a second card for one sign-in read as "why u keep asking"). */
+  reminded?: true
   at: number
   end?: { why: SignInEnd; at: number }
   /** The agent read that end in an answer of its own call; absent a moment after the end, Walnut tells its task (sign-in-late.ts). */
@@ -166,7 +168,7 @@ export function markTaken(device: string, tab: number, owner: string, now = Date
 export function markStill(id: string, takenAt: number | undefined): boolean {
   const a = asks.get(id)
   if (!a || a.end || a.takenAt !== takenAt) return false
-  if (!a.still) { a.still = Date.now(); asks.changed() }
+  if (!a.still || !a.reminded) { a.still ??= Date.now(); a.reminded = true; asks.changed() }
   return true
 }
 

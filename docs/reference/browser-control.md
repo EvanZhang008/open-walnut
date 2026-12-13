@@ -264,10 +264,13 @@ extension's Settings, reached from the key's popover in the side panel or the to
   the computer the tab comes up on; the tab is yours then, so nothing lapses, and nobody is there
   to press Done. Every way a tab goes to you (Take over in the Browser view, Approve on a card,
   the tab that follows your "ready"; `TAKEN_REMINDS`) starts a clock: with the sign-in not
-  finished after 5 minutes you get one card, "Still waiting at your computer: ...", saying where
-  the tab is and what to press there (once per time the tab went to you). **Approve** on it
-  brings the tab to the front on that computer; **Deny** gives the tab back to the agent and
-  ends the ask.
+  finished after 5 minutes you get one card, "Finished ... on <site>? Approve, and <task> carries
+  on", once per ask however often the tab goes to you again. **Approve** on it is your Done: the
+  agent gets the tab back and the task is told. Not finished yet: leave the card and finish in
+  that tab, then press Done there or Approve on the card. **Deny** gives the tab back to the
+  agent and ends the ask as not signed in. (Until 2026-12-13 Approve only brought the tab to the
+  front again and a second card followed five minutes later; in both real hand-offs the person had
+  finished and simply not pressed Done.)
   The agent's waiting call says you may be away and to leave the tab alone (`still: true`). An
   ask whose tab you took is kept 7 days from that moment, not its first hour, so your Done,
   whenever it comes, ends it and wakes the task.

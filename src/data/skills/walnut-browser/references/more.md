@@ -152,8 +152,9 @@ stops waiting (`lapsed`): Walnut asks them to say when they are at their compute
 answers `ready` (if you stopped waiting, Walnut tells your task). Then do the passkey step again
 at once (reload, or the page's "Try again"): the tab goes to them as the page asks.
 A tab that went to them and was left unfinished for 5 minutes (their yes can come from their
-phone, away from that computer) answers `still`: Walnut reminded them with a card saying where the
-tab waits. Leave the tab alone, make no second request, and wait: Done answers however late.
+phone, away from that computer, or they finished and did not press Done) answers `still`: Walnut
+asked them once, with a card, whether they finished (its Approve is their Done). Leave the tab
+alone, make no second request, tell them at most once, and wait: Done answers however late.
 
 When the site then asks for a one-time code (two-step verification from an authenticator app),
 use `fill-code` (`action: "fill_code"`): Walnut computes the current code of the saved login's

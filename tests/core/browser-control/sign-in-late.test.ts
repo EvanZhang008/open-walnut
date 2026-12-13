@@ -52,13 +52,13 @@ import * as h from '../../../src/core/browser-control/hub.js'
 import * as store from '../../../src/core/approvals/store.js'
 import { passkeyNote } from '../../../src/core/browser-control/passkey-ask.js'
 import { _resetSignInRingForTesting, _setRingDepsForTesting, _setTellAfterForTesting, lapseDue, remindDue, tellIfUnheard } from '../../../src/core/browser-control/sign-in-ring.js'
-import { ASK_MS, TAKEN_KEEP_MS, _resetSignInAsksForTesting, getAsk, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
+import { ASK_MS, TAKEN_KEEP_MS, _resetSignInAsksForTesting, getAsk, markTaken, openAsk } from '../../../src/core/browser-control/sign-in-ask.js'
 import { HOLD_MS } from '../../../packages/browser-extension/src/agent-passkey-page'
 import { withTestRun } from '../../../src/core/test-run.js'
 import { log } from '../../../src/logging/index.js'
 
 const late = await vi.importActual<typeof import('../../../src/core/browser-control/sign-in-late.js')>('../../../src/core/browser-control/sign-in-late.js')
-const { END_TOLD, PAGE_WAITS, PASSKEY_HOLD_MS, READY_MS, TAKEN_IDLE_MS, TAKEN_REMINDS, _resetSignInLateForTesting, endNote, grantReady, howToAct, lapsedNote, lateWords, readyNote, stillNote, stillWords, takeReady, whereAsked } = late
+const { END_TOLD, PAGE_WAITS, PASSKEY_HOLD_MS, READY_MS, TAKEN_IDLE_MS, STILL_STARTS, TAKEN_REMINDS, _resetSignInLateForTesting, endNote, grantReady, howToAct, lapsedNote, lateWords, readyNote, stillNote, stillWords, takeReady, whereAsked } = late
 
 const ROOT = path.resolve(__dirname, '../../..')
 const A = { device: 'extension-aaaaaa', label: 'Browser A', browser: 'chrome', version: '9.9', caps: ['screenshot', 'takeover', 'input-v2', 'view-stream'] }
@@ -90,7 +90,7 @@ async function answer(id: string, decision: 'approve' | 'deny') {
 const takeOvers = () => seen.filter((c) => c.action === 'view_takeover')
 /** A time by which every tab that went to the person was left long enough to remind them. */
 const afterIdle = () => Date.now() + TAKEN_IDLE_MS + 1000
-const stillCards = async () => (await store.listApprovals({ status: 'pending' })).filter((a) => /^Still waiting at your computer/.test(a.what))
+const stillCards = async () => (await store.listApprovals({ status: 'pending' })).filter((a) => a.what.startsWith(STILL_STARTS))
 /** Whether the person has the tab, as the fake browser reports it. */
 let theirs = false
 /** What the fake browser saw of an ask at the moment it was told to hand the tab back. */
@@ -497,17 +497,17 @@ describe('a tab that went to the person and was left unfinished', () => {
 
     expect(await remindDue(afterIdle())).toEqual([id])
     const [card] = await stillCards()
-    expect(card.what).toBe(`Still waiting at your computer: your passkey on ${HOST} for a Walnut agent`)
+    expect(card.what).toBe(`Finished with your passkey on ${HOST}? Approve, and a Walnut agent carries on`)
     expect(card.detail).toMatch(new RegExp(`The ${HOST.replace(/\./g, '\\.')} tab came up in Browser A 5 minutes ago \\(you said yes, or took it over\\), and Done was not pressed there since`))
-    expect(card.detail).toMatch(/It can only be finished at that computer/)
-    // 2026-12-09, real use: they signed in within the minute and never pressed Done; the agent waited 22 minutes.
-    expect(card.detail).toMatch(/Signed in already\? Press Done on the tab's pill or in the task's Browser view: that is all that is left\. If not, press the page's "Try again" if no passkey prompt shows, and use your passkey first/)
-    expect(card.detail).toMatch(/Approve brings the tab to the front on that computer\./)
+    // 2026-12-09 and 12-13, real use: they had finished and never pressed Done. The card's yes is that Done.
+    expect(card.detail).toMatch(/Approve when you are finished there: it is your Done\. The task gets the tab back and carries on\./)
+    expect(card.detail).toMatch(/Not finished\? Leave this card, press the page's "Try again" if no passkey prompt shows, and use your passkey in that tab on that computer, then press Done on the tab's pill or Approve here\. You are not reminded again\./)
     expect(card.detail).toMatch(/Deny, and the task is told you did not sign in and gets the tab back\./)
     expect(card).toMatchObject({ outsideSwitch: true, detailRole: 'summary' })
     expect(openAsk(A.device, TAB, 'agent')).toMatchObject({ id, rung: true })
     expect(openAsk(A.device, TAB, 'agent')?.still).toBeGreaterThan(0)
-    // Once per time the tab went to them.
+    expect(openAsk(A.device, TAB, 'agent')?.reminded).toBe(true)
+    // Once.
     expect(await remindDue(afterIdle())).toEqual([])
     expect(await stillCards()).toHaveLength(1)
   })
@@ -520,7 +520,7 @@ describe('a tab that went to the person and was left unfinished', () => {
     const again = await pageAsks()
     expect(takeOvers().map((c) => c.args)).toEqual([{ tab: TAB, owner: 'agent' }])
     expect(await remindDue(afterIdle())).toEqual([again.body.request])
-    expect((await stillCards()).map((c) => c.what)).toEqual([`Still waiting at your computer: your passkey on ${HOST} for a Walnut agent`])
+    expect((await stillCards()).map((c) => c.what)).toEqual([`Finished with your passkey on ${HOST}? Approve, and a Walnut agent carries on`])
   })
 
   it('a sign-in the agent asked for, taken from the Browser view or by its card: the same reminder', async () => {
@@ -530,8 +530,8 @@ describe('a tab that went to the person and was left unfinished', () => {
     await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')?.takenAt).toBeGreaterThan(0))
     expect(await remindDue(afterIdle())).toEqual([asked.body.request])
     const [card] = await stillCards()
-    expect(card.what).toBe(`Still waiting at your computer: your sign-in on ${HOST} for a Walnut agent`)
-    expect(card.detail).toMatch(/If not, sign in on the page first/)
+    expect(card.what).toBe(`Finished signing in on ${HOST}? Approve, and a Walnut agent carries on`)
+    expect(card.detail).toMatch(/Not finished\? Leave this card, sign in on the page in that tab on that computer/)
   })
 
   it('the agent is told they may be away, to leave the tab alone, and that Done reaches it however late', async () => {
@@ -545,28 +545,50 @@ describe('a tab that went to the person and was left unfinished', () => {
     expect(wait.status).toBe(202)
     expect(wait.body).toMatchObject({ code: 'sign_in_waiting', request: id, driving: true, still: true, rung: true, untilBack: true })
     expect(wait.body.error).toMatch(/they have not pressed Done: they may not be at that computer \(a yes on Walnut's card can come from their phone\), or they signed in and left the tab/)
-    expect(wait.body.error).toMatch(/Walnut reminded them with a card that says where the tab waits and a notification/)
+    expect(wait.body.error).toMatch(/Walnut asked them once, with a card, whether they finished there \(and a notification\): its Approve is their Done\./)
     expect(wait.body.error).toMatch(/Do not act in this tab \(it is theirs until Done\) and make no second request/)
-    expect(wait.body.how).toMatch(/Approve on Walnut's card that starts "Still waiting at your computer", when one is open, brings it to the front there/)
+    expect(wait.body.how).toBe('finish in the tab on the computer it is on, then press Done on the tab\'s pill or in this task\'s Browser view, or Approve on Walnut\'s card that starts "Finished" (the same as Done)')
     // The ask is kept for days from the moment the tab went to them, not its first hour.
     expect(Date.parse(wait.body.expiresAt) - Date.now()).toBeGreaterThan(TAKEN_KEEP_MS - 60_000)
     quiet.on = true
     expect(stillNote({ site: HOST, takenAt: Date.now() - 3 * 60 * 60_000, quiet: true })).toMatch(/went to the person 3 hours ago on .* \(in Walnut only: their Focus or quiet mode holds the notification\)/)
   })
 
-  it('Approve on the reminder brings the tab to the front again; left again, they are reminded again', async () => {
+  it('Approve on the reminder is their Done: the agent gets the tab back, the task is told, and nothing asks again', async () => {
+    // 2026-12-13, real use: they had finished and pressed Approve; it only brought the tab up again,
+    // and a second card followed five minutes later ("done already right why u keep aksing").
     const id = await takenByCard()
     await remindDue(afterIdle())
     const [card] = await stillCards()
     await answer(card.id, 'approve')
-    await vi.waitFor(() => expect(takeOvers()).toHaveLength(2))
-    // Never "ready": the agent is not sent to act in a tab that is theirs.
-    expect(openAsk(A.device, TAB, 'agent')?.id).toBe(id)
-    await vi.waitFor(() => expect(openAsk(A.device, TAB, 'agent')?.still).toBeUndefined())
-    expect(task.told).toEqual([])
+    await vi.waitFor(() => expect(getAsk(id)?.end?.why).toBe('done'))
+    // No second take-over: the tab is not brought up again.
+    expect(takeOvers()).toHaveLength(1)
+    await vi.waitFor(() => expect(seen.filter((c) => c.action === 'view_handback').map((c) => c.args)).toEqual([{ tab: TAB, owner: 'agent' }]))
+    await vi.waitFor(() => expect(h.viewOf('agent').tabs.find((t) => t.tab === TAB)?.driving).toBe(false))
+    // The tab was the agent's again before it heard the answer: its next step there is not refused as theirs.
+    expect(endAtHandBack).toBe('open')
+    expect(await tellIfUnheard(id)).toBe(true)
+    expect(task.told[0]).toMatchObject({ outcome: 'done' })
     expect(await stillCards()).toHaveLength(0)
-    expect(await remindDue(afterIdle())).toEqual([id])
-    await vi.waitFor(async () => expect(await stillCards()).toHaveLength(1))
+    expect(await remindDue(afterIdle())).toEqual([])
+    expect(await cards()).toHaveLength(0)
+  })
+
+  it('one reminder for an ask, however often the tab goes to them again', async () => {
+    const id = await takenByCard()
+    await remindDue(afterIdle())
+    expect(await stillCards()).toHaveLength(1)
+    // The tab goes to them once more (the one place every take-over passes, routes/browser-view-v1.ts
+    // takeOver, marks it), and is left again.
+    expect(markTaken(A.device, TAB, 'agent', Date.now() + 1000)?.id).toBe(id)
+    expect(openAsk(A.device, TAB, 'agent')).toMatchObject({ id, reminded: true })
+    expect(openAsk(A.device, TAB, 'agent')?.still).toBeUndefined()
+    expect(await remindDue(Date.now() + 3 * TAKEN_IDLE_MS)).toEqual([])
+    expect(await stillCards()).toHaveLength(1)
+    // Their Done still ends it.
+    await request('POST', '/browser/handback', { tab: TAB }, EXT)
+    expect(getAsk(id)?.end?.why).toBe('done')
   })
 
   it('Deny on the reminder gives the tab back to the agent and tells the task', async () => {
@@ -738,8 +760,13 @@ describe('a tab that went to the person and was left unfinished', () => {
 
   it('the card names no button that is not on it, and says what Approve and Deny do', () => {
     const card = stillWords({ site: 'example.test', taskTitle: 'Tidy the passwords', browser: 'Chrome on the Mac', kind: 'passkey', sinceMs: 2 * 60 * 60_000 })
-    expect(card.what).toBe('Still waiting at your computer: your passkey on example.test for "Tidy the passwords"')
-    expect(card.detail.split('\n')).toHaveLength(3)
+    expect(card.what).toBe('Finished with your passkey on example.test? Approve, and "Tidy the passwords" carries on')
+    expect(card.what.startsWith(STILL_STARTS)).toBe(true)
+    expect(card.detail.split('\n')).toHaveLength(4)
+    // What each button does is said, and nothing sends them to a button the card does not have.
+    expect(card.detail).toMatch(/\nApprove when you are finished there: it is your Done\./)
+    expect(card.detail).toMatch(/\nDeny, and the task is told you did not sign in and gets the tab back\.$/)
+    expect(card.detail).not.toMatch(/to the front/)
     expect(card.detail).toMatch(/came up in Chrome on the Mac 2 hours ago/)
     expect(card.detail).not.toMatch(/Take over/)
     expect(stillWords({ sinceMs: 60_000 }).detail).toMatch(/^A tab came up in the browser on your computer 1 minute ago/)
