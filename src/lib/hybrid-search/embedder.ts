@@ -119,6 +119,8 @@ export interface Embedder {
   isSuspended(): boolean;
   /** The model library is on this machine (config.moduleUrl did not answer null). */
   available(): boolean;
+  /** The cold load a search counts on now: the shortest of the last three timed (DEFAULT_COLD_LOAD_MS before one). */
+  coldLoadMs(): number;
   /** Which workers run now (not suspended or disposed): a caller that must never start one
    *  (a send path) embeds only on a lane that is true here, in the same tick. */
   running(): { query: boolean; passage: boolean };
@@ -177,6 +179,8 @@ interface WorkerMessage {
   recall?: RecallHit[];
   /** A rescore job's answer (embed-worker.ts protocol). */
   rescore?: { ids: number[]; cos: number[]; partial?: boolean };
+  /** With `error`: 'load' when the model did not load (the worker is up without one), not this job's text. */
+  stage?: 'load';
 }
 
 /**
@@ -285,9 +289,12 @@ export interface EmbedderOptions {
  * embedQuery): in every one of those loads its wait would have run out before the model answered.
  */
 export const DEFAULT_COLD_LOAD_MS = 3_400;
-/** After a cold load fails, the next is tried after this long, doubling up to COLD_LOAD_RETRY_MAX_MS. */
+/** After a cold load fails, the next is tried after this long, doubling up to COLD_LOAD_RETRY_MAX_MS (a crash
+ *  also counts toward the three-crash rule: 30 s, 60 s, then the lane is off for the process). */
 export const COLD_LOAD_RETRY_MS = 30_000;
 const COLD_LOAD_RETRY_MAX_MS = 10 * 60_000;
+/** Cold loads kept for the estimate (see coldLoadEstimate). */
+const COLD_LOADS_KEPT = 3;
 
 /**
  * The query worker is released after this long without a query. Measured
@@ -442,7 +449,8 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
         if (pending.size === 0 && worker === w) hold(w, false);
         if (msg.error !== undefined) {
           // A worker asked to stop refuses new jobs: that is the stop, not the input.
-          p.reject(embedError(msg.error, msg.error === 'embed worker stopping' ? 'terminated' : 'replied'));
+          const err = embedError(msg.error, msg.error === 'embed worker stopping' ? 'terminated' : 'replied');
+          p.reject(msg.stage === 'load' ? Object.assign(err, { modelLoad: true }) : err);
           return;
         }
         p.resolve(msg);
@@ -603,40 +611,62 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
   // deadline the load cannot meet (2026-12: a cold load took 3.4 to 5.0 s, the agents' searches
   // waited 2.5 s for it and then ranked by keyword anyway, two thirds of the searches) ──
   const clock = options.now ?? Date.now;
-  /** The last cold load's time, start to first answer (DEFAULT_COLD_LOAD_MS before the first). */
-  let coldLoadMs = options.coldLoadMs ?? DEFAULT_COLD_LOAD_MS;
+  /**
+   * The last COLD_LOADS_KEPT cold loads' times, start to first answer. The estimate is the shortest
+   * of them (DEFAULT_COLD_LOAD_MS before the first): one too short only makes a caller wait, as
+   * before, while one too long answers by keyword a caller the model would have reached in time.
+   */
+  const coldLoads: number[] = [];
+  const coldLoadEstimate = (): number =>
+    (coldLoads.length > 0 ? Math.min(...coldLoads) : options.coldLoadMs ?? DEFAULT_COLD_LOAD_MS);
   /** When the load in progress began (a job submitted to a stopped query lane, not answered yet). */
   let loadingSince: number | null = null;
   let loadToken = 0;
   let loadFailures = 0;
-  /** After a failed load, no new one before this. */
+  /** After a failed load, no query worker is started before this. */
   let loadRetryAt = 0;
-  /** Time the load `job` starts: its answer is the load's time, its failure (not a release) a retry later. */
+  /** Inside the wait after a failed load with no worker up: no search, and no rescore, may start one. */
+  const holdingOff = (): boolean => !queryLane.running() && clock() < loadRetryAt;
+  /** Time the load `job` starts: its answer is one more cold load's time. */
   function timeLoad(job: Promise<unknown>): void {
     const token = ++loadToken;
     const since = clock();
     loadingSince = since;
     job.then(() => {
       if (token !== loadToken) return;
-      coldLoadMs = clock() - since;
+      coldLoads.push(clock() - since);
+      if (coldLoads.length > COLD_LOADS_KEPT) coldLoads.shift();
       loadingSince = null;
       loadFailures = 0;
-    }, (err: unknown) => {
-      if (token !== loadToken) return;
-      loadingSince = null;
-      // Released meanwhile (idle, memory pressure, shutdown): no fault of the load.
-      if (embedFailureKind(err) === 'terminated') return;
-      loadFailures++;
-      const retryMs = Math.min(COLD_LOAD_RETRY_MAX_MS, COLD_LOAD_RETRY_MS * 2 ** (loadFailures - 1));
-      loadRetryAt = clock() + retryMs;
-      log('warn', 'hybrid-search: the query embed worker did not load; searches rank by keyword until it is tried again', {
-        error: err instanceof Error ? err.message : String(err), failures: loadFailures, retryMs,
-      });
+    }, () => {
+      if (token === loadToken) loadingSince = null;
+    });
+  }
+  /**
+   * A query job failed. A model that did not load (the worker says so, and stays up without one)
+   * ends the worker, so the next search finds it cold; that, or a worker that crashed or could not
+   * be reached while it loaded, starts the wait before the next load: COLD_LOAD_RETRY_MS, doubling
+   * up to COLD_LOAD_RETRY_MAX_MS. A crash also counts toward MAX_CONSECUTIVE_CRASHES, so for crashes
+   * the steps are 30 s, 60 s, then the lane is off for the process. A text that failed to embed, or a
+   * release (idle, memory pressure, shutdown), starts no wait.
+   */
+  function noteQueryFailure(err: unknown, whileLoading: boolean): void {
+    const kind = embedFailureKind(err);
+    const modelLoad = (err as { modelLoad?: boolean } | null)?.modelLoad === true;
+    if (!modelLoad && !(whileLoading && (kind === 'crashed' || kind === 'unavailable'))) return;
+    if (modelLoad) void queryLane.terminate();
+    // The other jobs of the same load fail with it: one failure.
+    if (clock() < loadRetryAt) return;
+    loadFailures++;
+    const retryMs = Math.min(COLD_LOAD_RETRY_MAX_MS, COLD_LOAD_RETRY_MS * 2 ** (loadFailures - 1));
+    loadRetryAt = clock() + retryMs;
+    log('warn', 'hybrid-search: the query embed worker did not load; searches rank by keyword until it is tried again', {
+      error: err instanceof Error ? err.message : String(err), kind: modelLoad ? 'model-load' : kind, failures: loadFailures, retryMs,
     });
   }
   /** The model is loading and its expected rest is longer than `deadlineMs`. */
   const loadOutlasts = (deadlineMs: number): boolean =>
-    loadingSince !== null && coldLoadMs - (clock() - loadingSince) > deadlineMs;
+    loadingSince !== null && coldLoadEstimate() - (clock() - loadingSince) > deadlineMs;
 
   const rescoreStats: RescoreStats = { ok: 0, suspended: 0, disposed: 0, unavailable: 0, timeout: 0, failed: 0 };
   /** Fallback reasons already warned about (a failure by its message, at most a few kept). */
@@ -670,6 +700,8 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
   ): Promise<RecallRead | null> {
     if (disposed) return rescoreMiss('disposed');
     if (suspended) return rescoreMiss('suspended');
+    // Waiting after a failed load: a rescore starts no worker either (it would load the model untimed).
+    if (holdingOff()) return rescoreMiss('unavailable');
     if (ids.length === 0) return { best: new Map(), partial: false };
     // A copy: the vector may be a view into a larger buffer (a cached reply).
     const job = queryLane.submit({ rescore: { vec: vec.slice().buffer, ids, ...(dbPath ? { dbPath } : {}), ...(recall ? { recall } : {}) } });
@@ -722,12 +754,13 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
       // queries on 2026-09-28 lost the 150ms deadline.
       const cold = !queryLane.running();
       // A load failed a moment ago: none is started again before its retry (each search would).
-      if (cold && clock() < loadRetryAt) return rescue();
+      if (holdingOff()) return rescue();
       let promise = inflight.get(cacheKey);
       if (!promise) {
         const job = queryLane.submit({ texts: [prefixed], ...(wantRecall ? { recallK: wantRecall } : {}) });
         if (!job) return rescue();
         if (cold) timeLoad(job.promise);
+        job.promise.catch((err: unknown) => noteQueryFailure(err, cold));
         promise = job.promise.then((msg) => {
           const reply = embedReply(msg, 1);
           if (!disposed) remember(cacheKey, { vec: reply.rows[0], recall: reply.recall, at: Date.now() });
@@ -799,6 +832,8 @@ export function createEmbedder(config: EmbedderRuntimeConfig, log: LogFn, option
     isSuspended() {
       return suspended;
     },
+
+    coldLoadMs: coldLoadEstimate,
 
     available() {
       return moduleUrlNow() !== null;

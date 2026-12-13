@@ -462,7 +462,11 @@ process.on('message', (msg: Job | Probe | RescoreJob | { stop: true }) => {
   activeJobs++;
   void (async () => {
     try {
-      const extractor = await loadExtractor();
+      // A model that does not load (a failed download, a bad file) is said apart from a text
+      // that fails to embed: the host ends this worker and waits before it loads again.
+      const extractor = await loadExtractor().catch((err: unknown) => {
+        throw Object.assign(err instanceof Error ? err : new Error(String(err)), { modelLoad: true });
+      });
       const result = await extractor(job.texts, { pooling: 'mean', normalize: true });
       const dims = result.dims[result.dims.length - 1];
       const out = new Int8Array(job.texts.length * dims);
@@ -477,6 +481,7 @@ process.on('message', (msg: Job | Probe | RescoreJob | { stop: true }) => {
       reply({
         id: job.id,
         error: err instanceof Error ? err.message : String(err),
+        ...((err as { modelLoad?: boolean } | null)?.modelLoad ? { stage: 'load' } : {}),
       });
     } finally {
       activeJobs--;

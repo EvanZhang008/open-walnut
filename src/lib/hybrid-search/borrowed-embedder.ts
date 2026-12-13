@@ -95,6 +95,8 @@ export function borrowedEmbedder(loan: EmbedderLoan, dbPath: string | undefined,
     isSuspended: () => disposed || own.isSuspended(),
     available: () => own.available(),
     running: () => (disposed ? { query: false, passage: false } : own.running()),
+    // The lender's worker: its cold load is the one a borrowed query waits on.
+    coldLoadMs: () => own.coldLoadMs(),
     releasePassageWorker: async () => false,
     async dispose() { disposed = true; },
   };

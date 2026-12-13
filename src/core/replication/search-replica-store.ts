@@ -202,8 +202,12 @@ async function warm(why: string): Promise<void> {
     const w = await wiring()
     if (!w.searchV2IndexOpen()) return
     const started = Date.now()
-    const ok = await w.getSearchV2Index().warmQueryWorker()
-    log.memory.info('search replica: query worker warmed', { why, ok, ms: Date.now() - started })
+    const index = w.getSearchV2Index()
+    const ok = await index.warmQueryWorker()
+    // Not warmed but a worker up: its model loads in the background (a load longer than the warm's
+    // wait is not waited for, hybrid-search embedder.ts), which is no failure.
+    const loading = !ok && index.embedShortTexts.running().query
+    log.memory.info('search replica: query worker warmed', { why, ok, ms: Date.now() - started, ...(loading ? { loading: true } : {}) })
   } catch (err) {
     log.memory.warn('search replica: warm failed', { why, error: err instanceof Error ? err.message : String(err) })
   }
