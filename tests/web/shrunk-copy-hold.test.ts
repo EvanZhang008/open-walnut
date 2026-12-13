@@ -14,7 +14,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
-import { cutReadTop, hisSince, putBackEvent, shrunkCopyTop } from '../../web/src/hooks/scroll-anchor'
+import { cutReadTop, heldPartIndex, hisSince, putBackEvent, shrunkCopyTop } from '../../web/src/hooks/scroll-anchor'
+import { THREAD_CARD_PARTS } from '../../web/src/components/org/useThreadsHold'
 import { holdShrunkLine, lineFrom } from '../../web/src/components/org/leave-scroll'
 import { blankComments } from '../helpers/source-literals'
 
@@ -50,8 +51,8 @@ describe('a copy that shrank to its line holds the edge he sees', () => {
     const hook = blankComments(fs.readFileSync('web/src/hooks/useScrollAnchor.ts', 'utf8'))
     expect(hook).toMatch(/const copyHeld = \(held: Anchor, place: \{ el: Element \}\) => place\.el === held\.el && !place\.el\.matches\(rowsRef\.current\)/)
     expect(hook).toMatch(/const now = place\.el\.getBoundingClientRect\(\)\.height;\s*const at = copyHeld\(held, place\) \? shrunkCopyTop\(place\.top, held\.height, now, box\.clientHeight\)/)
-    // The row he reads, cut there, holds its seen edge by its own rule (cutReadTop); any other row its top.
-    expect(hook).toMatch(/: held\.read && place\.el === held\.el \? cutReadTop\(place\.top, held\.height, now, box\.clientHeight, hisSince\(held, input\.current\)\) : place\.top;/)
+    // The row he reads, cut there, holds its seen edge by its own rule (cutReadTop), the part of it he looks at first; any other row its top.
+    expect(hook).toMatch(/: held\.read && place\.el === held\.el \? cutReadTop\(place\.top, held\.height, now, box\.clientHeight, hisSince\(held, input\.current\), partSeen\(held\)\) : place\.top;/)
     // The same test holds the copy through its own shrink with nothing of his read (the node's move, r13).
     expect(hook).toMatch(/\(kept && copyHeld\(held, place\)\)/)
     const motion = blankComments(fs.readFileSync('web/src/components/org/leave-motion.ts', 'utf8'))
@@ -120,5 +121,49 @@ describe('the row he reads, cut by the top edge, holds the edge he sees when new
     expect(hisSince({ at: 10 }, { at: 12, down: false })).toBe(true)
     expect(hisSince({ at: 10 }, { at: 5, down: true }), 'a pointer held down').toBe(true)
     expect(hisSince({ at: 10 }, { at: 5, down: false })).toBe(false)
+  })
+})
+
+// 2026-12-13 (the task owner's rule): a card he reads, cut by the list's top edge, holds the part of it he
+// looks at. thread-reply-stays.spec.ts at 1280 px: the decision box he replied in mid-view, the card's top
+// 884 px above the view; the answer drew that box anew (one box with his words and the answer, the card's
+// question line above), so the card keeps its top. The every-press news case at 390 px: news took away the
+// field he pressed in, in the card's foot, so its bottom holds.
+describe('the part of a card cut by the top edge that holds', () => {
+  // A 1299 px view; the card from -884 to 1285; its decision box (and the field in it) mid-view.
+  const card = { top: -884, bottom: 1285 }
+  const earlier = { top: -835, bottom: -51 }
+  const decision = { top: -43, bottom: 1206 }
+  const field = { top: 1081, bottom: 1197 }
+  it('is the part his last press was in while any of it is in view, the innermost', () => {
+    expect(heldPartIndex([earlier, { ...decision, pressed: true }, { ...field, pressed: true }], card.top, card.bottom, 1299)).toBe(2)
+    expect(heldPartIndex([earlier, { ...decision, pressed: true }, field], card.top, card.bottom, 1299)).toBe(1)
+  })
+  it('else the part at the middle of what is in view of the card: a press out of view, or none', () => {
+    // The middle of 0..1285 is 642.5: the decision box, not the field.
+    expect(heldPartIndex([{ ...earlier, pressed: true }, decision, field], card.top, card.bottom, 1299)).toBe(1)
+    expect(heldPartIndex([earlier, decision, field], card.top, card.bottom, 1299)).toBe(1)
+    // 390 px: the view 271 px, the card from -130 to 199; the field he pressed in from 40 to 190, the middle 99.5 in it.
+    expect(heldPartIndex([{ top: -24, bottom: 24 }, { top: 40, bottom: 190 }], -130, 199, 271)).toBe(1)
+    // No part at the middle (the card's head, a gap): none.
+    expect(heldPartIndex([{ top: -24, bottom: 24 }], -130, 199, 271)).toBe(-1)
+  })
+  it('holds to the pixel what grew above or below it; gone, the edge it was tied to', () => {
+    // Drawn under the box he looks at: the box did not move in the card, the card keeps its top.
+    expect(cutReadTop(-884, 2169, 2222, 1299, false, { moved: 0, foot: false })).toBe(-884)
+    // Drawn above it, 26 px: the card goes up 26 px and the box stays; cut by both edges the same.
+    expect(cutReadTop(-884, 2169, 2222, 1299, false, { moved: 26, foot: false })).toBe(-910)
+    expect(cutReadTop(-130, 600, 640, 400, false, { moved: 0, foot: false })).toBe(-130)
+    // Gone (drawn anew): out of the card's foot its top holds (1280 px), in its foot its bottom (390 px, 40 px of news).
+    expect(cutReadTop(-884, 2169, 2222, 1299, false, { moved: undefined, foot: false })).toBe(-884)
+    expect(cutReadTop(-130, 329, 369, 400, false, { moved: undefined, foot: true })).toBe(-170)
+    // Parts not known (any other list): its bottom, as before; his own input since the mark: its top, whatever moved.
+    expect(cutReadTop(-130, 329, 369, 400, false)).toBe(-170)
+    expect(cutReadTop(-130, 329, 369, 400, true, { moved: 40, foot: false })).toBe(-130)
+  })
+  it('the Threads lists give the keeper the parts of a card: its boxes and its fields', () => {
+    expect(THREAD_CARD_PARTS).toBe('[data-testid="org-thread-entry"], [data-testid="reply-composer"]')
+    const hold = fs.readFileSync(`${process.cwd()}/web/src/components/org/useThreadsHold.ts`, 'utf8')
+    expect(hold).toContain('stable, THREAD_CARD_PARTS);')
   })
 })

@@ -419,7 +419,7 @@ describe('the hold-still matrix covers everything that can stand above a card', 
 
   it('the Threads list tells the anchor which card he reads, and that a card drawn again under its thread id is the same card', () => {
     const src = fs.readFileSync(`${root}/web/src/components/org/useThreadsHold.ts`, 'utf8')
-    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable)")
+    expect(src).toContain("useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS)")
     // Both forms of a card (open, and folded to its line by its ×) carry the key.
     const fold = fs.readFileSync(`${root}/web/src/components/org/thread-fold.tsx`, 'utf8')
     expect(fold).toContain('data-thread-id={t.id}')

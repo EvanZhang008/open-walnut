@@ -3,7 +3,7 @@
  * how it follows a row drawn again under the same key. Moved out of the hook to keep it a size a person
  * can read (2026-12-10 review); the hook's own behaviour is unchanged.
  */
-import { holdsRows, type AnchorMark } from './scroll-anchor';
+import { ANCHOR_SLOP_PX, heldPartIndex, holdsRows, type AnchorMark } from './scroll-anchor';
 import { coveredTop } from '@/utils/open-at-newest';
 
 export interface Anchor extends AnchorMark {
@@ -20,6 +20,10 @@ export interface Anchor extends AnchorMark {
   stand?: boolean;
   /** Its height as it was read (readAnchor): a copy that shrank while cut by the top edge holds its bottom (shrunkCopyTop). */
   height?: number;
+  /** Cut by the top edge, with its parts known: the part of it he looks at (lookedPart), that part's top in it then, and whether it was in the row's last part (partSeen, cutReadTop). */
+  part?: Element;
+  partTop?: number;
+  foot?: boolean;
   /** The box sat at the end of its range when it was picked, at `at` (enginePull). */
   atEnd?: boolean;
   at?: number;
@@ -73,8 +77,8 @@ export function firstWhole(box: HTMLElement, list: Element[], i: number, edge: n
  * than the row below it: what opens inside it (a smart row's accounts, below its line) opens in view
  * and nothing scrolls, where anchoring on the next row down would scroll the opened rows out of view.
  */
-export function pickAnchor(box: HTMLElement, rows: string, hint: Element | null, reading: Element | null, still = false): Anchor | null {
-  const read = reading ? readAnchor(box, rows, reading) : null;
+export function pickAnchor(box: HTMLElement, rows: string, hint: Element | null, reading: Element | null, still = false, look?: PartLook): Anchor | null {
+  const read = reading ? readAnchor(box, rows, reading, look) : null;
   if (read) return read;
   if (box.scrollTop <= 0 && !still) return null;
   const edge = box.getBoundingClientRect().top;
@@ -102,7 +106,7 @@ export function pickAnchor(box: HTMLElement, rows: string, hint: Element | null,
  * The row being read, held where it is while any of it is in view (null otherwise: the usual pick).
  * A container (the box, a list of rows) is no row: the usual pick, with the person still at the box.
  */
-export function readAnchor(box: HTMLElement, rows: string, el: Element): Anchor | null {
+export function readAnchor(box: HTMLElement, rows: string, el: Element, look?: PartLook): Anchor | null {
   if (!box.contains(el) || !hasBox(el) || holdsRows(box, rows, el)) return null;
   const edge = box.getBoundingClientRect().top;
   const r = el.getBoundingClientRect();
@@ -112,7 +116,64 @@ export function readAnchor(box: HTMLElement, rows: string, el: Element): Anchor 
   const prev = i > 0 ? list[i - 1] : null;
   const next = i >= 0 ? list[i + 1] ?? null : null;
   const topOf = (row: Element | null) => (row && hasBox(row) ? row.getBoundingClientRect().top - edge : undefined);
-  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next) };
+  const seen = look && r.top - edge < -ANCHOR_SLOP_PX ? lookedPart(el, look, edge, box.clientHeight) : null;
+  return { el, read: true, top: r.top - edge, height: r.height, scrollTop: box.scrollTop, prev, next, prevTop: topOf(prev), nextTop: topOf(next), ...(seen ? { part: seen.part ?? undefined, partTop: seen.part ? seen.part.getBoundingClientRect().top - r.top : undefined, foot: seen.foot } : {}) };
+}
+
+/**
+ * The parts of a row (`parts`, a selector inside it) and the parts his last press was in, as he pressed
+ * (`pressed`, the innermost first: pressedParts): lookedPart. Kept as elements, so a part drawn again
+ * where he pressed (his field turned into his words) leaves the part around it his.
+ */
+export interface PartLook { parts: string; pressed: readonly Element[] }
+
+/** The parts (`parts`) `target` is in, the innermost first: what his press was on (PartLook). */
+export function pressedParts(target: Element | null, parts: string): Element[] {
+  const out: Element[] = [];
+  for (let at = target?.closest(parts) ?? null; at; at = at.parentElement?.closest(parts) ?? null) out.push(at);
+  return out;
+}
+
+/**
+ * The part of `row` he looks at, the row cut by the top edge `edge` of a box `view` tall (heldPartIndex):
+ * the part his last press was in while any of it is in view, else the part at the middle of what is in
+ * view of the row (null when none), and whether that part, or that middle, is in the row's last part
+ * drawn in its flow (`foot`, footOf: a card's answer row, drawn at its bottom edge).
+ */
+export function lookedPart(row: Element, look: PartLook, edge: number, view: number): { part: Element | null; foot: boolean } {
+  const list = Array.from(row.querySelectorAll(look.parts)).filter(hasBox);
+  const r = row.getBoundingClientRect();
+  const at = list.map((p) => {
+    const b = p.getBoundingClientRect();
+    return { top: b.top - edge, bottom: b.bottom - edge, pressed: look.pressed.includes(p) };
+  });
+  const i = heldPartIndex(at, r.top - edge, r.bottom - edge, view);
+  const part = i >= 0 ? list[i]! : null;
+  const foot = footOf(row);
+  if (!foot) return { part, foot: false };
+  if (part) return { part, foot: foot.contains(part) };
+  const mid = (Math.max(edge, r.top) + Math.min(edge + view, r.bottom)) / 2;
+  const f = foot.getBoundingClientRect();
+  return { part, foot: f.top <= mid && mid < f.bottom };
+}
+
+/** The last part of `row` drawn in its flow, looked for inside a part that is all of it (a card drawn as one ask card); null when it has none or one only. */
+function footOf(row: Element): Element | null {
+  let at = row;
+  for (let depth = 0; depth < 4; depth++) {
+    const flow = Array.from(at.children).filter((c) => hasBox(c) && !/^(absolute|fixed)$/.test(getComputedStyle(c).position));
+    if (flow.length !== 1) return flow.length ? flow[flow.length - 1]! : null;
+    at = flow[0]!;
+  }
+  return null;
+}
+
+/** What `held` saw of itself (lookedPart) as cutReadTop reads it: how far that part moved in it since it was read (undefined once it is no longer drawn there), and whether it was in its foot. Undefined when its parts are not known. */
+export function partSeen(held: Pick<Anchor, 'el' | 'part' | 'partTop' | 'foot'>): { moved: number | undefined; foot: boolean } | undefined {
+  if (held.foot === undefined) return undefined;
+  const part = held.part;
+  const there = !!part && held.partTop !== undefined && drawn(part) && held.el.contains(part);
+  return { moved: there ? part!.getBoundingClientRect().top - held.el.getBoundingClientRect().top - held.partTop! : undefined, foot: held.foot };
 }
 
 /**

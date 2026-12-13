@@ -66,6 +66,8 @@ export function feedSections(open: readonly OrgThread[], groups: Readonly<Record
  *  cards-soon.tsx) is one too: it carries its card's thread and group, so the keeper follows it into
  *  the card, and holds his place while the cards above it draw. */
 export const THREAD_CARD_ROWS = '[data-testid="org-thread"], [data-testid="org-thread-soon"]';
+/** The parts of a card he looks at (useScrollAnchor `parts`): its boxes and its fields. */
+export const THREAD_CARD_PARTS = '[data-testid="org-thread-entry"], [data-testid="reply-composer"]';
 
 /** What makes a card the same card when it is drawn again (folded to its line, opened by Show): its
  *  thread in its group. A card drawn in another group is one that moved (useScrollAnchor followRedrawn). */
@@ -232,7 +234,8 @@ export function useThreadsHold<G extends string>(rootRef: RefObject<HTMLElement 
     return () => { for (const t of DROP_ON) window.removeEventListener(t, drop, true); };
   }, []);
   // A card folded by its × (or opened by Show) is drawn again in its own group: still his row.
-  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable);
+  // A card he reads, cut by the list's top edge, holds the part of it he looks at (2026-12-13): THREAD_CARD_PARTS.
+  useScrollAnchor(boxRef, THREAD_CARD_ROWS, false, () => readCard(rootRef.current, pointer.current), threadRowKey, () => somethingUnder(rootRef.current, pointer.current, document, hit.current), stable, THREAD_CARD_PARTS);
   // A focus that dropped to the page (its card left: no blur is sent) holds the order no longer.
   useLayoutEffect(() => {
     const active = document.activeElement;

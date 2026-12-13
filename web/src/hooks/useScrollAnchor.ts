@@ -26,7 +26,7 @@ import { isTypingField } from '@/utils/focus-unless-typing';
 import { markProgrammaticScroll, programmaticScrollCount } from '@/utils/programmatic-scroll';
 import { atRest, endGlides, glideOn, rowsTop } from './room-glide';
 import { jumpHoldOf, jumpInput } from './scroll-jump';
-import { drawn, edgeRoom, followRedrawn, pickAnchor, readAnchor, stillInOrder, type Anchor, type RowKey } from './scroll-anchor-rows';
+import { drawn, edgeRoom, followRedrawn, partSeen, pickAnchor, pressedParts, readAnchor, stillInOrder, type Anchor, type PartLook, type RowKey } from './scroll-anchor-rows';
 
 // The row pickers live beside the hook (scroll-anchor-rows.ts); their callers import them from here too.
 export { edgeRoom, firstReaching, firstWhole, followRedrawn, type Anchor, type RowKey } from './scroll-anchor-rows';
@@ -68,7 +68,7 @@ function framesDrawn(ask: boolean): number {
   return frames;
 }
 
-export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false): void {
+export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string, paused = false, reading?: () => Element | null, rowKey?: RowKey, onRow?: () => boolean, still = false, parts?: string): void {
   const anchor = useRef<Anchor | null>(null);
   const attached = useRef<Attached | null>(null);
   const rowsRef = useRef(rows);
@@ -85,6 +85,13 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
   onRowRef.current = onRow;
   const stillRef = useRef(still);
   stillRef.current = still;
+  // `parts` (a selector inside a row, with `reading`): the row being read cut by the top edge holds the
+  // part of it he looks at (lookedPart, cutReadTop), the part his last press was on (`pressed`, read as
+  // he presses: what he pressed may be drawn again in its part) while it is in view.
+  const partsRef = useRef(parts);
+  partsRef.current = parts;
+  const pressed = useRef<Element[]>([]);
+  const look = (): PartLook | undefined => (partsRef.current ? { parts: partsRef.current, pressed: pressed.current } : undefined);
   // Away (Home held behind another route): nothing scrolls there, and the page's layout is skipped
   // (content-visibility, off WebKit), so every read laid the whole of Home out again (2026-12-10: about 490 ms
   // of one Org node pick on the user's page weight). Nothing is read or held while away; once the
@@ -177,12 +184,12 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     if (standsDown(box)) return null;
     const reading = readNow(box);
     if (readingRef.current) presence(box, reading !== null);
-    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current));
+    return stampEnd(box, pickAnchor(box, rowsRef.current, anchor.current?.el ?? null, reading, stillRef.current, look()));
   };
   // The row kept as held, measured again: the row he reads, or a neighbour holding the place of a row
   // that left it (`stand`, the row being read or the top of the view while he is away: `read`).
   const standIn = (box: HTMLElement, el: Element, read: boolean, stand: boolean) => {
-    const a = readAnchor(box, rowsRef.current, el);
+    const a = readAnchor(box, rowsRef.current, el, look());
     if (a) { a.stand = stand; a.read = read; }
     return stampEnd(box, a);
   };
@@ -238,10 +245,10 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
       const pull = from === 'putback' ? putBackPull(held, box.scrollTop, input.current, his)
         : since !== null && readingRef.current ? enginePull(pulledFrom, since, box.scrollTop, input.current, quiet) : 0;
       // A copy cut by the top edge that shrank holds its bottom, its line in the box's view (shrunkCopyTop);
-      // so does the row he reads, cut there, when news changed its height (cutReadTop).
+      // the row he reads, cut there, when news changed its height, holds the part of it he looks at, else its bottom (cutReadTop).
       const now = place.el.getBoundingClientRect().height;
       const at = copyHeld(held, place) ? shrunkCopyTop(place.top, held.height, now, box.clientHeight)
-        : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisSince(held, input.current)) : place.top;
+        : held.read && place.el === held.el ? cutReadTop(place.top, held.height, now, box.clientHeight, hisSince(held, input.current), partSeen(held)) : place.top;
       const mark = { top: at, scrollTop: held.scrollTop - pull };
       if (readingRef.current) {
         // A box with `reading`: what no scroll can do, room does, at the top for the row being read
@@ -393,6 +400,7 @@ export function useScrollAnchor(ref: RefObject<HTMLElement | null>, rows: string
     };
     const onInput = (e: Event) => {
       jumped.current = stepJump(jumped.current, jumpInput(e));
+      if ((e.type === 'pointerdown' || e.type === 'keydown') && partsRef.current) pressed.current = pressedParts(e.target instanceof Element ? e.target : null, partsRef.current);
       const inField = e.type === 'keydown' && e.target instanceof Element && isTypingField(e.target);
       input.current = stepScrollInput(input.current, { type: e.type, buttons: (e as MouseEvent).buttons, key: (e as KeyboardEvent).key, inField }, performance.now());
     };

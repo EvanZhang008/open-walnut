@@ -64,13 +64,41 @@ export function shrunkCopyTop(top: number, was: number | undefined, now: number,
  * at its field and Send), so its bottom holds and the change goes upward, out of sight (2026-12-12, 390
  * px: news grew the card 40 px and its field and Send went down 40 px). Its top in view, or the row cut
  * by both edges, keeps its top. A change his own input made since the mark (`his`: what he opened inside
- * the card opens where he pressed) keeps its top too. Pure.
+ * the card opens where he pressed) keeps its top too.
+ * `seen` (a row whose parts are known: lookedPart, the task owner's rule of 2026-12-13): the part of it he
+ * looks at holds instead, to the pixel, whatever grew or shrank above or below it (`moved`: how far that
+ * part moved in the row since the mark, undefined once it is no longer drawn), the row cut by both edges
+ * too. Once it is gone, the edge it was tied to: its bottom when it was in the row's last part (`foot`: a
+ * Threads card's field and Send, 390 px, news took the field away), else its top, the row's place in its
+ * list (1280 px, thread-reply-stays.spec.ts: the answer to his reply drew the decision box he used anew,
+ * and holding the bottom moved the card 18 to 53 px). Pure.
  */
-export function cutReadTop(top: number, was: number | undefined, now: number, view: number, his: boolean): number {
+export function cutReadTop(top: number, was: number | undefined, now: number, view: number, his: boolean, seen?: { moved: number | undefined; foot: boolean }): number {
   if (his || was === undefined || top >= -ANCHOR_SLOP_PX || Math.abs(now - was) < ANCHOR_SLOP_PX) return top;
   const bottom = top + was;
-  if (bottom <= 0 || bottom > view + ANCHOR_SLOP_PX) return top;
+  if (bottom <= 0) return top;
+  if (seen?.moved !== undefined) return top - seen.moved;
+  if (bottom > view + ANCHOR_SLOP_PX || (seen && !seen.foot)) return top;
   return bottom - now;
+}
+
+/**
+ * Which part of a row cut by the top edge he looks at (cutReadTop `seen`; the task owner's rule,
+ * 2026-12-13): the part he last pressed in while any of it is in view (his box, his field, the decision
+ * he answered); else the part holding the middle of what is in view of the row. `parts` in document
+ * order (a part before the parts inside it), each with its top and bottom in the box's view and whether
+ * his last press was in it; `top` and `bottom` the row's, `view` the box's height. The innermost part
+ * of those that qualify; -1 when none does. Pure.
+ */
+export function heldPartIndex(parts: readonly { top: number; bottom: number; pressed?: boolean }[], top: number, bottom: number, view: number): number {
+  const last = (ok: (p: { top: number; bottom: number; pressed?: boolean }) => boolean) => {
+    for (let i = parts.length - 1; i >= 0; i--) if (ok(parts[i]!)) return i;
+    return -1;
+  };
+  const pressed = last((p) => !!p.pressed && p.bottom > 0 && p.top < view && p.bottom > p.top);
+  if (pressed >= 0) return pressed;
+  const mid = (Math.max(0, top) + Math.min(view, bottom)) / 2;
+  return last((p) => p.top <= mid && p.bottom > mid);
 }
 
 /** Whether input of his that scrolls or opens came since `mark` was read (or a pointer is held down). */
