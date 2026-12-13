@@ -82,6 +82,7 @@ const NOT_CARRIED: Record<string, string> = {
   add_tasks: 'a line names no tasks: the thread keeps its own list',
   close: 'a decision line never closes its thread: a thread that is done gets state="done", a line of its own',
   reopen: 'a line names only open threads (reply-card-decision.ts notOpenReason): a closed one is a new thread',
+  user_kind_words: 'a line cites no words of his: a close-only ask on a line is refused without them (close-only-ask.ts closeAskWordsRefusal reads them only when given)',
 }
 
 describe('class guard: what the refusal of a return reads, a card line carries', () => {
