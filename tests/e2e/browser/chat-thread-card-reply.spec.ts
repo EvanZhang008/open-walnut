@@ -313,6 +313,29 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   expect(errors).toEqual([])
 })
 
+test('a Reply row opened and closed at the live end gives following back: the next reply is followed to the end', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const rows: Array<Record<string, unknown>> = [...ROWS]
+  const { hist, errors } = await openChat(page, rows)
+  const drip = cardOf(hist, T.drip)
+  await expect(drip).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
+  await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
+  // The row opens on a card that is not the last thing in the chat (the seed and fern cards are below it), and closes unsent.
+  await markTopAtPress(drip)
+  await drip.getByTestId('chat-thread-card-reply').click()
+  await expect(fieldOf(drip)).toBeFocused()
+  expect(await mostMovedFor(drip, 1_500)).toBeLessThanOrEqual(1)
+  await drip.getByTestId('chat-thread-card-reply-cancel').click()
+  await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
+  // A new reply arrives, tall enough that an unfollowed chat would be far from its end.
+  rows.push({ role: 'user', text: 'CR_NEXT how is the compost?', timestamp: new Date().toISOString(), msgId: 'cr-next-u' })
+  rows.push({ role: 'assistant', text: `CR_NEXTANSWER the compost is warm.\n\n${'The pile was turned and watered again. '.repeat(40)}`, timestamp: new Date().toISOString(), msgId: 'cr-next-a' })
+  await injectEvent(page, 'session:batch-completed', { sessionId: MOCK_SESSION_ID, count: 1, messageIds: ['qm-cr-next'] })
+  await expect(hist).toContainText('CR_NEXTANSWER', { timeout: 20_000 })
+  await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
+  expect(errors).toEqual([])
+})
+
 test('a Reply on a card of an earlier page: the chat stays where he reads, that page and the card in place, through the queue read and the delivered message', async ({ page }) => {
   // A chat long enough to page: the cards' row, then 24 more turns.
   const rows: Array<Record<string, unknown>> = [...ROWS]

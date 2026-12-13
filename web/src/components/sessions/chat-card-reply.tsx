@@ -23,7 +23,7 @@ import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, nextCardAtO
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
 /** The chat history's hold on following its end while he acts on a card (SessionChatHistory holdAtCard): the row opens under the card and never moves it. */
-export const ChatCardHoldContext = createContext<(() => void) | null>(null);
+export const ChatCardHoldContext = createContext<(() => () => void) | null>(null);
 
 /** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot) and the row while open (`row`, under the foot). */
 export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey, partThread }: {
@@ -47,15 +47,24 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   const nextAt = useMemo(() => nextCardAtOf(times, t ? [t.id, partThread] : [partThread], rowAt), [times, t?.id, partThread, rowAt]);
   const [replying, setReplying] = useState(false);
   const keyRef = useRef<HTMLButtonElement>(null);
-  const onClose = useLeanCallback(() => {
+  // The hold's release (holdAtCard): given back once the closed row is gone (the next frame), so a chat
+  // still near its end follows it again.
+  const release = useRef<(() => void) | null>(null);
+  const close = useLeanCallback(() => {
     setReplying(false);
+    const give = release.current;
+    release.current = null;
+    if (give) requestAnimationFrame(give);
+  }, []);
+  const onClose = useLeanCallback(() => {
+    close();
     // Back on the key once the row is gone (the field held the focus).
     requestAnimationFrame(() => keyRef.current?.focus({ preventScroll: true }));
-  }, []);
+  }, [close]);
   // The chat stops following its end before the row grows the card, so the card stays where he pressed;
   // a row the chat's bottom would cut off comes into view by the smallest move (jumpTo, block nearest).
   const onOpen = useLeanCallback(() => {
-    holdAtCard?.();
+    release.current = holdAtCard?.() ?? null;
     setReplying(true);
     requestAnimationFrame(() => requestAnimationFrame(() => {
       const row = keyRef.current?.closest('[data-testid="chat-thread-card"]')?.querySelector('[data-testid="chat-thread-card-reply-row"]');
@@ -66,7 +75,7 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
   const Field = field;
   const key = (
     <button ref={keyRef} type="button" className="btn btn-sm chat-thread-card-reply-key" data-testid="chat-thread-card-reply" data-stay-live=""
-      aria-expanded={replying} onClick={(e) => { e.stopPropagation(); if (replying) setReplying(false); else onOpen(); }}>{REPLY_WORDS}</button>
+      aria-expanded={replying} onClick={(e) => { e.stopPropagation(); if (replying) close(); else onOpen(); }}>{REPLY_WORDS}</button>
   );
   const sent = <SentReplies t={t} threads={threads} rowAt={rowAt} turnAt={turnAt} box={box} nextAt={nextAt} cardKey={cardKey} />;
   const row = replying ? <Field t={t} chat={chat} target={target} rowAt={rowAt} cardKey={cardKey} onClose={onClose} /> : null;

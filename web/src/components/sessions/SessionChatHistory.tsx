@@ -2730,7 +2730,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const readerDownNow = () => Date.now() - readerDownAt < READER_DOWN_MS;
     const readerMovesDown = () => {
       readerDownAt = Date.now();
-      if (isAtBottom.current || !leave) return;
+      if (isAtBottom.current) return;
+      // Turned off by something other than the reader (a card's hold, holdAtCard): at the end, his push
+      // down moves nothing and fires no scroll, so it is his return here (2026-12-13 review: a wheel
+      // down at the end never brought following back after a card's Reply row).
+      if (!leave) {
+        if (windowEnd.below.current === 0 && el.scrollHeight - el.scrollTop - el.clientHeight <= 2) isAtBottom.current = true;
+        return;
+      }
       // Not following: the scroll this input causes is the reader's, never a
       // resize echo, so the quiet window must not swallow it.
       ignoreScrollUntil.current = 0;
@@ -3300,8 +3307,16 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   /** The reader is at a card he acts on (its send, the row its Reply opens): the timeline stops
    *  following its end, so what the card grows by opens under it and never moves it (2026-12-13: a
    *  chat card's Reply row opened at the live end, and the follow moved the card up by the row's
-   *  height 0.7 s after his press). Following comes back when he brings the view down again. */
-  const holdAtCard = useLeanCallback(() => { isAtBottom.current = false; }, []);
+   *  height 0.7 s after his press). Following comes back when he brings the view down again, or (the
+   *  release it returns, called as a card's Reply row closes) when the chat is still near its end: his
+   *  Reply row opened at the live end must not leave the answer streaming below unfollowed (2026-12-13 review). */
+  const holdAtCard = useLeanCallback((): (() => void) => {
+    isAtBottom.current = false;
+    return () => {
+      const el = containerRef.current;
+      if (el && windowEnd.below.current === 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_BOTTOM_PX) isAtBottom.current = true;
+    };
+  }, []);
   /** A send from a question's card (the open card, a review card's box): the
    *  reader is at the card, so the timeline stops following its end too. At the
    *  bottom, the question's row the send adds at the end pulled the timeline (and
