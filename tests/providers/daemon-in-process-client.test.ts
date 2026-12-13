@@ -336,67 +336,83 @@ describe('createInProcessClient: direct calls', () => {
 })
 
 describe('createInProcessClient: a request that waits long for its answer', () => {
-  // The test's own clock: a request's wait is what the test moved it by, never a sleep.
-  function timed(names: string[] = []) {
+  // The test's own clock, and the runtime's start of each command played by the test (ws.data.noteStarted, as
+  // daemon-standalone.ts calls it): a wait is what the test moved the clock by, never a sleep.
+  function timed(names: string[] = [], warnThrows = false) {
     const clock = { t: 0 }
     const warn: Array<{ msg: string; data: Record<string, unknown> }> = []
-    const held: Array<{ frame: Frame; ws: InProcessWs }> = []
-    let release: Array<() => void> = []
+    const frames: Array<{ frame: Frame; ws: InProcessWs }> = []
+    const direct: Array<{ frame: Frame; ws: InProcessWs; resolve: (f: Frame) => void }> = []
     const made = createInProcessClient<InProcessWs>({
-      handleCommandFrame: (socket, frame) => { held.push({ frame, ws: socket }) },
-      direct: { has: (cmd) => names.includes(cmd as string), call: (_socket, frame) => new Promise<Frame>((resolve) => { release.push(() => resolve({ id: frame.id, ok: true })) }) },
+      handleCommandFrame: (socket, frame) => { frames.push({ frame, ws: socket }) },
+      direct: { has: (cmd) => names.includes(cmd as string), call: (socket, frame) => new Promise<Frame>((resolve) => { direct.push({ frame, ws: socket, resolve }) }) },
       register: () => {}, unregister: () => {}, heardFrom: () => {},
-      warn: (msg, data) => { warn.push({ msg, data }) },
+      warn: (msg, data) => { warn.push({ msg, data }); if (warnThrows) throw new Error('warn failed') },
       now: () => clock.t,
     }, () => {})
-    const answerHeld = () => { for (const h of held.splice(0)) h.ws.data.deliverFrame({ id: h.frame.id, ok: true }) }
-    const answerDirect = () => { for (const r of release.splice(0)) r() }
-    return { ...made, clock, warn, answerHeld, answerDirect }
+    const startAll = () => { for (const f of [...frames, ...direct]) f.ws.data.noteStarted(f.frame.id) }
+    const answerFrames = () => { for (const h of frames.splice(0)) h.ws.data.deliverFrame({ id: h.frame.id, ok: true }) }
+    const answerDirect = () => { for (const d of direct.splice(0)) d.resolve({ id: d.frame.id, ok: true }) }
+    return { ...made, clock, warn, startAll, answerFrames, answerDirect }
   }
-  const slow = (w: Array<{ msg: string; data: Record<string, unknown> }>) => w.filter((x) => x.msg === 'in-process client: request waited long for its answer')
+  const slow = (w: Array<{ msg: string; data: Record<string, unknown> }>) => w.filter((x) => x.msg === 'in-process client: request waited long for its answer').map((x) => x.data)
 
-  it('warns with the command, its wait and what was in flight when a frame request waited over 250 ms', async () => {
-    const { client, clock, warn, answerHeld } = timed()
+  it('warns with the wait to start, the run and the queue when a frame request waited over 250 ms before it ran', async () => {
+    const { client, clock, warn, startAll, answerFrames } = timed()
     const a = client.request('fs.stat', { path: '/a' })
     const b = client.request('fs.stat', { path: '/b' })
     clock.t += 900
-    answerHeld()
+    startAll()
+    clock.t += 100
+    answerFrames()
     await Promise.all([a, b])
-    const lines = slow(warn)
-    // One line per command per window; the second slow one is counted on the next line.
-    expect(lines).toHaveLength(1)
-    expect(lines[0]!.data).toEqual({ cmd: 'fs.stat', way: 'frame', waitMs: 900, inFlight: 1, replyQueuedMs: 0, queueLength: 1 })
+    // One line per command per window; the second is counted on the next line.
+    expect(slow(warn)).toEqual([{ cmd: 'fs.stat', way: 'frame', waitMs: 1000, startWaitMs: 900, runMs: 100, replyQueuedMs: 0, queueLength: 1, inFlight: 1 }])
   })
 
-  it('says nothing for a request answered within 250 ms, nor for one the client sent and the runtime answered fast', async () => {
-    const { client, clock, warn, answerHeld } = timed()
-    const a = client.request('fs.stat', { path: '/a' })
-    client.send({ id: 3, cmd: 'fs.ls', path: '/' })
-    clock.t += 250
-    answerHeld()
+  it('says nothing for a command that only ran long, nor for one started and answered within 250 ms', async () => {
+    const { client, clock, warn, startAll, answerFrames } = timed()
+    const a = client.request('git.diff', { cwd: '/' })
+    startAll()
+    clock.t += 5_000
+    answerFrames()
     await a
+    const b = client.request('fs.stat', { path: '/b' })
+    clock.t += 250
+    startAll()
+    answerFrames()
+    await b
     await settle()
     expect(slow(warn)).toEqual([])
   })
 
-  it('warns for a direct call too, and counts the slow ones it did not log on the next line', async () => {
-    const { client, clock, warn, answerDirect } = timed(['fs.find'])
-    const first = client.call({ id: 1, cmd: 'fs.find', name: 'x' })!
-    clock.t += 400
-    answerDirect()
-    await first
-    const second = client.call({ id: 2, cmd: 'fs.find', name: 'y' })!
-    clock.t += 300
-    answerDirect()
-    await second
+  it('warns for a direct call too, and counts the waits it did not log on the next line', async () => {
+    const { client, clock, warn, startAll, answerDirect } = timed(['fs.find'])
+    const run = async (id: number, startAfter: number) => {
+      const answered = client.call({ id, cmd: 'fs.find', name: `n${id}` })!
+      clock.t += startAfter
+      startAll()
+      answerDirect()
+      await answered
+    }
+    await run(1, 400)
+    await run(2, 300)
     clock.t += 10_000
-    const third = client.call({ id: 3, cmd: 'fs.find', name: 'z' })!
-    clock.t += 500
-    answerDirect()
-    await third
-    expect(slow(warn).map((l) => l.data)).toEqual([
-      { cmd: 'fs.find', way: 'direct', waitMs: 400, inFlight: 0 },
-      { cmd: 'fs.find', way: 'direct', waitMs: 500, inFlight: 0, slowNotLogged: 1 },
+    await run(3, 500)
+    expect(slow(warn)).toEqual([
+      { cmd: 'fs.find', way: 'direct', waitMs: 400, startWaitMs: 400, runMs: 0, inFlight: 0 },
+      { cmd: 'fs.find', way: 'direct', waitMs: 500, startWaitMs: 500, runMs: 0, inFlight: 0, slowNotLogged: 1 },
     ])
+  })
+
+  it('a warn that throws never stops the flush: the replies after it still arrive', async () => {
+    const { client, clock, startAll, answerFrames } = timed([], true)
+    const a = client.request('fs.stat', { path: '/a' })
+    const b = client.request('fs.ls', { path: '/' })
+    clock.t += 900
+    startAll()
+    answerFrames()
+    expect(await a).toEqual({ id: -1, ok: true })
+    expect(await b).toEqual({ id: -2, ok: true })
   })
 })

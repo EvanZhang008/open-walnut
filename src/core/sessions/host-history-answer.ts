@@ -38,7 +38,7 @@
  *             than a page, or a version the host no longer knows, answers whole as before.
  *   timing    every answer says what the host spent on it (`t`: its read and its encoding), so the
  *             leader's slow-read line names the step; a slow answer is logged here too
- *             ('host history answer slow': the read, the encoding, the link's wait before it began).
+ *             ('host history answer slow': the session's row, the read, the encoding, the link's wait before it began).
  *   cancel    a leader that gave up sends `cancelRead`: an answer still being made is dropped (the
  *             reply is `cancelled`, a few bytes), and its parked pages go.
  *   tail      the tail read answers its kept window, not a parse this host's cache holds in its
@@ -321,6 +321,8 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
   if (!row) return { ok: false, error: 'no_row' }
   // JSON writes an absent argument as null: each reader takes it as absent again.
   const readAt = Date.now()
+  // The session's row, before the read: after a restart it can wait on the store's load.
+  const rowMs = readAt - now
   let value: unknown
   try {
     value = await READS[member as HostHistoryRead](row, args.map((a) => (a === null ? undefined : a)))
@@ -362,12 +364,12 @@ export async function answerHistoryRead(sid: string, member: string, args: reado
     const n = slowLineDue(`nobase\u0000${sid}\u0000${member}`)
     if (n) log.session.info('host history answered whole: the held version is not among this host\'s bases', { sessionId: sid, member, chars: e.chars, ...(n > 1 ? { lines: n } : {}) })
   }
-  const lines = readMs + t.encodeMs >= HOST_ANSWER_SLOW_MS ? slowLineDue(`answer\u0000${sid}\u0000${member}`) : 0
+  const lines = rowMs + readMs + t.encodeMs >= HOST_ANSWER_SLOW_MS ? slowLineDue(`answer\u0000${sid}\u0000${member}`) : 0
   if (lines) {
     // Which step a slow answer spent its time on (2026-12-08: reads past the leader's 4.5 s ceiling, nothing logged here).
     const os = await import('node:os')
     log.session.info('host history answer slow', {
-      sessionId: sid, member, readMs, encodeMs: t.encodeMs, answer: answer.k,
+      sessionId: sid, member, rowMs, readMs, encodeMs: t.encodeMs, answer: answer.k,
       ...(askedMsAgo !== undefined ? { askedMsAgo } : {}),
       chars: e.chars, ...(answer.k === 'delta' ? { sent: answer.sent } : {}), ...(answer.k === 'paged' ? { pages: answer.pages } : {}),
       rows: e.rows?.length ?? 0, load1: Math.round(os.loadavg()[0]! * 10) / 10, ...(lines > 1 ? { slowLines: lines } : {}),

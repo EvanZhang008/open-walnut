@@ -161,6 +161,8 @@ export interface AgentSub<W = unknown> {
 export interface WsData {
   /** A client in this process (connect()): frames go to it as objects, never as JSON text. */
   deliverFrame?: (frame: Record<string, unknown>) => void
+  /** A client in this process: the command numbered `id` starts to run now (its wait before it ran, daemon-in-process-client.ts). */
+  noteStarted?: (id: unknown) => void
   /** Per-socket FIFO of payloads Bun refused to send (backpressure). Flushed on drain. */
   sendQueue?: string[]
   /** Total bytes currently held in sendQueue (for the overflow guard). */

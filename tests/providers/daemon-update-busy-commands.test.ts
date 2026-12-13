@@ -211,7 +211,7 @@ describe('the Walnut server wires it', () => {
     const admit = src.slice(src.indexOf('function admitCommand<T>('), src.indexOf('\n}\n', src.indexOf('function admitCommand<T>(')))
     expect(admit).toMatch(/daemonCommands\.admit\(work, typeof cmd\.cmd === 'string' \? cmd\.cmd : undefined, cut\)/)
     // Both command paths hand it the way to answer a cut read: the socket's reply, the in-process client's.
-    expect(src).toContain("admitCommand(cmd, () => dispatchCommand(ws, id, cmd), typeof id === 'number' ? (refusal) => cutReply(ws, id, cmd, refusal) : undefined)")
+    expect(src).toContain("admitCommand(ws, cmd, () => dispatchCommand(ws, id, cmd), typeof id === 'number' ? (refusal) => cutReply(ws, id, cmd, refusal) : undefined)")
     expect(src).toContain('(refusal) => resolve(answerFrame(ws, id, cutAnswer(cmd, refusal))))')
     // The shutdown cuts what is still open after its drain, just before its sockets close: a read
     // that ends in the drain answers as usual, whatever the shutdown is for.

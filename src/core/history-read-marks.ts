@@ -22,8 +22,8 @@ export class ReadMarks {
   /** Reads of the same key that joined this one while it ran, and when the first joined (ms from entry). */
   private joins = 0;
   private firstJoinAt: number | undefined;
-  /** The on-disk history cache entry: found (any) or none. */
-  diskCache: 'hit' | 'miss' | undefined;
+  /** The on-disk history cache entry: one was there (whether or not it matched the file), or none. */
+  diskCache: 'found' | 'none' | undefined;
   /** The find over the transcripts roots, when the stat of the known paths found nothing. */
   findRoots: number | undefined;
   findDirs: number | undefined;

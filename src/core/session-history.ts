@@ -1940,8 +1940,10 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
           if (cached && isFresh(cached, mtimeMs, statSize)) {
             // A windowed entry answers only the callers windowedEntryServes names; the
             // rest fall through to the real full read below, which overwrites it.
-            if (windowedEntryServes(cached, options)
-                && (cached.windowCutsKey === undefined || cached.windowCutsKey === rewindCutsKey(await getInPlaceRewinds(sessionId)))) {
+            const serves = windowedEntryServes(cached, options)
+                && (cached.windowCutsKey === undefined || cached.windowCutsKey === rewindCutsKey(await getInPlaceRewinds(sessionId)));
+            marks.mark('memoryCache');
+            if (serves) {
               // Cache hit — return cached messages (skipSubagents is the common path
               // now, so cached messages don't include childMessages; no mutation concern).
               return handOff(cached.messages);
@@ -1954,10 +1956,14 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
           // restart storm), saturating the daemon RPC path for minutes.
           if (!cached) {
             try {
-              const { readHistoryCache } = await import('./history-disk-cache.js');
-              const disk = await readHistoryCache(sessionId);
-              marks.diskCache = disk ? 'hit' : 'miss';
-              marks.mark('diskCache');
+              let disk: Awaited<ReturnType<typeof import('./history-disk-cache.js').readHistoryCache>> | undefined;
+              try {
+                const { readHistoryCache } = await import('./history-disk-cache.js');
+                disk = await readHistoryCache(sessionId);
+              } finally {
+                marks.diskCache = disk ? 'found' : 'none';
+                marks.mark('diskCache');
+              }
               if (disk?.mtimeMs !== undefined && disk.mtimeMs === mtimeMs && (disk.size === undefined || disk.size === statResult.size)) {
                 log.session.info('history disk cache hit (mtime match) — skipping full read', {
                   sessionId, host: host ?? '__local__', messages: disk.messages.length,
@@ -1981,20 +1987,24 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
               // server restarted, or the entry was evicted from memory).
               if (disk?.inc && disk.mtimeMs !== undefined) {
                 if (disk.finishedAgentIds?.length) markOrphanFinishedAgentIds(disk.messages, disk.finishedAgentIds);
-                const resumed = await resumeFromKept(sessionId, host, {
-                  mtimeMs: disk.mtimeMs, ...(disk.size !== undefined ? { size: disk.size } : {}),
-                  messages: disk.messages, approxChars: disk.inc.parsedBytes, diskInc: disk.inc,
-                  ...(disk.finishedAgentIds?.length ? { orphanFinishedIds: disk.finishedAgentIds } : {}),
-                }, statResult, reader, options);
-                marks.mark('resume');
+                let resumed: SessionHistoryMessage[] | null | undefined;
+                try {
+                  resumed = await resumeFromKept(sessionId, host, {
+                    mtimeMs: disk.mtimeMs, ...(disk.size !== undefined ? { size: disk.size } : {}),
+                    messages: disk.messages, approxChars: disk.inc.parsedBytes, diskInc: disk.inc,
+                    ...(disk.finishedAgentIds?.length ? { orphanFinishedIds: disk.finishedAgentIds } : {}),
+                  }, statResult, reader, options);
+                } finally { marks.mark('resume'); }
                 if (resumed) return handOff(resumed);
               }
             } catch { /* disk cache unusable — fall through to full read */ }
           }
           // A disk hit's kept state, its first change since: resume from it.
           if (cached && !cached.inc && cached.diskInc) {
-            const resumed = await resumeFromKept(sessionId, host, cached, statResult, reader, options);
-            marks.mark('resume');
+            let resumed: SessionHistoryMessage[] | null | undefined;
+            try {
+              resumed = await resumeFromKept(sessionId, host, cached, statResult, reader, options);
+            } finally { marks.mark('resume'); }
             if (resumed) return handOff(resumed);
           }
           // mtime CHANGED but incremental state exists and the file only grew:
@@ -2009,11 +2019,13 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
             cached.inc = undefined;
           }
           if (cached?.inc && options?.skipSubagents && windowedEntryServes(cached, options) && statResult.size >= cached.inc.parsedBytes) {
-            const incMessages = await tryIncrementalHistoryRead(
-              sessionId, host, cached, statResult.mtimeMs, reader, statResult.size,
-              statResult.path === cached.inc.filePath ? { mtimeMs: statResult.mtimeMs, size: statResult.size, epoch: statResult.epoch } : undefined,
-            );
-            marks.mark('incremental');
+            let incMessages: Awaited<ReturnType<typeof tryIncrementalHistoryRead>> | undefined;
+            try {
+              incMessages = await tryIncrementalHistoryRead(
+                sessionId, host, cached, statResult.mtimeMs, reader, statResult.size,
+                statResult.path === cached.inc.filePath ? { mtimeMs: statResult.mtimeMs, size: statResult.size, epoch: statResult.epoch } : undefined,
+              );
+            } finally { marks.mark('incremental'); }
             if (incMessages) return handOff(incMessages);
             // Incremental failed (rewrite detected / transport) — state was
             // dropped; fall through to a normal full read that re-seeds.
@@ -2071,24 +2083,28 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
       known: knownStat, keep: keepsTailWindow(host, options.maxColdReadBytes),
     });
     const win = read?.messages;
+    const windowReadMs = Date.now() - windowAt;
     marks.mark('windowDone');
     if (read && win) {
-      // `window`: the kept window answered (held), grew by `movedBytes`, or was read whole (fresh).
-      // `marks`: each step's ms from the read's entry, `largestGap` the step that waited longest
-      // (history-read-marks.ts), `joinedReads`/`joinWaitMs` the reads of the same key that joined it.
-      log.session.info('history cold read bounded to tail window', {
-        sessionId, host: host ?? '__local__', fileSize: statSize,
-        windowBytes: options.maxColdReadBytes, messages: win.length, windowReadMs: Date.now() - windowAt,
-        prior, window: read.how, movedBytes: read.movedBytes, ...(read.endsWithLine ? {} : { partialLastLine: true }),
-        ...marks.fields(),
-      });
+      const { DaemonFileReader } = await import('./daemon-file-reader.js');
       if (mtimeMs !== undefined) {
         // A full-width window of a file past the whole-file ceiling is the very tail the
         // over-ceiling path serves: it answers every caller (windowedEntryServes).
-        const { DaemonFileReader: Reader } = await import('./daemon-file-reader.js');
-        const overCeiling = statSize > Reader.maxReadBytes() && options.maxColdReadBytes >= OVER_CEILING_TAIL_BYTES;
-        await cacheWindowRead(sessionId, host, read, options.maxColdReadBytes, mtimeMs, statSize, overCeiling ? { overCeiling: true } : {});
+        const overCeiling = statSize > DaemonFileReader.maxReadBytes() && options.maxColdReadBytes >= OVER_CEILING_TAIL_BYTES;
+        try {
+          await cacheWindowRead(sessionId, host, read, options.maxColdReadBytes, mtimeMs, statSize, overCeiling ? { overCeiling: true } : {});
+        } finally { marks.mark('cached'); }
       }
+      // `window`: the kept window answered (held), grew by `movedBytes`, or was read whole (fresh).
+      // `marks`: each step's ms from the read's entry, the last (`cached`, the window kept) when the
+      // read returns; `largestGap` the step that waited longest (history-read-marks.ts);
+      // `joinedReads`/`joinWaitMs` the reads of the same key that joined it.
+      log.session.info('history cold read bounded to tail window', {
+        sessionId, host: host ?? '__local__', fileSize: statSize,
+        windowBytes: options.maxColdReadBytes, messages: win.length, windowReadMs,
+        prior, window: read.how, movedBytes: read.movedBytes, ...(read.endsWithLine ? {} : { partialLastLine: true }),
+        ...marks.fields(),
+      });
       //
       // Background warm-up (fire-and-forget): a plain full read re-seeds the
       // full cache + incremental state OFF the critical path, so the session's
@@ -2097,7 +2113,6 @@ async function readSessionHistoryInner(sessionId: string, cwd?: string, host?: s
       // but 1000× the transfer of an incremental read on an active session).
       // Skipped for files over the reader's hard ceiling — their full read is
       // structurally impossible; they live in the sliding-window regime anyway.
-      const { DaemonFileReader } = await import('./daemon-file-reader.js');
       if (statSize <= DaemonFileReader.maxReadBytes()) {
         scheduleWarmup(() => readSessionHistory(sessionId, cwd, host, outputFile, { skipSubagents: true }));
       }
@@ -2533,7 +2548,7 @@ async function locateTranscript(
   const missAt = locateMisses.get(missKey);
   if (missAt !== undefined && Date.now() - missAt < LOCATE_MISS_MS) return null;
   let found: string | null;
-  const walked: FindWalked = { roots: 0, dirs: 0 };
+  const walked: FindWalked = { roots: 0 };
   try {
     found = await reader.findSessionPath(sessionId, undefined, walked);
   } catch {

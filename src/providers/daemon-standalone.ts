@@ -1756,7 +1756,7 @@ function handleCommandFrame(ws: ServerWebSocket<WsData>, frame: unknown) {
   }
   try {
     // Only a numbered request can be cut: its own answer is told apart by that number (cutReply).
-    const out = admitCommand(cmd, () => dispatchCommand(ws, id, cmd), typeof id === 'number' ? (refusal) => cutReply(ws, id, cmd, refusal) : undefined) as unknown
+    const out = admitCommand(ws, cmd, () => dispatchCommand(ws, id, cmd), typeof id === 'number' ? (refusal) => cutReply(ws, id, cmd, refusal) : undefined) as unknown
     if (out && typeof (out as Promise<unknown>).then === 'function') {
       (out as Promise<unknown>).catch(replyError)
     }
@@ -1781,7 +1781,7 @@ function callCommand(ws: ServerWebSocket<WsData>, frame: DaemonFrame): Promise<D
     const id = cmd.id as number
     const failed = (err: unknown) => resolve(answerFrame(ws, id, handlerThrew(cmd, err)))
     try {
-      const out = admitCommand(cmd, () => answerCommand(ws, cmd, answerFn, (answer) => resolve(answerFrame(ws, id, answer))),
+      const out = admitCommand(ws, cmd, () => answerCommand(ws, cmd, answerFn, (answer) => resolve(answerFrame(ws, id, answer))),
         (refusal) => resolve(answerFrame(ws, id, cutAnswer(cmd, refusal))))
       // As handleCommandFrame's .catch(replyError): a rejection is one error reply, never a hang.
       if (out && typeof (out as Promise<unknown>).then === 'function') (out as Promise<unknown>).catch(failed)
@@ -1812,7 +1812,7 @@ function callRangeBytes(ws: ServerWebSocket<WsData>, frame: DaemonFrame): Promis
       else failed(fail(got.error))
     }
     try {
-      const out = admitCommand(cmd, () => fsRead.readRangeBytes(cmd.path as string, cmd.start, cmd.length).then(answered, (err) => failed(handlerThrew(cmd, err))),
+      const out = admitCommand(ws, cmd, () => fsRead.readRangeBytes(cmd.path as string, cmd.start, cmd.length).then(answered, (err) => failed(handlerThrew(cmd, err))),
         (refusal) => failed(cutAnswer(cmd, refusal)))
       if (out && typeof (out as Promise<unknown>).then === 'function') (out as Promise<unknown>).catch((err) => failed(handlerThrew(cmd, err)))
     } catch (err) {
@@ -1901,8 +1901,11 @@ function passCommandGates(ws: ServerWebSocket<WsData>, frame: unknown, reply: (f
  * update) neither holds a handover's pause nor is turned away by it: its caller reads again from
  * the next daemon.
  */
-function admitCommand<T>(cmd: Record<string, unknown>, work: () => T, cut?: (refusal: Error) => void): T {
+function admitCommand<T>(ws: ServerWebSocket<WsData>, cmd: Record<string, unknown>, command: () => T, cut?: (refusal: Error) => void): T {
   const free = cmd.cmd === 'gateway-result' || (cmd.cmd === 'exec.read' && hostExec.resumableJob(cmd.jobId))
+  // A client in this process times the wait before the command ran (daemon-in-process-client.ts).
+  const note = ws?.data?.noteStarted
+  const work = note ? () => { try { note(cmd.id) } catch { /* timing only */ } return command() } : command
   // `cut`: how a read the update's pause stopped waiting for is answered (the drain's refusal; its later reply goes nowhere).
   return free ? work() : daemonCommands.admit(work, typeof cmd.cmd === 'string' ? cmd.cmd : undefined, cut)
 }
