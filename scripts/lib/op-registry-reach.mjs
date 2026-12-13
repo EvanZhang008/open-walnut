@@ -18,12 +18,14 @@
  * change to one op module selects tens of tests, not hundreds.
  *
  * A change to any other module the op modules import, however deep within src/, reaches the
- * readers of every op: its text can flow into an op's definition (2026-12-12: one sentence of
- * src/core/org/user-kind.ts is part of human_inbox_send's parameter text; the generated skill
- * went stale and tests/scripts/generated-ops-docs.test.ts turned main red, since only a change to
- * an op module selected them). That closure holds nearly all of src/, so nearly every product
- * change runs the readers of every op (about 70 files, most of them under 1.5 s); the readers of
- * one op still wait for a change to that op's module or a helper of a few.
+ * readers of every op that judge the ops' words (judgesText: a title, a description, a parameter's
+ * text, their bytes, the generated catalog): its text can flow into an op's definition (2026-12-12:
+ * one sentence of src/core/org/user-kind.ts is part of human_inbox_send's parameter text; the
+ * generated skill went stale and tests/scripts/generated-ops-docs.test.ts turned main red, since
+ * only a change to an op module selected them). That closure holds about 95% of src/, so nearly
+ * every product change runs them: about 35 files of the 72 readers of every op (all 72 ran 55 s
+ * of wall at a load of 50, too much for every change); the others (an op's kind, its callers,
+ * its routes) and the readers of one op still wait for a change to an op module or a helper of a few.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -41,6 +43,9 @@ const MEMBER = /^import\s+['"](\.\/[^'"]+)['"]/gm
 const OP_NAME = /defineOp\s*\(\s*\{[\s\S]*?\bname:\s*['"`]([\w-]+)['"`]/g
 // A call that reads every op of the registry.
 const WHOLE = /\b(?:listOps|listOpEntries|opNames|summarizeGroups|countOwnerOps|listedForRole|generateOpsCatalog)\s*\(/
+// A read of an op's words: its title or description, its parameters' (the input's JSON schema),
+// their bytes, or the catalog generated from them.
+const OP_TEXT = /\.(?:title|description)\b|\b(?:opInputJsonSchema|toJSONSchema|generateOpsCatalog|byteLength)\s*\(/
 // A file that loads the registry by a path built at run time: import(path.join(repo, 'src', 'ops', 'index.ts')).
 const LOADS_BY_PATH = /\bimport\(\s*[^)]*\bsrc['"`/,\s]+ops['"`/,\s]+index\b/
 // Files outside these are the test side: test helpers under tests/, scripts a test loads.
@@ -61,8 +66,9 @@ export function registryMembers(read) {
 export const opNamesOf = (text) => [...text.matchAll(OP_NAME)].map((m) => m[1])
 
 /**
- * The test files reading the registry: { file, text, whole } for each, where text is the test's own
- * and whole says it, or a helper or script on its way to the registry, reads every op. A test
+ * The test files reading the registry: { file, text, whole, judgesText } for each, where text is
+ * the test's own, whole says it, or a helper or script on its way to the registry, reads every op,
+ * and judgesText that it reads every op and, there too, an op's words (OP_TEXT). A test
  * reaches the registry through any chain of files on the test side (never through product code:
  * a test of the MCP server runs ops, it does not read their definitions).
  */
@@ -72,22 +78,31 @@ export function registryReaders({ graph, files, read }) {
   // The test-side files that load the registry directly: by import, or by a path built at run time.
   const start = new Set(importers(OP_REGISTRY).filter((f) => !PRODUCT.test(f)))
   for (const f of files) if (!PRODUCT.test(f) && !start.has(f) && f !== OP_REGISTRY && LOADS_BY_PATH.test(codeOf(read(f)))) start.add(f)
-  // Walk up the test side; a file is whole when it or a file between it and the registry is.
-  const whole = new Map()
+  // Walk up the test side; a file is whole (or reads words) when it or a file between it and the
+  // registry does.
+  const ownCache = new Map()
+  const own = (f) => {
+    if (!ownCache.has(f)) { const c = codeOf(read(f)); ownCache.set(f, { whole: WHOLE.test(c), words: OP_TEXT.test(c) }) }
+    return ownCache.get(f)
+  }
+  const flags = new Map()
   let frontier = [...start]
-  for (const f of frontier) whole.set(f, WHOLE.test(codeOf(read(f))))
+  for (const f of frontier) flags.set(f, own(f))
   while (frontier.length) {
     const next = []
     for (const f of frontier) {
       for (const g of importers(f)) {
         if (PRODUCT.test(g)) continue
-        const w = whole.get(f) || WHOLE.test(codeOf(read(g)))
-        if (!whole.has(g)) { whole.set(g, w); next.push(g) } else if (w && !whole.get(g)) { whole.set(g, true); next.push(g) }
+        const a = flags.get(f), o = own(g), had = flags.get(g)
+        const w = { whole: a.whole || o.whole || !!had?.whole, words: a.words || o.words || !!had?.words }
+        if (!had || w.whole !== had.whole || w.words !== had.words) { flags.set(g, w); next.push(g) }
       }
     }
     frontier = next
   }
-  return [...whole].filter(([f]) => isTestFile(f)).map(([file, w]) => ({ file, text: read(file), whole: w })).sort((a, b) => a.file.localeCompare(b.file))
+  return [...flags].filter(([f]) => isTestFile(f))
+    .map(([file, w]) => ({ file, text: read(file), whole: w.whole, judgesText: w.whole && w.words }))
+    .sort((a, b) => a.file.localeCompare(b.file))
 }
 
 /**
@@ -95,8 +110,8 @@ export function registryReaders({ graph, files, read }) {
  * with) changes their ops as much as the modules themselves: it stands for the op modules that
  * import it, through other helpers of src/ops. A file of src/ops that more op modules than this
  * import (registry.ts, executor.ts, answer.ts: the machinery every op uses) stands for no module:
- * through it, every reader would read every op. It still reaches the readers of every op
- * (definesAnOp), as every file the op modules import does.
+ * through it, every reader would read every op. It still reaches the readers judging every op's
+ * words (definesAnOp), as every file the op modules import does.
  */
 export const HELPER_MAX_MODULES = 8
 
@@ -152,9 +167,10 @@ export const definesAnOp = (changed, { graph, members }) => {
 const readersCache = new Map()
 
 /**
- * The tests a change reaches through the op registry: Map file -> why. The readers of every op for
- * a change that can alter an op's definition (definesAnOp), and the readers naming an op of a
- * changed op module or of the modules a changed helper serves (opModulesOf). `graph`:
+ * The tests a change reaches through the op registry: Map file -> why. For a change to an op module
+ * or a helper of a few (opModulesOf), the readers of every op and those naming one of its ops; for
+ * a change to another file an op's definition is made of (definesAnOp), the readers of every op
+ * that judge the ops' words (judgesText). `graph`:
  * scripts/lib/import-graph.mjs (one without importersOf, a test's stand-in, reaches nothing); `files`: the repo's code files (or a function
  * giving them, called only for a change that reaches an op), to find run-time loaders; `readers`:
  * those of registryReaders, when the caller asks for many changes (by default kept per root when
@@ -173,7 +189,7 @@ export function opRegistryReach(changed, { root, graph, files = [], read, reader
   readers ??= registryReaders({ graph, files, read })
   if (own) readersCache.set(root, readers)
   for (const r of readers) {
-    if (r.whole) { out.set(r.file, READS_EVERY_OP); continue }
+    if (r.whole) { if (hit.length || r.judgesText) out.set(r.file, READS_EVERY_OP); continue }
     if (!names.size) continue
     for (const m of r.text.matchAll(/['"`]([\w-]+)['"`]/g)) if (names.has(m[1])) { out.set(r.file, READS_CHANGED_OP); break }
   }

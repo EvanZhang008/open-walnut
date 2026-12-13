@@ -18,7 +18,8 @@
  * 2026-12-12: one sentence of src/core/org/user-kind.ts, a module the op modules import, flows
  * into human_inbox_send's parameter text; the generated skill went stale and
  * generated-ops-docs.test.ts turned main red, because only a change to an op module selected the
- * readers of every op. Any module of the op modules' import closure within src/ selects them now.
+ * readers of every op. Any module of the op modules' import closure within src/ selects those of
+ * them that judge the ops' words now, a set kept small (DEEP_READERS_MAX).
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -59,22 +60,31 @@ const LOADS_REGISTRY = /src\/ops(?:\/index(?:\.[jt]s)?)?$/
 const LOADS_BY_PATH = /\bimport\(\s*[^)]*\bsrc['"`/,\s]+ops['"`/,\s]+index\b/
 // A call or a value that hands the test every op of the registry.
 const EVERY_OP = /\b(?:listOps|listOpEntries|opNames|summarizeGroups|countOwnerOps|listedForRole|generateOpsCatalog)\b/
+// A read of an op's words: its title, description, parameters' text, their bytes, the generated catalog.
+const OP_WORDS = /\.(?:title|description)\b|\b(?:opInputJsonSchema|toJSONSchema|generateOpsCatalog|byteLength)\s*\(/
+/**
+ * The readers a change deep in the op modules' imports runs (each reads every op and judges their
+ * words), at most this many: 2026-12-12, 37 of the 72 readers of every op. All 72 ran 55 s of wall
+ * on a host at a load of 50, added to nearly every change; a reader that judges no words belongs
+ * out of this set, and a bound past this needs the cost measured again.
+ */
+const DEEP_READERS_MAX = 42
 
-/** Every test-side file that reaches the registry, with whether it or a file on its way reads every op. */
-function readers(): Map<string, boolean> {
+/** Every test-side file that reaches the registry, with whether it or a file on its way matches `every` (default: reads every op). */
+function readers(every: RegExp = EVERY_OP): Map<string, boolean> {
   const imports = new Map(testSide.map((f: string) => [f, relImports(f)]))
   const reach = new Map<string, boolean>()
   for (const f of testSide) {
     const c = code(f)
-    if (imports.get(f)!.some((t) => LOADS_REGISTRY.test(t.replace(/\.[^./]+$/, ''))) || LOADS_BY_PATH.test(c)) reach.set(f, EVERY_OP.test(c))
+    if (imports.get(f)!.some((t) => LOADS_REGISTRY.test(t.replace(/\.[^./]+$/, ''))) || LOADS_BY_PATH.test(c)) reach.set(f, every.test(c))
   }
   for (let grew = true; grew;) {
     grew = false
     for (const f of testSide) {
       for (const t of imports.get(f)!) {
         if (!reach.has(t)) continue
-        const every = reach.get(t)! || EVERY_OP.test(code(f))
-        if (!reach.has(f) || (every && !reach.get(f))) { reach.set(f, every); grew = true }
+        const hit = reach.get(t)! || every.test(code(f))
+        if (!reach.has(f) || (hit && !reach.get(f))) { reach.set(f, hit); grew = true }
       }
     }
   }
@@ -209,20 +219,32 @@ describe('a change to an op module selects every test reading its ops through th
     expect(opRegistryReach(['src/ops/host-exec-shown.ts'], { root: ROOT, graph, read, readers: selected }).has('tests/mcp/answer-shapes.test.ts')).toBe(true)
   })
 
-  it('a module the op modules import, however deep within src/, selects every reader of every op', () => {
+  /** The readers of every op that judge the ops' words, in the quick or the slow tier. */
+  const wordJudges = (): string[] => {
+    const words = readers(OP_WORDS)
+    return [...found].filter(([t, all]) => all && words.get(t) && (quick.has(t) || slow.has(t))).map(([t]) => t).sort()
+  }
+
+  it('a module the op modules import, however deep within src/, selects the readers judging every op\'s words', () => {
     // The 2026-12-12 red: user-kind.ts is three or more import steps from human_inbox_send's op module.
     const change = 'src/core/org/user-kind.ts'
     expect(importedByOps().has(change), `${change} is in the op modules' import closure`).toBe(true)
     const reach = opRegistryReach([change], { root: ROOT, graph, read, readers: selected })
     expect(reach.get('tests/scripts/generated-ops-docs.test.ts')).toBe(READS_EVERY_OP)
-    // Kept tight: the readers running one op by name wait for a change to that op's module.
+    expect(reach.get('tests/core/org/thread-op-size.test.ts')).toBe(READS_EVERY_OP)
+    // Kept tight: the readers running one op by name wait for a change to that op's module, and
+    // so do the readers of every op judging no words.
     expect([...reach].filter(([, why]) => why !== READS_EVERY_OP), 'readers of one op selected for a deep change').toEqual([])
+    const judges = wordJudges()
+    expect([...reach.keys()].filter((t) => quick.has(t) || slow.has(t)).sort()).toEqual(judges)
+    expect(judges.length, 'readers every change deep in the op modules\' imports runs').toBeLessThanOrEqual(DEEP_READERS_MAX)
+    expect(judges.length).toBeLessThan([...found.values()].filter(Boolean).length)
     // What land-guards takes: the local layer, chosen with the real registry reach.
     expect(localLayer([change], { graph, namedBy: () => new Set<string>() }).files).toContain('tests/scripts/generated-ops-docs.test.ts')
   })
 
-  it('every module of the op modules\' import closure reaches every reader of every op', () => {
-    const every = [...found].filter(([t, all]) => all && (quick.has(t) || slow.has(t))).map(([t]) => t)
+  it('every module of the op modules\' import closure reaches every reader judging every op\'s words', () => {
+    const every = wordJudges()
     expect(every).toContain('tests/scripts/generated-ops-docs.test.ts')
     const closure = importedByOps()
     expect(closure.size).toBeGreaterThan(500)
@@ -232,7 +254,7 @@ describe('a change to an op module selects every test reading its ops through th
       const lost = every.filter((t) => !reach.has(t))
       if (lost.length) missed.push(`${f} -> ${lost[0]}${lost.length > 1 ? ` (+${lost.length - 1})` : ''}`)
     }
-    expect(missed.length, `modules the op modules import whose change selects no reader of every op, e.g. ${missed.slice(0, 5).join(', ')}`).toBe(0)
+    expect(missed.length, `modules the op modules import whose change misses a reader judging every op's words, e.g. ${missed.slice(0, 5).join(', ')}`).toBe(0)
   }, 60_000)
 
   it('the layers run them: the land layer all, the local layer the quick ones and the slow ones naming the op', () => {

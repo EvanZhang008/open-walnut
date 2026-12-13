@@ -241,8 +241,8 @@ export const LIMITS = {
  *     count cap (the local layer: within its cost per file), and those of the slow tier (tests/mcp)
  *     with the change's own slow-tier files: in the land layer all of them, in the local layer
  *     the ones naming a changed op (a slow reader of every op runs a minute: left to the land);
- *     the readers of every op also for a change to any file of src/ an op module imports, however
- *     deep (2026-12-12: src/core/org/user-kind.ts holds part of an op's text),
+ *     the readers of every op judging the ops' words also for a change to any file of src/ an op
+ *     module imports, however deep (2026-12-12: src/core/org/user-kind.ts holds part of an op's text),
  *   every fast scan test (ratchets, guards: they caught most real problems, in milliseconds),
  *   and for a change to the test setup, the tests of the setup itself.
  */
