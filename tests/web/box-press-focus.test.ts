@@ -16,6 +16,9 @@ const { boxPressOf, focusAfterWords } = await import('../../web/src/components/o
 
 const ID = 'th-plums000001'
 let active: Element | null = null
+// The page's frames, run by hand (frames below): no wait on a clock.
+let queued = new Map<number, () => void>()
+let nextFrame = 0
 const saved: Record<string, unknown> = {}
 
 beforeAll(() => {
@@ -27,8 +30,8 @@ beforeAll(() => {
   g.Node = dom.window.Node
   g.HTMLElement = dom.window.HTMLElement
   g.MutationObserver = dom.window.MutationObserver
-  g.requestAnimationFrame = (f: () => void) => setTimeout(f, 1) as unknown as number
-  g.cancelAnimationFrame = (n: number) => clearTimeout(n)
+  g.requestAnimationFrame = (f: () => void) => { queued.set(++nextFrame, f); return nextFrame }
+  g.cancelAnimationFrame = (n: number) => { queued.delete(n) }
   Object.defineProperty(dom.document, 'activeElement', { configurable: true, get: () => active ?? dom.document.body })
 })
 afterAll(() => {
@@ -61,7 +64,15 @@ function card(): { list: HTMLElement; head: HTMLElement; send: HTMLElement; fiel
   }
   return { list, head, send, field, addBox }
 }
-const frames = () => new Promise((r) => setTimeout(r, 30))
+/** Run the page's frames and the observer's records (microtasks in linkedom) till none is left. */
+async function frames(): Promise<void> {
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve()
+    const now = queued
+    queued = new Map()
+    for (const f of now.values()) f()
+  }
+}
 
 describe('his clicked Send on a box: the focus goes to his new box', () => {
   it('read at his press: the Send disabled, the list\'s head took the focus, his box drawn before the answer', async () => {
