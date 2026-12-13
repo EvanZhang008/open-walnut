@@ -11,7 +11,7 @@
  *
  * On a greyed card it stays live ([data-stay-live], stay-label.tsx): a greyed card stays greyed.
  */
-import { createContext, useContext, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { jumpTo } from '@/hooks/scroll-jump';
@@ -56,6 +56,8 @@ export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, b
     release.current = null;
     if (give) requestAnimationFrame(give);
   }, []);
+  // A card that leaves with its row open (the row's window moved on, the thread closed) gives the hold back too.
+  useEffect(() => () => { const give = release.current; release.current = null; give?.(); }, []);
   const onClose = useLeanCallback(() => {
     close();
     // Back on the key once the row is gone (the field held the focus).

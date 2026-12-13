@@ -7,7 +7,7 @@
  * checked against where his words really land. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { cardTimesOf, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, replyTargetOf, sendingFrom, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
+import { SENDING_HOLD_MS, cardTimesOf, chatReplies, nextCardAtOf, pendingBubbleOf, pendingShown, replyTargetOf, sendingFrom, sentRepliesOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { partStandingOf } from '../../web/src/components/sessions/chat-thread-card-model'
 import { threadNow } from '../../web/src/components/sessions/hidden-card-lines-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -351,13 +351,38 @@ describe('his Reply on its way: drawn under the card from his Enter until the st
   })
 
   it('one Reply on its way per card: while the first has no id, the card says a second must wait; once taken, it may go', () => {
-    expect(sendingFrom('card-fj')).toBe(false)
+    const soon = Date.parse(at(5)) + 1_000
+    expect(sendingFrom('card-fj', soon)).toBe(false)
     chatReplies.sending('card-fj', 'Water at dawn?', at(5))
-    expect(sendingFrom('card-fj')).toBe(true)
-    expect(sendingFrom('card-other')).toBe(false)
+    expect(sendingFrom('card-fj', soon)).toBe(true)
+    expect(sendingFrom('card-other', soon)).toBe(false)
     chatReplies.add('card-fj', 'send-fj')
-    expect(sendingFrom('card-fj')).toBe(false)
+    expect(sendingFrom('card-fj', soon)).toBe(false)
     expect([...chatReplies.all()].filter(([, card]) => card === 'card-fj')).toEqual([['send-fj', 'card-fj']])
+  })
+
+  it('a send the server never answers holds the card\'s next Reply back only for SENDING_HOLD_MS, never until a reload', () => {
+    const sent = Date.parse(at(5))
+    chatReplies.sending('card-fk', 'Prune the pear tree?', at(5))
+    expect(sendingFrom('card-fk', sent + SENDING_HOLD_MS - 1)).toBe(true)
+    expect(sendingFrom('card-fk', sent + SENDING_HOLD_MS)).toBe(false)
+  })
+
+  it('the late answer of an earlier send never marks or drops the card\'s newer one', () => {
+    chatReplies.sending('card-fl', 'Prune the pear tree?', at(5))
+    chatReplies.sending('card-fl', 'And the plum?', at(4))
+    // The first send (named by its time) settles late, each way it can.
+    chatReplies.add('card-fl', 'send-first', at(5))
+    expect(chatReplies.pendingAll().get('card-fl')).toEqual({ text: 'And the plum?', at: at(4) })
+    chatReplies.went('card-fl', at(5))
+    chatReplies.failed('card-fl', at(5))
+    expect(chatReplies.pendingAll().get('card-fl')).toEqual({ text: 'And the plum?', at: at(4) })
+    // Its own answer still does.
+    chatReplies.add('card-fl', 'send-second', at(4))
+    expect(chatReplies.pendingAll().get('card-fl')?.id).toBe('send-second')
+    chatReplies.sending('card-fm', 'Mulch now?', at(3))
+    chatReplies.went('card-fm', at(3))
+    expect(chatReplies.pendingAll().has('card-fm')).toBe(false)
   })
 
   it('pictures alone on their way: no bubble is drawn (never an empty one); words draw theirs', () => {

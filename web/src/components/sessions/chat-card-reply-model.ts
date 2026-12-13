@@ -204,8 +204,18 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
  */
 export interface PendingReply { text: string; at: string; id?: string }
 
-/** Whether card `key` has a Reply the server has not yet taken (no id): a second one waits for it, so no second entry can take its id. */
-export function sendingFrom(key: string): boolean { const p = pending.get(key); return !!p && !p.id; }
+/**
+ * How long a Reply the server has not answered holds its card's next one back. A send whose answer
+ * never comes (a socket that stays open and silent) must not lock the card's Reply until a reload
+ * (2026-12-13 review).
+ */
+export const SENDING_HOLD_MS = 30_000;
+
+/** Whether card `key` has a Reply the server has not yet taken (no id, sent under SENDING_HOLD_MS ago): a second one waits for it, so no second entry can take its id. */
+export function sendingFrom(key: string, now: number): boolean {
+  const p = pending.get(key);
+  return !!p && !p.id && now - Date.parse(p.at) < SENDING_HOLD_MS;
+}
 
 /** The bubble the card draws for its Reply on its way: none for pictures alone (the bubble draws words only; the "Sending" line still shows). Pure. */
 export function pendingBubbleOf(p: PendingReply | null | undefined, cardKey: string): OrgThreadMessage | null {
@@ -228,24 +238,31 @@ export const chatReplies = {
   subscribe(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; },
   /** Every send of the page: a new map after each, so a reader comparing by identity sees the change. */
   all(): ReadonlyMap<string, string> { return sends; },
-  /** The server took the send from card `key`: its id. */
-  add(key: string, id: string): void {
+  /**
+   * The server took the send from card `key`: its id. `at` names the send (the time `sending` took):
+   * the answer of an earlier send that came late never marks the card's newer one.
+   */
+  add(key: string, id: string, at?: string): void {
     sends = new Map([...sends, [id, key]]);
     const p = pending.get(key);
-    if (p) pending = new Map([...pending, [key, { ...p, id }]]);
+    if (p && (at === undefined || p.at === at)) pending = new Map([...pending, [key, { ...p, id }]]);
     tell();
   },
   /** Every card's Reply on its way: a new map after each change. */
   pendingAll(): ReadonlyMap<string, PendingReply> { return pending; },
   /** His Enter on card `key`: his words, on their way. */
   sending(key: string, text: string, at: string): void { pending = new Map([...pending, [key, { text, at }]]); tell(); },
-  /** The send from card `key` did not go: its words are back in the field. */
-  failed(key: string): void { if (!pending.has(key)) return; const next = new Map(pending); next.delete(key); pending = next; tell(); },
+  /** The send from card `key` (the one `sending` took at `at`, when named) did not go: its words are back in the field. */
+  failed(key: string, at?: string): void {
+    const p = pending.get(key);
+    if (!p || (at !== undefined && p.at !== at)) return;
+    const next = new Map(pending); next.delete(key); pending = next; tell();
+  },
   /**
    * The send from card `key` went. Taken with no id (a resend of a send still waiting, a redirect
    * followed, an answer naming no message: useSessionSend says true without onAnswer), the card has
    * nothing to match it by, so it stops drawing it: the stored thread shows what was filed on its
    * next read (2026-12-13 review: such a Reply said "Sending" until a reload, or showed twice).
    */
-  went(key: string): void { if (sendingFrom(key)) this.failed(key); },
+  went(key: string, at?: string): void { const p = pending.get(key); if (p && !p.id) this.failed(key, at); },
 };

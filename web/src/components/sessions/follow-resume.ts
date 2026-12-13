@@ -63,3 +63,29 @@ export function followResumes(leave: FollowLeave | null, scrollTop: number, gap:
 export function downInputResumesAtEnd(leave: FollowLeave | null, scrollTop: number, gap: number): boolean {
   return !!leave && gap <= 2 && followResumes(leave, scrollTop, gap, true);
 }
+
+/**
+ * A card's hold on following (SessionChatHistory holdAtCard): the rows its cards opened, whether the
+ * chat followed its end when the first one took it, and how many times the reader had left by then.
+ */
+export interface CardHold { open: number; followed: boolean; leftSeq: number }
+
+export const noCardHold = (): CardHold => ({ open: 0, followed: false, leftSeq: 0 });
+
+/** A card's row takes the hold. The first one records what the hold turns off: a later one finds following already off. */
+export function takeCardHold(h: CardHold, following: boolean, leftSeq: number): void {
+  if (h.open === 0) { h.followed = following; h.leftSeq = leftSeq; }
+  h.open++;
+}
+
+/**
+ * A card's row gives the hold back: whether following comes back. Only what the hold itself turned
+ * off, and only once no row holds it: a chat he had stopped following before (reading a little above
+ * the end), or left while a row was open, stays where he reads, and one row closing never moves the
+ * card whose row is still open (2026-12-13 review: the release pulled him to the end on Cancel).
+ */
+export function giveCardHold(h: CardHold, leftSeq: number, nearEnd: boolean): boolean {
+  if (h.open === 0) return false;
+  h.open--;
+  return h.open === 0 && h.followed && h.leftSeq === leftSeq && nearEnd;
+}

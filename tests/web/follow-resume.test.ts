@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { downInputResumesAtEnd, followResumes } from '../../web/src/components/sessions/follow-resume'
+import { downInputResumesAtEnd, followResumes, giveCardHold, noCardHold, takeCardHold } from '../../web/src/components/sessions/follow-resume'
 
 // The reader left at the end of the transcript: scrollTop 3399, gap 0.
 const LEFT = 3399
@@ -104,5 +104,58 @@ describe('the timeline scroll handler', () => {
     expect(key).toContain("'End'")
     expect(key).toContain("'PageDown'")
     expect(key).toContain('readerMovesDown()')
+  })
+})
+
+// 2026-12-13 review: a chat card's Reply row holds following while it is open (holdAtCard); the
+// release pulled the reader to the end when he had turned following off himself.
+describe("a card's hold on following", () => {
+  it('gives following back when its row closes: the chat followed its end, he did not leave, still near the end', () => {
+    const h = noCardHold()
+    takeCardHold(h, true, 3)
+    expect(giveCardHold(h, 3, true)).toBe(true)
+  })
+
+  it('never turns on a following he had turned off before the row opened (reading a little above the end)', () => {
+    const h = noCardHold()
+    takeCardHold(h, false, 3)
+    expect(giveCardHold(h, 3, true)).toBe(false)
+  })
+
+  it('never turns it back on when he left while the row was open, even back inside the end band', () => {
+    const h = noCardHold()
+    takeCardHold(h, true, 3)
+    expect(giveCardHold(h, 4, true)).toBe(false)
+  })
+
+  it('stays off when the chat is no longer near its end', () => {
+    const h = noCardHold()
+    takeCardHold(h, true, 3)
+    expect(giveCardHold(h, 3, false)).toBe(false)
+  })
+
+  it('two rows open: the first to close moves nothing, the last gives back what the first one took', () => {
+    const h = noCardHold()
+    takeCardHold(h, true, 3)
+    // The second row finds following already off (the hold): that is not the reader's choice.
+    takeCardHold(h, false, 3)
+    expect(giveCardHold(h, 3, true)).toBe(false)
+    expect(giveCardHold(h, 3, true)).toBe(true)
+    // A hold given back twice never goes below none.
+    expect(giveCardHold(h, 3, true)).toBe(false)
+    expect(h.open).toBe(0)
+  })
+
+  it('the chat takes and gives the hold through these, and counts every leave of the reader', () => {
+    const src = readFileSync(join(__dirname, '..', '..', 'web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
+    const hold = src.slice(src.indexOf('const holdAtCard = useLeanCallback('), src.indexOf('const holdForCardSend = useCallback('))
+    expect(hold).toContain('takeCardHold(cardHold.current, isAtBottom.current, readerLeftSeq.current)')
+    expect(hold).toContain('giveCardHold(cardHold.current, readerLeftSeq.current, nearEnd)')
+    // The only place the hold turns following on is behind giveCardHold.
+    const ons = hold.split('\n').filter((l) => /isAtBottom\.current\s*=\s*true/.test(l))
+    expect(ons.length).toBe(1)
+    expect(ons[0]).toContain('giveCardHold(')
+    const leaves = src.slice(src.indexOf('const readerLeaves = () => {'), src.indexOf('let readerDownAt = 0'))
+    expect(leaves).toContain('readerLeftSeq.current++')
   })
 })

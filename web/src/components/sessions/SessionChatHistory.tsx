@@ -34,7 +34,7 @@ import { TaskEarlierSessions } from './TaskEarlierSessions';
 import { DeliveryMetaLine } from './DeliveryMetaLine';
 import { HeldSince, LeftQueueNote, QueueNote, QueuedWaitNote } from './QueuedRowNotes';
 import { latestTurnStartTop, READER_SCROLL_EVENT } from './phone-session-layer';
-import { downInputResumesAtEnd, followResumes, READER_DOWN_MS, type FollowLeave } from './follow-resume';
+import { downInputResumesAtEnd, followResumes, giveCardHold, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
 import { watchOpenedRows } from './opened-row-reveal';
 import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, type TimelineContent } from './phone-turn-start';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
@@ -1693,6 +1693,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // handler's echo guard and the follower below both have to tell "the reader
   // moved" apart from "the box moved under the reader".
   const lastUserInput = useRef(0);
+  /** How many times the reader turned following off (readerLeaves): a card's hold reads whether he left while its row was open. */
+  const readerLeftSeq = useRef(0);
 
   // A scroll write was suppressed for an active selection. While the gap is
   // still small, keep isAtBottom=true (seamless resume). Once the suppressed
@@ -2722,6 +2724,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const readerLeaves = () => {
       if (isAtBottom.current || !leave) leave = { leftAt: el.scrollTop, highestSinceLeft: el.scrollTop };
       isAtBottom.current = false;
+      readerLeftSeq.current++;
     };
     // The reader's own input moving the view DOWN (a wheel down, a finger moving
     // up the screen, End or Page Down). A scroll it causes that lands at the end
@@ -3309,12 +3312,20 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    *  chat card's Reply row opened at the live end, and the follow moved the card up by the row's
    *  height 0.7 s after his press). Following comes back when he brings the view down again, or (the
    *  release it returns, called as a card's Reply row closes) when the chat is still near its end: his
-   *  Reply row opened at the live end must not leave the answer streaming below unfollowed (2026-12-13 review). */
+   *  Reply row opened at the live end must not leave the answer streaming below unfollowed (2026-12-13 review).
+   *  The release gives back only what the hold turned off (giveCardHold): never a following he turned
+   *  off himself, before the row opened or while it was open. */
+  const cardHold = useRef(noCardHold());
   const holdAtCard = useLeanCallback((): (() => void) => {
+    takeCardHold(cardHold.current, isAtBottom.current, readerLeftSeq.current);
     isAtBottom.current = false;
+    let given = false;
     return () => {
+      if (given) return;
+      given = true;
       const el = containerRef.current;
-      if (el && windowEnd.below.current === 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_BOTTOM_PX) isAtBottom.current = true;
+      const nearEnd = !!el && windowEnd.below.current === 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - NEAR_BOTTOM_PX;
+      if (giveCardHold(cardHold.current, readerLeftSeq.current, nearEnd)) isAtBottom.current = true;
     };
   }, []);
   /** A send from a question's card (the open card, a review card's box): the
@@ -3322,7 +3333,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    *  bottom, the question's row the send adds at the end pulled the timeline (and
    *  the passage under the card) 42px up (macOS WebKit, 2026-11-08). */
   const holdForCardSend = useCallback(async (send: () => Promise<boolean>) => {
-    holdAtCard();
+    isAtBottom.current = false;
     cardSendHold.current++;
     try { return await send(); } finally { cardSendHold.current--; }
   }, []);
