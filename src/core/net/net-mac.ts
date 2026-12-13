@@ -296,8 +296,10 @@ async function pushToHost(name: string, endpoint: string, s: NetState, relayMove
       // that daemon keeps it for its own restarts (providers/net-adopt.ts).
       let survives = {}
       if (conn.hasCapability('net-adopt-v1')) {
+        // A config that cannot be read sends off (today's behaviour), never fails the list's push.
         const { getConfig } = await import('../config-manager.js')
-        survives = { survivesRestart: experimentalEnabled((await getConfig() as { experimental?: ExperimentalFlags }).experimental, 'net_survives_restart') }
+        const flags = await getConfig().then((c) => (c as { experimental?: ExperimentalFlags }).experimental, () => undefined)
+        survives = { survivesRestart: experimentalEnabled(flags, 'net_survives_restart') }
       }
       const r = await conn.send('net.configure', { ...hostConfig(s, view.lead, endpoint), ...survives }, 20_000) as { ok?: boolean; error?: string } | undefined
       out = r && r.ok === false ? { host: name, endpoint, told: false, why: r.error ?? 'refused' } : { host: name, endpoint, told: true }

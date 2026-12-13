@@ -81,6 +81,12 @@ describe('drill N2: the connect push never replaces another Walnut\'s walnut-net
     expect(await pushed()).toEqual([{ relays: [RELAY], relayRoots: [], members: [{ id: MAC, name: 'Mac', accept: true }], survivesRestart: false }])
   })
 
+  it('a daemon without net-adopt-v1 gets the list it got before, with no survivesRestart', async () => {
+    process.env.WALNUT_HOST_SERVICE_SETS = '0'
+    h.conn = { serviceSet: '', daemonServes: sharedServes(), hasCapability: (c: string) => c !== 'net-adopt-v1' }
+    expect(await pushed()).toEqual([{ relays: [RELAY], relayRoots: [], members: [{ id: MAC, name: 'Mac', accept: true }] }])
+  })
+
   it('flag on and a daemon another Walnut shares: no list is pushed there', async () => {
     process.env.WALNUT_HOST_SERVICE_SETS = '1'
     h.conn = { serviceSet: '', daemonServes: sharedServes() }
