@@ -445,6 +445,107 @@ test('a Reply on a card he acknowledged long before: a thread that follows it; h
   expect(errors).toEqual([])
 })
 
+/** Turns on, for this page only, the chat's hold on the line read (chat_reader_anchor), as Every experiment does: the hold a send from a card met. The last route registered answers first, so it pins the file's flags too. */
+async function readerAnchorOn(page: Page) {
+  await page.route('**/api/config', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const res = await route.fetch()
+    const json = await res.json() as { config?: { experimental?: Record<string, boolean> } }
+    const experimental = { ...json.config?.experimental, ...Object.fromEntries(FLAGS.map((f) => [f, true])), top_thread: false, chat_reader_anchor: true }
+    await route.fulfill({ response: res, json: { ...json, config: { ...json.config, experimental } } })
+  })
+}
+
+/** Turns of the chat above and below the cards' row, each taller than a line, so the chat scrolls. */
+function turns(tag: string, n: number, from: number): Array<Record<string, unknown>> {
+  return Array.from({ length: n }, (_x, i) => [
+    { role: 'user', text: `${tag} ask ${i}: how are the roses?`, timestamp: at(from - i), msgId: `${tag}-u${i}` },
+    { role: 'assistant', text: `${tag} answer ${i}: the roses are fine.\n\n${'The bed was weeded and watered again. '.repeat(14)}`, timestamp: at(from - i - 0.2), msgId: `${tag}-a${i}` },
+  ]).flat()
+}
+
+/** The card's top, still (no scroll for a few frames), under the chat's own top. */
+async function settledTop(card: Locator): Promise<number> {
+  let last = Number.NaN
+  await expect.poll(async () => {
+    const now = await card.evaluate((el) => new Promise<number>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(el.getBoundingClientRect().top)))))
+    const same = Math.abs(now - last) < 0.5
+    last = now
+    return same
+  }, { timeout: 10_000, intervals: [150] }).toBe(true)
+  return last
+}
+
+/**
+ * The most the card's top moved from where it stood before his Enter, sampled at every frame from
+ * the Enter until its Reply row closed and 1.5 s more (the hold that moved it acted at the Enter,
+ * and the chat's follow of its end acts about 0.7 s after a growth). Awaited before the Enter: it
+ * answers once sampling runs, with the sampling's own result to await after it (`moved`).
+ */
+async function mostMovedThroughSend(card: Locator): Promise<{ moved: Promise<{ most: number; closed: boolean }> }> {
+  const moved = card.evaluate((el) => new Promise<{ most: number; closed: boolean }>((done) => {
+    const from = el.getBoundingClientRect().top
+    ;(el as HTMLElement).dataset.sampling = 'on'
+    const give = performance.now() + 20_000
+    let most = 0
+    let closedAt = Number.NaN
+    const step = () => {
+      most = Math.max(most, Math.abs(el.getBoundingClientRect().top - from))
+      const t = performance.now()
+      if (Number.isNaN(closedAt) && !el.querySelector('[data-testid="chat-thread-card-reply-row"]')) closedAt = t
+      if (t >= give || t >= closedAt + 1_500) done({ most, closed: !Number.isNaN(closedAt) })
+      else requestAnimationFrame(step)
+    }
+    step()
+  }))
+  // Sampling from before the Enter: an evaluate still on its way when the key lands would read its first top after the move.
+  await expect(card).toHaveAttribute('data-sampling', 'on')
+  return { moved }
+}
+
+/** Wheels the chat until the card's top (or its bottom, `edge`) stands near `y` on screen. */
+async function wheelCardTo(page: Page, hist: Locator, card: Locator, y: number, edge: 'top' | 'bottom') {
+  await hist.hover()
+  for (let i = 0; i < 6; i++) {
+    const r = await card.evaluate((el) => el.getBoundingClientRect().toJSON() as DOMRect)
+    const off = (edge === 'top' ? r.top : r.bottom) - y
+    if (Math.abs(off) < 20) break
+    await page.mouse.wheel(0, off)
+    await settledTop(card)
+  }
+}
+
+// 2026-12-13: Enter in a card's Reply row made the field the chat's held place (reader-anchor.ts, the
+// press of Enter), and his words drawn above the field moved the whole card up by their height.
+for (const where of ['mid-history', 'live end', 'bottom edge'] as const) {
+  test(`a Reply sent from a card: from his Enter until the row closed and after, the card's top does not move (${where})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await readerAnchorOn(page)
+    const rows = [...turns(`CR_BEFORE_${where.replace(' ', '_')}`, 6, 45), ...ROWS, ...(where === 'live end' ? [] : turns(`CR_AFTER_${where.replace(' ', '_')}`, 6, 15))]
+    const { hist, errors } = await openChat(page, rows, where === 'live end' ? 'CR_FERN' : 'CR_AFTER')
+    const card = cardOf(hist, T.seed)
+    await expect(card.getByTestId('chat-thread-card-reply')).toBeVisible({ timeout: 30_000 })
+    if (where === 'live end') await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
+    else {
+      const box = (await hist.boundingBox())!
+      if (where === 'mid-history') await wheelCardTo(page, hist, card, box.y + box.height * 0.35, 'top')
+      else await wheelCardTo(page, hist, card, box.y + box.height - 8, 'bottom')
+      expect(await toLiveEnd(hist)).toBeGreaterThan(500)
+    }
+    await card.getByTestId('chat-thread-card-reply').click()
+    await expect(fieldOf(card)).toBeFocused()
+    await fieldOf(card).fill(`CR_HOLD ${where}: should the seed tray go out to the cold frame this week, or wait for the frost to pass?`)
+    await settledTop(card)
+    const { moved } = await mostMovedThroughSend(card)
+    await fieldOf(card).press('Enter')
+    const { most, closed } = await moved
+    expect(closed, 'the row closed once the send went').toBe(true)
+    await expect(card.getByTestId('chat-thread-card-sent').getByTestId('org-thread-bubble').filter({ hasText: `CR_HOLD ${where}` })).toHaveCount(1)
+    expect(most, `the card moved ${Math.round(most)} px through the send`).toBeLessThanOrEqual(1)
+    expect(errors).toEqual([])
+  })
+}
+
 // Last, so a session that never answers costs no other walk its verdict (serial mode skips what follows a failure).
 test('the answer to his Reply arrives: the wait line goes, his words stay', async ({ page, request }) => {
   expect(held.gate, 'the 1440 walk sent the drip Reply').not.toBe('')

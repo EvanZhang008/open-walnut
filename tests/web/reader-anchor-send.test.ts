@@ -1,0 +1,110 @@
+/**
+ * Enter in a field of a block that draws what the field sends (reader-place.ts SENDS_INTO_ATTR: a chat
+ * thread card's Reply row) holds that block's top, not the field's, for as long as the field is there
+ * (web/src/components/sessions/reader-anchor.ts `press`).
+ *
+ * 2026-12-13: Enter made the field the held place, and his words drawn above it in the card moved the
+ * whole card up by their height (99 px in the browser walk, chat-thread-card-reply.spec.ts).
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createElement, act, useLayoutEffect } from '../../web/node_modules/react/index.js';
+import { createRoot } from '../../web/node_modules/react-dom/client.js';
+import { PRESS_MS, useReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
+import { SENDS_INTO_ATTR, sendsInto } from '../../web/src/components/sessions/reader-place';
+import { installPage, page, sixRows, type Chat } from './reader-anchor-model';
+
+let pressTimers: Array<() => void> = [];
+const realSetTimeout = globalThis.setTimeout;
+beforeAll(installPage);
+beforeEach(() => {
+  page.reset();
+  pressTimers = [];
+  vi.spyOn(performance, 'now').mockImplementation(() => page.clock);
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((cb: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === PRESS_MS) { pressTimers.push(cb); return 0; }
+    return realSetTimeout(cb, ms, ...rest);
+  }) as typeof setTimeout);
+});
+afterEach(() => vi.restoreAllMocks());
+
+/** Row 3 as a card (top at 300 on screen) with a field laid over its fifth line, focused. */
+function cardWithField(c: Chat, into: boolean): HTMLTextAreaElement {
+  if (into) c.rows[3]!.setAttribute(SENDS_INTO_ATTR, '');
+  const field = document.createElement('textarea');
+  field.getBoundingClientRect = () => c.lines[3]![4]!.getBoundingClientRect();
+  c.lines[3]![4]!.appendChild(field);
+  Object.defineProperty(document, 'activeElement', { configurable: true, get: () => field });
+  return field;
+}
+const enter = (el: Element) => {
+  const e = new window.Event('keydown', { bubbles: true });
+  Object.defineProperty(e, 'key', { value: 'Enter' });
+  el.dispatchEvent(e);
+};
+
+describe('a send from a field in a block that draws it', () => {
+  let root: ReturnType<typeof createRoot> | undefined;
+  afterEach(async () => {
+    await act(async () => { root?.unmount(); });
+    root = undefined;
+  });
+  async function mount(c: Chat) {
+    const put: Array<[number, string]> = [];
+    // One ref for the chat's life: a new one each render would read the place again at every commit.
+    const boxRef = { current: c.box };
+    function Probe(_p: { n: number }) {
+      const a = useReaderAnchor({ boxRef, chat: 'c', reading: () => true, onPut: (by, why) => put.push([by, why]) }, true);
+      useLayoutEffect(() => { a.settle(); });
+      return null;
+    }
+    function Draws({ n, change }: { n: number; change: () => void }) { useLayoutEffect(() => { change(); }, [n]); return null; } // eslint-disable-line react-hooks/exhaustive-deps
+    root = createRoot(document.createElement('div'));
+    let n = 0;
+    const draw = (change: () => void = () => {}) => act(async () => {
+      n++;
+      root!.render(createElement('div', null, createElement(Draws, { n, change }), createElement(Probe, { n })));
+    });
+    await draw();
+    return { put, draw };
+  }
+
+  it('his words drawn above the field leave the block where it stands, while the field is there', async () => {
+    const c = sixRows();
+    const field = cardWithField(c, true);
+    const { put, draw } = await mount(c);
+    enter(field);
+    // His words, drawn inside the card above the field: holding the field scrolled by 120.
+    await draw(() => { c.above[3] = 120; });
+    expect(put).toEqual([]);
+    expect(c.state.scrollTop).toBe(1500);
+    // The send still on its way past the press's moment: the block is still the place.
+    pressTimers[0]!();
+    await draw(() => { c.above[3] = 150; });
+    expect(put).toEqual([]);
+    // The row closed (the field left): the hold ends at the next moment, and the middle is the place again.
+    field.remove();
+    pressTimers[1]!();
+    await draw(() => { c.above[3] = 170; });
+    expect(put).toEqual([[20, 'commit']]);
+  });
+
+  it('a field in no such block: Enter holds the field, as a press on any control does', async () => {
+    const c = sixRows();
+    const field = cardWithField(c, false);
+    const { put, draw } = await mount(c);
+    enter(field);
+    await draw(() => { c.above[3] = 120; });
+    expect(put).toEqual([[120, 'commit']]);
+  });
+
+  it('sendsInto: only a field typed in sends into its block', () => {
+    const block = document.createElement('section');
+    block.setAttribute(SENDS_INTO_ATTR, '');
+    const field = document.createElement('textarea');
+    const key = document.createElement('button');
+    block.append(field, key);
+    expect(sendsInto(field)).toBe(block);
+    expect(sendsInto(key)).toBeNull();
+    expect(sendsInto(document.createElement('textarea'))).toBeNull();
+  });
+});

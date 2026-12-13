@@ -4,7 +4,8 @@
  *   - the line of text at the middle of what the box shows, with the next few after it, each found again by
  *     its row, tag, words and place among those;
  *   - the first rows in view, for when none of those lines is drawn any more;
- *   - after a press on a control, that control and what it stands in.
+ *   - after a press on a control, that control and what it stands in; after Enter in a field of a
+ *     block that draws what the field sends (SENDS_INTO_ATTR, `sendsInto`), that block.
  * Only reads the page: `readerPlaceIn` says the place, `placeShift` how far it stands from where
  * it stood.
  */
@@ -19,6 +20,13 @@ const AROUND = 8;
 const KEYED = '[data-message-id], [data-row-keys]';
 /** What a press acts on; a plain element that takes presses shows the pointer cursor (`pressable`). */
 const CONTROL = 'button, a[href], summary, label, input, select, textarea, [role="button"], [role="tab"], [role="switch"], [role="checkbox"], [role="menuitem"], [role="link"]';
+
+/**
+ * A block that draws what a field inside it sends, above that field (a chat thread card's Reply: his
+ * words go between the card's words and the field's row). Enter in the field holds the block's top,
+ * not the field's: holding the field moved the whole card up by his words (2026-12-13: about 140 px).
+ */
+export const SENDS_INTO_ATTR = 'data-sends-into';
 
 export interface Mark {
   el: Element;
@@ -194,6 +202,11 @@ export function readerPlaceIn(box: HTMLElement, pressed?: Element | null): Reade
   visit(box, firstUnder(box.children, edge.top), edge.top, true);
   if (lines.length + rows.length === 0) return null;
   return { lines, rows, scrollTop: box.scrollTop, scrollHeight: box.scrollHeight, moved: 0 };
+}
+
+/** The block a send typed in `field` draws into (SENDS_INTO_ATTR), or null: a field typed in only. */
+export function sendsInto(field: Element): Element | null {
+  return field.matches('textarea, input, [contenteditable="true"], [contenteditable=""]') ? field.closest(`[${SENDS_INTO_ATTR}]`) : null;
 }
 
 /** The rows of the chat that wear one of `keys`. */

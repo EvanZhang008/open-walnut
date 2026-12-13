@@ -44,7 +44,7 @@ import { useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
 import type { RouteShownSignal } from '@/contexts/RouteShownContext';
 import { LAYER_RELEASE_ATTR } from '@/utils/layer-release-mark';
 import { endLayerRelease, layerReleaseOut } from './release-offscreen-layers';
-import { keepFrom, placeShift, pressable, readerPlaceIn, type ReaderPlace } from './reader-place';
+import { keepFrom, placeShift, pressable, readerPlaceIn, sendsInto, type ReaderPlace } from './reader-place';
 
 /** Frames a write made in the ResizeObserver phase is watched: WebKit can take it back at the frame's commit. */
 const CHASE_FRAMES = 4;
@@ -260,13 +260,17 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       toMiddle();
       scrolledAt = now();
     };
-    const press = (target: EventTarget | null) => {
+    /** `send`: Enter, which in a field of a block that draws what it sends (sendsInto) holds that
+     *  block's top, for as long as the field is there: what the send draws lands under that top. */
+    const press = (target: EventTarget | null, send = false) => {
       const el = target instanceof Element ? pressable(box, target) : null;
       if (!el) return;
       settle('resize');
       letGo();
-      pressed = el;
-      pressTimer = setTimeout(toMiddle, PRESS_MS);
+      const into = send ? sendsInto(el) : null;
+      pressed = into ?? el;
+      const due = () => { if (into && el.isConnected && pressed === into) pressTimer = setTimeout(due, PRESS_MS); else toMiddle(); };
+      pressTimer = setTimeout(due, PRESS_MS);
       adopt();
     };
     /** A press on the box's own scrollbar (never its padding or the room between rows, which hit the box too). */
@@ -274,7 +278,7 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut }: ReaderA
       && (e as PointerEvent).clientX >= box.getBoundingClientRect().left + (box.clientLeft || 0) + box.clientWidth;
     // The reader scrolls on from a jump's target with the scrollbar, or with a key (below).
     const onPointerDown = (e: Event) => { if (jump && onScrollbar(e)) scrollsOn(); else press(e.target); };
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') press(document.activeElement); };
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') press(document.activeElement, e.key === 'Enter'); };
     // A key that scrolls the box reaches it only with the focus inside it: with the focus on the
     // page the browser scrolls the box last pressed, and the key is the page's. Typing is no scroll.
     const onPageKey = (e: KeyboardEvent) => {

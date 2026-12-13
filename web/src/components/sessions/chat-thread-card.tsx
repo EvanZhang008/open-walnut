@@ -163,10 +163,11 @@ export function ChatThreadCard({ piece, rowAt, rowThreads, rowStreaming, scope, 
   const target = useMemo(() => (t && standing?.foot ? replyTargetOf(t, shared, now, answer?.box ?? null) : null), [t, standing?.foot, shared, now, answer?.box]);
   const reply = useCardReply({ t, threads, chat: host?.chat, field: host?.replyField, target, rowAt, turnAt, box: answer?.box ?? null, cardKey: key, partThread: piece.thread });
   const latest = light && look?.kind === 'line' && look.link === 'latest' ? { threadId: at.id, onOpen: () => open(at) } : null;
+  // data-sends-into (reader-place.ts SENDS_INTO_ATTR): Enter in its Reply field holds the card's top, his words drawn under it.
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (
     <section className="chat-thread-card" data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={standing?.foot ?? away ?? ''}
-      {...(light ? { 'data-light': 'true' } : {})} {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
+      data-sends-into="" {...(light ? { 'data-light': 'true' } : {})} {...(greyed ? { 'data-ack-stay-box': '' } : {})}>
       <div className="chat-thread-card-head" data-testid={light ? 'chat-thread-card-light-row' : 'chat-thread-card-head'}>
         {badge ? <ThreadState badge={badge} threadId={t!.id} /> : elsewhere && <span className="org-thread-state" data-testid="chat-thread-card-elsewhere">{elsewhere}</span>}
         <span className="chat-thread-card-title">
