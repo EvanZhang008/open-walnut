@@ -71,6 +71,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   bus.unsubscribe('session-status-contract-test');
+  bus.unsubscribe('session-status-extras-test');
   _setRetaskSliceMsForTesting(null);
   _setRetaskClockForTesting(null);
   closeDb();
@@ -287,6 +288,25 @@ describe('emitSessionStatusChanged', () => {
       ...status,
       status,
     });
+  });
+
+  // 2026-12-13 (task 9bceb9f2): an open panel took these from a record read on every status event.
+  it('carries the record\'s model and its stop request state beside the snapshot, never in it', async () => {
+    const created = await createSessionRecord('status-event-extras', 'task-status', 'proj');
+    let received: BusEvent | undefined;
+    bus.subscribe('session-status-extras-test', (event) => { received = event; });
+    emitSessionStatusChanged(created);
+    expect(received?.data).not.toHaveProperty('model');
+    expect(received?.data).not.toHaveProperty('stopRequestState');
+    const stopped = await updateSessionRecord(created.claudeSessionId, {
+      model: 'claude-test-model',
+      stopRequest: { id: 'stop-1', requestedAt: new Date(0).toISOString(), state: 'pending' },
+    });
+    emitSessionStatusChanged(stopped);
+    const data = received?.data as Record<string, unknown> & { status: Record<string, unknown> };
+    expect(data).toEqual(expect.objectContaining({ model: 'claude-test-model', stopRequestState: 'pending' }));
+    expect(data.status).not.toHaveProperty('model');
+    expect(data.status).not.toHaveProperty('stopRequestState');
   });
 
   it('normalizes an incomplete legacy record into a full snapshot', () => {

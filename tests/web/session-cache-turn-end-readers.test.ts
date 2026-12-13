@@ -7,6 +7,8 @@
  * read was this cache's delta, 3 ms after `session:batch-completed`, beside the chat's own reads
  * for the same turn end (its coalesced bump of the batch's end and the stream's end).
  */
+import fs from 'node:fs'
+import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const ws = vi.hoisted(() => ({ handlers: new Map<string, Array<(data: unknown) => void>>() }))
@@ -23,7 +25,7 @@ vi.mock('@/api/ws', () => ({
 }))
 vi.mock('@/api/sessions', async (orig) => ({ ...(await orig<Record<string, unknown>>()), fetchSessionHistory: api.fetchSessionHistory }))
 
-const { __resetForTesting, readsTurnEnds, trackSession } = await import('@/cache/session-cache')
+const { __resetForTesting, getStreamState, initStreamState, readsTurnEnds, setHistoryCache, trackSession } = await import('@/cache/session-cache')
 
 const SID = 'session-turn-end-readers'
 const batchCompleted = () => { for (const cb of ws.handlers.get('session:batch-completed') ?? []) cb({ sessionId: SID, count: 1, messageIds: ['q-1'] }) }
@@ -57,5 +59,31 @@ describe('a batch\'s end of a tracked session', () => {
     batchCompleted()
     await settle()
     expect(api.fetchSessionHistory).toHaveBeenCalledTimes(1)
+  })
+
+  // 2026-12-13 (review of d7ddd88323): the cache's delta was also where it reclaimed the stream
+  // blocks history absorbed, so with a chat kept open (for days) its stream state only grew.
+  it('a chat that reads each turn\'s end itself leaves no absorbed stream blocks behind', async () => {
+    const release = readsTurnEnds(SID)
+    const rows: Array<{ role: 'assistant'; text: string; msgId: string }> = []
+    for (let turn = 1; turn <= 5; turn++) {
+      const held = getStreamState(SID)?.blocks ?? []
+      initStreamState(SID, [...held, { type: 'text', content: `answer ${turn}`, msgId: `m-${turn}` }], false)
+      batchCompleted()
+      await settle()
+      // The chat's own read of the turn's end, written to the cache as useSessionHistory does.
+      rows.push({ role: 'assistant', text: `answer ${turn}`, msgId: `m-${turn}` })
+      setHistoryCache(SID, { messages: [...rows] as never, msgCount: rows.length })
+    }
+    expect(api.fetchSessionHistory).not.toHaveBeenCalled()
+    expect(getStreamState(SID)?.blocks ?? []).toEqual([])
+    release()
+  })
+
+  // The reader the e2e send guard relies on: the chat holds it while it is shown, and only when it
+  // reads its own history at a turn's end (not in its timeline mode, which reads none).
+  it('SessionChatHistory holds a turn-end reader while it is shown', () => {
+    const src = fs.readFileSync(path.resolve(__dirname, '../../web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
+    expect(src).toMatch(/readTimeline \|\| !sessionId \? undefined : whileShown\(shownSignal, \(\) => readsTurnEnds\(sessionId\)\)/)
   })
 })

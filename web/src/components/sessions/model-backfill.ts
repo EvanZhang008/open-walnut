@@ -1,28 +1,18 @@
 /**
- * When a status change asks a session panel to read its record again for the model the CLI's init
- * wrote (SessionPanel's model backfill: quick start seeds the record model-less and the status
- * snapshot carries no model).
+ * The model a session panel shows for a record it holds without one. Quick start seeds the record
+ * model-less (Auto) and returns before the CLI's init writes the real model; an idle launch (an
+ * empty first message) has no turn whose result would bring it. Every session:status-changed
+ * carries the record's model once it has one (session-tracker.ts emitSessionStatusChanged), and
+ * the CLI's init emits one right after its model write (claude-code-session.ts), so the panel takes
+ * it from the event and reads nothing.
  *
- * Not while a turn runs (`running`): that turn ends in `session:result` or `session:error`, each
- * of which reads the record anyway. Not for a status the last ask already named: it says nothing
- * new. 2026-12-12 (task 9bceb9f2): a model-less session's first send read its record three times,
- * once each for `running`, a `stopped` and the result with its `stopped` twice, a read apiece once
- * the runner was loaded enough to split them past the reread's coalescing; the send guard allows
- * two (tests/e2e/browser/app-responsiveness-budget.spec.ts).
+ * 2026-12-12 (task 9bceb9f2): the panel read its record again on status changes for the model,
+ * three times on a first send under load (the send guard allows two:
+ * tests/e2e/browser/app-responsiveness-budget.spec.ts); skipping `running` to save those made the
+ * header wait for the turn's end, and an idle launch's `idle` after init went unread.
  */
-export interface ModelBackfill {
-  sessionId: string | null;
-  /** The process status the last ask named (null: none yet, or an event with no status). */
-  asked: string | null;
-}
-
-export const newModelBackfill = (): ModelBackfill => ({ sessionId: null, asked: null });
-
-/** Whether `status` (the event's process_status) asks for a reread of `sessionId`'s record; notes it if so. */
-export function modelBackfillAsks(b: ModelBackfill, sessionId: string, status: string | undefined): boolean {
-  if (b.sessionId !== sessionId) { b.sessionId = sessionId; b.asked = null; }
-  if (status === 'running') return false;
-  if (status !== undefined && status === b.asked) return false;
-  b.asked = status ?? null;
-  return true;
+export function withEventModel<T extends { model?: string }>(record: T | null, event: unknown): T | null {
+  const model = (event as { model?: unknown } | null)?.model;
+  if (!record || record.model || typeof model !== 'string' || !model) return record;
+  return { ...record, model };
 }

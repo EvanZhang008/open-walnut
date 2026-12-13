@@ -115,7 +115,14 @@ export function getHistoryCache(sid: string): CachedHistory | undefined {
 }
 
 export function setHistoryCache(sid: string, data: CachedHistory): void {
+  const heldBefore = historyCache.get(sid)?.messages.length ?? 0;
   historyCacheSet(sid, data);
+  // The open chat's read stands in for this cache's own at a turn's end (readsTurnEnds): the
+  // stream blocks it proves absorbed go here, as the background delta's would. Without this the
+  // stream state of a chat kept open only grew (2026-12-13, task 9bceb9f2, review of d7ddd88323).
+  if (turnEndReaders.has(sid) && streamStates.has(sid)) {
+    gcAbsorbedBlocks(sid, data.messages.slice(heldBefore), buildIdOnlyEvidence(data.messages));
+  }
 }
 
 /**
@@ -341,7 +348,8 @@ const inflightBgFetches = new Set<string>();
 
 /**
  * Sessions an open chat on a shown page reads at each turn's end itself (SessionChatHistory's
- * coalesced read, which writes this cache and reclaims the stream blocks it absorbs): the
+ * coalesced read, which writes this cache through setHistoryCache, where the stream blocks it
+ * proves absorbed are reclaimed): the
  * background delta below would be the same read again. 2026-12-12 (task 9bceb9f2): on a loaded
  * runner a send read its open chat's history three times, this cache's delta at the batch's end
  * beside the chat's own two.

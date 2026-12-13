@@ -15,7 +15,8 @@
  *   - frames can land out of order behind a re-hydrate, so an update older than
  *     the stored `at` for the same host is dropped instead of rewinding the UI.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { checkHostReadiness, fetchHostStatus, type HostStatus } from '@/api/hosts';
 import { blockingReadinessProblem } from '@open-walnut/host-problem';
 import { wsClient } from '@/api/ws';
@@ -324,6 +325,25 @@ export function useHostStatus(host: string | null | undefined): HostStatus | und
 export function useHostStatusOf<T>(host: string | null | undefined, select: (status: HostStatus | undefined) => T): T {
   const read = () => select(host ? statuses.get(host) : undefined);
   return useSyncExternalStore(subscribeHostStatus, read, read);
+}
+
+/** Whether a host is connected (null: no status yet). */
+export const hostConnectedOf = (status: HostStatus | undefined): boolean | null => (status ? status.connected === true : null);
+
+/**
+ * Calls `onBack` once each time `host`'s link comes back after this mount saw it down: what was
+ * written there while nothing reached it is read again (the chat's history, the recovery bar).
+ */
+export function useHostBack(host: string | null | undefined, onBack: () => void): void {
+  const connected = useHostStatusOf(host || null, hostConnectedOf);
+  const wasDown = useRef(false);
+  const back = useCommittedRef(onBack);
+  useEffect(() => {
+    if (connected === false) { wasDown.current = true; return; }
+    if (connected !== true || !wasDown.current) return;
+    wasDown.current = false;
+    back.current();
+  }, [connected, back]);
 }
 
 /** Live status for every host, in first-seen order (never reshuffles on update). */

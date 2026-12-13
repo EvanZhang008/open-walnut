@@ -457,6 +457,13 @@ export function emitSessionStatusChanged(
   const status = toSessionStatusSnapshot(record);
   const data: SessionStatusChangedEvent = {
     ...legacyFields,
+    // Additive, outside the status snapshot, each only when the record has it: what an open panel
+    // would otherwise read the record or its recovery state again for (2026-12-13, task 9bceb9f2).
+    // The model the CLI's init wrote (a quick start's record has none until then), and the stop
+    // request's state, which a stop asked, withdrawn or failed on another device changes with no
+    // status change (a record's stop request is never removed, only its state moves).
+    ...(record.model ? { model: record.model } : {}),
+    ...(record.stopRequest ? { stopRequestState: record.stopRequest.state } : {}),
     ...(record.fromPlanSessionId
       ? { fromPlanSessionId: record.fromPlanSessionId }
       : {}),

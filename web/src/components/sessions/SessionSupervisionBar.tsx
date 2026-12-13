@@ -5,6 +5,7 @@ import { clockTime } from '@/utils/time';
 import { RouteShownContext } from '@/contexts/RouteShownContext';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useActiveSessionCron } from '@/hooks/useSessionStatus';
+import { useHostBack } from '@/hooks/useHostStatus';
 import {
   changeSessionSupervision, getSessionSupervision, holdSessionSupervision, refreshSessionSupervision, refreshSessionSupervisionSoon,
   subscribeSessionSupervision, type SupervisionSnapshot,
@@ -54,8 +55,9 @@ const NOT_SUBSCRIBED = () => {};
  * reader is not subscribed and reads nothing on an event, so a session also open on Org keeps its
  * own poll alone; the hold it keeps while mounted keeps the last state (a stop still pending) for
  * its return, when it subscribes again and reads at once unless another reader already polls.
+ * `host`, the session's host: its link coming back is a read (the host's answer was unavailable).
  */
-export function useSessionSupervision(sid: string): SupervisionSnapshot {
+export function useSessionSupervision(sid: string, host?: string | null): SupervisionSnapshot {
   const shown = useContext(RouteShownContext) !== false;
   // Held for the whole mount: React drops the old subscription before it adds the new one, and a
   // gap with no reader would release the entry and lose what it showed.
@@ -66,10 +68,13 @@ export function useSessionSupervision(sid: string): SupervisionSnapshot {
   const read = useCallback(() => getSessionSupervision(sid), [sid]);
   const snapshot = useSyncExternalStore(subscribe, read, read);
   useEvent('session:status-changed', (data) => {
-    const event = data as { sessionId?: string; process_status?: string };
-    if (shown && event.sessionId === sid) refreshSessionSupervisionSoon(sid, event.process_status);
+    const event = data as { sessionId?: string; process_status?: string; stopRequestState?: string };
+    // On the event only when the record has a stop request (session-tracker.ts), the only records
+    // whose stop state can move; an older host's events have none, and say nothing of a stop.
+    if (shown && event.sessionId === sid) refreshSessionSupervisionSoon(sid, event.process_status, event.stopRequestState);
   });
   useEvent('_ws:reconnected', () => { if (shown) refreshSessionSupervisionSoon(sid); });
+  useHostBack(host, () => { if (shown) refreshSessionSupervisionSoon(sid); });
   return snapshot;
 }
 

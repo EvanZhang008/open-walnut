@@ -260,7 +260,7 @@ import { ThreadsChipCount, ThreadsOfChat } from './threads-of-chat';
 import '@/components/org/done-kind-switch';
 import '@/styles/session-threads.css';
 import { recordVisit } from '@/api/page-visits';
-import { modelBackfillAsks, newModelBackfill } from './model-backfill';
+import { withEventModel } from './model-backfill';
 
 /**
  * Below this viewport width a split view opens with the chat column collapsed:
@@ -1147,9 +1147,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   useEvent('task:updated', followTaskEvent);
   useEvent('task:completed', followTaskEvent);
 
-  const modelBackfill = useRef(newModelBackfill());
   useEvent('session:status-changed', (data) => {
-    const d = data as { sessionId?: string; threadMeta?: SessionThreadMeta[] };
+    const d = data as { sessionId?: string; threadMeta?: SessionThreadMeta[]; model?: string };
     if (d.sessionId === sessionId) {
       // The background AI named a question, judged it answered or wrote its
       // takeaway: the event carries the stored list, adopt it in place (the
@@ -1158,20 +1157,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
         const meta = d.threadMeta;
         setSession(prev => prev ? { ...prev, threadMeta: meta } : prev);
       }
-      // Model backfill for idle launches (todo-launcher quick start): quick-start
-      // pre-seeds the record model-less (Auto) and returns before the CLI's init
-      // event writes the real model onto it. The status snapshot doesn't carry
-      // model, and an idle session (empty first message) never produces the
-      // assistant turn whose usage-update would deliver it — so without this
-      // refetch the record's model stays invisible until the first real turn.
-      // status-changed fires right after the init-model write; refetch while the
-      // record is still model-less (self-limiting: stops once model is present).
-      // ACP engines report their model as acpModel (the record's `model` field
-      // stays empty by design), so the backfill is a native-engine repair. Only for a status that
-      // is news and ends no running turn (model-backfill.ts): a turn's result reads it anyway.
-      if (session && !session.model && !engineUi.isAcp && modelBackfillAsks(modelBackfill.current, sessionId, (data as { process_status?: string }).process_status)) {
-        rereadRecord();
-      }
+      // A record held without a model (a quick start, before the CLI's init wrote it) takes the
+      // model the event carries (model-backfill.ts): no record read for it.
+      if (d.model && !session?.model) setSession((prev) => withEventModel(prev, d));
     }
   });
 
@@ -2541,7 +2529,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     });
   }, [notify, sessionId]);
 
-  const supervisionSnapshot = useSessionSupervision(sessionId);
+  const supervisionSnapshot = useSessionSupervision(sessionId, session?.host);
   const [cronDetailOpen, setCronDetailOpen] = useState(false);
   useEffect(() => { setCronDetailOpen(false); }, [sessionId]);
   const terminateBusy = supervisionSnapshot.writing;

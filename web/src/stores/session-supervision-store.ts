@@ -170,20 +170,44 @@ function statusClass(status: string): string | null {
 }
 
 /**
- * A read for a session event: one for a burst of them (EVENT_REREAD_MS), only while someone reads.
- * `status`, the process status the event carries: an event whose status is of the class the last
- * asking event's was says nothing new (statusClass), and asks for nothing, however long after it
- * comes. 2026-12-12, task 9bceb9f2: a send's end came as `idle` then `stopped` 252 ms apart, or
- * as two or three `stopped` events, and each was a read beside the one for `running`. Nor does a
- * status change of a session whose recovery is off (statusChangesNothing), unless it is an
- * error. An error and an event with no status (a reconnect) always ask.
+ * Whether the last answer is one that will not last: the read failed or timed out, the host did not
+ * answer (stale), or its link is down (`startup` 'unavailable'). The next status event may be the
+ * host back, so none is deduped. A host with no recovery at all (`startup` 'on-demand', not a
+ * service) is not transient: it stays so until that host is set up again.
  */
-export function refreshSessionSupervisionSoon(sid: string, status?: string): void {
+function answerIsTransient(snapshot: SupervisionSnapshot): boolean {
+  const value = snapshot.value;
+  return snapshot.unavailable || !!value?.stale || (!!value && !value.available && value.startup === 'unavailable');
+}
+
+/** The stop request state the shown answer has (null: none). */
+function shownStopState(snapshot: SupervisionSnapshot): string | null {
+  return snapshot.value?.stopRequest?.state ?? null;
+}
+
+/**
+ * A read for a session event: one for a burst of them (EVENT_REREAD_MS), only while someone reads.
+ * Asked by what the event says, never by when it comes:
+ * - `stopState`, the session's stop request state the event carries (null: none; undefined: the
+ *   event says nothing of a stop): one other than the shown answer's always asks. 2026-12-13 (task 9bceb9f2): a stop asked, withdrawn or failed
+ *   from another device comes as a status event whose process status did not change.
+ * - `status`, the process status: one of the class the last asking event's was says nothing new
+ *   (statusClass), however long after it comes. 2026-12-12: a send's end came as `idle` then
+ *   `stopped` 252 ms apart, or as two or three `stopped` events, each a read beside the one for
+ *   `running`. Nor does a status change of a session whose recovery is off (statusChangesNothing),
+ *   unless it is an error; a skipped event leaves the last asked class as it was.
+ * - An error, an event with no status (a reconnect, a host back) and any event while the last
+ *   answer is transient (answerIsTransient) always ask.
+ */
+export function refreshSessionSupervisionSoon(sid: string, status?: string, stopState?: string | null): void {
   const entry = entries.get(sid);
   if (!entry?.listeners.size) return;
   const asked = status === undefined ? null : statusClass(status);
-  if (asked !== null && !entry.snapshot.unavailable && statusChangesNothing(entry.snapshot.value)) { entry.askedClass = asked; return; }
-  if (asked !== null && asked === entry.askedClass) return;
+  const news = (stopState !== undefined && stopState !== shownStopState(entry.snapshot)) || answerIsTransient(entry.snapshot);
+  if (!news && asked !== null) {
+    if (statusChangesNothing(entry.snapshot.value)) return;
+    if (asked === entry.askedClass) return;
+  }
   entry.askedClass = asked;
   if (entry.soon) clearTimeout(entry.soon);
   entry.soon = setTimeout(() => {
@@ -244,6 +268,8 @@ export async function changeSessionSupervision(sid: string, enabled: boolean): P
   if (entry.snapshot.writing) return;
   entry.revision += 1;
   entry.actionError = null;
+  // What this page changed makes the next status event news again, whatever the last one asked.
+  entry.askedClass = null;
   publish(entry, { writing: true, requestedEnabled: enabled, error: null });
   try {
     const value = await setSessionSupervision(sid, enabled);
@@ -263,6 +289,7 @@ export async function stopSupervisedSession(sid: string, force = false): Promise
   if (entry.snapshot.writing) return;
   entry.revision += 1;
   entry.actionError = null;
+  entry.askedClass = null;
   publish(entry, { writing: true, stopping: true, error: null });
   try {
     const result = await terminateSession(sid, { force });

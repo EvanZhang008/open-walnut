@@ -10,8 +10,7 @@ import { pageOfStreamBlock } from '@/utils/stream-block-page';
 import { sendFailureWords } from '@/utils/operation-error-words';
 import { insideAwayHome } from '@/utils/home-away';
 import { useDraft } from '@/hooks/useDraft';
-import { useHostStatusOf } from '@/hooks/useHostStatus';
-import type { HostStatus } from '@/api/hosts';
+import { useHostBack } from '@/hooks/useHostStatus';
 import { draftHash, draftKey, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { staleBannerText } from './stale-banner-text';
 import { ClosableNotice } from '@/components/common/ClosableNotice';
@@ -772,8 +771,6 @@ function ownRowsOf(queuedSig: string, tree: ThreadTree): { sentKeys: Set<string>
 /** How long the history waits for the rest of a moment's signals before it reads (bumpHistory). */
 const HISTORY_BUMP_COALESCE_MS = 150;
 
-/** Whether the session's host is connected (null: no status yet): the chat reads only this. */
-const hostConnectedOf = (status: HostStatus | undefined): boolean | null => (status ? status.connected === true : null);
 
 /**
  * The chat history. Its own render is keyed by `remountKey` when a host passes one, and draws
@@ -1571,15 +1568,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Its host's link came back: what the session wrote while nothing reached the host (a reply
   // to a message sent before the link went) reached no stream of ours, so history is read again
   // (2026-11-06: a host's sign-in expired for hours under its tasks' open panels).
-  const hostConnected = useHostStatusOf(sessionHost || null, hostConnectedOf);
-  const hostWasDown = useRef(false);
-  useEffect(() => {
-    if (hostConnected === false) { hostWasDown.current = true; return; }
-    if (hostConnected !== true || !hostWasDown.current) return;
-    hostWasDown.current = false;
+  useHostBack(sessionHost, () => {
     log.info('stream', 'session host reconnected: reading history again', { sessionId, host: sessionHost });
     runWhenVisible(`sch:host-back:${sessionId}#${instanceUid.current}`, () => bumpHistory());
-  }, [hostConnected, sessionId, sessionHost, bumpHistory]);
+  });
 
   // A bubble the queue read found gone (hooks/queue-reconcile.ts leftQueueAt): history
   // should hold its row now, so read it; the render dedup then absorbs the bubble.
