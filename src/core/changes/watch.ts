@@ -25,6 +25,7 @@ import path from 'node:path'
 import { WALNUT_HOME } from '../../constants.js'
 import { log } from '../../logging/index.js'
 import type { Task, TaskRawPatch } from '../types.js'
+import type { FrozenTask } from '../task-cache-rows.js'
 import { linkLabel } from '../link-tags.js'
 import { watchablePrUrls } from '../pull-requests/model.js'
 import { followTaskLinks, sendTaskNews, taskNewsTarget } from '../task-news.js'
@@ -65,7 +66,8 @@ const STAGGER_MS = 2 * 60_000
 const deadlines = { readMs: 90_000 }
 
 export interface ChangeWatchDeps {
-  openTasks(): Promise<ReadonlyArray<Readonly<Task>>>
+  /** The store's cached task objects themselves (listOpenTaskViews): frozen, read only. */
+  openTasks(): Promise<ReadonlyArray<FrozenTask>>
   /** Read-modify-write of one task's change_status; null from the function writes nothing. */
   writeTask(id: string, patch: (current: Readonly<Task>) => TaskRawPatch | null): Promise<void>
   deliveryTarget(taskId: string): Promise<{ sessionId: string; running: boolean } | null>
@@ -204,7 +206,9 @@ async function tickOnce(deps: ChangeWatchDeps, opts: ChangeTickOptions): Promise
   const now = deps.now()
   const wokeAt = deps.lastWokeAt?.()
   const wanted = opts.taskIds ? new Set(opts.taskIds) : null
-  const all = await deps.openTasks()
+  // Frozen (FrozenTask). Read here through the change helpers, whose snapshot types are mutable:
+  // the pass never writes into them, and tests/core/frozen-task-writes-ratchet.test.ts keeps it so.
+  const all = await deps.openTasks() as ReadonlyArray<Readonly<Task>>
   const closedFollows = (t: Readonly<Task>) => taskChangeLinks(t.tags).some((l) => followsAfterClose(t, l.url, now))
   const tasks = all.filter((t) => (!wanted || wanted.has(t.id))
     && (t.phase !== 'COMPLETE' || (opts.force && wanted) || closedFollows(t)))
@@ -397,9 +401,7 @@ export function defaultChangeWatchDeps(): ChangeWatchDeps {
   return {
     async openTasks() {
       const { listOpenTaskViews } = await import('../task-manager.js')
-      // The cache's frozen objects (FrozenTask): this watcher only reads them, through helpers typed
-      // on Task and ChangeSnapshot (tests/core/frozen-task-writes-ratchet.test.ts keeps it so).
-      return listOpenTaskViews(MAX_OPEN_TASKS, { completedSince: new Date(Date.now() - CLOSED_FOLLOW_MS).toISOString() }) as Promise<ReadonlyArray<Readonly<Task>>>
+      return listOpenTaskViews(MAX_OPEN_TASKS, { completedSince: new Date(Date.now() - CLOSED_FOLLOW_MS).toISOString() })
     },
     async writeTask(id, patch) {
       const { updateTaskRaw } = await import('../task-manager.js')

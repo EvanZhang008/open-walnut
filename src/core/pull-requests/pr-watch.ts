@@ -30,6 +30,7 @@
 import { createHash } from 'node:crypto'
 import { log } from '../../logging/index.js'
 import type { Task, TaskRawPatch } from '../types.js'
+import type { FrozenTask } from '../task-cache-rows.js'
 import { linkUrlOfTag } from '../link-tags.js'
 import { followTaskLinks, sendTaskNews, taskNewsTarget } from '../task-news.js'
 import type { PrSnapshot, PrWatchState } from './model.js'
@@ -50,7 +51,8 @@ const MAX_OPEN_TASKS = 5000
 
 export interface PrWatchDeps {
   /** Open tasks, read-only views. */
-  openTasks(): Promise<ReadonlyArray<Readonly<Task>>>
+  /** The store's cached task objects themselves (listOpenTaskViews): frozen, read only. */
+  openTasks(): Promise<ReadonlyArray<FrozenTask>>
   getTask(id: string): Promise<Task | null>
   /** Read-modify-write of one task's PR fields; null from the function writes nothing. */
   writeTask(id: string, patch: (current: Readonly<Task>) => TaskRawPatch | null): Promise<void>
@@ -168,7 +170,9 @@ async function tickOnce(deps: PrWatchDeps, opts: PrTickOptions): Promise<PrTickR
   const now = deps.now()
   const nowIso = new Date(now).toISOString()
   const wanted = opts.taskIds ? new Set(opts.taskIds) : null
-  const tasks = (await deps.openTasks()).filter((t) => (!wanted || wanted.has(t.id)) && t.phase !== 'COMPLETE')
+  // Frozen (FrozenTask). Read here through helpers typed on Task: the pass never writes into them,
+  // and tests/core/frozen-task-writes-ratchet.test.ts keeps it so.
+  const tasks = (await deps.openTasks() as ReadonlyArray<Readonly<Task>>).filter((t) => (!wanted || wanted.has(t.id)) && t.phase !== 'COMPLETE')
 
   // Which pull requests to read, once each however many tasks link them.
   const byProvider = new Map<PrProvider, Map<string, PrRef>>()
@@ -353,9 +357,7 @@ export function defaultPrWatchDeps(): PrWatchDeps {
   return {
     async openTasks() {
       const { listOpenTaskViews } = await import('../task-manager.js')
-      // The cache's frozen objects (FrozenTask): this watcher only reads them, through helpers typed
-      // on Task (tests/core/frozen-task-writes-ratchet.test.ts keeps it so).
-      return listOpenTaskViews(MAX_OPEN_TASKS) as Promise<ReadonlyArray<Readonly<Task>>>
+      return listOpenTaskViews(MAX_OPEN_TASKS)
     },
     async getTask(id) {
       const { getTask } = await import('../task-manager.js')

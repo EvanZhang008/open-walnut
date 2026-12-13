@@ -15,8 +15,10 @@
  * No caller names what it changed: there is nothing for it to get wrong. Under vitest every write
  * also encodes each row this let it skip and throws on a difference (verifySkippedRows).
  *
- * `WALNUT_STORE_FREEZE=0` turns all of it off: no freeze, and every write encodes every task, as
- * before (docs/reference/production-server.md).
+ * `WALNUT_STORE_FREEZE=0` turns all of it off (docs/reference/production-server.md): nothing is
+ * frozen, a load builds no row shadow, every whole-store write encodes and compares every task (no
+ * judgement, no sample), the slim list and the derivations read the table (listTasksSlim's SQL), and
+ * plugins get the tasks as they did before (no copies, the old carry-back).
  */
 import { log } from '../logging/index.js';
 import { setLoggedProblemTap } from '../logging/subsystem.js';
@@ -47,11 +49,18 @@ function isPlain(v: object): boolean {
   return proto === Object.prototype || proto === null;
 }
 
+/**
+ * Objects this module froze with everything in them. Object.isFrozen says nothing about an object's
+ * children: a value frozen elsewhere only at its top (a shared constant) may hold a mutable child,
+ * and a task holding it taken as deep-frozen would be judged unchanged after that child changed.
+ */
+const deepFrozen = new WeakSet<object>();
+
 /** Freeze `v` and every plain object and array in it. False when it holds any other object (a Date, a
  *  Map), which freezing does not make immutable. */
 function freezeDeep(v: object): boolean {
   if (!isPlain(v)) return false;
-  if (Object.isFrozen(v)) return true;
+  if (deepFrozen.has(v)) return true;
   let plain = true;
   if (Array.isArray(v)) {
     for (let i = 0; i < v.length; i++) {
@@ -64,7 +73,9 @@ function freezeDeep(v: object): boolean {
       if (x !== null && typeof x === 'object' && !freezeDeep(x)) plain = false;
     }
   }
-  Object.freeze(v);
+  // Frozen before (at its top, or by someone else): its children are frozen above all the same.
+  if (!Object.isFrozen(v)) Object.freeze(v);
+  if (plain) deepFrozen.add(v);
   return plain;
 }
 

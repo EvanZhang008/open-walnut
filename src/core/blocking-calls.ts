@@ -267,6 +267,20 @@ const startsByCommand = new Map<string, { n: number; ms: number; maxMs: number }
 export const CHILD_STARTS_REPORT_MS = 10 * 60_000;
 let startsTimer: ReturnType<typeof setInterval> | null = null;
 
+/**
+ * Rows a whole-store write judged unchanged that its sample then found changed (task-row-shadow.ts):
+ * each is a judgement the frozen store got wrong, so the 10-minute line counts them where the loop
+ * budget's are read.
+ */
+let rowsJudgedUnchangedDiffered = 0;
+export function noteRowJudgedUnchangedDiffered(): void { rowsJudgedUnchangedDiffered += 1; }
+/** The count since the last call, reset. */
+export function takeRowsJudgedUnchangedDiffered(): number {
+  const n = rowsJudgedUnchangedDiffered;
+  rowsJudgedUnchangedDiffered = 0;
+  return n;
+}
+
 /** Wrappers whose own name says nothing: the command they run names the start. */
 const WRAPPERS = new Set(['taskpolicy', 'nice', 'env', 'caffeinate']);
 const WORD = /^[a-z][a-z0-9_-]{0,23}$/;
@@ -387,6 +401,8 @@ export function installBlockingCallTiming(): void {
     const over = takeLoopSqliteOverBudget();
     // src/core/sqlite-loop-budget.ts: the callers whose synchronous SQLite held the loop past its budget.
     if (over.length > 0) log.web.warn('sqlite calls over the loop budget', { perMs: CHILD_STARTS_REPORT_MS, n: over.reduce((a, r) => a + r.n, 0), sites: over.slice(0, 12) });
+    const differed = takeRowsJudgedUnchangedDiffered();
+    if (differed > 0) log.web.warn('task store: rows judged unchanged that differed', { perMs: CHILD_STARTS_REPORT_MS, sampleDiffered: differed });
     const starts = takeChildStarts();
     if (starts.length === 0) return;
     const total = starts.reduce((a, r) => a + r.n, 0);

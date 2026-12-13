@@ -24,6 +24,7 @@
  * the judgement a write makes with the frozen cache (task-cache-rows.ts) before its transaction.
  */
 import { log } from '../logging/index.js';
+import { noteRowJudgedUnchangedDiffered } from './blocking-calls.js';
 import { dbGeneration, rowToTask, taskToFullRow, TASK_COLUMNS } from './task-db.js';
 import { encodesAsStored, unchangedFingerprint, sameShallow, sourceOf, storedFingerprint, noteStoredFingerprint, cachedCopyOf, verifySkippedRows, type RowFingerprint } from './task-cache-rows.js';
 import type { Task } from './types.js';
@@ -236,8 +237,9 @@ export interface Judgement {
  * The judgement rests on the cache being frozen. Production checks it on a sample: each write
  * re-encodes up to SAMPLED_ROWS_PER_WRITE of the tasks judged unchanged, walking through the store
  * (all 8.9k of the user's in about 1,100 writes, each row about 20 us). One that does not encode as
- * stored is logged by id (never its content), counted, and visited: the write rewrites its row in
- * the same transaction. Under vitest every task judged unchanged is encoded too (verifySkippedRows).
+ * stored is logged by id and the names of the columns that differ (never their values), counted
+ * (the 10-minute line in blocking-calls.ts), and visited: the write rewrites its row in the same
+ * transaction. Under vitest every task judged unchanged is encoded too (verifySkippedRows).
  */
 export function judgeUnchanged(tasks: readonly Task[], shadow: RowShadow): Judgement {
   const known = new Array<RowFingerprint | undefined>(tasks.length);
@@ -270,7 +272,11 @@ function sampleUnchanged(tasks: readonly Task[], known: (RowFingerprint | undefi
         known[at] = undefined;
         insertSorted(visit, at);
         differed.push(tasks[at].id);
-        log.task.warn('task store: a row judged unchanged differs', { taskId: tasks[at].id });
+        noteRowJudgedUnchangedDiffered();
+        // Which columns, never their values (a task's text stays out of the log).
+        const now = rowFingerprint(tasks[at]);
+        const columns = INSERT_COLS.filter((_, i) => now[i] !== prev[i]);
+        log.task.warn('task store: a row judged unchanged differs', { taskId: tasks[at].id, columns });
       }
     }
     at = at + 1 === n ? 0 : at + 1;
@@ -293,7 +299,10 @@ function insertSorted(list: number[], v: number): void {
  * The cache's tasks after a whole-store write, with the store frozen (task-cache-rows.ts): each task
  * the write judged unchanged is its cached object again (the replica's row hashes, the projections
  * and the tree index memoize per object), and so is a task whose own fields are its source's and
- * that encoded to its stored fingerprint; every other task enters as the cache's own frozen copy.
+ * that encoded to its stored fingerprint; every other task enters as the cache's own frozen copy
+ * (cachedCopyOf), unless it holds a value freezing cannot hold (a Date), which stays unfrozen and is
+ * encoded by every write. A malformed entry, or one the shadow does not name, enters as a plain
+ * shallow copy, not frozen.
  */
 export function frozenReseedTasks(tasks: readonly Task[], known: readonly (RowFingerprint | undefined)[] | null, shadow: RowShadow): Task[] {
   return tasks.map((t, i) => {

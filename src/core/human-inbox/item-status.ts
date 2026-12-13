@@ -78,7 +78,7 @@ function pickableTasks(all: readonly FrozenTask[]): readonly PickableTask[] {
 }
 export async function itemTaskPage(query: string, offset: number, limit: number): Promise<InboxTaskPage> {
   const needle = query.trim().toLocaleLowerCase();
-  const all = await derivedFromTasks(PICKABLE_TASKS, pickableTasks);
+  const all = await derivedFromTasks(PICKABLE_TASKS, pickableTasks, { minimal: true });
   const tasks = needle ? all.filter(t => t.idKey === needle || t.titleKey.includes(needle) || t.projectKey.includes(needle)) : all;
   return { tasks: tasks.slice(offset, offset + limit).map(t => ({ id: t.id, title: t.title, project: t.project, phase: t.phase })),
     total: tasks.length, offset, limit, hasMore: offset + limit < tasks.length };

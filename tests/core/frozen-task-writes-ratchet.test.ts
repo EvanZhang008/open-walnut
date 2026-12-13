@@ -10,10 +10,18 @@
  * baseline is empty). A field given a fresh value first (`t.tags = [...t.tags]`) is the caller's.
  *
  * What it looks for, after a binding (`const t = await getTask(…)`, `for (const t of await
- * listTasks(…))`, `tasks.forEach((t) => …)` on a list bound so): push, pop, shift, unshift, splice,
- * sort, reverse, fill or copyWithin on a field; an assignment below a field (`t.ext.y = z`,
- * `t.tags[0] = x`); `delete t.ext.y`; `Object.assign(t.ext, …)`; and on the cached objects
- * themselves (listOpenTaskViews, taskStoreSnapshot) any assignment to a field.
+ * listTasks(…))`, `tasks.forEach((t) => …)` on a list bound so, a whole-store writer's
+ * `store.tasks.find(…)` on `await readStore()`): push, pop, shift, unshift, splice, sort, reverse,
+ * fill or copyWithin on a field; an assignment below a field (`t.ext.y = z`, `t.tags[0] = x`);
+ * `delete t.ext.y`; `Object.assign(t.ext, …)`, each also through `!` and `as` casts
+ * (`t.ext!.y`, `(t.ext as T).y`, `(t as T).ext.y`); and on the cached objects themselves
+ * (listOpenTaskViews, taskStoreSnapshot, taskStoreForReplica's rows, a watcher's openTasks) any
+ * assignment to a field.
+ *
+ * What it cannot follow stays out: a value passed on under another name (an alias, a parameter of
+ * another function), a destructured field (`const { ext } = t`), a row reached through an index or
+ * a Map. The frozen objects throw at such a write all the same; the vitest pass of every write
+ * (verifySkippedRows) and the production sample catch a row that changed without throwing.
  */
 import { describe, expect, it } from 'vitest'
 import fs from 'node:fs'
@@ -22,11 +30,12 @@ import path from 'node:path'
 const ROOT = path.resolve(__dirname, '../..')
 const SRC = path.join(ROOT, 'src')
 
-/** Accessors whose values carry the cache's frozen nested values. */
-const CLONE_OF_ONE = 'getTask'
-const CLONE_LISTS = ['listTasks', 'getChildTasks', 'listTasksSlim', 'queryTasksSlim']
-/** Accessors that hand out the frozen cached objects themselves. */
-const FROZEN_LISTS = ['listOpenTaskViews', 'taskStoreSnapshot']
+/** Accessors of one task whose values carry the cache's frozen nested values. */
+const CLONE_OF_ONE = ['getTask', 'findTaskByExtId']
+/** Accessors of a list of them. */
+const CLONE_LISTS = ['listTasks', 'getChildTasks', 'listTasksSlim', 'queryTasksSlim', 'queryTasks', 'listTasksByIds']
+/** Accessors that hand out the frozen cached objects themselves (a watcher's `deps.openTasks()` is listOpenTaskViews). */
+const FROZEN_LISTS = ['listOpenTaskViews', 'taskStoreSnapshot', 'openTasks']
 const MUTATORS = 'push|pop|shift|unshift|splice|sort|reverse|fill|copyWithin'
 /** How far after its binding a value is followed (a function body, about). */
 const REACH = 6000
@@ -41,51 +50,63 @@ function withoutComments(src: string): string {
     .replace(/(?<![:"'`\\])\/\/[^\n]*/g, (m) => ' '.repeat(m.length))
 }
 
-interface Binding { name: string; at: number; frozen: boolean }
+interface Binding { name: string; pattern: string; at: number; frozen: boolean }
+
+const call = (names: string[]) => `\\(?\\s*await\\s+(?:[\\w$]+\\.)?(?:${names.join('|')})\\(`
+const decl = (names: string[]) => new RegExp(`(?:const|let|var)\\s+([\\w$]+)\\s*(?::[^=\\n]+)?=\\s*${call(names)}`, 'g')
 
 function bindings(src: string): Binding[] {
   const out: Binding[] = []
-  const call = (names: string[]) => `\\(?\\s*await\\s+(?:[\\w$]+\\.)?(?:${names.join('|')})\\(`
-  const decl = (names: string[]) => new RegExp(`(?:const|let|var)\\s+([\\w$]+)\\s*(?::[^=\\n]+)?=\\s*${call(names)}`, 'g')
-  for (const m of src.matchAll(decl([CLONE_OF_ONE]))) out.push({ name: m[1]!, at: m.index! + m[0].length, frozen: false })
+  const one = (name: string, at: number, frozen: boolean) => { if (name !== '_') out.push({ name, pattern: B + esc(name), at, frozen }) }
+  for (const m of src.matchAll(decl(CLONE_OF_ONE))) one(m[1]!, m.index! + m[0].length, false)
+  // Lists: a name bound to one, as a pattern (`rows`, `page.tasks`, `store.tasks`), and whether its rows are frozen.
+  const lists: { pattern: string; at: number; frozen: boolean }[] = []
   for (const [names, frozen] of [[CLONE_LISTS, false], [FROZEN_LISTS, true]] as const) {
-    for (const m of src.matchAll(decl([...names]))) {
-      const list = m[1]!
-      const at = m.index! + m[0].length
-      const reach = src.slice(at, at + REACH)
-      for (const k of reach.matchAll(new RegExp(`for\\s*\\(\\s*(?:const|let)\\s+([\\w$]+)\\s+of\\s+${esc(list)}\\b`, 'g'))) {
-        out.push({ name: k[1]!, at: at + k.index! + k[0].length, frozen })
-      }
-      for (const k of reach.matchAll(new RegExp(`${B}${esc(list)}\\s*\\.\\s*(?:forEach|map|filter|find|some|every|flatMap)\\(\\s*\\(?\\s*([\\w$]+)`, 'g'))) {
-        out.push({ name: k[1]!, at: at + k.index! + k[0].length, frozen })
-      }
-    }
-    for (const m of src.matchAll(new RegExp(`for\\s*\\(\\s*(?:const|let)\\s+([\\w$]+)\\s+of\\s+${call([...names])}`, 'g'))) {
-      out.push({ name: m[1]!, at: m.index! + m[0].length, frozen })
-    }
+    for (const m of src.matchAll(decl([...names]))) lists.push({ pattern: esc(m[1]!), at: m.index! + m[0].length, frozen })
+    for (const m of src.matchAll(new RegExp(`for\\s*\\(\\s*(?:const|let)\\s+([\\w$]+)\\s+of\\s+${call([...names])}`, 'g'))) one(m[1]!, m.index! + m[0].length, frozen)
   }
-  return out.filter((b) => b.name !== '_')
+  for (const m of src.matchAll(/(?:const|let|var)\s+([\w$]+)\s*(?::[^=\n]+)?=\s*\(\s*await\s+(?:[\w$]+\.)?taskStoreForReplica\(\)\s*\)\.tasks/g)) {
+    lists.push({ pattern: esc(m[1]!), at: m.index! + m[0].length, frozen: true })
+  }
+  // Objects holding lists of clones: a query page, the dashboard, a whole-store writer's readStore().
+  const holders: [string[], string[]][] = [[['queryTasksPage'], ['tasks']], [['getDashboardData'], ['urgent_tasks', 'today_tasks', 'recent_tasks']], [['readStore'], ['tasks']]]
+  for (const [names, fields] of holders) {
+    for (const m of src.matchAll(decl(names))) for (const f of fields) lists.push({ pattern: `${esc(m[1]!)}\\.${f}`, at: m.index! + m[0].length, frozen: false })
+  }
+  for (const { pattern: list, at, frozen } of lists) {
+    const reach = src.slice(at, at + REACH)
+    for (const k of reach.matchAll(new RegExp(`for\\s*\\(\\s*(?:const|let)\\s+([\\w$]+)\\s+of\\s+${list}\\b`, 'g'))) one(k[1]!, at + k.index! + k[0].length, frozen)
+    for (const k of reach.matchAll(new RegExp(`${B}${list}\\s*\\.\\s*(?:forEach|map|filter|find|some|every|flatMap)\\(\\s*\\(?\\s*([\\w$]+)`, 'g'))) one(k[1]!, at + k.index! + k[0].length, frozen)
+    for (const k of reach.matchAll(new RegExp(`(?:const|let)\\s+([\\w$]+)\\s*(?::[^=\\n]+)?=\\s*${list}\\s*\\.\\s*find\\(`, 'g'))) one(k[1]!, at + k.index! + k[0].length, frozen)
+    // A row found and written in one expression: `store.tasks.find(...).session_ids.push(x)`.
+    out.push({ name: `${list.replace(/\\/g, '')}.find()`, pattern: `${B}${list}\\s*\\.\\s*find\\([^;\\n]*?\\)`, at, frozen })
+  }
+  return out
 }
+
+/** A write below a field: `.x =`, `[k] =`, `+=`, `++`, … after any number of steps. */
+const TAIL = '(?:\\??\\.[\\w$]+!*|\\[[^\\]\\n]+\\]!*)+\\s*(?:=(?![=>])|\\+=|-=|\\|\\|=|&&=|\\?\\?=|\\+\\+|--)'
+const MUT = `\\??\\.(?:${MUTATORS})\\(`
+/** The ways a field of `x` is reached: `x.f`, `x!.f!`, `(x.f as T)`, `(x as T).f`. Group 1 is the field. */
+const heads = (x: string) => [
+  `${x}!*\\??\\.([\\w$]+)!*`,
+  `\\(\\s*${x}!*\\??\\.([\\w$]+)!*\\s+as\\s+[^)]+\\)`,
+  `\\(\\s*${x}!*\\s+as\\s+[^)]+\\)!*\\??\\.([\\w$]+)!*`,
+]
 
 /** `file:line: name.field` for every in-place write on a value bound from an accessor above. */
 export function inPlaceWrites(src: string, file: string): string[] {
   const code = withoutComments(src)
   const hits = new Set<string>()
-  for (const { name, at, frozen } of bindings(code)) {
-    const x = B + esc(name)
+  for (const { name, pattern: x, at, frozen } of bindings(code)) {
     const reach = code.slice(at, at + REACH)
-    const patterns = [
-      new RegExp(`${x}\\??\\.([\\w$]+)\\??\\.(?:${MUTATORS})\\(`, 'g'),
-      new RegExp(`${x}\\??\\.([\\w$]+)(?:\\??\\.[\\w$]+|\\[[^\\]\\n]+\\])+\\s*(?:=(?![=>])|\\+=|-=|\\|\\|=|&&=|\\?\\?=|\\+\\+|--)`, 'g'),
-      new RegExp(`delete\\s+${x}\\??\\.([\\w$]+)\\s*[.[]`, 'g'),
-      new RegExp(`Object\\.assign\\(\\s*${x}\\??\\.([\\w$]+)`, 'g'),
-      ...(frozen ? [new RegExp(`${x}\\.([\\w$]+)\\s*(?:=(?![=>])|\\+=|-=|\\+\\+|--)`, 'g'), new RegExp(`(?:delete\\s+${x}\\.|Object\\.assign\\(\\s*${x}\\s*,)()`, 'g')] : []),
-    ]
-    for (const re of patterns) {
-      for (const m of reach.matchAll(re)) {
+    const patterns = heads(x).flatMap((h) => [`${h}${MUT}`, `${h}${TAIL}`, `delete\\s+${h}\\s*(?:\\??\\.|\\[)`, `Object\\.assign\\(\\s*${h}`])
+    if (frozen) patterns.push(`${x}!*\\??\\.([\\w$]+)\\s*(?:=(?![=>])|\\+=|-=|\\+\\+|--)`, `\\(\\s*${x}\\s+as\\s+[^)]+\\)\\.([\\w$]+)\\s*=(?![=>])`, `(?:delete\\s+${x}\\.|Object\\.assign\\(\\s*${x}\\s*,)()`)
+    for (const p of patterns) {
+      for (const m of reach.matchAll(new RegExp(p, 'g'))) {
         const field = m[1] ?? ''
         // A fresh value set on the field first is the caller's own (not for the frozen objects).
-        if (!frozen && field && new RegExp(`${x}\\.${esc(field)}\\s*=(?!=)`).test(reach.slice(0, m.index!))) continue
+        if (!frozen && field && new RegExp(`${x}!*\\.${esc(field)}\\s*=(?!=)`).test(reach.slice(0, m.index!))) continue
         const line = code.slice(0, at + m.index!).split('\n').length
         hits.add(`${file}:${line}: ${name}.${field}`)
       }
@@ -106,26 +127,38 @@ function sourceFiles(dir: string): string[] {
 
 describe('a task read from the store is never changed in place', () => {
   it('finds each kind of in-place write it looks for, and not a field given a fresh value first', () => {
-    const planted = [
-      'async function a(id) { const t = await getTask(id); t.tags.push("x") }',
-      'async function b() { for (const t of await listTasks({})) { t.ext.svc = 1 } }',
-      'async function c(id) { const task = await tm.getTask(id); delete task.ext.svc }',
-      'async function d() { const all = await listTasksSlim({}); all.forEach((t) => Object.assign(t.ext, {})) }',
-      'async function e() { const rows = await getChildTasks("p"); for (const r of rows) r.session_ids.sort() }',
-      'async function f() { for (const v of await listOpenTaskViews(5)) v.title = "x" }',
-      'async function g(id) { const t = await getTask(id); t.tags[0] = "y" }',
-    ].join('\n')
-    expect(inPlaceWrites(planted, 'planted.ts')).toEqual([
-      'planted.ts:1: t.tags', 'planted.ts:2: t.ext', 'planted.ts:3: task.ext', 'planted.ts:4: t.ext',
-      'planted.ts:5: r.session_ids', 'planted.ts:6: v.title', 'planted.ts:7: t.tags',
-    ])
+    // Each case alone: one binding's reach must not run into the next case.
+    const found: Record<string, string> = {
+      'async function a(id) { const t = await getTask(id); t.tags.push("x") }': 't.tags',
+      'async function a() { for (const t of await listTasks({})) { t.ext.svc = 1 } }': 't.ext',
+      'async function a(id) { const task = await tm.getTask(id); delete task.ext.svc }': 'task.ext',
+      'async function a() { const all = await listTasksSlim({}); all.forEach((t) => Object.assign(t.ext, {})) }': 't.ext',
+      'async function a() { const rows = await getChildTasks("p"); for (const r of rows) r.session_ids.sort() }': 'r.session_ids',
+      'async function a() { for (const v of await listOpenTaskViews(5)) v.title = "x" }': 'v.title',
+      'async function a(id) { const t = await getTask(id); t.tags[0] = "y" }': 't.tags',
+      'async function a(id) { const t = await getTask(id); t.ext!.x = 1 }': 't.ext',
+      'async function a(id) { const t = await getTask(id); (t.ext as any).x = 1 }': 't.ext',
+      'async function a(id) { const t = await getTask(id); (t.tags as string[]).push("x") }': 't.tags',
+      'async function a(id) { const t = await getTask(id); (t as any).ext.x = 1 }': 't.ext',
+      'async function a(id) { const store = await readStore(); store.tasks.find((t) => t.id === id).session_ids.push(x) }': 'store.tasks.find().session_ids',
+      'async function a(id) { const store = await readStore(); const task = store.tasks.find((t) => t.id === id)!; task.tags.push("x") }': 'task.tags',
+      'async function a() { const rows = (await tm.taskStoreForReplica()).tasks; for (const r of rows) r.title = "x" }': 'r.title',
+      'async function a() { const all = await deps.openTasks(); all.forEach((t) => { t.phase = "x" }) }': 't.phase',
+      'async function a(q) { const p = await queryTasksPage(q); p.tasks.forEach((t) => t.tags.sort()) }': 't.tags',
+      'async function a() { const t = await findTaskByExtId("a", "b"); delete t.ext.a }': 't.ext',
+      'async function a() { const d = await getDashboardData(); for (const t of d.urgent_tasks) t.tags.push("x") }': 't.tags',
+      'async function a(ids) { const rows = await listTasksByIds(ids); rows.map((t) => t.session_ids.reverse()) }': 't.session_ids',
+      'async function a(q) { for (const t of await queryTasks(q)) t.ext.k = 1 }': 't.ext',
+    }
+    for (const [src, field] of Object.entries(found)) expect(inPlaceWrites(src, 'p.ts'), src).toEqual([`p.ts:1: ${field}`])
     const own = [
       'async function a(id) { const t = await getTask(id); t.tags = [...(t.tags ?? [])]; t.tags.push("x") }',
-      'async function b(id) { const t = await getTask(id); const ctx = { t: {} }; ctx.t.x = 1; out.result.push(t.id) }',
-      'async function c(id) { const t = await getTask(id); t.title = "renamed" }',
+      'async function a(id) { const t = await getTask(id); const ctx = { t: {} }; ctx.t.x = 1; out.result.push(t.id) }',
+      'async function a(id) { const t = await getTask(id); t.title = "renamed" }',
+      'async function a(id) { const store = await readStore(); const task = store.tasks.find((t) => t.id === id)!; task.tags = [...task.tags]; task.tags.push("x") }',
       '// const t = await getTask(id); t.tags.push("x")',
-    ].join('\n')
-    expect(inPlaceWrites(own, 'own.ts')).toEqual([])
+    ]
+    for (const src of own) expect(inPlaceWrites(src, 'own.ts'), src).toEqual([])
   })
 
   it('src/ holds none (an empty baseline: copy the nested value, or replace it, before changing it)', () => {

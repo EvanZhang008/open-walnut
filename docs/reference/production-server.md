@@ -283,20 +283,25 @@ Ratchet: `tests/scripts/dev-prod-lkg-stages.test.ts`.
 
 The server's cache of the task rows is deep-frozen, and a whole-store write tells the tasks its
 caller changed from the ones it did not by comparing each with the cached row it was copied from
-(`src/core/task-cache-rows.ts`): about 10 ms of JS per write on the user's 8.9k tasks, where encoding
-every task took 150 to 220 ms inside the write's transaction. Code that changes a cached task or one
-of its nested values in place now throws a TypeError at that line. Wherever it is caught (the write
-lock, a route's error handler, a timer's catch that logs it), it is logged once as a line starting
-`frozen task store:`, with `where` it was caught and `frame`, the line that did it.
+(`src/core/task-cache-rows.ts`): about 30 ms of JS per write on the user's 8.9k tasks to judge them,
+then a transaction under 10 ms, where encoding every task took 150 to 220 ms inside the write's
+transaction. Code that changes a cached task or one of its nested values in place now throws a
+TypeError at that line. Wherever it is caught (the write lock, a route's error handler, a timer's
+catch that logs it), it is logged once as a line starting `frozen task store:`, with `where` it was
+caught and `frame`, the line that did it. A write the lock caught still drops the cache, since some
+cached parts are not frozen.
 
 Each write also re-encodes 8 of the rows it judged unchanged, walking through the store (about
-0.2 ms), and logs `task store: a row judged unchanged differs` with the task's id when one does not
-match the stored row; that row is rewritten in the same write.
+0.2 ms), and logs `task store: a row judged unchanged differs` with the task's id and the names of
+the columns that differ (never their values) when one does not match the stored row; that row is
+rewritten in the same write. The 10-minute `task store: rows judged unchanged that differed` line
+counts them.
 
 If either line shows in production, set `WALNUT_STORE_FREEZE=0` in the server's environment and
-restart it: nothing is frozen, every whole-store write encodes and compares every task, the slim task
-list reads the table, and plugins get the tasks as they did before (no copies)
-(`tests/core/task-store-freeze-off.test.ts`).
+restart it: nothing is frozen, no row shadow is built at load, every whole-store write encodes and
+compares every task (no judgement, no sample), the slim task list and the lists derived from it
+(digest, picker, counts, summaries) read the table, and plugins get the tasks as they did before (no
+copies) (`tests/core/task-store-freeze-off.test.ts`).
 (`WALNUT_STORE_CACHE=0` turns the whole cache off, the freeze with it.)
 
 ## What a deploy runs: the compiled file, and nothing else

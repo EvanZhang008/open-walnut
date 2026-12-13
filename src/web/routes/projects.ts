@@ -75,9 +75,10 @@ async function collectCounts(): Promise<{ byProject: ReadonlyMap<string, Counts>
     const inbox = emptyCounts()
     const leads: SlimTask[] = []
     for (const t of tasks) {
+      // Every open lead, a plugin's or a metadata row too, as the list before the derivation had them.
+      if (t.org_role === 'lead' && t.phase !== 'COMPLETE') leads.push(slimTaskOf(t))
       // A plugin's own task (Task.plugin_only) is in no project count.
       if ((t.title ?? '').startsWith('.metadata') || t.plugin_only) continue
-      if (t.org_role === 'lead' && t.phase !== 'COMPLETE') leads.push(slimTaskOf(t))
       const project = (t.project || '').trim()
       // The Inbox (its name, or the '' an older row has) counts in its own slot, as before.
       if (isInboxProject(project)) { tally(inbox, t.phase); continue }
@@ -89,7 +90,7 @@ async function collectCounts(): Promise<{ byProject: ReadonlyMap<string, Counts>
     // Shared by every caller until the store changes: frozen, so none can change it for the next.
     for (const c of byProject.values()) Object.freeze(c)
     return { byProject, inbox: Object.freeze(inbox), leads: Object.freeze(leads) }
-  })
+  }, { minimal: true })
 }
 
 /** A project's open lead (its VP in the org chart), the same one the Org page names. */

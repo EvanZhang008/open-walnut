@@ -5,7 +5,8 @@
  *  - each write re-encodes a few of the rows it judged unchanged, walking through the store; one
  *    that differs is logged by id, counted and rewritten in the same write;
  *  - a write that adds or deletes a task stays in place: it visits the new row only;
- *  - a write the freeze refused inside the write lock leaves the cache (it cannot have changed).
+ *  - a write the freeze refused inside the write lock is named once and drops the cache like any
+ *    other error (the cache holds parts that are not frozen).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Database from '../../src/lib/sqlite.js';
@@ -19,6 +20,7 @@ import {
   _dropTaskStoreCacheForTesting, _plantShadowMismatchForTesting, _readStoreForTesting, _resetForTesting, _storeStatsForTesting, _writeStoreForTesting,
 } from '../../src/core/task-manager.js';
 import { SAMPLED_ROWS_PER_WRITE } from '../../src/core/task-row-shadow.js';
+import { takeRowsJudgedUnchangedDiffered } from '../../src/core/blocking-calls.js';
 import { TASK_DB_PATH } from '../../src/core/task-db.js';
 import type { Task } from '../../src/core/types.js';
 
@@ -59,7 +61,9 @@ describe('the sample a write takes of the rows it judged unchanged', () => {
     expect(after.sampleDiffered - before.sampleDiffered).toBe(1);
     expect(after.rowsWritten - before.rowsWritten).toBe(1);
     const line = warn.mock.calls.find((c) => c[0] === 'task store: a row judged unchanged differs');
-    expect(line?.[1]).toEqual({ taskId: ids[2] });
+    // The id and the columns that differ, never their values.
+    expect(line?.[1]).toEqual({ taskId: ids[2], columns: ['title'] });
+    expect(takeRowsJudgedUnchangedDiffered()).toBe(1);
     expect(storedTitle(ids[2])).toBe('row 2');
     // The shadow holds the row as written again: the next write finds nothing.
     await _writeStoreForTesting(await _readStoreForTesting());
@@ -114,15 +118,18 @@ describe('a write that adds or deletes a task', () => {
 });
 
 describe('a write the freeze refused inside the write lock', () => {
-  it('leaves the cache: the next read loads nothing; any other error drops it', async () => {
+  it('is logged once as the named line, and drops the cache as any other error does', async () => {
+    const named = vi.spyOn(log.task, 'error').mockImplementation(() => {});
     const store = await _readStoreForTesting();
     const before = stats();
     // A nested value of a clone is the cache's, frozen: the push throws inside the lock.
     await expect(_writeStoreForTesting(store, () => { (store.tasks[0].tags as string[]).push('label:two'); })).rejects.toThrow(TypeError);
-    await listTasks({});
-    expect(stats().fullScans - before.fullScans).toBe(0);
-    await expect(_writeStoreForTesting(await _readStoreForTesting(), () => { throw new Error('something else'); })).rejects.toThrow('something else');
+    expect(named.mock.calls.filter((c) => String(c[0]).startsWith('frozen task store:'))).toHaveLength(1);
     await listTasks({});
     expect(stats().fullScans - before.fullScans).toBe(1);
+    await expect(_writeStoreForTesting(await _readStoreForTesting(), () => { throw new Error('something else'); })).rejects.toThrow('something else');
+    await listTasks({});
+    expect(stats().fullScans - before.fullScans).toBe(2);
+    named.mockRestore();
   });
 });

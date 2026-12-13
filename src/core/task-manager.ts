@@ -574,12 +574,13 @@ function withWriteLock<T>(fn: () => Promise<T>): Promise<T> {
       changesAtStart = totalChanges();
       writeLockDepth += 1;
       try { return await fn(); } catch (error) {
-        // A rejected whole-store mutation may have changed a shared history array before its first SQL
-        // write, so the cache goes; but not for a write the freeze refused: the cache is frozen, so it
-        // cannot have changed, and dropping it would make the next read reload every task (374 to
-        // 440 ms on the user's 8.9k), on every tick of a timer that keeps hitting it. A section that
-        // wrote rows without re-seeding still loses it in the finally below.
-        if (!noteFrozenWriteError(error, 'task write lock')) invalidateTaskStoreCache();
+        noteFrozenWriteError(error, 'task write lock');
+        // A rejected whole-store mutation may have changed a shared value before its first SQL write,
+        // so the cache goes, a frozen-write error too: that error proves only that one write hit a
+        // frozen object, and the cache also holds parts that are not frozen (a service's unstored
+        // slice, a row the freeze could not hold, the registry), which the section may have changed
+        // before it. The cost: the next read reloads every task (374 to 440 ms on the user's 8.9k).
+        invalidateTaskStoreCache();
         throw error;
       } finally { writeLockDepth -= 1; }
     }))
@@ -823,10 +824,12 @@ async function readStore(): Promise<TaskStore> {
 
 /**
  * The canonical snapshot itself, for READ-ONLY helpers (getTask, listTasks, the
- * board counts, …). Its tasks are the cache's own objects, frozen top level and
- * nested (task-cache-rows.ts), and typed so: a change to one fails tsc, and in
- * production throws. Never hand a task or array from it to a caller: clone what
- * you return (cloneTask) and never sort the array in place. Every one of those
+ * board counts, …). Its tasks are the cache's own objects, typed read only
+ * (FrozenTask), so a change to one fails tsc; nearly all are frozen top level and
+ * nested (task-cache-rows.ts) and a change throws in production, but not all (a
+ * service's unstored slice, a row holding a value freezing cannot hold, the
+ * switch off), nor its registry objects. Never hand a task or array from it to a
+ * caller: clone what you return (cloneTask) and never sort the array in place. Every one of those
  * helpers used to pay cloneTaskStore() (6.5k object spreads) to return one row
  * or a derived count.
  */
@@ -3910,11 +3913,15 @@ function byUpdatedDesc(tasks: Task[]): Task[] {
  * integrity check: 30 to 60 ms of JS per call on the user's 8.9k tasks, 2026-12-12). `derive` reads
  * the cached tasks themselves (FrozenTask, src/core/task-cache-rows.ts); what it returns is shared by
  * every caller: never change it (copy what you hand on to code that might).
+ *
+ * WALNUT_STORE_FREEZE=0 (or no cache): `derive` reads listTasksSlim(`slim`) on every call, the slim
+ * SQL list these callers read before the frozen store, so it must read only fields the slim rows
+ * carry (no note, no conversation_log; with `minimal`, no summary, description or ext either).
  */
-export async function derivedFromTasks<T>(key: symbol, derive: (tasks: readonly FrozenTask[]) => T): Promise<T> {
-  const store = await readStoreView();
+export async function derivedFromTasks<T>(key: symbol, derive: (tasks: readonly FrozenTask[]) => T, slim: ListTasksSlimFilter = {}): Promise<T> {
   // Without the freeze a cached task can change in place, which no generation would show.
-  if (!STORE_CACHE_ENABLED || !STORE_FREEZE_ENABLED) return derive(store.tasks);
+  if (!STORE_CACHE_ENABLED || !STORE_FREEZE_ENABLED) return derive(await listTasksSlim(slim) as unknown as readonly FrozenTask[]);
+  const store = await readStoreView();
   const memo = taskDerivations.get(key);
   if (memo && memo.gen === taskStoreGen && memo.tasks === store.tasks) return memo.value as T;
   const value = derive(store.tasks);

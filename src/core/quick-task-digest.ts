@@ -116,7 +116,7 @@ export async function buildProjectDigest(): Promise<ProjectDigest> {
   // first cold request cannot race the project seeding transaction.
   // A test run's projects (test-run.ts) are never offered to a person typing a task.
   const storeProjects = listedProjects(await getStoreProjects());
-  const byTasks = await derivedFromTasks(TASK_DIGEST, digestOfTasks);
+  const byTasks = await derivedFromTasks(TASK_DIGEST, digestOfTasks, { minimal: true });
 
   const projects: string[] = [];
   const canonicalNames = new Map<string, string>();

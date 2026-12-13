@@ -45,6 +45,15 @@ describe('a frozen cached task', () => {
     expect(unchangedFingerprint(renamed as unknown as Task, fp)).toBeUndefined();
   });
 
+  it('a value that came in frozen on the outside only is frozen all the way down', () => {
+    // Object.isFrozen says nothing of the children: a shallow-frozen ext with a mutable child
+    // once kept that child writable while the task was judged by identity.
+    const svc = { n: 1 };
+    const t = freezeCachedTask({ ...task(), ext: Object.freeze({ svc }) } as unknown as Task, ['fp']);
+    expect(() => { svc.n = 2; }).toThrow(TypeError);
+    expect((t as unknown as { ext: { svc: { n: number } } }).ext.svc.n).toBe(1);
+  });
+
   it('a task holding a value freezing cannot hold still (a Date) is never judged unchanged', () => {
     const fp = ['fp']
     const source = freezeCachedTask({ ...task(), due: new Date(0) } as unknown as Task, fp)
