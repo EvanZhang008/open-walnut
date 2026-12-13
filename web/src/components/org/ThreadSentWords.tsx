@@ -26,6 +26,7 @@ export function wordsNotAnswered(t: OrgThread, justSent?: OrgThreadMessage | nul
   return out.filter((m) => onItsWay(m) || settled.has(m));
 }
 
+/** What became of his reply on its way to `owner` (its stored `delivery`), as the card below says it; a chat card's Reply says it the same (deliveryNote). Pure. */
 function note(m: OrgThreadMessage, owner: string): string {
   const d = m.delivery;
   // An agent's reply for him is never shown as his own words.
@@ -38,6 +39,8 @@ function note(m: OrgThreadMessage, owner: string): string {
     default: return `${sent} to ${owner}.`;
   }
 }
+
+export { note as deliveryNote };
 
 /** The pictures that went with his words, as thumbnails (the server serves its own images folder). */
 function SentPictures({ paths }: { paths: readonly string[] }) {

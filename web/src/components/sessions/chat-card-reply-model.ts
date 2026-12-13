@@ -32,6 +32,8 @@ import { toldWaits } from '../../../../src/core/org/still-waits';
 
 export const REPLY_WORDS = 'Reply';
 export const WAITING_WORDS = 'Waiting for an answer';
+/** Who his undelivered Reply was on its way to, in the Threads list's words for it (ThreadSentWords deliveryNote): the card names no task. */
+export const UNDELIVERED_OWNER = 'its task';
 
 /** Where a card's Reply is filed: the thread, and the box of its card it names (null: none). */
 export interface ReplyTarget { threadId: string; re: string | null }
@@ -55,8 +57,12 @@ export interface ChatCardReplyFieldProps {
   onClose: () => void;
 }
 
-/** One message of his shown under a card: the thread it is filed on (the card's, or one that follows it), and whether it still waits for an answer. */
-export interface SentReply { m: OrgThreadMessage; t: OrgThread; waits: boolean }
+/**
+ * One message of his shown under a card: the thread it is filed on (the card's, or one that follows
+ * it), whether it still waits for an answer, and whether its way to the task that answers it ended
+ * for good (its stored `delivery` dropped: the card says so instead of the wait, as the Threads list does).
+ */
+export interface SentReply { m: OrgThreadMessage; t: OrgThread; waits: boolean; undelivered: boolean }
 
 /**
  * The reply row a card is in: its time, when its turn filed the part when that was later
@@ -116,7 +122,7 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
     const at = ms(m.at);
     const inSpan = !!span && typedOnCard(m) && at > span.from && at < span.to;
     // Sent from a card on this page: under that card, whichever span it falls in.
-    if (from !== undefined ? from === cardKey : inSpan) out.push({ m, t: on, waits: toldWaits(on, m) });
+    if (from !== undefined ? from === cardKey : inSpan) out.push({ m, t: on, waits: toldWaits(on, m), undelivered: m.delivery?.state === 'dropped' });
   };
   for (const m of t.messages) take(t, m);
   for (const x of threads) if (x.follows === t.id && x.id !== t.id && x.messages[0]) take(x, x.messages[0]);

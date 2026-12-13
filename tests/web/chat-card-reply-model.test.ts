@@ -20,7 +20,7 @@ const EMPTY: ReadonlySet<string> = new Set()
 const ROW_AT = at(20)
 const ANSWER = 'The drip line on bed 3 is mended; the joint holds at full pressure now.'
 
-type Msg = { id: string; at: string; text: string; via?: 'chat' | 'follow-up'; chose?: true; re?: string | undefined; inBox?: true; key?: string; answer?: { at: string; text: string } }
+type Msg = { id: string; at: string; text: string; via?: 'chat' | 'follow-up'; chose?: true; re?: string | undefined; inBox?: true; key?: string; answer?: { at: string; text: string }; delivery?: { state: string; at: string } }
 function thread(id: string, messages: Msg[], extra: Record<string, unknown> = {}): OrgThread {
   return {
     id, title: 'Drip line', titled: true, state: 'answered', createdAt: at(120), updatedAt: at(1),
@@ -132,6 +132,14 @@ describe('what the card shows after his Reply', () => {
     expect(shown(t, { at: at(15) }, sends, 'card-new')).toEqual([])
     // After a reload the page holds no send: under the card that was the node's newest word then.
     expect(shown(t, { at: at(15) }, NONE, 'card-new')).toEqual([['tm-00000000dd12', true]])
+  })
+
+  it('a Reply whose way to the task ended for good (its stored delivery dropped) says so instead of waiting', () => {
+    const undelivered = (t: OrgThread) => sentRepliesOf(t, ROW, CARD, NONE).map((r) => [r.m.id, r.undelivered])
+    const on = (state: string) => thread(T_ID, [ASKED, { ...MINE, delivery: { state, at: at(9) } } as Msg])
+    expect(undelivered(on('dropped'))).toEqual([['tm-00000000dd12', true]])
+    for (const state of ['pending', 'claimed', 'delivered']) expect(undelivered(on(state))).toEqual([['tm-00000000dd12', false]])
+    expect(undelivered(thread(T_ID, [ASKED, MINE]))).toEqual([['tm-00000000dd12', false]])
   })
 
   it('a row with no time shows only what this page sent from it; a failed send files nothing', () => {

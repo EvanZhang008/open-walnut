@@ -15,7 +15,8 @@ import { useMemo, useRef, useState, useSyncExternalStore, type ComponentType } f
 import type { OrgThread } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { Bubble } from '@/components/org/thread-bubble';
-import { REPLY_WORDS, WAITING_WORDS, chatReplies, sentRepliesOf, type ChatCardReplyFieldProps, type ReplyTarget } from './chat-card-reply-model';
+import { deliveryNote } from '@/components/org/ThreadSentWords';
+import { REPLY_WORDS, UNDELIVERED_OWNER, WAITING_WORDS, chatReplies, sentRepliesOf, type ChatCardReplyFieldProps, type ReplyTarget } from './chat-card-reply-model';
 
 /** The card's Reply: its key (for the foot), his words sent from it (`sent`, above the foot) and the row while open (`row`, under the foot). */
 export function useCardReply({ t, threads, chat, field, target, rowAt, turnAt, box, cardKey }: {
@@ -55,11 +56,14 @@ function SentReplies({ t, threads, rowAt, turnAt, box, cardKey }: { t: OrgThread
   const sends = useSyncExternalStore(chatReplies.subscribe, chatReplies.all);
   const replies = useMemo(() => sentRepliesOf(t, { at: rowAt, turnAt, box }, cardKey, sends, threads ?? undefined), [t, threads, rowAt, turnAt, box, cardKey, sends]);
   if (!replies.length) return null;
-  const waits = replies[replies.length - 1]!.waits;
+  const last = replies[replies.length - 1]!;
   return (
     <div className="chat-thread-card-sent" data-testid="chat-thread-card-sent">
       {replies.map((r) => <Bubble key={r.m.id} m={r.m} t={r.t} onShow={null} />)}
-      {waits && <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-waits">{WAITING_WORDS}</p>}
+      {/* Its way ended for good: said as the Threads list says it (ThreadSentWords), never "Waiting for an answer". */}
+      {last.undelivered
+        ? <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-undelivered">{deliveryNote(last.m, UNDELIVERED_OWNER)}</p>
+        : last.waits && <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-waits">{WAITING_WORDS}</p>}
     </div>
   );
 }
