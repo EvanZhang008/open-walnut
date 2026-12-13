@@ -128,7 +128,9 @@ async function openChat(page: Page) {
 
 const cardOf = (hist: Locator, id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
 const reply = (hist: Locator) => hist.locator('.session-msg', { hasText: 'CF_MULCH' })
-const lineOf = (card: Locator) => card.getByTestId('chat-thread-card-foot-line')
+/** The quiet line's words and link (its keys, the card's Reply, sit beside them: footLineOf). */
+const lineOf = (card: Locator) => card.getByTestId('chat-thread-card-foot-line').locator('.chat-thread-card-foot-words')
+const footLineOf = (card: Locator) => card.getByTestId('chat-thread-card-foot-line')
 /** The Threads list shows thread `id` focused (the title's own action). */
 const focusedThread = (page: Page, id: string) => page.locator(onShownPage(`[data-testid="org-thread"][data-thread-id="${id}"][data-focused="true"]`)).first()
 
@@ -151,7 +153,7 @@ async function quietFootsShown(hist: Locator): Promise<void> {
   for (const c of [rain, pond, compost, mulch]) await expect(c.getByTestId('chat-thread-card-ack')).toHaveCount(0)
   // Each quiet line has the card's Reply at its end (chat-card-reply.tsx), and nothing opened under it.
   for (const c of [rain, pond, compost, mulch]) {
-    await expect(lineOf(c).getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
+    await expect(footLineOf(c).getByTestId('chat-thread-card-reply')).toHaveText(REPLY_WORDS)
     await expect(c.getByTestId('chat-thread-card-reply-row')).toHaveCount(0)
   }
 }
