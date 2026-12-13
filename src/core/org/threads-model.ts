@@ -74,6 +74,7 @@ import { choiceReadsNow } from './choice-reads-switch.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction } from './plain-reaction.js';
+import { settleSeenOwnNow } from './settle-seen-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
 import { ackAnswersOn, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt, reachedAt } from './thread-reply-standing.js';
@@ -1458,6 +1459,14 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
       const next: OrgThread = { ...recordReaction(target, input.at), messages: [...target.messages, message], updatedAt: input.at, by: 'human' };
       return { file: replace(file, next, input.at), thread: next, message, created: false, duplicate: false, joined: 'reaction' };
     }
+    // threads_settle_seen_own: his bare "ok, thanks" typed on an answered card is his act on it, never a
+    // new request (2026-12-13, QA r31: the card went working and no line or settle could close it again).
+    // It reads the answers before it, and the card keeps its state (thread-settle.ts actsOnly).
+    if (target === named && actOnAnswered(named, message, inBox || reopened)) {
+      const next: OrgThread = { ...recordReaction(named, input.at), messages: [...named.messages, message], updatedAt: input.at, by: 'human' };
+      delete next.forNow;
+      return { file: replace(file, next, input.at), thread: next, message, created: false, duplicate: false };
+    }
     // A message joined only for coming right after his last one moves nothing (2026-11-23, the user,
     // of an answered card that left his view when he chatted on: "我随便一聊，它就直接就消失"): the
     // card keeps its state, and no reaction is read into it (a known mark took it out of his view
@@ -1529,6 +1538,24 @@ function recordReaction(t: OrgThread, at: string): OrgThread {
     ...(last && (!t.known || messages.findIndex((m) => m.id === last.id) >= messages.findIndex((m) => m.id === t.known!.through))
       ? { known: { through: last.id, at: reactedAt, by: 'human' as const } } : {}),
   };
+}
+
+/**
+ * His message on card `t` only acts on its answer (threads_settle_seen_own on): `t` answered, the
+ * message a plain "ok, thanks" (plain-reaction.ts) with no picture, not a letter's, not typed in one of
+ * its boxes nor opening it again (`otherDoor`). The lead's rule: an ok or a thanks is an act, not a
+ * request. Pure but for the switch.
+ */
+export function actOnAnswered(t: Pick<OrgThread, 'state' | 'closed' | 'messages'>, m: Pick<ThreadMessage, 'text' | 'via' | 'images'>, otherDoor = false): boolean {
+  if (!settleSeenOwnNow() || otherDoor || t.closed || t.state !== 'answered' || !isAct(m)) return false;
+  // An "ok" to an answer that ends asking him (an offer, a "shall I?") answers it: the node's turn, as before.
+  const newest = [...t.messages].reverse().find((x) => x.answer)?.answer?.text ?? '';
+  return !/[?\uff1f][\s*_`'"\u201d\u2019)\]\uff09\u300d]*$/.test(newest);
+}
+
+/** `m` is his act, never a request: a plain reaction with no picture, not a letter's. Pure. */
+export function isAct(m: { text: string; via?: string; images?: readonly string[] }): boolean {
+  return m.via !== 'letter' && !m.images?.length && readsAsPlainReaction(m.text);
 }
 
 /**

@@ -22,6 +22,7 @@ import { asksHimNow, onlyHoldsWork, summaryPointsElsewhere, summaryRepeatsHim } 
 import { askQuestionStands, lastUserAt, THREAD_REPLY_MAX, type OrgThread, type ThreadPatch, type ThreadsFile } from '../org/threads-model.js';
 import type { OwnThreadOpen, OwnThreadWrite, OwnWriteRefused } from '../org/threads-store.js';
 import { hasThreadNews } from '../org/thread-view.js';
+import { reactedOnItsCard, standsAfterAct } from '../org/thread-settle.js';
 import { ackHoldsResult, lineMay } from '../org/thread-known.js';
 import { settleNow } from '../org/thread-settle.js';
 import { opensForLine } from '../org/thread-closed-by.js';
@@ -217,6 +218,8 @@ export function lineOutcome(t: OrgThread, line: StatusThreadLine, taskId?: strin
     const onCard = p.patch.reply !== undefined && p.patch.reply !== descriptionNow(t);
     return onCard ? { patch: { ...p.patch, reopen: true }, why: 'written' } : { patch: null, why: 'same' };
   }
+  // threads_settle_seen_own: his "ok, thanks" on the answered card is his act, not a request (org/thread-settle.ts standsAfterAct).
+  if ((line.state === 'working' || line.state === 'waiting') && standsAfterAct(t)) return { patch: null, why: 'same' };
   const plan = linePatch(t, line, taskId, settled);
   if (!t.doneAt || t.closed || line.state === 'done' || plan.patch?.close) return plan;
   return { patch: { ...(plan.patch ?? {}), line_done: false }, why: 'written' };
@@ -535,7 +538,7 @@ export function planThreadWrites(file: ThreadsFile, lines: readonly StatusThread
     if (opWroteThisTurn(t, op)) { note(saysWhatStands(t, line.state, line.progress) ? 'same' : 'yielded'); continue; }
     if (replyIsCard && side && answerInReply(t, line)) { outcomes.push({ id: t.id, why: 'answer_in_reply', news: true }); continue; }
     if (!line.part && asksHimNow(line.progress)) { asked.push(t.id); note('asks_him'); continue; }
-    const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && seen.has(t.id) && !wroteSinceQuestion(file, line.hisAt) && t.state === 'answered' && !nodeOpened(t);
+    const own = !t.closed && line.state === 'done' && !ackHoldsResult(t) && (seen.has(t.id) || reactedOnItsCard(t)) && !wroteSinceQuestion(file, line.hisAt) && (t.state === 'answered' || reactedOnItsCard(t)) && !nodeOpened(t);
     const words = line.part ? line.progress : lineWords(t, line.progress);
     const planned: LinePlan = own ? wrote({ close: 'acked', ...(words ? { reply: words } : {}) }) : lineOutcome(t, line, file.taskId, false, now);
     const plan = readablePlan(t, line, replyIsCard ? withReplyMarks(t, line, planned) : planned);

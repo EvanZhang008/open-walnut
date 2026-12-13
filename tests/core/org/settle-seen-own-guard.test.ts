@@ -140,10 +140,13 @@ describe('every close Walnut makes by itself goes through its check', () => {
     // The switch is read in the rule, and with it on, an answer not read on the card keeps it, as does an unread summary.
     expect(verdict).toMatch(/const ownOnly = settleSeenOwnNow\(\);/)
     expect(verdict).toMatch(/if \(reactedOnCard\(x\)\) continue;\n\s*if \(why\) return stay\(why\);\n\s*if \(ownOnly\) return stay\('not_seen_on_card'\);/)
-    expect(verdict).toMatch(/if \(ownOnly && !\(t\.known\?\.at && t\.known\.at >= s\)\) return stay\('not_seen_on_card'\);/)
+    // A summary the node wrote in reply to his act (actsOnly, QA r31) in that turn is no news; any other needs his mark.
+    expect(verdict).toMatch(/if \(ownOnly && !actTurn && !\(t\.known\?\.at && t\.known\.at >= s\)\) return stay\('not_seen_on_card'\);/)
     expect(verdict).toMatch(/const waits = waitsOnHim\(t, file, opts\)/)
     // reactedOnCard reuses the card's own reading of his reaction (thread-view.ts exchangesOf `known`), never a copy.
-    expect(functions(rule).find((f) => f.name === 'reactedOnCard')!.body).toMatch(/return x\.known;/)
+    // His act on the card (an "ok, thanks": threads-model.ts isAct) reads as his reaction too, with the switch on (QA r31).
+    expect(functions(rule).find((f) => f.name === 'reactedOnCard')!.body).toMatch(/return x\.known \|\| actsOnly\(x\);/)
+    expect(functions(rule).find((f) => f.name === 'actsOnly')!.body).toMatch(/return settleSeenOwnNow\(\) && x\.messages\.length > 0 && x\.messages\.every\(isAct\);/)
     expect(rule).toMatch(/import \{ settleSeenOwnNow \} from '\.\/settle-seen-switch\.js';/)
     expect(read('src/core/org/settle-seen-switch.ts')).toMatch(/const seenOwnFlag = experimentCache\('threads_settle_seen_own'\);/)
     // Every settle pass reads the switch fresh; every config change sets it.

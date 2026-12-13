@@ -10,7 +10,7 @@
  * Each close is logged with its node and count. Nothing runs on a replica, which keeps no Threads.
  */
 import { log } from '../../logging/index.js';
-import { beforeHisOpenWord, doneDayFile, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
+import { actsOnly, beforeHisOpenWord, doneDayFile, settleFile, settleOn, settleSeenOwnOn, setSettle, type SettleOpts, type SettleTask, type ThreadExtras } from './thread-settle.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import type { Task } from '../types.js';
 import { keepsThreads } from './keeps-threads.js';
@@ -77,9 +77,13 @@ const ENDS_MAX = 500;
 /** When each session's last turn ended (this process): the turn just ended began after it. */
 const lastEnd = new Map<string, string>();
 
-/** The threads holding a message of his newer than `since`: they took a message or a join this turn. Pure. */
+/**
+ * The threads holding a message of his newer than `since`: they took a message or a join this turn.
+ * With threads_settle_seen_own, his act on a card (an "ok, thanks", thread-settle.ts actsOnly) asks
+ * nothing that a reply could still join: that card settles at this turn's end (QA r31). Pure but for the switch.
+ */
 export function touchedSince(file: ThreadsFile, since: string): Set<string> {
-  return new Set(file.threads.filter((t) => t.messages.some((m) => m.at > since)).map((t) => t.id));
+  return new Set(file.threads.filter((t) => t.messages.some((m) => m.at > since && !actsOnly({ messages: [m] }))).map((t) => t.id));
 }
 
 /** The node's newest answer under one of his messages, up to `upTo`: what came after it is this turn's. Pure. */
