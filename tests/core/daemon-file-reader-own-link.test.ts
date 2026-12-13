@@ -32,7 +32,7 @@ const { DaemonFileReader } = await import('../../src/core/daemon-file-reader.js'
 
 const KEYS = ['WALNUT_ROLE', 'WALNUT_PLACEMENT', 'WALNUT_HOST_SERVER'] as const
 let saved: Record<string, string | undefined> = {}
-const PATH = '~/.claude/projects/-work/sess-own-link.jsonl'
+const TRANSCRIPT = '~/.claude/projects/-work/sess-own-link.jsonl'
 
 function setRole(env: Partial<Record<(typeof KEYS)[number], string>>): void {
   for (const k of KEYS) delete process.env[k]
@@ -68,7 +68,7 @@ describe('a range read reaches the runtime in this process only over its own lin
     setOwnSessionsLink(true)
     const ensure = vi.spyOn(localDaemon, 'ensureRunning').mockResolvedValue(undefined as never)
     const reader = new DaemonFileReader('__local__')
-    for (const read of [() => reader.readRangeBytes(PATH, 0, 1024), () => reader.readFileRangeBuffer(PATH, 0)]) {
+    for (const read of [() => reader.readRangeBytes(TRANSCRIPT, 0, 1024), () => reader.readFileRangeBuffer(TRANSCRIPT, 0)]) {
       const err = await refusal(read())
       expect(isNeedsLeaderError(err) && err.why === 'other_hosts_need_mac').toBe(true)
     }
@@ -86,7 +86,7 @@ describe('a range read reaches the runtime in this process only over its own lin
     ;(localDaemon as unknown as { _wsUrl: string | null })._wsUrl = IN_PROCESS_DAEMON_URL
     try {
       const reader = new DaemonFileReader('__local__')
-      for (const read of [() => reader.readRangeBytes(PATH, 0, 1024), () => reader.readFileRangeBuffer(PATH, 0)]) {
+      for (const read of [() => reader.readRangeBytes(TRANSCRIPT, 0, 1024), () => reader.readFileRangeBuffer(TRANSCRIPT, 0)]) {
         const err = await refusal(read())
         // The first dial's refusal itself; a read after it gets the pool's cached failure of that dial.
         const why = isNeedsLeaderError(err) ? err.why : /^Connection to __local__ failed/.test((err as Error)?.message ?? '') ? 'cached' : null
