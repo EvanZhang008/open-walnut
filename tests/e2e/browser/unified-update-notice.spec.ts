@@ -6,6 +6,7 @@ import { healthyGitSync } from './host-attention-helpers'
 import { dismissUpdateNotice } from './update-notice-helpers'
 import { popoutFromKebab } from './session-kebab-helpers'
 import { openDraft } from './draft-helpers'
+import { expectNotShown } from './home-navigation-helpers'
 
 const pill = (page: Page) => page.locator('.stale-build-pill')
 const action = (page: Page) => page.locator('.stale-build-pill-action')
@@ -172,10 +173,10 @@ test('web reload: an image still in a session box is listed, and Go there from a
   await expect(box.locator('.chat-image-preview.is-uploading')).toHaveCount(1)
   // Home records its open column in the URL; leave only after it did, or that write lands on the next page.
   await expect(page).toHaveURL(/s1=pw-vscode-session/, { timeout: 15_000 })
-  // Another page: Home stays mounted behind it, hidden.
+  // Another page: Home stays mounted behind it, moved off the window (Playwright still counts it visible).
   await page.locator('.sidebar-nav a[href^="/settings"]').click()
   await expect(page).toHaveURL(/\/settings/, { timeout: 15_000 })
-  await expect(box.locator('textarea')).toBeHidden()
+  await expectNotShown(box.locator('textarea'))
   await showDrift(page)
   await action(page).click()
   const held = page.getByRole('dialog', { name: 'Reload anyway?' })
