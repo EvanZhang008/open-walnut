@@ -93,4 +93,13 @@ describe('readsAsThanks: every thanks or receipt, never a consent or a question'
     ]
     for (const s of requests) expect(readsAsThanks(s), s).toBe(false)
   })
+  // Review r33 r1, m2: "understood understood" in Chinese reads "look into it a bit", a request in common use.
+  it('a receipt word said twice is no thanks; a thanks word said twice still is', () => {
+    // Chinese: understand x2, know x2, see x2, received x2, see x2 with a comma; English: got it x2, understood x2.
+    const doubled = ['\u4e86\u89e3\u4e86\u89e3', '\u77e5\u9053\u77e5\u9053', '\u660e\u767d\u660e\u767d', '\u6536\u5230\u6536\u5230',
+      '\u660e\u767d\uff0c\u660e\u767d', 'got it got it', 'understood, understood']
+    for (const s of doubled) expect(readsAsThanks(s), s).toBe(false)
+    // Chinese: thanks x2 (four characters), thanks for the trouble x2; English: thanks thanks.
+    for (const s of ['\u8c22\u8c22\u8c22\u8c22', '\u8f9b\u82e6\u4e86\u8f9b\u82e6\u4e86', 'thanks thanks', 'thank you, thank you']) expect(readsAsThanks(s), s).toBe(true)
+  })
 })

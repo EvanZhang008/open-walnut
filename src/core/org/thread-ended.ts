@@ -26,7 +26,7 @@
  * Pure, but for closeEndedThreads.
  */
 import type { Task } from '../types.js';
-import { isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { actMarked, isPlainReaction, replyUnread, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { changedForHimAt, hasUnseenAnswer, seenFrom, shownToHim, snoozedNow, watchedNow } from './thread-view.js';
 import { inAcknowledged } from './thread-known.js';
 import { summaryPointsElsewhere } from './thread-summary-content.js';
@@ -46,7 +46,9 @@ export type EndedWhy = 'work' | 'quiet' | 'replaced' | 'node_done';
  * one the node gave him (its chat reply on his message, a summary it wrote itself), never a status
  * line's routine summary (`lineReplyAt` equal to `replyAt`), which rewrites the card each turn
  * whatever he asked, nor holding words (heldOpen), which leave his question open whatever the state. A card a line's words went above an unread result (thread-words-over.ts) is
- * read by that result: its own time, when it was the node's own answer.
+ * read by that result: its own time, when it was the node's own answer. His act (actMarked, threads_settle_seen_own:
+ * a thanks or a receipt in any of its forms, "ok, understood, thanks." too) is no word left open, read by its
+ * mark first; the older two-word rule stays for the rest (review r33 r1, M1: the act held the card as `word`).
  */
 export function hisWordOpen(t: OrgThread): boolean {
   // Holding words are no answer, whatever the state (thread-answer-facts.ts heldOpen): his question is still open.
@@ -55,7 +57,7 @@ export function hisWordOpen(t: OrgThread): boolean {
   // before it (ownResult; a line's routine summary never does).
   const own = ownResult(t)?.at ?? '';
   const upTo = answeredUpTo(t);
-  return t.messages.some((m) => heldOpen(t, m) || (!m.answer && m.at > upTo && m.at > own && !isPlainReaction(m.text)));
+  return t.messages.some((m) => heldOpen(t, m) || (!m.answer && m.at > upTo && m.at > own && !actMarked(m) && !isPlainReaction(m.text)));
 }
 
 /**

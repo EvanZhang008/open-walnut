@@ -32,6 +32,7 @@ const STATE_WRITERS: Record<string, string> = {
   moveThreadIn: 'a moved copy arriving keeps a closed one\'s state',
   mergeMovedCopy: 'a moved copy meeting his words in the source turns working',
   addMovedMessages: 'a copy he closed here keeps its state',
+  boxActOn: 'his act in the last unread box of a card still owing him a question takes the state his Acknowledge gives (ackOwedState: working or pending, never answered)',
   openThread: 'a thread a node opens (its first state)',
   mergeThreads: 'a merge that puts a moving unread result on top brings the card in his sight (thread-merge-carry.ts raises)',
 }

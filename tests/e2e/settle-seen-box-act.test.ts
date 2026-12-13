@@ -9,7 +9,7 @@
  *   - his "yes, thanks" in the box of an offer: a request, the card working;
  *   - QA's words typed in the chat's own composer: joined to the newest answer as his act (the older rule made
  *     them a new card), the card answered;
- *   - an hour after a thanks no turn answered, the recheck pass settles the card (QA r33 item 2).
+ *   - an hour after a thanks no turn answered, the recheck pass settles the card (QA r33 item 2), in every form of it.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
@@ -118,15 +118,26 @@ describe('his thanks typed in a box of an answered card, threads_settle_seen_own
     expect((await card(id)).state).toBe('answered')
   }, 120_000)
 
-  it('his thanks with no turn after it: an hour on, the recheck pass settles the card, never before', async () => {
-    const id = await ask('When should the garlic go in?', 'October, a month before the ground freezes.')
-    await sayInBox(THANKS, id)
-    const at = Date.parse((await card(id)).messages.at(-1)!.at)
-    expect((await card(id)).messages.at(-1)?.act).toBe(true)
-    // No turn reads it (QA: a copy server that never resumes the session). Before the hour: held.
-    await runThreadRecheck(at + OPEN_WORD_MS - 60_000)
-    expect((await card(id)).closed).toBeUndefined()
-    await runThreadRecheck(at + OPEN_WORD_MS + 60_000)
-    expect((await card(id)).closed).toMatchObject({ how: 'acked', by: 'agent', settled: 'chat' })
-  }, 120_000)
+  // Every form of his act, the three phrases too, Chinese and ASCII (review r33 r1, M1: the sweeps' "word of his
+  // left open" read the three phrases as a word owed an answer, so only the bare thanks ever settled).
+  it('his thanks with no turn after it, in every form: an hour on, the recheck pass settles the card, never before', async () => {
+    const FORMS: Array<[string, string, string]> = [
+      [THANKS, 'When should the garlic go in?', 'October, a month before the ground freezes.'],
+      [ACK, 'When should the shallots go in?', 'In early spring, once the soil can be worked.'],
+      ['ok, understood, thanks.', 'When should the broad beans go in?', 'November, or February in a cold garden.'],
+    ]
+    for (const [text, question, reply] of FORMS) {
+      const id = await ask(question, reply)
+      await sayInBox(text, id)
+      const at = Date.parse((await card(id)).messages.at(-1)!.at)
+      expect((await card(id)).messages.at(-1)?.act, text).toBe(true)
+      // No turn reads it (QA: a copy server that never resumes the session). Before the hour: held.
+      await runThreadRecheck(at + OPEN_WORD_MS - 60_000)
+      expect((await card(id)).closed, text).toBeUndefined()
+      await runThreadRecheck(at + OPEN_WORD_MS + 60_000)
+      expect((await card(id)).closed, text).toMatchObject({ how: 'acked', by: 'agent', settled: 'chat' })
+      // The turn his thanks started ends only now, so the next form's question is the next turn the CLI takes.
+      await questionAfter(await turnEnds(await cliTakes(), 'You are welcome.'))
+    }
+  }, 240_000)
 })

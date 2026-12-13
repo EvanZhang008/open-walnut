@@ -74,6 +74,15 @@ const THANKS_ZH = [
 const THANKS_RE = wholeWords(THANKS);
 const THANKS_ZH_RE = new RegExp(THANKS_ZH.join('|'), 'g');
 /**
+ * A receipt word said twice in a row ("understood understood" in Chinese reads "look into it a bit",
+ * a request in common use: review r33 r1, m2) is no act; a thanks word said twice is still a thanks.
+ * The receipt words: every thanks phrase but a thanks itself (thank, thx, tks, ty, cheers, appreciate,
+ * and in Chinese the thank character and thanks for the trouble).
+ */
+const IS_THANKS_WORD = /thank|thx|tks|^ty$|cheers|appreciat|\u8c22|\u8f9b\u82e6/;
+const RECEIPTS = [...THANKS, ...THANKS_ZH].filter((w) => !IS_THANKS_WORD.test(w));
+const DOUBLED_RECEIPT = new RegExp(String.raw`(?<![a-z0-9'])(${RECEIPTS.map(escape).join('|')})[\s.,;:!~\-\u3001\u3002\uff0c\uff01\uff1b\uff1a\u2026\uff5e]*\1(?![a-z0-9'])`);
+/**
  * Consent words: they may say yes to an offer ("yes, thanks" to "I can add it if you want"), so they never
  * ride with a thanks in his act (review r31 r2, M1). In Chinese (escapes): can do, fine, yes, right, right.
  * The ok words stay companions: "ok, thanks" is his act (the owner's rule).
@@ -93,6 +102,7 @@ const COMPANION_ZH_RE = new RegExp(APPROVAL_ZH.filter((w) => !CONSENT_ZH.has(w))
 export function readsAsThanks(text: string): boolean {
   const s = text.normalize('NFKC').trim().toLowerCase();
   if (!s.match(THANKS_RE) && !s.match(THANKS_ZH_RE)) return false;
+  if (DOUBLED_RECEIPT.test(s)) return false;
   return onlyPhrases(text, [THANKS_RE, THANKS_ZH_RE, COMPANION_RE, COMPANION_ZH_RE, EMOJI]);
 }
 

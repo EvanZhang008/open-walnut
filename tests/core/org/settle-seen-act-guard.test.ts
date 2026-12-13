@@ -21,7 +21,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { emptyThreads, fileMessage, normalizeThreads, SAME_CONVERSATION_MS, type OrgThread } from '../../../src/core/org/threads-model.js'
-import { setSettleSeenOwn } from '../../../src/core/org/thread-settle.js'
+import { OPEN_WORD_MS, setSettleSeenOwn, settleVerdict } from '../../../src/core/org/thread-settle.js'
+import { heldWhy } from '../../../src/core/org/thread-ended.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../../..')
 
@@ -59,12 +60,14 @@ const READERS: Record<string, string> = {
   'src/core/org/thread-requests-write.ts reactionOf': 'his act is a reaction, never a numbered request',
   'src/core/org/act-reply-read.ts actWholeReply': 'a whole reply under his act is read by the Done check, and settles as no result',
   'src/core/org/thread-seen-check.ts reactionClaims': 'his act on the card needs no seen judge; only his other words there are judged',
+  'src/core/org/thread-ended.ts hisWordOpen': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
 }
 /** Readings of his words that are no reading of the act. */
 const TEXT_READS = /\b(readsAsPlainReaction|readsAsThanks|isPlainReaction|readsAsReaction)\(/
 /** The readers that keep an older text rule for messages with no mark (read after the mark). */
 const MARK_FIRST: Record<string, RegExp> = {
   'src/core/org/thread-requests-write.ts reactionOf': /\{\s*if \(actMarked\(m\)\) return 'reaction';/,
+  'src/core/org/thread-ended.ts hisWordOpen': /!actMarked\(m\) && !isPlainReaction\(m\.text\)/,
 }
 
 /** Each door that files his message as a reaction keeping the card's state, by the message it appends. */
@@ -256,5 +259,94 @@ describe('his act is read by its mark, decided once when filed', () => {
     // The chat's own composer: his thanks joined to the newest answer is his act too (QA r33).
     expect(acted).toContain('chat joined')
     expect(off.get('follow-up live')!.state).toBe('working')
+  })
+  // Review r33 r1, M1: the sweeps' and the settled rule's "word of his left open" (thread-ended.ts hisWordOpen)
+  // used the older two-word rule, so his act in three phrases held the card as `word` for ever.
+  it('by behaviour: his act in every form is no word left open, through the box, the card and the chat', () => {
+    const T0 = Date.parse('2026-12-13T08:00:00.000Z')
+    const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
+    const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
+    const q = one.thread.messages[0]!
+    const t: OrgThread = { ...one.thread, state: 'answered', replyAt: at(1), messages: [{ ...q, answer: { text: 'In early June.', at: at(1), sid: 's1' } }] }
+    const file = { ...one.file, threads: [t] }
+    const DOORS_BY: Record<string, Record<string, unknown>> = {
+      box: { threadId: 'th-0101a0b1', re: q.id, reAt: at(1), via: 'follow-up' },
+      card: { threadId: 'th-0101a0b1', via: 'follow-up' },
+      chat: { via: 'chat', joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' },
+    }
+    const after = T0 + 10 * 60_000 + OPEN_WORD_MS + 60_000
+    setSettleSeenOwn(true)
+    for (const text of ['\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002', 'ok, understood, thanks.', '\u8c22\u8c22\u3002', 'thanks']) {
+      for (const [door, extra] of Object.entries(DOORS_BY)) {
+        const r = fileMessage(file, { text, sid: 's1', at: at(10), ...extra } as Parameters<typeof fileMessage>[1])
+        const key = `${door} ${text}`
+        expect(r.message.act, key).toBe(true)
+        expect(heldWhy(r.thread, after), key).toBeNull()
+        expect(settleVerdict(r.thread, r.file, { now: after, replyIsCard: true }), key).toMatchObject({ closes: true })
+      }
+    }
+  })
+
+  // Review r33 r1, M2: the chat's join right after his last word took a card waiting on his decision (needs,
+  // options) as his reaction: the decision stayed on Needs you. Only an answered card takes his act so.
+  it('by behaviour: a word in the composer on a card waiting on his decision keeps the older path', () => {
+    const T0 = Date.parse('2026-12-13T08:00:00.000Z')
+    const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
+    const one = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
+    const q = one.thread.messages[0]!
+    const forState = (state: 'needs' | 'working') => {
+      const d: OrgThread = { ...one.thread, state, replyAt: at(1), ...(state === 'needs' ? { options: ['thin', 'leave'] } : {}),
+        messages: [{ ...q, answer: { text: 'Shall I thin them to one per 10 cm, or leave them?', at: at(1), sid: 's1' } }] } as OrgThread
+      return { ...one.file, threads: [d] }
+    }
+    for (const state of ['needs', 'working'] as const) {
+      for (const text of ['\u597d\u7684', 'thanks', '\u597d\u7684\uff0c\u77e5\u9053\u4e86\uff0c\u8c22\u8c22\u3002']) {
+        const run = (on: boolean) => {
+          setSettleSeenOwn(on)
+          return fileMessage(forState(state), { text, via: 'chat', sid: 's1', at: at(2), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
+        }
+        const off = run(false)
+        const on = run(true)
+        const key = `${state} ${text}`
+        expect(on.message.act, key).toBeUndefined()
+        expect({ joined: on.joined, state: on.thread.state, options: on.thread.options, created: on.created }, key)
+          .toEqual({ joined: off.joined, state: off.thread.state, options: off.thread.options, created: off.created })
+      }
+    }
+    // The decision answered by his words right after his own, as before (2026-11-20).
+    setSettleSeenOwn(true)
+    const r = fileMessage(forState('needs'), { text: '\u597d\u7684', via: 'chat', sid: 's1', at: at(2), joinRecent: SAME_CONVERSATION_MS, newThreadId: 'th-0202a0b2' })
+    expect(r.joined).toBe('recent')
+    expect(r.thread.state).toBe('working')
+  })
+
+  // Review r33 r1, M3: a thanks in the last unread box of a card that still owes him a question kept it answered,
+  // where his Acknowledge of that box moves it on (thread-answer-ack.ts ackOwedState).
+  it('by behaviour: his act in the last unread box of a card still owing him a question takes his Acknowledge\'s state', () => {
+    const T0 = Date.parse('2026-12-13T08:00:00.000Z')
+    const at = (m: number) => new Date(T0 + m * 60_000).toISOString()
+    setSettleSeenOwn(true)
+    let r = fileMessage(emptyThreads('orchard-lead'), { text: 'When should the plums be thinned?', via: 'chat', sid: 's1', at: at(0), newThreadId: 'th-0101a0b1' })
+    const q1 = r.thread.messages[0]!
+    let t: OrgThread = { ...r.thread, state: 'answered', replyAt: at(1), messages: [{ ...q1, answer: { text: 'In early June.', at: at(1), sid: 's1' } }] }
+    r = fileMessage({ ...r.file, threads: [t] }, { text: 'And the pears?', via: 'follow-up', sid: 's1', at: at(2), threadId: t.id })
+    const q2 = r.thread.messages.at(-1)!
+    t = { ...r.thread, state: 'answered', messages: [...r.thread.messages.slice(0, -1), { ...q2, answer: { text: 'Pears in late June.', at: at(3), sid: 's1' } }] }
+    // His new question typed in box 1: box 2 is still unread, so the card stays answered.
+    const asked = fileMessage({ ...r.file, threads: [t] }, { text: 'How many per branch?', via: 'follow-up', sid: 's1', at: at(4), threadId: t.id, re: q1.id, reAt: at(1) })
+    expect(asked.thread.state).toBe('answered')
+    const thanks = (on: boolean) => {
+      setSettleSeenOwn(on)
+      return fileMessage(asked.file, { text: 'thanks', via: 'follow-up', sid: 's1', at: at(5), threadId: t.id, re: q2.id, reAt: at(3) })
+    }
+    const on = thanks(true)
+    expect(on.message.act).toBe(true)
+    expect(on.thread.state).toBe('working')
+    expect(thanks(false).thread.state).toBe('working')
+    // No question owed him and box 1 still unread: his act in box 2 keeps the card answered.
+    setSettleSeenOwn(true)
+    const none = fileMessage({ ...r.file, threads: [t] }, { text: 'thanks', via: 'follow-up', sid: 's1', at: at(5), threadId: t.id, re: q2.id, reAt: at(3) })
+    expect(none.message.act).toBe(true)
+    expect(none.thread.state).toBe('answered')
   })
 })

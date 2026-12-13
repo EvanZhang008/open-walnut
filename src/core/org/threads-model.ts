@@ -77,7 +77,7 @@ import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
 import { settleSeenOwnNow } from './settle-seen-switch.js';
 import { replyIsCardNow } from './reply-is-card-switch.js';
-import { ackAnswersOn, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
+import { ackAnswersOn, ackOwedState, ackSeenOf, ownBoxPress, owesHim, type AckSeen } from './thread-answer-ack.js';
 import { hisLastAt, reachedAt } from './thread-reply-standing.js';
 import { sameDecisionWords } from '../ask-decision.js';
 import crypto from 'node:crypto';
@@ -1466,14 +1466,19 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const ownQuestion = !input.threadId && input.via === 'chat' && eachQuestionNow() && asksQuestion(text);
   const lastTalk = !input.threadId && !ownQuestion && input.joinRecent && input.via === 'chat' ? recentConversation(file, input.at, input.joinRecent) : undefined;
   // A bare reaction ("Done", "ok, thanks") is about the node's newest answer, never a subject of its own
-  // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: every reaction the
-  // widened rule reads (plain-reaction.ts: several phrases in a row, "ok, understood, thanks." in Chinese) joins
-  // too, where the older rule's two words at most made it a new request on a card of its own; and right after
-  // his last word on that same answered card it joins as his reaction, never as words left for the node to
-  // place (QA r33).
-  const bare = !named && !ownQuestion && !!input.joinRecent && input.via === 'chat' && (isPlainReaction(text) || (settleSeenOwnNow() && readsAsPlainReaction(text)));
-  const newest = bare ? latestAnswered(file, input.at) : undefined;
-  const reaction = newest && (!lastTalk || (settleSeenOwnNow() && newest === lastTalk)) ? newest : undefined;
+  // (2026-11-23: his "Done" became a third thread of one issue). threads_settle_seen_own: his act on that
+  // answer joins too (actOnAnswered: a thanks or a receipt, several phrases in a row, "ok, understood,
+  // thanks." in Chinese, on an answered card that asks him nothing), where the older rule's two words at
+  // most made it a new request on a card of its own; and right after his last word on that same card it
+  // joins as his act, never as words left for the node to place (QA r33). A card waiting on his decision
+  // (needs, an ask, options) or the node's turn (working) keeps the older path: his words answer it or
+  // stay his request (review r33 r1, M2).
+  const bare = !named && !ownQuestion && !!input.joinRecent && input.via === 'chat';
+  const plain = bare && isPlainReaction(text);
+  const answeredNewest = bare && (plain || settleSeenOwnNow()) ? latestAnswered(file, input.at) : undefined;
+  const actsOnNewest = !!answeredNewest && actOnAnswered(answeredNewest, message);
+  const newest = plain || actsOnNewest ? answeredNewest : undefined;
+  const reaction = newest && (!lastTalk || (actsOnNewest && newest === lastTalk)) ? newest : undefined;
   const recent = reaction ? undefined : lastTalk;
   const target = named ?? recent ?? reaction;
   if (inBox || readsNothingNow(text, target && (isOpen(target) || reopened) ? target : undefined)) message.readsNothing = true;
@@ -1606,12 +1611,20 @@ const ACT_KEEPS_STATE: ReadonlySet<string> = new Set();
 /**
  * Card `t` once his act `acted` typed in one of its boxes is filed (fileMessage): the box `seen` names read
  * as its Acknowledge reads it (boxFollowUpOn), the card's state kept; with no unread box left, his reaction
- * to the whole card recorded as on the card's other doors (recordReaction). Pure.
+ * to the whole card recorded as on the card's other doors (recordReaction). The card stays answered only
+ * when nothing on it is still owed him: a question of his still owed an answer takes the state his
+ * Acknowledge of that box gives it (ackOwedState: working, or pending on a hand-off; review r33 r1, M3). Pure.
  */
 function boxActOn(t: OrgThread, acted: ThreadMessage, seen: Parameters<typeof boxFollowUpOn>[1], at: string, shared: ReadonlySet<string>): OrgThread {
-  const read = boxFollowUpOn({ ...t, messages: [...t.messages, acted], updatedAt: at, by: 'human' as const }, seen, at, shared, ACT_KEEPS_STATE);
-  // His act holds no answer: recordReaction leaves it as it is.
-  return (cardView(read, shared, { reply: true }).entries ?? []).length ? read : recordReaction(read, at);
+  const withAct: OrgThread = { ...t, messages: [...t.messages, acted], updatedAt: at, by: 'human' as const };
+  const read = boxFollowUpOn(withAct, seen, at, shared, ACT_KEEPS_STATE);
+  if ((cardView(read, shared, { reply: true }).entries ?? []).length) return read;
+  // His act holds no answer: recordReaction leaves it as it is. What is owed him is read on the card as it
+  // was before his act, his Acknowledge of that box (his act asks nothing).
+  const list: readonly AckSeen[] = !seen ? [] : 'id' in seen ? [seen] : seen;
+  const owed = list.length ? ackOwedState(t, ackAnswersOn(t, list, at, shared), shared) : undefined;
+  const reacted = recordReaction(read, at);
+  return owed ? { ...reacted, state: owed } : reacted;
 }
 
 /**
