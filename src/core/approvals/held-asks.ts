@@ -31,8 +31,7 @@
  *    (`singleUse: false`) goes as soon as a fresh plain ask would, on its own: it keeps no devices
  *    for itself and waits behind no other. One whose note names its asking call (`askKeyHash`)
  *    first waits for the cloud companion's asks to be read, and is ended when the companion asked
- *    that very call (away-asks.ts); ended so, it is open again when the companion loses that ask
- *    with its data (reopenTakenElsewhere), so the step is asked after all.
+ *    that very call (away-asks.ts).
  *
  * Asked and decided only on the leader (store.ts); the sweep runs there (initApprovals).
  */
@@ -43,10 +42,9 @@ import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { log } from '../../logging/index.js'
 import { readJsonFile, updateJsonFile } from '../../utils/fs.js'
 import { bus, EventNames } from '../event-bus.js'
-import { ownerOfApprovalId } from './approval-owner.js'
 import { HELD_MARK } from './cli-core.js'
 import type { FenceRefusal, FenceSubject, NotHeld } from './single-use-fence.js'
-import { APPROVAL_KEEP_MS, type ApprovalRequester } from './types.js'
+import type { ApprovalRequester } from './types.js'
 
 /** How long a held ask waits for the person before it lapses (a weekend away). `WALNUT_APPROVAL_HOLD_HOURS` overrides. */
 export const HOLD_MS = 72 * 60 * 60_000
@@ -59,8 +57,6 @@ export const MAX_HELD_PER_TASK = 3
 export const MAX_RELEASES = 3
 /** Held asks that ended stay this long as the record of what waited and what came of it. */
 const KEEP_ENDED_MS = 7 * 24 * 60 * 60_000
-/** A note ended for an ask the cloud companion keeps is open again when that ask is lost (reopenTakenElsewhere): kept as long as an ask can stay open. */
-const keepEndedMs = (h: HeldAsk): number => (h.state === 'asked' && ownerOfApprovalId(h.askedAs) === 'companion' ? APPROVAL_KEEP_MS : KEEP_ENDED_MS)
 
 export function holdMs(env: NodeJS.ProcessEnv = process.env): number {
   const h = Number(env.WALNUT_APPROVAL_HOLD_HOURS)
@@ -159,7 +155,7 @@ export function stepKey(what: string, r: Pick<ApprovalRequester, 'command' | 'cw
 const stepOf = (h: HeldAsk): string => h.step ?? stepKey(h.what, h.requester)
 
 function prune(file: HeldFile, now: number): void {
-  file.held = file.held.filter((h) => live(h) || now - Date.parse(h.lapsedAt ?? h.askedAt ?? h.heldAt) < keepEndedMs(h))
+  file.held = file.held.filter((h) => live(h) || now - Date.parse(h.lapsedAt ?? h.askedAt ?? h.heldAt) < KEEP_ENDED_MS)
 }
 
 export interface HoldInput extends FenceSubject {
@@ -178,8 +174,14 @@ export const plainHeld = (h: Pick<HeldAsk, 'singleUse'>): boolean => h.singleUse
 /** Why a refused ask was not held: the class or the task keeps the most, or its step was held to its deadline lately. */
 export type NotKept = { full: true } | { void: HeldAsk }
 
-/** A new held ask of `input` as first held, with what places it: its cleaned asker, its step, how it is asked. */
-function draft(input: HoldInput, reason: HeldReason, now: number) {
+/**
+ * Keep this refused ask until the person is back: its step's live held ask (it keeps its deadline
+ * and takes this newer line), else a new one. Not kept when the class or the task keeps the most,
+ * or the same step lapsed at its deadline within HOLD_MS (void: its task reports that it waits).
+ * Holding kicks no sweep: the checks that just refused it would refuse it again.
+ */
+export async function holdAsk(input: HoldInput, reason: HeldReason, now = Date.now()): Promise<HeldAsk | NotKept> {
+  let out: HeldAsk | NotKept = { full: true }
   const r = input.requester
   const requester = Object.fromEntries(Object.entries({ host: r.host, taskId: r.taskId, taskTitle: r.taskTitle, sessionId: r.sessionId, command: r.command, cwd: r.cwd })
     .filter(([, v]) => typeof v === 'string' && v)) as HeldAsk['requester']
@@ -193,25 +195,9 @@ function draft(input: HoldInput, reason: HeldReason, now: number) {
   // A plain step and a single-use ask of the same command are two held asks: each goes by its own
   // rule (plainHeld), so neither takes the other's place or its way of being asked.
   const plain = reason === 'leader_away' && input.singleUse !== true
-  const rec: HeldAsk = {
-    id: 'held-' + crypto.randomBytes(9).toString('base64url'),
-    what: input.what, requester, step, ...(input.testRun ? { testRun: input.testRun } : {}),
-    reason, ...away, state: 'held', heldAt: new Date(now).toISOString(), until: new Date(now + holdMs()).toISOString(), releases: 0,
-  }
-  return { requester, step, away, plain, rec, task: { testRun: input.testRun, taskId: r.taskId } }
-}
-
-/**
- * Keep this refused ask until the person is back: its step's live held ask (it keeps its deadline
- * and takes this newer line), else a new one. Not kept when the class or the task keeps the most,
- * or the same step lapsed at its deadline within HOLD_MS (void: its task reports that it waits).
- * Holding kicks no sweep: the checks that just refused it would refuse it again.
- */
-export async function holdAsk(input: HoldInput, reason: HeldReason, now = Date.now()): Promise<HeldAsk | NotKept> {
-  let out: HeldAsk | NotKept = { full: true }
-  const { requester, step, away, plain, rec, task } = draft(input, reason, now)
   await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (file) => {
     prune(file, now)
+    const task = { testRun: input.testRun, taskId: r.taskId }
     const mine = file.held.filter((h) => ofTask(h, task) && stepOf(h) === step && plainHeld(h) === plain)
     const found = mine.find((h) => live(h) && Date.parse(h.until) > now)
     if (found) {
@@ -230,12 +216,17 @@ export async function holdAsk(input: HoldInput, reason: HeldReason, now = Date.n
     if (ended) { out = { void: { ...ended } }; return undefined }
     const open = file.held.filter((h) => live(h) && classKey(h.testRun) === classKey(input.testRun))
     if (open.length >= MAX_HELD || open.filter((h) => ofTask(h, task)).length >= MAX_HELD_PER_TASK) return undefined
+    const rec: HeldAsk = {
+      id: 'held-' + crypto.randomBytes(9).toString('base64url'),
+      what: input.what, requester, step, ...(input.testRun ? { testRun: input.testRun } : {}),
+      reason, ...away, state: 'held', heldAt: new Date(now).toISOString(), until: new Date(now + holdMs()).toISOString(), releases: 0,
+    }
     file.held.push(rec)
     out = { ...rec }
     return file
   }))
   const kept = out as HeldAsk | NotKept
-  if ('id' in kept) log.web.info(reason === 'leader_away' ? 'approvals: an ask its host kept while the leader was away is held' : 'approvals: single-use ask held until the person is back', { heldId: kept.id, reason, taskId: task.taskId })
+  if ('id' in kept) log.web.info(reason === 'leader_away' ? 'approvals: an ask its host kept while the leader was away is held' : 'approvals: single-use ask held until the person is back', { heldId: kept.id, reason, taskId: r.taskId })
   return kept
 }
 
@@ -273,69 +264,6 @@ export async function endTakenElsewhere(heldId: string, approvalId: string, now 
     return file
   }))
   return out
-}
-
-/**
- * A note whose own call the cloud companion asked before the note came (away-asks.ts keepAwayAsk):
- * never held, and recorded ended, asked as that ask, so that it can be open again when that ask is
- * lost (reopenTakenElsewhere). Ended, it takes no held ask's room. One record per ask and step.
- */
-export async function recordTakenElsewhere(input: HoldInput, approvalId: string, now = Date.now()): Promise<void> {
-  const { step, plain, rec, task } = draft(input, 'leader_away', now)
-  await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (file) => {
-    prune(file, now)
-    if (file.held.some((h) => h.askedAs === approvalId && ofTask(h, task) && stepOf(h) === step && plainHeld(h) === plain)) return undefined
-    file.held.push({ ...rec, state: 'asked', askedAs: approvalId, askedAt: new Date(now).toISOString() })
-    return file
-  }))
-}
-
-/**
- * The cloud companion lost the ask `approvalId` with its data: nobody will answer it, so every note
- * ended for it (endTakenElsewhere, recordTakenElsewhere) is open again, with a whole wait ahead. One
- * locked write that leaves none ended for that ask: a second call finds nothing, so each is open
- * again once. `held`: it waits as any held note, and the sweep tells its session. `tell`: its task
- * or its class keeps the most held asks already, so it is marked released for its caller to tell
- * now (releaseTold; a telling that never went out is made again by the sweep). A step that a live
- * held ask of its task already stands for joins that one: one held ask per step.
- */
-export async function reopenTakenElsewhere(approvalId: string, now = Date.now()): Promise<{ held: HeldAsk[]; tell: HeldAsk[] }> {
-  const out = { held: [] as HeldAsk[], tell: [] as HeldAsk[] }
-  const ended = (h: HeldAsk) => h.reason === 'leader_away' && h.state === 'asked' && h.askedAs === approvalId
-  const onDisk = await readJsonFile<HeldFile>(heldFile(), EMPTY).catch(() => EMPTY)
-  if (!onDisk.held.some(ended)) return out
-  await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (file) => {
-    const found = file.held.filter(ended)
-    for (const h of found) {
-      const open = file.held.filter((x) => live(x) && classKey(x.testRun) === classKey(h.testRun))
-      const mine = open.filter((x) => ofTask(x, { testRun: h.testRun, taskId: h.requester.taskId }))
-      delete h.askedAs
-      delete h.askedAt
-      delete h.toldAt
-      if (mine.some((x) => stepOf(x) === stepOf(h) && plainHeld(x) === plainHeld(h))) { file.held.splice(file.held.indexOf(h), 1); continue }
-      const room = open.length < MAX_HELD && mine.length < MAX_HELD_PER_TASK
-      Object.assign(h, { until: new Date(now + holdMs()).toISOString() }, room ? { state: 'held' as const } : { state: 'released' as const, releasedAt: new Date(now).toISOString(), releases: h.releases + 1 })
-      ;(room ? out.held : out.tell).push({ ...h })
-    }
-    return found.length ? file : undefined
-  }))
-  return out
-}
-
-/**
- * What became of a release's note. Told: its grace runs, then it ends at its deadline unless asked.
- * Nobody to take the step again (the task closed, its sessions ended): it lapses, and the next may
- * go. A note that did not go out (the send failed) waits again, released again next pass.
- */
-export async function releaseTold(heldId: string, reached: boolean | 'failed', at = new Date().toISOString()): Promise<void> {
-  await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (f) => {
-    const h = f.held.find((x) => x.id === heldId)
-    if (!h || h.state !== 'released') return undefined
-    if (reached === true) h.toldAt = new Date().toISOString()
-    else if (reached === 'failed') { h.state = 'held'; delete h.releasedAt }
-    else Object.assign(h, { state: 'lapsed' as const, lapsedAt: at, lapsedWhy: 'no_session' as const })
-    return f
-  }))
 }
 
 /**
@@ -463,7 +391,19 @@ export async function sweepHeld(now = Date.now()): Promise<HeldTell[]> {
       reached = 'failed'
       log.web.warn('approvals: telling a held ask\'s task failed', { heldId: t.held.id, error: String(err) })
     }
-    if (t.kind === 'release') await releaseTold(t.held.id, reached, at)
+    if (t.kind === 'release') {
+      // Told: its grace runs, then it ends at its deadline unless asked. Nobody to take the step again
+      // (the task closed, its sessions ended): it lapses, and the next may go. A note that did not go
+      // out (the send failed) waits again, released again next pass.
+      await serial(() => updateJsonFile<HeldFile>(heldFile(), EMPTY, (f) => {
+        const h = f.held.find((x) => x.id === t.held.id)
+        if (!h || h.state !== 'released') return undefined
+        if (reached === true) h.toldAt = new Date().toISOString()
+        else if (reached === 'failed') { h.state = 'held'; delete h.releasedAt }
+        else Object.assign(h, { state: 'lapsed' as const, lapsedAt: at, lapsedWhy: 'no_session' as const })
+        return f
+      }))
+    }
     log.web.info(`approvals: held ask ${t.kind === 'release' ? 'released' : 'lapsed'}`, { heldId: t.held.id, taskId: t.held.requester.taskId, why: t.held.lapsedWhy, told: reached })
     told.push(t)
   }

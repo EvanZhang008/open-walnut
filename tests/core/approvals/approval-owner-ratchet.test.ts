@@ -142,8 +142,6 @@ describe('the id\'s shape names the owner', () => {
     expect(swift).toEqual([])
     // Every reader of the owner goes through the one function; these are all of them.
     expect(src.filesWith(/\bownerOfApprovalId\(/).filter((f) => f !== OWNER)).toEqual([
-      // How long an ended held note is kept: one ended for a companion's ask stays while that ask may still be lost (keepEndedMs).
-      'src/core/approvals/held-asks.ts',
       'src/core/approvals/led-mirrors.ts',
       // A claim to stand in for an earlier ask names only an ask of the leader's shape (supersedesOf).
       'src/core/approvals/supersedes.ts',

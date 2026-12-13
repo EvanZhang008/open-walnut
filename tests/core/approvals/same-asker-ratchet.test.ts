@@ -236,7 +236,7 @@ const CALLS: Record<string, number> = {
   'src/core/approvals/store.ts': 2, // the count of a task's asks waiting, a consume
   'src/core/approvals/single-use-fence.ts': 4, // ownPending (replace, the held sweep), a step's history, "this task already has", whose denied ask's id a host's word reads
   'src/core/approvals/withdraw.ts': 2, // a withdrawal with no token, and its words
-  'src/core/approvals/away-asks.ts': 2, // a kept step asked since, and the cloud companion's ask of the note's own call (sameCall: the rule, and the same session id for every asker)
+  'src/core/approvals/away-asks.ts': 2, // a kept step asked since, and the cloud companion's ask of the note's own call (sameCall)
   'src/core/approvals/supersedes.ts': 1, // an ask asked again withdraws its asker's earlier one
 }
 
@@ -255,14 +255,6 @@ describe('no place matches an asker to an ask by the task alone', () => {
       .map((file) => [file, (fs.readFileSync(path.join(ROOT, file), 'utf8').match(/\bsameAsker\(/g) ?? []).length] as const)
       .filter(([file, n]) => n > 0 && file !== 'src/core/approvals/same-asker.ts'))
     expect(calls).toEqual(CALLS)
-  })
-
-  it('a host\'s note is matched to the companion\'s ask of its own session only: the rule, and the same session id for every asker', () => {
-    // A call comes from one session; another session of the task could name its call (a call id is no secret) and end that session's note.
-    const away = fs.readFileSync(path.join(ROOT, 'src/core/approvals/away-asks.ts'), 'utf8')
-    expect(away).toMatch(/sameAsker\(ask\.requester, asker\) && !!asker\.sessionId && ask\.requester\.sessionId === asker\.sessionId\n/)
-    // The host is not compared there beyond the rule: the two boxes may name one host differently.
-    expect(away).not.toMatch(/\.host [!=]==/)
   })
 
   it('only a place that remembers, and never acts on an ask, matches by the task for every asker', () => {

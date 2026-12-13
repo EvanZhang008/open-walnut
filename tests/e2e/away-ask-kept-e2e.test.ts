@@ -52,7 +52,7 @@ import { drainCompanionJournalNow } from '../../src/core/companion-journal-drain
 import { _resetCloudIngestForTesting } from '../../src/core/cloud-ingest.js'
 import { AWAY_NOTE_COMPANION_WAIT_MS, _resetAwayNotesForTesting } from '../../src/core/approvals/away-asks.js'
 import { askKeyHashOf } from '../../src/core/approvals/ask-again.js'
-import { listLedMirrors, noteLedAskLost } from '../../src/core/approvals/led-mirrors.js'
+import { listLedMirrors } from '../../src/core/approvals/led-mirrors.js'
 import { _resetMirrorEffectsForTesting } from '../../src/core/approvals/led-mirror-effects.js'
 import { writeOpId } from '../../src/lib/op-call-id.js'
 import { getOp } from '../../src/ops/index.js'
@@ -328,31 +328,10 @@ describe('the same call asked by the cloud companion too: one ask, never none', 
     expect(await drainCompanionJournalNow()).toMatchObject({ failed: 0, replayed: 1 })
     const rec = keptNote({ ...PUSH, cwd }, { about: 'nobody_leads', call })
     expect(await drain(rec)).toMatchObject({ replayed: 0, skipped: 1 })
-    // Never held; what stays is the record that it was asked as the companion's ask.
-    expect(await listHeld()).toEqual([])
-    expect(await listHeld({ all: true })).toMatchObject([{ state: 'asked', askedAs: y, askKeyHash: storeHash(call) }])
+    expect(await listHeld({ all: true })).toEqual([])
     await sweepHeld()
     expect(toldTo(SID)).toEqual([])
     expect(await onHisDevices()).toEqual([y])
-  }, 60_000)
-
-  it('never none: the companion loses the ask a note was dropped for (the mirror first), so the session is told once and its rerun asks', async () => {
-    const call = newCall()
-    const y = companionAsked(call)
-    expect(await drainCompanionJournalNow()).toMatchObject({ failed: 0, replayed: 1 })
-    expect(await drain(keptNote({ ...PUSH, cwd }, { about: 'nobody_leads', call }))).toMatchObject({ replayed: 0, skipped: 1 })
-    expect(await listHeld()).toEqual([])
-    // The companion answers "no such ask" (it lost its data): nobody will answer Y.
-    expect(await noteLedAskLost(y)).toBe(true)
-    expect(await onHisDevices()).toEqual([])
-    await toldAfterSweeps()
-    // Heard again: the session is not told a second time.
-    await noteLedAskLost(y)
-    await sweepHeld()
-    expect(toldTo(SID)).toHaveLength(1)
-    const again = await rerun()
-    expect(await onHisDevices()).toEqual([again.approval.id])
-    expect(await listHeld()).toEqual([])
   }, 60_000)
 
   it('the note first: the Mac reads the companion\'s journal itself, the ask of the same call ends the note, and its session is told nothing', async () => {

@@ -12,8 +12,6 @@
  *     word could fill another task's cap and shut its real sessions out);
  *   - away-asks.ts: a kept step asked since is dropped in favour of that ask, and a host's note
  *     of a call the cloud companion asked in favour of that ask (sameCall), so each must be its own;
- *     sameCall also needs the same session id for every asker (a call comes from one session, and
- *     another session of the task could name its call), and no host name beyond this rule;
  *   - supersedes.ts: an ask asked again withdraws the earlier ask of its own asker, and no other.
  *
  * Places that only REMEMBER what became of a step (`memory`): single-use-fence.ts stepHistory, the

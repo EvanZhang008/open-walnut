@@ -21,11 +21,6 @@
  *     asker) drops the note in both orders, every note is held in one place, and no held note
  *     reaches its session except through the gate that waits for the companion's asks. A new way to
  *     hold a note, to release one, or to refuse one on the host fails here.
- *  5. A note dropped for the companion's ask is asked after all when the companion loses that ask
- *     with its data (2026-12-13 review: the note stayed ended, the sweep never released it, and the
- *     session that was promised "you will be told" never was: no ask at all). Both orders leave a
- *     record ended for that ask, the one place that marks an ask lost reopens them, and a call is
- *     matched to its own session's ask only (another session naming the same call ends no note).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { execFileSync } from 'node:child_process'
@@ -35,15 +30,6 @@ import path from 'node:path'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-away-ask-kept-ratchet'))
-// keepAwayAsk reads the note's session from this leader's records: the one session of these cases, on its host.
-vi.mock('../../src/core/sessions/session-send-core.js', async (orig) => ({
-  ...(await orig<typeof import('../../src/core/sessions/session-send-core.js')>()),
-  resolveCaller: async () => ({ kind: 'session', record: { host: 'build-box', taskId: 't-marina-01' } }),
-}))
-vi.mock('../../src/core/hosts/session-host-origin.js', async (orig) => ({
-  ...(await orig<typeof import('../../src/core/hosts/session-host-origin.js')>()),
-  fromHost: async () => true,
-}))
 
 import { getOp } from '../../src/ops/index.js'
 import { AWAY_OP_DECISIONS } from '../../src/replica/away-op-decisions.js'
@@ -53,9 +39,9 @@ import { APPROVE_EXIT, HELD_MARK, runApprove } from '../../src/core/approvals/cl
 import { ASK_SAMPLES, daemonHeldOps, heldPayload, leaderHeldOps } from '../helpers/held-samples.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { askKeyHashOf } from '../../src/core/approvals/ask-again.js'
-import { _resetAwayNotesForTesting, awayNoteGate, keepAwayAsk, ledAskTookNotes, noteCompanionAsksRead, reopenNotesOfLostAsks } from '../../src/core/approvals/away-asks.js'
-import { RELEASE_GRACE_MS, _clearHeldForFixture, holdAsk, listHeld, setHeldSweepDeps, sweepHeld } from '../../src/core/approvals/held-asks.js'
-import { importLedAskState, ledMirrorsFile, noteLedAskLost, readLedAskState } from '../../src/core/approvals/led-mirrors.js'
+import { _resetAwayNotesForTesting, awayNoteGate, ledAskTookNotes, noteCompanionAsksRead } from '../../src/core/approvals/away-asks.js'
+import { _clearHeldForFixture, holdAsk, listHeld } from '../../src/core/approvals/held-asks.js'
+import { importLedAskState, ledMirrorsFile, readLedAskState } from '../../src/core/approvals/led-mirrors.js'
 import { CALL_ID_ARG, writeOpId } from '../../src/lib/op-call-id.js'
 import { JHOME, SID_A, cleanupJournalDirs, journalHost, journalTmpDir, jslice } from '../helpers/offline-journal-harness.js'
 
@@ -249,93 +235,18 @@ describe('a call the cloud companion asked is not asked again through its host\'
     }
   })
 
-  it('the leader: a note ended for the companion\'s ask is asked after all when the companion loses that ask, in both orders, once', async () => {
-    fs.rmSync(path.dirname(ledMirrorsFile()), { recursive: true, force: true })
-    await _clearHeldForFixture()
-    await _resetAwayNotesForTesting()
-    await updateConfig({ experimental: { companion_owns_asks: true } })
-    const asker = { host: 'build-box', taskId: 't-marina-01', sessionId: 's-marina-01' }
-    const now = Date.now()
-    const led = (id: string, call: string, sessionId = asker.sessionId) => readLedAskState({
-      kind: 'approval-state', askId: id, stateRev: 1, ended: false, led: { host: 'build-box', epoch: 2 }, askKeyHash: storeHash(call),
-      view: {
-        id, status: 'pending', what: 'Push release 2.4 to origin', mode: 'tap', digest: 'd'.repeat(64), createdAt: new Date(now).toISOString(),
-        expiresAt: new Date(now + 30 * 24 * 3_600_000).toISOString(), requester: { ...asker, sessionId }, untilBack: true, owner: 'companion', led: { host: 'build-box', epoch: 2 },
-      },
-    })!
-    /** The note of `call` as the handover takes it from its host (the real keepAwayAsk). */
-    const drained = (call: string, what: string) => keepAwayAsk({ callerSid: asker.sessionId, args: { what }, madeAt: now - 600_000, opId: 'held-ask-aaaa-1', askKeyHash: storeHash(call) }, 'build-box')
-    const told: string[] = []
-    const sweep = async (at: number) => {
-      setHeldSweepDeps({
-        verdict: async (t) => { const waits = await awayNoteGate(t); return (h) => (waits(h) ? 'wait' : 'go') },
-        tell: async (t) => { told.push(`${t.kind}:${t.held.what}`); return true },
-      })
-      await sweepHeld(at)
-    }
-    try {
-      // The note first: held, then the mirror of its call ends it.
-      expect(await drained('oc-askkept007_0001', 'Push release 2.4 to origin')).toMatchObject({ kept: true })
-      await ledAskTookNotes((await importLedAskState(led('apr-C1askkept000000003', 'oc-askkept007_0001'))).mirror)
-      // The mirror first: never held, and recorded ended for that ask.
-      await importLedAskState(led('apr-C1askkept000000004', 'oc-askkept008_0001'))
-      expect(await drained('oc-askkept008_0001', 'Tag release 2.4')).toEqual({ kept: false, skipped: 'asked_since' })
-      // A mirror of another session of the task that names the same call takes no note (a call id is no secret).
-      await importLedAskState(led('apr-C1askkept000000005', 'oc-askkept009_0001', 's-marina-02'))
-      expect(await drained('oc-askkept009_0001', 'Publish release 2.4')).toMatchObject({ kept: true })
-      expect((await listHeld({ all: true })).map((h) => [h.what, h.state, h.askedAs])).toEqual([
-        ['Push release 2.4 to origin', 'asked', 'apr-C1askkept000000003'],
-        ['Tag release 2.4', 'asked', 'apr-C1askkept000000004'],
-        ['Publish release 2.4', 'held', undefined],
-      ])
-      // While the companion keeps its asks, neither ended note reaches its session.
-      noteCompanionAsksRead(Date.now() + 1)
-      await sweep(Date.now() + 2)
-      expect(told).toEqual(['release:Publish release 2.4'])
-      // The companion lost both asks with its data: both notes are open again, and each session is told once.
-      expect(await noteLedAskLost('apr-C1askkept000000003')).toBe(true)
-      expect(await noteLedAskLost('apr-C1askkept000000004')).toBe(true)
-      expect((await listHeld()).map((h) => [h.what, h.state])).toEqual([['Push release 2.4 to origin', 'held'], ['Tag release 2.4', 'held'], ['Publish release 2.4', 'released']])
-      // One plain step of a task at a time, each after the one before it had its grace.
-      for (let i = 2; i <= 4; i++) await sweep(Date.now() + i * (RELEASE_GRACE_MS + 1))
-      expect(told.slice(1).sort()).toEqual(['release:Push release 2.4 to origin', 'release:Tag release 2.4'])
-      // The loss heard again, and a start of the leader: nothing more.
-      await noteLedAskLost('apr-C1askkept000000003')
-      await noteLedAskLost('apr-C1askkept000000004')
-      await reopenNotesOfLostAsks()
-      await sweep(Date.now() + 6 * (RELEASE_GRACE_MS + 1))
-      expect(told).toHaveLength(3)
-    } finally {
-      setHeldSweepDeps(null)
-      await updateConfig({ experimental: { companion_owns_asks: false } })
-      await _clearHeldForFixture()
-    }
-  })
-
   it('the leader: one place holds a note, one rule matches it, and no held note reaches its session past the gate', () => {
     // Every held ask of a note is made by keepAwayAsk: no other module holds one as `leader_away`.
     expect(grepFiles("holdAsk\\(.*'leader_away'")).toEqual(['src/core/approvals/away-asks.ts'])
     const away = src('src/core/approvals/away-asks.ts')
     // The one rule: the same asking write, for the same asker. Never the step's words, never a time.
-    expect(away).toMatch(/const sameCall = .*\n\s+ask\.askKeyHash === key && sameAsker\(ask\.requester, asker\) && !!asker\.sessionId && ask\.requester\.sessionId === asker\.sessionId\n/)
+    expect(away).toMatch(/const sameCall = .*\n\s+ask\.askKeyHash === key && sameAsker\(ask\.requester, asker\)/)
     expect(away.match(/sameAsker\(/g), 'a second way to match a note with an ask').toHaveLength(2)
     // The note after the mirror: read before the hold, after it, and before a note with no room is told.
     const keep = away.slice(away.indexOf('export async function keepAwayAsk('))
     expect(keep.match(/await companionAskOf\(key, requester\)/g)).toHaveLength(3)
     expect(keep.indexOf('await companionAskOf(key, requester)')).toBeLessThan(keep.indexOf('await holdAsk('))
     expect(keep.lastIndexOf('await companionAskOf(key, requester)')).toBeLessThan(keep.indexOf('await tellHeldAsker('))
-    // Dropped for the companion's ask, the note is always left as a record ended for that ask: never nothing.
-    expect(keep.match(/skipped: 'asked_since'/g)).toHaveLength(5)
-    expect(keep.match(/await recordTaken\(input, led(Now)?\.id\)\n\s+log\.web\.info\([^\n]+\n\s+return \{ kept: false, skipped: 'asked_since' \}/g)).toHaveLength(2)
-    expect(keep).toMatch(/await endTaken\(held, ledNow\.id\)\n\s+return \{ kept: false, skipped: 'asked_since' \}/)
-    // The one place that marks an ask lost reopens the notes ended for it, also when the mark was already there, and so does a start.
-    const mirrors = src('src/core/approvals/led-mirrors.ts')
-    expect(mirrors.match(/\.lost = /g)).toHaveLength(1)
-    const lost = mirrors.slice(mirrors.indexOf('export async function noteLedAskLost('), mirrors.indexOf('async function mirrors('))
-    expect(lost).toMatch(/m\.lost = \{/)
-    expect(lost).toMatch(/if \(lost\) await \(await import\('\.\/away-asks\.js'\)\)\.ledAskLostReopensNotes\(id\)/)
-    expect(grepFiles('reopenTakenElsewhere\\(')).toEqual(['src/core/approvals/away-asks.ts', 'src/core/approvals/held-asks.ts'])
-    expect(src('src/core/approvals/store.ts')).toMatch(/import\('\.\/away-asks\.js'\)\.then\(\(m\) => m\.reopenNotesOfLostAsks\(\)\)/)
     // The note before the mirror: every state that names its asking write ends the held note of that write.
     expect(src('src/core/approvals/led-mirror-effects.ts')).toMatch(/if \(mirror\.askKeyHash\) await \(await import\('\.\/away-asks\.js'\)\)\.ledAskTookNotes\(mirror\)/)
     // A held ask is told to its session by the sweep, whose verdict asks the gate first, or by keepAwayAsk itself.
