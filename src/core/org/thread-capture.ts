@@ -23,6 +23,8 @@ import { askThreadsOn, holdsAskThreadsOnly, isAskThread } from './ask-threads.js
 import { asksHimNow } from './thread-summary-content.js';
 import { threadsKeptNow } from './threads-kept.js';
 import { eachQuestionOn, isQuestionThread } from './thread-question.js';
+import { matterHomeOn } from './thread-matter-home-switch.js';
+import { HOME_WHY, type MatterHome } from './thread-matter-home.js';
 import { oneMatterNow } from './thread-one-matter.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
@@ -66,6 +68,8 @@ export interface ThreadHintState {
   popped?: boolean;
   /** It went to a thread it did not name (threads-model.ts FileMessageResult.joined). */
   joined?: 'reopened' | 'recent' | 'reaction';
+  /** threads_matter_home: which rule placed it on the matter's thread (threads-model.ts FileMessageResult.home). */
+  home?: MatterHome;
   /** His words switched this task's Threads off or back on (threads-word-switch.ts): nothing was filed. */
   switched?: ThreadsWordSwitch;
   /** A new thread: threads around it that may be its subject (threads_related, thread-related.ts). */
@@ -286,6 +290,8 @@ export async function prepareThreadCapture(input: {
   }
   // threads_each_question as it is set now, not as last read (right after a restart or a Settings change).
   await eachQuestionOn();
+  // threads_matter_home as it is set now, the same way (thread-matter-home-switch.ts).
+  await matterHomeOn();
   // The same pure step the store runs, on the copy read now: the node is told what will be.
   const filedPlan = fileMessage(cur, draft);
   // His words from a card's Branch out: the store files them there, then makes them a sub-thread (thread-branch-out.ts).
@@ -309,6 +315,7 @@ export async function prepareThreadCapture(input: {
     threadId: planned.thread.id, title: planned.thread.title, created: planned.created, duplicate: planned.duplicate,
     followUp: !!input.threadId && !planned.created,
     ...(planned.joined ? { joined: planned.joined } : {}),
+    ...(planned.home ? { home: planned.home } : {}),
     ...(follows ? { follows: { id: follows.id, title: follows.title } } : {}),
     open: open.map((t) => ({ id: t.id, title: t.title, state: t.state, ...(snoozedNow(t, nowMs) ? { snoozedUntil: t.snoozed!.until } : {}), ...(watchedNow(t) ? { watchedBy: t.watched!.by } : {}) })),
     closed: closed.map((t) => ({ id: t.id, title: t.title, how: t.closed!.how, by: t.closed!.by })),
@@ -423,7 +430,9 @@ export function threadHintText(s: ThreadHintState): string {
       ? `a follow-up in thread ${s.threadId} ${q(s.title)}, which he had closed a moment ago: filed there${n}, and the thread is open again.`
       : `a follow-up in thread ${s.threadId} ${q(s.title)}, filed there${n}.${s.box ? boxWords(s.box) : ''}`;
   } else if (s.joined === 'recent') {
-    text = `filed under thread ${s.threadId} ${q(s.title)}${n}: it came right after his last message there. Another subject: thread_split it out (the status question asks too).`;
+    // threads_matter_home: why it went there, and with a card line asked, the line that moves it out (reply-card-apart.ts).
+    const move = s.home && s.card ? `, or end with its line with title= and apart="<why>"` : '';
+    text = `filed under thread ${s.threadId} ${q(s.title)}${n}: ${HOME_WHY[s.home ?? 'recent']}. Another subject: thread_split it out${move} (the status question asks too).`;
   } else if (s.joined === 'reaction') {
     text = `filed under thread ${s.threadId} ${q(s.title)}${n}: a bare reaction to your newest answer there.`;
   }

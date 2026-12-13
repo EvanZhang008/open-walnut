@@ -1,0 +1,112 @@
+/**
+ * His chat message goes to the matter he is on (experiment threads_matter_home,
+ * src/core/org/thread-matter-home.ts), on a real server and the real card-line path
+ * (tests/helpers/reply-card-flow.ts): he types, the CLI takes the line, the Stop hook asks, the turn
+ * ends and the reply's card line is written; numbered requests (threads_requests) give #n.
+ *
+ *   1. the node answers him on T1; his next question goes to T1 as request #2, no new thread;
+ *   2. a quote of T1's reply with a question goes to T1 as #3, and no title comes from the quote;
+ *   3. another matter, filed on T1 as the answer he just got, opens its own thread with the
+ *      session's one line (title= and apart=, threads_apart_own_card);
+ *   4. switch off: his question opens its own thread, as before.
+ *
+ * What's real: server, routes, stores, the send path, the Stop check, the turn end, the card lines.
+ * Mocked: constants, the daemon file reader, the CLI. Invented garden data.
+ */
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
+import { createMockConstants } from '../helpers/mock-constants.js'
+import { mockLocalDaemonReader } from '../helpers/mock-local-daemon-reader.js'
+
+vi.mock('../../src/constants.js', () => createMockConstants('walnut-matter-home-e2e', { IS_EPHEMERAL: true }))
+vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+
+import { readThreads } from '../../src/core/org/threads-store.js'
+import { matterHomeNow } from '../../src/core/org/thread-matter-home-switch.js'
+import { _resetOrgEnabledForTesting } from '../../src/core/org/org-enabled.js'
+import { cliTakes, filedUnder, flow, hintOf, questionAfter, setTag, say, startFlow, stopFlow, turnEnds } from '../helpers/reply-card-flow.js'
+
+const SID = '5e55104a-0000-4000-8000-0000000a7e01'
+const REPLY_1 = 'Two spades deep, and take the stones out before you sow.'
+const REPLY_2 = 'Yes, a bucket of sharp sand per metre keeps the roots straight.'
+
+async function switches(home: boolean): Promise<void> {
+  await setTag(true, { threads_kept_by_walnut: true, threads_reminder: true, threads_each_question: true, threads_requests: true, threads_apart_own_card: true, threads_matter_home: home })
+  await vi.waitFor(() => { expect(matterHomeNow()).toBe(home) }, { timeout: 5000 })
+}
+const threads = async () => (await readThreads(flow.taskId)).threads
+const thread = async (id: string) => (await threads()).find((t) => t.id === id)!
+async function asks(text: string) { await say(text); const rows = await cliTakes(); return { rows, id: filedUnder(rows[0]) } }
+/** The reply's card line, its summary the reply's words (the card's reply, OrgThread.reply). */
+const line = (id: string, summary: string, more = '') => `${summary}\n\n<walnut-card thread="${id}" state="answered" summary="${summary}"${more}/>`
+/** The turn answers his message: the turn ends, its status question settles, and the answer is on the message. */
+async function answers(rows: Awaited<ReturnType<typeof asks>>['rows'], reply: string): Promise<void> {
+  const ended = await turnEnds(rows, reply)
+  const summary = /summary="([^"]*)"/.exec(reply)?.[1]
+  await vi.waitFor(async () => expect((await threads()).some((t) => t.reply === summary && t.replyAt)).toBe(true), { timeout: 15_000, interval: 200 })
+  await questionAfter(ended)
+}
+
+let t1 = ''
+
+beforeAll(async () => {
+  _resetOrgEnabledForTesting(true)
+  await startFlow({ sid: SID, title: 'Vegetable bed helper', project: 'Allotment' })
+  await switches(true)
+}, 60_000)
+afterAll(async () => {
+  _resetOrgEnabledForTesting()
+  await stopFlow()
+})
+
+describe('his chat message goes to the matter he is on', () => {
+  it('1. after the node answered on T1, his question goes to T1 as #2, no new thread', async () => {
+    const first = await asks('How deep should I dig the new carrot bed?')
+    t1 = first.id
+    await answers(first.rows, line(t1, REPLY_1, ' title="Carrot bed digging"'))
+    const before = (await threads()).length
+
+    const second = await asks('Should I add sand to the carrot bed as well?')
+    expect(second.id).toBe(t1)
+    expect(hintOf(second.rows[0])).toContain('it came right after your answer there')
+    expect((await threads()).length).toBe(before)
+    const m = (await thread(t1)).messages.at(-1)!
+    expect(m).toMatchObject({ joined: 'recent', home: 'answered', req: 2 })
+    await answers(second.rows, line(t1, REPLY_2))
+  }, 90_000)
+
+  it('2. a quote of T1\'s reply with a question goes to T1 as #3, never titled by the quote', async () => {
+    const before = (await threads()).length
+    const third = await asks(`> ${REPLY_2}\n\nWhere do I buy sharp sand?`)
+    expect(third.id).toBe(t1)
+    expect(hintOf(third.rows[0])).toContain('it quotes your words there')
+    expect((await threads()).length).toBe(before)
+    const t = await thread(t1)
+    expect(t.messages.at(-1)).toMatchObject({ home: 'quote', req: 3 })
+    expect(t.title).toBe('Carrot bed digging')
+    expect((await threads()).some((x) => x.title.startsWith('Yes, a bucket'))).toBe(false)
+    await answers(third.rows, line(t1, 'Any builders merchant sells it by the bag.'))
+  }, 90_000)
+
+  it('3. another matter opens its own thread with the session\'s one line', async () => {
+    const other = await asks('Can you order tomato seed for the greenhouse?')
+    expect(other.id).toBe(t1)
+    const msg = (await thread(t1)).messages.at(-1)!.id
+    await answers(other.rows, line(t1, 'Ordered two packets of an early variety.', ' title="Tomato seed order" apart="ordering seed is another matter than the carrot bed"'))
+    await vi.waitFor(async () => {
+      const own = (await threads()).find((t) => !t.closed && t.messages.some((m) => m.id === msg))
+      expect(own?.id).not.toBe(t1)
+      expect(own?.title).toBe('Tomato seed order')
+    }, { timeout: 20_000, interval: 200 })
+    expect((await thread(t1)).messages.some((m) => m.id === msg)).toBe(false)
+  }, 90_000)
+
+  it('4. switch off: his question opens its own thread, as before', async () => {
+    await switches(false)
+    const q = await asks('Which mulch keeps the carrot bed moist?')
+    expect(q.id).not.toBe(t1)
+    const t = await thread(q.id)
+    expect(t.messages).toHaveLength(1)
+    expect(t.messages[0]!.home).toBeUndefined()
+    await answers(q.rows, line(q.id, 'Straw, a hand deep.', ' title="Mulch for carrots"'))
+  }, 90_000)
+})

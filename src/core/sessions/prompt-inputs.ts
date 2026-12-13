@@ -33,6 +33,7 @@ import { setHeldNotesVisible } from './held-notes-switch.js'
 import { setThreadsReadable } from '../org/thread-readable-switch.js'
 import { setOneMatterOpen } from '../org/thread-one-object-switch.js'
 import { followUpJoinsNow, setFollowUpJoins, setThreadsLayers, threadsLayersNow } from '../org/thread-layers-switch.js'
+import { setMatterHome } from '../org/thread-matter-home-switch.js'
 import { nodeClosesNow, setNodeCloses } from '../org/thread-node-close.js'
 import { pureLeaderNow, setPureLeaderSwitch } from '../org/pure-leader-switch.js'
 import { cardFullNow, setCardFull } from '../org/card-full-switch.js'
@@ -77,6 +78,8 @@ async function readSwitches(): Promise<void> {
     setThreadsLayers(experimentalEnabled(flags, 'threads_layers'))
     // His follow-ups join the card they are about: the under= clause of its rule (org/thread-followup-joins.ts).
     setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'))
+    // His chat message goes to the matter he is on (org/thread-matter-home.ts): read by the filing and every merge.
+    setMatterHome(experimentalEnabled(flags, 'threads_matter_home'))
     // A node closes its own finished thread with its reason: one sentence of its rules (org/thread-node-close.ts withNodeCloses).
     setNodeCloses(experimentalEnabled(flags, 'threads_node_closes_finished'))
     // A task's Pure leader switch (org/pure-leader.ts): its block and its hand-on hint.

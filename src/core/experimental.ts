@@ -512,6 +512,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'threads_matter_home',
+    name: 'Your message goes to the matter you are on',
+    description: 'With numbered requests and reply card lines on, a chat message of yours goes to the thread of the matter you are on, as one more numbered request there, instead of a thread of its own: a message that quotes a reply goes to that reply\'s thread, one sent right after your previous message goes where that one went (a question too), and one sent right after the agent answered you on one thread goes to that thread. A card waiting on your decision never takes it that way. A question of yours is no longer kept apart until it is answered, and a new thread is never titled by the words you quoted. The agent moves a message out with one line when it is another matter. Off: each question opens its own thread, as before. "Every experiment on" does not turn this on: it changes where your messages go, so it keeps its own switch.',
+    summary: 'A chat message of yours goes to the thread of the matter you are on, as one more request.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_branch_keeps_parent',
     name: 'A card with open work under it stays open',
     description: 'With "Say which thread a thread belongs to" on, a card with an open sub-card under it (a separate piece of work the agent put under it) stays open while that work runs: Walnut does not close it by itself as settled or a day after its answer, and an agent closing it is told which sub-card is still open. When the agent puts a new sub-card under a card Walnut closed by itself within the last day, that card opens again with it. A card you closed yourself stays closed. Off: a card closes by itself whatever is open under it, and a sub-card put under a card Walnut closed leaves that card closed, as before. "Every experiment on" does not turn this on: it changes which cards close, so it keeps its own switch.',

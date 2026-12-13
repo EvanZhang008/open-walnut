@@ -27,16 +27,18 @@ import { widthUnits } from '../../lib/thread-latest.js';
 import { hisOwnMessage, isInterim } from './thread-answer-facts.js';
 import { awaitingMessages } from './thread-handoff.js';
 import { eachQuestionOn } from './thread-question.js';
+import { matterHomeOn } from './thread-matter-home-switch.js';
 import type { HandQuoteMark, OrgThread, ThreadMessage } from './threads-model.js';
 
 const flag = experimentCache('threads_hand_quoted');
 /**
  * The experiment, read from the config now (the hand-off runs in a route): in effect only with
- * threads_each_question on too. Its answered check (thread-answered-check.ts) is what keeps a thread
+ * threads_each_question or threads_matter_home on too (its unit is his waiting message, whichever
+ * thread holds it). Its answered check (thread-answered-check.ts) is what keeps a thread
  * whose sender answered him in plain words with no card line; without it such a thread would move.
  */
 export async function handQuotedOn(): Promise<boolean> {
-  return (await flag.on()) && (await eachQuestionOn());
+  return (await flag.on()) && ((await eachQuestionOn()) || (await matterHomeOn()));
 }
 
 /**

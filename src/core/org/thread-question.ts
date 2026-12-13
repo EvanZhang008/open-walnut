@@ -23,6 +23,7 @@ import { parseCardAnswer } from '../user-status.js';
 import type { OrgThread, ThreadMessage, ThreadState, ThreadWriter } from './threads-model.js';
 import { followUpJoinsNow, threadsLayersNow } from './thread-layers-switch.js';
 import { heldOpen, waitsForAnswer } from './thread-answer-facts.js';
+import { matterHomeNow } from './thread-matter-home-switch.js';
 
 const flag = experimentCache('threads_each_question');
 /** The experiment as last read (user-status-sync.ts and prompt-inputs.ts set it). */
@@ -224,7 +225,8 @@ export function questionAnswered(q: Pick<ThreadMessage, 'id' | 'answer' | 'sid' 
 export function ownQuestionRefusal(
   from: Pick<OrgThread, 'id' | 'opener' | 'createdAt' | 'messages' | 'state'>, into: Pick<OrgThread, 'id' | 'messages'>, by: ThreadWriter, heAsked = false, turn?: ReplyTurn,
 ): string | null {
-  if (!eachQuestionNow() || by === 'human' || heAsked) return null;
+  // threads_matter_home: his question is a request on its matter's thread, so no join waits for its answer (thread-matter-home.ts).
+  if (!eachQuestionNow() || matterHomeNow() || by === 'human' || heAsked) return null;
   const q = ownQuestionOf(from);
   if (!q || (!AWAITS_ANSWER.has(from.state) && !heldOpen(from, q)) || questionAnswered(q, turn, from)) return null;
   const said = wordsKey(q.text);

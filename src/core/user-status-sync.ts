@@ -1894,6 +1894,8 @@ async function experimentSwitched(): Promise<boolean> {
   layers.setThreadsLayers(experimentalEnabled(flags, 'threads_layers'));
   // His follow-ups join the card they are about (org/thread-followup-joins.ts): the prompt's under= clause and the Stop hold.
   layers.setFollowUpJoins(experimentalEnabled(flags, 'threads_followup_joins'));
+  // His chat message goes to the matter he is on (org/thread-matter-home.ts): read by the filing and every merge.
+  (await import('./org/thread-matter-home-switch.js')).setMatterHome(experimentalEnabled(flags, 'threads_matter_home'));
   // A card with an open sub-card under it stays open (org/thread-layers-switch.ts): the settle rules and the branch write.
   layers.setBranchKeepsParent(experimentalEnabled(flags, 'threads_branch_keeps_parent'));
   // Rule 3 of the settled close reads only his words on or about the card (org/thread-settle.ts reactedOnCard, org/settle-seen-switch.ts).
