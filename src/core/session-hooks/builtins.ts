@@ -18,6 +18,7 @@ import { cleanTitleAnswer, screenTitle } from '../title-answer.js';
 import { configuredUiLanguage, nonEnglishUiLanguage, uiLanguageName } from '../ui-language.js';
 import { cutEnd } from '../text-cut.js';
 import { NOT_THE_USERS_DECISION, USER_KINDS, USER_KIND_WORDS, userKindFromLine } from '../org/user-kind.js';
+import { asksOnlyToClose } from '../org/close-only-ask.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { StatusReport, TaskBrief, WaitKind } from '../user-status.js';
 import { choiceCountHolds } from '../ask-choice-count.js';
@@ -596,7 +597,9 @@ export function readStatusReport(report: string, now: Date = new Date()): Status
   // An ask that names no kind of the user's own is no ask of theirs (org/user-kind.ts): it reads as a
   // report to the task's lead, its words kept as what it waits on. A turn that answered the user's
   // message still lands on them (report-phase.ts answered_person), so nothing they asked is lost.
-  const own = state === 'needs' && ask ? userKindFromLine(read('FOR_USER_ASK_OWN')) : null;
+  // An ask that only asks whether to close the task is the session's own call, whatever kind it names
+  // (org/close-only-ask.ts): read the same way, and the session is told (status-question.ts).
+  const own = state === 'needs' && ask ? (asksOnlyToClose(ask) ? { ok: false as const } : userKindFromLine(read('FOR_USER_ASK_OWN'))) : null;
   if (own && !own.ok) {
     return {
       state: 'waiting', at: now.toISOString(), waiting_kind: 'lead', waiting_on: ask!, kindless_ask: true,

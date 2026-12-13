@@ -23,6 +23,7 @@
  * The kinds mirror the team charter (team-charter.ts) and the approval rules (answer-approval.ts).
  */
 import { askClarityRefusal, type CardShown, type ChoiceShape } from './ask-clarity.js';
+import { asksOnlyToClose, CLOSE_ASK_RULE } from './close-only-ask.js';
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { USER_KIND_LEAD_WORDS } from '../human-inbox/walnut-letters/thread-words.js';
 
@@ -223,6 +224,13 @@ export function userKindVerdict(input: UserKindInput, opts: { askWords?: string 
         + 'Do it now and tell them in one line afterwards (a new description or picture for the same change, carrying out their words). '
         + 'Only if this step goes beyond what they agreed to, name what is new in it in user_kind_why.',
     };
+  }
+  // Whether to close the task is never his (org/close-only-ask.ts), unless his own earlier words are cited for it.
+  // A card's question is its ask, under its title (a request's title is his own words).
+  const heads = input.shown?.headlines.filter((h) => h.trim()) ?? [];
+  const question = heads.length > 1 ? heads[heads.length - 1] : input.subject;
+  if (known && why.length >= USER_KIND_WHY_MIN && input.subject !== undefined && !str(input.userKindWords ?? input.user_kind_words) && asksOnlyToClose(question)) {
+    return { ok: false, message: `Not sent to the user: ${CLOSE_ASK_RULE}` };
   }
   const cited = known && why.length >= USER_KIND_WHY_MIN ? citedWordsRefusal(why, input, opts.askWords) : null;
   if (cited) return { ok: false, message: cited };
