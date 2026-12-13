@@ -52,6 +52,13 @@ import { removeTask, send } from './thread-reply-card-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { cssColorToRgba } from './css-color'
 import { markTopAtPress, movedSincePress, writesFrom } from './chat-cards-mode-helpers'
+import { STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '../../../web/src/utils/stay-live'
+
+/**
+ * What stays live on a greyed card, by the product's own rule (components/org/stay-label.tsx isLive):
+ * inside the stay label or a live mark, and inside no quiet mark. Handed to page.evaluate as an argument.
+ */
+const LIVE_RULE = { live: `.thread-ack-stay-label, ${STAY_LIVE_SELECTOR}`, quiet: STAY_QUIET_SELECTOR }
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -454,13 +461,16 @@ test('a greyed card stays text he can select; its controls take no focus and no 
   // Said once, as a status.
   await expect(card.getByRole('status')).toHaveText('Acknowledged')
   // No control in it that acts is in the keyboard's way: Tab from the card above passes them by. A key
-  // that only goes somewhere (its thread id, when shown) stays live (utils/stay-live.ts STAY_LIVE).
-  const reachable = await card.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')).filter((b) => b.tabIndex >= 0 && getComputedStyle(b).visibility !== 'hidden' && !b.closest('[data-stay-live]')).length)
+  // that only goes somewhere (its thread id, when shown) stays live (utils/stay-live.ts STAY_LIVE); one
+  // is left out here only by the product's own rule (LIVE_RULE), so a quiet part inside live words (an
+  // island's Send to AI) still counts. A key that acts inside a live wrapper with no quiet mark is the
+  // guards' to catch (tests/web/stay-live-nav-guard.test.ts, stay-live-words-guard.test.ts), not this walk's.
+  const reachable = await card.evaluate((el, r) => Array.from(el.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [tabindex]')).filter((b) => b.tabIndex >= 0 && getComputedStyle(b).visibility !== 'hidden' && !(b.closest(r.live) && !b.closest(r.quiet))).length, LIVE_RULE)
   expect(reachable).toBe(0)
   await page.locator(cardSel(ids[5]!)).getByTestId('org-thread-head').focus()
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab')
-    expect(await page.evaluate((sel) => { const a = document.activeElement; return !!a?.closest(sel) && !a.closest('[data-stay-live]') }, `${cardSel(id)}`), `Tab ${i + 1} lands outside the greyed card or on a key of it that only goes somewhere`).toBe(false)
+    expect(await page.evaluate(({ sel, r }) => { const a = document.activeElement; return !!a?.closest(sel) && !(a.closest(r.live) && !a.closest(r.quiet)) }, { sel: cardSel(id), r: LIVE_RULE }), `Tab ${i + 1} lands outside the greyed card or on a key of it the product keeps live`).toBe(false)
   }
   // A click on its head, a pointer's or one sent to the element (a screen reader's), opens nothing.
   const head = card.getByTestId('org-thread-head')
@@ -763,10 +773,10 @@ test('a link in the words of a greyed box takes the pointer, the keyboard and th
   // Live: the pointer, the tab order, no aria-disabled.
   expect(await link.evaluate((el) => ({ tab: (el as HTMLElement).tabIndex, off: el.getAttribute('aria-disabled'), pointer: getComputedStyle(el).pointerEvents }))).toEqual({ tab: 0, off: null, pointer: 'auto' })
   // Every other control of the box, but the stay's own keys, stays quiet: out of the tab order, no pointer.
-  const loud = await box.evaluate((el) => Array.from(el.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [role="button"]'))
-    .filter((b) => !b.closest('[data-stay-live], .thread-ack-stay-label'))
+  const loud = await box.evaluate((el, r) => Array.from(el.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, summary, [role="button"]'))
+    .filter((b) => !(b.closest(r.live) && !b.closest(r.quiet)))
     .filter((b) => b.tabIndex >= 0 || getComputedStyle(b).pointerEvents !== 'none')
-    .map((b) => b.dataset.testid ?? b.className))
+    .map((b) => b.dataset.testid ?? b.className), LIVE_RULE)
   expect(loud, 'the keys of a greyed box that act stay quiet').toEqual([])
   await expect(box.getByTestId('org-thread-entry-ack'), 'its Acknowledge stays gone').toBeHidden()
   // His click opens the link as on a box not greyed; the box stays greyed, in place, and nothing is written.
