@@ -493,7 +493,8 @@ switch, off by default and kept off by "Every experiment on"; needs `threads_req
     decision stands here.
   - Waiting, a result he has already read, or placed to close after his Acknowledge: Done (the
     old group was folded too; nobody else has the thread).
-  - Waiting, snoozed: the Snoozed list. Waiting, a task below's thread: the old cards' section.
+  - Waiting, snoozed: the Snoozed list. Waiting, a task below's thread (a completed task's row
+    listed for an unread answer to his reply too, never as his decision): the old cards' section.
   - Acknowledged (the node deciding): Done (his Acknowledge read it; it moves to In progress if the
     node places it in Waiting or Working).
   - Done (finished kind): Done once read, else For your information. Closed and Archived: Done.

@@ -51,6 +51,7 @@ const BY_WAIT: Record<WaitReason, Where> = {
   snoozed: 'snoozed',
   asked_in_task: 'shown',
   below_needs: 'old card',
+  done_task_needs: 'old card',
   result_read: 'any',
   placed_waiting: 'shown',
   placed_closed: 'any',
@@ -189,6 +190,24 @@ describe('every old group, reason and state says where it goes on the new screen
           }
         }
       }
+    }
+    // A completed task's row, listed above for his reply on its way and never for a decision (its
+    // reasons, `above`, leave out `his`: thread-popup.ts poppedRow projects them, no stored thread holds
+    // them): the old list keeps it in Waiting, and the new screen draws it with its old card.
+    for (const { t: shape, name } of threadShapes().filter((x) => !x.t.closed && x.t.state === 'needs')) {
+      const t = {
+        ...shape, owner: { task_id: 't-below', title: 'Seed bed' }, above: ['on_its_way'],
+        messages: [...shape.messages, { id: `${shape.id}-w`, at: ago(100_000), text: 'Use the finer net.', via: 'follow-up', delivery: { state: 'pending', at: ago(100_000) } }],
+      } as unknown as OrgThread
+      const listed = listedForHim([t], NOW).includes(t)
+      const why = threadGroupWhy(t, listed, NOW, new Set(), NODE)
+      const pair = `${why.group}/${why.why ?? ''}`
+      const where = whereOf(t, why.group, why.why)
+      const label = `${name}, a completed task's row with his reply on its way: old ${pair}`
+      expect(where, `${label}: no row`).toBeDefined()
+      if (where === 'old card') expect(t.owner && !t.closed && !snoozedNow(t, NOW), label).toBeTruthy()
+      reached.add(pair)
+      n++
     }
     // His choice on a decision that left another box of the card unread (threads_choice_reads_box): the
     // old list keeps the card in the results group for that box, whatever its state. Its own switch,
